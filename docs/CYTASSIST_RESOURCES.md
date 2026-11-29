@@ -33,3 +33,11 @@ PYTHONPATH=engine/src "$LOCI_QA_REFERENCE_PYTHON" scripts/qa/cytassist_resources
 - **Reopen** closes and reopens the study within the initialized process, then verifies inputs and pages both sections. The switch sequence pages Slc17a7, Mbp, Gad1, and Slc17a7 across both sections. The existing [independent oracle](../scripts/qa/cytassist_oracle.py) also checks original positions, signed excluded coordinates and sparse integer values.
 - **Cancel** sends the same JSON-lines methods used by the application. It waits for a nonempty SQLite journal, cancels the import, checks that the document and index tables were rolled back, retries, and verifies a current page after a revoked page. Set `LOCI_QA_WORKER_EXECUTABLE` to the executable and pass `--worker-executable "$LOCI_QA_WORKER_EXECUTABLE"` to test a frozen worker.
 - The [packaged GUI QA](../desktop/tests/cytassist-spots.qa.mjs) samples process-tree RSS across import, repeated switches and fresh-app reopen, checks native import cancellation after a journal appears, and verifies the settled feature and section identities in both comparison slots.
+
+## Coordinates and expression units
+
+Loci places each spot centre at its full-resolution pixel column and row multiplied by the supplied hires scale. The H&E image defines the frame for that section. [Space Ranger spatial outputs](https://www.10xgenomics.com/support/software/space-ranger/2.1/analysis/outputs/spatial-outputs)
+
+The denominator for expression per 10,000 is the sum of filtered Gene Expression UMIs at one spot in its own section. The optional linear display applies library-size scaling without adding a pseudocount or taking a logarithm. The inspected gene count always retains its raw units. [10x feature-barcode matrix specification](https://www.10xgenomics.com/support/software/space-ranger/latest/analysis/outputs/space-ranger-feature-barcode-matrices)
+
+Spot library size can reflect differences in tissue composition as well as technical variation. The display supports descriptive comparison of the two sections. [Hafemeister and Satija, 2019](https://doi.org/10.1186/s13059-019-1874-1) · [Bhuva et al., 2024, Fig. 1](https://doi.org/10.1186/s13059-024-03241-7)
