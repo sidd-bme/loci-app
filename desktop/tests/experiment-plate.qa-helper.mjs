@@ -20,8 +20,8 @@ export async function checkPlateMap(page, fields, study, plate) {
     assert.equal(await table.locator("tbody > tr").count(), 1);
     assert.equal(await row.getAttribute("data-source-sha256"), field.source_sha256);
     assert.equal(await button.getAttribute("aria-pressed"), "true");
-    const details = row.locator("details.study-sample-technical");
-    await details.locator(":scope > summary").click();
+    const details = row.locator("details").filter({has: page.getByText("Source & metadata details", {exact: true})});
+    await details.getByText("Source & metadata details", {exact: true}).click();
     await details.getByText(field.well, { exact: true }).waitFor();
     await details.getByText(plate, { exact: true }).waitFor();
     observations.push({ source_id: field.source_id, source_sha256: field.source_sha256, declared_well: field.well, address });

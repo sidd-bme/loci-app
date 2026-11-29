@@ -104,12 +104,14 @@ const allRows: ObservationRow[] = [
 
 const tableId = "5".repeat(32);
 
-function buildMockPlot(): ObservationPlotResponse {
+function buildMockPlot(treatedReplicate: string | null = null): ObservationPlotResponse {
+  const treatedSample = { ...sampleDataB, biological_replicate: treatedReplicate };
+  const treatedBinding = { ...bindingB, sample_document: { revision: 1, data: treatedSample } };
   const validRows = allRows
     .map((row, row_index) => ({
       row,
       row_index,
-      binding: row.source_id === srcA.id ? bindingA : bindingB,
+      binding: row.source_id === srcA.id ? bindingA : treatedBinding,
     }))
     .filter((entry) => entry.row.status === "value")
     .sort((a, b) => (a.row.value! - b.row.value!) || (a.row_index - b.row_index));
@@ -172,7 +174,7 @@ function buildMockPlot(): ObservationPlotResponse {
     endpoint: { schema: "loci.intensity-endpoint/v1", kind: "raw-channel-intensity", statistic: "mean", unit: "source-intensity", compartment: "object" },
     declaration: { channel: "GFP fluorescence", acquisition_context: "Same exposure", rationale: "Matched optical path" },
     aggregation: { object_to_image: "equal weight" },
-    bindings: [bindingA, bindingB],
+    bindings: [bindingA, treatedBinding],
     features: [featureA, featureB],
     denominators: {
       total_objects: allRows.length,
@@ -181,10 +183,10 @@ function buildMockPlot(): ObservationPlotResponse {
       missing_objects: 1,
       field_count: 2,
       valid_field_count: 2,
-      unassigned_field_count: 1,
+      unassigned_field_count: treatedReplicate ? 0 : 1,
       condition_count: 2,
-      declared_replicate_count: 1,
-      valid_replicate_count: 1,
+      declared_replicate_count: treatedReplicate ? 2 : 1,
+      valid_replicate_count: treatedReplicate ? 2 : 1,
     },
     distribution: {
       kind: "ecdf",
@@ -220,14 +222,17 @@ function buildMockPlot(): ObservationPlotResponse {
     },
     conditions: [
       { condition: "Control", mean: meanA, sd: null, object_count: 26, valid_object_count: 24, image_count: 1, valid_image_count: 1, declared_replicate_count: 1, valid_replicate_count: 1, unassigned_image_count: 0 },
-      { condition: "Treated", mean: null, sd: null, object_count: 2, valid_object_count: 2, image_count: 1, valid_image_count: 1, declared_replicate_count: 0, valid_replicate_count: 0, unassigned_image_count: 1 },
+      { condition: "Treated", mean: treatedReplicate ? meanB : null, sd: null, object_count: 2, valid_object_count: 2, image_count: 1, valid_image_count: 1, declared_replicate_count: treatedReplicate ? 1 : 0, valid_replicate_count: treatedReplicate ? 1 : 0, unassigned_image_count: treatedReplicate ? 0 : 1 },
     ],
     replicates: [
       { condition: "Control", biological_replicate: "R1", mean: meanA, object_count: 26, valid_object_count: 24, image_count: 1, valid_image_count: 1 },
+      ...(treatedReplicate === null ? [] : [
+        { condition: "Treated", biological_replicate: treatedReplicate, mean: meanB, object_count: 2, valid_object_count: 2, image_count: 1, valid_image_count: 1 },
+      ]),
     ],
     images: [
       { result_id: resA.id, source_id: srcA.id, revision_hash: resA.revision_hash, ...sampleDataA, object_count: 26, valid_object_count: 24, null_object_count: 1, missing_object_count: 1, mean: meanA, included: true, reason: "included" },
-      { result_id: resB.id, source_id: srcB.id, revision_hash: resB.revision_hash, ...sampleDataB, object_count: 2, valid_object_count: 2, null_object_count: 0, missing_object_count: 0, mean: meanB, included: true, reason: "missing-biological-replicate" },
+      { result_id: resB.id, source_id: srcB.id, revision_hash: resB.revision_hash, ...treatedSample, object_count: 2, valid_object_count: 2, null_object_count: 0, missing_object_count: 0, mean: meanB, included: true, reason: treatedReplicate ? "included" : "missing-biological-replicate" },
     ],
   };
 }
@@ -541,6 +546,96 @@ describe("StudyCellsPanel", () => {
       expect.objectContaining({ table_id: tableId, offset: 25 }),
       expect.objectContaining({ source_id: srcB.id, result_id: resB.id, revision_hash: resB.revision_hash, label: 1 }),
     );
+  });
+
+  it("preserves one open Paired conditions card for the current table and isolates designs when switching tables", async () => {
+    const first = { ...buildMockPlot("R2"), report_hash: tableId.repeat(2) };
+    const secondId = "6".repeat(32);
+    const second = { ...buildMockPlot("R3"), table_id: secondId, report_hash: secondId.repeat(2) };
+    const plots = [first, second];
+    const { api, execute } = makeApi({ initialTables: true });
+    const fallback = execute.getMockImplementation()!;
+    let completeSecondPlot!: (plot: ObservationPlotResponse) => void;
+    const secondPlot = new Promise<ObservationPlotResponse>(resolve => { completeSecondPlot = resolve; });
+    execute.mockImplementation(async (operation, payload) => {
+      if (operation === "experiment_observations_list") {
+        return { tables: plots.map(plot => ({
+          table_id: plot.table_id, report_hash: plot.report_hash, created_at: plot.created_at, total: allRows.length,
+        })), total: plots.length, offset: 0, limit: 50 };
+      }
+      const plot = plots.find(entry => entry.table_id === payload.table_id);
+      if (plot && operation === "experiment_observations_get") {
+        const page = await fallback(operation, payload) as ObservationTablePage;
+        return { ...page, table_id: plot.table_id, bindings: plot.bindings };
+      }
+      if (plot && operation === "experiment_observations_plot") {
+        return plot === second ? secondPlot : plot;
+      }
+      if (plot && operation === "experiment_observations_contrast_list") {
+        expect(payload.report_hash).toBe(plot.report_hash);
+        return { table_id: plot.table_id, report_hash: plot.report_hash, comparisons: [] };
+      }
+      return fallback(operation, payload);
+    });
+    const snapshot: ResearchSnapshot = {
+      ...baseSnapshot,
+      samples: baseSnapshot.samples.map(sample => sample.id === srcB.id
+        ? { ...sample, data: first.bindings[1].sample_document.data } : sample),
+    };
+    let view!: ReturnType<typeof mount>;
+    await act(async () => { view = mount({ api, snapshot }); });
+    const picker = screen.getByRole("combobox", { name: "Saved cell table" });
+    const pairingRegion = { name: "Paired replicate comparison" };
+    const pairing = () => within(screen.getByRole("region", pairingRegion));
+    const pairingButton = () => pairing().getByRole("button", { name: "Paired conditions" });
+    const reference = () => pairing().getByLabelText("Reference condition");
+    const comparison = () => pairing().getByLabelText("Comparison condition");
+    const pairSelect = () => pairing().getByLabelText("Pair R1");
+
+    const toggle = pairingButton();
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await act(async () => { fireEvent.click(toggle); });
+    expect(pairingButton()).toBe(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    fireEvent.change(reference(), { target: { value: "Control" } });
+    fireEvent.change(comparison(), { target: { value: "Treated" } });
+    fireEvent.change(pairSelect(), { target: { value: "R2" } });
+
+    const refresh = screen.getByRole("button", { name: "Refresh tables" });
+    await act(async () => { fireEvent.click(refresh); });
+    await act(async () => { fireEvent.change(picker, { target: { value: tableId } }); });
+    const pageSize = screen.getByRole("combobox", { name: "Cell table page size" });
+    await act(async () => { fireEvent.change(pageSize, { target: { value: "25" } }); });
+
+    // Live input drift hides the independent scatter card while keeping this saved report visible.
+    const driftedSnapshot = { ...snapshot, sources: [{ ...srcA, sha256: "f".repeat(64) }, ...snapshot.sources.slice(1)] };
+    view.rerender(<StudyCellsPanel {...view.props} snapshot={driftedSnapshot} />);
+    expect(pairingButton()).toBe(toggle);
+    view.rerender(<StudyCellsPanel {...view.props} snapshot={snapshot} />);
+    expect(pairingButton()).toBe(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(reference()).toHaveValue("Control");
+    expect(pairSelect()).toHaveValue("R2");
+    expect(execute.mock.calls.filter(([op]) => op === "experiment_observations_plot")).toEqual([
+      ["experiment_observations_plot", { table_id: tableId }],
+    ]);
+    expect(execute.mock.calls.filter(([op, args]) => op === "experiment_observations_get" && args.limit === 50)).toHaveLength(1);
+
+    await act(async () => { fireEvent.change(picker, { target: { value: secondId } }); });
+    expect(screen.getByRole("region", { name: "Saved cell table" })).toHaveAttribute("data-cells-table-id", secondId);
+    expect(screen.queryByRole("region", pairingRegion)).toBeNull();
+    await act(async () => { completeSecondPlot(second); });
+    expect(pairingButton()).toHaveAttribute("aria-expanded", "false");
+    await act(async () => { fireEvent.click(pairingButton()); });
+    expect(reference()).toHaveValue("");
+    expect(comparison()).toHaveValue("");
+    fireEvent.change(reference(), { target: { value: "Control" } });
+    fireEvent.change(comparison(), { target: { value: "Treated" } });
+    expect(within(pairSelect()).queryByRole("option", { name: "R2" })).toBeNull();
+    expect(within(pairSelect()).getByRole("option", { name: "R3" })).toBeInTheDocument();
+    expect(execute).toHaveBeenCalledWith("experiment_observations_contrast_list", {
+      table_id: secondId, report_hash: second.report_hash,
+    });
   });
 
   it("previews, saves, reopens and locates an off-page member across repeated labels", async () => {
