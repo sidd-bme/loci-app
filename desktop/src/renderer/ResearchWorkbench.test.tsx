@@ -3980,32 +3980,35 @@ describe("ResearchWorkbench", () => {
       return original(operation, request, options);
     });
     render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />);
-    await openTool("Analyze", "Analyze");
-    const segmentation = await screen.findByRole("combobox", { name: "Segmentation input" });
+    const navigation = await screen.findByLabelText("Task groups", { selector: "nav" });
+    chooseTool(navigation, "Analyze", "Analyze");
+    const segmentation = await screen.findByLabelText("Segmentation input", { selector: "select" });
+    const analysis = within(segmentation.closest<HTMLElement>(".research-panel")!);
     await waitFor(() => expect(segmentation).toBeEnabled());
     expect(within(segmentation).getAllByRole("option").map((option) => ({ text: option.textContent?.trim(), value: (option as HTMLOptionElement).value })))
       .toEqual([{ text: "1: Recorded structural", value: "0" }, { text: "2: Recorded signal", value: "1" }, { text: "3: Channel 3", value: "2" }]);
     const scopeDescription = range ? "Raw source channel · T 2 · Z 3–5" : "Raw source channel · T 2 · Z 3";
-    expect(screen.getByText(scopeDescription)).toBeVisible();
+    expect(analysis.getByText(scopeDescription)).toBeVisible();
     expect(segmentation).toHaveAccessibleDescription(scopeDescription);
     fireEvent.change(segmentation, { target: { value: "1" } });
-    fireEvent.click(screen.getByRole("button", { name: "Adjust Recorded structural display" }));
-    const display = within(screen.getByRole("group", { name: "Recorded structural display settings" }));
+    fireEvent.click(screen.getByLabelText("Adjust Recorded structural display", { selector: "button" }));
+    const display = within(screen.getByLabelText("Recorded structural display settings", { selector: '[role="group"]' }));
     fireEvent.click(display.getByRole("button", { name: "Solo" }));
     expect(segmentation).toHaveValue("1");
-    fireEvent.change(screen.getByRole("combobox", { name: "Measurement channel" }), { target: { value: "2" } });
+    fireEvent.change(analysis.getByLabelText("Measurement channel", { selector: "select" }), { target: { value: "2" } });
     expect(segmentation).toHaveValue("1");
     expect(display.getByRole("button", { name: "Restore" })).toHaveAttribute("aria-pressed", "true");
-    await openTool("Results", "Study");
-    fireEvent.click(screen.getByRole("tab", { name: "Batch" }));
-    fireEvent.click(screen.getByRole("button", { name: "Save validated recipe" }));
+    await openTool("Results", "Study", "batch", navigation.parentElement!);
+    const batch = within(screen.getByLabelText("Study workspace"));
+    fireEvent.click(batch.getByText("Save validated recipe", { selector: "button" }));
     await waitFor(() => expect(bridge.execute).toHaveBeenCalledWith("recipe", expect.objectContaining({
       source_id: active.sources[0].id, data: expect.objectContaining({ selection: { ...selection, c: 1 },
         recipe: expect.objectContaining({ measurement_channels: [2] }) }),
     })));
-    await openTool("Analyze", "Analyze");
-    expect(screen.getByRole("combobox", { name: "Segmentation input" })).toHaveValue("1");
-    fireEvent.click(screen.getByRole("button", { name: "Run recipe" }));
+    chooseTool(navigation, "Analyze", "Analyze");
+    const restoredInput = screen.getByLabelText("Segmentation input", { selector: "select" });
+    expect(restoredInput).toHaveValue("1");
+    fireEvent.click(within(restoredInput.closest<HTMLElement>(".research-panel")!).getByText("Run recipe", { selector: "button" }));
     await waitFor(() => expect(bridge.execute).toHaveBeenCalledWith("run_recipe", expect.objectContaining({
       source_id: active.sources[0].id, selection: { ...selection, c: 1 }, recipe: expect.objectContaining({ measurement_channels: [2] }),
     })));
@@ -4027,25 +4030,29 @@ describe("ResearchWorkbench", () => {
       return original(operation, request, options);
     });
     render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />);
-    await openTool("Analyze", "Analyze");
-    await waitFor(() => expect(screen.getByRole("combobox", { name: "Segmentation input" })).toBeEnabled());
-    fireEvent.change(screen.getByRole("combobox", { name: "Segmentation input" }), { target: { value: "1" } });
-    fireEvent.click(screen.getByRole("button", { name: "Run recipe" }));
-    expect(screen.getByRole("combobox", { name: "Segmentation input" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Running…" })).toBeDisabled();
+    const navigation = await screen.findByLabelText("Task groups", { selector: "nav" });
+    chooseTool(navigation, "Analyze", "Analyze");
+    const inspector = within(navigation.closest<HTMLElement>(".research-inspector")!);
+    const input = () => inspector.getByLabelText("Segmentation input", { selector: "select" });
+    const runButton = (name = "Run recipe") => within(input().closest<HTMLElement>(".research-panel")!).getByText(name, { selector: "button" });
+    await waitFor(() => expect(input()).toBeEnabled());
+    fireEvent.change(input(), { target: { value: "1" } });
+    fireEvent.click(runButton());
+    expect(input()).toBeDisabled();
+    expect(runButton("Running…")).toBeDisabled();
     await act(async () => releaseRun());
-    await waitFor(() => expect(screen.getByRole("button", { name: "Run recipe" })).toBeEnabled());
+    await waitFor(() => expect(runButton()).toBeEnabled());
     fireEvent.click(document.querySelector<HTMLButtonElement>(`button[data-source-id="${second.id}"]`)!);
     await waitFor(() => expect(releaseDefaults).toBeDefined());
-    expect(screen.getByRole("combobox", { name: "Segmentation input" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Run recipe" })).toBeDisabled();
-    fireEvent.change(screen.getByRole("combobox", { name: "Segmentation input" }), { target: { value: "1" } });
-    fireEvent.click(screen.getByRole("button", { name: "Run recipe" }));
+    expect(input()).toBeDisabled();
+    expect(runButton()).toBeDisabled();
+    fireEvent.change(input(), { target: { value: "1" } });
+    fireEvent.click(runButton());
     expect(vi.mocked(bridge.execute).mock.calls.filter(([operation]) => operation === "run_recipe")).toHaveLength(1);
     await act(async () => releaseDefaults());
-    await waitFor(() => expect(screen.getByRole("combobox", { name: "Segmentation input" })).toBeEnabled());
-    expect(screen.getByRole("combobox", { name: "Segmentation input" })).toHaveValue("0");
-    fireEvent.click(screen.getByRole("button", { name: "Run recipe" }));
+    await waitFor(() => expect(input()).toBeEnabled());
+    expect(input()).toHaveValue("0");
+    fireEvent.click(runButton());
     await waitFor(() => expect(bridge.execute).toHaveBeenCalledWith("run_recipe", expect.objectContaining({
       source_id: second.id, selection: expect.objectContaining({ c: 0, z: 1, t: 0 }),
       recipe: expect.objectContaining({ measurement_channels: [0] }),
