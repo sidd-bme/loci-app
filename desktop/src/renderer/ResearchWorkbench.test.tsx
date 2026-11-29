@@ -4097,6 +4097,13 @@ describe("ResearchWorkbench", () => {
             : Promise.resolve({}),
       ),
     });
+    const original = bridge.execute;
+    let releaseDefaults!: () => void;
+    const defaults = new Promise<void>((resolve) => { releaseDefaults = resolve; });
+    bridge.execute = vi.fn(async (operation, request, options) => {
+      if (operation === "viewer_defaults") await defaults;
+      return original(operation, request, options);
+    });
     render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />);
     await openTool("Analyze", "Analyze");
     fireEvent.change(screen.getByLabelText("Segmentation model"), { target: { value: "stain" } });
@@ -4119,22 +4126,26 @@ describe("ResearchWorkbench", () => {
     fireEvent.change(screen.getByLabelText("Stain minimum object size"), {
       target: { value: "4" },
     });
-    fireEvent.click(screen.getByText("Preview declared stain"));
-    await waitFor(() =>
-      expect(bridge.execute).toHaveBeenCalledWith(
-        "histology_preview",
-        expect.objectContaining({
-          basis: "H-DAB",
-          component: 1,
-          steps: [],
-          segmentation: expect.objectContaining({
-            method: "components",
-            threshold: 0.27,
-            min_size: 4,
-          }),
-          gates: [],
+    const preview = screen.getByText("Preview declared stain", { selector: "button" });
+    expect(preview).toBeDisabled();
+    fireEvent.click(preview);
+    expect(bridge.execute).not.toHaveBeenCalledWith("histology_preview", expect.anything());
+    await act(async () => { releaseDefaults(); });
+    expect(preview).toBeEnabled();
+    await act(async () => { fireEvent.click(preview); });
+    expect(bridge.execute).toHaveBeenCalledWith(
+      "histology_preview",
+      expect.objectContaining({
+        basis: "H-DAB",
+        component: 1,
+        steps: [],
+        segmentation: expect.objectContaining({
+          method: "components",
+          threshold: 0.27,
+          min_size: 4,
         }),
-      ),
+        gates: [],
+      }),
     );
     expect(bridge.execute).not.toHaveBeenCalledWith(
       "histology_run",
