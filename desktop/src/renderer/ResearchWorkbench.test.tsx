@@ -3975,8 +3975,11 @@ describe("ResearchWorkbench", () => {
     const channel = screen.getByRole("combobox", { name: "Measurement channel" });
     expect(within(channel).getAllByRole("option").map((option) => ({ text: option.textContent?.trim(), value: (option as HTMLOptionElement).value })))
       .toEqual(labels.map((text, index) => ({ text, value: String(index) })));
+    const run = within(channel.closest<HTMLElement>(".research-panel")!).getByRole("button", { name: "Run recipe" });
+    await waitFor(() => expect(run).toBeEnabled(), { container: run });
     fireEvent.change(channel, { target: { value: "1" } });
-    fireEvent.click(screen.getByRole("button", { name: "Run recipe" }));
+    expect(channel).toHaveValue("1");
+    fireEvent.click(run);
     await waitFor(() => expect(bridge.execute).toHaveBeenCalledWith("run_recipe", expect.objectContaining({
       source_id: active.sources[0].id, recipe: expect.objectContaining({ measurement_channels: [1] }),
     })));
