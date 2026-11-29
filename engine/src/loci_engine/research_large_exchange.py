@@ -73,9 +73,8 @@ def _require_exact(value: Any, keys: set[str], name: str) -> dict[str, Any]:
     return value
 
 
-def _validate_producer_records(receipt: dict[str, Any], result: dict[str, Any]) -> None:
+def validate_producer(source: dict[str, Any], result: dict[str, Any]) -> None:
     """Require the exported records to describe one supported CPU computation."""
-    source = receipt["source"]
     prov = result["provenance"]
     source_keys = {
         "id",
@@ -268,6 +267,10 @@ def _validate_producer_records(receipt: dict[str, Any], result: dict[str, Any]) 
         raise ValueError("Remote measurement channel does not match selected C index")
     if prov["measurement_basis"] != "raw-selected-channel-values-on-result-grid":
         raise ValueError("Unsupported measurement basis")
+
+
+def _validate_producer_records(receipt: dict[str, Any], result: dict[str, Any]) -> None:
+    validate_producer(receipt["source"], result)
     review = receipt["review"]
     validate_review(review, result_id=result["id"], revision_hash=result["revision_hash"])
     if (

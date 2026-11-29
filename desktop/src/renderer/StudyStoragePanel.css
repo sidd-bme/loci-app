@@ -1,0 +1,58 @@
+.study-storage-panel {
+  display: grid;
+  gap: 8px;
+  padding: 16px;
+}
+
+.study-storage-panel h2,
+.study-storage-panel h3,
+.study-storage-panel p,
+.study-storage-totals,
+.study-storage-totals dd {
+  margin: 0;
+}
+
+.study-storage-panel h3 {
+  margin-top: 8px;
+}
+
+.study-storage-panel p,
+.study-storage-panel small {
+  color: var(--ink-secondary);
+}
+
+.study-storage-header,
+.study-storage-totals > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.study-storage-header {
+  flex-wrap: wrap;
+}
+
+.study-storage-totals > div {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.study-storage-totals dt {
+  overflow-wrap: anywhere;
+}
+
+.study-storage-totals small,
+.study-storage-totals dt > span {
+  display: block;
+}
+
+.study-storage-total {
+  font-weight: 600;
+}
+
+.study-storage-totals dd,
+.study-storage-bytes {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}

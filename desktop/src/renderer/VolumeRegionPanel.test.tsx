@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { VolumeRegionPanel } from "./VolumeRegionPanel";
-import { boxSection, type RegionBox } from "./volume-region";
+import { boxSection, sphereSection, type RegionSphere, type RegionBox } from "./volume-region";
 import { indexToWorld, mprPlanes, planeGrid } from "./mpr-reslice";
 import { labelGeometry, type VolumeLabelPayload } from "./volume-label-display";
 
@@ -59,4 +59,48 @@ it("reopens a named box, locates its extent and clears old membership when edite
   expect(execute).toHaveBeenLastCalledWith("volume_region_save", { source_id: payload.source_id,
     source_sha256: payload.source_sha256, ...payload.result, t: 1, expected_revision: 1,
     box: {...box, name: "Narrow", start_xyz: [8, 3, 5]} });
+});
+
+it("uses physical section radii on rotated orthogonal panes and clips to the retained extent", () => {
+  const geometry = labelGeometry(payload);
+  const sphere: RegionSphere = {name:"Surface", rule:"any", center_source_xyz:[6, 2, 4], unit:"um", radius:3};
+  for (const plane of mprPlanes(geometry)) {
+    const grid = planeGrid(geometry, plane, payload.origin_xyz);
+    const section = sphereSection(sphere, payload, plane, grid)!;
+    expect(section.rx * (grid.uMax-grid.uMin)).toBeCloseTo(3, 12);
+    expect(section.ry * (grid.vMax-grid.vMin)).toBeCloseTo(3, 12);
+    expect(section.extent.length).toBe(4);
+  }
+  const axial = mprPlanes(geometry)[0], grid = planeGrid(geometry, axial, payload.origin_xyz);
+  const off = sphereSection(sphere, payload, axial, {...grid, normalPosition:grid.normalPosition + 1.8})!;
+  expect(off.rx * (grid.uMax-grid.uMin)).toBeCloseTo(2.4, 12);
+  expect(sphereSection(sphere, payload, axial, {...grid, normalPosition:grid.normalPosition + 3})!.rx).toBe(0);
+  expect(sphereSection(sphere, payload, axial, {...grid, normalPosition:grid.normalPosition + 3.01})).toBeNull();
+});
+it("loads a saved physical sphere, locates its source anchor and saves its radius in the same unit", async () => {
+  const sphere: RegionSphere = {name:"Near edge", rule:"any", center_source_xyz:[7, 3, 5], unit:"um", radius:2.1};
+  const execute = vi.fn(async (operation:string) => {
+    const spherical = operation.startsWith("volume_sphere");
+    return {binding: {schema: spherical ? "loci.physical-spheres/v1" : "loci.source-grid-boxes/v1", ...payload.result,
+      source_id:payload.source_id, source_sha256:payload.source_sha256, selection:{x:6,y:2,z:4,t:1},
+      dimensions_xyz:payload.dimensions_xyz, geometry:{unit:"um",frame:"image",affine:payload.affine_4x4}},
+      revision:spherical ? 1 : 0, ...(spherical ? {spheres:[sphere]} : {boxes:[]}),
+      rows:operation.endsWith("_list") ? null : [{label:42,inside:1,total:2,included:true}]};
+  });
+  const onLocate = vi.fn();
+  render(<VolumeRegionPanel payload={payload} execute={execute} onBox={vi.fn()} onLocate={onLocate}/>);
+  fireEvent.click(screen.getByRole("button",{name:"3D region"}));
+  await waitFor(() => expect((screen.getByLabelText("Region shape") as HTMLSelectElement).disabled).toBe(false));
+  fireEvent.change(screen.getByLabelText("Region shape"),{target:{value:"sphere"}});
+  await screen.findByText("Near edge");
+  fireEvent.change(screen.getByLabelText("Saved sphere"),{target:{value:"Near edge"}});
+  fireEvent.click(await screen.findByText("Show sphere centre in four panes"));
+  expect(onLocate).toHaveBeenCalledWith(sphere);
+  fireEvent.change(screen.getByLabelText("Sphere radius"),{target:{value:"2.8"}});
+  fireEvent.change(screen.getByLabelText("Sphere name"),{target:{value:"Expanded"}});
+  fireEvent.click(screen.getByText("Save named sphere"));
+  await screen.findByRole("table",{name:"Sphere membership"});
+  expect(execute).toHaveBeenLastCalledWith("volume_sphere_save", expect.objectContaining({
+    expected_revision:1,sphere:{...sphere,radius:2.8,name:"Expanded"}
+  }));
 });

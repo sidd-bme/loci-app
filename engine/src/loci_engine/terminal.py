@@ -408,6 +408,43 @@ def render(
     def section(title: str, headers: Sequence[str], rows: Sequence[Sequence[Any]]) -> None:
         sections.extend([title, table(headers, rows, width), ""])
 
+    if command == "storage":
+        section(
+            "Study folder · logical file bytes",
+            ["Category", "Bytes"],
+            [*output["categories"].items(), ("Total observed", output["study_bytes"])],
+        )
+        linked = output["linked_inputs"]
+        sections.extend(_lines(
+            f"External inputs: {linked['known_bytes']} registered bytes across "
+            f"{linked['registrations']} registrations. Unknown sizes: {linked['unknown_sizes']}.",
+            width,
+        ))
+        sections.extend(_lines(
+            f"Job records in the database: {output['job_records']}. "
+            "Shared app models are outside this inventory.",
+            width,
+        ))
+        if output["scan_incomplete"] or output["metadata_incomplete"]:
+            sections.append("Partial inventory. Refresh to check for changes.")
+        if linked["largest"]:
+            section("Largest external inputs", ["Input", "ID", "Bytes"], [
+                [item["label"] + (f" ({item['role']})" if item["role"] else ""),
+                 item["id"], item["bytes"]] for item in linked["largest"]
+            ])
+        if output["largest_managed_originals"]:
+            section("Largest managed originals", ["Section and role", "Section ID", "Bytes"], [
+                [item["sections"][0]["label"] + f" ({item['sections'][0]['role']})",
+                 item["sections"][0]["id"], item["bytes"]]
+                for item in output["largest_managed_originals"]
+            ])
+        if output["largest_results"]:
+            section("Largest saved result references", ["Image", "Result ID", "Declared bytes"], [
+                [item["source_label"], item["id"], item["bytes"]]
+                for item in output["largest_results"]
+            ])
+        return "\n".join(sections).rstrip() + "\n"
+
     if "project" in output and isinstance(output["project"], dict):
         project = output["project"]
         sections.extend(_lines("Study: " + safe_text(project.get("title", "Untitled")), width))

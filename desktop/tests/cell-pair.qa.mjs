@@ -28,7 +28,7 @@ const childEnv = { ...env };
 delete childEnv.PYTHONPATH;
 delete childEnv.ELECTRON_RUN_AS_NODE;
 await exec(env.LOCI_QA_PYTHON, [path.join(root, "scripts/qa/cell_pair_oracle.py"), env.LOCI_QA_BBBC034_FIELDS,
-  fixture, "--cli", path.join(contents, "Resources/bin/loci")], { env: childEnv, timeout: 300000 });
+  fixture, "--cli", path.join(contents, "Resources/bin/loci"), ...(process.argv.includes("--polygon") ? ["--polygon"] : [])], { env: childEnv, timeout: 300000 });
 const oracle = JSON.parse(await fs.readFile(path.join(fixture, "oracle.json"), "utf8"));
 const { _electron } = createRequire(import.meta.url)("playwright");
 const app = await _electron.launch({ executablePath: path.join(contents, "MacOS/Loci"),
@@ -81,6 +81,37 @@ try {
     assert.equal(trace.locatedPointIndex, row.point_index.join(","));
     assert.equal(trace.locatedChannel, "0");
     traces.push(trace);
+  }
+  if (oracle.polygon) {
+    const gate = section.getByRole("region", {name:"Polygon gate"});
+    await gate.getByLabel("Raw X, Y vertices").fill(oracle.polygon.vertices.map(v => v.join(", ")).join("\n"));
+    await gate.getByRole("button",{name:"Preview polygon"}).click();
+    await gate.getByText(/50 members of 54 finite pairs/).waitFor();
+    await gate.getByLabel("Polygon name").fill("Sidecar triangle");
+    await gate.getByRole("button",{name:"Save polygon"}).click();
+    await gate.getByRole("button",{name:"Export polygon members"}).waitFor();
+    await gate.getByLabel("Saved polygon").selectOption(oracle.polygon.population_id);
+    // A saved page is identified by its exact digest; waiting for it also prevents
+    // reading stale rows while the second local worker query is pending.
+    const members = gate.getByRole("table",{name:"Polygon members"});
+    await members.and(page.locator(`[data-population-id="${oracle.polygon.population_id}"]`)).waitFor();
+    const ids = [];
+    for (let offset=0; offset<50; offset+=25) {
+      if (offset) await gate.getByRole("button",{name:"Next members"}).click();
+      const rows = members.and(page.locator(`[data-offset="${offset}"]`)).locator("tbody tr");
+      await rows.first().waitFor();
+      for (const r of await rows.all()) ids.push([await r.getAttribute("data-source-id"),Number(await r.getAttribute("data-label"))]);
+    }
+    const expected = oracle.fields.flatMap(f => oracle.polygon.members_by_field[f.sample].map(label => [f.source_id,label]));
+    assert.deepEqual(ids.toSorted(),expected.toSorted());
+    const row = members.locator("tbody tr").last();
+    const field = oracle.fields.find(f => f.source_id === ids.at(-1)[0]);
+    const label = ids.at(-1)[1];
+    await row.getByRole("button").click();
+    const mark = page.locator(`[data-located-source-id="${field.source_id}"][data-located-result-id="${field.result_id}"][data-located-revision-hash="${field.revision_hash}"][data-located-label="${label}"]`);
+    await mark.waitFor({state:"visible"});
+    assert.equal(await mark.getAttribute("data-located-point-index"),field.rows.find(r => r.label===label).point_index.join(","));
+    traces.push(await mark.evaluate(el => ({...el.dataset})));
   }
   await fs.writeFile(path.join(output, "selection.json"), JSON.stringify({ identity, paired: oracle.paired_objects, traces }, null, 2));
   console.log(output);

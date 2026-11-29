@@ -110,3 +110,88 @@ def test_label_cardinality_bound():
     labels = np.arange(4098, dtype=np.uint32).reshape(2, 3, 683)
     with pytest.raises(ValueError, match="4096"):
         measure(labels, {"start_xyz": [0, 0, 0], "stop_xyz": [1, 1, 1], "rule": "any"}, [0, 0, 0])
+
+
+def test_physical_sphere_roundtrip(scene, tmp_path):  # noqa: F811
+    wb, source, _, _, labels, query, affine = scene
+    payload = wb.execute("volume_labels", query)
+    request = {
+        **query,
+        "source_sha256": source["sha256"],
+        "label_sha256": payload["result"]["label_sha256"],
+    }
+    offset = np.array(payload["source_offset_xyz"])
+    local = np.array([1, 2, 0])
+    # Boundary distance exactly one native Z step. Rotated patient image,
+    # translated NGFF and nonzero cropped T all use the same world-space oracle.
+    radius = float(np.linalg.norm(affine[:3, 2]))
+    xyz = np.indices(labels.shape).reshape(3, -1)[::-1].T
+    world = xyz @ affine[:3, :3].T + affine[:3, 3]
+    mask = (np.linalg.norm(world - (affine @ [*local, 1])[:3], axis=1) <= radius).reshape(
+        labels.shape
+    )
+    sphere = {
+        "name": "Surface",
+        "center_source_xyz": (offset + local).tolist(),
+        "unit": payload["unit"],
+        "radius": radius,
+        "rule": "any",
+    }
+    for rev, rule in enumerate(("any", "full")):
+        item = {**sphere, "name": rule, "rule": rule}
+        saved = wb.execute(
+            "volume_sphere_save", {**request, "sphere": item, "expected_revision": rev}
+        )
+        with reopened_study(wb.project.root) as reopened:
+            assert reopened.execute("volume_sphere_list", request)["spheres"][-1] == item
+            rows = reopened.execute("volume_sphere_inspect", {**request, "sphere": item})["rows"]
+        assert rows == saved["rows"]
+        for row in rows:
+            obj = labels == row["label"]
+            inside, total = int((obj & mask).sum()), int(obj.sum())
+            assert row == {
+                "label": row["label"],
+                "inside": inside,
+                "total": total,
+                "included": inside == total if rule == "full" else inside > 0,
+            }
+    assert wb.execute("volume_region_list", request)["boxes"] == []
+    for key, invalid in (
+        ("unit", "pixel"),
+        ("radius", True),
+        ("radius", float("nan")),
+        ("radius", float("inf")),
+        ("radius", 0),
+        ("center_source_xyz", [0, 0, 0]),
+        ("center_source_xyz", [2, 1, 1.5]),
+    ):
+        with pytest.raises(ValueError):
+            wb.execute(
+                "volume_sphere_save",
+                {**request, "expected_revision": 2, "sphere": {**sphere, key: invalid}},
+            )
+    archive = tmp_path / "spheres.zip"
+    receipt = export_project(wb.project, archive)
+    imported = import_project(
+        archive, tmp_path / "roundtrip", expected_archive_sha256=receipt["archive_sha256"]
+    )
+    assert imported.documents("volume_spheres") == wb.project.documents("volume_spheres")
+
+
+def test_sphere_refuses_uncalibrated_and_sheared_grids():
+    from loci_engine.volume_regions import validate_sphere
+
+    grid = {"axes": "ZYX", "unit": "pixel", "frame": "image", "affine": np.eye(4).tolist()}
+    sphere = {
+        "name": "No calibration",
+        "center_source_xyz": [0, 0, 0],
+        "radius": 2,
+        "unit": "pixel",
+        "rule": "full",
+    }
+    with pytest.raises(ValueError, match="calibrated"):
+        validate_sphere(sphere, [0] * 3, [4] * 3, grid)
+    grid["unit"] = sphere["unit"] = "mm"
+    grid["affine"][0][1] = 0.3
+    with pytest.raises(ValueError, match="sheared"):
+        validate_sphere(sphere, [0] * 3, [4] * 3, grid)

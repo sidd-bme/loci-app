@@ -226,6 +226,27 @@ print(json.dumps({'raw_exact':True,'corrected_labels_exact':True,'shape':[256,25
   await fileMenuAction(page, "Save as study…");
   await until(() => page.locator(".session-save-state").textContent(), (text) => text === "Saved locally", "Save As completion");
   const beforeClose = await snapshot();
+  if (process.env.LOCI_QA_CHECK_STORAGE === "1") {
+    await selectWorkbenchTool(page, "Study", "Storage");
+    const storagePanel = page.getByRole("tabpanel", { name: "Storage", exact: true });
+    await storagePanel.getByRole("heading", { name: "Study folder", exact: true }).waitFor();
+    await storagePanel.getByText("Largest saved result references", { exact: true }).click();
+    await storagePanel.getByText(new RegExp(`Result ${corrected.id} ·`)).waitFor();
+    const storage = await page.evaluate(projectId => window.lociResearch.getStudyStorage(projectId),
+      beforeClose.project.project_id);
+    const arrays = await fs.readdir(path.join(saved, "artifacts"));
+    const sizes = await Promise.all(arrays.map(name => fs.stat(path.join(saved, "artifacts", name))));
+    assert.equal(storage.scan_incomplete, false);
+    assert.equal(storage.categories.arrays, sizes.reduce((sum, info) => sum + info.size, 0));
+    assert.equal(storage.linked_inputs.known_bytes, bytes.length);
+    assert.equal(storage.linked_inputs.registrations, 1);
+    assert.equal(storage.study_bytes, Object.values(storage.categories).reduce((sum, size) => sum + size, 0));
+    assert.ok(!JSON.stringify(storage).includes(output), "Storage response contains a machine path");
+    report.checks.study_storage = {
+      project_id: storage.project_id, arrays_bytes: storage.categories.arrays,
+      external_bytes: storage.linked_inputs.known_bytes,
+    };
+  }
   await page.locator(`button[data-result-id="${corrected.id}"]`).click();
   await page.locator(`button[data-result-id="${corrected.id}"][aria-pressed="true"]`).waitFor();
   await selectWorkbenchTool(page, "Info");

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ResearchDesktopApi, ResearchResult, ResearchSnapshot } from "../shared/research-contracts";
 import type { IntensityCatalog, IntensityDescriptor } from "../shared/intensity-contracts";
@@ -13,6 +13,7 @@ import {
   type ObservationRow,
   type ObservationTablePage,
 } from "../shared/observation-contracts";
+import { StudyPairedConditions } from "./StudyPairedConditions";
 import { StudyCellsPanel, type StudyCellsPanelProps } from "./StudyCellsPanel";
 
 afterEach(cleanup);
@@ -602,5 +603,74 @@ describe("StudyCellsPanel", () => {
     expect(view.execute).toHaveBeenCalledWith("experiment_observations_get", {
       table_id: tableId, find: { source_id: srcB.id, result_id: resB.id, revision_hash: resB.revision_hash, label: 1 },
     });
+  });
+});
+
+describe("paired conditions", () => {
+  it("requires an explicit mapping even for equal names, and binds late preview and reopened results to the draft", async () => {
+    const plot = buildMockPlot();
+    const rep = "R1";
+    plot.replicates.push({...plot.replicates[0], condition: "Treated", mean: 0});
+    plot.images[1] = {...plot.images[1], biological_replicate: rep, mean: 0};
+    plot.conditions[1].unassigned_image_count = 0;
+    const design = {name: "Pair", pairing_basis: "Declared in log", reference_condition: "Control",
+      comparison_condition: "Treated", pairs: [{reference_replicate: rep, comparison_replicate: rep}]};
+    const fields = plot.images.map(i => ({source_id: i.source_id, result_id: i.result_id, revision_hash: i.revision_hash,
+      field_mean: i.mean, finite_objects: i.valid_object_count, total_objects: i.object_count,
+      null_objects: i.null_object_count, missing_objects: i.missing_object_count, example_label: 2}));
+    const delta = -plot.images[0].mean!;
+    const response = {schema: "loci.paired-replicate-contrast/v1", table_id: plot.table_id, report_hash: plot.report_hash,
+      comparison_sha256: "a".repeat(64), unit: plot.endpoint.unit, design, pairs: [{...design.pairs[0],
+        reference_fields: [fields[0]], comparison_fields: [fields[1]], reference_mean: fields[0].field_mean,
+        comparison_mean: 0, difference: delta}], summary: {declared_pairs: 1, complete_pairs: 1, mean_difference: delta,
+        unpaired_reference: [], unpaired_comparison: [], unassigned_reference_fields: 0, unassigned_comparison_fields: 0}};
+    const prefix = "experiment_observations_contrast_";
+    let finish!: (raw: unknown) => void;
+    let finishSave!: (raw: unknown) => void;
+    const execute = vi.fn(async (op: string) => {
+      if (op === prefix + "list") return {...response, comparisons: []};
+      if (op === prefix + "preview") return new Promise(resolve => { finish = resolve; });
+      if (op === prefix + "save") return new Promise(resolve => { finishSave = resolve; });
+      return response;
+    });
+    const onLocate = vi.fn();
+    render(<StudyPairedConditions api={{execute} as unknown as ResearchDesktopApi} plot={plot}
+      disabled={false} drafts={new Map()} onLocate={onLocate}/>);
+    const change = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), {target: {value}});
+    const click = (name: string) => fireEvent.click(screen.getByRole("button", {name}));
+    click("Paired conditions");
+    change("Reference condition", "Control");
+    change("Comparison condition", "Treated");
+    expect(screen.getByLabelText("Pair R1")).toHaveValue("");
+    change("Comparison name", design.name);
+    change("Pairing rationale", design.pairing_basis);
+    expect(screen.getByText("Preview comparison")).toBeDisabled();
+    change("Pair R1", rep);
+    click("Preview comparison");
+    change("Comparison name", "Edited during read");
+    await act(async () => finish(response));
+    expect(screen.queryByRole("region", {name: "Comparison results"})).toBeNull();
+    expect(screen.getByLabelText("Comparison name")).toHaveValue("Edited during read");
+    change("Comparison name", design.name);
+    click("Preview comparison");
+    await act(async () => finish({...response, design: {...design, name: "Wrong comparison"}}));
+    expect(screen.getByRole("alert")).toHaveTextContent(/inconsistent/);
+    click("Preview comparison");
+    await act(async () => finish(response));
+    expect(screen.getByRole("region", {name: "Comparison results"})).toHaveTextContent("1 complete of 1 declared");
+    click("Save comparison");
+    change("Comparison name", "Next draft");
+    await act(async () => finishSave(response));
+    expect(screen.getByLabelText("Comparison name")).toHaveValue("Next draft");
+    expect(screen.getByLabelText("Saved comparisons")).toHaveValue("");
+    expect(screen.queryByRole("region", {name: "Comparison results"})).toBeNull();
+    expect(execute).toHaveBeenCalledWith(prefix + "save", {table_id: plot.table_id, report_hash: plot.report_hash,
+      design, comparison_sha256: response.comparison_sha256});
+    change("Saved comparisons", "");
+    change("Saved comparisons", response.comparison_sha256);
+    await screen.findByRole("region", {name: "Comparison results"});
+    fireEvent.click(screen.getByText("Fields (2)"));
+    fireEvent.click(screen.getAllByRole("button", {name: "Locate example #2"})[1]);
+    expect(onLocate).toHaveBeenCalledWith({source_id: srcB.id, result_id: resB.id, revision_hash: resB.revision_hash, label: 2});
   });
 });

@@ -33,7 +33,7 @@ import { HistogramPlot, type HistogramRecord } from "./DisplayHistogram";
 import { buildRawVolumeHistograms, type RawVolumeHistogramRecord } from "./raw-volume-histogram";
 import { ArrowLeftRight, Grid2X2, Maximize2, Minimize2, Box, RotateCcw, SlidersHorizontal } from "lucide-react";
 import { VolumeRegionPanel, type RegionExecute } from "./VolumeRegionPanel";
-import type { RegionBox } from "./volume-region";
+import type { VolumeRegion } from "./volume-region";
 import { MprSlicePane } from "./MprSlicePane";
 import { indexToWorld, mprPlanes, sourceGridPlanes, worldToIndex, type MprScalars, type Vec3 } from "./mpr-reslice";
 import { orientToSourcePlane, panVolumeCamera, wheelZoomFactor, zoomVolumeCamera } from "./volume-camera";
@@ -704,7 +704,7 @@ export function RawVolumeViewport({
   const settingsRef = useRef<HTMLDetailsElement>(null);
   const sceneRef = useRef<any>(null);
   const [checkedLabels, setVerifiedLabels] = useState<VerifiedVolumeLabels | null>(null);
-  const [region, setRegion] = useState<{ payload: VolumeLabelPayload; box: RegionBox } | null>(null);
+  const [region, setRegion] = useState<{ payload: VolumeLabelPayload; box: VolumeRegion } | null>(null);
   const [labelError, setLabelError] = useState<string | null>(null);
   const [meshError, setMeshError] = useState<string | null>(null);
   const regionKey = JSON.stringify(labelResult?.region);
@@ -2216,7 +2216,7 @@ export function RawVolumeViewport({
       {exportStatus ? <p className="raw-volume-export-status" role="status">{exportStatus}</p> : null}
       {regionExecute && regionPayload && <VolumeRegionPanel key={regionPayload.result.revision_hash} execute={regionExecute} payload={regionPayload}
         onLocate={box => {
-          setSourceCrosshair(box.start_xyz.map((n,i) => Math.floor((n + box.stop_xyz[i] - 1) / 2)) as Vec3);
+          setSourceCrosshair("center_source_xyz" in box ? box.center_source_xyz : box.start_xyz.map((n,i) => Math.floor((n + box.stop_xyz[i] - 1) / 2)) as Vec3);
           setLayout("four"); setExpandedPane(null);
         }}
         onBox={box => setRegion(box ? {payload: regionPayload, box} : null)} />}

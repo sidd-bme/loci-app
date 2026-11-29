@@ -30,6 +30,8 @@ import {
   type ObservationRow,
   type ObservationTablePage,
 } from "../shared/observation-contracts";
+import type { ContrastDesign } from "../shared/paired-replicate-contracts";
+import { StudyPairedConditions } from "./StudyPairedConditions";
 import { CellTableExport } from "./CellTableExport";
 import { ScientificNumber } from "./ScientificNumber";
 import { StudyCellsPlot } from "./StudyCellsPlot";
@@ -210,6 +212,7 @@ export function StudyCellsPanel({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
+  const pairedDrafts = useRef(new Map<string, ContrastDesign>());
   const mounted = useRef(true);
   const listGen = useRef(0);
   const pageGen = useRef(0);
@@ -1278,6 +1281,11 @@ export function StudyCellsPanel({
             onSelectPoint={(point) => void handleLocateTableObject(point)}
             onRetry={() => setPlotRefresh((count) => count + 1)}
           />
+
+          {active && activeTableId === page.table_id && plot?.table_id === page.table_id && (
+            <StudyPairedConditions key={plot.report_hash} drafts={pairedDrafts.current} api={api} plot={plot} disabled={locked}
+              onLocate={handleLocateTableObject} />
+          )}
 
           {plot?.table_id === page.table_id && (
             <StudyCellPopulations key={plot.report_hash} api={api} plot={plot} active={active} disabled={locked}

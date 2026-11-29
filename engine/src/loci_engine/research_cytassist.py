@@ -262,6 +262,7 @@ def import_section(project, req, *, check=lambda: None, reserved_original_bytes=
         db.execute("""CREATE TABLE IF NOT EXISTS cytassist_private
             (section TEXT PRIMARY KEY, paths TEXT NOT NULL)""")
         db.execute("INSERT INTO cytassist_private VALUES(?,?)", (sid, canonical_json(paths)))
+        record_input_sizes(db, sid, signatures)
         used = project.database.stat().st_size
         artifacts_size = sum(
             path.stat().st_size
@@ -341,6 +342,17 @@ def import_section(project, req, *, check=lambda: None, reserved_original_bytes=
         # The enclosing connection commits only after this cancellation point.
         check()
         return {"section": section}
+
+
+def record_input_sizes(db, sid, signatures):
+    """Retain encoded lengths privately without altering the spatial record identity."""
+    db.execute("""CREATE TABLE IF NOT EXISTS cytassist_input_sizes
+        (section TEXT PRIMARY KEY, sizes TEXT NOT NULL)""")
+    sizes = {role: signatures[role][2] for role in ROLE_LIMITS}
+    db.execute(
+        "INSERT OR REPLACE INTO cytassist_input_sizes VALUES(?,?)",
+        (sid, canonical_json(sizes)),
+    )
 
 
 def section_metadata(project, db, sid):

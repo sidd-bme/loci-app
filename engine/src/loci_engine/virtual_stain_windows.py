@@ -189,10 +189,14 @@ def _open(parent, name, access, share, disposition, kind, security=None):
         raise
     try:
         info = os.fstat(fd)
-        is_kind = stat.S_ISDIR if kind == _DIRECTORY else stat.S_ISREG
+        is_dir = stat.S_ISDIR(info.st_mode)
+        is_file = stat.S_ISREG(info.st_mode)
+        ordinary_kind = (is_dir and kind != _NON_DIRECTORY) or (
+            is_file and kind != _DIRECTORY
+        )
         if (
             info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT
-            or not is_kind(info.st_mode)
+            or not ordinary_kind
             or not info.st_ino
         ):
             raise ValueError("Virtual stain requires ordinary local files and directories")

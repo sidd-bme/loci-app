@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from . import cytassist_portability as cyt_port
+from . import indexed_portability as indexed
 from .export import _fsync_directory, _rename_noreplace
 from .research_project import (
     ARRAY_NAME_PATTERN,
@@ -56,6 +57,7 @@ RECIPE_SCHEMA = "loci.recipe-interchange/v1"
 PROJECT_SCHEMA = "loci.study-interchange/v1"
 REVIEW_PROJECT_SCHEMA = "loci.study-interchange/v2"
 MAX_ARCHIVE_MEMBERS = 4096
+MAX_INDEXED_METADATA_BYTES = 32 << 20
 MAX_ARCHIVE_BYTES = 32 * 1024**3
 _RECORD_KINDS = frozenset(
     {
@@ -82,6 +84,9 @@ _RECORD_KINDS = frozenset(
         "observation_table",
         "observation_population",
         "volume_regions",
+        "volume_spheres",
+        "observation_contrast",
+        "observation_polygon",
         "spatial_density_report",
         "wound_closure_report",
         "controlled_method",
@@ -93,6 +98,7 @@ _MEMBER_PATTERN = re.compile(
     r"^(?:sources|results|jobs|reviews|review-history)/[a-f0-9]{32}\.json$"
     r"|^documents/[a-z][a-z0-9_-]{0,31}/[a-f0-9]{32}\.json$"
     r"|^cytassist-originals/[a-f0-9]{64}\.(?:png|csv|json|h5)$"
+    r"|^indexes/[a-f0-9]{64}\.jsonl$"
     r"|^artifacts/[a-f0-9]{64}\.npy$"
 )
 
@@ -624,6 +630,14 @@ def _archive_records(project: ResearchProject, snapshot: dict[str, Any]) -> dict
 
                 report = validate_document(report, envelope["id"], envelope["revision"])
             references(project, report)
+        if envelope["kind"] == "observation_contrast":
+            from .observation_contrast import validate_portable_references
+
+            validate_portable_references(envelope, snapshot["documents"])
+        if envelope["kind"] == "observation_polygon":
+            from .observation_polygon import validate_portable_references
+
+            validate_portable_references(envelope, snapshot["documents"])
         if envelope["kind"] == "observation_population":
             from .observation_populations import validate_portable_references
 
@@ -646,7 +660,7 @@ def _archive_records(project: ResearchProject, snapshot: dict[str, Any]) -> dict
                 snapshot["documents"],
                 snapshot["jobs"],
             )
-        if envelope["kind"] == "volume_regions":
+        if envelope["kind"] in {"volume_regions", "volume_spheres"}:
             from .volume_regions import validate_portable
 
             validate_portable(
@@ -689,7 +703,11 @@ def _archive_records(project: ResearchProject, snapshot: dict[str, Any]) -> dict
 
 
 def export_project(
-    project: ResearchProject, destination: str | Path, *, include_cytassist: bool = False
+    project: ResearchProject,
+    destination: str | Path,
+    *,
+    include_cytassist: bool = False,
+    include_indexed: bool = False,
 ) -> dict[str, Any]:
     """Publish a deterministic, path-redacted study archive at an absent path."""
 
@@ -711,15 +729,20 @@ def export_project(
     originals = cyt_port.originals(project, snapshot["documents"]) if include_cytassist else {}
     if include_cytassist and not originals:
         raise ValueError("This study has no registered CytAssist sections")
+    if type(include_indexed) is not bool:
+        raise ValueError("Indexed crop inclusion must be explicitly selected")
+    tables = indexed.indexes(snapshot["results"], project.meta["disk_budget_bytes"])
+    if tables and not include_indexed:
+        raise ValueError(
+            "Select Include indexed result crops to export the raw crops, labels and measurements"
+        )
     for source in snapshot["sources"]:
         if source.get("locator_state") != "relink-required":
             project.source(source["id"], verify=True)
-    if any(result.get("schema") == "loci.research-result/v2" for result in snapshot["results"]):
-        raise ValueError(
-            "Large results use Save study as and reviewed result export; "
-            "portable study ZIP interchange is not yet supported"
-        )
+    parents = {r["id"]: r for r in snapshot["results"]}
     records = _archive_records(project, snapshot)
+    if tables and sum(map(len, records.values())) > MAX_INDEXED_METADATA_BYTES:
+        raise ValueError("Indexed study metadata exceeds the portable budget")
     artifacts: dict[str, Path] = {}
     perinuclear_parents = {}
     for result in snapshot["results"]:
@@ -760,12 +783,17 @@ def export_project(
                 {name: project.load_array(item) for name, item in result["arrays"].items()},
                 parent=perinuclear_parents[result["id"]],
             )
-        for descriptor in result.get("arrays", {}).values():
-            project.load_array(descriptor)
+        if result["schema"] == indexed.RESULT:
+            indexed.validate_payload(project, result, project.source(result["source_id"]), parents)
+            descriptors = indexed.descriptors(result)
+        else:
+            descriptors = result["arrays"].values()
+        for descriptor in descriptors:
+            project.verify_array(descriptor)
             artifacts[descriptor["sha256"]] = project.arrays / (descriptor["sha256"] + ".npy")
     for review in snapshot["reviews"]:
         project.review_state(review["result_id"])
-    if len(records) + len(artifacts) + len(originals) + 1 > MAX_ARCHIVE_MEMBERS:
+    if len(records) + len(artifacts) + len(originals) + len(tables) + 1 > MAX_ARCHIVE_MEMBERS:
         raise ValueError("Study interchange exceeds its member-count bound")
     total = sum(len(value) for value in records.values()) + sum(
         path.stat().st_size for path in artifacts.values()
@@ -803,12 +831,23 @@ def export_project(
                 "media_type": cyt_port.MEDIA,
             }
         )
+    for table in tables.values():
+        member = indexed.write_rows(project, table)
+        total += member["size_bytes"]
+        if total > min(MAX_ARCHIVE_BYTES, project.meta["disk_budget_bytes"]):
+            raise ValueError("Indexed archive exceeds the study budget")
+        members.append(member)
     members.sort(key=lambda item: item["path"])
     schema = REVIEW_PROJECT_SCHEMA if snapshot["review_histories"] else PROJECT_SCHEMA
+    if originals:
+        schema = cyt_port.SCHEMA
+    if tables:
+        schema = indexed.SCHEMA
     manifest = {
-        "schema": cyt_port.SCHEMA if originals else schema,
+        "schema": schema,
         "project": snapshot["project"],
         "members": members,
+        **({"indexed_result_crops_included": True} if tables else {}),
         "raw_sources_included": bool(originals),
         "source_locators_included": False,
         "managed_model_packages_included": False,
@@ -828,6 +867,10 @@ def export_project(
                 name = member["path"]
                 if name in records:
                     archive.writestr(_zip_info(name), records[name])
+                elif name.startswith("indexes/"):
+                    with archive.open(_zip_info(name), "w") as output:
+                        if indexed.write_rows(project, tables[Path(name).stem], output) != member:
+                            raise ValueError("Object index changed during export")
                 elif name in originals:
                     with archive.open(_zip_info(name), "w") as output:
                         cyt_port.archive_original(*originals[name], member, output)
@@ -841,8 +884,24 @@ def export_project(
                         ) as output,
                         source_path.open("rb") as source,
                     ):
-                        shutil.copyfileobj(source, output, 1024 * 1024)
+                        cyt_port.stream_checked(
+                            source, output, member["size_bytes"], member["sha256"]
+                        )
             archive.writestr(_zip_info("manifest.json"), manifest_bytes)
+        if tables:
+            # Verify that the streamed rows reproduce even the physical index identity
+            # before publishing the ZIP. Keep at most one rebuilt table on disk.
+            with tempfile.TemporaryDirectory(prefix=".loci-index-check-", dir=parent) as scratch:
+                probe = ResearchProject.create(Path(scratch) / "verify", "Index verification")
+                with zipfile.ZipFile(temporary_path, "r") as archived:
+                    for member in members:
+                        if member["media_type"] == indexed.MEDIA:
+                            digest = Path(member["path"]).stem
+                            with archived.open(member["path"]) as stream:
+                                indexed.rebuild(probe, tables[digest], stream, member)
+                            probe_file = probe.arrays / (digest + ".sqlite3")
+                            probe_file.chmod(0o600)
+                            probe_file.unlink()
         # Windows rejects fsync on a read-only CRT descriptor.
         with temporary_path.open("rb+") as stream:
             os.fsync(stream.fileno())
@@ -854,6 +913,8 @@ def export_project(
         for source in snapshot["sources"]:
             if source.get("locator_state") != "relink-required":
                 project.source(source["id"], verify=True)
+        for table in tables.values():
+            indexed.validate_object_table(project, table)
         if originals and cyt_port.originals(project, snapshot["documents"]) != originals:
             raise ValueError("CytAssist locators changed before export publication")
         current = parent.stat()
@@ -866,11 +927,12 @@ def export_project(
             temporary_path.unlink()
     digest, size = _sha256_file_stable(target, reject_symlink=True)
     return {
-        "schema": cyt_port.SCHEMA if originals else PROJECT_SCHEMA,
+        "schema": schema if originals or tables else PROJECT_SCHEMA,
         "export_name": target.name,
         "archive_sha256": digest,
         "archive_bytes": size,
         "member_count": len(members) + 1,
+        **({"indexed_result_crops_included": True} if tables else {}),
         "raw_sources_included": bool(originals),
     }
 
@@ -1016,6 +1078,14 @@ def _validate_document(record: Any, kind: str, expected_id: str) -> dict[str, An
         from .experiment_observations import validate_document
 
         validate_document(record["data"], expected_id, record["revision"])
+    if kind == "observation_contrast":
+        from .observation_contrast import validate_document
+
+        validate_document(record["data"], expected_id, record["revision"])
+    if kind == "observation_polygon":
+        from .observation_polygon import validate_document
+
+        validate_document(record["data"], expected_id, record["revision"])
     if kind == "observation_population":
         from .observation_populations import validate_document
 
@@ -1047,11 +1117,16 @@ def _validate_document(record: Any, kind: str, expected_id: str) -> dict[str, An
     return record
 
 
-def _validate_result(record: Any, expected_id: str) -> dict[str, Any]:
+def _validate_result(record: Any, expected_id: str, *, allow_indexed=False) -> dict[str, Any]:
     if (
         not isinstance(record, dict)
         or record.get("id") != expected_id
-        or record.get("schema") != "loci.research-result/v1"
+        or record.get("schema")
+        not in (
+            {"loci.research-result/v1", indexed.RESULT}
+            if allow_indexed
+            else {"loci.research-result/v1"}
+        )
         or not isinstance(record.get("arrays"), dict)
         or not 1 <= len(record["arrays"]) <= 16
         or not isinstance(record.get("provenance"), dict)
@@ -1064,10 +1139,13 @@ def _validate_result(record: Any, expected_id: str) -> dict[str, Any]:
         record["source_sha256"]
     ):
         raise ValueError("Interchanged result source fingerprint is invalid")
-    for name, descriptor in record["arrays"].items():
-        if not isinstance(name, str) or not ARRAY_NAME_PATTERN.fullmatch(name):
-            raise ValueError("Interchanged result artifact name is invalid")
-        _valid_descriptor(descriptor)
+    if record["schema"] == indexed.RESULT:
+        indexed.validate_record(record)
+    else:
+        for name, descriptor in record["arrays"].items():
+            if not isinstance(name, str) or not ARRAY_NAME_PATTERN.fullmatch(name):
+                raise ValueError("Interchanged result artifact name is invalid")
+            _valid_descriptor(descriptor)
     unhashed = {key: value for key, value in record.items() if key != "revision_hash"}
     if _sha256_bytes(canonical_json(unhashed).encode()) != record.get("revision_hash"):
         raise ValueError("Interchanged result revision hash is invalid")
@@ -1343,6 +1421,14 @@ def _validate_document_crossrefs(
 
         report = data["report"] if kind == "observation_table" else data
         validate_references(report, results, sources)
+    if kind == "observation_contrast":
+        from .observation_contrast import validate_portable_references
+
+        validate_portable_references(document, documents)
+    if kind == "observation_polygon":
+        from .observation_polygon import validate_portable_references
+
+        validate_portable_references(document, documents)
     if kind == "observation_population":
         from .observation_populations import validate_portable_references
 
@@ -1596,6 +1682,11 @@ def import_project(
                 _read_member(archive, by_name["manifest.json"], MAX_JSON_BYTES).decode("utf-8")
             )
             if not isinstance(manifest, dict) or set(manifest) != {
+                *(
+                    {"indexed_result_crops_included"}
+                    if manifest.get("schema") == indexed.SCHEMA
+                    else set()
+                ),
                 "schema",
                 "project",
                 "members",
@@ -1607,8 +1698,18 @@ def import_project(
             }:
                 raise ValueError("Study interchange manifest fields are unsupported")
             if (
-                manifest["schema"] not in {PROJECT_SCHEMA, REVIEW_PROJECT_SCHEMA, cyt_port.SCHEMA}
-                or manifest["raw_sources_included"] is not (manifest["schema"] == cyt_port.SCHEMA)
+                manifest["schema"]
+                not in {PROJECT_SCHEMA, REVIEW_PROJECT_SCHEMA, cyt_port.SCHEMA, indexed.SCHEMA}
+                or (
+                    manifest["schema"] == indexed.SCHEMA
+                    and manifest["indexed_result_crops_included"] is not True
+                )
+                or type(manifest["raw_sources_included"]) is not bool
+                or (
+                    manifest["schema"] != indexed.SCHEMA
+                    and manifest["raw_sources_included"]
+                    is not (manifest["schema"] == cyt_port.SCHEMA)
+                )
                 or manifest["source_locators_included"] is not False
                 or manifest["managed_model_packages_included"] is not False
                 or manifest["active_external_process_identities_included"] is not False
@@ -1636,6 +1737,7 @@ def import_project(
             members = manifest["members"]
             if not isinstance(members, list) or len(members) != len(names) - 1:
                 raise ValueError("Study member manifest length is invalid")
+            indexes = {}
             originals = {}
             member_paths: list[str] = []
             expected_total = 0
@@ -1657,21 +1759,35 @@ def import_project(
                 if (
                     isinstance(member["size_bytes"], bool)
                     or not isinstance(member["size_bytes"], int)
-                    or not 1 <= member["size_bytes"] <= MAX_ARTIFACT_BYTES + 4096
+                    or not 1
+                    <= member["size_bytes"]
+                    <= (
+                        indexed.MAX_ENCODED_BYTES
+                        if member["media_type"] == indexed.MEDIA
+                        else MAX_ARTIFACT_BYTES + 4096
+                    )
                     or member["media_type"]
-                    not in {"application/json", "application/x-npy", cyt_port.MEDIA}
+                    not in {"application/json", "application/x-npy", cyt_port.MEDIA, indexed.MEDIA}
                 ):
                     raise ValueError("Study member manifest size or media type is invalid")
-                if manifest["schema"] == cyt_port.SCHEMA and name.startswith("artifacts/") != (
-                    member["media_type"] == "application/x-npy"
-                ):
+                if name.startswith("indexes/") or member["media_type"] == indexed.MEDIA:
+                    if (
+                        manifest["schema"] != indexed.SCHEMA
+                        or not name.startswith("indexes/")
+                        or member["media_type"] != indexed.MEDIA
+                    ):
+                        raise ValueError("Unexpected portable object index")
+                    indexes[Path(name).stem] = member
+                if manifest["schema"] in {cyt_port.SCHEMA, indexed.SCHEMA} and name.startswith(
+                    "artifacts/"
+                ) != (member["media_type"] == "application/x-npy"):
                     raise ValueError("Unexpected artifact media type")
                 if (
                     name.startswith(cyt_port.DIRECTORY + "/")
                     or member["media_type"] == cyt_port.MEDIA
                 ):
                     if (
-                        manifest["schema"] != cyt_port.SCHEMA
+                        not manifest["raw_sources_included"]
                         or member["media_type"] != cyt_port.MEDIA
                         or not name.startswith(cyt_port.DIRECTORY + "/")
                     ):
@@ -1679,6 +1795,12 @@ def import_project(
                     originals[name] = member
                 member_paths.append(name)
                 expected_total += member["size_bytes"]
+            if (
+                manifest["schema"] == indexed.SCHEMA
+                and sum(m["size_bytes"] for m in members if m["media_type"] == "application/json")
+                > MAX_INDEXED_METADATA_BYTES
+            ):
+                raise ValueError("Indexed study metadata exceeds the portable budget")
             if member_paths != sorted(set(member_paths)) or member_paths != names[:-1]:
                 raise ValueError("Study ZIP members disagree with its manifest")
             if expected_total > min(
@@ -1697,7 +1819,7 @@ def import_project(
                 info = by_name[member["path"]]
                 if info.file_size != member["size_bytes"]:
                     raise ValueError("Study archive member size disagrees with its manifest")
-                if member["path"] in originals:
+                if member["path"] in originals or member["media_type"] == indexed.MEDIA:
                     continue
                 if member["media_type"] == "application/json":
                     encoded = _read_member(archive, info, MAX_JSON_BYTES)
@@ -1711,12 +1833,18 @@ def import_project(
                     elif parts[0] == "documents":
                         if (
                             parts[1] in {"cytassist_section", "cytassist_view"}
-                            and manifest["schema"] != cyt_port.SCHEMA
+                            and not manifest["raw_sources_included"]
                         ):
                             raise ValueError("Spatial documents require a CytAssist archive")
                         documents.append(_validate_document(record, parts[1], expected_id))
                     elif parts[0] == "results":
-                        results.append(_validate_result(record, expected_id))
+                        results.append(
+                            _validate_result(
+                                record,
+                                expected_id,
+                                allow_indexed=manifest["schema"] == indexed.SCHEMA,
+                            )
+                        )
                     elif parts[0] == "jobs":
                         jobs_raw.append((record, expected_id))
                     elif parts[0] == "reviews":
@@ -1747,6 +1875,13 @@ def import_project(
 
                     record = derivation["record"]
                     validate_origin(record, source_by_id.get(record["source_id"]))
+            tables = indexed.indexes(results, disk_budget)
+            if set(tables) != set(indexes) or (manifest["schema"] == indexed.SCHEMA) != bool(
+                tables
+            ):
+                raise ValueError("Object indexes must exactly match the indexed result revisions")
+            if tables and project_meta["schema"] != "loci.study/v2":
+                raise ValueError("Indexed results require a schema 2 study")
             referenced_artifacts: dict[str, dict[str, Any]] = {}
             for result in results:
                 source = source_by_id.get(result["source_id"])
@@ -1756,7 +1891,12 @@ def import_project(
                     parent_result = result_by_id.get(result["parent_id"])
                     if parent_result is None or parent_result["source_id"] != result["source_id"]:
                         raise ValueError("Result parent binding is missing or mismatched")
-                for descriptor in result["arrays"].values():
+                descriptors = (
+                    indexed.descriptors(result)
+                    if result["schema"] == indexed.RESULT
+                    else result["arrays"].values()
+                )
+                for descriptor in descriptors:
                     old = referenced_artifacts.setdefault(descriptor["sha256"], descriptor)
                     if old != descriptor:
                         raise ValueError("One artifact hash has conflicting descriptors")
@@ -1829,7 +1969,20 @@ def import_project(
                 project_meta["title"],
                 schema_version=2 if project_meta["schema"] == "loci.study/v2" else 1,
             )
+            if (
+                tables
+                and sum(d["bytes"] for d in tables.values())
+                + sum(d["bytes"] for d in referenced_artifacts.values())
+                + sum(m["size_bytes"] for m in originals.values())
+                > disk_budget
+            ):
+                raise ValueError("Staged study artifacts exceed the study budget")
             for digest, (info, member) in artifact_members.items():
+                if (
+                    member["sha256"] != digest
+                    or referenced_artifacts[digest]["bytes"] != member["size_bytes"]
+                ):
+                    raise ValueError("Array member differs from its revision descriptor")
                 output = project.arrays / (digest + ".npy")
                 hasher = hashlib.sha256()
                 written = 0
@@ -1845,6 +1998,10 @@ def import_project(
                 if written != member["size_bytes"] or hasher.hexdigest() != digest:
                     raise ValueError("Study artifact failed its manifest hash")
                 _load_npy_file(output, referenced_artifacts[digest])
+            for digest, table in tables.items():
+                member = indexes[digest]
+                with archive.open(member["path"]) as stream:
+                    indexed.rebuild(project, table, stream, member)
             _fsync_directory(project.arrays)
             for result in results:
                 if "tissue_model" in result["provenance"]:
@@ -1897,7 +2054,7 @@ def import_project(
             from .research_correction_effect import validate_document as validate_effect_document
 
             for document in documents:
-                if document["kind"] == "volume_regions":
+                if document["kind"] in {"volume_regions", "volume_spheres"}:
                     from .volume_regions import validate_portable
 
                     validate_portable(document, result_by_id.get(document["id"]), project)
@@ -1979,10 +2136,15 @@ def import_project(
                             (event_key(review), canonical_json(review)),
                         )
             project = ResearchProject(stage)
-            if manifest["schema"] == cyt_port.SCHEMA:
+            if manifest["raw_sources_included"]:
                 cyt_port.restore(project, target, wrapper, documents, originals, archive)
             for result in results:
                 checked = project.result(result["id"])
+                if checked["schema"] == indexed.RESULT:
+                    indexed.validate_payload(
+                        project, checked, source_by_id[checked["source_id"]], result_by_id
+                    )
+                    continue
                 for descriptor in checked["arrays"].values():
                     project.load_array(descriptor)
             for review in reviews:

@@ -154,19 +154,29 @@ class ResearchProject:
                 "SELECT id FROM documents WHERE kind='observation_table'"
             ).fetchall()
             orphan = connection.execute(
-                """SELECT 1 FROM documents AS population
-                   WHERE population.kind='observation_population' AND NOT EXISTS (
+                """SELECT population.kind FROM documents AS population
+                   WHERE population.kind IN ('observation_population','observation_contrast')
+                   AND NOT EXISTS (
                      SELECT 1 FROM documents AS cell_table WHERE cell_table.kind='observation_table'
                      AND cell_table.id=json_extract(population.record, '$.data.table_id')
                    ) LIMIT 1"""
             ).fetchone()
         if orphan:
+            if orphan[0] == "observation_contrast":
+                raise ValueError("Paired comparison is missing its observation table")
             raise ValueError("Saved cell population is missing its observation table")
         for (identity,) in observation_tables:
             from .experiment_observations import load as load_observation_table
+            from .observation_contrast import validate_table as validate_contrasts
             from .observation_populations import validate_table_populations
 
-            validate_table_populations(self, load_observation_table(self, identity))
+            report = load_observation_table(self, identity)
+            validate_table_populations(self, report)
+            validate_contrasts(self, report)
+
+        from .observation_polygon import validate_native as validate_polygons
+
+        validate_polygons(self)
 
         for document in self.documents("spatial_density_report"):
             from .research_spatial_density import load as load_spatial_density
@@ -715,6 +725,7 @@ class ResearchProject:
             "recipe",
             "display",
             "volume_regions",
+            "volume_spheres",
             "volume_view",
             "volume_view_presence",
             "volume_view_request",
@@ -743,6 +754,8 @@ class ResearchProject:
             "intensity_report",
             "observation_table",
             "observation_population",
+            "observation_contrast",
+            "observation_polygon",
             "cytassist_view",
             "intensity_export_grant",
             "spatial_density_report",
@@ -770,6 +783,20 @@ class ResearchProject:
             if type(expected_revision) is not int or expected_revision != 0:
                 raise ValueError("Observation tables are immutable")
             validate_document(record, document_id, 1)
+        if kind == "observation_contrast":
+            from .experiment_observations import stored_report
+            from .observation_contrast import replay
+
+            if type(expected_revision) is not int or expected_revision != 0:
+                raise ValueError("Saved paired comparisons are immutable")
+            parent = stored_report(self, record.get("table_id"))
+            replay({"id": document_id, "revision": 1, "data": record}, parent)
+        if kind == "observation_polygon":
+            from .observation_polygon import validate_retained
+
+            if type(expected_revision) is not int or expected_revision != 0:
+                raise ValueError("Saved cell polygons are immutable")
+            validate_retained(self, {"id": document_id, "revision": 1, "data": record})
         if kind == "observation_population":
             from .observation_populations import validate_document
 

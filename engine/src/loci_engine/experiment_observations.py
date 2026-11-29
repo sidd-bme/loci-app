@@ -513,6 +513,14 @@ def _plot(project, request, check):
 
 
 def execute(project, operation, request, check=None):
+    if operation.startswith("experiment_observations_polygon_"):
+        from .observation_polygon import execute as execute_polygon
+
+        return execute_polygon(project, operation, request, check)
+    if operation.startswith("experiment_observations_contrast_"):
+        from .observation_contrast import execute as execute_contrast
+
+        return execute_contrast(project, operation, request, check)
     if operation == "experiment_observations_pair":
         from .observation_pair import pair
 

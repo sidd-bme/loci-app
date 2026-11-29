@@ -9,6 +9,7 @@ import {
   type AgreementLocateRequest,
 } from "./ResearchAnnotationEvaluationPanel";
 import { StudyWorkspace, type StudySection } from "./StudyWorkspace";
+import { StudyStoragePanel } from "./StudyStoragePanel";
 import { ResearchWorkflowGraphPanel } from "./ResearchWorkflowGraphPanel";
 import { SpatialDensityPanel } from "./SpatialDensityPanel";
 import { WoundClosureTool } from "./WoundClosureTool";
@@ -6601,6 +6602,10 @@ export default function ResearchWorkbench({
         </div>}
         <StudyWorkspace active={tab === "Study"} section={studySection} onSection={setStudySection}
           focused={studyFocused} onToggleFocus={() => setStudyFocused((value) => !value)} sourceName={source?.name}
+          storage={studyOpened && snapshot.project.project_id && api.getStudyStorage
+            ? <StudyStoragePanel key={studyEpoch} api={api} projectId={snapshot.project.project_id}
+                active={tab === "Study" && studySection === "storage" && !documentSwitching} />
+            : undefined}
           samples={
             <SampleSheetPanel key={`samples:${exportDraftStudy}`} api={api} snapshot={snapshot} busy={busy !== null || documentSwitching} onSnapshot={adopt}
               onInspectResult={inspectStudyResult} onEditMetadata={editStudyMetadata} onAddImages={() => void openImages()} />

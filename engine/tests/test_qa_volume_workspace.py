@@ -39,6 +39,11 @@ def test_fixture_asymmetric_anisotropic_exact_and_prepare_inert(fixture):
         "stop_xyz": [32, 24, 12],
         "rows": [[17, 144, 145], [65536, 144, 144], [2**32 - 1, 0, 567]],
     }
+    assert fixture["sphere_reference"]["center_source_xyz"] == [22, 16, 6]
+    assert fixture["sphere_reference"]["unit"] == "um"
+    assert fixture["sphere_reference"]["rows"][1:] == [[65536, 144, 144], [2**32 - 1, 0, 567]]
+    first = fixture["sphere_reference"]["rows"][0]
+    assert first[0] == 17 and 0 < first[1] < first[2] == 145
     assert fixture["rows"][0]["voxel_count"] == 4 * 6 * 6 + 1
     assert fixture["rows"][-1]["voxel_count"] == 7 * 9 * 9
     assert fixture["rows"][-1]["measure"] == pytest.approx(7 * 9 * 9 * 0.5 * 1.5 * 2.5)

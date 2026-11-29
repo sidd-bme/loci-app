@@ -49,8 +49,17 @@ def _open(path: str) -> Workbench:
 
 
 def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
+    if method == "research_study_storage":
+        from .research_project import checked_id
+        from .study_storage import inventory
+
+        exact_keys(params, {"project", "project_id"}, method)
+        return inventory(params["project"], project_id=checked_id(params["project_id"]))
     if method == "research_observation_population_export":
-        from .observation_populations import export_membership
+        if "y_table_id" in params.get("request", {}):
+            from .observation_polygon import export_membership
+        else:
+            from .observation_populations import export_membership
 
         exact_keys(params, {"project", "request", "destination"}, method)
         return export_membership(
@@ -404,10 +413,14 @@ def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
         from .research_interchange import export_project
 
         fields = dict(params)
+        indexed = fields.pop("include_indexed", False)
         include = fields.pop("include_cytassist", False)
         exact_keys(fields, {"project", "destination"}, method)
         return export_project(
-            _open(fields["project"]).project, fields["destination"], include_cytassist=include
+            _open(fields["project"]).project,
+            fields["destination"],
+            include_cytassist=include,
+            include_indexed=indexed,
         )
     if method == "research_project_import":
         from .research_interchange import import_project

@@ -12,6 +12,7 @@ import hashlib
 import json
 import sqlite3
 from pathlib import Path
+from xml.etree import ElementTree
 
 import numpy as np
 import tifffile
@@ -85,6 +86,33 @@ def box_reference(labels, selection, case):
             inside = int(np.all((start <= xyz) & (xyz < stop), axis=1).sum())
             rows.append([int(value), inside, len(xyz)])
     return {"start_xyz": start.tolist(), "stop_xyz": stop.tolist(), "rows": rows}
+
+
+def sphere_reference(labels, selection, affine, unit, case):
+    if unit == "pixel":
+        return None
+    # Full physical point cloud and direct Euclidean distance, independent of
+    # the worker's flat-block affine displacements and sparse histogram.
+    local_center, radius = (
+        ([22, 16, 4], 20.5) if case == "synthetic" else ([12, 10, 2], 1.245)
+    )
+    xyz = np.indices(labels.shape).reshape(3, -1)[::-1].T
+    world = xyz @ affine[:3, :3].T + affine[:3, 3]
+    center = affine @ [*local_center, 1]
+    mask = (np.linalg.norm(world - center[:3], axis=1) <= radius).reshape(labels.shape)
+    rows = []
+    for label in np.unique(labels):
+        if label:
+            obj = labels == label
+            rows.append([int(label), int(np.count_nonzero(mask & obj)), int(obj.sum())])
+    return {
+        "center_source_xyz": (
+            np.array(local_center) + [selection[k] for k in "xyz"]
+        ).tolist(),
+        "radius": radius,
+        "unit": unit,
+        "rows": rows,
+    }
 
 
 def expected_rows(labels, raw, affine, unit):
@@ -172,6 +200,14 @@ def public_arrays(case, public=PUBLIC, kidney=KIDNEY):
     )
     original = pinned(kidney / "Kidney fluorescence.ome.tiff")
     with tifffile.TiffFile(original["path"]) as tif:
+        pixels = ElementTree.fromstring(tif.ome_metadata).find(".//{*}Pixels")
+        require(pixels is not None, "Kidney OME pixel metadata is missing")
+        spacing = tuple(float(pixels.attrib["PhysicalSize" + axis]) for axis in "XYZ")
+        require(
+            spacing == (1.24, 1.24, 1.25)
+            and all(pixels.attrib["PhysicalSize" + axis + "Unit"] == "µm" for axis in "XYZ"),
+            "Pinned kidney XYZ calibration changed",
+        )
         require(
             tif.series[0].axes == "CZYX" and tif.series[0].shape == (3, 16, 512, 512),
             "Kidney grid drift",
@@ -206,7 +242,7 @@ def public_arrays(case, public=PUBLIC, kidney=KIDNEY):
             "no biological segmentation accuracy claim"
         ),
     }
-    return raw, labels, (1.24, 1.24, 1.25), "um", provenance
+    return raw, labels, spacing, "um", provenance
 
 
 def prepare(
@@ -308,6 +344,7 @@ def prepare(
         "unit": unit,
         "rows": rows,
         "target_label": target["label"],
+        "sphere_reference": sphere_reference(labels, selection, affine, unit, case),
         "box_reference": box_reference(labels, selection, case),
         "probe_source_xyz": [int(point[2]), int(point[1]), int(point[0] + selection["z"])],
         "numerical_label_sha256": numerical_hash(labels),
@@ -346,6 +383,13 @@ def identity(manifest_path):
         numerical_hash(labels) == fixture["numerical_label_sha256"],
         "Numerical label identity changed",
     )
+    if "sphere_reference" in fixture:
+        require(
+            fixture["sphere_reference"] == sphere_reference(
+                labels, fixture["selection"], np.asarray(fixture["affine"]), fixture["unit"], fixture["case"]
+            ),
+            "Physical sphere reference differs from its retained labels and affine",
+        )
     for item in fixture["provenance"].get("originals", []):
         require(sha(item["path"]) == item["sha256"], "Original public source changed")
     notice = fixture["provenance"].get("rights_evidence")

@@ -5,6 +5,7 @@
  * independent oracle without launching Electron. The full journey checks named range
  * membership against the original independently measured means. Use --check-export
  * to export both saved tables and verify each package with Python and R/jsonlite.
+ * Add --check-indexed-portable to roundtrip one indexed BBBC039 crop through the packaged CLI.
  * Add --check-assistant to qualify native grant selection and generated Codex MCP stdio
  * after cold reopen. LOCI_QA_MCP_PYTHON defaults to the reference interpreter.
  */
@@ -506,6 +507,15 @@ try {
     report.hashes.assistant_sdk_client = await sha(assistant.assistantClient);
     report.hashes.assistant_driver = await sha(path.join(import.meta.dirname, "cells-assistant.qa.mjs"));
   }
+  const indexedArchive = path.join(output, "indexed-a06.zip");
+  let portable;
+  if (process.argv.includes("--check-indexed-portable")) {
+    const driver = path.join(repo, "scripts/qa/indexed_portable.py");
+    report.hashes.indexed_portable_driver = await sha(driver);
+    portable = await json(python, [driver, training, "--cli", cliPath, "--archive", indexedArchive]);
+    await saveEvidence("indexed-portable.json", portable);
+    report.checks.push("Cold packaged CLI import retained every A06 label and indexed object in the original and corrected crops");
+  }
   const prediction = await runOracle();
   const bindings = await prepareStudy(prediction);
   const original = await verifyArtifacts(bindings, "original");
@@ -517,6 +527,12 @@ try {
     const { _electron: electron } = await import("playwright");
     await openStudy(electron, original.fields);
     const originalId = await createTable(original.fields);
+    const paired = saved().getByRole("region", { name: "Paired replicate comparison" });
+    await button(paired, "Paired conditions").click();
+    await paired.getByText(/Pairing requires two distinct conditions with assigned biological replicates/).waitFor();
+    assert.equal(await paired.getByRole("button", { name: "Preview comparison" }).count(), 0);
+    await button(paired, "Paired conditions").click();
+    report.checks.push("Unknown BBBC039 biological replicates remain unavailable for pairing.");
     const originalTable = await inspectTable(originalId, original.fields, prediction);
     await saveEvidence("table-original.json", originalTable);
     const originalPlot = await inspectPlot(originalId, original.fields, original.plot_summary);
@@ -640,6 +656,50 @@ try {
         originalId, correctedId,
       });
       await saveEvidence("cells-assistant.json", report.assistant);
+    }
+    if (portable) {
+      const restored = path.join(output, "Desktop indexed.loci-study");
+      const reexport = path.join(output, "Desktop indexed.zip");
+      await app.evaluate(({ dialog }, paths) => {
+        dialog.showOpenDialog = async (...args) => {
+          assertTitle(args, "Import portable Loci study");
+          return { canceled: false, filePaths: [paths.archive] };
+        };
+        dialog.showSaveDialog = async (...args) => {
+          const title = args.at(-1)?.title;
+          if (title === "Choose a new study directory") return { canceled: false, filePath: paths.restored };
+          assertTitle(args, "Export portable study with derived results");
+          return { canceled: false, filePath: paths.reexport };
+        };
+        function assertTitle(args, expected) {
+          if (args.at(-1)?.title !== expected) throw new Error("Unexpected indexed archive dialog");
+        }
+      }, { archive: indexedArchive, restored, reexport });
+      await selectWorkbenchTool(page, "Portability");
+      await button(page, "Import portable study").click();
+      await waitForSnapshot(page, state => portable.revisions.every(r =>
+        state?.results.some(item => item.id === r.result_id && item.revision_hash === r.revision_hash)
+      ), "imported indexed revisions", 120_000);
+      const layers = button(page, "Layers & results");
+      if (await layers.getAttribute("aria-expanded") === "false") await layers.click();
+      for (const revision of portable.revisions) {
+        await page.locator(`.research-layer-stack button[data-result-id="${revision.result_id}"]`).click();
+        await page.locator('[aria-label="Large quantitative result"][data-ready="true"]').waitFor();
+        const slice = await operation("result", { result_id: revision.result_id, offset: 0, limit: 2 });
+        assert.equal(slice.total_rows, revision.objects);
+      }
+      await selectWorkbenchTool(page, "Portability");
+      await page.getByLabel(/Include indexed result crops/).check();
+      await button(page, "Export portable study").click();
+      await page.getByRole("status").filter({ hasText: "Exported Desktop indexed.zip" }).waitFor({ timeout: 120_000 });
+      const replay = path.join(output, "Reexported indexed.loci-study");
+      await json(cliPath, ["import-study", "--archive", reexport, "--destination", replay, "--json"]);
+      for (const revision of portable.revisions) {
+        const snapshot = await json(cliPath, ["execute", "--project", replay, "result",
+          "--request", JSON.stringify({ result_id: revision.result_id, offset: 0, limit: 1 }), "--json"]);
+        assert.equal(snapshot.total_rows, revision.objects);
+      }
+      report.checks.push("Desktop ZIP import opened both offline result canvases and the explicit crop export survived a fresh CLI import");
     }
     assert.deepEqual(report.renderer_errors, []);
     assert.deepEqual(report.network_requests, []);

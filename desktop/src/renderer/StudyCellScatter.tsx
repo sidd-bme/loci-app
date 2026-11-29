@@ -1,11 +1,14 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import type { ResearchDesktopApi } from "../shared/research-contracts";
 import {
   checkedObservationPair, observationRowKey, type ObservationFeature, type ObservationFindTarget,
   type ObservationListItem, type ObservationTablePage,
 } from "../shared/observation-contracts";
 
-import { chartTicks, domainFraction, populationNumber } from "./population-chart-view";
+import { chartTicks, domainValue, domainFraction, populationNumber } from "./population-chart-view";
+
+import { StudyCellPolygon } from "./StudyCellPolygon";
+import { verticesFromText, type Vertex } from "../shared/observation-polygon-contracts";
 
 interface Props {
   api: ResearchDesktopApi;
@@ -22,6 +25,11 @@ function featureLabel(f: ObservationFeature) {
 }
 
 export function StudyCellScatter({ api, page, tables, disabled, selectedRowKey, onLocate }: Props) {
+  const [polygonText, setPolygonText] = useState("");
+  const [drawing, setDrawing] = useState(false);
+  const clipId = useId();
+  let vertices: Vertex[] = [];
+  try { vertices = verticesFromText(polygonText); } catch { /* Keep partially typed coordinates editable. */ }
   const [y, setY] = useState("");
   const [response, setResponse] = useState<{ id: string; raw: unknown } | null>(null);
   const [error, setError] = useState("");
@@ -41,12 +49,17 @@ export function StudyCellScatter({ api, page, tables, disabled, selectedRowKey, 
   } catch (e) { issue = e instanceof Error ? e.message : "Invalid paired table."; }
   const points = (pair?.rows ?? []).flatMap(r => r.x === null || r.y === null ? [] : [{ ...r, x: r.x, y: r.y }]);
   const fieldNames = new Map(page.bindings.map(b => [b.source_id, b.source_name]));
-  const xDomain = pair?.axes[0].domain;
-  const yDomain = pair?.axes[1].domain;
+  function chartDomain(axis: 0 | 1): [number,number] | null {
+    const bounds = pair?.axes[axis].domain;
+    if (!bounds) return null;
+    const values = vertices.map(v => v[axis]);
+    return [Math.min(bounds[0], ...values), Math.max(bounds[1], ...values)];
+  }
+  const xDomain = chartDomain(0), yDomain = chartDomain(1);
   return <section aria-label="Paired cell features" className="cells-plot-section cells-scatter">
     <h3>Paired cell features</h3>
     <label>Y feature table <select aria-label="Y feature table" value={y} disabled={disabled}
-      onChange={event => { setResponse(null); setError(""); setY(event.target.value); }}>
+      onChange={event => { setResponse(null); setError(""); setDrawing(false); setPolygonText(""); setY(event.target.value); }}>
       <option value="">Choose a saved table</option>
       {tables.filter(t => t.table_id !== page.table_id).map(t =>
         <option key={t.table_id} value={t.table_id}>{t.table_id} · {t.total} objects</option>)}
@@ -64,7 +77,20 @@ export function StudyCellScatter({ api, page, tables, disabled, selectedRowKey, 
           {pair.axes.map((a,i) => <span key={i}>{i ? "Y" : "X"} {featureLabel(a.features.find(f => f.source_id === b.source_id)!)}<br/></span>)}
         </p>)}
       </details>
-      {xDomain && yDomain && <svg viewBox="0 0 560 250" width="100%" style={{maxWidth:700}} role="group" aria-label="Raw feature scatter plot">
+      {xDomain && yDomain && <svg viewBox="0 0 560 250" width="100%" role="group" aria-label="Raw feature scatter plot"
+        style={{ maxWidth:700, cursor: drawing ? "crosshair" : undefined }}
+        onClick={event => {
+          if (!drawing || disabled || vertices.length >= 64) return;
+          const svg = event.currentTarget;
+          const matrix = svg.getScreenCTM();
+          if (!matrix) return;
+          const p = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
+          const u = (p.x-94)/442, v = (214-p.y)/194;
+          if (u < 0 || u > 1 || v < 0 || v > 1) return;
+          const vertex = [domainValue(xDomain,u),domainValue(yDomain,v)].join(", ");
+          setPolygonText(old => [old.trim(),vertex].filter(Boolean).join("\n"));
+        }}>
+        <defs><clipPath id={clipId}><rect x="94" y="20" width="442" height="194"/></clipPath></defs>
         <path d="M 94 20 V 214 H 536" fill="none" stroke="currentColor"/>
         <g fill="currentColor" fontSize="12">
           {chartTicks(xDomain, [0, 1], 3).map(t => <text key={t.value} x={94 + t.position * 442} y="235"
@@ -73,6 +99,9 @@ export function StudyCellScatter({ api, page, tables, disabled, selectedRowKey, 
             textAnchor="end">{populationNumber(t.value)}</text>)}
           <text x="310" y="249">X</text><text x="12" y="118">Y</text>
         </g>
+        {vertices.length >= 1 && xDomain[0] !== xDomain[1] && yDomain[0] !== yDomain[1] && <polygon aria-label="Polygon outline" clipPath={`url(#${clipId})`}
+          points={vertices.map(([x,y]) => [94+442*domainFraction(x,xDomain),214-194*domainFraction(y,yDomain)].join(",")).join(" ")}
+          fill="var(--mineral)" fillOpacity=".12" stroke="var(--mineral)" strokeWidth="2" pointerEvents="none"/>}
         {points.map(r => <circle key={observationRowKey(r.target)} role="button" tabIndex={disabled ? -1 : 0}
           data-selected={observationRowKey(r.target) === selectedRowKey}
           data-source-id={r.target.source_id} data-source-sha256={r.target.source_sha256}
@@ -80,9 +109,11 @@ export function StudyCellScatter({ api, page, tables, disabled, selectedRowKey, 
           aria-label={`Locate object ${r.target.label} in ${r.target.source_id}, X ${r.x}, Y ${r.y}`}
           cx={94 + 442 * domainFraction(r.x, xDomain)} cy={214 - 194 * domainFraction(r.y, yDomain)}
           r={4} fill="currentColor" opacity={0.75} aria-disabled={disabled}
-          onClick={() => !disabled && onLocate(r.target)} onKeyDown={e => {
-            if (!disabled && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onLocate(r.target); }
+          onClick={() => !disabled && !drawing && onLocate(r.target)} onKeyDown={e => {
+            if (!disabled && !drawing && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onLocate(r.target); }
           }}><title>{`Object ${r.target.label} · X ${r.x} · Y ${r.y}`}</title></circle>)}</svg>}
+      <StudyCellPolygon key={y} api={api} page={page} y={y} pair={pair} disabled={disabled}
+        text={polygonText} onText={setPolygonText} drawing={drawing} onDrawing={setDrawing} onLocate={onLocate}/>
       <p>Showing {points.length} complete and {pair.rows.length - points.length} incomplete objects. Display samples use evenly spaced positions in sorted object-key order within each group. Counts include every object.</p>
       <details><summary>Inspect numeric rows</summary><div className="cells-table-scroll"><table>
         <thead><tr><th>Field</th><th>Object</th><th>X</th><th>Y</th></tr></thead>
