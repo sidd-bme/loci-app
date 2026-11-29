@@ -60,12 +60,12 @@ def stream_checked(incoming, outgoing, size, digest):
     while remaining:
         block = incoming.read(min(1 << 20, remaining))
         if not block:
-            raise ValueError("Truncated CytAssist original")
+            raise ValueError("Truncated portable member")
         actual.update(block)
         outgoing.write(block)
         remaining -= len(block)
     if incoming.read(1) or actual.hexdigest() != digest:
-        raise ValueError("CytAssist original differs from its registered fingerprint")
+        raise ValueError("Portable member differs from its registered fingerprint")
 
 
 def archive_original(path, role, member, outgoing):

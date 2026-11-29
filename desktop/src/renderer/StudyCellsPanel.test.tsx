@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ResearchDesktopApi, ResearchResult, ResearchSnapshot } from "../shared/research-contracts";
 import type { IntensityCatalog, IntensityDescriptor } from "../shared/intensity-contracts";
@@ -13,6 +13,7 @@ import {
   type ObservationRow,
   type ObservationTablePage,
 } from "../shared/observation-contracts";
+import { StudyPairedConditions } from "./StudyPairedConditions";
 import { StudyCellsPanel, type StudyCellsPanelProps } from "./StudyCellsPanel";
 
 afterEach(cleanup);
@@ -101,12 +102,14 @@ const allRows: ObservationRow[] = [
 
 const tableId = "5".repeat(32);
 
-function buildMockPlot(): ObservationPlotResponse {
+function buildMockPlot(treatedReplicate: string | null = null): ObservationPlotResponse {
+  const treatedSample = { ...sampleDataB, biological_replicate: treatedReplicate };
+  const treatedBinding = { ...bindingB, sample_document: { revision: 1, data: treatedSample } };
   const validRows = allRows
     .map((row, row_index) => ({
       row,
       row_index,
-      binding: row.source_id === srcA.id ? bindingA : bindingB,
+      binding: row.source_id === srcA.id ? bindingA : treatedBinding,
     }))
     .filter((entry) => entry.row.status === "value")
     .sort((a, b) => (a.row.value! - b.row.value!) || (a.row_index - b.row_index));
@@ -169,7 +172,7 @@ function buildMockPlot(): ObservationPlotResponse {
     endpoint: { schema: "loci.intensity-endpoint/v1", kind: "raw-channel-intensity", statistic: "mean", unit: "source-intensity", compartment: "object" },
     declaration: { channel: "GFP fluorescence", acquisition_context: "Same exposure", rationale: "Matched optical path" },
     aggregation: { object_to_image: "equal weight" },
-    bindings: [bindingA, bindingB],
+    bindings: [bindingA, treatedBinding],
     features: [featureA, featureB],
     denominators: {
       total_objects: allRows.length,
@@ -178,10 +181,10 @@ function buildMockPlot(): ObservationPlotResponse {
       missing_objects: 1,
       field_count: 2,
       valid_field_count: 2,
-      unassigned_field_count: 1,
+      unassigned_field_count: treatedReplicate ? 0 : 1,
       condition_count: 2,
-      declared_replicate_count: 1,
-      valid_replicate_count: 1,
+      declared_replicate_count: treatedReplicate ? 2 : 1,
+      valid_replicate_count: treatedReplicate ? 2 : 1,
     },
     distribution: {
       kind: "ecdf",
@@ -217,14 +220,17 @@ function buildMockPlot(): ObservationPlotResponse {
     },
     conditions: [
       { condition: "Control", mean: meanA, sd: null, object_count: 26, valid_object_count: 24, image_count: 1, valid_image_count: 1, declared_replicate_count: 1, valid_replicate_count: 1, unassigned_image_count: 0 },
-      { condition: "Treated", mean: null, sd: null, object_count: 2, valid_object_count: 2, image_count: 1, valid_image_count: 1, declared_replicate_count: 0, valid_replicate_count: 0, unassigned_image_count: 1 },
+      { condition: "Treated", mean: treatedReplicate ? meanB : null, sd: null, object_count: 2, valid_object_count: 2, image_count: 1, valid_image_count: 1, declared_replicate_count: treatedReplicate ? 1 : 0, valid_replicate_count: treatedReplicate ? 1 : 0, unassigned_image_count: treatedReplicate ? 0 : 1 },
     ],
     replicates: [
       { condition: "Control", biological_replicate: "R1", mean: meanA, object_count: 26, valid_object_count: 24, image_count: 1, valid_image_count: 1 },
+      ...(treatedReplicate === null ? [] : [
+        { condition: "Treated", biological_replicate: treatedReplicate, mean: meanB, object_count: 2, valid_object_count: 2, image_count: 1, valid_image_count: 1 },
+      ]),
     ],
     images: [
       { result_id: resA.id, source_id: srcA.id, revision_hash: resA.revision_hash, ...sampleDataA, object_count: 26, valid_object_count: 24, null_object_count: 1, missing_object_count: 1, mean: meanA, included: true, reason: "included" },
-      { result_id: resB.id, source_id: srcB.id, revision_hash: resB.revision_hash, ...sampleDataB, object_count: 2, valid_object_count: 2, null_object_count: 0, missing_object_count: 0, mean: meanB, included: true, reason: "missing-biological-replicate" },
+      { result_id: resB.id, source_id: srcB.id, revision_hash: resB.revision_hash, ...treatedSample, object_count: 2, valid_object_count: 2, null_object_count: 0, missing_object_count: 0, mean: meanB, included: true, reason: treatedReplicate ? "included" : "missing-biological-replicate" },
     ],
   };
 }
@@ -540,6 +546,96 @@ describe("StudyCellsPanel", () => {
     );
   });
 
+  it("preserves one open Paired conditions card for the current table and isolates designs when switching tables", async () => {
+    const first = { ...buildMockPlot("R2"), report_hash: tableId.repeat(2) };
+    const secondId = "6".repeat(32);
+    const second = { ...buildMockPlot("R3"), table_id: secondId, report_hash: secondId.repeat(2) };
+    const plots = [first, second];
+    const { api, execute } = makeApi({ initialTables: true });
+    const fallback = execute.getMockImplementation()!;
+    let completeSecondPlot!: (plot: ObservationPlotResponse) => void;
+    const secondPlot = new Promise<ObservationPlotResponse>(resolve => { completeSecondPlot = resolve; });
+    execute.mockImplementation(async (operation, payload) => {
+      if (operation === "experiment_observations_list") {
+        return { tables: plots.map(plot => ({
+          table_id: plot.table_id, report_hash: plot.report_hash, created_at: plot.created_at, total: allRows.length,
+        })), total: plots.length, offset: 0, limit: 50 };
+      }
+      const plot = plots.find(entry => entry.table_id === payload.table_id);
+      if (plot && operation === "experiment_observations_get") {
+        const page = await fallback(operation, payload) as ObservationTablePage;
+        return { ...page, table_id: plot.table_id, bindings: plot.bindings };
+      }
+      if (plot && operation === "experiment_observations_plot") {
+        return plot === second ? secondPlot : plot;
+      }
+      if (plot && operation === "experiment_observations_contrast_list") {
+        expect(payload.report_hash).toBe(plot.report_hash);
+        return { table_id: plot.table_id, report_hash: plot.report_hash, comparisons: [] };
+      }
+      return fallback(operation, payload);
+    });
+    const snapshot: ResearchSnapshot = {
+      ...baseSnapshot,
+      samples: baseSnapshot.samples.map(sample => sample.id === srcB.id
+        ? { ...sample, data: first.bindings[1].sample_document.data } : sample),
+    };
+    let view!: ReturnType<typeof mount>;
+    await act(async () => { view = mount({ api, snapshot }); });
+    const picker = screen.getByRole("combobox", { name: "Saved cell table" });
+    const pairingRegion = { name: "Paired replicate comparison" };
+    const pairing = () => within(screen.getByRole("region", pairingRegion));
+    const pairingButton = () => pairing().getByRole("button", { name: "Paired conditions" });
+    const reference = () => pairing().getByLabelText("Reference condition");
+    const comparison = () => pairing().getByLabelText("Comparison condition");
+    const pairSelect = () => pairing().getByLabelText("Pair R1");
+
+    const toggle = pairingButton();
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await act(async () => { fireEvent.click(toggle); });
+    expect(pairingButton()).toBe(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    fireEvent.change(reference(), { target: { value: "Control" } });
+    fireEvent.change(comparison(), { target: { value: "Treated" } });
+    fireEvent.change(pairSelect(), { target: { value: "R2" } });
+
+    const refresh = screen.getByRole("button", { name: "Refresh tables" });
+    await act(async () => { fireEvent.click(refresh); });
+    await act(async () => { fireEvent.change(picker, { target: { value: tableId } }); });
+    const pageSize = screen.getByRole("combobox", { name: "Cell table page size" });
+    await act(async () => { fireEvent.change(pageSize, { target: { value: "25" } }); });
+
+    // Live input drift hides the independent scatter card while keeping this saved report visible.
+    const driftedSnapshot = { ...snapshot, sources: [{ ...srcA, sha256: "f".repeat(64) }, ...snapshot.sources.slice(1)] };
+    view.rerender(<StudyCellsPanel {...view.props} snapshot={driftedSnapshot} />);
+    expect(pairingButton()).toBe(toggle);
+    view.rerender(<StudyCellsPanel {...view.props} snapshot={snapshot} />);
+    expect(pairingButton()).toBe(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(reference()).toHaveValue("Control");
+    expect(pairSelect()).toHaveValue("R2");
+    expect(execute.mock.calls.filter(([op]) => op === "experiment_observations_plot")).toEqual([
+      ["experiment_observations_plot", { table_id: tableId }],
+    ]);
+    expect(execute.mock.calls.filter(([op, args]) => op === "experiment_observations_get" && args.limit === 50)).toHaveLength(1);
+
+    await act(async () => { fireEvent.change(picker, { target: { value: secondId } }); });
+    expect(screen.getByRole("region", { name: "Saved cell table" })).toHaveAttribute("data-cells-table-id", secondId);
+    expect(screen.queryByRole("region", pairingRegion)).toBeNull();
+    await act(async () => { completeSecondPlot(second); });
+    expect(pairingButton()).toHaveAttribute("aria-expanded", "false");
+    await act(async () => { fireEvent.click(pairingButton()); });
+    expect(reference()).toHaveValue("");
+    expect(comparison()).toHaveValue("");
+    fireEvent.change(reference(), { target: { value: "Control" } });
+    fireEvent.change(comparison(), { target: { value: "Treated" } });
+    expect(within(pairSelect()).queryByRole("option", { name: "R2" })).toBeNull();
+    expect(within(pairSelect()).getByRole("option", { name: "R3" })).toBeInTheDocument();
+    expect(execute).toHaveBeenCalledWith("experiment_observations_contrast_list", {
+      table_id: secondId, report_hash: second.report_hash,
+    });
+  });
+
   it("previews, saves, reopens and locates an off-page member across repeated labels", async () => {
     const plot = buildMockPlot();
     const identity = "a".repeat(64);
@@ -602,5 +698,74 @@ describe("StudyCellsPanel", () => {
     expect(view.execute).toHaveBeenCalledWith("experiment_observations_get", {
       table_id: tableId, find: { source_id: srcB.id, result_id: resB.id, revision_hash: resB.revision_hash, label: 1 },
     });
+  });
+});
+
+describe("paired conditions", () => {
+  it("requires an explicit mapping even for equal names, and binds late preview and reopened results to the draft", async () => {
+    const plot = buildMockPlot();
+    const rep = "R1";
+    plot.replicates.push({...plot.replicates[0], condition: "Treated", mean: 0});
+    plot.images[1] = {...plot.images[1], biological_replicate: rep, mean: 0};
+    plot.conditions[1].unassigned_image_count = 0;
+    const design = {name: "Pair", pairing_basis: "Declared in log", reference_condition: "Control",
+      comparison_condition: "Treated", pairs: [{reference_replicate: rep, comparison_replicate: rep}]};
+    const fields = plot.images.map(i => ({source_id: i.source_id, result_id: i.result_id, revision_hash: i.revision_hash,
+      field_mean: i.mean, finite_objects: i.valid_object_count, total_objects: i.object_count,
+      null_objects: i.null_object_count, missing_objects: i.missing_object_count, example_label: 2}));
+    const delta = -plot.images[0].mean!;
+    const response = {schema: "loci.paired-replicate-contrast/v1", table_id: plot.table_id, report_hash: plot.report_hash,
+      comparison_sha256: "a".repeat(64), unit: plot.endpoint.unit, design, pairs: [{...design.pairs[0],
+        reference_fields: [fields[0]], comparison_fields: [fields[1]], reference_mean: fields[0].field_mean,
+        comparison_mean: 0, difference: delta}], summary: {declared_pairs: 1, complete_pairs: 1, mean_difference: delta,
+        unpaired_reference: [], unpaired_comparison: [], unassigned_reference_fields: 0, unassigned_comparison_fields: 0}};
+    const prefix = "experiment_observations_contrast_";
+    let finish!: (raw: unknown) => void;
+    let finishSave!: (raw: unknown) => void;
+    const execute = vi.fn(async (op: string) => {
+      if (op === prefix + "list") return {...response, comparisons: []};
+      if (op === prefix + "preview") return new Promise(resolve => { finish = resolve; });
+      if (op === prefix + "save") return new Promise(resolve => { finishSave = resolve; });
+      return response;
+    });
+    const onLocate = vi.fn();
+    render(<StudyPairedConditions api={{execute} as unknown as ResearchDesktopApi} plot={plot}
+      disabled={false} drafts={new Map()} onLocate={onLocate}/>);
+    const change = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), {target: {value}});
+    const click = (name: string) => fireEvent.click(screen.getByRole("button", {name}));
+    click("Paired conditions");
+    change("Reference condition", "Control");
+    change("Comparison condition", "Treated");
+    expect(screen.getByLabelText("Pair R1")).toHaveValue("");
+    change("Comparison name", design.name);
+    change("Pairing rationale", design.pairing_basis);
+    expect(screen.getByText("Preview comparison")).toBeDisabled();
+    change("Pair R1", rep);
+    click("Preview comparison");
+    change("Comparison name", "Edited during read");
+    await act(async () => finish(response));
+    expect(screen.queryByRole("region", {name: "Comparison results"})).toBeNull();
+    expect(screen.getByLabelText("Comparison name")).toHaveValue("Edited during read");
+    change("Comparison name", design.name);
+    click("Preview comparison");
+    await act(async () => finish({...response, design: {...design, name: "Wrong comparison"}}));
+    expect(screen.getByRole("alert")).toHaveTextContent(/inconsistent/);
+    click("Preview comparison");
+    await act(async () => finish(response));
+    expect(screen.getByRole("region", {name: "Comparison results"})).toHaveTextContent("1 complete of 1 declared");
+    click("Save comparison");
+    change("Comparison name", "Next draft");
+    await act(async () => finishSave(response));
+    expect(screen.getByLabelText("Comparison name")).toHaveValue("Next draft");
+    expect(screen.getByLabelText("Saved comparisons")).toHaveValue("");
+    expect(screen.queryByRole("region", {name: "Comparison results"})).toBeNull();
+    expect(execute).toHaveBeenCalledWith(prefix + "save", {table_id: plot.table_id, report_hash: plot.report_hash,
+      design, comparison_sha256: response.comparison_sha256});
+    change("Saved comparisons", "");
+    change("Saved comparisons", response.comparison_sha256);
+    await screen.findByRole("region", {name: "Comparison results"});
+    fireEvent.click(screen.getByText("Fields (2)"));
+    fireEvent.click(screen.getAllByRole("button", {name: "Locate example #2"})[1]);
+    expect(onLocate).toHaveBeenCalledWith({source_id: srcB.id, result_id: resB.id, revision_hash: resB.revision_hash, label: 2});
   });
 });

@@ -1097,7 +1097,7 @@ export interface ResearchDesktopApi {
     snapshot: ResearchSnapshot; conversion: Record<string, unknown>;
   } | null>;
   /** Native archive dialogs keep canonical paths outside renderer-safe state. */
-  exportStudy?(includeCytAssist?: boolean): Promise<unknown | null>;
+  exportStudy?(includeCytAssist?: boolean, includeIndexed?: boolean): Promise<unknown | null>;
   /** Native picker publishes the exact saved report; no renderer output path is accepted. */
   exportCorrectionEffect?(receiptSha256: string): Promise<import("./correction-effect-contracts").CorrectionEffectExport | null>;
   importStudy?(): Promise<ResearchSnapshot | null>;
@@ -1116,6 +1116,7 @@ export interface ResearchDesktopApi {
   createStudy(): Promise<ResearchSnapshot | null>;
   openStudy(): Promise<ResearchSnapshot | null>;
   getSnapshot(): Promise<ResearchSnapshot | null>;
+  getStudyStorage?(projectId: string): Promise<import("./study-storage").StudyStorageInventory>;
   addSources(kind?: "files" | "dicom" | "ome_zarr"): Promise<ResearchSnapshot>;
   /** Opens a local package picker; package paths never cross the renderer boundary. */
   importModel?(workingBytes: number, recoveryModelId?: string): Promise<unknown>;

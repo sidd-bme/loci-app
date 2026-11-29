@@ -10,6 +10,7 @@ import hashlib
 import json
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -29,6 +30,88 @@ FIELDS = {
     ),
 }
 CHANNELS = ("Hoechst", "EGFP")
+
+
+def verify_polygon(operation, pair, fields):
+    # Independent closed right triangle, tested directly by its three half-planes.
+    # These script-selected coordinates are engineering inputs in raw units.
+    vertices = [[490, 400], [660, 400], [490, 850]]
+    expected = {}
+    for field in fields:
+        for row in field["rows"]:
+            if (
+                row["x"] >= 490
+                and row["y"] >= 400
+                and 450 * (row["x"] - 490) + 170 * (row["y"] - 400) <= 170 * 450
+            ):
+                key = (
+                    field["source_id"],
+                    field["source_sha256"],
+                    field["result_id"],
+                    field["revision_hash"],
+                    row["label"],
+                )
+                expected[key] = row
+    prefix = "experiment_observations_polygon_"
+    axes = {
+        k: pair[k]
+        for k in ("x_table_id", "y_table_id", "x_report_hash", "y_report_hash")
+    }
+    req = {**axes, "vertices": vertices}
+    start = time.perf_counter()
+    preview = operation(prefix + "preview", req)
+    elapsed = time.perf_counter() - start
+    counts = preview["record"]["counts"]
+    assert counts["members"] == len(expected) == 50
+    assert counts["finite"] == counts["total"] == 54 and counts["incomplete"] == 0
+    saved = operation(
+        prefix + "save",
+        {
+            **req,
+            "name": "BBBC034 raw triangle",
+            "membership_sha256": preview["record"]["membership_sha256"],
+        },
+    )
+    identity = saved["record"]["population_sha256"][:32]
+    actual = {}
+    for offset in range(0, len(expected), 25):
+        # Each CLI invocation opens a fresh native study.
+        result = operation(
+            prefix + "get", {**axes, "population_id": identity, "offset": offset}
+        )
+        assert result["record"] == saved["record"]
+        for row in result["rows"]:
+            target = row["target"]
+            key = tuple(
+                target[k]
+                for k in (
+                    "source_id",
+                    "source_sha256",
+                    "result_id",
+                    "revision_hash",
+                    "label",
+                )
+            )
+            assert key not in actual
+            actual[key] = [row["x"], row["y"]]
+    assert actual.keys() == expected.keys()
+    for key, row in expected.items():
+        np.testing.assert_allclose(
+            actual[key], [row["x"], row["y"]], rtol=1e-12, atol=0
+        )
+    return {
+        "population_id": identity,
+        "vertices": vertices,
+        "counts": counts,
+        "pages": 2,
+        "preview_cli_wall_s": elapsed,
+        "members_by_field": {
+            field["sample"]: sorted(
+                k[-1] for k in expected if k[0] == field["source_id"]
+            )
+            for field in fields
+        },
+    }
 
 
 def prepare(args):
@@ -233,6 +316,8 @@ def prepare(args):
         "native_locations": native_locations,
         "paired_objects": pair["total"],
     }
+    if args.polygon:
+        receipt["polygon"] = verify_polygon(operation, pair, fields)
     (args.output / "oracle.json").write_text(json.dumps(receipt, indent=2))
     print(
         json.dumps(
@@ -247,5 +332,10 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument(
         "--cli", type=Path, help="Packaged Resources/bin/loci (default: current source)"
+    )
+    parser.add_argument(
+        "--polygon",
+        action="store_true",
+        help="Verify full triangle membership across two fields",
     )
     prepare(parser.parse_args())

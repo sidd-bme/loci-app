@@ -1,4 +1,4 @@
-# Named 3D boxes
+# Named 3D boxes and physical spheres
 
 Open a retained dense ZYX label result in the native workbench, choose **3D volume → 3D region**, and enter the box name and six integer bounds. Coordinates are absolute level-zero **X, Y, Z voxel-centre indices** at the displayed time. The minimum is inclusive and the stop is exclusive. The box must fit inside the result selection. **Inspect box** measures a draft. **Save named box** appends it to this result. After reopening the study, select the same result and choose the region from **Saved box**. Use **Show box centre in four panes** to see its three slice intersections. Slice navigation moves through the outlined volume.
 
@@ -6,7 +6,7 @@ The worker counts each distinct nonzero uint32 label ID once, including disconne
 
 The label affine maps result-local XYZ centre indices into the declared world frame. Subtract the source-selection XYZ offset before applying it. The slice outline intersects the actual world plane with the voxel faces at start − 0.5 and stop − 0.5, including rotated and anisotropic orthogonal grids. Unknown calibration remains in pixels. **Source and result identity** shows the affine, offset, frame, unit and fingerprints.
 
-This implementation uses a source-grid box at one T on the existing bounded native scalar label path. It accepts up to 32 MiB of uint32 labels, 4,096 distinct foreground IDs, 64 named boxes and 16,384 saved membership rows per result. Names are unique per result. Each save compares the study document revision and retains the previous boxes. The record binds the source and artifact hashes, numerical label identity, result revision, selection and geometry. Reopening recomputes membership and checks the stored integer counts.
+Boxes and calibrated spheres operate at one T on the bounded native scalar label path. It accepts up to 32 MiB of uint32 labels, 4,096 distinct foreground IDs, 64 named regions and 16,384 saved membership rows per shape and result. Names are unique within each collection. Each save compares the study document revision and retains the previous boxes. The record binds the source and artifact hashes, numerical label identity, result revision, selection and geometry. Reopening recomputes membership and checks the stored integer counts.
 
 The coordinate interpretation follows the existing Loci voxel-centre affine. NGFF defines the order of array axes and the scale and translation mapping into physical space. The overlap numerator uses a discrete set intersection. Taha and Hanbury describe same-grid binary overlap using voxel-set cardinalities. The two object inclusion rules are application choices. [OME-NGFF 0.4, sections 3.3–3.4](https://ngff.openmicroscopy.org/0.4/) · [Taha and Hanbury, 2015, overlap-based metrics](https://doi.org/10.1186/s12880-015-0068-x)
 
@@ -33,3 +33,13 @@ done
 ```
 
 The additional journey saves a named full-enclosure box, compares every table row with an independent NumPy coordinate predicate, checks all three plane outlines, cold-reopens the study and repeats the checks. The regular journey also verifies display placement, label import, picking, correction and source integrity. Its report describes simulated picker responses. Use its existing native picker option when that interaction is part of the run.
+
+## Calibrated spheres
+
+In **3D region**, choose **Region shape → Physical sphere**. Enter the centre as three integer XYZ indices in the level-zero source grid at the displayed T. The anchor must lie inside the retained result. Enter a finite positive radius in the displayed source unit. **Inspect sphere**, **Save named sphere** and **Saved sphere** use the same per-object inclusion rules as boxes. Box and sphere collections have separate revisions, names and storage limits.
+
+For each stored voxel, the worker multiplies its XYZ index displacement from the anchor by the linear part of the verified result-local affine. It includes the voxel when the Euclidean length of that displacement is at most the radius, using double precision. The world origin cancels in this distance. The numerical domain ends at the retained label array, even when the sphere extends beyond the source or result. In each MPR pane at perpendicular physical distance *d* from the centre, the intersection has radius √(r² − d²) for |d| ≤ r. The outline and fill are clipped to the source-aligned result extent. Origin, spacing and direction follow the registered voxel-centre geometry. [SimpleITK physical image geometry](https://simpleitk.readthedocs.io/en/master/fundamentalConcepts.html#images) · [OME-NGFF scale and translation](https://ngff.openmicroscopy.org/0.4/)
+
+Supported inputs are the bounded full dense label results described above with verified orthogonal XYZ calibration in nm, um, mm or m. Translated and rotated orthogonal grids are supported. Pixel units, missing physical Z spacing, shear and streamed partial label payloads are outside this measurement path. The original box workflow remains available on uncalibrated bounded grids.
+
+For Sidecar, prepare fresh synthetic and kidney fixtures with this version of the preparation script. Add `LOCI_QA_VIEW08_SPHERE=1` to the journey command above. The additional checks save and cold-reopen the sphere, compare the complete membership table with direct NumPy world-coordinate masks, and verify centred and displaced MPR sections. The kidney case uses a 1.245 µm radius between its 1.24 µm lateral and 1.25 µm axial spacings.

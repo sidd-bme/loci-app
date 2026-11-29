@@ -128,6 +128,10 @@ describe("ResearchPortabilityPanel", () => {
     expect(exportStudy).toHaveBeenCalledWith();
     fireEvent.click(screen.getByText("Export with all CytAssist originals"));
     await waitFor(() => expect(exportStudy).toHaveBeenCalledWith(true));
+    fireEvent.click(screen.getByLabelText(/Include indexed result crops/));
+    fireEvent.click(screen.getByText("Export portable study"));
+    await waitFor(() => expect(exportStudy).toHaveBeenCalledWith(false, true));
+    expect(screen.getByLabelText(/Include indexed result crops/)).not.toBeChecked();
     const fingerprint = await screen.findByText("1".repeat(64));
     expect(fingerprint).not.toBeVisible();
     fireEvent.click(screen.getByText("Technical record"));

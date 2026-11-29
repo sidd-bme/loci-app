@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 from pathlib import Path
 
 import h5py
@@ -683,6 +684,7 @@ def test_portable_cytassist_originals_offline_save_as_and_reexport(inputs, tmp_p
 
     from loci_engine.research_interchange import export_project, import_project
     from loci_engine.research_session import clone_study
+    from loci_engine.study_storage import inventory
     from loci_engine.workbench import Workbench
 
     project, req = inputs
@@ -695,10 +697,26 @@ def test_portable_cytassist_originals_offline_save_as_and_reexport(inputs, tmp_p
     finally:
         wb.close()
     section = spatial.import_section(project, req)["section"]
+    expected_originals = sum(
+        Path(req[role + "_path"]).stat().st_size for role in spatial.ROLE_LIMITS
+    )
+    expected_originals += image.stat().st_size
     archive = tmp_path / "study.zip"
     export_project(project, archive, include_cytassist=True)
     image.unlink()
     Path(req["matrix_path"]).unlink()
+    # The linked inventory uses registrations even when the originals are offline.
+    if os.scandir in os.supports_fd:
+        linked = inventory(project.root)
+        assert linked["linked_inputs"]["known_bytes"] == expected_originals + (
+            tmp_path / "hires.png"
+        ).stat().st_size
+        assert linked["linked_inputs"]["unknown_sizes"] == 0
+        assert linked["categories"]["originals"] == 0
+        with project.connection() as db:
+            db.execute("DROP TABLE cytassist_input_sizes")
+        legacy = inventory(project.root)
+        assert legacy["linked_inputs"]["unknown_sizes"] == 3
     with pytest.raises((ValueError, OSError)):
         export_project(project, tmp_path / "missing.zip", include_cytassist=True)
     assert not (tmp_path / "missing.zip").exists()
@@ -752,6 +770,13 @@ def test_portable_cytassist_originals_offline_save_as_and_reexport(inputs, tmp_p
     restored = import_project(archive, tmp_path / "restored")
     clone = clone_study(restored, tmp_path / "copy.loci-study")
     restored.root.rename(tmp_path / "moved")
+    if os.scandir in os.supports_fd:
+        managed = inventory(clone.root)
+        assert managed["categories"]["originals"] == expected_originals
+        assert managed["linked_inputs"]["registrations"] == 1  # The unrelated first PNG.
+        assert {row["sections"][0]["id"] for row in managed["largest_managed_originals"]} == {
+            section["id"]
+        }
     assert (
         spatial.query(clone, "lookup", dict(id=section["id"], feature_id="g1", barcode="A"))["umi"]
         == 9
@@ -759,3 +784,33 @@ def test_portable_cytassist_originals_offline_save_as_and_reexport(inputs, tmp_p
     assert export_project(clone, tmp_path / "again.zip", include_cytassist=True)[
         "raw_sources_included"
     ]
+
+
+def test_indexed_and_cytassist_require_separate_inclusion_choices(inputs, tmp_path):
+    from test_research_large import _fixture, _published
+
+    from loci_engine.research_interchange import export_project, import_project
+
+    _, reg = inputs
+    wb, _, _, request, _, _ = _fixture(tmp_path / "indexed")
+    try:
+        _, _, result = _published(wb, request)
+        png = wb.import_native(str(tmp_path / "hires.png"))
+        section = spatial.import_section(wb.project, dict(reg, source_id=png["id"]))["section"]
+        archive = tmp_path / "mixed.zip"
+        with pytest.raises(ValueError, match="CytAssist"):
+            export_project(wb.project, archive, include_indexed=True)
+        with pytest.raises(ValueError, match="indexed result crops"):
+            export_project(wb.project, archive, include_cytassist=True)
+        assert not archive.exists()
+        export_project(wb.project, archive, include_indexed=True, include_cytassist=True)
+    finally:
+        wb.close()
+    restored = import_project(archive, tmp_path / "restored")
+    assert restored.result(result["id"]) == result
+    assert (
+        spatial.query(restored, "lookup", dict(id=section["id"], feature_id="g1", barcode="A"))[
+            "umi"
+        ]
+        == 9
+    )

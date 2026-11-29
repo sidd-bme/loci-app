@@ -75,6 +75,8 @@ def parser() -> argparse.ArgumentParser:
     from .cli_study import add_commands
 
     add_commands(sub)
+    storage = sub.add_parser("storage", help="Inspect the storage used by a native study")
+    storage.add_argument("--project", required=True, help="Absolute native study directory")
     export = sub.add_parser("export-study", help="Export a portable study ZIP")
     export.add_argument("--project", required=True)
     export.add_argument("--destination", required=True)
@@ -82,6 +84,11 @@ def parser() -> argparse.ArgumentParser:
         "--include-cytassist-originals",
         action="store_true",
         help="Include each CytAssist section’s image, matrix, positions and scale factors",
+    )
+    export.add_argument(
+        "--include-indexed-crops",
+        action="store_true",
+        help="Include saved raw crops, labels and indexed measurements",
     )
     restore = sub.add_parser("import-study", help="Restore a portable ZIP to a new local study")
     restore.add_argument("--archive", required=True)
@@ -176,6 +183,7 @@ Study
   results / relink     Inspect results or verify a missing source locator
   open PATH            Open a study; select its sole measurable result
   objects / locate     Query native-unit ranges or locate an object label
+  storage              Inspect study-folder bytes and registered external input sizes
 
 Analysis
   execute              Inspect, validate, preview or update declared metadata
@@ -205,6 +213,10 @@ def _json(value: dict[str, Any]) -> str:
 
 
 def _friendly_execute(args: argparse.Namespace) -> dict[str, Any]:
+    if args.command == "storage":
+        from .study_storage import inventory
+
+        return inventory(args.project)
     if args.command == "export-study":
         from .research_interchange import export_project
         from .research_project import ResearchProject
@@ -213,6 +225,7 @@ def _friendly_execute(args: argparse.Namespace) -> dict[str, Any]:
             ResearchProject(args.project),
             args.destination,
             include_cytassist=args.include_cytassist_originals,
+            include_indexed=args.include_indexed_crops,
         )
     if args.command == "import-study":
         from .research_interchange import import_project

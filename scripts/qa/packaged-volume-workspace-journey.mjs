@@ -165,25 +165,31 @@ async function clearObjectSelection() {
   if (await clear.isVisible()) await clear.click();
   return wait(() => scene(), value => value.state?.selected_object === null, 'cleared selection saved before a new pick');
 }
-async function checkRegion(reopen) {
+async function checkRegion(reopen, shape = "box") {
   const previousPoint = (await scene()).state.crosshair_source_xyz;
-  const expected = fixture.box_reference;
+  const expected = fixture[shape + "_reference"];
   assert.ok(expected, 'Prepare a fresh fixture with the independent box reference');
   const panel = page.getByRole('region', {name: 'Quantitative 3D region', exact: true});
   const toggle = panel.getByRole('button', {name: '3D region', exact: true});
   await toggle.click();
-  const name = 'QA source-grid box';
+  const shapeSelect = panel.getByRole('combobox', {name: 'Region shape', exact: true});
+  if (await shapeSelect.inputValue() !== shape) await shapeSelect.selectOption(shape);
+  const name = 'QA region ' + shape;
+  const title = shape === 'box' ? 'Box' : 'Sphere';
   if (reopen) {
-    await panel.getByLabel('Saved box', {exact: true}).selectOption(name);
+    await panel.getByLabel('Saved ' + shape, {exact: true}).selectOption(name);
   } else {
-    await panel.getByLabel('Box name', {exact: true}).fill(name);
-    for (const [i, axis] of ['X', 'Y', 'Z'].entries()) for (const end of ['start', 'stop']) {
+    await panel.getByLabel(title + ' name', {exact: true}).fill(name);
+    if (shape === 'sphere') {
+      for (const [i, axis] of ['X', 'Y', 'Z'].entries()) await panel.getByLabel(axis + ' centre', {exact:true}).fill(String(expected.center_source_xyz[i]));
+      await panel.getByLabel('Sphere radius', {exact:true}).fill(String(expected.radius));
+    } else for (const [i, axis] of ['X', 'Y', 'Z'].entries()) for (const end of ['start', 'stop']) {
       await panel.getByLabel(axis + ' ' + end, {exact: true}).fill(String(expected[end + '_xyz'][i]));
     }
-    await panel.getByLabel('Include objects').selectOption('full');
-    await panel.getByRole('button', {name: 'Save named box'}).click();
+    await panel.getByRole('combobox', {name: 'Include objects', exact: true}).selectOption('full');
+    await panel.getByRole('button', {name: 'Save named ' + shape}).click();
   }
-  const table = panel.getByRole('table', {name: 'Box membership'});
+  const table = panel.getByRole('table', {name: title + ' membership'});
   await table.waitFor();
   const actual = [];
   do {
@@ -199,13 +205,36 @@ async function checkRegion(reopen) {
   const partial = expected.rows.filter(([,n,d]) => n > 0 && n < d).length;
   await panel.getByText(full + ' included · ' + full + ' fully enclosed · ' + partial + ' partial · ' +
     (actual.length - full - partial) + ' outside', {exact: true}).waitFor();
-  await panel.getByRole('button', {name: 'Show box centre in four panes'}).click();
+  await panel.getByRole('button', {name: 'Show ' + shape + ' centre in four panes'}).click();
   for (const plane of ['axial', 'coronal', 'sagittal']) {
-    await page.locator('[data-pane="' + plane + '"] .mpr-region-section polygon').waitFor();
+    await page.locator('[data-pane="' + plane + '"] .mpr-region-section ' + (shape === 'box' ? 'polygon' : 'ellipse')).waitFor();
   }
-  await shot(reopen ? '05-box-reopened' : '04-box-membership');
-  report.checks.push({ route: reopen ? 'cold-reopened named box' : 'saved named box', full, partial,
+  if (shape === 'sphere') {
+    const center = expected.center_source_xyz, dims = fixture.source_dimensions_xyz;
+    const spacing = [0,1,2].map(i => fixture.affine[i][i]);
+    for (const [plane,u,v] of [['axial',0,1],['coronal',0,2],['sagittal',1,2]]) {
+      const reference = [center[u]/(dims[u]-1), v === 2 ? 1-center[v]/(dims[v]-1) : center[v]/(dims[v]-1),
+        expected.radius/((dims[u]-1)*spacing[u]), expected.radius/((dims[v]-1)*spacing[v])];
+      const ellipse = page.locator('[data-pane="' + plane + '"] .mpr-region-section ellipse');
+      await wait(() => ellipse.evaluate(el => ['cx','cy','rx','ry'].map(k => Number(el.getAttribute(k)))),
+        actual => actual.every((n,i) => Math.abs(n-reference[i]) < 1e-7), 'physical section in ' + plane);
+    }
+  }
+  await shot((reopen ? '05-reopened-' : '04-membership-') + shape);
+  report.checks.push({ route: (reopen ? 'cold-reopened named ' : 'saved named ') + shape, full, partial,
     verified_rows: actual.length, all_three_sections_visible: true, label_sha256: fixture.numerical_label_sha256 });
+  if (shape === 'sphere') {
+    await setVolumeDetailsOpen(page);
+    await range('Z slice', expected.center_source_xyz[2] + 1);
+    const dz = fixture.affine[2][2];
+    const axial = page.locator('[data-pane="axial"] .mpr-region-section ellipse');
+    if (dz > expected.radius) await axial.waitFor({state:'detached'});
+    else {
+      const rx = Math.sqrt(expected.radius**2 - dz**2) / ((fixture.source_dimensions_xyz[0]-1)*fixture.affine[0][0]);
+      await wait(() => axial.getAttribute('rx'), value => Math.abs(Number(value)-rx) < 1e-7, 'off-centre sphere section');
+    }
+    await setVolumeDetailsOpen(page, false);
+  }
   await toggle.click();
   await setVolumeDetailsOpen(page);
   for (const [axis, label] of ['X', 'Y', 'Z'].entries()) await range(label + ' slice', previousPoint[axis]);
@@ -297,6 +326,7 @@ try {
   await page.getByRole('button', { name: 'Four panes', exact: true }).click();
   await wait(() => scene(), v => selected(v) && v.state.layout.mode === 'four' && v.state.layout.expanded_pane === null, 'four-pane layout retained for cold restore');
   if (env.LOCI_QA_VIEW08 === '1') await checkRegion(false);
+  if (env.LOCI_QA_VIEW08_SPHERE === '1') await checkRegion(false, 'sphere');
   const labelControls = page.getByRole('region', { name: 'Volume labels and selection', exact: true });
   await labelControls.getByLabel('Selected only', { exact: true }).check(); await range('Label opacity', 70);
   await wait(() => scene(), v => selected(v) && v.state.labels.selected_only && v.state.labels.opacity === .7, 'label presentation controls persisted');
@@ -344,6 +374,7 @@ try {
   'cold-reopened controls and rendered label panes', 120000);
   await shot('03-reopened-object-scene');
   if (env.LOCI_QA_VIEW08 === '1') await checkRegion(true);
+  if (env.LOCI_QA_VIEW08_SPHERE === '1') await checkRegion(true, 'sphere');
   report.checks.push(await checkVolumeLabelRegion({ page, fixture, range, wait }));
   await page.getByRole('button', { name: 'Correct', exact: true }).click(); await page.getByLabel('Correction label', { exact: true }).waitFor();
   await wait(() => page.getByLabel('Correction label', { exact: true }).inputValue(), v => Number(v) === fixture.target_label, 'connected exact correction label');

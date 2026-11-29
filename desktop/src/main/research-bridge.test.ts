@@ -385,6 +385,24 @@ describe("native research bridge", () => {
     expect(bridge.getViewDocumentIdentity()).toBe(project);
   });
 
+  it("binds storage inspection to the active native study without accepting a renderer path", async () => {
+    const project = path.join(root, "Storage.loci-study");
+    const projectId = "c".repeat(32);
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+    await call("create");
+    await expect(call("study-storage", project)).rejects.toThrow("active study");
+    await expect(call("study-storage", projectId, project)).rejects.toThrow("active study");
+    mocks.request.mockResolvedValueOnce({ project_id: projectId, study_bytes: 512 });
+    await expect(call("study-storage", projectId)).resolves.toEqual({
+      project_id: projectId, study_bytes: 512,
+    });
+    expect(mocks.request).toHaveBeenLastCalledWith(
+      "research_study_storage", { project, project_id: projectId },
+    );
+    mocks.request.mockResolvedValueOnce({ project_id: "d".repeat(32) });
+    await expect(call("study-storage", projectId)).rejects.toThrow("study changed");
+  });
+
   it("keeps the committed study recoverable when recording Recent work fails", async () => {
     const project = path.join(root, "Recoverable.loci-study");
     const remember = vi.spyOn(ManagedResearchSessionStore.prototype, "rememberOpened")
@@ -1402,6 +1420,10 @@ describe("native research bridge", () => {
     mocks.save.mockResolvedValueOnce({ canceled: true });
     await expect(call("export-study", true)).resolves.toBeNull();
     expect(mocks.request.mock.calls.some(([method]) => method === "research_project_export")).toBe(false);
+    await expect(call("export-study", false, "yes")).rejects.toThrow("Invalid original inclusion choice");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: destination });
+    await call("export-study", true, true);
+    expect(mocks.request).toHaveBeenLastCalledWith("research_project_export", {project, destination, include_cytassist: true, include_indexed: true}, 0);
     for (const choice of [false, true]) {
       mocks.save.mockResolvedValueOnce({ canceled: false, filePath: destination });
       await call("export-study", choice);
@@ -4136,10 +4158,30 @@ describe("native research bridge", () => {
     })).rejects.toThrow(/distinct/);
     expect(mocks.request).not.toHaveBeenCalled();
 
+    const contrast = { table_id: "a".repeat(32), report_hash: "a".repeat(64) };
+    const design = { name: "QA pair", pairing_basis: "Authored fixture", reference_condition: "A",
+      comparison_condition: "B", pairs: [{ reference_replicate: " 1", comparison_replicate: "1 " }] };
+    const prefix = "experiment_observations_contrast_";
+    for (const [op, payload] of [
+      ["list", { ...contrast, path: "/bad" }], ["get", contrast], ["save", { ...contrast, design }],
+      ["preview", { ...contrast, design: { ...design, pairing_basis: " " } }],
+      ["preview", { ...contrast, design: { ...design, pairs: [...design.pairs, ...design.pairs] } }],
+      ["list", { ...contrast, table_id: "b".repeat(32) }], ["unknown", contrast],
+    ] as const) await expect(call("execute", prefix + op, payload)).rejects.toThrow(/Invalid paired comparison/);
+    expect(mocks.request).not.toHaveBeenCalled();
+    for (const [op, payload] of [["list", contrast], ["get", {...contrast, comparison_sha256: sha}],
+      ["save", {...contrast, design, comparison_sha256: sha}]] as const) {
+      await call("execute", prefix + op, payload);
+      expect(mocks.request).toHaveBeenCalledWith("research_execute", {project: studyA, operation: prefix + op, request: payload});
+    }
+    let finishContrast!: (value: unknown) => void;
     let finishPair!: (value: unknown) => void;
     let finishGet!: (value: unknown) => void;
     let finishPlot!: (value: unknown) => void;
     mocks.request.mockImplementation(async (method: string, params: Record<string, unknown>) => {
+      if (method === "research_execute" && params.operation === prefix + "preview") {
+        return new Promise(resolve => { finishContrast = resolve; });
+      }
       if (method === "research_execute" && params.operation === "experiment_observations_get") {
         return new Promise((resolve) => { finishGet = resolve; });
       }
@@ -4167,15 +4209,19 @@ describe("native research bridge", () => {
     const inFlightPair = call("execute", "experiment_observations_pair", {
       x_table_id: "a".repeat(32), y_table_id: "b".repeat(32),
     });
+    const inFlightContrast = call("execute", prefix + "preview", { ...contrast, design });
+    await vi.waitFor(() => expect(finishContrast).toBeDefined());
     await vi.waitFor(() => expect(finishPair).toBeDefined());
     await vi.waitFor(() => expect(finishGet).toBeDefined());
     await vi.waitFor(() => expect(finishPlot).toBeDefined());
     mocks.save.mockResolvedValueOnce({ canceled: false, filePath: studyB });
     await call("create");
+    finishContrast({});
     finishPair({});
     finishGet({ table_id: "t".repeat(32) });
     finishPlot({ table_id: "t".repeat(32) });
     await expect(inFlight).rejects.toThrow(/study changed/);
+    await expect(inFlightContrast).rejects.toThrow(/study changed/);
     await expect(inFlightPair).rejects.toThrow(/study changed/);
     await expect(inFlightPlot).rejects.toThrow(/study changed/);
   });
@@ -4211,6 +4257,16 @@ describe("native research bridge", () => {
     mocks.save.mockResolvedValueOnce({ canceled: false, filePath: destination });
     mocks.request.mockResolvedValueOnce({ ...receipt, population_sha256: "d".repeat(64) });
     await expect(call("export-cell-population", request)).rejects.toThrow(/receipt does not match/);
+    const polygon = { ...request, y_table_id: "e".repeat(32) };
+    const polygonReceipt = { ...receipt, schema: "loci.paired-cell-polygon-export/v1" };
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: destination });
+    mocks.request.mockResolvedValueOnce(polygonReceipt);
+    await expect(call("export-cell-population", polygon)).resolves.toEqual(polygonReceipt);
+    expect(mocks.request).toHaveBeenLastCalledWith("research_observation_population_export",
+      { project: study, request: polygon, destination }, 0);
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: destination });
+    mocks.request.mockResolvedValueOnce(receipt);
+    await expect(call("export-cell-population", polygon)).rejects.toThrow(/receipt does not match/);
   });
 
 });

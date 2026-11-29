@@ -267,3 +267,60 @@ For a separate display, configure the secondary-display launch helper in `NODE_O
 and set `LOCI_QA_SECONDARY_DISPLAY` to the requested display name or ID accepted by that helper.
 
 The output includes `fixture/oracle.json` and the two image-selection traces in `selection.json`.
+
+### Save a polygon on a paired cell scatter plot
+
+Under **Polygon gate**, choose **Draw on plot** and click each vertex, or enter one raw
+X, Y coordinate per line. Choose **Preview polygon** to inspect the counts and page through
+all members. The polygon must enclose a nonzero area and have 3–64 distinct vertices without
+crossing or overlapping edges. Enter coordinates for constant-valued axes.
+Edges and vertices include every object at that position. The tied-object count includes
+each finite object sharing both coordinates with another object, once. Each incomplete
+object is excluded once, with null and missing values also counted separately on each axis.
+The calculation uses every matched row, including points omitted from the scatter display.
+
+Name the preview and choose **Save polygon**. Reopen it from **Saved polygon** on the same
+ordered X/Y table pair. Select **Locate** on a member to see its exact object on the X-channel
+image. **Export polygon members** writes JSON with both table digests, per-field axis features,
+the vertices, edge policy, counts and each member's label and raw X/Y values grouped by
+source fingerprint and result revision. The limit is 64 named polygons per ordered pair,
+with member pages of 25. Edited sample assignments and incompatible result revisions require
+a fresh compatible pair. A polygon records a descriptive selection of objects.
+[Single-cell gating and image inspection in CellProfiler Analyst, Figure 4](https://doi.org/10.1186/1471-2105-9-482)
+
+Append `--polygon` to the packaged Sidecar command above to check the BBBC034 center and edge
+fields against an independent triangle calculation, preview and save through the native Cells
+controls, reopen the reference gate, check both member pages and trace a member to the image.
+
+### Compare explicitly paired biological replicates
+
+Open a saved table in **Study → Cells → Paired conditions**. Choose reference and comparison
+conditions. For each matched experimental unit, select its biological replicate identifier on
+each side. Enter a name and the reason the two sets of observations are paired, such as a donor
+sampled before and after treatment. Each replicate can appear once per condition. Matching
+identifiers alone do not establish a pair.
+
+**Preview comparison** shows the mean for each side and the signed difference, calculated as
+comparison minus reference, in the table's original unit. Loci averages finite cell values
+within each field, gives each contributing field equal weight within its biological replicate,
+then gives each complete pair equal weight in the mean difference. A measured zero contributes.
+A pair with an unavailable mean has an empty difference. The summary lists unpaired replicates
+and counts fields without a replicate assignment. Expand a pair to inspect its field means,
+object counts and an example cell on its original image.
+
+**Save comparison** binds the design and values to the full saved table fingerprint. The same
+comparison can be reopened after the study's current assignments change. The calculation is a
+descriptive, two-condition summary for one feature. Its interpretation depends on the
+researcher's experimental unit and pairing declaration.
+[Lord et al., Fig. 1, on cells within independent experiments](https://doi.org/10.1083/jcb.202001064)
+· [Goedhart, Fig. 3, on paired experimental designs](https://doi.org/10.1091/mbc.E20-09-0583)
+
+The authored numerical fixture uses eight measured objects in five fields. Unequal cell counts
+give one reference replicate a field-weighted mean of 6. Its explicitly paired comparison
+replicate has mean 4, yielding a difference of −2. A comparison replicate with the same name
+as the reference remains unpaired. The original BBBC039 fields have unknown biological
+replicate assignments. To prepare the authored study, run
+`python scripts/qa/paired_replicate_fixture.py --output /absolute/new/directory` in the engine
+environment, optionally passing `--cli` with the packaged executable. With the packaged app,
+source commit and QA output root configured, pass the generated `oracle.json` to
+`node desktop/tests/paired-replicate.qa.mjs` for the preview, save, reopen and image checks.

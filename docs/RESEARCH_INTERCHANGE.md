@@ -80,10 +80,18 @@ disabled. It validates source/result/parent/artifact/review/job cross-references
 rebuilds the schema in a sibling staging directory, verifies the rebuilt study,
 and publishes it to an absent destination with an atomic no-replace rename.
 
-Every imported source has `locator_state: relink-required`. The source record
+Each source whose original was omitted has `locator_state: relink-required`. The source record
 can be inspected without a path, but pixel access must fail until an explicitly
 selected local file, OME-Zarr directory or medical series passes the exact
 stored fingerprint and byte-size check through `relink_interchanged_source()`.
+
+### Indexed components results
+
+For a study containing native tiled CPU components results, select **Include indexed result crops (raw pixels, labels and object measurements)** before exporting. An indexed crop can contain an entire selected plane. The CLI equivalent is `loci export-study --project STUDY --destination ARCHIVE --include-indexed-crops`. CytAssist originals require their separate choice in either interface.
+
+Version 4 archives store each distinct image or label tile once and carry the object index as ordered measurement rows. On import, Loci rebuilds the index in a new local SQLite file and verifies its exact fingerprint. It verifies the source selection and physical geometry, recomputes measurements from the stored crop, and checks each deletion against its parent label grid. Both revisions can be inspected, paged and picked while the original acquisition is offline. Reanalysis of the original acquisition requires relinking it.
+
+This profile supports locally produced `large-components` revisions and their whole-object deletions. Other indexed producers, including remote-exchange provenance, fail export. The ZIP has a 4,096-member limit, a 32 GiB size limit and a 32 MiB budget for JSON metadata. Tiles and streamed index rows have separate bounds. Expanded revisions must fit the study budget. A reader that cannot reconstruct the exact original index refuses import before publishing the destination.
 
 ## Annotation files
 

@@ -24,3 +24,29 @@ export function boxSection(box: RegionBox, payload: VolumeLabelPayload, plane: M
   const centre = [0, 1].map(axis => points.reduce((sum, p) => sum + p[axis], 0) / points.length);
   return points.sort((a, b) => Math.atan2(a[1] - centre[1], a[0] - centre[0]) - Math.atan2(b[1] - centre[1], b[0] - centre[0]));
 }
+
+export type RegionSphere = {
+  name: string; center_source_xyz: Vec3; radius: number; unit: VolumeLabelPayload["unit"]; rule: RegionBox["rule"];
+};
+export type VolumeRegion = RegionBox | RegionSphere;
+
+export function sphereSection(sphere: RegionSphere, payload: VolumeLabelPayload, plane: MprPlane, grid: MprGrid) {
+  const center = indexToWorld(labelGeometry(payload),
+    sphere.center_source_xyz.map((value, axis) => value - payload.source_offset_xyz[axis]) as Vec3);
+  const distance = Math.abs(dot(center, plane.normal) - grid.normalPosition);
+  const width = grid.uMax - grid.uMin, height = grid.vMax - grid.vMin;
+  if (distance > sphere.radius || width <= 0 || height <= 0) return null;
+  // All measured voxels and faces lie within this enclosing radius about
+  // the anchor. Capping only the clipped drawing avoids SVG overflow for
+  // very large valid user radii; the saved physical radius stays exact.
+  const enclosingRadius = Math.hypot(...payload.dimensions_xyz.map((n,i) => n * payload.spacing_xyz[i]));
+  const drawRadius = Math.min(sphere.radius, enclosingRadius);
+  if (distance > drawRadius) return null;
+  const ratio = distance / drawRadius;
+  const radius = drawRadius * Math.sqrt((1 - ratio) * (1 + ratio));
+  const extent = boxSection({name: sphere.name, rule: sphere.rule, start_xyz: payload.source_offset_xyz,
+    stop_xyz: payload.source_offset_xyz.map((v,i) => v + payload.dimensions_xyz[i]) as Vec3}, payload, plane, grid);
+  if (extent.length < 3) return null;
+  return {cx: (dot(center, plane.u) - grid.uMin) / width, cy: (dot(center, plane.v) - grid.vMin) / height,
+    rx: radius / width, ry: radius / height, extent};
+}

@@ -1,14 +1,14 @@
 import { useId, useRef, type ReactNode } from "react";
 import { Columns2, Image } from "lucide-react";
 
-export type StudySection = "samples" | "cells" | "intensity" | "batch" | "corrections";
+export type StudySection = "samples" | "cells" | "intensity" | "batch" | "corrections" | "storage";
 const labels: Record<StudySection, string> = {
-  samples: "Samples", cells: "Cells", intensity: "Intensity", batch: "Batch", corrections: "Corrections",
+  samples: "Samples", cells: "Cells", intensity: "Intensity", batch: "Batch", corrections: "Corrections", storage: "Storage",
 };
 
 /** Hidden panels stay mounted: switching study tasks must not discard drafts. */
 export function StudyWorkspace({ active, section, onSection, focused, onToggleFocus, sourceName,
-  samples, cells, intensity, batch, corrections }: {
+  samples, cells, intensity, batch, corrections, storage }: {
   active: boolean;
   section: StudySection;
   onSection: (section: StudySection) => void;
@@ -20,14 +20,15 @@ export function StudyWorkspace({ active, section, onSection, focused, onToggleFo
   intensity: ReactNode;
   batch: ReactNode;
   corrections?: ReactNode;
+  storage?: ReactNode;
 }) {
   const id = useId();
   const buttons = useRef<Partial<Record<StudySection, HTMLButtonElement | null>>>({});
-  const sections: StudySection[] = corrections
-    ? ["samples", "cells", "intensity", "batch", "corrections"]
-    : ["samples", "cells", "intensity", "batch"];
+  const sections: StudySection[] = ["samples", "cells", "intensity", "batch"];
+  if (corrections) sections.push("corrections");
+  if (storage) sections.push("storage");
   const selected = sections.includes(section) ? section : "samples";
-  const panels = { samples, cells, intensity, batch, corrections };
+  const panels = { samples, cells, intensity, batch, corrections, storage };
   return <section className="study-workspace-host" hidden={!active} aria-label="Study workspace">
     <div className="study-workspace-toolbar">
       <span className="study-linked-source" title={sourceName ?? "No image selected"}>

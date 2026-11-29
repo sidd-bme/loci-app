@@ -1866,7 +1866,14 @@ class Workbench:
             from .volume_view_state import execute_volume_view
 
             return execute_volume_view(self, operation, request)
-        if operation in {"volume_region_list", "volume_region_inspect", "volume_region_save"}:
+        if operation in {
+            "volume_region_list",
+            "volume_sphere_list",
+            "volume_sphere_inspect",
+            "volume_sphere_save",
+            "volume_region_inspect",
+            "volume_region_save",
+        }:
             from .volume_regions import execute
 
             return execute(self, operation, request, publication_guard)

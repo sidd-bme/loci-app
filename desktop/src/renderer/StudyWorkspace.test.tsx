@@ -6,12 +6,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { StudyWorkspace, type StudySection } from "./StudyWorkspace";
 
 afterEach(cleanup);
-function Harness({ corrections = true }: { corrections?: boolean }) {
+function Harness({ corrections = true, storage = false }: { corrections?: boolean; storage?: boolean }) {
   const [section, onSection] = useState<StudySection>("samples");
   return <StudyWorkspace active section={section} onSection={onSection} focused={false} onToggleFocus={vi.fn()}
     sourceName="A long source name.ome.tiff" samples={<input aria-label="Sample draft" defaultValue="Initial draft" />}
     cells={<p>Cells table</p>}
-    intensity={<p>Intensity evidence</p>} batch={<p>Batch recipe</p>} corrections={corrections ? <p>Correction effect</p> : undefined} />;
+    intensity={<p>Intensity evidence</p>} batch={<p>Batch recipe</p>}
+    corrections={corrections ? <p>Correction effect</p> : undefined}
+    storage={storage ? <p>Storage inventory</p> : undefined} />;
 }
 describe("StudyWorkspace", () => {
   it("uses conventional roving keyboard tabs with labelled panels and retains hidden draft nodes", () => {
@@ -52,5 +54,11 @@ describe("StudyWorkspace", () => {
     expect(screen.queryByRole("tab", { name: "Corrections" })).not.toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Samples" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("tabpanel", { name: "Samples" })).toBeVisible();
+  });
+  it("includes storage in the normal study keyboard navigation", () => {
+    render(<Harness storage />);
+    fireEvent.keyDown(screen.getByRole("tab", { name: "Samples" }), { key: "End" });
+    expect(screen.getByRole("tab", { name: "Storage" })).toHaveFocus();
+    expect(screen.getByRole("tabpanel", { name: "Storage" })).toHaveTextContent("Storage inventory");
   });
 });

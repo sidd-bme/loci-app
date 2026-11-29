@@ -237,10 +237,21 @@ def test_native_calibrated_result_pick_delete_review_export_and_cold_reopen(tmp_
     with pytest.raises(ValueError, match="pooled study comparisons"):
         workbench.execute("study_summary", {"result_ids": [child["id"]]})
     portable = tmp_path / "unsupported-portable.zip"
-    with pytest.raises(ValueError, match="portable study ZIP interchange is not yet supported"):
+    with pytest.raises(ValueError, match="Include indexed result crops"):
         export_project(workbench.project, portable)
     assert not portable.exists()
     review = workbench.project.review(child["id"], child["revision_hash"], "reviewed")
+    export_project(workbench.project, portable, include_indexed=True)
+    restored = import_project(portable, tmp_path / "portable.loci-study")
+    for original, mask in ((parent, expected), (child, corrected)):
+        assert restored.result(original["id"]) == original
+        np.testing.assert_array_equal(
+            read_region(restored, original["arrays"]["labels"], 0, 0, 530, 530), mask
+        )
+        assert object_rows(restored, original["object_table"]) == object_rows(
+            workbench.project, original["object_table"]
+        )
+    assert restored.review_state(child["id"]) == review
     existing = tmp_path / "existing-export"
     existing.mkdir()
     (existing / "sentinel.txt").write_text("keep")
@@ -440,3 +451,55 @@ def test_upgrade_v1_copy_supports_new_indexed_tiled_result(tmp_path):
         read_region(reopened, result["arrays"]["labels"], 0, 0, 530, 530), expected
     )
     assert legacy.project.list_results() == []
+
+
+@pytest.mark.parametrize("change", ["geometry", "index", "missing-tile"])
+def test_rejects_changed_portable_grid_or_index_before_publication(tmp_path, change):
+    import zipfile
+
+    from loci_engine.research_project import canonical_json
+
+    wb, _, _, request, _, _ = _fixture(tmp_path)
+    try:
+        _, _, result = _published(wb, request)
+        source = tmp_path / "source.zip"
+        export_project(wb.project, source, include_indexed=True)
+    finally:
+        wb.close()
+    altered = tmp_path / "altered.zip"
+    with zipfile.ZipFile(source) as before, zipfile.ZipFile(altered, "w") as after:
+        manifest = json.loads(before.read("manifest.json"))
+        for member in list(manifest["members"]):
+            name = member["path"]
+            info = before.getinfo(name)
+            data = before.read(info)
+            if change == "geometry" and name.startswith("results/"):
+                record = json.loads(data)
+                del record["revision_hash"]
+                record["provenance"]["geometry"]["affine"][0][3] += 1
+                record["revision_hash"] = hashlib.sha256(
+                    canonical_json(record).encode()
+                ).hexdigest()
+                data = canonical_json(record).encode()
+            elif change == "index" and name.startswith("indexes/"):
+                lines = data.splitlines()
+                row = json.loads(lines[1])
+                row["voxel_count"] -= 1
+                lines[1] = canonical_json(row).encode()
+                data = b"\n".join(lines) + b"\n"
+            elif (
+                change == "missing-tile"
+                and name
+                == "artifacts/"
+                + result["arrays"]["labels"]["tiles"][0]["artifact"]["sha256"]
+                + ".npy"
+            ):
+                manifest["members"].remove(member)
+                continue
+            after.writestr(info, data)
+            member.update(size_bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
+        after.writestr(before.getinfo("manifest.json"), canonical_json(manifest).encode())
+    target = tmp_path / "absent.loci-study"
+    with pytest.raises(ValueError, match="affine|index differs|artifact members"):
+        import_project(altered, target)
+    assert not target.exists() and not list(tmp_path.glob(".loci-study-import-*"))

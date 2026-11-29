@@ -289,7 +289,7 @@
 }
 
 .mpr-region-section { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.mpr-region-section polygon { fill: rgb(255 211 84 / 12%); stroke: #ffd354; stroke-width: 1.5px; }
+.mpr-region-section polygon, .mpr-region-section ellipse { fill: rgb(255 211 84 / 12%); stroke: #ffd354; stroke-width: 1.5px; }
 .volume-region-panel { flex: 0 0 auto; padding: 4px 8px; }
 .volume-region-panel > div { max-height: 34vh; overflow: auto; }
 .volume-region-panel fieldset, .volume-region-panel fieldset > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }

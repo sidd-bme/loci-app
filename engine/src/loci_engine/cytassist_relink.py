@@ -7,7 +7,15 @@ from contextlib import ExitStack
 from pathlib import Path
 
 from .file_fingerprint import _sha256_stream
-from .research_cytassist import KIND, ROLE_LIMITS, digest, open_input, section_metadata, signature
+from .research_cytassist import (
+    KIND,
+    ROLE_LIMITS,
+    digest,
+    open_input,
+    record_input_sizes,
+    section_metadata,
+    signature,
+)
 from .research_project import SHA_PATTERN, canonical_json, parse_json
 
 HISTOLOGY_LIMIT = 64 << 20
@@ -236,6 +244,7 @@ def relink(project, action, request):
             "UPDATE cytassist_private SET paths=? WHERE section=?", (canonical_json(new_paths), sid)
         )
         db.execute("UPDATE sources SET record=? WHERE id=?", (canonical_json(source), source["id"]))
+        record_input_sizes(db, sid, {role: item[1] for role, item in matched.items()})
         if (
             directory_identity(root) != root_id
             or directory_identity(spatial) != spatial_id

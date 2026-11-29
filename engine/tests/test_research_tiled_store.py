@@ -270,6 +270,25 @@ def tiled_history(tmp_path):
         research_rpc._ACTIVE = None
 
 
+@pytest.mark.skipif(
+    os.scandir not in os.supports_fd, reason="directory-descriptor scan unavailable"
+)
+def test_study_storage_tiled_result_uses_unique_files_and_object_index(tiled_history):
+    from loci_engine.study_storage import inventory
+
+    project, source, result, _ = tiled_history
+    report = inventory(project.root)
+    array_files = list(project.arrays.glob("*.npy"))
+    arrays_bytes = sum(item.stat().st_size for item in array_files)
+    table_bytes = next(project.arrays.glob("*.sqlite3")).stat().st_size
+    assert report["categories"]["arrays"] == arrays_bytes
+    assert report["categories"]["result_indices"] == table_bytes
+    assert report["largest_results"] == [{
+        "id": result["id"], "source_id": source["id"], "source_label": source["name"],
+        "bytes": arrays_bytes + table_bytes, "files": len(array_files) + 1,
+    }]
+
+
 def test_native_navigation_defers_artifacts_and_exact_reads_fail_closed(tiled_history, monkeypatch):
     from loci_engine import research_rpc, research_tiled_store
 
@@ -353,3 +372,25 @@ def test_native_navigation_observes_job_and_result_publication_together(tiled_hi
     assert after["project"]["counts"]["results"] == 2
     assert [row["id"] for row in after["results"]] == [first["id"], published[0]["id"]]
     assert after["jobs"][0]["result_ids"] == [published[0]["id"]]
+
+
+@pytest.mark.parametrize("count", [0, 3])
+def test_portable_index_rebuild_preserves_producer_header_and_exact_bytes(tmp_path, count):
+    import io
+
+    from loci_engine.indexed_portability import rebuild, write_rows
+
+    source = ResearchProject.create(tmp_path / "source", "Source")
+    restored = ResearchProject.create(tmp_path / "restored", "Restored")
+    with ObjectTableWriter(source, page_size=8192) as writer:
+        for label in range(1, count + 1):
+            writer.append(_row(label))
+        descriptor = writer.finalize(producer_version=3039001)
+    payload = io.BytesIO()
+    member = write_rows(source, descriptor, payload)
+    assert b"SQLite format 3" not in payload.getvalue()
+    payload.seek(0)
+    rebuild(restored, descriptor, payload, member)
+    assert list(iter_object_rows(restored, descriptor)) == [_row(i + 1) for i in range(count)]
+    name = descriptor["sha256"] + ".sqlite3"
+    assert (source.arrays / name).read_bytes() == (restored.arrays / name).read_bytes()

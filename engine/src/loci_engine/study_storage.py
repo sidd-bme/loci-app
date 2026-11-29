@@ -1,0 +1,471 @@
+"""Bounded metadata-only inventory of one native study."""
+
+from __future__ import annotations
+
+import heapq
+import os
+import sqlite3
+import stat
+import time
+from contextlib import closing, contextmanager, nullcontext
+from pathlib import Path
+from types import SimpleNamespace
+
+from .cytassist_portability import SUFFIX, filename, role_limit
+from .research_project import (
+    ID_PATTERN,
+    MAX_JSON_BYTES,
+    SHA_PATTERN,
+    SUPPORTED_SCHEMAS,
+    checked_id,
+    parse_json,
+)
+
+CATEGORIES = (
+    "originals",
+    "arrays",
+    "result_indices",
+    "database",
+    "models",
+    "remote_cache",
+    "staging",
+    "other",
+)
+DB_FILES = tuple("study.sqlite3" + suffix for suffix in ("", "-wal", "-shm", "-journal"))
+STAGING = (".array-", ".objects-", ".table-staging-", ".large-components-")
+MAX_ENTRIES = 250_000
+MAX_DEPTH = 32
+MAX_METADATA_BYTES = 64 << 20
+MAX_METADATA_ROWS = 30_000
+TOP = 8
+FILE_SCAN_SECONDS = 5
+METADATA_SECONDS = 4
+
+
+def _signature(info):
+    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+
+@contextmanager
+def _directory(name, parent=None):
+    descriptor = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+    try:
+        yield descriptor
+    finally:
+        os.close(descriptor)
+
+
+@contextmanager
+def _root_directory(root):
+    # Anchor every component of the canonical location. The walk below never
+    # constructs a pathname from a directory entry.
+    descriptor = os.open(root.anchor, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        for name in root.parts[1:]:
+            child = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=descriptor)
+            os.close(descriptor)
+            descriptor = child
+        yield descriptor
+    finally:
+        os.close(descriptor)
+
+
+class _PosixStorageDirectory:
+    def __init__(self, descriptor):
+        self.descriptor = descriptor
+
+    def info(self):
+        return os.fstat(self.descriptor)
+
+    def entries(self):
+        return os.scandir(self.descriptor)
+
+    def entry_info(self, entry):
+        return entry.stat(follow_symlinks=False)
+
+    @contextmanager
+    def child(self, entry):
+        with _directory(entry.name, self.descriptor) as descriptor:
+            yield _PosixStorageDirectory(descriptor)
+
+    def database_info(self, name):
+        return os.stat(name, dir_fd=self.descriptor, follow_symlinks=False)
+
+    def hold_database(self, _names):
+        return nullcontext()
+
+
+@contextmanager
+def _study_directory(requested):
+    if not requested.is_absolute():
+        raise ValueError("Choose an existing native study directory")
+    if os.name == "nt":
+        from .study_storage_windows import windows_study_directory
+
+        with windows_study_directory(requested) as directory:
+            yield requested, directory
+        return
+    if (
+        not hasattr(os, "O_NOFOLLOW")
+        or os.scandir not in os.supports_fd
+        or os.stat not in os.supports_dir_fd
+    ):
+        raise ValueError("This platform does not support the safe study storage scan")
+    if not stat.S_ISDIR(requested.lstat().st_mode):
+        raise ValueError("Choose an existing native study directory")
+    root = requested.resolve(strict=True)
+    with _root_directory(root) as descriptor:
+        yield root, _PosixStorageDirectory(descriptor)
+
+
+def _database_files(directory):
+    stats = {}
+    device = directory.info().st_dev
+    for name in DB_FILES:
+        try:
+            info = directory.database_info(name)
+        except FileNotFoundError:
+            if name == DB_FILES[0]:
+                raise ValueError("Study database is missing") from None
+        else:
+            if not stat.S_ISREG(info.st_mode) or info.st_dev != device:
+                raise ValueError("Study database or journal is linked or unavailable")
+            # SQLite uses the shared-memory file for reader coordination.
+            if name != "study.sqlite3-shm":
+                stats[name] = _signature(info)
+    return stats
+
+
+def _category(parts, managed):
+    first, leaf = parts[0], parts[-1]
+    if len(parts) == 1 and first in DB_FILES:
+        return "database"
+    if parts in managed:
+        return "originals"
+    if first == "models" and len(parts) > 1:
+        return "models"
+    if first == ".remote-results" and len(parts) > 1:
+        return "remote_cache"
+    if first.startswith(STAGING):
+        return "staging"
+    if first == "artifacts" and len(parts) == 2:
+        digest, _, extension = leaf.rpartition(".")
+        if extension == "npy" and SHA_PATTERN.fullmatch(digest):
+            return "arrays"
+        if extension == "sqlite3" and SHA_PATTERN.fullmatch(digest):
+            return "result_indices"
+    return "other"
+
+
+def _scan(root, managed):
+    totals = dict.fromkeys(CATEGORIES, 0)
+    seen_originals = {}
+    skipped = 0
+    incomplete = False
+    entries = 0
+    root_device = root.info().st_dev
+    deadline = time.monotonic() + FILE_SCAN_SECONDS
+
+    def walk(directory, prefix):
+        nonlocal entries, skipped, incomplete
+        before = _signature(directory.info())
+        try:
+            with directory.entries() as listing:
+                for entry in listing:
+                    if entries >= MAX_ENTRIES or time.monotonic() >= deadline:
+                        incomplete = True
+                        break
+                    entries += 1
+                    parts = (*prefix, entry.name)
+                    try:
+                        info = directory.entry_info(entry)
+                        if info.st_dev != root_device:
+                            skipped += 1
+                        elif stat.S_ISREG(info.st_mode):
+                            category = _category(parts, managed)
+                            totals[category] += info.st_size
+                            if category == "originals":
+                                seen_originals[parts] = info.st_size
+                        elif stat.S_ISDIR(info.st_mode) and len(parts) < MAX_DEPTH:
+                            with directory.child(entry) as child:
+                                if os.path.samestat(info, child.info()):
+                                    walk(child, parts)
+                                else:
+                                    skipped += 1
+                        else:
+                            skipped += 1
+                    except (OSError, ValueError):
+                        skipped += 1
+        except OSError:
+            skipped += 1
+        if before != _signature(directory.info()):
+            incomplete = True
+
+    walk(root, ())
+    return totals, seen_originals, skipped, incomplete
+
+
+def _label(value, fallback):
+    # Display names can come from imported metadata. Keep only a bounded,
+    # printable leaf label and never return a locator or arbitrary record.
+    if not isinstance(value, str):
+        return fallback
+    leaf = value.replace("\\", "/").rsplit("/", 1)[-1]
+    return "".join(char for char in leaf[:128] if char.isprintable()).strip() or fallback
+
+
+def _valid_bytes(value):
+    return type(value) is int and 0 <= value < 2**53
+
+
+def _top(rows, limit=TOP):
+    return heapq.nlargest(limit, rows, key=lambda row: row["bytes"])
+
+
+class _MetadataBudget:
+    def __init__(self):
+        self.bytes = MAX_METADATA_BYTES
+        self.rows = MAX_METADATA_ROWS
+        self.limited = False
+
+    def records(self, db, query):
+        for identity, encoded_bytes, raw in db.execute(query, (MAX_JSON_BYTES,)):
+            self.rows -= 1
+            if self.rows < 0:
+                self.limited = True
+                return
+            if raw is None or not ID_PATTERN.fullmatch(identity):
+                self.limited = True
+                continue
+            self.bytes -= encoded_bytes
+            if self.bytes < 0:
+                self.limited = True
+                return
+            yield identity, parse_json(raw)
+
+
+def _records(table):
+    return (
+        "SELECT id, length(CAST(record AS BLOB)), "
+        "CASE WHEN length(CAST(record AS BLOB))<=? THEN record END "
+        f"FROM {table} ORDER BY id"
+    )
+
+
+def _linked_and_managed(db, root, project_id, budget):
+    from .research_cytassist import section_metadata
+
+    # A histogram of registered sizes is independent of filesystem availability.
+    # A source without a local locator (portable interchange) remains external.
+    sources = {}
+    linked_count = 0
+    linked_bytes = 0
+    unknown_sizes = 0
+    largest = []
+    managed = {}
+
+    def linked(identity, label, size, role=None):
+        nonlocal linked_count, linked_bytes, unknown_sizes, largest
+        linked_count += 1
+        if not _valid_bytes(size):
+            unknown_sizes += 1
+            return
+        linked_bytes = _safe_total((linked_bytes, size))
+        row = {"id": identity, "label": label, "bytes": size, "role": role}
+        largest = _top([*largest, row])
+
+    table_names = {
+        name
+        for (name,) in db.execute(
+            """SELECT name FROM sqlite_schema WHERE type='table'
+               AND name IN ('cytassist_private','cytassist_input_sizes')"""
+        )
+    }
+    if "cytassist_private" in table_names:
+        # At most 64 sections are admitted by the importer. Histology is
+        # represented by the registered source ID rather than repeated per section.
+        project = SimpleNamespace(meta={"project_id": project_id})
+        size_query = (
+            "(SELECT sizes FROM cytassist_input_sizes WHERE section=p.section)"
+            if "cytassist_input_sizes" in table_names
+            else "NULL"
+        )
+        for index, (identity, paths, sizes) in enumerate(
+            db.execute(f"""
+            SELECT p.section, CASE WHEN length(p.paths)<=65536 THEN p.paths END,
+                   CASE WHEN length({size_query})<=4096 THEN {size_query} END
+            FROM cytassist_private p LIMIT 65
+        """)
+        ):
+            if index == 64:
+                budget.limited = True
+                break
+            section, _ = section_metadata(project, db, identity)
+            source_id = checked_id(section["source_id"])
+            locators = parse_json(paths) if paths is not None else {}
+            sizes = parse_json(sizes) if sizes is not None else {}
+            caption = _label(section.get("section_id"), "CytAssist section")
+            for role in SUFFIX:
+                relative = Path(filename(section, role))
+                if role == "histology":
+                    sources.setdefault(source_id, []).append((relative, identity, caption))
+                elif _matches_path(locators.get(role), root / relative):
+                    managed.setdefault(relative.parts, []).append((identity, caption, role))
+                elif not _inside(root, locators.get(role)):
+                    size = sizes.get(role)
+                    known = size if _valid_bytes(size) and size <= role_limit(role) else None
+                    linked(identity, caption, known, role)
+
+    labels = {}
+    for identity, source in budget.records(db, _records("sources")):
+        label = _label(source.get("name"), "Registered image")
+        labels[identity] = label
+        path = source.get("private_path")
+        histology = sources.get(identity, ())
+        for relative, section_id, caption in histology:
+            if _matches_path(path, root / relative):
+                managed.setdefault(relative.parts, []).append((section_id, caption, "histology"))
+        locators = [path, (source.get("private_zarr_selection") or {}).get("path")]
+        medical = source.get("private_medical_selection")
+        locators.extend(medical if isinstance(medical, list) else [medical])
+        containment = {_inside(root, value) for value in locators if isinstance(value, str)}
+        if True not in containment:
+            linked(identity, label, source.get("size_bytes"))
+        elif False in containment:
+            linked(identity, label, None)
+    return (
+        labels,
+        managed,
+        {
+            "registrations": linked_count,
+            "known_bytes": linked_bytes,
+            "unknown_sizes": unknown_sizes,
+            "largest": largest,
+        },
+    )
+
+
+def _matches_path(value, path):
+    return isinstance(value, str) and Path(value) == path
+
+
+def _inside(root, value):
+    # Lexical containment only. Availability and identity of linked sources
+    # must not depend on a mount, network share, or permissions on the source.
+    return isinstance(value, str) and Path(value).is_relative_to(root)
+
+
+def _artifact_references(result):
+    for descriptor in result.get("arrays", {}).values():
+        if descriptor.get("schema") == "loci.tiled-array/v1":
+            for tile in descriptor["tiles"]:
+                yield "npy", tile["artifact"]
+        else:
+            yield "npy", descriptor
+    if "object_table" in result:
+        yield "sqlite3", result["object_table"]
+
+
+def _largest_results(db, labels, budget):
+    def rows():
+        for identity, record in budget.records(db, _records("results")):
+            files = {}
+            for extension, item in _artifact_references(record):
+                digest, size = item.get("sha256"), item.get("bytes")
+                if isinstance(digest, str) and SHA_PATTERN.fullmatch(digest) and _valid_bytes(size):
+                    files[(extension, digest)] = size
+            source_id = checked_id(record.get("source_id"))
+            if files:
+                yield {
+                    "id": identity,
+                    "source_id": source_id,
+                    "source_label": labels.get(source_id, "Registered image"),
+                    "bytes": _safe_total(files.values()),
+                    "files": len(files),
+                }
+
+    return _top(rows())
+
+
+def _original_rows(sizes, managed):
+    return _top(
+        {
+            "bytes": size,
+            "sections": [
+                {"id": identity, "label": label, "role": role}
+                for identity, label, role in managed[parts][:TOP]
+            ],
+            "references": len(managed[parts]),
+        }
+        for parts, size in sizes.items()
+    )
+
+
+def inventory(directory, *, project_id=None):
+    """Measure file lengths, using a separate read snapshot for declarations."""
+    try:
+        requested = Path(directory).expanduser()
+        with _study_directory(requested) as (root, opened), opened.hold_database(DB_FILES):
+            if not os.path.samestat(requested.lstat(), opened.info()):
+                raise ValueError("Study directory changed before inspection")
+            before = _database_files(opened)
+            uri = (root / DB_FILES[0]).as_uri() + "?mode=ro"
+            with closing(sqlite3.connect(uri, uri=True, timeout=0.2)) as db:
+                if not os.path.samestat(
+                    requested.lstat(), opened.info()
+                ) or before != _database_files(opened):
+                    raise ValueError("Study changed during inspection. Refresh storage.")
+                # Read the database directly. Opening a Workbench would verify
+                # unrelated saved reports and may read scientific artifacts.
+                db.execute("PRAGMA trusted_schema=OFF")
+                db.execute("PRAGMA query_only=ON")
+                db.execute("BEGIN")
+                deadline = time.monotonic() + METADATA_SECONDS
+                db.set_progress_handler(lambda: int(time.monotonic() >= deadline), 1000)
+                version = db.execute("PRAGMA user_version").fetchone()[0]
+                meta = db.execute(
+                    "SELECT value FROM metadata WHERE key='project' AND length(value)<=65536"
+                ).fetchone()
+                metadata = parse_json(meta[0]) if meta else {}
+                identity = checked_id(metadata.get("project_id"))
+                if (
+                    version not in SUPPORTED_SCHEMAS
+                    or metadata.get("schema") != f"loci.study/v{version}"
+                    or (project_id is not None and identity != project_id)
+                ):
+                    raise ValueError("Study identity changed or its schema is unsupported")
+                budget = _MetadataBudget()
+                labels, managed, linked = _linked_and_managed(db, root, identity, budget)
+                largest_results = _largest_results(db, labels, budget)
+                jobs = db.execute("SELECT count(*) FROM jobs").fetchone()[0]
+                db.set_progress_handler(None, 0)
+                totals, originals, skipped, incomplete = _scan(opened, managed)
+                if not os.path.samestat(
+                    requested.lstat(), opened.info()
+                ) or before != _database_files(opened):
+                    raise ValueError("Study changed during inspection. Refresh storage.")
+    except (OSError, sqlite3.Error, KeyError, TypeError, AttributeError):
+        raise ValueError(
+            "Study storage could not be read safely. Refresh storage and try again."
+        ) from None
+
+    return {
+        "schema": "loci.study-storage/v1",
+        "project_id": identity,
+        "study_bytes": _safe_total(totals.values()),
+        "categories": totals,
+        "scan_incomplete": incomplete or skipped > 0,
+        "skipped_entries": skipped,
+        "metadata_incomplete": budget.limited,
+        "linked_inputs": linked,
+        "largest_results": largest_results,
+        "largest_managed_originals": _original_rows(originals, managed),
+        "job_records": jobs,
+    }
+
+
+def _safe_total(values):
+    total = sum(values)
+    if not _valid_bytes(total):
+        raise ValueError("Storage size exceeds the exact byte range for this inventory")
+    return total

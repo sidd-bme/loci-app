@@ -238,6 +238,41 @@ def test_correction_new_snapshot_same_source_and_native_3d_grid(scene, tmp_path)
             "experiment_observations_pair",
             {"x_table_id": parent_dna["table_id"], "y_table_id": newer["table_id"]},
         )
+    polygon = "experiment_observations_polygon_"
+
+    def exact_pair(x, y):
+        pair = wb.execute(
+            "experiment_observations_pair",
+            {"x_table_id": x["table_id"], "y_table_id": y["table_id"]},
+        )
+        return {k: pair[k] for k in ("x_table_id", "y_table_id", "x_report_hash", "y_report_hash")}
+
+    original_axes = exact_pair(parent_dna, table)
+    raw_gate = {
+        **original_axes,
+        "vertices": [[-1000, -1000], [1000, -1000], [1000, 1000], [-1000, 1000]],
+    }
+    preview = wb.execute(polygon + "preview", raw_gate)
+    saved = wb.execute(
+        polygon + "save",
+        {
+            **raw_gate,
+            "name": "Parent objects",
+            "membership_sha256": preview["record"]["membership_sha256"],
+        },
+    )
+    assert [r["target"]["label"] for r in saved["rows"]] == [1, 2]
+    child_dna = wb.execute(CREATE, creation([child], channel="1: DNA"))
+    corrected_axes = exact_pair(child_dna, newer)
+    with pytest.raises(ValueError, match="disagree"):
+        wb.execute(
+            polygon + "get",
+            {
+                **corrected_axes,
+                "population_id": saved["record"]["population_sha256"][:32],
+                "offset": 0,
+            },
+        )
     reopened = ResearchProject(wb.project.root)
     updated = execute(reopened, GET, newer)
     assert updated["bindings"][0]["selection"]["z_stop"] == 5

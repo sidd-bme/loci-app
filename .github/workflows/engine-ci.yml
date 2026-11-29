@@ -224,7 +224,7 @@ jobs:
           python-version: "3.12"
           enable-cache: true
           cache-dependency-glob: engine/uv.lock
-      - name: Verify native microscopy reads, study copies, derived volumes and recovery
+      - name: Verify native microscopy reads, study storage, derived volumes and recovery
         working-directory: engine
         run: >-
           uv run --frozen --extra dev pytest -q
@@ -232,6 +232,7 @@ jobs:
           tests/test_research_session.py::test_save_as_reopens_exact_results_annotations_and_original_locator
           tests/test_research_session.py::test_save_as_rejects_windows_directory_junction
           tests/test_research_session.py::test_upgrade_cli_preserves_legacy_rows_and_bytes
+          tests/test_study_storage_windows.py
 
   package-windows:
     needs: windows-storage

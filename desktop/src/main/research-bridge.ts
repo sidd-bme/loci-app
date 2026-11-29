@@ -1,3 +1,4 @@
+import { checkContrastRequest, contrastPrefix } from "../shared/paired-replicate-contracts";
 import { isDeepStrictEqual } from "node:util";
 import { checkedImageConversion, checkedImageConversionReceipt } from "../shared/image-conversion";
 import {
@@ -1189,7 +1190,15 @@ export class ResearchBridge {
         throw new Error("The result-description study changed during inspection.");
       return output;
     }
-    if (operation.startsWith(CELL_POPULATION_PREFIX)) {
+    if (operation.startsWith(contrastPrefix)) {
+      checkContrastRequest(operation, request);
+      const epoch = this.viewDocumentEpoch;
+      const output = await this.control.request("research_execute", { project, operation, request });
+      if (this.project !== project || this.viewDocumentEpoch !== epoch)
+        throw new Error("The study changed during the paired comparison.");
+      return output;
+    }
+    if (operation.startsWith(CELL_POPULATION_PREFIX) || operation.startsWith("experiment_observations_polygon_")) {
       const epoch = this.viewDocumentEpoch;
       const output = await this.control.request("research_execute", { project, operation, request });
       if (this.project !== project || this.viewDocumentEpoch !== epoch)
@@ -1219,7 +1228,7 @@ export class ResearchBridge {
     if (operation === "viewer_defaults" || operation === "source_annotations") {
       return this.directSourceRead(project, operation, request);
     }
-    if (["volume_region_inspect", "volume_region_list", "volume_region_save", "save_volume_view"].includes(operation) ||
+    if (["volume_sphere_list", "volume_sphere_inspect", "volume_sphere_save", "volume_region_inspect", "volume_region_list", "volume_region_save", "save_volume_view"].includes(operation) ||
         operation.startsWith("volume_view_")) {
       const epoch = this.viewDocumentEpoch;
       const output = await this.control.request("research_execute", { project, operation, request });
@@ -2305,6 +2314,17 @@ export class ResearchBridge {
     handle("create", () => this.choose(true));
     handle("open", () => this.choose(false));
     handle("snapshot", () => this.snapshot());
+    handle("study-storage", async (projectId, ...extra) => {
+      if (extra.length || typeof projectId !== "string" || !/^[a-f0-9]{32}$/.test(projectId))
+        throw new Error("Choose the active study to inspect its storage.");
+      const project = this.requireProject(), epoch = this.viewDocumentEpoch;
+      const inventory = await this.control.request<import("../shared/study-storage").StudyStorageInventory>(
+        "research_study_storage", { project, project_id: projectId },
+      );
+      if (this.project !== project || this.viewDocumentEpoch !== epoch || inventory.project_id !== projectId)
+        throw new Error("The active study changed. Refresh storage.");
+      return inventory;
+    });
     handle("workspace-visibility", async (request) => {
       if (!request || typeof request !== "object" || Array.isArray(request))
         throw new Error("Choose exact images or results to close or restore.");
@@ -2555,8 +2575,8 @@ export class ResearchBridge {
         }, 0);
       } finally { this.switching = false; }
     });
-    handle("export-study", async (includeCytAssist = false) => {
-      if (typeof includeCytAssist !== "boolean") throw new Error("Invalid original inclusion choice.");
+    handle("export-study", async (includeCytAssist = false, includeIndexed = false) => {
+      if (typeof includeCytAssist !== "boolean" || typeof includeIndexed !== "boolean") throw new Error("Invalid original inclusion choice.");
       const project = this.requireProject();
       if (this.running || this.switching) throw new Error("Finish the active study operation first.");
       this.switching = true;
@@ -2572,6 +2592,7 @@ export class ResearchBridge {
         return await this.control.request("research_project_export", {
           project, destination: picked.filePath,
           ...(includeCytAssist ? { include_cytassist: true } : {}),
+          ...(includeIndexed ? { include_indexed: true } : {}),
         }, 0);
       } finally { this.switching = false; }
     });

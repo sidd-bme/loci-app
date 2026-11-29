@@ -7,6 +7,9 @@ OPERATION_CATALOG = {
         "mutates": True,
         "summary": "Save exact source-bound 3D presentation with view/display CAS",
     },
+    "volume_sphere_inspect": {"mutates": False, "summary": "Measure calibrated sphere membership"},
+    "volume_sphere_list": {"mutates": False, "summary": "Read saved physical spheres"},
+    "volume_sphere_save": {"mutates": True, "summary": "Append a bound physical sphere"},
     "volume_region_inspect": {
         "mutates": False,
         "summary": "Measure exact native-grid object overlap",
@@ -113,6 +116,38 @@ OPERATION_CATALOG = {
         "summary": "Page or locate a saved object observation",
     },
     "experiment_observations_list": {"mutates": False, "summary": "List saved observation tables"},
+    "experiment_observations_polygon_preview": {
+        "mutates": False,
+        "summary": "Evaluate an inclusive polygon on paired raw cell measurements",
+    },
+    "experiment_observations_polygon_save": {
+        "mutates": True,
+        "summary": "Save a named paired cell polygon",
+    },
+    "experiment_observations_polygon_get": {
+        "mutates": False,
+        "summary": "Replay exact paired polygon members",
+    },
+    "experiment_observations_polygon_list": {
+        "mutates": False,
+        "summary": "List polygons for an ordered cell table pair",
+    },
+    "experiment_observations_contrast_list": {
+        "mutates": False,
+        "summary": "List saved biological replicate comparisons for one cell table",
+    },
+    "experiment_observations_contrast_get": {
+        "mutates": False,
+        "summary": "Reopen a declared paired comparison and its field means",
+    },
+    "experiment_observations_contrast_preview": {
+        "mutates": False,
+        "summary": "Calculate within-pair differences between two declared conditions",
+    },
+    "experiment_observations_contrast_save": {
+        "mutates": True,
+        "summary": "Retain a verified one-to-one biological replicate comparison",
+    },
     "experiment_observations_pair": {
         "mutates": False,
         "summary": "Inspect paired raw features on identical saved cell objects",

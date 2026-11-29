@@ -12,13 +12,14 @@ export const CELL_POPULATION_EXPORT_SCHEMA = "loci.observation-population-export
 
 export interface CellPopulationExportBinding {
   table_id: string;
+  y_table_id?: string;
   report_hash: string;
   population_id: string;
   population_sha256: string;
 }
 
 export interface CellPopulationExportReceipt {
-  schema: typeof CELL_POPULATION_EXPORT_SCHEMA;
+  schema: typeof CELL_POPULATION_EXPORT_SCHEMA | "loci.paired-cell-polygon-export/v1";
   population_sha256: string;
   basename: string;
   sha256: string;
@@ -72,22 +73,24 @@ const hasTable = (value: Record<string, unknown>, plot: ObservationPlotResponse)
   value.table_id === plot.table_id && value.report_hash === plot.report_hash;
 
 export function checkedCellPopulationExportBinding(value: unknown): CellPopulationExportBinding {
-  if (!object(value) || Object.keys(value).length !== 4 ||
+  if (!object(value) || Object.keys(value).some(k => !["table_id", "report_hash", "population_id", "population_sha256", "y_table_id"].includes(k)) ||
+      ("y_table_id" in value && (!id(value.y_table_id) || value.y_table_id === value.table_id)) ||
       !id(value.table_id) || !sha(value.report_hash) || !value.report_hash.startsWith(value.table_id) ||
       !id(value.population_id) || !sha(value.population_sha256) || !value.population_sha256.startsWith(value.population_id))
     throw new Error("Choose an exact saved cell population for export.");
   const { table_id, report_hash, population_id, population_sha256 } = value;
-  return { table_id, report_hash, population_id, population_sha256 };
+  return { table_id, report_hash, population_id, population_sha256, ...(id(value.y_table_id) && { y_table_id: value.y_table_id }) };
 }
 
 export function checkedCellPopulationExportReceipt(
   value: unknown, binding: CellPopulationExportBinding, basename: string,
 ): CellPopulationExportReceipt {
-  if (!object(value) || value.schema !== CELL_POPULATION_EXPORT_SCHEMA ||
+  const schema = binding.y_table_id ? "loci.paired-cell-polygon-export/v1" : CELL_POPULATION_EXPORT_SCHEMA;
+  if (!object(value) || value.schema !== schema ||
       value.population_sha256 !== binding.population_sha256 || value.basename !== basename ||
       !sha(value.sha256))
     throw new Error("The membership export receipt does not match the selected population.");
-  return { schema: value.schema, population_sha256: binding.population_sha256, basename, sha256: value.sha256 };
+  return { schema, population_sha256: binding.population_sha256, basename, sha256: value.sha256 };
 }
 
 export function checkedCellPopulationList(value: unknown, plot: ObservationPlotResponse): CellPopulationListItem[] {

@@ -76,6 +76,9 @@ export function ResearchPortabilityPanel({
   const [darkfield, setDarkfield] = useState("");
   const [status, setStatus] = useState<string | null>(null);
   const [archiveFingerprint, setArchiveFingerprint] = useState<string | null>(null);
+  const projectIdentity = snapshot.project.project_id ?? snapshot.project;
+  const [indexedStudy, setIndexedStudy] = useState<typeof projectIdentity | null>(null);
+  const includeIndexed = indexedStudy === projectIdentity;
   const [localBusy, setLocalBusy] = useState(false);
   const locked = busy || localBusy;
   const missing = snapshot.sources.filter(
@@ -106,8 +109,9 @@ export function ResearchPortabilityPanel({
 
   const exportStudy = async (includeCytAssist = false) => {
     if (!api.exportStudy) return;
+    setIndexedStudy(null);
     const output = await run(
-      () => includeCytAssist ? api.exportStudy!(true) : api.exportStudy!(),
+      () => includeIndexed ? api.exportStudy!(includeCytAssist, true) : includeCytAssist ? api.exportStudy!(true) : api.exportStudy!(),
       "Could not export this portable study.",
     );
     const receipt = record(output);
@@ -118,7 +122,7 @@ export function ResearchPortabilityPanel({
         typeof receipt.member_count === "number"
           ? ` · ${receipt.member_count} members`
           : ""
-      }.`,
+      }${receipt.indexed_result_crops_included === true ? " · includes raw result crops, labels and object measurements" : ""}.`,
     );
   };
 
@@ -212,6 +216,10 @@ export function ResearchPortabilityPanel({
       <section className="research-panel">
         <h2>Portable study</h2>
         <p>Export results and settings. For registered CytAssist sections, choose the export with originals to include their H&amp;E images, matrices, positions and scale factors.</p>
+        <label><input type="checkbox" checked={includeIndexed} disabled={locked}
+          onChange={event => setIndexedStudy(event.target.checked ? projectIdentity : null)} />
+          Include indexed result crops (raw pixels, labels and object measurements)
+        </label>
         <button disabled={locked || !api.exportStudy} onClick={() => void exportStudy()}>
           Export portable study
         </button>

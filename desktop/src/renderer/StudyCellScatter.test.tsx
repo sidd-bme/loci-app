@@ -37,6 +37,7 @@ const targets = fields.map(({ source_id, source_sha256, result_id, revision_hash
 }));
 const scatter = {
   x_table_id: xTable, y_table_id: yTable, x_features: xFeatures, y_features: yFeatures,
+  x_report_hash: xTable.repeat(2), y_report_hash: yTable.repeat(2),
   x_domain: [0, 72], y_domain: [0, 38], total: 3, valid: 2, x_null: 1, x_missing: 0, y_missing: 0, y_null: 0, x_zero: 1, y_zero: 1,
   rows: [
     { target: targets[1], x: 72, y: 0, x_status: "value", y_status: "value" },
@@ -82,5 +83,77 @@ describe("paired raw feature scatter", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(/disagree/);
     expect(screen.queryByRole("group", { name: "Raw feature scatter plot" })).toBeNull();
     expect(onLocate).not.toHaveBeenCalled();
+  });
+});
+
+describe("paired polygon membership", () => {
+  const axes = { x_table_id:xTable,y_table_id:yTable,x_report_hash:scatter.x_report_hash,y_report_hash:scatter.y_report_hash };
+  const digest = "e".repeat(64);
+  const record = { ...axes, schema:"loci.paired-cell-polygon/v1", edge_policy:"include",
+    x_report_hash:xTable.repeat(2),y_report_hash:yTable.repeat(2),x_features:xFeatures,y_features:yFeatures,
+    counts:{total:3,finite:2,incomplete:1,outside:0,members:2,tied_objects:0,tied_members:0,x_missing:0,y_missing:0,x_null:1,y_null:0},
+    membership_sha256:"a".repeat(64),vertices:[[0,0],[72,0],[0,38]] };
+  const rows = scatter.rows.slice(0,2);
+  const saved = {...record,name:"Triangle",population_sha256:digest};
+  function mount(forged = false) {
+    const execute = vi.fn(async (op: string) => {
+      if (op === "experiment_observations_pair") return scatter;
+      if (op.endsWith("_list")) return {...axes,groups:[{population_id:digest.slice(0,32),name:"Triangle"}]};
+      if (op.endsWith("_get") || op.endsWith("_save")) return {record:saved,offset:0,rows};
+      return {record,offset:0,rows:forged ? [{...rows[0],target:{...targets[1],revision_hash:targets[0].revision_hash}},rows[1]] : rows};
+    });
+    const onLocate=vi.fn(), exportCellPopulation=vi.fn().mockResolvedValue({basename:"triangle.json"});
+    render(<StudyCellScatter api={{execute,exportCellPopulation} as unknown as ResearchDesktopApi} tables={tables}
+      page={page} disabled={false} onLocate={onLocate}/>);
+    fireEvent.change(screen.getByLabelText("Y feature table"),{target:{value:yTable}});
+    return {execute,onLocate,exportCellPopulation};
+  }
+  it("previews typed raw vertices, saves and reopens a named gate, exports and locates exact members",async () => {
+    const {execute,onLocate,exportCellPopulation} = mount();
+    const gate = within(await screen.findByRole("region",{name:"Polygon gate"}));
+    const input = gate.getByLabelText("Raw X, Y vertices");
+    fireEvent.change(input,{target:{value:"0,0\n72,0\n0,38"}});
+    fireEvent.click(gate.getByRole("button",{name:"Preview polygon"}));
+    expect(await gate.findByText(/2 members of 2 finite pairs/)).toBeVisible();
+    expect(execute).toHaveBeenCalledWith("experiment_observations_polygon_preview",{...axes,vertices:record.vertices,offset:0});
+    fireEvent.change(gate.getByLabelText("Polygon name"),{target:{value:"Triangle"}});
+    fireEvent.click(gate.getByRole("button",{name:"Save polygon"}));
+    fireEvent.click(await gate.findByRole("button",{name:"Export polygon members"}));
+    expect(exportCellPopulation).toHaveBeenCalledWith({table_id:xTable,y_table_id:yTable,report_hash:record.x_report_hash,
+      population_id:digest.slice(0,32),population_sha256:digest});
+    await gate.findByText("Exported triangle.json");
+    fireEvent.click(gate.getByRole("button",{name:"Clear vertices"}));
+    expect(gate.queryByRole("table")).toBeNull();
+    fireEvent.change(gate.getByLabelText("Saved polygon"),{target:{value:digest.slice(0,32)}});
+    const members = within(await gate.findByRole("table",{name:"Polygon members"}));
+    fireEvent.click(members.getAllByRole("button")[0]);
+    expect(onLocate).toHaveBeenCalledWith(targets[1]);
+    expect(input).toHaveValue("0, 0\n72, 0\n0, 38");
+  });
+  it("rejects a reused label carrying another field's revision",async () => {
+    mount(true);
+    const gate = within(await screen.findByRole("region",{name:"Polygon gate"}));
+    fireEvent.change(gate.getByLabelText("Raw X, Y vertices"),{target:{value:"0 0\n72 0\n0 38"}});
+    fireEvent.click(gate.getByRole("button",{name:"Preview polygon"}));
+    expect(await gate.findByRole("alert")).toHaveTextContent(/disagrees/);
+    expect(gate.queryByRole("table")).toBeNull();
+  });
+  it("converts plot clicks into raw vertices and restores point navigation after drawing",async () => {
+    const {onLocate}=mount();
+    const plot=await screen.findByRole("group",{name:"Raw feature scatter plot"});
+    Object.defineProperty(plot,"getScreenCTM",{value:() => ({inverse:()=>({})})});
+    class Point { constructor(readonly x:number,readonly y:number) {} matrixTransform(){return this;} }
+    vi.stubGlobal("DOMPoint",Point);
+    try {
+      fireEvent.click(screen.getByRole("button",{name:"Draw on plot"}));
+      fireEvent.click(within(plot).getAllByRole("button")[0],{clientX:94,clientY:214});
+      fireEvent.click(plot,{clientX:536,clientY:214});
+      fireEvent.click(plot,{clientX:94,clientY:20});
+      expect(screen.getByLabelText("Raw X, Y vertices")).toHaveValue("0, 0\n72, 0\n0, 38");
+      expect(onLocate).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button",{name:"Finish drawing"}));
+      fireEvent.click(within(plot).getAllByRole("button")[0]);
+      expect(onLocate).toHaveBeenCalledWith(targets[1]);
+    } finally { vi.unstubAllGlobals(); }
   });
 });

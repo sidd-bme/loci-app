@@ -501,7 +501,7 @@ Open **Results → Review & export** to inspect ordinary results in **Review**:
 
 ### Organize studies, compare intensity, and export batches
 
-Open **Results → Study & batch** for **Samples**, **Cells**, **Intensity**, **Batch**, and (when available) **Corrections**. **Focus study** expands the workspace. **Show image** brings the canvas back alongside it.
+Open **Results → Study & batch** for **Samples**, **Cells**, **Intensity**, **Batch**, **Storage** and, when available, **Corrections**. **Focus study** expands the workspace. **Show image** brings the canvas back alongside it.
 
 In **Cells**, select one reviewed segmentation per sample-assigned field. Choose
 the stored raw channel mean and compartment, identify the shared channel and
@@ -520,6 +520,18 @@ table to compare it with the saved observations.
 - **Intensity:** Compare saved raw mean intensities while preserving image and biological replicate grouping. Long decimals with an **≈** disclosure open via pointer or keyboard to show the exact stored spelling; calculations and exports always keep full precision. See [sample sheets and intensity](EXPERIMENT_INTENSITY.md).
 - **Provisional review package** (**Batch**): Select exact revisions, name the package, and choose **Export review package**. Supported whole native `uint8` RGB planes up to 16 megapixels write `counts.csv`, a provenance manifest, and native-resolution boundary-outline PNGs preserving relative paths (source pixels outside recoloured boundaries stay untouched). Pending results may be included without marking them reviewed. Choose a filesystem supporting atomic no-replace publication (such as APFS; exFAT on macOS is unsupported).
 - **Reviewed batch & portable exports** (**Batch**): After every intended result is reviewed, export reviewed bundles, reviewed bundles plus a summary CSV, or **Summary CSV only** (count CSV and manifest without image/label bundles). Loci validates exact revisions and destination names before writing. Portable study export (**Results → Import & share results**) retains derived records while omitting private source paths; source-dependent work after import requires exact local relinking.
+
+### Inspect study storage
+
+Open **Results → Study & batch → Storage** in a native study. **Study folder** shows the sum of the lengths of regular files under the active study. It includes portable CytAssist originals, derived arrays and tiles, separate result object indexes, the study database and its journals, model packages stored in the study, remote retrieval files, known staging namespaces, and other files. The database contains the CytAssist sparse index and job records. **Shared app models**, app-wide recovery storage, sibling files and exports outside the study folder are outside this inventory.
+
+Use **Registered external inputs** to see the recorded sizes of linked inputs, including offline registrations. Each registration contributes its recorded size. An external image registered more than once may contribute more than once. Legacy linked CytAssist studies can lack recorded sizes for the count matrix, tissue positions and scale factors. An applied exact CytAssist relink records those sizes for future inventories. For a medical series split across locations inside and outside the study, the external share is unknown.
+
+Expand the largest items to see source or section labels and exact IDs. **Largest saved result references** sums the declared encoded sizes of unique arrays, tiles and object indexes within each result. Multiple revisions can reference the same stored file, and these declared sizes can include unavailable artifacts. The observed study total counts each directory entry once. Separate hard-linked names each contribute their file length, so this number cannot tell you how much disk space a deletion would recover.
+
+Choose **Refresh storage** after a job or file operation. The report reflects a bounded live scan. It skips linked, inaccessible and off-device entries and labels partial scans. The inventory reads file metadata and the study's database. It leaves original images, arrays, remote retrieval, and recovery files intact.
+
+The equivalent local command is `loci storage --project "/absolute/path/to/study.loci-study"`. Add `--json` for the report schema. The scan uses directory descriptors on macOS and Linux. The Windows implementation is restricted to fixed local NTFS drives with a direct drive letter. If a writer has the database open, finish the operation and refresh. For an optional packaged check on a rebuilt macOS candidate, add `LOCI_QA_CHECK_STORAGE=1` to the generated first-study journey. [First-study fixture and harness](workflows/FIRST_STUDY.md#source-provenance-and-reuse)
 
 ## Export rendered figures
 

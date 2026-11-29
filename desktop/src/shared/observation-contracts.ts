@@ -1186,6 +1186,9 @@ export function checkedObservationPair(value: unknown, page: ObservationTablePag
       value.total !== page.total || !isNonNegativeInt(value.valid) || value.valid > page.total ||
       !Array.isArray(value.rows) || value.rows.length !==
         Math.min(240, value.valid) + Math.min(20, page.total - value.valid)) throw invalid();
+  const xHash = value.x_report_hash, yHash = value.y_report_hash;
+  if (typeof xHash !== "string" || !/^[a-f0-9]{64}$/.test(xHash) || !xHash.startsWith(page.table_id) ||
+      typeof yHash !== "string" || !/^[a-f0-9]{64}$/.test(yHash) || !yHash.startsWith(yId)) throw invalid();
   const valid = value.valid;
   const axes = (["x", "y"] as const).map(axis => {
     const range = value[axis + "_domain"];
@@ -1242,5 +1245,5 @@ export function checkedObservationPair(value: unknown, page: ObservationTablePag
   });
   if (rows.filter(r => r.x !== null && r.y !== null).length !== Math.min(240, value.valid))
     throw invalid();
-  return { axes, total: page.total, valid: value.valid, rows };
+  return { axes, xHash, yHash, total: page.total, valid: value.valid, rows };
 }

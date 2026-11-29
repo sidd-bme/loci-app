@@ -20,12 +20,19 @@ def _index(report):
     return bindings, rows
 
 
-def pair(project, request, check=None):
+def load_pair(project, request, check=None):
     tables._keyset(request, {"x_table_id", "y_table_id"}, "paired table request")
     ids = [checked_id(request[key]) for key in ("x_table_id", "y_table_id")]
     if ids[0] == ids[1]:
         raise ValueError("Choose two distinct saved feature tables")
     reports = [tables.load(project, identity, check=check) for identity in ids]
+    for report in reports:
+        if not current_status(project, report, check=check)["current"]:
+            raise ValueError("A saved table has stale study inputs")
+    return reports
+
+
+def joined_rows(reports):
     (xb, xr), (yb, yr) = map(_index, reports)
     if xb.keys() != yb.keys() or xr.keys() != yr.keys():
         raise ValueError("The saved tables require identical fields, revisions and object keys")
@@ -35,9 +42,12 @@ def pair(project, request, check=None):
                 raise ValueError(
                     "The saved tables have incompatible field, grid or sample identity"
                 )
-    for report in reports:
-        if not current_status(project, report, check=check)["current"]:
-            raise ValueError("A saved table has stale study inputs")
+    return xr, yr
+
+
+def pair(project, request, check=None):
+    reports = load_pair(project, request, check)
+    xr, yr = joined_rows(reports)
     features = [
         [tables.field_feature(report, binding) for binding in report["bindings"]]
         for report in reports
@@ -76,6 +86,8 @@ def pair(project, request, check=None):
 
     return {
         **request,
+        "x_report_hash": reports[0]["report_hash"],
+        "y_report_hash": reports[1]["report_hash"],
         "x_domain": domain(xr),
         "y_domain": domain(yr),
         **counts,

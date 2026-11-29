@@ -124,7 +124,9 @@ class TiledArrayWriter:
 
 
 def validate_grid(
-    project: ResearchProject, descriptor: dict[str, Any], verify: bool = False,
+    project: ResearchProject,
+    descriptor: dict[str, Any],
+    verify: bool = False,
     check: Callable[[], None] | None = None,
 ) -> None:
     if not isinstance(descriptor, dict) or set(descriptor) != _GRID_KEYS:
@@ -378,9 +380,7 @@ def validate_object_table_descriptor(descriptor: dict[str, Any]) -> None:
         raise ValueError("Object table exceeds its row budget")
 
 
-def _table_path(
-    project: ResearchProject, descriptor: dict[str, Any], check=None
-) -> Path:
+def _table_path(project: ResearchProject, descriptor: dict[str, Any], check=None) -> Path:
     validate_object_table_descriptor(descriptor)
     digest = descriptor["sha256"]
     project._check_layout()
@@ -410,9 +410,11 @@ def _open_table(
     connection = sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)
     try:
         if check is not None:
+
             def progress():
                 check()
                 return 0
+
             connection.set_progress_handler(progress, 10000)
         # Enforce byte limits before SQLite materialises even a hash-consistent
         # hostile record/schema into Python. Producer checks alone are insufficient.
@@ -443,7 +445,13 @@ def _open_table(
 
 
 class ObjectTableWriter:
-    def __init__(self, project: ResearchProject):
+    def __init__(self, project: ResearchProject, *, page_size=None, max_bytes=MAX_TABLE_BYTES):
+        if type(max_bytes) is not int or not 1 <= max_bytes <= MAX_TABLE_BYTES:
+            raise ValueError("Invalid object index byte budget")
+        if page_size is not None and (
+            type(page_size) is not int or page_size not in {1 << i for i in range(9, 17)}
+        ):
+            raise ValueError("Unsupported SQLite page size")
         self.project = project
         project._check_layout()
         used = sum(
@@ -451,14 +459,16 @@ class ObjectTableWriter:
             for entry in project.arrays.iterdir()
             if entry.is_file() and not entry.is_symlink()
         )
-        remaining = min(MAX_TABLE_BYTES, project.meta["disk_budget_bytes"] - used)
-        if remaining < 8192:
+        remaining = min(max_bytes, project.meta["disk_budget_bytes"] - used)
+        if remaining < (2 * page_size if page_size is not None else 8192):
             raise ValueError("Study artifact budget cannot hold an object table")
         fd, name = tempfile.mkstemp(prefix=".objects-", suffix=".sqlite3", dir=project.root)
         os.close(fd)
         self._temporary = Path(name)
         try:
             self._connection = sqlite3.connect(self._temporary)
+            if page_size is not None:
+                self._connection.execute(f"PRAGMA page_size={page_size}")
             self._connection.execute("PRAGMA journal_mode=DELETE")
             self._connection.execute("PRAGMA synchronous=FULL")
             self._connection.execute("PRAGMA cache_size=-4096")
@@ -509,7 +519,7 @@ class ObjectTableWriter:
             raise
         self._count += 1
 
-    def finalize(self) -> dict[str, Any]:
+    def finalize(self, *, producer_version: int | None = None) -> dict[str, Any]:
         if self._closed:
             raise ValueError("Object-table writer is closed")
         self._closed = True
@@ -517,6 +527,17 @@ class ObjectTableWriter:
             self._connection.commit()
             self._connection.close()
             with self._temporary.open("rb+") as stream:
+                if producer_version is not None:
+                    # SQLite header field 96 records the writing library version.
+                    # Restore only this informational word for byte-exact portable IDs.
+                    if (
+                        type(producer_version) is not int
+                        or not 3000000 <= producer_version < 4000000
+                    ):
+                        raise ValueError("Unsupported SQLite producer version")
+                    stream.seek(96)
+                    stream.write(producer_version.to_bytes(4, "big"))
+                    stream.flush()
                 os.fsync(stream.fileno())
             os.chmod(self._temporary, 0o400)
             digest, size = _sha256_file_stable(self._temporary, reject_symlink=True)

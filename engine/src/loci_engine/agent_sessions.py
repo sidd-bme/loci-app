@@ -197,6 +197,12 @@ _GUI_ONLY_REASONS: dict[str, str] = {
     "cellpose_run": (
         "Provisioned Cellpose runtime execution is configured in the desktop segmentation panel."
     ),
+    **{
+        "experiment_observations_contrast_" + action: (
+            "Paired biological replicate declarations are managed in the native Cells workspace."
+        )
+        for action in ("list", "get", "preview", "save")
+    },
     "sample_sheet_source_design": (
         "Source-level experimental design declarations are inspected in the desktop study table."
     ),
