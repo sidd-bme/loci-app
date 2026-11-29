@@ -421,6 +421,298 @@ describe("native research bridge", () => {
     }, 0);
   });
 
+  it("binds the spatial relink folder to a private, single-use plan and study epoch", async () => {
+    const project = path.join(root, "Recovery.loci-study");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+    await call("create");
+    const id = "b".repeat(32);
+    const source_id = "c".repeat(32);
+    const folder = path.join(root, "private-acquisition");
+    const roles = { histology: "matched", matrix: "matched", scalefactors: "matched", positions: "matched" };
+
+    await expect(call("cytassist-relink-preview", { id, root: folder })).rejects.toThrow(/registered spatial section/);
+    await expect(call("cytassist-relink-preview", id, folder)).rejects.toThrow(/only the spatial relink selection/);
+    await expect(call("cytassist-relink-apply", sha)).rejects.toThrow(/preview the acquisition folder again/i);
+    expect(mocks.open).not.toHaveBeenCalled();
+
+    const select = () => mocks.open.mockResolvedValueOnce({ canceled: false, filePaths: [folder] });
+    mocks.open.mockResolvedValueOnce({ canceled: true, filePaths: [] });
+    await expect(call("cytassist-relink-preview", id)).resolves.toBeNull();
+    select();
+    mocks.request.mockResolvedValueOnce({ id, roles: { ...roles, matrix: "changed" }, plan: null });
+    await expect(call("cytassist-relink-preview", id)).resolves.toEqual({
+      id, roles: { ...roles, matrix: "changed" }, token: null,
+    });
+    const preview = async () => {
+      select();
+      mocks.request.mockResolvedValueOnce({ id, roles: { ...roles, path: folder }, plan: sha, root: folder });
+      const result = await call("cytassist-relink-preview", id) as { token: string };
+      expect(mocks.request).toHaveBeenLastCalledWith("research_cytassist_relink_preview", { project, id, root: folder }, 0);
+      expect(result).toEqual({ id, roles, token: expect.any(String) });
+      expect(result.token).not.toBe(sha);
+      return result.token;
+    };
+    const first = await preview();
+    await expect(call("cytassist-relink-apply", first, folder)).rejects.toThrow(/only the spatial relink selection/);
+    mocks.request.mockResolvedValueOnce({ id, source_id, path: folder });
+    await expect(call("cytassist-relink-apply", first)).resolves.toEqual({ id, source_id });
+    expect(mocks.request).toHaveBeenLastCalledWith("research_cytassist_relink_apply", {
+      project, id, root: folder, plan: sha,
+    }, 0);
+    await expect(call("cytassist-relink-apply", first)).rejects.toThrow(/preview the acquisition folder again/i);
+
+    const stale = await preview();
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: path.join(root, "Other.loci-study") });
+    await call("create");
+    await expect(call("cytassist-relink-apply", stale)).rejects.toThrow(/preview the acquisition folder again/i);
+  });
+
+  it("imports and queries 10x CytAssist Space Ranger 2 sections strictly through trusted main dialogs and validates study/source identity", async () => {
+    const project = path.join(root, "CytAssist.loci-study");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+    await call("create");
+
+    const sourceId = "a".repeat(32);
+    const pngSnapshot = {
+      project: { title: "CytAssist" },
+      sources: [
+        {
+          id: sourceId,
+          name: "tissue_hires_image.png",
+          sha256: sha,
+          source_kind: "native",
+          metadata: { format: "PNG", dimensions: { x: 2000, y: 1920, z: 1, t: 1, c: 3 } },
+        },
+      ],
+      results: [], samples: [], recipes: [], displays: [], selections: [], jobs: [], operations: {},
+    };
+    const validRequest = {
+      source_id: sourceId,
+      source_sha256: sha,
+      library_id: "CytAssist_FFPE_Mouse_Brain_Rep1",
+      section_id: "A1",
+      sample_id: "Mouse_Brain_1",
+      space_ranger_version: "2.0.0",
+    };
+
+    // Forged paths or extra arguments from renderer are rejected before dialogs.
+    await expect(
+      call("cytassist-import", { ...validRequest, matrix_path: "/forged.h5" }),
+    ).rejects.toThrow(/only the image identity/i);
+    await expect(
+      call("cytassist-import", validRequest, "/forged.h5"),
+    ).rejects.toThrow(/only the image identity/i);
+    expect(mocks.open).not.toHaveBeenCalled();
+
+    // Non-PNG source is refused before opening native dialogs.
+    mocks.request.mockResolvedValueOnce({
+      ...pngSnapshot,
+      sources: [{ ...pngSnapshot.sources[0], metadata: { format: "OME-TIFF" } }],
+    });
+    await expect(call("cytassist-import", validRequest)).rejects.toThrow(/native hires H&E PNG/i);
+    expect(mocks.open).not.toHaveBeenCalled();
+
+    // Prepare real minimal spatial folder + HDF5 matrix on disk.
+    const spatialDir = path.join(root, "section-1", "spatial");
+    await fs.mkdir(spatialDir, { recursive: true });
+    const positionsFile = path.join(spatialDir, "tissue_positions.csv");
+    const scalefactorsFile = path.join(spatialDir, "scalefactors_json.json");
+    const matrixFile = path.join(root, "section-1", "filtered_feature_bc_matrix.h5");
+    await fs.writeFile(positionsFile, "barcode,in_tissue,array_row,array_col,pxl_row_in_fullres,pxl_col_in_fullres\nBC-1,1,0,0,100,200\n");
+    await fs.writeFile(scalefactorsFile, JSON.stringify({ tissue_hires_scalef: 0.1, spot_diameter_fullres: 150 }));
+    await fs.writeFile(matrixFile, Buffer.from([0x89, 0x48, 0x44, 0x46, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]));
+
+    // A camera autosave or tile that arrives during the native picker must
+    // still complete for this image. The picker keeps its study reservation.
+    mocks.request.mockResolvedValueOnce(pngSnapshot);
+    let closeFolder!: (result: unknown) => void;
+    const pickerOpened = new Promise<void>(opened => {
+      mocks.open.mockImplementationOnce(() => new Promise(resolve => {
+        closeFolder = resolve;
+        opened();
+      }));
+    });
+    const picking = call("cytassist-import", validRequest);
+    await pickerOpened;
+    const viewRequest = { source_id: sourceId, source_sha256: sha, expected_revision: 0, state: {} };
+    const read = { source_id: sourceId };
+    await call("execute", "source_view", read);
+    expect(mocks.request).toHaveBeenCalledWith("research_execute", { project, operation: "source_view", request: read });
+    await call("execute", "viewer_tile", read);
+    expect(mocks.request).toHaveBeenCalledWith("research_execute", { project, operation: "viewer_tile", request: read }, 0);
+    await call("execute", "save_source_view", viewRequest);
+    expect(mocks.request).toHaveBeenCalledWith("research_execute", { project, operation: "save_source_view", request: viewRequest });
+    await expect(call("execute", "save_source_view", { ...viewRequest, source_sha256: "b".repeat(64) })).rejects.toThrow("finish opening");
+    await expect(call("execute", "viewer_tile", { source_id: "c".repeat(32) })).rejects.toThrow("finish opening");
+    await expect(call("execute", "classical_run", { source_id: sourceId })).rejects.toThrow("finish opening");
+    await expect(call("open")).rejects.toThrow("active study operation");
+    closeFolder({ canceled: true });
+    expect(await picking).toBeNull();
+
+    // Cancel at H5 matrix dialog returns null cleanly.
+    mocks.request.mockResolvedValueOnce(pngSnapshot);
+    mocks.open
+      .mockResolvedValueOnce({ canceled: false, filePaths: [spatialDir] })
+      .mockResolvedValueOnce({ canceled: true });
+    expect(await call("cytassist-import", validRequest)).toBeNull();
+
+    // Happy import passes resolved canonical paths to engine and strips any path fields from renderer result.
+    const engineSection = {
+      id: "sec-1",
+      library_id: "CytAssist_FFPE_Mouse_Brain_Rep1",
+      section_id: "A1",
+      sample_id: "Mouse_Brain_1",
+      space_ranger_version: "2.0.0",
+      source_id: sourceId,
+      source_sha256: sha,
+      in_tissue_count: 2310,
+      position_count: 4992,
+      feature_count: 19465,
+      hires_scale: 0.1,
+      spot_diameter_hires_px: 15,
+      width: 2000,
+      height: 1920,
+      matrix_path: matrixFile,
+    };
+    mocks.request
+      .mockResolvedValueOnce(pngSnapshot)
+      .mockResolvedValueOnce(pngSnapshot)
+      .mockResolvedValueOnce({ section: engineSection });
+    mocks.open
+      .mockResolvedValueOnce({ canceled: false, filePaths: [spatialDir] })
+      .mockResolvedValueOnce({ canceled: false, filePaths: [matrixFile] });
+
+    const imported = await call("cytassist-import", validRequest) as Record<string, unknown>;
+    expect(imported.id).toBe("sec-1");
+    expect("matrix_path" in imported).toBe(false);
+    expect(mocks.request).toHaveBeenLastCalledWith("research_cytassist_import", {
+      project,
+      source_id: sourceId,
+      library_id: "CytAssist_FFPE_Mouse_Brain_Rep1",
+      section_id: "A1",
+      sample_id: "Mouse_Brain_1",
+      space_ranger_version: "2.0.0",
+      matrix_path: await fs.realpath(matrixFile),
+      positions_path: await fs.realpath(positionsFile),
+      scalefactors_path: await fs.realpath(scalefactorsFile),
+      _cancel_marker: expect.any(String),
+    }, 0);
+
+    let recordLease!: (marker: string) => void;
+    let cancelInWorker!: (reason: Error) => void;
+    const importLease = new Promise<string>(resolve => { recordLease = resolve; });
+    mocks.request.mockResolvedValueOnce(pngSnapshot).mockResolvedValueOnce(pngSnapshot)
+      .mockImplementationOnce((_method, params) => {
+        recordLease(params._cancel_marker);
+        return new Promise((_resolve, reject) => { cancelInWorker = reject; });
+      });
+    mocks.open
+      .mockResolvedValueOnce({ canceled: false, filePaths: [spatialDir] })
+      .mockResolvedValueOnce({ canceled: false, filePaths: [matrixFile] });
+    const cancellingImport = call("cytassist-import", validRequest);
+    const marker = await importLease;
+    expect((await fs.stat(marker)).isDirectory()).toBe(true);
+    await call("cytassist-cancel-import");
+    await expect(fs.stat(marker)).rejects.toMatchObject({ code: "ENOENT" });
+    cancelInWorker(new Error("CytAssist operation canceled."));
+    await expect(cancellingImport).resolves.toBeNull();
+
+    // Stale study change during an async read rejects rather than returning another study's data.
+    let resolveList!: (value: unknown) => void;
+    mocks.request.mockImplementationOnce(() => new Promise((resolve) => { resolveList = resolve; }));
+    const staleList = call("cytassist-list");
+    const otherProject = path.join(root, "Other.loci-study");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: otherProject });
+    await call("create");
+    resolveList({ sections: [engineSection] });
+    await expect(staleList).rejects.toThrow(/active study changed/i);
+
+    // Search, gene page, and lookup forward exact parameters and reject invalid limits.
+    await expect(
+      call("cytassist-gene", { id: "sec-1", feature_id: "ENSMUSG00000070570", offset: 0, limit: 1001 }),
+    ).rejects.toThrow(/1 and 1000/);
+
+    mocks.request.mockResolvedValueOnce({ features: [{ feature_id: "ENSMUSG00000070570", symbol: "Hpca" }] });
+    expect(await call("cytassist-search", { id: "sec-1", query: "Hpca", limit: 25 })).toEqual([
+      { feature_id: "ENSMUSG00000070570", symbol: "Hpca" },
+    ]);
+
+    const lookup = { id: "sec-1", feature_id: "ENSMUSG00000070570", state: "measured", umi: 0, barcode: "BC-1" };
+    mocks.request.mockResolvedValueOnce(lookup);
+    expect(await call("cytassist-lookup", { id: "sec-1", feature_id: "ENSMUSG00000070570", barcode: "BC-1" })).toEqual({
+      state: "measured",
+      umi: 0,
+      barcode: "BC-1",
+      feature_id: lookup.feature_id,
+    });
+    for (const other of [{ id: "sec-2" }, { feature_id: "other" }, { barcode: "BC-2" }]) {
+      mocks.request.mockResolvedValueOnce({ ...lookup, ...other });
+      await expect(call("cytassist-lookup", { id: "sec-1", feature_id: lookup.feature_id, barcode: "BC-1" }))
+        .rejects.toThrow(/different section, feature or spot/i);
+    }
+    mocks.request.mockResolvedValueOnce({ id: "sec-2", feature_id: lookup.feature_id });
+    await expect(call("cytassist-gene", { id: "sec-1", feature_id: lookup.feature_id, offset: 0, limit: 3 }))
+      .rejects.toThrow(/different section/i);
+  });
+
+  it("revokes a running CytAssist gene lease and drops intermediate queued pages", async () => {
+    const project = path.join(root, "Spatial switches.loci-study");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+    await call("create");
+    const firstScope = { lane: "active", id: "a".repeat(36) };
+    let startRead!: (marker: string) => void;
+    let finishRead!: (value: unknown) => void;
+    const started = new Promise<string>(resolve => { startRead = resolve; });
+    mocks.request.mockImplementationOnce((_method, params) => {
+      startRead(params._cancel_marker);
+      return new Promise(resolve => { finishRead = resolve; });
+    });
+    const request = { id: "sec-1", offset: 0, limit: 1000 };
+    const first = expect(call("cytassist-gene", { ...request, feature_id: "initial" }, firstScope))
+      .rejects.toThrow(/canceled/i);
+    const marker = await started;
+    expect((await fs.stat(marker)).isDirectory()).toBe(true);
+    const second = expect(call("cytassist-gene", { ...request, feature_id: "intermediate" }, {
+      lane: "active", id: "b".repeat(36),
+    })).rejects.toThrow(/superseded/i);
+    const latestScope = { lane: "active", id: "c".repeat(36) };
+    const latest = call("cytassist-gene", { ...request, feature_id: "latest" }, latestScope);
+    await call("cytassist-cancel-gene", firstScope);
+    await expect(fs.stat(marker)).rejects.toMatchObject({ code: "ENOENT" });
+    // The stale result arrives after cancellation. It must not be forwarded.
+    mocks.request.mockResolvedValueOnce({
+      id: request.id, feature_id: "latest", state: "missing_feature", rows: [], total: 0,
+    });
+    finishRead({ id: request.id, feature_id: "initial", state: "missing_feature", rows: [], total: 0 });
+    await Promise.all([first, second]);
+    await expect(latest).resolves.toMatchObject({ feature_id: "latest", state: "missing_feature" });
+    const reads = mocks.request.mock.calls.filter(([method]) => method === "research_cytassist_gene");
+    expect(reads.map(([, params]) => params.feature_id)).toEqual(["initial", "latest"]);
+  });
+
+  it("binds a saved CytAssist view to the current study and exact acknowledged revision", async () => {
+    const project = path.join(root, "Spatial view.loci-study");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+    await call("create");
+    const view = {
+      active: { id: "a".repeat(32), source_id: "b".repeat(32), source_sha256: sha },
+      comparison: null, feature_id: "Slc17a7", barcode: "BC-1", opacity: 0,
+      color_transform: "linear", scale_scope: "section", show_excluded: true, show_overlay: false,
+    };
+    const request = { view, expected_revision: 0 };
+    mocks.request.mockResolvedValueOnce({ revision: 0, view: null });
+    await expect(call("cytassist-get-view")).resolves.toEqual({ revision: 0, view: null });
+    mocks.request.mockResolvedValueOnce({ revision: 1, view });
+    await expect(call("cytassist-save-view", request)).resolves.toEqual({ revision: 1, view });
+    expect(mocks.request).toHaveBeenLastCalledWith("research_cytassist_save_view", { project, ...request }, 0);
+    for (const changed of [{ revision: 2, view }, { revision: 1, view: { ...view, barcode: "BC-2" } }]) {
+      mocks.request.mockResolvedValueOnce(changed);
+      await expect(call("cytassist-save-view", request)).rejects.toThrow(/does not match/i);
+    }
+    await expect(call("cytassist-save-view", { ...request, project })).rejects.toThrow(/invalid/i);
+    await expect(call("cytassist-save-view", { ...request, view: { ...view, raw_counts: [42] } })).rejects.toThrow(/invalid/i);
+  });
+
   it("binds virtual staining to the native output picker and rejects renderer path arguments", async () => {
     const project = path.join(root, "Phase.loci-study");
     mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
@@ -1078,7 +1370,7 @@ describe("native research bridge", () => {
     const events: string[] = [];
     let rejectSecond = true;
     mocks.request.mockImplementation(async (method: string, params: Record<string, unknown>) => {
-      if (method === "research_snapshot") return nativeSnapshot(sources);
+      if (method === "research_navigation_snapshot") return nativeSnapshot(sources);
       if (method === "research_execute") {
         expect(params.operation).toBe("workflow_preflight");
         const request = params.request as Record<string, unknown>;
@@ -1108,7 +1400,7 @@ describe("native research bridge", () => {
     const resultId = "a".repeat(32), revision = "b".repeat(64), runId = "c".repeat(32);
     const destination = path.join(root, "Reviewed workflow");
     mocks.request.mockImplementation(async (method: string) => {
-      if (method === "research_snapshot") return nativeSnapshot([]);
+      if (method === "research_navigation_snapshot") return nativeSnapshot([]);
       if (method === "research_workflow_export") return {
         export_name: "Reviewed workflow", manifest_sha256: "d".repeat(64), destination,
       };
@@ -1716,7 +2008,7 @@ describe("native research bridge", () => {
     await expect(call("relink-source", "b".repeat(32), kind)).rejects.toThrow("do not exactly match");
     expect(mocks.open).toHaveBeenLastCalledWith(expect.objectContaining({ properties }));
     expect(mocks.request).toHaveBeenCalledWith("research_relink", expect.objectContaining({ source_id: "b".repeat(32), candidate }), 0);
-    expect(mocks.request).not.toHaveBeenCalledWith("research_snapshot", expect.anything());
+    expect(mocks.request).not.toHaveBeenCalledWith("research_navigation_snapshot", expect.anything());
   });
 
   it("does not allocate a managed session when the image picker is cancelled", async () => {
@@ -2406,7 +2698,7 @@ describe("native research bridge", () => {
     }));
     const jobs: ResearchJob[] = [];
     mocks.request.mockImplementation(async (method: string, params: Record<string, unknown>) => {
-      if (method === "research_snapshot") return nativeSnapshot(sources, jobs);
+      if (method === "research_navigation_snapshot") return nativeSnapshot(sources, jobs);
       if (method === "research_submit") {
         const created = durableJob({
           id: (jobs.length + 101).toString(16).padStart(32, "0"),
@@ -2482,7 +2774,7 @@ describe("native research bridge", () => {
     ];
     let created = 0;
     mocks.request.mockImplementation(async (method: string, params: Record<string, unknown>) => {
-      if (method === "research_snapshot") return nativeSnapshot([source], jobs);
+      if (method === "research_navigation_snapshot") return nativeSnapshot([source], jobs);
       if (method === "research_submit") {
         created += 1;
         const added = durableJob({
@@ -2575,6 +2867,21 @@ describe("native research bridge", () => {
     await expect(call("recovery-list") as Promise<unknown[]>).resolves.toHaveLength(2);
   });
 
+  it("opens a saved study with one navigation snapshot and uses it again on refresh", async () => {
+    const project = path.join(root, "Saved history.loci-study");
+    await createEngineStudy(project);
+    mocks.open.mockResolvedValueOnce({ canceled: false, filePaths: [project] });
+    const initial = { project: { title: "Saved history" }, results: [], jobs: [] };
+    const refreshed = { ...initial, jobs: [{ state: "queued" }] };
+    mocks.request.mockResolvedValueOnce(initial).mockResolvedValueOnce(refreshed);
+
+    await expect(call("open")).resolves.toEqual(initial);
+    expect(mocks.request).toHaveBeenCalledExactlyOnceWith("research_navigation_snapshot", { project });
+    await expect(call("snapshot")).resolves.toEqual(refreshed);
+    expect(mocks.request).toHaveBeenCalledTimes(2);
+    expect(mocks.request).toHaveBeenLastCalledWith("research_navigation_snapshot", { project });
+  });
+
   it("reopens a ready recent saved study from its saved location", async () => {
     const saved = path.join(root, "Ready saved.loci-study");
     mocks.save.mockResolvedValueOnce({ canceled: false, filePath: saved });
@@ -2583,7 +2890,7 @@ describe("native research bridge", () => {
     const [recent] = await call("recovery-list") as Array<{ sessionId: string }>;
 
     await call("recovery-keep", recent.sessionId);
-    expect(mocks.request).toHaveBeenLastCalledWith("research_snapshot", { project: saved });
+    expect(mocks.request).toHaveBeenLastCalledWith("research_navigation_snapshot", { project: saved });
     await expect(call("session-state")).resolves.toMatchObject({
       status: "ready",
       storage: "saved",
@@ -2631,7 +2938,7 @@ describe("native research bridge", () => {
       status: "ready", title: "Prior", storage: "saved",
     });
     await call("snapshot");
-    expect(mocks.request).toHaveBeenLastCalledWith("research_snapshot", { project });
+    expect(mocks.request).toHaveBeenLastCalledWith("research_navigation_snapshot", { project });
   });
 
   it("uses the active study and native destination for an upgrade without switching", async () => {
@@ -2645,7 +2952,7 @@ describe("native research bridge", () => {
       project, destination: candidate + ".loci-study",
     }, 0);
     await call("snapshot");
-    expect(mocks.request).toHaveBeenLastCalledWith("research_snapshot", { project });
+    expect(mocks.request).toHaveBeenLastCalledWith("research_navigation_snapshot", { project });
   });
 
   it("does not switch the active study when Save As collides", async () => {
@@ -2658,7 +2965,7 @@ describe("native research bridge", () => {
 
     await expect(call("save-as")).rejects.toThrow();
     await call("snapshot");
-    expect(mocks.request).toHaveBeenLastCalledWith("research_snapshot", { project });
+    expect(mocks.request).toHaveBeenLastCalledWith("research_navigation_snapshot", { project });
   });
 
   it("imports a main-validated legacy project into a fresh managed study", async () => {
@@ -2788,7 +3095,7 @@ describe("native research bridge", () => {
     const rejected = expect(pending).rejects.toThrow("study that is no longer open");
     await vi.waitFor(() => expect(compute.request).toHaveBeenCalled());
     await call("snapshot");
-    expect(control.request).toHaveBeenLastCalledWith("research_snapshot", { project });
+    expect(control.request).toHaveBeenLastCalledWith("research_navigation_snapshot", { project });
     await call("new-session");
     finish({ run: { state: "submitted" } });
     await rejected;
@@ -2805,7 +3112,7 @@ describe("native research bridge", () => {
     const view = call("execute", "large_result_view", { result_id: "a".repeat(32), revision_hash: "b".repeat(64) });
     await vi.waitFor(() => expect(viewer.request).toHaveBeenCalled());
     await call("snapshot");
-    expect(control.request).toHaveBeenLastCalledWith("research_snapshot", { project });
+    expect(control.request).toHaveBeenLastCalledWith("research_navigation_snapshot", { project });
     expect(control.request).not.toHaveBeenCalledWith("research_execute", expect.objectContaining({ operation: "large_result_view" }));
     finish({ image: "exact" });
     await expect(view).resolves.toEqual({ image: "exact" });
@@ -2932,7 +3239,7 @@ describe("native research bridge", () => {
       if (method === "research_cancel") return new Promise((resolve) => {
         finishCancel = () => resolve({ id: jobId, state: "cancelled", cancel_requested: true });
       });
-      if (method === "research_snapshot") return {};
+      if (method === "research_navigation_snapshot") return {};
       throw new Error(`Unexpected control method: ${method}`);
     });
     let rejectRun!: (error: Error) => void;
@@ -2945,7 +3252,7 @@ describe("native research bridge", () => {
     await expect(call("execute", "perinuclear_run", request)).rejects.toThrow("already running");
     expect(submissions).toBe(1);
     await call("snapshot");
-    expect(control.request).toHaveBeenLastCalledWith("research_snapshot", { project });
+    expect(control.request).toHaveBeenLastCalledWith("research_navigation_snapshot", { project });
     const cancellation = call("cancel", jobId);
     await vi.waitFor(() => expect(control.request).toHaveBeenLastCalledWith(
       "research_cancel", { project, job_id: jobId },
@@ -3001,7 +3308,7 @@ describe("native research bridge", () => {
       if (method === "research_run") {
         return { result: adoptedResult, measurements: adoptedMeasurements };
       }
-      if (method === "research_snapshot") {
+      if (method === "research_navigation_snapshot") {
         return nativeSnapshot([]);
       }
       return {};
@@ -3068,7 +3375,7 @@ describe("native research bridge", () => {
         workerEntered();
         return new Promise((resolve) => { releaseWorker = resolve; });
       }
-      if (method === "research_snapshot") return nativeSnapshot([]);
+      if (method === "research_navigation_snapshot") return nativeSnapshot([]);
       return {};
     });
     const importing = call("import-large-result", "s".repeat(32));
@@ -3111,7 +3418,7 @@ describe("native research bridge", () => {
     ];
 
     mocks.request.mockImplementation(async (method: string) => {
-      if (method === "research_snapshot") return snapshotWithLargeResult;
+      if (method === "research_navigation_snapshot") return snapshotWithLargeResult;
       if (method === "research_large_export_grant") {
         return {
           grant_id: grantId,
@@ -3194,7 +3501,7 @@ describe("native research bridge", () => {
       return new Promise((resolve) => { releasePicker = resolve; });
     });
     mocks.request.mockImplementation(async (method: string) => {
-      if (method === "research_snapshot") return snapshot;
+      if (method === "research_navigation_snapshot") return snapshot;
       if (method === "research_large_export_grant") return {
         grant_id: "g".repeat(32), result_id: resultId,
         revision_hash: revisionHash, export_name: "Corrected export",
@@ -3293,7 +3600,7 @@ describe("native research bridge", () => {
     const study = path.join(root, "Dropped.loci-study");
     await createEngineStudy(study);
     await call("open-dropped", [study], "files");
-    expect(mocks.request).toHaveBeenCalledWith("research_snapshot", { project: study });
+    expect(mocks.request).toHaveBeenCalledWith("research_navigation_snapshot", { project: study });
 
     const legacy = path.join(root, "legacy.loci-project");
     await fs.writeFile(legacy, "legacy");
@@ -3709,7 +4016,7 @@ describe("native research bridge", () => {
     let done = false;
     mocks.request.mockImplementation(async (method: string, params: Record<string, unknown>) => {
       const fixture = graphFixture(done ? "succeeded" : "queued");
-      if (method === "research_snapshot") return { jobs: [fixture.job] };
+      if (method === "research_navigation_snapshot") return { jobs: [fixture.job] };
       if (method === "research_execute") return fixture.status;
       if (method === "research_run") { expect(params.job_id).toBe(fixture.jobId); done = true; return { job: { ...fixture.job, state: "succeeded" } }; }
       throw new Error(method);
@@ -3725,10 +4032,10 @@ describe("native research bridge", () => {
     mocks.save.mockResolvedValueOnce({ canceled: false, filePath: path.join(root, "Graph.loci-study") });
     await call("create"); mocks.request.mockClear();
     const agent = graphFixture("queued", { policy_sha256: sha, session_id: "1".repeat(32) });
-    mocks.request.mockImplementation(async (method: string) => method === "research_snapshot" ? { jobs: [agent.job] } : agent.status);
+    mocks.request.mockImplementation(async (method: string) => method === "research_navigation_snapshot" ? { jobs: [agent.job] } : agent.status);
     await expect(call("execute", "workflow_graph_advance", { run_id: agent.runId })).rejects.toThrow("Agent-owned");
     const fixture = graphFixture();
-    mocks.request.mockImplementation(async (method: string) => method === "research_snapshot" ? { jobs: [{ ...fixture.job, request_key: "another-job" }] } : fixture.status);
+    mocks.request.mockImplementation(async (method: string) => method === "research_navigation_snapshot" ? { jobs: [{ ...fixture.job, request_key: "another-job" }] } : fixture.status);
     await expect(call("execute", "workflow_graph_advance", { run_id: fixture.runId })).rejects.toThrow("exact composed workflow node");
     expect(mocks.request.mock.calls.some(([method]) => method === "research_run")).toBe(false);
   });
@@ -3739,7 +4046,7 @@ describe("native research bridge", () => {
     let finish!: () => void, cancelled = false;
     const fixture = graphFixture();
     mocks.request.mockImplementation(async (method: string, params: Record<string, unknown>) => {
-      if (method === "research_snapshot") return { jobs: [fixture.job] };
+      if (method === "research_navigation_snapshot") return { jobs: [fixture.job] };
       if (method === "research_run") return new Promise<void>((resolve) => { finish = resolve; });
       if (params.operation === "workflow_graph_cancel") { cancelled = true; return { ...fixture.status, state: "cancelling", run: { ...fixture.status.run, data: { ...fixture.status.run.data, state: "cancelling", cancel_requested: true } } }; }
       if (cancelled) return { ...fixture.status, state: "cancelled", run: { ...fixture.status.run, data: { ...fixture.status.run.data, state: "cancelled", cancel_requested: true } } };

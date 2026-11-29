@@ -150,6 +150,12 @@ def authorize_action(
         raise ValueError("Action request is missing required fields from its schema")
     from .agent_shared_workflows import SHARED_ACTIONS, authorize_shared_action
 
+    if operation == "experiment_observations_get":
+        _schema_check(request, contract)
+        if not policy.saved_table_sha256 or request["table_id"] != policy.saved_table_sha256[:32]:
+            raise PermissionError("Cells table is outside the grant")
+        if "find" in request and ("offset" in request or "limit" in request):
+            raise ValueError("Choose paging or exact object lookup")
     if operation == "organoidtracker_links":
         from .organoidtracker_actions import authorized_graph
 
@@ -449,7 +455,11 @@ def authorize_action(
 def inspect_action(agent, workbench, operation, request):
     """Run only in the disposable read worker, after independent authorization."""
     request = authorize_action(agent, workbench, operation, request, mode="read")
-    if operation == "model_list":
+    if operation == "experiment_observations_get":
+        from .agent_cells import read_page
+
+        output = read_page(agent.policy, workbench, request)
+    elif operation == "model_list":
         from .research_models import inspect_agent_models
 
         output = inspect_agent_models(workbench, policy=agent.policy)

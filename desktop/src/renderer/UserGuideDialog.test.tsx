@@ -56,6 +56,8 @@ describe("bundled user manual", () => {
     expect(screen.getByRole("heading", { level: 2, name: "Compose and reuse workflows" })).toHaveFocus();
     view.rerender(<UserGuideDialog onClose={onClose} initialSection="convert-study-images-to-ome-tiff-or-ome-zarr" />);
     expect(screen.getByRole("heading", { level: 3, name: "Convert study images to OME-TIFF or OME-Zarr" })).toHaveFocus();
+    view.rerender(<UserGuideDialog onClose={onClose} initialSection="inspect-spatial-gene-expression" />);
+    expect(screen.getByRole("heading", { level: 3, name: "Inspect spatial gene expression" })).toHaveFocus();
     view.rerender(<UserGuideDialog onClose={onClose} initialSection="unknown-topic" />);
     expect(screen.getByRole("heading", { name: "Welcome" })).toHaveFocus();
     expect(onClose).not.toHaveBeenCalled();

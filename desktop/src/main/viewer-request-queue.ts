@@ -53,6 +53,7 @@ export class ViewerRequestQueue {
 
   constructor(
     private readonly run: (operation: string, request: unknown) => Promise<unknown>,
+    private readonly operations = QUEUED_VIEW_OPERATIONS,
   ) {}
 
   get isDecoding(): boolean {
@@ -66,7 +67,7 @@ export class ViewerRequestQueue {
     scope = "main",
   ): Promise<T> {
     return new Promise<T>((resolve, reject) => {
-      if (!QUEUED_VIEW_OPERATIONS.has(operation)) {
+      if (!this.operations.has(operation)) {
         reject(new Error("Unsupported viewer request kind."));
         return;
       }

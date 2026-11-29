@@ -28,6 +28,7 @@ SESSION_POLICY_SCHEMA = "loci.agent-policy/v5"
 TISSUE_POLICY_SCHEMA = "loci.agent-policy/v6"
 VOLUME_POLICY_SCHEMA = "loci.agent-policy/v7"
 CELLPOSE_POLICY_SCHEMA = "loci.agent-policy/v8"
+TABLE_POLICY_SCHEMA = "loci.agent-policy/v9"
 STUDY_POLICY_SCHEMAS = frozenset(
     {
         STUDY_POLICY_SCHEMA,
@@ -35,6 +36,7 @@ STUDY_POLICY_SCHEMAS = frozenset(
         TISSUE_POLICY_SCHEMA,
         VOLUME_POLICY_SCHEMA,
         CELLPOSE_POLICY_SCHEMA,
+        TABLE_POLICY_SCHEMA,
     }
 )
 VISION_POLICY_SCHEMAS = frozenset(
@@ -45,6 +47,7 @@ VISION_POLICY_SCHEMAS = frozenset(
         TISSUE_POLICY_SCHEMA,
         VOLUME_POLICY_SCHEMA,
         CELLPOSE_POLICY_SCHEMA,
+        TABLE_POLICY_SCHEMA,
     }
 )
 PERMISSION_MODES = frozenset({"inspect_only", "ask_approval", "full_access"})
@@ -185,12 +188,18 @@ def _plain_directory(value: Any, label: str) -> tuple[Path, tuple[int, int]]:
     return path, (details.st_dev, details.st_ino)
 
 
+class MissingPolicyFile(ValueError):
+    public_message = "The agent policy file is no longer available."
+
+
 def _read_plain_policy(path: Path) -> tuple[bytes, tuple[int, int]]:
     if not path.is_absolute():
         raise ValueError("Policy path must be absolute")
     flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
     try:
         descriptor = os.open(path, flags)
+    except FileNotFoundError as exc:
+        raise MissingPolicyFile("Policy must be an accessible plain file") from exc
     except OSError as exc:
         raise ValueError("Policy must be an accessible plain file") from exc
     try:
@@ -310,6 +319,7 @@ class AgentPolicy:
     permission_mode: str | None = None
     tissue_outputs: tuple[dict[str, Any], ...] | None = None
     volume_views: dict[str, Any] | None = None
+    saved_table_sha256: str | None = None
     cellpose_scope: dict[str, Any] | None = None
 
     def recheck(self) -> None:
@@ -448,25 +458,29 @@ def _validated_document(
     tuple[int, int] | None,
     frozenset[str],
 ]:
-    v8 = isinstance(document, dict) and document.get("schema") == CELLPOSE_POLICY_SCHEMA
+    v9 = isinstance(document, dict) and document.get("schema") == TABLE_POLICY_SCHEMA
+    v8 = isinstance(document, dict) and (
+        document.get("schema") == CELLPOSE_POLICY_SCHEMA or (v9 and "cellpose_scope" in document)
+    )
     v7 = isinstance(document, dict) and (
-        document.get("schema") == VOLUME_POLICY_SCHEMA or (v8 and "volume_views" in document)
+        document.get("schema") == VOLUME_POLICY_SCHEMA
+        or ((v8 or v9) and "volume_views" in document)
     )
     v6 = isinstance(document, dict) and (
         document.get("schema") == TISSUE_POLICY_SCHEMA
-        or ((v7 or v8) and "tissue_outputs" in document)
+        or ((v7 or v8 or v9) and "tissue_outputs" in document)
     )
     v5 = isinstance(document, dict) and (
         document.get("schema") == SESSION_POLICY_SCHEMA
-        or ((v6 or v7 or v8) and "permission_mode" in document)
+        or ((v6 or v7 or v8 or v9) and "permission_mode" in document)
     )
     v4 = isinstance(document, dict) and (
         document.get("schema") == STUDY_POLICY_SCHEMA
-        or ((v5 or v6 or v7 or v8) and "delegation" in document)
+        or ((v5 or v6 or v7 or v8 or v9) and "delegation" in document)
     )
     v3 = isinstance(document, dict) and (
         document.get("schema") in {VISION_POLICY_SCHEMA, STUDY_POLICY_SCHEMA}
-        or ((v5 or v6 or v7 or v8) and ("experimental_recipes" in document or v4))
+        or ((v5 or v6 or v7 or v8 or v9) and ("experimental_recipes" in document or v4))
     )
     v2 = isinstance(document, dict) and (
         document.get("schema")
@@ -475,7 +489,7 @@ def _validated_document(
             VISION_POLICY_SCHEMA,
             STUDY_POLICY_SCHEMA,
         }
-        or ((v5 or v6 or v7 or v8) and ("remote_grants" in document or v3))
+        or ((v5 or v6 or v7 or v8 or v9) and ("remote_grants" in document or v3))
     )
     extra = (
         ({"remote_grants"} if v2 else set())
@@ -485,10 +499,15 @@ def _validated_document(
         | ({"tissue_outputs"} if v6 else set())
         | ({"volume_views"} if v7 else set())
         | ({"cellpose_scope"} if v8 else set())
+        | ({"saved_table_sha256"} if v9 else set())
     )
     root = _exact_keys(document, _TOP_LEVEL_KEYS | extra, "policy")
     if root["schema"] not in {POLICY_SCHEMA, REMOTE_POLICY_SCHEMA, *VISION_POLICY_SCHEMAS}:
         raise ValueError("Unsupported policy schema")
+    if v9:
+        _sha256(root["saved_table_sha256"], "saved table hash")
+    if v9 and not v4:
+        raise ValueError("Cells access requires delegated source access")
     if v5 and root["permission_mode"] not in PERMISSION_MODES:
         raise ValueError("Policy permission mode must be inspect_only, ask_approval or full_access")
     if v7:
@@ -647,6 +666,8 @@ def _validated_document(
             or not set(actions) <= ACTION_NAMES
         ):
             raise ValueError("Study action grants must name unique supported actions")
+        if v9 != ("experiment_observations_get" in actions):
+            raise ValueError("Cells access requires one explicit saved table grant")
         if actions and (
             root["delegation"]["result_scope"] != "granted-sources"
             or not disclosures >= DISCLOSURES
@@ -738,6 +759,7 @@ def load_policy(path: str | Path) -> AgentPolicy:
         permission_mode=document.get("permission_mode"),
         tissue_outputs=tuple(document["tissue_outputs"]) if "tissue_outputs" in document else None,
         volume_views=document.get("volume_views"),
+        saved_table_sha256=document.get("saved_table_sha256"),
         cellpose_scope=document.get("cellpose_scope"),
     )
 
@@ -747,6 +769,7 @@ def write_policy(
 ) -> dict[str, Any]:
     """Atomically write a human-supplied policy specification as a private file."""
     study = project if isinstance(project, ResearchProject) else ResearchProject(project)
+    v9 = isinstance(specification, dict) and "saved_table_sha256" in specification
     v8 = isinstance(specification, dict) and "cellpose_scope" in specification
     v7 = isinstance(specification, dict) and "volume_views" in specification
     v6 = isinstance(specification, dict) and "tissue_outputs" in specification
@@ -764,10 +787,13 @@ def write_policy(
         | ({"tissue_outputs"} if v6 else set())
         | ({"volume_views"} if v7 else set())
         | ({"cellpose_scope"} if v8 else set())
+        | ({"saved_table_sha256"} if v9 else set())
     )
     _exact_keys(specification, expected, "policy specification")
     document = {
-        "schema": CELLPOSE_POLICY_SCHEMA
+        "schema": TABLE_POLICY_SCHEMA
+        if v9
+        else CELLPOSE_POLICY_SCHEMA
         if v8
         else VOLUME_POLICY_SCHEMA
         if v7

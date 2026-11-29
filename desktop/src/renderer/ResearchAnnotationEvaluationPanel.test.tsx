@@ -291,3 +291,39 @@ describe("Saved agreement inspection", () => {
   });
 
 });
+
+it("displays agreement metrics only after the exact saved report is verified", async () => {
+  const { annotation_evaluation, ...history } = saved();
+  const entry: ResearchResult = {
+    ...history,
+    annotation_agreement_inputs: {
+      prediction: { ...annotation_evaluation.inputs.prediction, labels_sha256: parent.arrays!.labels.sha256! },
+      reference: { ...annotation_evaluation.inputs.reference, labels_sha256: reference.arrays!.labels.sha256! },
+    },
+  };
+  let resolve!: (value: unknown) => void;
+  const execute = vi.fn(() => new Promise((done) => { resolve = done; }));
+  render(<AnnotationAgreementSummary api={{ execute } as unknown as ResearchDesktopApi} result={entry} />);
+  expect(screen.getByRole("status")).toHaveTextContent("Verifying saved annotation agreement");
+  expect(screen.queryByText("Foreground overlap")).not.toBeInTheDocument();
+  expect(execute).toHaveBeenCalledExactlyOnceWith("annotation_evaluation_get", {
+    result_id: entry.id, revision_hash: entry.revision_hash, table: "summary",
+  });
+  await act(async () => resolve({ result_id: entry.id, revision_hash: entry.revision_hash, annotation_evaluation }));
+  expect(screen.getByText("Foreground overlap")).toBeVisible();
+});
+
+it("keeps agreement metrics hidden when an exact saved report fails verification", async () => {
+  const { annotation_evaluation, ...history } = saved();
+  const entry: ResearchResult = {
+    ...history,
+    annotation_agreement_inputs: {
+      prediction: { ...annotation_evaluation.inputs.prediction, labels_sha256: parent.arrays!.labels.sha256! },
+      reference: { ...annotation_evaluation.inputs.reference, labels_sha256: reference.arrays!.labels.sha256! },
+    },
+  };
+  const execute = vi.fn().mockRejectedValue(new Error("Retained array hash verification failed"));
+  render(<AnnotationAgreementSummary api={{ execute } as unknown as ResearchDesktopApi} result={entry} />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Retained array hash verification failed");
+  expect(screen.queryByText("Foreground overlap")).not.toBeInTheDocument();
+});

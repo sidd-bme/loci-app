@@ -841,3 +841,39 @@ it("uses the live session's declared client, exact study and grant when checking
   expect(screen.getByRole("heading")).toHaveTextContent("Access revoked");
   expect(screen.queryByRole("button", { name: "Copy prompt" })).toBeNull();
 });
+
+it("adds only the chosen immutable Cells table to the grant and clears it on a preset change", async () => {
+  const digest = "a".repeat(64);
+  const tableId = digest.slice(0, 32);
+  const create = vi.fn().mockResolvedValue(null);
+  const execute = vi.fn(async (operation: string) => operation === "experiment_observations_list"
+    ? { offset: 0, limit: 50, total: 1, tables: [{ table_id: tableId, report_hash: digest, total: 205, created_at: "2026-11-28" }] }
+    : validation);
+  const { props, rerender } = renderPanel(bridge(execute, create));
+  rerender(<ResearchAgentPanel {...props} operations={{
+    experiment_observations_get: { summary: "Cells", mutates: false, agent_execution: "read" },
+    correction_info: { summary: "Inspect", mutates: false, agent_execution: "read" },
+  }} />);
+  const preset = screen.getByLabelText("Assistant access level");
+  fireEvent.change(preset, { target: { value: "full" } });
+  const grant = screen.getByRole("button", { name: /Grant selected access/ });
+  await waitFor(() => expect(grant).toBeEnabled());
+  fireEvent.click(grant);
+  await waitFor(() => expect(create).toHaveBeenCalledOnce());
+  expect(create.mock.calls[0][0].actions).toEqual(["correction_info"]);
+  expect(create.mock.calls[0][0]).not.toHaveProperty("saved_table_sha256");
+  fireEvent.click(screen.getByRole("button", { name: "Choose saved Cells table" }));
+  await screen.findByRole("option", { name: new RegExp(tableId) });
+  const select = screen.getByRole("combobox", { name: "Saved Cells table" });
+  expect(select).toHaveValue("");
+  fireEvent.change(select, { target: { value: tableId } });
+  expect(screen.getByText(/Share object labels/)).toBeVisible();
+  fireEvent.click(grant);
+  await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
+  expect(create.mock.calls[1][0]).toMatchObject({saved_table_sha256: digest, actions: ["correction_info", "experiment_observations_get"]});
+  fireEvent.change(preset, { target: { value: "inspect" } });
+  await waitFor(() => expect(grant).toBeEnabled());
+  fireEvent.click(grant);
+  await waitFor(() => expect(create).toHaveBeenCalledTimes(3));
+  expect(create.mock.calls[2][0]).not.toHaveProperty("saved_table_sha256");
+});

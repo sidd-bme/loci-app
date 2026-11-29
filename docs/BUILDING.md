@@ -388,6 +388,33 @@ file with `source_commit`, `executable_sha256`, `asar_sha256` and `worker_sha256
 This is automated synthetic software QA, including a simulated GUI review gate,
 and does not supply human scientific approval or biological qualification.
 
+## Verify CytAssist spatial expression and saved Cells access
+
+Use the 10x Genomics Mouse Brain Coronal Section FFPE datasets, analyzed with
+Space Ranger 2.0.0 and licensed under CC BY 4.0. In an external fixture directory,
+put the publisher's filtered feature-barcode H5 and extracted `spatial/` folder
+in each of `section-1/` and `section-2/`. [Section 1](https://www.10xgenomics.com/datasets/mouse-brain-coronal-section-1-ffpe-2-standard) ·
+[Section 2](https://www.10xgenomics.com/datasets/mouse-brain-coronal-section-2-ffpe-2-standard) ·
+[Space Ranger spatial outputs](https://www.10xgenomics.com/support/software/space-ranger/2.1/analysis/outputs/spatial-outputs)
+
+Run from the repository root. Set absolute paths for `LOCI_QA_CYTASSIST_ROOT`,
+`LOCI_QA_REFERENCE_PYTHON` (with h5py, NumPy and SciPy) and
+`LOCI_QA_OUTPUT_ROOT` (outside the fixture directory). Run
+`node desktop/tests/cytassist-spots.qa.mjs --prepare-only` for the independent
+fixture readback. For the packaged macOS journey, add `LOCI_PACKAGED_APP` and the
+full `LOCI_QA_SOURCE_COMMIT` for that app, then omit `--prepare-only`. The
+packaged driver exercises cancellation and folder relink on isolated copies.
+Set `LOCI_QA_CYTASSIST_REGIONS=1` to also check annotation membership and the
+JSON export against the independent spot values. [Source resource checks](CYTASSIST_RESOURCES.md)
+
+The separate saved Cells journey uses `node desktop/tests/experiment-observations.qa.mjs`
+with `LOCI_QA_BBBC039_TRAINING` pointing to the public BBBC039 training fixture.
+Use `--check-export` for Python and R/jsonlite readback and `--check-assistant` for
+the generated Codex MCP stdio grant checks after cold reopen. Set
+`LOCI_QA_MCP_PYTHON` to an absolute Python interpreter path with the MCP SDK if
+the reference interpreter lacks it. Use the same packaged app, source commit
+and output environment variables.
+
 ## Verify a Model Zoo installation on fluorescence microscopy
 
 Run `node desktop/tests/bioimageio-nuclei-install.qa.mjs` against the packaged app.

@@ -3205,24 +3205,26 @@ describe("ResearchWorkbench", () => {
   it("discards only the uncommitted marker threshold on A→B→A source switches", async () => {
     const { bridge, study, second } = markerGateBridge(true);
     render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />);
-    await openTool("Analyze", "Quantify");
-    await screen.findByText(/original: DAPI/);
-    fireEvent.click(screen.getByRole("button", { name: "Recipe" }));
-    fireEvent.click(screen.getByRole("button", { name: "Add explicit gate" }));
-    fireEvent.change(screen.getByLabelText("Gate 1 threshold"), { target: { value: "-8.125" } });
-    fireEvent.change(screen.getByLabelText("Gate 1 threshold"), { target: { value: "" } });
-    expect(screen.getByLabelText("Gate 1 threshold")).toHaveValue("");
+    const navigation = await screen.findByRole("navigation", { name: "Task groups" });
+    chooseTool(navigation, "Analyze", "Quantify");
+    const quantify = () => within(document.querySelector<HTMLElement>(".research-quantification")!);
+    await quantify().findByText(/original: DAPI/);
+    fireEvent.click(quantify().getByText("Recipe", { selector: "button" }));
+    fireEvent.click(quantify().getByText("Add explicit gate", { selector: "button" }));
+    fireEvent.change(quantify().getByLabelText("Gate 1 threshold"), { target: { value: "-8.125" } });
+    fireEvent.change(quantify().getByLabelText("Gate 1 threshold"), { target: { value: "" } });
+    expect(quantify().getByLabelText("Gate 1 threshold")).toHaveValue("");
     expect(screen.getByText("Restore applied numbers")).toBeVisible();
     for (const id of [second.id, study.sources[0].id]) {
       fireEvent.click(document.querySelector<HTMLButtonElement>(`button[data-source-id="${id}"]`)!);
-      await screen.findByText(/original: DAPI/);
-      fireEvent.click(screen.getByRole("button", { name: "Recipe" }));
-      expect(screen.getByLabelText("Gate 1 threshold")).toHaveValue("-8.125");
+      await quantify().findByText(/original: DAPI/);
+      fireEvent.click(quantify().getByText("Recipe", { selector: "button" }));
+      expect(quantify().getByLabelText("Gate 1 threshold")).toHaveValue("-8.125");
       expect(screen.queryByText("Restore applied numbers")).not.toBeInTheDocument();
     }
-    await openTool("Analyze", "Analyze");
-    await waitFor(() => expect(screen.getByRole("button", { name: "Run recipe" })).toBeEnabled());
-    fireEvent.click(screen.getByRole("button", { name: "Run recipe" }));
+    chooseTool(navigation, "Analyze", "Analyze");
+    await waitFor(() => expect(screen.getByText("Run recipe", { selector: "button" })).toBeEnabled());
+    fireEvent.click(screen.getByText("Run recipe", { selector: "button" }));
     await waitFor(() => expect(bridge.execute).toHaveBeenCalledWith("run_recipe", expect.objectContaining({
       source_id: study.sources[0].id, recipe: expect.objectContaining({ gates: [expect.objectContaining({ threshold: -8.125 })] }),
     })));
@@ -3980,32 +3982,35 @@ describe("ResearchWorkbench", () => {
       return original(operation, request, options);
     });
     render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />);
-    await openTool("Analyze", "Analyze");
-    const segmentation = await screen.findByRole("combobox", { name: "Segmentation input" });
+    const navigation = await screen.findByLabelText("Task groups", { selector: "nav" });
+    chooseTool(navigation, "Analyze", "Analyze");
+    const segmentation = await screen.findByLabelText("Segmentation input", { selector: "select" });
+    const analysis = within(segmentation.closest<HTMLElement>(".research-panel")!);
     await waitFor(() => expect(segmentation).toBeEnabled());
     expect(within(segmentation).getAllByRole("option").map((option) => ({ text: option.textContent?.trim(), value: (option as HTMLOptionElement).value })))
       .toEqual([{ text: "1: Recorded structural", value: "0" }, { text: "2: Recorded signal", value: "1" }, { text: "3: Channel 3", value: "2" }]);
     const scopeDescription = range ? "Raw source channel · T 2 · Z 3–5" : "Raw source channel · T 2 · Z 3";
-    expect(screen.getByText(scopeDescription)).toBeVisible();
+    expect(analysis.getByText(scopeDescription)).toBeVisible();
     expect(segmentation).toHaveAccessibleDescription(scopeDescription);
     fireEvent.change(segmentation, { target: { value: "1" } });
-    fireEvent.click(screen.getByRole("button", { name: "Adjust Recorded structural display" }));
-    const display = within(screen.getByRole("group", { name: "Recorded structural display settings" }));
+    fireEvent.click(screen.getByLabelText("Adjust Recorded structural display", { selector: "button" }));
+    const display = within(screen.getByLabelText("Recorded structural display settings", { selector: '[role="group"]' }));
     fireEvent.click(display.getByRole("button", { name: "Solo" }));
     expect(segmentation).toHaveValue("1");
-    fireEvent.change(screen.getByRole("combobox", { name: "Measurement channel" }), { target: { value: "2" } });
+    fireEvent.change(analysis.getByLabelText("Measurement channel", { selector: "select" }), { target: { value: "2" } });
     expect(segmentation).toHaveValue("1");
     expect(display.getByRole("button", { name: "Restore" })).toHaveAttribute("aria-pressed", "true");
-    await openTool("Results", "Study");
-    fireEvent.click(screen.getByRole("tab", { name: "Batch" }));
-    fireEvent.click(screen.getByRole("button", { name: "Save validated recipe" }));
+    await openTool("Results", "Study", "batch", navigation.parentElement!);
+    const batch = within(screen.getByLabelText("Study workspace"));
+    fireEvent.click(batch.getByText("Save validated recipe", { selector: "button" }));
     await waitFor(() => expect(bridge.execute).toHaveBeenCalledWith("recipe", expect.objectContaining({
       source_id: active.sources[0].id, data: expect.objectContaining({ selection: { ...selection, c: 1 },
         recipe: expect.objectContaining({ measurement_channels: [2] }) }),
     })));
-    await openTool("Analyze", "Analyze");
-    expect(screen.getByRole("combobox", { name: "Segmentation input" })).toHaveValue("1");
-    fireEvent.click(screen.getByRole("button", { name: "Run recipe" }));
+    chooseTool(navigation, "Analyze", "Analyze");
+    const restoredInput = screen.getByLabelText("Segmentation input", { selector: "select" });
+    expect(restoredInput).toHaveValue("1");
+    fireEvent.click(within(restoredInput.closest<HTMLElement>(".research-panel")!).getByText("Run recipe", { selector: "button" }));
     await waitFor(() => expect(bridge.execute).toHaveBeenCalledWith("run_recipe", expect.objectContaining({
       source_id: active.sources[0].id, selection: { ...selection, c: 1 }, recipe: expect.objectContaining({ measurement_channels: [2] }),
     })));
@@ -4027,25 +4032,29 @@ describe("ResearchWorkbench", () => {
       return original(operation, request, options);
     });
     render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />);
-    await openTool("Analyze", "Analyze");
-    await waitFor(() => expect(screen.getByRole("combobox", { name: "Segmentation input" })).toBeEnabled());
-    fireEvent.change(screen.getByRole("combobox", { name: "Segmentation input" }), { target: { value: "1" } });
-    fireEvent.click(screen.getByRole("button", { name: "Run recipe" }));
-    expect(screen.getByRole("combobox", { name: "Segmentation input" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Running…" })).toBeDisabled();
+    const navigation = await screen.findByLabelText("Task groups", { selector: "nav" });
+    chooseTool(navigation, "Analyze", "Analyze");
+    const inspector = within(navigation.closest<HTMLElement>(".research-inspector")!);
+    const input = () => inspector.getByLabelText("Segmentation input", { selector: "select" });
+    const runButton = (name = "Run recipe") => within(input().closest<HTMLElement>(".research-panel")!).getByText(name, { selector: "button" });
+    await waitFor(() => expect(input()).toBeEnabled());
+    fireEvent.change(input(), { target: { value: "1" } });
+    fireEvent.click(runButton());
+    expect(input()).toBeDisabled();
+    expect(runButton("Running…")).toBeDisabled();
     await act(async () => releaseRun());
-    await waitFor(() => expect(screen.getByRole("button", { name: "Run recipe" })).toBeEnabled());
+    await waitFor(() => expect(runButton()).toBeEnabled());
     fireEvent.click(document.querySelector<HTMLButtonElement>(`button[data-source-id="${second.id}"]`)!);
     await waitFor(() => expect(releaseDefaults).toBeDefined());
-    expect(screen.getByRole("combobox", { name: "Segmentation input" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Run recipe" })).toBeDisabled();
-    fireEvent.change(screen.getByRole("combobox", { name: "Segmentation input" }), { target: { value: "1" } });
-    fireEvent.click(screen.getByRole("button", { name: "Run recipe" }));
+    expect(input()).toBeDisabled();
+    expect(runButton()).toBeDisabled();
+    fireEvent.change(input(), { target: { value: "1" } });
+    fireEvent.click(runButton());
     expect(vi.mocked(bridge.execute).mock.calls.filter(([operation]) => operation === "run_recipe")).toHaveLength(1);
     await act(async () => releaseDefaults());
-    await waitFor(() => expect(screen.getByRole("combobox", { name: "Segmentation input" })).toBeEnabled());
-    expect(screen.getByRole("combobox", { name: "Segmentation input" })).toHaveValue("0");
-    fireEvent.click(screen.getByRole("button", { name: "Run recipe" }));
+    await waitFor(() => expect(input()).toBeEnabled());
+    expect(input()).toHaveValue("0");
+    fireEvent.click(runButton());
     await waitFor(() => expect(bridge.execute).toHaveBeenCalledWith("run_recipe", expect.objectContaining({
       source_id: second.id, selection: expect.objectContaining({ c: 0, z: 1, t: 0 }),
       recipe: expect.objectContaining({ measurement_channels: [0] }),
@@ -4088,6 +4097,13 @@ describe("ResearchWorkbench", () => {
             : Promise.resolve({}),
       ),
     });
+    const original = bridge.execute;
+    let releaseDefaults!: () => void;
+    const defaults = new Promise<void>((resolve) => { releaseDefaults = resolve; });
+    bridge.execute = vi.fn(async (operation, request, options) => {
+      if (operation === "viewer_defaults") await defaults;
+      return original(operation, request, options);
+    });
     render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />);
     await openTool("Analyze", "Analyze");
     fireEvent.change(screen.getByLabelText("Segmentation model"), { target: { value: "stain" } });
@@ -4110,22 +4126,26 @@ describe("ResearchWorkbench", () => {
     fireEvent.change(screen.getByLabelText("Stain minimum object size"), {
       target: { value: "4" },
     });
-    fireEvent.click(screen.getByText("Preview declared stain"));
-    await waitFor(() =>
-      expect(bridge.execute).toHaveBeenCalledWith(
-        "histology_preview",
-        expect.objectContaining({
-          basis: "H-DAB",
-          component: 1,
-          steps: [],
-          segmentation: expect.objectContaining({
-            method: "components",
-            threshold: 0.27,
-            min_size: 4,
-          }),
-          gates: [],
+    const preview = screen.getByText("Preview declared stain", { selector: "button" });
+    expect(preview).toBeDisabled();
+    fireEvent.click(preview);
+    expect(bridge.execute).not.toHaveBeenCalledWith("histology_preview", expect.anything());
+    await act(async () => { releaseDefaults(); });
+    expect(preview).toBeEnabled();
+    await act(async () => { fireEvent.click(preview); });
+    expect(bridge.execute).toHaveBeenCalledWith(
+      "histology_preview",
+      expect.objectContaining({
+        basis: "H-DAB",
+        component: 1,
+        steps: [],
+        segmentation: expect.objectContaining({
+          method: "components",
+          threshold: 0.27,
+          min_size: 4,
         }),
-      ),
+        gates: [],
+      }),
     );
     expect(bridge.execute).not.toHaveBeenCalledWith(
       "histology_run",

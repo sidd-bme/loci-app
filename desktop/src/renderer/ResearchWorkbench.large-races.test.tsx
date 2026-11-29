@@ -371,3 +371,37 @@ it("discovers a newly submitted adoption job while the import promise is still p
   expect(await screen.findByRole("button", { name: /^Cancel$/ })).toBeEnabled();
   finish(null);
 });
+
+it("pages the saved history on initial entry and inspects an older exact revision", async () => {
+  const state = harness();
+  const history = Array.from({ length: 102 }, (_, index): ResearchResult => ({
+    ...result,
+    id: (index + 1).toString(16).padStart(32, "0"),
+    revision_hash: (index + 1).toString(16).padStart(64, "0"),
+  }));
+  state.current().results = history;
+  render(<ResearchWorkbench api={state.api} onBack={vi.fn()} />);
+  const pager = await screen.findByRole("group", { name: "Result history pages" });
+  const layerStack = document.getElementById("research-layer-stack")!;
+  const rows = () => layerStack.querySelectorAll("button[data-result-id]");
+  expect(within(pager).getByRole("status")).toHaveTextContent("Results 101–102 of 102");
+  expect(rows()).toHaveLength(2);
+  expect(state.execute.mock.calls.some(([operation]) => operation === "result")).toBe(false);
+
+  fireEvent.click(within(pager).getByRole("button", { name: "Previous" }));
+  expect(within(pager).getByRole("status")).toHaveTextContent("Results 51–100 of 102");
+  expect(rows()).toHaveLength(50);
+  fireEvent.click(within(pager).getByRole("button", { name: "Next" }));
+  expect(rows()).toHaveLength(2);
+  fireEvent.click(within(pager).getByRole("button", { name: "Previous" }));
+  const selected = history[50];
+  const button = rows()[0] as HTMLButtonElement;
+  expect(button).toHaveAttribute("data-result-id", selected.id);
+  await waitFor(() => expect(button).toBeEnabled());
+  fireEvent.click(button);
+  await waitFor(() => expect(state.execute).toHaveBeenCalledWith("result", { result_id: selected.id, offset: 0, limit: 200 }));
+  await waitFor(() => expect(state.execute).toHaveBeenCalledWith("large_result_view", expect.objectContaining({
+    result_id: selected.id, revision_hash: selected.revision_hash,
+  })));
+  expect(button).toHaveAttribute("aria-pressed", "true");
+});

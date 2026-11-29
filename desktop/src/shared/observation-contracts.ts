@@ -46,6 +46,7 @@ export interface ObservationListRequest {
 }
 
 export interface ObservationListItem {
+  report_hash?: string;
   table_id: string;
   created_at: string;
   total: number;
@@ -403,7 +404,10 @@ export function checkedObservationListResponse(value: unknown): ObservationListR
       throw new Error("Saved cell table entry is invalid.");
     if (seen.has(item.table_id)) throw new Error("Saved cell table list contains duplicate table IDs.");
     seen.add(item.table_id);
-    return { table_id: item.table_id, created_at: item.created_at, total: item.total };
+    if (item.report_hash !== undefined && (typeof item.report_hash !== "string" ||
+        !/^[a-f0-9]{64}$/.test(item.report_hash) || item.report_hash.slice(0, 32) !== item.table_id))
+      throw new Error("Saved cell table hash does not match its identifier.");
+    return { ...(item.report_hash ? {report_hash: item.report_hash} : {}), table_id: item.table_id, created_at: item.created_at, total: item.total };
   });
   return { tables, total: value.total, offset: value.offset, limit: value.limit };
 }

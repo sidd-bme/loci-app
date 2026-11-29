@@ -28,6 +28,7 @@ from .agent_policy import (
     DISCLOSURES,
     VISION_POLICY_SCHEMAS,
     AgentPolicy,
+    MissingPolicyFile,
     load_policy,
 )
 from .agent_sessions import (
@@ -1961,6 +1962,13 @@ class PolicyAgent:
         workbench = self._workbench("validate_action")
         try:
             normalized = authorize_action(self, workbench, operation, request)
+            if operation == "experiment_observations_get":
+                # Validate the current immutable snapshot, all parents and the compound key
+                # in the same bounded worker as a read. No table columns leave validation.
+                self.supervisor.vision(
+                    workbench, {"operation": operation, "request": normalized}, "inspect_action"
+                )
+                self._recheck_session()
             return {
                 "operation": operation,
                 "authorized": True,
@@ -1981,6 +1989,7 @@ class PolicyAgent:
                 workbench, {"operation": operation, "request": normalized}, "inspect_action"
             )
             authorize_action(self, workbench, operation, normalized, mode="read")
+            self._recheck_session()
             return output
         finally:
             workbench.close()
@@ -2645,7 +2654,12 @@ def build_server(policy_path: str | Path) -> MCPServer:
                         last_error=None,
                     )
             return result
-        except (AgentSessionApprovalError, TaskRevisionConflict, VolumeViewError) as exc:
+        except (
+            AgentSessionApprovalError,
+            MissingPolicyFile,
+            TaskRevisionConflict,
+            VolumeViewError,
+        ) as exc:
             if agent.session_id is not None and not observation_only:
                 with suppress(Exception):
                     heartbeat_session(

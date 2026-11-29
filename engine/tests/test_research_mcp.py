@@ -235,15 +235,16 @@ def test_actual_stdio_sdk_context_pagination_resources_and_revocation(tmp_path):
             path.unlink()
             denied = await session.call_tool("analysis_context")
             assert denied.is_error
+            unavailable = "The agent policy file is no longer available."
+            assert denied.content[0].text.endswith(unavailable)
+            assert str(tmp_path) not in denied.content[0].text
             with pytest.raises(MCPError) as error:
                 await session.read_resource("loci://context")
             assert str(tmp_path) not in str(error.value)
-            assert str(error.value) == (
-                "The research operation failed validation or execution. "
-                "Inspect the source and settings in Loci."
-            )
+            assert str(error.value) == unavailable
             denied_guide = await session.call_tool("recipe_guide")
             assert denied_guide.is_error
+            assert denied_guide.content[0].text.endswith(unavailable)
 
     with tempfile.TemporaryFile(mode="w+") as errlog:
         asyncio.run(exercise(errlog))

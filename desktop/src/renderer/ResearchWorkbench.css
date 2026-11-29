@@ -3012,3 +3012,21 @@
   width: 13px;
   height: 13px;
 }
+
+.research-result-pagination {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  margin-block: 4px 8px;
+}
+
+.research-result-pagination > span {
+  grid-column: 1 / -1;
+  color: var(--ink-secondary);
+  font-size: var(--type-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.research-result-pagination > button {
+  min-height: 40px;
+}

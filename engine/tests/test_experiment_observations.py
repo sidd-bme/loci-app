@@ -9,8 +9,9 @@ from test_experiment_intensity import CHANNEL, actual_compartment_scene, request
 from test_experiment_intensity import study as study  # noqa: F401
 from test_research_editing import scene as scene  # noqa: F401
 
+from loci_engine import experiment_observations, research_rpc
 from loci_engine import research_intensity_export as export
-from loci_engine import research_rpc
+from loci_engine.agent_sessions import heartbeat_session
 from loci_engine.experiment_observations import KIND, PLOT_SCHEMA, POLICY, execute
 from loci_engine.research_interchange import export_project, import_project
 from loci_engine.research_project import ResearchProject, canonical_json
@@ -113,7 +114,14 @@ def test_rpc_pages_locate_saved_assignments_and_interchange(study, tmp_path, mon
             "offset": 0,
             "limit": 1,
             "total": 2,
-            "tables": [{**fresh, "created_at": rpc(GET, fresh)["created_at"], "total": 5}],
+            "tables": [
+                {
+                    **fresh,
+                    "report_hash": rpc(PLOT, fresh)["report_hash"],
+                    "created_at": rpc(GET, fresh)["created_at"],
+                    "total": 5,
+                }
+            ],
         }
     finally:
         if research_rpc._ACTIVE:
@@ -126,6 +134,43 @@ def test_rpc_pages_locate_saved_assignments_and_interchange(study, tmp_path, mon
         archive, tmp_path / "restored", expected_archive_sha256=receipt["archive_sha256"]
     )
     assert execute(restored, GET, table) == page
+
+
+def test_heartbeat_can_commit_while_reopening_two_saved_tables(study, monkeypatch):
+    project, add, _ = study
+    first, second = add([1]), add([2])
+    original = execute(project, CREATE, creation([first]))
+    updated = execute(project, CREATE, creation([first, second]))
+    session_id = "a" * 32
+    session = {
+        "session_id": session_id,
+        "policy_sha256": "b" * 64,
+        "state": "executing",
+    }
+    with project.connection() as connection:
+        connection.execute(
+            "INSERT INTO metadata VALUES(?,?)",
+            (f"agent-session:{session_id}", canonical_json(session)),
+        )
+
+    validated = []
+    load = experiment_observations.load
+
+    def validate_during_heartbeat(reopened, identity):
+        if not validated:
+            # A different connection finishes an MCP call just as the native
+            # project open starts validating the first of two saved tables.
+            record = heartbeat_session(
+                project, session_id, state="connected_idle", write_timeout=0.0
+            )
+            assert record["state"] == "connected_idle"
+        result = load(reopened, identity)
+        validated.append(identity)
+        return result
+
+    monkeypatch.setattr(experiment_observations, "load", validate_during_heartbeat)
+    ResearchProject(project.root)
+    assert sorted(validated) == sorted([original["table_id"], updated["table_id"]])
 
 
 def test_feature_absent_or_revision_ineligible_cannot_publish(study):

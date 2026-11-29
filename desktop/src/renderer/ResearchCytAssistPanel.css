@@ -1,0 +1,298 @@
+.cytassist-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.cytassist-panel h2 {
+  margin: 0;
+  font-size: var(--type-xl);
+  color: var(--ink);
+}
+
+.cytassist-panel h3 {
+  margin: 0;
+  font-size: var(--type-md);
+  color: var(--ink);
+}
+
+.cytassist-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--graphite-900);
+  min-width: 0;
+}
+
+.cytassist-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cytassist-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--type-sm);
+  color: var(--ink-secondary);
+  min-width: 0;
+}
+
+.cytassist-field input[type="text"],
+.cytassist-field input[type="search"],
+.cytassist-field select {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  min-height: 30px;
+  padding: 4px 8px;
+  color: var(--ink);
+  background: var(--graphite-850);
+  font-size: var(--type-sm);
+}
+
+.cytassist-field select {
+  padding-right: 28px;
+}
+
+.cytassist-hint {
+  margin: 0;
+  font-size: var(--type-xs);
+  color: var(--ink-muted);
+  line-height: 1.4;
+}
+
+.cytassist-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cytassist-row > input {
+  flex: 1 1 120px;
+  min-width: 0;
+}
+
+.cytassist-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 10px;
+  margin: 0;
+  font-size: var(--type-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.cytassist-meta-grid dt {
+  color: var(--ink-muted);
+}
+
+.cytassist-meta-grid dd {
+  margin: 0;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.cytassist-feature-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 180px;
+  overflow: auto;
+  padding: 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  background: var(--graphite-925);
+}
+
+.cytassist-feature-option {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  padding: 5px 8px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink);
+  font-size: var(--type-sm);
+  min-height: 28px;
+}
+
+.cytassist-feature-option.is-active,
+.cytassist-feature-option[aria-selected="true"] {
+  border-color: var(--mineral);
+  background: var(--mineral-wash);
+}
+
+.cytassist-feature-id {
+  font-family: var(--font-mono);
+  font-size: var(--type-xs);
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+.cytassist-colorbar {
+  height: 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: linear-gradient(
+    90deg,
+    rgb(68, 1, 84) 0%,
+    rgb(59, 82, 139) 25%,
+    rgb(33, 145, 140) 50%,
+    rgb(94, 201, 98) 75%,
+    rgb(253, 231, 37) 100%
+  );
+}
+
+.cytassist-colorbar-labels {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--type-xs);
+  color: var(--ink-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.cytassist-legend-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: var(--type-xs);
+  color: var(--ink-secondary);
+}
+
+.cytassist-swatch {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.cytassist-swatch-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  display: inline-block;
+  box-sizing: border-box;
+}
+
+.cytassist-swatch-zero {
+  background: rgba(44, 54, 66, 0.3);
+  border: 1.5px solid #94a3b8;
+}
+
+.cytassist-swatch-excluded {
+  background: transparent;
+  border: 1.5px dashed rgba(182, 178, 168, 0.78);
+}
+
+.cytassist-summary-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cytassist-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border-radius: 5px;
+  background: var(--graphite-850);
+  border: 1px solid var(--line);
+}
+
+.cytassist-stat span {
+  font-size: var(--type-xs);
+  color: var(--ink-muted);
+}
+
+.cytassist-stat strong {
+  font-size: var(--type-md);
+  color: var(--ink);
+}
+
+.cytassist-comparison-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  font-size: var(--type-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.cytassist-comparison-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px 8px;
+  border-radius: 5px;
+  background: var(--graphite-850);
+  border: 1px solid var(--line);
+}
+
+.cytassist-state-badge {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 2px 7px;
+  border-radius: var(--radius-badge);
+  font-size: var(--type-xs);
+  font-weight: 600;
+}
+
+.cytassist-state-measured {
+  background: var(--mineral-wash);
+  color: var(--mineral-bright);
+  border: 1px solid var(--mineral-deep);
+}
+
+.cytassist-state-excluded {
+  background: var(--warning-wash);
+  color: var(--warning);
+  border: 1px solid rgba(215, 179, 115, 0.35);
+}
+
+.cytassist-state-missing {
+  background: var(--error-wash);
+  color: var(--error);
+  border: 1px solid rgba(219, 129, 117, 0.35);
+}
+
+.cytassist-alert {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 5px;
+  border: 1px solid rgba(219, 129, 117, 0.4);
+  background: var(--error-wash);
+  color: var(--error);
+  font-size: var(--type-sm);
+}
+
+.cytassist-status {
+  margin: 0;
+  font-size: var(--type-xs);
+  color: var(--ink-secondary);
+}
+
+.cytassist-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--type-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.cytassist-slider-row input[type="range"] {
+  flex: 1 1 auto;
+}

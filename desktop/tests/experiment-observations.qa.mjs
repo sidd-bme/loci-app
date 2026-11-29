@@ -4,6 +4,8 @@
  * to use a separate reference interpreter. Pass --prepare-only to run the packaged CLI and
  * independent oracle without launching Electron. Use --check-export with the full journey
  * to export both saved tables and verify each package with Python and R/jsonlite.
+ * Add --check-assistant to qualify native grant selection and generated Codex MCP stdio
+ * after cold reopen. LOCI_QA_MCP_PYTHON defaults to the reference interpreter.
  */
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
@@ -396,6 +398,15 @@ try {
   report.hashes.driver = await sha(import.meta.filename);
   report.hashes.oracle_script = await sha(oracleScript);
   // Check both source digests and derive expected labels before writing any setup state.
+  let assistant;
+  const sdkPython = env.LOCI_QA_MCP_PYTHON ?? python;
+  if (process.argv.includes("--check-assistant")) {
+    assert.ok(path.isAbsolute(sdkPython), "Use an absolute MCP SDK interpreter path");
+    assistant = await import("./cells-assistant.qa.mjs");
+    report.assistant_preflight = await json(sdkPython, [assistant.assistantClient, "preflight"]);
+    report.hashes.assistant_sdk_client = await sha(assistant.assistantClient);
+    report.hashes.assistant_driver = await sha(path.join(import.meta.dirname, "cells-assistant.qa.mjs"));
+  }
   const prediction = await runOracle();
   const bindings = await prepareStudy(prediction);
   const original = await verifyArtifacts(bindings, "original");
@@ -507,6 +518,13 @@ try {
     assert.equal(await cellRow(second, 1).count(), 0);
     if (process.argv.includes("--check-export")) await checkExport(correctedTable, "cli");
     report.checks.push("GUI deletion, distinct reviewed child snapshot, and both retained snapshots after fresh-process reopen verified");
+    if (assistant) {
+      report.assistant = await assistant.checkCellsAssistant({
+        app, page, output, worker: path.join(contents, "Resources/loci-engine/loci-engine"), python: sdkPython,
+        originalId, correctedId,
+      });
+      await saveEvidence("cells-assistant.json", report.assistant);
+    }
     assert.deepEqual(report.renderer_errors, []);
     assert.deepEqual(report.network_requests, []);
     report.status = "passed";

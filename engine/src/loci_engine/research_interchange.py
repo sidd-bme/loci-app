@@ -489,6 +489,13 @@ def _historical_job(record: dict[str, Any]) -> dict[str, Any]:
 def _database_snapshot(project: ResearchProject) -> dict[str, Any]:
     with project.connection() as connection:
         connection.execute("BEGIN")
+        if connection.execute(
+            "SELECT 1 FROM documents WHERE kind='cytassist_section' LIMIT 1"
+        ).fetchone():
+            raise ValueError(
+                "Portable ZIP export cannot preserve CytAssist section indexes. "
+                "Use Save study as and keep the verified original files at their linked locations."
+            )
         sources = [
             parse_json(row[0])
             for row in connection.execute("SELECT record FROM sources ORDER BY id")

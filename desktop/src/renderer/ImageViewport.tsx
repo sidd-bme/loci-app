@@ -5,6 +5,11 @@ import type { ResearchDesktopApi, ResearchSelection, ResearchSource } from "../s
 import { boundedCamera, fitCamera, imageExtent, screenToSource, sourceLevels,
   sourceToScreen, visibleTiles, zoomCamera, type Camera, type Tile } from "./viewer-camera";
 import { sourcePointToResultPixel, type ResolvedResultPlaneOverlay } from "./result-plane-overlay";
+import {
+  hitTestViewportSpot,
+  type ViewportSpotItem,
+  type ViewportSpotOverlay,
+} from "./cytassist-overlay";
 import { drawSmoothSourceTile } from "./smooth-source-tiles";
 import type { CorrectionPreview } from "./ResearchCorrectionPanel";
 import {
@@ -84,6 +89,7 @@ export function ImageViewport({ api, source, selection, channels, projection = "
   onError, onPoint, annotations = [], draft = [], drawingMode = "navigate", onDraftChange,
   showRegion = false, overrideImage = null,
   resultOverlay = null, onResultPoint, resultDrawing = null, resultCentroid = null, resultGroupCentroids = [],
+  spotOverlay = null, onSpotClick,
   initialCamera = null, controlledCamera = null, cameraLinked = false, onCamera, onCameraGesture, onViewportSize, onViewReady, onResultRendered, onRegion, paused = false,
   showScaleBar = true, showNavigator = true, dockedControls = false, requestLane, overlayRight = 0,
   displaySampling, onDisplaySamplingChange,
@@ -100,6 +106,8 @@ export function ImageViewport({ api, source, selection, channels, projection = "
   resultDrawing?: (CorrectionPreview & { points: Array<{ u: number; v: number }> }) | null;
   resultCentroid?: { u: number; v: number } | null;
   resultGroupCentroids?: Array<{ u: number; v: number }>;
+  spotOverlay?: ViewportSpotOverlay | null;
+  onSpotClick?: (spot: ViewportSpotItem | null, point: ImagePoint) => void;
   initialCamera?: Camera | null; controlledCamera?: Camera | null;
   /** Keep the linked camera fixed across independent pane layout changes. */
   cameraLinked?: boolean;
@@ -251,9 +259,9 @@ export function ImageViewport({ api, source, selection, channels, projection = "
   const scope = JSON.stringify([source.id, source.sha256, source.locator_state, selection.t,
     selection.z, selection.c, projection, projection === "plane" ? null : selection.z_stop, channels]);
   const current = useRef({ camera, size, extent, scope, displaySampling: activeDisplaySampling, annotations, draft, regionDraft,
-    draftClosed, drawingMode, selection, showRegion, resultOverlay, resultDrawing, resultCentroid, resultGroupCentroids });
+    draftClosed, drawingMode, selection, showRegion, resultOverlay, resultDrawing, resultCentroid, resultGroupCentroids, spotOverlay });
   current.current = { camera, size, extent, scope, displaySampling: activeDisplaySampling, annotations, draft, regionDraft,
-    draftClosed, drawingMode, selection, showRegion, resultOverlay, resultDrawing, resultCentroid, resultGroupCentroids };
+    draftClosed, drawingMode, selection, showRegion, resultOverlay, resultDrawing, resultCentroid, resultGroupCentroids, spotOverlay };
 
   const draw = useCallback(() => {
     cancelAnimationFrame(drawFrame.current);
@@ -272,7 +280,7 @@ export function ImageViewport({ api, source, selection, channels, projection = "
           cache.current.sourceScope === sourceScope && cache.current.lastRenderedScope &&
           reusablePaintGeometry.current === paintGeometry && displayedPlaneRef.current &&
           !state.annotations.length && !state.draft.length && !state.regionDraft.length &&
-          !state.resultOverlay && !state.showRegion && state.drawingMode === "navigate") {
+          !state.resultOverlay && !state.spotOverlay && !state.showRegion && state.drawingMode === "navigate") {
         paintedScope.current = "";
         displayedPlaneRef.current = { ...displayedPlaneRef.current, isMatching: false };
         setDisplayedPlane(previous => previous?.isMatching ? { ...previous, isMatching: false } : previous);
@@ -356,7 +364,7 @@ export function ImageViewport({ api, source, selection, channels, projection = "
       }
       context.imageSmoothingEnabled = sourceSmoothed;
       reusablePaintGeometry.current = !state.annotations.length && !state.draft.length &&
-        !state.regionDraft.length && !state.resultOverlay && !state.showRegion &&
+        !state.regionDraft.length && !state.resultOverlay && !state.spotOverlay && !state.showRegion &&
         !tiles.some(item => item.tile.key === "preview") ? paintGeometry : "";
       const overlay = state.resultOverlay;
       const overlayImage = resultOverlayImage.current;
@@ -499,6 +507,97 @@ export function ImageViewport({ api, source, selection, channels, projection = "
           context.arc(c.x, c.y, 3, 0, Math.PI * 2);
           context.fillStyle = "#ffffff";
           context.fill();
+          context.restore();
+        }
+      }
+      const spots = state.spotOverlay;
+      if (
+        isMatchingPlane &&
+        spots &&
+        spots.sourceId === source.id &&
+        spots.sourceSha256 === source.sha256 &&
+        spots.width === state.extent.width &&
+        spots.height === state.extent.height
+      ) {
+        const rx = (spots.spotDiameterHiresPx / 2) * state.camera.scale;
+        const ry = rx * state.extent.aspectY;
+        if (rx > 0 && ry > 0) {
+          context.save();
+          // Clip only on paint to the native image frame; excluded out-of-frame spots keep signed coordinates in data.
+          if (typeof context.rect === "function" && typeof context.clip === "function") {
+            const imgOrigin = sourceToScreen(state.camera, state.size, state.extent, 0, 0);
+            context.beginPath();
+            context.rect(
+              imgOrigin.x,
+              imgOrigin.y,
+              state.extent.width * state.camera.scale,
+              state.extent.height * state.camera.scale * state.extent.aspectY,
+            );
+            context.clip();
+          }
+          let selectedSpot: ViewportSpotItem | null = null;
+          const hasRegionFilter = Boolean(spots.regionAnnotationId);
+          for (const spot of spots.spots) {
+            if (spots.selectedBarcode && spot.barcode === spots.selectedBarcode) {
+              selectedSpot = spot;
+            }
+            const center = sourceToScreen(state.camera, state.size, state.extent, spot.x, spot.y);
+            if (
+              center.x + rx < -4 ||
+              center.y + ry < -4 ||
+              center.x - rx > state.size.width + 4 ||
+              center.y - ry > state.size.height + 4
+            ) {
+              continue;
+            }
+            const spotAlpha = hasRegionFilter && !spot.inRegion ? spots.opacity * 0.28 : spots.opacity;
+            context.beginPath();
+            context.ellipse(center.x, center.y, rx, ry, 0, 0, Math.PI * 2);
+            if (spot.state === "excluded") {
+              context.globalAlpha = spotAlpha;
+              context.setLineDash([2, 2]);
+              context.strokeStyle = spot.strokeColor;
+              context.lineWidth = 1;
+              context.stroke();
+              context.setLineDash([]);
+            } else {
+              context.globalAlpha = spotAlpha;
+              context.fillStyle = spot.fillColor;
+              context.fill();
+              context.strokeStyle = spot.strokeColor;
+              context.lineWidth = spot.umi === 0 ? 1.15 : 0.75;
+              context.stroke();
+            }
+            if (hasRegionFilter && spot.inRegion) {
+              context.globalAlpha = 1;
+              context.setLineDash([]);
+              context.beginPath();
+              context.ellipse(center.x, center.y, rx + 1.4, ry + 1.4, 0, 0, Math.PI * 2);
+              context.strokeStyle = "#151515";
+              context.lineWidth = 2.6;
+              context.stroke();
+              context.beginPath();
+              context.ellipse(center.x, center.y, rx + 1.4, ry + 1.4, 0, 0, Math.PI * 2);
+              context.strokeStyle = "#38bdf8";
+              context.lineWidth = 1.5;
+              context.stroke();
+            }
+          }
+          if (selectedSpot) {
+            const center = sourceToScreen(state.camera, state.size, state.extent, selectedSpot.x, selectedSpot.y);
+            context.globalAlpha = 1;
+            context.setLineDash([]);
+            context.beginPath();
+            context.ellipse(center.x, center.y, rx + 2.5, ry + 2.5, 0, 0, Math.PI * 2);
+            context.strokeStyle = "#151515";
+            context.lineWidth = 3.5;
+            context.stroke();
+            context.beginPath();
+            context.ellipse(center.x, center.y, rx + 2.5, ry + 2.5, 0, 0, Math.PI * 2);
+            context.strokeStyle = "#ffd36a";
+            context.lineWidth = 2;
+            context.stroke();
+          }
           context.restore();
         }
       }
@@ -667,7 +766,7 @@ export function ImageViewport({ api, source, selection, channels, projection = "
     applyCamera(boundedCamera(controlledCamera, extent, size, insets));
   }, [applyCamera, controlledCamera?.x, controlledCamera?.y, controlledCamera?.scale, extent, size, insets]);
   useLayoutEffect(draw, [camera, size, draw, activeDisplaySampling, annotations, draft, draftClosed, drawingMode,
-    regionDraft, showRegion, selection, resultDrawing, resultCentroid, resultGroupCentroids]);
+    regionDraft, showRegion, selection, resultDrawing, resultCentroid, resultGroupCentroids, spotOverlay]);
 
   useLayoutEffect(() => {
     if (!resultOverlay || resultOverlayImage.current?.key !== resultOverlay.key)
@@ -957,6 +1056,16 @@ export function ImageViewport({ api, source, selection, channels, projection = "
     data-effective-sampling={dockedControls ? (sourceSmoothed ? "smooth" : "nearest") : undefined}
     tabIndex={0} aria-label={`Image viewer: ${source.name}`} data-viewer-source={source.id}
     data-result-overlay={resultOverlay?.key}
+    data-spot-overlay={spotOverlay?.key}
+    data-spot-section={spotOverlay?.sectionRecordId}
+    data-spot-feature-id={spotOverlay?.featureId}
+    data-spot-source-sha={spotOverlay?.sourceSha256}
+    data-spot-count={spotOverlay ? String(spotOverlay.spots.length) : undefined}
+    data-spot-selected={spotOverlay?.selectedBarcode ?? undefined}
+    data-spot-diameter-px={spotOverlay ? String(spotOverlay.spotDiameterHiresPx) : undefined}
+    data-spot-region-id={spotOverlay?.regionAnnotationId ?? undefined}
+    data-spot-region-revision={spotOverlay?.regionRevision != null ? String(spotOverlay.regionRevision) : undefined}
+    data-spot-region-selected-count={spotOverlay?.regionSelectedCount !== undefined ? String(spotOverlay.regionSelectedCount) : undefined}
     data-group-highlight-count={resultGroupCentroids.length}
     data-camera={JSON.stringify(camera)} data-auto-level={plan.level} data-cache-bytes={cache.current.bytes}
     data-prepared={isCurrentPlaneReady ? "true" : "false"}
@@ -1089,6 +1198,20 @@ export function ImageViewport({ api, source, selection, channels, projection = "
         const resultPoint = sourcePointToResultPixel(resultOverlay, point);
         if (resultPoint) onResultPoint(resultPoint);
         return;
+      }
+      if (
+        isCurrentPlaneReady &&
+        state.scientificScope === scope &&
+        onSpotClick &&
+        spotOverlay &&
+        spotOverlay.sourceId === source.id &&
+        spotOverlay.sourceSha256 === source.sha256 &&
+        spotOverlay.width === extent.width &&
+        spotOverlay.height === extent.height &&
+        drawingMode === "navigate"
+      ) {
+        const hit = hitTestViewportSpot(spotOverlay, point, state.camera.scale);
+        onSpotClick(hit, point);
       }
       if (isCurrentPlaneReady && state.scientificScope === scope && onObjectClick && drawingMode === "navigate") {
         onObjectClick(point);

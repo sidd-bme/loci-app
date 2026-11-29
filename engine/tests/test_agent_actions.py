@@ -26,7 +26,9 @@ from loci_engine.research_operations import TASK_OPERATIONS
 
 def actions_agent(tmp_path, actions=None):
     _, workbench, result, path, request, spec, root = setup(tmp_path, scope="granted-sources")
-    spec["actions"] = sorted(ACTION_NAMES if actions is None else actions)
+    spec["actions"] = sorted(
+        ACTION_NAMES - {"experiment_observations_get"} if actions is None else actions
+    )
     spec["operations"] += ["validate_action", "inspect_action", "submit_action", "study_results"]
     spec["export"]["filename_mode"] = "directory"
     write_policy(path, workbench.project, spec)
@@ -178,7 +180,9 @@ def test_whole_study_grant_pins_only_the_explicit_source_snapshot(tmp_path):
                 "result_scope": "granted-sources",
                 "allow_review": True,
             },
-            actions=sorted(ACTION_NAMES - MODEL_OPERATIONS - CELLPOSE_ACTIONS),
+            actions=sorted(
+                ACTION_NAMES - MODEL_OPERATIONS - CELLPOSE_ACTIONS - {"experiment_observations_get"}
+            ),
             source_scope={"mode": "study-sources", "sources": bindings},
         ),
         directory,

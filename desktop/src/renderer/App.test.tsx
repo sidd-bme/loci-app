@@ -3191,6 +3191,10 @@ describe("Loci renderer", () => {
     await saveImportedSourcesAsProject(api);
     enterAnalyzeWorkspace();
     fireEvent.click(screen.getByRole("button", { name: "Process all 2" }));
+    // The first checkpoint yields before the controlled segment request starts.
+    expect(segment).not.toHaveBeenCalled();
+    fireEvent.keyDown(window, { key: "o", metaKey: true });
+    expect(api.pickImages).not.toHaveBeenCalled();
     await waitFor(() => expect(segment).toHaveBeenCalledOnce());
 
     fireEvent.keyDown(window, { key: "o", metaKey: true });
@@ -3206,7 +3210,7 @@ describe("Loci renderer", () => {
     fireEvent.click(screen.getByRole("button", { name: "Stop batch" }));
     await waitFor(() => expect(cancelAnalysis).toHaveBeenCalledOnce());
     expect(await screen.findByRole("button", { name: "Stop batch" })).toBeEnabled();
-    completeSegmentation?.();
+    await act(async () => { completeSegmentation?.(); });
 
     await waitFor(() => expect(finishBatchRun).toHaveBeenCalledWith("batch-1", true));
     expect(window.loci.beginBatchExport).not.toHaveBeenCalled();
