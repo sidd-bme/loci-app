@@ -1,5 +1,6 @@
 // Use a schema 1 copy of the two reviewed public BBBC039 fields prepared by
 // experiment-observations.qa.mjs --prepare-only with the build 79 CLI.
+import { assignDesign, previewLegacy, verifyReopenedDesign } from "./study-design-journey.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
@@ -130,9 +131,22 @@ try {
   assert.deepEqual(await fileTree(path.join(target, "artifacts")), arrays);
   report.artifact_tree_sha256 = digest(arrays);
   report.checks.push("both scientific record sets and all artifact bytes equal");
+  const fixtureSource = state => {
+    const source = state.sources.find(item => item.sha256 === sourceHashes[0]);
+    assert.ok(source, "Explicit legacy BBBC039 fixture source");
+    return source.id;
+  };
   await visit(target, "fresh-profile", async (_app, page, state) => {
     assert.equal(state.project.schema, "loci.study/v2");
     assert.equal(await page.getByRole("button", { name: "Create upgraded copy…" }).count(), 0);
+    await previewLegacy(page, state, fixtureSource(state));
+  });
+  await visit(target, "design-assignment", async (_app, page, state) => {
+    await assignDesign(page, state, fixtureSource(state));
+  });
+  await visit(target, "design-cold-reopen", async (_app, page, state) => {
+    await verifyReopenedDesign(page, fixtureSource(state));
+    report.checks.push("legacy CSV preview and extended assignments on upgraded copy survived cold reopen");
   });
   assert.equal(digest(await fileTree(master)), masterHash);
   report.checks.push("schema 2 copy reopened with both original reviewed revisions; master bytes unchanged");

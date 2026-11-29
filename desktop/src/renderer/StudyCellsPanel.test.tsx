@@ -232,9 +232,13 @@ function buildMockPlot(): ObservationPlotResponse {
 function makeApi(options: {
   initialTables?: boolean;
   catalogOverride?: (resultIds: string[]) => IntensityCatalog;
+  populationOperation?: (operation: string, payload: Record<string, unknown>) => unknown;
 } = {}) {
   let hasTable = Boolean(options.initialTables);
   const execute = vi.fn(async (operation: string, payload: Record<string, unknown>) => {
+    if (operation.startsWith("experiment_observations_population_") && options.populationOperation) {
+      return options.populationOperation(operation, payload);
+    }
     if (operation === "intensity_catalog") {
       const ids = payload.result_ids as string[];
       if (options.catalogOverride) return options.catalogOverride(ids);
@@ -534,5 +538,69 @@ describe("StudyCellsPanel", () => {
       expect.objectContaining({ table_id: tableId, offset: 25 }),
       expect.objectContaining({ source_id: srcB.id, result_id: resB.id, revision_hash: resB.revision_hash, label: 1 }),
     );
+  });
+
+  it("previews, saves, reopens and locates an off-page member across repeated labels", async () => {
+    const plot = buildMockPlot();
+    const identity = "a".repeat(64);
+    const members = [allRows[0], allRows[26]];
+    const preview = {
+      schema: "loci.observation-population/v1", table_id: tableId, report_hash: plot.report_hash,
+      endpoint: plot.endpoint, range: { minimum: 0, maximum: 42.5, edge_policy: "include" },
+      membership_sha256: "b".repeat(64),
+      counts: { members: 2, finite: 26, null: 1, missing: 1 },
+      fields: plot.bindings.map((binding, index) => ({
+        source_id: binding.source_id, source_sha256: binding.source_sha256,
+        result_id: binding.result_id, revision_hash: binding.revision_hash,
+        feature: plot.features[index], metric_id: [descA, descB][index].id,
+        counts: { members: 1, finite: index === 0 ? 24 : 2, null: 1 - index, missing: 1 - index },
+      })),
+    };
+    const name = "Observed raw-mean interval";
+    const populationId = identity.slice(0, 32);
+    const population = { population_id: populationId, name };
+    let list: typeof population[] = [];
+    const view = mount({}, { initialTables: true, populationOperation: (operation, payload) => {
+      expect(payload).toMatchObject({ table_id: tableId, report_hash: plot.report_hash });
+      if (operation.endsWith("_list")) return { ...payload, populations: list };
+      if (operation.endsWith("_preview")) return preview;
+      if (operation.endsWith("_save")) {
+        expect(payload).toMatchObject({ minimum: 0, maximum: 42.5, name, membership_sha256: preview.membership_sha256 });
+        list = [population];
+      } else expect(payload).toMatchObject({ population_id: populationId, offset: 0, limit: 25 });
+      return {
+        population_id: populationId,
+        record: { ...preview, name, population_sha256: identity },
+        offset: 0, limit: 25, rows: members,
+      };
+    } });
+    await screen.findByRole("region", { name: "Saved cell table" });
+    fireEvent.change(screen.getByRole("combobox", { name: "Cell table page size" }), { target: { value: "25" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Cell populations" }));
+    const panel = screen.getByRole("region", { name: "Cell populations" });
+    const lower = within(panel).getByLabelText("Lower bound");
+    await waitFor(() => expect(lower).toBeEnabled());
+    fireEvent.change(lower, { target: { value: "0" } });
+    fireEvent.change(within(panel).getByLabelText("Upper bound"), { target: { value: "42.5" } });
+    fireEvent.click(within(panel).getByRole("button", { name: "Preview range" }));
+    expect(await within(panel).findByText("2 of 26 finite values in range")).toBeVisible();
+    fireEvent.change(within(panel).getByLabelText("Population name"), { target: { value: name } });
+    fireEvent.click(within(panel).getByRole("button", { name: "Save population" }));
+    const picker = await within(panel).findByRole("combobox", { name: "Saved population" });
+    expect(picker).toHaveValue(populationId);
+    await waitFor(() => expect(picker).toBeEnabled());
+    fireEvent.change(picker, { target: { value: "" } });
+    expect(within(panel).queryByRole("region", { name: "Saved population members" })).toBeNull();
+    await waitFor(() => expect(picker).toBeEnabled());
+    fireEvent.change(picker, { target: { value: populationId } });
+    const region = await within(panel).findByRole("region", { name: "Saved population members" });
+    const locate = within(region).getByRole("button", { name: `Locate member #1 from ${srcB.name}` });
+    fireEvent.click(locate);
+    await waitFor(() => {
+      expect(view.onLocateRow).toHaveBeenCalledWith(expect.objectContaining({ offset: 25 }), members[1]);
+    });
+    expect(view.execute).toHaveBeenCalledWith("experiment_observations_get", {
+      table_id: tableId, find: { source_id: srcB.id, result_id: resB.id, revision_hash: resB.revision_hash, label: 1 },
+    });
   });
 });

@@ -281,14 +281,16 @@ def import_section(project, req, *, check=lambda: None):
                 raise ValueError("Spatial index exceeds study storage budget")
             db.execute("INSERT INTO cytassist_blocks VALUES(?,?,?,?)", (sid, stripe, group, blob))
 
-        features, barcodes, block_hashes = matrix.build(
+        features, barcodes, block_hashes, totals = matrix.build(
             streams["matrix"], version, fields["library_id"], pos, save, check
         )
         for role in ROLE_LIMITS:
             streams[role].seek(0)
             hashes[role] = _sha256_stream(streams[role], check)[0]
+        save(-2, -1, totals)
         section = dict(
             fields,
+            library_totals_sha256=hashlib.sha256(totals).hexdigest(),
             id=sid,
             profile="Space Ranger 2 CytAssist FFPE filtered",
             chemistry="Visium V4 Slide",
@@ -366,7 +368,7 @@ def section_metadata(project, db, sid):
 
 
 def block(db, sid, stripe, group, checksum):
-    limit = MAX_CATALOG_BYTES if stripe == -1 else MAX_BLOCK_BYTES
+    limit = {-1: MAX_CATALOG_BYTES, -2: 8 * matrix.MAX_SPOTS}.get(stripe, MAX_BLOCK_BYTES)
     result = db.execute(
         """SELECT payload FROM cytassist_blocks WHERE section=? AND stripe=? AND feature_group=?
             AND typeof(payload)='blob' AND length(payload)<=?""",
@@ -395,6 +397,50 @@ def values_for(db, sid, index, nf, barcodes, hashes, *, check=lambda: None):
         values[cols[sl]] = data[ng + 1 + entries :][sl]
         del data, ptr, cols
     return values
+
+
+# Retained v1 imports lack the small totals block. Memoize verified reductions
+# by catalog digest (includes barcode order and every sparse block digest).
+_LEGACY_TOTALS = {}
+
+
+def spot_totals(db, section, checksum, hashes, check):
+    sid = section["id"]
+    ns = section["in_tissue_count"]
+    if "library_totals_sha256" in section:
+        payload = block(db, sid, -2, -1, section["library_totals_sha256"])
+        if len(payload) != ns * 8:
+            raise ValueError("Invalid library totals vector")
+        return np.frombuffer(payload, dtype="<u8")
+    if checksum in _LEGACY_TOTALS:
+        return _LEGACY_TOTALS[checksum]
+    totals = np.zeros(ns, dtype=np.uint64)
+    nf = section["feature_count"]
+    for stripe, groups in enumerate(hashes):
+        if len(groups) != (nf + matrix.GROUP - 1) // matrix.GROUP:
+            raise ValueError("Invalid feature group count")
+        for group, expected in enumerate(groups):
+            check()
+            arr = np.frombuffer(block(db, sid, stripe, group, expected), dtype="<u4")
+            size = min(matrix.GROUP, nf - group * matrix.GROUP) + 1
+            ptr = arr[:size]
+            if (
+                len(ptr) != size
+                or ptr[0]
+                or np.any(ptr[1:] < ptr[:-1])
+                or len(arr) != size + 2 * int(ptr[-1])
+            ):
+                raise ValueError("Invalid library totals sparse block")
+            split = size + int(ptr[-1])
+            cols = arr[size:split]
+            if np.any(cols >= ns):
+                raise ValueError("Invalid library totals column")
+            np.add.at(totals, cols, arr[split:])
+    check()
+    if len(_LEGACY_TOTALS) >= 64:
+        _LEGACY_TOTALS.pop(next(iter(_LEGACY_TOTALS)))
+    _LEGACY_TOTALS[checksum] = totals
+    return totals
 
 
 def bounded_int(value, low, high):
@@ -488,6 +534,9 @@ def query(project, action, req, *, check=lambda: None):
         if action == "lookup" and barcode not in pos:
             return dict(base, state="missing_observation", umi=None)
         values = values_for(db, sid, index, len(features), barcodes, hashes, check=check)
+        totals = spot_totals(db, section, checksum, hashes, check)
+        if np.any(values > totals) or np.any(totals > len(features) * (2**32 - 1)):
+            raise ValueError("Spot library sizes conflict with the verified assay")
         columns = {barcode: i for i, barcode in enumerate(barcodes)}
 
         def spot(key):
@@ -502,6 +551,7 @@ def query(project, action, req, *, check=lambda: None):
                 "y": r * section["hires_scale"],
                 "in_tissue": bool(tissue),
                 "state": "measured" if tissue else "excluded",
+                "library_umi": int(totals[columns[key]]) if tissue else None,
                 "umi": int(values[columns[key]]) if tissue else None,
             }
 

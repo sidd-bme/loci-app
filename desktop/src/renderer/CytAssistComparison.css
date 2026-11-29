@@ -1,0 +1,152 @@
+.cytassist-comparison {
+  width: min(1360px, calc(100vw - 32px));
+  max-width: none;
+  max-height: calc(100dvh - 36px);
+  box-sizing: border-box;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-panel);
+  background: var(--graphite-900);
+  color: var(--ink);
+  overflow: auto;
+  scrollbar-gutter: stable;
+  scroll-padding-top: 72px;
+}
+
+.cytassist-comparison::backdrop { background: #0009; }
+
+.cytassist-comparison-heading {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 12px 16px;
+  background: var(--graphite-900);
+  border-bottom: 1px solid var(--line);
+}
+
+.cytassist-comparison-heading h2 { margin: 0; font-size: var(--type-xl); }
+.cytassist-comparison-heading p { margin: 2px 0 0; font-size: var(--type-sm); color: var(--ink-secondary); overflow-wrap: anywhere; }
+.cytassist-comparison-heading button { display: inline-flex; gap: 6px; align-items: center; }
+
+.cytassist-comparison-body { display: grid; gap: 10px; padding: 12px 16px 16px; }
+
+.cytassist-comparison-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  font-size: var(--type-sm);
+}
+
+.cytassist-comparison-controls label { display: flex; align-items: center; gap: 6px; }
+.cytassist-comparison-controls input[type="range"] { width: 78px; }
+
+.cytassist-comparison select,
+.cytassist-comparison-lookup input {
+  min-width: 0;
+  min-height: 32px;
+  padding: 4px 7px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: var(--graphite-850);
+  color: var(--ink);
+  font: inherit;
+}
+
+.cytassist-comparison :is(input, select, button, summary):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.cytassist-comparison :is(button, summary) { min-height: 28px; }
+.cytassist-comparison summary { cursor: pointer; align-content: center; color: var(--ink-secondary); }
+.cytassist-comparison-selection { font-size: var(--type-sm); }
+.cytassist-comparison-selection[open] { display: grid; gap: 8px; }
+.cytassist-comparison-selection .cytassist-row input { max-width: 370px; }
+
+.cytassist-comparison-grid-view {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+
+.cytassist-comparison-pane {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--graphite-850);
+  font-size: var(--type-sm);
+}
+
+.cytassist-comparison-pane figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 9px;
+  padding: 7px 10px;
+  color: var(--ink-secondary);
+  overflow-wrap: anywhere;
+}
+
+.cytassist-comparison-pane h3 { margin: 0; font-size: var(--type-md); color: var(--ink); }
+
+.cytassist-comparison-image {
+  height: clamp(250px, calc(100dvh - 326px), 680px);
+  background: var(--canvas);
+}
+
+.cytassist-comparison-placeholder {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 8px;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 16px;
+  color: var(--ink-secondary);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.cytassist-comparison-readout { display: grid; gap: 7px; padding: 8px 10px; }
+.cytassist-comparison-counts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(70px, 1fr));
+  gap: 5px 10px;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.cytassist-comparison-counts dt { color: var(--ink-secondary); font-size: var(--type-xs); }
+.cytassist-comparison-counts dd { margin: 0; font-weight: 600; }
+
+.cytassist-comparison-legend { display: grid; gap: 3px; }
+.cytassist-comparison-legend .cytassist-colorbar { height: 6px; }
+.cytassist-comparison-lookup { display: flex; gap: 6px; }
+.cytassist-comparison-lookup input { width: min(100%, 225px); }
+.cytassist-comparison-spot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 3px 8px;
+  min-height: 1.25em;
+  color: var(--ink-secondary);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.cytassist-comparison-spot strong { color: var(--ink); }
+.cytassist-comparison-binding dl { display: grid; gap: 5px; margin: 0; }
+.cytassist-comparison-binding dt { color: var(--ink-secondary); }
+.cytassist-comparison-binding dd { margin: 0; overflow-wrap: anywhere; }
+
+@media (max-width: 670px) {
+  .cytassist-comparison { width: calc(100vw - 16px); }
+  .cytassist-comparison-grid-view { grid-template-columns: minmax(0, 1fr); }
+}

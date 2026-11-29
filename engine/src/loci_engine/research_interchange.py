@@ -58,6 +58,7 @@ MAX_ARCHIVE_BYTES = 32 * 1024**3
 _RECORD_KINDS = frozenset(
     {
         "sample",
+        "study_design",
         "recipe",
         "display",
         "channels",
@@ -77,6 +78,7 @@ _RECORD_KINDS = frozenset(
         "exploration",
         "intensity_report",
         "observation_table",
+        "observation_population",
         "spatial_density_report",
         "wound_closure_report",
         "controlled_method",
@@ -583,6 +585,10 @@ def _archive_records(project: ResearchProject, snapshot: dict[str, Any]) -> dict
             "controlled_method_output_grant",
         ):
             continue
+        if envelope["kind"] == "study_design":
+            _validate_document(envelope, "study_design", checked_id(envelope["id"]))
+            if f"sources/{envelope['id']}.json" not in records:
+                raise ValueError("Study design has no matching source")
         if envelope["kind"] == "workspace":
             from .research_workspace_records import validate_visibility
 
@@ -609,6 +615,10 @@ def _archive_records(project: ResearchProject, snapshot: dict[str, Any]) -> dict
 
                 report = validate_document(report, envelope["id"], envelope["revision"])
             references(project, report)
+        if envelope["kind"] == "observation_population":
+            from .observation_populations import validate_portable_references
+
+            validate_portable_references(envelope, snapshot["documents"])
         if envelope["kind"] == "spatial_density_report":
             from .research_spatial_density import references
 
@@ -958,8 +968,18 @@ def _validate_document(record: Any, kind: str, expected_id: str) -> dict[str, An
     ):
         raise ValueError("Interchanged document envelope is invalid")
     _reject_absolute_strings(record, "document record")
+    if kind == "study_design":
+        from .study_design import validate
+
+        if set(record) != {"kind", "id", "revision", "updated_at", "data"}:
+            raise ValueError("Invalid study design document envelope")
+        validate(record["data"])
     if kind == "observation_table":
         from .experiment_observations import validate_document
+
+        validate_document(record["data"], expected_id, record["revision"])
+    if kind == "observation_population":
+        from .observation_populations import validate_document
 
         validate_document(record["data"], expected_id, record["revision"])
     if kind == "intensity_report":
@@ -1238,7 +1258,8 @@ def _validate_document_crossrefs(
         if source is None:
             raise ValueError("Raw annotation source is missing")
         validate_annotation_data(data, source)
-    if kind in {"sample", "display", "channels", "selection"} and document["id"] not in sources:
+    source_scoped = {"sample", "study_design", "display", "channels", "selection"}
+    if kind in source_scoped and document["id"] not in sources:
         raise ValueError("Source-scoped document has no matching source")
     if kind == "channels":
         source = sources[document["id"]]
@@ -1284,6 +1305,10 @@ def _validate_document_crossrefs(
 
         report = data["report"] if kind == "observation_table" else data
         validate_references(report, results, sources)
+    if kind == "observation_population":
+        from .observation_populations import validate_portable_references
+
+        validate_portable_references(document, documents)
     if kind == "spatial_density_report":
         from .research_spatial_density import validate_portable_references
 

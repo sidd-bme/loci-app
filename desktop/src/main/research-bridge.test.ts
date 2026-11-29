@@ -4132,4 +4132,37 @@ describe("native research bridge", () => {
     await expect(inFlightPlot).rejects.toThrow(/study changed/);
   });
 
+  it("exports an exact cell population only through the native destination picker", async () => {
+    const study = path.join(root, "Cells.loci-study");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: study });
+    await call("create");
+    mocks.request.mockClear();
+    const request = {
+      table_id: "a".repeat(32), report_hash: "a".repeat(64),
+      population_id: "b".repeat(32), population_sha256: "b".repeat(64),
+    };
+    await expect(call("export-cell-population", { ...request, destination: "/renderer.json" }))
+      .rejects.toThrow(/exact saved cell population/);
+    mocks.save.mockResolvedValueOnce({ canceled: true });
+    await expect(call("export-cell-population", request)).resolves.toBeNull();
+    expect(mocks.request).not.toHaveBeenCalled();
+
+    const destination = path.join(root, "Membership.json");
+    const receipt = {
+      schema: "loci.observation-population-export/v1",
+      basename: path.basename(destination),
+      population_sha256: request.population_sha256,
+      sha256: "c".repeat(64),
+    };
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: destination });
+    mocks.request.mockResolvedValueOnce(receipt);
+    await expect(call("export-cell-population", request)).resolves.toEqual(receipt);
+    expect(mocks.request).toHaveBeenCalledExactlyOnceWith(
+      "research_observation_population_export", { project: study, request, destination }, 0,
+    );
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: destination });
+    mocks.request.mockResolvedValueOnce({ ...receipt, population_sha256: "d".repeat(64) });
+    await expect(call("export-cell-population", request)).rejects.toThrow(/receipt does not match/);
+  });
+
 });

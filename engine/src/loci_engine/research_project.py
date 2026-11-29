@@ -151,10 +151,20 @@ class ResearchProject:
             observation_tables = connection.execute(
                 "SELECT id FROM documents WHERE kind='observation_table'"
             ).fetchall()
+            orphan = connection.execute(
+                """SELECT 1 FROM documents AS population
+                   WHERE population.kind='observation_population' AND NOT EXISTS (
+                     SELECT 1 FROM documents AS cell_table WHERE cell_table.kind='observation_table'
+                     AND cell_table.id=json_extract(population.record, '$.data.table_id')
+                   ) LIMIT 1"""
+            ).fetchone()
+        if orphan:
+            raise ValueError("Saved cell population is missing its observation table")
         for (identity,) in observation_tables:
             from .experiment_observations import load as load_observation_table
+            from .observation_populations import validate_table_populations
 
-            load_observation_table(self, identity)
+            validate_table_populations(self, load_observation_table(self, identity))
 
         for document in self.documents("spatial_density_report"):
             from .research_spatial_density import load as load_spatial_density
@@ -729,6 +739,7 @@ class ResearchProject:
             "exploration",
             "intensity_report",
             "observation_table",
+            "observation_population",
             "cytassist_view",
             "intensity_export_grant",
             "spatial_density_report",
@@ -755,6 +766,12 @@ class ResearchProject:
 
             if type(expected_revision) is not int or expected_revision != 0:
                 raise ValueError("Observation tables are immutable")
+            validate_document(record, document_id, 1)
+        if kind == "observation_population":
+            from .observation_populations import validate_document
+
+            if type(expected_revision) is not int or expected_revision != 0:
+                raise ValueError("Saved cell populations are immutable")
             validate_document(record, document_id, 1)
         if kind == "intensity_report":
             from .experiment_intensity import validate_report

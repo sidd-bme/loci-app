@@ -148,3 +148,21 @@ it("downloads a fresh template in one step while retaining current CSV and exact
   expect(screen.getByRole("button", { name: "Apply to 1 images" })).toBeEnabled();
   expect(view.execute.mock.calls.filter(([op]) => op === "sample_sheet_template")).toHaveLength(2);
 });
+
+it("shows extended declarations before atomic apply and displays authored zero", async () => {
+  const design = {
+    schema: "loci.study-design/v1" as const, field: "F1", tissue_section: null,
+    biological_unit_id: "D1", biological_unit_type: "donor", treatment: "Vehicle",
+    dose: 0, dose_unit: "µM", time: null, time_unit: null, technical_replicate_id: "T2",
+  };
+  const preview = sheetPreview();
+  preview.schema = "loci.sample-sheet-preview/v2";
+  Object.assign(preview.rows[0], { design_before: null, design_after: design });
+  const view = mount({ execute: async operation => operation === "sample_sheet_preview" ? preview : undefined });
+  setCsv(csv); await prepare();
+  const table = screen.getByRole("region", { name: "Sample sheet before and after" });
+  for (const text of ["No design declarations", "Dose", "0", "µM", "T2", "R1", "D1"])
+    expect(within(table).getByText(text)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Apply to 1 images" }));
+  await waitFor(() => expect(view.execute).toHaveBeenCalledWith("sample_sheet_apply", { preview }));
+});

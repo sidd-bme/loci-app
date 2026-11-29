@@ -9,6 +9,15 @@ import type { ResearchDesktopApi, ResearchSnapshot, ResearchSource } from "../sh
 import { ResearchCytAssistPanel } from "./ResearchCytAssistPanel";
 import type { ViewportSpotOverlay } from "./cytassist-overlay";
 
+vi.mock("./ImageViewport", () => ({
+  ImageViewport: ({ source, spotOverlay, onSpotClick }: Parameters<typeof import("./ImageViewport").ImageViewport>[0]) => {
+    const spot = spotOverlay?.spots.find((item) => item.barcode === "SHARED-BC-1");
+    return <div data-test-source={source.id} data-test-overlay={spotOverlay?.key}>
+      <button type="button" disabled={!spot} onClick={() => spot && onSpotClick?.(spot, spot)}>Click landmark</button>
+    </div>;
+  },
+}));
+
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -91,6 +100,7 @@ function makeGenePage(sectionId: string, featureId: string, symbol: string, umi1
         y: 41.25,
         state: "measured",
         umi: umi1,
+        library_umi: sectionId === "sec-1" ? 200 : 1200,
       },
       {
         barcode: "ZERO-BC-1",
@@ -101,6 +111,7 @@ function makeGenePage(sectionId: string, featureId: string, symbol: string, umi1
         y: 49.5,
         state: "measured",
         umi: 0,
+        library_umi: sectionId === "sec-1" ? 0 : 200,
       },
       {
         barcode: "EXCL-BC-1",
@@ -582,6 +593,138 @@ function loadFeature(featureId: string) {
 function inspectedCard() {
   return document.querySelector("[data-cytassist-inspected-umi]");
 }
+
+describe("registered section split view", () => {
+  function comparisonApi(overrides: Partial<ResearchDesktopApi> = {}) {
+    return makeApi({
+      execute: vi.fn(async (_operation, request) => {
+        const image = snapshot.sources.find((item) => item.id === (request as { source_id: string }).source_id);
+        return { source_id: image?.id, source_sha256: image?.sha256,
+          channels: [{ channel: 0, low: 0, high: 255, gamma: 1, visible: true, color: "#ffffff" }] };
+      }),
+      ...overrides,
+    });
+  }
+
+  it("scopes clicks and barcodes to each section and keeps comparison display changes local", async () => {
+    const api = comparisonApi();
+    const panel = renderSpatialView(api, true);
+    await screen.findByLabelText("CytAssist active section");
+    loadFeature("ENSMUSG00000070570");
+    const opener = await screen.findByRole("button", { name: "Compare registered images" });
+    opener.focus();
+    fireEvent.click(opener);
+    const dialog = await screen.findByRole("dialog", { name: "Compare spatial expression" });
+    const first = within(dialog).getByRole("figure", { name: "A1" });
+    const second = within(dialog).getByRole("figure", { name: "D1" });
+    await waitFor(() => {
+      expect(first).toHaveAttribute("data-scale-max", "50");
+      expect(second).toHaveAttribute("data-scale-max", "120");
+      expect(within(second).getByRole("button", { name: "Click landmark" })).toBeEnabled();
+    });
+    expect(first.querySelector("[data-test-source]")).toHaveAttribute("data-test-source", source1.id);
+    expect(second.querySelector("[data-test-source]")).toHaveAttribute("data-test-source", source2.id);
+    fireEvent.click(within(first).getByRole("button", { name: "Click landmark" }));
+    fireEvent.click(within(second).getByRole("button", { name: "Click landmark" }));
+    expect(first.querySelector("[data-spot-barcode]")).toHaveAttribute("data-spot-umi", "50");
+    expect(second.querySelector("[data-spot-barcode]")).toHaveAttribute("data-spot-umi", "120");
+    fireEvent.change(within(dialog).getByLabelText("Comparison color transform"), { target: { value: "per_10000" } });
+    expect(first).toHaveAttribute("data-scale-max", "2500");
+    expect(second).toHaveAttribute("data-scale-max", "1000");
+    expect(first.querySelector("[data-spot-barcode]")).toHaveAttribute("data-normalized-value", "2500");
+    expect(second.querySelector("[data-spot-barcode]")).toHaveAttribute("data-normalized-value", "1000");
+    const empty = within(first).getByRole("textbox", { name: "Spot barcode for A1" });
+    fireEvent.change(empty, { target: { value: "ZERO-BC-1" } });
+    fireEvent.submit(empty.closest("form")!);
+    expect(within(first).getByText("Undefined · zero spot library")).toBeVisible();
+    const field = within(second).getByRole("textbox", { name: "Spot barcode for D1" });
+    for (const [barcode, state, umi] of [["ZERO-BC-1", "measured", "0"],
+      ["EXCL-BC-1", "excluded", null], ["ABSENT", "missing_observation", null]] as const) {
+      fireEvent.change(field, { target: { value: barcode } });
+      fireEvent.submit(field.closest("form")!);
+      const readout = second.querySelector("[data-spot-barcode]");
+      expect(readout).toHaveAttribute("data-spot-state", state);
+      if (umi === null) expect(readout).not.toHaveAttribute("data-spot-umi");
+      else expect(readout).toHaveAttribute("data-spot-umi", umi);
+    }
+    fireEvent.change(within(dialog).getByLabelText("Comparison color scale"), { target: { value: "shared" } });
+    fireEvent.change(within(dialog).getByLabelText("Comparison color transform"), { target: { value: "log1p" } });
+    expect(first).toHaveAttribute("data-scale-max", "120");
+    expect(second).toHaveAttribute("data-scale-max", "120");
+    expect(dialog).toHaveAttribute("data-transform", "log1p");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close comparison" }));
+    expect(dialog).not.toBeInTheDocument();
+    expect(opener).toHaveFocus();
+    expect(screen.getByLabelText("Spot color transform")).toHaveValue("linear");
+    expect(screen.getByLabelText("Spot color scale scope")).toHaveValue("section");
+    expect(panel.onActivateSource).not.toHaveBeenCalled();
+    expect(api.lookupCytAssistSpot).not.toHaveBeenCalled();
+  });
+
+  it("drops old feature overlays during reload and distinguishes missing feature from an unavailable assay", async () => {
+    const original = makeApi().getCytAssistGene!;
+    const api = comparisonApi({
+      getCytAssistGene: vi.fn(async (request) => {
+        if (request.id === section2.id && request.feature_id === "MISSING-GENE") {
+          throw new Error("Spatial input changed or is unavailable");
+        }
+        return original(request);
+      }),
+    });
+    renderSpatialView(api, true);
+    await screen.findByLabelText("CytAssist active section");
+    loadFeature("ENSMUSG00000070570");
+    fireEvent.click(await screen.findByRole("button", { name: "Compare registered images" }));
+    const dialog = await screen.findByRole("dialog");
+    const first = within(dialog).getByRole("figure", { name: "A1" });
+    const second = within(dialog).getByRole("figure", { name: "D1" });
+    await waitFor(() => expect(second.querySelector("[data-test-overlay]")).not.toBeNull());
+    const search = dialog.querySelector("input[type=search]")!;
+    fireEvent.click(within(dialog).getByText("Change feature or comparison section"));
+    fireEvent.change(search, { target: { value: "MISSING-GENE" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Load ID" }));
+    expect(dialog.querySelectorAll("[data-test-overlay]")).toHaveLength(0);
+    await within(first).findByText(/absent from this section/);
+    await within(second).findByText(/Assay read unavailable/);
+    expect(within(dialog).getByRole("option", { name: "Shared maximum" })).toBeDisabled();
+    expect(dialog.querySelectorAll("[data-test-source]")).toHaveLength(2);
+  });
+
+  it("cancels a replaced peer query and keeps the old image and results out of an offline slot", async () => {
+    const section3 = {
+      ...section2, id: "sec-3", section_id: "E1", source_id: "3".repeat(32),
+      source_sha256: "c".repeat(64),
+    };
+    let finishSecond!: (page: CytAssistGenePage) => void;
+    const deferredSecond = new Promise<CytAssistGenePage>((resolve) => { finishSecond = resolve; });
+    const getCytAssistGene = vi.fn<NonNullable<ResearchDesktopApi["getCytAssistGene"]>>((request) =>
+      request.id === section2.id ? deferredSecond :
+        Promise.resolve(makeGenePage(request.id, request.feature_id, "Hpca", 50)));
+    const cancelCytAssistGene = vi.fn(async () => undefined);
+    const api = comparisonApi({
+      listCytAssistSections: vi.fn(async () => [section1, section2, section3]),
+      getCytAssistGene, cancelCytAssistGene,
+    });
+    renderSpatialView(api, true);
+    await screen.findByLabelText("CytAssist active section");
+    const featureId = "ENSMUSG00000070570";
+    loadFeature(featureId);
+    fireEvent.click(await screen.findByRole("button", { name: "Compare registered images" }));
+    const dialog = await screen.findByRole("dialog");
+    const previousRequest = getCytAssistGene.mock.calls.find(([request]) => request.id === section2.id);
+    expect(previousRequest?.[1]?.lane).toBe("comparison");
+    fireEvent.click(within(dialog).getByText("Change feature or comparison section"));
+    fireEvent.change(within(dialog).getByLabelText("Section in comparison pane"), { target: { value: section3.id } });
+    const offline = within(dialog).getByRole("figure", { name: section3.section_id });
+    expect(offline).toHaveTextContent("Exact H&E image unavailable");
+    expect(offline.querySelector("[data-test-source]")).toBeNull();
+    expect(cancelCytAssistGene).toHaveBeenCalledWith(previousRequest?.[1]);
+    await act(async () => { finishSecond(makeGenePage(section2.id, featureId, "Hpca", 120)); });
+    expect(offline).not.toHaveAttribute("data-total-umi");
+    expect(offline).toHaveAttribute("data-source-sha", section3.source_sha256);
+    expect(within(dialog).queryByRole("figure", { name: "D1" })).not.toBeInTheDocument();
+  });
+});
 
 describe("saved spatial views", () => {
   it("reads only on opening the tool and restores the exact section-local count and overlay settings", async () => {

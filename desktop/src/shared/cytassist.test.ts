@@ -117,6 +117,17 @@ describe("CytAssist contracts and validators", () => {
     ).toThrow(/exceeds total/i);
   });
 
+  it("retains the section's four immutable input fingerprints without forwarding other fields", () => {
+    const hashes = { histology: validSection.source_sha256, matrix: "d".repeat(64),
+      positions: "e".repeat(64), scalefactors: "f".repeat(64) };
+    expect(checkedCytAssistSection({
+      ...validSection, input_sha256: { ...hashes, extra: "/private/source" },
+    }).input_sha256).toEqual(hashes);
+    expect(() => checkedCytAssistSection({
+      ...validSection, input_sha256: { ...hashes, histology: hashes.matrix },
+    })).toThrow(/fingerprints/);
+  });
+
   it("validates feature search, gene pages, and exact lookup states", () => {
     expect(
       checkedCytAssistFeatures({

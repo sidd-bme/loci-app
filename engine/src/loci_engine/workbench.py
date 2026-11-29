@@ -1754,8 +1754,11 @@ class Workbench:
             from . import research_sample_sheet
 
             if operation == "sample_sheet_template":
-                exact_keys(request, set(), operation)
-                return research_sample_sheet.template(self.project)
+                exact_keys(request, {"version"}, operation)
+                version = request.get("version", 1)
+                if type(version) is not int or version not in (1, 2):
+                    raise ValueError("Unsupported sample sheet version")
+                return research_sample_sheet.template(self.project, extended=version == 2)
             if operation == "sample_sheet_preview":
                 exact_keys(request, {"csv_text"}, operation)
                 return research_sample_sheet.preview(self.project, request.get("csv_text"))

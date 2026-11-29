@@ -415,3 +415,35 @@ def test_legacy_archive_source_can_be_relinked_only_on_its_upgraded_copy(tmp_pat
     relink_interchanged_source(copy, source["id"], source_path)
     assert copy.source(source["id"], verify=True)["sha256"] == source["sha256"]
     assert legacy.source(source["id"]) == before
+
+
+def test_design_assignments_survive_portable_roundtrip(tmp_path):
+    import csv
+    import io
+
+    workbench, _, source = _workbench(tmp_path)
+    template = workbench.execute("sample_sheet_template", {"version": 2})
+    stream = io.StringIO(newline="")
+    writer = csv.DictWriter(stream, template["columns"])
+    writer.writeheader()
+    writer.writerow(
+        {
+            "source_id": source["id"],
+            "study": workbench.project.meta["title"],
+            "sample": "F1",
+            "condition": "vehicle",
+            "biological_replicate": "Bio1",
+            "dose": 0,
+            "dose_unit": "mg/L",
+            "technical_replicate_id": "Tech3",
+        }
+    )
+    pending = workbench.execute("sample_sheet_preview", {"csv_text": stream.getvalue()})
+    workbench.execute("sample_sheet_apply", {"preview": pending})
+    archive = tmp_path / "design.zip"
+    receipt = export_project(workbench.project, archive)
+    restored = import_project(
+        archive, tmp_path / "restored.loci-study", expected_archive_sha256=receipt["archive_sha256"]
+    )
+    assert restored.documents("study_design") == workbench.project.documents("study_design")
+    assert restored.documents("sample") == workbench.project.documents("sample")

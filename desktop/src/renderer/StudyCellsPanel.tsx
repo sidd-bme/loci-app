@@ -26,7 +26,6 @@ import {
   type ObservationFeature,
   type ObservationFindTarget,
   type ObservationListItem,
-  type ObservationPlotPoint,
   type ObservationPlotResponse,
   type ObservationRow,
   type ObservationTablePage,
@@ -34,6 +33,7 @@ import {
 import { CellTableExport } from "./CellTableExport";
 import { ScientificNumber } from "./ScientificNumber";
 import { StudyCellsPlot } from "./StudyCellsPlot";
+import { StudyCellPopulations } from "./StudyCellPopulations";
 import "./StudyCellsPanel.css";
 
 export interface ActiveImageObjectRef {
@@ -752,19 +752,11 @@ export function StudyCellsPanel({
     }
   };
 
-  const handleSelectPlotPoint = useCallback(
-    async (point: ObservationPlotPoint) => {
+  const handleLocateTableObject = useCallback(
+    async (target: ObservationFindTarget) => {
       const tableId = pageStateRef.current.activeTableId;
       if (!tableId || locked) return;
-      const found = await findObjectInTable(
-        {
-          source_id: point.source_id,
-          result_id: point.result_id,
-          revision_hash: point.revision_hash,
-          label: point.label,
-        },
-        tableId,
-      );
+      const found = await findObjectInTable(target, tableId);
       if (!found || !mounted.current) return;
       try {
         await onLocateRow(found.page, found.row);
@@ -1277,9 +1269,14 @@ export function StudyCellsPanel({
             error={plotError}
             selectedRowKey={highlightedRowKey}
             disabled={locked}
-            onSelectPoint={(point) => void handleSelectPlotPoint(point)}
+            onSelectPoint={(point) => void handleLocateTableObject(point)}
             onRetry={() => setPlotRefresh((count) => count + 1)}
           />
+
+          {plot?.table_id === page.table_id && (
+            <StudyCellPopulations key={plot.report_hash} api={api} plot={plot} active={active} disabled={locked}
+              onLocateMember={(row) => void handleLocateTableObject(row)} />
+          )}
 
           <div className="cells-pagination" role="navigation" aria-label="Cell table pagination">
             <span>

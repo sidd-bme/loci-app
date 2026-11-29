@@ -2,7 +2,8 @@
  * Run from the repository root with LOCI_PACKAGED_APP, LOCI_QA_SOURCE_COMMIT,
  * LOCI_QA_OUTPUT_ROOT and LOCI_QA_BBBC039_TRAINING. Set LOCI_QA_REFERENCE_PYTHON
  * to use a separate reference interpreter. Pass --prepare-only to run the packaged CLI and
- * independent oracle without launching Electron. Use --check-export with the full journey
+ * independent oracle without launching Electron. The full journey checks named range
+ * membership against the original independently measured means. Use --check-export
  * to export both saved tables and verify each package with Python and R/jsonlite.
  * Add --check-assistant to qualify native grant selection and generated Codex MCP stdio
  * after cold reopen. LOCI_QA_MCP_PYTHON defaults to the reference interpreter.
@@ -39,6 +40,7 @@ const commandEnv = { ...env, LOCI_MODEL_HOME: path.join(output, "models") };
 delete commandEnv.PYTHONPATH;
 delete commandEnv.ELECTRON_RUN_AS_NODE;
 const processOptions = { cwd: output, env: commandEnv, maxBuffer: 8 * 1024 ** 2, timeout: 120_000 };
+const engineeringPlate = process.argv.includes("--check-plate") ? "QA plate A" : null;
 const report = {
   schema: "loci.experiment-observations-packaged-qa/v1",
   status: "running", started_at: new Date().toISOString(), output, build_commit: commit,
@@ -95,7 +97,7 @@ async function prepareStudy(prediction) {
   }
   const csv = ["source_id,study,sample,condition,biological_replicate,plate,well",
     ...prediction.fields.map((field, index) =>
-      [bindings[index].source_id, prediction.study_label, field.sample, prediction.condition, "", "", field.well].join(","))].join("\n");
+      [bindings[index].source_id, prediction.study_label, field.sample, prediction.condition, "", engineeringPlate, field.well].join(","))].join("\n");
   const preview = await cliOperation("sample_sheet_preview", { csv_text: csv });
   const requestFile = await saveEvidence("sample-sheet-apply.json", { preview });
   await cli("execute", "sample_sheet_apply", "--request", "@" + requestFile);
@@ -112,6 +114,10 @@ async function verifyArtifacts(bindings, tag) {
 const cells = () => page.getByRole("region", { name: "Study cells", exact: true });
 const saved = () => cells().getByRole("region", { name: "Saved cell table", exact: true });
 const plotSection = () => saved().getByRole("region", { name: "Cell distribution and condition summary", exact: true });
+const populations = () => saved().getByRole("region", { name: "Cell populations", exact: true });
+const populationMembers = () => populations().getByRole("region", { name: "Saved population members", exact: true });
+const populationPicker = () => populations().getByRole("combobox", { name: "Saved population", exact: true });
+const populationOperation = (name, request) => operation("experiment_observations_population_" + name, request);
 const paging = () => saved().getByRole("navigation", { name: "Cell table pagination", exact: true });
 const tableRows = () => saved().locator("tr[data-cell-row-key]");
 const cellRow = (field, label) => tableRows().and(page.locator(
@@ -216,7 +222,7 @@ async function inspectTable(tableId, fields, prediction) {
     assert.equal(binding.review.disposition, "reviewed");
     assert.deepEqual(binding.sample_document.data, {
       study: prediction.study_label, sample: field.sample, condition: prediction.condition,
-      biological_replicate: null, plate: null, well: field.well,
+      biological_replicate: null, plate: engineeringPlate, well: field.well,
     });
     assert.equal(binding.geometry.axes, "YX");
     for (const [k, v] of Object.entries(prediction.selection)) assert.equal(binding.selection[k], v);
@@ -280,6 +286,99 @@ async function inspectPlot(tableId, fields, expectedSummary) {
 function rowKey(row) {
   const { source_id, result_id, revision_hash, label } = row;
   return { source_id, result_id, revision_hash, label };
+}
+
+async function openPopulations() {
+  const toggle = button(populations(), "Cell populations");
+  if (await toggle.getAttribute("aria-expanded") === "false") await toggle.click();
+  await populations().locator('input[type="number"]:enabled').first().waitFor();
+}
+
+async function previewRange(minimum, maximum, expectedCount) {
+  await populations().getByRole("spinbutton", { name: "Lower bound", exact: true }).fill(String(minimum));
+  await populations().getByRole("spinbutton", { name: "Upper bound", exact: true }).fill(String(maximum));
+  await button(populations(), "Preview range").click();
+  await populations().locator('form').last().getByLabel("Population name", { exact: true }).waitFor();
+  await populations().locator(`[data-population-count="${expectedCount}"]`).waitFor();
+}
+
+async function checkPopulation(originalTable, plot, first, second) {
+  const fields = [first, second];
+  const name = "Original label 1 mean interval";
+  // Choose bounds from the two original independent means to include both reused
+  // labels at the endpoints. This is an engineering choice with no biological cutoff.
+  const endpointMeans = fields.map(field => field.rows.find(row => row.label === 1).mean);
+  const minimum = Math.min(...endpointMeans), maximum = Math.max(...endpointMeans);
+  const expected = Object.fromEntries(fields.map(field => [field.result_id,
+    field.rows.filter(row => minimum <= row.mean && row.mean <= maximum)
+      .map(({ label, mean }) => ({ label, value: mean })),
+  ]));
+  const memberCount = Object.values(expected).reduce((sum, rows) => sum + rows.length, 0);
+  const request = { table_id: originalTable.table_id, report_hash: plot.report_hash };
+  await openPopulations();
+  const emptyBound = Math.max(...fields.flatMap(field => field.rows.map(row => row.mean))) + 1;
+  await previewRange(emptyBound, emptyBound, 0);
+  await populations().getByText(/No measurements fall in this interval/u).waitFor();
+  await previewRange(minimum, maximum, memberCount);
+  await populations().getByRole("textbox", { name: "Population name", exact: true }).fill(name);
+  await button(populations(), "Save population").click();
+  await populationMembers().getByRole("heading", { name, exact: true }).waitFor();
+  const populationId = await populationMembers().getAttribute("data-population-id");
+  assert.match(populationId ?? "", /^[a-f0-9]{32}$/u);
+
+  const destination = path.join(output, "population-original.json");
+  await app.evaluate(({ dialog }, filePath) => {
+    dialog.showSaveDialog = async (...args) => {
+      if (args.at(-1)?.title !== "Export cell population membership") throw new Error("Unexpected save dialog");
+      return { canceled: false, filePath };
+    };
+  }, destination);
+  await button(populations(), "Export membership…").click();
+  await populations().getByRole("status").filter({ hasText: "Exported membership to population-original.json." }).waitFor();
+  const exported = JSON.parse(await fs.readFile(destination, "utf8"));
+  assert.equal(exported.schema, "loci.observation-population-export/v1");
+  assert.equal(exported.population_id, populationId);
+  assert.deepEqual(exported.members_by_result, expected);
+  assert.deepEqual(exported.population.range, { minimum, maximum, edge_policy: "include" });
+  assert.deepEqual(exported.population.counts, { members: memberCount, finite: originalTable.total, null: 0, missing: 0 });
+  assert.equal(exported.population.report_hash, request.report_hash);
+  const labelsByResult = Object.fromEntries(Object.keys(expected).sort().map(id =>
+    [id, expected[id].map(row => row.label)]));
+  const membershipHash = createHash("sha256").update(JSON.stringify({
+    labels_by_result: labelsByResult, report_hash: request.report_hash,
+  })).digest("hex");
+  assert.equal(exported.population.membership_sha256, membershipHash);
+  for (const field of exported.population.fields) {
+    const binding = originalTable.bindings.find(binding => binding.result_id === field.result_id);
+    assert.equal(field.source_id, binding.source_id);
+    assert.equal(field.source_sha256, binding.source_sha256);
+    assert.equal(field.revision_hash, binding.revision_hash);
+    assert.deepEqual(field.feature, originalTable.features.find(feature => feature.id === binding.feature_id));
+  }
+  report.hashes["population-original.json"] = await sha(destination);
+
+  assert.equal(await showPageFor(originalTable, first, 1), 0);
+  await locateLabelOne(first);
+  assert.equal(await cellRow(second, 1).count(), 0);
+  const mark = page.locator(
+    `[data-located-source-id="${second.source_id}"][data-located-result-id="${second.result_id}"][data-located-label="1"]`,
+  );
+  assert.equal(await mark.count(), 0);
+  const locate = button(populationMembers(), "Locate member #1 from " + second.name);
+  const memberPagination = populationMembers().getByRole("navigation", { name: "Population member pagination" });
+  const secondOffset = Math.floor(expected[first.result_id].length / 25) * 25;
+  for (let offset = 25; offset <= secondOffset; offset += 25) {
+    await button(memberPagination, "Next").click();
+    await memberPagination.getByText(`Members ${offset + 1}–${Math.min(offset + 25, memberCount)} of ${memberCount}`, { exact: true }).waitFor();
+  }
+  await locate.click();
+  await cellRow(second, 1).and(page.locator('[data-selected="true"]')).waitFor({ state: "visible" });
+  await mark.waitFor({ state: "visible" });
+  assert.equal(await mark.getAttribute("data-located-revision-hash"), second.revision_hash);
+  assert.equal(await mark.getAttribute("data-located-point-index"), second.rows.find(row => row.label === 1).point_index.join(","));
+  report.checks.push("Saved inclusive interval matches the independent raw means in both fields, including both label 1 endpoints and exact off-page image navigation. Empty interval verified on the measured fixture.");
+  report.population = { name, minimum, maximum, memberCount, chosenFrom: "Original independent raw means of label 1 in both fields; engineering coverage only", endpointMeans };
+  return { ...request, population_id: populationId, expectedRecord: exported.population };
 }
 
 // Optional CELL-11 qualification against the oracle-verified original and corrected tables.
@@ -474,6 +573,7 @@ try {
     await shot("02-reverse-locate-off-page");
     report.checks.push("Both label 1 rows on distinct pages and exact forward image bindings verified; a source-pixel click restored the off-page row");
     report.location = { first: firstLocate, second: secondLocate };
+    const originalPopulation = await checkPopulation(originalTable, originalPlot, first, second);
 
     await selectWorkbenchTool(page, "Correction");
     await page.getByLabel("Correction label", { exact: true }).selectOption("1");
@@ -504,10 +604,20 @@ try {
 
     await closeApp();
     await openStudy(electron, [...original.fields, ...corrected.fields]);
+    if (engineeringPlate) {
+      const { checkPlateMap } = await import("./experiment-plate.qa-helper.mjs");
+      report.plate = await checkPlateMap(page, original.fields, prediction.study_label, engineeringPlate);
+    }
     const picker = cells().getByRole("combobox", { name: "Saved cell table", exact: true });
     await picker.selectOption(originalId);
     await saved().and(page.locator(`[data-cells-table-id="${originalId}"]`)).waitFor();
     assert.deepEqual(await inspectTable(originalId, original.fields, prediction), originalTable);
+    const { expectedRecord, ...populationBinding } = originalPopulation;
+    await openPopulations();
+    await populationPicker().selectOption(populationBinding.population_id);
+    await populationMembers().getByRole("heading", { name: expectedRecord.name, exact: true }).waitFor();
+    const reopenedPopulation = await populationOperation("get", { ...populationBinding, limit: 25 });
+    assert.deepEqual(reopenedPopulation.record, expectedRecord);
     await showPageFor(originalTable, second, 1);
     await locateLabelOne(second);
     await shot("04-cold-reopen-original");
@@ -516,6 +626,12 @@ try {
     await saved().and(page.locator(`[data-cells-table-id="${correctedId}"]`)).waitFor();
     assert.deepEqual(await inspectTable(correctedId, corrected.fields, prediction), correctedTable);
     assert.equal(await cellRow(second, 1).count(), 0);
+    await openPopulations();
+    assert.equal(await populationPicker().count(), 0);
+    const correctedPlot = await operation("experiment_observations_plot", { table_id: correctedId });
+    await assert.rejects(populationOperation("get", {
+      ...populationBinding, table_id: correctedId, report_hash: correctedPlot.report_hash,
+    }), /different saved table snapshot/u);
     if (process.argv.includes("--check-export")) await checkExport(correctedTable, "cli");
     report.checks.push("GUI deletion, distinct reviewed child snapshot, and both retained snapshots after fresh-process reopen verified");
     if (assistant) {

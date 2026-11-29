@@ -80,7 +80,7 @@ def labels(group, name, length, max_width=128, *, check):
     return result
 
 
-def _stripe(data, indices, ptr, start, end, nf, stripe_id, save, check):
+def _stripe(data, indices, ptr, start, end, nf, stripe_id, save, check, totals):
     sl = slice(ptr[start], ptr[end])
     entries = int(sl.stop - sl.start)
     if end <= start or entries > STRIPE_ENTRIES:
@@ -101,6 +101,11 @@ def _stripe(data, indices, ptr, start, end, nf, stripe_id, save, check):
     stripe.sort_indices()
     if not stripe.has_canonical_format:
         raise ValueError("Duplicate sparse feature/observation entry")
+    # All rows are verified Gene Expression features. Sum original integer columns
+    # explicitly so empty columns and uint32 counts near the maximum stay exact.
+    for column in range(end - start):
+        lo, hi = stripe.indptr[column : column + 2]
+        totals[start + column] = stripe.data[lo:hi].sum(dtype=np.uint64)
     csr = stripe.tocsr()
     del stripe
     stripe_hashes = []
@@ -192,11 +197,14 @@ def build(stream, version, library, positions, save, check):
             raise ValueError("Filtered matrix barcodes must equal all in-tissue barcodes")
         # Transpose small CSC stripes only. Each fetched block contains at most
         # 512k entries; no dense feature-by-spot array is allocated.
+        totals = np.zeros(ns, dtype="<u8")
         hashes = []
         start = 0
         while start < ns:
             check()
             end = min(ns, int(np.searchsorted(ptr, ptr[start] + STRIPE_ENTRIES, side="right")) - 1)
-            hashes.append(_stripe(data, indices, ptr, start, end, nf, len(hashes), save, check))
+            hashes.append(
+                _stripe(data, indices, ptr, start, end, nf, len(hashes), save, check, totals)
+            )
             start = end
-        return list(zip(ids, symbols, strict=True)), barcodes, hashes
+        return list(zip(ids, symbols, strict=True)), barcodes, hashes, totals.tobytes()

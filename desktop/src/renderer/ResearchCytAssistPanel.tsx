@@ -14,6 +14,7 @@ import {
   CYTASSIST_MAX_GENE_PAGE_LIMIT,
 } from "../shared/cytassist";
 import type { ResearchDesktopApi, ResearchSnapshot, ResearchSource } from "../shared/research-contracts";
+import { CytAssistComparison, cytAssistComparisonKey } from "./CytAssistComparison";
 import { CytAssistRegionCard } from "./CytAssistRegionCard";
 import { sanitizeRendererError } from "./ContextHelp";
 import {
@@ -23,6 +24,7 @@ import {
   loadAllCytAssistGenePages,
   sectionMatchesSource,
   type CytAssistActiveRegionOverlay,
+  NORMALIZED_UNIT, NORMALIZATION_NOTE, formatDisplayValue, normalizedReadout,
   type CytAssistColorTransform,
   type CytAssistScaleScope,
   type LoadedCytAssistGene,
@@ -63,6 +65,14 @@ interface ScopedSearchResultsState {
 }
 
 const FEATURE_SEARCH_LIMIT = 25;
+type GeneReadError = { section: CytAssistSection; featureId: string; read: number; message: string };
+
+function currentGeneReadError(
+  error: GeneReadError | null, section: CytAssistSection | null, featureId: string, read: number,
+) {
+  return error && error.section === section && error.featureId === featureId && error.read === read
+    ? error.message : null;
+}
 
 function sectionBinding(section: CytAssistSection): CytAssistView["active"] {
   const { id, source_id, source_sha256 } = section;
@@ -136,6 +146,9 @@ function geneMatchesTarget(
     gene.sectionRecordId === section.id &&
     gene.sourceId === section.source_id &&
     gene.sourceSha256 === section.source_sha256 &&
+    gene.inputSha256?.matrix === section.input_sha256?.matrix &&
+    gene.inputSha256?.positions === section.input_sha256?.positions &&
+    gene.inputSha256?.scalefactors === section.input_sha256?.scalefactors &&
     gene.feature_id === featureId,
   );
 }
@@ -201,6 +214,7 @@ function StudyCytAssistPanel({
   const [activeSectionId, setActiveSectionId] = useState<string>("");
   // null enables the default comparison. An empty string is an explicit None.
   const [comparisonSectionId, setComparisonSectionId] = useState<string | null>(null);
+  const [splitOpenFor, setSplitOpenFor] = useState<string | null>(null);
 
   // Import form state (explicit acquisition labels; paths stay strictly in main).
   const [importOpen, setImportOpen] = useState(true);
@@ -227,11 +241,11 @@ function StudyCytAssistPanel({
   const [geneRead, setGeneRead] = useState(0);
   const [activeGene, setActiveGene] = useState<LoadedCytAssistGene | null>(null);
   const [activeGeneLoading, setActiveGeneLoading] = useState(false);
-  const [activeGeneError, setActiveGeneError] = useState<string | null>(null);
+  const [activeReadError, setActiveGeneError] = useState<GeneReadError | null>(null);
 
   const [comparisonGene, setComparisonGene] = useState<LoadedCytAssistGene | null>(null);
   const [comparisonGeneLoading, setComparisonGeneLoading] = useState(false);
-  const [comparisonGeneError, setComparisonGeneError] = useState<string | null>(null);
+  const [comparisonReadError, setComparisonGeneError] = useState<GeneReadError | null>(null);
 
   // Display-only controls.
   const [showOverlay, setShowOverlay] = useState(true);
@@ -286,6 +300,16 @@ function StudyCytAssistPanel({
     ) ?? null,
     [sections, comparisonSectionId, activeSectionId],
   );
+
+  const activeGeneError = currentGeneReadError(activeReadError, activeSection, selectedFeatureId, geneRead);
+  const comparisonGeneError = currentGeneReadError(comparisonReadError, comparisonSection, selectedFeatureId, geneRead);
+  const splitOwner = activeSection && JSON.stringify([
+    source?.id, source?.sha256, cytAssistComparisonKey(activeSection),
+  ]);
+  const splitOpen = Boolean(active && !busy && splitOpenFor && splitOpenFor === splitOwner && comparisonSection);
+  useEffect(() => {
+    if (!splitOpen) setSplitOpenFor(null);
+  }, [splitOpen]);
 
   const activeSourceMatched = useMemo(
     () => Boolean(activeSection && sectionMatchesSource(activeSection, source)),
@@ -500,7 +524,8 @@ function StudyCytAssistPanel({
       if (!mounted.current || token !== activeGeneToken.current || studyScopeRef.current !== capturedScope) return;
       setActiveGene(null);
       setActiveGeneLoading(false);
-      setActiveGeneError(readableError(error, "Could not load CytAssist gene counts."));
+      setActiveGeneError({ section: activeSection, featureId: selectedFeatureId, read: geneRead,
+        message: readableError(error, "Could not load CytAssist gene counts.") });
     });
     return () => {
       controller.abort();
@@ -546,7 +571,8 @@ function StudyCytAssistPanel({
       if (!mounted.current || token !== comparisonGeneToken.current || studyScopeRef.current !== capturedScope) return;
       setComparisonGene(null);
       setComparisonGeneLoading(false);
-      setComparisonGeneError(readableError(error, "Could not load comparison section gene counts."));
+      setComparisonGeneError({ section: comparisonSection, featureId: selectedFeatureId, read: geneRead,
+        message: readableError(error, "Could not load comparison section gene counts.") });
     });
     return () => {
       controller.abort();
@@ -577,7 +603,7 @@ function StudyCytAssistPanel({
         source,
         gene: resolvedActiveGene,
         expectedFeatureId: selectedFeatureId,
-        scaleMax: scaleInfo.maxUmi,
+        scaleMax: scaleInfo.maxValue,
         transform: colorTransform,
         opacity,
         showExcluded,
@@ -595,7 +621,7 @@ function StudyCytAssistPanel({
     source,
     resolvedActiveGene,
     selectedFeatureId,
-    scaleInfo.maxUmi,
+    scaleInfo.maxValue,
     colorTransform,
     opacity,
     showExcluded,
@@ -809,7 +835,7 @@ function StudyCytAssistPanel({
   }, [clearSpotSelection, noteViewEdit]);
 
   const handleSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === "Escape") {
+    if (event.key === "Escape" && (!splitOpen || searchResults.length > 0)) {
       event.preventDefault();
       setSearchResultsState({ studyScope, sectionRecordId: activeSection?.id ?? "", items: [] });
       setSearchHighlightIndex(-1);
@@ -963,6 +989,90 @@ function StudyCytAssistPanel({
     api.getCytAssistGene &&
     api.lookupCytAssistSpot,
   );
+
+  const comparisonSectionOptions = sections.filter((item) => item.id !== activeSectionId);
+  const chooseComparisonSection = (id: string) => {
+    noteViewEdit();
+    setComparisonSectionId(id);
+    if (!id) setScaleScope("section");
+  };
+  const findBoundImage = (section: CytAssistSection | null) =>
+    splitOpen && section ? snapshot.sources.find((item) => sectionMatchesSource(section, item)) ?? null : null;
+  const splitActiveImage = findBoundImage(activeSection);
+  const splitPeerImage = findBoundImage(comparisonSection);
+  const featurePicker = <>
+    <div className="cytassist-field">
+      <label htmlFor={`${searchListId}-input`}>Feature ID or gene symbol</label>
+      <div className="cytassist-row">
+        <input
+          id={`${searchListId}-input`}
+          type="search"
+          role="combobox"
+          aria-label="Search gene by feature ID or symbol"
+          aria-autocomplete="list"
+          aria-expanded={searchResults.length > 0}
+          aria-controls={searchResults.length > 0 ? searchListId : undefined}
+          aria-activedescendant={
+            searchHighlightIndex >= 0 && searchResults[searchHighlightIndex]
+              ? `${searchListId}-opt-${searchHighlightIndex}`
+              : undefined
+          }
+          placeholder="ENSMUSG00000070570 or symbol"
+          value={queryText}
+          disabled={busy || importing}
+          onChange={(event) => {
+            noteViewEdit();
+            setQueryText(event.target.value);
+          }}
+          onKeyDown={handleSearchKeyDown}
+        />
+        <button
+          type="button"
+          disabled={busy || importing || searching || !api.searchCytAssistFeatures}
+          onClick={() => void runFeatureSearch(queryText)}
+        >
+          {searching ? "Searching…" : "Search"}
+        </button>
+        <button
+          type="button"
+          disabled={busy || importing || !queryText.trim()}
+          title="Query the entered exact unique feature ID directly"
+          onClick={() => selectFeatureById(queryText)}
+        >
+          Load ID
+        </button>
+      </div>
+    </div>
+
+    {searchError && <p className="cytassist-alert" role="alert">{searchError}</p>}
+
+    {searchResults.length > 0 && (
+      <div
+        id={searchListId}
+        className="cytassist-feature-list"
+        role="listbox"
+        aria-label="Matching CytAssist features"
+      >
+        {searchResults.map((feature, index) => (
+          <button
+            key={feature.feature_id}
+            id={`${searchListId}-opt-${index}`}
+            type="button"
+            role="option"
+            tabIndex={-1}
+            aria-selected={feature.feature_id === selectedFeatureId}
+            className={`cytassist-feature-option${index === searchHighlightIndex ? " is-active" : ""}`}
+            data-feature-id={feature.feature_id}
+            onMouseEnter={() => setSearchHighlightIndex(index)}
+            onClick={() => selectFeatureById(feature.feature_id)}
+          >
+            <span>{feature.symbol || feature.feature_id}</span>
+            <span className="cytassist-feature-id">{feature.feature_id}</span>
+          </button>
+        ))}
+      </div>
+    )}
+  </>;
 
   return (
     <section
@@ -1120,21 +1230,14 @@ function StudyCytAssistPanel({
                     aria-label="Comparison CytAssist section"
                     value={comparisonSection?.id ?? ""}
                     disabled={busy || importing}
-                    onChange={(event) => {
-                      noteViewEdit();
-                      const nextComparison = event.target.value;
-                      setComparisonSectionId(nextComparison);
-                      if (!nextComparison) setScaleScope("section");
-                    }}
+                    onChange={(event) => chooseComparisonSection(event.target.value)}
                   >
                     <option value="">None</option>
-                    {sections
-                      .filter((item) => item.id !== activeSectionId)
-                      .map((item) => (
-                        <option key={item.id} value={item.id}>
-                          {item.section_id} · {item.library_id}
-                        </option>
-                      ))}
+                    {comparisonSectionOptions.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.section_id} · {item.library_id}
+                      </option>
+                    ))}
                   </select>
                 </label>
                 {comparisonSection && (
@@ -1251,77 +1354,7 @@ function StudyCytAssistPanel({
       {activeSection && (
         <div className="cytassist-card" data-cytassist-gene-card="true">
           <h3>Feature query</h3>
-          <div className="cytassist-field">
-            <label htmlFor={`${searchListId}-input`}>Feature ID or gene symbol</label>
-            <div className="cytassist-row">
-              <input
-                id={`${searchListId}-input`}
-                type="search"
-                role="combobox"
-                aria-label="Search gene by feature ID or symbol"
-                aria-autocomplete="list"
-                aria-expanded={searchResults.length > 0}
-                aria-controls={searchResults.length > 0 ? searchListId : undefined}
-                aria-activedescendant={
-                  searchHighlightIndex >= 0 && searchResults[searchHighlightIndex]
-                    ? `${searchListId}-opt-${searchHighlightIndex}`
-                    : undefined
-                }
-                placeholder="ENSMUSG00000070570 or symbol"
-                value={queryText}
-                disabled={busy || importing}
-                onChange={(event) => {
-                  noteViewEdit();
-                  setQueryText(event.target.value);
-                }}
-                onKeyDown={handleSearchKeyDown}
-              />
-              <button
-                type="button"
-                disabled={busy || importing || searching || !api.searchCytAssistFeatures}
-                onClick={() => void runFeatureSearch(queryText)}
-              >
-                {searching ? "Searching…" : "Search"}
-              </button>
-              <button
-                type="button"
-                disabled={busy || importing || !queryText.trim()}
-                title="Query the entered exact unique feature ID directly"
-                onClick={() => selectFeatureById(queryText)}
-              >
-                Load ID
-              </button>
-            </div>
-          </div>
-
-          {searchError && <p className="cytassist-alert" role="alert">{searchError}</p>}
-
-          {searchResults.length > 0 && (
-            <div
-              id={searchListId}
-              className="cytassist-feature-list"
-              role="listbox"
-              aria-label="Matching CytAssist features"
-            >
-              {searchResults.map((feature, index) => (
-                <button
-                  key={feature.feature_id}
-                  id={`${searchListId}-opt-${index}`}
-                  type="button"
-                  role="option"
-                  tabIndex={-1}
-                  aria-selected={feature.feature_id === selectedFeatureId}
-                  className={`cytassist-feature-option${index === searchHighlightIndex ? " is-active" : ""}`}
-                  data-feature-id={feature.feature_id}
-                  onMouseEnter={() => setSearchHighlightIndex(index)}
-                  onClick={() => selectFeatureById(feature.feature_id)}
-                >
-                  <span>{feature.symbol || feature.feature_id}</span>
-                  <span className="cytassist-feature-id">{feature.feature_id}</span>
-                </button>
-              ))}
-            </div>
-          )}
+          {!splitOpen && featurePicker}
 
           {activeGenePending && (
             <p className="cytassist-status" role="status">
@@ -1388,6 +1421,10 @@ function StudyCytAssistPanel({
               <p className="cytassist-hint" style={{ marginTop: 6 }}>
                 Descriptive comparison for <code>{selectedFeatureId}</code> (barcodes stay local to each section):
               </p>
+              <button type="button" disabled={busy || importing || !api.getCytAssistGene}
+                onClick={() => setSplitOpenFor(splitOwner)}>
+                Compare registered images
+              </button>
               {comparisonGenePending ? (
                 <p className="cytassist-status" role="status">
                   Loading {selectedFeatureId} for {comparisonSection.section_id}…
@@ -1464,6 +1501,40 @@ function StudyCytAssistPanel({
           />
         )}
 
+      {splitOpen && activeSection && comparisonSection && selectedFeatureId && (
+        <CytAssistComparison
+          api={api}
+          studyScope={studyScope}
+          featureId={selectedFeatureId}
+          activeInput={{
+            section: activeSection, source: splitActiveImage,
+            gene: splitActiveImage ? resolvedActiveGene : null, geneError: activeGeneError,
+          }}
+          comparisonInput={{
+            section: comparisonSection, source: splitPeerImage,
+            gene: splitPeerImage ? resolvedComparisonGene : null, geneError: comparisonGeneError,
+          }}
+          initialDisplay={{
+            color_transform: colorTransform, scale_scope: scaleScope,
+            show_overlay: showOverlay, show_excluded: showExcluded, opacity,
+          }}
+          selectionControls={<>
+            {comparisonSectionOptions.length > 1 && <label className="cytassist-field">
+              Comparison section
+              <select aria-label="Section in comparison pane" value={comparisonSection.id}
+                onChange={(event) => chooseComparisonSection(event.target.value)}>
+                {comparisonSectionOptions.map((item) => <option key={item.id} value={item.id}>
+                  {item.section_id} · {item.library_id}
+                </option>)}
+              </select>
+            </label>}
+            {featurePicker}
+          </>}
+          onRetryCounts={() => selectFeatureById(selectedFeatureId)}
+          onClose={() => setSplitOpenFor(null)}
+        />
+      )}
+
       {/* Display-only overlay controls */}
       {activeSection && resolvedActiveGene?.state === "measured" && (
         <div className="cytassist-card" data-cytassist-display-card="true">
@@ -1523,7 +1594,8 @@ function StudyCytAssistPanel({
                 setColorTransform(event.target.value as CytAssistColorTransform);
               }}
             >
-              <option value="linear">Linear (display color only)</option>
+              <option value="linear">Raw UMI (linear)</option>
+              <option value="per_10000">{NORMALIZED_UNIT}</option>
               <option value="log1p">Log1p ln(1 + UMI) (display color only)</option>
             </select>
           </label>
@@ -1546,11 +1618,11 @@ function StudyCytAssistPanel({
           </label>
           <div className="cytassist-colorbar" aria-hidden="true" />
           <div className="cytassist-colorbar-labels">
-            <span>0 UMI</span>
-            <span>{scaleInfo.maxUmi.toLocaleString()} UMI</span>
+            <span>0</span>
+            <span>{formatDisplayValue(scaleInfo.maxValue, colorTransform)} {colorTransform === "per_10000" ? NORMALIZED_UNIT : "UMI"}</span>
           </div>
           <p className="cytassist-hint" data-cytassist-scale-label="true">
-            {scaleInfo.label}
+            {scaleInfo.label} {colorTransform === "per_10000" && <>{NORMALIZATION_NOTE} Magenta outline: undefined ratio.</>}
           </p>
           <div className="cytassist-legend-swatches">
             <span className="cytassist-swatch">
@@ -1658,6 +1730,9 @@ function StudyCytAssistPanel({
                     )}
                   </dd>
                 </div>
+                {colorTransform === "per_10000" && resolvedInspectedSpot.lookup.state === "measured" && <div>
+                  <dt>Library-size display</dt><dd>{normalizedReadout(resolvedInspectedSpot.lookup)}</dd>
+                </div>}
                 {resolvedInspectedSpot.lookup.x !== undefined && resolvedInspectedSpot.lookup.y !== undefined && (
                   <div>
                     <dt>Hires (x, y) px</dt>
