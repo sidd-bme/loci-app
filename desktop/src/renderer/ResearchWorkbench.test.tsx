@@ -391,23 +391,32 @@ async function selectHistoryResult(name = /^Segmentation,/i) {
   fireEvent.click(button);
   return button;
 }
+
+const workbenchToolLabels = {
+  Display: "Image & channels", Annotate: "Draw & measure", Epidermis: "Epidermal thickness", Correction: "Edit labels & ROIs",
+  Analyze: "Segment & measure", Process: "Preprocess", Model: "Use a model", Quantify: "Fluorescence & field assay",
+  Temporal: "Track over time", Registration: "Register & resample", Info: "Review & export", Study: "Study & batch",
+};
+
+function chooseTool(navigation: HTMLElement, group: "View" | "Annotate" | "Analyze" | "Results", tool: keyof typeof workbenchToolLabels) {
+  const tools = within(navigation.parentElement!);
+  fireEvent.click(within(navigation).getByRole("button", { name: group }));
+  const toolName = `${group} tool`;
+  fireEvent.click(tools.getByLabelText(toolName, { selector: "button" }));
+  const options = within(tools.getByLabelText(toolName, { selector: '[role="listbox"]' }));
+  fireEvent.click(options.getByRole("option", { name: workbenchToolLabels[tool] }));
+}
+
 async function openTool(
   group: "View" | "Annotate" | "Analyze" | "Results",
-  tool: string,
+  tool: keyof typeof workbenchToolLabels,
   studySection: "samples" | "intensity" | "batch" = "batch",
   toolScope?: HTMLElement,
 ) {
   // Hidden study/analysis panels stay mounted. Search only the visible tool
   // header, rather than recomputing names/visibility for every workspace button.
   const navigation = await (toolScope ? within(toolScope) : screen).findByRole("navigation", { name: "Task groups" });
-  const tools = within(navigation.parentElement!);
-  fireEvent.click(within(navigation).getByRole("button", { name: group }));
-  const labels: Record<string, string> = { Display: "Image & channels", Annotate: "Draw & measure", Epidermis: "Epidermal thickness", Correction: "Edit labels & ROIs",
-    Analyze: "Segment & measure", Process: "Preprocess", Model: "Use a model", Quantify: "Fluorescence & field assay",
-    Temporal: "Track over time", Registration: "Register & resample", Info: "Review & export", Study: "Study & batch" };
-  fireEvent.click(await tools.findByRole("combobox", { name: `${group} tool` }));
-  const options = within(await tools.findByRole("listbox", { name: `${group} tool` }));
-  fireEvent.click(await options.findByRole("option", { name: labels[tool] }));
+  chooseTool(navigation, group, tool);
   if (tool === "Study") {
     const study = await screen.findByRole("region", { name: "Study workspace" });
     const sections = within(await within(study).findByRole("tablist", { name: "Study sections" }));
@@ -434,10 +443,12 @@ describe("ResearchWorkbench", () => {
     let rejectLoad!: (reason: Error) => void;
     const load = new Promise<never>((_resolve, reject) => { rejectLoad = reject; });
     bridge.execute = vi.fn((operation, request) => operation === "viewer_defaults" ? load : execute(operation, request));
-    render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />);
-    expect(await screen.findByRole("heading", { name: "Preparing image…" })).toBeVisible();
+    const { container } = await act(async () => render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />));
+    expect(bridge.execute).toHaveBeenCalledWith("viewer_defaults", expect.objectContaining({ source_id: snapshot.sources[0].id }));
+    const emptyCanvas = within(container.querySelector<HTMLElement>(".research-empty-canvas-content")!);
+    expect(emptyCanvas.getByRole("heading", { name: "Preparing image…" })).toBeVisible();
     await act(async () => { rejectLoad(new Error("Native image is inaccessible.")); });
-    expect(await screen.findByRole("heading", { name: "Image unavailable" })).toBeVisible();
+    expect(emptyCanvas.getByRole("heading", { name: "Image unavailable" })).toBeVisible();
     expect(screen.getByRole("alert")).toHaveTextContent("Native image is inaccessible.");
     expect(screen.queryByText("Loading the selected source.")).not.toBeInTheDocument();
     fireEvent.click(within(screen.getByRole("alert")).getByRole("button", { name: "Dismiss" }));
@@ -691,26 +702,24 @@ describe("ResearchWorkbench", () => {
 
   it.each([false, true])("preserves export draft through cross-source inspection, null recovery and tab return (indexed %s)", async (indexed) => {
     const { bridge, resultA, resultB, planDataExport, execute } = exportDraftFixture(indexed);
-    const {container}=render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />);
-    await screen.findByRole("main",{name:"Research workspace"});
+    const { container } = await act(async () => render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />));
     // Re-resolve the export subtree after navigation/remounts and scope role
     // queries to the relevant controls instead of traversing unrelated UI.
-    const inspector=within(container.querySelector<HTMLElement>(".research-inspector")!);
-    const sources=within(container.querySelector<HTMLElement>(".research-sources")!);
-    const exportElement=()=>container.querySelector<HTMLElement>(".research-inspector .scientific-data-export")!;
-    const panel=()=>within(exportElement());
-    const choices=()=>within(panel().getByRole("group",{name:"Exact result revisions"}));
-    const choice=(name:string,value:string)=>fireEvent.change(panel().getByRole("combobox",{name}),{target:{value}});
-    const section=(name:"Review"|"Export")=>within(inspector.getByRole("group",{name:"Result sections"})).getByRole("button",{name});
-    const open=(tool:"Info"|"Display")=>{
-      const toolbar=within(container.querySelector<HTMLElement>(".workbench-tools")!);
-      const group=tool==="Info"?"Results":"View";
-      fireEvent.click(toolbar.getByRole("button",{name:group}));
-      fireEvent.click(toolbar.getByRole("combobox",{name:`${group} tool`}));
-      fireEvent.click(toolbar.getByRole("option",{name:tool==="Info"?"Review & export":"Image & channels"}));
+    const inspector = within(container.querySelector<HTMLElement>(".research-inspector")!);
+    const sourcesElement = container.querySelector<HTMLElement>(".research-sources")!;
+    const sources = within(sourcesElement);
+    const exportElement = () => container.querySelector<HTMLElement>(".research-inspector .scientific-data-export")!;
+    const panel = () => within(exportElement());
+    const choices = () => within(panel().getByRole("group", { name: "Exact result revisions" }));
+    const groupChoice = (letter: string) => panel().findByLabelText(`Group ${letter} · 1 objects`, { selector: 'input[type="checkbox"]' });
+    const exportButton = () => panel().getByText("Export data package…", { selector: "button" });
+    const choice = (name: string, value: string) => fireEvent.change(panel().getByLabelText(name, { selector: "select" }), { target: { value } });
+    const section = (name: "Review" | "Export") => within(container.querySelector<HTMLElement>(".research-result-sections")!).getByRole("button", { name });
+    const open = (tool: "Info" | "Display") => {
+      chooseTool(container.querySelector<HTMLElement>('nav[aria-label="Task groups"]')!, tool === "Info" ? "Results" : "View", tool);
     };
-    const history=await sources.findByRole("button",{name:/^Segmentation,/i});
-    await waitFor(()=>expect(history).toBeEnabled());
+    const history = await sources.findByRole("button", { name: /^Segmentation,/i });
+    await waitFor(() => expect(history).toBeEnabled(), { container: sourcesElement });
     fireEvent.click(history);
     open("Info");
     fireEvent.click(section("Export"));
@@ -720,22 +729,27 @@ describe("ResearchWorkbench", () => {
     fireEvent.click(choices().getAllByRole("checkbox")[1]);
     choice("Data export purpose", "provisional");
     choice("Data export object scope", "groups");
-    for (const letter of ["A", "B"]) fireEvent.click(await panel().findByRole("checkbox", { name: `Group ${letter} · 1 objects` }));
-    fireEvent.click(panel().getByRole("button", { name: "Preview data" }));
-    await waitFor(() => expect(panel().getByRole("button", { name: "Export data package…" })).toBeEnabled());
-    fireEvent.click(within(panel().getByRole("group", { name: "Exact result revisions" }).querySelector<HTMLElement>(`[data-export-result-id="${resultB.id}"][data-revision-hash="${resultB.revision_hash}"]`)!).getByRole("button", { name: /^Inspect result:/ }));
-    await waitFor(() => expect(document.querySelector(`[data-result-id="${resultB.id}"]`)).toHaveAttribute("aria-pressed", "true"));
+    for (const letter of ["A", "B"]) fireEvent.click(await groupChoice(letter));
+    const preview = () => act(async () => { fireEvent.click(panel().getByText("Preview data", { selector: "button" })); });
+    await preview();
+    expect(exportButton()).toBeEnabled();
+    fireEvent.click(within(exportElement().querySelector<HTMLElement>(`[data-export-result-id="${resultB.id}"][data-revision-hash="${resultB.revision_hash}"]`)!).getByRole("button", { name: /^Inspect result:/ }));
+    const expectBSelected = () => waitFor(
+      () => expect(sourcesElement.querySelector(`[data-result-id="${resultB.id}"]`)).toHaveAttribute("aria-pressed", "true"),
+      { container: sourcesElement },
+    );
+    await expectBSelected();
     expect(document.querySelector(`[data-result-id="${resultA.id}"]`)).toBeNull();
     expect(execute).toHaveBeenCalledWith("result", expect.objectContaining({ result_id: resultB.id }));
     const assertDraft = async () => {
-      const currentPanel=panel();
+      const currentPanel = panel();
       expect(exportElement()).toHaveAccessibleName("Export scientific data");
       expect(exportElement()).toBeVisible();
-      expect(currentPanel.getByRole("combobox", { name: "Data export result scope" })).toHaveValue("study");
-      expect(currentPanel.getByRole("combobox", { name: "Data export purpose" })).toHaveValue("provisional");
-      expect(currentPanel.getByRole("combobox", { name: "Data export object scope" })).toHaveValue("groups");
+      expect(currentPanel.getByLabelText("Data export result scope", { selector: "select" })).toHaveValue("study");
+      expect(currentPanel.getByLabelText("Data export purpose", { selector: "select" })).toHaveValue("provisional");
+      expect(currentPanel.getByLabelText("Data export object scope", { selector: "select" })).toHaveValue("groups");
       for (const input of choices().getAllByRole("checkbox")) expect(input).toBeChecked();
-      for (const letter of ["A", "B"]) expect(await panel().findByRole("checkbox", { name: `Group ${letter} · 1 objects` })).toBeChecked();
+      for (const letter of ["A", "B"]) expect(await groupChoice(letter)).toBeChecked();
     };
     await assertDraft();
     if (!indexed) {
@@ -745,15 +759,15 @@ describe("ResearchWorkbench", () => {
       fireEvent.click(section("Export"));
       await assertDraft();
     }
-    expect(panel().getByRole("button", { name: "Export data package…" })).toBeDisabled();
+    expect(exportButton()).toBeDisabled();
     fireEvent.click(sources.getByRole("button", { name: "Original image" }));
-    await inspector.findByRole("group", { name: "Results on this image" });
+    const recovery = within(await inspector.findByRole("group", { name: "Results on this image" }));
     await assertDraft();
-    fireEvent.click(inspector.getByRole("button", { name: `Select rev ${resultB.revision_hash.slice(0, 8)}` }));
-    await waitFor(() => expect(document.querySelector(`[data-result-id="${resultB.id}"]`)).toHaveAttribute("aria-pressed", "true"));
+    fireEvent.click(recovery.getByRole("button", { name: `Select rev ${resultB.revision_hash.slice(0, 8)}` }));
+    await expectBSelected();
     await assertDraft();
-    fireEvent.click(panel().getByRole("button", { name: "Preview data" }));
-    await waitFor(() => expect(panel().getByRole("button", { name: "Export data package…" })).toBeEnabled());
+    await preview();
+    expect(exportButton()).toBeEnabled();
     expect(planDataExport.mock.calls.at(-1)![0]).toEqual({ purpose: "provisional", bindings: [resultA, resultB].map((entry) => ({
       result_id: entry.id, revision_hash: entry.revision_hash, source_id: entry.source_id, source_sha256: entry.source_sha256,
       subset: "groups", group_ids: [`group-${entry.id}`],
@@ -761,7 +775,7 @@ describe("ResearchWorkbench", () => {
     open("Display");
     open("Info");
     await assertDraft();
-    expect(panel().getByRole("button", { name: "Export data package…" })).toBeDisabled();
+    expect(exportButton()).toBeDisabled();
     expect(bridge.reviewResult).not.toHaveBeenCalled();
     expect(bridge.exportDataPackage).not.toHaveBeenCalled();
   });
@@ -1203,24 +1217,30 @@ describe("ResearchWorkbench", () => {
   it("recovers plane drafts without applying their points to another plane or replacement document", async () => {
     vi.stubGlobal("PointerEvent", MouseEvent);
     const bridge = api();
-    render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />);
+    const { container } = render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />);
     await openTool("Annotate", "Annotate");
-    fireEvent.click(screen.getByRole("button", { name: "Point" }));
-    await waitFor(() => expect(screen.getByLabelText("Image viewer: Specimen")).toHaveAttribute("data-prepared", "true"));
-    const canvas = screen.getByLabelText("Source image and bound annotations");
+    const annotations = () => within(container.querySelector<HTMLElement>(".source-annotations")!);
+    const point = () => annotations().getByLabelText("Point", { selector: "button" });
+    const save = () => annotations().getByRole("button", { name: "Save annotation" });
+    fireEvent.click(point());
+    const viewport = await within(container.querySelector<HTMLElement>("#research-image-stage")!).findByLabelText("Image viewer: Specimen");
+    await waitFor(() => expect(viewport).toHaveAttribute("data-prepared", "true"), { container: viewport });
+    const canvas = within(viewport).getByLabelText("Source image and bound annotations");
     fireEvent.pointerDown(canvas, { button: 0, clientX: 100, clientY: 100 });
     fireEvent.pointerUp(canvas, { button: 0, clientX: 100, clientY: 100 });
-    expect(screen.getByRole("button", { name: "Save annotation" })).toBeEnabled();
-    fireEvent.change(screen.getByLabelText("Z plane"), { target: { value: "2" } });
-    expect(screen.getByRole("button", { name: "Save annotation" })).toBeDisabled();
-    fireEvent.change(screen.getByLabelText("Z plane"), { target: { value: "1" } });
-    expect(screen.getByRole("button", { name: "Save annotation" })).toBeEnabled();
-    fireEvent.click(screen.getByText("File"));
-    fireEvent.click(screen.getByRole("button", { name: "Open study" }));
-    await waitFor(() => expect(bridge.openStudy).toHaveBeenCalledOnce());
-    await waitFor(() => expect(screen.getByRole("button", { name: "Point" })).toHaveAttribute("aria-pressed", "false"));
-    fireEvent.click(screen.getByRole("button", { name: "Point" }));
-    expect(screen.getByRole("button", { name: "Save annotation" })).toBeDisabled();
+    expect(save()).toBeEnabled();
+    const plane = within(container.querySelector<HTMLElement>('[aria-label="Annotation plane"]')!).getByLabelText("Z plane");
+    fireEvent.change(plane, { target: { value: "2" } });
+    expect(save()).toBeDisabled();
+    fireEvent.change(plane, { target: { value: "1" } });
+    expect(save()).toBeEnabled();
+    const menu = within(container.querySelector<HTMLElement>(".workbench-file-menu")!);
+    fireEvent.click(menu.getByText("File"));
+    await act(async () => { fireEvent.click(menu.getByRole("button", { name: "Open study" })); });
+    expect(bridge.openStudy).toHaveBeenCalledOnce();
+    expect(point()).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(point());
+    expect(save()).toBeDisabled();
   });
 
   it.each([
@@ -3284,11 +3304,12 @@ describe("ResearchWorkbench", () => {
     const bridge = api({
       getSnapshot: vi.fn().mockResolvedValue(twoSourceStudy),
     });
-    render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />);
+    const { container } = render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />);
     await openTool("Analyze", "Process");
+    const inspector = within(container.querySelector<HTMLElement>(".research-inspector")!);
 
     // 1. Scope shows actual dimensions + Z for multi-Z source, and contextual drawing/cancel preserves scope
-    const scopeRegion = screen.getByRole("region", { name: "Analysis scope" });
+    const scopeRegion = inspector.getByRole("region", { name: "Analysis scope" });
     expect(within(scopeRegion).getByRole("button", { name: "Whole image" })).toHaveAttribute("aria-pressed", "true");
     expect(within(scopeRegion).getByText("64 × 48 px · 1 plane")).toBeInTheDocument();
     expect(within(scopeRegion).getByText("Z 2/3")).toBeInTheDocument();
@@ -3302,17 +3323,16 @@ describe("ResearchWorkbench", () => {
     // Switching sources while drawing cancels drawing and updates scope readout (omitting Z for 2D source)
     fireEvent.click(within(scopeRegion).getByRole("button", { name: "Region" }));
     expect(within(scopeRegion).getByRole("button", { name: "Cancel drawing" })).toBeInTheDocument();
-    fireEvent.click(document.querySelector<HTMLButtonElement>(`button[data-source-id="${secondSource.id}"]`)!);
-    await waitFor(() =>
-      expect(within(screen.getByRole("region", { name: "Analysis scope" })).getByText("128 × 96 px · 1 plane")).toBeInTheDocument(),
-    );
-    const updatedScope = screen.getByRole("region", { name: "Analysis scope" });
+    fireEvent.click(container.querySelector<HTMLButtonElement>(`button[data-source-id="${secondSource.id}"]`)!);
+    const updatedScope = inspector.getByRole("region", { name: "Analysis scope" });
+    expect(await within(updatedScope).findByText("128 × 96 px · 1 plane")).toBeInTheDocument();
     expect(within(updatedScope).queryByRole("button", { name: "Cancel drawing" })).not.toBeInTheDocument();
     expect(within(updatedScope).queryByText(/^Z \d/)).not.toBeInTheDocument();
 
     // 2. Memory sits after Preview selected crop and starts collapsed
-    const previewBtn = screen.getByRole("button", { name: "Preview selected crop" });
-    const memorySection = screen.getByRole("region", { name: "Recipe resources" });
+    const preprocessing = within(container.querySelector<HTMLElement>(".preprocess-inspector")!);
+    const previewBtn = preprocessing.getByRole("button", { name: "Preview selected crop" });
+    const memorySection = inspector.getByRole("region", { name: "Recipe resources" });
     expect(
       previewBtn.compareDocumentPosition(memorySection) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
@@ -3322,16 +3342,21 @@ describe("ResearchWorkbench", () => {
     expect(memoryDetails.open).toBe(true);
 
     // 3. Reordered pipeline steps with clip_negative on/off across duplicate ops send exact sequence to preview_recipe
-    fireEvent.click(screen.getByRole("button", { name: "Add processing step" }));
-    fireEvent.click(screen.getByRole("button", { name: "Subtract constant" }));
-    fireEvent.change(screen.getByLabelText("Step 1 value"), { target: { value: "5" } });
-    fireEvent.click(screen.getByRole("checkbox", { name: "Clip negative values to zero" }));
-    fireEvent.click(screen.getByRole("button", { name: "Add processing step" }));
-    fireEvent.click(screen.getByRole("button", { name: "Subtract constant" }));
-    fireEvent.change(screen.getByLabelText("Step 2 value"), { target: { value: "12" } });
-    expect(screen.getByText("step 1 intensity")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Move step 2 up" }));
-    expect(screen.getByText("source intensity")).toBeInTheDocument();
+    const pipelineRegion = preprocessing.getByRole("region", { name: "Processing pipeline" });
+    const pipeline = within(pipelineRegion);
+    const addSubtraction = () => {
+      fireEvent.click(pipeline.getByRole("button", { name: "Add processing step" }));
+      const chooser = within(pipelineRegion.querySelector<HTMLElement>(".preprocess-chooser")!);
+      fireEvent.click(chooser.getByRole("button", { name: "Subtract constant" }));
+    };
+    addSubtraction();
+    fireEvent.change(pipeline.getByLabelText("Step 1 value"), { target: { value: "5" } });
+    fireEvent.click(pipeline.getByRole("checkbox", { name: "Clip negative values to zero" }));
+    addSubtraction();
+    fireEvent.change(pipeline.getByLabelText("Step 2 value"), { target: { value: "12" } });
+    expect(pipeline.getByText("step 1 intensity")).toBeInTheDocument();
+    fireEvent.click(pipeline.getByLabelText("Move step 2 up", { selector: "button" }));
+    expect(pipeline.getByText("source intensity")).toBeInTheDocument();
 
     fireEvent.click(previewBtn);
     await waitFor(() =>
@@ -3390,18 +3415,20 @@ describe("ResearchWorkbench", () => {
       return value;
     };
     const dock = () => act(() => lifecycle({ binding, status: "closed", reason: "dock" }));
-    const viewport = screen.getByLabelText(`Image viewer: ${source.name}`);
-    await waitFor(() => expect(viewport).toHaveAttribute("data-prepared", "true"));
+    const stage = within(view.container.querySelector<HTMLElement>("#research-image-stage")!);
+    const inspector = within(view.container.querySelector<HTMLElement>(".research-inspector")!);
+    const viewport = await stage.findByLabelText(`Image viewer: ${source.name}`);
+    await waitFor(() => expect(viewport).toHaveAttribute("data-prepared", "true"), { container: viewport });
     const canvas = within(viewport).getByLabelText("Source image and bound annotations");
-    const button = screen.getByRole("button", { name: "Detach Preprocess" });
+    const button = inspector.getByLabelText("Detach Preprocess", { selector: "button" });
     expect(button).toBeEnabled();
     dropPanelOutside(button.parentElement!);
     expect(native.open).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ kind: "preprocess", sourceId: source.id, sourceSha256: source.sha256 }),
       expect.objectContaining({ kind: "preprocess" }), { atPointer: true, dropPoint: panelDropPoint },
     );
-    expect(screen.getByRole("button", { name: "Focus Preprocess inspector" })).toBeVisible();
-    return { source, otherSource, bridge, native, view, viewport, canvas, send, read, dock,
+    expect(stage.getByLabelText("Focus Preprocess inspector", { selector: "button" })).toBeVisible();
+    return { source, otherSource, bridge, native, view, stage, inspector, viewport, canvas, send, read, dock,
       binding: () => binding, finish: async (image: string) => act(async () => finishPreview({ image })) };
   }
 
@@ -3461,14 +3488,17 @@ describe("ResearchWorkbench", () => {
   });
 
   it("clears displayed crop previews and drops late responses when the recipe or tool changes", async () => {
-    const { viewport, send, read, dock, finish } = await detachedPreprocessWorkbench();
+    const { view, stage, inspector, viewport, send, read, dock, finish } = await detachedPreprocessWorkbench();
+    const header = within(view.container.querySelector<HTMLElement>("main > header")!);
+    const tools = inspector.getByLabelText("Task groups", { selector: "nav" });
+    const image = within(viewport);
     send({ kind: "add", op: "subtract_constant" });
     send({ kind: "add", op: "gaussian" });
     const preview = () => send({ kind: "preview", revision: read().revision });
-    const expectSource = async () => waitFor(() => expect(within(viewport).queryByText(/^Preview ·/)).toBeNull());
+    const expectSource = () => waitFor(() => expect(image.queryByText(/^Preview ·/)).toBeNull(), { container: viewport });
     preview();
     await finish("data:image/png;base64,first");
-    await within(viewport).findByText(/^Preview ·/);
+    await image.findByText(/^Preview ·/);
     send({ kind: "move", id: read().editor.rows[1].id, delta: -1 });
     await expectSource();
 
@@ -3479,7 +3509,7 @@ describe("ResearchWorkbench", () => {
 
     preview();
     await finish("data:image/png;base64,second");
-    await within(viewport).findByText(/^Preview ·/);
+    await image.findByText(/^Preview ·/);
     const sigma = read().editor.rows[0].id;
     send({ kind: "draft", id: sigma, text: "1e-" });
     expect(read().previewDisabled).toBe(true);
@@ -3489,34 +3519,36 @@ describe("ResearchWorkbench", () => {
 
     preview();
     await finish("data:image/png;base64,third");
-    await within(viewport).findByText(/^Preview ·/);
-    fireEvent.click(screen.getByRole("button", { name: "Show source" }));
+    await image.findByText(/^Preview ·/);
+    fireEvent.click(stage.getByLabelText("Show source", { selector: "button" }));
     await expectSource();
     preview();
     await finish("data:image/png;base64,beforeDisplay");
-    await within(viewport).findByText(/^Preview ·/);
-    fireEvent.click(screen.getByRole("button", { name: "Show tools panel" }));
-    await openTool("View", "Display");
+    await image.findByText(/^Preview ·/);
+    fireEvent.click(header.getByLabelText("Show tools panel", { selector: "button" }));
+    chooseTool(tools, "View", "Display");
     await expectSource();
 
     preview();
     await finish("data:image/png;base64,beforeAnnotate");
-    await within(viewport).findByText(/^Preview ·/);
+    await image.findByText(/^Preview ·/);
     preview();
-    await openTool("Annotate", "Annotate");
+    chooseTool(tools, "Annotate", "Annotate");
     await finish("data:image/png;base64,lateTool");
     await expectSource();
-    await openTool("Analyze", "Process");
+    chooseTool(tools, "Analyze", "Process");
     dock();
     await expectSource();
-    expect(screen.getByRole("button", { name: "Preview selected crop" })).toBeEnabled();
+    expect(inspector.getByRole("button", { name: "Preview selected crop" })).toBeEnabled();
     expect(canvasContext.drawImage.mock.calls.flat().some(
       (value) => value?.src?.startsWith?.("data:image/png;base64,late"),
     )).toBe(false);
   });
 
   it("cancels detached region drawing and its held pointer when changing tools or pressing Escape", async () => {
-    const { viewport, canvas, send, read } = await detachedPreprocessWorkbench();
+    const { view, stage, inspector, viewport, canvas, send, read } = await detachedPreprocessWorkbench();
+    const header = within(view.container.querySelector<HTMLElement>("main > header")!);
+    const tools = inspector.getByLabelText("Task groups", { selector: "nav" });
     const scope = read().selection;
     const draw = () => send({ kind: "draw", revision: read().revision });
     const startDrag = () => {
@@ -3534,30 +3566,32 @@ describe("ResearchWorkbench", () => {
     expect(read().drawing).toBe(true);
 
     startDrag();
-    fireEvent.click(screen.getByRole("button", { name: "Show tools panel" }));
-    await openTool("View", "Display");
+    fireEvent.click(header.getByLabelText("Show tools panel", { selector: "button" }));
+    chooseTool(tools, "View", "Display");
     releaseDrag();
     expect(read().drawing).toBe(false);
     expect(read().selection).toEqual(scope);
     expect(screen.queryByText(/Esc to cancel/)).toBeNull();
     expect(within(viewport).getByLabelText("Source image and bound annotations")).toBe(canvas);
 
-    await openTool("Analyze", "Analyze");
-    fireEvent.click(screen.getByRole("button", { name: "Draw region" }));
-    expect(screen.getByRole("button", { name: "Cancel drawing" })).toBeVisible();
+    chooseTool(tools, "Analyze", "Analyze");
+    const scopeControls = within(view.container.querySelector<HTMLElement>(".analysis-scope-control")!);
+    fireEvent.click(scopeControls.getByRole("button", { name: "Draw region" }));
+    expect(scopeControls.getByRole("button", { name: "Cancel drawing" })).toBeVisible();
     fireEvent.keyDown(viewport, { key: "Escape" });
-    expect(screen.getByRole("button", { name: "Draw region" })).toBeVisible();
+    expect(scopeControls.getByRole("button", { name: "Draw region" })).toBeVisible();
 
     draw();
-    await openTool("Annotate", "Annotate");
-    fireEvent.click(screen.getByRole("button", { name: "Rectangle" }));
-    const annotationViewport = screen.getByLabelText(`Image viewer: ${read().source.name}`);
-    await waitFor(() => expect(annotationViewport).toHaveAttribute("data-prepared", "true"));
+    chooseTool(tools, "Annotate", "Annotate");
+    const annotations = within(view.container.querySelector<HTMLElement>(".source-annotations")!);
+    fireEvent.click(annotations.getByLabelText("Rectangle", { selector: "button" }));
+    const annotationViewport = stage.getByLabelText(`Image viewer: ${read().source.name}`);
+    await waitFor(() => expect(annotationViewport).toHaveAttribute("data-prepared", "true"), { container: annotationViewport });
     const annotationCanvas = within(annotationViewport).getByLabelText("Source image and bound annotations");
     fireEvent.pointerDown(annotationCanvas, { button: 0, clientX: 130, clientY: 140 });
     fireEvent.pointerMove(annotationCanvas, { button: 0, clientX: 310, clientY: 290 });
     fireEvent.pointerUp(annotationCanvas, { button: 0, clientX: 310, clientY: 290 });
-    expect(screen.getByRole("button", { name: "Save annotation" })).toBeEnabled();
+    expect(annotations.getByRole("button", { name: "Save annotation" })).toBeEnabled();
     expect(read().selection).toEqual(scope);
   });
 
@@ -3661,9 +3695,10 @@ describe("ResearchWorkbench", () => {
           selection: { level: 0, t: 0, c: 0, z: 0, x: 0, y: 0, width: 256, height: 256 }, camera: null, rgb_mapping: null } : null };
       return original(operation, request, options);
     });
-    render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />);
-    await waitFor(() => expect(screen.getByLabelText("Channel 1 high")).toHaveValue(saved ? "125" : "200"));
-    expect(screen.getByLabelText("Channel 1 low")).toHaveValue(saved ? "7" : "0");
+    const { container } = await act(async () => render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />));
+    const display = within(container.querySelector<HTMLElement>(".source-display-local")!);
+    expect(display.getByLabelText("Channel 1 high")).toHaveValue(saved ? "125" : "200");
+    expect(display.getByLabelText("Channel 1 low")).toHaveValue(saved ? "7" : "0");
     await waitFor(() => expect(bridge.execute).toHaveBeenCalledWith("save_source_view", expect.objectContaining({
       source_id: source.id, source_sha256: source.sha256, state: expect.objectContaining({
         channels: [{ ...initial, low: saved ? 7 : 0, high: saved ? 125 : 200 }],
@@ -3872,28 +3907,37 @@ describe("ResearchWorkbench", () => {
       const original = bridge.execute;
       bridge.execute = vi.fn(async (operation, request, options) => operation === "classical_run"
         ? { result: { ...active.results[0], kind: "adaptive-segmentation" } } : original(operation, request, options));
-      render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />);
+      const { container } = await act(async () => render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />));
       await openTool("Analyze", "Analyze");
-      fireEvent.change(screen.getByRole("combobox", { name: "Segmentation model" }), { target: { value: "adaptive" } });
-      const input = await screen.findByRole("combobox", { name: "Segmentation input" });
-      await waitFor(() => expect(input).toBeEnabled());
+      const inspector = within(container.querySelector<HTMLElement>(".research-inspector")!);
+      const selectModel = inspector.getByLabelText("Segmentation model", { selector: "select" });
+      await act(async () => { fireEvent.change(selectModel, { target: { value: "adaptive" } }); });
+      const panel = container.querySelector<HTMLElement>(".adaptive-panel")!;
+      const adaptive = within(panel);
+      const input = adaptive.getByRole("combobox", { name: "Segmentation input" });
+      expect(input).toBeEnabled();
       expect(within(input).getAllByRole("option").map((option) => option.textContent?.trim())).toEqual(
         matchingDeclaration ? ["1: Declared GFP", "2: Declared DNA"] : ["1: Stored GFP", "2: Stored DNA"]);
-      fireEvent.click(screen.getByRole("button", { name: "Adjust Stored DNA display" }));
-      fireEvent.click(within(screen.getByRole("group", { name: "Stored DNA display settings" })).getByRole("button", { name: "Solo" }));
+      const display = within(container.querySelector<HTMLElement>(".compact-channel-controls")!);
+      const solo = (name: string) => {
+        fireEvent.click(display.getByLabelText(`Adjust ${name} display`, { selector: "button" }));
+        const settings = within(display.getByRole("group", { name: `${name} display settings` }));
+        fireEvent.click(settings.getByRole("button", { name: "Solo" }));
+      };
+      solo("Stored DNA");
       expect(input).toHaveValue("0");
       input.focus(); expect(input).toHaveFocus();
       fireEvent.change(input, { target: { value: "1" } });
       expect(input).toHaveValue("1");
-      fireEvent.click(screen.getByRole("button", { name: "Adjust Stored GFP display" }));
-      fireEvent.click(within(screen.getByRole("group", { name: "Stored GFP display settings" })).getByRole("button", { name: "Solo" }));
+      solo("Stored GFP");
       expect(input).toHaveValue("1");
-      await waitFor(() => expect(screen.getByRole("button", { name: "Segment image" })).toBeEnabled());
-      fireEvent.click(screen.getByRole("button", { name: "Segment image" }));
-      await waitFor(() => expect(bridge.execute).toHaveBeenCalledWith("classical_run", expect.objectContaining({
+      const segment = adaptive.getByRole("button", { name: "Segment image" });
+      await waitFor(() => expect(segment).toBeEnabled(), { container: panel });
+      await act(async () => { fireEvent.click(segment); });
+      expect(bridge.execute).toHaveBeenCalledWith("classical_run", expect.objectContaining({
         source_id: active.sources[0].id, selection: expect.objectContaining({ c: 1, z: 0, t: 0 }),
         settings, measurement_channels: [1], profile_id: "loci-classical",
-      })));
+      }));
     } finally {
       if (previous) Object.defineProperty(window, "loci", previous);
       else Reflect.deleteProperty(window, "loci");
