@@ -114,7 +114,9 @@ describe("bundled user manual", () => {
     const search = screen.getByRole("searchbox", { name: "Search user manual" });
     fireEvent.change(search, { target: { value: "Agent assessment" } });
     const article = screen.getByRole("article", { name: "Loci user manual" });
-    expect(within(article).getByRole("status")).toHaveTextContent("2 matching topics");
+    expect(within(article).getByRole("status")).toHaveTextContent("3 matching topics");
+    expect(within(article).getByRole("button", { name: /Run practical analysis workflows/ })).toBeVisible();
+    expect(within(article).getByRole("button", { name: /Review, batch, and export results/ })).toBeVisible();
     const match = within(article).getByRole("button", { name: /Work with external agents/ });
     expect(match).toHaveTextContent(/stated limitations/i);
     expect(match.querySelector("mark")).not.toBeNull();

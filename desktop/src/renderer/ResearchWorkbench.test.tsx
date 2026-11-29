@@ -3205,24 +3205,26 @@ describe("ResearchWorkbench", () => {
   it("discards only the uncommitted marker threshold on A→B→A source switches", async () => {
     const { bridge, study, second } = markerGateBridge(true);
     render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />);
-    await openTool("Analyze", "Quantify");
-    await screen.findByText(/original: DAPI/);
-    fireEvent.click(screen.getByRole("button", { name: "Recipe" }));
-    fireEvent.click(screen.getByRole("button", { name: "Add explicit gate" }));
-    fireEvent.change(screen.getByLabelText("Gate 1 threshold"), { target: { value: "-8.125" } });
-    fireEvent.change(screen.getByLabelText("Gate 1 threshold"), { target: { value: "" } });
-    expect(screen.getByLabelText("Gate 1 threshold")).toHaveValue("");
+    const navigation = await screen.findByRole("navigation", { name: "Task groups" });
+    chooseTool(navigation, "Analyze", "Quantify");
+    const quantify = () => within(document.querySelector<HTMLElement>(".research-quantification")!);
+    await quantify().findByText(/original: DAPI/);
+    fireEvent.click(quantify().getByText("Recipe", { selector: "button" }));
+    fireEvent.click(quantify().getByText("Add explicit gate", { selector: "button" }));
+    fireEvent.change(quantify().getByLabelText("Gate 1 threshold"), { target: { value: "-8.125" } });
+    fireEvent.change(quantify().getByLabelText("Gate 1 threshold"), { target: { value: "" } });
+    expect(quantify().getByLabelText("Gate 1 threshold")).toHaveValue("");
     expect(screen.getByText("Restore applied numbers")).toBeVisible();
     for (const id of [second.id, study.sources[0].id]) {
       fireEvent.click(document.querySelector<HTMLButtonElement>(`button[data-source-id="${id}"]`)!);
-      await screen.findByText(/original: DAPI/);
-      fireEvent.click(screen.getByRole("button", { name: "Recipe" }));
-      expect(screen.getByLabelText("Gate 1 threshold")).toHaveValue("-8.125");
+      await quantify().findByText(/original: DAPI/);
+      fireEvent.click(quantify().getByText("Recipe", { selector: "button" }));
+      expect(quantify().getByLabelText("Gate 1 threshold")).toHaveValue("-8.125");
       expect(screen.queryByText("Restore applied numbers")).not.toBeInTheDocument();
     }
-    await openTool("Analyze", "Analyze");
-    await waitFor(() => expect(screen.getByRole("button", { name: "Run recipe" })).toBeEnabled());
-    fireEvent.click(screen.getByRole("button", { name: "Run recipe" }));
+    chooseTool(navigation, "Analyze", "Analyze");
+    await waitFor(() => expect(screen.getByText("Run recipe", { selector: "button" })).toBeEnabled());
+    fireEvent.click(screen.getByText("Run recipe", { selector: "button" }));
     await waitFor(() => expect(bridge.execute).toHaveBeenCalledWith("run_recipe", expect.objectContaining({
       source_id: study.sources[0].id, recipe: expect.objectContaining({ gates: [expect.objectContaining({ threshold: -8.125 })] }),
     })));
