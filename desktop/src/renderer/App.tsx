@@ -1752,12 +1752,16 @@ export default function App(): React.JSX.Element {
     }
     setError(null);
     setNotice(null);
+    // Claim the workspace in the click handler, before the checkpoint yields.
+    setIsRunning(true);
+    cancelRequested.current = false;
     try {
       // Folder imports can make an existing project dirty just before its
       // autosave timer fires. Explicitly checkpoint the exact current source
       // set here; main-process project/source ordering safely queues this
       // behind an autosave that has already begun.
-      const checkpointed = await flushDirtyProject();
+      const checkpointed = await flushDirtyProject(true);
+      if (cancelRequested.current) return;
       if (!checkpointed) {
         setError((current) => current ??
           "Loci could not checkpoint this complete source set. No batch was started.");
@@ -1777,8 +1781,6 @@ export default function App(): React.JSX.Element {
       batchSourceStates.current.clear();
       setBatchStateVersion((current) => current + 1);
       setResults({});
-      setIsRunning(true);
-      cancelRequested.current = false;
       const sourceSnapshot = await inspectBatchSources([...sources]);
       // Inspection verifies fingerprints in main-process source grants. Force
       // a second project checkpoint so the durable project owns those exact
@@ -1788,6 +1790,7 @@ export default function App(): React.JSX.Element {
           "Loci could not checkpoint the verified source fingerprints. No batch was started.",
         );
       }
+      if (cancelRequested.current) return;
       const durableSession = await api.createBatchRun({
         sourceIds: sourceSnapshot.map((source) => source.sourceId),
         settings,
@@ -1797,6 +1800,7 @@ export default function App(): React.JSX.Element {
     } catch (caught) {
       const message = errorMessage(caught, "Loci could not complete the batch.");
       if (!/cancel/i.test(message)) setError(message);
+    } finally {
       setIsRunning(false);
       setIsCancelling(false);
       setRunProgress(null);
