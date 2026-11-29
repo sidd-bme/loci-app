@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { fileMenuAction, selectWorkbenchTool } from "../../desktop/tests/workbench-qa-helpers.mjs";
+import { selectWorkbenchTool } from "../../desktop/tests/workbench-qa-helpers.mjs";
 
 const repo = path.resolve(import.meta.dirname, "../..");
 const require = createRequire(path.join(repo, "desktop/package.json"));
@@ -106,9 +106,11 @@ try {
         }, fixture.study);
       }
       const started = performance.now();
-      await fileMenuAction(page, entry);
-      if (entry === "Recent work") {
-        await page.locator(".recent-sessions").getByRole("button", { name: "History", exact: true }).click();
+      if (entry === "Open study") {
+        await page.getByRole("button", { name: "Open study", exact: true }).click();
+      } else {
+        await page.getByRole("region", { name: "Recent work", exact: true })
+          .getByRole("button", { name: "History", exact: true }).click();
       }
       await page.locator("#research-layer-stack").getByText(initialRange, { exact: true }).waitFor();
       const entryMs = performance.now() - started;
