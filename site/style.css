@@ -655,3 +655,28 @@ html:has(dialog[open]) { overflow: hidden; }
   *,*::before,*::after { scroll-behavior: auto !important; }
   .btn-primary,.channel-name { transition: none; }
 }
+
+.study-story { border-top: 1px solid var(--line); }
+.field-example, .section-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(1rem, 4vw, 4rem); }
+.field-example h3, .section-pair strong { font-size: 1.2rem; font-weight: 600; }
+.field-example p, .study-method p { color: var(--ink-secondary); max-width: 68ch; margin: .65rem 0; }
+.field-example table { width: 100%; font-variant-numeric: tabular-nums; border-collapse: collapse; align-self: start; }
+.field-example :is(td, th) { padding: .6rem .2rem; border-bottom: 1px solid var(--line); text-align: right; }
+.field-example th:first-child { text-align: left; }
+.field-example thead th { font-size: .875rem; font-weight: 500; color: var(--ink-secondary); }
+.study-method { border-top: 1px solid var(--line); margin-top: 1.5rem; padding-top: 1rem; }
+.study-method summary { cursor: pointer; font-weight: 550; }
+.section-pair { gap: clamp(1rem, 2.5vw, 2rem); }
+.section-pair a { display: grid; place-items: center; background: var(--surface); }
+.section-pair img { display: block; width: 100%; height: clamp(20rem, 35vw, 32rem); object-fit: contain; }
+.section-pair figcaption { display: grid; gap: .2rem; padding: .8rem 0; }
+.section-pair figcaption span, .map-note { font-size: .93rem; color: var(--ink-secondary); }
+.spot-key { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem 1.2rem; margin: .9rem 0 .5rem; font-size: .95rem; }
+.spot-key span { display: inline-flex; align-items: center; gap: .35rem; }
+.spot-key b { width: .8rem; height: .8rem; border-radius: 50%; border: 1px solid var(--ink-muted); }
+.spot-zero { background: #fff; } .spot-low { background: #b9dfd5; } .spot-mid { background: #478d83; } .spot-high { background: #123b3c; }
+.map-note { max-width: 85ch; }
+@media (max-width: 700px) {
+  .field-example, .section-pair { grid-template-columns: 1fr; }
+  .section-pair img { height: auto; }
+}
