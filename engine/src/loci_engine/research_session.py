@@ -29,6 +29,8 @@ def _cleanup_missing_entry(function, path, error_info) -> None:
 
 
 def _plain_entry_identity(value: os.stat_result) -> tuple[int, int, int]:
+    if getattr(value, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        raise ValueError("Study data contains a linked or non-plain entry")
     return value.st_dev, value.st_ino, value.st_mode
 
 
@@ -58,7 +60,10 @@ def _plain_directory_snapshot(
         for entry in directory:
             if len(entries) >= MAX_FILES:
                 raise ValueError("Study entry count exceeds the bounded Save as budget")
-            entries.append((Path(entry.path), entry.stat(follow_symlinks=False)))
+            # Windows directory enumeration omits file and volume IDs. Compare
+            # a fresh, non-following path stat with the opened file handle.
+            item = Path(entry.path)
+            entries.append((item, item.lstat()))
     identities = {item.name: _plain_entry_identity(value) for item, value in entries}
     return _plain_entry_identity(status), entries, identities
 

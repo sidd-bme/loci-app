@@ -71,6 +71,27 @@ def test_save_as_excludes_disposable_cache_and_ownership_marker(tmp_path):
     assert sorted(item.name for item in saved.root.iterdir()) == ["artifacts", "study.sqlite3"]
 
 
+@pytest.mark.skipif(os.name != "nt", reason="NTFS directory junction")
+def test_save_as_rejects_windows_directory_junction(tmp_path):
+    import subprocess
+
+    _, project, _ = populated(tmp_path)
+    outside = tmp_path / "separate-directory"
+    outside.mkdir()
+    marker = outside / "original.txt"
+    marker.write_bytes(b"preserve original")
+    subprocess.run(
+        ["cmd.exe", "/d", "/c", "mklink", "/j", str(project.arrays / "junction"), str(outside)],
+        check=True,
+        capture_output=True,
+    )
+    dest = tmp_path / "junction-copy.loci-study"
+    with pytest.raises(ValueError, match="linked or non-plain"):
+        clone_study(project, dest)
+    assert not dest.exists()
+    assert marker.read_bytes() == b"preserve original"
+
+
 def test_save_as_allows_directory_timestamp_churn(tmp_path, monkeypatch):
     _, project, result = populated(tmp_path)
     real_fsync_directory = research_session._fsync_directory
