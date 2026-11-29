@@ -42,6 +42,10 @@ describe("image-first welcome", () => {
     expect(onOpen).toHaveBeenLastCalledWith("folder");
     fireEvent.click(screen.getByRole("button", { name: "Open study" }));
     expect(onStudy).toHaveBeenCalledOnce();
+    const create = screen.getByRole("button", { name: "New empty study" });
+    expect(region).not.toContainElement(create);
+    fireEvent.click(create);
+    expect(onEmptyStudy).toHaveBeenCalledOnce();
     fireEvent.click(options);
     expect(options).toHaveAttribute("aria-expanded", "true");
     expect(region).not.toHaveAttribute("inert");
@@ -54,11 +58,10 @@ describe("image-first welcome", () => {
     expect(onConvert).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByRole("button", { name: "Open .loci-project" }));
     expect(onLegacy).toHaveBeenCalledOnce();
-    fireEvent.click(screen.getByRole("button", { name: "New empty study" }));
-    expect(onEmptyStudy).toHaveBeenCalledOnce();
     fireEvent.click(options);
     expect(region).toHaveAttribute("inert");
     expect(options).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("button", { name: "New empty study" })).toBe(create);
   });
 
   it("keeps the optical pulse keyboard accessible, independent, and bounded", async () => {

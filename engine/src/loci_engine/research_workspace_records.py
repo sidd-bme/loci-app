@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from .quantitative import exact_keys, integer
@@ -52,7 +53,7 @@ def ordered_sources(data: dict[str, Any], sources: list[dict[str, Any]]) -> list
 def validate_visibility(
     data: Any,
     sources: dict[str, dict[str, Any]],
-    results: dict[str, dict[str, Any]],
+    results: dict[str, dict[str, Any]] | Callable[[str], dict[str, Any]],
 ) -> dict[str, Any]:
     if not isinstance(data, dict) or set(data) not in (
         {"schema", "sources", "results"},
@@ -69,7 +70,8 @@ def validate_visibility(
         if not isinstance(entries, dict) or len(entries) > MAX_BINDINGS:
             raise ValueError("Workspace visibility exceeds its bounded record limit")
         for record_id, digest in entries.items():
-            record = records.get(checked_id(record_id))
+            identity = checked_id(record_id)
+            record = records(identity) if callable(records) else records.get(identity)
             if record is None or record[fingerprint] != digest:
                 raise ValueError("Workspace visibility has a stale scientific identity")
     _ordered_source_bindings(data, sources)
@@ -89,7 +91,7 @@ def read_visibility(project: ResearchProject) -> dict[str, Any]:
     validate_visibility(
         document["data"],
         {item["id"]: item for item in project.list_sources()},
-        {item["id"]: item for item in project.list_results()},
+        project.result_binding,
     )
     return document
 
@@ -126,7 +128,11 @@ def update_visibility(project: ResearchProject, request: Any) -> dict[str, Any]:
             if record_id in seen or type(entry["visible"]) is not bool:
                 raise ValueError("Workspace changes must be unique with explicit visibility")
             seen.add(record_id)
-            record = project.source(record_id) if kind == "sources" else project.result(record_id)
+            record = (
+                project.source(record_id)
+                if kind == "sources"
+                else project.result_binding(record_id)
+            )
             if record[fingerprint] != entry[fingerprint]:
                 raise ValueError("Workspace change uses a stale scientific identity")
             if entry["visible"]:
@@ -139,7 +145,7 @@ def update_visibility(project: ResearchProject, request: Any) -> dict[str, Any]:
     validate_visibility(
         data,
         {item["id"]: item for item in project.list_sources()},
-        {item["id"]: item for item in project.list_results()},
+        project.result_binding,
     )
     return project.put_document(
         "workspace", project.meta["project_id"], data, expected_revision=revision
@@ -196,7 +202,7 @@ def reorder_sources(project: ResearchProject, request: Any) -> dict[str, Any]:
             {"id": source_id, "sha256": all_by_id[source_id]["sha256"]} for source_id in merged_ids
         ],
     }
-    validate_visibility(data, all_by_id, {item["id"]: item for item in project.list_results()})
+    validate_visibility(data, all_by_id, project.result_binding)
     return project.put_document(
         "workspace", project.meta["project_id"], data, expected_revision=revision
     )

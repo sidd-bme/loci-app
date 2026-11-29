@@ -62,6 +62,7 @@ vi.mock("./agent-host-handoff", () => ({
 
 import type { StatisticsFigureExportRequest } from "../shared/statistics-figure-contracts";
 import { ResearchBridge } from "./research-bridge";
+import { ManagedResearchSessionStore } from "./managed-research-session";
 import { NUCLEI_MODEL_INSTALL } from "../shared/nuclei-model-install";
 import { DYNACELL_NUCLEUS } from "../shared/dynacell";
 import type {
@@ -368,6 +369,37 @@ describe("native research bridge", () => {
   afterEach(async () => {
     delete process.env.LOCI_RESEARCH_BRIDGE_TEST_ROOT;
     await fs.rm(root, { recursive: true, force: true });
+  });
+
+  it("opens the exact worker creation receipt once the new study has been remembered", async () => {
+    const project = path.join(root, "First.loci-study");
+    const created = { project: { schema: "loci.study/v2", title: "First" }, sources: [], results: [] };
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+    mocks.request.mockImplementationOnce(async (method, params) => {
+      expect(method).toBe("research_create");
+      await createEngineStudy(params.path as string);
+      return created;
+    });
+    await expect(call("create")).resolves.toEqual(created);
+    expect(mocks.request).toHaveBeenCalledTimes(1);
+    expect(bridge.getViewDocumentIdentity()).toBe(project);
+  });
+
+  it("keeps the committed study recoverable when recording Recent work fails", async () => {
+    const project = path.join(root, "Recoverable.loci-study");
+    const remember = vi.spyOn(ManagedResearchSessionStore.prototype, "rememberOpened")
+      .mockRejectedValueOnce(new Error("Test storage failure"));
+    try {
+      mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+      await expect(call("create")).rejects.toThrow("Choose Open study");
+      expect(bridge.getViewDocumentIdentity()).toBeNull();
+      expect(await fs.readFile(path.join(project, "study.sqlite3"), "utf8")).toBe("engine-study");
+      mocks.open.mockResolvedValueOnce({ canceled: false, filePaths: [project] });
+      await call("open");
+      expect(bridge.getViewDocumentIdentity()).toBe(project);
+    } finally {
+      remember.mockRestore();
+    }
   });
 
   it("imports OrganoidTracker data only through the native picker for the selected study", async () => {
@@ -2602,6 +2634,20 @@ describe("native research bridge", () => {
     expect(mocks.request).toHaveBeenLastCalledWith("research_snapshot", { project });
   });
 
+  it("uses the active study and native destination for an upgrade without switching", async () => {
+    const project = path.join(root, "Original.loci-study");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+    await call("create");
+    const candidate = path.join(root, "Upgraded");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: candidate });
+    await expect(call("upgrade-study-copy")).resolves.toBe(true);
+    expect(mocks.request).toHaveBeenLastCalledWith("research_project_upgrade_copy", {
+      project, destination: candidate + ".loci-study",
+    }, 0);
+    await call("snapshot");
+    expect(mocks.request).toHaveBeenLastCalledWith("research_snapshot", { project });
+  });
+
   it("does not switch the active study when Save As collides", async () => {
     const project = path.join(root, "Prior.loci-study");
     mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
@@ -3451,19 +3497,23 @@ describe("native research bridge", () => {
     fail(new Error("Density export cancelled before publication")); await rejected;
   });
 
-  it("validates and minimizes an intensity export plan at the native boundary", async () => {
+  it.each(["intensity", "cell-table"])("validates and minimizes a %s export plan at the native boundary", async (kind) => {
     mocks.save.mockResolvedValueOnce({ canceled: false, filePath: path.join(root, "Intensity.loci-study") });
     await call("create"); mocks.request.mockClear();
     const reportHash = "a".repeat(64), key = "scientific-export:11111111-1111-4111-8111-111111111111";
     const plan = { schema: "loci.intensity-export-plan/v1", report_id: reportHash.slice(0, 32), report_hash: reportHash,
-      plan_hash: sha, status: { current: true, changes: [] } };
+      ...(kind === "cell-table" && { input_kind: "observation_table" }), plan_hash: sha, status: { current: true, changes: [] } };
     mocks.request.mockResolvedValueOnce({ ...plan, private_path: "/private/secret" });
-    expect(await call("intensity-export-plan", plan.report_id, key)).toEqual(plan);
+    expect(await call(`${kind}-export-plan`, plan.report_id, key)).toEqual(plan);
+    if (kind === "cell-table") {
+      mocks.request.mockResolvedValueOnce({ ...plan, input_kind: undefined });
+      await expect(call("cell-table-export-plan", plan.report_id, key)).rejects.toThrow(/invalid intensity export preview/);
+    }
     mocks.request.mockResolvedValueOnce({ ...plan, report_hash: "b".repeat(64) });
-    await expect(call("intensity-export-plan", plan.report_id, key)).rejects.toThrow(/invalid intensity export preview/);
+    await expect(call(`${kind}-export-plan`, plan.report_id, key)).rejects.toThrow(/invalid intensity export preview/);
   });
 
-  it("publishes an exact saved intensity report with a native destination and strips private receipt fields", async () => {
+  it.each(["intensity", "cell-table"])("publishes an exact %s package with a native destination and strips private receipt fields", async (kind) => {
     const project = path.join(root, "Intensity.loci-study"), destination = path.join(root, "Intensity report");
     mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
     await call("create"); mocks.request.mockClear();
@@ -3474,10 +3524,10 @@ describe("native research bridge", () => {
     mocks.request.mockResolvedValueOnce(grant).mockResolvedValueOnce({ id: "d".repeat(32) })
       .mockResolvedValueOnce({ ...receipt, destination, private_path: "/private/secret", grant_id: grant.grant_id });
     const key = "scientific-export:11111111-1111-4111-8111-111111111111";
-    expect(await call("intensity-export-package", reportId, sha, key)).toEqual(receipt);
-    expect(mocks.request).toHaveBeenCalledWith("research_intensity_export_grant", { project, report_id: reportId, plan_hash: sha, destination }, 0);
+    expect(await call(`${kind}-export-package`, reportId, sha, key)).toEqual(receipt);
+    expect(mocks.request).toHaveBeenCalledWith("research_intensity_export_grant", { project, report_id: reportId, plan_hash: sha, destination, ...(kind === "cell-table" && { input_kind: "observation_table" }) }, 0);
     expect(mocks.request).toHaveBeenCalledWith("research_submit", { project, operation: "intensity_export", request: { grant_id: grant.grant_id, plan_hash: sha }, request_key: key });
-    await expect(call("intensity-export-package", "bad", sha, key)).rejects.toThrow(/exact saved/);
+    await expect(call(`${kind}-export-package`, "bad", sha, key)).rejects.toThrow(/exact saved/);
   });
 
   it.each(["panel", "jobs", "shutdown"])("drains cooperative intensity export cancellation from %s", async (route) => {
@@ -3717,6 +3767,62 @@ describe("native research bridge", () => {
       call("model-library-link", "cellpose-sam-v2-checkpoint", "extra"),
     ).rejects.toThrow("Choose a registered official model-library source.");
     expect(mocks.openExternal).not.toHaveBeenCalled();
+  });
+
+  it("validates experiment observation requests and rejects stale cross-study completions", async () => {
+    const studyA = path.join(root, "CellsA.loci-study");
+    const studyB = path.join(root, "CellsB.loci-study");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: studyA });
+    await call("create");
+    mocks.request.mockClear();
+
+    await expect(
+      call("execute", "experiment_observations_get", {
+        table_id: "t".repeat(32),
+        offset: 0,
+        find: { source_id: "a".repeat(32), result_id: "b".repeat(32), revision_hash: "c".repeat(64), label: 1 },
+      }),
+    ).rejects.toThrow(/cannot be combined/);
+    await expect(
+      call("execute", "experiment_observations_list", { limit: 201 }),
+    ).rejects.toThrow(/200/);
+    await expect(
+      call("execute", "experiment_observations_plot", { table_id: "t".repeat(32), max_points: 501 }),
+    ).rejects.toThrow(/500/);
+    expect(mocks.request).not.toHaveBeenCalled();
+
+    let finishGet!: (value: unknown) => void;
+    let finishPlot!: (value: unknown) => void;
+    mocks.request.mockImplementation(async (method: string, params: Record<string, unknown>) => {
+      if (method === "research_execute" && params.operation === "experiment_observations_get") {
+        return new Promise((resolve) => { finishGet = resolve; });
+      }
+      if (method === "research_execute" && params.operation === "experiment_observations_plot") {
+        return new Promise((resolve) => { finishPlot = resolve; });
+      }
+      if (method === "research_create") {
+        await fs.mkdir(params.path as string, { recursive: true });
+        return { project: { title: "CellsB" } };
+      }
+      return {};
+    });
+
+    const inFlight = call("execute", "experiment_observations_get", {
+      table_id: "t".repeat(32),
+      offset: 0,
+      limit: 50,
+    });
+    const inFlightPlot = call("execute", "experiment_observations_plot", {
+      table_id: "t".repeat(32),
+    });
+    await vi.waitFor(() => expect(finishGet).toBeDefined());
+    await vi.waitFor(() => expect(finishPlot).toBeDefined());
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: studyB });
+    await call("create");
+    finishGet({ table_id: "t".repeat(32) });
+    finishPlot({ table_id: "t".repeat(32) });
+    await expect(inFlight).rejects.toThrow(/study changed/);
+    await expect(inFlightPlot).rejects.toThrow(/study changed/);
   });
 
 });

@@ -106,9 +106,7 @@ def create_example_study(destination: str | Path) -> ResearchProject:
         published_source_identity = ResearchProject._directory_identity(source_staging)
         _rename_noreplace(source_staging, source_target)
         _fsync_directory(parent)
-        project = ResearchProject.create(
-            staging / "practice.loci-study", EXAMPLE_TITLE, schema_version=2
-        )
+        project = ResearchProject.create(staging / "practice.loci-study", EXAMPLE_TITLE)
         workbench = Workbench(project)
         source = workbench.import_native(str(source_target / SOURCE_NAME))
         project.meta["first_study"] = {

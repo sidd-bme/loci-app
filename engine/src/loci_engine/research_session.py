@@ -13,7 +13,8 @@ from contextlib import closing
 from pathlib import Path
 
 from .export import _fsync_directory, _rename_noreplace
-from .research_project import ResearchProject, canonical_json, parse_json
+from .file_fingerprint import _sha256_file_stable
+from .research_project import MAX_JSON_BYTES, ResearchProject, canonical_json, parse_json
 
 CHUNK_BYTES = 1024 * 1024
 MAX_FILES = 100_000
@@ -52,25 +53,82 @@ def _plain_directory_snapshot(
     status = source.lstat()
     if not stat.S_ISDIR(status.st_mode):
         raise ValueError("Study data directories must be plain and unlinked")
-    entries = [(item, item.lstat()) for item in sorted(source.iterdir())]
+    entries = []
+    with os.scandir(source) as directory:
+        for entry in directory:
+            if len(entries) >= MAX_FILES:
+                raise ValueError("Study entry count exceeds the bounded Save as budget")
+            entries.append((Path(entry.path), entry.stat(follow_symlinks=False)))
     identities = {item.name: _plain_entry_identity(value) for item, value in entries}
     return _plain_entry_identity(status), entries, identities
 
 
-def clone_study(project: ResearchProject, destination: str | Path) -> ResearchProject:
+def _upgrade_database(writer: sqlite3.Connection, project_id: str) -> None:
+    """Update only the staged backup, inside the caller's write transaction."""
+    writer.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, MAX_JSON_BYTES + 4096)
+    if writer.execute("PRAGMA integrity_check(1)").fetchone() != ("ok",):
+        raise ValueError("Study database failed SQLite integrity verification")
+    if writer.execute(
+        "SELECT 1 FROM sqlite_schema WHERE type IN ('trigger','view') LIMIT 1"
+    ).fetchone():
+        raise ValueError("Unexpected database schema objects in legacy study")
+    if writer.execute(
+        "SELECT 1 FROM results WHERE json_extract(record,'$.schema') "
+        "IS NOT 'loci.research-result/v1' LIMIT 1"
+    ).fetchone():
+        raise ValueError("Unexpected result schema in legacy study")
+    for kind, identity, revision, raw in writer.execute(
+        "SELECT kind,id,revision,record FROM documents"
+    ):
+        document = parse_json(raw)
+        if (document.get("kind"), document.get("id"), document.get("revision")) != (
+            kind,
+            identity,
+            revision,
+        ):
+            raise ValueError("Legacy document revision or identity is inconsistent")
+    meta = parse_json(
+        writer.execute("SELECT value FROM metadata WHERE key='project'").fetchone()[0]
+    )
+    if (
+        writer.execute("PRAGMA user_version").fetchone() != (1,)
+        or meta.get("schema") != "loci.study/v1"
+        or meta.get("project_id") != project_id
+    ):
+        raise ValueError("Legacy study identity changed before upgrade")
+    meta["schema"] = "loci.study/v2"
+    writer.execute("UPDATE metadata SET value=? WHERE key='project'", (canonical_json(meta),))
+    writer.execute("PRAGMA user_version=2")
+
+
+def clone_study(
+    project: ResearchProject, destination: str | Path, *, upgrade_v1: bool = False
+) -> ResearchProject:
     requested = Path(destination).expanduser()
     if not requested.is_absolute() or not requested.name.lower().endswith(".loci-study"):
         raise ValueError("Choose an absolute .loci-study destination")
     parent = requested.parent.resolve(strict=True)
+    if upgrade_v1:
+        if project.schema_version != 1:
+            raise ValueError("Upgrade requires a schema 1 study")
+        if parent != requested.parent or any(
+            p.name.lower().endswith((".loci-study", ".zarr")) for p in (parent, *parent.parents)
+        ):
+            raise ValueError("Choose a plain destination folder outside study and image stores")
     target = parent / requested.name
     if target.exists() or target.is_symlink() or target.is_relative_to(project.root):
         raise ValueError("Choose an absent destination outside the current study")
     project._check_layout()
-    budget = int(project.meta["disk_budget_bytes"])
+    budget = project.meta["disk_budget_bytes"]
+    if upgrade_v1:
+        from .research_interchange import MAX_ARCHIVE_BYTES
+
+        if type(budget) is not int or not 0 < budget <= MAX_ARCHIVE_BYTES:
+            raise ValueError("Invalid legacy study copy budget")
     files = 0
     copied = 0
-    staging = Path(tempfile.mkdtemp(prefix=".loci-save-", dir=parent))
-    staging_identity = ResearchProject._directory_identity(staging)
+    staging = None
+    staging_identity = None
     model_packages: list[tuple[Path, dict]] = []
 
     def copy_tree(source: Path, output: Path) -> None:
@@ -113,6 +171,11 @@ def clone_study(project: ResearchProject, destination: str | Path) -> ResearchPr
                 item.lstat()
             ) != _plain_file_identity(status):
                 raise ValueError("Study data changed during Save as")
+            if upgrade_v1 and _sha256_file_stable(output / item.name, reject_symlink=True) != (
+                digest.hexdigest(),
+                status.st_size,
+            ):
+                raise ValueError("Staged file differs from the original")
             if item.parent == project.arrays and digest.hexdigest() != item.stem:
                 raise ValueError("Study artifact failed its content identity")
         _fsync_directory(output)
@@ -125,19 +188,42 @@ def clone_study(project: ResearchProject, destination: str | Path) -> ResearchPr
         # separate read connection; it snapshots a database with no active writer.
         with project.connection() as guard:
             guard.execute("BEGIN IMMEDIATE")
-            jobs = [parse_json(row[0]) for row in guard.execute("SELECT record FROM jobs")]
+            if upgrade_v1:
+                guard.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, MAX_JSON_BYTES + 4096)
+                database_identity = _plain_entry_identity(project.database.lstat())
+                for source_id, record in guard.execute("SELECT id, record FROM sources"):
+                    source = parse_json(record)
+                    if source.get("id") != source_id:
+                        raise ValueError("Legacy source identity is inconsistent")
+                    medical = source.get("private_medical_selection")
+                    zarr = source.get("private_zarr_selection", {}).get("path")
+                    for location in (medical, zarr):
+                        if isinstance(location, str) and parent.is_relative_to(Path(location)):
+                            raise ValueError("Choose a destination outside registered image stores")
+            jobs = (parse_json(row[0]) for row in guard.execute("SELECT record FROM jobs"))
             if any(job.get("state") in {"queued", "running", "cancelling"} for job in jobs):
                 raise ValueError("Wait for or cancel active jobs before Save as")
+            staging = Path(tempfile.mkdtemp(prefix=".loci-save-", dir=parent))
+            staging_identity = ResearchProject._directory_identity(staging)
             with (
                 closing(sqlite3.connect(project.database)) as reader,
                 closing(sqlite3.connect(staging / "study.sqlite3")) as writer,
             ):
-                reader.backup(writer)
+                if upgrade_v1:
+                    pages = guard.execute("PRAGMA page_count").fetchone()[0]
+                    copied = pages * guard.execute("PRAGMA page_size").fetchone()[0]
+                    if copied > budget:
+                        raise ValueError("Study database exceeds the copy budget")
+                reader.backup(writer, pages=256)
+                writer.execute("PRAGMA trusted_schema=OFF")
+                writer.execute("BEGIN IMMEDIATE")
+                if upgrade_v1:
+                    _upgrade_database(writer, project.meta["project_id"])
                 # Only managed model package roots relocate. External source
                 # locators, provenance, identities and revisions stay exact.
                 for row in writer.execute(
-                    "SELECT id,record FROM documents WHERE kind='model'"
-                ).fetchall():
+                    "SELECT id,record FROM documents WHERE kind='model' ORDER BY rowid"
+                ):
                     document = parse_json(row[1])
                     path = document["data"].get("private_path")
                     if path is None:
@@ -177,17 +263,28 @@ def clone_study(project: ResearchProject, destination: str | Path) -> ResearchPr
                     if inspect_model_package(staging / relative).public_record() != expected:
                         raise ValueError("Saved model package identity changed")
             clone = ResearchProject(staging)
-            for result in clone.list_results():
-                if result.get("schema") == "loci.research-result/v2":
-                    from .research_tiled_store import validate_grid
+            with clone.connection() as verification:
+                for (result_id,) in verification.execute("SELECT id FROM results"):
+                    result = clone.result(result_id)
+                    if upgrade_v1:
+                        if (
+                            result["id"] != result_id
+                            or clone.source(result["source_id"])["sha256"]
+                            != result["source_sha256"]
+                        ):
+                            raise ValueError("Legacy result identity or source binding is invalid")
+                        clone.review_history(result_id)
+                    if result.get("schema") == "loci.research-result/v2":
+                        from .research_tiled_store import validate_grid
 
-                    clone.result(result["id"])
-                    for grid in result["arrays"].values():
-                        validate_grid(clone, grid, verify=True)
-                else:
-                    for artifact in result["arrays"].values():
-                        clone.verify_array(artifact)
+                        for grid in result["arrays"].values():
+                            validate_grid(clone, grid, verify=True)
+                    else:
+                        for artifact in result["arrays"].values():
+                            clone.verify_array(artifact)
             project._check_layout()
+            if upgrade_v1 and _plain_entry_identity(project.database.lstat()) != database_identity:
+                raise ValueError("Source study database changed during upgrade")
             os.chmod(clone.database, 0o600)
             # Windows rejects fsync on a read-only CRT descriptor.
             with clone.database.open("rb+") as stream:
@@ -211,7 +308,8 @@ def clone_study(project: ResearchProject, destination: str | Path) -> ResearchPr
         # Exclusively created staging tree; never target or original sources.
         try:
             if (
-                staging.exists()
+                staging is not None
+                and staging.exists()
                 and ResearchProject._directory_identity(staging) == staging_identity
             ):
                 shutil.rmtree(staging, onerror=_cleanup_missing_entry)

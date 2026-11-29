@@ -63,11 +63,11 @@ function api(overrides: Partial<ResearchDesktopApi> = {}): ResearchDesktopApi {
 
 const report = async <T,>(work: () => Promise<T>) => work();
 
-function panel(bridge: ResearchDesktopApi, onSnapshot = vi.fn()) {
+function panel(bridge: ResearchDesktopApi, onSnapshot = vi.fn(), study = snapshot) {
   return render(
     <ResearchPortabilityPanel
       api={bridge}
-      snapshot={snapshot}
+      snapshot={study}
       selectedSourceId={primary.id}
       selectedResult={null}
       report={report}
@@ -80,6 +80,19 @@ function panel(bridge: ResearchDesktopApi, onSnapshot = vi.fn()) {
 }
 
 describe("ResearchPortabilityPanel", () => {
+  it("creates an upgraded legacy copy and leaves the original open", async () => {
+    const upgradeStudyCopy = vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(true);
+    const onSnapshot = vi.fn();
+    panel(api({ upgradeStudyCopy }), onSnapshot, { ...snapshot, project: { ...snapshot.project, schema: "loci.study/v1" } });
+    const button = screen.getByRole("button", { name: "Create upgraded copy…" });
+    fireEvent.click(button);
+    await waitFor(() => expect(button).toBeEnabled());
+    expect(screen.queryByRole("status")).toBeNull();
+    fireEvent.click(button);
+    expect(await screen.findByRole("status")).toHaveTextContent("Upgraded copy saved");
+    expect(onSnapshot).not.toHaveBeenCalled();
+  });
+
   it("switches to a natively imported study and keeps the current study on picker cancellation", async () => {
     const imported = { ...snapshot, sources: [missing] };
     const importStudy = vi.fn().mockResolvedValueOnce(imported).mockResolvedValueOnce(null);

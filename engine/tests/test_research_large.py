@@ -427,3 +427,16 @@ def test_interrupted_streamed_export_publishes_no_partial_target(tmp_path, monke
     assert not list(tmp_path.glob(".loci-export-*"))
     assert workbench.project.result(result["id"]) == result
     workbench.close()
+
+
+def test_upgrade_v1_copy_supports_new_indexed_tiled_result(tmp_path):
+    legacy, _, _, request, expected, _ = _fixture(tmp_path, schema_version=1)
+    copy = clone_study(legacy.project, tmp_path / "upgraded.loci-study", upgrade_v1=True)
+    _, _, result = _published(Workbench(copy), request)
+    reopened = ResearchProject(copy.root)
+    assert reopened.result(result["id"])["object_count"] == 3
+    assert len(object_rows(reopened, result["object_table"])) == 3
+    np.testing.assert_array_equal(
+        read_region(reopened, result["arrays"]["labels"], 0, 0, 530, 530), expected
+    )
+    assert legacy.project.list_results() == []

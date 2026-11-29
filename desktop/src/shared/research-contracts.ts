@@ -670,7 +670,7 @@ export interface ResearchSourceOrderChange {
   sources: Array<{ id: string; sha256: string }>;
 }
 export interface ResearchSnapshot {
-  project: { title: string; project_id?: string; counts?: Record<string, number>; first_study?: {
+  project: { title: string; schema?: string; project_id?: string; counts?: Record<string, number>; first_study?: {
     example_id: string; source_id: string; source_sha256: string;
   } };
   sources: ResearchSource[];
@@ -1064,6 +1064,7 @@ export interface ResearchDesktopApi {
   newSession?(): Promise<ManagedSessionState>;
   /** Creates a fixed offline synthetic source in a newly allocated managed study. */
   tryExample?(): Promise<ResearchSnapshot | null>;
+  upgradeStudyCopy?(): Promise<boolean | null>;
   saveAs?(): Promise<ResearchSnapshot | null>;
   recoveryList?(): Promise<ManagedSessionSummary[]>;
   recoveryKeep?(sessionId: string): Promise<ResearchSnapshot | null>;
@@ -1162,6 +1163,8 @@ export interface ResearchDesktopApi {
     disposition: "reviewed" | "excluded" | "pending",
   ): Promise<unknown>;
   planDataExport?(request: ScientificExportRequest, requestKey: string): Promise<ScientificExportPreview>;
+  planCellTableExport?(tableId: string, requestKey: string): Promise<import("./intensity-contracts").IntensityExportPlan & { input_kind: "observation_table" }>;
+  exportCellTable?(tableId: string, planHash: string, requestKey: string): Promise<import("./intensity-contracts").IntensityExportReceipt | null>;
   planIntensityExport?(reportId: string, requestKey: string): Promise<import("./intensity-contracts").IntensityExportPlan>;
   exportIntensityReport?(reportId: string, planHash: string, requestKey: string): Promise<import("./intensity-contracts").IntensityExportReceipt | null>;
   planSpatialDensityExport?(reportId: string, requestKey: string): Promise<import("./spatial-density-contracts").SpatialDensityExportPlan>;

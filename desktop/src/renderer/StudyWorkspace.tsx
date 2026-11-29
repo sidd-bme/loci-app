@@ -1,14 +1,14 @@
 import { useId, useRef, type ReactNode } from "react";
 import { Columns2, Image } from "lucide-react";
 
-export type StudySection = "samples" | "intensity" | "batch" | "corrections";
+export type StudySection = "samples" | "cells" | "intensity" | "batch" | "corrections";
 const labels: Record<StudySection, string> = {
-  samples: "Samples", intensity: "Intensity", batch: "Batch", corrections: "Corrections",
+  samples: "Samples", cells: "Cells", intensity: "Intensity", batch: "Batch", corrections: "Corrections",
 };
 
 /** Hidden panels stay mounted: switching study tasks must not discard drafts. */
 export function StudyWorkspace({ active, section, onSection, focused, onToggleFocus, sourceName,
-  samples, intensity, batch, corrections }: {
+  samples, cells, intensity, batch, corrections }: {
   active: boolean;
   section: StudySection;
   onSection: (section: StudySection) => void;
@@ -16,15 +16,18 @@ export function StudyWorkspace({ active, section, onSection, focused, onToggleFo
   onToggleFocus: () => void;
   sourceName?: string;
   samples: ReactNode;
+  cells: ReactNode;
   intensity: ReactNode;
   batch: ReactNode;
   corrections?: ReactNode;
 }) {
   const id = useId();
   const buttons = useRef<Partial<Record<StudySection, HTMLButtonElement | null>>>({});
-  const sections: StudySection[] = corrections ? ["samples", "intensity", "batch", "corrections"] : ["samples", "intensity", "batch"];
+  const sections: StudySection[] = corrections
+    ? ["samples", "cells", "intensity", "batch", "corrections"]
+    : ["samples", "cells", "intensity", "batch"];
   const selected = sections.includes(section) ? section : "samples";
-  const panels = { samples, intensity, batch, corrections };
+  const panels = { samples, cells, intensity, batch, corrections };
   return <section className="study-workspace-host" hidden={!active} aria-label="Study workspace">
     <div className="study-workspace-toolbar">
       <span className="study-linked-source" title={sourceName ?? "No image selected"}>

@@ -1,0 +1,301 @@
+.cells-plot-section {
+  margin-block: 14px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--graphite-925);
+  min-width: 0;
+}
+
+.cells-plot-section h4 {
+  margin: 0 0 4px;
+  font-size: var(--type-base, 14px);
+  font-weight: 600;
+  color: var(--ink);
+  text-wrap: balance;
+}
+
+.cells-plot-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-bottom: 10px;
+}
+
+.cells-plot-header p {
+  margin: 0;
+}
+
+.cells-plot-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: var(--type-sm);
+  color: var(--ink-secondary);
+}
+
+.study-cells .cells-plot-filter select {
+  width: auto;
+  min-width: 150px;
+}
+
+.cells-plot-denominators {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+  gap: 6px 10px;
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--graphite-900);
+}
+
+.cells-plot-denominators > div {
+  min-width: 0;
+}
+
+.cells-plot-denominators dt {
+  font-size: var(--type-xs);
+  color: var(--ink-secondary);
+}
+
+.cells-plot-denominators dd {
+  margin: 2px 0 0;
+  font-size: var(--type-sm);
+  font-weight: 600;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.cells-plot-ecdf {
+  padding-top: 2px;
+}
+
+.cells-plot-disclosure {
+  margin: 0 0 8px;
+  font-size: var(--type-sm);
+  color: var(--ink-secondary);
+  text-wrap: pretty;
+  font-variant-numeric: tabular-nums;
+}
+
+.cells-plot-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  font-size: var(--type-xs);
+  color: var(--ink-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.cells-plot-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cells-plot-host {
+  width: 100%;
+  min-width: 0;
+}
+
+.cells-ecdf-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  color: var(--ink-secondary);
+  overflow: visible;
+}
+
+.cells-ecdf-svg text {
+  fill: currentColor;
+  font-size: 11px;
+  font-family: var(--font-ui);
+  font-variant-numeric: tabular-nums;
+}
+
+.cells-ecdf-svg .cells-ecdf-axis-title {
+  fill: var(--ink);
+  font-size: 11.5px;
+}
+
+.cells-ecdf-axis {
+  fill: none;
+  stroke: var(--line-strong);
+  stroke-width: 1;
+}
+
+.cells-ecdf-grid {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
+.cells-ecdf-curve {
+  fill: none;
+  stroke-width: 1.5;
+  stroke-linejoin: miter;
+  pointer-events: none;
+}
+
+.cells-ecdf-point {
+  fill: var(--mineral);
+  stroke: var(--graphite-900);
+  stroke-width: 0.75;
+  cursor: pointer;
+  transition-property: fill, stroke, stroke-width;
+  transition-duration: 120ms;
+  transition-timing-function: ease-out;
+}
+
+.cells-ecdf-point:hover {
+  fill: var(--mineral-bright);
+  stroke: var(--ink);
+  stroke-width: 1.25;
+}
+
+.cells-ecdf-point.is-selected {
+  fill: var(--warning);
+  stroke: var(--ink);
+  stroke-width: 1.5;
+}
+
+.cells-ecdf-point:focus-visible {
+  outline: none;
+  stroke: var(--processing);
+  stroke-width: 2.5;
+}
+
+.cells-plot-readout {
+  min-height: 1.5em;
+  margin: 6px 0 8px;
+  font-size: var(--type-sm);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.cells-plot-quantiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+  gap: 6px 10px;
+  margin: 8px 0 4px;
+  padding: 6px 10px;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.cells-plot-quantiles dt {
+  font-size: var(--type-xs);
+  color: var(--ink-secondary);
+}
+
+.cells-plot-quantiles dd {
+  margin: 2px 0 0;
+  font-size: var(--type-sm);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.cells-plot-hierarchy {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.cells-plot-hierarchy > p {
+  margin: 0 0 8px;
+}
+
+.cells-unassigned-note {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--graphite-900);
+  color: var(--ink-secondary);
+  font-size: var(--type-sm);
+  text-wrap: pretty;
+}
+
+.cells-replicate-strip {
+  margin: 8px 0 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--graphite-900);
+}
+
+.cells-replicate-row {
+  display: grid;
+  grid-template-columns: minmax(72px, 26%) minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  min-height: 36px;
+}
+
+.cells-replicate-label {
+  min-width: 0;
+  font-size: var(--type-sm);
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cells-replicate-lane {
+  position: relative;
+  height: 36px;
+  min-width: 0;
+}
+
+.cells-replicate-lane::before {
+  content: "";
+  position: absolute;
+  inset: 18px 0 auto;
+  border-top: 1px solid var(--line-strong);
+}
+
+.cells-replicate-dot {
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: var(--mineral);
+  border: 1px solid var(--ink);
+  transform: translate(-50%, -50%);
+}
+
+.cells-replicate-mean {
+  position: absolute;
+  top: 5px;
+  height: 26px;
+  border-left: 2px solid var(--ink);
+  transform: translateX(-50%);
+}
+
+.cells-replicate-range {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding-left: calc(26% + 10px);
+  font-size: var(--type-xs);
+  color: var(--ink-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.cells-replicate-strip > p {
+  margin: 6px 0 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cells-ecdf-point {
+    transition: none;
+  }
+}

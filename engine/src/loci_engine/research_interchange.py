@@ -76,6 +76,7 @@ _RECORD_KINDS = frozenset(
         "population_group",
         "exploration",
         "intensity_report",
+        "observation_table",
         "spatial_density_report",
         "wound_closure_report",
         "controlled_method",
@@ -592,10 +593,15 @@ def _archive_records(project: ResearchProject, snapshot: dict[str, Any]) -> dict
             if envelope["revision"] != 1:
                 raise ValueError("OrganoidTracker graph revision is invalid")
             validate(data, project.source(data["source_id"]), envelope["id"])
-        if envelope["kind"] == "intensity_report":
+        if envelope["kind"] in {"intensity_report", "observation_table"}:
             from .research_intensity_reports import references
 
-            references(project, envelope["data"])
+            report = envelope["data"]
+            if envelope["kind"] == "observation_table":
+                from .experiment_observations import validate_document
+
+                report = validate_document(report, envelope["id"], envelope["revision"])
+            references(project, report)
         if envelope["kind"] == "spatial_density_report":
             from .research_spatial_density import references
 
@@ -945,6 +951,10 @@ def _validate_document(record: Any, kind: str, expected_id: str) -> dict[str, An
     ):
         raise ValueError("Interchanged document envelope is invalid")
     _reject_absolute_strings(record, "document record")
+    if kind == "observation_table":
+        from .experiment_observations import validate_document
+
+        validate_document(record["data"], expected_id, record["revision"])
     if kind == "intensity_report":
         from .experiment_intensity import validate_report
 
@@ -1262,10 +1272,11 @@ def _validate_document_crossrefs(
             raise ValueError("Recipe document source reference is missing")
     if kind == "comparison":
         _validate_comparison_document(document, results)
-    if kind == "intensity_report":
+    if kind in {"intensity_report", "observation_table"}:
         from .experiment_intensity import validate_references
 
-        validate_references(data, results, sources)
+        report = data["report"] if kind == "observation_table" else data
+        validate_references(report, results, sources)
     if kind == "spatial_density_report":
         from .research_spatial_density import validate_portable_references
 
@@ -1802,15 +1813,18 @@ def import_project(
                         documents,
                         array_loader=project.load_array,
                     )
-                if document["kind"] == "intensity_report":
+                if document["kind"] in {"intensity_report", "observation_table"}:
                     from .research_intensity_reports import validate_reviews
 
+                    report = document["data"]
+                    if document["kind"] == "observation_table":
+                        report = report["report"]
                     validate_reviews(
-                        document["data"],
+                        report,
                         {
                             result_id: review_histories.get(result_id)
                             or [review_by_result.get(result_id)]
-                            for result_id in document["data"]["result_ids"]
+                            for result_id in report["result_ids"]
                         },
                     )
                 if document["kind"] == "comparison" and (

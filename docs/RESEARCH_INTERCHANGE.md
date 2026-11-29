@@ -20,6 +20,35 @@ recipe validator again. It does not assume that a new source is the original
 sample. An optional exact-source mode requires the original fingerprints and is
 for restoration rather than general recipe reuse.
 
+## Upgrade a local schema 1 study
+
+Open the original `.loci-study`, find **Import & share results** in the workbench
+tool search, and choose **Create upgraded copy…** under **Legacy study**.
+Choose a new name in a plain local folder. Once the copy is saved, use **Open
+study** to switch to it. The command-line equivalent is:
+
+```sh
+loci upgrade-study --project /absolute/original.loci-study --destination /absolute/upgraded.loci-study
+```
+
+The upgrade accepts schema 1 and produces schema 2. Ordinary open and Save As
+preserve the stored version. Schema 2 can read existing v1 results and store
+new tiled results with indexed object tables. The upgrade preserves project,
+source and result IDs, revision hashes, recorded reviews, stored document
+revisions and job records. External source links stay private and exact.
+Sources awaiting relink still require relink. The local copy includes array
+bytes and managed model packages with their local package roots relocated.
+Keep the raw images separately if you need a backup of the pixels.
+
+Loci reserves the study against database writers, checks for active jobs, and
+takes a SQLite backup in a private sibling staging folder. It changes both
+version markers in a transaction, verifies the staged results and artifacts,
+and publishes the folder with an atomic no-replace rename. An occupied name,
+unsupported version or failed verification stops the operation. To return to
+the pre-upgrade state, reopen the original study. If the process was killed,
+a hidden `.loci-save-*` staging folder may remain. Open only the named
+destination if it was published, or retry from the original with an absent name.
+
 ## Study archives
 
 `loci.study-interchange/v1` is a deterministic-member-order, stored ZIP

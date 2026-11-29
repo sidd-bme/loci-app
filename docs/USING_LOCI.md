@@ -15,7 +15,7 @@ Loci is a local-first workbench for inspecting scientific images and creating tr
 ### Where to go for common tasks
 
 - **New to Loci?** Run the offline synthetic walkthrough in [First study with synthetic shapes](#first-study-with-synthetic-shapes), or orient yourself in [Read the workspace](#read-the-workspace).
-- **Opening or converting images?** See [Start, save, and return](#start-save-and-return) for supported sources, studies, relinking, and native OME-TIFF / OME-Zarr conversion.
+- **Opening or converting images?** [Choose an input route](#choose-an-input-route) before importing. [Save and recover a study](#save-studies-and-recover-sessions) when you want to keep the derived work.
 - **Inspecting 2D channels, histograms, or 3D volumes?** See [View images and set display](#view-images-and-set-display), [Use histograms deliberately](#use-histograms-deliberately), and [Inspect scalar volumes and MPR](#inspect-scalar-volumes-and-mpr).
 - **Drawing ROIs, running segmentation, or quantifying assays?** See [Annotate and define analysis scope](#annotate-and-define-analysis-scope) and [Run practical analysis workflows](#run-practical-analysis-workflows).
 - **Reviewing, batching, or exporting data and figures?** See [Review, batch, and export results](#review-batch-and-export-results) and [Export rendered figures](#export-rendered-figures).
@@ -23,13 +23,14 @@ Loci is a local-first workbench for inspecting scientific images and creating tr
 
 This manual is bundled offline inside Loci. Open it anytime with `F1`, **Help → User guide**, or **Settings → User guide → Open user guide**. Use the search bar (`/` or `⌘F` / `Ctrl+F`) to find tools, shortcuts, or concepts; Back/Forward, Contents, and Previous/Next keep your place.
 
-For exact format subsets and resource limits, see the [capability matrix](CAPABILITY_MATRIX.md). For published beta status and limitations, see [release status](https://github.com/sidd-bme/loci-app/blob/main/docs/RELEASE_STATUS.md). Current source can include changes absent from a published download; qualification applies only to the exact source and application tested.
+Use the [capability matrix](CAPABILITY_MATRIX.md#which-application-can-i-get) to check which workflows were verified on the downloadable beta and which were tested on later development builds.
 
 ## Contents
 
 **Start here**
 
 - [Start, save, and return](#start-save-and-return)
+- [Choose an input route](#choose-an-input-route)
 - [First study with synthetic shapes](#first-study-with-synthetic-shapes)
 - [Read the workspace](#read-the-workspace)
 
@@ -59,6 +60,20 @@ For exact format subsets and resource limits, see the [capability matrix](CAPABI
 
 ## Start, save, and return
 
+### Choose an input route
+
+- **Open images** for supported PNG/JPEG, TIFF/OME-TIFF/BigTIFF, modern HDF5 IMS, Aperio SVS, Hamamatsu NDPI and scalar NIfTI/NRRD. Use **Open OME-Zarr store** for a local OME-NGFF 0.4 / Zarr v2 store, or **Open DICOM series** for a supported conventional CT or MR series. Check the [reader matrix](CAPABILITY_MATRIX.md#source-and-pixel-contracts) for series, codecs, dimensionality and platform evidence.
+- **Convert image format → Vendor file** for a standalone scalar CZI, ND2 or LIF with a supported Bio-Formats and Java setup. For linked VSI/ETS or a format variant outside the listed routes, use a reader that can open the complete acquisition and export OME-TIFF. Keep any original companion files with the acquisition. [Vendor conversion steps](#convert-vendor-files-bio-formats)
+- **Convert image format → Study image** when another tool needs a copy of a linked scalar series as OME-TIFF or OME-Zarr. For labels and measurements, use **Results → Review & export**. For display colours, projections and scale bars, use **View → Image & channels → Export rendered image**. [Study image conversion](#convert-study-images-to-ome-tiff-or-ome-zarr) · [Reviewed results](#review-batch-and-export-results) · [Rendered figures](#export-rendered-figures)
+
+After opening, check the intended series, T/C/Z selection and declared pixel or
+voxel spacing in **Images** and **Image & channels** before defining an
+analysis region. When sample spacing is unavailable, report results in pixel
+or voxel units. If opening fails, check the reported variant, metadata or
+decode limit. A multiscale overview can help you locate a smaller analysis
+region in a supported large image. For a route that budgets the complete
+decode, a smaller region does not lower that initial requirement.
+
 ### Open images, folders, and stores
 
 1. Choose **Open images** (`⌘O` / `Ctrl+O`) or drag local items onto the opening window.
@@ -71,7 +86,9 @@ For exact format subsets and resource limits, see the [capability matrix](CAPABI
    - **OME-Zarr store** (**File → Open OME-Zarr store**): open a local OME-NGFF 0.4 Zarr v2 directory store.
    - **Loci project** (**File → Open .loci-project**): import a legacy `.loci-project` file.
    - **Convert image format**: open the conversion route for supported study or vendor images.
-   - **New empty study**: open an empty workspace before importing sources.
+
+Choose **New empty study** beside **Open study** to start with a blank workspace.
+Select a new location in the save dialog. Cancelling returns to the opening screen.
 
 After a successful image import, the next image picker opens in the same directory, including after restarting Loci or switching studies. **Open folder** remembers the folder you chose. Opening an OME-Zarr store remembers its parent, where you can select a sibling store. Cancelling preserves the last successful location.
 
@@ -100,7 +117,7 @@ Conversion exports the full-resolution native T, C, and Z planes with no resampl
 - `image.ome.tif` (for OME-TIFF) or `image.ome.zarr` (OME-NGFF 0.4), and
 - `conversion.json`, recording original and output fingerprints, array shape, dtype, and recognized coordinates, timing, and plane positions.
 
-Loci reopens the output and checks every pixel before publishing both files together. Use a destination filesystem that supports atomic folder creation without replacement on macOS or Linux. Keep the original for vendor headers, other pyramid levels, and future analysis. Display edits and study results stay in the study.
+Loci reopens the output and checks every pixel before publishing both files together. Use a destination filesystem that supports atomic no-replace directory publication on macOS or Linux. If the destination cannot provide it, choose a supported local filesystem such as APFS on macOS. Keep the original for vendor headers, other pyramid levels, and future analysis. Display edits and study results stay in the study.
 
 RGB and indexed-colour images, whole slides, and medical series have separate export workflows. To export segmentation labels from a result, use **Results → Review & export**. The [capability matrix](CAPABILITY_MATRIX.md) lists the supported operations for each source type.
 
@@ -451,7 +468,20 @@ Open **Results → Review & export** to inspect ordinary results in **Review**:
 
 ### Organize studies, compare intensity, and export batches
 
-Open **Results → Study & batch** for **Samples**, **Intensity**, **Batch**, and (when available) **Corrections**. **Focus study** expands the workspace and **Show image** restores the canvas; switching tabs preserves unapplied CSV and comparison drafts.
+Open **Results → Study & batch** for **Samples**, **Cells**, **Intensity**, **Batch**, and (when available) **Corrections**. **Focus study** expands the workspace. **Show image** brings the canvas back alongside it.
+
+In **Cells**, select one reviewed segmentation per sample-assigned field. Choose
+the stored raw channel mean and compartment, identify the shared channel and
+acquisition conditions, and explain why the fields can be compared. A saved
+table keeps these choices and the original result revisions. This version
+accepts up to 100 fields and 50,000 objects from dense results. A recorded zero,
+an explicit null and a measurement absent from an object have distinct entries.
+
+Choose **Locate in image** to inspect a row on its source overlay. Selecting an
+object in the image locates its row, even on a different page. Label numbers can
+repeat between fields. Each row carries its own source, result revision and
+label. After correcting a mask, review the new revision and create another
+table to compare it with the saved observations.
 
 - **Samples:** Search image or sample names in **Sources & samples**, filter by condition, replicate, or metadata/result state, expand a source's **Results** to **Inspect result** (with **Technical result identity**), or choose **Edit metadata**. Missing required metadata and an optional unassigned replicate are tracked separately; neither implies automatic readiness.
 - **Intensity:** Compare saved raw mean intensities while preserving image and biological replicate grouping. Long decimals with an **≈** disclosure open via pointer or keyboard to show the exact stored spelling; calculations and exports always keep full precision. See [sample sheets and intensity](EXPERIMENT_INTENSITY.md).

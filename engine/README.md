@@ -174,3 +174,28 @@ For predictable desktop memory use, Loci 0.1 rejects a source above 30 million
 pixels or 512 MiB after decoding. The export-result cache is bounded by both
 entry count and an estimated 384 MiB of full-resolution arrays; evicted result
 IDs are reported to the renderer instead of remaining as stale export actions.
+
+## Browse immutable study results
+
+The trusted local worker method `research_result_metadata_page` accepts
+`{"project": "/absolute/study", "request": {"limit": 25, "source_id": "<id>"}}`.
+Omit `source_id` for all sources. It traverses stored history, including closed
+sources and hidden results. Each item carries result and parent IDs, source ID
+and fingerprint, revision hash, kind and creation time. The engine checks the
+stored revision digest before returning these fields. Scientific detail and
+numerical summaries use the existing verified read paths.
+
+Pass the returned `next_cursor` as `request.cursor` with the same source filter
+until it is null. Each request scans at most `limit` consecutive publications
+(default 50, range 1–100). A sparse filter can return an empty intermediate page.
+The first page fixes the last publication for this traversal. A fresh traversal
+includes newly published revisions. Both supported study schemas use their
+existing SQLite row order and primary-key lookups.
+
+The desktop snapshot still returns exact summaries, including hidden-result
+summaries. Opening a snapshot replays the scientific checks for each disclosed
+result and binds its review history to that revision. Pinned CLI `objects` and
+`locate` commands read the selected result directly. To repeat the synthetic
+100- and 1,000-revision reopen benchmark, run
+`uv run pytest -s tests/benchmark_result_browse.py` from `engine/`. Its tiny
+agreement crops share artifacts. Timings measure warm-filesystem backend reads.

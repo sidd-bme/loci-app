@@ -170,6 +170,33 @@ def hierarchy(report):
         same_rows(report[name], rows, name)
 
 
+def verify_table(table, report):
+    features, bindings = [], []
+    require(len({b["source_sha256"] for b in report["bindings"]}) == len(report["bindings"]),
+            "Duplicate cell table source fingerprint")
+    for b in report["bindings"]:
+        require(b["review"]["disposition"] == "reviewed", "Unreviewed cell table revision")
+        channel = b["channel"]
+        idx = channel["index"]
+        compartment = report["endpoint"]["compartment"]
+        records = b.get("measurement_channel_metadata", b["producing_channels"])["channels"]
+        candidates = [b["object_channel"]] if compartment == "object" else b["compartment_channels"]
+        chosen = [c for c in candidates if c["name"] == channel["key"]]
+        require(type(idx) is int and 0 <= idx < len(records) and records[idx]["index"] == idx
+                and canonical(records[idx]) == canonical(channel["metadata"])
+                and len(chosen) == 1 and chosen[0]["index"] == idx, "Cell table raw channel mismatch")
+        feature = dict(source_id=b["source_id"], channel_index=b["channel"]["index"],
+                       channel_name=b["channel"]["metadata"]["name"],
+                       **{k: report["endpoint"][k] for k in ("compartment", "statistic", "unit")})
+        identity = hashlib.sha256(canonical(feature).encode()).hexdigest()
+        features.append(dict(feature, id=identity))
+        bindings.append(dict(feature_id=identity, **{k: b[k] for k in ("source_id", "revision_hash", "result_id")}))
+    expected = dict(document_schema="loci.experiment-observations/v1", policy="one-revision-per-source",
+                    table_id=report["report_hash"][:32], table_hash=report["report_hash"],
+                    features=features, bindings=bindings)
+    require(canonical(expected) == canonical(table), "Cell table feature or binding mismatch")
+
+
 def verify(directory):
     root = Path(directory)
     require(root.is_dir() and not root.is_symlink(), "Choose a plain package directory")
@@ -180,7 +207,7 @@ def verify(directory):
     manifest = decode((root/"manifest.json").read_text(encoding="utf-8"))
     require(set(manifest) == {"schema", "package_schema", "report_hash", "plan_hash", "export_software", "files"}
             and manifest["schema"] == "loci.intensity-export-manifest/v1"
-            and manifest["package_schema"] == PACKAGE, "Unsupported package manifest")
+            and manifest["package_schema"] in {PACKAGE, "loci.experiment-observations-package/v1"}, "Unsupported package manifest")
     software = manifest["export_software"]
     require(set(software) == {"kind", "sha256", "engine_version", "python_version"}
             and software["kind"] in {"source-modules-sha256", "frozen-executable-sha256"}
@@ -207,11 +234,15 @@ def verify(directory):
                              unit="source-intensity", compartment=endpoint.get("compartment"))
             and endpoint["compartment"] in {"object", "cell", "nuclear", "cytoplasm"}, "Unsupported endpoint")
     schema = decode((root/"schema.json").read_text(encoding="utf-8"))
-    require(schema["schema"] == PACKAGE and schema["report_hash"] == report["report_hash"]
+    require(schema["schema"] == manifest["package_schema"] and schema["report_hash"] == report["report_hash"]
             and schema["unit"] == "source-intensity" and schema["encoding"] == "UTF-8"
             and canonical(schema["endpoint"]) == canonical(endpoint)
             and canonical(schema["aggregation"]) == canonical(report["aggregation"])
             and set(schema["tables"]) == set(TABLES), "Schema/report mismatch")
+    if schema["schema"] != PACKAGE:
+        verify_table(schema["observation_table"], report)
+    else:
+        require("observation_table" not in schema, "Unexpected cell table")
     provenance = decode((root/"provenance.json").read_text(encoding="utf-8"))
     for key in ("report_hash", "created_at", "software", "bindings", "declaration"):
         require(canonical(provenance[key]) == canonical(report[key]), "Provenance/report mismatch: " + key)
@@ -381,7 +412,7 @@ hierarchy <- function(report) {
   replicates <- list(); conditions <- list()
   for (condition in conditions_names) {
     rows <- Filter(function(r)r$included&&r$condition==condition,images)
-    names_rep <- sort(unique(unlist(lapply(rows,function(r)r$biological_replicate))),method="radix")
+    names_rep <- sort(unique(as.character(unlist(lapply(rows,function(r)r$biological_replicate)))),method="radix")
     declared <- list()
     for (replicate in names_rep) {
       grouped <- Filter(function(r)!is.null(r$biological_replicate)&&r$biological_replicate==replicate,rows)
@@ -404,6 +435,51 @@ hierarchy <- function(report) {
   rows_equal(report$images,images,"images"); rows_equal(report$audit,audits,"audit")
   rows_equal(report$replicates,replicates,"replicates"); rows_equal(report$conditions,conditions,"conditions")
 }
+# The saved feature ID hashes Python canonical JSON (ASCII with UTF-16 escapes).
+feature_value <- function(value) {
+  if (is.null(value)) return("null")
+  if (is.integer(value)) return(as.character(value))
+  require_ok(is.character(value) && length(value)==1L, "Unexpected feature field")
+  escape <- function(n) {
+    if (n==34L) return('\\"')
+    if (n==92L) return("\\\\")
+    controls <- c("8"="\\b","9"="\\t","10"="\\n","12"="\\f","13"="\\r")
+    if (as.character(n) %in% names(controls)) return(controls[[as.character(n)]])
+    if (n>=32L && n<=126L) return(intToUtf8(n))
+    if (n<=65535L) return(sprintf("\\u%04x",n))
+    n <- n-65536L
+    sprintf("\\u%04x\\u%04x",55296L+n%/%1024L,56320L+n%%1024L)
+  }
+  paste0('"',paste0(vapply(utf8ToInt(value),escape,character(1)),collapse=""),'"')
+}
+verify_table <- function(table,report) {
+  features <- list(); bindings <- list()
+  require_ok(!anyDuplicated(vapply(report$bindings,function(b)b$source_sha256,character(1))),"Duplicate cell table source fingerprint")
+  for (b in report$bindings) {
+    require_ok(b$review$disposition=="reviewed","Unreviewed cell table revision")
+    channel <- b$channel
+    idx <- channel$index
+    metadata <- if (is.null(b$measurement_channel_metadata)) b$producing_channels else b$measurement_channel_metadata
+    records <- metadata$channels
+    candidates <- if (report$endpoint$compartment=="object") list(b$object_channel) else b$compartment_channels
+    chosen <- Filter(function(c)identical(c$name,channel$key),candidates)
+    require_ok(is.integer(idx) && idx>=0L && idx<length(records) && identical(records[[idx+1L]]$index,idx) &&
+               equal_json(records[[idx+1L]],channel$metadata) && length(chosen)==1L && identical(chosen[[1L]]$index,idx),
+               "Cell table raw channel mismatch")
+    # Alphabetical key order, matching the canonical feature definition.
+    feature <- list(channel_index=b$channel$index,channel_name=b$channel$metadata$name,
+                    compartment=report$endpoint$compartment,source_id=b$source_id,
+                    statistic=report$endpoint$statistic,unit=report$endpoint$unit)
+    members <- paste0('"',names(feature),'":',vapply(feature,feature_value,character(1)))
+    id <- sha_text(paste0("{",paste0(members,collapse=","),"}"))
+    features[[length(features)+1L]] <- c(feature,list(id=id))
+    bindings[[length(bindings)+1L]] <- c(b[c("source_id","result_id","revision_hash")],list(feature_id=id))
+  }
+  expected <- list(document_schema="loci.experiment-observations/v1",policy="one-revision-per-source",
+                   table_id=substring(report$report_hash,1,32),table_hash=report$report_hash,
+                   features=features,bindings=bindings)
+  require_ok(equal_json(expected,table),"Cell table feature or binding mismatch")
+}
 verify <- function(directory) {
   root <- normalizePath(directory,mustWork=TRUE)
   require_ok(dir.exists(root)&&!nzchar(Sys.readlink(directory)),"Choose a plain package directory")
@@ -413,7 +489,7 @@ verify <- function(directory) {
   require_ok(all(!file.info(paths)$isdir)&&all(!nzchar(Sys.readlink(paths))),"Package files must be plain")
   require_ok(sum(file.info(paths)$size)<=64*1024^2,"Package too large")
   manifest <- decode(text_file(file.path(root,"manifest.json")))
-  require_ok(setequal(names(manifest),c("schema","package_schema","report_hash","plan_hash","export_software","files"))&&manifest$schema=="loci.intensity-export-manifest/v1"&&manifest$package_schema==PACKAGE,"Unsupported manifest")
+  require_ok(setequal(names(manifest),c("schema","package_schema","report_hash","plan_hash","export_software","files"))&&manifest$schema=="loci.intensity-export-manifest/v1"&&manifest$package_schema %in% c(PACKAGE,"loci.experiment-observations-package/v1"),"Unsupported manifest")
   software <- manifest$export_software
   require_ok(setequal(names(software),c("kind","sha256","engine_version","python_version"))&&
     software$kind %in% c("source-modules-sha256","frozen-executable-sha256")&&
@@ -440,13 +516,13 @@ verify <- function(directory) {
   endpoint <- report$endpoint
   require_ok(setequal(names(endpoint),c("schema","kind","statistic","unit","compartment"))&&endpoint$schema=="loci.intensity-endpoint/v1"&&endpoint$kind=="raw-channel-intensity"&&endpoint$statistic=="mean"&&endpoint$unit=="source-intensity"&&endpoint$compartment %in% c("object","cell","nuclear","cytoplasm"),"Unsupported endpoint")
   schema <- decode(text_file(file.path(root,"schema.json")))
-  require_ok(schema$schema==PACKAGE&&schema$report_hash==report$report_hash&&schema$unit=="source-intensity"&&schema$encoding=="UTF-8"&&equal_json(schema$endpoint,endpoint)&&equal_json(schema$aggregation,report$aggregation)&&setequal(names(schema$tables),names(TABLES)),"Schema/report mismatch")
+  require_ok(schema$schema==manifest$package_schema&&schema$report_hash==report$report_hash&&schema$unit=="source-intensity"&&schema$encoding=="UTF-8"&&equal_json(schema$endpoint,endpoint)&&equal_json(schema$aggregation,report$aggregation)&&setequal(names(schema$tables),names(TABLES)),"Schema/report mismatch")
+  if (schema$schema!=PACKAGE) verify_table(schema$observation_table,report) else require_ok(!("observation_table" %in% names(schema)),"Unexpected cell table")
   provenance <- decode(text_file(file.path(root,"provenance.json")))
   for (key in c("report_hash","created_at","software","bindings","declaration")) require_ok(equal_json(provenance[[key]],report[[key]]),paste("Provenance mismatch",key))
   for (filename in names(TABLES)) {
     expected <- report[[TABLES[[filename]]]]
-    columns <- sort(unique(unlist(lapply(expected,names))),method="radix")
-    if (is.null(columns)) columns <- character()
+    columns <- sort(unique(as.character(unlist(lapply(expected,names)))),method="radix")
     table_schema <- schema$tables[[filename]]
     require_ok(setequal(names(table_schema),c("columns","rows","dictionary"))&&
       identical(unlist(table_schema$columns,use.names=FALSE),if(length(columns))columns else NULL)&&

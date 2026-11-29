@@ -82,17 +82,24 @@ def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
     if method == "research_intensity_export_plan":
         from .research_intensity_export import plan
 
-        exact_keys(params, {"project", "report_id"}, method)
-        return plan(_open(params["project"]).project, params["report_id"])
+        exact_keys(params, {"project", "report_id", "input_kind"}, method)
+        return plan(
+            _open(params["project"]).project,
+            params["report_id"],
+            input_kind=params.get("input_kind", "intensity_report"),
+        )
     if method == "research_intensity_export_grant":
         from .research_intensity_export import grant
 
-        exact_keys(params, {"project", "report_id", "plan_hash", "destination"}, method)
+        exact_keys(
+            params, {"project", "report_id", "plan_hash", "destination", "input_kind"}, method
+        )
         return grant(
             _open(params["project"]).project,
             params["report_id"],
             params["plan_hash"],
             params["destination"],
+            input_kind=params.get("input_kind", "intensity_report"),
         )
     if method == "research_data_export_plan":
         from .research_data_export import plan_export
@@ -136,6 +143,12 @@ def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
             params["destination"],
             params["application_version"],
         )
+    if method == "research_result_metadata_page":
+        if set(params) != {"project", "request"} or not isinstance(params["request"], dict):
+            raise ValueError("Result metadata page requires a project and request")
+        request = params["request"]
+        exact_keys(request, {"limit", "source_id", "cursor"}, method)
+        return _open(params["project"]).project.result_metadata_page(**request)
     if method == "research_workspace_visibility":
         from .research_workspace_records import update_visibility
 
@@ -333,6 +346,12 @@ def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
         return import_legacy_project(
             _open(params["project"]), params["legacy_project"], params["items"]
         )
+    if method == "research_project_upgrade_copy":
+        from .research_session import clone_study
+
+        exact_keys(params, {"project", "destination"}, method)
+        copy = clone_study(_open(params["project"]).project, params["destination"], upgrade_v1=True)
+        return {"schema": copy.meta["schema"], "project_id": copy.meta["project_id"]}
     if method == "research_project_clone":
         from .research_session import clone_study
 
@@ -449,7 +468,7 @@ def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
         return _open(str(project.root)).snapshot()
     if method == "research_create":
         exact_keys(params, {"path", "title"}, method)
-        project = ResearchProject.create(params["path"], params["title"], schema_version=2)
+        project = ResearchProject.create(params["path"], params["title"])
         return _open(str(project.root)).snapshot()
     if method == "research_snapshot":
         exact_keys(params, {"project"}, method)

@@ -66,6 +66,52 @@ attachment bounds. A successful remote calculation must still produce locally
 reviewable, source-bound results. Site readiness and scheduler qualification
 need checks against the exact deployed worker, not an older runtime receipt.
 
+### One-job packaged CPU recovery check
+
+Use a locally signed macOS package, a prepared PBS Pro CPU target, and a
+case-owned evidence directory on a filesystem that supports atomic no-replace
+directory publication, such as APFS. Immediately before the run, confirm on the
+trusted scheduler that the operator-approved free CPU queue is enabled,
+started and has zero charge for this request. Use the site-approved queue
+inspection command (for PBS Pro, `qstat -Qf QUEUE`). Record the approval and
+queue facts separately from the private target configuration. The case uses
+exactly one CPU, 4096 MiB of host RAM, five minutes, zero GPUs and no account
+override.
+
+From `desktop/`, set `LOCI_REMOTE_QA_CASE=classical-recovery`. Provide the queue
+name from the independent approval in `LOCI_REMOTE_QA_APPROVED_QUEUE` and the
+case-owned JSON in `LOCI_REMOTE_QA_CONFIG`. The JSON supplies `profile`,
+`runtime.wheel_sha256`, and `source` with `path`, `sha256`, `dataset_url`,
+`license` and `official_split`. Use the [BBBC039 training data](https://bbbc.broadinstitute.org/BBBC039)
+(CC0) and the exact image SHA-256 pinned in the driver,
+`c118bfba48188ad76d17c36135384f7658bf98c4399d97a037b3cd0623ce78ff`.
+The driver checks the profile against the approved queue name and resource
+caps. Queue availability and charging remain a separate operator check.
+
+Set `LOCI_PACKAGED_APP` to the signed package, `LOCI_QA_SOURCE_COMMIT` to its
+source commit, `LOCI_QA_PYTHON` to the oracle Python with NumPy, SciPy and
+tifffile, and `LOCI_QA_OUTPUT_ROOT` to the case-owned evidence directory.
+
+```sh
+node tests/compute-workbench.qa.mjs
+```
+
+The case uses **Settings → Compute**, **Analyze → Run on** and Job Center. It
+checks a cold reopen before retrieval, recovery of the same request key,
+request hash and scheduler job ID, and review and export of the same attached
+result. The operator authorizes the whole-file transfer of the public fixture,
+remote execution, retrieval and attachment through the app. The automated
+review exercises the exact-revision review gate. The independent oracle
+requires 13 components, 3,476 foreground pixels, a foreground sum of
+4,413,713 raw counts and equality of every label and all 208 numerical fields.
+Scheduler acceptance applies to the exact prepared site and runtime used in
+the run. Numerical agreement and simulated review establish engineering
+behavior on this fixture.
+
+Resume a stopped attempt with the same approved profile and output root so
+the driver retains the saved request and scheduler identity. Keep the profile,
+roots, host information and raw receipts private.
+
 ## Save and test a fixed profile
 
 `profile_save` accepts exactly these fields. Nullable fields must be present with

@@ -1,5 +1,11 @@
 import { checkedImageConversion, checkedImageConversionReceipt } from "../shared/image-conversion";
 import { checkedMethodInput, checkedMethodRights } from "../shared/controlled-method-contracts";
+import {
+  checkedObservationCreateRequest,
+  checkedObservationGetRequest,
+  checkedObservationListRequest,
+  checkedObservationPlotRequest,
+} from "../shared/observation-contracts";
 import type { ScientificExportPreview, ScientificExportReceipt } from "../shared/scientific-export-contracts";
 import { app, clipboard, dialog, ipcMain, shell } from "electron";
 import type { IpcMainInvokeEvent } from "electron";
@@ -570,19 +576,24 @@ export class ResearchBridge {
         candidate = picked.filePath.endsWith(".loci-study")
           ? picked.filePath
           : picked.filePath + ".loci-study";
-        await this.control.request("research_create", {
+        const created = await this.control.request("research_create", {
           path: candidate,
           title: path.basename(candidate, ".loci-study"),
         });
-      } else {
-        const picked = await dialog.showOpenDialog({
-          title: "Open research study",
-          properties: ["openDirectory"],
-        });
-        if (picked.canceled || !picked.filePaths[0]) return null;
-        candidate = picked.filePaths[0];
-        await this.control.request("research_snapshot", { project: candidate });
+        try {
+          await this.remember(candidate);
+        } catch {
+          throw new Error("The study was created, but Recent work could not be updated. Choose Open study and select the folder you just created.");
+        }
+        return created;
       }
+      const picked = await dialog.showOpenDialog({
+        title: "Open research study",
+        properties: ["openDirectory"],
+      });
+      if (picked.canceled || !picked.filePaths[0]) return null;
+      candidate = picked.filePaths[0];
+      await this.control.request("research_snapshot", { project: candidate });
       await this.remember(candidate);
       return this.snapshot();
     } finally {
@@ -1086,6 +1097,23 @@ export class ResearchBridge {
         throw new Error("The result-description study changed during inspection.");
       return output;
     }
+    if (operation === "experiment_observations_create" ||
+        operation === "experiment_observations_get" ||
+        operation === "experiment_observations_list" ||
+        operation === "experiment_observations_plot") {
+      const validated = operation === "experiment_observations_create"
+        ? checkedObservationCreateRequest(request)
+        : operation === "experiment_observations_get"
+          ? checkedObservationGetRequest(request)
+          : operation === "experiment_observations_plot"
+            ? checkedObservationPlotRequest(request)
+            : checkedObservationListRequest(request);
+      const epoch = this.viewDocumentEpoch;
+      const output = await this.control.request("research_execute", { project, operation, request: validated });
+      if (this.project !== project || this.viewDocumentEpoch !== epoch)
+        throw new Error("The study changed during the cell-table operation.");
+      return output;
+    }
     if (operation === "viewer_defaults" || operation === "source_annotations") {
       return this.directSourceRead(project, operation, request);
     }
@@ -1556,7 +1584,7 @@ export class ResearchBridge {
     return this.planReportExport("wound_closure", reportId, keyValue);
   }
 
-  private async planReportExport(kind: "intensity" | "spatial_density" | "wound_closure", reportId: unknown, keyValue: unknown): Promise<unknown> {
+  private async planReportExport(kind: "intensity" | "spatial_density" | "wound_closure", reportId: unknown, keyValue: unknown, inputKind?: "observation_table"): Promise<unknown> {
     const schema = kind.replaceAll("_", "-");
     const label = kind.replaceAll("_", " ");
     const identityKey = kind === "wound_closure" ? "source_id" : "result_id";
@@ -1569,11 +1597,11 @@ export class ResearchBridge {
     this.running = { id: `${schema}-report-plan`, project };
     try {
       const response = await this.worker.request<{ schema: string; report_id: string; report_hash: string; plan_hash: string;
-        status: { current: boolean; changes: Array<Record<string, unknown>> } }>(`research_${kind}_export_plan`, { project, report_id: reportId }, 0);
+        input_kind?: unknown; status: { current: boolean; changes: Array<Record<string, unknown>> } }>(`research_${kind}_export_plan`, { project, report_id: reportId, ...(inputKind && { input_kind: inputKind }) }, 0);
       if (active.cancelled) throw new Error(`${label} export preparation cancelled.`);
       if (this.project !== project || this.viewDocumentEpoch !== epoch) throw new Error("The study changed during preparation.");
       if (!response || response.schema !== `loci.${schema}-export-plan/v1` ||
-          response.report_id !== reportId || typeof response.report_hash !== "string" ||
+          response.input_kind !== inputKind || response.report_id !== reportId || typeof response.report_hash !== "string" ||
           !/^[a-f0-9]{64}$/u.test(response.report_hash) || response.report_hash.slice(0, 32) !== reportId ||
           typeof response.plan_hash !== "string" || !/^[a-f0-9]{64}$/u.test(response.plan_hash) ||
           !response.status || typeof response.status.current !== "boolean" ||
@@ -1582,7 +1610,7 @@ export class ResearchBridge {
             !/^[a-f0-9]{32}$/u.test(row[identityKey] as string) || typeof row.reason !== "string" || row.reason.length > 2048) ||
           kind === "wound_closure" && response.status.current !== (response.status.changes.length === 0))
         throw new Error(`The engine returned an invalid ${label} export preview.`);
-      return { schema: response.schema, report_id: response.report_id, report_hash: response.report_hash,
+      return { ...(inputKind && { input_kind: inputKind }), schema: response.schema, report_id: response.report_id, report_hash: response.report_hash,
         plan_hash: response.plan_hash, status: { current: response.status.current,
           changes: response.status.changes.map(row => ({ [identityKey]: row[identityKey], reason: row.reason })) } };
     } finally {
@@ -1603,7 +1631,7 @@ export class ResearchBridge {
     return this.exportSavedReport("wound_closure", reportId, planHash, keyValue);
   }
 
-  private async exportSavedReport(kind: "intensity" | "spatial_density" | "wound_closure", reportId: unknown, planHash: unknown, keyValue: unknown): Promise<unknown> {
+  private async exportSavedReport(kind: "intensity" | "spatial_density" | "wound_closure", reportId: unknown, planHash: unknown, keyValue: unknown, inputKind?: "observation_table"): Promise<unknown> {
     const schema = kind.replaceAll("_", "-");
     const label = kind === "intensity" ? "Intensity" : kind === "spatial_density" ? "Spatial density" : "Wound closure";
     const key = this.dataExportKey(keyValue);
@@ -1615,13 +1643,13 @@ export class ResearchBridge {
     const active = this.beginDataExport(key, project, "export");
     this.running = { id: `${schema}-report-export`, project }; this.switching = true;
     try {
-      const picked = await dialog.showSaveDialog({ title: kind === "intensity" ? "Export intensity comparison" : kind === "spatial_density" ? "Export spatial donor density" : "Export wound closure report", defaultPath: `Loci-${schema}`, buttonLabel: "Export report" });
+      const picked = await dialog.showSaveDialog({ title: inputKind ? "Export cell table" : kind === "intensity" ? "Export intensity comparison" : kind === "spatial_density" ? "Export spatial donor density" : "Export wound closure report", defaultPath: inputKind ? "Loci-cell-table" : `Loci-${schema}`, buttonLabel: inputKind ? "Export cell table" : "Export report" });
       if (active.cancelled) throw new Error(`${label} report export cancelled.`);
       if (picked.canceled || !picked.filePath) return null;
       if (!path.isAbsolute(picked.filePath) || this.project !== project || this.viewDocumentEpoch !== epoch)
         throw new Error("The report study or destination changed.");
       const grant = await this.control.request<{ grant_id: string; plan_hash: string; basename: string }>(
-        `research_${kind}_export_grant`, { project, report_id: reportId, plan_hash: planHash, destination: picked.filePath }, 0);
+        `research_${kind}_export_grant`, { project, report_id: reportId, plan_hash: planHash, destination: picked.filePath, ...(inputKind && { input_kind: inputKind }) }, 0);
       if (active.cancelled) throw new Error(`${label} report export cancelled before submission.`);
       if (!grant || typeof grant.grant_id !== "string" || !/^[a-f0-9]{32}$/u.test(grant.grant_id) ||
           grant.plan_hash !== planHash || grant.basename !== path.basename(picked.filePath))
@@ -1968,7 +1996,7 @@ export class ResearchBridge {
         this.switching = false;
       }
     });
-    handle("save-as", async () => {
+    const saveStudyCopy = async (upgrade: boolean) => {
       const project = this.requireProject();
       if (!this.sessionId) throw new Error("Open the active study again before saving a copy.");
       if (this.running || this.switching)
@@ -1978,14 +2006,18 @@ export class ResearchBridge {
         const state = await this.sessionState();
         const title = state.status === "empty" ? "Study" : state.title;
         const picked = await dialog.showSaveDialog({
-          title: "Save research study as",
-          defaultPath: `${title}.loci-study`,
+          title: upgrade ? "Create upgraded study copy" : "Save research study as",
+          defaultPath: `${title}${upgrade ? " (upgraded)" : ""}.loci-study`,
           buttonLabel: "Save study",
           filters: [{ name: "Loci study", extensions: ["loci-study"] }],
         });
         if (picked.canceled || !picked.filePath) return null;
         const candidate = picked.filePath.toLocaleLowerCase("en-US").endsWith(".loci-study")
           ? picked.filePath : `${picked.filePath}.loci-study`;
+        if (upgrade) {
+          await this.control.request("research_project_upgrade_copy", { project, destination: candidate }, 0);
+          return true;
+        }
         const result = await this.control.request("research_project_clone", {
           project,
           destination: candidate,
@@ -1996,7 +2028,9 @@ export class ResearchBridge {
       } finally {
         this.switching = false;
       }
-    });
+    };
+    handle("save-as", () => saveStudyCopy(false));
+    handle("upgrade-study-copy", () => saveStudyCopy(true));
     handle("import-legacy-project", async () => {
       if (this.running || this.switching)
         throw new Error("Finish or cancel the active study operation first.");
@@ -2658,6 +2692,8 @@ export class ResearchBridge {
     handle("data-export-plan", (request, key) => this.planDataExport(request, key));
     handle("data-export-package", (planJson, key) => this.exportDataPackage(planJson, key));
     handle("data-export-cancel", (key) => this.cancelDataExport(key));
+    handle("cell-table-export-plan", (id, key) => this.planReportExport("intensity", id, key, "observation_table"));
+    handle("cell-table-export-package", (id, hash, key) => this.exportSavedReport("intensity", id, hash, key, "observation_table"));
     handle("intensity-export-plan", (reportId, key) => this.planIntensityExport(reportId, key));
     handle("intensity-export-package", (reportId, planHash, key) => this.exportIntensityReport(reportId, planHash, key));
     handle("spatial-density-export-plan", (reportId, key) => this.planSpatialDensityExport(reportId, key));

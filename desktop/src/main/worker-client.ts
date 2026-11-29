@@ -52,6 +52,7 @@ const DURABLE_METHODS = new Set([
   "research_project_export",
   "research_project_import",
   "research_project_clone",
+  "research_project_upgrade_copy",
   "research_recipe_export",
   "research_recipe_import",
   "research_source_annotations_export",

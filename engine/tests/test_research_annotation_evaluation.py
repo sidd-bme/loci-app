@@ -1057,3 +1057,61 @@ def test_mcp_action_registry_locate_authorizes_both_parents_and_enforces_memory_
             inspect_action(reference_only, wb, operation, loc_ref)
     finally:
         wb.close()
+
+
+def test_identity_navigation_and_verified_summaries_after_artifact_damage(scene, monkeypatch):
+    from loci_engine.research_workspace_records import update_visibility
+
+    wb, source, parent, _, request = scene
+    result_id = execute_annotation_evaluation(wb, request)["result"]["id"]
+    result = wb.project.result(result_id)
+    details = {**_binding(result), "table": "matches", "limit": 1}
+    assert report_get(wb, details)["total"] == 2
+    calls = []
+    validate = wb.project.validate_result_arrays
+
+    def track(record, **kwargs):
+        calls.append(record["id"])
+        return validate(record, **kwargs)
+
+    monkeypatch.setattr(wb.project, "validate_result_arrays", track)
+    page = wb.project.result_metadata_page()
+    assert calls == [] and page["items"][-1]["parent_id"] == parent["id"]
+    visible = wb.snapshot()["results"][-1]
+    assert calls.count(result_id) == 1
+    assert visible["annotation_evaluation"] == public_summary(result)["annotation_evaluation"]
+
+    artifact = wb.project.arrays / (result["arrays"]["reference_labels"]["sha256"] + ".npy")
+    with artifact.open("r+b") as stream:
+        stream.seek(-1, 2)
+        byte = stream.read(1)[0]
+        stream.seek(-1, 2)
+        stream.write(bytes([byte ^ 1]))
+    assert wb.project.result_metadata_page() == page
+    with pytest.raises(ValueError, match="hash/size"):
+        report_get(wb, details)
+    with pytest.raises(ValueError, match="hash/size"):
+        wb.snapshot()
+
+    # Closing the source discloses no scientific rows. Explicitly hidden
+    # results, however, still carry exact summaries in the workspace drawer.
+    calls.clear()
+    change = {
+        "expected_revision": 0,
+        "results": [],
+        "sources": [{"id": source["id"], "sha256": source["sha256"], "visible": False}],
+    }
+    update_visibility(wb.project, change)
+    assert wb.snapshot()["results"] == [] and calls == []
+    update_visibility(
+        wb.project,
+        {
+            "expected_revision": 1,
+            "sources": [],
+            "results": [
+                {"id": result_id, "revision_hash": result["revision_hash"], "visible": False}
+            ],
+        },
+    )
+    with pytest.raises(ValueError, match="hash/size"):
+        wb.snapshot()

@@ -317,3 +317,29 @@ def test_real_pty_open_objects_locate_and_command_history(measured_study):
     assert text.count("Y=11, X=21") >= 2
     assert "\x1b[?25h" in text
     assert state_hashes(project, source) == before
+
+
+def test_locate_pinned_revision_reads_only_the_selected_history(measured_study, monkeypatch):
+    import argparse
+
+    from loci_engine.cli_study import execute
+
+    project, selected, _ = measured_study(multiple=True)
+    child = project.list_results()[1]
+    read = ResearchProject._decode_result
+
+    def track(identity, encoded):
+        assert identity != child["id"]
+        return read(identity, encoded)
+
+    monkeypatch.setattr(ResearchProject, "_decode_result", staticmethod(track))
+    located, context = execute(
+        argparse.Namespace(
+            command="locate",
+            label=102,
+            project=str(project.root),
+            result=selected["id"],
+            revision=selected["revision_hash"],
+        )
+    )
+    assert context["result_id"] == selected["id"] and located["label"] == 102

@@ -63,6 +63,18 @@ qualification applies only to the exact source and packaged artifact tested.
 reads, memory, grids or supported variants. Source tests, actual packaged GUI
 journeys and external qualifications remain separate evidence categories.
 
+## Which application can I get?
+
+| Application | Availability and evidence |
+| --- | --- |
+| **Download · v0.2.0-beta.2** | Published 19 October 2026 for Apple silicon on macOS 13 or later. The ZIP is ad-hoc signed and unnotarized. [Published build and checks](RELEASE_STATUS.md#build-and-checks) · [Installation](INSTALLATION.md) |
+| **Development · build 79** | The Apple silicon app built from public source `77eccbe` passed five packaged journeys. [Packaged evidence](https://github.com/sidd-bme/loci-app/pull/33) · [Workbench tour](media/tour/README.md) |
+| **Windows x64** | An unsigned per-user development installer has separate packaging and qualification checks. [Windows package and checks](BUILDING.md#local-windows-x64-qualification-package) |
+| **Linux / Intel Mac** | The beta has no installer for either platform. Linux supports the engine and prepared remote-worker routes. [Build guide](BUILDING.md) · [Remote workflow](REMOTE_WORKFLOW.md) |
+
+The study features below describe the current source. The beta and development
+checks above apply to their identified packages and fixtures.
+
 ## Researcher activation in current source
 
 The source workbench keeps the four task groups (View, Annotate, Analyze and
@@ -189,6 +201,29 @@ channel dtypes and non-finite samples are refused. [CLI conversion](CLI.md#conve
   an explicit action for failed/cancelled items. Selected reviewed results can
   export per-image bundles, a formula-safe image/count summary, or both, with
   identity checks, mirrored relative folders and a final aggregate manifest.
+
+## Study cells and saved distributions
+
+**Results → Study & batch → Cells** captures a stored raw-channel mean and
+compartment from one reviewed segmentation per sample-assigned field. A saved
+table preserves exact source and result revisions, feature mappings and sample
+assignments. The source route supports up to 100 fields and 50,000 objects from
+dense results. Table rows and observed points can locate the corresponding
+label in the exact field.
+
+The distribution distinguishes numeric zeros, recorded nulls and missing
+measurements. Quantiles and hierarchical means use the full saved data. The plot
+discloses limits on interactive points and curve steps. Field means contribute
+equally within a declared biological replicate, and replicate means contribute
+equally within a condition. Unassigned fields remain separately accounted for.
+**Export cell table…** publishes the saved rows, hierarchy and provenance with
+independent Python and R readers. Portable studies retain the saved table and
+require exact source relinking for image navigation. The October beta predates
+these source routes.
+[Study guide](USING_LOCI.md#organize-studies-compare-intensity-and-export-batches) ·
+[Distribution](EXPERIMENT_INTENSITY.md#explore-a-saved-cell-distribution) ·
+[Cell table export](EXPERIMENT_INTENSITY.md#export-a-saved-cells-table) ·
+[Study interchange](RESEARCH_INTERCHANGE.md)
 
 ## Exploration, review and compute boundaries
 

@@ -441,6 +441,7 @@ export function ImageWelcome({ api, onOpen, onOpenVolumeImage, onStudy, onLegacy
       {onOpenVolumeImage && <button type="button" disabled={busy} onClick={onOpenVolumeImage}><Box aria-hidden="true" /><span>Open image in 3D…</span></button>}
       <button aria-label="Open folder" disabled={busy} onClick={() => onOpen("folder")}><FolderOpen /><span>Open folder</span><kbd aria-hidden="true">{workbenchModifier()}⇧O</kbd></button>
       <button aria-label="Open study" disabled={busy} onClick={onStudy}><Database /><span>Open study</span><kbd aria-hidden="true">{workbenchModifier()}⇧P</kbd></button>
+      {onEmptyStudy && <button type="button" disabled={busy} onClick={onEmptyStudy}><FilePlus2 /><span>New empty study</span></button>}
     </div>
     <div className="welcome-secondary-actions">
       {onExample && <button disabled={busy} onClick={onExample}>Try a synthetic example</button>}
@@ -452,7 +453,6 @@ export function ImageWelcome({ api, onOpen, onOpenVolumeImage, onStudy, onLegacy
         <button className="welcome-source-option" aria-label="OME-Zarr store" disabled={busy} onClick={() => onOpen("ome_zarr")}><Boxes /><span><strong>OME-Zarr store</strong><small>Multiscale array store</small></span></button>
         <button className="welcome-source-option" aria-label="Open .loci-project" disabled={busy} onClick={onLegacy}><ArchiveRestore /><span><strong>Loci project</strong><small>Import an earlier workspace</small></span></button>
         {onConvert && <button className="welcome-source-option" aria-label="Convert vendor image format" disabled={busy} onClick={onConvert}><ArrowLeftRight /><span><strong>Convert image format</strong><small>Bio-Formats: CZI, ND2, LIF…</small></span></button>}
-        {onEmptyStudy && <button className="welcome-source-option" aria-label="New empty study" disabled={busy} onClick={onEmptyStudy}><FilePlus2 /><span><strong>New empty study</strong><small>Start without importing data</small></span></button>}
       </div></div>
     </div>
     </section>
