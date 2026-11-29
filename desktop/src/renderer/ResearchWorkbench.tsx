@@ -14,6 +14,8 @@ import { SpatialDensityPanel } from "./SpatialDensityPanel";
 import { WoundClosureTool } from "./WoundClosureTool";
 import { ResearchMorphometricsPanel } from "./ResearchMorphometricsPanel";
 import { TissueModelPanel } from "./TissueModelPanel";
+import { ResearchCytAssistPanel, type CytAssistCanvasClickEvent } from "./ResearchCytAssistPanel";
+import type { ViewportSpotItem, ViewportSpotOverlay } from "./cytassist-overlay";
 import { ExperimentIntensityPanel } from "./ExperimentIntensityPanel";
 import { StudyCellsPanel, type ActiveImageObjectRef, type CellFindRequest } from "./StudyCellsPanel";
 import { SampleSheetPanel } from "./SampleSheetPanel";
@@ -929,6 +931,9 @@ export default function ResearchWorkbench({
   const [morphologyOpened, setMorphologyOpened] = useState(false);
   const [methodsOpened, setMethodsOpened] = useState(false);
   const [tissueModelOpened, setTissueModelOpened] = useState(false);
+  const [cytAssistOpened, setCytAssistOpened] = useState(false);
+  const [cytAssistOverlay, setCytAssistOverlay] = useState<{ study: string; overlay: ViewportSpotOverlay | null } | null>(null);
+  const [cytAssistClick, setCytAssistClick] = useState<{ study: string; event: CytAssistCanvasClickEvent } | null>(null);
   const [quantificationEntryKey, setQuantificationEntryKey] = useState(0);
   const [quantificationEntry, setQuantificationEntry] = useState<"channels" | "association">("channels");
   const [populationOpened, setPopulationOpened] = useState(false);
@@ -1226,6 +1231,16 @@ export default function ResearchWorkbench({
   const exportDraftStudy = JSON.stringify([snapshot?.project.project_id ?? null, studyEpoch]);
   const currentStudyScope = useRef(exportDraftStudy);
   currentStudyScope.current = exportDraftStudy;
+  const handleCytAssistOverlayChange = useCallback(
+    (overlay: ViewportSpotOverlay | null) => {
+      setCytAssistOverlay({ study: currentStudyScope.current, overlay });
+    },
+    [],
+  );
+  useEffect(() => {
+    setCytAssistOverlay(null);
+    setCytAssistClick(null);
+  }, [exportDraftStudy]);
   const agentSnapshotFence = useRef(new AgentSnapshotFence());
   const agentProjectId = useRef(snapshot?.project.project_id); agentProjectId.current = snapshot?.project.project_id;
   const [intensitySeed, setIntensitySeed] = useState<{ study: string; result: ResearchResult; serial: number } | null>(null);
@@ -4415,6 +4430,15 @@ export default function ResearchWorkbench({
     if (next === "Wound") setWoundOpened(true);
     if (next === "Morphology") setMorphologyOpened(true);
     if (next === "Tissue model") setTissueModelOpened(true);
+    if (next === "Spatial expression") {
+      setCytAssistOpened(true);
+      setRawVolumeOpen(false);
+      setSurfaceOpen(false);
+      setAbCompareMode(false);
+      setResultId(null);
+      setResultView(null);
+      setImage(null);
+    }
     if (next !== "Population") setStatisticsFocused(false);
     if (next === "Study") setStudyOpened(true);
     else setStudyFocused(false);
@@ -5703,6 +5727,27 @@ export default function ResearchWorkbench({
             onResultRendered={onAgentResultRendered}
             overrideImage={sourceResultOverlay || pendingSourceResultCanvas ? null : image}
             resultOverlay={sourceResultOverlay}
+            spotOverlay={
+              tab === "Spatial expression" &&
+              cytAssistOverlay?.study === exportDraftStudy &&
+              cytAssistOverlay.overlay &&
+              cytAssistOverlay.overlay.sourceId === source.id &&
+              cytAssistOverlay.overlay.sourceSha256 === source.sha256 &&
+              cytAssistOverlay.overlay.width === (source.metadata.dimensions?.x ?? source.metadata.shape?.at(-1) ?? 0) &&
+              cytAssistOverlay.overlay.height === (source.metadata.dimensions?.y ?? source.metadata.shape?.at(-2) ?? 0)
+                ? cytAssistOverlay.overlay
+                : null
+            }
+            onSpotClick={tab === "Spatial expression" ? (spot: ViewportSpotItem | null, point: ImagePoint) => {
+              setCytAssistClick((previous) => ({
+                study: exportDraftStudy,
+                event: {
+                  spot,
+                  point,
+                  serial: (previous?.event.serial ?? 0) + 1,
+                },
+              }));
+            } : undefined}
             resultDrawing={sourceResultOverlay && !busy ? resultDrawing : null}
             resultCentroid={sourceResultOverlay ? displayedCentroid : null}
             resultGroupCentroids={sourceResultOverlay ? groupCentroids : []}
@@ -6485,6 +6530,28 @@ export default function ResearchWorkbench({
             onInspect={(target) => { void navigateExactResult(target); }}
             onCorrect={(target) => { void navigateExactResult(target); openWorkbenchTab("Correction"); }}
             onReview={(target) => { void navigateExactResult(target); openWorkbenchTab("Info"); }} />
+        </div>}
+        {cytAssistOpened && <div hidden={tab !== "Spatial expression"}>
+          <ResearchCytAssistPanel
+            key={`cytassist:${exportDraftStudy}`}
+            api={api}
+            snapshot={snapshot}
+            source={source}
+            studyScope={exportDraftStudy}
+            active={tab === "Spatial expression"}
+            busy={busy !== null || documentSwitching}
+            clickedSpot={cytAssistClick?.study === exportDraftStudy ? cytAssistClick.event : null}
+            onActivateSource={(targetSourceId) => {
+              setResultId(null);
+              setResultView(null);
+              setImage(null);
+              setRawVolumeOpen(false);
+              setAbCompareMode(false);
+              setSurfaceOpen(false);
+              setSourceId(targetSourceId);
+            }}
+            onOverlayChange={handleCytAssistOverlayChange}
+          />
         </div>}
         <StudyWorkspace active={tab === "Study"} section={studySection} onSection={setStudySection}
           focused={studyFocused} onToggleFocus={() => setStudyFocused((value) => !value)} sourceName={source?.name}

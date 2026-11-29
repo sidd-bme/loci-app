@@ -330,6 +330,11 @@ def capability_map() -> dict[str, Any]:
                 f"Requires delegated study access with '{name}' in policy.actions "
                 f"(validate with validate_action, run with {mcp_tool})."
             )
+            if name == "experiment_observations_get":
+                grant_note += (
+                    " Choose one saved Cells table in Loci. The full report hash and every "
+                    "parent result, source, inference and measurement scope must match."
+                )
             if name in {"model_preview", "model_run"}:
                 grant_note += (
                     " Also requires the verified BioImage.IO nuclei ONNX model in "

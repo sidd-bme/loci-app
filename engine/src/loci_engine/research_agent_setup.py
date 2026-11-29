@@ -219,6 +219,7 @@ def create_agent_access(
         "allow_nuclei_model",
         "allow_cellpose_model",
         "cellpose_measurement_channels",
+        "saved_table_sha256",
     }
     exact_keys(request, expected | optional, "agent access")
     if set(request) - optional != expected:
@@ -450,6 +451,8 @@ def create_agent_access(
         "limits": limits,
         "disclosures": disclosures,
     }
+    if "saved_table_sha256" in request:
+        specification["saved_table_sha256"] = request["saved_table_sha256"]
     if cellpose_pins:
         specification["cellpose_scope"] = cellpose_scope
         specification["model_packages"].append(cellpose_pins[0])
@@ -531,6 +534,21 @@ def create_agent_access(
     bundle_directories = {stage}
     try:
         receipt = write_policy(stage / "agent-policy.json", workbench.project, specification)
+        table_workflow = ""
+        if "saved_table_sha256" in specification:
+            from .agent_cells import authorized_report
+
+            policy = load_policy(stage / "agent-policy.json")
+            authorized_report(policy, workbench)
+            table_id = policy.saved_table_sha256[:32]
+            table_workflow = (
+                "\nRead the selected Cells table with inspect_action, "
+                "operation experiment_observations_get, "
+                f'request {{"table_id":"{table_id}","offset":0,"limit":200}}. '
+                "Page until total, or replace offset and limit with find containing "
+                "source_id, result_id, "
+                "revision_hash and label. Preserve value, null and missing status.\n"
+            )
         command = research_command(["mcp", "--policy", str(target / "agent-policy.json")])
         stdio = {"command": command[0], "args": command[1:]}
         # A source checkout needs a deterministic import directory; frozen workers do not.
@@ -569,7 +587,7 @@ def create_agent_access(
             host_documents.update(documents)
         for name, body in host_documents.items():
             if name.endswith(("/AGENTS.md", "/SKILL.md")):
-                body += cellpose_workflow
+                body += cellpose_workflow + table_workflow
             path = stage / name
             missing = []
             directory = path.parent
@@ -641,7 +659,7 @@ def create_agent_access(
             "https://learn.chatgpt.com/docs/extend/mcp\n"
             "https://developers.openai.com/plugins/build/plugins\n"
         )
-        instructions += cellpose_workflow
+        instructions += cellpose_workflow + table_workflow
         if delegation is not None:
             instructions += (
                 "\nDelegated result access\n\n"
@@ -762,6 +780,11 @@ def create_agent_access(
         )
         return {
             **receipt,
+            **(
+                {"saved_table_sha256": specification["saved_table_sha256"]}
+                if table_workflow
+                else {}
+            ),
             "recipe_sha256": validated["recipe_sha256"],
             "policy_filename": "agent-policy.json",
             "config_filename": "mcp-config.json",

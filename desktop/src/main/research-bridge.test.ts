@@ -421,6 +421,197 @@ describe("native research bridge", () => {
     }, 0);
   });
 
+  it("imports and queries 10x CytAssist Space Ranger 2 sections strictly through trusted main dialogs and validates study/source identity", async () => {
+    const project = path.join(root, "CytAssist.loci-study");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+    await call("create");
+
+    const sourceId = "a".repeat(32);
+    const pngSnapshot = {
+      project: { title: "CytAssist" },
+      sources: [
+        {
+          id: sourceId,
+          name: "tissue_hires_image.png",
+          sha256: sha,
+          source_kind: "native",
+          metadata: { format: "PNG", dimensions: { x: 2000, y: 1920, z: 1, t: 1, c: 3 } },
+        },
+      ],
+      results: [], samples: [], recipes: [], displays: [], selections: [], jobs: [], operations: {},
+    };
+    const validRequest = {
+      source_id: sourceId,
+      source_sha256: sha,
+      library_id: "CytAssist_FFPE_Mouse_Brain_Rep1",
+      section_id: "A1",
+      sample_id: "Mouse_Brain_1",
+      space_ranger_version: "2.0.0",
+    };
+
+    // Forged paths or extra arguments from renderer are rejected before dialogs.
+    await expect(
+      call("cytassist-import", { ...validRequest, matrix_path: "/forged.h5" }),
+    ).rejects.toThrow(/only the image identity/i);
+    await expect(
+      call("cytassist-import", validRequest, "/forged.h5"),
+    ).rejects.toThrow(/only the image identity/i);
+    expect(mocks.open).not.toHaveBeenCalled();
+
+    // Non-PNG source is refused before opening native dialogs.
+    mocks.request.mockResolvedValueOnce({
+      ...pngSnapshot,
+      sources: [{ ...pngSnapshot.sources[0], metadata: { format: "OME-TIFF" } }],
+    });
+    await expect(call("cytassist-import", validRequest)).rejects.toThrow(/native hires H&E PNG/i);
+    expect(mocks.open).not.toHaveBeenCalled();
+
+    // Prepare real minimal spatial folder + HDF5 matrix on disk.
+    const spatialDir = path.join(root, "section-1", "spatial");
+    await fs.mkdir(spatialDir, { recursive: true });
+    const positionsFile = path.join(spatialDir, "tissue_positions.csv");
+    const scalefactorsFile = path.join(spatialDir, "scalefactors_json.json");
+    const matrixFile = path.join(root, "section-1", "filtered_feature_bc_matrix.h5");
+    await fs.writeFile(positionsFile, "barcode,in_tissue,array_row,array_col,pxl_row_in_fullres,pxl_col_in_fullres\nBC-1,1,0,0,100,200\n");
+    await fs.writeFile(scalefactorsFile, JSON.stringify({ tissue_hires_scalef: 0.1, spot_diameter_fullres: 150 }));
+    await fs.writeFile(matrixFile, Buffer.from([0x89, 0x48, 0x44, 0x46, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]));
+
+    // A camera autosave or tile that arrives during the native picker must
+    // still complete for this image. The picker keeps its study reservation.
+    mocks.request.mockResolvedValueOnce(pngSnapshot);
+    let closeFolder!: (result: unknown) => void;
+    const pickerOpened = new Promise<void>(opened => {
+      mocks.open.mockImplementationOnce(() => new Promise(resolve => {
+        closeFolder = resolve;
+        opened();
+      }));
+    });
+    const picking = call("cytassist-import", validRequest);
+    await pickerOpened;
+    const viewRequest = { source_id: sourceId, source_sha256: sha, expected_revision: 0, state: {} };
+    const read = { source_id: sourceId };
+    await call("execute", "source_view", read);
+    expect(mocks.request).toHaveBeenCalledWith("research_execute", { project, operation: "source_view", request: read });
+    await call("execute", "viewer_tile", read);
+    expect(mocks.request).toHaveBeenCalledWith("research_execute", { project, operation: "viewer_tile", request: read }, 0);
+    await call("execute", "save_source_view", viewRequest);
+    expect(mocks.request).toHaveBeenCalledWith("research_execute", { project, operation: "save_source_view", request: viewRequest });
+    await expect(call("execute", "save_source_view", { ...viewRequest, source_sha256: "b".repeat(64) })).rejects.toThrow("finish opening");
+    await expect(call("execute", "viewer_tile", { source_id: "c".repeat(32) })).rejects.toThrow("finish opening");
+    await expect(call("execute", "classical_run", { source_id: sourceId })).rejects.toThrow("finish opening");
+    await expect(call("open")).rejects.toThrow("active study operation");
+    closeFolder({ canceled: true });
+    expect(await picking).toBeNull();
+
+    // Cancel at H5 matrix dialog returns null cleanly.
+    mocks.request.mockResolvedValueOnce(pngSnapshot);
+    mocks.open
+      .mockResolvedValueOnce({ canceled: false, filePaths: [spatialDir] })
+      .mockResolvedValueOnce({ canceled: true });
+    expect(await call("cytassist-import", validRequest)).toBeNull();
+
+    // Happy import passes resolved canonical paths to engine and strips any path fields from renderer result.
+    const engineSection = {
+      id: "sec-1",
+      library_id: "CytAssist_FFPE_Mouse_Brain_Rep1",
+      section_id: "A1",
+      sample_id: "Mouse_Brain_1",
+      space_ranger_version: "2.0.0",
+      source_id: sourceId,
+      source_sha256: sha,
+      in_tissue_count: 2310,
+      position_count: 4992,
+      feature_count: 19465,
+      hires_scale: 0.1,
+      spot_diameter_hires_px: 15,
+      width: 2000,
+      height: 1920,
+      matrix_path: matrixFile,
+    };
+    mocks.request
+      .mockResolvedValueOnce(pngSnapshot)
+      .mockResolvedValueOnce(pngSnapshot)
+      .mockResolvedValueOnce({ section: engineSection });
+    mocks.open
+      .mockResolvedValueOnce({ canceled: false, filePaths: [spatialDir] })
+      .mockResolvedValueOnce({ canceled: false, filePaths: [matrixFile] });
+
+    const imported = await call("cytassist-import", validRequest) as Record<string, unknown>;
+    expect(imported.id).toBe("sec-1");
+    expect("matrix_path" in imported).toBe(false);
+    expect(mocks.request).toHaveBeenLastCalledWith("research_cytassist_import", {
+      project,
+      source_id: sourceId,
+      library_id: "CytAssist_FFPE_Mouse_Brain_Rep1",
+      section_id: "A1",
+      sample_id: "Mouse_Brain_1",
+      space_ranger_version: "2.0.0",
+      matrix_path: await fs.realpath(matrixFile),
+      positions_path: await fs.realpath(positionsFile),
+      scalefactors_path: await fs.realpath(scalefactorsFile),
+    }, 0);
+
+    // Stale study change during an async read rejects rather than returning another study's data.
+    let resolveList!: (value: unknown) => void;
+    mocks.request.mockImplementationOnce(() => new Promise((resolve) => { resolveList = resolve; }));
+    const staleList = call("cytassist-list");
+    const otherProject = path.join(root, "Other.loci-study");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: otherProject });
+    await call("create");
+    resolveList({ sections: [engineSection] });
+    await expect(staleList).rejects.toThrow(/active study changed/i);
+
+    // Search, gene page, and lookup forward exact parameters and reject invalid limits.
+    await expect(
+      call("cytassist-gene", { id: "sec-1", feature_id: "ENSMUSG00000070570", offset: 0, limit: 1001 }),
+    ).rejects.toThrow(/1 and 1000/);
+
+    mocks.request.mockResolvedValueOnce({ features: [{ feature_id: "ENSMUSG00000070570", symbol: "Hpca" }] });
+    expect(await call("cytassist-search", { id: "sec-1", query: "Hpca", limit: 25 })).toEqual([
+      { feature_id: "ENSMUSG00000070570", symbol: "Hpca" },
+    ]);
+
+    const lookup = { id: "sec-1", feature_id: "ENSMUSG00000070570", state: "measured", umi: 0, barcode: "BC-1" };
+    mocks.request.mockResolvedValueOnce(lookup);
+    expect(await call("cytassist-lookup", { id: "sec-1", feature_id: "ENSMUSG00000070570", barcode: "BC-1" })).toEqual({
+      state: "measured",
+      umi: 0,
+      barcode: "BC-1",
+      feature_id: lookup.feature_id,
+    });
+    for (const other of [{ id: "sec-2" }, { feature_id: "other" }, { barcode: "BC-2" }]) {
+      mocks.request.mockResolvedValueOnce({ ...lookup, ...other });
+      await expect(call("cytassist-lookup", { id: "sec-1", feature_id: lookup.feature_id, barcode: "BC-1" }))
+        .rejects.toThrow(/different section, feature or spot/i);
+    }
+    mocks.request.mockResolvedValueOnce({ id: "sec-2", feature_id: lookup.feature_id });
+    await expect(call("cytassist-gene", { id: "sec-1", feature_id: lookup.feature_id, offset: 0, limit: 3 }))
+      .rejects.toThrow(/different section/i);
+  });
+
+  it("binds a saved CytAssist view to the current study and exact acknowledged revision", async () => {
+    const project = path.join(root, "Spatial view.loci-study");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+    await call("create");
+    const view = {
+      active: { id: "a".repeat(32), source_id: "b".repeat(32), source_sha256: sha },
+      comparison: null, feature_id: "Slc17a7", barcode: "BC-1", opacity: 0,
+      color_transform: "linear", scale_scope: "section", show_excluded: true, show_overlay: false,
+    };
+    const request = { view, expected_revision: 0 };
+    mocks.request.mockResolvedValueOnce({ revision: 0, view: null });
+    await expect(call("cytassist-get-view")).resolves.toEqual({ revision: 0, view: null });
+    mocks.request.mockResolvedValueOnce({ revision: 1, view });
+    await expect(call("cytassist-save-view", request)).resolves.toEqual({ revision: 1, view });
+    expect(mocks.request).toHaveBeenLastCalledWith("research_cytassist_save_view", { project, ...request }, 0);
+    for (const changed of [{ revision: 2, view }, { revision: 1, view: { ...view, barcode: "BC-2" } }]) {
+      mocks.request.mockResolvedValueOnce(changed);
+      await expect(call("cytassist-save-view", request)).rejects.toThrow(/does not match/i);
+    }
+    await expect(call("cytassist-save-view", { ...request, project })).rejects.toThrow(/invalid/i);
+    await expect(call("cytassist-save-view", { ...request, view: { ...view, raw_counts: [42] } })).rejects.toThrow(/invalid/i);
+  });
+
   it("binds virtual staining to the native output picker and rejects renderer path arguments", async () => {
     const project = path.join(root, "Phase.loci-study");
     mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });

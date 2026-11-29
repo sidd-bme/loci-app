@@ -1961,6 +1961,13 @@ class PolicyAgent:
         workbench = self._workbench("validate_action")
         try:
             normalized = authorize_action(self, workbench, operation, request)
+            if operation == "experiment_observations_get":
+                # Validate the current immutable snapshot, all parents and the compound key
+                # in the same bounded worker as a read. No table columns leave validation.
+                self.supervisor.vision(
+                    workbench, {"operation": operation, "request": normalized}, "inspect_action"
+                )
+                self._recheck_session()
             return {
                 "operation": operation,
                 "authorized": True,
@@ -1981,6 +1988,7 @@ class PolicyAgent:
                 workbench, {"operation": operation, "request": normalized}, "inspect_action"
             )
             authorize_action(self, workbench, operation, normalized, mode="read")
+            self._recheck_session()
             return output
         finally:
             workbench.close()

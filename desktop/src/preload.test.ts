@@ -488,5 +488,35 @@ describe("preload research batch bridge", () => {
       "loci-research:model-library-link",
       "cellpose-sam-v2-checkpoint",
     );
+    await researchApi.listCytAssistSections!();
+    expect(electronMocks.invoke).toHaveBeenLastCalledWith("loci-research:cytassist-list");
+    const cytAssistImport = {
+      source_id: "a".repeat(32),
+      source_sha256: "b".repeat(64),
+      library_id: "CytAssist_FFPE_Mouse_Brain_Rep1",
+      section_id: "A1",
+      sample_id: "Mouse_Brain_1",
+      space_ranger_version: "2.0.0",
+    };
+    await researchApi.importCytAssistSection!(cytAssistImport);
+    expect(electronMocks.invoke).toHaveBeenLastCalledWith(
+      "loci-research:cytassist-import",
+      cytAssistImport,
+    );
+    await researchApi.searchCytAssistFeatures!({ id: "sec-1", query: "Hpca", limit: 25 });
+    expect(electronMocks.invoke).toHaveBeenLastCalledWith(
+      "loci-research:cytassist-search",
+      { id: "sec-1", query: "Hpca", limit: 25 },
+    );
+    await researchApi.getCytAssistGene!({ id: "sec-1", feature_id: "ENSMUSG00000070570", offset: 0, limit: 1000 });
+    expect(electronMocks.invoke).toHaveBeenLastCalledWith(
+      "loci-research:cytassist-gene",
+      { id: "sec-1", feature_id: "ENSMUSG00000070570", offset: 0, limit: 1000 },
+    );
+    await researchApi.lookupCytAssistSpot!({ id: "sec-1", feature_id: "ENSMUSG00000070570", barcode: "AAACAAGTATCTCCCA-1" });
+    expect(electronMocks.invoke).toHaveBeenLastCalledWith(
+      "loci-research:cytassist-lookup",
+      { id: "sec-1", feature_id: "ENSMUSG00000070570", barcode: "AAACAAGTATCTCCCA-1" },
+    );
   });
 });

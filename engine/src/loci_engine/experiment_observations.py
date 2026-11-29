@@ -68,14 +68,18 @@ def validate_document(record, document_id, revision):
     return report
 
 
-def load(project, table_id, check=None, *, verify_sources=False):
+def stored_report(project, table_id):
     docs = project.documents(KIND, document_id=checked_id(table_id))
     if len(docs) != 1:
         raise ValueError("Choose an exact saved observation table")
     doc = docs[0]
     if doc["kind"] != KIND or doc["id"] != table_id:
         raise ValueError("Observation table identity mismatch")
-    report = validate_document(doc["data"], table_id, doc["revision"])
+    return validate_document(doc["data"], table_id, doc["revision"])
+
+
+def load(project, table_id, check=None, *, verify_sources=False):
+    report = stored_report(project, table_id)
     return references(project, report, check=check, verify_sources=verify_sources)
 
 
@@ -141,9 +145,10 @@ def _listing(project, request):
         db.execute("BEGIN")
         total = db.execute("SELECT count(*) FROM documents WHERE kind=?", (KIND,)).fetchone()[0]
         tables = [
-            {"table_id": identity, "created_at": created_at, "total": count}
-            for identity, created_at, count in db.execute(
-                """SELECT id, json_extract(record,'$.data.report.created_at'),
+            {"table_id": identity, "report_hash": digest, "created_at": created_at, "total": count}
+            for identity, digest, created_at, count in db.execute(
+                """SELECT id, json_extract(record,'$.data.report.report_hash'),
+                          json_extract(record,'$.data.report.created_at'),
                           json_array_length(record,'$.data.report.observations')
                    FROM documents WHERE kind=? ORDER BY rowid DESC LIMIT ? OFFSET ?""",
                 (KIND, limit, offset),
@@ -196,11 +201,10 @@ def _bindings_and_features(report):
     return bindings, features
 
 
-def _get(project, request, check):
+def query_page(report, request):
     exact_keys(request, {"table_id", "offset", "limit", "find"}, "observation query")
     offset, limit = _paging(request)
     table_id = checked_id(request.get("table_id"))
-    report = load(project, table_id, check=check)
     bindings, features = _bindings_and_features(report)
     observations = report["observations"]
     if "find" in request:
@@ -512,7 +516,7 @@ def execute(project, operation, request, check=None):
     if operation == "experiment_observations_create":
         return _create(project, request, check)
     if operation == "experiment_observations_get":
-        return _get(project, request, check)
+        return query_page(load(project, request.get("table_id"), check=check), request)
     if operation == "experiment_observations_list":
         return _listing(project, request)
     if operation == "experiment_observations_plot":

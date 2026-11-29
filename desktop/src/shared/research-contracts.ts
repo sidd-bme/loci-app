@@ -383,6 +383,7 @@ export type ResearchAgentSessionState =
 export interface ResearchAgentAccessRequest {
   client?: "codex" | "antigravity" | "claude" | "other";
   allow_nuclei_model?: boolean;
+  saved_table_sha256?: string;
   allow_cellpose_model?: boolean;
   cellpose_measurement_channels?: number[];
   allow_workflow_graph?: boolean;
@@ -411,6 +412,7 @@ export interface ResearchAgentAccessRequest {
 }
 export interface ResearchAgentAccessReceipt {
   nuclei_model_sha256?: string;
+  saved_table_sha256?: string;
   cellpose_model_sha256?: string;
   cellpose_scope?: { source_id: string; selection: ResearchSelection; measurement_channels: number[] };
   verification_prompt?: string;
@@ -419,7 +421,7 @@ export interface ResearchAgentAccessReceipt {
   antigravity_workspace?: "antigravity-workspace";
   antigravity_config_filename?: "antigravity-workspace/.agents/mcp_config.json";
   antigravity_plugin_filename?: string;
-  schema: "loci.agent-policy/v1" | "loci.agent-policy/v3" | "loci.agent-policy/v4" | "loci.agent-policy/v5" | "loci.agent-policy/v7" | "loci.agent-policy/v8";
+  schema: "loci.agent-policy/v1" | "loci.agent-policy/v3" | "loci.agent-policy/v4" | "loci.agent-policy/v5" | "loci.agent-policy/v7" | "loci.agent-policy/v8" | "loci.agent-policy/v9";
   volume_views?: ResearchAgentVolumeAccess;
   policy_sha256: string;
   project_id: string;
@@ -1027,6 +1029,13 @@ export interface ResearchDesktopApi {
   importOrganoidGraph?(binding: Pick<ResearchSource, "id" | "sha256">, first: number, origin: string): Promise<import("./organoidtracker").OrganoidGraph | null>;
   listOrganoidGraphs?(binding: Pick<ResearchSource, "id" | "sha256">): Promise<string[]>;
   loadOrganoidGraph?(binding: Pick<ResearchSource, "id" | "sha256">, id: string): Promise<import("./organoidtracker").OrganoidGraph>;
+  listCytAssistSections?(): Promise<import("./cytassist").CytAssistSection[]>;
+  getCytAssistView?(): Promise<import("./cytassist").CytAssistViewDocument>;
+  saveCytAssistView?(request: { expected_revision: number; view: import("./cytassist").CytAssistView }): Promise<import("./cytassist").CytAssistViewDocument>;
+  importCytAssistSection?(request: import("./cytassist").CytAssistImportRequest): Promise<import("./cytassist").CytAssistSection | null>;
+  searchCytAssistFeatures?(request: import("./cytassist").CytAssistSearchRequest): Promise<import("./cytassist").CytAssistFeature[]>;
+  getCytAssistGene?(request: import("./cytassist").CytAssistGeneRequest): Promise<import("./cytassist").CytAssistGenePage>;
+  lookupCytAssistSpot?(request: import("./cytassist").CytAssistLookupRequest): Promise<import("./cytassist").CytAssistSpotLookup>;
   runVirtualStain?(request: import("./dynacell").VirtualStainRequest): Promise<{ snapshot: ResearchSnapshot; source: ResearchSource } | null>;
   /** Application-private targets; paths and credentials are never returned. */
   computeTargets?(operation: "list" | "import_ssh" | "save" | "test" | "resources" | "remember" | "use" | "forget",

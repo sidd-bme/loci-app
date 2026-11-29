@@ -113,7 +113,14 @@ def test_rpc_pages_locate_saved_assignments_and_interchange(study, tmp_path, mon
             "offset": 0,
             "limit": 1,
             "total": 2,
-            "tables": [{**fresh, "created_at": rpc(GET, fresh)["created_at"], "total": 5}],
+            "tables": [
+                {
+                    **fresh,
+                    "report_hash": rpc(PLOT, fresh)["report_hash"],
+                    "created_at": rpc(GET, fresh)["created_at"],
+                    "total": 5,
+                }
+            ],
         }
     finally:
         if research_rpc._ACTIVE:

@@ -24,6 +24,18 @@ The generated v8 policy exposes three Cellpose actions. `inspect_action("cellpos
 
 Read `analysis_context.cellpose_scope` for the granted selection and channels. Coordinates and channel indices in the protocol are zero-based. A whole-study grant for other methods still binds Cellpose to the chosen source and plane. [Installed model and publisher information](MODEL_LIBRARY.md#cellpose-sam-v2)
 
+## Read a saved Cells table with an assistant
+
+Available in development build 82 source. Packaged verification for this grant is pending. See the [published beta and source development notes](RELEASE_STATUS.md#source-development-after-this-download).
+
+In **Connect an assistant**, choose a desktop host and an access level that covers the table's source regions, inference channels and raw measurement channels. Click **Choose saved Cells table**, select the immutable snapshot by its ID, date and object count, then click **Grant selected access**. The default selection is **None** at every access level. Choosing a multi-field table requires existing rights to every field and its producing results.
+
+The generated host skill identifies the selected table. Use `inspect_action` with operation `experiment_observations_get` and a request containing `table_id`, zero-based `offset` and `limit` (1–200, default 50). For a single object, replace the paging fields with `find` containing `source_id`, `result_id`, `revision_hash` and `label`. Label numbers can recur across fields. Each read verifies the full report hash, parent revisions, source fingerprints, scope, retained measurements and review bindings.
+
+The response includes the table ID and hash, total count, page offset and limit, source/result/feature IDs, revision hashes, labels, numeric raw means and their status. Feature definitions give the zero-based channel index, compartment, statistic and unit. Keep `value: 0`, `status: "null"` and `status: "missing"` distinct. The table action excludes source and channel names, paths, sample and group assignments, review details, geometry, pixels and plots. Independently granted tools retain their own disclosure contracts.
+
+The v9 policy's `saved_table_sha256` pins one report including its source and result revisions. Creating another table, correcting a result or reopening the study preserves this selection. Grant the new table explicitly to switch snapshots. Use **Agent workspace** to revoke the policy.
+
 ## Detached agent workspace
 
 The Agent session drawer can open as a separate native window, including on a

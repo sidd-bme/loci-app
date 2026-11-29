@@ -133,6 +133,15 @@ REQUESTS = {
             "working_bytes": MEMORY,
         }
     ),
+    "experiment_observations_get": _object(
+        {
+            "table_id": ID,
+            "find": _object({**BOUND, "source_id": ID, "label": LABEL}),
+            "limit": {"type": "integer", "minimum": 1, "maximum": 200},
+            "offset": {"type": "integer", "minimum": 0, "maximum": 2**31 - 1},
+        },
+        ["table_id"],
+    ),
     "cellpose_model_status": _object({}),
     "cellpose_adopt": _object({"preview_id": ID, "preview_sha256": SHA}),
     "cellpose_preview": _object(
@@ -845,6 +854,7 @@ READ_ACTIONS = frozenset(
         "spatial_density_list",
         "spatial_density_query",
         "task_preview_get",
+        "experiment_observations_get",
         "cellpose_model_status",
         "model_list",
     }
@@ -972,6 +982,11 @@ def action_guide(operation: str | None = None) -> dict[str, Any]:
                     "explicit-action",
                     "all-response-disclosures",
                     "every-input-source-selection",
+                    *(
+                        ["pinned-saved-table-sha256"]
+                        if name == "experiment_observations_get"
+                        else []
+                    ),
                     *(
                         [
                             "pinned-model-package-and-onnx-cpu-runtime",

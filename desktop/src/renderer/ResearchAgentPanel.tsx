@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { NUCLEI_MODEL_INSTALL } from "../shared/nuclei-model-install";
 import { CELLPOSE_SAM_V2_SHA256 } from "../shared/model-registry";
 import { AgentCellposeGrant, useInstalledAgentCellpose } from "./AgentCellposeGrant";
+import { AgentSavedTableGrant } from "./AgentSavedTableGrant";
 import { AgentConnectionReceipt } from "./AgentConnectionReceipt";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type {
@@ -115,13 +116,15 @@ function exactReceipt(
   permissionMode?: ResearchAgentPermissionMode,
   volumeViews?: VolumeViewGrant,
   cellposeGranted = false,
+  tableDigest = "",
 ): ResearchAgentAccessReceipt {
   const receipt = value as ResearchAgentAccessReceipt;
   const baseSchema = delegation ? "loci.agent-policy/v4" : interactive ? "loci.agent-policy/v3" : "loci.agent-policy/v1";
-  const expectedSchema = cellposeGranted ? "loci.agent-policy/v8" : volumeViews ? "loci.agent-policy/v7" : permissionMode ? "loci.agent-policy/v5" : baseSchema;
+  const expectedSchema = tableDigest ? "loci.agent-policy/v9" : cellposeGranted ? "loci.agent-policy/v8" : volumeViews ? "loci.agent-policy/v7" : permissionMode ? "loci.agent-policy/v5" : baseSchema;
   if (
     !receipt ||
     receipt.schema !== expectedSchema ||
+    receipt.saved_table_sha256 !== (tableDigest || undefined) ||
     (permissionMode && receipt.permission_mode !== permissionMode) ||
     ((interactive || delegation || volumeViews) && receipt.plugin_filename !== "plugin/plugin.json") ||
     (volumeViews && !same(receipt.volume_views, volumeViews)) ||
@@ -207,6 +210,7 @@ export function ResearchAgentPanel({
   const [allowRun, setAllowRun] = useState(false);
   const [allowWorkflowGraph, setAllowWorkflowGraph] = useState(false);
   const [allowNucleiModel, setAllowNucleiModel] = useState(false);
+  const [selectedDigest, setSelectedDigest] = useState("");
   const [allowCellpose, setAllowCellpose] = useState(false);
   const [chosenCellposeChannels, setChosenCellposeChannels] = useState<number[] | null>(null);
   const [allowTaskRecords, setAllowTaskRecords] = useState(false);
@@ -250,11 +254,14 @@ export function ResearchAgentPanel({
   const cellposeStatus = useInstalledAgentCellpose(canOfferCellpose && !modelLibraryOpen);
   const grantCellpose = canOfferCellpose && cellposeStatus === "ready" && allowCellpose;
   const cellposeChannels = chosenCellposeChannels ?? [...new Set(recipe.measurement_channels)].sort((a, b) => a - b);
+  const tableAction = "experiment_observations_get";
+  const canChooseTable = client !== "web" && actionMode !== "none" && resultScope === "granted-sources" && operations?.[tableAction]?.agent_execution === "read";
+  const tableDigest = canChooseTable ? selectedDigest : "";
   const modelActions = ["model_list", "model_preview", "model_run"];
   const cellposeActions = ["cellpose_model_status", "cellpose_preview", "cellpose_adopt"];
   const actions = actionMode === "none" ? [] : actionChoices.filter(([name, item]) =>
     (actionMode === "analyze" || item.agent_execution === "read") && (grantModel || !modelActions.includes(name)) &&
-    (grantCellpose || !cellposeActions.includes(name)))
+    (grantCellpose || !cellposeActions.includes(name)) && (name !== tableAction || Boolean(tableDigest)))
     .map(([name]) => name).sort();
   const [validatedScope, setValidatedScope] = useState<string | null>(null);
   const validationGeneration = useRef(0);
@@ -269,7 +276,7 @@ export function ResearchAgentPanel({
   const validationFingerprint = JSON.stringify([source.id, source.sha256, selection, agentRecipe]);
   const grantFingerprint = JSON.stringify([
     validationFingerprint, allowPreview, allowRun, allowWorkflowGraph, allowTaskRecords, grantModel, allowExport, disclosures,
-    grantCellpose ? cellposeChannels : null,
+    grantCellpose ? cellposeChannels : null, tableDigest,
     exportNameText, cpuSeconds, memoryMiB, concurrency, allowImage, allowDisplay, allowHandoff,
     displayChannels, handoffNameText, experiment, thresholdRange, sizeRange,
     allowReview, resultScope, expiryHours, client, permissionMode,
@@ -290,6 +297,7 @@ export function ResearchAgentPanel({
     creationGeneration.current += 1;
     setReceipt(null);
   }, [grantFingerprint]);
+  useEffect(() => { setSelectedDigest(""); }, [validationFingerprint, client, actionMode, resultScope, sourceMode]);
   useEffect(() => { setAllowNucleiModel(false); }, [source.id, source.sha256, nucleiModelReady, actionMode]);
   useEffect(() => {
     setAllowCellpose(false);
@@ -426,6 +434,7 @@ export function ResearchAgentPanel({
   }, [preset, validationFingerprint, configurationValid, client]);
 
   const applyPreset = (value: string) => {
+    setSelectedDigest("");
     setPreset(value);
     setAdvanced(value === "custom");
     if (value === "custom") return;
@@ -452,6 +461,7 @@ export function ResearchAgentPanel({
     const resolvedPermissionMode = permissionMode === "default" ? undefined : permissionMode;
     const request: ResearchAgentAccessRequest = {
       ...(client === "antigravity" || client === "codex" ? { client } : {}),
+      ...(tableDigest ? { saved_table_sha256: tableDigest } : {}),
       ...(grantModel ? { allow_nuclei_model: true } : {}),
       ...(grantCellpose ? { allow_cellpose_model: true, cellpose_measurement_channels: cellposeChannels } : {}),
       source_id: source.id,
@@ -510,6 +520,7 @@ export function ResearchAgentPanel({
           resolvedPermissionMode,
           volumeViews,
           grantCellpose,
+          tableDigest,
         );
       }, "Could not create bounded local agent access.");
       if (output && generation === creationGeneration.current && currentGrant.current === authorizedGrant) {
@@ -555,6 +566,7 @@ export function ResearchAgentPanel({
       </select></label>
       {preset !== "custom" && <p className="research-agent-preset-summary">{preset === "inspect" ? "Read images, measurements and review history within the region shown." : preset === "analyze" ? "Share a plan, run analyses and inspect differences in this region. You review the results." : `Share a plan across all ${scopedSources.length} current sources. The assistant can analyze, review and export results.`} Your connected provider may receive these images and records.</p>}
 
+      {canChooseTable && <AgentSavedTableGrant key={validationFingerprint + client + sourceMode + actionMode} api={api} digest={tableDigest} onSelect={setSelectedDigest} />}
       {canOfferModel && (nucleiModelReady ? <>
         <label className="research-check"><input type="checkbox" checked={allowNucleiModel} onChange={event => setAllowNucleiModel(event.target.checked)} />
           Use installed nuclei ONNX model</label>

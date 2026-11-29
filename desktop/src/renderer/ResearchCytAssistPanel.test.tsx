@@ -1,0 +1,734 @@
+// @vitest-environment jsdom
+import "@testing-library/jest-dom/vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type {
+  CytAssistGenePage, CytAssistSection, CytAssistSpotLookup, CytAssistView, CytAssistViewDocument,
+} from "../shared/cytassist";
+import type { ResearchDesktopApi, ResearchSnapshot, ResearchSource } from "../shared/research-contracts";
+import { ResearchCytAssistPanel } from "./ResearchCytAssistPanel";
+import type { ViewportSpotOverlay } from "./cytassist-overlay";
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+const source1: ResearchSource = {
+  id: "1".repeat(32),
+  name: "section1_tissue_hires_image.png",
+  sha256: "a".repeat(64),
+  source_kind: "native",
+  metadata: { format: "PNG", dimensions: { x: 2000, y: 1920, z: 1, t: 1, c: 3 } },
+};
+
+const source2: ResearchSource = {
+  id: "2".repeat(32),
+  name: "section2_tissue_hires_image.png",
+  sha256: "b".repeat(64),
+  source_kind: "native",
+  metadata: { format: "PNG", dimensions: { x: 2000, y: 1920, z: 1, t: 1, c: 3 } },
+};
+
+const section1: CytAssistSection = {
+  id: "sec-1",
+  library_id: "CytAssist_FFPE_Mouse_Brain_Rep1",
+  section_id: "A1",
+  sample_id: "Mouse_Brain_Coronal_1",
+  space_ranger_version: "2.0.0",
+  source_id: source1.id,
+  source_sha256: source1.sha256,
+  in_tissue_count: 2310,
+  position_count: 4992,
+  feature_count: 19465,
+  hires_scale: 0.0825,
+  spot_diameter_hires_px: 14.2,
+  width: 2000,
+  height: 1920,
+};
+
+const section2: CytAssistSection = {
+  id: "sec-2",
+  library_id: "CytAssist_FFPE_Mouse_Brain_Rep2",
+  section_id: "D1",
+  sample_id: "Mouse_Brain_Coronal_2",
+  space_ranger_version: "2.0.0",
+  source_id: source2.id,
+  source_sha256: source2.sha256,
+  in_tissue_count: 2235,
+  position_count: 4992,
+  feature_count: 19465,
+  hires_scale: 0.0825,
+  spot_diameter_hires_px: 14.2,
+  width: 2000,
+  height: 1920,
+};
+
+const snapshot: ResearchSnapshot = {
+  project: { title: "Spatial brain study", project_id: "study-1" },
+  sources: [source1, source2],
+  results: [],
+  samples: [],
+  recipes: [],
+  displays: [],
+  selections: [],
+  jobs: [],
+  operations: {},
+};
+
+function makeGenePage(sectionId: string, featureId: string, symbol: string, umi1: number): CytAssistGenePage {
+  return {
+    state: "measured",
+    feature_id: featureId,
+    symbol,
+    rows: [
+      {
+        barcode: "SHARED-BC-1",
+        in_tissue: true,
+        fullres_col: 1000,
+        fullres_row: 500,
+        x: 82.5,
+        y: 41.25,
+        state: "measured",
+        umi: umi1,
+      },
+      {
+        barcode: "ZERO-BC-1",
+        in_tissue: true,
+        fullres_col: 1200,
+        fullres_row: 600,
+        x: 99,
+        y: 49.5,
+        state: "measured",
+        umi: 0,
+      },
+      {
+        barcode: "EXCL-BC-1",
+        in_tissue: false,
+        fullres_col: 200,
+        fullres_row: 200,
+        x: 16.5,
+        y: 16.5,
+        state: "excluded",
+        umi: null,
+      },
+    ],
+    total: 3,
+    next_offset: null,
+    summary: {
+      positive_spots: sectionId === "sec-1" ? 2109 : 2000,
+      zero_spots: sectionId === "sec-1" ? 201 : 235,
+      total_umi: sectionId === "sec-1" ? 104724 : 98100,
+    },
+  };
+}
+
+function makeApi(overrides: Partial<ResearchDesktopApi> = {}): ResearchDesktopApi {
+  return {
+    createStudy: vi.fn(),
+    openStudy: vi.fn(),
+    getSnapshot: vi.fn(),
+    addSources: vi.fn(),
+    execute: vi.fn(),
+    reviewResult: vi.fn(),
+    exportResult: vi.fn(),
+    cancelJob: vi.fn(),
+    listCytAssistSections: vi.fn(async () => [section1, section2]),
+    importCytAssistSection: vi.fn(async () => section1),
+    searchCytAssistFeatures: vi.fn(async () => [
+      { feature_id: "ENSMUSG00000070570", symbol: "Hpca" },
+      { feature_id: "ENSMUSG00000099999", symbol: "Hpca" },
+    ]),
+    getCytAssistGene: vi.fn(async ({ id, feature_id }): Promise<CytAssistGenePage> => {
+      if (feature_id === "MISSING-GENE") {
+        return {
+          state: "missing_feature",
+          feature_id,
+          symbol: null,
+          rows: [],
+          total: 0,
+          next_offset: null,
+          summary: null,
+        };
+      }
+      return makeGenePage(id, feature_id, feature_id === "ENSMUSG00000070570" ? "Hpca" : "AltGene", id === "sec-1" ? 50 : 120);
+    }),
+    lookupCytAssistSpot: vi.fn(async ({ id, feature_id, barcode }): Promise<CytAssistSpotLookup> => {
+      if (barcode === "SHARED-BC-1") {
+        return {
+          state: "measured",
+          umi: id === "sec-1" ? 50 : 120,
+          barcode,
+          in_tissue: true,
+          fullres_col: 1000,
+          fullres_row: 500,
+          x: 82.5,
+          y: 41.25,
+          feature_id,
+          symbol: "Hpca",
+        };
+      }
+      if (barcode === "ZERO-BC-1") {
+        return {
+          state: "measured",
+          umi: 0,
+          barcode,
+          in_tissue: true,
+          fullres_col: 1200,
+          fullres_row: 600,
+          x: 99,
+          y: 49.5,
+          feature_id,
+          symbol: "Hpca",
+        };
+      }
+      if (barcode === "EXCL-BC-1") {
+        return {
+          state: "excluded",
+          umi: null,
+          barcode,
+          in_tissue: false,
+          fullres_col: 200,
+          fullres_row: 200,
+          x: 16.5,
+          y: 16.5,
+          feature_id,
+          symbol: "Hpca",
+        };
+      }
+      return { state: "missing_observation", umi: null, barcode };
+    }),
+    ...overrides,
+  };
+}
+
+describe("ResearchCytAssistPanel", () => {
+  it("guides explicit import, refuses non-PNG sources, handles cancel cleanly, and imports on PNG", async () => {
+    const api = makeApi({
+      listCytAssistSections: vi.fn(async () => []),
+      importCytAssistSection: vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(section1),
+    });
+    const onOverlay = vi.fn();
+
+    const tiffSource: ResearchSource = {
+      ...source1,
+      name: "fluorescence.ome.tif",
+      metadata: { ...source1.metadata, format: "OME-TIFF" },
+    };
+    const view = render(
+      <ResearchCytAssistPanel
+        api={api}
+        snapshot={{ ...snapshot, sources: [tiffSource] }}
+        source={tiffSource}
+        studyScope="study-1"
+        active
+        busy={false}
+        clickedSpot={null}
+        onActivateSource={vi.fn()}
+        onOverlayChange={onOverlay}
+      />,
+    );
+    await waitFor(() => expect(api.listCytAssistSections).toHaveBeenCalled());
+    expect(screen.getByRole("alert")).toHaveTextContent(/native hires H&E PNG/i);
+
+    view.rerender(
+      <ResearchCytAssistPanel
+        api={api}
+        snapshot={snapshot}
+        source={source1}
+        studyScope="study-1"
+        active
+        busy={false}
+        clickedSpot={null}
+        onActivateSource={vi.fn()}
+        onOverlayChange={onOverlay}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText("Space Ranger 2 version"), { target: { value: "2.0.0" } });
+    fireEvent.change(screen.getByLabelText("CytAssist library ID"), { target: { value: "CytAssist_FFPE_Mouse_Brain_Rep1" } });
+    fireEvent.change(screen.getByLabelText("CytAssist section ID"), { target: { value: "A1" } });
+    fireEvent.change(screen.getByLabelText("CytAssist sample ID"), { target: { value: "Mouse_Brain_Coronal_1" } });
+
+    // First click cancels at native dialog: form values remain intact.
+    fireEvent.click(screen.getByRole("button", { name: "Choose spatial folder & H5 matrix…" }));
+    await waitFor(() => expect(screen.getByText(/CytAssist import canceled/i)).toBeVisible());
+    expect(screen.getByLabelText("CytAssist library ID")).toHaveValue("CytAssist_FFPE_Mouse_Brain_Rep1");
+
+    // Second click succeeds and registers section 1.
+    fireEvent.click(screen.getByRole("button", { name: "Choose spatial folder & H5 matrix…" }));
+    await waitFor(() => expect(screen.getByLabelText("CytAssist active section")).toHaveValue("sec-1"));
+    expect(api.importCytAssistSection).toHaveBeenLastCalledWith({
+      source_id: source1.id,
+      source_sha256: source1.sha256,
+      library_id: "CytAssist_FFPE_Mouse_Brain_Rep1",
+      section_id: "A1",
+      sample_id: "Mouse_Brain_Coronal_1",
+      space_ranger_version: "2.0.0",
+    });
+  });
+
+  it("supports keyboard feature search with unique feature IDs, exact zero/excluded/unknown inspection, two-section switch, shared scale, and opacity slider", async () => {
+    const api = makeApi();
+    const onActivateSource = vi.fn();
+    let latestOverlay: ViewportSpotOverlay | null = null;
+    const onOverlayChange = vi.fn((value: ViewportSpotOverlay | null) => {
+      latestOverlay = value;
+    });
+
+    const view = render(
+      <ResearchCytAssistPanel
+        api={api}
+        snapshot={snapshot}
+        source={source1}
+        studyScope="study-1"
+        active
+        busy={false}
+        clickedSpot={null}
+        onActivateSource={onActivateSource}
+        onOverlayChange={onOverlayChange}
+      />,
+    );
+
+    await waitFor(() => expect(screen.getByLabelText("CytAssist active section")).toHaveValue("sec-1"));
+
+    // Keyboard search: ArrowDown selects second Hpca duplicate symbol (unique feature_id), ArrowUp returns to ENSMUSG00000070570.
+    const searchInput = screen.getByLabelText("Search gene by feature ID or symbol");
+    fireEvent.change(searchInput, { target: { value: "Hpca" } });
+    fireEvent.keyDown(searchInput, { key: "Enter" });
+    await waitFor(() => expect(screen.getByRole("listbox", { name: "Matching CytAssist features" })).toBeVisible());
+    const options = within(screen.getByRole("listbox")).getAllByRole("option");
+    expect(options).toHaveLength(2);
+    expect(options[0]).toHaveAttribute("data-feature-id", "ENSMUSG00000070570");
+    expect(options[1]).toHaveAttribute("data-feature-id", "ENSMUSG00000099999");
+
+    fireEvent.keyDown(searchInput, { key: "Enter" });
+    await waitFor(() => expect(screen.getByText("104,724")).toBeVisible());
+    expect(screen.getByText("2,109")).toBeVisible();
+    expect(screen.getByText("201")).toBeVisible();
+    expect(latestOverlay).not.toBeNull();
+    expect(latestOverlay!.spots).toHaveLength(3);
+
+    // Slider updates overlay opacity without re-fetching gene counts.
+    const geneCallsBeforeSlider = vi.mocked(api.getCytAssistGene!).mock.calls.length;
+    fireEvent.change(screen.getByLabelText("Spot overlay opacity"), { target: { value: "0.45" } });
+    expect(latestOverlay!.opacity).toBeCloseTo(0.45);
+    expect(vi.mocked(api.getCytAssistGene!).mock.calls.length).toBe(geneCallsBeforeSlider);
+
+    // Switch color scale to shared max across A1 (50) and D1 (120).
+    await waitFor(() =>
+      expect(screen.getByRole("option", { name: /Shared max across both sections/i })).not.toBeDisabled(),
+    );
+    fireEvent.change(screen.getByLabelText("Spot color scale scope"), { target: { value: "shared" } });
+    expect(screen.getByText(/Shared descriptive max \(A1 & D1\): 0–120 UMI/i)).toBeVisible();
+
+    // Inspect measured zero, excluded, and unknown barcodes distinctly.
+    const barcodeInput = screen.getByLabelText("Inspect spot barcode");
+    fireEvent.change(barcodeInput, { target: { value: "ZERO-BC-1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Inspect" }));
+    await waitFor(() =>
+      expect(document.querySelector('[data-cytassist-inspected-state="measured"]')).toHaveAttribute("data-cytassist-inspected-umi", "0"),
+    );
+
+    fireEvent.change(barcodeInput, { target: { value: "EXCL-BC-1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Inspect" }));
+    await waitFor(() =>
+      expect(document.querySelector('[data-cytassist-inspected-state="excluded"]')).toHaveTextContent(/Excluded \(out-of-tissue\)/i),
+    );
+
+    fireEvent.change(barcodeInput, { target: { value: "UNKNOWN-BC" } });
+    fireEvent.click(screen.getByRole("button", { name: "Inspect" }));
+    await waitFor(() =>
+      expect(document.querySelector('[data-cytassist-inspected-state="missing_observation"]')).toHaveTextContent(/Missing observation/i),
+    );
+
+    // Switch to Section 2: retains shared feature_id ENSMUSG00000070570 and requests source2 activation!
+    fireEvent.click(screen.getByRole("button", { name: "View D1 on image" }));
+    expect(onActivateSource).toHaveBeenCalledWith(source2.id);
+    view.rerender(
+      <ResearchCytAssistPanel
+        api={api}
+        snapshot={snapshot}
+        source={source2}
+        studyScope="study-1"
+        active
+        busy={false}
+        clickedSpot={null}
+        onActivateSource={onActivateSource}
+        onOverlayChange={onOverlayChange}
+      />,
+    );
+    await waitFor(() => expect(screen.getByText("98,100")).toBeVisible());
+    expect(document.querySelector("[data-cytassist-panel]")).toHaveAttribute("data-cytassist-feature-id", "ENSMUSG00000070570");
+
+    // Inspect repeated barcode SHARED-BC-1 on Section 2 shows Section 2's exact UMI (120, not Section 1's 50).
+    fireEvent.change(screen.getByLabelText("Inspect spot barcode"), { target: { value: "SHARED-BC-1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Inspect" }));
+    await waitFor(() =>
+      expect(document.querySelector('[data-cytassist-inspected-section="D1"]')).toHaveAttribute("data-cytassist-inspected-umi", "120"),
+    );
+  });
+
+  it("ignores stale responses during rapid gene switching and shows missing_feature clearly", async () => {
+    let resolveSlow!: (value: CytAssistGenePage) => void;
+    const api = makeApi({
+      listCytAssistSections: vi.fn(async () => [section1]),
+      getCytAssistGene: vi.fn(async ({ feature_id }): Promise<CytAssistGenePage> => {
+        if (feature_id === "SLOW-GENE") {
+          return new Promise<CytAssistGenePage>((resolve) => { resolveSlow = resolve; });
+        }
+        if (feature_id === "MISSING-GENE") {
+          return {
+            state: "missing_feature",
+            feature_id,
+            symbol: null,
+            rows: [],
+            total: 0,
+            next_offset: null,
+            summary: null,
+          };
+        }
+        return makeGenePage("sec-1", feature_id, "FastGene", 77);
+      }),
+    });
+
+    render(
+      <ResearchCytAssistPanel
+        api={api}
+        snapshot={{ ...snapshot, sources: [source1] }}
+        source={source1}
+        studyScope="study-1"
+        active
+        busy={false}
+        clickedSpot={null}
+        onActivateSource={vi.fn()}
+        onOverlayChange={vi.fn()}
+      />,
+    );
+    await waitFor(() => expect(screen.getByLabelText("CytAssist active section")).toHaveValue("sec-1"));
+
+    const input = screen.getByLabelText("Search gene by feature ID or symbol");
+    // Request SLOW-GENE first, then rapidly switch to FAST-GENE.
+    fireEvent.change(input, { target: { value: "SLOW-GENE" } });
+    fireEvent.click(screen.getByRole("button", { name: "Load ID" }));
+    fireEvent.change(input, { target: { value: "FAST-GENE" } });
+    fireEvent.click(screen.getByRole("button", { name: "Load ID" }));
+    await waitFor(() => expect(screen.getByText(/FastGene · FAST-GENE/)).toBeVisible());
+
+    // Now resolve the stale SLOW-GENE response; FAST-GENE must stay displayed!
+    await act(async () => {
+      resolveSlow(makeGenePage("sec-1", "SLOW-GENE", "SlowGene", 999));
+    });
+    expect(screen.getByText(/FastGene · FAST-GENE/)).toBeVisible();
+    expect(screen.queryByText(/SlowGene/)).not.toBeInTheDocument();
+
+    // Missing feature renders explicit missing_feature state.
+    fireEvent.change(input, { target: { value: "MISSING-GENE" } });
+    fireEvent.click(screen.getByRole("button", { name: "Load ID" }));
+    await waitFor(() =>
+      expect(document.querySelector('[data-cytassist-gene-state="missing_feature"]')).toHaveTextContent(/not present in section/i),
+    );
+  });
+
+  it("gates primary summary, comparison summary, overlay, and inspected spot synchronously across microtask gaps when switching sections on the same gene or switching studies", async () => {
+    const sec2Resolvers: Array<(value: CytAssistGenePage) => void> = [];
+    const api = makeApi({
+      getCytAssistGene: vi.fn(({ id, feature_id }) => {
+        if (id === "sec-2" && feature_id === "ENSMUSG00000070570") {
+          return new Promise<CytAssistGenePage>((resolve) => {
+            sec2Resolvers.push(resolve);
+          });
+        }
+        return Promise.resolve(makeGenePage(id, feature_id, "Hpca", 50));
+      }),
+    });
+
+    const overlays: Array<ViewportSpotOverlay | null> = [];
+    const view = render(
+      <ResearchCytAssistPanel
+        api={api}
+        snapshot={snapshot}
+        source={source1}
+        studyScope="study-1"
+        active
+        busy={false}
+        clickedSpot={null}
+        onActivateSource={vi.fn()}
+        onOverlayChange={(value) => overlays.push(value)}
+      />,
+    );
+
+    await waitFor(() => expect(screen.getByLabelText("CytAssist active section")).toHaveValue("sec-1"));
+
+    // Load ENSMUSG00000070570 on sec-1 and inspect SHARED-BC-1 (UMI 50).
+    fireEvent.change(screen.getByLabelText("Search gene by feature ID or symbol"), {
+      target: { value: "ENSMUSG00000070570" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Load ID" }));
+    await waitFor(() => expect(screen.getByText("104,724")).toBeVisible());
+
+    fireEvent.change(screen.getByLabelText("Inspect spot barcode"), { target: { value: "SHARED-BC-1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Inspect" }));
+    await waitFor(() =>
+      expect(document.querySelector('[data-cytassist-inspected-section-record="sec-1"]')).toHaveAttribute("data-cytassist-inspected-umi", "50"),
+    );
+
+    // Track every DOM mutation during the switch from sec-1 to sec-2 on the SAME gene (sec-2 promise still pending!).
+    const inconsistentFrames: string[] = [];
+    const checkAtomicity = () => {
+      const panel = document.querySelector("[data-cytassist-panel]");
+      const activeSec = panel?.getAttribute("data-cytassist-active-section");
+      const summary = document.querySelector("[data-cytassist-summary-section]");
+      if (summary && summary.getAttribute("data-cytassist-summary-section") !== activeSec) {
+        inconsistentFrames.push(`summary:${summary.getAttribute("data-cytassist-summary-section")}!=active:${activeSec}`);
+      }
+      const inspected = document.querySelector("[data-cytassist-inspected-section-record]");
+      if (inspected && inspected.getAttribute("data-cytassist-inspected-section-record") !== activeSec) {
+        inconsistentFrames.push(`inspected:${inspected.getAttribute("data-cytassist-inspected-section-record")}!=active:${activeSec}`);
+      }
+    };
+    const observer = new MutationObserver(checkAtomicity);
+    observer.observe(view.container, { attributes: true, childList: true, subtree: true });
+
+    // Switch active section to sec-2 while sec-2 gene request is unresolved (microtask gap).
+    fireEvent.change(screen.getByLabelText("CytAssist active section"), { target: { value: "sec-2" } });
+    checkAtomicity();
+
+    // Immediately (before sec-2 resolves): sec-1's summary (104,724), sec-1's inspected spot (UMI 50), and sec-1's overlay MUST NOT be shown!
+    expect(screen.queryByText("104,724")).not.toBeInTheDocument();
+    expect(document.querySelector("[data-cytassist-summary-section]")).toBeNull();
+    expect(document.querySelector("[data-cytassist-inspected-section-record]")).toBeNull();
+    expect(overlays.at(-1)).toBeNull();
+    expect(inconsistentFrames).toEqual([]);
+
+    // Now resolve sec-2's gene and rerender with source2: sec-2's exact summary and overlay appear atomically.
+    view.rerender(
+      <ResearchCytAssistPanel
+        api={api}
+        snapshot={snapshot}
+        source={source2}
+        studyScope="study-1"
+        active
+        busy={false}
+        clickedSpot={null}
+        onActivateSource={vi.fn()}
+        onOverlayChange={(value) => overlays.push(value)}
+      />,
+    );
+    await act(async () => {
+      for (const resolve of sec2Resolvers.splice(0)) {
+        resolve(makeGenePage("sec-2", "ENSMUSG00000070570", "Hpca", 120));
+      }
+    });
+    await waitFor(() =>
+      expect(document.querySelector('[data-cytassist-summary-section="sec-2"]')).toHaveTextContent("98,100"),
+    );
+    expect(overlays.at(-1)?.sectionRecordId).toBe("sec-2");
+    expect(inconsistentFrames).toEqual([]);
+
+    // Switching studyScope synchronously clears sections, summary, and overlay on the very first frame (before listCytAssistSections resolves).
+    api.listCytAssistSections = vi.fn(() => new Promise<CytAssistSection[]>(() => {}));
+    view.rerender(
+      <ResearchCytAssistPanel
+        api={api}
+        snapshot={{ ...snapshot, project: { title: "Study 2", project_id: "study-2" } }}
+        source={source2}
+        studyScope="study-2"
+        active
+        busy={false}
+        clickedSpot={null}
+        onActivateSource={vi.fn()}
+        onOverlayChange={(value) => overlays.push(value)}
+      />,
+    );
+    expect(document.querySelector("[data-cytassist-summary-section]")).toBeNull();
+    expect(overlays.at(-1)).toBeNull();
+    observer.disconnect();
+  });
+});
+
+const savedView: CytAssistView = {
+  active: { id: section2.id, source_id: section2.source_id, source_sha256: section2.source_sha256 },
+  comparison: { id: section1.id, source_id: section1.source_id, source_sha256: section1.source_sha256 },
+  feature_id: "CaseSensitive-Feature",
+  barcode: "SHARED-BC-1",
+  color_transform: "log1p",
+  scale_scope: "shared",
+  opacity: 0.45,
+  show_overlay: true,
+  show_excluded: false,
+};
+
+function renderSpatialView(api: ResearchDesktopApi, initiallyActive = true) {
+  const onOverlayChange = vi.fn();
+  const onActivateSource = vi.fn();
+  const props = {
+    api, snapshot, studyScope: "study-1", busy: false, clickedSpot: null,
+    onActivateSource, onOverlayChange,
+  };
+  const view = render(<ResearchCytAssistPanel {...props} source={source1} active={initiallyActive} />);
+  return {
+    ...view, onOverlayChange, onActivateSource,
+    setSource: (source: ResearchSource, active = true) =>
+      view.rerender(<ResearchCytAssistPanel {...props} source={source} active={active} />),
+  };
+}
+
+function loadFeature(featureId: string) {
+  fireEvent.change(screen.getByLabelText("Search gene by feature ID or symbol"), { target: { value: featureId } });
+  fireEvent.click(screen.getByRole("button", { name: "Load ID" }));
+}
+
+function inspectedCard() {
+  return document.querySelector("[data-cytassist-inspected-umi]");
+}
+
+describe("saved spatial views", () => {
+  it("reads only on opening the tool and restores the exact section-local count and overlay settings", async () => {
+    const api = makeApi({ getCytAssistView: vi.fn(async () => ({ revision: 3, view: savedView })), saveCytAssistView: vi.fn() });
+    const panel = renderSpatialView(api, false);
+    await screen.findByLabelText("CytAssist active section");
+    expect(api.getCytAssistView).not.toHaveBeenCalled();
+
+    panel.setSource(source1);
+    await waitFor(() => expect(panel.onActivateSource).toHaveBeenCalledExactlyOnceWith(source2.id));
+    expect(api.lookupCytAssistSpot).not.toHaveBeenCalled();
+    panel.setSource(source2);
+    await screen.findByText("Spatial view saved.");
+    expect(screen.getByLabelText("CytAssist active section")).toHaveValue(section2.id);
+    expect(screen.getByLabelText("Comparison CytAssist section")).toHaveValue(section1.id);
+    expect(screen.getByLabelText("Search gene by feature ID or symbol")).toHaveValue(savedView.feature_id);
+    expect(screen.getByLabelText("Inspect spot barcode")).toHaveValue(savedView.barcode);
+    expect(api.getCytAssistGene).toHaveBeenCalledWith(expect.objectContaining({
+      id: section2.id, feature_id: savedView.feature_id,
+    }));
+    expect(api.lookupCytAssistSpot).toHaveBeenCalledExactlyOnceWith({
+      id: section2.id, feature_id: savedView.feature_id, barcode: savedView.barcode,
+    });
+    expect(inspectedCard()).toHaveAttribute("data-cytassist-inspected-umi", "120");
+    expect(panel.onOverlayChange).toHaveBeenLastCalledWith(expect.objectContaining({
+      sectionRecordId: section2.id, opacity: 0.45, selectedBarcode: savedView.barcode,
+      key: expect.stringMatching(/:log1p:120:measured:0\.45:SHARED-BC-1$/),
+    }));
+    expect(api.saveCytAssistView).not.toHaveBeenCalled();
+    panel.setSource(source2, false);
+    panel.setSource(source2);
+    expect(api.getCytAssistView).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps deliberate selection and typing while the stored view read is pending", async () => {
+    let resolveView!: (value: CytAssistViewDocument) => void;
+    const api = makeApi({
+      getCytAssistView: vi.fn(() => new Promise<CytAssistViewDocument>(resolve => { resolveView = resolve; })),
+      saveCytAssistView: vi.fn(),
+    });
+    const panel = renderSpatialView(api);
+    await screen.findByLabelText("CytAssist active section");
+    fireEvent.change(screen.getByLabelText("CytAssist active section"), { target: { value: section2.id } });
+    panel.setSource(source2);
+    loadFeature("Different-gene");
+    fireEvent.change(screen.getByLabelText("Inspect spot barcode"), { target: { value: "typing-a-barcode" } });
+
+    await act(async () => resolveView({
+      revision: 2, view: { ...savedView, active: savedView.comparison!, comparison: null },
+    }));
+    expect(panel.onActivateSource).toHaveBeenCalledExactlyOnceWith(source2.id);
+    expect(screen.getByLabelText("CytAssist active section")).toHaveValue(section2.id);
+    expect(screen.getByLabelText("Search gene by feature ID or symbol")).toHaveValue("Different-gene");
+    expect(screen.getByLabelText("Inspect spot barcode")).toHaveValue("typing-a-barcode");
+    expect(api.lookupCytAssistSpot).not.toHaveBeenCalled();
+    expect(api.saveCytAssistView).not.toHaveBeenCalled();
+    expect(screen.getByText("Spatial view has unsaved changes.")).toBeVisible();
+  });
+
+  it.each(["active", "comparison"] as const)("rejects a stale %s binding before source activation or assay queries", async (slot) => {
+    const invalid = { ...savedView, [slot]: { ...savedView[slot], source_sha256: "f".repeat(64) } };
+    const api = makeApi({ getCytAssistView: vi.fn(async () => ({ revision: 3, view: invalid })), saveCytAssistView: vi.fn() });
+    const panel = renderSpatialView(api);
+    expect(await screen.findByText(/Saved spatial view is stale/)).toBeVisible();
+    expect(panel.onActivateSource).not.toHaveBeenCalled();
+    expect(api.getCytAssistGene).not.toHaveBeenCalled();
+    expect(api.lookupCytAssistSpot).not.toHaveBeenCalled();
+  });
+
+  it("reports an offline saved view without showing stale assay results", async () => {
+    const api = makeApi({
+      getCytAssistView: vi.fn(async () => ({ revision: 3, view: savedView })),
+      saveCytAssistView: vi.fn(),
+      getCytAssistGene: vi.fn().mockRejectedValue(new Error("Assay originals unavailable")),
+      lookupCytAssistSpot: vi.fn().mockRejectedValue(new Error("Assay originals unavailable")),
+    });
+    const panel = renderSpatialView(api);
+    await waitFor(() => expect(panel.onActivateSource).toHaveBeenCalledWith(source2.id));
+    panel.setSource(source2);
+    expect(await screen.findByText(/Saved spatial view is offline/)).toBeVisible();
+    expect(inspectedCard()).toBeNull();
+    expect(panel.onOverlayChange).toHaveBeenLastCalledWith(null);
+    expect(screen.getByRole("button", { name: "Save spatial view" })).toBeDisabled();
+  });
+
+  it("rereads a revisited gene from originals and suppresses prior counts when the assay is offline", async () => {
+    const getCytAssistGene = vi.fn()
+      .mockResolvedValueOnce(makeGenePage(section1.id, "First-gene", "First", 50))
+      .mockResolvedValueOnce(makeGenePage(section1.id, "Second-gene", "Second", 99))
+      .mockResolvedValueOnce(makeGenePage(section1.id, "First-gene", "Reread", 51))
+      .mockRejectedValueOnce(new Error("Assay originals unavailable"));
+    const api = makeApi({ listCytAssistSections: vi.fn(async () => [section1]), getCytAssistGene });
+    const panel = renderSpatialView(api);
+    await screen.findByLabelText("CytAssist active section");
+    loadFeature("First-gene");
+    await screen.findByText("First · First-gene");
+    loadFeature("Second-gene");
+    await screen.findByText("Second · Second-gene");
+    loadFeature("First-gene");
+    await screen.findByText("Reread · First-gene");
+    fireEvent.click(screen.getByRole("button", { name: "Load ID" }));
+    await screen.findByText("Assay originals unavailable");
+    expect(getCytAssistGene).toHaveBeenCalledTimes(4);
+    expect(screen.queryByLabelText("Active section gene summary")).not.toBeInTheDocument();
+    expect(panel.onOverlayChange).toHaveBeenLastCalledWith(null);
+  });
+
+  it("saves only by explicit click and keeps edits through a revision conflict and a delayed save", async () => {
+    let rejectSave!: (error: Error) => void;
+    let resolveSave!: (value: CytAssistViewDocument) => void;
+    const getCytAssistView = vi.fn()
+      .mockResolvedValueOnce({ revision: 0, view: null })
+      .mockResolvedValueOnce({ revision: 1, view: savedView });
+    const saveCytAssistView = vi.fn()
+      .mockImplementationOnce(() => new Promise((_, reject) => { rejectSave = reject; }))
+      .mockImplementationOnce(() => new Promise(resolve => { resolveSave = resolve; }));
+    const api = makeApi({ getCytAssistView, saveCytAssistView });
+    renderSpatialView(api);
+    await screen.findByLabelText("CytAssist active section");
+    fireEvent.change(screen.getByLabelText("Comparison CytAssist section"), { target: { value: "" } });
+    loadFeature("Selected-feature");
+    const save = screen.getByRole("button", { name: "Save spatial view" });
+    await waitFor(() => expect(save).toBeEnabled());
+    expect(saveCytAssistView).not.toHaveBeenCalled();
+
+    const firstDraft = {
+      ...savedView, active: savedView.comparison!, comparison: null, feature_id: "Selected-feature", barcode: null,
+      show_excluded: true, color_transform: "linear", scale_scope: "section", opacity: 0.75,
+    } satisfies CytAssistView;
+    fireEvent.click(save);
+    expect(save).toBeDisabled();
+    expect(saveCytAssistView).toHaveBeenCalledExactlyOnceWith({ expected_revision: 0, view: firstDraft });
+    fireEvent.change(screen.getByLabelText("Spot overlay opacity"), { target: { value: "0.45" } });
+    await act(async () => rejectSave(new Error("Revision conflict")));
+
+    await screen.findByText(/Save conflict/);
+    expect(screen.getByLabelText("CytAssist active section")).toHaveValue(section1.id);
+    expect(screen.getByLabelText("Comparison CytAssist section")).toHaveValue("");
+    expect(screen.getByLabelText("Spot overlay opacity")).toHaveValue("0.45");
+    expect(saveCytAssistView).toHaveBeenCalledTimes(1);
+    fireEvent.click(save);
+    const secondDraft = { ...firstDraft, opacity: 0.45 };
+    expect(saveCytAssistView).toHaveBeenLastCalledWith({ expected_revision: 1, view: secondDraft });
+    fireEvent.change(screen.getByLabelText("Spot overlay opacity"), { target: { value: "0.60" } });
+    await act(async () => resolveSave({ revision: 2, view: secondDraft }));
+    expect(screen.getByLabelText("Spot overlay opacity")).toHaveValue("0.6");
+    expect(screen.getByText("Spatial view has unsaved changes.")).toBeVisible();
+    expect(save).toBeEnabled();
+  });
+});

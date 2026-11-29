@@ -44,6 +44,7 @@ Use the [capability matrix](CAPABILITY_MATRIX.md#which-application-can-i-get) to
 
 - [Annotate and define analysis scope](#annotate-and-define-analysis-scope)
 - [Run practical analysis workflows](#run-practical-analysis-workflows)
+- [Inspect spatial gene expression](#inspect-spatial-gene-expression)
 - [Medical, temporal, and registration work](#medical-temporal-and-registration-work)
 
 **Review & export**
@@ -434,6 +435,18 @@ Open **Analyze → Fluorescence & field assay → Field assay** for two-channel 
 6. Choose **Save exploratory** to keep the unapproved preview, or **Approve & save** (requiring a reviewer name, fixed threshold or reviewed manual count, and valid focus/background regions) to record approval of channel identity, acquisition comparability, focus, nuclei, background, and saturation. Any edit to channels, regions, masks, or settings invalidates the preview.
 
 > **Assay interpretation:** Signal per nucleus is a field-level proxy, not per-cell membrane intensity or absolute receptor abundance. Background subtraction does not establish a positivity cutoff or remove all nonspecific signal. Document controls, acquisition comparability, independent replicates, and normalization references in your study protocol.
+
+### Inspect spatial gene expression
+
+Available in development build 82 source. See the [published beta and source development notes](RELEASE_STATUS.md#source-development-after-this-download).
+
+Open the section’s `tissue_hires_image.png` in the study. Under **Analyze → Spatial expression → Import section**, enter its Space Ranger version, library ID, section and sample. Choose the matching `spatial` folder and filtered feature-barcode H5 matrix. The current profile supports 10x Visium CytAssist FFPE Gene Expression with Space Ranger 2. The operator identifies files from the same acquisition. Loci checks their fingerprints, matrix identity, barcodes and image geometry. [Space Ranger outputs and QA fixtures](BUILDING.md#verify-cytassist-spatial-expression-and-saved-cells-access)
+
+Search by gene symbol or load a feature ID. Click a spot or enter its barcode to read the original integer UMI count. A measured zero means the feature was present in the filtered assay and had zero counts at that spot. An excluded position has no filtered-assay measurement. A missing feature, unknown barcode or disconnected original is reported separately.
+
+Import a second section to compare the same feature. Each H&E image has its own pixel coordinates. The same barcode string can occur in both sections at different tissue positions. Use **View** to switch the image and select a shared colour maximum to compare intensities on the same display scale. Linear and log colour controls change the overlay. Spot inspection always reads raw counts.
+
+Choose **Save spatial view** to keep the selected section, comparison, feature, spot and display settings with the study. Reopen **Spatial expression** to return to that selection. Keep the original image, matrix, positions and scale factors available locally. **Save study as** makes a linked copy.
 
 ## Medical, temporal, and registration work
 

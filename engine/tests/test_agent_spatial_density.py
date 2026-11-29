@@ -60,7 +60,7 @@ def scoped_agent(tmp_path, wb, results, *, memory_bytes=128 * 1024**2):
                 "measurement_channels": [0],
             }
         )
-    spec["actions"] = sorted(ACTION_NAMES)
+    spec["actions"] = sorted(ACTION_NAMES - {"experiment_observations_get"})
     spec["operations"] += ["validate_action", "inspect_action", "submit_action", "study_results"]
     spec.update(
         remote_grants=[],

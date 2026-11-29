@@ -49,6 +49,14 @@ def _open(path: str) -> Workbench:
 
 
 def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
+    if method.startswith("research_cytassist_"):
+        from .research_cytassist import dispatch as spatial_dispatch
+
+        return spatial_dispatch(
+            _open(params["project"]).project,
+            method.removeprefix("research_cytassist_"),
+            {key: value for key, value in params.items() if key != "project"},
+        )
     if method == "research_wound_closure_export_plan":
         from .research_wound_closure import plan
 

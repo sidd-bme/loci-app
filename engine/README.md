@@ -199,3 +199,20 @@ result and binds its review history to that revision. Pinned CLI `objects` and
 100- and 1,000-revision reopen benchmark, run
 `uv run pytest -s tests/benchmark_result_browse.py` from `engine/`. Its tiny
 agreement crops share artifacts. Timings measure warm-filesystem backend reads.
+
+## Recover a linked CytAssist study
+
+Use **Save study as** to make a linked copy. It preserves the section identities,
+sparse expression index, input hashes and private local file locations. Keep the
+original filtered H5, tissue positions CSV, scale factors JSON and registered
+hires PNG available at their linked locations. Section listing reads the saved
+metadata. Selecting a section verifies its originals before returning expression
+or overlay data. Other sections remain selectable when one matrix is offline.
+
+To recover an offline section, remount the volume or restore byte-identical
+originals to their recorded locations, then select the section again. If the
+originals must move permanently, create a new study, register the matching
+hires PNG and import the original matrix, positions and scale factors with
+the same library, section, sample and Space Ranger version. Portable study ZIP
+export refuses studies containing a CytAssist section because that format
+cannot preserve its expression index and input bindings.

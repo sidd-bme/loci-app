@@ -714,6 +714,7 @@ class ResearchProject:
             "exploration",
             "intensity_report",
             "observation_table",
+            "cytassist_view",
             "intensity_export_grant",
             "spatial_density_report",
             "spatial_density_export_grant",

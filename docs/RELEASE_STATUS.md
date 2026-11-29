@@ -60,6 +60,12 @@ in longer forms. Unfinished marker thresholds no longer become zero; dependent
 recipe actions require a valid configuration. These changes preserve the
 numerical methods, source data, calibration, provenance and review authority.
 
+Development build 82 source adds linked CytAssist FFPE spot inspection, two-section
+comparison and saved spatial views. It also adds an explicit assistant grant for
+one saved Cells table. Packaged verification for the table grant is pending.
+These features are outside the published beta. [Spatial workflow](USING_LOCI.md#inspect-spatial-gene-expression) ·
+[Saved Cells table access](AGENT_ACCESS.md#read-a-saved-cells-table-with-an-assistant)
+
 A staged development app is an unreleased candidate, not another public beta.
 Its identity and qualification record apply only to that exact artifact; an
 earlier staged app or source check does not qualify later source changes.
