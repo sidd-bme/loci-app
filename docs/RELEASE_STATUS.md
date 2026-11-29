@@ -76,6 +76,10 @@ Development build **84** at public commit `b8c5110` passed the five core package
 
 **Analyze → Spatial expression** shows the same feature over two registered H&E images with independent cameras. Each spot retains its raw UMI count alongside the optional count per 10,000 filtered Gene Expression UMIs. The two public CytAssist sections reproduced 101 of 48,989 and 111 of 27,039 UMIs for the same barcode string in their respective sections. The first split-image comparison failed a pixel check. The unchanged packaged retry and a separate replay passed. The initial cause is unresolved. [Inputs, coordinates and units](CYTASSIST_RESOURCES.md#coordinates-and-expression-units)
 
+The Apple silicon package from public development build **85** at `374bbdb` passed the five core desktop journeys. Two raw-channel measurements matched independently for all 54 labelled objects across two BBBC034 fields. Selecting a cell from the chart or the table returned to the corresponding source image. [Paired measurements](EXPERIMENT_INTENSITY.md) · [Public source tested](https://github.com/sidd-bme/loci-app/commit/374bbdb2b93fcec60df628a4729f8a6899c6f339)
+
+In the 3D viewer, a saved box reopened on both an authored volume and a CC0 kidney fixture. All three orthogonal planes returned the expected crop bytes and Locate selected a voxel belonging to the object. A portable CytAssist study reopened with its original folders offline and recovered all eight included files, both sections’ counts and the saved region. [3D region measurement](VIEW08_REGIONS.md) · [Portable spatial studies](CYTASSIST_RESOURCES.md)
+
 A staged development app is an unreleased candidate, not another public beta.
 Its identity and qualification record apply only to that exact artifact; an
 earlier staged app or source check does not qualify later source changes.
