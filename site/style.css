@@ -667,7 +667,8 @@ html:has(dialog[open]) { overflow: hidden; }
 .study-method { border-top: 1px solid var(--line); margin-top: 1.5rem; padding-top: 1rem; }
 .study-method summary { cursor: pointer; font-weight: 550; }
 .section-pair { gap: clamp(1rem, 2.5vw, 2rem); }
-.section-pair a { display: grid; place-items: center; background: var(--surface); }
+.section-pair .open-image { display: grid; place-items: center; background: var(--surface); cursor: zoom-in; }
+.section-pair .expand-control { justify-self: start; margin-top: 0; }
 .section-pair img { display: block; width: 100%; height: clamp(20rem, 35vw, 32rem); object-fit: contain; }
 .section-pair figcaption { display: grid; gap: .2rem; padding: .8rem 0; }
 .section-pair figcaption span, .map-note { font-size: .93rem; color: var(--ink-secondary); }
