@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 import tifffile
 
+from loci_engine import research_groups
 from loci_engine.quantitative import Geometry, measure_objects
 from loci_engine.research_groups import (
     DOCUMENT_KIND,
@@ -125,6 +126,31 @@ def test_diagonal_polygon_does_not_enlarge_edge_with_tolerance():
     assert evaluate_gate([row(i + 1, *p) for i, p in enumerate(points)], gate, BINDING)[
         "labels"
     ] == [1, 3]
+
+
+def test_polygon_bounds_skip_edge_scan_without_excluding_boundary_points(monkeypatch):
+    visited = []
+    inside_polygon = research_groups._inside_polygon
+
+    def count_edge_scans(point, edges):
+        visited.append(tuple(point))
+        return inside_polygon(point, edges)
+
+    monkeypatch.setattr(research_groups, "_inside_polygon", count_edge_scans)
+    gate = polygon([[0, 0], [2, 0], [0, 2]])
+    points = [
+        (0, 2),  # Polygon vertex on the bounding box.
+        (1, 1),  # Polygon edge within the bounding box.
+        (2, 2),  # Within the bounding box but outside the polygon.
+        (math.nextafter(0, -math.inf), 1),
+        (math.nextafter(2, math.inf), 1),
+        (1, math.nextafter(0, -math.inf)),
+        (1, math.nextafter(2, math.inf)),
+    ]
+    receipt = evaluate_gate([row(i + 1, *point) for i, point in enumerate(points)], gate, BINDING)
+    assert receipt["labels"] == [1, 2]
+    assert receipt["accounting"]["excluded_outside_count"] == 5
+    assert visited == points[:3]
 
 
 def test_log_geometry_uses_transformed_coordinates_and_accounts_missing_nonfinite():
@@ -242,21 +268,27 @@ def test_compartment_metrics_use_existing_actual_measurements_and_units():
 
 
 @pytest.mark.parametrize("kind", ["rectangle", "polygon"])
-def test_full_100000_population_is_bounded_and_evaluates_every_row(capsys, kind):
+def test_full_100000_population_is_bounded_and_evaluates_every_row(kind):
     gate = (
         rectangle([99998, 100000, 99998, 100000])
         if kind == "rectangle"
         else polygon([[99998, 99998], [100000, 99998], [100000, 100000], [99998, 100000]])
     )
     started = time.perf_counter()
+    cpu_started = time.process_time()
     response = evaluate_gate((row(i, i, i) for i in range(1, 100001)), gate, BINDING)
+    cpu_elapsed = time.process_time() - cpu_started
     elapsed = time.perf_counter() - started
     assert response["total_count"] == 100000
     assert response["labels"] == [99998, 99999, 100000]
-    print(f"100000-object complete gate: {elapsed:.3f}s")
-    # This is a bounded performance smoke check, not a statistical benchmark.
-    assert elapsed < 20
-    assert "100000-object complete gate:" in capsys.readouterr().out
+    assert response["accounting"]["excluded_outside_count"] == 99997
+    timing = f"100000-object {kind} gate: {cpu_elapsed:.3f}s CPU, {elapsed:.3f}s wall"
+    print(timing)
+    # Shared runners can deschedule this CPU-bound operation, especially under coverage.
+    assert cpu_elapsed < 20, timing
+
+
+def test_population_gate_rejects_more_than_100000_objects():
     with pytest.raises(ValueError, match="100000"):
         evaluate_gate((row(i, i, i) for i in range(1, 100002)), rectangle(), BINDING)
 

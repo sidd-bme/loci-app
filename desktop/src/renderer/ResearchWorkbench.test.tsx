@@ -2591,12 +2591,12 @@ describe("ResearchWorkbench", () => {
       }
       if (operation === "batch_channel_colors") {
         const expected = request.expected_revisions as Record<string, number> | undefined;
-        if (expected) expect(expected[source.id]).toBe(revision);
         const previewOnly = request.preview_only === true;
         const restore = request.mapping_mode === "restore";
+        if (!previewOnly || restore) expect(expected).toEqual({ [source.id]: revision });
         const targetColor = restore
           ? ((request.restore_palettes as Record<string, Array<{ color: string }>>)[source.id][0].color)
-          : "#0000ff";
+          : (request.color_map as Record<string, string>)["0"];
         const changed = targetColor !== currentColor;
         const oldColor = currentColor;
         if (!previewOnly && changed) {
@@ -2635,29 +2635,52 @@ describe("ResearchWorkbench", () => {
       onEvent: vi.fn(() => () => {}),
       logClientEvent: vi.fn(async () => {}),
     } as unknown as ResearchDesktopApi;
-    render(<ResearchWorkbench api={desktop} onBack={vi.fn()} />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Copy colours to images…" }));
-    await screen.findByRole("dialog", { name: "Apply channel colours" });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame"] });
+    onTestFinished(() => { vi.useRealTimers(); });
+    await act(async () => { render(<ResearchWorkbench api={desktop} onBack={vi.fn()} />); });
+    const low = screen.getByLabelText("Channel 1 low");
+    const editLow = (value: string) => {
+      fireEvent.change(low, { target: { value } });
+      fireEvent.keyDown(low, { key: "Enter" });
+    };
+    editLow("7");
+    expect(savedExpectedRevisions).toEqual([]);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Copy colours to images…" })); });
+    expect(screen.getByRole("dialog", { name: "Apply channel colours" })).toBeVisible();
+    expect(savedExpectedRevisions).toEqual([0]);
     fireEvent.change(screen.getByRole("combobox", { name: "Palette preset" }), {
       target: { value: "fluorescence-4" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Apply colour to 1 image" }));
-    await screen.findByText(/Applied channel colors to 1 image/);
-    const savesAfterApply = savedExpectedRevisions.length;
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    expect(savedExpectedRevisions).toHaveLength(savesAfterApply);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Apply colour to 1 image" })); });
+    expect(screen.getByText(/Applied channel colors to 1 image/)).toBeVisible();
     expect(currentColor).toBe("#0000ff");
-    expect(revision).toBe(savesAfterApply + 1);
+    expect(screen.getByLabelText("Channel 1 color")).toHaveValue("#0000ff");
 
-    fireEvent.click(screen.getByRole("button", { name: "Close dialog" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Undo colors" }));
-    await screen.findByText(/Restored previous colors for 1 image/);
-    const savesAfterUndo = savedExpectedRevisions.length;
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    expect(savedExpectedRevisions).toHaveLength(savesAfterUndo);
+    // Let the source-view debounce and the dialog's success dismissal both run.
+    await act(async () => { await vi.advanceTimersByTimeAsync(900); });
+    expect(savedExpectedRevisions).toEqual([0]);
+    expect(revision).toBe(2);
+    expect(screen.queryByRole("dialog", { name: "Apply channel colours" })).not.toBeInTheDocument();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Undo colors" })); });
+    expect(screen.getByText(/Restored previous colors for 1 image/)).toBeVisible();
+    await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+    expect(savedExpectedRevisions).toEqual([0]);
     expect(currentColor).toBe("#ffffff");
-    expect(revision).toBe(savesAfterUndo + 2);
+    expect(screen.getByLabelText("Channel 1 color")).toHaveValue("#ffffff");
+    expect(revision).toBe(3);
+
+    editLow("8");
+    await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+    expect(savedExpectedRevisions).toEqual([0, 3]);
+    expect(revision).toBe(4);
+    expect(execute).toHaveBeenCalledWith("save_source_view", expect.objectContaining({
+      expected_revision: 3,
+      state: expect.objectContaining({ channels: expect.arrayContaining([expect.objectContaining({
+        channel: 0, low: 8, color: "#ffffff",
+      })]) }),
+    }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("keeps whole-slide camera tiles independent from the declared analysis region", async () => {

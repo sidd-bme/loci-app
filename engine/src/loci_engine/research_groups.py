@@ -165,14 +165,10 @@ def normalize_gate(gate: Any, metrics: list[dict[str, Any]]) -> dict[str, Any]:
     return normalized
 
 
-def _inside(point, gate) -> bool:
-    x, y = point
-    if gate["kind"] == "rectangle":
-        xmin, xmax, ymin, ymax = gate["bounds"]
-        return xmin <= x <= xmax and ymin <= y <= ymax
+def _inside_polygon(point, edges) -> bool:
+    _, y = point
     inside = False
-    vertices = gate["vertices"]
-    for a, b in zip(vertices, vertices[1:] + vertices[:1], strict=True):
+    for a, b in edges:
         if _on_segment(a, b, point):
             return True
         if (a[1] > y) != (b[1] > y):
@@ -188,33 +184,44 @@ def _membership_hash(binding: dict[str, str], labels: list[int]) -> str:
 
 def _evaluate(objects, metrics, gate, binding) -> dict[str, Any]:
     normalized = normalize_gate(gate, metrics)
+    polygon_edges = None
+    if normalized["kind"] == "rectangle":
+        xmin, xmax, ymin, ymax = normalized["bounds"]
+    else:
+        vertices = normalized["vertices"]
+        xs, ys = zip(*vertices, strict=True)
+        xmin, xmax, ymin, ymax = min(xs), max(xs), min(ys), max(ys)
+        polygon_edges = tuple(zip(vertices, vertices[1:] + vertices[:1], strict=True))
+    axes = [
+        (axis, normalized[f"{axis}_metric"], normalized[f"{axis}_transform"] == "log10")
+        for axis in ("x", "y")
+    ]
     selected = []
     missing_count = nonpositive_count = outside_count = 0
     axis_missing = {"x": 0, "y": 0}
     axis_nonpositive = {"x": 0, "y": 0}
     for row in objects:
         point, missing, nonpositive = [], False, False
-        for axis in ("x", "y"):
-            value = row["values"][normalized[f"{axis}_metric"]]
-            invalid_log = (
-                value is not None and normalized[f"{axis}_transform"] == "log10" and value <= 0
-            )
+        for axis, metric, log in axes:
+            value = row["values"][metric]
+            invalid_log = log and value is not None and value <= 0
             axis_missing[axis] += value is None
             axis_nonpositive[axis] += invalid_log
             missing |= value is None
             nonpositive |= invalid_log
             point.append(
-                math.log10(value)
-                if value is not None
-                and not invalid_log
-                and normalized[f"{axis}_transform"] == "log10"
-                else value
+                math.log10(value) if log and value is not None and not invalid_log else value
             )
         if missing:
             missing_count += 1
         elif nonpositive:
             nonpositive_count += 1
-        elif _inside(point, normalized):
+        # Points outside the inclusive bounding box cannot touch or enter the polygon.
+        elif (
+            xmin <= point[0] <= xmax
+            and ymin <= point[1] <= ymax
+            and (polygon_edges is None or _inside_polygon(point, polygon_edges))
+        ):
             selected.append(row["label"])
         else:
             outside_count += 1
