@@ -49,9 +49,9 @@ async function open(pass) {
 try {
   const first = await open("create");
   const {panel} = first;
-  await panel.getByLabel("Reference condition", {exact: true}).selectOption(oracle.reference_condition);
-  await panel.getByLabel("Comparison condition", {exact: true}).selectOption(oracle.comparison_condition);
-  const mapping = panel.getByLabel("Pair " + oracle.reference_replicate, {exact: true});
+  await panel.getByRole("combobox", {name: "Reference condition", exact: true}).selectOption(oracle.reference_condition);
+  await panel.getByRole("combobox", {name: "Comparison condition", exact: true}).selectOption(oracle.comparison_condition);
+  const mapping = panel.getByRole("combobox", {name: "Pair " + oracle.reference_replicate, exact: true});
   assert.equal(await mapping.inputValue(), "");
   await mapping.selectOption(oracle.comparison_replicate);
   await panel.getByLabel("Comparison name").fill(name);
@@ -67,11 +67,11 @@ try {
   await app.close();
   app = undefined;
   const second = await open("reopen");
-  await second.panel.getByLabel("Saved comparisons").selectOption(hash);
+  await second.panel.getByRole("combobox", {name: "Saved comparisons", exact: true}).selectOption(hash);
   const reopened = second.panel.locator(`[data-comparison-sha256="${hash}"]`);
   await reopened.waitFor();
   assert.equal(await second.panel.getByLabel("Pairing rationale").inputValue(), basis);
-  assert.equal(await second.panel.getByLabel("Pair " + oracle.reference_replicate, {exact: true}).inputValue(), oracle.comparison_replicate);
+  assert.equal(await second.panel.getByRole("combobox", {name: "Pair " + oracle.reference_replicate, exact: true}).inputValue(), oracle.comparison_replicate);
   const stored = await second.page.evaluate(binding => window.lociResearch.execute("experiment_observations_contrast_get", binding),
     {table_id: oracle.table_id, report_hash: oracle.report_hash, comparison_sha256: hash});
   assert.equal(stored.summary.complete_pairs, 1);

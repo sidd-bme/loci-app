@@ -556,11 +556,16 @@ try {
     const firstLocate = await locateLabelOne(first);
     const firstRow = cellRow(first, 1);
     const fieldLabel = firstRow.getByText(first.name, { exact: true });
+    // Scrolling dismisses contextual help. Finish the scroll before entering the label.
+    await fieldLabel.scrollIntoViewIfNeeded();
+    await fieldLabel.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await page.mouse.move(0, 0);
     await fieldLabel.hover();
     const fieldTip = page.getByRole("tooltip");
     await fieldTip.waitFor({ state: "visible" });
     assert.equal(await fieldTip.innerText(), first.name);
     await page.keyboard.press("Escape");
+    await fieldTip.waitFor({ state: "hidden" });
     const rowLayout = await fieldLabel.evaluate(label => {
       const style = getComputedStyle(label);
       const row = label.closest("tr");
