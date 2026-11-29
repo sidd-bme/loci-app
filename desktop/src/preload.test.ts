@@ -503,6 +503,8 @@ describe("preload research batch bridge", () => {
       "loci-research:cytassist-import",
       cytAssistImport,
     );
+    await researchApi.cancelCytAssistImport!();
+    expect(electronMocks.invoke).toHaveBeenLastCalledWith("loci-research:cytassist-cancel-import");
     await researchApi.searchCytAssistFeatures!({ id: "sec-1", query: "Hpca", limit: 25 });
     expect(electronMocks.invoke).toHaveBeenLastCalledWith(
       "loci-research:cytassist-search",
@@ -513,6 +515,9 @@ describe("preload research batch bridge", () => {
       "loci-research:cytassist-gene",
       { id: "sec-1", feature_id: "ENSMUSG00000070570", offset: 0, limit: 1000 },
     );
+    const scope = { lane: "active", id: "b".repeat(36) } as const;
+    await researchApi.cancelCytAssistGene!(scope);
+    expect(electronMocks.invoke).toHaveBeenLastCalledWith("loci-research:cytassist-cancel-gene", scope);
     await researchApi.lookupCytAssistSpot!({ id: "sec-1", feature_id: "ENSMUSG00000070570", barcode: "AAACAAGTATCTCCCA-1" });
     expect(electronMocks.invoke).toHaveBeenLastCalledWith(
       "loci-research:cytassist-lookup",

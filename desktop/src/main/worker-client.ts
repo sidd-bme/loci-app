@@ -46,6 +46,8 @@ const CANCELLABLE_METHODS = new Set(["segment", "research_run", "research_data_e
 const DURABLE_METHODS = new Set([
   "research_cytassist_import",
   "research_cytassist_save_view",
+  "research_cytassist_region_export",
+  "research_cytassist_relink_apply",
   "research_organoidtracker_import",
   "research_virtual_stain",
   "research_vendor_convert",

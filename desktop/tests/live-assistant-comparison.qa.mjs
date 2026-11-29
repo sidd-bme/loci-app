@@ -186,7 +186,7 @@ export async function runScopedModel({ page, source, model, approvedSelection, s
   return { result, evidence };
 }
 
-export async function compareSavedMethods({ source, classical, prediction, submitAction, snapshot, record }) {
+export async function compareSavedMethods({ page, source, classical, prediction, submitAction, snapshot, record }) {
   const request = {
     ...binding(prediction), reference: binding(classical), semantics: "instances", iou_thresholds: [0.5],
     reference_declaration: "Classical prediction on the full native BBBC039 plane. Neither mask establishes ground truth.",
@@ -195,9 +195,13 @@ export async function compareSavedMethods({ source, classical, prediction, submi
   const completed = await submitAction("annotation_evaluation_run", request, "model-comparison");
   assert.equal(completed.result_ids.length, 1);
   const state = await snapshot();
-  const result = state.results.find((item) => item.id === completed.result_ids[0]);
-  assert.equal(result.kind, "annotation-agreement");
-  assert.equal(result.source_id, source.id);
+  const entry = state.results.find((item) => item.id === completed.result_ids[0]);
+  assert.equal(entry.kind, "annotation-agreement");
+  assert.equal(entry.source_id, source.id);
+  const report = await execute(page, "annotation_evaluation_get", { ...binding(entry), table: "summary" });
+  assert.equal(report.result_id, entry.id);
+  assert.equal(report.revision_hash, entry.revision_hash);
+  const result = { ...entry, annotation_evaluation: report.annotation_evaluation };
   assert.deepEqual(result.annotation_evaluation.inputs, {
     prediction: { ...binding(prediction), labels_sha256: prediction.arrays.labels.sha256 },
     reference: { ...binding(classical), labels_sha256: classical.arrays.labels.sha256 },

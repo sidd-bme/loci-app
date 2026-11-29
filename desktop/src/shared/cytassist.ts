@@ -12,8 +12,13 @@ const SPACE_RANGER_2_VERSION = /^2\.\d+(?:\.\d+)?$/u;
 
 export const CYTASSIST_MAX_SEARCH_LIMIT = 100;
 export const CYTASSIST_MAX_GENE_PAGE_LIMIT = 1000;
-export const CYTASSIST_MAX_SPOTS_PER_SECTION = 25_000;
+export const CYTASSIST_MAX_SPOTS_PER_SECTION = 6000;
 export const CYTASSIST_MAX_ABS_COORDINATE = 10_000_000;
+
+export interface CytAssistReadScope {
+  lane: "active" | "comparison";
+  id: string;
+}
 
 export interface CytAssistImportRequest {
   source_id: string;
@@ -574,6 +579,9 @@ export function checkedCytAssistGenePage(
   }
   const rows = value.rows.map(checkedCytAssistSpotRow);
   const total = requireNonNegativeInt(value.total, "The CytAssist gene response has an invalid total row count.");
+  if (total > CYTASSIST_MAX_SPOTS_PER_SECTION) {
+    throw new Error("CytAssist section spot count exceeds the bounded display limit.");
+  }
   let next_offset: number | null;
   if (value.next_offset === null || value.next_offset === undefined) {
     next_offset = null;
@@ -693,3 +701,5 @@ export function checkedCytAssistSpotLookup(value: unknown): CytAssistSpotLookup 
   }
   return result;
 }
+
+export * from "./cytassist-region";

@@ -154,6 +154,18 @@ function resolvedSelection(result: ResearchResult | undefined): Record<string, u
   return channel === null ? null : { ...record, c: channel };
 }
 
+function agreementInputs(result: ResearchResult): Agreement["inputs"] {
+  const inputs = result.annotation_agreement_inputs;
+  if (!inputs) return checkedAgreement(result.annotation_evaluation, result).inputs;
+  if (result.kind !== "annotation-agreement" ||
+      !binding(inputs.prediction) || !binding(inputs.reference) ||
+      !isSha(inputs.prediction.labels_sha256) || !isSha(inputs.reference.labels_sha256) ||
+      inputs.prediction.result_id !== result.parent_id || inputs.prediction.labels_sha256 !== result.arrays?.labels?.sha256 ||
+      inputs.reference.labels_sha256 !== result.arrays?.reference_labels?.sha256)
+    throw new Error("Saved annotation agreement has inconsistent input bindings.");
+  return inputs;
+}
+
 export function resolveAgreementParents(snapshot: ResearchSnapshot | undefined, result: ResearchResult): {
   prediction: ResearchResult | null;
   reference: ResearchResult | null;
@@ -161,7 +173,7 @@ export function resolveAgreementParents(snapshot: ResearchSnapshot | undefined, 
 } {
   if (!snapshot) return { prediction: null, reference: null, predictionPair: false };
   try {
-    const r = checkedAgreement((result as AnnotatedResult).annotation_evaluation, result);
+    const inputs = agreementInputs(result);
     const agreementSelection = resolvedSelection(result);
     const matchParent = (input: Binding & { labels_sha256: string }) => snapshot.results.find((candidate) => {
       const candidateSelection = resolvedSelection(candidate);
@@ -171,8 +183,8 @@ export function resolveAgreementParents(snapshot: ResearchSnapshot | undefined, 
         Boolean(agreementSelection && candidateSelection && same(candidateSelection, agreementSelection)) &&
         same(candidate.geometry, result.geometry);
     }) ?? null;
-    const prediction = matchParent(r.inputs.prediction);
-    const reference = matchParent(r.inputs.reference);
+    const prediction = matchParent(inputs.prediction);
+    const reference = matchParent(inputs.reference);
     const predictionPair = Boolean(prediction && reference && PREDICTION_KINDS.has(prediction.kind) && PREDICTION_KINDS.has(reference.kind));
     return { prediction, reference, predictionPair };
   } catch {
@@ -187,8 +199,7 @@ export function validateAgreementLocateResponse(
   role: AgreementDifferenceRole,
   label: number,
 ): AgreementLocateResponse {
-  const r = checkedAgreement((agreement as AnnotatedResult).annotation_evaluation, agreement);
-  const expectedTarget = r.inputs[role];
+  const expectedTarget = agreementInputs(agreement)[role];
   const loc = response as AgreementLocateResponse | undefined;
   const shape = targetParent.arrays?.labels?.shape ?? agreement.arrays?.labels?.shape;
   const validCoord = (pair: unknown): pair is [number, number] => Array.isArray(pair) && pair.length === 2 &&
@@ -610,8 +621,32 @@ export function AnnotationAgreementSummary({
   onReturnToAgreement?: () => void;
 }) {
   const [showRows, setShowRows] = useState(false);
+  const [saved, setSaved] = useState<{ scope: string; report?: Agreement; error?: string }>();
+  const { id, revision_hash, source_id, source_sha256, annotation_agreement_inputs } = result;
+  const scope = JSON.stringify([
+    snapshot?.project.project_id, id, revision_hash, source_id, source_sha256, annotation_agreement_inputs,
+  ]);
+  useEffect(() => {
+    if (!api || !annotation_agreement_inputs) return;
+    let live = true;
+    void api.execute("annotation_evaluation_get", { result_id: id, revision_hash, table: "summary" }).then(value => {
+      if (!live) return;
+      const response = value as { result_id?: string; revision_hash?: string; annotation_evaluation?: Agreement };
+      if (response?.result_id !== id || response?.revision_hash !== revision_hash ||
+          !response.annotation_evaluation || !same(response.annotation_evaluation.inputs, annotation_agreement_inputs))
+        throw new Error("The verified report does not match this saved annotation agreement.");
+      setSaved({ scope, report: response.annotation_evaluation });
+    }).catch(error => { if (live) setSaved({ scope, error: failure(error) }); });
+    return () => { live = false; };
+    // The binding scope includes the input contents. A refresh can replace the input object.
+  }, [api, scope, id, revision_hash]);
+  if (annotation_agreement_inputs && (saved?.scope !== scope || !saved.report)) {
+    if (saved?.scope === scope && saved.error) return <p role="alert">{saved.error}</p>;
+    return <p role="status">Verifying saved annotation agreement…</p>;
+  }
   try {
-    const r = checkedAgreement((result as AnnotatedResult).annotation_evaluation, result), region = r.metrics.region, instances = r.metrics.instances;
+    const value = annotation_agreement_inputs ? saved?.report : result.annotation_evaluation;
+    const r = checkedAgreement(value, result), region = r.metrics.region, instances = r.metrics.instances;
     const parents = resolveAgreementParents(snapshot, result);
     const predictionRoleLabel = parents.predictionPair ? "Prediction A" : "Prediction";
     const referenceRoleLabel = parents.predictionPair ? "Prediction B" : "Reference";

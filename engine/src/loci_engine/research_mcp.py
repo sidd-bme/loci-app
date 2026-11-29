@@ -28,6 +28,7 @@ from .agent_policy import (
     DISCLOSURES,
     VISION_POLICY_SCHEMAS,
     AgentPolicy,
+    MissingPolicyFile,
     load_policy,
 )
 from .agent_sessions import (
@@ -2653,7 +2654,12 @@ def build_server(policy_path: str | Path) -> MCPServer:
                         last_error=None,
                     )
             return result
-        except (AgentSessionApprovalError, TaskRevisionConflict, VolumeViewError) as exc:
+        except (
+            AgentSessionApprovalError,
+            MissingPolicyFile,
+            TaskRevisionConflict,
+            VolumeViewError,
+        ) as exc:
             if agent.session_id is not None and not observation_only:
                 with suppress(Exception):
                     heartbeat_session(

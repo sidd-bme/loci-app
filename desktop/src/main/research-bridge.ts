@@ -13,8 +13,19 @@ import {
   checkedCytAssistSection,
   checkedCytAssistSections,
   checkedCytAssistSpotLookup,
+  type CytAssistReadScope,
 } from "../shared/cytassist";
+import {
+  checkedCytAssistRegionEvaluation,
+  checkedCytAssistRegionExportReceipt,
+  checkedCytAssistRegionExportRequest,
+  checkedCytAssistRegionRequest,
+  checkedCytAssistRegionsRequest,
+  checkedCytAssistRegionsResponse,
+} from "../shared/cytassist-region";
+import { CytAssistRelink } from "./cytassist-relink";
 import { resolveCytAssistMatrixFile, resolveCytAssistSpatialDirectory } from "./cytassist-files";
+import { CYTASSIST_CANCELED, CytAssistOperation } from "./cytassist-operation";
 import { checkedMethodInput, checkedMethodRights } from "../shared/controlled-method-contracts";
 import {
   checkedObservationCreateRequest,
@@ -344,6 +355,12 @@ export class ResearchBridge {
   private viewer = new EngineWorkerClient();
   private readonly compute = new EngineWorkerClient();
   private viewerQueue = this.createViewerQueue();
+  private cytassistImport: CytAssistOperation | null = null;
+  private readonly cytassistReads = new Map<string, { id?: string; operation: CytAssistOperation }>();
+  private readonly cytassistQueue = new ViewerRequestQueue(
+    async (_kind, request) => (request as () => Promise<unknown>)(),
+    new Set(["cytassist-read"]),
+  );
   private readonly sessions = new ManagedResearchSessionStore(app.getPath("userData"));
   private project: string | null = null;
   private sessionId: string | null = null;
@@ -384,9 +401,41 @@ export class ResearchBridge {
     cancelViewerScope: (scope, error) => this.viewerQueue.cancelScope(scope, error),
   });
 
+  private readonly cytAssistRelink = new CytAssistRelink();
+
   private requireProject(): string {
     if (!this.project) throw new Error("Create or open a study first.");
     return this.project;
+  }
+
+  private readCytAssist(method: "gene" | "search" | "lookup", params: object, scope?: CytAssistReadScope) {
+    const project = this.requireProject();
+    const epoch = this.viewDocumentEpoch;
+    const lane = scope?.lane ?? method;
+    const assertCurrent = () => {
+      if (this.closing || this.project !== project || this.viewDocumentEpoch !== epoch) {
+        throw new Error("The active study changed while reading CytAssist values.");
+      }
+    };
+    this.cytassistReads.get(lane)?.operation.cancel();
+    const operation = new CytAssistOperation();
+    this.cytassistReads.set(lane, { id: scope?.id, operation });
+    return this.cytassistQueue.request("cytassist-read", async () => {
+      assertCurrent();
+      const result = await operation.run(marker =>
+        this.control.request(`research_cytassist_${method}`, { project, ...params, _cancel_marker: marker }, 0),
+      );
+      assertCurrent();
+      operation.check();
+      return result;
+    }, "default", lane).finally(() => {
+      if (this.cytassistReads.get(lane)?.operation === operation) this.cytassistReads.delete(lane);
+    });
+  }
+
+  private cancelCytAssistReads(): void {
+    for (const { operation } of this.cytassistReads.values()) operation.cancel();
+    this.cytassistQueue.cancelPending();
   }
 
   private createViewerQueue(): ViewerRequestQueue {
@@ -438,6 +487,8 @@ export class ResearchBridge {
     this.vendorGrants.clear();
     this.directVolumeSource = null;
     this.viewerQueue.cancelPending(new Error("The image study changed."));
+    this.cancelCytAssistReads();
+    this.cytAssistRelink.clear();
     this.viewDocumentEpoch += 1;
     this.computeStudyBinding = project ? randomUUID() : null;
     for (const listener of [...this.viewDocumentListeners]) listener();
@@ -456,9 +507,7 @@ export class ResearchBridge {
       const epoch = this.viewDocumentEpoch;
       const resolved = await this.sessions.resolveActive();
       if (!resolved.projectPath || resolved.state.status !== "ready") return null;
-      const candidate = await this.control.request("research_snapshot", {
-        project: resolved.projectPath,
-      }) as { jobs?: Array<{ state: string }> } | null;
+      const candidate = await this.engineSnapshot(resolved.projectPath);
       const hasQueuedJobs = Boolean(
         candidate?.jobs?.some((j) => j.state === "queued" || j.state === "running"),
       );
@@ -468,9 +517,7 @@ export class ResearchBridge {
       this.replaceViewDocument(resolved.projectPath, resolved.state.sessionId);
       return candidate;
     }
-    return this.control.request("research_snapshot", {
-      project: this.requireProject(),
-    });
+    return this.engineSnapshot(this.requireProject());
   }
 
   /** Private main-process identity for layout scoping; never expose it to a renderer. */
@@ -613,9 +660,9 @@ export class ResearchBridge {
       });
       if (picked.canceled || !picked.filePaths[0]) return null;
       candidate = picked.filePaths[0];
-      await this.control.request("research_snapshot", { project: candidate });
+      const snapshot = await this.engineSnapshot(candidate);
       await this.remember(candidate);
-      return this.snapshot();
+      return snapshot;
     } finally {
       this.switching = false;
     }
@@ -1233,7 +1280,7 @@ export class ResearchBridge {
   }
 
   private async engineSnapshot(project: string): Promise<ResearchSnapshot> {
-    return this.control.request<ResearchSnapshot>("research_snapshot", { project });
+    return this.control.request<ResearchSnapshot>("research_navigation_snapshot", { project });
   }
 
   private async submitBatch(value: unknown): Promise<ResearchBatchReceipt> {
@@ -1951,15 +1998,19 @@ export class ResearchBridge {
       if (this.running || this.switching || this.closing) {
         throw new Error("Finish the active study operation first.");
       }
+      const operation = new CytAssistOperation();
       const ensureCurrent = (stage: string) => {
+        operation.check();
         if (this.project !== project || this.viewDocumentEpoch !== epoch || this.closing) {
           throw new Error(`The active study changed ${stage}.`);
         }
       };
       this.cytAssistImage = { project, epoch, id: validated.source_id, sha256: validated.source_sha256 };
+      this.cytassistImport = operation;
       this.switching = true;
       try {
         await assertCytAssistPngSource(project, epoch, validated.source_id, validated.source_sha256);
+        ensureCurrent("before choosing the CytAssist inputs");
 
         const spatialPicked = await dialog.showOpenDialog({
           title: "Choose 10x Space Ranger 2 spatial folder",
@@ -1984,7 +2035,7 @@ export class ResearchBridge {
 
         await assertCytAssistPngSource(project, epoch, validated.source_id, validated.source_sha256);
 
-        const response = await this.control.request<{ section?: unknown }>(
+        const response = await operation.run(marker => this.control.request<{ section?: unknown }>(
           "research_cytassist_import",
           {
             project,
@@ -1996,70 +2047,174 @@ export class ResearchBridge {
             matrix_path: resolvedMatrix,
             positions_path: resolvedSpatial.positionsPath,
             scalefactors_path: resolvedSpatial.scalefactorsPath,
+            _cancel_marker: marker,
           },
           0,
-        );
-        ensureCurrent("during CytAssist import");
+        ));
+        // A response after the worker's commit point is still a successful import.
+        if (this.project !== project || this.viewDocumentEpoch !== epoch || this.closing) {
+          throw new Error("The active study changed during CytAssist import.");
+        }
         const section = checkedCytAssistSection(response?.section);
         if (section.source_id !== validated.source_id || section.source_sha256 !== validated.source_sha256) {
           throw new Error("The imported CytAssist section did not match the bound hires H&E PNG image.");
         }
         return section;
+      } catch (error) {
+        if (error instanceof Error && error.message === CYTASSIST_CANCELED) return null;
+        throw error;
       } finally {
         this.cytAssistImage = null;
+        this.cytassistImport = null;
         this.switching = false;
       }
     });
+    handle("cytassist-cancel-import", async (...args) => {
+      if (args.length) throw new Error("Invalid CytAssist import cancellation.");
+      this.cytassistImport?.cancel();
+    });
+    for (const operation of ["preview", "apply"] as const) {
+      handle("cytassist-relink-" + operation, async (value, ...extra) => {
+        if (extra.length) throw new Error("Provide only the spatial relink selection.");
+        const project = this.requireProject();
+        const epoch = this.viewDocumentEpoch;
+        if (this.running || this.switching || this.closing) {
+          throw new Error("Finish the active study operation first.");
+        }
+        const assertCurrent = () => {
+          if (this.project !== project || this.viewDocumentEpoch !== epoch || this.closing) {
+            throw new Error("The active study changed during spatial relink.");
+          }
+        };
+        this.switching = true;
+        try {
+          return await this.cytAssistRelink[operation](this.control, { project, epoch, assertCurrent }, value);
+        } finally {
+          this.switching = false;
+        }
+      });
+    }
     handle("cytassist-search", async (value, ...extra) => {
       if (extra.length) throw new Error("Invalid CytAssist feature search request.");
       const validated = checkedCytAssistSearchRequest(value);
-      const project = this.requireProject();
-      const epoch = this.viewDocumentEpoch;
-      const result = await this.control.request("research_cytassist_search", {
-        project,
-        id: validated.id,
-        query: validated.query,
-        limit: validated.limit,
-      }, 0);
-      if (this.project !== project || this.viewDocumentEpoch !== epoch || this.closing) {
-        throw new Error("The active study changed while searching CytAssist features.");
-      }
+      const result = await this.readCytAssist("search", validated);
       return checkedCytAssistFeatures(result);
     });
-    handle("cytassist-gene", async (value, ...extra) => {
+    const checkedReadScope = (value: unknown): CytAssistReadScope => {
+      const scope = value as Partial<CytAssistReadScope> | null;
+      if (!scope || typeof scope !== "object" || Object.keys(scope).sort().join(",") !== "id,lane" ||
+          (scope.lane !== "active" && scope.lane !== "comparison") ||
+          typeof scope.id !== "string" || !/^[0-9a-f-]{36}$/u.test(scope.id)) {
+        throw new Error("Invalid CytAssist read scope.");
+      }
+      return { lane: scope.lane, id: scope.id };
+    };
+    handle("cytassist-cancel-gene", async (value, ...extra) => {
+      if (extra.length) throw new Error("Invalid CytAssist gene cancellation.");
+      const { lane, id } = checkedReadScope(value);
+      const read = this.cytassistReads.get(lane);
+      if (read?.id === id) read.operation.cancel();
+    });
+    handle("cytassist-gene", async (value, scope, ...extra) => {
       if (extra.length) throw new Error("Invalid CytAssist gene request.");
       const validated = checkedCytAssistGeneRequest(value);
-      const project = this.requireProject();
-      const epoch = this.viewDocumentEpoch;
-      const result = await this.control.request("research_cytassist_gene", {
-        project,
-        id: validated.id,
-        feature_id: validated.feature_id,
-        offset: validated.offset,
-        limit: validated.limit,
-      }, 0);
-      if (this.project !== project || this.viewDocumentEpoch !== epoch || this.closing) {
-        throw new Error("The active study changed while loading CytAssist gene counts.");
-      }
+      const result = await this.readCytAssist("gene", validated, scope === undefined ? undefined : checkedReadScope(scope));
       checkCytAssistQueryIdentity(result, validated);
       return checkedCytAssistGenePage(result, validated.feature_id, validated.limit);
     });
     handle("cytassist-lookup", async (value, ...extra) => {
       if (extra.length) throw new Error("Invalid CytAssist spot lookup request.");
       const validated = checkedCytAssistLookupRequest(value);
+      const result = await this.readCytAssist("lookup", validated);
+      checkCytAssistQueryIdentity(result, validated);
+      return checkedCytAssistSpotLookup(result);
+    });
+    handle("cytassist-regions", async (value, ...extra) => {
+      if (extra.length) throw new Error("Invalid CytAssist region list request.");
+      const validated = checkedCytAssistRegionsRequest(value);
       const project = this.requireProject();
       const epoch = this.viewDocumentEpoch;
-      const result = await this.control.request("research_cytassist_lookup", {
+      const result = await this.control.request("research_cytassist_regions", {
+        project,
+        id: validated.id,
+      }, 0);
+      if (this.project !== project || this.viewDocumentEpoch !== epoch || this.closing) {
+        throw new Error("The active study changed while listing CytAssist regions.");
+      }
+      return checkedCytAssistRegionsResponse(result, validated.id);
+    });
+    handle("cytassist-region", async (value, ...extra) => {
+      if (extra.length) throw new Error("Invalid CytAssist region query request.");
+      const validated = checkedCytAssistRegionRequest(value);
+      const project = this.requireProject();
+      const epoch = this.viewDocumentEpoch;
+      const result = await this.control.request("research_cytassist_region", {
         project,
         id: validated.id,
         feature_id: validated.feature_id,
-        barcode: validated.barcode,
+        annotation_id: validated.annotation_id,
+        annotation_revision: validated.annotation_revision,
+        region_sha256: validated.region_sha256,
       }, 0);
       if (this.project !== project || this.viewDocumentEpoch !== epoch || this.closing) {
-        throw new Error("The active study changed while inspecting the CytAssist spot.");
+        throw new Error("The active study changed while evaluating the CytAssist region.");
       }
-      checkCytAssistQueryIdentity(result, validated);
-      return checkedCytAssistSpotLookup(result);
+      return checkedCytAssistRegionEvaluation(result, validated);
+    });
+    handle("cytassist-region-export", async (value, ...extra) => {
+      if (extra.length) {
+        throw new Error("Provide only the verified section, feature, and region provenance.");
+      }
+      const validated = checkedCytAssistRegionExportRequest(value);
+      const project = this.requireProject();
+      const epoch = this.viewDocumentEpoch;
+      if (this.running || this.switching || this.closing) {
+        throw new Error("Finish the active study operation first.");
+      }
+      const ensureCurrent = (stage: string) => {
+        if (this.project !== project || this.viewDocumentEpoch !== epoch || this.closing) {
+          throw new Error(`The active study changed ${stage}.`);
+        }
+      };
+      this.switching = true;
+      try {
+        await assertCytAssistPngSource(project, epoch, validated.source_id, validated.source_sha256);
+        const picked = await dialog.showSaveDialog({
+          title: "Export CytAssist region counts",
+          defaultPath: "cytassist-region-counts.json",
+          filters: [{ name: "Loci CytAssist region counts", extensions: ["json"] }],
+          buttonLabel: "Export region counts",
+        });
+        if (picked.canceled || !picked.filePath) return null;
+        if (!path.isAbsolute(picked.filePath)) {
+          throw new Error("Choose an absolute destination for CytAssist region counts.");
+        }
+        ensureCurrent("while choosing the CytAssist region export destination");
+        await assertCytAssistPngSource(project, epoch, validated.source_id, validated.source_sha256);
+        const result = await this.control.request(
+          "research_cytassist_region_export",
+          {
+            project,
+            id: validated.id,
+            source_id: validated.source_id,
+            source_sha256: validated.source_sha256,
+            feature_id: validated.feature_id,
+            annotation_id: validated.annotation_id,
+            annotation_revision: validated.annotation_revision,
+            region_sha256: validated.region_sha256,
+            destination: picked.filePath,
+          },
+          0,
+        );
+        ensureCurrent("during CytAssist region export");
+        const receipt = checkedCytAssistRegionExportReceipt(result, validated);
+        if (receipt.basename !== path.basename(picked.filePath)) {
+          throw new Error("The CytAssist region export receipt did not match the chosen destination.");
+        }
+        return receipt;
+      } finally {
+        this.switching = false;
+      }
     });
     handle("dynacell-status", async (...args) => {
       if (args.length) throw new Error("Choose the registered DynaCell model.");
@@ -2192,7 +2347,7 @@ export class ResearchBridge {
       try {
         const selected = await this.checkedDroppedPaths(paths);
         if (selected.route === "study") {
-          const snapshot = await this.control.request("research_snapshot", { project: selected.path });
+          const snapshot = await this.engineSnapshot(selected.path);
           await this.remember(selected.path);
           return snapshot;
         }
@@ -2263,9 +2418,7 @@ export class ResearchBridge {
       try {
         const kept = await this.sessions.keep(sessionId);
         if (!kept.projectPath) throw new Error("The selected recovery session is unavailable.");
-        const result = await this.control.request("research_snapshot", {
-          project: kept.projectPath,
-        });
+        const result = await this.engineSnapshot(kept.projectPath);
         this.replaceViewDocument(kept.projectPath, sessionId);
         return result;
       } finally {
@@ -2426,7 +2579,7 @@ export class ResearchBridge {
           project, source_id, candidate: kind === "dicom" ? picked.filePaths : picked.filePaths[0],
         }, 0);
         if (this.directVolumeSource?.id === source_id) this.directVolumeSource = null;
-        return this.control.request("research_snapshot", { project });
+        return this.engineSnapshot(project);
       } finally { this.switching = false; }
     });
     handle("export-recipe", async (recipe_id, source_id) => {
@@ -3084,6 +3237,8 @@ export class ResearchBridge {
 
   async dispose(): Promise<void> {
     this.closing = true;
+    this.cytassistImport?.cancel();
+    this.cancelCytAssistReads();
     this.volumePreview?.stop();
     this.viewerQueue.cancelPending(new Error("Loci is closing."));
     if (this.dynacellInstall) {
@@ -3117,6 +3272,8 @@ export class ResearchBridge {
 
   forceDispose(): void {
     this.closing = true;
+    this.cytassistImport?.cancel();
+    this.cancelCytAssistReads();
     this.dynacell.cancel();
     this.cancelNucleiModelInstall();
     this.volumePreview?.stop();

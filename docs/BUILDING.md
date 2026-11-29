@@ -402,7 +402,10 @@ Run from the repository root. Set absolute paths for `LOCI_QA_CYTASSIST_ROOT`,
 `LOCI_QA_OUTPUT_ROOT` (outside the fixture directory). Run
 `node desktop/tests/cytassist-spots.qa.mjs --prepare-only` for the independent
 fixture readback. For the packaged macOS journey, add `LOCI_PACKAGED_APP` and the
-full `LOCI_QA_SOURCE_COMMIT` for that app, then omit `--prepare-only`.
+full `LOCI_QA_SOURCE_COMMIT` for that app, then omit `--prepare-only`. The
+packaged driver exercises cancellation and folder relink on isolated copies.
+Set `LOCI_QA_CYTASSIST_REGIONS=1` to also check annotation membership and the
+JSON export against the independent spot values. [Source resource checks](CYTASSIST_RESOURCES.md)
 
 The separate saved Cells journey uses `node desktop/tests/experiment-observations.qa.mjs`
 with `LOCI_QA_BBBC039_TRAINING` pointing to the public BBBC039 training fixture.

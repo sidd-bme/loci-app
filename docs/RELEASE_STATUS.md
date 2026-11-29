@@ -66,6 +66,12 @@ one saved Cells table. Packaged verification for the table grant is pending.
 These features are outside the published beta. [Spatial workflow](USING_LOCI.md#inspect-spatial-gene-expression) ·
 [Saved Cells table access](AGENT_ACCESS.md#read-a-saved-cells-table-with-an-assistant)
 
+Development build 83 source adds saved tissue-region counts, verified
+acquisition-folder relink, bounded spatial reads and cancellation, and deferred
+verification of tiled and agreement artifacts when navigating saved result
+history. These features are outside the published beta. [Spatial workflow](USING_LOCI.md#inspect-spatial-gene-expression) ·
+[Result history](RESULT_HISTORY.md)
+
 A staged development app is an unreleased candidate, not another public beta.
 Its identity and qualification record apply only to that exact artifact; an
 earlier staged app or source check does not qualify later source changes.

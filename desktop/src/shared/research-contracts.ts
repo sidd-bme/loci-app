@@ -97,6 +97,11 @@ export interface ResearchResult {
   spatial?: unknown;
   morphometrics?: unknown;
   annotation_evaluation?: unknown;
+  /** Catalog bindings. Load the exact saved report before showing agreement metrics. */
+  annotation_agreement_inputs?: {
+    prediction: { result_id: string; revision_hash: string; labels_sha256: string };
+    reference: { result_id: string; revision_hash: string; labels_sha256: string };
+  };
   annotation_reference?: unknown;
   controlled_method?: unknown;
   tissue_model?: {
@@ -1033,9 +1038,16 @@ export interface ResearchDesktopApi {
   getCytAssistView?(): Promise<import("./cytassist").CytAssistViewDocument>;
   saveCytAssistView?(request: { expected_revision: number; view: import("./cytassist").CytAssistView }): Promise<import("./cytassist").CytAssistViewDocument>;
   importCytAssistSection?(request: import("./cytassist").CytAssistImportRequest): Promise<import("./cytassist").CytAssistSection | null>;
+  cancelCytAssistImport?(): Promise<void>;
+  previewCytAssistRelink?(id: string): Promise<import("./cytassist-relink").CytAssistRelinkPreview | null>;
+  applyCytAssistRelink?(token: string): Promise<import("./cytassist-relink").CytAssistRelinkReceipt>;
   searchCytAssistFeatures?(request: import("./cytassist").CytAssistSearchRequest): Promise<import("./cytassist").CytAssistFeature[]>;
-  getCytAssistGene?(request: import("./cytassist").CytAssistGeneRequest): Promise<import("./cytassist").CytAssistGenePage>;
+  getCytAssistGene?(request: import("./cytassist").CytAssistGeneRequest, scope?: import("./cytassist").CytAssistReadScope): Promise<import("./cytassist").CytAssistGenePage>;
+  cancelCytAssistGene?(scope: import("./cytassist").CytAssistReadScope): Promise<void>;
   lookupCytAssistSpot?(request: import("./cytassist").CytAssistLookupRequest): Promise<import("./cytassist").CytAssistSpotLookup>;
+  listCytAssistRegions?(request: import("./cytassist-region").CytAssistRegionsRequest): Promise<import("./cytassist-region").CytAssistRegionsResponse>;
+  getCytAssistRegion?(request: import("./cytassist-region").CytAssistRegionRequest): Promise<import("./cytassist-region").CytAssistRegionEvaluation>;
+  exportCytAssistRegion?(request: import("./cytassist-region").CytAssistRegionExportRequest): Promise<import("./cytassist-region").CytAssistRegionExportReceipt | null>;
   runVirtualStain?(request: import("./dynacell").VirtualStainRequest): Promise<{ snapshot: ResearchSnapshot; source: ResearchSource } | null>;
   /** Application-private targets; paths and credentials are never returned. */
   computeTargets?(operation: "list" | "import_ssh" | "save" | "test" | "resources" | "remember" | "use" | "forget",

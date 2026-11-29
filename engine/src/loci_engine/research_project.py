@@ -145,13 +145,16 @@ class ResearchProject:
 
             load_intensity_report(self, document["id"])
 
+        # Validation opens its own connections. Release the enumeration cursor
+        # first so a pending writer can commit before those reads begin.
         with self.connection() as connection:
-            for (identity,) in connection.execute(
+            observation_tables = connection.execute(
                 "SELECT id FROM documents WHERE kind='observation_table'"
-            ):
-                from .experiment_observations import load
+            ).fetchall()
+        for (identity,) in observation_tables:
+            from .experiment_observations import load as load_observation_table
 
-                load(self, identity)
+            load_observation_table(self, identity)
 
         for document in self.documents("spatial_density_report"):
             from .research_spatial_density import load as load_spatial_density
@@ -315,11 +318,14 @@ class ResearchProject:
 
     def summary(self) -> dict[str, Any]:
         with self.connection() as connection:
-            counts = {
-                table: connection.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
-                for table in ("sources", "results", "jobs")
-            }
-        return {**self.meta, "counts": counts}
+            return {**self.meta, "counts": self._counts(connection)}
+
+    @staticmethod
+    def _counts(connection):
+        return {
+            table: connection.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+            for table in ("sources", "results", "jobs")
+        }
 
     def register_source(
         self,
@@ -628,6 +634,7 @@ class ResearchProject:
 
     def relink(self, source_id: str, candidate: str | Path) -> dict[str, Any]:
         source = self.source(source_id)
+        previous = canonical_json(source)
         path = Path(candidate)
         if source.get("source_kind") == "ome_zarr":
             from .ome_zarr import OMEZarrSession
@@ -669,6 +676,14 @@ class ResearchProject:
         source.pop("locator_state", None)
         source["relinked_at"] = timestamp()
         with self.connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            current = connection.execute(
+                "SELECT record FROM sources WHERE id=?", (source_id,)
+            ).fetchone()
+            if current is None or canonical_json(parse_json(current[0])) != previous:
+                raise ValueError(
+                    "The source changed while verifying the replacement; preview it again"
+                )
             connection.execute(
                 "UPDATE sources SET record=? WHERE id=?", (canonical_json(source), source_id)
             )
@@ -1313,7 +1328,9 @@ class ResearchProject:
             raise ValueError("Result revision record failed integrity verification")
         return record
 
-    def _validate_result_record(self, record, check, verify_scientific_arrays):
+    def _validate_result_record(
+        self, record, check, verify_scientific_arrays, *, tiled_catalog=False
+    ):
         schema = record.get("schema")
         if schema == "loci.research-result/v1":
             from .research_result_extensions import validate_project as validate_extension
@@ -1352,7 +1369,11 @@ class ResearchProject:
                 validate_record(record)
                 validate_source(record, self.source(record["source_id"]))
         elif schema == "loci.research-result/v2" and self.schema_version == 2:
-            from .research_tiled_store import validate_grid, validate_object_table
+            from .research_tiled_store import (
+                validate_grid,
+                validate_object_table,
+                validate_object_table_descriptor,
+            )
 
             if (
                 not isinstance(record.get("arrays"), dict)
@@ -1373,7 +1394,12 @@ class ResearchProject:
                 or image["shape"] != labels["shape"]
             ):
                 raise ValueError("Invalid tiled result image/label geometry")
-            validate_object_table(self, record["object_table"], check=check)
+            if tiled_catalog:
+                # Browsing discloses a shape and recorded count. The exact
+                # result reader still verifies the immutable table bytes.
+                validate_object_table_descriptor(record["object_table"])
+            else:
+                validate_object_table(self, record["object_table"], check=check)
         else:
             raise ValueError("Unsupported research result schema")
         if verify_scientific_arrays:
@@ -1534,16 +1560,19 @@ class ResearchProject:
         return self._bound_review_history(result_id, result["revision_hash"])
 
     def _bound_review_history(self, result_id, revision_hash):
-        from .research_review import validate_review_history
-
         with self.connection() as connection:
             connection.execute("BEGIN")
-            row = connection.execute(
-                "SELECT value FROM metadata WHERE key=?",
-                ("review:" + result_id,),
-            ).fetchone()
-            current = None if row is None else parse_json(row[0])
-            history = self._review_events(connection, result_id)
+            return self._read_bound_review_history(connection, result_id, revision_hash)
+
+    def _read_bound_review_history(self, connection, result_id, revision_hash):
+        from .research_review import validate_review_history
+
+        row = connection.execute(
+            "SELECT value FROM metadata WHERE key=?",
+            ("review:" + result_id,),
+        ).fetchone()
+        current = None if row is None else parse_json(row[0])
+        history = self._review_events(connection, result_id)
         if not history and current is not None and "schema" not in current:
             history = [current]
         return validate_review_history(
@@ -1635,10 +1664,14 @@ class ResearchProject:
 
     def list_jobs(self) -> list[dict[str, Any]]:
         with self.connection() as connection:
-            return [
-                parse_json(row[0])
-                for row in connection.execute("SELECT record FROM jobs ORDER BY rowid")
-            ]
+            return self._read_jobs(connection)
+
+    @staticmethod
+    def _read_jobs(connection):
+        return [
+            parse_json(row[0])
+            for row in connection.execute("SELECT record FROM jobs ORDER BY rowid")
+        ]
 
     def update_job(
         self,

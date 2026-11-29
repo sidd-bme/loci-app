@@ -126,7 +126,11 @@ def test_exact_cells_stdio(study, tmp_path):
                     control_agent_session(
                         wb, {"action": "revoke_policy", "policy_sha256": receipt["policy_sha256"]}
                     )
-                    assert (await read(table)).is_error
+                    revoked = await read(table)
+                    assert revoked.is_error and revoked.structured_content is None
+                    assert revoked.content[0].text.endswith(
+                        "The agent policy file is no longer available."
+                    )
 
         asyncio.run(inspect())
         asyncio.run(inspect(revoke=True))

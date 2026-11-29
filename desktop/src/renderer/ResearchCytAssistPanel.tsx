@@ -1,6 +1,9 @@
+import type { CytAssistRelinkReceipt } from "../shared/cytassist-relink";
+import { CytAssistRelinkControls } from "./CytAssistRelinkControls";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type {
   CytAssistFeature,
+  CytAssistReadScope,
   CytAssistSection,
   CytAssistSpotLookup,
   CytAssistView,
@@ -11,6 +14,7 @@ import {
   CYTASSIST_MAX_GENE_PAGE_LIMIT,
 } from "../shared/cytassist";
 import type { ResearchDesktopApi, ResearchSnapshot, ResearchSource } from "../shared/research-contracts";
+import { CytAssistRegionCard } from "./CytAssistRegionCard";
 import { sanitizeRendererError } from "./ContextHelp";
 import {
   buildCytAssistSpotOverlay,
@@ -18,6 +22,7 @@ import {
   isCytAssistEligibleSource,
   loadAllCytAssistGenePages,
   sectionMatchesSource,
+  type CytAssistActiveRegionOverlay,
   type CytAssistColorTransform,
   type CytAssistScaleScope,
   type LoadedCytAssistGene,
@@ -147,7 +152,9 @@ interface CytAssistPanelProps {
   active: boolean;
   busy: boolean;
   clickedSpot: CytAssistCanvasClickEvent | null;
+  annotationRead?: object;
   onActivateSource: (sourceId: string) => void;
+  onRelinked?: (receipt: CytAssistRelinkReceipt) => void;
   onOverlayChange: (overlay: ViewportSpotOverlay | null) => void;
 }
 
@@ -159,7 +166,9 @@ function StudyCytAssistPanel({
   active,
   busy,
   clickedSpot,
+  annotationRead,
   onActivateSource,
+  onRelinked,
   onOverlayChange,
 }: CytAssistPanelProps) {
   const searchListId = useId();
@@ -459,15 +468,20 @@ function StudyCytAssistPanel({
     const token = ++activeGeneToken.current;
     const capturedScope = studyScopeRef.current;
     setActiveGeneError(null);
-    if (!activeSection || !selectedFeatureId || !api.getCytAssistGene) {
+    if (!active || !activeSection || !selectedFeatureId || !api.getCytAssistGene) {
       setActiveGene(null);
       setActiveGeneLoading(false);
       return;
     }
     setActiveGene(null);
     setActiveGeneLoading(true);
+    const scope: CytAssistReadScope = { lane: "active", id: crypto.randomUUID() };
+    const controller = new AbortController();
     void loadAllCytAssistGenePages({
-      fetchPage: api.getCytAssistGene,
+      fetchPage: api.cancelCytAssistGene
+        ? (request) => api.getCytAssistGene!(request, scope)
+        : api.getCytAssistGene,
+      signal: controller.signal,
       studyScope: capturedScope,
       section: activeSection,
       featureId: selectedFeatureId,
@@ -482,12 +496,17 @@ function StudyCytAssistPanel({
       setActiveGene(loaded);
       setActiveGeneLoading(false);
     }).catch((error) => {
+      if (controller.signal.aborted) return;
       if (!mounted.current || token !== activeGeneToken.current || studyScopeRef.current !== capturedScope) return;
       setActiveGene(null);
       setActiveGeneLoading(false);
       setActiveGeneError(readableError(error, "Could not load CytAssist gene counts."));
     });
-  }, [activeSection, selectedFeatureId, geneRead, api, studyScope]);
+    return () => {
+      controller.abort();
+      void api.cancelCytAssistGene?.(scope).catch(() => undefined);
+    };
+  }, [active, activeSection, selectedFeatureId, geneRead, api, studyScope]);
 
   // Load paged gene rows for the independent comparison section (shared feature_id).
   useEffect(() => {
@@ -495,15 +514,20 @@ function StudyCytAssistPanel({
     const capturedScope = studyScopeRef.current;
     setComparisonGeneError(null);
 
-    if (!comparisonSection || !selectedFeatureId || !api.getCytAssistGene) {
+    if (!active || !comparisonSection || !selectedFeatureId || !api.getCytAssistGene) {
       setComparisonGene(null);
       setComparisonGeneLoading(false);
       return;
     }
     setComparisonGene(null);
     setComparisonGeneLoading(true);
+    const scope: CytAssistReadScope = { lane: "comparison", id: crypto.randomUUID() };
+    const controller = new AbortController();
     void loadAllCytAssistGenePages({
-      fetchPage: api.getCytAssistGene,
+      fetchPage: api.cancelCytAssistGene
+        ? (request) => api.getCytAssistGene!(request, scope)
+        : api.getCytAssistGene,
+      signal: controller.signal,
       studyScope: capturedScope,
       section: comparisonSection,
       featureId: selectedFeatureId,
@@ -518,12 +542,17 @@ function StudyCytAssistPanel({
       setComparisonGene(loaded);
       setComparisonGeneLoading(false);
     }).catch((error) => {
+      if (controller.signal.aborted) return;
       if (!mounted.current || token !== comparisonGeneToken.current || studyScopeRef.current !== capturedScope) return;
       setComparisonGene(null);
       setComparisonGeneLoading(false);
       setComparisonGeneError(readableError(error, "Could not load comparison section gene counts."));
     });
-  }, [comparisonSection, selectedFeatureId, geneRead, api, studyScope]);
+    return () => {
+      controller.abort();
+      void api.cancelCytAssistGene?.(scope).catch(() => undefined);
+    };
+  }, [active, comparisonSection, selectedFeatureId, geneRead, api, studyScope]);
 
   const scaleInfo = useMemo(
     () =>
@@ -538,6 +567,7 @@ function StudyCytAssistPanel({
     [activeSection, resolvedActiveGene, comparisonSection, resolvedComparisonGene, scaleScope, colorTransform],
   );
 
+  const [regionOverlay, setRegionOverlay] = useState<CytAssistActiveRegionOverlay | null>(null);
   const overlay = useMemo(() => {
     if (!active || !showOverlay || !activeSection || !resolvedActiveGene || !selectedFeatureId) return null;
     try {
@@ -552,6 +582,7 @@ function StudyCytAssistPanel({
         opacity,
         showExcluded,
         selectedBarcode: resolvedSelectedBarcode,
+        regionSelection: regionOverlay,
       });
     } catch {
       return null;
@@ -569,6 +600,7 @@ function StudyCytAssistPanel({
     opacity,
     showExcluded,
     resolvedSelectedBarcode,
+    regionOverlay,
   ]);
 
   // Synchronously commit overlay changes before browser paint so no stale frame renders.
@@ -719,6 +751,14 @@ function StudyCytAssistPanel({
       if (mounted.current && studyScopeRef.current === capturedScope) {
         setImporting(false);
       }
+    }
+  };
+
+  const handleCancelImport = async () => {
+    try {
+      await api.cancelCytAssistImport?.();
+    } catch (error) {
+      setImportError(readableError(error, "Could not cancel the CytAssist import."));
     }
   };
 
@@ -1038,6 +1078,21 @@ function StudyCytAssistPanel({
               </dl>
             )}
 
+            {activeSection && (
+              <CytAssistRelinkControls
+                key={activeSection.id}
+                api={api}
+                id={activeSection.id}
+                disabled={busy || importing}
+                onApplied={(receipt) => {
+                  onRelinked?.(receipt);
+                  if (receipt.id !== activeSection.id) return;
+                  setGeneRead((read) => read + 1);
+                  if (selectedBarcode) void inspectBarcode(selectedBarcode);
+                }}
+              />
+            )}
+
             {activeSection && !activeSourceMatched && (
               <div className="cytassist-alert" role="alert">
                 <p style={{ margin: "0 0 6px" }}>
@@ -1176,6 +1231,11 @@ function StudyCytAssistPanel({
               >
                 {importing ? "Importing CytAssist section…" : "Choose spatial folder & H5 matrix…"}
               </button>
+              {importing && api.cancelCytAssistImport && (
+                <button type="button" onClick={() => void handleCancelImport()}>
+                  Cancel CytAssist import
+                </button>
+              )}
             </>
           ) : (
             <p className="cytassist-alert" role="alert">
@@ -1388,6 +1448,21 @@ function StudyCytAssistPanel({
           )}
         </div>
       )}
+
+      {active && activeSection && sectionMatchesSource(activeSection, source) &&
+        api.listCytAssistRegions && api.getCytAssistRegion && api.exportCytAssistRegion && (
+          <CytAssistRegionCard
+            key={`${activeSection.id}:${activeSection.source_sha256}`}
+            api={api}
+            studyScope={studyScope}
+            section={activeSection}
+            featureId={selectedFeatureId}
+            geneRead={geneRead}
+            annotationRead={annotationRead}
+            busy={busy}
+            onOverlayChange={setRegionOverlay}
+          />
+        )}
 
       {/* Display-only overlay controls */}
       {activeSection && resolvedActiveGene?.state === "measured" && (

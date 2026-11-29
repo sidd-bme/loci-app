@@ -27,6 +27,21 @@ export interface ViewportSpotItem {
   umi: number | null;
   fillColor: string;
   strokeColor: string;
+  inRegion?: boolean;
+  onRegionBoundary?: boolean;
+}
+
+export interface CytAssistActiveRegionOverlay {
+  studyScope: string;
+  sectionRecordId: string;
+  sourceId: string;
+  sourceSha256: string;
+  featureId: string;
+  annotationId: string;
+  annotationRevision: number;
+  regionSha256: string;
+  selectedBarcodes: ReadonlySet<string>;
+  boundaryBarcodes: ReadonlySet<string>;
 }
 
 export interface ViewportSpotOverlay {
@@ -43,6 +58,9 @@ export interface ViewportSpotOverlay {
   opacity: number;
   spots: ViewportSpotItem[];
   selectedBarcode: string | null;
+  regionAnnotationId?: string | null;
+  regionRevision?: number | null;
+  regionSelectedCount?: number;
 }
 
 export interface LoadedCytAssistGene {
@@ -216,6 +234,7 @@ export function buildCytAssistSpotOverlay({
   opacity,
   showExcluded,
   selectedBarcode,
+  regionSelection = null,
 }: {
   studyScope: string;
   section: CytAssistSection;
@@ -227,6 +246,7 @@ export function buildCytAssistSpotOverlay({
   opacity: number;
   showExcluded: boolean;
   selectedBarcode: string | null;
+  regionSelection?: CytAssistActiveRegionOverlay | null;
 }): ViewportSpotOverlay | null {
   if (!gene || gene.state !== "measured") return null;
   if (
@@ -240,8 +260,19 @@ export function buildCytAssistSpotOverlay({
   }
   if (!sectionMatchesSource(section, source)) return null;
 
+  const validRegion =
+    regionSelection &&
+    regionSelection.studyScope === studyScope &&
+    regionSelection.sectionRecordId === section.id &&
+    regionSelection.sourceId === section.source_id &&
+    regionSelection.sourceSha256 === section.source_sha256 &&
+    regionSelection.featureId === gene.feature_id
+      ? regionSelection
+      : null;
+
   const boundedOpacity = Math.max(0.05, Math.min(1, Number.isFinite(opacity) ? opacity : 0.75));
   const spots: ViewportSpotItem[] = [];
+  let regionSelectedCount = 0;
   for (const row of gene.rows) {
     assertCytAssistMeasuredInFrame(row, section.width, section.height);
     if (row.state === "excluded" && !showExcluded) continue;
@@ -256,6 +287,11 @@ export function buildCytAssistSpotOverlay({
       : row.umi === 0
         ? CYTASSIST_ZERO_STROKE
         : CYTASSIST_POSITIVE_STROKE;
+    const inRegion = validRegion ? validRegion.selectedBarcodes.has(row.barcode) : undefined;
+    const onRegionBoundary = validRegion
+      ? validRegion.boundaryBarcodes.has(row.barcode)
+      : undefined;
+    if (inRegion) regionSelectedCount += 1;
     spots.push({
       barcode: row.barcode,
       x: row.x,
@@ -267,6 +303,8 @@ export function buildCytAssistSpotOverlay({
       umi: row.umi,
       fillColor,
       strokeColor,
+      ...(inRegion !== undefined ? { inRegion } : {}),
+      ...(onRegionBoundary !== undefined ? { onRegionBoundary } : {}),
     });
   }
 
@@ -280,6 +318,9 @@ export function buildCytAssistSpotOverlay({
       showExcluded ? "all" : "measured",
       boundedOpacity.toFixed(2),
       selectedBarcode ?? "",
+      ...(validRegion ? [
+        `${validRegion.annotationId}@${validRegion.annotationRevision}:${validRegion.regionSha256}`,
+      ] : []),
     ].join(":"),
     sectionRecordId: section.id,
     sectionId: section.section_id,
@@ -293,6 +334,9 @@ export function buildCytAssistSpotOverlay({
     opacity: boundedOpacity,
     spots,
     selectedBarcode,
+    regionAnnotationId: validRegion ? validRegion.annotationId : null,
+    regionRevision: validRegion ? validRegion.annotationRevision : null,
+    ...(validRegion ? { regionSelectedCount } : {}),
   };
 }
 
@@ -337,6 +381,7 @@ export async function loadAllCytAssistGenePages({
   section,
   featureId,
   pageLimit = CYTASSIST_MAX_GENE_PAGE_LIMIT,
+  signal,
   isCurrent,
 }: {
   fetchPage: (request: CytAssistGeneRequest) => Promise<CytAssistGenePage>;
@@ -344,6 +389,7 @@ export async function loadAllCytAssistGenePages({
   section: Pick<CytAssistSection, "id" | "source_id" | "source_sha256" | "width" | "height">;
   featureId: string;
   pageLimit?: number;
+  signal?: AbortSignal;
   isCurrent: () => boolean;
 }): Promise<LoadedCytAssistGene | null> {
   const limit = Math.max(1, Math.min(CYTASSIST_MAX_GENE_PAGE_LIMIT, Math.trunc(pageLimit)));
@@ -357,14 +403,19 @@ export async function loadAllCytAssistGenePages({
   let maxUmi = 0;
 
   while (true) {
-    if (!isCurrent()) return null;
-    const rawPage = await fetchPage({
-      id: section.id,
-      feature_id: featureId,
-      offset,
-      limit,
-    });
-    if (!isCurrent()) return null;
+    if (signal?.aborted || !isCurrent()) return null;
+    const discard = () => {
+      rows.length = 0;
+      seenBarcodes.clear();
+    };
+    signal?.addEventListener("abort", discard, { once: true });
+    let rawPage;
+    try {
+      rawPage = await fetchPage({ id: section.id, feature_id: featureId, offset, limit });
+    } finally {
+      signal?.removeEventListener("abort", discard);
+    }
+    if (signal?.aborted || !isCurrent()) return null;
 
     const page = checkedCytAssistGenePage(rawPage, featureId, limit);
     if (offset === 0) {

@@ -50,13 +50,21 @@ def _open(path: str) -> Workbench:
 
 def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
     if method.startswith("research_cytassist_"):
+        from .research_cytassist import cancellation_check
         from .research_cytassist import dispatch as spatial_dispatch
 
-        return spatial_dispatch(
-            _open(params["project"]).project,
-            method.removeprefix("research_cytassist_"),
-            {key: value for key, value in params.items() if key != "project"},
-        )
+        action = method.removeprefix("research_cytassist_")
+        request = {key: value for key, value in params.items() if key != "project"}
+        options = {}
+        if "_cancel_marker" in request and action in {"import", "gene", "search", "lookup"}:
+            check = cancellation_check(request.pop("_cancel_marker"))
+            check()
+            options["check"] = check
+        try:
+            project = _open(params["project"]).project
+        except (OSError, RuntimeError):
+            raise ValueError("The active spatial study is unavailable") from None
+        return spatial_dispatch(project, action, request, **options)
     if method == "research_wound_closure_export_plan":
         from .research_wound_closure import plan
 
@@ -163,14 +171,14 @@ def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
         exact_keys(params, {"project", "request"}, method)
         workbench = _open(params["project"])
         update_visibility(workbench.project, params["request"])
-        return workbench.snapshot()
+        return workbench.navigation_snapshot()
     if method == "research_source_order":
         from .research_workspace_records import reorder_sources
 
         exact_keys(params, {"project", "request"}, method)
         workbench = _open(params["project"])
         reorder_sources(workbench.project, params["request"])
-        return workbench.snapshot()
+        return workbench.navigation_snapshot()
     if method in {
         "research_method_import",
         "research_method_rights_review",
@@ -478,10 +486,12 @@ def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
         exact_keys(params, {"path", "title"}, method)
         project = ResearchProject.create(params["path"], params["title"])
         return _open(str(project.root)).snapshot()
-    if method == "research_snapshot":
+    if method in {"research_snapshot", "research_navigation_snapshot"}:
         exact_keys(params, {"project"}, method)
         workbench = _open(params["project"])
         reconcile_jobs(workbench.project)
+        if method == "research_navigation_snapshot":
+            return workbench.navigation_snapshot()
         return workbench.snapshot()
     if method == "research_import":
         if set(params) - {"include_import_receipt"} not in (
@@ -550,7 +560,7 @@ def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
                     "results": [],
                 },
             )
-        snapshot = workbench.snapshot()
+        snapshot = workbench.navigation_snapshot()
         if include_receipt:
             return {
                 "snapshot": snapshot,

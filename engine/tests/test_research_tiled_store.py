@@ -1,6 +1,7 @@
 """Synthetic, source-free contracts for immutable tiled research results."""
 
 import hashlib
+import os
 import sqlite3
 
 import numpy as np
@@ -238,3 +239,117 @@ def test_v2_result_publication_and_study_version_gate(tmp_path):
         )
     with pytest.raises(ValueError, match="Unsupported research result schema"):
         v2.result(result["id"])
+
+
+@pytest.fixture
+def tiled_history(tmp_path):
+    from loci_engine import research_rpc
+
+    project = ResearchProject.create(tmp_path / "history.loci-study", "History", schema_version=2)
+    source = _source(project, tmp_path)
+    labels = np.zeros((3, 3), dtype=np.uint32)
+    labels[1, 1] = 1
+    with ObjectTableWriter(project) as writer:
+        writer.append(_row())
+        table = writer.finalize()
+    arguments = {
+        "source_id": source["id"],
+        "kind": "large-segmentation",
+        "arrays": {
+            "image": _grid(project, np.full((3, 3), 10, dtype=np.uint16), 2),
+            "labels": _grid(project, labels, 2),
+        },
+        "provenance": _provenance(),
+        "object_table": table,
+        "label_sha256": label_array_sha256(labels),
+    }
+    result = project.save_tiled_result(**arguments)
+    yield project, source, result, arguments
+    if research_rpc._ACTIVE is not None and research_rpc._ACTIVE.project.root == project.root:
+        research_rpc._ACTIVE.close()
+        research_rpc._ACTIVE = None
+
+
+def test_native_navigation_defers_artifacts_and_exact_reads_fail_closed(tiled_history, monkeypatch):
+    from loci_engine import research_rpc, research_tiled_store
+
+    project, source, result, arguments = tiled_history
+    project.review(result["id"], result["revision_hash"], "reviewed")
+    project.put_document(
+        "selection",
+        source["id"],
+        {"result_id": result["id"], "revision_hash": result["revision_hash"]},
+        expected_revision=0,
+    )
+    reads = []
+    real_table_path = research_tiled_store._table_path
+
+    def track_table(*args, **kwargs):
+        reads.append("object table")
+        return real_table_path(*args, **kwargs)
+
+    monkeypatch.setattr(research_tiled_store, "_table_path", track_table)
+    params = {"project": str(project.root)}
+    initial = research_rpc.dispatch_research("research_navigation_snapshot", params)
+    assert initial["project"]["counts"]["results"] == 1
+    assert initial["selections"][0]["data"]["revision_hash"] == result["revision_hash"]
+    row = initial["results"][0]
+    assert row["review"]["disposition"] == "reviewed"
+    assert row["arrays"]["labels"] == {"shape": [3, 3], "dtype": "uint32"}
+    assert row["source_sha256"] == source["sha256"]
+    assert not reads
+
+    def detail(operation, request):
+        return research_rpc.dispatch_research(
+            "research_execute", {**params, "operation": operation, "request": request}
+        )
+
+    result_request = {"result_id": result["id"]}
+    assert detail("result", result_request)["measurements"] == [_row()]
+    assert reads
+    table_path = project.arrays / (arguments["object_table"]["sha256"] + ".sqlite3")
+    original_table = table_path.read_bytes()
+    table_path.chmod(0o600)
+    table_path.write_bytes(original_table + b"tampered")
+    reads.clear()
+    assert research_rpc.dispatch_research("research_navigation_snapshot", params) == initial
+    assert not reads
+    with pytest.raises(ValueError, match="hash/size"):
+        research_rpc.dispatch_research("research_snapshot", params)
+    with pytest.raises(ValueError, match="hash/size"):
+        detail("result", result_request)
+
+    table_path.write_bytes(original_table)
+    first_tile = result["arrays"]["labels"]["tiles"][0]["artifact"]
+    tile_path = project.arrays / (first_tile["sha256"] + ".npy")
+    tile_path.chmod(0o600)
+    tile_path.write_bytes(b"tampered")
+    with pytest.raises(ValueError, match="integrity|hash"):
+        detail("large_result_view", {**result_request, "revision_hash": result["revision_hash"]})
+
+
+def test_native_navigation_observes_job_and_result_publication_together(tiled_history, monkeypatch):
+    from loci_engine.research_rpc import dispatch_research
+
+    project, source, first, arguments = tiled_history
+    job = project.submit("analyze", {"source_id": source["id"]}, "simultaneous")
+    # Keep the execution state live while testing atomic publication.
+    project.update_job(job["id"], expected_state="queued", state="running", pid=os.getpid())
+    params = {"project": str(project.root)}
+    validate = ResearchProject._validate_result_record
+    published = []
+
+    def publish_during_validation(instance, record, *args, **kwargs):
+        if not published:
+            published.append(project.save_tiled_result(**arguments, job_id=job["id"]))
+        return validate(instance, record, *args, **kwargs)
+
+    monkeypatch.setattr(ResearchProject, "_validate_result_record", publish_during_validation)
+    before = dispatch_research("research_navigation_snapshot", params)
+    assert before["project"]["counts"]["results"] == 1
+    assert [row["id"] for row in before["results"]] == [first["id"]]
+    assert before["jobs"][0]["state"] == "running"
+    after = dispatch_research("research_navigation_snapshot", params)
+    assert after["project"]["counts"]["results"] == 2
+    assert [row["id"] for row in after["results"]] == [first["id"], published[0]["id"]]
+    assert after["jobs"][0]["result_ids"] == [published[0]["id"]]

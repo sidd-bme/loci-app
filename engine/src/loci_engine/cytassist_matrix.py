@@ -12,6 +12,13 @@ MAX_SPOTS = 6000
 MAX_ENTRIES = 32_000_000
 GROUP = 128
 STRIPE_ENTRIES = 512_000
+CHUNK_BYTES = 1 << 20
+CHUNK_CACHE_BYTES = 256 << 10
+METADATA_CACHE_BYTES = 8 << 20
+MAX_VECTOR_CHUNKS = 8192
+# Two raw vectors (up to uint64), CSC and CSR (uint32 + int32),
+# one serialized feature group, pointers, masks and conversion scratch.
+STRIPE_BUFFER_BYTES = 32 << 20
 
 
 def audit(group, seen):
@@ -36,13 +43,13 @@ def audit(group, seen):
                 or any(props.get_filter(i)[0] not in (1, 2, 3) for i in range(props.get_nfilters()))
             ):
                 raise ValueError("Unsupported external, virtual or filtered HDF5 data")
-            if obj.chunks and math.prod(obj.chunks) * obj.dtype.itemsize > 2**20:
+            if obj.chunks and math.prod(obj.chunks) * obj.dtype.itemsize > CHUNK_BYTES:
                 raise ValueError("HDF5 chunk exceeds the working memory budget")
         else:
             raise ValueError("Unsupported HDF5 object")
 
 
-def vector(group, name, length, kinds, max_itemsize):
+def vector(group, name, length, kinds, max_itemsize, *, check=lambda: None):
     ds = group[name]
     if (
         not isinstance(ds, h5py.Dataset)
@@ -51,19 +58,75 @@ def vector(group, name, length, kinds, max_itemsize):
         or not 1 <= ds.dtype.itemsize <= max_itemsize
     ):
         raise ValueError(f"Unsupported matrix {name} vector or orientation")
+    if ds.chunks:
+        count = ds.id.get_num_chunks()
+        # Also bound the stored size. A raw compressed chunk can otherwise be
+        # larger than the declared decoded chunk, including in malformed files.
+        if count > MAX_VECTOR_CHUNKS:
+            raise ValueError("HDF5 stored chunks exceed the supported working budget")
+        for i in range(count):
+            if i % 128 == 0:
+                check()
+            if ds.id.get_chunk_info(i).size > 2 * CHUNK_BYTES:
+                raise ValueError("HDF5 stored chunks exceed the supported working budget")
     return ds
 
 
-def labels(group, name, length, max_width=128):
-    values = vector(group, name, length, "S", max_width)[:]
+def labels(group, name, length, max_width=128, *, check):
+    values = vector(group, name, length, "S", max_width, check=check)[:]
     result = [value.decode("utf-8") for value in values]
     if any(not text.strip() or not text.isprintable() for text in result):
         raise ValueError(f"Invalid {name} label")
     return result
 
 
+def _stripe(data, indices, ptr, start, end, nf, stripe_id, save, check):
+    sl = slice(ptr[start], ptr[end])
+    entries = int(sl.stop - sl.start)
+    if end <= start or entries > STRIPE_ENTRIES:
+        raise ValueError("CSC stripe exceeds the supported entry budget")
+    # Reserve raw values/indices, normalized CSC + CSR, sort/cast scratch,
+    # and output bytes with one SQLite bind copy. The full-size pessimistic
+    # passes do not actually overlap in the pipeline below.
+    if 56 * entries + 16 * (nf + end - start + 2) > STRIPE_BUFFER_BYTES:
+        raise ValueError("CSC stripe exceeds the working buffer budget")
+    values, rows = data[sl], indices[sl]
+    if np.any(values < 0) or np.any(values > 2**32 - 1) or np.any(rows < 0) or np.any(rows >= nf):
+        raise ValueError("Invalid UMI count or feature index")
+    stripe = csc_matrix(
+        (values.astype("<u4"), rows.astype("i4"), (ptr[start : end + 1] - ptr[start]).astype("i4")),
+        shape=(nf, end - start),
+    )
+    del values, rows
+    stripe.sort_indices()
+    if not stripe.has_canonical_format:
+        raise ValueError("Duplicate sparse feature/observation entry")
+    csr = stripe.tocsr()
+    del stripe
+    stripe_hashes = []
+    for first in range(0, nf, GROUP):
+        check()
+        p = csr.indptr[first : first + GROUP + 1]
+        part = slice(p[0], p[-1])
+        blob = b"".join(
+            (
+                (p - p[0]).astype("<u4").tobytes(),
+                (csr.indices[part] + start).astype("<u4").tobytes(),
+                csr.data[part].astype("<u4").tobytes(),
+            )
+        )
+        save(stripe_id, first // GROUP, blob)
+        stripe_hashes.append(hashlib.sha256(blob).hexdigest())
+    return stripe_hashes
+
+
 def build(stream, version, library, positions, save, check):
-    with h5py.File(stream, "r", rdcc_nbytes=256 * 1024) as file:
+    with h5py.File(stream, "r", rdcc_nbytes=CHUNK_CACHE_BYTES) as file:
+        config = file.id.get_mdc_config()
+        config.max_size = METADATA_CACHE_BYTES
+        config.set_initial_size = 1
+        config.initial_size = 2 << 20
+        file.id.set_mdc_config(config)
         audit(file, set())
         for name, allowed in (
             ("software_version", {version, "spaceranger-" + version}),
@@ -103,28 +166,30 @@ def build(stream, version, library, positions, save, check):
         nf, ns = map(int, vector(m, "shape", 2, "iu", 8)[:])
         if not 0 < nf <= MAX_FEATURES or not 0 < ns <= MAX_SPOTS:
             raise ValueError("Matrix dimensions exceed the supported CytAssist profile")
-        ids = labels(m["features"], "id", nf)
-        symbols = labels(m["features"], "name", nf)
-        if set(labels(m["features"], "feature_type", nf)) != {"Gene Expression"}:
+        ptr = vector(m, "indptr", ns + 1, "iu", 8)[:].astype(np.int64)
+        nnz = int(ptr[-1])
+        lengths = np.diff(ptr)
+        if (
+            not 0 <= nnz <= MAX_ENTRIES
+            or ptr[0]
+            or np.any(ptr < 0)
+            or np.any(ptr > nnz)
+            or np.any(lengths < 0)
+            or np.any(lengths > min(nf, STRIPE_ENTRIES))
+        ):
+            raise ValueError("Invalid CSC pointers or matrix exceeds the sparse index budget")
+        data = vector(m, "data", nnz, "iu", 8, check=check)
+        indices = vector(m, "indices", nnz, "iu", 8, check=check)
+        check()
+        ids = labels(m["features"], "id", nf, check=check)
+        symbols = labels(m["features"], "name", nf, check=check)
+        if set(labels(m["features"], "feature_type", nf, check=check)) != {"Gene Expression"}:
             raise ValueError("Only Gene Expression matrices are supported")
-        barcodes = labels(m, "barcodes", ns, 64)
+        barcodes = labels(m, "barcodes", ns, 64, check=check)
         if len(set(ids)) != nf or len(set(barcodes)) != ns:
             raise ValueError("Duplicate feature ID or matrix barcode")
         if set(barcodes) != {b for b, p in positions.items() if p[0]}:
             raise ValueError("Filtered matrix barcodes must equal all in-tissue barcodes")
-        ptr = vector(m, "indptr", ns + 1, "iu", 8)[:].astype(np.int64)
-        nnz = int(ptr[-1])
-        if (
-            not 0 <= nnz <= MAX_ENTRIES
-            or ptr[0]
-            or np.any(np.diff(ptr) < 0)
-            or np.any(ptr < 0)
-            or np.any(ptr > nnz)
-            or np.any(np.diff(ptr) > nf)
-        ):
-            raise ValueError("Invalid CSC pointers or matrix exceeds the sparse index budget")
-        data = vector(m, "data", nnz, "iu", 8)
-        indices = vector(m, "indices", nnz, "iu", 8)
         # Transpose small CSC stripes only. Each fetched block contains at most
         # 512k entries; no dense feature-by-spot array is allocated.
         hashes = []
@@ -132,32 +197,6 @@ def build(stream, version, library, positions, save, check):
         while start < ns:
             check()
             end = min(ns, int(np.searchsorted(ptr, ptr[start] + STRIPE_ENTRIES, side="right")) - 1)
-            sl = slice(ptr[start], ptr[end])
-            values, rows = data[sl], indices[sl]
-            if (
-                np.any(values < 0)
-                or np.any(values > 2**32 - 1)
-                or np.any(rows < 0)
-                or np.any(rows >= nf)
-            ):
-                raise ValueError("Invalid UMI count or feature index")
-            stripe = csc_matrix(
-                (values.astype("<u4"), rows.astype("i4"), ptr[start : end + 1] - ptr[start]),
-                shape=(nf, end - start),
-            )
-            stripe.sort_indices()
-            if not stripe.has_canonical_format:
-                raise ValueError("Duplicate sparse feature/observation entry")
-            csr = stripe.tocsr()
-            stripe_hashes = []
-            for first in range(0, nf, GROUP):
-                p = csr.indptr[first : first + GROUP + 1]
-                part = slice(p[0], p[-1])
-                blob = (p - p[0]).astype("<u4").tobytes()
-                blob += (csr.indices[part] + start).astype("<u4").tobytes()
-                blob += csr.data[part].astype("<u4").tobytes()
-                save(len(hashes), first // GROUP, blob)
-                stripe_hashes.append(hashlib.sha256(blob).hexdigest())
-            hashes.append(stripe_hashes)
+            hashes.append(_stripe(data, indices, ptr, start, end, nf, len(hashes), save, check))
             start = end
         return list(zip(ids, symbols, strict=True)), barcodes, hashes

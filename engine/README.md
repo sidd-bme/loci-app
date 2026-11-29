@@ -192,13 +192,19 @@ The first page fixes the last publication for this traversal. A fresh traversal
 includes newly published revisions. Both supported study schemas use their
 existing SQLite row order and primary-key lookups.
 
-The desktop snapshot still returns exact summaries, including hidden-result
-summaries. Opening a snapshot replays the scientific checks for each disclosed
-result and binds its review history to that revision. Pinned CLI `objects` and
-`locate` commands read the selected result directly. To repeat the synthetic
-100- and 1,000-revision reopen benchmark, run
-`uv run pytest -s tests/benchmark_result_browse.py` from `engine/`. Its tiny
-agreement crops share artifacts. Timings measure warm-filesystem backend reads.
+The desktop uses `research_navigation_snapshot` to open and refresh saved
+studies. Its catalog includes the complete list of result summaries used by
+workspace tools, review state, counts, and jobs. The desktop renders up to 50
+history rows per source at a time and starts on the newest page when there is
+no selected revision. For tiled results the catalog returns array shape and
+dtype. For saved annotation agreements it includes exact input bindings, with
+metrics loaded by the pinned report query when opened. The workbench verifies
+tiled artifacts through its existing object table and viewport reads.
+
+The legacy `research_snapshot`, pinned numerical reads, and the cursor-based
+identity API keep their existing contracts. The navigation snapshot still
+scans and hashes the result records and retains the existing checks for other
+derived results and reports. See the [result history contract and QA instructions](../docs/RESULT_HISTORY.md).
 
 ## Recover a linked CytAssist study
 
@@ -210,9 +216,20 @@ metadata. Selecting a section verifies its originals before returning expression
 or overlay data. Other sections remain selectable when one matrix is offline.
 
 To recover an offline section, remount the volume or restore byte-identical
-originals to their recorded locations, then select the section again. If the
-originals must move permanently, create a new study, register the matching
-hires PNG and import the original matrix, positions and scale factors with
-the same library, section, sample and Space Ranger version. Portable study ZIP
-export refuses studies containing a CytAssist section because that format
-cannot preserve its expression index and input bindings.
+originals to their recorded locations. For a permanent move, select the section
+in **Spatial expression**, preview the moved acquisition folder, and explicitly
+apply the verified relink. The selected folder must be separate from the study.
+Loci checks up to 256 entries each in the root and the `spatial` subfolder.
+It matches the filtered `.h5` in the root and the hires `.png`, positions `.csv`
+and scale factors `.json` in `spatial`. With no `spatial` directory, all four
+roles are matched in the root. Full-file SHA-256 takes precedence over names.
+Symbolic links, incomplete matches, concurrent locator edits and files changed
+after preview cannot be applied.
+
+A relink updates one section’s private assay locations and its registered
+PNG’s private locator in one transaction. If another section shares the
+registered PNG and its existing file still verifies, that locator is retained.
+Section documents, source identifiers, sparse expression indexes, saved views
+and regions keep their original identities. Portable ZIP export remains
+unavailable for studies with a CytAssist section because that format cannot
+preserve its expression index and input bindings.

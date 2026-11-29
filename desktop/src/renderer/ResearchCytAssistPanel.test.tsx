@@ -732,3 +732,79 @@ describe("saved spatial views", () => {
     expect(save).toBeEnabled();
   });
 });
+
+it("ignores a pending region after the frame changes and clears counts on annotation reload", async () => {
+  const feature = "ENSMUSG00000070570";
+  const annotation = {
+    annotation_id: "9".repeat(32),
+    region_sha256: "c".repeat(64),
+    annotation_revision: 1,
+    kind: "rectangle",
+    label: "Tissue corner",
+    coordinate_space: "level0-pixel-edges",
+    z: 0, t: 0, area: 150, length: 50, unit: "px", point_count: 4,
+    points: [{ x: 80, y: 40 }, { x: 90, y: 40 }, { x: 90, y: 55 }, { x: 80, y: 55 }],
+  } as const;
+  const region: import("../shared/cytassist-region").CytAssistRegionDescriptor = {
+    ...annotation, points: [...annotation.points],
+  };
+  const evaluation = { promise: null as Promise<import("../shared/cytassist-region").CytAssistRegionEvaluation> | null };
+  const data: import("../shared/cytassist-region").CytAssistRegionEvaluation = {
+    id: section1.id, library_id: section1.library_id, section_id: section1.section_id,
+    sample_id: section1.sample_id, source_id: source1.id, source_sha256: source1.sha256,
+    feature_id: feature, symbol: "Hpca", state: "measured",
+    inclusion_rule: "spot_center_inside_or_on_boundary",
+    coordinate_mapping: "fullres (column,row) * hires_scale -> hires (x,y)",
+    region,
+    summary: { position_count: 3, selected_position_count: 1, selected_in_tissue_count: 1,
+      positive_spots: 1, zero_spots: 0, selected_excluded_count: 0, not_selected_count: 2,
+      not_selected_in_tissue_count: 1, not_selected_excluded_count: 1, total_umi: 50 },
+    rows: [{ barcode: "SHARED-BC-1", x: 82.5, y: 41.25, fullres_col: 1000, fullres_row: 500,
+      array_row: 0, array_col: 0, in_tissue: true, in_region: true, on_boundary: false,
+      umi: 50, state: "measured", selection_state: "selected_measured" }],
+  };
+  const list = vi.fn(async () => ({
+    id: section1.id, source_id: source1.id, source_sha256: source1.sha256,
+    coordinate_space: "level0-pixel-edges" as const, annotation_revision: 1, regions: [region],
+  }));
+  const api = makeApi({
+    listCytAssistRegions: list,
+    getCytAssistRegion: vi.fn(async () => evaluation.promise ?? data),
+    exportCytAssistRegion: vi.fn(async () => null),
+  });
+  const view = renderSpatialView(api);
+  const chooseRegion = async () => {
+    const option = await screen.findByRole("option", { name: "Tissue corner · rectangle" });
+    fireEvent.change(option.closest("select")!, { target: { value: region.annotation_id } });
+  };
+  await screen.findByLabelText("Search gene by feature ID or symbol");
+  loadFeature(feature);
+  let resolve!: (value: typeof data) => void;
+  evaluation.promise = new Promise((done) => { resolve = done; });
+  await chooseRegion();
+  await waitFor(() => expect(api.getCytAssistRegion).toHaveBeenCalledOnce());
+
+  view.setSource(source2);
+  await act(async () => resolve(data));
+  expect(screen.queryByText("Region raw UMI sum")).toBeNull();
+  expect(view.onOverlayChange.mock.calls.flat().some((overlay) => overlay?.regionAnnotationId)).toBe(false);
+
+  evaluation.promise = null;
+  view.setSource(source1);
+  await chooseRegion();
+  expect(await screen.findByText("Region raw UMI sum")).toBeVisible();
+  await waitFor(() => expect(view.onOverlayChange).toHaveBeenLastCalledWith(expect.objectContaining({
+    regionAnnotationId: region.annotation_id,
+    spots: expect.arrayContaining([expect.objectContaining({ barcode: "SHARED-BC-1", inRegion: true })]),
+  })));
+  const current = { ...region, annotation_revision: 2, region_sha256: "d".repeat(64) };
+  list.mockResolvedValueOnce({
+    id: section1.id, source_id: source1.id, source_sha256: source1.sha256,
+    coordinate_space: "level0-pixel-edges", annotation_revision: 2, regions: [current],
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Reload regions" }));
+  expect(screen.queryByText("Region raw UMI sum")).toBeNull();
+  expect(await screen.findByText("Source annotations changed. Choose a current region to evaluate it again.")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Export region counts" })).toBeNull();
+  expect(view.onOverlayChange).toHaveBeenLastCalledWith(expect.objectContaining({ regionAnnotationId: null }));
+});

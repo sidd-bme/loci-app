@@ -5,7 +5,8 @@
  * For the GUI journey also set LOCI_PACKAGED_APP and LOCI_QA_SOURCE_COMMIT,
  * and install the ordinary desktop dev dependencies. Run serially:
  *   node desktop/tests/cytassist-spots.qa.mjs [--prepare-only]
- * Prepare-only checks the original fixtures and never launches an app.
+ * Set LOCI_QA_CYTASSIST_REGIONS=1 to exercise saved-region counting and export.
+ * Prepare-only verifies and copies the original fixtures without launching the app.
  */
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
@@ -13,7 +14,9 @@ import { createHash } from "node:crypto";
 import { createReadStream, promises as fs } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
+import { copyCytAssistAcquisitions, verifyCytAssistRelink } from "./cytassist-relink-stage.mjs";
 import { measureSpot } from "../../scripts/qa/cytassist_canvas.mjs";
+import { startProcessTreeRssSampler } from "./navigation-performance-qa-helpers.mjs";
 import { fileMenuAction, waitForSnapshot } from "./workbench-qa-helpers.mjs";
 
 const exec = promisify(execFile);
@@ -53,11 +56,13 @@ const report = {
   status: "running", started_at: new Date().toISOString(),
   checks: [], files_sha256: {}, numerical_readback: [], canvas: [], dialogs: [], renderer_errors: [],
   renderer_network_requests: [], rapid_switches: [],
+  memory: { method: "Sampled process-tree RSS in KiB, first sample after launch and before study actions",
+    stages: {} },
 };
-let app, page, expect, prediction;
+let app, page, expect, prediction, rssSampler, disposable;
 const button = (scope, name) => scope.getByRole("button", { name, exact: true });
 const paths = section => {
-  const root = path.join(fixtureRoot, section.section_id);
+  const root = path.join(disposable, section.section_id);
   const spatial = path.join(root, "spatial");
   return { spatial, matrix: path.join(root, "filtered_feature_bc_matrix.h5"), png: path.join(spatial, "tissue_hires_image.png") };
 };
@@ -93,6 +98,9 @@ async function openApp(electron, executable, stage) {
     executablePath: executable,
     args: ["--user-data-dir=" + profile, "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost"],
     env: isolatedEnv, cwd: output, timeout: 90_000,
+  });
+  rssSampler = await startProcessTreeRssSampler(app.process().pid, {
+    intervalMs: 100, workerCommandIncludes: "loci-engine",
   });
   page = await app.firstWindow();
   page.setDefaultTimeout(25_000);
@@ -132,6 +140,10 @@ async function closeApp(stage) {
   const closing = app;
   app = undefined;
   try {
+    if (rssSampler) {
+      report.memory.stages[stage] = await rssSampler.stop();
+      rssSampler = undefined;
+    }
     const { queue, observed } = await closing.evaluate(() => globalThis.cytAssistQaDialogs);
     report.dialogs.push({ stage, observed });
     assert.equal(queue.length, 0, "An expected native dialog did not run");
@@ -362,7 +374,7 @@ async function showSpatialTool() {
   await panel().waitFor();
 }
 
-async function register(expected) {
+async function register(expected, cancelFirst = false) {
   const fixture = paths(expected);
   await pick("Add microscopy or medical images", [fixture.png]);
   await fileMenuAction(page, "Add images…");
@@ -388,9 +400,28 @@ async function register(expected) {
   ]) {
     await panel().getByLabel(name, { exact: true }).fill(value);
   }
-  await pick("Choose 10x Space Ranger 2 spatial folder", [fixture.spatial]);
-  await pick("Choose 10x filtered feature-barcode matrix (.h5)", [fixture.matrix]);
-  await button(panel(), "Choose spatial folder & H5 matrix…").click();
+  const startImport = async () => {
+    await pick("Choose 10x Space Ranger 2 spatial folder", [fixture.spatial]);
+    await pick("Choose 10x filtered feature-barcode matrix (.h5)", [fixture.matrix]);
+    await button(panel(), "Choose spatial folder & H5 matrix…").click();
+  };
+  if (cancelFirst) {
+    await startImport();
+    await expect.poll(async () => {
+      const stat = await fs.stat(path.join(study, "study.sqlite3-journal")).catch(error => {
+        if (error.code === "ENOENT") return null;
+        throw error;
+      });
+      return stat?.size ?? 0;
+    }, { intervals: [10, 20, 30], timeout: 5000 }).toBeGreaterThan(0);
+    const started = performance.now();
+    await button(panel(), "Cancel CytAssist import").click();
+    await expect(panel().getByText("CytAssist import canceled.", { exact: true })).toBeVisible();
+    assert.deepEqual(await sections(), []);
+    report.import_cancellation = { observed_nonempty_rollback_journal: true,
+      published_sections_after_cancel: 0, elapsed_ms: performance.now() - started };
+  }
+  await startImport();
   await expect(activeSection().locator("option:checked")).toHaveText(
     `${expected.section_id} · ${expected.library_id} (${source.name})`, { timeout: 60_000 });
   const section = (await sections()).find(candidate => candidate.section_id === expected.section_id);
@@ -541,6 +572,24 @@ async function rapidSwitches(first, second, primary) {
   await visibleSummary(second, primary);
   const comparison = panel().getByRole("combobox", { name: "Comparison CytAssist section", exact: true });
   await comparison.selectOption(first.section.id);
+  const comparisonSummary = panel().locator('[data-cytassist-compare-slot="comparison"]');
+  await expect(comparisonSummary).toContainText(
+    `Total: ${first.expected.features[primary].total_umi.toLocaleString("en-US")} UMI`);
+  await startTransitionTrace();
+  const beforePair = performance.now();
+  await chooseFeature(mbp);
+  await chooseFeature(gad1);
+  await visibleSummary(second, gad1);
+  await expect(comparisonSummary).toHaveAttribute("data-cytassist-compare-section", first.section.id);
+  await expect(comparisonSummary).toContainText(
+    `Total: ${first.expected.features[gad1].total_umi.toLocaleString("en-US")} UMI`);
+  await finishTransitionTrace("feature switches with comparison", [first, second], {
+    settled_ms: performance.now() - beforePair,
+  });
+  await chooseFeature(primary);
+  await visibleSummary(second, primary);
+  await expect(comparisonSummary).toContainText(
+    `Total: ${first.expected.features[primary].total_umi.toLocaleString("en-US")} UMI`);
   const scale = panel().getByRole("combobox", { name: "Spot color scale scope", exact: true });
   await expect(scale.locator('option[value="shared"]')).toBeEnabled();
   await scale.selectOption("shared");
@@ -575,11 +624,77 @@ async function rapidSwitches(first, second, primary) {
   await inspected(first, first.expected.controls.repeat_positive, "measured", primary);
 }
 
+// Optional SPATIAL-07 stage. The annotation and export use the normal native bridge.
+async function verifyRegionExport({ source, section, expected }, feature) {
+  const roi = path.join(output, "tissue-region-counts.json");
+  const anchor = expected.positions[expected.controls.repeat_positive];
+  const left = anchor.x, top = anchor.y;
+  const right = Math.min(expected.width, left + 450);
+  const bottom = Math.min(expected.height, top + 600);
+  const points = [{ x: left, y: top }, { x: right, y: top },
+    { x: right, y: bottom }, { x: left, y: bottom }];
+  const old = await api("execute", ["source_annotations", { source_id: source.id }]);
+  const saved = await api("execute", ["annotate_source", {
+    source_id: source.id, source_sha256: source.sha256, action: "add", expected_revision: old.revision,
+    annotation: { kind: "rectangle", points, label: "Independent rectangle", color: "#ffcc66", z: 0, t: 0 },
+  }]);
+  const region = saved.annotations.find(item => item.label === "Independent rectangle");
+  assert.deepEqual(region.points, points);
+  const card = panel().locator("[data-cytassist-region-card]");
+  await button(card, "Reload regions").click();
+  const picker = card.getByRole("combobox", { name: "CytAssist tissue region" });
+  await picker.selectOption(region.id);
+
+  const selected = Object.entries(expected.positions).filter(([, spot]) =>
+    spot.x >= left && spot.x <= right && spot.y >= top && spot.y <= bottom);
+  const measured = selected.filter(([, spot]) => spot.in_tissue);
+  const positive = measured.filter(([, spot]) => spot.umis[feature] > 0);
+  const sum = measured.reduce((total, [, spot]) => total + spot.umis[feature], 0);
+  await expect(card).toHaveAttribute("data-cytassist-region-state", "measured");
+  await expect(card.locator("[data-cytassist-region-summary]"))
+    .toHaveAttribute("data-cytassist-region-total-umi", String(sum));
+  await expect(viewport(source)).toHaveAttribute("data-spot-region-id", region.id);
+  await pick("Export CytAssist region counts", [roi], "save");
+  await button(card, "Export region counts").click();
+  await expect(card.getByText("Saved region counts to tissue-region-counts.json.")).toBeVisible();
+  const raw = await fs.readFile(roi, "utf8");
+  for (const privatePath of [fixtureRoot, output, study]) assert.ok(!raw.includes(privatePath));
+  const data = JSON.parse(raw);
+  assert.equal(data.schema, "loci.cytassist-region-export/v1");
+  assert.equal(data.feature.feature_id, feature);
+  assert.equal(data.provenance.region.annotation_id, region.id);
+  assert.equal(data.provenance.region.source_annotations_revision, saved.revision);
+  assert.deepEqual(data.provenance.region.points, points);
+  assert.equal(data.provenance.section.frame_id, section.id);
+  assert.equal(data.provenance.section.source_sha256, source.sha256);
+  assert.deepEqual(data.provenance.section.input_sha256, {
+    matrix: expected.file_sha256.matrix,
+    positions: expected.file_sha256.positions,
+    scalefactors: expected.file_sha256.scale_factors,
+    histology: expected.file_sha256.hires_image,
+  });
+  assert.equal(data.summary.total_umi, sum);
+  assert.equal(data.summary.positive_spots, positive.length);
+  assert.equal(data.summary.zero_spots, measured.length - positive.length);
+  assert.equal(data.summary.selected_excluded_count, selected.length - measured.length);
+  assert.equal(data.summary.not_selected_count, expected.position_count - selected.length);
+  assert.deepEqual(data.observations.map(row => [row.barcode, row.x, row.y, row.umi, row.on_boundary]),
+    selected.toSorted(([a], [b]) => a.localeCompare(b)).map(([barcode, spot]) => [
+      barcode, spot.x, spot.y, spot.in_tissue ? spot.umis[feature] : null,
+      spot.x === left || spot.x === right || spot.y === top || spot.y === bottom,
+    ]));
+  report.files_sha256["tissue-region-counts.json"] = await digest(roi);
+  report.checks.push("Saved H&E annotation, registered region overlay and native export match independent 10x spot values");
+  await picker.selectOption("");
+}
+
 try {
   report.files_sha256.driver = await digest(import.meta.filename);
   report.files_sha256.oracle_script = await digest(oracle);
   report.files_sha256.canvas_measurement_script = await digest(path.join(repo, "scripts/qa/cytassist_canvas.mjs"));
+  report.files_sha256.relink_stage = await digest(path.join(import.meta.dirname, "cytassist-relink-stage.mjs"));
   prediction = await runOracle();
+  disposable = await copyCytAssistAcquisitions(fixtureRoot, output, prediction.sections, digest);
   await save("source-oracle.json", prediction);
   report.reused_in_tissue_barcodes = prediction.reused_in_tissue_barcodes;
   report.sources = prediction.sections.map(({ positions, ...summary }) => summary);
@@ -614,7 +729,7 @@ try {
     const primary = prediction.primary_feature_id;
     const bindings = [];
     for (const expected of prediction.sections) {
-      const binding = await register(expected);
+      const binding = await register(expected, bindings.length === 0);
       bindings.push(binding);
       await searchFeature(primary, expected.features[primary].symbol);
       await visibleSummary(binding, primary);
@@ -650,12 +765,21 @@ try {
     await transformSelect().selectOption("log1p");
     await opacitySlider().fill("0.45");
     await showExcluded().uncheck();
+    if (env.LOCI_QA_CYTASSIST_REGIONS === "1") {
+      await showOverlay().check();
+      await verifyRegionExport(second, primary);
+    }
     await inspectBarcode(sharedBarcode);
     await inspected(second, sharedBarcode, "measured", primary);
     await expect(viewStatus("unsaved")).toBeVisible();
     await button(panel(), "Save spatial view").click();
     await expect(viewStatus("saved")).toHaveText("Spatial view saved.");
     report.checks.push("Native registration, exact pageable assay readback, canvas reprojection at two zooms per section, lookup and rapid switches");
+    report.relink = await verifyCytAssistRelink({
+      disposable, source: fixtureRoot, first, second, primary, expect, panel: panel(), pick,
+      api, digest, visibleSummary, inspected,
+    });
+    await screenshot("relinked-spatial-view");
     await closeApp("initial");
     const originalReadback = await runOracle("--study", study);
     await save("study-before-reopen.json", originalReadback);
@@ -694,8 +818,11 @@ try {
     };
     const coldSections = await sections();
     assert.equal(coldSections.length, 2);
+    const coldUmis = [];
     for (const binding of bindings) {
       const { expected, section, source } = binding;
+      const spot = await api("lookupCytAssistSpot", [{ id: section.id, feature_id: primary, barcode: sharedBarcode }]);
+      coldUmis.push(spot.umi);
       assert.deepEqual(coldSections.find(item => item.id === section.id), section);
       assertSection(section, expected, reopened.sources.find(item => item.id === source.id));
       await activeSection().selectOption(section.id);
@@ -710,6 +837,8 @@ try {
     const coldReadback = await runOracle("--study", study);
     await save("study-after-reopen.json", coldReadback);
     assert.deepEqual(coldReadback, originalReadback);
+    assert.deepEqual(coldUmis, [101, 111]);
+    report.relink.umi_after_cold_reopen = coldUmis;
     assert.deepEqual(report.renderer_errors, []);
     assert.deepEqual(report.renderer_network_requests, []);
     report.checks.push("Fresh-profile cold reopen restores section 2, 111 raw UMI and saved overlay settings before manual selection",

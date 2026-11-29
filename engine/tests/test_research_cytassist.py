@@ -203,7 +203,7 @@ def test_library_mismatch_and_late_rollback(inputs, monkeypatch):
     with pytest.raises(ValueError, match="embedded matrix library"):
         spatial.dispatch(project, "import", dict(req, library_id="other-library"))
     built = False
-    original = matrix.build
+    original = spatial.timestamp
 
     def finished(*args):
         nonlocal built
@@ -211,7 +211,7 @@ def test_library_mismatch_and_late_rollback(inputs, monkeypatch):
         built = True
         return result
 
-    monkeypatch.setattr(matrix, "build", finished)
+    monkeypatch.setattr(spatial, "timestamp", finished)
 
     def cancel_at_publication():
         if built:
@@ -225,6 +225,110 @@ def test_library_mismatch_and_late_rollback(inputs, monkeypatch):
             "SELECT name FROM sqlite_master WHERE name LIKE 'cytassist_%'"
         ).fetchall()
     spatial.dispatch(project, "import", req)
+
+
+def test_matrix_at_position_and_stripe_caps(inputs):
+    project, req = inputs
+    nf = matrix.MAX_FEATURES
+    spots = matrix.MAX_SPOTS - 1
+    entries = 16 * 32000
+    barcodes = [f"B{i:05}" for i in range(spots)]
+    positions = Path(req["positions_path"])
+    csv = (
+        HEADER
+        + "\n"
+        + "".join(f"{barcode},1,{i},0,12,14\n" for i, barcode in enumerate(barcodes))
+        + f"excluded,0,{spots},0,-1,14\n"
+    )
+    positions.write_text(csv + f"overflow,0,{spots + 1},0,-1,14\n")
+    with pytest.raises(ValueError, match="position budget exceeded"):
+        spatial.dispatch(project, "import", req)
+    assert spatial.dispatch(project, "list", {}) == {"sections": []}
+    positions.write_text(csv)
+    with h5py.File(req["matrix_path"], "r+") as f:
+        del f["matrix"]
+        m = f.create_group("matrix")
+        m["shape"] = [nf, spots]
+        m["barcodes"] = np.asarray(barcodes, dtype="S6")
+        m["indptr"] = np.minimum(np.arange(spots + 1, dtype=np.int64) * 32000, entries)
+        m["indices"] = np.tile(np.arange(32000, dtype=np.uint64), 16)
+        m["data"] = np.full(entries, 3, dtype=np.uint64)
+        features = m.create_group("features")
+        features["id"] = np.asarray([f"f{i}" for i in range(nf)], dtype="S6")
+        features["name"] = np.full(nf, b"symbol")
+        features["feature_type"] = np.full(nf, b"Gene Expression")
+
+    sid = spatial.dispatch(project, "import", req)["section"]["id"]
+    for offset in range(0, matrix.MAX_SPOTS, 1000):
+        result = spatial.dispatch(
+            project, "gene", {"id": sid, "feature_id": "f3200", "offset": offset, "limit": 1000}
+        )
+        assert len(result["rows"]) == 1000
+        assert result["summary"] == {
+            "positive_spots": 16,
+            "zero_spots": spots - 16,
+            "total_umi": 48,
+        }
+        if offset == 0:
+            assert [row["umi"] for row in result["rows"][:17]] == [3] * 16 + [0]
+    assert result["next_offset"] is None
+    assert result["rows"][-1]["state"] == "excluded" and result["rows"][-1]["umi"] is None
+
+
+def test_preflight_refuses_oversized_raw_chunk_before_label_reads(inputs, monkeypatch):
+    project, req = inputs
+    with h5py.File(req["matrix_path"], "r+") as f:
+        m = f["matrix"]
+        del m["data"]
+        data = m.create_dataset("data", (2,), dtype="i4", chunks=(2,), compression="gzip")
+        data.id.write_direct_chunk((0,), bytes((2 * matrix.CHUNK_BYTES) + 1))
+
+    def unused(*_args, **_kwargs):
+        pytest.fail("Reading labels after an invalid data chunk")
+
+    monkeypatch.setattr(matrix, "labels", unused)
+    with pytest.raises(ValueError, match="stored chunks"):
+        spatial.dispatch(project, "import", req)
+    assert spatial.dispatch(project, "list", {}) == {"sections": []}
+
+
+def test_catalog_admission_fails_before_json_expansion(monkeypatch):
+    monkeypatch.setattr(spatial, "CATALOG_OBJECT_BUDGET", 1024)
+    with pytest.raises(ValueError, match="structure or working budget"):
+        spatial.admit_catalog(b'["a","b","c","d","e","f","g","h"]', lambda: None)
+    with pytest.raises(ValueError, match="structure or working budget"):
+        spatial.admit_catalog(b"[[[[]]]]", lambda: None)
+
+
+def test_cancel_native_gene_while_reading_sparse_blocks(inputs, monkeypatch, tmp_path):
+    project, req = inputs
+    monkeypatch.setattr(matrix, "STRIPE_ENTRIES", 1)
+    section = spatial.dispatch(project, "import", req)["section"]
+    marker = tmp_path / "read-marker"
+    marker.mkdir()
+    original = spatial.block
+
+    def read_block(db, sid, stripe, group, checksum):
+        if stripe == 0:
+            marker.rmdir()
+        elif stripe == 1:
+            pytest.fail("Read another stripe after cancellation")
+        return original(db, sid, stripe, group, checksum)
+
+    monkeypatch.setattr(spatial, "block", read_block)
+    with pytest.raises(spatial.CytAssistCancelled):
+        dispatch_research(
+            "research_cytassist_gene",
+            {
+                "project": str(project.root),
+                "id": section["id"],
+                "feature_id": "g1",
+                "offset": 0,
+                "limit": 2,
+                "_cancel_marker": str(marker),
+            },
+        )
+    assert spatial.dispatch(project, "list", {})["sections"] == [section]
 
 
 def test_budget_refusal_and_unavailable_are_distinct(inputs):

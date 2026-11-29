@@ -536,6 +536,7 @@ export function ImageViewport({ api, source, selection, channels, projection = "
             context.clip();
           }
           let selectedSpot: ViewportSpotItem | null = null;
+          const hasRegionFilter = Boolean(spots.regionAnnotationId);
           for (const spot of spots.spots) {
             if (spots.selectedBarcode && spot.barcode === spots.selectedBarcode) {
               selectedSpot = spot;
@@ -549,21 +550,36 @@ export function ImageViewport({ api, source, selection, channels, projection = "
             ) {
               continue;
             }
+            const spotAlpha = hasRegionFilter && !spot.inRegion ? spots.opacity * 0.28 : spots.opacity;
             context.beginPath();
             context.ellipse(center.x, center.y, rx, ry, 0, 0, Math.PI * 2);
             if (spot.state === "excluded") {
-              context.globalAlpha = spots.opacity;
+              context.globalAlpha = spotAlpha;
               context.setLineDash([2, 2]);
               context.strokeStyle = spot.strokeColor;
               context.lineWidth = 1;
               context.stroke();
               context.setLineDash([]);
             } else {
-              context.globalAlpha = spots.opacity;
+              context.globalAlpha = spotAlpha;
               context.fillStyle = spot.fillColor;
               context.fill();
               context.strokeStyle = spot.strokeColor;
               context.lineWidth = spot.umi === 0 ? 1.15 : 0.75;
+              context.stroke();
+            }
+            if (hasRegionFilter && spot.inRegion) {
+              context.globalAlpha = 1;
+              context.setLineDash([]);
+              context.beginPath();
+              context.ellipse(center.x, center.y, rx + 1.4, ry + 1.4, 0, 0, Math.PI * 2);
+              context.strokeStyle = "#151515";
+              context.lineWidth = 2.6;
+              context.stroke();
+              context.beginPath();
+              context.ellipse(center.x, center.y, rx + 1.4, ry + 1.4, 0, 0, Math.PI * 2);
+              context.strokeStyle = "#38bdf8";
+              context.lineWidth = 1.5;
               context.stroke();
             }
           }
@@ -1047,6 +1063,9 @@ export function ImageViewport({ api, source, selection, channels, projection = "
     data-spot-count={spotOverlay ? String(spotOverlay.spots.length) : undefined}
     data-spot-selected={spotOverlay?.selectedBarcode ?? undefined}
     data-spot-diameter-px={spotOverlay ? String(spotOverlay.spotDiameterHiresPx) : undefined}
+    data-spot-region-id={spotOverlay?.regionAnnotationId ?? undefined}
+    data-spot-region-revision={spotOverlay?.regionRevision != null ? String(spotOverlay.regionRevision) : undefined}
+    data-spot-region-selected-count={spotOverlay?.regionSelectedCount !== undefined ? String(spotOverlay.regionSelectedCount) : undefined}
     data-group-highlight-count={resultGroupCentroids.length}
     data-camera={JSON.stringify(camera)} data-auto-level={plan.level} data-cache-bytes={cache.current.bytes}
     data-prepared={isCurrentPlaneReady ? "true" : "false"}

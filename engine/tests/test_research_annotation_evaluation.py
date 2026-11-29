@@ -1115,3 +1115,43 @@ def test_identity_navigation_and_verified_summaries_after_artifact_damage(scene,
     )
     with pytest.raises(ValueError, match="hash/size"):
         wb.snapshot()
+
+
+def test_navigation_keeps_exact_agreement_bindings_and_defers_numerical_metrics(scene, monkeypatch):
+    from loci_engine import research_rpc
+
+    wb, _, _, _, request = scene
+    agreement = execute_annotation_evaluation(wb, request)["result"]
+    reads = []
+    original = ResearchProject.load_array
+
+    def tracked_load(project, artifact):
+        reads.append(artifact["sha256"])
+        return original(project, artifact)
+
+    monkeypatch.setattr(ResearchProject, "load_array", tracked_load)
+    monkeypatch.setattr(research_rpc, "_ACTIVE", None)
+    params = {"project": str(wb.project.root)}
+    initial = research_rpc.dispatch_research("research_navigation_snapshot", params)
+    entry = initial["results"][-1]
+    assert entry["id"] == agreement["id"]
+    assert entry["annotation_agreement_inputs"] == agreement["annotation_evaluation"]["inputs"]
+    assert "annotation_evaluation" not in entry
+    assert not reads
+
+    binding = {"result_id": agreement["id"], "revision_hash": agreement["revision_hash"]}
+    detail = {**params, "operation": "annotation_evaluation_get", "request": binding}
+    assert research_rpc.dispatch_research("research_execute", detail)["annotation_evaluation"] == (
+        agreement["annotation_evaluation"]
+    )
+    assert reads
+    artifact = wb.project.arrays / (agreement["arrays"]["reference_labels"]["sha256"] + ".npy")
+    artifact.chmod(0o600)
+    artifact.write_bytes(b"corrupt saved reference")
+    reads.clear()
+    assert research_rpc.dispatch_research("research_navigation_snapshot", params) == initial
+    assert not reads
+    with pytest.raises(ValueError, match="integrity|hash"):
+        research_rpc.dispatch_research("research_execute", detail)
+    with pytest.raises(ValueError, match="integrity|hash"):
+        research_rpc.dispatch_research("research_snapshot", params)

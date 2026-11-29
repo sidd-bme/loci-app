@@ -361,9 +361,8 @@ def _checked_row(row: Any) -> tuple[int, str]:
     return row["label"], encoded
 
 
-def _table_path(
-    project: ResearchProject, descriptor: dict[str, Any], check=None
-) -> Path:
+def validate_object_table_descriptor(descriptor: dict[str, Any]) -> None:
+    """Check the saved identity and bounds without touching its artifact."""
     if (
         not isinstance(descriptor, dict)
         or set(descriptor) != _TABLE_KEYS
@@ -377,6 +376,13 @@ def _table_path(
         raise ValueError("Object table exceeds its byte budget")
     if type(descriptor["count"]) is not int or not 0 <= descriptor["count"] <= MAX_OBJECT_ROWS:
         raise ValueError("Object table exceeds its row budget")
+
+
+def _table_path(
+    project: ResearchProject, descriptor: dict[str, Any], check=None
+) -> Path:
+    validate_object_table_descriptor(descriptor)
+    digest = descriptor["sha256"]
     project._check_layout()
     path = project.arrays / (digest + ".sqlite3")
     for suffix in ("-wal", "-shm", "-journal"):

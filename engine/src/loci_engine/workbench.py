@@ -301,14 +301,22 @@ def result_working_bytes(result: dict[str, Any]) -> int:
     return DEFAULT_WORKING_BYTES
 
 
-def _derived_result_summary(result):
+def _derived_result_summary(result, *, defer_agreement):
     from .research_result_extensions import validator
 
+    if defer_agreement:
+        inputs = result["provenance"]["annotation_evaluation"]["inputs"]
+        return {"annotation_agreement_inputs": inputs}
     extension = validator(result)
     return extension.public_summary(result) if extension is not None else {}
 
 
-def result_summary(result: dict[str, Any], review: dict[str, Any] | None = None) -> dict[str, Any]:
+def result_summary(
+    result: dict[str, Any],
+    review: dict[str, Any] | None = None,
+    *,
+    defer_agreement: bool = False,
+) -> dict[str, Any]:
     from .research_perinuclear import nucleus_result_eligible
     from .research_result_context import method_label
 
@@ -339,7 +347,7 @@ def result_summary(result: dict[str, Any], review: dict[str, Any] | None = None)
         **({"perinuclear": provenance["perinuclear"]} if "perinuclear" in provenance else {}),
         **({"spatial": provenance["spatial"]} if "spatial" in provenance else {}),
         **({"morphometrics": provenance["morphometrics"]} if "morphometrics" in provenance else {}),
-        **_derived_result_summary(result),
+        **_derived_result_summary(result, defer_agreement=defer_agreement),
         **(
             {
                 "tissue_model": {
@@ -390,6 +398,13 @@ class Workbench:
         self.sessions.clear()
 
     def snapshot(self) -> dict[str, Any]:
+        return self._snapshot(navigation=False)
+
+    def navigation_snapshot(self) -> dict[str, Any]:
+        """List history metadata for tiled results and saved annotation agreements."""
+        return self._snapshot(navigation=True)
+
+    def _snapshot(self, *, navigation: bool) -> dict[str, Any]:
         from .agent_sessions import agent_sessions_snapshot
         from .research_action_registry import operation_catalog
         from .research_jobs import public_job
@@ -403,12 +418,17 @@ class Workbench:
         def disclosed(result_id, source_id):
             return source_id not in hidden_sources or result_id in hidden_results
 
-        results = []
-        for record in self.project.iter_results(include=disclosed):
-            history = self.project._bound_review_history(record["id"], record["revision_hash"])
-            results.append(result_summary(record, history[-1] if history else None))
+        if navigation:
+            results, project_summary, jobs = self._navigation_results(disclosed)
+        else:
+            results = []
+            for record in self.project.iter_results(include=disclosed):
+                history = self.project._bound_review_history(record["id"], record["revision_hash"])
+                results.append(result_summary(record, history[-1] if history else None))
+            project_summary = self.project.summary()
+            jobs = self.project.list_jobs()
         return {
-            "project": self.project.summary(),
+            "project": project_summary,
             "sources": [source for source in sources if source["id"] not in hidden_sources],
             "results": [
                 result
@@ -426,10 +446,65 @@ class Workbench:
             "channels": self.project.documents("channels"),
             "selections": self.project.documents("selection"),
             "comparisons": self.project.documents("comparison"),
-            "jobs": [public_job(job) for job in self.project.list_jobs()],
+            "jobs": [public_job(job) for job in jobs],
             "operations": operation_catalog(),
             "agent_sessions": agent_sessions_snapshot(self.project),
         }
+
+    def _navigation_results(self, disclosed: Callable[[str, str], bool]):
+        results = []
+        project = self.project
+        with project.connection() as connection:
+            # Capture job state and the immutable publication horizon together.
+            connection.execute("BEGIN")
+            counts = project._counts(connection)
+            jobs = project._read_jobs(connection)
+            end = connection.execute("SELECT COALESCE(MAX(rowid), 0) FROM results").fetchone()[0]
+        after = 0
+        while after < end:
+            batch = []
+            with project.connection() as connection:
+                # Bound the read transaction and release it before scientific
+                # verification, which can take longer than a publisher may wait.
+                connection.execute("BEGIN")
+                start = after
+                encoded_chars = 0
+                for position, identity, encoded in connection.execute(
+                    "SELECT rowid,id,record FROM results WHERE rowid>? AND rowid<=? "
+                    "ORDER BY rowid LIMIT 16",
+                    (after, end),
+                ):
+                    encoded_chars += len(encoded)
+                    if after != start and encoded_chars > 2 * 1024**2:
+                        break
+                    after = position
+                    record = project._decode_result(identity, encoded)
+                    if disclosed(identity, checked_id(record["source_id"])):
+                        history = project._read_bound_review_history(
+                            connection, identity, record["revision_hash"]
+                        )
+                        batch.append((record, history[-1] if history else None))
+                if after == start:
+                    raise ValueError("Study result history changed during refresh")
+            for record, review in batch:
+                tiled = record.get("schema") == "loci.research-result/v2"
+                agreement = (
+                    record.get("schema") == "loci.research-result/v1"
+                    and record["kind"] == "annotation-agreement"
+                )
+                project._validate_result_record(
+                    record, None, not agreement, tiled_catalog=tiled
+                )
+                summary = result_summary(record, review, defer_agreement=agreement)
+                if tiled:
+                    # The renderer uses grid geometry for navigation. Tile manifests
+                    # remain on disk until the selected revision is read.
+                    summary["arrays"] = {
+                        name: {key: grid[key] for key in ("shape", "dtype")}
+                        for name, grid in record["arrays"].items()
+                    }
+                results.append(summary)
+        return results, {**project.meta, "counts": counts}, jobs
 
     def import_native(
         self,
@@ -491,6 +566,13 @@ class Workbench:
         if kind not in {"native", "whole_slide", "ome_zarr", "medical"}:
             raise ValueError("This source has no supported viewer reader")
         session = self.sessions.get(source_id)
+        if (
+            kind == "native"
+            and isinstance(session, NativeImageSession)
+            and session._path != Path(source["private_path"])
+        ):
+            self.sessions.pop(source_id).close()
+            session = None
         if kind == "ome_zarr":
             from .zarr_adapter import ZarrAdapter
 

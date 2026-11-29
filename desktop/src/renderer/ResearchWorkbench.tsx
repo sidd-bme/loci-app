@@ -42,6 +42,7 @@ import { ResearchLabelsImportPanel } from "./ResearchLabelsImportPanel";
 import { ResearchCorrectionEffectPanel, type CorrectionEffectSeed } from "./ResearchCorrectionEffectPanel";
 import { SegmentationInputControl } from "./SegmentationInputControl";
 import { ResearchAdaptivePanel, type ResearchAdaptiveBatchConfiguration } from "./ResearchAdaptivePanel";
+import { ResultHistoryPage } from "./ResultHistoryPage";
 import { WorkspaceRecordActions } from "./WorkspaceRecordActions";
 import { SourceTree } from "./SourceTree";
 import { BatchSourcePicker } from "./BatchSourcePicker";
@@ -1345,6 +1346,9 @@ export default function ResearchWorkbench({
     ...(desktopApi.openDropped ? { openDropped: (files: File[]) => switchDocument(() => desktopApi.openDropped!(files)) } : {}),
     ...(desktopApi.recoveryKeep ? { recoveryKeep: (id: string) => switchDocument(() => desktopApi.recoveryKeep!(id)) } : {}),
     ...(desktopApi.tryExample ? { tryExample: () => switchDocument(() => desktopApi.tryExample!()) } : {}),
+    ...(desktopApi.applyCytAssistRelink ? {
+      applyCytAssistRelink: (token) => switchDocument(() => desktopApi.applyCytAssistRelink!(token), false),
+    } : {}),
     ...(desktopApi.relinkSource ? { relinkSource: (id, kind) => switchDocument(() => desktopApi.relinkSource!(id, kind), false) } : {}),
     // This same-study picker takes the main-process document lock, but its
     // caller has already captured the source/plane and navigation intent.
@@ -1418,6 +1422,7 @@ export default function ResearchWorkbench({
     return () => observer.disconnect();
   }, [presenting, source?.id, tab, preferences.textSize, preferences.font]);
   const resultDiscriminators = useMemo(() => resultRowDiscriminators(sourceResults), [sourceResults]);
+  const resultsById = useMemo(() => new Map(snapshot?.results.map((item) => [item.id, item])), [snapshot?.results]);
   const numberScope = `${documentEpoch}:${source?.id}:${source?.sha256}`;
   const reportSourceViewportSize = useCallback((size: { width: number; height: number }) => {
     setSourceViewportSize((previous) => previous?.scope === numberScope && previous.width === size.width && previous.height === size.height
@@ -5235,7 +5240,7 @@ export default function ResearchWorkbench({
           <div id="research-layer-stack" className="research-layer-stack" hidden={!layersOpen}>
           {source && <button className={!resultId ? "selected original-layer" : "original-layer"} aria-pressed={!resultId}
             onClick={() => { largeNavigationIntent.current++; largeSelectionIntent.current++; objectPickToken.current++; setPopulationObject(null); setSelectedRow(null); setResultId(null); setResultView(null); setImage(null); }}><Layers aria-hidden="true" />Original image</button>}
-          {sourceResults.map((item) => {
+          <ResultHistoryPage key={numberScope} results={sourceResults} selectedId={resultId} renderResult={(item) => {
               const discriminator = resultDiscriminators.get(item.id);
               const state = resultReviewState(item);
               const disposition = state === "pending" ? "To review" : reviewLabel(item.review);
@@ -5244,7 +5249,7 @@ export default function ResearchWorkbench({
                 (sel) => sel.id === sourceId && sel.data?.result_id === item.id && sel.data?.revision_hash === item.revision_hash,
               );
               const parentResult = item.parent_id && !item.label_import
-                ? snapshot.results.find((candidate) => candidate.id === item.parent_id)
+                ? resultsById.get(item.parent_id)
                 : null;
               return (
               <button
@@ -5271,7 +5276,7 @@ export default function ResearchWorkbench({
                 {item.label_import && <small className="research-result-meta">{item.parent_id ? "Corrected from " : "Imported "}{item.label_import.file_name} · {item.label_import.producer?.name ?? "Unknown producer"}</small>}
               </button>
               );
-            })}
+            }} />
           </div>
           <WorkspaceRecordActions key={studyEpoch} api={api} snapshot={snapshot} source={source}
             busy={busy !== null} onBusy={setBusy} onError={setError} onChange={(next) => {
@@ -6540,6 +6545,7 @@ export default function ResearchWorkbench({
             studyScope={exportDraftStudy}
             active={tab === "Spatial expression"}
             busy={busy !== null || documentSwitching}
+            annotationRead={sourceAnnotations}
             clickedSpot={cytAssistClick?.study === exportDraftStudy ? cytAssistClick.event : null}
             onActivateSource={(targetSourceId) => {
               setResultId(null);
@@ -6549,6 +6555,13 @@ export default function ResearchWorkbench({
               setAbCompareMode(false);
               setSurfaceOpen(false);
               setSourceId(targetSourceId);
+            }}
+            onRelinked={(receipt) => {
+              if (source?.id !== receipt.source_id) return;
+              projectionSourceId.current = null;
+              projectionSourceLocatorState.current = null;
+              displayToken.current++;
+              setDocumentEpoch((epoch) => epoch + 1);
             }}
             onOverlayChange={handleCytAssistOverlayChange}
           />
@@ -8953,7 +8966,7 @@ export function Info({
           <h3>Results on this image ({sourceResults.length})</h3>
           <p>Select a saved revision on {source.name} to inspect its measurements, review status, or export:</p>
           <div className="research-result-recovery-list">
-            {sourceResults.map((item) => {
+            <ResultHistoryPage key={JSON.stringify([snapshot.project.project_id, source.id])} results={sourceResults} renderResult={(item) => {
               const isSavedSelection = snapshot.selections.some(
                 (sel) => sel.id === source.id && sel.data?.result_id === item.id && sel.data?.revision_hash === item.revision_hash,
               );
@@ -8968,7 +8981,7 @@ export function Info({
                   </button>
                 </div>
               );
-            })}
+            }} />
           </div>
         </div>
       )}

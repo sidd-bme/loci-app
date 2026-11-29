@@ -188,12 +188,18 @@ def _plain_directory(value: Any, label: str) -> tuple[Path, tuple[int, int]]:
     return path, (details.st_dev, details.st_ino)
 
 
+class MissingPolicyFile(ValueError):
+    public_message = "The agent policy file is no longer available."
+
+
 def _read_plain_policy(path: Path) -> tuple[bytes, tuple[int, int]]:
     if not path.is_absolute():
         raise ValueError("Policy path must be absolute")
     flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
     try:
         descriptor = os.open(path, flags)
+    except FileNotFoundError as exc:
+        raise MissingPolicyFile("Policy must be an accessible plain file") from exc
     except OSError as exc:
         raise ValueError("Policy must be an accessible plain file") from exc
     try:

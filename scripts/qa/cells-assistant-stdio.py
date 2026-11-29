@@ -176,7 +176,7 @@ async def verify(args):
         denied(
             await read(),
             "The agent policy was revoked or paused by the user.",
-            "The research operation failed validation or execution. Inspect the source and settings in Loci.",
+            "The agent policy file is no longer available.",
         )
         emit(
             **record,

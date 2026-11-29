@@ -438,7 +438,7 @@ Open **Analyze → Fluorescence & field assay → Field assay** for two-channel 
 
 ### Inspect spatial gene expression
 
-Available in development build 82 source. See the [published beta and source development notes](RELEASE_STATUS.md#source-development-after-this-download).
+Available in development source. See the [published beta and source development notes](RELEASE_STATUS.md#source-development-after-this-download).
 
 Open the section’s `tissue_hires_image.png` in the study. Under **Analyze → Spatial expression → Import section**, enter its Space Ranger version, library ID, section and sample. Choose the matching `spatial` folder and filtered feature-barcode H5 matrix. The current profile supports 10x Visium CytAssist FFPE Gene Expression with Space Ranger 2. The operator identifies files from the same acquisition. Loci checks their fingerprints, matrix identity, barcodes and image geometry. [Space Ranger outputs and QA fixtures](BUILDING.md#verify-cytassist-spatial-expression-and-saved-cells-access)
 
@@ -447,6 +447,14 @@ Search by gene symbol or load a feature ID. Click a spot or enter its barcode to
 Import a second section to compare the same feature. Each H&E image has its own pixel coordinates. The same barcode string can occur in both sections at different tissue positions. Use **View** to switch the image and select a shared colour maximum to compare intensities on the same display scale. Linear and log colour controls change the overlay. Spot inspection always reads raw counts.
 
 Choose **Save spatial view** to keep the selected section, comparison, feature, spot and display settings with the study. Reopen **Spatial expression** to return to that selection. Keep the original image, matrix, positions and scale factors available locally. **Save study as** makes a linked copy.
+
+If one registered section’s acquisition folder moves, select the section under **Spatial expression** and choose **Preview moved acquisition folder**. Select the acquisition root containing the filtered H5 and a `spatial` subfolder containing the hires PNG, positions CSV and scale-factors JSON. A flat folder containing the four files also works. Matching uses the original SHA-256 for each role and accepts renamed files with the same extension. The preview shows each role as matched, changed, missing or unreadable. All four originals must match before **Apply spatial relink** is available. Apply verifies the files again and updates the private locations together. The saved view and spot counts stay tied to the same section and image identities. If a file changes after preview or another operation updates the registered locations, preview the folder again. The acquisition folder must be outside the study.
+
+In **Annotate**, save a rectangle or simple polygon on the section's registered H&E image. Return to **Analyze → Spatial expression**, load a feature, and select the annotation under **Tissue region counts**. A spot is included when its centre in hires-image pixels lies inside the region or on its boundary. The card reports positive, measured-zero and excluded positions separately, plus the total raw UMI count and the number of positions outside the region. An empty region and a feature missing from the matrix have distinct states.
+
+Use **Export region counts** to save JSON for the exact annotation revision, feature and section, including the spot rows and source hashes. Editing the annotations requires selecting the current region again before export. These counts describe the selected capture spots and supply no cell counts or physical-area calibration.
+
+The profile supports up to 32,768 features, 6,000 capture positions and 32 million stored sparse entries, subject to the file, chunk and buffer limits. **Cancel CytAssist import** requests rollback while the import is pending. If publication has already committed, Loci reports the completed import. Switching features or sections cancels superseded reads. [Detailed limits and cancellation](CYTASSIST_RESOURCES.md)
 
 ## Medical, temporal, and registration work
 
@@ -465,6 +473,8 @@ Open **Analyze → Register & resample** when an explicit transform or resamplin
 ## Review, batch, and export results
 
 ### Inspect provenance, review, and export one result
+
+For sources with more than 50 results, use **Previous** and **Next** in **Layers & results** or **Review & export**. The newest page opens by default, and selecting an exact revision brings its page into view. Open the selected result to verify its object table or image data. Open a saved annotation agreement to retrieve metrics for that exact revision. If an artifact is missing or corrupt, the history entry can still be visible and the relevant detail read reports the failure. [Saved result history](RESULT_HISTORY.md)
 
 Open **Results → Review & export** to inspect ordinary results in **Review**:
 

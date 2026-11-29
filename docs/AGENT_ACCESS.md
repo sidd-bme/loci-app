@@ -34,7 +34,7 @@ The generated host skill identifies the selected table. Use `inspect_action` wit
 
 The response includes the table ID and hash, total count, page offset and limit, source/result/feature IDs, revision hashes, labels, numeric raw means and their status. Feature definitions give the zero-based channel index, compartment, statistic and unit. Keep `value: 0`, `status: "null"` and `status: "missing"` distinct. The table action excludes source and channel names, paths, sample and group assignments, review details, geometry, pixels and plots. Independently granted tools retain their own disclosure contracts.
 
-The v9 policy's `saved_table_sha256` pins one report including its source and result revisions. Creating another table, correcting a result or reopening the study preserves this selection. Grant the new table explicitly to switch snapshots. Use **Agent workspace** to revoke the policy.
+The v9 policy's `saved_table_sha256` pins one report including its source and result revisions. Creating another table, correcting a result or reopening the study preserves this selection. Grant the new table explicitly to switch snapshots. Use **Agent workspace** to revoke the policy. If the policy file is removed during an active session, a further read is refused with a policy-file availability error.
 
 ## Detached agent workspace
 
