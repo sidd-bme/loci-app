@@ -341,6 +341,11 @@ def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
             params["revision_hash"],
             params["destination"],
         )
+    if method == "research_volume_region_export":
+        from .volume_region_export import export_membership
+
+        exact_keys(params, {"project", "request", "destination"}, method)
+        return export_membership(_open(params["project"]), params["request"], params["destination"])
     if method == "research_source_rendered_export":
         from .source_rendered_export import export_rendered_source
 

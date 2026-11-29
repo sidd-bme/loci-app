@@ -228,7 +228,17 @@ def _execute(wb, operation, request, guard):
             publication_guard=guard,
         )
         revision += 1
-    return {"rows": rows, "revision": revision, items: regions, "binding": binding}
+    saved_sha256 = None
+    if rows is not None and request[item] in regions:
+        index = regions.index(request[item])
+        saved_sha256 = _checksum(binding, [regions[index]], [counts[index]])
+    return {
+        "rows": rows,
+        "revision": revision,
+        items: regions,
+        "binding": binding,
+        "saved_region_sha256": saved_sha256,
+    }
 
 
 def _checksum(binding, regions, counts):

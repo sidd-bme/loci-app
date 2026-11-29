@@ -43,3 +43,11 @@ For each stored voxel, the worker multiplies its XYZ index displacement from the
 Supported inputs are the bounded full dense label results described above with verified orthogonal XYZ calibration in nm, um, mm or m. Translated and rotated orthogonal grids are supported. Pixel units, missing physical Z spacing, shear and streamed partial label payloads are outside this measurement path. The original box workflow remains available on uncalibrated bounded grids.
 
 For Sidecar, prepare fresh synthetic and kidney fixtures with this version of the preparation script. Add `LOCI_QA_VIEW08_SPHERE=1` to the journey command above. The additional checks save and cold-reopen the sphere, compare the complete membership table with direct NumPy world-coordinate masks, and verify centred and displaced MPR sections. The kidney case uses a 1.245 µm radius between its 1.24 µm lateral and 1.25 µm axial spacings.
+
+## Export saved membership
+
+After saving or reopening a named region, choose **Export membership JSON…** and select a new file outside the study. Editing the region clears the export action until an exact saved region is inspected again. The worker checks the collection revision, recomputes the counts from the retained labels, and verifies the source and label artifact before publishing.
+
+The `loci.volume-region-membership/v1` JSON file contains one row for every foreground label, including those outside the region. Its dictionary defines the integer columns and the inclusion rule. The binding identifies the source, result revision, label artifact and numerical label grid, selection, XYZ dimensions and voxel-centre affine. Physical spacing is null on uncalibrated pixel grids. The file records the saved region fingerprint, result provenance fingerprint and engine version, parent result ID when present, and the result review disposition and receipt fingerprint at export. With the same saved inputs and review, repeated exports have identical bytes.
+
+Set `LOCI_QA_VIEW08_EXPORT=1` in the packaged journey command above for each of the synthetic and kidney fixtures. This exercises both shapes, supplies simulated responses to the save picker, compares the exported rows with the fixture's independent counts and checks file equality after cold reopen.

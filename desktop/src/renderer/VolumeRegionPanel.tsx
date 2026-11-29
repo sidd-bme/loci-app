@@ -7,7 +7,7 @@ export type RegionExecute = (operation: string, request: Record<string, unknown>
 type Row = { label: number; inside: number; total: number; included: boolean };
 type Response = { binding: { schema: string; result_id: string; source_id: string; source_sha256: string; revision_hash: string; label_sha256: string;
   selection: { t: number; x: number; y: number; z: number }; dimensions_xyz: Vec3; geometry: {affine: number[][]; unit: string; frame: string} };
-  revision: number; boxes?: RegionBox[]; spheres?: RegionSphere[]; rows: Row[] | null };
+  saved_region_sha256?: string | null; revision: number; boxes?: RegionBox[]; spheres?: RegionSphere[]; rows: Row[] | null };
 type Props = { payload: VolumeLabelPayload; execute: RegionExecute; onLocate: (box: VolumeRegion) => void; onBox: (box: VolumeRegion | null) => void };
 
 export function VolumeRegionPanel({payload, execute, onBox, onLocate}: Props) {
@@ -19,6 +19,7 @@ export function VolumeRegionPanel({payload, execute, onBox, onLocate}: Props) {
   const [error, setError] = useState("");
   const [record, setRecord] = useState<Response | null>(null);
   const [rows, setRows] = useState<Row[] | null>(null);
+  const [exportStatus, setExportStatus] = useState("");
   const [page, setPage] = useState(0);
   const [name, setName] = useState("Region 1");
   const [rule, setRule] = useState<RegionBox["rule"]>("any");
@@ -27,10 +28,10 @@ export function VolumeRegionPanel({payload, execute, onBox, onLocate}: Props) {
   const token = useRef(0);
   const clearOverlay = useRef(onBox); clearOverlay.current = onBox;
   useEffect(() => () => { token.current++; clearOverlay.current(null); }, []);
-  function clear() { setRows(null); setPage(0); onBox(null); setError(""); }
+  function clear() { setExportStatus(""); setRows(null); setPage(0); onBox(null); setError(""); }
   async function run(action: "list" | "inspect" | "save", box?: VolumeRegion, kind = shape) {
     const id = ++token.current;
-    setBusy(true); setError(""); setRows(null); setPage(0); onBox(null);
+    setBusy(true); setExportStatus(""); setError(""); setRows(null); setPage(0); onBox(null);
     try {
       const operation = (kind === "box" ? "volume_region_" : "volume_sphere_") + action;
       const result = await execute(operation, { source_id: payload.source_id, source_sha256: payload.source_sha256,
@@ -65,6 +66,22 @@ export function VolumeRegionPanel({payload, execute, onBox, onLocate}: Props) {
     start_xyz: coords[0].map(v => v.trim() ? Number(v) : NaN) as Vec3,
     stop_xyz: coords[1].map(v => v.trim() ? Number(v) : NaN) as Vec3});
   const inspected = rows ? draft() : null;
+  const savedDigest = record?.saved_region_sha256;
+  async function exportRegion() {
+    if (!inspected || !record || !savedDigest) return;
+    const id = ++token.current;
+    setBusy(true); setError(""); setExportStatus("");
+    try {
+      const receipt = await execute("volume_region_export", {
+        source_id: payload.source_id, source_sha256: payload.source_sha256, ...payload.result, t: payload.t,
+        [shape]: inspected, expected_revision: record.revision, saved_region_sha256: savedDigest,
+      }) as {rows: number} | null;
+      if (id === token.current && receipt)
+        setExportStatus(`Exported membership for ${receipt.rows} objects.`);
+    } catch (e) {
+      if (id === token.current) setError(e instanceof Error ? e.message : "Could not export the saved region.");
+    } finally { if (id === token.current) setBusy(false); }
+  }
   const worldCenter = inspected && "center_source_xyz" in inspected
     ? indexToWorld(labelGeometry(payload), inspected.center_source_xyz.map((v,i) => v - payload.source_offset_xyz[i]) as Vec3)
     : null;
@@ -114,6 +131,9 @@ export function VolumeRegionPanel({payload, execute, onBox, onLocate}: Props) {
         <button type="button" onClick={() => void run("save", draft())}>Save named {shape}</button>
       </fieldset>
       {busy && <p role="status">Checking stored label voxels…</p>}
+      {exportStatus && <p role="status">{exportStatus}</p>}
+      {inspected && savedDigest && /^[a-f0-9]{64}$/u.test(savedDigest) &&
+        <button type="button" disabled={busy} onClick={() => void exportRegion()}>Export membership JSON…</button>}
       {error && <p role="alert">{error}</p>}
       {worldCenter && <p>Sphere centre in {payload.frame} XYZ ({worldCenter.map(v => Number(v.toPrecision(10))).join(", ")}) {payload.unit}</p>}
       {rows && <><button type="button" onClick={() => onLocate(draft())}>Show {shape} centre in four panes</button><p role="status">{rows.filter(r => r.included).length} included · {full} fully enclosed · {partial} partial · {rows.length - full - partial} outside</p>

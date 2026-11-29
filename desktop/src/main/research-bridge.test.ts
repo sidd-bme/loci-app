@@ -371,6 +371,25 @@ describe("native research bridge", () => {
     await fs.rm(root, { recursive: true, force: true });
   });
 
+  it("publishes saved volume membership only to the native picker destination", async () => {
+    const project = path.join(root, "Region.loci-study"), destination = path.join(root, "selected.json");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+    await call("create");
+    const request = { source_id: "b".repeat(32), result_id: "d".repeat(32), source_sha256: sha,
+      revision_hash: sha, label_sha256: sha, saved_region_sha256: sha, expected_revision: 1, t: 0,
+      box: {name: "Corner", rule: "full", start_xyz: [0,0,0], stop_xyz:[1,2,3]} };
+    const run = (input: object) => call("execute", "volume_region_export", input);
+    await expect(run({...request, destination})).rejects.toThrow("exact saved");
+    mocks.save.mockResolvedValueOnce({canceled: true});
+    await expect(run(request)).resolves.toBeNull();
+    expect(mocks.request.mock.calls.some(([method]) => method === "research_volume_region_export")).toBe(false);
+    mocks.save.mockResolvedValueOnce({canceled: false, filePath: destination});
+    mocks.request.mockResolvedValueOnce({schema:"loci.volume-region-membership/v1", sha256:sha,
+      saved_region_sha256:sha, rows:2, private_path:destination});
+    await expect(run(request)).resolves.toEqual({sha256:sha, rows:2});
+    expect(mocks.request).toHaveBeenLastCalledWith("research_volume_region_export", {project, request, destination}, 0);
+  });
+
   it("opens the exact worker creation receipt once the new study has been remembered", async () => {
     const project = path.join(root, "First.loci-study");
     const created = { project: { schema: "loci.study/v2", title: "First" }, sources: [], results: [] };

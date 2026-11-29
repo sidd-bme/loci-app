@@ -195,3 +195,71 @@ def test_sphere_refuses_uncalibrated_and_sheared_grids():
     grid["affine"][0][1] = 0.3
     with pytest.raises(ValueError, match="sheared"):
         validate_sphere(sphere, [0] * 3, [4] * 3, grid)
+
+
+def test_uncalibrated_box_export_reverifies_bytes_at_publication(tmp_path, monkeypatch):
+    import json
+
+    import tifffile
+
+    from loci_engine import volume_region_export as exporter
+
+    source_file = tmp_path / "uncalibrated.ome.tif"
+    labels = np.zeros((3, 4, 5), np.uint32)
+    labels[0, 0, :2] = 2**32 - 1
+    tifffile.imwrite(
+        source_file,
+        labels.astype("uint16"),
+        metadata={"axes": "ZYX"},
+        ome=True,
+        photometric="minisblack",
+    )
+    wb = Workbench(ResearchProject.create(tmp_path / "study", "Uncalibrated native grid"))
+    try:
+        source = wb.import_native(str(source_file))
+        _, geometry, selection = wb.load_scalar(source["id"], {"z": 0, "z_stop": 3})
+        assert geometry.unit == "pixel"
+        result = wb.project.save_result(
+            source_id=source["id"],
+            kind="segmentation",
+            arrays={"labels": labels},
+            provenance={
+                "geometry": geometry.to_dict(),
+                "selection": selection,
+            },
+        )
+        query = {
+            "source_id": source["id"],
+            "result_id": result["id"],
+            "revision_hash": result["revision_hash"],
+            "t": 0,
+        }
+        numerical = wb.execute("volume_labels", query)["result"]["label_sha256"]
+        box = {"name": "Corner", "rule": "any", "start_xyz": [0, 0, 0], "stop_xyz": [1, 1, 1]}
+        bound = {**query, "source_sha256": source["sha256"], "label_sha256": numerical, "box": box}
+        saved = wb.execute("volume_region_save", {**bound, "expected_revision": 0})
+        request = {
+            **bound,
+            "expected_revision": 1,
+            "saved_region_sha256": saved["saved_region_sha256"],
+        }
+        exported = tmp_path / "uncalibrated.json"
+        exporter.export_membership(wb, request, str(exported))
+        doc = json.loads(exported.read_bytes())
+        assert doc["binding"]["geometry"]["unit"] == "pixel" and doc["physical_spacing_xyz"] is None
+        assert doc["review"] == {"actor": None, "disposition": "pending", "receipt_sha256": None}
+        assert doc["rows"] == [{"label": 2**32 - 1, "inside": 1, "total": 2, "included": True}]
+        publish = exporter.publish_json
+
+        def change_input(target, encoded, *, before_publish):
+            with source_file.open("ab") as stream:
+                stream.write(b"changed after inspection")
+            return publish(target, encoded, before_publish=before_publish)
+
+        monkeypatch.setattr(exporter, "publish_json", change_input)
+        output = tmp_path / "changed.json"
+        with pytest.raises(ValueError, match="changed|fingerprint|verification"):
+            exporter.export_membership(wb, request, str(output))
+        assert not output.exists() and not list(tmp_path.glob(".loci-json-*"))
+    finally:
+        wb.close()
