@@ -153,6 +153,12 @@ class ResearchProject:
             observation_tables = connection.execute(
                 "SELECT id FROM documents WHERE kind='observation_table'"
             ).fetchall()
+            has_polygons = connection.execute(
+                "SELECT 1 FROM documents WHERE kind='observation_polygon' LIMIT 1"
+            ).fetchone()
+            pca_ids = connection.execute(
+                "SELECT id FROM documents WHERE kind='observation_pca'"
+            ).fetchall()
             orphan = connection.execute(
                 """SELECT population.kind FROM documents AS population
                    WHERE population.kind IN ('observation_population','observation_contrast')
@@ -174,22 +180,19 @@ class ResearchProject:
             validate_table_populations(self, report)
             validate_contrasts(self, report)
 
-        from .observation_pca import KIND as PCA_KIND
-        from .observation_pca import validate_retained as validate_pca
-
-        with self.connection() as connection:
-            pca_ids = connection.execute(
-                "SELECT id FROM documents WHERE kind=?", (PCA_KIND,)
-            ).fetchall()
         for (identity,) in pca_ids:
+            from .observation_pca import KIND as PCA_KIND
+            from .observation_pca import validate_retained as validate_pca
+
             (doc,) = self.documents(PCA_KIND, document_id=identity)
             if doc["id"] != identity or doc["kind"] != PCA_KIND:
                 raise ValueError("Stored PCA envelope disagrees with its identity")
             validate_pca(self, doc)
 
-        from .observation_polygon import validate_native as validate_polygons
+        if has_polygons:
+            from .observation_polygon import validate_native as validate_polygons
 
-        validate_polygons(self)
+            validate_polygons(self)
 
         for document in self.documents("spatial_density_report"):
             from .research_spatial_density import load as load_spatial_density
