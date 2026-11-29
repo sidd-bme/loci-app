@@ -5,6 +5,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+import tifffile
 
 import loci_engine.research_project as project_module
 from loci_engine.research_project import (
@@ -82,11 +83,48 @@ def install_npy(study: ResearchProject, path: Path, *, shape: list[int], dtype: 
 
 def test_create_reopen_and_no_overwrite(study):
     reopened = ResearchProject(study.root)
+    assert reopened.schema_version == 2
+    assert reopened.meta["schema"] == "loci.study/v2"
     assert reopened.summary()["project_id"] == study.meta["project_id"]
     assert reopened.summary()["title"] == "Reference study"
     assert reopened.summary()["counts"] == {"sources": 0, "results": 0, "jobs": 0}
     with pytest.raises(ValueError, match="never overwritten"):
         ResearchProject.create(study.root, "Overwrite")
+
+
+def test_explicit_schema_one_archive_preserves_original_study_and_review(tmp_path):
+    from loci_engine.research_interchange import export_project, import_project
+    from loci_engine.workbench import Workbench
+
+    legacy = ResearchProject.create(tmp_path / "legacy.loci-study", "Legacy", schema_version=1)
+    image_path = tmp_path / "field.tif"
+
+    tifffile.imwrite(image_path, np.arange(16, dtype=np.uint16).reshape(4, 4))
+    workbench = Workbench(legacy)
+    try:
+        source = workbench.import_native(str(image_path))
+        saved = workbench.execute(
+            "run_recipe",
+            {
+                "source_id": source["id"],
+                "recipe": {"segmentation": {"method": "components", "threshold": 7}},
+            },
+        )["result"]
+        review = legacy.review(saved["id"], saved["revision_hash"], "reviewed")
+    finally:
+        workbench.close()
+
+    before = legacy.database.read_bytes()
+    reopened = ResearchProject(legacy.root)
+    archive = tmp_path / "legacy.zip"
+    export_project(reopened, archive)
+    restored = import_project(archive, tmp_path / "restored.loci-study")
+    for project in (reopened, restored):
+        assert project.schema_version == 1
+        assert project.meta == legacy.meta
+        assert project.result(saved["id"])["revision_hash"] == saved["revision_hash"]
+        assert project.review_state(saved["id"]) == review
+    assert legacy.database.read_bytes() == before
 
 
 def test_native_sources_are_private_deduplicated_and_immutable(study, tmp_path):

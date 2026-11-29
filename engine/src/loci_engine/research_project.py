@@ -31,7 +31,7 @@ from .models import ENGINE_VERSION
 if TYPE_CHECKING:
     from .zarr_adapter import ZarrAdapter
 
-SCHEMA = 1
+SCHEMA = 2
 SUPPORTED_SCHEMAS = {1, 2}
 MAX_JSON_BYTES = 16 * 1024 * 1024
 MAX_ARTIFACT_BYTES = 512 * 1024 * 1024
@@ -144,6 +144,14 @@ class ResearchProject:
             from .research_intensity_reports import load as load_intensity_report
 
             load_intensity_report(self, document["id"])
+
+        with self.connection() as connection:
+            for (identity,) in connection.execute(
+                "SELECT id FROM documents WHERE kind='observation_table'"
+            ):
+                from .experiment_observations import load
+
+                load(self, identity)
 
         for document in self.documents("spatial_density_report"):
             from .research_spatial_density import load as load_spatial_density
@@ -705,6 +713,7 @@ class ResearchProject:
             "population_group",
             "exploration",
             "intensity_report",
+            "observation_table",
             "intensity_export_grant",
             "spatial_density_report",
             "spatial_density_export_grant",
@@ -725,6 +734,12 @@ class ResearchProject:
             method = validate_package_document(record)
             if expected_revision != 0 or document_id != method.manifest_sha256[:32]:
                 raise ValueError("Controlled method packages are immutable; import a new identity")
+        if kind == "observation_table":
+            from .experiment_observations import validate_document
+
+            if type(expected_revision) is not int or expected_revision != 0:
+                raise ValueError("Observation tables are immutable")
+            validate_document(record, document_id, 1)
         if kind == "intensity_report":
             from .experiment_intensity import validate_report
 
@@ -1273,18 +1288,31 @@ class ResearchProject:
         """
         if check is not None:
             check()
+        record = self._result_envelope(result_id)
+        return self._validate_result_record(record, check, verify_scientific_arrays)
+
+    def _result_envelope(self, result_id: str) -> dict[str, Any]:
         with self.connection() as connection:
             row = connection.execute(
                 "SELECT record FROM results WHERE id=?", (checked_id(result_id),)
             ).fetchone()
         if row is None:
             raise ValueError("Result is not part of this study")
-        record = parse_json(row[0])
+        return self._decode_result(result_id, row[0])
+
+    @staticmethod
+    def _decode_result(result_id: str, encoded: str) -> dict[str, Any]:
+        record = parse_json(encoded)
+        if not isinstance(record, dict) or record.get("id") != checked_id(result_id):
+            raise ValueError("Result row identity does not match its record")
         unhashed = {k: v for k, v in record.items() if k != "revision_hash"}
         if hashlib.sha256(canonical_json(unhashed).encode()).hexdigest() != record.get(
             "revision_hash"
         ):
             raise ValueError("Result revision record failed integrity verification")
+        return record
+
+    def _validate_result_record(self, record, check, verify_scientific_arrays):
         schema = record.get("schema")
         if schema == "loci.research-result/v1":
             from .research_result_extensions import validate_project as validate_extension
@@ -1376,13 +1404,29 @@ class ResearchProject:
                 self, record, check=check, verify_arrays=True, working_bytes=working_bytes
             )
 
-    def list_results(self, source_id: str | None = None) -> list[dict[str, Any]]:
-        if source_id is not None:
-            self.source(source_id)
+    def result_binding(self, result_id: str) -> dict[str, str]:
+        record = self._result_envelope(result_id)
+        return {"id": record["id"], "revision_hash": record["revision_hash"]}
+
+    def result_metadata_page(self, *, limit=50, source_id=None, cursor=None):
+        from .research_result_browse import metadata_page
+
+        return metadata_page(self, limit=limit, source_id=source_id, cursor=cursor)
+
+    def iter_results(self, *, include=None):
+        """Yield verified records in publication order, filtering on identity before replay."""
         with self.connection() as connection:
             ids = [row[0] for row in connection.execute("SELECT id FROM results ORDER BY rowid")]
-        records = [self.result(record_id) for record_id in ids]
-        return [r for r in records if source_id is None or r["source_id"] == source_id]
+        for identity in ids:
+            record = self._result_envelope(identity)
+            if include is None or include(identity, checked_id(record["source_id"])):
+                yield self._validate_result_record(record, None, True)
+
+    def list_results(self, source_id: str | None = None) -> list[dict[str, Any]]:
+        if source_id is None:
+            return list(self.iter_results())
+        self.source(source_id)
+        return list(self.iter_results(include=lambda _, source: source == source_id))
 
     def review(
         self,
@@ -1485,9 +1529,12 @@ class ResearchProject:
         *,
         check: Callable[[], None] | None = None,
     ) -> list[dict[str, Any]]:
+        result = self.result(result_id, check=check)
+        return self._bound_review_history(result_id, result["revision_hash"])
+
+    def _bound_review_history(self, result_id, revision_hash):
         from .research_review import validate_review_history
 
-        result = self.result(result_id, check=check)
         with self.connection() as connection:
             connection.execute("BEGIN")
             row = connection.execute(
@@ -1502,7 +1549,7 @@ class ResearchProject:
             history,
             current,
             result_id=result_id,
-            revision_hash=result["revision_hash"],
+            revision_hash=revision_hash,
         )
 
     def review_state(

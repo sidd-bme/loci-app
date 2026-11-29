@@ -36,7 +36,8 @@ def cli(*args):
 
 def test_real_cli_import_preview_run_retry_review_export_and_reopen(tmp_path):
     project_path = str(tmp_path / "study")
-    cli("create", "--project", project_path, "--title", "CLI study")
+    created = cli("create", "--project", project_path, "--title", "CLI study")
+    assert created["project"]["schema"] == "loci.study/v2"
     image = np.zeros((16, 20), np.uint16)
     image[3:6, 8:12] = 123
     file = tmp_path / "source.tif"
@@ -104,6 +105,37 @@ def test_real_cli_import_preview_run_retry_review_export_and_reopen(tmp_path):
     assert len(reopened["results"]) == 1
     assert np.array_equal(tifffile.imread(tmp_path / "output" / "image.ome.tif"), image)
     assert str(tmp_path) not in json.dumps(result)
+
+
+def test_public_cli_and_desktop_rpc_create_mutually_readable_current_studies(tmp_path):
+    from loci_engine.research_rpc import dispatch_research
+
+    cli_path = str(tmp_path / "cli.loci-study")
+    desktop_path = str(tmp_path / "desktop.loci-study")
+    completed = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "loci_engine.cli",
+            "--json",
+            "create",
+            "--project",
+            cli_path,
+            "--title",
+            "CLI",
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    created_cli = json.loads(completed.stdout)["project"]
+    created_desktop = dispatch_research(
+        "research_create", {"path": desktop_path, "title": "Desktop"}
+    )["project"]
+    assert created_cli["schema"] == created_desktop["schema"] == "loci.study/v2"
+    assert dispatch_research("research_snapshot", {"project": cli_path})["project"] == created_cli
+    assert cli("snapshot", "--project", desktop_path)["project"] == created_desktop
 
 
 def test_frozen_style_cli_dispatch_and_unknown_operation():

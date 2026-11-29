@@ -106,8 +106,6 @@ export async function revealExternalLabels(page) {
 }
 
 export async function createEmptyStudy(page) {
-  const options = page.getByRole("button", { name: "More opening options", exact: true });
-  if (await options.getAttribute("aria-expanded") !== "true") await options.click();
   await page.getByRole("button", { name: "New empty study", exact: true }).click();
 }
 

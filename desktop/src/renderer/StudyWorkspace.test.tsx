@@ -10,22 +10,28 @@ function Harness({ corrections = true }: { corrections?: boolean }) {
   const [section, onSection] = useState<StudySection>("samples");
   return <StudyWorkspace active section={section} onSection={onSection} focused={false} onToggleFocus={vi.fn()}
     sourceName="A long source name.ome.tiff" samples={<input aria-label="Sample draft" defaultValue="Initial draft" />}
+    cells={<p>Cells table</p>}
     intensity={<p>Intensity evidence</p>} batch={<p>Batch recipe</p>} corrections={corrections ? <p>Correction effect</p> : undefined} />;
 }
 describe("StudyWorkspace", () => {
   it("uses conventional roving keyboard tabs with labelled panels and retains hidden draft nodes", () => {
     render(<Harness />);
     const samples = screen.getByRole("tab", { name: "Samples" });
+    const cells = screen.getByRole("tab", { name: "Cells" });
     const intensity = screen.getByRole("tab", { name: "Intensity" });
     const draft = screen.getByRole("textbox", { name: "Sample draft" });
     fireEvent.change(draft, { target: { value: "Unapplied CSV" } });
     samples.focus();
     fireEvent.keyDown(samples, { key: "ArrowRight" });
+    expect(cells).toHaveFocus();
+    expect(cells).toHaveAttribute("aria-selected", "true");
+    expect(samples).toHaveAttribute("tabindex", "-1");
+    expect(screen.getByRole("tabpanel", { name: "Cells" })).toHaveAttribute("id", cells.getAttribute("aria-controls"));
+    expect(draft).not.toBeVisible();
+    fireEvent.keyDown(cells, { key: "ArrowRight" });
     expect(intensity).toHaveFocus();
     expect(intensity).toHaveAttribute("aria-selected", "true");
-    expect(samples).toHaveAttribute("tabindex", "-1");
     expect(screen.getByRole("tabpanel", { name: "Intensity" })).toHaveAttribute("id", intensity.getAttribute("aria-controls"));
-    expect(draft).not.toBeVisible();
     fireEvent.keyDown(intensity, { key: "End" });
     const corrections = screen.getByRole("tab", { name: "Corrections" });
     expect(corrections).toHaveFocus();

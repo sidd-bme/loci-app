@@ -154,6 +154,48 @@ each cell as JSON; the package's schema dictionary names every field and count.
 R/jsonlite runtime and macOS/Linux `shasum`; neither installs dependencies. Both
 verify file hashes, exact table/snapshot agreement and the hierarchy independently.
 
+## Explore a saved cell distribution
+
+In **Results → Study & batch → Cells**, select a saved table. The distribution
+shows the fraction of measured cells at or below each raw intensity. Cells
+with the same intensity have the same cumulative fraction. The denominator
+includes numeric zeros. Recorded nulls and missing measurements have their
+own counts. The quartiles use every measured cell in the snapshot, including
+cells on other table pages.
+
+Select a point, or choose a cell in **Observed quantile representatives**, to
+open its row and mark an owned pixel in the source image. The field and result
+revision identify the cell alongside its label. An interpolated quartile can
+fall between two observed cells. Large tables show a limited number of
+selectable points and report how many are displayed.
+
+Under **Condition & biological replicate summary**, open **Contributing
+replicates & fields** to inspect each input. Field means contribute equally within a declared
+biological replicate. Replicate means contribute equally within a condition.
+Fields without a replicate assignment remain visible in the distribution and
+are counted separately in the summary.
+
+## Export a saved Cells table
+
+In **Study → Cells**, select the saved table and choose **Export cell table…**.
+Choose a new directory name. The CLI accepts the same saved table ID.
+
+```sh
+loci export-cell-table --project "$STUDY" --table-id "$TABLE_ID" --destination "$NEW_ABSOLUTE_DIRECTORY" --json
+python3 "$NEW_ABSOLUTE_DIRECTORY/read_report.py" "$NEW_ABSOLUTE_DIRECTORY"
+Rscript "$NEW_ABSOLUTE_DIRECTORY/read_report.R" "$NEW_ABSOLUTE_DIRECTORY"
+```
+
+The package keeps the exact stored raw means and sample assignments from that
+table. In `schema.json`, `observation_table` records the table ID, full hash,
+revision policy, feature definitions and per-result mappings. Join each object
+row on `result_id` to recover its source, revision and feature. The original
+numeric channel index is zero-based. Use `images.csv` to trace samples and wells,
+and `replicates.csv` to trace the images contributing to each declared group.
+An unassigned replicate stays null. The canonical report retains source,
+producer and measurement provenance. Later assignments or reviews are recorded
+in the separate current-input status in `provenance.json`.
+
 ## Acceptance
 
 Focused adversarial numerical/CSV/persistence/publication tests, combined desktop

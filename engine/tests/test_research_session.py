@@ -10,10 +10,12 @@ from loci_engine.research_project import ResearchProject
 from loci_engine.research_session import clone_study
 
 
-def populated(tmp_path):
+def populated(tmp_path, *, schema_version=2):
     source = tmp_path / "image.tif"
     source.write_bytes(b"unchanged original")
-    project = ResearchProject.create(tmp_path / "managed.loci-study", "Untitled images")
+    project = ResearchProject.create(
+        tmp_path / "managed.loci-study", "Untitled images", schema_version=schema_version
+    )
     record = project.register_source(source, hashlib.sha256(source.read_bytes()).hexdigest(), {})
     result = project.save_result(
         source_id=record["id"],
@@ -67,6 +69,27 @@ def test_save_as_excludes_disposable_cache_and_ownership_marker(tmp_path):
     (project.root / ".managed-session.json").write_text("ownership")
     saved = clone_study(project, tmp_path / "saved.loci-study")
     assert sorted(item.name for item in saved.root.iterdir()) == ["artifacts", "study.sqlite3"]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="NTFS directory junction")
+def test_save_as_rejects_windows_directory_junction(tmp_path):
+    import subprocess
+
+    _, project, _ = populated(tmp_path)
+    outside = tmp_path / "separate-directory"
+    outside.mkdir()
+    marker = outside / "original.txt"
+    marker.write_bytes(b"preserve original")
+    subprocess.run(
+        ["cmd.exe", "/d", "/c", "mklink", "/j", str(project.arrays / "junction"), str(outside)],
+        check=True,
+        capture_output=True,
+    )
+    dest = tmp_path / "junction-copy.loci-study"
+    with pytest.raises(ValueError, match="linked or non-plain"):
+        clone_study(project, dest)
+    assert not dest.exists()
+    assert marker.read_bytes() == b"preserve original"
 
 
 def test_save_as_allows_directory_timestamp_churn(tmp_path, monkeypatch):
@@ -181,3 +204,152 @@ def test_save_as_cleanup_does_not_follow_replaced_staging_symlink(tmp_path, monk
     assert any("replaced or linked" in note for note in failure.value.__notes__)
     assert replaced[0].is_symlink()
     assert marker.read_bytes() == b"unrelated work"
+
+
+def legacy_rows(project):
+    with project.connection() as connection:
+        return {
+            table: connection.execute(f"SELECT * FROM {table} ORDER BY rowid").fetchall()
+            for table in ("metadata", "sources", "documents", "results", "jobs")
+        }
+
+
+def test_upgrade_cli_preserves_legacy_rows_and_bytes(tmp_path):
+    import json
+
+    from loci_engine.cli import main
+    from loci_engine.research_project import canonical_json
+
+    _, original, result = populated(tmp_path, schema_version=1)
+    source_id = result["source_id"]
+    original.review(result["id"], result["revision_hash"], "reviewed", reason="Second check")
+    original.put_document("annotations", source_id, {"points": []}, expected_revision=1)
+    job = original.submit("run_recipe", {"source_id": source_id}, "historical-run")
+    original.update_job(job["id"], expected_state="queued", state="running")
+    child = original.save_result(
+        job_id=job["id"],
+        source_id=source_id,
+        kind="segmentation",
+        arrays={"labels": np.ones((4, 4), np.uint32)},
+        provenance={"correction": True},
+        parent_id=result["id"],
+    )
+    before = legacy_rows(original)
+    original_bytes = original.database.read_bytes()
+    target = tmp_path / "upgraded.loci-study"
+    assert (
+        main(["upgrade-study", "--project", str(original.root), "--destination", str(target)]) == 0
+    )
+    saved = ResearchProject(target)
+    assert original.database.read_bytes() == original_bytes
+    assert original.schema_version == 1 and saved.schema_version == 2
+    expected = dict(before)
+    expected["metadata"] = [
+        (key, canonical_json({**json.loads(value), "schema": "loci.study/v2"}))
+        if key == "project"
+        else (key, value)
+        for key, value in before["metadata"]
+    ]
+    assert legacy_rows(saved) == expected
+    assert saved.result(child["id"])["parent_id"] == result["id"]
+    assert saved.review_history(result["id"]) == original.review_history(result["id"])
+    assert {p.name: p.read_bytes() for p in original.arrays.iterdir()} == {
+        p.name: p.read_bytes() for p in saved.arrays.iterdir()
+    }
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        "transaction",
+        "race",
+        "tamper",
+        "mismatch",
+        "unsupported",
+        "current",
+        "nested",
+        "active-job",
+        "review",
+        "document",
+    ],
+)
+def test_upgrade_fails_closed(tmp_path, monkeypatch, failure):
+    import sqlite3
+
+    _, original, result = populated(tmp_path, schema_version=2 if failure == "current" else 1)
+    target = tmp_path / "upgraded.loci-study"
+    if failure == "transaction":
+
+        def interrupt(writer, project_id):
+            assert writer.in_transaction
+            writer.execute("PRAGMA user_version=2")
+            raise KeyboardInterrupt()
+
+        monkeypatch.setattr(research_session, "_upgrade_database", interrupt)
+    elif failure == "race":
+        rename = research_session._rename_noreplace
+
+        def occupy(staging, target):
+            target.mkdir()
+            (target / "owner").write_bytes(b"theirs")
+            rename(staging, target)
+
+        monkeypatch.setattr(research_session, "_rename_noreplace", occupy)
+    elif failure == "tamper":
+        (original.arrays / (result["arrays"]["labels"]["sha256"] + ".npy")).write_bytes(b"changed")
+    elif failure in {"unsupported", "mismatch"}:
+        with sqlite3.connect(original.database) as db:
+            db.execute(
+                "PRAGMA user_version=3" if failure == "unsupported" else "PRAGMA user_version=2"
+            )
+    elif failure == "active-job":
+        original.submit("run_recipe", {"source_id": result["source_id"]}, "active")
+    elif failure == "review":
+        with original.connection() as db:
+            db.execute("DELETE FROM metadata WHERE key LIKE 'review-event:%'")
+    elif failure == "document":
+        with original.connection() as db:
+            db.execute("UPDATE documents SET revision=revision+1")
+    elif failure == "nested":
+        target = original.root / "nested.loci-study"
+    before = {p: p.read_bytes() for p in original.root.rglob("*") if p.is_file()}
+    with pytest.raises((KeyboardInterrupt, ValueError, FileExistsError)):
+        clone_study(ResearchProject(original.root), target, upgrade_v1=True)
+    assert before == {p: p.read_bytes() for p in original.root.rglob("*") if p.is_file()}
+    if failure == "race":
+        assert (target / "owner").read_bytes() == b"theirs"
+    else:
+        assert not target.exists()
+    assert not list(tmp_path.glob(".loci-save-*"))
+
+
+def test_abrupt_exit_before_upgrade_publish_leaves_original_reopenable(tmp_path):
+    import subprocess
+    import sys
+
+    _, original, _ = populated(tmp_path, schema_version=1)
+    target = tmp_path / "upgraded.loci-study"
+    before = {p: p.read_bytes() for p in original.root.rglob("*") if p.is_file()}
+    process = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            """
+import os, sys
+from loci_engine import research_session
+from loci_engine.research_project import ResearchProject
+research_session._rename_noreplace = lambda *_: os._exit(27)
+research_session.clone_study(ResearchProject(sys.argv[1]), sys.argv[2], upgrade_v1=True)
+""",
+            str(original.root),
+            str(target),
+        ],
+        timeout=30,
+        check=False,
+    )
+    assert process.returncode == 27
+    assert not target.exists()
+    assert before == {p: p.read_bytes() for p in original.root.rglob("*") if p.is_file()}
+    reopened = ResearchProject(original.root)
+    assert reopened.schema_version == 1
+    assert clone_study(reopened, target, upgrade_v1=True).schema_version == 2

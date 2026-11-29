@@ -407,7 +407,7 @@ try {
   await primary.focus();
   assert.equal(await primary.evaluate((element) => document.activeElement === element), true,
     "The primary opening action is not keyboard focusable.");
-  for (const name of ["Open folder", "Open study", "Try a synthetic example", "More opening options"]) {
+  for (const name of ["Open image in 3D…", "Open folder", "Open study", "New empty study", "Try a synthetic example", "More opening options"]) {
     await page.keyboard.press("Tab");
     const choice = page.getByRole("button", { name, exact: true });
     assert.equal(await choice.isEnabled(), true, `${name} is unavailable.`);
@@ -416,7 +416,7 @@ try {
   }
   await options.press("Enter");
   assert.equal(await options.getAttribute("aria-expanded"), "true");
-  for (const name of ["DICOM series", "OME-Zarr store", "Open .loci-project", "Convert vendor image format", "New empty study"]) {
+  for (const name of ["DICOM series", "OME-Zarr store", "Open .loci-project", "Convert vendor image format"]) {
     await page.keyboard.press("Tab");
     const choice = page.getByRole("button", { name, exact: true });
     assert.equal(await choice.isEnabled(), true, `${name} is unavailable.`);

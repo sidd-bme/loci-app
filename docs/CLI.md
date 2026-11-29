@@ -303,6 +303,13 @@ loci sources --project "$LOCI_STUDY"
 loci snapshot --project "$LOCI_STUDY" --json > snapshot.json
 ```
 
+The desktop and CLI create schema 2 studies. Both open existing schema 1
+studies in their original format. To use indexed tiled results in a legacy
+study, run `loci upgrade-study --project "$LOCI_STUDY" --destination "$PWD/upgraded.loci-study"`
+and open the verified copy. It retains the original source links, result revisions
+and reviews. Importing a portable study preserves the schema recorded in its
+archive. [Upgrade and recovery](RESEARCH_INTERCHANGE.md#upgrade-a-local-schema-1-study)
+
 Project and export destination paths must be absolute. The shell variable above
 creates an absolute path from the current directory; import image paths may be
 relative. Request files use `@file.json` or `--request -` for stdin.

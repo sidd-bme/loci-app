@@ -284,3 +284,93 @@ def test_source_order_rejects_stale_duplicate_missing_and_concurrent_addition(tm
     with pytest.raises(ValueError, match="every current visible"):
         reorder_sources(project, missing)
     assert read_visibility(project)["revision"] == 1
+
+
+def test_metadata_pages_follow_frozen_history_with_sparse_source_filter(study, tmp_path):
+    from loci_engine.research_rpc import dispatch_research
+
+    project, source, first, _, _ = study
+    second_path = tmp_path / "second.bin"
+    second_path.write_bytes(b"another field")
+    other = project.register_source(
+        second_path, hashlib.sha256(second_path.read_bytes()).hexdigest(), {}
+    )
+
+    def append(source_id, parent=None):
+        return project.save_result(
+            source_id=source_id,
+            kind="segmentation",
+            parent_id=parent,
+            arrays={"labels": np.zeros((2, 2), dtype=np.uint32)},
+            provenance={},
+        )
+
+    other_result = append(other["id"])
+    last = append(source["id"], first["id"])
+    request = {"source_id": source["id"], "limit": 1}
+
+    def page(**overrides):
+        return dispatch_research(
+            "research_result_metadata_page",
+            {
+                "project": str(project.root),
+                "request": {**request, **overrides},
+            },
+        )
+
+    start = page()
+    assert start["items"] == [
+        {
+            k: first[k]
+            for k in (
+                "id",
+                "source_id",
+                "source_sha256",
+                "kind",
+                "created_at",
+                "parent_id",
+                "revision_hash",
+            )
+        }
+    ]
+    future = append(source["id"], last["id"])
+    middle = page(cursor=start["next_cursor"])
+    assert middle["items"] == [] and middle["next_cursor"] is not None
+    end = page(cursor=middle["next_cursor"])
+    assert end["next_cursor"] is None
+    assert [(item["id"], item["parent_id"]) for item in end["items"]] == [(last["id"], first["id"])]
+    assert [item["id"] for item in page(limit=100)["items"]] == [
+        first["id"],
+        last["id"],
+        future["id"],
+    ]
+    verified = []
+    original = project.validate_result_arrays
+
+    def track(record, **kwargs):
+        verified.append(record["id"])
+        return original(record, **kwargs)
+
+    project.validate_result_arrays = track
+    assert project.list_results(other["id"]) == [other_result]
+    assert verified == [other_result["id"]]
+    for changes in (
+        {"cursor": {}},
+        {"cursor": {**start["next_cursor"], "after": "0" * 32}},
+        {"cursor": {**start["next_cursor"], "project_id": "0" * 32}},
+        {"cursor": start["next_cursor"], "source_id": other["id"]},
+        {"limit": 101},
+        {"limit": True},
+        {"extra": 0},
+    ):
+        with pytest.raises(ValueError):
+            page(**changes)
+    empty = ResearchProject.create(tmp_path / "empty", "Empty")
+    assert empty.result_metadata_page() == {"items": [], "next_cursor": None}
+    with project.connection() as connection:
+        connection.execute(
+            "UPDATE results SET record=json_set(record,'$.kind','changed') WHERE id=?",
+            (first["id"],),
+        )
+    with pytest.raises(ValueError, match="integrity"):
+        page()

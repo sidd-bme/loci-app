@@ -145,6 +145,10 @@ def parser() -> argparse.ArgumentParser:
         "--plan", required=True, help="Exact plan response JSON, @file.json or - for stdin"
     )
     data_export.add_argument("--destination", required=True)
+    cell_export = sub.add_parser("export-cell-table", help="Export an exact saved Cells table")
+    cell_export.add_argument("--project", required=True)
+    cell_export.add_argument("--table-id", required=True)
+    cell_export.add_argument("--destination", required=True)
     effect_export = sub.add_parser(
         "export-correction-effect",
         help="Atomically export an exact reviewed correction-effect receipt",
@@ -480,6 +484,12 @@ def execute(args: argparse.Namespace) -> dict[str, Any]:
             if set(response) != {"plan", "plan_json"} or not isinstance(response["plan_json"], str):
                 raise ValueError("Use the exact response from plan-data-export")
             return export_data_package(project, response["plan_json"], args.destination)
+        if args.command == "export-cell-table":
+            from .experiment_observations import KIND
+            from .research_intensity_export import plan, publish
+
+            preview = plan(project, args.table_id, input_kind=KIND)
+            return publish(project, args.table_id, preview, args.destination)
         if args.command == "export-correction-effect":
             from .research_correction_effect import export_effect
 

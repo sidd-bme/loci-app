@@ -198,6 +198,17 @@ export function ResearchPortabilityPanel({
 
   return (
     <div className="research-portability">
+      {snapshot.project.schema === "loci.study/v1" && (
+        <section className="research-panel">
+          <h2>Legacy study</h2>
+          <p>Create a schema 2 copy to use tiled results. The original stays open.</p>
+          <button disabled={locked || !api.upgradeStudyCopy} onClick={() => void run(
+            () => api.upgradeStudyCopy!(), "Could not create the upgraded copy.",
+          ).then((saved) => { if (saved) setStatus("Upgraded copy saved. Use Open study to work in the copy."); })}>
+            Create upgraded copy…
+          </button>
+        </section>
+      )}
       <section className="research-panel">
         <h2>Portable study</h2>
         <p>Share results and settings. Original images stay separate.</p>

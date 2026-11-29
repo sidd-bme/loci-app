@@ -53,13 +53,14 @@ def add_commands(sub: Any) -> None:
         command.add_argument("--revision", help="Exact result revision; stale bindings fail closed")
 
 
-def _candidates(project: Any) -> list[dict[str, Any]]:
+def _candidates(project: Any, selected_id: str | None = None) -> list[dict[str, Any]]:
     from .quantitative import MAX_OBJECTS
     from .research_workspace_records import read_visibility
 
     hidden = read_visibility(project)["data"]
     results = []
-    for result in project.list_results():
+    records = project.iter_results() if selected_id is None else (project.result(selected_id),)
+    for result in records:
         if result["id"] in hidden["results"] or result["source_id"] in hidden["sources"]:
             continue
         if "labels" not in result.get("arrays", {}):
@@ -98,8 +99,8 @@ def execute(args: argparse.Namespace) -> tuple[dict[str, Any], dict[str, Any] | 
     if location is None:
         raise ValueError("Choose --project PATH, or open a study in the interactive session.")
     project = ResearchProject(os.path.abspath(os.path.expanduser(location)))
-    candidates = _candidates(project)
     explicit = getattr(args, "result", None)
+    candidates = _candidates(project, None if args.command == "open" else explicit)
     result = None
     if explicit is not None:
         checked_id(explicit)

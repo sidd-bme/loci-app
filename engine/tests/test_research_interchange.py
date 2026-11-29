@@ -21,8 +21,10 @@ from loci_engine.research_project import ResearchProject, canonical_json
 from loci_engine.workbench import Workbench
 
 
-def _workbench(tmp_path: Path) -> tuple[Workbench, Path, dict]:
-    project = ResearchProject.create(tmp_path / "source.loci-study", "Portable study")
+def _workbench(tmp_path: Path, *, schema_version=2) -> tuple[Workbench, Path, dict]:
+    project = ResearchProject.create(
+        tmp_path / "source.loci-study", "Portable study", schema_version=schema_version
+    )
     source_path = tmp_path / "source.tif"
     tifffile.imwrite(source_path, np.arange(64, dtype=np.uint16).reshape(8, 8))
     workbench = Workbench(project)
@@ -387,3 +389,29 @@ def test_import_rejects_invalid_job_owner_even_with_valid_manifest(tmp_path, own
     with pytest.raises(ValueError):
         import_project(forged, tmp_path / "forged-study")
     assert not (tmp_path / "forged-study").exists()
+
+
+def test_legacy_archive_source_can_be_relinked_only_on_its_upgraded_copy(tmp_path):
+    from loci_engine.research_rpc import dispatch_research
+
+    workbench, source_path, source = _workbench(tmp_path, schema_version=1)
+    archive = tmp_path / "portable.zip"
+    export_project(workbench.project, archive)
+    legacy = import_project(archive, tmp_path / "legacy.loci-study")
+    destination = tmp_path / "upgraded.loci-study"
+    receipt = dispatch_research(
+        "research_project_upgrade_copy",
+        {
+            "project": str(legacy.root),
+            "destination": str(destination),
+        },
+    )
+    assert receipt == {"project_id": legacy.meta["project_id"], "schema": "loci.study/v2"}
+    copy = ResearchProject(destination)
+    before = legacy.source(source["id"])
+    assert copy.source(source["id"]) == before
+    with pytest.raises(ValueError, match="relink"):
+        copy.source(source["id"], verify=True)
+    relink_interchanged_source(copy, source["id"], source_path)
+    assert copy.source(source["id"], verify=True)["sha256"] == source["sha256"]
+    assert legacy.source(source["id"]) == before

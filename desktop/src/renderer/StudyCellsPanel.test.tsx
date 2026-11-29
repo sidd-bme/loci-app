@@ -1,0 +1,538 @@
+// @vitest-environment jsdom
+import "@testing-library/jest-dom/vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ResearchDesktopApi, ResearchResult, ResearchSnapshot } from "../shared/research-contracts";
+import type { IntensityCatalog, IntensityDescriptor } from "../shared/intensity-contracts";
+import {
+  OBSERVATION_PLOT_SCHEMA,
+  observationRowKey,
+  type ObservationBinding,
+  type ObservationFeature,
+  type ObservationPlotResponse,
+  type ObservationRow,
+  type ObservationTablePage,
+} from "../shared/observation-contracts";
+import { StudyCellsPanel, type StudyCellsPanelProps } from "./StudyCellsPanel";
+
+afterEach(cleanup);
+
+const srcA = { id: "a".repeat(32), name: "Field A.ome.tiff", sha256: "1".repeat(64), metadata: { dimensions: { t: 1, c: 2, z: 3, y: 64, x: 64 } } };
+const srcB = { id: "b".repeat(32), name: "Field B.ome.tiff", sha256: "2".repeat(64), metadata: { dimensions: { t: 1, c: 2, z: 3, y: 64, x: 64 } } };
+const srcPending = { id: "c".repeat(32), name: "Field Pending.ome.tiff", sha256: "3".repeat(64), metadata: {} };
+const srcUnassigned = { id: "d".repeat(32), name: "Field Unassigned.ome.tiff", sha256: "4".repeat(64), metadata: {} };
+
+const resA: ResearchResult = {
+  id: "e".repeat(32), revision_hash: "a1".repeat(32), source_id: srcA.id, source_sha256: srcA.sha256,
+  kind: "segmentation", method_label: "Cellpose", object_count: 26, created_at: "2026-11-28T10:00:00Z",
+  review: { disposition: "reviewed" }, selection: { level: 0, t: 0, c: 0, z: 1, x: 0, y: 0, width: 64, height: 64 },
+  arrays: { labels: { shape: [64, 64] } },
+};
+const resB: ResearchResult = {
+  id: "f".repeat(32), revision_hash: "b2".repeat(32), source_id: srcB.id, source_sha256: srcB.sha256,
+  kind: "segmentation", method_label: "Cellpose", object_count: 2, created_at: "2026-11-28T10:05:00Z",
+  review: { disposition: "reviewed" }, selection: { level: 0, t: 0, c: 1, z: 0, x: 0, y: 0, width: 64, height: 64 },
+  arrays: { labels: { shape: [64, 64] } },
+};
+const resPending: ResearchResult = {
+  id: "7".repeat(32), revision_hash: "c3".repeat(32), source_id: srcPending.id, source_sha256: srcPending.sha256,
+  kind: "segmentation", object_count: 5, created_at: "2026-11-28T10:10:00Z", review: { disposition: "pending" },
+};
+const resUnassigned: ResearchResult = {
+  id: "8".repeat(32), revision_hash: "d4".repeat(32), source_id: srcUnassigned.id, source_sha256: srcUnassigned.sha256,
+  kind: "segmentation", object_count: 5, created_at: "2026-11-28T10:15:00Z", review: { disposition: "reviewed" },
+};
+
+const sampleDataA = { study: "Two-field study", sample: "S1", condition: "Control", biological_replicate: "R1", plate: "P1", well: "A01" };
+const sampleDataB = { study: "Two-field study", sample: "S2", condition: "Treated", biological_replicate: null, plate: null, well: null };
+const sampleDataPending = { study: "Two-field study", sample: "S3", condition: "Control", biological_replicate: "R2", plate: null, well: null };
+
+const baseSnapshot: ResearchSnapshot = {
+  project: { title: "Two-field study", project_id: "9".repeat(32) },
+  sources: [srcA, srcB, srcPending, srcUnassigned],
+  results: [resA, resB, resPending, resUnassigned],
+  samples: [
+    { id: srcA.id, revision: 1, data: sampleDataA },
+    { id: srcB.id, revision: 1, data: sampleDataB },
+    { id: srcPending.id, revision: 1, data: sampleDataPending },
+  ],
+  recipes: [], displays: [], selections: [], jobs: [], operations: {},
+};
+
+const descA: IntensityDescriptor = {
+  id: "raw-gfp-a", label: "GFP mean", kind: "intensity", statistic: "mean", unit: "source-intensity", channel: "GFP",
+};
+const descB: IntensityDescriptor = {
+  id: "raw-gfp-b", label: "GFP mean", kind: "intensity", statistic: "mean", unit: "source-intensity", channel: "GFP",
+};
+
+const featureA: ObservationFeature = {
+  id: "feat-a", source_id: srcA.id, channel_index: 1, channel_name: "GFP", compartment: "object", statistic: "mean", unit: "source-intensity",
+};
+const featureB: ObservationFeature = {
+  id: "feat-b", source_id: srcB.id, channel_index: 0, channel_name: "GFP", compartment: "object", statistic: "mean", unit: "source-intensity",
+};
+const bindingA: ObservationBinding = {
+  source_id: srcA.id, source_sha256: srcA.sha256, source_name: srcA.name, result_id: resA.id, revision_hash: resA.revision_hash,
+  review: { disposition: "reviewed", review_sha256: "e1".repeat(32) },
+  sample_document: { revision: 1, data: sampleDataA },
+  geometry: { axes: "YX", unit: "um" }, selection: resA.selection, shape: [64, 64], feature_id: featureA.id,
+};
+const bindingB: ObservationBinding = {
+  source_id: srcB.id, source_sha256: srcB.sha256, source_name: srcB.name, result_id: resB.id, revision_hash: resB.revision_hash,
+  review: { disposition: "reviewed", review_sha256: "e2".repeat(32) },
+  sample_document: { revision: 1, data: sampleDataB },
+  geometry: { axes: "YX", unit: "um" }, selection: resB.selection, shape: [64, 64], feature_id: featureB.id,
+};
+
+// 28 total rows: 26 from Field A (labels 1..26) + 2 from Field B (reused labels 1 and 2!)
+const allRows: ObservationRow[] = [
+  { source_id: srcA.id, result_id: resA.id, revision_hash: resA.revision_hash, label: 1, feature_id: featureA.id, value: 0, status: "value" },
+  { source_id: srcA.id, result_id: resA.id, revision_hash: resA.revision_hash, label: 2, feature_id: featureA.id, value: null, status: "null" },
+  { source_id: srcA.id, result_id: resA.id, revision_hash: resA.revision_hash, label: 3, feature_id: featureA.id, value: null, status: "missing" },
+  ...Array.from({ length: 23 }, (_, idx): ObservationRow => ({
+    source_id: srcA.id, result_id: resA.id, revision_hash: resA.revision_hash, label: idx + 4,
+    feature_id: featureA.id, value: 100 + idx, status: "value",
+  })),
+  // Field B reuses label 1 and label 2!
+  { source_id: srcB.id, result_id: resB.id, revision_hash: resB.revision_hash, label: 1, feature_id: featureB.id, value: 42.5, status: "value" },
+  { source_id: srcB.id, result_id: resB.id, revision_hash: resB.revision_hash, label: 2, feature_id: featureB.id, value: 88.25, status: "value" },
+];
+
+const tableId = "5".repeat(32);
+
+function buildMockPlot(): ObservationPlotResponse {
+  const validRows = allRows
+    .map((row, row_index) => ({
+      row,
+      row_index,
+      binding: row.source_id === srcA.id ? bindingA : bindingB,
+    }))
+    .filter((entry) => entry.row.status === "value")
+    .sort((a, b) => (a.row.value! - b.row.value!) || (a.row_index - b.row_index));
+  const byCond = new Map<string, typeof validRows>();
+  for (const entry of validRows) {
+    const cond = entry.binding.sample_document.data.condition;
+    const list = byCond.get(cond) ?? [];
+    list.push(entry);
+    byCond.set(cond, list);
+  }
+  const upperCount = (arr: number[], value: number) => {
+    let count = 0;
+    for (const v of arr) if (v <= value) count++;
+    return count;
+  };
+  const uniqueSteps = (arr: number[]): Array<[number, number]> => {
+    const out: Array<[number, number]> = [];
+    for (let i = 0; i < arr.length; i++) {
+      if (i + 1 === arr.length || arr[i + 1] !== arr[i]) out.push([arr[i], (i + 1) / arr.length]);
+    }
+    return out;
+  };
+  const vals = validRows.map((entry) => entry.row.value!);
+  const points = validRows.map((entry, idx) => {
+    const cond = entry.binding.sample_document.data.condition;
+    const condList = byCond.get(cond)!;
+    const condVals = condList.map((e) => e.row.value!);
+    const condIdx = condList.indexOf(entry);
+    return {
+      source_id: entry.row.source_id,
+      result_id: entry.row.result_id,
+      revision_hash: entry.row.revision_hash,
+      label: entry.row.label,
+      feature_id: entry.row.feature_id,
+      value: entry.row.value!,
+      row_index: entry.row_index,
+      rank: idx + 1,
+      ecdf_fraction: upperCount(vals, entry.row.value!) / vals.length,
+      condition: cond,
+      condition_rank: condIdx + 1,
+      condition_ecdf_fraction: upperCount(condVals, entry.row.value!) / condVals.length,
+      biological_replicate: entry.binding.sample_document.data.biological_replicate,
+    };
+  });
+  const q = (arr: number[]) => ({
+    method: "linear-interpolation-r7" as const,
+    min: arr[0],
+    q25: arr[Math.floor((arr.length - 1) * 0.25)],
+    median: arr[Math.floor((arr.length - 1) * 0.5)],
+    q75: arr[Math.floor((arr.length - 1) * 0.75)],
+    max: arr[arr.length - 1],
+  });
+  const meanA = validRows.filter((e) => e.row.source_id === srcA.id).reduce((s, e) => s + e.row.value!, 0) / 24;
+  const meanB = (42.5 + 88.25) / 2;
+  return {
+    schema: OBSERVATION_PLOT_SCHEMA,
+    table_id: tableId,
+    report_hash: "9".repeat(64),
+    created_at: "2026-11-28T17:00:00Z",
+    endpoint: { schema: "loci.intensity-endpoint/v1", kind: "raw-channel-intensity", statistic: "mean", unit: "source-intensity", compartment: "object" },
+    declaration: { channel: "GFP fluorescence", acquisition_context: "Same exposure", rationale: "Matched optical path" },
+    aggregation: { object_to_image: "equal weight" },
+    bindings: [bindingA, bindingB],
+    features: [featureA, featureB],
+    denominators: {
+      total_objects: allRows.length,
+      valid_objects: validRows.length,
+      null_objects: 1,
+      missing_objects: 1,
+      field_count: 2,
+      valid_field_count: 2,
+      unassigned_field_count: 1,
+      condition_count: 2,
+      declared_replicate_count: 1,
+      valid_replicate_count: 1,
+    },
+    distribution: {
+      kind: "ecdf",
+      quantiles: q(vals),
+      sampled: false,
+      sampling_policy: "all-valid-observations",
+      displayed_count: points.length,
+      total_valid_count: points.length,
+      max_points: 240,
+      points,
+      representatives: [
+        { roles: ["min"], ...points[0] },
+        { roles: ["median"], ...points[Math.floor((points.length - 1) / 2)] },
+        { roles: ["max"], ...points[points.length - 1] },
+      ],
+      condition_curves: ["Control", "Treated"].map((cond) => {
+        const list = byCond.get(cond)!;
+        const cVals = list.map((e) => e.row.value!);
+        const steps = uniqueSteps(cVals);
+        return {
+          condition: cond,
+          total_objects: cond === "Control" ? 26 : 2,
+          valid_objects: list.length,
+          null_objects: cond === "Control" ? 1 : 0,
+          missing_objects: cond === "Control" ? 1 : 0,
+          unique_value_count: steps.length,
+          quantiles: q(cVals),
+          sampled: false,
+          displayed_count: steps.length,
+          steps,
+        };
+      }),
+    },
+    conditions: [
+      { condition: "Control", mean: meanA, sd: null, object_count: 26, valid_object_count: 24, image_count: 1, valid_image_count: 1, declared_replicate_count: 1, valid_replicate_count: 1, unassigned_image_count: 0 },
+      { condition: "Treated", mean: null, sd: null, object_count: 2, valid_object_count: 2, image_count: 1, valid_image_count: 1, declared_replicate_count: 0, valid_replicate_count: 0, unassigned_image_count: 1 },
+    ],
+    replicates: [
+      { condition: "Control", biological_replicate: "R1", mean: meanA, object_count: 26, valid_object_count: 24, image_count: 1, valid_image_count: 1 },
+    ],
+    images: [
+      { result_id: resA.id, source_id: srcA.id, revision_hash: resA.revision_hash, ...sampleDataA, object_count: 26, valid_object_count: 24, null_object_count: 1, missing_object_count: 1, mean: meanA, included: true, reason: "included" },
+      { result_id: resB.id, source_id: srcB.id, revision_hash: resB.revision_hash, ...sampleDataB, object_count: 2, valid_object_count: 2, null_object_count: 0, missing_object_count: 0, mean: meanB, included: true, reason: "missing-biological-replicate" },
+    ],
+  };
+}
+
+function makeApi(options: {
+  initialTables?: boolean;
+  catalogOverride?: (resultIds: string[]) => IntensityCatalog;
+} = {}) {
+  let hasTable = Boolean(options.initialTables);
+  const execute = vi.fn(async (operation: string, payload: Record<string, unknown>) => {
+    if (operation === "intensity_catalog") {
+      const ids = payload.result_ids as string[];
+      if (options.catalogOverride) return options.catalogOverride(ids);
+      return {
+        schema: "loci.experiment-intensity-catalog/v1",
+        results: ids.map((id) =>
+          id === resA.id
+            ? { result_id: resA.id, revision_hash: resA.revision_hash, source_id: srcA.id, name: srcA.name, review_status: "reviewed", descriptors: [descA], binding: {} }
+            : { result_id: resB.id, revision_hash: resB.revision_hash, source_id: srcB.id, name: srcB.name, review_status: "reviewed", descriptors: [descB], binding: {} },
+        ),
+      } satisfies IntensityCatalog;
+    }
+    if (operation === "experiment_observations_list") {
+      return {
+        tables: hasTable ? [{ table_id: tableId, created_at: "2026-11-28T17:00:00Z", total: allRows.length }] : [],
+        total: hasTable ? 1 : 0,
+        offset: Number(payload.offset ?? 0),
+        limit: Number(payload.limit ?? 50),
+      };
+    }
+    if (operation === "experiment_observations_create") {
+      hasTable = true;
+      return { table_id: tableId };
+    }
+    if (operation === "experiment_observations_get") {
+      if (payload.find) {
+        expect(payload.offset).toBeUndefined();
+        expect(payload.limit).toBeUndefined();
+        const find = payload.find as { source_id: string; result_id: string; revision_hash: string; label: number };
+        const index = allRows.findIndex(
+          (row) =>
+            row.source_id === find.source_id &&
+            row.result_id === find.result_id &&
+            row.revision_hash === find.revision_hash &&
+            row.label === find.label,
+        );
+        if (index < 0) throw new Error("Object not found in this saved cell table.");
+        return {
+          table_id: tableId,
+          created_at: "2026-11-28T17:00:00Z",
+          total: allRows.length,
+          offset: index,
+          limit: 1,
+          bindings: [bindingA, bindingB],
+          features: [featureA, featureB],
+          rows: [allRows[index]],
+        } satisfies ObservationTablePage;
+      }
+      const offset = Number(payload.offset ?? 0);
+      const limit = Number(payload.limit ?? 50);
+      return {
+        table_id: tableId,
+        created_at: "2026-11-28T17:00:00Z",
+        total: allRows.length,
+        offset,
+        limit,
+        bindings: [bindingA, bindingB],
+        features: [featureA, featureB],
+        rows: allRows.slice(offset, offset + limit),
+      } satisfies ObservationTablePage;
+    }
+    if (operation === "experiment_observations_plot") {
+      return buildMockPlot();
+    }
+    throw new Error(`Unexpected operation: ${operation}`);
+  });
+  const api = {
+    execute,
+    getSnapshot: vi.fn().mockResolvedValue(baseSnapshot),
+  } as unknown as ResearchDesktopApi;
+  return { api, execute };
+}
+
+function mount(overrides: Partial<StudyCellsPanelProps> = {}, apiOptions?: Parameters<typeof makeApi>[0]) {
+  const { api, execute } = makeApi(apiOptions);
+  const onLocateRow = vi.fn();
+  const onSnapshot = vi.fn();
+  const props: StudyCellsPanelProps = {
+    api,
+    snapshot: baseSnapshot,
+    active: true,
+    onLocateRow,
+    onSnapshot,
+    ...overrides,
+  };
+  return { ...render(<StudyCellsPanel {...props} />), api, execute, onLocateRow, onSnapshot, props };
+}
+
+describe("StudyCellsPanel", () => {
+  it("exports the selected saved table by identity and verifies the full receipt hash", async () => {
+    const { api } = makeApi({ initialTables: true });
+    const hash = tableId.repeat(2), planHash = "a".repeat(64);
+    api.planCellTableExport = vi.fn().mockResolvedValue({ input_kind: "observation_table", report_id: tableId,
+      report_hash: hash, plan_hash: planHash, status: { current: false, changes: [] } });
+    api.exportCellTable = vi.fn().mockResolvedValue({ report_hash: hash, basename: "Cells" });
+    api.cancelDataExport = vi.fn();
+    mount({ api });
+    const region = await screen.findByRole("region", { name: "Saved cell table" });
+    const button = within(region).getByRole("button", { name: "Export cell table…" });
+    fireEvent.click(button);
+    await within(region).findByText(/Saved Cells.*Current inputs have changed/u);
+    expect(api.exportCellTable).toHaveBeenCalledWith(tableId, planHash, expect.stringMatching(/^scientific-export:/u));
+    vi.mocked(api.exportCellTable).mockResolvedValueOnce({ schema: "loci.intensity-export-receipt/v1",
+      report_hash: tableId + "0".repeat(32), manifest_sha256: hash, basename: "Cells" });
+    fireEvent.click(button);
+    await within(region).findByText(/receipt differs from the saved table/u);
+  });
+
+  it("enforces reviewed + sample-assigned eligibility, creates a cross-field cell table, and distinguishes zero, null, and missing", async () => {
+    const view = mount();
+    await waitFor(() => expect(view.execute).toHaveBeenCalledWith("experiment_observations_list", { offset: 0, limit: 50 }));
+
+    // Ineligible fields are disabled with clear explanations
+    expect(screen.getByRole("checkbox", { name: `Include field: ${srcPending.name}` })).toBeDisabled();
+    expect(screen.getByText(/Review pending/)).toBeVisible();
+    expect(screen.getByRole("checkbox", { name: `Include field: ${srcUnassigned.name}` })).toBeDisabled();
+    expect(screen.getByText(/Assign study, sample, and condition/)).toBeVisible();
+
+    // Select both eligible fields
+    fireEvent.click(screen.getByRole("checkbox", { name: `Include field: ${srcA.name}` }));
+    fireEvent.click(screen.getByRole("checkbox", { name: `Include field: ${srcB.name}` }));
+
+    await screen.findByRole("option", { name: "Object mean" });
+    fireEvent.change(screen.getByRole("combobox", { name: "Cell feature compartment" }), { target: { value: "object" } });
+    fireEvent.change(screen.getByRole("combobox", { name: `Stored channel feature for ${srcA.name}` }), { target: { value: descA.id } });
+    fireEvent.change(screen.getByRole("combobox", { name: `Stored channel feature for ${srcB.name}` }), { target: { value: descB.id } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Cells shared channel declaration" }), { target: { value: "GFP fluorescence" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Cells acquisition context" }), { target: { value: "Same exposure" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Cells comparability rationale" }), { target: { value: "Matched optical path" } });
+
+    const createBtn = screen.getByRole("button", { name: "Create cell table" });
+    expect(createBtn).toBeEnabled();
+    fireEvent.click(createBtn);
+
+    await waitFor(() =>
+      expect(view.execute).toHaveBeenCalledWith("experiment_observations_create", {
+        selections: [
+          { result_id: resA.id, revision_hash: resA.revision_hash, metric_id: descA.id },
+          { result_id: resB.id, revision_hash: resB.revision_hash, metric_id: descB.id },
+        ],
+        compartment: "object",
+        policy: "one-revision-per-source",
+        declaration: {
+          channel: "GFP fluorescence",
+          acquisition_context: "Same exposure",
+          rationale: "Matched optical path",
+        },
+      }),
+    );
+
+    const tableRegion = await screen.findByRole("region", { name: "Saved cell table" });
+    const observationsRegion = within(tableRegion).getByRole("region", { name: "Cell observations" });
+    expect(within(observationsRegion).getAllByRole("columnheader").map(header => header.textContent))
+      .toEqual(["Object", "Measurement", "Field", "Sample & condition"]);
+    const rows = within(observationsRegion).getAllByRole("row");
+    // Header + 28 rows (default page size 50)
+    expect(rows.length).toBe(29);
+
+    // Distinct status badges: finite 0 vs Null (recorded) vs Missing (absent)
+    const row1A = tableRegion.querySelector(`tr[data-source-id="${srcA.id}"][data-label="1"]`) as HTMLElement;
+    const row2A = tableRegion.querySelector(`tr[data-source-id="${srcA.id}"][data-label="2"]`) as HTMLElement;
+    const row3A = tableRegion.querySelector(`tr[data-source-id="${srcA.id}"][data-label="3"]`) as HTMLElement;
+    const row1B = tableRegion.querySelector(`tr[data-source-id="${srcB.id}"][data-label="1"]`) as HTMLElement;
+    expect(row1A).toHaveAttribute("data-observation-status", "value");
+    expect(within(row1A).getByTitle(srcA.name)).toHaveTextContent(srcA.name);
+    expect(within(row1A).getByText("0")).toBeVisible();
+    expect(row2A).toHaveAttribute("data-observation-status", "null");
+    expect(within(row2A).getByText("Null (recorded)")).toBeVisible();
+    expect(row3A).toHaveAttribute("data-observation-status", "missing");
+    expect(within(row3A).getByText("Missing (absent)")).toBeVisible();
+    // Reused label #1 on Field B is a distinct row with distinct channel C1 vs Field A C2
+    expect(row1B).toHaveAttribute("data-cell-row-key", observationRowKey(allRows[26]));
+    expect(row1B.getAttribute("data-cell-row-key")).not.toBe(row1A.getAttribute("data-cell-row-key"));
+    expect(within(row1A).getByText(/C2: GFP/)).toBeVisible();
+    expect(within(row1B).getByText(/C1: GFP/)).toBeVisible();
+  });
+
+  it("blocks creation when a selected field cannot supply the requested compartment feature", async () => {
+    mount(
+      {},
+      {
+        catalogOverride: (ids) => ({
+          schema: "loci.experiment-intensity-catalog/v1",
+          results: ids.map((id) =>
+            id === resA.id
+              ? { result_id: resA.id, revision_hash: resA.revision_hash, source_id: srcA.id, name: srcA.name, review_status: "reviewed", descriptors: [descA], binding: {} }
+              : { result_id: resB.id, revision_hash: resB.revision_hash, source_id: srcB.id, name: srcB.name, review_status: "reviewed", descriptors: [], binding: {} },
+          ),
+        }),
+      },
+    );
+    fireEvent.click(screen.getByRole("checkbox", { name: `Include field: ${srcA.name}` }));
+    fireEvent.click(screen.getByRole("checkbox", { name: `Include field: ${srcB.name}` }));
+    await screen.findByRole("option", { name: "Object mean" });
+    fireEvent.change(screen.getByRole("combobox", { name: "Cell feature compartment" }), { target: { value: "object" } });
+
+    expect(screen.getByText(/Field B\.ome\.tiff cannot supply a stored object raw-channel mean/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Create cell table" })).toBeDisabled();
+  });
+
+  it("supports bounded paging and off-page reverse find back to the unique reused-label row", async () => {
+    const view = mount(
+      {
+        activeImageObject: {
+          source_id: srcB.id,
+          source_name: srcB.name,
+          source_sha256: srcB.sha256,
+          result_id: resB.id,
+          revision_hash: resB.revision_hash,
+          label: 1,
+        },
+      },
+      { initialTables: true },
+    );
+
+    // Auto-opens saved table on active mount
+    const tableRegion = await screen.findByRole("region", { name: "Saved cell table" });
+    // Shrink page size to 25 so Field B label #1 (index 26) is OFF PAGE on page 2!
+    fireEvent.change(screen.getByRole("combobox", { name: "Cell table page size" }), { target: { value: "25" } });
+    await waitFor(() =>
+      expect(view.execute).toHaveBeenCalledWith("experiment_observations_get", {
+        table_id: tableId,
+        offset: 0,
+        limit: 25,
+      }),
+    );
+    expect(tableRegion.querySelector(`tr[data-source-id="${srcB.id}"][data-label="1"]`)).toBeNull();
+
+    // Reverse find Field B label #1 -> calls find WITHOUT offset/limit, then jumps to page 2 (offset 25)
+    fireEvent.click(screen.getByRole("button", { name: `Find object 1 from ${srcB.name} in cell table` }));
+    await waitFor(() =>
+      expect(view.execute).toHaveBeenCalledWith("experiment_observations_get", {
+        table_id: tableId,
+        find: { source_id: srcB.id, result_id: resB.id, revision_hash: resB.revision_hash, label: 1 },
+      }),
+    );
+    await waitFor(() =>
+      expect(view.execute).toHaveBeenCalledWith("experiment_observations_get", {
+        table_id: tableId,
+        offset: 25,
+        limit: 25,
+      }),
+    );
+
+    const highlighted = tableRegion.querySelector(`tr[data-source-id="${srcB.id}"][data-label="1"]`) as HTMLElement;
+    expect(highlighted).not.toBeNull();
+    expect(highlighted).toHaveAttribute("data-selected", "true");
+    expect(screen.getByText(/Located object #1 in Field B\.ome\.tiff \(row 27 of 28, page 2\)/)).toBeVisible();
+  });
+
+  it("stays anchored to its saved snapshot and shows non-destructive drift notice when live study changes", async () => {
+    const view = mount({}, { initialTables: true });
+    await screen.findByRole("region", { name: "Saved cell table" });
+
+    // Live study source A fingerprint changes
+    const driftedSnapshot: ResearchSnapshot = {
+      ...baseSnapshot,
+      sources: [{ ...srcA, sha256: "f".repeat(64) }, srcB, srcPending, srcUnassigned],
+    };
+    view.rerender(<StudyCellsPanel {...view.props} snapshot={driftedSnapshot} />);
+
+    expect(screen.getByText(/Anchored to saved snapshot; live study inputs changed/)).toBeVisible();
+    expect(screen.getByText(/source fingerprint changed/)).toBeVisible();
+    // Saved rows remain intact
+    expect(screen.getByRole("region", { name: "Saved cell table" }).querySelector(`tr[data-source-id="${srcA.id}"][data-label="1"]`)).not.toBeNull();
+  });
+
+  it("queries experiment_observations_plot once per table across pagination and takes a selected off-page plotted point to both table and image locate", async () => {
+    const view = mount({}, { initialTables: true });
+    const tableRegion = await screen.findByRole("region", { name: "Saved cell table" });
+    const plotRegion = await screen.findByRole("region", { name: "Cell distribution and condition summary" });
+
+    // Shrink page size to 25 so Field B label #1 (row 27) is OFF PAGE on page 2
+    fireEvent.change(screen.getByRole("combobox", { name: "Cell table page size" }), { target: { value: "25" } });
+    await waitFor(() =>
+      expect(tableRegion.querySelector(`tr[data-source-id="${srcB.id}"][data-label="1"]`)).toBeNull(),
+    );
+
+    // One validated plot query for the table — pagination does NOT re-fetch it
+    const plotCalls = view.execute.mock.calls.filter(([op]) => op === "experiment_observations_plot");
+    expect(plotCalls).toHaveLength(1);
+    expect(plotCalls[0][1]).toEqual({ table_id: tableId });
+
+    // Activate Field B label #1 directly on the ECDF plot -> jumps to page 2 AND invokes onLocateRow!
+    const fieldBPoint1 = plotRegion.querySelector(
+      `circle[data-source-id="${srcB.id}"][data-result-id="${resB.id}"][data-label="1"]`,
+    ) as SVGCircleElement;
+    expect(fieldBPoint1).not.toBeNull();
+    fireEvent.click(fieldBPoint1);
+
+    await waitFor(() => {
+      const row = tableRegion.querySelector(`tr[data-source-id="${srcB.id}"][data-label="1"]`);
+      expect(row).not.toBeNull();
+      expect(row).toHaveAttribute("data-selected", "true");
+    });
+    expect(view.onLocateRow).toHaveBeenCalledWith(
+      expect.objectContaining({ table_id: tableId, offset: 25 }),
+      expect.objectContaining({ source_id: srcB.id, result_id: resB.id, revision_hash: resB.revision_hash, label: 1 }),
+    );
+  });
+});

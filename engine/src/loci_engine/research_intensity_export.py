@@ -13,6 +13,7 @@ import uuid
 from contextlib import suppress
 from pathlib import Path
 
+from . import experiment_observations as observations
 from .export import _rename_noreplace
 from .research_data_export import (
     _DIRECTORY_FLAGS,
@@ -25,6 +26,7 @@ from .research_intensity_reports import load
 from .research_project import canonical_json, checked_id, timestamp
 
 SCHEMA = "loci.experiment-intensity-package/v1"
+CELL_PACKAGE = "loci.experiment-observations-package/v1"
 MAX_BYTES = 64 * 1024**2
 MAX_FILES = 16
 
@@ -48,6 +50,7 @@ def _software(check=None):
             for name in (
                 "research_intensity_export.py",
                 "research_intensity_reports.py",
+                "experiment_observations.py",
                 "intensity_export_readers.py",
             )
         }
@@ -60,16 +63,25 @@ def _software(check=None):
     }
 
 
-def plan(project, report_id, check=None):
+def _load(project, report_id, input_kind, **kwargs):
+    if input_kind == observations.KIND:
+        return observations.load(project, report_id, **kwargs)
+    if input_kind == "intensity_report":
+        return load(project, report_id, **kwargs)
+    raise ValueError("Choose a supported saved export input kind")
+
+
+def plan(project, report_id, check=None, *, input_kind="intensity_report"):
     from .experiment_intensity import current_status
 
     if check:
         check()
-    report = load(project, report_id, verify_sources=True, check=check)
+    report = _load(project, report_id, input_kind, verify_sources=True, check=check)
     value = {
         "schema": "loci.intensity-export-plan/v1",
         "report_id": report_id,
         "report_hash": report["report_hash"],
+        **({"input_kind": input_kind} if input_kind == observations.KIND else {}),
         "status": current_status(project, report, check=check),
         "export_software": _software(check=check),
     }
@@ -78,9 +90,9 @@ def plan(project, report_id, check=None):
     return {**value, "plan_hash": _hash(value)}
 
 
-def grant(project, report_id, expected_plan_hash, destination):
+def grant(project, report_id, expected_plan_hash, destination, *, input_kind="intensity_report"):
     _capability()
-    current = plan(project, report_id)
+    current = plan(project, report_id, input_kind=input_kind)
     if current["plan_hash"] != expected_plan_hash:
         raise ValueError("Report inputs changed; prepare a fresh export preview")
     target = _destination(project, destination)
@@ -94,7 +106,7 @@ def grant(project, report_id, expected_plan_hash, destination):
             "plan": current,
             "destination": str(target),
             "parent_identity": [parent.st_dev, parent.st_ino],
-            "source_id": load(project, report_id)["bindings"][0]["source_id"],
+            "source_id": _load(project, report_id, input_kind)["bindings"][0]["source_id"],
             "project_id": project.meta["project_id"],
             "private_project_root": str(project.root),
             "created_at": timestamp(),
@@ -136,7 +148,26 @@ def _csv(rows):
     return output.getvalue()
 
 
-def _contents(report, status):
+def _cell_schema(report):
+    features = [observations.field_feature(report, b) for b in report["bindings"]]
+    return {
+        "document_schema": observations.SCHEMA,
+        "policy": observations.POLICY,
+        "table_id": report["report_hash"][:32],
+        "table_hash": report["report_hash"],
+        "features": features,
+        "bindings": [
+            {
+                **{key: b[key] for key in ("result_id", "revision_hash", "source_id")},
+                "feature_id": feature["id"],
+            }
+            for b, feature in zip(report["bindings"], features, strict=True)
+        ],
+    }
+
+
+def _contents(report, status, input_kind="intensity_report"):
+    cells = input_kind == observations.KIND
     files = {"report.json": canonical_json(report) + "\n"}
     tables = {}
     for key in ("observations", "images", "replicates", "conditions", "audit"):
@@ -184,7 +215,8 @@ def _contents(report, status):
     files["schema.json"] = (
         canonical_json(
             {
-                "schema": SCHEMA,
+                "schema": CELL_PACKAGE if cells else SCHEMA,
+                **({"observation_table": _cell_schema(report)} if cells else {}),
                 "report_hash": report["report_hash"],
                 "tables": tables,
                 "encoding": "UTF-8",
@@ -229,6 +261,13 @@ def _contents(report, status):
     )
     from .intensity_export_readers import PYTHON_READER, R_READER
 
+    if cells:
+        files["readme.md"] += (
+            "\nThe selected saved Cells table is identified by schema.json observation_table. "
+            "Join objects.csv by result_id to its source, revision and field-specific feature. "
+            "channel_index uses the original zero-based channel numbering. "
+            "Current input status is recorded separately in provenance.json.\n"
+        )
     files["read_report.py"] = PYTHON_READER
     files["read_report.R"] = R_READER
     return files
@@ -237,15 +276,17 @@ def _contents(report, status):
 def publish(project, report_id, expected_plan, destination, check=None):
     _capability()
 
+    input_kind = expected_plan.get("input_kind", "intensity_report")
+
     def bound():
         if check:
             check()
-        if plan(project, report_id, check=check) != expected_plan:
+        if plan(project, report_id, check=check, input_kind=input_kind) != expected_plan:
             raise ValueError("Intensity export inputs changed; prepare a new preview")
 
     bound()
-    report = load(project, report_id, verify_sources=True, check=check)
-    contents = _contents(report, expected_plan["status"])
+    report = _load(project, report_id, input_kind, verify_sources=True, check=check)
+    contents = _contents(report, expected_plan["status"], input_kind)
     records = {
         name: {
             "sha256": hashlib.sha256(value.encode()).hexdigest(),
@@ -257,7 +298,7 @@ def publish(project, report_id, expected_plan, destination, check=None):
         canonical_json(
             {
                 "schema": "loci.intensity-export-manifest/v1",
-                "package_schema": SCHEMA,
+                "package_schema": CELL_PACKAGE if input_kind == observations.KIND else SCHEMA,
                 "report_hash": report["report_hash"],
                 "plan_hash": expected_plan["plan_hash"],
                 "export_software": expected_plan["export_software"],

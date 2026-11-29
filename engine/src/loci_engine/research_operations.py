@@ -94,6 +94,19 @@ OPERATION_CATALOG = {
         "mutates": True,
         "summary": "Apply one current sample CSV preview atomically",
     },
+    "experiment_observations_create": {
+        "mutates": True,
+        "summary": "Save exact study observation table",
+    },
+    "experiment_observations_get": {
+        "mutates": False,
+        "summary": "Page or locate a saved object observation",
+    },
+    "experiment_observations_list": {"mutates": False, "summary": "List saved observation tables"},
+    "experiment_observations_plot": {
+        "mutates": False,
+        "summary": "Inspect bounded cell-table distribution and hierarchical summaries",
+    },
     "intensity_catalog": {
         "mutates": False,
         "summary": "Inspect stored raw mean-intensity endpoints",

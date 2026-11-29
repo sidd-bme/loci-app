@@ -15,7 +15,14 @@ import { WoundClosureTool } from "./WoundClosureTool";
 import { ResearchMorphometricsPanel } from "./ResearchMorphometricsPanel";
 import { TissueModelPanel } from "./TissueModelPanel";
 import { ExperimentIntensityPanel } from "./ExperimentIntensityPanel";
+import { StudyCellsPanel, type ActiveImageObjectRef, type CellFindRequest } from "./StudyCellsPanel";
 import { SampleSheetPanel } from "./SampleSheetPanel";
+import {
+  resolveObservationNavigationTarget,
+  type ObservationFindTarget,
+  type ObservationRow,
+  type ObservationTablePage,
+} from "../shared/observation-contracts";
 import { resolveStudyResult, resolveStudySource } from "./study-sample-navigation";
 import { ScientificDataExportPanel, type ScientificDataExportDraft, type ScientificDataExportDraftControl } from "./ScientificDataExportPanel";
 import { GroupCentroidOverlay } from "./GroupCentroidOverlay";
@@ -964,6 +971,38 @@ export default function ResearchWorkbench({
     activeDifference: AgreementDifferenceTarget | null;
   } | null>(null);
   const agreementLocateToken = useRef(0);
+  const [cellSeed, setCellSeed] = useState<{ study: string; result: ResearchResult; serial: number } | null>(null);
+  const [cellFindRequest, setCellFindRequest] = useState<{ study: string; request: CellFindRequest } | null>(null);
+  const [openCellTableId, setOpenCellTableId] = useState<string | null>(null);
+  const [locatedCellContext, setLocatedCellContext] = useState<{
+    studyScope: string;
+    sourceId: string;
+    sourceSha256: string;
+    resultId: string;
+    revisionHash: string;
+    label: number;
+    pointIndex: number[];
+    channel: number;
+    z: number;
+    t: number;
+    tableId: string;
+  } | null>(null);
+  const [pendingCellNavigation, setPendingCellNavigation] = useState<{
+    studyScope: string;
+    intent: number;
+    sourceId: string;
+    sourceSha256: string;
+    resultId: string;
+    revisionHash: string;
+    label: number;
+    pointIndex: number[];
+    resultZIndex: number;
+    channel: number;
+    z: number;
+    t: number;
+    tableId: string;
+  } | null>(null);
+  const cellLocateToken = useRef(0);
   const [correctionObjectTarget, setCorrectionObjectTarget] = useState<CorrectionObjectTarget | null>(null);
   const [largeObject, setLargeObject] = useState<Record<string, unknown> | null>(null);
   const [largeFocus, setLargeFocus] = useState<{ point_index: [number, number] } | null>(null);
@@ -1701,6 +1740,19 @@ export default function ResearchWorkbench({
     emptyDropDepth.current = 0;
     setEmptyDropActive(false);
   }, []);
+  const createEmptyStudy = async () => {
+    if (documentSwitch.current || busy !== null) return;
+    resetEmptyDrop();
+    setError(null);
+    setBusy("creating study");
+    try {
+      adopt(await api.createStudy());
+    } catch (caught) {
+      setError(message(caught, "Could not create the study. Choose a new location or open a saved study."));
+    } finally {
+      setBusy(null);
+    }
+  };
   useEffect(() => {
     if (!presenting) return;
     const reset = () => resetEmptyDrop();
@@ -3604,12 +3656,33 @@ export default function ResearchWorkbench({
     const resolved = resolveResultPlaneOverlay(source, selectedResult, { ...displayedResultView, image: displayedResultView.labelImage ?? displayedResultView.image }, 1);
     return resolved.ok ? resolved.overlay : null;
   }, [source, selectedResult, displayedResultView]);
+  const resolvedLocatedCell = useMemo(() => {
+    if (!locatedCellContext || !source || !selectedResult) return null;
+    if (
+      locatedCellContext.studyScope !== exportDraftStudy ||
+      locatedCellContext.sourceId !== source.id ||
+      locatedCellContext.sourceSha256 !== source.sha256 ||
+      locatedCellContext.resultId !== selectedResult.id ||
+      locatedCellContext.revisionHash !== selectedResult.revision_hash
+    ) {
+      return null;
+    }
+    return locatedCellContext;
+  }, [locatedCellContext, source, selectedResult, exportDraftStudy]);
   const sourceResultSelection = useMemo(() => {
     const persisted = selectedResult?.selection;
     if (!persisted) return null;
+    if (resolvedLocatedCell) {
+      return {
+        ...persisted,
+        c: resolvedLocatedCell.channel,
+        z: resolvedLocatedCell.z,
+        t: resolvedLocatedCell.t,
+      };
+    }
     // Channel-mapped results retain their grid; c belongs to the source display.
     return persisted.c === undefined ? { ...persisted, c: shownSelection.c } : persisted;
-  }, [selectedResult?.selection, shownSelection.c]);
+  }, [selectedResult?.selection, shownSelection.c, resolvedLocatedCell]);
   const pendingSourceResultCanvas = useMemo(() => {
     const shape = selectedResult?.arrays?.image?.shape;
     if (tab !== "Correction" || !correctionViewLoading || !source || !selectedResult ||
@@ -3901,6 +3974,320 @@ export default function ResearchWorkbench({
     void navigateExactResult(agreement, exportDraftStudy, "review");
   };
 
+  useEffect(() => {
+    cellLocateToken.current++;
+    setLocatedCellContext(null);
+    setPendingCellNavigation(null);
+    setOpenCellTableId(null);
+    setCellFindRequest(null);
+  }, [exportDraftStudy]);
+
+  useEffect(() => {
+    if (locatedCellContext && !resolvedLocatedCell) {
+      setLocatedCellContext(null);
+    }
+  }, [locatedCellContext, resolvedLocatedCell]);
+
+  const applyCellNavigation = useCallback(
+    async (
+      nav: {
+        studyScope: string;
+        source: ResearchSource;
+        result: ResearchResult;
+        label: number;
+        pointIndex: number[];
+        resultZIndex: number;
+        channel: number;
+        z: number;
+        t: number;
+        tableId: string;
+      },
+      isCurrent: () => boolean,
+    ) => {
+      const loadToken = ++resultLoadToken.current;
+      const planeToken = ++resultViewToken.current;
+      const pickToken = ++objectPickToken.current;
+      const stillCurrent = () =>
+        isCurrent() &&
+        loadToken === resultLoadToken.current &&
+        planeToken === resultViewToken.current &&
+        pickToken === objectPickToken.current &&
+        currentStudyScope.current === nav.studyScope &&
+        !documentSwitch.current;
+
+      const [record, rendered] = await Promise.all([
+        api.execute("result", { result_id: nav.result.id, offset: 0, limit: 200 }),
+        api.execute("result_view", {
+          result_id: nav.result.id,
+          axis: "z",
+          index: nav.resultZIndex,
+          labels: true,
+        }),
+      ]);
+      if (!stillCurrent()) return;
+      const page = record as { result?: ResearchResult; measurements?: Array<Record<string, unknown>> };
+      if (
+        page.result?.id !== nav.result.id ||
+        page.result?.revision_hash !== nav.result.revision_hash ||
+        page.result?.source_id !== nav.result.source_id ||
+        page.result?.source_sha256 !== nav.result.source_sha256
+      ) {
+        throw new Error("The bound result revision changed before the cell could be shown.");
+      }
+      const view = exactResultView(rendered, nav.result, "z", nav.resultZIndex);
+      const measurements = page.measurements ?? [];
+      const rowIndex = measurements.findIndex((item) => item.label === nav.label);
+      const highlighted =
+        rowIndex >= 0
+          ? { ...measurements[rowIndex], label: nav.label, centroid_index: nav.pointIndex }
+          : { label: nav.label, centroid_index: nav.pointIndex };
+
+      setSharedPreview(null);
+      setRawVolumeOpen(false);
+      setSurfaceOpen(false);
+      setAbCompareMode(false);
+      setProjection("plane");
+      setStudyFocused(false);
+      setSelection((current) => {
+        const { z_stop: _stop, ...plane } = current;
+        return { ...plane, c: nav.channel, z: nav.z, t: nav.t };
+      });
+      if (nav.source.metadata.sample_semantics !== "rgb-components") {
+        setChannels((current) =>
+          current.map((channel) => ({ ...channel, visible: channel.channel === nav.channel })),
+        );
+      }
+      setResultId(nav.result.id);
+      setResultView(view);
+      setRows(measurements);
+      setSelectedRow(rowIndex < 0 ? null : rowIndex);
+      setPopulationObject(highlighted);
+      setLocatedCellContext({
+        studyScope: nav.studyScope,
+        sourceId: nav.source.id,
+        sourceSha256: nav.source.sha256,
+        resultId: nav.result.id,
+        revisionHash: nav.result.revision_hash,
+        label: nav.label,
+        pointIndex: nav.pointIndex,
+        channel: nav.channel,
+        z: nav.z,
+        t: nav.t,
+        tableId: nav.tableId,
+      });
+
+      if (nav.pointIndex.length === 2) {
+        const resolved = resolveResultPlaneOverlay(
+          nav.source,
+          nav.result,
+          { ...view, image: view.labelImage ?? view.image },
+          1,
+        );
+        const cameraTarget = resolved.ok
+          ? resultPixelToSourcePoint(resolved.overlay, { u: nav.pointIndex[1], v: nav.pointIndex[0] })
+          : {
+              x: (nav.result.selection?.x ?? 0) + nav.pointIndex[1] + 0.5,
+              y: (nav.result.selection?.y ?? 0) + nav.pointIndex[0] + 0.5,
+            };
+        if (cameraTarget) {
+          setControlledViewCamera({
+            x: cameraTarget.x,
+            y: cameraTarget.y,
+            scale: Math.max(viewCamera?.scale ?? 1, 1.5),
+          });
+        }
+      }
+    },
+    [api, viewCamera?.scale],
+  );
+
+  const locateCellRow = async (tablePage: ObservationTablePage, row: ObservationRow) => {
+    if (!snapshot || busy || documentSwitch.current) {
+      throw new Error("Finish the current edit or operation before locating a cell in the image.");
+    }
+    const target = resolveObservationNavigationTarget(snapshot, tablePage, row);
+    const scope = exportDraftStudy;
+    const locateToken = ++cellLocateToken.current;
+    const intent = ++largeNavigationIntent.current;
+    largeSelectionIntent.current++;
+    const isCurrent = () =>
+      locateToken === cellLocateToken.current &&
+      intent === largeNavigationIntent.current &&
+      currentStudyScope.current === scope &&
+      !documentSwitch.current;
+
+    const located = (await api.execute("population_locate", {
+      result_id: target.result.id,
+      revision_hash: target.result.revision_hash,
+      label: target.row.label,
+    })) as { result_id: string; revision_hash: string; label: number; point_index: number[] };
+    if (!isCurrent()) return;
+
+    const point = located?.point_index;
+    if (
+      !located ||
+      located.result_id !== target.result.id ||
+      located.revision_hash !== target.result.revision_hash ||
+      located.label !== target.row.label ||
+      !Array.isArray(point) ||
+      point.length !== target.expectedShape.length ||
+      point.some((coord, index) => !Number.isSafeInteger(coord) || coord < 0 || coord >= target.expectedShape[index])
+    ) {
+      throw new Error("Object location returned a stale or out-of-bounds pixel for this saved cell.");
+    }
+
+    const resultZIndex = point.length === 3 ? point[0] : 0;
+    const targetZ = point.length === 3 ? target.baseZ + point[0] : target.baseZ;
+    const sourceDims = target.source.metadata.dimensions;
+    if (sourceDims && (targetZ < 0 || targetZ >= sourceDims.z)) {
+      throw new Error(`Located Z plane ${targetZ + 1} is out of range for "${target.source.name}".`);
+    }
+
+    pendingStudyNavigation.current = null;
+    setPendingResultNavigation(null);
+
+    if (sourceId === target.source.id && !sourceIsChanging && viewSettingsReady) {
+      setPendingCellNavigation(null);
+      await applyCellNavigation(
+        {
+          studyScope: scope,
+          source: target.source,
+          result: target.result,
+          label: target.row.label,
+          pointIndex: point,
+          resultZIndex,
+          channel: target.channelIndex,
+          z: targetZ,
+          t: target.t,
+          tableId: tablePage.table_id,
+        },
+        isCurrent,
+      );
+      return;
+    }
+
+    setPendingCellNavigation({
+      studyScope: scope,
+      intent,
+      sourceId: target.source.id,
+      sourceSha256: target.source.sha256,
+      resultId: target.result.id,
+      revisionHash: target.result.revision_hash,
+      label: target.row.label,
+      pointIndex: point,
+      resultZIndex,
+      channel: target.channelIndex,
+      z: targetZ,
+      t: target.t,
+      tableId: tablePage.table_id,
+    });
+    setProjection("plane");
+    setRawVolumeOpen(false);
+    setSurfaceOpen(false);
+    setAbCompareMode(false);
+    setStudyFocused(false);
+    setSourceId(target.source.id);
+  };
+
+  useEffect(() => {
+    if (!presenting || !pendingCellNavigation) return;
+    if (
+      pendingCellNavigation.studyScope !== exportDraftStudy ||
+      pendingCellNavigation.intent !== largeNavigationIntent.current
+    ) {
+      setPendingCellNavigation(null);
+      return;
+    }
+    if (
+      !snapshot ||
+      sourceId !== pendingCellNavigation.sourceId ||
+      sourceIsChanging ||
+      !viewSettingsReady
+    ) {
+      return;
+    }
+    const nav = pendingCellNavigation;
+    const exactSource = snapshot.sources.find(
+      (entry) => entry.id === nav.sourceId && entry.sha256 === nav.sourceSha256,
+    );
+    const exactResult = snapshot.results.find(
+      (entry) =>
+        entry.id === nav.resultId &&
+        entry.revision_hash === nav.revisionHash &&
+        entry.source_id === nav.sourceId &&
+        entry.source_sha256 === nav.sourceSha256,
+    );
+    setPendingCellNavigation(null);
+    if (!exactSource || !exactResult) {
+      setError("The bound source or result revision changed before the cell could be located.");
+      return;
+    }
+    const locateToken = cellLocateToken.current;
+    const isCurrent = () =>
+      locateToken === cellLocateToken.current &&
+      nav.intent === largeNavigationIntent.current &&
+      currentStudyScope.current === nav.studyScope &&
+      !documentSwitch.current;
+    void applyCellNavigation(
+      {
+        studyScope: nav.studyScope,
+        source: exactSource,
+        result: exactResult,
+        label: nav.label,
+        pointIndex: nav.pointIndex,
+        resultZIndex: nav.resultZIndex,
+        channel: nav.channel,
+        z: nav.z,
+        t: nav.t,
+        tableId: nav.tableId,
+      },
+      isCurrent,
+    ).catch((caught) => {
+      if (isCurrent()) setError(message(caught, "Could not locate this saved cell in the image."));
+    });
+  }, [
+    presenting,
+    pendingCellNavigation,
+    snapshot,
+    sourceId,
+    sourceIsChanging,
+    viewSettingsReady,
+    exportDraftStudy,
+    applyCellNavigation,
+  ]);
+
+  const activeImageObject = useMemo<ActiveImageObjectRef | null>(() => {
+    if (!source || !selectedResult) return null;
+    const activeObj = isLargeResult(selectedResult) ? largeObject : populationObject;
+    const label = Number(activeObj?.label ?? (selectedRow === null ? null : rows[selectedRow]?.label));
+    if (!Number.isSafeInteger(label) || label < 1) return null;
+    return {
+      source_id: source.id,
+      source_name: source.name,
+      source_sha256: source.sha256,
+      result_id: selectedResult.id,
+      revision_hash: selectedResult.revision_hash,
+      label,
+    };
+  }, [source, selectedResult, largeObject, populationObject, selectedRow, rows]);
+
+  const showObjectInCellsTable = useCallback(
+    (target: ObservationFindTarget, explicitTableId?: string) => {
+      setStudyOpened(true);
+      setStudySection("cells");
+      setTab("Study");
+      setCellFindRequest((old) => ({
+        study: exportDraftStudy,
+        request: {
+          target,
+          serial: (old?.request.serial ?? 0) + 1,
+          ...(explicitTableId ? { tableId: explicitTableId } : {}),
+        },
+      }));
+    },
+    [exportDraftStudy],
+  );
+
   const handleObjectClick = useCallback(
     async (point: { x: number; y: number }) => {
       if (drawingAnalysisRegion || !displayedResultView || !resultId) return;
@@ -3941,11 +4328,27 @@ export default function ResearchWorkbench({
           setPopulationObject(population.selected?.row ?? null);
           setSelectedRow(null);
         }
+        if (tab === "Study" && studySection === "cells" && openCellTableId && source && selectedResult &&
+            selectedResult.id === resultId && selectedResult.revision_hash === displayedResultView.revisionHash) {
+          setCellFindRequest((old) => ({
+            study: exportDraftStudy,
+            request: {
+              target: {
+                source_id: source.id,
+                result_id: resultId,
+                revision_hash: displayedResultView.revisionHash,
+                label,
+              },
+              serial: (old?.request.serial ?? 0) + 1,
+              tableId: openCellTableId,
+            },
+          }));
+        }
       } catch {
         // Ignore pick errors or revision race
       }
     },
-    [drawingAnalysisRegion, displayedResultView, resultId, sourceResultOverlay, rows, api, selectObject, selectedResult],
+    [drawingAnalysisRegion, displayedResultView, resultId, sourceResultOverlay, rows, api, selectObject, selectedResult, tab, studySection, openCellTableId, source, exportDraftStudy],
   );
   const displayedSpacing = planeSpacing(displayedResultView?.geometry ?? null, displayedPlane);
   const resultAspectY = displayedSpacing ? displayedSpacing.v / displayedSpacing.u : 1;
@@ -4599,10 +5002,10 @@ export default function ResearchWorkbench({
           onConvert={() => openWorkbenchTab("Vendor import")}
           onExample={api.tryExample ? () => { resetEmptyDrop(); void report(() => api.tryExample!().then(adopt), "Could not create the offline example."); } : undefined}
           onStudy={() => { resetEmptyDrop(); void report(() => api.openStudy().then(adopt), "Could not open this study."); }}
-          onEmptyStudy={() => { resetEmptyDrop(); void report(() => api.createStudy().then(adopt), "Could not create this study."); }}
+          onEmptyStudy={() => void createEmptyStudy()}
           onLegacy={() => void openLegacy()} state={session} onRecovery={adopt} onError={setError}
           dragActive={emptyDropActive} busy={busy !== null || documentSwitching} />
-        {(busy || documentSwitching) && <div className="welcome-progress" role="status">{documentSwitching ? "Updating workspace…" : "Opening images…"}</div>}
+        {(busy || documentSwitching) && <div className="welcome-progress" role="status">{busy === "creating study" ? "Creating study…" : documentSwitching ? "Updating workspace…" : "Opening images…"}</div>}
         {error && <ResearchError error={error} onDismiss={() => setError(null)} />}
         <ContextHelp enabled={preferences.viewer.contextualHelp && !error} />
         {modelLibraryState !== null && (
@@ -4888,8 +5291,23 @@ export default function ResearchWorkbench({
         <div className="research-view-toolbar">
           <div ref={imageToolbar} className="research-canvas-toolbar" role="group" aria-label="Image view">
             {sourceResultOverlay && !rawVolumeOpen && !surfaceOpen && <div className="research-stage-context">
-              <span className="result-source-link">Result on source · Z {(selectedResult?.selection?.z ?? 0) + 1}, T {(selectedResult?.selection?.t ?? 0) + 1}</span>
+              <span className="result-source-link">Result on source · Z {(sourceResultSelection?.z ?? selectedResult?.selection?.z ?? 0) + 1}, T {(sourceResultSelection?.t ?? selectedResult?.selection?.t ?? 0) + 1}</span>
               {selectedResult && <span className="result-source-count">{resultSummary(selectedResult)}</span>}
+              {resolvedLocatedCell && (
+                <span
+                  className="result-source-count"
+                  data-located-source-id={resolvedLocatedCell.sourceId}
+                  data-located-result-id={resolvedLocatedCell.resultId}
+                  data-located-revision-hash={resolvedLocatedCell.revisionHash}
+                  data-located-label={String(resolvedLocatedCell.label)}
+                  data-located-point-index={resolvedLocatedCell.pointIndex.join(",")}
+                  data-located-channel={String(resolvedLocatedCell.channel)}
+                  data-located-z={String(resolvedLocatedCell.z)}
+                  data-located-t={String(resolvedLocatedCell.t)}
+                >
+                  Object #{resolvedLocatedCell.label} · C{resolvedLocatedCell.channel + 1} · Z {resolvedLocatedCell.z + 1} · T {resolvedLocatedCell.t + 1}
+                </span>
+              )}
             </div>}
             {preprocessDetached && drawingPreprocessRegion && <span className="result-source-link" role="status">
               Drag a rectangle on the image · Esc to cancel
@@ -4899,6 +5317,21 @@ export default function ResearchWorkbench({
               selectedResult && !isLargeResult(selectedResult) && <div className="research-stage-context">
                 <span className="result-source-link">{displayedPlane} · {displayedResultView.axis.toUpperCase()} {displayedResultView.index + 1}{selectedResult.selection?.t != null && `, T ${selectedResult.selection.t + 1}`}</span>
                 <span className="result-source-count">{resultSummary(selectedResult)}</span>
+                {resolvedLocatedCell && (
+                  <span
+                    className="result-source-count"
+                    data-located-source-id={resolvedLocatedCell.sourceId}
+                    data-located-result-id={resolvedLocatedCell.resultId}
+                    data-located-revision-hash={resolvedLocatedCell.revisionHash}
+                    data-located-label={String(resolvedLocatedCell.label)}
+                    data-located-point-index={resolvedLocatedCell.pointIndex.join(",")}
+                    data-located-channel={String(resolvedLocatedCell.channel)}
+                    data-located-z={String(resolvedLocatedCell.z)}
+                    data-located-t={String(resolvedLocatedCell.t)}
+                  >
+                    Object #{resolvedLocatedCell.label} · C{resolvedLocatedCell.channel + 1} · Z {resolvedLocatedCell.z + 1} · T {resolvedLocatedCell.t + 1}
+                  </span>
+                )}
                 <span className="result-display-sampling">Nearest pixel</span>
               </div>}
             {resultId && !sourceResultOverlay && !pendingSourceResultCanvas && <div className="research-stage-scale" role="group" aria-label="Image scale">
@@ -4938,6 +5371,27 @@ export default function ResearchWorkbench({
               </button>}
               {surfaceAvailable && <button type="button" aria-label="Surface" title="Inspect the result surface" aria-pressed={surfaceOpen}
                 onClick={() => setSurfaceOpen((open) => !open)}><Layers3 /><span>Surface</span></button>}
+              {activeImageObject && selectedResult && !isLargeResult(selectedResult) && (
+                <button
+                  type="button"
+                  data-action="show-in-cells-table"
+                  aria-label={`Show object ${activeImageObject.label} in Cells table`}
+                  title="Locate this object's exact row in Study & batch → Cells"
+                  onClick={() =>
+                    showObjectInCellsTable(
+                      {
+                        source_id: activeImageObject.source_id,
+                        result_id: activeImageObject.result_id,
+                        revision_hash: activeImageObject.revision_hash,
+                        label: activeImageObject.label,
+                      },
+                      openCellTableId ?? undefined,
+                    )
+                  }
+                >
+                  <span>Show in Cells table</span>
+                </button>
+              )}
               {sourceResultOverlay && <button type="button" className="research-review-export-quick-btn" aria-label="Review & Export"
                 title="Review & Export · inspect measurements and export results" onClick={() => setTab("Info")}>
                 <ChartNoAxesColumn /><span>Review &amp; Export</span>
@@ -6038,6 +6492,16 @@ export default function ResearchWorkbench({
             <SampleSheetPanel key={`samples:${exportDraftStudy}`} api={api} snapshot={snapshot} busy={busy !== null || documentSwitching} onSnapshot={adopt}
               onInspectResult={inspectStudyResult} onEditMetadata={editStudyMetadata} onAddImages={() => void openImages()} />
           }
+          cells={
+            <StudyCellsPanel key={`cells:${exportDraftStudy}`} api={api} snapshot={snapshot} active={tab === "Study" && studySection === "cells"}
+              busy={busy !== null || documentSwitching}
+              activeImageObject={activeImageObject}
+              findRequest={cellFindRequest?.study === exportDraftStudy ? cellFindRequest.request : null}
+              seed={cellSeed?.study === exportDraftStudy ? cellSeed : null}
+              onLocateRow={locateCellRow}
+              onSnapshot={adopt}
+              onOpenTableChange={setOpenCellTableId} />
+          }
           intensity={
             <ExperimentIntensityPanel key={`intensity:${exportDraftStudy}`} api={api} snapshot={snapshot} active={tab === "Study" && studySection === "intensity"}
               busy={busy !== null || documentSwitching} seed={intensitySeed?.study === exportDraftStudy ? intensitySeed : null}
@@ -6172,6 +6636,10 @@ export default function ResearchWorkbench({
             onCompareIntensity={() => {
               if (!selectedResult) return;
               setIntensitySeed((old) => ({ study: exportDraftStudy, result: selectedResult, serial: (old?.serial ?? 0) + 1 })); setStudySection("intensity"); openWorkbenchTab("Study");
+            }}
+            onCompareCells={() => {
+              if (!selectedResult) return;
+              setCellSeed((old) => ({ study: exportDraftStudy, result: selectedResult, serial: (old?.serial ?? 0) + 1 })); setStudySection("cells"); openWorkbenchTab("Study");
             }}
             source={source}
             snapshot={snapshot}
@@ -8331,6 +8799,7 @@ export function Info({
   onOpenPopulation,
   scientificExportDraftControl,
   onCompareIntensity,
+  onCompareCells,
   section: controlledSection,
   onSectionChange,
   boundAgreement,
@@ -8357,6 +8826,7 @@ export function Info({
   onOpenPopulation?: () => void;
   scientificExportDraftControl?: ScientificDataExportDraftControl;
   onCompareIntensity?: () => void;
+  onCompareCells?: () => void;
   section?: "review" | "export";
   onSectionChange?: (section: "review" | "export") => void;
   boundAgreement?: ResearchResult | null;
@@ -8525,6 +8995,7 @@ export function Info({
               Mark reviewed
             </button>
             {onCompareIntensity && <button type="button" disabled={busy || reviewPending} onClick={onCompareIntensity}>Compare intensity in Study &amp; batch</button>}
+            {onCompareCells && <button type="button" disabled={busy || reviewPending} onClick={onCompareCells}>Inspect cells in Study &amp; batch</button>}
             </div>
             <details className="research-result-details"><summary>Technical identity</summary>
               <dl className="research-label-import-metadata">

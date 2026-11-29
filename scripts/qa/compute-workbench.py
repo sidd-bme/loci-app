@@ -45,7 +45,16 @@ def array(project, descriptor):
     return value
 
 
-def check(project, source, identity, expected_device, parent_id=None, export=None):
+def check(
+    project,
+    source,
+    identity,
+    expected_device,
+    parent_id=None,
+    export=None,
+    *,
+    pinned_classical=False,
+):
     value = record(project, identity)
     provenance = value["provenance"]
     selection = provenance["selection"]
@@ -163,6 +172,27 @@ def check(project, source, identity, expected_device, parent_id=None, export=Non
         )
         np.testing.assert_array_equal(labels, expected_labels)
         assert runtime["resolved_device"] == "cpu"
+        if pinned_classical:
+            assert selection == {
+                "x": 0,
+                "y": 0,
+                "width": 256,
+                "height": 256,
+                "t": 0,
+                "c": 0,
+                "z": 0,
+                "level": 0,
+            }
+            assert value["source_sha256"] == (
+                "c118bfba48188ad76d17c36135384f7658bf98c4399d97a037b3cd0623ce78ff"
+            )
+            assert len(ids) == 13
+            foreground = labels > 0
+            assert np.count_nonzero(foreground) == 3476
+            assert int(raw[foreground].sum()) == 4413713
+            assert hashlib.sha256(labels.astype("<u4").tobytes()).hexdigest() == (
+                "e22fb8f7eb180d0fbc849fb510209107b2b680a1120317315d6ddfa2b140b468"
+            )
     else:
         model = runtime["cellpose"]
         assert model["requested_device"] == model["resolved_device"] == expected_device
@@ -187,6 +217,13 @@ def check(project, source, identity, expected_device, parent_id=None, export=Non
             parent["provenance"]["remote_attachment"] == provenance["remote_attachment"]
         )
     if export:
+        if pinned_classical:
+            np.testing.assert_array_equal(
+                np.load(export / "labels.npy", allow_pickle=False), labels
+            )
+            np.testing.assert_array_equal(
+                np.load(export / "image.npy", allow_pickle=False), image
+            )
         np.testing.assert_array_equal(tifffile.imread(export / "image.ome.tif"), image)
         np.testing.assert_array_equal(
             tifffile.imread(export / "labels.ome.tif"), labels
@@ -220,7 +257,10 @@ if __name__ == "__main__":
     )
     parser.add_argument("--parent")
     parser.add_argument("--export", type=Path)
+    parser.add_argument("--pinned-classical", action="store_true")
     args = parser.parse_args()
+    if args.pinned_classical and (args.expected_device != "classical" or args.parent):
+        parser.error("--pinned-classical requires an uncorrected classical result")
     print(
         json.dumps(
             check(
@@ -230,6 +270,7 @@ if __name__ == "__main__":
                 args.expected_device,
                 args.parent,
                 args.export,
+                pinned_classical=args.pinned_classical,
             ),
             allow_nan=False,
         )

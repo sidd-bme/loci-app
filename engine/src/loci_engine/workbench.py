@@ -399,10 +399,14 @@ class Workbench:
         hidden_sources = visibility["data"]["sources"]
         hidden_results = visibility["data"]["results"]
         sources = ordered_sources(visibility["data"], self.project.list_sources())
-        results = [
-            result_summary(result, self.project.review_state(result["id"]))
-            for result in self.project.list_results()
-        ]
+
+        def disclosed(result_id, source_id):
+            return source_id not in hidden_sources or result_id in hidden_results
+
+        results = []
+        for record in self.project.iter_results(include=disclosed):
+            history = self.project._bound_review_history(record["id"], record["revision_hash"])
+            results.append(result_summary(record, history[-1] if history else None))
         return {
             "project": self.project.summary(),
             "sources": [source for source in sources if source["id"] not in hidden_sources],
@@ -1656,6 +1660,10 @@ class Workbench:
                 approve_continuation=lambda _: True,
                 publication_guard=publication_guard,
             )
+        if operation.startswith("experiment_observations_"):
+            from .experiment_observations import execute
+
+            return execute(self.project, operation, request, check=publication_guard)
         if operation.startswith("intensity_"):
             from .research_intensity_reports import execute
 

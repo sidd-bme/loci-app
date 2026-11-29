@@ -75,6 +75,9 @@ def parser() -> argparse.ArgumentParser:
     from .cli_study import add_commands
 
     add_commands(sub)
+    upgrade = sub.add_parser("upgrade-study", help="Create a schema 2 copy of a schema 1 study")
+    upgrade.add_argument("--project", required=True, help="Existing schema 1 study")
+    upgrade.add_argument("--destination", required=True, help="Absent absolute .loci-study path")
     sub.choices["discover"].add_argument(
         "query", nargs="?", help="Search operation names and purposes"
     )
@@ -191,6 +194,13 @@ def _json(value: dict[str, Any]) -> str:
 
 
 def _friendly_execute(args: argparse.Namespace) -> dict[str, Any]:
+    if args.command == "upgrade-study":
+        from .research_project import ResearchProject
+        from .research_session import clone_study
+
+        return clone_study(
+            ResearchProject(args.project), args.destination, upgrade_v1=True
+        ).summary()
     if args.command in {"open", "objects", "locate"}:
         from .cli_study import execute
 
