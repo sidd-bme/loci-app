@@ -399,9 +399,11 @@ eight features and two plotted axes. Up to 64 analyses can be saved per first-fe
 
 Append `--pca` to the packaged Sidecar command above. The helper compares every score in
 both preprocessing modes against an independent covariance eigensolver using publisher
-Hoechst, EGFP and CellMask Deep Red values from both BBBC034 fields. The desktop journey fits a named analysis,
-reopens the saved reference fit, checks all three score pages and traces point and row
-selections to image coordinates. For a headless check, set `LOCI_QA_PYTHON`, `LOCI_QA_BBBC034_FIELDS` and
+Hoechst, EGFP and CellMask Deep Red values from both BBBC034 fields. The desktop journey
+fits and saves a named analysis, then reopens the study in a fresh app process and selects
+that analysis by its saved ID. It verifies all 54 scores across three pages and follows
+both a plotted point and a numeric row to their source image coordinates.
+For a headless check, set `LOCI_QA_PYTHON`, `LOCI_QA_BBBC034_FIELDS` and
 `LOCI_QA_OUTPUT_ROOT` to absolute paths, with a new directory for the output.
 
 ```sh

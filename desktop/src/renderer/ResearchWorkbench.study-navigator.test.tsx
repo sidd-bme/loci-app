@@ -3,6 +3,7 @@ import "@testing-library/jest-dom/vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ResearchWorkbench from "./ResearchWorkbench";
+import { installPanelPointerCapture, panelPointer } from "./panel-pointer.test-utils";
 import type { DisplayInspectorBinding, DisplayInspectorOwnerApi } from "../shared/display-inspector-api";
 import type {
   StudyNavigatorAction,
@@ -58,24 +59,6 @@ beforeEach(() => {
       }
     },
   );
-  if (!HTMLElement.prototype.setPointerCapture) {
-    Object.defineProperty(HTMLElement.prototype, "setPointerCapture", {
-      configurable: true,
-      value: vi.fn(),
-    });
-  }
-  if (!HTMLElement.prototype.releasePointerCapture) {
-    Object.defineProperty(HTMLElement.prototype, "releasePointerCapture", {
-      configurable: true,
-      value: vi.fn(),
-    });
-  }
-  if (!HTMLElement.prototype.hasPointerCapture) {
-    Object.defineProperty(HTMLElement.prototype, "hasPointerCapture", {
-      configurable: true,
-      value: vi.fn(() => true),
-    });
-  }
 });
 
 afterEach(() => {
@@ -365,28 +348,28 @@ describe("ResearchWorkbench detachable Images navigator", () => {
     const nav = stubNavigatorOwner();
 
     render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />);
-    await screen.findByRole("button", { name: "Detach Images" });
+    const heading = await screen.findByRole("heading", { name: /Images\s*\(2\)/ });
+    const header = heading.parentElement!;
+    // The effect that attaches the header's native pointer listener also applies this class.
+    await waitFor(() => expect(header).toHaveClass("detachable-panel-grab-area"), { container: header });
+    const { capture } = installPanelPointerCapture(header);
 
-    // Clicking Add images inside the grabbable header must NOT trigger drag detach
-    fireEvent.pointerDown(screen.getByRole("button", { name: "Add images" }), {
-      isPrimary: true,
-      button: 0,
-      pointerId: 1,
-      clientX: 160,
-      clientY: 50,
-    });
-    fireEvent.pointerUp(window, { pointerId: 1, button: 0, clientX: -40, clientY: 50 });
+    for (const name of ["Add images", "Remove selected images"]) {
+      panelPointer(within(header).getByRole("button", { name }), "pointerdown", { clientX: 160, clientY: 50 });
+      panelPointer(window, "pointermove", { clientX: -40, clientY: 50 });
+      panelPointer(window, "pointerup", { clientX: -40, clientY: 50 });
+    }
+    expect(capture).not.toHaveBeenCalled();
     expect(nav.native.open).not.toHaveBeenCalled();
 
-    // Dragging the passive Images header title outside the window opens atPointer
-    const heading = screen.getByRole("heading", { name: /Images\s*\(2\)/ });
-    fireEvent.pointerDown(heading, { isPrimary: true, button: 0, pointerId: 2, clientX: 40, clientY: 50 });
-    fireEvent.pointerMove(window, { pointerId: 2, buttons: 1, clientX: -60, clientY: 50 });
+    panelPointer(heading, "pointerdown", { pointerId: 2, clientX: 40, clientY: 50 });
+    panelPointer(window, "pointermove", { pointerId: 2, clientX: -60, clientY: 50 });
     const dropPoint = { x: -1250, y: 440 };
-    fireEvent.pointerUp(window, { pointerId: 2, button: 0, clientX: -60, clientY: 50, screenX: dropPoint.x, screenY: dropPoint.y });
+    panelPointer(window, "pointerup", { pointerId: 2, clientX: -60, clientY: 50, screenX: dropPoint.x, screenY: dropPoint.y });
 
+    expect(capture).toHaveBeenCalledExactlyOnceWith(2);
     await waitFor(() =>
-      expect(nav.native.open).toHaveBeenCalledWith(
+      expect(nav.native.open).toHaveBeenCalledExactlyOnceWith(
         { projectId: "study-kidney", studyGeneration: 0, documentGeneration: 0 },
         expect.objectContaining({ activeSourceId: sourceA.id }),
         { atPointer: true, dropPoint },

@@ -3322,6 +3322,8 @@ describe("ResearchWorkbench", () => {
     const { container } = render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />);
     await openTool("Analyze", "Process");
     const inspector = within(container.querySelector<HTMLElement>(".research-inspector")!);
+    const firstPreview = inspector.getByRole("button", { name: "Preview selected crop" });
+    await waitFor(() => expect(firstPreview).toBeEnabled(), { container: firstPreview });
 
     // 1. Scope shows actual dimensions + Z for multi-Z source, and contextual drawing/cancel preserves scope
     const scopeRegion = inspector.getByRole("region", { name: "Analysis scope" });
@@ -3347,6 +3349,7 @@ describe("ResearchWorkbench", () => {
     // 2. Memory sits after Preview selected crop and starts collapsed
     const preprocessing = within(container.querySelector<HTMLElement>(".preprocess-inspector")!);
     const previewBtn = preprocessing.getByRole("button", { name: "Preview selected crop" });
+    await waitFor(() => expect(previewBtn).toBeEnabled(), { container: previewBtn });
     const memorySection = inspector.getByRole("region", { name: "Recipe resources" });
     expect(
       previewBtn.compareDocumentPosition(memorySection) & Node.DOCUMENT_POSITION_FOLLOWING,
