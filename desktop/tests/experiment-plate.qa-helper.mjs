@@ -21,7 +21,7 @@ export async function checkPlateMap(page, fields, study, plate) {
     assert.equal(await row.getAttribute("data-source-sha256"), field.source_sha256);
     assert.equal(await button.getAttribute("aria-pressed"), "true");
     const details = row.locator("details.study-sample-technical");
-    await details.locator("summary").click();
+    await details.locator(":scope > summary").click();
     await details.getByText(field.well, { exact: true }).waitFor();
     await details.getByText(plate, { exact: true }).waitFor();
     observations.push({ source_id: field.source_id, source_sha256: field.source_sha256, declared_well: field.well, address });

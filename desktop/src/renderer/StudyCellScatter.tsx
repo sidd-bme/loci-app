@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import type { ResearchDesktopApi } from "../shared/research-contracts";
 import {
-  checkedObservationPair, observationRowKey, type ObservationFeature, type ObservationFindTarget,
+  checkedObservationPair, observationRowKey, observationFeatureLabel as featureLabel, type ObservationFindTarget,
   type ObservationListItem, type ObservationTablePage,
 } from "../shared/observation-contracts";
 
@@ -17,11 +17,6 @@ interface Props {
   disabled: boolean;
   selectedRowKey?: string | null;
   onLocate: (target: ObservationFindTarget) => void;
-}
-
-function featureLabel(f: ObservationFeature) {
-  return [f.channel_index === null ? "" : `C${f.channel_index + 1}`, f.channel_name,
-    f.compartment, f.statistic, f.unit].filter(Boolean).join(" · ");
 }
 
 export function StudyCellScatter({ api, page, tables, disabled, selectedRowKey, onLocate }: Props) {

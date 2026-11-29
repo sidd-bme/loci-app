@@ -404,6 +404,7 @@ const researchApi: ResearchDesktopApi = {
   exportWoundClosureReport: (reportId, planHash, key) => ipcRenderer.invoke("loci-research:wound-closure-export-package", reportId, planHash, key),
   planCellTableExport: (id, key) => ipcRenderer.invoke("loci-research:cell-table-export-plan", id, key),
   exportCellTable: (id, hash, key) => ipcRenderer.invoke("loci-research:cell-table-export-package", id, hash, key),
+  exportPairedComparison: binding => ipcRenderer.invoke("loci-research:export-paired-comparison", binding),
   exportCellPopulation: (binding) => ipcRenderer.invoke("loci-research:export-cell-population", binding),
   planIntensityExport: (reportId, key) => ipcRenderer.invoke("loci-research:intensity-export-plan", reportId, key),
   exportIntensityReport: (reportId, planHash, key) => ipcRenderer.invoke("loci-research:intensity-export-package", reportId, planHash, key),

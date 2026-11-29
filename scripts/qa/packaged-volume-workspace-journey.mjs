@@ -172,7 +172,7 @@ async function checkRegion(reopen, shape = "box") {
   const panel = page.getByRole('region', {name: 'Quantitative 3D region', exact: true});
   const toggle = panel.getByRole('button', {name: '3D region', exact: true});
   await toggle.click();
-  const shapeSelect = panel.getByLabel('Region shape', {exact: true});
+  const shapeSelect = panel.getByRole('combobox', {name: 'Region shape', exact: true});
   if (await shapeSelect.inputValue() !== shape) await shapeSelect.selectOption(shape);
   const name = 'QA region ' + shape;
   const title = shape === 'box' ? 'Box' : 'Sphere';
@@ -186,7 +186,7 @@ async function checkRegion(reopen, shape = "box") {
     } else for (const [i, axis] of ['X', 'Y', 'Z'].entries()) for (const end of ['start', 'stop']) {
       await panel.getByLabel(axis + ' ' + end, {exact: true}).fill(String(expected[end + '_xyz'][i]));
     }
-    await panel.getByLabel('Include objects').selectOption('full');
+    await panel.getByRole('combobox', {name: 'Include objects', exact: true}).selectOption('full');
     await panel.getByRole('button', {name: 'Save named ' + shape}).click();
   }
   const table = panel.getByRole('table', {name: title + ' membership'});

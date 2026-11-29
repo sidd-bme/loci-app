@@ -1,4 +1,4 @@
-import { checkContrastRequest, contrastPrefix } from "../shared/paired-replicate-contracts";
+import { checkContrastExportBinding, checkContrastExportReceipt, checkContrastRequest, contrastPrefix } from "../shared/paired-replicate-contracts";
 import { isDeepStrictEqual } from "node:util";
 import { checkedImageConversion, checkedImageConversionReceipt } from "../shared/image-conversion";
 import {
@@ -1198,11 +1198,13 @@ export class ResearchBridge {
         throw new Error("The study changed during the paired comparison.");
       return output;
     }
-    if (operation.startsWith(CELL_POPULATION_PREFIX) || operation.startsWith("experiment_observations_polygon_")) {
+    if (operation.startsWith(CELL_POPULATION_PREFIX) ||
+        operation.startsWith("experiment_observations_polygon_") ||
+        operation.startsWith("experiment_observations_pca_")) {
       const epoch = this.viewDocumentEpoch;
       const output = await this.control.request("research_execute", { project, operation, request });
       if (this.project !== project || this.viewDocumentEpoch !== epoch)
-        throw new Error("The study changed during the cell population operation.");
+        throw new Error("The study changed during the cell analysis.");
       return output;
     }
     if (operation === "experiment_observations_create" ||
@@ -2732,6 +2734,34 @@ export class ResearchBridge {
         ...binding,
         destination: picked.filePath,
       }, 0);
+    });
+    handle("export-paired-comparison", async (binding, ...extra) => {
+      if (extra.length) throw new Error("Provide only the saved comparison binding.");
+      checkContrastExportBinding(binding);
+      const project = this.requireProject(), epoch = this.viewDocumentEpoch;
+      if (this.running || this.switching || this.closing) throw new Error("Finish the active study operation first.");
+      const ensureCurrent = () => {
+        if (this.project !== project || this.viewDocumentEpoch !== epoch || this.closing)
+          throw new Error("The active study changed during comparison export.");
+      };
+      this.switching = true;
+      try {
+        const picked = await dialog.showSaveDialog({
+          title: "Export paired comparison",
+          defaultPath: "Loci-paired-comparison.json",
+          filters: [{ name: "Loci paired comparison", extensions: ["json"] }],
+        });
+        if (picked.canceled || !picked.filePath) return null;
+        ensureCurrent();
+        if (!path.isAbsolute(picked.filePath)) throw new Error("Choose an absolute JSON destination.");
+        const receipt = await this.control.request("research_observation_contrast_export", {
+          project, request: binding, destination: picked.filePath,
+        }, 0);
+        ensureCurrent();
+        return checkContrastExportReceipt(receipt, binding, path.basename(picked.filePath));
+      } finally {
+        this.switching = false;
+      }
     });
     handle("export-cell-population", async (value) => {
       const request = checkedCellPopulationExportBinding(value);

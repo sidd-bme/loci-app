@@ -174,6 +174,19 @@ class ResearchProject:
             validate_table_populations(self, report)
             validate_contrasts(self, report)
 
+        from .observation_pca import KIND as PCA_KIND
+        from .observation_pca import validate_retained as validate_pca
+
+        with self.connection() as connection:
+            pca_ids = connection.execute(
+                "SELECT id FROM documents WHERE kind=?", (PCA_KIND,)
+            ).fetchall()
+        for (identity,) in pca_ids:
+            (doc,) = self.documents(PCA_KIND, document_id=identity)
+            if doc["id"] != identity or doc["kind"] != PCA_KIND:
+                raise ValueError("Stored PCA envelope disagrees with its identity")
+            validate_pca(self, doc)
+
         from .observation_polygon import validate_native as validate_polygons
 
         validate_polygons(self)
@@ -756,6 +769,7 @@ class ResearchProject:
             "observation_population",
             "observation_contrast",
             "observation_polygon",
+            "observation_pca",
             "cytassist_view",
             "intensity_export_grant",
             "spatial_density_report",
@@ -791,6 +805,12 @@ class ResearchProject:
                 raise ValueError("Saved paired comparisons are immutable")
             parent = stored_report(self, record.get("table_id"))
             replay({"id": document_id, "revision": 1, "data": record}, parent)
+        if kind == "observation_pca":
+            from .observation_pca import validate_retained
+
+            if type(expected_revision) is not int or expected_revision != 0:
+                raise ValueError("Saved cell PCA analyses are immutable")
+            validate_retained(self, {"id": document_id, "revision": 1, "data": record})
         if kind == "observation_polygon":
             from .observation_polygon import validate_retained
 

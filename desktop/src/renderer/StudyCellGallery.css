@@ -1,0 +1,7 @@
+.cell-gallery { margin-block: 0.75rem; }
+.cell-gallery-grid { display: grid; gap: 0.6rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr)); }
+.cell-gallery-card { display: flex; flex-direction: column; align-items: flex-start; gap: 0.3rem; padding: 0.5rem; border: 1px solid currentColor; border-radius: 4px; overflow-wrap: anywhere; }
+.cell-gallery-card[data-selected="true"] { outline: 2px solid var(--accent, currentColor); }
+.cell-gallery-image { position: relative; max-width: 100%; }
+.cell-gallery-image img { display: block; width: 100%; height: auto; image-rendering: pixelated; }
+.cell-gallery-image i { position: absolute; transform: translate(-50%, -50%); width: 10px; height: 10px; border: 1px solid white; border-radius: 50%; box-shadow: 0 0 0 1px black; pointer-events: none; }

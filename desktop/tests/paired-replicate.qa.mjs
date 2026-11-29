@@ -1,5 +1,8 @@
 /** Run with an intentionally authored fixture from scripts/qa/paired_replicate_fixture.py. */
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
+import { promisify } from "node:util";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { _electron as electron } from "playwright";
@@ -49,9 +52,9 @@ async function open(pass) {
 try {
   const first = await open("create");
   const {panel} = first;
-  await panel.getByLabel("Reference condition", {exact: true}).selectOption(oracle.reference_condition);
-  await panel.getByLabel("Comparison condition", {exact: true}).selectOption(oracle.comparison_condition);
-  const mapping = panel.getByLabel("Pair " + oracle.reference_replicate, {exact: true});
+  await panel.getByRole("combobox", {name: "Reference condition", exact: true}).selectOption(oracle.reference_condition);
+  await panel.getByRole("combobox", {name: "Comparison condition", exact: true}).selectOption(oracle.comparison_condition);
+  const mapping = panel.getByRole("combobox", {name: "Pair " + oracle.reference_replicate, exact: true});
   assert.equal(await mapping.inputValue(), "");
   await mapping.selectOption(oracle.comparison_replicate);
   await panel.getByLabel("Comparison name").fill(name);
@@ -67,17 +70,48 @@ try {
   await app.close();
   app = undefined;
   const second = await open("reopen");
-  await second.panel.getByLabel("Saved comparisons").selectOption(hash);
+  await second.panel.getByRole("combobox", {name: "Saved comparisons", exact: true}).selectOption(hash);
   const reopened = second.panel.locator(`[data-comparison-sha256="${hash}"]`);
   await reopened.waitFor();
   assert.equal(await second.panel.getByLabel("Pairing rationale").inputValue(), basis);
-  assert.equal(await second.panel.getByLabel("Pair " + oracle.reference_replicate, {exact: true}).inputValue(), oracle.comparison_replicate);
+  assert.equal(await second.panel.getByRole("combobox", {name: "Pair " + oracle.reference_replicate, exact: true}).inputValue(), oracle.comparison_replicate);
   const stored = await second.page.evaluate(binding => window.lociResearch.execute("experiment_observations_contrast_get", binding),
     {table_id: oracle.table_id, report_hash: oracle.report_hash, comparison_sha256: hash});
   assert.equal(stored.summary.complete_pairs, 1);
   assert.equal(stored.summary.declared_pairs, 1);
   assert.ok(stored.summary.unpaired_reference.length + stored.summary.unpaired_comparison.length > 0);
   for (const key of ["reference_mean", "comparison_mean", "difference"]) assert.equal(stored.pairs[0][key], oracle[key]);
+  if (process.argv.includes("--check-export")) {
+    const table = path.join(output, "Cells");
+    const companion = path.join(output, "comparison.json");
+    await app.evaluate(({dialog}, {table, companion}) => {
+      dialog.showSaveDialog = async (...args) => {
+        const title = args.at(-1)?.title;
+        if (title === "Export cell table") return {canceled: false, filePath: table};
+        if (title === "Export paired comparison") return {canceled: false, filePath: companion};
+        throw new Error("Unexpected export dialog " + title);
+      };
+    }, {table, companion});
+    await reopened.getByRole("button", {name: "Export paired comparison…"}).click();
+    await reopened.getByRole("status").filter({hasText: "Saved comparison.json."}).waitFor();
+    const bytes = await fs.readFile(companion);
+    assert.deepEqual(JSON.parse(bytes), stored);
+    await second.page.getByRole("button", {name: "Export cell table…", exact: true}).click();
+    await second.page.getByRole("status").filter({hasText: "Saved Cells."}).waitFor({timeout: 120_000});
+    const receipts = {};
+    for (const [binary, reader] of [[env.LOCI_QA_REFERENCE_PYTHON ?? "python3", "read_report.py"], ["Rscript", "read_report.R"]]) {
+      const {stdout} = await promisify(execFile)(binary, [path.join(table, reader), table, companion, hash], {timeout: 60_000});
+      const verified = JSON.parse(stdout);
+      assert.equal(verified.report_hash, oracle.report_hash);
+      assert.equal(verified.object_count, 8);
+      for (const key of ["comparison_sha256", "unit", "design", "pairs", "summary"]) {
+        assert.deepEqual(verified.comparison[key], stored[key]);
+      }
+      assert.equal(verified.comparison.summary.mean_difference, oracle.difference);
+      receipts[reader] = verified.comparison.summary;
+    }
+    receipt.export = {comparison_sha256: hash, file_sha256: createHash("sha256").update(bytes).digest("hex"), readers: receipts};
+  }
   await reopened.locator("summary").filter({hasText: /^Fields \(/}).click();
   await second.page.screenshot({path: path.join(output, "reopened.png")});
   const target = oracle.reference_field;

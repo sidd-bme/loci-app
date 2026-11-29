@@ -13,6 +13,8 @@ import {
   type ObservationRow,
   type ObservationTablePage,
 } from "../shared/observation-contracts";
+import { StudyCellGallery } from "./StudyCellGallery";
+import { readGalleryCrop } from "./cell-gallery-crop";
 import { StudyPairedConditions } from "./StudyPairedConditions";
 import { StudyCellsPanel, type StudyCellsPanelProps } from "./StudyCellsPanel";
 
@@ -634,7 +636,8 @@ describe("paired conditions", () => {
       return response;
     });
     const onLocate = vi.fn();
-    render(<StudyPairedConditions api={{execute} as unknown as ResearchDesktopApi} plot={plot}
+    const exportPairedComparison = vi.fn(async () => ({basename: "pair.json"}));
+    render(<StudyPairedConditions api={{execute, exportPairedComparison} as unknown as ResearchDesktopApi} plot={plot}
       disabled={false} drafts={new Map()} onLocate={onLocate}/>);
     const change = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), {target: {value}});
     const click = (name: string) => fireEvent.click(screen.getByRole("button", {name}));
@@ -658,6 +661,7 @@ describe("paired conditions", () => {
     click("Preview comparison");
     await act(async () => finish(response));
     expect(screen.getByRole("region", {name: "Comparison results"})).toHaveTextContent("1 complete of 1 declared");
+    expect(screen.queryByRole("button", {name: "Export paired comparison…"})).toBeNull();
     click("Save comparison");
     change("Comparison name", "Next draft");
     await act(async () => finishSave(response));
@@ -669,8 +673,108 @@ describe("paired conditions", () => {
     change("Saved comparisons", "");
     change("Saved comparisons", response.comparison_sha256);
     await screen.findByRole("region", {name: "Comparison results"});
+    click("Export paired comparison…");
+    await screen.findByText("Saved pair.json.");
+    expect(exportPairedComparison).toHaveBeenCalledWith({table_id: plot.table_id, report_hash: plot.report_hash,
+      comparison_sha256: response.comparison_sha256});
     fireEvent.click(screen.getByText("Fields (2)"));
     fireEvent.click(screen.getAllByRole("button", {name: "Locate example #2"})[1]);
     expect(onLocate).toHaveBeenCalledWith({source_id: srcB.id, result_id: resB.id, revision_hash: resB.revision_hash, label: 2});
+  });
+});
+
+describe("saved-table object gallery", () => {
+  const image = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAIklEQVR4nO3BAQ0AAADCoPdPbQ8HFAAAAAAAAAAAAAAA8G4wQAABiwCo9wAAAABJRU5ErkJggg==";
+  function fixture() {
+    const plot = buildMockPlot();
+    const sources = [srcA, srcB].map(source => ({
+      ...source, source_kind: "native" as const, metadata: { ...source.metadata,
+        levels: [{ index: 0, dimensions: { ...source.metadata.dimensions, x: 256, y: 256 } }] },
+    }));
+    const geometry = { axes: "YX", unit: "pixel", affine: [[1,0,0,11],[0,1,0,17],[0,0,1,0],[0,0,0,1]] };
+    const results = [resA, resB].map(result => ({ ...result, geometry, arrays: { labels: { shape: [80, 90] } },
+      selection: { ...result.selection!, x: 11, y: 17, width: 90, height: 80 } }));
+    plot.bindings = plot.bindings.map((binding, i) => ({ ...binding, geometry, shape: [80, 90], selection: results[i].selection }));
+    // Equal-valued objects with the same label on distinct fields own distinct tiles.
+    plot.distribution.representatives = results.map((result, i) => ({
+      ...plot.distribution.points.find(p => p.result_id === result.id)!,
+      label: 1, value: 42.5, roles: i === 0 ? ["min", "q25", "median", "q75"] : ["max"],
+    }));
+    const snapshot = { ...baseSnapshot, results, sources };
+    const execute = vi.fn<ResearchDesktopApi["execute"]>(async (op, req) => {
+      if (op === "population_locate") return { ...req, point_index: [79, 1] };
+      expect(op).toEqual("view");
+      const source = sources.find(s => s.id === req.source_id)!;
+      const c = plot.features.find(f => f.source_id === source.id)!.channel_index;
+      expect(req.channels).toEqual([{ channel: c }]);
+      expect(req.selection).toMatchObject({ x: 11, y: 33, c, width: 64, height: 64 });
+      return { image, selection: req.selection, source_sha256: source.sha256, projection: null,
+        display: [{ channel: c, basis: "display-only; analysis values unchanged", gamma: 1, visible: true, color: "#ffffff", low: 5, high: 5 }] };
+    });
+    return { props: { api: { execute } as unknown as ResearchDesktopApi, snapshot, plot,
+      onLocate: vi.fn(), selected: null, disabled: false }, execute };
+  }
+
+  it("locates an off-page gallery member through the saved-table selection workflow", async () => {
+    const view = mount({}, { initialTables: true });
+    const gallery = await screen.findByRole("region", { name: "Quantile object gallery" });
+    fireEvent.change(screen.getByRole("combobox", { name: "Cell table page size" }), { target: { value: "25" } });
+    await waitFor(() => expect(document.querySelector(`tr[data-source-id="${srcA.id}"][data-label="26"]`)).toBeNull());
+    fireEvent.click(within(gallery).getByRole("button", { name: "Object gallery" }));
+    const card = gallery.querySelector(`article[data-gallery-result="${resA.id}"][data-gallery-label="26"]`)!;
+    await waitFor(() => expect(card).toHaveTextContent("Crop unavailable"));
+    fireEvent.click(within(card as HTMLElement).getByRole("button"));
+    await waitFor(() => expect(view.onLocateRow).toHaveBeenCalledWith(
+      expect.objectContaining({ table_id: tableId, offset: 25 }),
+      expect.objectContaining({ source_id: srcA.id, result_id: resA.id, revision_hash: resA.revision_hash, label: 26 }),
+    ));
+    expect(card).toHaveAttribute("data-selected", "true");
+  });
+
+  it("loads tied cross-field labels only on open and forwards the exact selected object", async () => {
+    const { props, execute } = fixture();
+    render(<StudyCellGallery {...props} />);
+    expect(execute).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Object gallery" }));
+    await waitFor(() => expect(screen.getAllByRole("img")).toHaveLength(2));
+    expect(execute.mock.calls.map(([op]) => op)).toEqual(["population_locate", "view", "population_locate", "view"]);
+    expect(screen.getAllByText("Display range 5–5")).toHaveLength(2);
+    expect(screen.getByText(/fewer than five distinct rank/i)).toBeVisible();
+    expect(document.querySelectorAll('i[data-u="1"][data-v="63"]')).toHaveLength(2);
+    fireEvent.click(screen.getAllByRole("button", { name: "Locate object #1" })[1]);
+    expect(props.onLocate).toHaveBeenCalledWith(props.plot.distribution.representatives[1]);
+  });
+
+  it("discards a delayed locate when the table changes before the crop read", async () => {
+    const { props, execute } = fixture();
+    let resolve!: (v: unknown) => void;
+    execute.mockImplementationOnce(() => new Promise(r => { resolve = r; }));
+    const view = render(<StudyCellGallery key="a" {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: "Object gallery" }));
+    view.rerender(<StudyCellGallery key="b" {...props} />);
+    const [, identity] = execute.mock.calls[0];
+    await act(async () => resolve({ ...identity, point_index: [0, 0] }));
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("img")).toBeNull();
+  });
+
+  it("refuses changed source, geometry, owned-pixel identity, or returned view binding", async () => {
+    const { props, execute } = fixture();
+    const read = () => readGalleryCrop(props.api, props.snapshot, props.plot, props.plot.distribution.representatives[0], () => true);
+    const source = props.snapshot.sources[0];
+    const fingerprint = source.sha256;
+    source.sha256 = "0".repeat(64);
+    await expect(read()).rejects.toThrow(/fingerprint/);
+    source.sha256 = fingerprint;
+    const geom = props.plot.bindings[0].geometry;
+    props.plot.bindings[0].geometry = { ...geom, unit: "mm" };
+    await expect(read()).rejects.toThrow(/verified 2D source grid/);
+    props.plot.bindings[0].geometry = geom;
+    expect(execute).not.toHaveBeenCalled();
+    execute.mockResolvedValueOnce({ label: 0 });
+    await expect(read()).rejects.toThrow(/location disagrees/);
+    const impl = execute.getMockImplementation()!;
+    execute.mockImplementationOnce(impl).mockResolvedValueOnce({ source_sha256: "wrong", image });
+    await expect(read()).rejects.toThrow(/could not be verified/);
   });
 });

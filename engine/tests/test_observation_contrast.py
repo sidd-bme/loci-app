@@ -6,6 +6,7 @@ import pytest
 from test_experiment_intensity import sample
 from test_experiment_intensity import study as study  # noqa: F401
 from test_experiment_observations import CREATE, creation
+from test_intensity_reports import reader as reader  # noqa: F401
 
 from loci_engine.experiment_observations import execute, stored_report
 from loci_engine.observation_contrast import KIND, PREFIX
@@ -170,3 +171,102 @@ def test_rehashed_fabrication_rejected_against_retained_fields(paired):
         )
     with pytest.raises(ValueError, match="differs from its saved table"):
         ResearchProject(project.root)
+
+
+def test_export_destination_and_saved_binding(paired, tmp_path):
+    import hashlib
+
+    from loci_engine.observation_contrast import export_comparison
+
+    project, base, design, _ = paired
+    record = execute(project, PREFIX + "preview", base | {"design": design})
+    binding = base | {"comparison_sha256": record["comparison_sha256"]}
+    path = tmp_path / "comparison.json"
+    with pytest.raises(ValueError, match="existing"):
+        export_comparison(project, binding, str(path))
+    execute(project, PREFIX + "save", binding | {"design": design})
+    link = tmp_path / "alias"
+    link.symlink_to(tmp_path, target_is_directory=True)
+    for invalid in (
+        project.root / "inside.json",
+        tmp_path / "wrong.csv",
+        link / "alias.json",
+        "relative.json",
+    ):
+        with pytest.raises(ValueError):
+            export_comparison(project, binding, str(invalid))
+    for invalid in (binding | {"report_hash": "a" * 64}, binding | {"destination": str(path)}):
+        with pytest.raises(ValueError):
+            export_comparison(project, invalid, str(path))
+    assert not path.exists()
+    receipt = export_comparison(project, binding, str(path))
+    raw = (canonical_json(record) + "\n").encode()
+    assert path.read_bytes() == raw
+    assert receipt == binding | {"basename": path.name, "sha256": hashlib.sha256(raw).hexdigest()}
+    with pytest.raises(ValueError, match="already exists"):
+        export_comparison(project, binding, str(path))
+    assert path.read_bytes() == raw
+    private = design | {
+        "name": "Another declaration",
+        "pairing_basis": "Recorded in /private/QA/sample.csv",
+    }
+    private_hash = execute(project, PREFIX + "preview", base | {"design": private})[
+        "comparison_sha256"
+    ]
+    binding = base | {"comparison_sha256": private_hash}
+    execute(project, PREFIX + "save", binding | {"design": private})
+    with pytest.raises(ValueError, match="local path"):
+        export_comparison(project, binding, str(tmp_path / "private.json"))
+    assert not (tmp_path / "private.json").exists()
+
+
+def test_exported_comparison_readers(paired, tmp_path, reader):
+    import json
+    import subprocess
+
+    from loci_engine import research_intensity_export as exporter
+    from loci_engine.experiment_observations import KIND as TABLE_KIND
+    from loci_engine.observation_contrast import export_comparison
+
+    project, base, design, _ = paired
+    record = execute(project, PREFIX + "preview", base | {"design": design})
+    binding = base | {"comparison_sha256": record["comparison_sha256"]}
+    execute(project, PREFIX + "save", binding | {"design": design})
+    path = tmp_path / "comparison.json"
+    export_comparison(project, binding, str(path))
+    table = tmp_path / "Cells"
+    plan = exporter.plan(project, base["table_id"], input_kind=TABLE_KIND)
+    exporter.publish(project, base["table_id"], plan, table)
+
+    def read(expected, ok):
+        _, prefix, filename = reader
+        result = subprocess.run(
+            [*prefix, str(table / filename), str(table), str(path), expected],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        assert (result.returncode == 0) == ok, result.stdout + result.stderr
+        return json.loads(result.stdout)["comparison"] if ok else result.stderr
+
+    assert read(binding["comparison_sha256"], True) == {
+        k: record[k] for k in ("design", "comparison_sha256", "unit", "pairs", "summary")
+    }
+    for mutation in ("table", "mapping", "field", "number", "summary"):
+        changed = copy.deepcopy(record)
+        if mutation == "table":
+            changed["report_hash"] = "a" * 64
+            changed["table_id"] = changed["report_hash"][:32]
+        elif mutation == "mapping":
+            changed["design"]["pairs"][0]["reference_replicate"] = "B"
+        elif mutation == "field":
+            changed["pairs"][0]["reference_fields"][0]["revision_hash"] = "f" * 64
+        elif mutation == "summary":
+            changed["summary"]["mean_difference"] += 1
+        else:
+            changed["pairs"][0]["difference"] += 1
+        del changed["comparison_sha256"]
+        changed["comparison_sha256"] = _hash(changed)
+        path.write_text(canonical_json(changed) + "\n")
+        assert "mismatch" in read(changed["comparison_sha256"], False).lower()
+        assert "fingerprint" in read(binding["comparison_sha256"], False).lower()

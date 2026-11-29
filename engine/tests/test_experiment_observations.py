@@ -238,6 +238,19 @@ def test_correction_new_snapshot_same_source_and_native_3d_grid(scene, tmp_path)
             "experiment_observations_pair",
             {"x_table_id": parent_dna["table_id"], "y_table_id": newer["table_id"]},
         )
+    hashes = {t["table_id"]: t["report_hash"] for t in wb.execute(LIST, {})["tables"]}
+    with pytest.raises(ValueError, match="identical"):
+        wb.execute(
+            "experiment_observations_pca_save",
+            {
+                "inputs": [
+                    {"table_id": t["table_id"], "report_hash": hashes[t["table_id"]]}
+                    for t in (parent_dna, newer)
+                ],
+                "scaling": "none",
+                "name": "Mismatched corrected input",
+            },
+        )
     polygon = "experiment_observations_polygon_"
 
     def exact_pair(x, y):

@@ -4174,11 +4174,15 @@ describe("native research bridge", () => {
       await call("execute", prefix + op, payload);
       expect(mocks.request).toHaveBeenCalledWith("research_execute", {project: studyA, operation: prefix + op, request: payload});
     }
+    let finishPca!: (value: unknown) => void;
     let finishContrast!: (value: unknown) => void;
     let finishPair!: (value: unknown) => void;
     let finishGet!: (value: unknown) => void;
     let finishPlot!: (value: unknown) => void;
     mocks.request.mockImplementation(async (method: string, params: Record<string, unknown>) => {
+      if (method === "research_execute" && params.operation === "experiment_observations_pca_get") {
+        return new Promise(resolve => { finishPca = resolve; });
+      }
       if (method === "research_execute" && params.operation === prefix + "preview") {
         return new Promise(resolve => { finishContrast = resolve; });
       }
@@ -4209,6 +4213,10 @@ describe("native research bridge", () => {
     const inFlightPair = call("execute", "experiment_observations_pair", {
       x_table_id: "a".repeat(32), y_table_id: "b".repeat(32),
     });
+    const inFlightPca = call("execute", "experiment_observations_pca_get", {
+      anchor_hash: contrast.report_hash, analysis_id: "c".repeat(32), offset: 0,
+    });
+    await vi.waitFor(() => expect(finishPca).toBeDefined());
     const inFlightContrast = call("execute", prefix + "preview", { ...contrast, design });
     await vi.waitFor(() => expect(finishContrast).toBeDefined());
     await vi.waitFor(() => expect(finishPair).toBeDefined());
@@ -4216,14 +4224,38 @@ describe("native research bridge", () => {
     await vi.waitFor(() => expect(finishPlot).toBeDefined());
     mocks.save.mockResolvedValueOnce({ canceled: false, filePath: studyB });
     await call("create");
+    finishPca({});
     finishContrast({});
     finishPair({});
     finishGet({ table_id: "t".repeat(32) });
     finishPlot({ table_id: "t".repeat(32) });
     await expect(inFlight).rejects.toThrow(/study changed/);
+    await expect(inFlightPca).rejects.toThrow(/study changed/);
     await expect(inFlightContrast).rejects.toThrow(/study changed/);
     await expect(inFlightPair).rejects.toThrow(/study changed/);
     await expect(inFlightPlot).rejects.toThrow(/study changed/);
+  });
+
+  it("exports only an exact saved paired comparison through the native picker", async () => {
+    const study = path.join(root, "Paired.loci-study");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: study });
+    await call("create");
+    mocks.request.mockClear();
+    const request = {table_id: "a".repeat(32), report_hash: "a".repeat(64), comparison_sha256: "b".repeat(64)};
+    const destination = path.join(root, "comparison.json");
+    await expect(call("export-paired-comparison", {...request, destination})).rejects.toThrow();
+    await expect(call("export-paired-comparison", request, destination)).rejects.toThrow();
+    mocks.save.mockResolvedValueOnce({canceled: true});
+    await expect(call("export-paired-comparison", request)).resolves.toBeNull();
+    expect(mocks.request).not.toHaveBeenCalled();
+    const receipt = {...request, basename: path.basename(destination), sha256: "d".repeat(64)};
+    mocks.save.mockResolvedValueOnce({canceled: false, filePath: destination});
+    mocks.request.mockResolvedValueOnce(receipt);
+    await expect(call("export-paired-comparison", request)).resolves.toEqual(receipt);
+    expect(mocks.request).toHaveBeenCalledExactlyOnceWith("research_observation_contrast_export", {project: study, request, destination}, 0);
+    mocks.save.mockResolvedValueOnce({canceled: false, filePath: destination});
+    mocks.request.mockResolvedValueOnce({...receipt, comparison_sha256: "f".repeat(64)});
+    await expect(call("export-paired-comparison", request)).rejects.toThrow();
   });
 
   it("exports an exact cell population only through the native destination picker", async () => {

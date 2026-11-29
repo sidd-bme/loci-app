@@ -53,7 +53,7 @@ function finiteAffine(value: unknown): value is number[][] {
       typeof item === "number" && Number.isFinite(item)));
 }
 
-function sameGeometry(left: ResultGeometry, right: ResultGeometry): boolean {
+export function sameGeometry(left: ResultGeometry, right: ResultGeometry): boolean {
   const leftAffine = left.affine, rightAffine = right.affine;
   return left.axes === right.axes && left.unit === right.unit &&
     (left.frame ?? "image") === (right.frame ?? "image") &&
@@ -114,6 +114,16 @@ function axisAlignedGeometryMatches(geometry: ResultGeometry, expected: {
     close(affine[3][0], 0) && close(affine[3][1], 0) && close(affine[3][3], 1);
 }
 
+export function matchesSourceCropGeometry(source: ResearchSource, level: LevelWithOrigin,
+  selection: ResearchSelection, geometry: ResultGeometry): boolean {
+  const expected = source.source_kind === "whole_slide"
+    ? slideExpectedGeometry(source, selection)
+    : source.source_kind === "native" || source.source_kind === "ome_zarr"
+      ? nativeExpectedGeometry(source, level, selection)
+      : null;
+  return Boolean(expected && axisAlignedGeometryMatches(geometry, expected));
+}
+
 /**
  * Resolve only an exact, source-grid 2D result. Registered, resampled, oblique,
  * orthogonal and volumetric result planes deliberately fall back to the exact
@@ -138,12 +148,7 @@ export function resolveResultPlaneOverlay(source: ResearchSource, result: Resear
   if (!level || selection.x < 0 || selection.y < 0 || selection.width < 1 || selection.height < 1 ||
       selection.x + selection.width > level.dimensions.x || selection.y + selection.height > level.dimensions.y)
     return { ok: false, reason: "The result selection is outside its recorded source pyramid level." };
-  const expected = source.source_kind === "whole_slide"
-    ? slideExpectedGeometry(source, selection)
-    : source.source_kind === "native" || source.source_kind === "ome_zarr"
-      ? nativeExpectedGeometry(source, level, selection)
-      : null;
-  if (!expected || !axisAlignedGeometryMatches(plane.geometry, expected))
+  if (!matchesSourceCropGeometry(source, level, selection, plane.geometry))
     return { ok: false, reason: "The result geometry is not a verified axis-aligned source crop." };
   if (!plane.image.startsWith("data:image/png;base64,") || !Number.isFinite(opacity) || opacity <= 0 || opacity > 1)
     return { ok: false, reason: "The result overlay image or opacity is invalid." };

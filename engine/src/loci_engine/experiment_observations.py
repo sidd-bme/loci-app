@@ -513,6 +513,10 @@ def _plot(project, request, check):
 
 
 def execute(project, operation, request, check=None):
+    if operation.startswith("experiment_observations_pca_"):
+        from .observation_pca import execute as execute_pca
+
+        return execute_pca(project, operation, request, check)
     if operation.startswith("experiment_observations_polygon_"):
         from .observation_polygon import execute as execute_polygon
 

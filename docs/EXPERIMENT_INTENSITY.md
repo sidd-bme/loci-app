@@ -190,6 +190,20 @@ revision identify the cell alongside its label. An interpolated quartile can
 fall between two observed cells. Large tables show a limited number of
 selectable points and report how many are displayed.
 
+Open **Object gallery** to inspect source crops for the observed minimum, lower quartile,
+median, upper quartile and maximum. For percentile fraction `p`, the zero-based row
+is `floor(p × (N − 1))` among the N numeric observations sorted by value and saved
+row order. Multiple roles at one rank share a tile. The gallery reports its object
+and field counts. Some fields may have no selected rank.
+
+Each tile reads the measured scalar channel on its verified 2D source grid.
+The ring marks a pixel owned by the saved object label. The 64 × 64 source-level
+pixel window shifts at the measured region’s edge and shrinks along dimensions
+shorter than 64 pixels. Each crop uses its own displayed raw minimum and maximum
+for grayscale contrast. Compare the printed measurements for quantitative work.
+**Locate object** selects the saved row and opens the object on the source image.
+An unavailable crop retains the saved measurement and the reason for the missing image.
+
 Under **Condition & biological replicate summary**, open **Contributing
 replicates & fields** to inspect each input. Field means contribute equally within a declared
 biological replicate. Replicate means contribute equally within a condition.
@@ -324,3 +338,72 @@ replicate assignments. To prepare the authored study, run
 environment, optionally passing `--cli` with the packaged executable. With the packaged app,
 source commit and QA output root configured, pass the generated `oracle.json` to
 `node desktop/tests/paired-replicate.qa.mjs` for the preview, save, reopen and image checks.
+
+To reproduce a saved comparison, choose **Export cell table…**, then **Export paired comparison…**.
+Save the comparison JSON beside the exported folder. It contains the declared name and pairing
+rationale, the exact per-side replicate assignments, contributing field identities and values,
+and the descriptive summary. Copy the full saved comparison SHA-256 displayed in Cells.
+
+Run either reader from the exported table folder, substituting the actual companion filename and
+the fingerprint copied from Cells. Each verifies the table package, checks the companion against
+the selected fingerprint, and reconstructs signed differences and the equal-weight mean over
+complete pairs. The R reader uses the same R/jsonlite and SHA-256 utility as the table reader.
+
+```sh
+python3 read_report.py . ../comparison.json SAVED_COMPARISON_SHA256
+Rscript read_report.R . ../comparison.json SAVED_COMPARISON_SHA256
+```
+
+Append `--check-export` to the packaged paired-replicate QA command to exercise both native
+exports and verify both reader results against the authored study.
+
+### Explore variation across multiple cell features
+
+In **Study → Cells**, open the first feature table and expand **Exploratory PCA**. Add one
+to seven other saved raw features in the desired order. Each table must contain exactly
+the same source fingerprints, sample assignments, grids, result revisions and object
+labels. Two tables measuring the same channel and compartment in any field cannot serve
+as distinct columns. Choose centering alone or centering with sample-SD scaling, enter a
+name, and choose **Fit and save PCA**.
+
+Each object with a finite measurement in every column contributes one row. Measured zeros
+participate. The summary counts each incomplete object once. **Feature loadings and
+preprocessing** gives separate zero, null and missing counts per feature over all input
+objects, together with its original channel, compartment, unit, complete-row mean, scale
+and loadings. Fields containing more complete objects have more weight in the fit.
+Biological replication depends on the experimental design. Ljosa et al. evaluated
+preprocessing and aggregation for treatment-level predictions. Here the scores describe
+variation among measured objects. [Ljosa et al., 2013, Methods](https://doi.org/10.1177/1087057113503553)
+
+Loci computes a float64 singular value decomposition of the centered complete-row matrix.
+Sample-SD scaling divides each column by its standard deviation with denominator *n* − 1.
+The component variances are squared singular values divided by *n* − 1, and plotted axis
+percentages use variance across all components. Each direction passes through the mean
+in feature space. The sign convention makes the first loading within a relative 10⁻¹² of
+the largest absolute loading positive. It has no biological polarity. At least three
+complete objects, nonconstant features and two identifiable directions are required.
+Numerical rank uses machine epsilon × max(rows, columns) × the largest singular value.
+If either leading direction has a neighboring singular value within 10⁻⁸ of the largest
+singular value in absolute gap, Loci rejects the fit because the axes can rotate within
+that subspace. These tolerances are implementation choices. [Pearson, 1901](https://doi.org/10.1080/14786440109462720)
+
+Reopen **Saved PCA** from its original first table. The immutable record binds the ordered
+full table hashes, feature descriptors, preprocessing, numerical model, solver/runtime
+versions and every scored identity. Reopening verifies the model and scores against the
+saved tables and checks current source and study bindings. A changed assignment or corrected
+input requires compatible snapshots. Select a plotted point or a row in **Inspect PCA
+score rows** to locate its label on the exact first-feature source image and result revision.
+The plot displays up to 240 points at deterministic ranks in sorted object-key order.
+Pages of 25 reach every score. Each fit supports up to 50,000 input objects, 100 fields,
+eight features and two plotted axes. Up to 64 analyses can be saved per first-feature table.
+
+Append `--pca` to the packaged Sidecar command above. The helper compares every score in
+both preprocessing modes against an independent covariance eigensolver using publisher
+Hoechst, EGFP and CellMask Deep Red values from both BBBC034 fields. The desktop journey fits a named analysis,
+reopens the saved reference fit, checks all three score pages and traces point and row
+selections to image coordinates. For a headless check, set `LOCI_QA_PYTHON`, `LOCI_QA_BBBC034_FIELDS` and
+`LOCI_QA_OUTPUT_ROOT` to absolute paths, with a new directory for the output.
+
+```sh
+"$LOCI_QA_PYTHON" scripts/qa/cell_pair_oracle.py "$LOCI_QA_BBBC034_FIELDS" "$LOCI_QA_OUTPUT_ROOT" --pca
+```

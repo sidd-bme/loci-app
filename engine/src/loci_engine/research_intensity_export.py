@@ -267,6 +267,12 @@ def _contents(report, status, input_kind="intensity_report"):
             "Join objects.csv by result_id to its source, revision and field-specific feature. "
             "channel_index uses the original zero-based channel numbering. "
             "Current input status is recorded separately in provenance.json.\n"
+            "For a paired comparison, use Export paired comparison… in Cells to save its JSON "
+            "beside this folder. Copy the saved comparison SHA-256 shown in Cells. From this "
+            "folder run python read_report.py . ../comparison.json SAVED_COMPARISON_SHA256 "
+            "or Rscript read_report.R . ../comparison.json SAVED_COMPARISON_SHA256, substituting "
+            "your filename and full hash. Both readers verify the table, replay the declared "
+            "mapping, and report comparison minus reference with equal weight per complete pair.\n"
         )
     files["read_report.py"] = PYTHON_READER
     files["read_report.R"] = R_READER

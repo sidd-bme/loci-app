@@ -34,7 +34,9 @@ import type { ContrastDesign } from "../shared/paired-replicate-contracts";
 import { StudyPairedConditions } from "./StudyPairedConditions";
 import { CellTableExport } from "./CellTableExport";
 import { ScientificNumber } from "./ScientificNumber";
+import { StudyCellGallery } from "./StudyCellGallery";
 import { StudyCellsPlot } from "./StudyCellsPlot";
+import { StudyCellPca } from "./StudyCellPca";
 import { StudyCellScatter } from "./StudyCellScatter";
 import { StudyCellPopulations } from "./StudyCellPopulations";
 import "./StudyCellsPanel.css";
@@ -1268,8 +1270,18 @@ export function StudyCellsPanel({
           )}
 
           {snapshotDrift.length === 0 && (
-            <StudyCellScatter key={page.table_id} api={api} page={page} tables={tables}
+            <StudyCellScatter key={`scatter-${page.table_id}`} api={api} page={page} tables={tables}
               disabled={locked} selectedRowKey={highlightedRowKey} onLocate={handleLocateTableObject} />
+          )}
+
+          {active && activeTableId === page.table_id && plot?.table_id === page.table_id && (
+            <StudyCellGallery key={snapshot.project.project_id + plot.report_hash} api={api} snapshot={snapshot} plot={plot}
+              disabled={locked} selected={highlightedRowKey} onLocate={handleLocateTableObject} />
+          )}
+
+          {active && activeTableId === page.table_id && snapshotDrift.length === 0 && plot?.table_id === page.table_id && (
+            <StudyCellPca key={plot.report_hash} api={api} page={page} anchor={plot.report_hash}
+              tables={tables} disabled={locked} selectedRowKey={highlightedRowKey} onLocate={handleLocateTableObject} />
           )}
 
           <StudyCellsPlot
@@ -1283,7 +1295,7 @@ export function StudyCellsPanel({
           />
 
           {active && activeTableId === page.table_id && plot?.table_id === page.table_id && (
-            <StudyPairedConditions key={plot.report_hash} drafts={pairedDrafts.current} api={api} plot={plot} disabled={locked}
+            <StudyPairedConditions key={`paired-${plot.report_hash}`} drafts={pairedDrafts.current} api={api} plot={plot} disabled={locked}
               onLocate={handleLocateTableObject} />
           )}
 

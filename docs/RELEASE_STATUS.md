@@ -80,6 +80,11 @@ The Apple silicon package from public development build **85** at `374bbdb` pass
 
 In the 3D viewer, a saved box reopened on both an authored volume and a CC0 kidney fixture. All three orthogonal planes returned the expected crop bytes and Locate selected a voxel belonging to the object. A portable CytAssist study reopened with its original folders offline and recovered all eight included files, both sections’ counts and the saved region. [3D region measurement](VIEW08_REGIONS.md) · [Portable spatial studies](CYTASSIST_RESOURCES.md)
 
+Development build 87 source adds exploratory PCA over compatible saved cell
+features, a source object gallery for observed quantile ranks, and export and
+independent replay of saved paired comparisons. These source additions are
+outside the published beta. [Study Cells workflows](EXPERIMENT_INTENSITY.md#explore-variation-across-multiple-cell-features)
+
 A staged development app is an unreleased candidate, not another public beta.
 Its identity and qualification record apply only to that exact artifact; an
 earlier staged app or source check does not qualify later source changes.
