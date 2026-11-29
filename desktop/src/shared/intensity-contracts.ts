@@ -50,10 +50,23 @@ export interface IntensityExportPlan {
 export interface IntensityExportReceipt {
   schema: "loci.intensity-export-receipt/v1"; basename: string; report_hash: string; manifest_sha256: string;
 }
+export interface StudyDesign {
+  schema: "loci.study-design/v1";
+  field: string | null;
+  tissue_section: string | null;
+  biological_unit_id: string | null;
+  biological_unit_type: string | null;
+  treatment: string | null;
+  dose: number | null;
+  dose_unit: string | null;
+  time: number | null;
+  time_unit: string | null;
+  technical_replicate_id: string | null;
+}
 export interface SampleSheetPreview {
-  schema: "loci.sample-sheet-preview/v1"; study_id: string; csv_text: string;
+  schema: "loci.sample-sheet-preview/v1" | "loci.sample-sheet-preview/v2"; study_id: string; csv_text: string;
   rows: Array<{ row_number: number; source_id: string; before: ResearchSampleData | null;
-    after: ResearchSampleData | null; match: string; issues: string[] }>;
+    after: ResearchSampleData | null; design_before?: StudyDesign | null; design_after?: StudyDesign | null; match: string; issues: string[] }>;
   errors: string[]; bindings: Record<string, unknown>; can_apply: boolean; preview_sha256: string;
 }
 

@@ -74,6 +74,20 @@
 .cells-table-viewer { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 12px; }
 .cells-snapshot-header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px; }
 .cells-snapshot-meta { font-size: var(--type-sm); color: var(--ink-secondary); font-variant-numeric: tabular-nums; }
+.cells-populations { margin-block: 12px; padding-block: 10px; border-block: 1px solid var(--line); }
+.cells-population-inputs { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: flex-end; margin-block: 10px; }
+.cells-population-inputs label { flex: 1 1 145px; }
+.cells-population-inputs :is(button, input, select), .cells-populations > button { min-height: 40px; }
+.cells-population-summary { font-variant-numeric: tabular-nums; }
+.cells-population-summary p { margin-block: 4px; }
+.cells-population-field-counts { padding-inline-start: 20px; font-size: var(--type-sm); font-variant-numeric: tabular-nums; }
+.cells-population-field-counts li + li { margin-block-start: 4px; }
+.cells-population-members { table-layout: fixed; min-width: 27rem; }
+.cells-population-members th:first-child { width: 4rem; }
+.cells-population-members th:nth-child(3) { width: 7rem; }
+.cells-population-members th:last-child { width: 9rem; }
+.cells-populations td .cells-field-name { display: block; }
+.cells-populations td button { white-space: nowrap; }
 .cells-drift-notice {
   margin-block: 8px;
   padding: 8px 10px;

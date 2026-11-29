@@ -33,6 +33,11 @@ import {
   checkedObservationListRequest,
   checkedObservationPlotRequest,
 } from "../shared/observation-contracts";
+import {
+  CELL_POPULATION_PREFIX,
+  checkedCellPopulationExportBinding,
+  checkedCellPopulationExportReceipt,
+} from "../shared/observation-population-contracts";
 import type { ScientificExportPreview, ScientificExportReceipt } from "../shared/scientific-export-contracts";
 import { app, clipboard, dialog, ipcMain, shell } from "electron";
 import type { IpcMainInvokeEvent } from "electron";
@@ -1168,6 +1173,13 @@ export class ResearchBridge {
       const output = await this.control.request("research_execute", { project, operation, request });
       if (this.project !== project || this.viewDocumentEpoch !== epoch)
         throw new Error("The result-description study changed during inspection.");
+      return output;
+    }
+    if (operation.startsWith(CELL_POPULATION_PREFIX)) {
+      const epoch = this.viewDocumentEpoch;
+      const output = await this.control.request("research_execute", { project, operation, request });
+      if (this.project !== project || this.viewDocumentEpoch !== epoch)
+        throw new Error("The study changed during the cell population operation.");
       return output;
     }
     if (operation === "experiment_observations_create" ||
@@ -2672,6 +2684,29 @@ export class ResearchBridge {
         ...binding,
         destination: picked.filePath,
       }, 0);
+    });
+    handle("export-cell-population", async (value) => {
+      const request = checkedCellPopulationExportBinding(value);
+      const project = this.requireProject(), epoch = this.viewDocumentEpoch;
+      if (this.running || this.switching) throw new Error("Finish the active study operation first.");
+      this.switching = true;
+      try {
+        const picked = await dialog.showSaveDialog({
+          title: "Export cell population membership",
+          defaultPath: "Loci-cell-population.json",
+          filters: [{ name: "Loci cell population membership", extensions: ["json"] }],
+        });
+        if (picked.canceled || !picked.filePath) return null;
+        if (this.project !== project || this.viewDocumentEpoch !== epoch || this.closing ||
+            !path.isAbsolute(picked.filePath))
+          throw new Error("The study or membership export destination changed.");
+        const receipt = await this.control.request("research_observation_population_export", {
+          project, request, destination: picked.filePath,
+        }, 0);
+        return checkedCellPopulationExportReceipt(receipt, request, path.basename(picked.filePath));
+      } finally {
+        this.switching = false;
+      }
     });
     handle("import-source-annotations", async (value) => {
       const project = this.requireProject();

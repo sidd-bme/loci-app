@@ -1186,6 +1186,7 @@ export interface ResearchDesktopApi {
   planDataExport?(request: ScientificExportRequest, requestKey: string): Promise<ScientificExportPreview>;
   planCellTableExport?(tableId: string, requestKey: string): Promise<import("./intensity-contracts").IntensityExportPlan & { input_kind: "observation_table" }>;
   exportCellTable?(tableId: string, planHash: string, requestKey: string): Promise<import("./intensity-contracts").IntensityExportReceipt | null>;
+  exportCellPopulation?(binding: import("./observation-population-contracts").CellPopulationExportBinding): Promise<import("./observation-population-contracts").CellPopulationExportReceipt | null>;
   planIntensityExport?(reportId: string, requestKey: string): Promise<import("./intensity-contracts").IntensityExportPlan>;
   exportIntensityReport?(reportId: string, planHash: string, requestKey: string): Promise<import("./intensity-contracts").IntensityExportReceipt | null>;
   planSpatialDensityExport?(reportId: string, requestKey: string): Promise<import("./spatial-density-contracts").SpatialDensityExportPlan>;

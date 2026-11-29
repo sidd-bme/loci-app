@@ -13,10 +13,12 @@ import io
 from collections.abc import Callable
 from typing import Any
 
+from . import study_design
 from .research_project import ResearchProject, canonical_json, checked_id, parse_json, timestamp
 from .study_analysis import validate_sample_metadata
 
 COLUMNS = ("source_id", "study", "sample", "condition", "biological_replicate", "plate", "well")
+DESIGN_COLUMNS = COLUMNS + study_design.FIELDS
 MAX_CSV_BYTES = 1024 * 1024
 MAX_ROWS = 1000
 TEMPLATE_SCHEMA = "loci.sample-sheet-template/v1"
@@ -138,23 +140,47 @@ def _strict_csv(text: str) -> list[list[str]]:
     return rows
 
 
-def template(project: ResearchProject) -> dict[str, Any]:
+def _design_documents(connection, sources):
+    documents = {}
+    for identity, revision, raw in connection.execute(
+        "SELECT id,revision,record FROM documents WHERE kind='study_design' ORDER BY id"
+    ):
+        doc = parse_json(raw)
+        if (
+            identity not in sources
+            or set(doc) != {"kind", "revision", "updated_at", "data", "id"}
+            or doc["kind"] != "study_design"
+            or doc["id"] != identity
+            or type(doc["revision"]) is not int
+            or revision != doc["revision"]
+            or revision < 1
+        ):
+            raise ValueError("Invalid stored study design identity")
+        study_design.validate(doc["data"])
+        documents[identity] = doc
+    return documents
+
+
+def template(project: ResearchProject, *, extended: bool = False) -> dict[str, Any]:
     """Return literal current values in an editable exact-ID CSV template."""
     with project.connection() as connection:
         connection.execute("BEGIN")
         meta, sources, snapshot = _snapshot(project, connection)
         stream = io.StringIO(newline="")
         writer = csv.writer(stream, lineterminator="\n")
-        writer.writerow(COLUMNS)
+        columns = DESIGN_COLUMNS if extended else COLUMNS
+        designs = _design_documents(connection, sources) if extended else {}
+        writer.writerow(columns)
         for source_id in sources:
             envelope = snapshot["documents"].get(source_id)
             data = envelope["data"] if envelope else {"study": meta["title"]}
-            writer.writerow([source_id, *(data.get(field) for field in COLUMNS[1:])])
+            values = {**data, **designs.get(source_id, {}).get("data", {})}
+            writer.writerow([source_id, *(values.get(field) for field in columns[1:])])
         csv_text = _csv_text(stream.getvalue())
     return {
-        "schema": TEMPLATE_SCHEMA,
+        "schema": "loci.sample-sheet-template/v2" if extended else TEMPLATE_SCHEMA,
         "study_id": meta["project_id"],
-        "columns": list(COLUMNS),
+        "columns": list(columns),
         "csv_text": csv_text,
         "source_count": len(sources),
     }
@@ -169,7 +195,12 @@ def _preview(project: ResearchProject, csv_text: str, connection) -> dict[str, A
     except ValueError as error:
         parsed = []
         errors.append(str(error))
-    if not errors and (not parsed or parsed[0] != list(COLUMNS)):
+    extended = bool(parsed and parsed[0] == list(DESIGN_COLUMNS))
+    columns = DESIGN_COLUMNS if extended else COLUMNS
+    designs = _design_documents(connection, sources) if extended else {}
+    if extended:
+        snapshot["bindings"]["designs"] = {key: _hash(doc) for key, doc in designs.items()}
+    if not errors and (not parsed or parsed[0] != list(columns)):
         errors.append("CSV header must contain the exact sample-sheet columns in order")
     if not errors and len(parsed) == 1:
         errors.append("Sample sheet must contain at least one data row")
@@ -179,18 +210,21 @@ def _preview(project: ResearchProject, csv_text: str, connection) -> dict[str, A
             source_id = values[0] if values else ""
             issues: list[str] = []
             after = None
+            design = None
             match = "matched" if source_id in sources else "unmatched"
             if match == "unmatched":
                 issues.append("Unknown source_id; IDs must match a registered source exactly")
-            if len(values) != len(COLUMNS):
-                issues.append("CSV row must contain exactly seven fields")
+            if len(values) != len(columns):
+                issues.append(f"CSV row must contain exactly {len(columns)} fields")
             else:
-                data = dict(zip(COLUMNS[1:], values[1:], strict=True))
+                data = dict(zip(COLUMNS[1:], values[1 : len(COLUMNS)], strict=True))
                 for field in COLUMNS[4:]:
                     if data[field] == "":
                         data[field] = None
                 try:
                     after = validate_sample_metadata(data).to_dict()
+                    if extended:
+                        design = study_design.from_csv(dict(zip(columns, values, strict=True)))
                     if after["study"] != meta["title"]:
                         issues.append("Sample study title must match the open study")
                 except ValueError as error:
@@ -204,16 +238,21 @@ def _preview(project: ResearchProject, csv_text: str, connection) -> dict[str, A
                 "match": match,
                 "issues": issues,
             }
+            if extended:
+                row["design_before"] = designs.get(source_id, {}).get("data")
+                row["design_after"] = design
             rows.append(row)
             occurrences.setdefault(source_id, []).append(row)
         for duplicates in occurrences.values():
             if len(duplicates) > 1:
-                conflict = len({_hash(row["after"]) for row in duplicates}) > 1
+                conflict = (
+                    len({_hash([row["after"], row.get("design_after")]) for row in duplicates}) > 1
+                )
                 issue = "Conflicting duplicate source_id" if conflict else "Duplicate source_id"
                 for row in duplicates:
                     row["issues"].append(issue)
     result = {
-        "schema": PREVIEW_SCHEMA,
+        "schema": "loci.sample-sheet-preview/v2" if extended else PREVIEW_SCHEMA,
         "study_id": meta["project_id"],
         "csv_text": csv_text,
         "rows": rows,
@@ -251,7 +290,10 @@ def apply(
         raise ValueError("Invalid sample-sheet preview shape")
     csv_text = _csv_text(preview["csv_text"])
     unsigned = {key: value for key, value in preview.items() if key != "preview_sha256"}
-    if preview["schema"] != PREVIEW_SCHEMA or _hash(unsigned) != preview["preview_sha256"]:
+    if (
+        preview["schema"] not in (PREVIEW_SCHEMA, "loci.sample-sheet-preview/v2")
+        or _hash(unsigned) != preview["preview_sha256"]
+    ):
         raise ValueError("Sample-sheet preview hash is invalid")
     if publication_guard is not None:
         publication_guard()
@@ -288,10 +330,38 @@ def apply(
                 "updated_at": timestamp(),
                 "data": row["after"],
             }
-            connection.execute(
-                "INSERT OR REPLACE INTO documents VALUES(?,?,?,?)",
-                ("sample", source_id, revision, canonical_json(envelope)),
-            )
+            if (
+                "design_after" in row
+                and row["before"] is not None
+                and validate_sample_metadata(row["before"]).to_dict() == row["after"]
+            ):
+                envelope = parse_json(
+                    connection.execute(
+                        "SELECT record FROM documents WHERE kind='sample' AND id=?", (source_id,)
+                    ).fetchone()[0]
+                )
+            else:
+                connection.execute(
+                    "INSERT OR REPLACE INTO documents VALUES(?,?,?,?)",
+                    ("sample", source_id, revision, canonical_json(envelope)),
+                )
+            if "design_after" in row and row["design_before"] != row["design_after"]:
+                old = connection.execute(
+                    "SELECT revision FROM documents WHERE kind='study_design' AND id=?",
+                    (source_id,),
+                ).fetchone()
+                design_revision = old[0] + 1 if old else 1
+                design = {
+                    "id": source_id,
+                    "kind": "study_design",
+                    "revision": design_revision,
+                    "updated_at": timestamp(),
+                    "data": row["design_after"],
+                }
+                connection.execute(
+                    "INSERT OR REPLACE INTO documents VALUES(?,?,?,?)",
+                    ("study_design", source_id, design_revision, canonical_json(design)),
+                )
             documents.append(envelope)
         # Check bytes again after staged writes so source edits during a long
         # multi-row publication also roll back the entire metadata transaction.
@@ -305,7 +375,9 @@ def apply(
         if publication_guard is not None:
             publication_guard()
     return {
-        "schema": APPLY_SCHEMA,
+        "schema": "loci.sample-sheet-apply/v2"
+        if current["schema"].endswith("/v2")
+        else APPLY_SCHEMA,
         "study_id": current["study_id"],
         "preview_sha256": current["preview_sha256"],
         "applied_count": len(documents),

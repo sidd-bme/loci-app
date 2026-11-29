@@ -176,6 +176,8 @@ def matrix_readback(file, library_id, tissue, block_columns=64):
             and np.all(np.diff(pointers) >= 0),
             "Invalid CSC column pointers",
         )
+        gex = np.asarray(types) == "Gene Expression"
+        library_totals = {}
         counts = {feature: {} for feature in FEATURES}
         for first in range(0, len(barcodes), block_columns):
             last = min(first + block_columns, len(barcodes))
@@ -193,12 +195,14 @@ def matrix_readback(file, library_id, tissue, block_columns=64):
                 "Duplicate feature entries in a sparse column",
             )
             # Only the three requested feature rows are materialized, one column block at a time.
+            totals = np.asarray(sparse[gex, :].sum(axis=0, dtype=np.uint64)).ravel()
+            library_totals.update(zip(barcodes[first:last], map(int, totals), strict=True))
             requested = sparse[rows, :].toarray()
             for feature, feature_counts in zip(FEATURES, requested, strict=True):
                 counts[feature].update(
                     zip(barcodes[first:last], map(int, feature_counts), strict=True)
                 )
-        return len(ids), counts
+        return len(ids), counts, library_totals
 
 
 def section_readback(root, index):
@@ -240,7 +244,7 @@ def section_readback(root, index):
         f"{section_id}: unexpected excluded positions outside hires image",
     )
     tissue = {key for key, spot in records.items() if spot["in_tissue"]}
-    feature_count, counts = matrix_readback(files["matrix"], library_id, tissue)
+    feature_count, counts, library_totals = matrix_readback(files["matrix"], library_id, tissue)
     features = {}
     for feature_id, symbol in FEATURES.items():
         values = counts[feature_id]
@@ -292,6 +296,7 @@ def section_readback(root, index):
         "positions": {
             key: {
                 **record,
+                "library_umi": library_totals.get(key),
                 "umis": {
                     feature_id: values.get(key) for feature_id, values in counts.items()
                 },

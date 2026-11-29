@@ -49,6 +49,13 @@ def _open(path: str) -> Workbench:
 
 
 def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
+    if method == "research_observation_population_export":
+        from .observation_populations import export_membership
+
+        exact_keys(params, {"project", "request", "destination"}, method)
+        return export_membership(
+            _open(params["project"]).project, params["request"], params["destination"]
+        )
     if method.startswith("research_cytassist_"):
         from .research_cytassist import cancellation_check
         from .research_cytassist import dispatch as spatial_dispatch

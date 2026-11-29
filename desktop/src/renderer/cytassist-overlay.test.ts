@@ -116,6 +116,18 @@ describe("CytAssist overlay geometry, paging, and descriptive scales", () => {
     expect(overlay.spots[2].y).toBe(-8.1);
     expect(overlay.spots[2].umi).toBeNull();
 
+    const normalized = buildCytAssistSpotOverlay({
+      studyScope: gene.studyScope, section: section1, source: sourcePng,
+      gene: { ...gene, rows: gene.rows.map((row, i) => ({ ...row, library_umi: [840, 0, null][i] })) },
+      expectedFeatureId: gene.feature_id, scaleMax: 2000, transform: "per_10000",
+      opacity: 1, showExcluded: true, selectedBarcode: null,
+    })!;
+    expect(normalized.spots[0].fillColor).toBe(cytAssistDisplayColor(500, 2000, "linear"));
+    expect(normalized.spots[0].umi).toBe(42);
+    expect(normalized.spots[1].fillColor).toBe("transparent");
+    expect(normalized.spots[1].strokeColor).not.toBe(CYTASSIST_ZERO_STROKE);
+    expect(normalized.spots[1].strokeColor).not.toBe(normalized.spots[2].strokeColor);
+
     // Hit-testing finds exact registered circles and misses empty tissue.
     expect(hitTestViewportSpot(overlay, { x: 103, y: 52 }, 1)?.barcode).toBe("POS-1");
     expect(hitTestViewportSpot(overlay, { x: 150, y: 50 }, 1)?.barcode).toBe("ZERO-1");
@@ -271,7 +283,7 @@ describe("CytAssist overlay geometry, paging, and descriptive scales", () => {
       transform: "linear",
     });
     expect(sectionScale.scope).toBe("section");
-    expect(sectionScale.maxUmi).toBe(40);
+    expect(sectionScale.maxValue).toBe(40);
     expect(sectionScale.label).toContain("Section A1 max");
 
     const sharedScale = computeCytAssistScaleInfo({
@@ -283,7 +295,7 @@ describe("CytAssist overlay geometry, paging, and descriptive scales", () => {
       transform: "log1p",
     });
     expect(sharedScale.scope).toBe("shared");
-    expect(sharedScale.maxUmi).toBe(95);
+    expect(sharedScale.maxValue).toBe(95);
     expect(sharedScale.label).toContain("Shared descriptive max (A1 & D1)");
     expect(sharedScale.label).toContain("log1p display only");
   });

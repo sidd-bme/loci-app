@@ -10,7 +10,7 @@ outside this format.
 
 ## Workspace
 
-Open **Results → Study & batch**. **Samples**, **Intensity**, **Batch** and,
+Open **Results → Study & batch**. **Samples**, **Cells**, **Intensity**, **Batch** and,
 when available, **Corrections** have separate sections. Switching sections retains
 unapplied CSV, comparison drafts and saved-report views. **Focus study** expands
 the data workspace; **Show image** restores the linked image. Comparing intensity
@@ -72,6 +72,14 @@ show sources missing required metadata, without a replicate, with pending result
 or with no results. Missing study/sample/condition values differ from an optional
 unassigned replicate; the table makes no analysis-readiness claim.
 
+In **Samples → Plate map**, choose the study and plate, then select a well to see
+its source images. The number in each well counts images. Arrow keys move among
+occupied wells, and Enter selects one. The map extends to the last recorded well
+within A1–AF48. A01 and A1 occupy the same well on the same plate. The source
+table retains the original spelling. **Unmapped images** includes images with a
+missing study or plate, or a well label outside this range. Condition and
+replicate filters also apply to the source table.
+
 Counts include every visible result revision, with pending, reviewed and excluded
 states separately. Expand Results to inspect one explicit revision and its review
 actor; agent review is not researcher approval. Inspection rechecks the source
@@ -86,6 +94,15 @@ Maximum 1 MiB, 1,000 data rows and 1,000 registered study sources. Duplicate IDs
 and missing required values block apply. Preview shows every before/after row and
 issues. Apply explicitly validates the exact preview and its current source/sample
 bindings within one transaction; all updates commit together or none do.
+
+Choose **Extended study design** under **Template columns** to include field,
+tissue section, biological unit ID and type (such as animal or donor), treatment,
+dose and unit, experimental time and unit, and technical replicate ID. A blank
+quantity and unit mean unassigned. Enter a number and its unit together to record
+a dose or time, including zero. The seven-column template preserves extended
+assignments already in the study. **Download template** includes current values.
+The biological replicate column determines replicate grouping in saved Cells
+summaries. Technical replicate IDs and donor labels are separate declarations.
 
 ## Reports and interchange
 
@@ -174,6 +191,19 @@ replicates & fields** to inspect each input. Field means contribute equally with
 biological replicate. Replicate means contribute equally within a condition.
 Fields without a replicate assignment remain visible in the distribution and
 are counted separately in the summary.
+
+## Save a population by measurement range
+
+In **Cells**, open a saved table and expand **Cell populations**. Enter lower and
+upper bounds in the stored raw-intensity units, then choose **Preview range**.
+Both bounds are inclusive. The preview reports the number of matching objects
+and counts finite, null and missing measurements for each field.
+
+Name the selection and choose **Save population**. Open a member to locate it
+on the original image, or choose **Export membership…** to save the range,
+source and result bindings, labels and measured values as JSON. Each population
+belongs to its original table. After a correction, open that table to recover
+the original membership or preview a new range on the corrected table.
 
 ## Export a saved Cells table
 

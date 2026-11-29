@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ResearchResult, ResearchSnapshot, ResearchSource } from "../shared/research-contracts";
 import { StudySampleNavigator, studyResultReviewState } from "./StudySampleNavigator";
+import { plateLocation } from "./StudyPlateMap";
 import { resolveStudyResult, resolveStudySource } from "./study-sample-navigation";
 
 afterEach(cleanup);
@@ -39,7 +40,7 @@ function mount(snapshot = fixture()) {
   return { ...render(<StudySampleNavigator {...props} />), props, onInspectResult, onEditMetadata };
 }
 const rowFor = (source: ResearchSource) => document.querySelector<HTMLTableRowElement>(`tr[data-source-id="${source.id}"]`)!;
-const sourceRows = () => [...screen.getByRole("table").querySelectorAll<HTMLTableRowElement>("tbody > tr")];
+const sourceRows = () => [...screen.getByRole("table", { name: "Visible sources and declared sample metadata" }).querySelectorAll<HTMLTableRowElement>("tbody > tr")];
 const ids = () => sourceRows().map((row) => row.dataset.sourceId);
 const choose = (name: string, value: string) => fireEvent.change(screen.getByRole("combobox", { name }), { target: { value } });
 const declared = (value: string) => JSON.stringify(["declared", value]);
@@ -50,6 +51,56 @@ const openResults = (source: ResearchSource) => {
 };
 
 describe("StudySampleNavigator", () => {
+  it("groups only recorded plate assignments and filters the exact source rows for a well", async () => {
+    const study = fixture();
+    const declarations = [
+      ["Experiment A", "P1", "A01"], ["Experiment A", "P1", "a1"],
+      ["Experiment A", "P1", "B04"], ["Experiment B", "P1", "A01"],
+      ["Experiment A", "P1", "custom-well"], ["Experiment A", "", "A1"],
+    ];
+    study.samples = declarations.map(([experiment, plate, well], i) => ({
+      id: study.sources[i].id, revision: 1,
+      data: { study: experiment, sample: `Field ${i}`, condition: i === 0 ? "control" : "other", plate, well },
+    }));
+    study.sources[6].name = "P1_A01.tif";
+    const { onEditMetadata } = mount(study);
+    const map = screen.getByText("Plate map", { selector: "summary" }).closest("details")!;
+    map.open = true;
+    fireEvent(map, new Event("toggle"));
+    const plate = within(map);
+    const wellA = plate.getByRole("button", { name: "Well A1, 2 images" });
+    fireEvent.click(wellA);
+    expect(ids()).toEqual(study.sources.slice(0, 2).map(s => s.id));
+    fireEvent.click(within(rowFor(study.sources[1])).getByRole("button", { name: "Edit metadata" }));
+    expect(onEditMetadata).toHaveBeenCalledWith(study.sources[1]);
+    await waitFor(() => expect(screen.getByRole("region", { name: "Sources & samples" })).toHaveAttribute("aria-busy", "false"));
+    choose("Condition filter", declared("control"));
+    expect(ids()).toEqual([study.sources[0].id]);
+    choose("Condition filter", "all");
+    fireEvent.keyDown(wellA, { key: "End" });
+    expect(plate.getByRole("button", { name: "Well B4, 1 image" })).toHaveFocus();
+    expect(wellA).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(plate.getByRole("button", { name: "All plate images (4)" }));
+    expect(ids()).toEqual([0, 1, 2, 4].map(i => study.sources[i].id));
+    choose("Study and plate", JSON.stringify(["Experiment B", "P1"]));
+    fireEvent.click(plate.getByRole("button", { name: "Well A1, 1 image" }));
+    expect(ids()).toEqual([study.sources[3].id]);
+    fireEvent.click(plate.getByRole("button", { name: "Unmapped images (4)" }));
+    expect(ids()).toEqual(study.sources.slice(4).map(s => s.id));
+    map.open = false;
+    fireEvent(map, new Event("toggle"));
+    expect(ids()).toEqual(study.sources.map(s => s.id));
+  });
+
+  it("preserves original labels and limits well coordinates to the supported grid", () => {
+    const sample = { study: "Experiment", sample: "Image", condition: "unassigned", plate: "01", well: "af48" };
+    expect(plateLocation(sample)?.well).toEqual({ row: 32, column: 48, address: "AF48" });
+    expect(sample.well).toBe("af48");
+    for (const well of ["A0", "A49", "AG1", "A1:B2", "A001", "ſ1", ""]) {
+      expect(plateLocation({ ...sample, well })?.well).toBeNull();
+    }
+    expect(plateLocation({ ...sample, study: "" })).toBeNull();
+  });
   it("joins samples only by exact source ID and separates missing metadata, optional replicate and source availability", () => {
     const study = fixture(); mount(study);
     expect(ids()).toEqual(study.sources.map((row) => row.id));

@@ -3,6 +3,7 @@ import type {
   CytAssistGeneRequest,
   CytAssistSection,
   CytAssistSpotRow,
+  CytAssistView,
 } from "../shared/cytassist";
 import {
   assertCytAssistMeasuredInFrame,
@@ -13,7 +14,7 @@ import {
 import type { ResearchSource } from "../shared/research-contracts";
 import { imageExtent } from "./viewer-camera";
 
-export type CytAssistColorTransform = "linear" | "log1p";
+export type CytAssistColorTransform = CytAssistView["color_transform"];
 export type CytAssistScaleScope = "section" | "shared";
 
 export interface ViewportSpotItem {
@@ -68,6 +69,7 @@ export interface LoadedCytAssistGene {
   sectionRecordId: string;
   sourceId: string;
   sourceSha256: string;
+  inputSha256?: CytAssistSection["input_sha256"];
   feature_id: string;
   symbol: string | null;
   state: "measured" | "missing_feature";
@@ -80,8 +82,7 @@ export interface LoadedCytAssistGene {
 export interface CytAssistScaleInfo {
   scope: CytAssistScaleScope;
   transform: CytAssistColorTransform;
-  minUmi: number;
-  maxUmi: number;
+  maxValue: number;
   label: string;
   sharedAvailable: boolean;
 }
@@ -177,6 +178,32 @@ export function cytAssistDisplayColor(
   return `rgb(${r}, ${g}, ${bl})`;
 }
 
+export const NORMALIZED_UNIT = "UMI per 10,000 spot GEX UMIs";
+export const NORMALIZATION_NOTE = "Descriptive share of the spot’s filtered Gene Expression (GEX) library. Library size can vary with tissue structure.";
+type SpotCount = Pick<CytAssistSpotRow, "umi" | "library_umi">;
+
+export function perTenThousand(spot: SpotCount): number | null {
+  return spot.umi !== null && spot.library_umi ? 10000 * spot.umi / spot.library_umi : null;
+}
+
+export function formatDisplayValue(value: number, transform: CytAssistColorTransform) {
+  return transform === "per_10000"
+    ? value.toLocaleString(undefined, { maximumSignificantDigits: 6 })
+    : value.toLocaleString();
+}
+
+export function normalizedReadout(spot: SpotCount): string {
+  const value = perTenThousand(spot);
+  if (value === null) return spot.library_umi === 0 ? "Undefined · zero spot library" : "Unavailable";
+  return `${formatDisplayValue(value, "per_10000")} ${NORMALIZED_UNIT} · spot total ${spot.library_umi?.toLocaleString()}`;
+}
+
+export function displayMax(gene: LoadedCytAssistGene | null, transform: CytAssistColorTransform) {
+  if (gene?.state !== "measured") return 0;
+  return transform === "per_10000" ? gene.rows.reduce((max, row) =>
+    Math.max(max, perTenThousand(row) ?? 0), 0) : gene.maxUmi;
+}
+
 export function computeCytAssistScaleInfo({
   activeSection,
   activeGene,
@@ -192,7 +219,7 @@ export function computeCytAssistScaleInfo({
   requestedScope: CytAssistScaleScope;
   transform: CytAssistColorTransform;
 }): CytAssistScaleInfo {
-  const activeMax = activeGene?.state === "measured" ? activeGene.maxUmi : 0;
+  const activeMax = displayMax(activeGene, transform);
   const comparisonReady = Boolean(
     activeSection &&
     comparisonSection &&
@@ -203,21 +230,21 @@ export function computeCytAssistScaleInfo({
   );
   const effectiveScope: CytAssistScaleScope =
     requestedScope === "shared" && comparisonReady ? "shared" : "section";
-  const maxUmi = effectiveScope === "shared"
-    ? Math.max(activeMax, comparisonGene?.maxUmi ?? 0)
+  const maxValue = effectiveScope === "shared"
+    ? Math.max(activeMax, displayMax(comparisonGene, transform))
     : activeMax;
+  const unit = transform === "per_10000" ? NORMALIZED_UNIT : "UMI";
   const transformLabel = transform === "log1p" ? "log1p display" : "linear display";
   const label = effectiveScope === "shared" && activeSection && comparisonSection
-    ? `Shared descriptive max (${activeSection.section_id} & ${comparisonSection.section_id}): 0–${maxUmi.toLocaleString()} UMI (${transformLabel} only)`
+    ? `Shared descriptive max (${activeSection.section_id} & ${comparisonSection.section_id}): 0–${formatDisplayValue(maxValue, transform)} ${unit} (${transformLabel} only)`
     : activeSection
-      ? `Section ${activeSection.section_id} max: 0–${maxUmi.toLocaleString()} UMI (${transformLabel} only)`
-      : `0–${maxUmi.toLocaleString()} UMI (${transformLabel} only)`;
+      ? `Section ${activeSection.section_id} max: 0–${formatDisplayValue(maxValue, transform)} ${unit} (${transformLabel} only)`
+      : `0–${formatDisplayValue(maxValue, transform)} ${unit} (${transformLabel} only)`;
 
   return {
     scope: effectiveScope,
     transform,
-    minUmi: 0,
-    maxUmi,
+    maxValue,
     label,
     sharedAvailable: comparisonReady,
   };
@@ -277,16 +304,13 @@ export function buildCytAssistSpotOverlay({
     assertCytAssistMeasuredInFrame(row, section.width, section.height);
     if (row.state === "excluded" && !showExcluded) continue;
     const isMeasured = row.state === "measured";
-    const fillColor = !isMeasured
-      ? "transparent"
-      : row.umi === 0
-        ? CYTASSIST_ZERO_FILL
-        : cytAssistDisplayColor(row.umi ?? 0, scaleMax, transform);
-    const strokeColor = !isMeasured
-      ? CYTASSIST_EXCLUDED_STROKE
-      : row.umi === 0
-        ? CYTASSIST_ZERO_STROKE
-        : CYTASSIST_POSITIVE_STROKE;
+    const value = transform === "per_10000" ? perTenThousand(row) : row.umi;
+    const fillColor = value === null ? "transparent" : cytAssistDisplayColor(value, scaleMax, transform);
+    let strokeColor = CYTASSIST_EXCLUDED_STROKE;
+    if (isMeasured) {
+      if (value === null) strokeColor = "#e879f9";
+      else strokeColor = value === 0 ? CYTASSIST_ZERO_STROKE : CYTASSIST_POSITIVE_STROKE;
+    }
     const inRegion = validRegion ? validRegion.selectedBarcodes.has(row.barcode) : undefined;
     const onRegionBoundary = validRegion
       ? validRegion.boundaryBarcodes.has(row.barcode)
@@ -386,7 +410,7 @@ export async function loadAllCytAssistGenePages({
 }: {
   fetchPage: (request: CytAssistGeneRequest) => Promise<CytAssistGenePage>;
   studyScope: string;
-  section: Pick<CytAssistSection, "id" | "source_id" | "source_sha256" | "width" | "height">;
+  section: Pick<CytAssistSection, "id" | "source_id" | "source_sha256" | "input_sha256" | "width" | "height">;
   featureId: string;
   pageLimit?: number;
   signal?: AbortSignal;
@@ -433,6 +457,7 @@ export async function loadAllCytAssistGenePages({
         sectionRecordId: section.id,
         sourceId: section.source_id,
         sourceSha256: section.source_sha256,
+        inputSha256: section.input_sha256,
         feature_id: page.feature_id,
         symbol: page.symbol,
         state: "missing_feature",
@@ -473,6 +498,7 @@ export async function loadAllCytAssistGenePages({
     sectionRecordId: section.id,
     sourceId: section.source_id,
     sourceSha256: section.source_sha256,
+    inputSha256: section.input_sha256,
     feature_id: featureId,
     symbol,
     state,

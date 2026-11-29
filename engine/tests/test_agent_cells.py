@@ -1,6 +1,8 @@
 """Read the exact native Cells projection through a real generated stdio command."""
 
 import asyncio
+import csv
+import io
 import json
 
 import pytest
@@ -27,7 +29,18 @@ def test_exact_cells_stdio(study, tmp_path):
     second = add([12])
     wb = Workbench(project)
     try:
+        template = wb.execute("sample_sheet_template", {"version": 2})
+        stream = io.StringIO(newline="")
+        writer = csv.DictWriter(stream, template["columns"])
+        writer.writeheader()
+        for row in csv.DictReader(io.StringIO(template["csv_text"])):
+            row["study"] = project.meta["title"]
+            row["biological_unit_id"] = "private donor declaration"
+            writer.writerow(row)
+        pending = wb.execute("sample_sheet_preview", {"csv_text": stream.getvalue()})
+        wb.execute("sample_sheet_apply", {"preview": pending})
         table = wb.execute(CREATE, creation([first, second]))
+        assert "private donor declaration" not in json.dumps(project.documents("observation_table"))
         native = wb.execute(GET, table | {"limit": 200})
         digest = wb.execute(LIST, {})["tables"][0]["report_hash"]
         bindings = [{"id": p["source_id"], "sha256": p["source_sha256"]} for p in [first, second]]
@@ -88,6 +101,7 @@ def test_exact_cells_stdio(study, tmp_path):
                 )
                 result = await read(table | {"limit": 200})
                 assert not result.is_error, result.content
+                assert "private donor declaration" not in result.content[0].text
                 page = json.loads(result.content[0].text)
                 assert set(page) == {
                     "table_id",

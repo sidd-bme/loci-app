@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { StudySampleNavigator, type StudySampleNavigation } from "./StudySampleNavigator";
 import type { ResearchDesktopApi, ResearchSampleData, ResearchSnapshot } from "../shared/research-contracts";
+import { isStudyDesign, StudyDesignValues } from "./StudyDesignValues";
 import type { SampleSheetPreview } from "../shared/intensity-contracts";
 import "./ExperimentIntensityPanel.css";
 
@@ -10,10 +11,13 @@ const labels = ["Study", "Sample", "Condition", "Biological replicate", "Plate",
 const message = (error: unknown) => error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+':\s*/u, "") : "Could not read the sample sheet. Retry its preview.";
 function checkedPreview(value: unknown, csv: string, studyId: string | undefined): SampleSheetPreview {
   const row = value as SampleSheetPreview;
-  if (!row || row.schema !== "loci.sample-sheet-preview/v1" || row.csv_text !== csv || row.study_id !== studyId ||
+  if (!row || !["loci.sample-sheet-preview/v1", "loci.sample-sheet-preview/v2"].includes(row.schema) || row.csv_text !== csv || row.study_id !== studyId ||
     !/^[a-f0-9]{64}$/u.test(row.preview_sha256) || !Array.isArray(row.rows) || row.rows.length > 1000 ||
     !Array.isArray(row.errors) || row.errors.some((issue) => typeof issue !== "string") || typeof row.can_apply !== "boolean" ||
     row.rows.some((entry) => !Number.isSafeInteger(entry.row_number) || typeof entry.source_id !== "string" || typeof entry.match !== "string" ||
+      (row.schema === "loci.sample-sheet-preview/v2" &&
+        ((entry.design_before !== null && !isStudyDesign(entry.design_before)) ||
+         (entry.design_after === null ? row.can_apply : !isStudyDesign(entry.design_after)))) ||
       !Array.isArray(entry.issues) || entry.issues.some((issue) => typeof issue !== "string")))
     throw new Error("The sample preview does not match this study and CSV. Preview it again.");
   return row;
@@ -35,6 +39,7 @@ export function SampleSheetPanel({ api, snapshot, busy = false, onSnapshot, onIn
   onSnapshot: (snapshot: ResearchSnapshot | null) => void;
   onAddImages?: () => void;
 }) {
+  const [extended, setExtended] = useState(false);
   const [csv, setCsv] = useState("");
   const [importedName, setImportedName] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
@@ -64,8 +69,8 @@ export function SampleSheetPanel({ api, snapshot, busy = false, onSnapshot, onIn
     finally { if (mounted.current && token === generation.current) setPending(""); }
   };
   const template = async () => {
-    const response = await api.execute("sample_sheet_template", {}) as { schema: string; study_id: string; csv_text: string };
-    if (response?.schema !== "loci.sample-sheet-template/v1" || response.study_id !== snapshot.project.project_id ||
+    const response = await api.execute("sample_sheet_template", extended ? { version: 2 } : {}) as { schema: string; study_id: string; csv_text: string };
+    if (response?.schema !== (extended ? "loci.sample-sheet-template/v2" : "loci.sample-sheet-template/v1") || response.study_id !== snapshot.project.project_id ||
       typeof response.csv_text !== "string" || new TextEncoder().encode(response.csv_text).length > MAX_BYTES)
       throw new Error("The template does not match the open study. Reload it.");
     return response.csv_text;
@@ -80,7 +85,7 @@ export function SampleSheetPanel({ api, snapshot, busy = false, onSnapshot, onIn
     const text = await template();
     if (!current()) return;
     const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
-    const anchor = document.createElement("a"); anchor.href = url; anchor.download = "Loci-sample-sheet.csv"; anchor.click();
+    const anchor = document.createElement("a"); anchor.href = url; anchor.download = extended ? "Loci-study-design-v2.csv" : "Loci-sample-sheet.csv"; anchor.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 0);
   }, true);
   const prepare = () => run("Previewing sample sheet", async (current) => {
@@ -98,6 +103,10 @@ export function SampleSheetPanel({ api, snapshot, busy = false, onSnapshot, onIn
   return <section className="research-panel sample-sheet" aria-label="Sample sheet" aria-busy={Boolean(pending)}>
     <h2>Sample sheet</h2>
     <p>Match rows to images using the source IDs in the template. Manual editing remains in Review &amp; export.</p>
+    <label>Template columns <select value={extended ? "design" : "sample"} disabled={blocked}
+      onChange={event => setExtended(event.target.value === "design")}>
+      <option value="sample">Standard sample sheet</option><option value="design">Extended study design</option>
+    </select></label>
     <div className="research-actions"><button type="button" disabled={blocked} onClick={() => fileInput.current?.click()}>{importedName ? "Replace file…" : "Import sample sheet…"}</button>
       <button type="button" disabled={blocked || !snapshot.sources.length} onClick={() => void downloadTemplate()}>Download template</button></div>
     {importedName && <p className="intensity-hint">Imported {importedName}</p>}
@@ -137,12 +146,15 @@ export function SampleSheetPanel({ api, snapshot, busy = false, onSnapshot, onIn
         <caption>Every CSV row · exact source matches and proposed metadata</caption>
         <thead><tr><th scope="col">CSV row / source</th><th scope="col">Match</th><th scope="col">Before</th><th scope="col">After</th><th scope="col">Issues</th></tr></thead>
         <tbody>{currentPreview.rows.map((row) => <tr key={row.row_number}><th scope="row">{row.row_number} · {snapshot.sources.find((source) => source.id === row.source_id)?.name ?? "Unknown source"}<code>{row.source_id}</code></th>
-          <td>{row.match}</td><td><SampleValues value={row.before} /></td><td><SampleValues value={row.after} /></td>
+          <td>{row.match}</td><td><SampleValues value={row.before} /><StudyDesignValues value={row.design_before} /></td><td><SampleValues value={row.after} /><StudyDesignValues value={row.design_after} /></td>
           <td>{row.issues.length ? row.issues.map((issue, index) => <p key={index}>{issue}</p>) : "No issues"}</td></tr>)}</tbody>
       </table></div>
     </>}
     <details className="intensity-details"><summary>CSV columns &amp; source matching</summary>
       <p>Columns: source_id, study, sample, condition, biological_replicate, plate, well. Match each image by its exact source_id from the template.</p>
+      <p>Choose Extended study design and download the template to export current assignments. Edit it, import it, review Before and After, then apply. Blank extended cells clear those declarations. Standard sheets preserve them.</p>
+      <p>Enter dose and experimental time with their original units. Zero is a value. Experimental time is separate from acquisition T. Record the donor or animal ID and type separately from the biological and technical replicate IDs.</p>
+      <p>Saved Cells tables retain the standard sample fields and their revision. Extended declarations stay in the study design and do not determine treatment groups or replicate counts.</p>
     </details>
     <StudySampleNavigator snapshot={snapshot} busy={blocked} onInspectResult={onInspectResult} onEditMetadata={onEditMetadata} />
   </section>;

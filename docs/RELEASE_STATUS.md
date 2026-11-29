@@ -62,7 +62,7 @@ numerical methods, source data, calibration, provenance and review authority.
 
 Development build 82 source adds linked CytAssist FFPE spot inspection, two-section
 comparison and saved spatial views. It also adds an explicit assistant grant for
-one saved Cells table. Packaged verification for the table grant is pending.
+one saved Cells table. Build 83 subsequently verified that the generated stdio connection could read the granted table and rejected a read on the same session after revocation.
 These features are outside the published beta. [Spatial workflow](USING_LOCI.md#inspect-spatial-gene-expression) ·
 [Saved Cells table access](AGENT_ACCESS.md#read-a-saved-cells-table-with-an-assistant)
 
@@ -71,6 +71,10 @@ acquisition-folder relink, bounded spatial reads and cancellation, and deferred
 verification of tiled and agreement artifacts when navigating saved result
 history. These features are outside the published beta. [Spatial workflow](USING_LOCI.md#inspect-spatial-gene-expression) ·
 [Result history](RESULT_HISTORY.md)
+
+Development build **84** at public commit `b8c5110` passed the five core packaged journeys on Apple silicon. **Study → Samples** supports typed experimental designs and a plate map. **Study → Cells** can save named populations. In two BBBC039 fields the saved range recovered all 70 reference members. Independent Python and R readers matched the original 172-row table and its 171-row correction. [Study Cells and population workflows](EXPERIMENT_INTENSITY.md#save-a-population-by-measurement-range)
+
+**Analyze → Spatial expression** shows the same feature over two registered H&E images with independent cameras. Each spot retains its raw UMI count alongside the optional count per 10,000 filtered Gene Expression UMIs. The two public CytAssist sections reproduced 101 of 48,989 and 111 of 27,039 UMIs for the same barcode string in their respective sections. The first split-image comparison failed a pixel check. The unchanged packaged retry and a separate replay passed. The initial cause is unresolved. [Inputs, coordinates and units](CYTASSIST_RESOURCES.md#coordinates-and-expression-units)
 
 A staged development app is an unreleased candidate, not another public beta.
 Its identity and qualification record apply only to that exact artifact; an

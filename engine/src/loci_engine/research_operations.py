@@ -107,6 +107,22 @@ OPERATION_CATALOG = {
         "mutates": False,
         "summary": "Inspect bounded cell-table distribution and hierarchical summaries",
     },
+    "experiment_observations_population_list": {
+        "mutates": False,
+        "summary": "List named raw-mean populations for an exact saved cell table",
+    },
+    "experiment_observations_population_get": {
+        "mutates": False,
+        "summary": "Reopen a saved cell population and page its exact members",
+    },
+    "experiment_observations_population_preview": {
+        "mutates": False,
+        "summary": "Evaluate an inclusive raw-mean range over an exact saved cell table",
+    },
+    "experiment_observations_population_save": {
+        "mutates": True,
+        "summary": "Save a named raw-mean population bound to an exact saved cell table",
+    },
     "intensity_catalog": {
         "mutates": False,
         "summary": "Inspect stored raw mean-intensity endpoints",

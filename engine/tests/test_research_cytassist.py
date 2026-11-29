@@ -121,6 +121,7 @@ def test_native_rpc_join_sections_reopen_and_pages(inputs, monkeypatch):
     [
         "unknown_barcode",
         "duplicate_feature",
+        "mixed_feature_types",
         "duplicate_position",
         "duplicate_entry",
         "bad_count",
@@ -154,6 +155,8 @@ def test_import_refusals_are_atomic(inputs, fault):
         with h5py.File(h5, "r+") as f:
             if fault == "duplicate_feature":
                 f["matrix/features/id"][0] = b"g2"
+            elif fault == "mixed_feature_types":
+                f["matrix/features/feature_type"][1] = b"Antibody Capture"
             elif fault == "unknown_barcode":
                 f["matrix/barcodes"][0] = b"Q"
             elif fault == "duplicate_entry":
@@ -428,7 +431,8 @@ def test_linked_save_as_keeps_independent_sections_and_restore(inputs):
         spatial.dispatch(reopened, "list", {})
 
 
-def test_saved_view_reopens_with_the_original_section_and_observation(inputs):
+@pytest.mark.parametrize("transform", ["log1p", "per_10000"])
+def test_saved_view_reopens_with_the_original_section_and_observation(inputs, transform):
     import shutil
 
     from loci_engine.research_session import clone_study
@@ -452,7 +456,7 @@ def test_saved_view_reopens_with_the_original_section_and_observation(inputs):
         comparison=binding(a),
         feature_id="g1",
         barcode="A",
-        color_transform="log1p",
+        color_transform=transform,
         scale_scope="shared",
         opacity=0.4,
         show_excluded=False,
@@ -520,8 +524,8 @@ def test_saved_view_reopens_with_the_original_section_and_observation(inputs):
         call("lookup", id=b["id"], feature_id="g1", barcode="A")
     with project.connection() as db:
         db.execute(
-            "UPDATE documents SET record=replace(record,'log1p','linear') WHERE kind=?",
-            ("cytassist_view",),
+            "UPDATE documents SET record=replace(record,?,'linear') WHERE kind=?",
+            (transform, "cytassist_view"),
         )
     with pytest.raises(ValueError, match="verification"):
         call("get_view")
@@ -582,3 +586,92 @@ def test_reject_out_of_frame_measured_spots_and_invalid_lattice(inputs, replacem
     with pytest.raises(ValueError, match="position"):
         spatial.dispatch(project, "import", req)
     assert spatial.dispatch(project, "list", {}) == {"sections": []}
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_per_spot_filtered_library_sizes(inputs, legacy):
+    project, req = inputs
+    with h5py.File(req["matrix_path"], "r+") as f:
+        # A has both genes, including a count large enough to overflow a uint32 sum.
+        # B is in tissue, but has an empty matrix column. X is outside tissue.
+        f["matrix/data"][:] = [8, 2**32 - 1]
+        f["matrix/indptr"][:] = [0, 2, 2]
+    section = spatial.dispatch(project, "import", req)["section"]
+    sid = section["id"]
+    if legacy:
+        with project.connection() as db:
+            envelope = json.loads(
+                db.execute(
+                    "SELECT record FROM documents WHERE kind=? AND id=?", (spatial.KIND, sid)
+                ).fetchone()[0]
+            )
+            record = envelope["data"]
+            del record["section"]["library_totals_sha256"]
+            del record["record_sha256"]
+            record["record_sha256"] = spatial.digest(record)
+            db.execute(
+                "UPDATE documents SET record=? WHERE kind=? AND id=?",
+                (json.dumps(envelope), spatial.KIND, sid),
+            )
+            db.execute("DELETE FROM cytassist_blocks WHERE section=? AND stripe=-2", (sid,))
+    reopened = ResearchProject(project.root)
+    rows = spatial.dispatch(reopened, "gene", dict(id=sid, feature_id="g1", offset=0, limit=3))
+    assert [(r["barcode"], r["umi"], r["library_umi"]) for r in rows["rows"]] == [
+        ("A", 8, 2**32 + 7),
+        ("B", 0, 0),
+        ("X", None, None),
+    ]
+
+
+def test_public_filtered_spot_totals_match_source_oracle(tmp_path, monkeypatch):
+    import os
+
+    fixture = os.environ.get("LOCI_QA_CYTASSIST_ROOT")
+    if not fixture:
+        pytest.skip("Set LOCI_QA_CYTASSIST_ROOT to the two published 10x mouse sections")
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "scripts" / "qa"))
+    from cytassist_oracle import FEATURES, FILES, oracle
+
+    root = Path(fixture).resolve()
+    # This independent reader verifies the eight pinned digests before import.
+    reference = oracle(root)
+    project = ResearchProject.create(tmp_path / "10x.loci-study", "Filtered spot totals")
+    for expected in reference["sections"]:
+        folder = root / expected["section_id"]
+        files = {role: folder / name for role, name in FILES.items()}
+        source = project.register_source(
+            files["hires_image"], expected["file_sha256"]["hires_image"], {"format": "PNG"}
+        )
+        request = {
+            key: expected[key]
+            for key in ("section_id", "sample_id", "library_id", "space_ranger_version")
+        }
+        section = spatial.dispatch(
+            project,
+            "import",
+            dict(
+                request,
+                source_id=source["id"],
+                matrix_path=str(files["matrix"]),
+                positions_path=str(files["positions"]),
+                scalefactors_path=str(files["scale_factors"]),
+            ),
+        )["section"]
+        for feature in FEATURES:
+            observed = {}
+            for offset in range(0, expected["position_count"], 997):
+                page = spatial.dispatch(
+                    project,
+                    "gene",
+                    dict(
+                        id=section["id"],
+                        feature_id=feature,
+                        limit=997,
+                        offset=offset,
+                    ),
+                )
+                observed.update((r["barcode"], (r["umi"], r["library_umi"])) for r in page["rows"])
+            assert observed == {
+                barcode: (row["umis"][feature], row["library_umi"])
+                for barcode, row in expected["positions"].items()
+            }

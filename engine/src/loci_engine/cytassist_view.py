@@ -47,7 +47,7 @@ def check_view(view):
             raise ValueError("Invalid saved spatial feature or barcode")
     opacity = view["opacity"]
     if (
-        view["color_transform"] not in ("log1p", "linear")
+        view["color_transform"] not in ("log1p", "linear", "per_10000")
         or view["scale_scope"] not in ("section", "shared")
         or (view["scale_scope"] == "shared" and comparison is None)
         or type(opacity) not in (int, float)

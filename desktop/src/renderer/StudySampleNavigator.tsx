@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { ResearchResult, ResearchSnapshot, ResearchSource } from "../shared/research-contracts";
 import { reviewLabel } from "./ResearchReviewHistory";
 import { resultTitle } from "./result-title";
+import { matchesPlate, plateLocation, StudyPlateMap, type PlateFilter } from "./StudyPlateMap";
 import "./StudySampleNavigator.css";
 
 const SOURCE_PAGE_SIZE = 25;
@@ -76,6 +77,7 @@ export function StudySampleNavigator({ snapshot, busy = false, onInspectResult, 
   const [query, setQuery] = useState(""), [status, setStatus] = useState<Status>("all");
   const [condition, setCondition] = useState(ALL), [replicate, setReplicate] = useState(ALL), [page, setPage] = useState(0);
   const [navigating, setNavigating] = useState(false), [error, setError] = useState("");
+  const [plateFilter, setPlateFilter] = useState<PlateFilter>(null);
   const study = JSON.stringify([snapshot.project.project_id, snapshot.project.title]);
   const rows = useMemo(() => {
     const samples = new Map(snapshot.samples.map((sample) => [sample.id, sample.data]));
@@ -89,20 +91,27 @@ export function StudySampleNavigator({ snapshot, busy = false, onInspectResult, 
       const missing = required.filter((field) => blank(sample?.[field]));
       const counts = { pending: 0, reviewed: 0, excluded: 0 };
       for (const result of results) counts[studyResultReviewState(result)]++;
-      return { source, sample, results, missing, counts };
+      return { source, sample, results, missing, counts, location: plateLocation(sample) };
     });
   }, [snapshot.sources, snapshot.samples, snapshot.results]);
   const options = (field: "condition" | "biological_replicate") => [...new Set(rows.map((row) => row.sample?.[field]).filter((value): value is string => !blank(value)))];
   const conditions = options("condition"), replicates = options("biological_replicate");
   const conditionKeys = JSON.stringify(conditions.map(declaredKey)), replicateKeys = JSON.stringify(replicates.map(declaredKey));
-  useEffect(() => { setQuery(""); setStatus("all"); setCondition(ALL); setReplicate(ALL); setPage(0); setError(""); }, [study]);
+  useEffect(() => { setQuery(""); setStatus("all"); setCondition(ALL); setReplicate(ALL); setPlateFilter(null); setPage(0); setError(""); }, [study]);
+  useEffect(() => {
+    if (plateFilter && !rows.some(row => matchesPlate(row.location, plateFilter))) {
+      setPlateFilter(null);
+      setPage(0);
+    }
+  }, [plateFilter, rows]);
   useEffect(() => {
     if (condition !== ALL && condition !== UNASSIGNED && !conditions.some((value) => declaredKey(value) === condition)) { setCondition(ALL); setPage(0); }
     if (replicate !== ALL && replicate !== UNASSIGNED && !replicates.some((value) => declaredKey(value) === replicate)) { setReplicate(ALL); setPage(0); }
   }, [conditionKeys, replicateKeys, condition, replicate]);
   const matches = rows.filter((row) => {
     const search = query.toLocaleLowerCase();
-    return (!search || row.source.name.toLocaleLowerCase().includes(search) || row.sample?.sample.toLocaleLowerCase().includes(search)) &&
+    return matchesPlate(row.location, plateFilter) &&
+      (!search || row.source.name.toLocaleLowerCase().includes(search) || row.sample?.sample.toLocaleLowerCase().includes(search)) &&
       (condition === ALL || declarationKey(row.sample?.condition) === condition) &&
       (replicate === ALL || declarationKey(row.sample?.biological_replicate) === replicate) &&
       (status === "all" || (status === "missing" && row.missing.length > 0) ||
@@ -121,6 +130,8 @@ export function StudySampleNavigator({ snapshot, busy = false, onInspectResult, 
   const declarationOption = (value: string) => <option key={declaredKey(value)} value={declaredKey(value)}>{value === "Unassigned" ? "Unassigned (declared)" : `“${value}”`}</option>;
   return <section className="study-sample-navigator" aria-label="Sources & samples" aria-busy={navigating}>
     <h2>Sources &amp; samples</h2>
+    <StudyPlateMap key={study} locations={rows} filter={plateFilter}
+      onFilter={value => { setPlateFilter(value); setPage(0); }} />
     <div className="study-sample-filters">
       <label>Find images or samples<input type="search" value={query} onChange={(event) => { setQuery(event.target.value); setPage(0); }} /></label>
       <label>Status<select value={status} aria-label="Sample status" onChange={(event) => { setStatus(event.target.value as Status); setPage(0); }}>

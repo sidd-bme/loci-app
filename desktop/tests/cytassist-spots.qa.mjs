@@ -1,10 +1,12 @@
 /**
  * Packaged macOS CytAssist FFPE journey with the original 10x public sections.
+ * Set LOCI_QA_CYTASSIST_SPLIT=1 to verify both native comparison canvases.
  * From repository root, set absolute LOCI_QA_CYTASSIST_ROOT,
  * LOCI_QA_REFERENCE_PYTHON (h5py, NumPy, SciPy) and LOCI_QA_OUTPUT_ROOT.
  * For the GUI journey also set LOCI_PACKAGED_APP and LOCI_QA_SOURCE_COMMIT,
  * and install the ordinary desktop dev dependencies. Run serially:
  *   node desktop/tests/cytassist-spots.qa.mjs [--prepare-only]
+ * Set LOCI_QA_CYTASSIST_NORMALIZED=1 to persist the per-10,000 display across cold reopen.
  * Set LOCI_QA_CYTASSIST_REGIONS=1 to exercise saved-region counting and export.
  * Prepare-only verifies and copies the original fixtures without launching the app.
  */
@@ -16,6 +18,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { copyCytAssistAcquisitions, verifyCytAssistRelink } from "./cytassist-relink-stage.mjs";
 import { measureSpot } from "../../scripts/qa/cytassist_canvas.mjs";
+import { verifySplitCanvases } from "./cytassist-split.qa-helper.mjs";
 import { startProcessTreeRssSampler } from "./navigation-performance-qa-helpers.mjs";
 import { fileMenuAction, waitForSnapshot } from "./workbench-qa-helpers.mjs";
 
@@ -178,6 +181,7 @@ function assertSpot(actual, reference, featureId) {
   assert.equal(actual.barcode, barcode);
   assert.equal(actual.in_tissue, reference.in_tissue, barcode);
   assert.equal(actual.state, reference.in_tissue ? "measured" : "excluded", barcode);
+  assert.equal(actual.library_umi, reference.library_umi, barcode);
   assert.equal(actual.umi, reference.umis[featureId], barcode);
   assert.ok(actual.umi === null || Number.isSafeInteger(actual.umi), `Non-integer count for ${barcode}`);
   for (const axis of ["fullres_col", "fullres_row"]) assert.equal(actual[axis], reference[axis], barcode);
@@ -689,6 +693,7 @@ async function verifyRegionExport({ source, section, expected }, feature) {
 }
 
 try {
+  report.files_sha256.split_canvas_driver = await digest(path.join(import.meta.dirname, "cytassist-split.qa-helper.mjs"));
   report.files_sha256.driver = await digest(import.meta.filename);
   report.files_sha256.oracle_script = await digest(oracle);
   report.files_sha256.canvas_measurement_script = await digest(path.join(repo, "scripts/qa/cytassist_canvas.mjs"));
@@ -735,6 +740,14 @@ try {
       await visibleSummary(binding, primary);
       await checkCanvas(expected, binding.source, "initial");
       await inspected(binding, expected.controls.repeat_positive, "measured", primary);
+      const transform = panel().getByRole("combobox", { name: "Spot color transform", exact: true });
+      await transform.selectOption("per_10000");
+      const target = expected.positions[expected.controls.repeat_positive];
+      const value = 10000 * target.umis[primary] / target.library_umi;
+      const card = panel().locator(`[data-cytassist-inspected-barcode="${target.barcode}"]`);
+      await expect(card).toContainText(value.toLocaleString(undefined, { maximumSignificantDigits: 6 }));
+      await expect(card).toContainText("UMI per 10,000 spot GEX UMIs");
+      await transform.selectOption("linear");
       await screenshot(`spot-${expected.section_id}`);
       await verifySectionValues(expected, binding.section, Object.keys(expected.features), "initial");
       await inspectControls(binding, primary);
@@ -760,9 +773,16 @@ try {
     const showExcluded = () => panel().getByRole("checkbox", { name: "Show excluded out-of-tissue positions", exact: true });
     const viewStatus = state => panel().locator(`[data-cytassist-view-status="${state}"]`);
     await comparisonSelect().selectOption(first.section.id);
+    if (env.LOCI_QA_CYTASSIST_SPLIT === "1") {
+      await verifySplitCanvases({
+        page, expect, panel: panel(), bindings: [second, first], featureId: primary,
+        settledPixels, frameAfterPaint, save, screenshot, report,
+      });
+    }
     await expect(scaleSelect().locator('option[value="shared"]')).toBeEnabled();
     await scaleSelect().selectOption("shared");
-    await transformSelect().selectOption("log1p");
+    const savedTransform = env.LOCI_QA_CYTASSIST_NORMALIZED === "1" ? "per_10000" : "log1p";
+    await transformSelect().selectOption(savedTransform);
     await opacitySlider().fill("0.45");
     await showExcluded().uncheck();
     if (env.LOCI_QA_CYTASSIST_REGIONS === "1") {
@@ -799,16 +819,17 @@ try {
     await expect(panel().getByLabel("Inspect spot barcode", { exact: true })).toHaveValue(sharedBarcode);
     await expect(featureSearch()).toHaveValue(primary);
     await expect(comparisonSelect()).toHaveValue(first.section.id);
-    await expect(transformSelect()).toHaveValue("log1p");
+    await expect(transformSelect()).toHaveValue(savedTransform);
     await expect(scaleSelect()).toHaveValue("shared");
     await expect(opacitySlider()).toHaveValue("0.45");
     await expect(showOverlay()).toBeChecked();
     await expect(showExcluded()).not.toBeChecked();
     await expect(viewStatus("saved")).toHaveText("Spatial view saved.");
-    const maxUmi = Math.max(...bindings.flatMap(binding =>
-      Object.values(binding.expected.positions).map(spot => spot.umis[primary] ?? 0)));
+    const maxValue = Math.max(...bindings.flatMap(binding =>
+      Object.values(binding.expected.positions).map(spot => savedTransform === "per_10000"
+        ? (spot.library_umi ? 10000 * spot.umis[primary] / spot.library_umi : 0) : spot.umis[primary] ?? 0)));
     const restoredOverlayKey = [second.section.id, second.section.source_sha256, primary,
-      "log1p", maxUmi, "measured", "0.45", sharedBarcode].join(":");
+      savedTransform, maxValue, "measured", "0.45", sharedBarcode].join(":");
     await expect(viewport(second.source)).toHaveAttribute("data-spot-overlay", restoredOverlayKey);
     await screenshot("cold-saved-spatial-view");
     report.saved_view_restore = {

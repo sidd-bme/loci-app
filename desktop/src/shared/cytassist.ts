@@ -37,6 +37,7 @@ export interface CytAssistSection {
   space_ranger_version: string;
   source_id: string;
   source_sha256: string;
+  input_sha256?: Readonly<Record<"histology" | "matrix" | "positions" | "scalefactors", string>>;
   in_tissue_count: number;
   position_count: number;
   feature_count: number;
@@ -53,7 +54,7 @@ export interface CytAssistView {
   comparison: CytAssistViewBinding | null;
   feature_id: string;
   barcode: string | null;
-  color_transform: "linear" | "log1p";
+  color_transform: "linear" | "log1p" | "per_10000";
   scale_scope: "section" | "shared";
   opacity: number;
   show_overlay: boolean;
@@ -81,6 +82,7 @@ export interface CytAssistSpotRow {
   y: number;
   state: "measured" | "excluded";
   umi: number | null;
+  library_umi?: number | null;
 }
 
 export interface CytAssistGeneSummary {
@@ -108,6 +110,7 @@ export type CytAssistLookupState =
 export interface CytAssistSpotLookup {
   state: CytAssistLookupState;
   umi: number | null;
+  library_umi?: number | null;
   barcode?: string;
   in_tissue?: boolean;
   array_row?: number;
@@ -167,7 +170,7 @@ export function checkedCytAssistView(value: unknown): CytAssistView {
   const barcode = value.barcode === null ? null : requireSafeToken(value.barcode, "spot barcode", 64);
   if (feature_id !== value.feature_id || barcode !== value.barcode ||
     comparison?.id === active.id || (value.scale_scope === "shared" && !comparison) ||
-    (value.color_transform !== "linear" && value.color_transform !== "log1p") ||
+    (value.color_transform !== "linear" && value.color_transform !== "log1p" && value.color_transform !== "per_10000") ||
     (value.scale_scope !== "shared" && value.scale_scope !== "section") ||
     typeof value.opacity !== "number" || !Number.isFinite(value.opacity) || value.opacity < 0 || value.opacity > 1 ||
     typeof value.show_overlay !== "boolean" || typeof value.show_excluded !== "boolean"
@@ -438,6 +441,20 @@ export function checkedCytAssistSection(value: unknown): CytAssistSection {
     value.height,
     "The CytAssist section record has an invalid image height.",
   );
+  let input_sha256: CytAssistSection["input_sha256"];
+  if (value.input_sha256 !== undefined) {
+    const hashes = value.input_sha256;
+    if (!isPlainRecord(hashes) || hashes.histology !== value.source_sha256 ||
+        typeof hashes.matrix !== "string" || !HEX64.test(hashes.matrix) ||
+        typeof hashes.positions !== "string" || !HEX64.test(hashes.positions) ||
+        typeof hashes.scalefactors !== "string" || !HEX64.test(hashes.scalefactors)) {
+      throw new Error("The CytAssist section record has invalid input fingerprints.");
+    }
+    input_sha256 = {
+      histology: value.source_sha256, matrix: hashes.matrix,
+      positions: hashes.positions, scalefactors: hashes.scalefactors,
+    };
+  }
 
   // Project strictly to allowlisted renderer-safe fields; never forward paths.
   return {
@@ -448,6 +465,7 @@ export function checkedCytAssistSection(value: unknown): CytAssistSection {
     space_ranger_version,
     source_id: value.source_id,
     source_sha256: value.source_sha256,
+    ...(input_sha256 && { input_sha256 }),
     in_tissue_count,
     position_count,
     feature_count,
@@ -501,6 +519,16 @@ export function checkedCytAssistFeatures(value: unknown): CytAssistFeature[] {
   });
 }
 
+function checkedLibraryTotal(value: unknown, umi: number | null) {
+  if (value === undefined) return {};
+  if (umi === null && value === null) return { library_umi: null };
+  const total = requireNonNegativeInt(value, "Invalid spot Gene Expression library size.");
+  if (umi === null || total < umi || total > 32768 * 0xffffffff) {
+    throw new Error("The spot library size conflicts with its raw UMI count.");
+  }
+  return { library_umi: total };
+}
+
 function checkedCytAssistSpotRow(value: unknown): CytAssistSpotRow {
   if (!isPlainRecord(value)) {
     throw new Error("The engine returned an invalid CytAssist spot row.");
@@ -547,6 +575,7 @@ function checkedCytAssistSpotRow(value: unknown): CytAssistSpotRow {
     y,
     state: value.state,
     umi,
+    ...checkedLibraryTotal(value.library_umi, umi),
   };
 }
 
@@ -648,7 +677,7 @@ export function checkedCytAssistSpotLookup(value: unknown): CytAssistSpotLookup 
     umi = null;
   }
 
-  const result: CytAssistSpotLookup = { state, umi };
+  const result: CytAssistSpotLookup = { state, umi, ...checkedLibraryTotal(value.library_umi, umi) };
   if (value.barcode !== undefined && value.barcode !== null) {
     result.barcode = requireSafeToken(value.barcode, "spot barcode");
   }

@@ -317,3 +317,84 @@ def test_source_record_edit_invalidates_binding(fixture):
     with pytest.raises(ValueError, match="stale"):
         sheet.apply(project, preview)
     assert project.documents("sample") == []
+
+
+def design_csv(project, sources, **overrides):
+    stream = io.StringIO(newline="")
+    writer = csv.DictWriter(stream, sheet.DESIGN_COLUMNS, lineterminator="\n")
+    writer.writeheader()
+    for row in csv.DictReader(io.StringIO(csv_text(project, sources))):
+        writer.writerow(
+            {
+                **row,
+                "biological_unit_id": "animal 3",
+                "biological_unit_type": "mouse",
+                "field": "f2",
+                "tissue_section": "s1",
+                "treatment": "vehicle",
+                "dose": "0",
+                "dose_unit": "µg/mL",
+                "time": "0",
+                "time_unit": "h",
+                "technical_replicate_id": "tech 7",
+                **overrides,
+            }
+        )
+    return stream.getvalue()
+
+
+def test_design_reopen_legacy_edits_and_stale_preview(fixture):
+    project, sources = fixture
+    legacy = csv_text(project, sources)
+    sheet.apply(project, sheet.preview(project, legacy))
+    original = project.documents("sample")
+    extended = design_csv(project, sources)
+    pending = sheet.preview(project, extended)
+    assert pending["schema"] == "loci.sample-sheet-preview/v2" and pending["can_apply"]
+    assert pending["rows"][0]["design_before"] is None
+    sheet.apply(project, pending)
+    reopened = ResearchProject(project.root)
+    assert reopened.documents("sample") == original
+    assert sheet.template(reopened)["csv_text"] == sheet.template(project)["csv_text"]
+    data = reopened.documents("study_design")[0]["data"]
+    assert data["dose"] == data["time"] == 0 and data["dose_unit"] == "µg/mL"
+    assert data["technical_replicate_id"] == "tech 7"
+    template = sheet.template(reopened, extended=True)
+    assert template["schema"] == "loci.sample-sheet-template/v2"
+    current = sheet.preview(reopened, template["csv_text"])
+    assert current["rows"][0]["design_before"] == current["rows"][0]["design_after"] == data
+    with pytest.raises(ValueError, match="stale"):
+        sheet.apply(reopened, pending)
+    sheet.apply(reopened, sheet.preview(reopened, legacy))
+    assert all(d["revision"] == 1 for d in reopened.documents("study_design"))
+    missing = sheet.preview(reopened, design_csv(project, sources, dose="", dose_unit=""))
+    assert missing["rows"][0]["design_after"]["dose"] is None
+    sheet.apply(reopened, missing)
+    assert reopened.documents("study_design")[0]["data"]["dose"] is None
+    legacy_preview = sheet.preview(reopened, legacy)
+    assert "animal 3" not in canonical_json(legacy_preview)
+    assert "tech 7" not in canonical_json(reopened.documents("sample"))
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"time": "nan"},
+        {"dose": "1e900"},
+        {"time": "1e-900"},
+        {"dose": "9007199254740993"},
+        {"dose_unit": ""},
+        {"time": ""},
+        {"biological_unit_id": " "},
+        {"field": "x" * 257},
+    ],
+)
+def test_invalid_design_blocks_all_rows(fixture, changes):
+    project, sources = fixture
+    good = design_csv(project, sources[:1])
+    bad = design_csv(project, sources[1:], **changes)
+    pending = sheet.preview(project, good + bad.split("\n", 1)[1])
+    assert not pending["can_apply"] and pending["rows"][1]["issues"]
+    with pytest.raises(ValueError, match="validation failed"):
+        sheet.apply(project, pending)
+    assert project.documents("sample") == project.documents("study_design") == []

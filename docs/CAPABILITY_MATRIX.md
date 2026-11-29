@@ -69,6 +69,7 @@ journeys and external qualifications remain separate evidence categories.
 | --- | --- |
 | **Download · v0.2.0-beta.2** | Published 19 October 2026 for Apple silicon on macOS 13 or later. The ZIP is ad-hoc signed and unnotarized. [Published build and checks](RELEASE_STATUS.md#build-and-checks) · [Installation](INSTALLATION.md) |
 | **Development · build 79** | The Apple silicon app built from public source `77eccbe` passed five packaged journeys. [Packaged evidence](https://github.com/sidd-bme/loci-app/pull/33) · [Workbench tour](media/tour/README.md) |
+| **Development · build 84** | The public-source Apple silicon package at `b8c5110` passed all five core journeys. It adds extended experimental design, plate and population navigation, and side-by-side spatial expression with raw and per-10,000 UMI display. [Packaged scope](RELEASE_STATUS.md#source-development-after-this-download) · [Spatial workflow](USING_LOCI.md#inspect-spatial-gene-expression) |
 | **Windows x64** | An unsigned per-user development installer has separate packaging and qualification checks. [Windows package and checks](BUILDING.md#local-windows-x64-qualification-package) |
 | **Linux / Intel Mac** | The beta has no installer for either platform. Linux supports the engine and prepared remote-worker routes. [Build guide](BUILDING.md) · [Remote workflow](REMOTE_WORKFLOW.md) |
 
