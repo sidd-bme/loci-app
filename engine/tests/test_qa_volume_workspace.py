@@ -34,6 +34,11 @@ def test_fixture_asymmetric_anisotropic_exact_and_prepare_inert(fixture):
     np.testing.assert_array_equal(tifffile.imread(fixture["labels"]["path"]), labels)
     np.testing.assert_array_equal(np.load(root / "expected-image.npy"), raw[1, 1, 2:14])
     assert fixture["affine"] == [[0.5, 0, 0, 0], [0, 1.5, 0, 0], [0, 0, 2.5, 5], [0, 0, 0, 1]]
+    assert fixture["box_reference"] == {
+        "start_xyz": [4, 2, 2],
+        "stop_xyz": [32, 24, 12],
+        "rows": [[17, 144, 145], [65536, 144, 144], [2**32 - 1, 0, 567]],
+    }
     assert fixture["rows"][0]["voxel_count"] == 4 * 6 * 6 + 1
     assert fixture["rows"][-1]["voxel_count"] == 7 * 9 * 9
     assert fixture["rows"][-1]["measure"] == pytest.approx(7 * 9 * 9 * 0.5 * 1.5 * 2.5)
@@ -77,6 +82,33 @@ def test_oracle_checks_actual_import_correction_and_raw_measurements(fixture, tm
                 "alignment": "same-native-zyx-grid",
             },
         )["result"]
+        reference = fixture["box_reference"]
+        region_request = {
+            "result_id": parent["id"],
+            "revision_hash": parent["revision_hash"],
+            "source_id": source["id"],
+            "source_sha256": source["sha256"],
+            "t": fixture["selection"]["t"],
+            "label_sha256": fixture["numerical_label_sha256"],
+        }
+        for rule in ("any", "full"):
+            box = {key: reference[key] for key in ("start_xyz", "stop_xyz")}
+            membership = wb.execute(
+                "volume_region_inspect",
+                {
+                    **region_request,
+                    "box": {**box, "name": "Edge reference", "rule": rule},
+                },
+            )
+            assert membership["rows"] == [
+                {
+                    "label": label,
+                    "inside": inside,
+                    "total": total,
+                    "included": inside > 0 if rule == "any" else inside == total,
+                }
+                for label, inside, total in reference["rows"]
+            ]
         info = wb.execute(
             "correction_info", {"result_id": parent["id"], "revision_hash": parent["revision_hash"]}
         )

@@ -125,7 +125,10 @@ describe("ResearchPortabilityPanel", () => {
       "Study.loci-study.zip · 9 members",
     );
     expect(screen.getByRole("status")).not.toHaveTextContent("SHA-256");
-    const fingerprint = screen.getByText("1".repeat(64));
+    expect(exportStudy).toHaveBeenCalledWith();
+    fireEvent.click(screen.getByText("Export with all CytAssist originals"));
+    await waitFor(() => expect(exportStudy).toHaveBeenCalledWith(true));
+    const fingerprint = await screen.findByText("1".repeat(64));
     expect(fingerprint).not.toBeVisible();
     fireEvent.click(screen.getByText("Technical record"));
     expect(fingerprint).toBeVisible();

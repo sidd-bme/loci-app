@@ -41,3 +41,11 @@ Loci places each spot centre at its full-resolution pixel column and row multipl
 The denominator for expression per 10,000 is the sum of filtered Gene Expression UMIs at one spot in its own section. The optional linear display applies library-size scaling without adding a pseudocount or taking a logarithm. The inspected gene count always retains its raw units. [10x feature-barcode matrix specification](https://www.10xgenomics.com/support/software/space-ranger/latest/analysis/outputs/space-ranger-feature-barcode-matrices)
 
 Spot library size can reflect differences in tissue composition as well as technical variation. The display supports descriptive comparison of the two sections. [Hafemeister and Satija, 2019](https://doi.org/10.1186/s13059-019-1874-1) · [Bhuva et al., 2024, Fig. 1](https://doi.org/10.1186/s13059-024-03241-7)
+
+## Taking registered sections to another computer
+
+Under **Results → Import & share results**, choose **Export with all CytAssist originals** to include each registered section’s hires histology PNG, filtered H5 matrix, tissue positions CSV and scale factors JSON. This choice includes all registered sections. Other study images still need their external originals. The ordinary portable export asks you to choose the originals route when the study has CytAssist sections. **Save study as** keeps external links for linked sections and copies the managed originals of an imported study.
+
+Use **Import portable study** and select an absent destination. Loci checks the files against the saved section fingerprints and rebuilds each Space Ranger 2 sparse index locally. The ZIP retains the section and source IDs, saved spatial view and source annotations. Reading an archive with originals requires a v3-capable Loci. The importer also accepts earlier v1 and v2 archives.
+
+The corresponding CLI commands are `loci export-study --project /path/to/Study.loci-study --destination /path/to/Sections.zip --include-cytassist-originals` and `loci import-study --archive /path/to/Sections.zip --destination /path/to/Restored.loci-study`.

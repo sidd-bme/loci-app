@@ -4,6 +4,7 @@ import base64
 import copy
 import hashlib
 import json
+from contextlib import closing
 
 import numpy as np
 import pytest
@@ -255,12 +256,16 @@ def test_stale_or_tampered_files_never_return_payload(scene, tamper):
 
 
 @pytest.mark.parametrize("mutation", ["source", "result"])
-def test_binding_mutation_during_payload_preparation_refuses(scene, monkeypatch, mutation):
+@pytest.mark.parametrize("region", [False, True])
+def test_binding_mutation_during_payload_preparation_refuses(scene, monkeypatch, mutation, region):
     wb, _, path, _, _, query, _ = scene
-    original = wb.project.load_array
+    reader = "read_label_region" if region else "load_array"
+    if region:
+        query["source_extent_xyzxyz"] = [3, 4, 3, 4, 2, 2]
+    original = getattr(wb.project, reader)
 
-    def load(descriptor):
-        labels = original(descriptor)
+    def load(*args):
+        labels = original(*args)
         if mutation == "source":
             if path.is_file():
                 with path.open("ab") as stream:
@@ -271,7 +276,7 @@ def test_binding_mutation_during_payload_preparation_refuses(scene, monkeypatch,
             replace_record(scene, lambda result: result["provenance"]["selection"].update(z=0))
         return labels
 
-    monkeypatch.setattr(wb.project, "load_array", load)
+    monkeypatch.setattr(wb.project, reader, load)
     with pytest.raises((ValueError, RuntimeError)):
         volume_labels(wb, query)
 
@@ -347,3 +352,85 @@ def test_missing_label_artifact_error_is_path_redacted(scene):
     with pytest.raises(ValueError, match="unavailable") as error:
         volume_labels(wb, query)
     assert str(file) not in str(error.value)
+
+
+def test_exact_label_region_thin_slab_after_reopen(scene, monkeypatch):
+    wb, _, _, result, labels, query, affine = scene
+    with closing(Workbench(ResearchProject(wb.project.root))) as reopened:
+        monkeypatch.setattr(reopened.project, "load_array", lambda *_: pytest.fail("full load"))
+        crop = reopened.execute(
+            "volume_labels", {**query, "source_extent_xyzxyz": [3, 5, 3, 5, 3, 3]}
+        )
+        assert crop["schema"] == "loci.volume-label-region/v1"
+        assert crop["dimensions_xyz"] == [3, 3, 1]
+        assert crop["source_offset_xyz"] == [3, 3, 3]
+        assert crop["region"]["result_offset_xyz"] == [1, 2, 2]
+        assert crop["region"]["artifact_sha256"] == result["arrays"]["labels"]["sha256"]
+        expected = labels[2:3, 2:5, 1:4]
+        assert base64.b64decode(crop["data_base64"]) == expected.astype("<u4").tobytes()
+        np.testing.assert_allclose(crop["origin_xyz"], (affine @ [1, 2, 2, 1])[:3])
+        np.testing.assert_allclose(np.array(crop["affine_4x4"])[:, :3], affine[:, :3])
+        assert crop["result"] == volume_labels(wb, query)["result"]
+
+
+def test_large_native_label_region_verifies_bytes_outside_crop(tmp_path, monkeypatch):
+    import tracemalloc
+
+    wb = Workbench(ResearchProject.create(tmp_path / "study", "Synthetic region stress"))
+    shape = (33, 512, 512)
+    path = tmp_path / "stress.ome.tif"
+    tifffile.imwrite(
+        path,
+        shape=shape,
+        dtype=np.uint8,
+        ome=True,
+        metadata={"axes": "ZYX"},
+        photometric="minisblack",
+    )
+    source = wb.import_native(str(path))
+    selection = wb.selection(
+        source["id"],
+        {
+            "level": 0,
+            "t": 0,
+            "c": 0,
+            "z": 0,
+            "z_stop": 33,
+            "y": 0,
+            "x": 0,
+            "height": 512,
+            "width": 512,
+        },
+    )
+    geometry = wb._native_geometry(wb._session(source["id"]), selection, True)
+    labels = np.zeros(shape, np.uint32)
+    labels[3:7, 8:11, 12:16] = 2**32 - 1
+    result = wb.project.save_result(
+        source_id=source["id"],
+        kind="segmentation",
+        arrays={"labels": labels},
+        provenance={"selection": selection, "geometry": geometry.to_dict()},
+    )
+    del labels
+    query = dict(
+        source_id=source["id"], result_id=result["id"], revision_hash=result["revision_hash"], t=0
+    )
+    monkeypatch.setattr(wb.project, "load_array", lambda *_: pytest.fail("whole array allocation"))
+    with pytest.raises(ValueError, match="32 MiB"):
+        wb.execute("volume_labels", query)
+    query["source_extent_xyzxyz"] = [14, 17, 9, 9, 5, 5]
+    tracemalloc.start()
+    try:
+        payload = wb.execute("volume_labels", query)
+        assert tracemalloc.get_traced_memory()[1] < 24 * 1024**2
+    finally:
+        tracemalloc.stop()
+    expected = np.array([2**32 - 1, 2**32 - 1, 0, 0], dtype="<u4")
+    assert base64.b64decode(payload["data_base64"]) == expected.tobytes()
+    artifact = wb.project.arrays / (result["arrays"]["labels"]["sha256"] + ".npy")
+    with artifact.open("r+b") as stream:
+        stream.seek(-1, 2)
+        stream.write(b"\x01")
+    with pytest.raises(ValueError, match="hash"):
+        wb.execute("volume_labels", query)
+    wb.close()

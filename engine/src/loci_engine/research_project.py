@@ -8,7 +8,9 @@ operation is accepted from untrusted clients by this storage layer's consumers.
 from __future__ import annotations
 
 import hashlib
+import io
 import json
+import math
 import os
 import re
 import sqlite3
@@ -712,6 +714,7 @@ class ResearchProject:
             "sample",
             "recipe",
             "display",
+            "volume_regions",
             "volume_view",
             "volume_view_presence",
             "volume_view_request",
@@ -879,7 +882,7 @@ class ResearchProject:
             "dtype": str(array.dtype),
         }
 
-    def _open_array_artifact(self, artifact: dict[str, Any]) -> tuple[Path, str, int, np.memmap]:
+    def _array_artifact_path(self, artifact: dict[str, Any]) -> Path:
         if not isinstance(artifact, dict) or set(artifact) != {
             "sha256",
             "bytes",
@@ -911,7 +914,11 @@ class ResearchProject:
         ):
             raise ValueError("Invalid array artifact descriptor")
         self._check_layout()
-        file = self.arrays / (digest + ".npy")
+        return self.arrays / (digest + ".npy")
+
+    def _open_array_artifact(self, artifact: dict[str, Any]) -> tuple[Path, str, int, np.memmap]:
+        file = self._array_artifact_path(artifact)
+        digest = artifact["sha256"]
         actual, size = _sha256_file_stable(file, reject_symlink=True)
         if actual != digest or size != artifact["bytes"]:
             raise ValueError("Array artifact hash/size verification failed")
@@ -950,6 +957,86 @@ class ResearchProject:
         after, after_size = _sha256_file_stable(file, reject_symlink=True)
         if after != digest or after_size != size or not finite:
             raise ValueError("Array artifact changed or contains invalid numerical values")
+
+    def read_label_region(
+        self, artifact: dict[str, Any], starts: list[int], stops: list[int], max_bytes: int
+    ) -> tuple[bytes, str]:
+        """Copy XYZ half-open bounds from a C-order NPY while hashing its exact byte stream."""
+        file = self._array_artifact_path(artifact)
+        shape = artifact["shape"]
+        nbytes = math.prod(shape) * 4
+        if len(shape) != 3 or artifact["dtype"] != "uint32" or nbytes > MAX_ARTIFACT_BYTES:
+            raise ValueError("Label regions require a bounded uint32 ZYX artifact")
+        if (
+            len(starts) != 3
+            or len(stops) != 3
+            or any(
+                not 0 <= start < stop <= n
+                for start, stop, n in zip(starts, stops, shape[::-1], strict=True)
+            )
+        ):
+            raise ValueError("Invalid label crop")
+        nx, ny, nz = (b - a for a, b in zip(starts, stops, strict=True))
+        if nx * ny * nz * 4 > max_bytes:
+            raise ValueError("Label crop exceeds the viewer byte bound")
+        payload = bytearray(nx * ny * nz * 4)
+        file_hash = hashlib.sha256()
+        identity = canonical_json({"dtype": "<u4", "shape": artifact["shape"]}).encode()
+        label_hash = hashlib.sha256(b"loci-label-array-v1\0" + identity + b"\0")
+        # Parse, hash and copy bytes from one descriptor, including the header.
+        row = 0
+        width = nx * 4
+        plane_rows, plane_width = shape[1:]
+        before = file.lstat()
+        if not stat.S_ISREG(before.st_mode) or before.st_size != artifact["bytes"]:
+            raise ValueError("Invalid label artifact file")
+        with os.fdopen(os.open(file, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)), "rb") as stream:
+            opened = os.fstat(stream.fileno())
+            if not os.path.samestat(opened, before):
+                raise ValueError("Label artifact changed before region read")
+            # np.save uses NPY 1.0 for plain uint32. Bound the header before
+            # reading its declared size, and parse only the authenticated bytes.
+            prefix = stream.read(10)
+            if len(prefix) != 10 or prefix[:8] != b"\x93NUMPY\x01\x00":
+                raise ValueError("Label regions require an NPY 1.0 artifact")
+            header_size = int.from_bytes(prefix[8:], "little")
+            if header_size > 16384 or 10 + header_size + nbytes != before.st_size:
+                raise ValueError("Invalid label artifact header size")
+            header = stream.read(header_size)
+            actual_shape, fortran, dtype = np.lib.format.read_array_header_1_0(
+                io.BytesIO(prefix[8:] + header), max_header_size=16384
+            )
+            if list(actual_shape) != shape or fortran or dtype != np.dtype("<u4"):
+                raise ValueError("Label regions require the exact C-order little-endian ZYX grid")
+            file_hash.update(prefix + header)
+            offset = 0
+            while offset < nbytes:
+                chunk = stream.read(min(1024**2, nbytes - offset))
+                if not chunk:
+                    raise ValueError("Incomplete label artifact")
+                file_hash.update(chunk)
+                label_hash.update(chunk)
+                end = offset + len(chunk)
+                while row < ny * nz:
+                    z, y = divmod(row, ny)
+                    first = (
+                        ((z + starts[2]) * plane_rows + y + starts[1]) * plane_width + starts[0]
+                    ) * 4
+                    if first >= end:
+                        break
+                    lo, hi = max(offset, first), min(end, first + width)
+                    dest = row * width + lo - first
+                    payload[dest : dest + hi - lo] = chunk[lo - offset : hi - offset]
+                    if hi < first + width:
+                        break
+                    row += 1
+                offset = end
+            if stream.read(1) or file_hash.hexdigest() != artifact["sha256"]:
+                raise ValueError("Label artifact hash changed during region read")
+            after = file.lstat()
+            if not os.path.samestat(opened, after) or before.st_mtime_ns != after.st_mtime_ns:
+                raise ValueError("Label artifact replaced during region read")
+        return bytes(payload), label_hash.hexdigest()
 
     def load_array(self, artifact: dict[str, Any]) -> np.ndarray:
         file, digest, size, array = self._open_array_artifact(artifact)

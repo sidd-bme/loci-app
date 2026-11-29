@@ -1753,6 +1753,14 @@ class Workbench:
         if operation.startswith("sample_sheet_"):
             from . import research_sample_sheet
 
+            if operation == "sample_sheet_source_design":
+                exact_keys(request, {"study_id", "source_id", "source_sha256"}, operation)
+                return research_sample_sheet.source_design(
+                    self.project,
+                    request.get("study_id"),
+                    request.get("source_id"),
+                    request.get("source_sha256"),
+                )
             if operation == "sample_sheet_template":
                 exact_keys(request, {"version"}, operation)
                 version = request.get("version", 1)
@@ -1858,6 +1866,10 @@ class Workbench:
             from .volume_view_state import execute_volume_view
 
             return execute_volume_view(self, operation, request)
+        if operation in {"volume_region_list", "volume_region_inspect", "volume_region_save"}:
+            from .volume_regions import execute
+
+            return execute(self, operation, request, publication_guard)
         if operation == "volume_labels":
             from .volume_labels import volume_labels
 

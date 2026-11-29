@@ -230,6 +230,14 @@ def test_correction_new_snapshot_same_source_and_native_3d_grid(scene, tmp_path)
     with pytest.raises(ValueError, match="one exact result revision per source"):
         wb.execute(CREATE, creation([parent, child], channel="2: Marker"))
     newer = wb.execute(CREATE, creation([child], channel="2: Marker"))
+    # Both revisions still resolve and share label 2 on the same grid.
+    # A two-feature join requires the identical immutable result revision.
+    parent_dna = wb.execute(CREATE, creation([parent], channel="1: DNA"))
+    with pytest.raises(ValueError):
+        wb.execute(
+            "experiment_observations_pair",
+            {"x_table_id": parent_dna["table_id"], "y_table_id": newer["table_id"]},
+        )
     reopened = ResearchProject(wb.project.root)
     updated = execute(reopened, GET, newer)
     assert updated["bindings"][0]["selection"]["z_stop"] == 5

@@ -14,7 +14,14 @@ from collections.abc import Callable
 from typing import Any
 
 from . import study_design
-from .research_project import ResearchProject, canonical_json, checked_id, parse_json, timestamp
+from .research_project import (
+    SHA_PATTERN,
+    ResearchProject,
+    canonical_json,
+    checked_id,
+    parse_json,
+    timestamp,
+)
 from .study_analysis import validate_sample_metadata
 
 COLUMNS = ("source_id", "study", "sample", "condition", "biological_replicate", "plate", "well")
@@ -140,24 +147,60 @@ def _strict_csv(text: str) -> list[list[str]]:
     return rows
 
 
+def _design_document(identity, revision, raw):
+    doc = parse_json(raw)
+    if (
+        not isinstance(doc, dict)
+        or set(doc) != {"kind", "revision", "updated_at", "data", "id"}
+        or doc["kind"] != "study_design"
+        or doc["id"] != identity
+        or type(doc["revision"]) is not int
+        or doc["revision"] != revision
+        or revision < 1
+    ):
+        raise ValueError("Invalid stored study design identity")
+    study_design.validate(doc["data"])
+    return doc
+
+
+def source_design(project: ResearchProject, study_id, source_id, source_sha256):
+    """Read the selected image's stored declaration from one database snapshot."""
+    checked_id(source_id)
+    if checked_id(study_id) != project.meta["project_id"]:
+        raise ValueError("The selected study has changed")
+    if not isinstance(source_sha256, str) or not SHA_PATTERN.fullmatch(source_sha256):
+        raise ValueError("Invalid source fingerprint")
+    with project.connection() as connection:
+        row = connection.execute(
+            "SELECT m.value, s.record, d.revision, d.record FROM sources AS s "
+            "JOIN metadata AS m ON m.key='project' "
+            "LEFT JOIN documents AS d ON d.kind='study_design' AND d.id=s.id "
+            "WHERE s.id=?",
+            (source_id,),
+        ).fetchone()
+    if row is None or parse_json(row[0]).get("project_id") != study_id:
+        raise ValueError("The selected image does not belong to this study")
+    source = parse_json(row[1])
+    if source.get("id") != source_id or source.get("sha256") != source_sha256:
+        raise ValueError("The selected image fingerprint has changed")
+    doc = None if row[2] is None else _design_document(source_id, row[2], row[3])
+    return {
+        "study_id": study_id,
+        "source_id": source_id,
+        "source_sha256": source_sha256,
+        "revision": doc["revision"] if doc else 0,
+        "design": doc["data"] if doc else None,
+    }
+
+
 def _design_documents(connection, sources):
     documents = {}
     for identity, revision, raw in connection.execute(
         "SELECT id,revision,record FROM documents WHERE kind='study_design' ORDER BY id"
     ):
-        doc = parse_json(raw)
-        if (
-            identity not in sources
-            or set(doc) != {"kind", "revision", "updated_at", "data", "id"}
-            or doc["kind"] != "study_design"
-            or doc["id"] != identity
-            or type(doc["revision"]) is not int
-            or revision != doc["revision"]
-            or revision < 1
-        ):
+        if identity not in sources:
             raise ValueError("Invalid stored study design identity")
-        study_design.validate(doc["data"])
-        documents[identity] = doc
+        documents[identity] = _design_document(identity, revision, raw)
     return documents
 
 

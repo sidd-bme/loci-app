@@ -216,7 +216,7 @@ def verify_inputs(project, section, paths, *, check=lambda: None):
             _VERIFIED[key] = True
 
 
-def import_section(project, req, *, check=lambda: None):
+def import_section(project, req, *, check=lambda: None, reserved_original_bytes=0):
     check()
     version = req["space_ranger_version"]
     if not isinstance(version, str) or not re.fullmatch(r"2\.\d{1,3}\.\d{1,3}", version):
@@ -268,7 +268,10 @@ def import_section(project, req, *, check=lambda: None):
             for path in project.arrays.iterdir()
             if not path.is_symlink() and path.is_file()
         )
-        budget = min(project.meta["disk_budget_bytes"] - artifacts_size, used + (320 << 20))
+        budget = min(
+            project.meta["disk_budget_bytes"] - artifacts_size - reserved_original_bytes,
+            used + (320 << 20),
+        )
         page_bytes = db.execute("PRAGMA page_size").fetchone()[0]
         if budget < used:
             raise ValueError("Spatial index exceeds study storage budget")

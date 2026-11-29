@@ -2,6 +2,7 @@ import { ArrowLeftRight, Maximize2, Minimize2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import type { RawVolumeComponent, RawVolumePayload } from "./RawVolumeViewport";
 import { dot, planeGrid, planePoint, renderMpr, type MprPlane, type MprScalars, type Vec3 } from "./mpr-reslice";
+import { boxSection, type RegionBox } from "./volume-region";
 import { compositeLabelPlane, labelAtWorld, mprCanvasSignature, type VerifiedVolumeLabels, type VolumeLabelStyle } from "./volume-label-display";
 
 type Props = {
@@ -10,6 +11,7 @@ type Props = {
   visible?: boolean;
   onCrosshair: (point: Vec3) => void;
   onSwap?: () => void;
+  region?: RegionBox | null;
   labels?: VerifiedVolumeLabels | null;
   labelStyle?: VolumeLabelStyle;
   selectedLabel?: number | null;
@@ -17,7 +19,7 @@ type Props = {
 };
 
 export function MprSlicePane({ payload, values, plane, crosshair, transfers, expanded, visible = true, onExpand, onCrosshair, onSwap,
-  labels, labelStyle, selectedLabel = null, onSelectLabel }: Props) {
+  region, labels, labelStyle, selectedLabel = null, onSelectLabel }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -44,6 +46,7 @@ export function MprSlicePane({ payload, values, plane, crosshair, transfers, exp
       canvas.dataset.renderBinding = mprCanvasSignature(payload, plane, crosshair, transfers, labels, labelStyle, selectedLabel);
     } catch (caught) { setError(caught instanceof Error ? caught.message : "Could not render this slice."); }
   }, [grid, payload, plane, transfers, values, visible, labels, labelStyle, selectedLabel]);
+  const section = labels && region ? boxSection(region, labels.payload, plane, grid) : [];
   const horizontal = grid.uMax === grid.uMin ? 0.5 : (dot(crosshair, plane.u) - grid.uMin) / (grid.uMax - grid.uMin);
   const vertical = grid.vMax === grid.vMin ? 0.5 : (dot(crosshair, plane.v) - grid.vMin) / (grid.vMax - grid.vMin);
   // One step moves at least one context voxel even for anisotropic/oblique grids.
@@ -103,6 +106,9 @@ export function MprSlicePane({ payload, values, plane, crosshair, transfers, exp
           stageRef.current?.focus({ preventScroll: true });
           event.currentTarget.setPointerCapture?.(event.pointerId); position(event, true);
         }} onPointerMove={(event) => { if (event.buttons === 1) position(event); }} />
+        {section.length > 2 && <svg className="mpr-region-section" aria-label={region!.name + " box section"} viewBox="0 0 1 1" preserveAspectRatio="none">
+          <polygon points={section.map(p => p.join(",")).join(" ")} vectorEffect="non-scaling-stroke" />
+        </svg>}
         <span className="mpr-crosshair-horizontal" style={{ top: `${vertical * 100}%` }} />
         <span className="mpr-crosshair-vertical" style={{ left: `${horizontal * 100}%` }} />
       </div>

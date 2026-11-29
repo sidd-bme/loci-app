@@ -32,6 +32,7 @@ import {
   checkedObservationGetRequest,
   checkedObservationListRequest,
   checkedObservationPlotRequest,
+  checkedObservationPairRequest,
 } from "../shared/observation-contracts";
 import {
   CELL_POPULATION_PREFIX,
@@ -1163,6 +1164,19 @@ export class ResearchBridge {
         throw new Error("The compute request belongs to a study that is no longer open. Its progress is saved in that study.");
       return output;
     }
+    if (operation === "sample_sheet_source_design") {
+      const binding = request as Record<string, unknown>;
+      if (Object.keys(binding).sort().join(",") !== "source_id,source_sha256,study_id" ||
+          typeof binding.study_id !== "string" || !/^[a-f0-9]{32}$/u.test(binding.study_id) ||
+          typeof binding.source_id !== "string" || !/^[a-f0-9]{32}$/u.test(binding.source_id) ||
+          typeof binding.source_sha256 !== "string" || !/^[a-f0-9]{64}$/u.test(binding.source_sha256))
+        throw new Error("Study design requires the exact study and image identity.");
+      const epoch = this.viewDocumentEpoch;
+      const output = await this.control.request("research_execute", { project, operation, request });
+      if (this.project !== project || this.viewDocumentEpoch !== epoch)
+        throw new Error("The study changed while reading this image's design.");
+      return output;
+    }
     if (operation === "describe_result") {
       const binding = request as Record<string, unknown>;
       if (Object.keys(binding).sort().join(",") !== "result_id,revision_hash" ||
@@ -1185,6 +1199,7 @@ export class ResearchBridge {
     if (operation === "experiment_observations_create" ||
         operation === "experiment_observations_get" ||
         operation === "experiment_observations_list" ||
+        operation === "experiment_observations_pair" ||
         operation === "experiment_observations_plot") {
       const validated = operation === "experiment_observations_create"
         ? checkedObservationCreateRequest(request)
@@ -1192,7 +1207,9 @@ export class ResearchBridge {
           ? checkedObservationGetRequest(request)
           : operation === "experiment_observations_plot"
             ? checkedObservationPlotRequest(request)
-            : checkedObservationListRequest(request);
+            : operation === "experiment_observations_pair"
+              ? checkedObservationPairRequest(request)
+              : checkedObservationListRequest(request);
       const epoch = this.viewDocumentEpoch;
       const output = await this.control.request("research_execute", { project, operation, request: validated });
       if (this.project !== project || this.viewDocumentEpoch !== epoch)
@@ -1202,7 +1219,8 @@ export class ResearchBridge {
     if (operation === "viewer_defaults" || operation === "source_annotations") {
       return this.directSourceRead(project, operation, request);
     }
-    if (operation === "save_volume_view" || operation.startsWith("volume_view_")) {
+    if (["volume_region_inspect", "volume_region_list", "volume_region_save", "save_volume_view"].includes(operation) ||
+        operation.startsWith("volume_view_")) {
       const epoch = this.viewDocumentEpoch;
       const output = await this.control.request("research_execute", { project, operation, request });
       if (this.project !== project || this.viewDocumentEpoch !== epoch)
@@ -2537,16 +2555,25 @@ export class ResearchBridge {
         }, 0);
       } finally { this.switching = false; }
     });
-    handle("export-study", async () => {
+    handle("export-study", async (includeCytAssist = false) => {
+      if (typeof includeCytAssist !== "boolean") throw new Error("Invalid original inclusion choice.");
       const project = this.requireProject();
       if (this.running || this.switching) throw new Error("Finish the active study operation first.");
-      const picked = await dialog.showSaveDialog({
-        title: "Export portable study with derived results",
-        defaultPath: "Study.loci-study.zip",
-        filters: [{ name: "Loci study archive", extensions: ["zip"] }],
-      });
-      if (picked.canceled || !picked.filePath) return null;
-      return this.control.request("research_project_export", { project, destination: picked.filePath }, 0);
+      this.switching = true;
+      try {
+        const picked = await dialog.showSaveDialog({
+          title: includeCytAssist
+            ? "Export study with all registered CytAssist originals"
+            : "Export portable study with derived results",
+          defaultPath: "Study.loci-study.zip",
+          filters: [{ name: "Loci study archive", extensions: ["zip"] }],
+        });
+        if (picked.canceled || !picked.filePath) return null;
+        return await this.control.request("research_project_export", {
+          project, destination: picked.filePath,
+          ...(includeCytAssist ? { include_cytassist: true } : {}),
+        }, 0);
+      } finally { this.switching = false; }
     });
     handle("import-study", async () => {
       if (this.running || this.switching) throw new Error("Finish the active study operation first.");

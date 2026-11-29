@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import type { ReactNode } from "react";
 import type { ResearchResult, ResearchSnapshot, ResearchSource } from "../shared/research-contracts";
 import { reviewLabel } from "./ResearchReviewHistory";
 import { resultTitle } from "./result-title";
@@ -71,8 +72,8 @@ export type StudySampleNavigation = {
   onEditMetadata?: (source: ResearchSource) => void | Promise<void>;
 };
 /** Snapshot-only navigation: this component has no API or mutation capability. */
-export function StudySampleNavigator({ snapshot, busy = false, onInspectResult, onEditMetadata }: StudySampleNavigation & {
-  snapshot: ResearchSnapshot; busy?: boolean;
+export function StudySampleNavigator({ snapshot, busy = false, onInspectResult, onEditMetadata, renderDesign }: StudySampleNavigation & {
+  snapshot: ResearchSnapshot; busy?: boolean; renderDesign?: (source: ResearchSource) => ReactNode;
 }) {
   const [query, setQuery] = useState(""), [status, setStatus] = useState<Status>("all");
   const [condition, setCondition] = useState(ALL), [replicate, setReplicate] = useState(ALL), [page, setPage] = useState(0);
@@ -159,6 +160,7 @@ export function StudySampleNavigator({ snapshot, busy = false, onInspectResult, 
               <dl>{(["study", "plate", "well"] as const).map((field) => <div key={field}><dt>{{ study: "Study", plate: "Plate", well: "Well" }[field]}</dt><dd><DeclaredValue value={sample?.[field]} required={field === "study"} /></dd></div>)}
                 <dt>Source ID</dt><dd>{source.id}</dd><dt>Source fingerprint</dt><dd>{source.sha256}</dd></dl>
             </details>
+            {renderDesign?.(source)}
           </th>
           <td><DeclaredValue value={sample?.sample} required /></td><td><DeclaredValue value={sample?.condition} required /></td>
           <td><DeclaredValue value={sample?.biological_replicate} /></td>

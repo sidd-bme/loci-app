@@ -29,6 +29,10 @@ def _quantity(value, key):
         raise ValueError(f"{key} must be a finite number") from None
     if not math.isfinite(number) or Decimal(str(number)) != declared:
         raise ValueError(f"{key} requires a finite number representable without precision loss")
+    # A shortest floating-point decimal can print the input integer even when
+    # its actual binary64 value is a different integer.
+    if number.is_integer() and Decimal.from_float(number) != declared:
+        raise ValueError(f"{key} requires an integer exactly representable in the desktop")
     # JSON.stringify emits ordinary integral values without a decimal point.
     # Keep preview hashes stable across the desktop JavaScript round trip.
     return int(declared) if number.is_integer() and abs(number) < 1e21 else number

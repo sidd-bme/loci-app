@@ -69,6 +69,25 @@ def synthetic_arrays():
     return raw, labels
 
 
+def box_reference(labels, selection, case):
+    # Independent coordinate predicate per raw ID; never invoke the region operation.
+    offset = np.array([selection[k] for k in "xyz"])
+    start = offset.copy()
+    stop = start + labels.shape[::-1]
+    if case == "synthetic":
+        start += [4, 2, 0]
+        stop = offset + [32, 24, 10]
+    else:
+        stop[0] = start[0] + (22 if case == "kidney" else labels.shape[-1] // 2)
+    rows = []
+    for value in np.unique(labels):
+        if value:
+            xyz = np.argwhere(labels == value)[:, ::-1] + offset
+            inside = int(np.all((start <= xyz) & (xyz < stop), axis=1).sum())
+            rows.append([int(value), inside, len(xyz)])
+    return {"start_xyz": start.tolist(), "stop_xyz": stop.tolist(), "rows": rows}
+
+
 def expected_rows(labels, raw, affine, unit):
     rows = []
     for label in np.unique(labels):
@@ -279,6 +298,7 @@ def prepare(output, case="synthetic", *, allow_test_output=False, public=PUBLIC,
         "unit": unit,
         "rows": rows,
         "target_label": target["label"],
+        "box_reference": box_reference(labels, selection, case),
         "probe_source_xyz": [int(point[2]), int(point[1]), int(point[0] + selection["z"])],
         "numerical_label_sha256": numerical_hash(labels),
         "data_sha256": hashlib.sha256(labels.astype("<u4").tobytes()).hexdigest(),

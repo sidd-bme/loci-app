@@ -75,6 +75,17 @@ def parser() -> argparse.ArgumentParser:
     from .cli_study import add_commands
 
     add_commands(sub)
+    export = sub.add_parser("export-study", help="Export a portable study ZIP")
+    export.add_argument("--project", required=True)
+    export.add_argument("--destination", required=True)
+    export.add_argument(
+        "--include-cytassist-originals",
+        action="store_true",
+        help="Include each CytAssist section’s image, matrix, positions and scale factors",
+    )
+    restore = sub.add_parser("import-study", help="Restore a portable ZIP to a new local study")
+    restore.add_argument("--archive", required=True)
+    restore.add_argument("--destination", required=True)
     upgrade = sub.add_parser("upgrade-study", help="Create a schema 2 copy of a schema 1 study")
     upgrade.add_argument("--project", required=True, help="Existing schema 1 study")
     upgrade.add_argument("--destination", required=True, help="Absent absolute .loci-study path")
@@ -194,6 +205,19 @@ def _json(value: dict[str, Any]) -> str:
 
 
 def _friendly_execute(args: argparse.Namespace) -> dict[str, Any]:
+    if args.command == "export-study":
+        from .research_interchange import export_project
+        from .research_project import ResearchProject
+
+        return export_project(
+            ResearchProject(args.project),
+            args.destination,
+            include_cytassist=args.include_cytassist_originals,
+        )
+    if args.command == "import-study":
+        from .research_interchange import import_project
+
+        return import_project(args.archive, args.destination).summary()
     if args.command == "upgrade-study":
         from .research_project import ResearchProject
         from .research_session import clone_study

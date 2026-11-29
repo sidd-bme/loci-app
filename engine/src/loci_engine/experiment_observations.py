@@ -513,6 +513,10 @@ def _plot(project, request, check):
 
 
 def execute(project, operation, request, check=None):
+    if operation == "experiment_observations_pair":
+        from .observation_pair import pair
+
+        return pair(project, request, check)
     if operation.startswith("experiment_observations_population_"):
         from .observation_populations import execute as execute_population
 

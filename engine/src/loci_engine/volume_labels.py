@@ -15,7 +15,7 @@ import numpy as np
 
 from .quantitative import Geometry, exact_keys, integer
 from .research_annotations import label_array_sha256
-from .research_project import canonical_json, checked_id
+from .research_project import MAX_ARTIFACT_BYTES, canonical_json, checked_id
 from .viewer_volume import _decompose_geometry
 
 if TYPE_CHECKING:
@@ -51,7 +51,11 @@ def validate_volume_label_grid(
 
 
 def _validate_volume_label_grid(
-    workbench: Workbench, source: dict[str, Any], result: dict[str, Any]
+    workbench: Workbench,
+    source: dict[str, Any],
+    result: dict[str, Any],
+    *,
+    region: bool = False,
 ) -> tuple[dict[str, Any], Geometry]:
     from .workbench import geometry_from_dict
 
@@ -77,7 +81,7 @@ def _validate_volume_label_grid(
         or len(shape) != 3
         or any(type(length) is not int or length < 1 for length in shape)
         or shape[0] < 2
-        or math.prod(shape) * 4 > MAX_LABEL_BYTES
+        or math.prod(shape) * 4 > (MAX_ARTIFACT_BYTES if region else MAX_LABEL_BYTES)
     ):
         raise ValueError("The exact label grid must have depth and fit the 32 MiB viewer bound")
     if descriptor.get("dtype") != "uint32":
@@ -128,8 +132,8 @@ def volume_labels(workbench: Workbench, request: dict[str, Any]) -> dict[str, An
 
 def _volume_labels(workbench: Workbench, request: dict[str, Any]) -> dict[str, Any]:
     keys = {"source_id", "result_id", "revision_hash", "t"}
-    exact_keys(request, keys, "volume labels")
-    if set(request) != keys:
+    exact_keys(request, keys | {"source_extent_xyzxyz"}, "volume labels")
+    if not keys <= set(request):
         raise ValueError("Volume labels require explicit source, result revision and time")
     source = workbench.project.source(checked_id(request["source_id"]))
     if source.get("source_kind") not in {"native", "ome_zarr", "medical"}:
@@ -140,21 +144,50 @@ def _volume_labels(workbench: Workbench, request: dict[str, Any]) -> dict[str, A
     t = integer(request["t"], "label time", 0, 2**31 - 1)
     if result["revision_hash"] != request["revision_hash"]:
         raise ValueError("Volume labels require the exact result revision")
-    resolved, geometry = validate_volume_label_grid(workbench, source, result)
+    region = "source_extent_xyzxyz" in request
+    resolved, geometry = _validate_volume_label_grid(workbench, source, result, region=region)
     if resolved["t"] != t:
         raise ValueError("Volume labels require the exact source time")
     descriptor = result["arrays"]["labels"]
     shape = descriptor["shape"]
+    offset = [resolved[k] for k in "xyz"]
     dimensions = tuple(reversed(shape))
-    # Refuse unrepresentable geometry before allocating/encoding label values.
+    details = {}
+    if region:
+        extent = request["source_extent_xyzxyz"]
+        if not isinstance(extent, list) or len(extent) != 6:
+            raise ValueError("Expected six inclusive native XYZ extent coordinates")
+        starts, stops = [], []
+        for axis, length in enumerate(dimensions):
+            lo = integer(extent[axis * 2], "crop start", offset[axis], offset[axis] + length - 1)
+            hi = integer(extent[axis * 2 + 1], "crop end", lo, offset[axis] + length - 1)
+            starts.append(lo - offset[axis])
+            stops.append(hi - offset[axis] + 1)
+        dimensions = tuple(b - a for a, b in zip(starts, stops, strict=True))
+        if math.prod(dimensions) * 4 > MAX_LABEL_BYTES:
+            raise ValueError("Label crop exceeds the 32 MiB viewer bound")
+        offset = extent[::2]
+        selection = dict(resolved, **dict(zip("xyz", offset, strict=True)))
+        selection.update(width=dimensions[0], height=dimensions[1], z_stop=extent[5] + 1)
+        geometry = workbench._native_geometry(workbench._session(source["id"]), selection, True)
+        data, numerical_hash = workbench.project.read_label_region(
+            descriptor, starts, stops, MAX_LABEL_BYTES
+        )
+        details = {
+            "region": {
+                "level": 0,
+                "source_extent_xyzxyz": extent,
+                "artifact_sha256": descriptor["sha256"],
+                "result_offset_xyz": starts,
+            }
+        }
+    else:
+        labels = workbench.project.load_array(descriptor)
+        if labels.dtype != np.dtype("uint32") or list(labels.shape) != shape:
+            raise ValueError("Label inspection requires an exact uint32 ZYX array")
+        data = labels.astype("<u4", copy=False).tobytes(order="C")
+        numerical_hash = label_array_sha256(labels)
     origin, spacing, direction, affine = _decompose_geometry(geometry, dimensions, dimensions)
-    # load_array verifies both the artifact's NPY descriptor/hash and a stable
-    # post-copy fingerprint; never return bytes from a mutable artifact mmap.
-    labels = workbench.project.load_array(descriptor)
-    if labels.dtype != np.dtype("uint32") or list(labels.shape) != shape:
-        raise ValueError("Label inspection requires an exact uint32 ZYX array")
-    data = labels.astype("<u4", copy=False).tobytes(order="C")
-    numerical_hash = label_array_sha256(labels)
     current_source = workbench.project.source(source["id"], verify=True)
     if any(
         canonical_json(current_source.get(key)) != canonical_json(source.get(key))
@@ -164,7 +197,8 @@ def _volume_labels(workbench: Workbench, request: dict[str, Any]) -> dict[str, A
     if _retained_result(workbench, result["id"]) != result:
         raise ValueError("Volume label result revision changed during payload preparation")
     return {
-        "schema": "loci.volume-labels/v1",
+        "schema": "loci.volume-label-region/v1" if region else "loci.volume-labels/v1",
+        **details,
         "source_id": source["id"],
         "source_sha256": source["sha256"],
         "t": t,
@@ -174,7 +208,7 @@ def _volume_labels(workbench: Workbench, request: dict[str, Any]) -> dict[str, A
             "label_sha256": numerical_hash,
         },
         "dimensions_xyz": list(dimensions),
-        "source_offset_xyz": [resolved[k] for k in "xyz"],
+        "source_offset_xyz": offset,
         "origin_xyz": origin,
         "spacing_xyz": spacing,
         "direction_3x3": direction,

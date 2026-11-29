@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { StudySampleNavigator, type StudySampleNavigation } from "./StudySampleNavigator";
 import type { ResearchDesktopApi, ResearchSampleData, ResearchSnapshot } from "../shared/research-contracts";
 import { isStudyDesign, StudyDesignValues } from "./StudyDesignValues";
+import { SourceStudyDesign } from "./SourceStudyDesign";
 import type { SampleSheetPreview } from "../shared/intensity-contracts";
 import "./ExperimentIntensityPanel.css";
 
@@ -40,6 +41,7 @@ export function SampleSheetPanel({ api, snapshot, busy = false, onSnapshot, onIn
   onAddImages?: () => void;
 }) {
   const [extended, setExtended] = useState(false);
+  const [designVersion, setDesignVersion] = useState(0);
   const [csv, setCsv] = useState("");
   const [importedName, setImportedName] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
@@ -97,7 +99,10 @@ export function SampleSheetPanel({ api, snapshot, busy = false, onSnapshot, onIn
     if (!currentPreview?.can_apply) return;
     await api.execute("sample_sheet_apply", { preview: currentPreview });
     const next = await api.getSnapshot();
-    if (current()) { onSnapshot(next); setPreview(null); setStale(false); setNotice(`Applied sample metadata for ${currentPreview.rows.length} images.`); }
+    if (current()) {
+      if (currentPreview.schema === "loci.sample-sheet-preview/v2") setDesignVersion(value => value + 1);
+      onSnapshot(next); setPreview(null); setStale(false); setNotice(`Applied sample metadata for ${currentPreview.rows.length} images.`);
+    }
   });
   if (!snapshot.sources.length) return <section className="research-panel research-prerequisite"><h2>Sample sheet</h2><p>Add images before preparing a sample sheet.</p>{onAddImages && <button onClick={onAddImages} disabled={blocked}>Add images…</button>}</section>;
   return <section className="research-panel sample-sheet" aria-label="Sample sheet" aria-busy={Boolean(pending)}>
@@ -156,6 +161,8 @@ export function SampleSheetPanel({ api, snapshot, busy = false, onSnapshot, onIn
       <p>Enter dose and experimental time with their original units. Zero is a value. Experimental time is separate from acquisition T. Record the donor or animal ID and type separately from the biological and technical replicate IDs.</p>
       <p>Saved Cells tables retain the standard sample fields and their revision. Extended declarations stay in the study design and do not determine treatment groups or replicate counts.</p>
     </details>
-    <StudySampleNavigator snapshot={snapshot} busy={blocked} onInspectResult={onInspectResult} onEditMetadata={onEditMetadata} />
+    <StudySampleNavigator snapshot={snapshot} busy={blocked} onInspectResult={onInspectResult} onEditMetadata={onEditMetadata}
+      renderDesign={source => snapshot.project.project_id &&
+        <SourceStudyDesign api={api} studyId={snapshot.project.project_id} source={source} refreshVersion={designVersion} />} />
   </section>;
 }

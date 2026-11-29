@@ -197,6 +197,9 @@ _GUI_ONLY_REASONS: dict[str, str] = {
     "cellpose_run": (
         "Provisioned Cellpose runtime execution is configured in the desktop segmentation panel."
     ),
+    "sample_sheet_source_design": (
+        "Source-level experimental design declarations are inspected in the desktop study table."
+    ),
     "sample_sheet_template": (
         "Study replicate metadata authoring is managed in the desktop study table."
     ),

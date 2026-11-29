@@ -95,16 +95,7 @@ def get_view(project):
         return {"revision": revision, "view": view}
 
 
-def save_view(project, req):
-    view = req["view"]
-    revision = req["expected_revision"]
-    if type(revision) is not int or not 0 <= revision < 2**53 - 1:
-        raise ValueError("Invalid saved spatial view revision")
-    check_view(view)
-    if get_view(project)["revision"] != revision:
-        raise ValueError("Study document changed; reload before editing")
-    with project.connection() as db:
-        check_section_bindings(project, db, view)
+def check_selection(project, view):
     # A saved spot must exist in the active section. Barcodes may repeat across sections.
     target = {"id": view["active"]["id"], "feature_id": view["feature_id"]}
     if view["barcode"] is None:
@@ -119,6 +110,19 @@ def save_view(project, req):
         )
         if view["scale_scope"] == "shared" and comparison["state"] != "measured":
             raise ValueError("A shared scale requires a measured feature in both sections")
+
+
+def save_view(project, req):
+    view = req["view"]
+    revision = req["expected_revision"]
+    if type(revision) is not int or not 0 <= revision < 2**53 - 1:
+        raise ValueError("Invalid saved spatial view revision")
+    check_view(view)
+    if get_view(project)["revision"] != revision:
+        raise ValueError("Study document changed; reload before editing")
+    with project.connection() as db:
+        check_section_bindings(project, db, view)
+    check_selection(project, view)
     project_id = project.meta["project_id"]
     record = {
         "schema": SCHEMA,

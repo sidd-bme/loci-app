@@ -376,6 +376,52 @@ def test_design_reopen_legacy_edits_and_stale_preview(fixture):
     assert "tech 7" not in canonical_json(reopened.documents("sample"))
 
 
+def test_inspect_one_source_design_without_opening_images_or_scanning_other_fields(fixture):
+    from loci_engine.workbench import Workbench
+
+    project, sources = fixture
+    path, source = sources[0]
+    other = sources[1][1]
+    request = {
+        "study_id": project.meta["project_id"],
+        "source_id": source["id"],
+        "source_sha256": source["sha256"],
+    }
+    operation = "sample_sheet_source_design"
+    wb = Workbench(project)
+    try:
+        assert wb.execute(operation, request) == {**request, "revision": 0, "design": None}
+        sheet.apply(project, sheet.preview(project, design_csv(project, sources[:1])))
+        sheet.apply(
+            project, sheet.preview(project, design_csv(project, sources[1:], field="other"))
+        )
+        # Inspect local declarations even with the original image offline.
+        path.rename(path.with_suffix(".offline"))
+        with project.connection() as connection:
+            connection.execute(
+                "UPDATE documents SET revision=revision+1 WHERE kind='study_design' AND id=?",
+                (other["id"],),
+            )
+        saved = wb.execute(operation, request)
+        assert set(saved) == {*request, "revision", "design"}
+        assert saved["revision"] == 1 and saved["design"]["field"] == "f2"
+        assert saved["design"]["dose"] == 0 and saved["design"]["dose_unit"] == "µg/mL"
+        with pytest.raises(ValueError, match="stored study design identity"):
+            wb.execute(
+                operation, {**request, "source_id": other["id"], "source_sha256": other["sha256"]}
+            )
+        for changed in (
+            {"study_id": "0" * 32},
+            {"source_id": "0" * 32},
+            {"source_sha256": "0" * 64},
+            {"source_sha256": None},
+        ):
+            with pytest.raises(ValueError):
+                wb.execute(operation, {**request, **changed})
+    finally:
+        wb.close()
+
+
 @pytest.mark.parametrize(
     "changes",
     [
@@ -383,6 +429,7 @@ def test_design_reopen_legacy_edits_and_stale_preview(fixture):
         {"dose": "1e900"},
         {"time": "1e-900"},
         {"dose": "9007199254740993"},
+        {"dose": "1000000000000000100"},
         {"dose_unit": ""},
         {"time": ""},
         {"biological_unit_id": " "},

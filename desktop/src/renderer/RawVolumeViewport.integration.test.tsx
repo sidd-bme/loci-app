@@ -700,6 +700,38 @@ describe("RawVolumeViewport lifecycle", () => {
     expect(screen.queryByLabelText("XY plane resliced image")).toBeNull();
   });
 
+  it("picks and locates a partially visible uint32 object in a one-plane native label region", async () => {
+    Object.defineProperty(globalThis, "crypto", { value: webcrypto, configurable: true });
+    const raw = sparseContext();
+    const region = { level: 0 as const, artifact_sha256: "d".repeat(64),
+      source_extent_xyzxyz: [1, 3, 0, 0, 2, 2], result_offset_xyz: [1, 0, 2] };
+    const result = { result_id: "b".repeat(32), revision_hash: "c".repeat(64), label_sha256: "e".repeat(64) };
+    const data = Buffer.from(new Uint32Array([4294967295, 0, 4294967295]).buffer);
+    const payload = { ...context(), schema: "loci.volume-label-region/v1" as const, region, result,
+      scalar_type: "uint32" as const, sampling: "exact-native-grid" as const, interpolation: "nearest" as const,
+      origin_xyz: [10.4, 20, 35] as Vec3, dimensions_xyz: [3, 1, 1] as Vec3, source_offset_xyz: [1, 0, 2] as Vec3,
+      affine_4x4: [[0.4, 0, 0, 10.4], [0, 0.8, 0, 20], [0, 0, 2.5, 35], [0, 0, 0, 1]],
+      byte_length: data.length, data_base64: data.toString("base64"), data_sha256: createHash("sha256").update(data).digest("hex") };
+    const select = vi.fn();
+    const volume = { schema_version: 1 as const, context: raw, focus: null };
+    const props = {volume, regionExecute: vi.fn(), onSelectLabel: select, onCorrectLabel: vi.fn(), labelPayload: payload, labelResult: {...result, name: "Sparse", region}};
+    const view = render(<RawVolumeViewport {...props} />);
+    await waitFor(() => { const error = document.querySelector(".volume-workspace-message.is-error"); if (error) throw new Error(error.textContent ?? "label error"); expect(screen.queryByText(/Native label region/)).toBeTruthy(); });
+    expect(screen.queryByRole("region", {name: "Quantitative 3D region"})).toBeNull();
+    fireEvent.change(screen.getByLabelText("Z slice"), {target: {value: "2"}});
+    const canvas = screen.getByLabelText("XY plane resliced image");
+    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 100, 100));
+    fireEvent(canvas, new MouseEvent("pointerdown", {bubbles: true, button: 0, clientX: 99, clientY: 50}));
+    expect(select).toHaveBeenLastCalledWith(4294967295);
+    view.rerender(<RawVolumeViewport {...props} selectedLabel={4294967295} />);
+    fireEvent.click(screen.getByRole("button", {name: "Locate object"}));
+    expect(screen.getByLabelText("X source index").textContent).toBe("1");
+    expect(screen.getByLabelText("Z source index").textContent).toBe("2");
+    expect((screen.getByRole("button", {name: "Correct"}) as HTMLButtonElement).disabled).toBe(true);
+    view.rerender(<RawVolumeViewport {...props} selectedLabel={99} />);
+    expect((screen.getByRole("button", {name: "Locate object"}) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it("picks source coordinates through a translated pyramid and records the rendered MPR sample", async () => {
     const coarse = context();
     coarse.level = 1;

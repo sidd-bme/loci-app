@@ -218,6 +218,11 @@ type Props = {
   onSourcesReorder?: (sources: ResearchSource[]) => void;
 };
 type Tab = WorkbenchTab;
+function requiresVolumeLabelRegion(result: ResearchResult | null) {
+  const shape = result?.arrays?.labels?.shape;
+  return shape?.length === 3 && shape.reduce((bytes, n) => bytes * n, 4) > 32 * 1024 ** 2;
+}
+
 function resultReviewState(result: ResearchResult): "pending" | "reviewed" | "excluded" {
   // The engine binds summary review state to this exact result. If a full receipt
   // is supplied, reject contradictory identities rather than displaying approval.
@@ -2917,9 +2922,14 @@ export default function ResearchWorkbench({
     const loadToken = ++resultLoadToken.current;
     // The correction effect owns its exact plane request. A second request here
     // could supersede it while source tiles are being decoded.
-    const correctionOwnsPlane = tab === "Correction" || isLargeResult(exactResult);
+    const inspectingLargeVolume = rawVolumeOpen && requiresVolumeLabelRegion(exactResult);
+    if (inspectingLargeVolume) {
+      resultViewToken.current++;
+      setResultView(null);
+    }
+    const skipHistoryPreview = tab === "Correction" || isLargeResult(exactResult) || inspectingLargeVolume;
     if (isLargeResult(exactResult)) { setResultView(null); setRawVolumeOpen(false); setLargeObject(null); setLargeFocus(null); }
-    const planeToken = correctionOwnsPlane ? resultViewToken.current : ++resultViewToken.current;
+    const planeToken = skipHistoryPreview ? resultViewToken.current : ++resultViewToken.current;
     const requestedPlane = tab === "Correction" ? correctionView.plane : "XY";
     const requestedAxis = planeAxis(requestedPlane);
     const requestedIndex =
@@ -2933,7 +2943,7 @@ export default function ResearchWorkbench({
     const output = await report(async () => {
       const [record, rendered] = await Promise.all([
         api.execute("result", { result_id: id, offset: 0, limit: 200 }),
-        correctionOwnsPlane ? Promise.resolve(null) : api.execute("result_view", {
+        skipHistoryPreview ? Promise.resolve(null) : api.execute("result_view", {
           result_id: id,
           axis: requestedAxis,
           ...(requestedIndex === undefined ? {} : { index: requestedIndex }),
@@ -3344,8 +3354,27 @@ export default function ResearchWorkbench({
   };
   const selectedResult =
     snapshot?.results.find((item) => item.id === resultId) ?? null;
-  const volumeLabelResult = selectedResult && selectedResult.source_id === source?.id && selectedResult.arrays?.labels?.shape?.length === 3
-    ? { result_id: selectedResult.id, revision_hash: selectedResult.revision_hash, name: selectedResult.method_label ?? "3D label result" } : null;
+  const labelDescriptor = selectedResult?.arrays?.labels;
+  const largeLabelGrid = requiresVolumeLabelRegion(selectedResult);
+  const [cropResultId, setCropResultId] = useState<string | null>(null);
+  const wantsLabelCrop = largeLabelGrid || Boolean(selectedResult && cropResultId === selectedResult.id);
+  const focus = rawVolume?.focus;
+  const labelSelection = selectedResult?.selection;
+  const region = useMemo(() => {
+    if (!wantsLabelCrop || !labelSelection || !focus || focus.source_id !== source?.id ||
+        focus.source_sha256 !== source.sha256 || focus.t !== labelSelection.t ||
+        !labelDescriptor?.sha256 || labelDescriptor.shape?.length !== 3) return undefined;
+    const offset = [labelSelection.x, labelSelection.y, labelSelection.z];
+    const extent = focus.source_extent_xyzxyz.map((n, i) => i % 2
+      ? Math.min(n, offset[i >> 1] + labelDescriptor.shape![2 - (i >> 1)] - 1)
+      : Math.max(n, offset[i >> 1]));
+    if (offset.some((_, i) => extent[2*i] > extent[2*i+1])) return undefined;
+    return { level: 0 as const, source_extent_xyzxyz: extent, artifact_sha256: labelDescriptor.sha256,
+      result_offset_xyz: offset.map((n, i) => extent[2*i] - n) };
+  }, [wantsLabelCrop, labelSelection, focus, source?.id, source?.sha256, labelDescriptor]);
+  const regionKey = JSON.stringify(region);
+  const volumeLabelResult = selectedResult && selectedResult.source_id === source?.id && labelDescriptor?.shape?.length === 3
+    ? { result_id: selectedResult.id, revision_hash: selectedResult.revision_hash, name: selectedResult.method_label ?? "3D label result", region } : null;
   const volumeSelectedLabel = Number(populationObject?.label ?? (selectedRow === null ? null : rows[selectedRow]?.label)) || null;
   const volumeContext = useRef({ source, snapshot, sourceId, rawVolumeOpen, busy, documentEpoch, selectedResult, volumeLabels, viewSettingsReady });
   volumeContext.current = { source, snapshot, sourceId, rawVolumeOpen: presenting && rawVolumeOpen, busy, documentEpoch, selectedResult, volumeLabels, viewSettingsReady };
@@ -3359,13 +3388,17 @@ export default function ResearchWorkbench({
   useEffect(() => {
     setVolumeLabels(null); setVolumeLabelsError(null); setVolumeLabelsLoading(false);
     if (!presenting || !rawVolumeOpen || !source || !volumeLabelResult) return;
+    if (wantsLabelCrop && !region) {
+      setVolumeLabelsError("Choose Detail at crosshair inside the label result to inspect a native label region.");
+      return;
+    }
     let cancelled = false; setVolumeLabelsLoading(true);
-    void api.execute("volume_labels", { source_id: source.id, ...{ result_id: volumeLabelResult.result_id, revision_hash: volumeLabelResult.revision_hash }, t: volumeTarget?.t ?? shownSelection.t })
+    void api.execute("volume_labels", { ...(region ? { source_extent_xyzxyz: region.source_extent_xyzxyz } : {}), source_id: source.id, ...{ result_id: volumeLabelResult.result_id, revision_hash: volumeLabelResult.revision_hash }, t: volumeTarget?.t ?? shownSelection.t })
       .then(value => { if (!cancelled) setVolumeLabels(value as VolumeLabelPayload); })
       .catch(caught => { if (!cancelled) setVolumeLabelsError(message(caught, "These labels cannot be aligned to this volume.")); })
       .finally(() => { if (!cancelled) setVolumeLabelsLoading(false); });
     return () => { cancelled = true; };
-  }, [presenting, api, rawVolumeOpen, source?.id, source?.sha256, volumeLabelResult?.result_id, volumeLabelResult?.revision_hash, volumeTarget?.t, shownSelection.t]);
+  }, [presenting, api, rawVolumeOpen, source?.id, source?.sha256, volumeLabelResult?.result_id, volumeLabelResult?.revision_hash, volumeTarget?.t, shownSelection.t, wantsLabelCrop, regionKey, documentEpoch]);
   useEffect(() => {
     volumeSceneGeneration.current++; volumeBridgeScope.current = null; volumeStarting.current = false;
     volumeSceneWrite.current = null; volumeAdapter.current = null;
@@ -5449,7 +5482,7 @@ export default function ResearchWorkbench({
             onPickStart={() => ++largeSelectionIntent.current}
             onPick={(row, intent) => { if (intent === largeSelectionIntent.current) { setLargeObject(row); if (tab !== "Population") setTab("Info"); } }} />
         ) : source && rawVolumeOpen && canOpenRawVolume ? (
-          <><RawVolumeViewport volume={rawVolume} loading={rawVolumeLoading} error={rawVolumeError}
+          <><RawVolumeViewport regionExecute={api.execute} volume={rawVolume} loading={rawVolumeLoading} error={rawVolumeError}
             onOpeningVolumeRender={keepOpeningPreview && openingVolumeReady ? handleOpeningVolumeRender : undefined}
             onRequestRefinement={requestRawVolume} onExportFigure={api.exportVolumeFigure}
             labelPayload={volumeLabels} labelResult={volumeLabelResult} labelsLoading={volumeLabelsLoading} labelsError={volumeLabelsError}
@@ -5466,8 +5499,10 @@ export default function ResearchWorkbench({
               setChannels((current) => current.map((channel) =>
                 display.channels.find((next) => next.channel === channel.channel) ?? channel));
             }} />
+            {volumeLabelResult && focus && !largeLabelGrid && <button type="button" aria-pressed={wantsLabelCrop}
+              onClick={() => setCropResultId(wantsLabelCrop ? null : volumeLabelResult.result_id)}>Inspect labels in detail region</button>}
             {volumeSceneError ? <p className="raw-volume-export-status raw-volume-export-error" role="status">Shared 3D view: {volumeSceneError} <button type="button" onClick={() => { setVolumeSceneError(null); queueVolumeSceneChange(); }}>Retry shared view</button></p> :
-              volumeSceneRevision !== null ? <p className="raw-volume-export-status">Shared 3D view saved · revision {volumeSceneRevision}</p> : null}
+              !wantsLabelCrop && volumeSceneRevision !== null ? <p className="raw-volume-export-status">Shared 3D view saved · revision {volumeSceneRevision}</p> : null}
             {volumeSceneConflict && <p role="status">The saved 3D view changed elsewhere. Your current view is preserved. <button type="button" onClick={() => {
               try { volumeBridge.current?.acceptConflict(volumeSceneConflict); setVolumeSceneConflict(null); setVolumeSceneError(null); queueVolumeSceneChange(); }
               catch (caught) { setVolumeSceneError(message(caught, "Could not acknowledge the changed view.")); }

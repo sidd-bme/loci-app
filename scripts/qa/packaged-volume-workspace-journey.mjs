@@ -15,6 +15,7 @@ import { createReadStream, promises as fs } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { checkVolumeLabelRegion } from './check-volume-label-region.mjs';
 import { placeQaWindow } from './display-placement.mjs';
 import { createEmptyStudy, fileMenuAction, revealExternalLabels, selectWorkbenchTool, setSelectionField, setVolumeDetailsOpen, waitForSnapshot } from '../../desktop/tests/workbench-qa-helpers.mjs';
 
@@ -163,6 +164,53 @@ async function clearObjectSelection() {
   if (await clear.isVisible()) await clear.click();
   return wait(() => scene(), value => value.state?.selected_object === null, 'cleared selection saved before a new pick');
 }
+async function checkRegion(reopen) {
+  const previousPoint = (await scene()).state.crosshair_source_xyz;
+  const expected = fixture.box_reference;
+  assert.ok(expected, 'Prepare a fresh fixture with the independent box reference');
+  const panel = page.getByRole('region', {name: 'Quantitative 3D region', exact: true});
+  const toggle = panel.getByRole('button', {name: '3D region', exact: true});
+  await toggle.click();
+  const name = 'QA source-grid box';
+  if (reopen) {
+    await panel.getByLabel('Saved box', {exact: true}).selectOption(name);
+  } else {
+    await panel.getByLabel('Box name', {exact: true}).fill(name);
+    for (const [i, axis] of ['X', 'Y', 'Z'].entries()) for (const end of ['start', 'stop']) {
+      await panel.getByLabel(axis + ' ' + end, {exact: true}).fill(String(expected[end + '_xyz'][i]));
+    }
+    await panel.getByLabel('Include objects').selectOption('full');
+    await panel.getByRole('button', {name: 'Save named box'}).click();
+  }
+  const table = panel.getByRole('table', {name: 'Box membership'});
+  await table.waitFor();
+  const actual = [];
+  do {
+    actual.push(...await table.locator('tbody tr').evaluateAll(nodes => nodes.map(node =>
+      Array.from(node.cells, cell => cell.textContent))));
+    const next = panel.getByRole('button', {name: 'Next objects'});
+    if (!await next.count() || !await next.isEnabled()) break;
+    await next.click();
+  } while (actual.length < expected.rows.length);
+  assert.deepEqual(actual, expected.rows.map(([id, inside, total]) =>
+    [String(id), String(inside), String(total), inside === total ? 'Yes' : 'No']));
+  const full = expected.rows.filter(([,n,d]) => n === d).length;
+  const partial = expected.rows.filter(([,n,d]) => n > 0 && n < d).length;
+  await panel.getByText(full + ' included · ' + full + ' fully enclosed · ' + partial + ' partial · ' +
+    (actual.length - full - partial) + ' outside', {exact: true}).waitFor();
+  await panel.getByRole('button', {name: 'Show box centre in four panes'}).click();
+  for (const plane of ['axial', 'coronal', 'sagittal']) {
+    await page.locator('[data-pane="' + plane + '"] .mpr-region-section polygon').waitFor();
+  }
+  await shot(reopen ? '05-box-reopened' : '04-box-membership');
+  report.checks.push({ route: reopen ? 'cold-reopened named box' : 'saved named box', full, partial,
+    verified_rows: actual.length, all_three_sections_visible: true, label_sha256: fixture.numerical_label_sha256 });
+  await toggle.click();
+  await setVolumeDetailsOpen(page);
+  for (const [axis, label] of ['X', 'Y', 'Z'].entries()) await range(label + ' slice', previousPoint[axis]);
+  await setVolumeDetailsOpen(page, false);
+  await wait(() => scene(), v => JSON.stringify(v.state.crosshair_source_xyz) === JSON.stringify(previousPoint), 'returned to previous source point');
+}
 async function selectMpr() {
   await page.getByRole('button', { name: 'Four panes', exact: true }).click();
   await setVolumeDetailsOpen(page);
@@ -247,6 +295,7 @@ try {
   // The preceding single-pane pick and capture remain a separate 3D check.
   await page.getByRole('button', { name: 'Four panes', exact: true }).click();
   await wait(() => scene(), v => selected(v) && v.state.layout.mode === 'four' && v.state.layout.expanded_pane === null, 'four-pane layout retained for cold restore');
+  if (env.LOCI_QA_VIEW08 === '1') await checkRegion(false);
   const labelControls = page.getByRole('region', { name: 'Volume labels and selection', exact: true });
   await labelControls.getByLabel('Selected only', { exact: true }).check(); await range('Label opacity', 70);
   await wait(() => scene(), v => selected(v) && v.state.labels.selected_only && v.state.labels.opacity === .7, 'label presentation controls persisted');
@@ -293,6 +342,8 @@ try {
       binding[2].every((coordinate, axis) => Math.abs(coordinate - expectedWorld[axis]) <= 1e-8)),
   'cold-reopened controls and rendered label panes', 120000);
   await shot('03-reopened-object-scene');
+  if (env.LOCI_QA_VIEW08 === '1') await checkRegion(true);
+  report.checks.push(await checkVolumeLabelRegion({ page, fixture, range, wait }));
   await page.getByRole('button', { name: 'Correct', exact: true }).click(); await page.getByLabel('Correction label', { exact: true }).waitFor();
   await wait(() => page.getByLabel('Correction label', { exact: true }).inputValue(), v => Number(v) === fixture.target_label, 'connected exact correction label');
   await page.getByRole('button', { name: 'Delete selected label', exact: true }).click();

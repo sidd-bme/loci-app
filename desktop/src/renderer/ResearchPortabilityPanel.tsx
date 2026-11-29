@@ -104,10 +104,10 @@ export function ResearchPortabilityPanel({
     }
   };
 
-  const exportStudy = async () => {
+  const exportStudy = async (includeCytAssist = false) => {
     if (!api.exportStudy) return;
     const output = await run(
-      () => api.exportStudy!(),
+      () => includeCytAssist ? api.exportStudy!(true) : api.exportStudy!(),
       "Could not export this portable study.",
     );
     const receipt = record(output);
@@ -211,9 +211,12 @@ export function ResearchPortabilityPanel({
       )}
       <section className="research-panel">
         <h2>Portable study</h2>
-        <p>Share results and settings. Original images stay separate.</p>
+        <p>Export results and settings. For registered CytAssist sections, choose the export with originals to include their H&amp;E images, matrices, positions and scale factors.</p>
         <button disabled={locked || !api.exportStudy} onClick={() => void exportStudy()}>
           Export portable study
+        </button>
+        <button disabled={locked || !api.exportStudy} onClick={() => void exportStudy(true)}>
+          Export with all CytAssist originals
         </button>
         <button
           disabled={locked || !api.importStudy}
@@ -225,7 +228,7 @@ export function ResearchPortabilityPanel({
           Import portable study
         </button>
         <details><summary>Archive contents</summary><p>Includes derived records, artifacts and source fingerprints.
-          Raw images, source locations, model packages, credentials and active processes are excluded.</p></details>
+          Other source files require relinking. Both exports omit source locations, model packages, credentials and active processes.</p></details>
         {missing.length > 0 && (
           <>
             <h3>Relink imported sources</h3>

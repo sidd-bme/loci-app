@@ -37,6 +37,13 @@ export async function assignDesign(page, state, sourceId) {
 
 export async function verifyReopenedDesign(page, sourceId) {
   const {sheet, editor} = await sheetEditor(page);
+  const field = sheet.locator(`tr[data-source-id="${sourceId}"]`);
+  await field.getByText("Study design", { exact: true }).click();
+  const design = field.locator("[data-study-design-revision]");
+  await design.getByText("Tech 2", { exact: true }).waitFor();
+  for (const text of ["Animal 08", "0", "µg/mL"]) {
+    assert.equal(await design.getByText(text, { exact: true }).count(), 1);
+  }
   await sheet.getByLabel("Template columns").selectOption("design");
   await sheet.getByRole("button", {name: "Use template text"}).click();
   await sheet.getByText(/^Template loaded\./).waitFor();

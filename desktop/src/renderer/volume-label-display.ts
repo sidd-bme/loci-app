@@ -5,12 +5,16 @@ import { indexToWorld, planePoint, worldToIndex, type MprGrid, type MprPlane, ty
 
 export type VolumeLabelBinding = { result_id: string; revision_hash: string; label_sha256: string };
 export type VolumeLabelPayload = {
-  schema: "loci.volume-labels/v1"; source_id: string; source_sha256: string; t: number;
+  schema: "loci.volume-labels/v1" | "loci.volume-label-region/v1";
+  region?: VolumeLabelRegion; source_id: string; source_sha256: string; t: number;
   result: VolumeLabelBinding; dimensions_xyz: Vec3; source_offset_xyz: Vec3;
   origin_xyz: Vec3; spacing_xyz: Vec3; direction_3x3: number[]; affine_4x4: number[][];
   unit: RawVolumePayload["unit"]; frame: RawVolumePayload["frame"];
   scalar_type: "uint32"; interpolation: "nearest"; sampling: "exact-native-grid";
   data_base64: string; data_sha256: string; byte_length: number;
+};
+export type VolumeLabelRegion = {
+  level: 0; source_extent_xyzxyz: number[]; artifact_sha256: string; result_offset_xyz: number[];
 };
 export type VerifiedVolumeLabels = { payload: VolumeLabelPayload; values: Uint32Array };
 export type VolumeLabelStyle = { visible: boolean; opacity: number; selected_only: boolean };
@@ -23,11 +27,21 @@ const hash = (v: unknown) => typeof v === "string" && /^[a-f0-9]{64}$/.test(v);
 // Coordinate helpers only read these geometry fields.
 export const labelGeometry = (payload: VolumeLabelPayload) => payload as unknown as RawVolumePayload;
 
-export async function verifyVolumeLabels(payload: VolumeLabelPayload, source: RawVolumePayload, expected: { result_id: string; revision_hash: string }): Promise<VerifiedVolumeLabels> {
-  if (payload.schema !== "loci.volume-labels/v1" || payload.scalar_type !== "uint32" || payload.sampling !== "exact-native-grid" ||
+export async function verifyVolumeLabels(payload: VolumeLabelPayload, source: RawVolumePayload, expected: { result_id: string; revision_hash: string; region?: VolumeLabelRegion }): Promise<VerifiedVolumeLabels> {
+  const region = expected.region;
+  if (region && (!payload.region || !hash(region.artifact_sha256) || payload.region.artifact_sha256 !== region.artifact_sha256 ||
+      payload.region.level !== 0 || !finite(region.source_extent_xyzxyz, 6) || !finite(region.result_offset_xyz, 3) ||
+      !finite(payload.region.source_extent_xyzxyz, 6) || !finite(payload.region.result_offset_xyz, 3) ||
+      !finite(payload.source_offset_xyz, 3) || !finite(payload.dimensions_xyz, 3) ||
+      region.source_extent_xyzxyz.some((n, i) => payload.region!.source_extent_xyzxyz[i] !== n ||
+        n !== payload.source_offset_xyz[i >> 1] + (i % 2 ? payload.dimensions_xyz[i >> 1] - 1 : 0)) ||
+      region.result_offset_xyz.some((n, i) => !Number.isSafeInteger(n) || n < 0 || payload.region!.result_offset_xyz[i] !== n))) {
+    throw new Error("Label region differs from the requested native result extent.");
+  }
+  if (payload.schema !== (region ? "loci.volume-label-region/v1" : "loci.volume-labels/v1") || Boolean(payload.region) !== Boolean(region) || payload.scalar_type !== "uint32" || payload.sampling !== "exact-native-grid" ||
       payload.interpolation !== "nearest" || payload.source_id !== source.source_id || payload.source_sha256 !== source.source_sha256 || payload.t !== source.t ||
       payload.result?.result_id !== expected.result_id || payload.result?.revision_hash !== expected.revision_hash || !hash(payload.result?.label_sha256) ||
-      !hash(payload.data_sha256) || !finite(payload.dimensions_xyz, 3) || payload.dimensions_xyz.some(n => !Number.isSafeInteger(n) || n < 1) || payload.dimensions_xyz[2] < 2 ||
+      !hash(payload.data_sha256) || !finite(payload.dimensions_xyz, 3) || payload.dimensions_xyz.some(n => !Number.isSafeInteger(n) || n < 1) || (!region && payload.dimensions_xyz[2] < 2) ||
       !finite(payload.source_offset_xyz, 3) || payload.source_offset_xyz.some((n, i) => !Number.isSafeInteger(n) || n < 0 || n + payload.dimensions_xyz[i] > source.source_dimensions_xyz[i]) ||
       !finite(payload.origin_xyz, 3) || !finite(payload.spacing_xyz, 3) || payload.spacing_xyz.some(n => n <= 0) || !finite(payload.direction_3x3, 9) ||
       payload.unit !== source.unit || payload.frame !== source.frame) throw new Error("The label grid does not match the exact source, time, geometry and result.");
@@ -36,14 +50,20 @@ export async function verifyVolumeLabels(payload: VolumeLabelPayload, source: Ra
   const levelZero = volumeLevelZeroGeometry(source);
   const spacing = levelZero.spacing;
   const origin = worldAtVolumeIndex(levelZero.origin, spacing, source.direction_3x3, payload.source_offset_xyz);
+  // For a native crop, express coordinate tolerance in voxel units even for
+  // tiny spacings or large world-coordinate translations.
+  const coordinateTolerance = Math.min(...spacing) * 1e-6;
   if (payload.direction_3x3.some((n, i) => Math.abs(n - source.direction_3x3[i]) > 1e-7) ||
-      payload.spacing_xyz.some((n, i) => Math.abs(n - spacing[i]) > 1e-6 * Math.max(1, n)) ||
-      payload.origin_xyz.some((n, i) => Math.abs(n - origin[i]) > 1e-6 * Math.max(1, Math.abs(n)))) throw new Error("The label calibration is inconsistent with the raw volume.");
+      payload.spacing_xyz.some((n, i) => Math.abs(n - spacing[i]) > 1e-6 * (region ? spacing[i] : Math.max(1, n))) ||
+      payload.origin_xyz.some((n, i) => Math.abs(n - origin[i]) > (region ? coordinateTolerance : 1e-6 * Math.max(1, Math.abs(n))))) throw new Error("The label calibration is inconsistent with the raw volume.");
   if (!Array.isArray(payload.affine_4x4) || payload.affine_4x4.length !== 4 || payload.affine_4x4.some(row => !finite(row, 4)) ||
-      payload.affine_4x4.some((row, r) => row.some((n, c) => Math.abs(n - (r === 3 ? (c === 3 ? 1 : 0) : c === 3 ? payload.origin_xyz[r] : payload.direction_3x3[c * 3 + r] * payload.spacing_xyz[c])) > 1e-7)))
+      payload.affine_4x4.some((row, r) => row.some((n, c) => Math.abs(n - (r === 3 ? (c === 3 ? 1 : 0) : c === 3 ? payload.origin_xyz[r] : payload.direction_3x3[c * 3 + r] * payload.spacing_xyz[c])) > (region && r < 3 ? coordinateTolerance : 1e-7))))
     throw new Error("The label affine disagrees with its calibrated grid.");
   const data = decodeVolumeBytes(payload.data_base64, bytes);
   if (await volumeByteDigest(data) !== payload.data_sha256) throw new Error("Label bytes failed their SHA-256 check.");
+  // For regions the worker hashes the full retained NPY and numerical label sequence.
+  // The renderer verifies the requested extent, retained artifact binding and crop bytes.
+  if (region) return { payload, values: new Uint32Array(data.buffer) };
   // Validate the canonical numerical label hash, independently of file bytes.
   const prefix = new TextEncoder().encode(`loci-label-array-v1\0${JSON.stringify({ dtype: "<u4", shape: [...payload.dimensions_xyz].reverse() })}\0`);
   // canonical_json uses sorted compact keys, which are dtype then shape.
