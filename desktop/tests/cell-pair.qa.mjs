@@ -31,9 +31,10 @@ await exec(env.LOCI_QA_PYTHON, [path.join(root, "scripts/qa/cell_pair_oracle.py"
   fixture, "--cli", path.join(contents, "Resources/bin/loci"), ...["--polygon", "--pca"].filter(flag => process.argv.includes(flag))], { env: childEnv, timeout: 300000 });
 const oracle = JSON.parse(await fs.readFile(path.join(fixture, "oracle.json"), "utf8"));
 const { _electron } = createRequire(import.meta.url)("playwright");
-const app = await _electron.launch({ executablePath: path.join(contents, "MacOS/Loci"),
-  args: ["--user-data-dir=" + path.join(output, "profile")], env: childEnv });
-try {
+let app;
+async function openStudy(profile) {
+  app = await _electron.launch({ executablePath: path.join(contents, "MacOS/Loci"),
+    args: ["--user-data-dir=" + path.join(output, profile)], env: childEnv });
   await app.evaluate(({ dialog, BrowserWindow, screen }, { study, displayName }) => {
     if (displayName) {
       const display = screen.getDisplayMatching(BrowserWindow.getAllWindows()[0].getBounds());
@@ -55,6 +56,19 @@ try {
     s => s.id === f.source_id && s.sha256 === f.source_sha256)), "both verified source fields");
   await selectWorkbenchTool(page, "Study", "Cells");
   await page.getByRole("combobox", { name: "Saved cell table", exact: true }).selectOption(oracle.x);
+  await page.locator(`[data-cells-table-id="${oracle.x}"]`).waitFor({ state: "visible" });
+  return page;
+}
+async function openPca(page) {
+  const table = page.locator(`[data-cells-table-id="${oracle.x}"]`);
+  const panel = table.getByRole("region", { name: "Exploratory PCA", exact: true });
+  const details = panel.locator(":scope > details");
+  if (!(await details.evaluate(el => el.open))) await details.locator(":scope > summary").click();
+  await panel.getByRole("combobox", { name: "Saved PCA", exact: true }).waitFor({ state: "visible" });
+  return panel;
+}
+try {
+  const page = await openStudy("profile");
   const section = page.getByRole("region", { name: "Paired cell features" });
   await section.getByLabel("Y feature table").selectOption(oracle.y);
   const points = section.locator("circle[data-source-id]");
@@ -115,8 +129,7 @@ try {
   }
   if (oracle.pca) {
     const ref = oracle.pca["sample-sd"];
-    const pca = page.getByRole("region", { name: "Exploratory PCA" });
-    await pca.locator("summary").first().click();
+    const pca = await openPca(page);
     for (const input of ref.inputs.slice(1)) {
       await pca.getByLabel("Add PCA feature").selectOption(input.table_id);
     }
@@ -124,18 +137,30 @@ try {
     await pca.getByLabel("PCA name").fill("Sidecar cell PCA");
     await pca.getByRole("button", { name: "Fit and save PCA" }).click();
     await pca.getByRole("heading", { name: "Sidecar cell PCA" }).waitFor();
-    await pca.getByLabel("Saved PCA", { exact: true }).selectOption(ref.sha256.slice(0, 32));
-    const result = pca.locator(`[data-analysis-id="${ref.sha256.slice(0, 32)}"]`);
+    const savedId = await pca.getByRole("region", { name: "Saved PCA scores" }).getAttribute("data-analysis-id");
+    assert.match(savedId, /^[0-9a-f]{32}$/);
+    const referenceId = ref.sha256.slice(0, 32);
+    assert.notEqual(savedId, referenceId);
+    await pca.getByRole("combobox", { name: "Saved PCA", exact: true }).selectOption(referenceId);
+    await pca.locator(`[data-analysis-id="${referenceId}"]`).getByRole("heading", { name: "BBBC034 sample-sd", exact: true }).waitFor();
+
+    await app.close();
+    app = undefined;
+    const reopenedPage = await openStudy("reopened");
+    const reopened = await openPca(reopenedPage);
+    await reopened.getByRole("combobox", { name: "Saved PCA", exact: true }).selectOption(savedId);
+    const result = reopened.locator(`[data-analysis-id="${savedId}"]`);
+    await result.getByRole("heading", { name: "Sidecar cell PCA", exact: true }).waitFor();
     await result.getByText(`${ref.complete} of ${ref.complete} objects scored`, { exact: false }).waitFor();
     const chart = result.getByRole("group", { name: "PCA score plot" });
     assert.equal(await chart.locator("circle").count(), ref.complete);
     const traceScore = async expected => {
       const field = oracle.fields.find(f => f.source_id === expected.source_id && f.source_sha256 === expected.source_sha256);
       const row = field.rows.find(r => r.label === expected.label);
-      const mark = page.locator(`[data-located-result-id="${expected.result_id}"][data-located-source-id="${expected.source_id}"][data-located-revision-hash="${expected.revision_hash}"][data-located-label="${expected.label}"]`);
+      const mark = reopenedPage.locator(`[data-located-result-id="${expected.result_id}"][data-located-source-id="${expected.source_id}"][data-located-revision-hash="${expected.revision_hash}"][data-located-label="${expected.label}"]`);
       await mark.waitFor({ state: "visible" });
       assert.equal(await mark.getAttribute("data-located-point-index"), row.point_index.join(","));
-      traces.push({ pca: ref.sha256, ...await mark.evaluate(el => ({ ...el.dataset })) });
+      traces.push({ savedPcaId: savedId, referencePcaSha256: ref.sha256, ...await mark.evaluate(el => ({ ...el.dataset })) });
     };
     const first = ref.scores[0];
     await chart.locator(`circle[data-source-id="${first.source_id}"][data-label="${first.label}"]`).press("Enter");
@@ -163,5 +188,5 @@ try {
   await fs.writeFile(path.join(output, "selection.json"), JSON.stringify({ identity, paired: oracle.paired_objects, traces }, null, 2));
   console.log(output);
 } finally {
-  await app.close();
+  await app?.close();
 }

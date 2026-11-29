@@ -2017,24 +2017,29 @@ describe("ResearchWorkbench", () => {
     const active = structuredClone(snapshot);
     active.sources[0].source_kind = "native";
     active.results = [];
-    let finishDefaults!: () => void;
+    let releaseDefaults!: () => void;
+    const pendingDefaults = new Promise<void>((resolve) => { releaseDefaults = resolve; });
     const labelsImportPreview = vi.fn(async (request: Parameters<NonNullable<ResearchDesktopApi["labelsImportPreview"]>>[0]) => labelsPreview(request));
     const desktop = api({ getSnapshot: vi.fn().mockResolvedValue(active), labelsImportPreview });
     const original = desktop.execute;
     desktop.execute = vi.fn(async (operation, request, options) => {
-      if (operation === "viewer_defaults") return new Promise((resolve) => {
-        finishDefaults = () => resolve(viewerContractResponse(operation, request, active));
-      });
+      if (operation === "viewer_defaults") {
+        await pendingDefaults;
+        return viewerContractResponse(operation, request, active);
+      }
       return original(operation, request, options);
     });
     render(<ResearchWorkbench api={desktop} onBack={vi.fn()} />);
     await openTool("Analyze", "Analyze");
     fireEvent.click(screen.getByText("Import existing labels", { selector: "summary" }));
     const choose = screen.getByRole("button", { name: "Import labels" });
+    await waitFor(() => expect(desktop.execute).toHaveBeenCalledWith(
+      "viewer_defaults", expect.objectContaining({ source_id: active.sources[0].id }),
+    ));
     expect(choose).toBeDisabled();
     fireEvent.click(choose);
     expect(labelsImportPreview).not.toHaveBeenCalled();
-    await act(async () => { finishDefaults(); });
+    await act(async () => releaseDefaults());
     await waitFor(() => expect(choose).toBeEnabled());
     fireEvent.click(choose);
     expect(await screen.findByAltText("Checked label overlay on the selected source plane")).toBeVisible();
