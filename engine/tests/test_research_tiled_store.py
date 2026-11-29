@@ -186,7 +186,7 @@ def test_table_rejects_hash_consistent_wrong_row_identity(tmp_path):
 
 
 def test_v2_result_publication_and_study_version_gate(tmp_path):
-    v1 = ResearchProject.create(tmp_path / "old.loci-study", "Old")
+    v1 = ResearchProject.create(tmp_path / "old.loci-study", "Old", schema_version=1)
     v2 = ResearchProject.create(tmp_path / "new.loci-study", "New", schema_version=2)
     source = _source(v2, tmp_path)
     labels = np.zeros((3, 3), dtype=np.uint32)

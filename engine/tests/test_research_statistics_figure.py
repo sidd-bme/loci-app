@@ -344,7 +344,12 @@ def test_result_integrity_mutation_at_publication_fails_closed(tmp_path, monkeyp
         with project.connection() as connection:
             connection.execute(
                 "UPDATE results SET record=? WHERE id=?",
-                (canonical_json({"revision_hash": request["revision_hash"]}), request["result_id"]),
+                (
+                    canonical_json(
+                        {"id": request["result_id"], "revision_hash": request["revision_hash"]}
+                    ),
+                    request["result_id"],
+                ),
             )
         return original(params, reverify)
 

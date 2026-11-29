@@ -560,6 +560,13 @@ def test_source_binding_corrupt_record_and_parent_bounds_are_checked(scene, monk
         describe(wb, grandchild)
     with wb.project.connection() as connection:
         connection.execute("UPDATE results SET record=? WHERE id=?", ("{}", child["id"]))
+    with pytest.raises(ValueError, match="row identity"):
+        describe(wb, child)
+    with wb.project.connection() as connection:
+        connection.execute(
+            "UPDATE results SET record=? WHERE id=?",
+            (canonical_json({**child, "revision_hash": "0" * 64}), child["id"]),
+        )
     with pytest.raises(ValueError, match="integrity verification"):
         describe(wb, child)
 
