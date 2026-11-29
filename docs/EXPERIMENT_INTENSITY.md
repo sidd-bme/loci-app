@@ -104,6 +104,10 @@ assignments already in the study. **Download template** includes current values.
 The biological replicate column determines replicate grouping in saved Cells
 summaries. Technical replicate IDs and donor labels are separate declarations.
 
+In **Samples → Sources & samples**, expand **Study design** beside an image to
+read its saved declarations and revision. The record remains available when
+the source image is offline. **Refresh design** reads that field again.
+
 ## Reports and interchange
 
 A saved loci.experiment-intensity-report/v1 snapshot is immutable and bounded.
@@ -235,3 +239,31 @@ actual-control experiment journey are required for qualification. Graphite/Paper
 1024x720/1440x940, large text, keyboard/focus and reduced motion receive one batched
 visual inspection and a repair confirmation. Historical receipts do not qualify
 this tree. Until those checks pass this feature remains a draft candidate.
+
+### Pair two raw features in Cells
+
+Open a saved table for X, then choose a Y feature table under **Paired cell features**.
+Both tables must cover exactly the same fields, samples, result revisions, grids and object labels.
+The native reader verifies both retained reports and their current inputs. The feature dictionary
+identifies the raw channel, compartment and unit for each field on each axis.
+Select a plotted point or use **Inspect numeric rows** to locate the object on the X-channel image.
+Counts cover the complete object universe. The display chooses up to 240 complete pairs and
+20 incomplete pairs at evenly spaced ranks within each group's sorted identity keys.
+Each point represents an object. Biological replication depends on independent experimental
+assignment. [Lazic, Clarke-Williams & Munafò, 2018, Box 2](https://doi.org/10.1371/journal.pbio.2005282)
+
+The two-field QA uses section 40 of the public center and edge Hoechst and EGFP stacks.
+The reference reads checksum-pinned publisher files, crops both channels on their shared grid,
+labels threshold components independently, and checks the channel means and selected label coordinates.
+Center and edge have no ground-truth masks. Attribution: Thirstrup et al., BBBC034v1,
+Allen Institute for Cell Science, CC BY 4.0, distributed by the Broad Bioimage Benchmark Collection.
+[Dataset, field descriptions and license](https://bbbc.broadinstitute.org/BBBC034)
+
+For packaged verification, set absolute paths for `LOCI_PACKAGED_APP`, `LOCI_QA_PYTHON`
+(with NumPy and tifffile), `LOCI_QA_BBBC034_FIELDS` (parent of the two Colony folders with their
+Publisher channels), and `LOCI_QA_OUTPUT_ROOT`. Set `LOCI_QA_SOURCE_COMMIT` to the packaged
+commit and run `node desktop/tests/cell-pair.qa.mjs` from the repository root.
+For a separate display, configure the secondary-display launch helper in `NODE_OPTIONS`
+and set `LOCI_QA_SECONDARY_DISPLAY` to the requested display name or ID accepted by that helper.
+
+The output includes `fixture/oracle.json` and the two image-selection traces in `selection.json`.

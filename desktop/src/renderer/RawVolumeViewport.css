@@ -287,3 +287,13 @@
   .mpr-pane-volume .mpr-pane-header strong { margin-inline-end: auto; }
   .raw-volume-camera-tools { order: 1; width: 100%; margin-inline-start: 0; }
 }
+
+.mpr-region-section { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.mpr-region-section polygon { fill: rgb(255 211 84 / 12%); stroke: #ffd354; stroke-width: 1.5px; }
+.volume-region-panel { flex: 0 0 auto; padding: 4px 8px; }
+.volume-region-panel > div { max-height: 34vh; overflow: auto; }
+.volume-region-panel fieldset, .volume-region-panel fieldset > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.volume-region-panel input[type=number] { width: 6em; }
+.volume-region-panel table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.volume-region-panel :is(td, th) { padding: 2px 8px; text-align: right; }
+.volume-region-panel dd { overflow-wrap: anywhere; }

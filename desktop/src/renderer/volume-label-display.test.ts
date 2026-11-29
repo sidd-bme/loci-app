@@ -53,6 +53,21 @@ describe("exact label geometry and categorical display", () => {
       await expect(verifyVolumeLabels({ ...payload, ...patch } as VolumeLabelPayload, source, payload.result)).rejects.toThrow();
     }
   });
+  it("rejects a shifted crop, stale artifact, rescaled axes, or crop served for a whole-grid request", async () => {
+    const { payload, source } = await fixture();
+    const region = { level: 0 as const, source_extent_xyzxyz: [0, 3, 0, 2, 0, 1],
+      artifact_sha256: "f".repeat(64), result_offset_xyz: [0, 0, 0] };
+    const crop = { ...payload, schema: "loci.volume-label-region/v1" as const, region };
+    const wanted = { ...payload.result, region };
+    await expect(verifyVolumeLabels(crop, source, payload.result)).rejects.toThrow();
+    for (const changed of [
+      { ...crop, region: { ...region, artifact_sha256: "9".repeat(64) } },
+      { ...crop, region: { ...region, result_offset_xyz: [0, 0, 1] } },
+      { ...crop, region: { ...region, source_extent_xyzxyz: [1, 4, 0, 2, 0, 1] } },
+      { ...crop, origin_xyz: [12, -3, 13] as Vec3 },
+      { ...crop, spacing_xyz: [2, 3, 10] as Vec3 },
+    ]) await expect(verifyVolumeLabels(changed, source, wanted)).rejects.toThrow();
+  });
   it("does not blend IDs across a categorical boundary", async () => {
     const { labels, source } = await fixture();
     expect(labelAtWorld(labels, indexToWorld(source, [1.49, 0, 0]))).toBe(7);

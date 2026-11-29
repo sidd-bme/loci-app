@@ -703,69 +703,71 @@ describe("ResearchWorkbench", () => {
   it.each([false, true])("preserves export draft through cross-source inspection, null recovery and tab return (indexed %s)", async (indexed) => {
     const { bridge, resultA, resultB, planDataExport, execute } = exportDraftFixture(indexed);
     const { container } = await act(async () => render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />));
-    // Re-resolve the export subtree after navigation/remounts and scope role
-    // queries to the relevant controls instead of traversing unrelated UI.
-    const inspector = within(container.querySelector<HTMLElement>(".research-inspector")!);
-    const sourcesElement = container.querySelector<HTMLElement>(".research-sources")!;
-    const sources = within(sourcesElement);
-    const exportElement = () => container.querySelector<HTMLElement>(".research-inspector .scientific-data-export")!;
+    const inspectorElement = container.querySelector<HTMLElement>(".research-inspector")!;
+    const inspector = within(inspectorElement);
+    const layers = container.querySelector<HTMLElement>("#research-layer-stack")!;
+    // Navigation between the indexed inspector and the recovery card can remount this panel.
+    const exportElement = () => inspectorElement.querySelector<HTMLElement>(".scientific-data-export")!;
     const panel = () => within(exportElement());
-    const choices = () => within(panel().getByRole("group", { name: "Exact result revisions" }));
-    const groupChoice = (letter: string) => panel().findByLabelText(`Group ${letter} · 1 objects`, { selector: 'input[type="checkbox"]' });
+    type RevisionIdentity = Pick<typeof resultA, "id" | "revision_hash">;
+    const revisionRow = (result: RevisionIdentity) => exportElement().querySelector<HTMLElement>(
+      `.scientific-data-export__choice-row[data-export-result-id="${result.id}"][data-revision-hash="${result.revision_hash}"]`,
+    )!;
+    const revisionChoice = (result: RevisionIdentity) => within(revisionRow(result)).getByRole("checkbox");
+    const groupChoice = (letter: string) => panel().getByLabelText(`Group ${letter} · 1 objects`, { selector: 'input[type="checkbox"]' });
     const exportButton = () => panel().getByText("Export data package…", { selector: "button" });
     const choice = (name: string, value: string) => fireEvent.change(panel().getByLabelText(name, { selector: "select" }), { target: { value } });
     const section = (name: "Review" | "Export") => within(container.querySelector<HTMLElement>(".research-result-sections")!).getByRole("button", { name });
     const open = (tool: "Info" | "Display") => {
       chooseTool(container.querySelector<HTMLElement>('nav[aria-label="Task groups"]')!, tool === "Info" ? "Results" : "View", tool);
     };
-    const history = await sources.findByRole("button", { name: /^Segmentation,/i });
-    await waitFor(() => expect(history).toBeEnabled(), { container: sourcesElement });
-    fireEvent.click(history);
+    const history = layers.querySelector<HTMLElement>(`button[data-result-id="${resultA.id}"]`)!;
+    expect(history).toBeEnabled();
+    await act(async () => { fireEvent.click(history); });
     open("Info");
     fireEvent.click(section("Export"));
     expect(exportElement()).toHaveAccessibleName("Export scientific data");
     expect(exportElement()).toBeVisible();
     choice("Data export result scope", "study");
-    fireEvent.click(choices().getAllByRole("checkbox")[1]);
+    fireEvent.click(revisionChoice(resultB));
     choice("Data export purpose", "provisional");
-    choice("Data export object scope", "groups");
-    for (const letter of ["A", "B"]) fireEvent.click(await groupChoice(letter));
+    await act(async () => { choice("Data export object scope", "groups"); });
+    for (const letter of ["A", "B"]) fireEvent.click(groupChoice(letter));
     const preview = () => act(async () => { fireEvent.click(panel().getByText("Preview data", { selector: "button" })); });
     await preview();
     expect(exportButton()).toBeEnabled();
-    fireEvent.click(within(exportElement().querySelector<HTMLElement>(`[data-export-result-id="${resultB.id}"][data-revision-hash="${resultB.revision_hash}"]`)!).getByRole("button", { name: /^Inspect result:/ }));
-    const expectBSelected = () => waitFor(
-      () => expect(sourcesElement.querySelector(`[data-result-id="${resultB.id}"]`)).toHaveAttribute("aria-pressed", "true"),
-      { container: sourcesElement },
-    );
-    await expectBSelected();
+    await act(async () => {
+      fireEvent.click(within(revisionRow(resultB)).getByRole("button", { name: /^Inspect result:/ }));
+    });
+    const expectBSelected = () => expect(layers.querySelector(`button[data-result-id="${resultB.id}"]`)).toHaveAttribute("aria-pressed", "true");
+    expectBSelected();
     expect(document.querySelector(`[data-result-id="${resultA.id}"]`)).toBeNull();
     expect(execute).toHaveBeenCalledWith("result", expect.objectContaining({ result_id: resultB.id }));
-    const assertDraft = async () => {
+    const assertDraft = () => {
       const currentPanel = panel();
       expect(exportElement()).toHaveAccessibleName("Export scientific data");
       expect(exportElement()).toBeVisible();
       expect(currentPanel.getByLabelText("Data export result scope", { selector: "select" })).toHaveValue("study");
       expect(currentPanel.getByLabelText("Data export purpose", { selector: "select" })).toHaveValue("provisional");
       expect(currentPanel.getByLabelText("Data export object scope", { selector: "select" })).toHaveValue("groups");
-      for (const input of choices().getAllByRole("checkbox")) expect(input).toBeChecked();
-      for (const letter of ["A", "B"]) expect(await groupChoice(letter)).toBeChecked();
+      for (const result of [resultA, resultB]) expect(revisionChoice(result)).toBeChecked();
+      for (const letter of ["A", "B"]) expect(groupChoice(letter)).toBeChecked();
     };
-    await assertDraft();
+    assertDraft();
     if (!indexed) {
       fireEvent.click(section("Review"));
       expect(inspector.getByText("Quantitative summary")).toBeVisible();
       expect(inspector.queryByRole("region", { name: "Export scientific data" })).not.toBeInTheDocument();
-      fireEvent.click(section("Export"));
-      await assertDraft();
+      await act(async () => { fireEvent.click(section("Export")); });
+      assertDraft();
     }
     expect(exportButton()).toBeDisabled();
-    fireEvent.click(sources.getByRole("button", { name: "Original image" }));
-    const recovery = within(await inspector.findByRole("group", { name: "Results on this image" }));
-    await assertDraft();
-    fireEvent.click(recovery.getByRole("button", { name: `Select rev ${resultB.revision_hash.slice(0, 8)}` }));
-    await expectBSelected();
-    await assertDraft();
+    await act(async () => { fireEvent.click(within(layers).getByText("Original image", { selector: "button" })); });
+    const recovery = within(inspector.getByLabelText("Results on this image"));
+    assertDraft();
+    await act(async () => { fireEvent.click(recovery.getByRole("button", { name: `Select rev ${resultB.revision_hash.slice(0, 8)}` })); });
+    expectBSelected();
+    assertDraft();
     await preview();
     expect(exportButton()).toBeEnabled();
     expect(planDataExport.mock.calls.at(-1)![0]).toEqual({ purpose: "provisional", bindings: [resultA, resultB].map((entry) => ({
@@ -774,7 +776,13 @@ describe("ResearchWorkbench", () => {
     })) });
     open("Display");
     open("Info");
-    await assertDraft();
+    // Returning to Info mounts a fresh panel. Wait for the group receipt on the stable inspector.
+    await waitFor(() => {
+      expect(exportElement()).toBeInTheDocument();
+      expect(groupChoice("A")).toBeInTheDocument();
+      expect(groupChoice("B")).toBeInTheDocument();
+    }, { container: inspectorElement });
+    assertDraft();
     expect(exportButton()).toBeDisabled();
     expect(bridge.reviewResult).not.toHaveBeenCalled();
     expect(bridge.exportDataPackage).not.toHaveBeenCalled();

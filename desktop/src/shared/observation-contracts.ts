@@ -1171,3 +1171,76 @@ export function checkedObservationPlotResponse(
     images,
   };
 }
+
+export function checkedObservationPairRequest(value: unknown) {
+  if (!isPlainObject(value) || Object.keys(value).sort().join(",") !== "x_table_id,y_table_id" ||
+      typeof value.x_table_id !== "string" || !/^[a-f0-9]{32}$/.test(value.x_table_id) ||
+      typeof value.y_table_id !== "string" || !/^[a-f0-9]{32}$/.test(value.y_table_id) ||
+      value.x_table_id === value.y_table_id) throw new Error("Choose two distinct saved cell tables.");
+  return { x_table_id: value.x_table_id, y_table_id: value.y_table_id };
+}
+
+export function checkedObservationPair(value: unknown, page: ObservationTablePage, yId: string) {
+  const invalid = () => new Error("Paired cell measurements disagree with the saved table.");
+  if (!isPlainObject(value) || value.x_table_id !== page.table_id || value.y_table_id !== yId ||
+      value.total !== page.total || !isNonNegativeInt(value.valid) || value.valid > page.total ||
+      !Array.isArray(value.rows) || value.rows.length !==
+        Math.min(240, value.valid) + Math.min(20, page.total - value.valid)) throw invalid();
+  const valid = value.valid;
+  const axes = (["x", "y"] as const).map(axis => {
+    const range = value[axis + "_domain"];
+    let domain: [number, number] | null = null;
+    if (value.valid === 0 && range !== null) throw invalid();
+    if (value.valid !== 0) {
+      if (!Array.isArray(range) || range.length !== 2 || !isFiniteNumber(range[0]) ||
+          !isFiniteNumber(range[1]) || range[0] > range[1]) throw invalid();
+      domain = [range[0], range[1]];
+    }
+    const raw = value[axis + "_features"];
+    if (!Array.isArray(raw) || raw.length !== page.bindings.length) throw invalid();
+    const features = raw.map(checkedFeature);
+    for (const binding of page.bindings) {
+      const feature = features.find(f => f.source_id === binding.source_id);
+      if (!feature || feature.unit !== "source-intensity" || feature.statistic !== "mean" ||
+          (axis === "x" && feature.id !== binding.feature_id)) throw invalid();
+    }
+    const counts = (["missing", "null", "zero"] as const).map(kind => {
+      const count = value[axis + "_" + kind];
+      if (!isNonNegativeInt(count) || count > page.total) throw invalid();
+      return count;
+    });
+    const [missing, undefinedCount, zero] = counts;
+    if (missing + undefinedCount + zero > page.total ||
+        missing + undefinedCount > page.total - valid) throw invalid();
+    return { features, domain, missing, undefinedCount, zero };
+  });
+  const incompleteCount = page.total - valid;
+  if (incompleteCount > axes.reduce((sum, axis) => sum + axis.missing + axis.undefinedCount, 0))
+    throw invalid();
+  const seen = new Set<string>();
+  const rows = value.rows.map(row => {
+    if (!isPlainObject(row) || !isPlainObject(row.target)) throw invalid();
+    const target = row.target;
+    const binding = page.bindings.find(b => b.source_id === target.source_id &&
+      b.source_sha256 === target.source_sha256 && b.result_id === target.result_id &&
+      b.revision_hash === target.revision_hash);
+    if (!binding || !isPositiveInt(target.label) || target.label > 0xffffffff ||
+        !isStatus(row.x_status) || !isStatus(row.y_status) ||
+        !isNullableFiniteNumber(row.x) || !isNullableFiniteNumber(row.y) ||
+        (row.x_status === "value") !== (row.x !== null) ||
+        (row.y_status === "value") !== (row.y !== null)) throw invalid();
+    if (row.x !== null && row.y !== null) {
+      const [x, y] = axes.map(a => a.domain);
+      if (!x || !y || row.x < x[0] || row.x > x[1] || row.y < y[0] || row.y > y[1]) throw invalid();
+    }
+    const identity = { source_id: binding.source_id, source_sha256: binding.source_sha256,
+      result_id: binding.result_id, revision_hash: binding.revision_hash, label: target.label };
+    const key = observationRowKey(identity);
+    if (seen.has(key)) throw invalid();
+    seen.add(key);
+    return { target: identity, x: row.x, y: row.y, x_status: row.x_status, y_status: row.y_status };
+  });
+  if (rows.filter(r => r.x !== null && r.y !== null).length !== Math.min(240, value.valid))
+    throw invalid();
+  return { axes, total: page.total, valid: value.valid, rows };
+}

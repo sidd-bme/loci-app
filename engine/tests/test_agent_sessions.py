@@ -1017,8 +1017,14 @@ def test_capability_map_distinguishes_unexposed_workbench_contracts():
         assert entry["grant_requirement"] is None
         assert "no registered MCP" in entry["reason"]
 
-    for name in ("remote_stage", "remote_profile_save", "remote_remove_owned"):
+    for name in (
+        "remote_stage",
+        "remote_profile_save",
+        "remote_remove_owned",
+        "sample_sheet_source_design",
+    ):
         assert entries[name]["status"] == "gui_only_gap"
+    assert "sample_sheet_source_design" not in REQUESTS
 
     for name in (
         "exploration_list",

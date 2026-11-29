@@ -7,6 +7,12 @@ OPERATION_CATALOG = {
         "mutates": True,
         "summary": "Save exact source-bound 3D presentation with view/display CAS",
     },
+    "volume_region_inspect": {
+        "mutates": False,
+        "summary": "Measure exact native-grid object overlap",
+    },
+    "volume_region_list": {"mutates": False, "summary": "Read named native-grid result boxes"},
+    "volume_region_save": {"mutates": True, "summary": "Append a bound native-grid result box"},
     "volume_labels": {
         "mutates": False,
         "summary": "Read bounded exact native label geometry for GUI display",
@@ -82,6 +88,10 @@ OPERATION_CATALOG = {
         "mutates": False,
         "summary": "Inspect an exact retained durable preview without recomputation",
     },
+    "sample_sheet_source_design": {
+        "mutates": False,
+        "summary": "Read the stored experimental design of one registered image",
+    },
     "sample_sheet_template": {
         "mutates": False,
         "summary": "Inspect a stable source-ID sample CSV template",
@@ -103,6 +113,10 @@ OPERATION_CATALOG = {
         "summary": "Page or locate a saved object observation",
     },
     "experiment_observations_list": {"mutates": False, "summary": "List saved observation tables"},
+    "experiment_observations_pair": {
+        "mutates": False,
+        "summary": "Inspect paired raw features on identical saved cell objects",
+    },
     "experiment_observations_plot": {
         "mutates": False,
         "summary": "Inspect bounded cell-table distribution and hierarchical summaries",

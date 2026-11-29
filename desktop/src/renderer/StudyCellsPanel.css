@@ -199,3 +199,13 @@
   outline: 2px solid var(--processing);
   outline-offset: 2px;
 }
+
+.cells-scatter svg { display: block; margin-block: 10px; }
+.cells-scatter circle[role="button"] { cursor: pointer; }
+.cells-scatter circle:is(:focus-visible, :hover, [data-selected="true"]) {
+  opacity: 1;
+  stroke: var(--mineral);
+  stroke-width: 3;
+}
+.cells-scatter tr[data-selected="true"] { background: var(--graphite-900); }
+.cells-scatter .cells-table-scroll { max-height: 24rem; }

@@ -32,11 +32,13 @@ import { validateVolumeFocusGeometry, validateVolumeLevelZeroSampling, volumeLev
 import { HistogramPlot, type HistogramRecord } from "./DisplayHistogram";
 import { buildRawVolumeHistograms, type RawVolumeHistogramRecord } from "./raw-volume-histogram";
 import { ArrowLeftRight, Grid2X2, Maximize2, Minimize2, Box, RotateCcw, SlidersHorizontal } from "lucide-react";
+import { VolumeRegionPanel, type RegionExecute } from "./VolumeRegionPanel";
+import type { RegionBox } from "./volume-region";
 import { MprSlicePane } from "./MprSlicePane";
 import { indexToWorld, mprPlanes, sourceGridPlanes, worldToIndex, type MprScalars, type Vec3 } from "./mpr-reslice";
 import { orientToSourcePlane, panVolumeCamera, wheelZoomFactor, zoomVolumeCamera } from "./volume-camera";
 import { VolumeWorkspaceControls } from "./VolumeWorkspaceControls";
-import { labelBoundaryMesh, labelGeometry, mprCanvasSignature, pickLabelRay, verifyVolumeLabels, type VolumeLabelPayload, type VerifiedVolumeLabels, type VolumeLabelStyle } from "./volume-label-display";
+import { labelBoundaryMesh, labelGeometry, mprCanvasSignature, pickLabelRay, verifyVolumeLabels, type VolumeLabelPayload, type VolumeLabelRegion, type VerifiedVolumeLabels, type VolumeLabelStyle } from "./volume-label-display";
 import type { VolumeSceneAdapter, VolumeViewState, VolumeSceneSnapshot, VolumePane } from "./volume-scene-types";
 import { configureVolumeChannelColorMix, VOLUME_AVERAGE_PROJECTION_ALGORITHM, VOLUME_CHANNEL_COMPOSITING_ALGORITHM } from "./volume-channel-mix";
 import { applyVolumeDisplayChannels, volumeDisplayChannels, type VolumeDisplayControls } from "./raw-volume-display";
@@ -171,6 +173,7 @@ const sceneKey = (value: unknown): string => JSON.stringify(value, (_key, v) =>
 const nextFrame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
 
 type Props = {
+  regionExecute?: RegionExecute;
   externalDisplay?: VolumeDisplayControls;
   onDisplayChange?: (display: VolumeDisplayControls) => void;
   volume: RawVolumeResponse | null;
@@ -179,7 +182,7 @@ type Props = {
   onRequestRefinement?: (request: RawVolumeRefinementRequest) => void;
   onExportFigure?: (request: VolumeFigureExportRequest) => Promise<VolumeFigureExportReceipt | null>;
   labelPayload?: VolumeLabelPayload | null;
-  labelResult?: { result_id: string; revision_hash: string; name: string } | null;
+  labelResult?: { result_id: string; revision_hash: string; name: string; region?: VolumeLabelRegion } | null;
   labelsLoading?: boolean;
   labelsError?: string | null;
   selectedLabel?: number | null;
@@ -694,15 +697,28 @@ export function RawVolumeViewport({
   onExportFigure,
   labelPayload = null, labelResult = null, labelsLoading = false, labelsError = null,
   selectedLabel = null, onSelectLabel, onCorrectLabel, sceneHandleRef, onSceneChange, onOpeningVolumeRender,
-  locateRequest = 0,
+  locateRequest = 0, regionExecute,
 }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const workspaceRef = useRef<HTMLElement | null>(null);
   const settingsRef = useRef<HTMLDetailsElement>(null);
   const sceneRef = useRef<any>(null);
-  const [verifiedLabels, setVerifiedLabels] = useState<VerifiedVolumeLabels | null>(null);
+  const [checkedLabels, setVerifiedLabels] = useState<VerifiedVolumeLabels | null>(null);
+  const [region, setRegion] = useState<{ payload: VolumeLabelPayload; box: RegionBox } | null>(null);
   const [labelError, setLabelError] = useState<string | null>(null);
   const [meshError, setMeshError] = useState<string | null>(null);
+  const regionKey = JSON.stringify(labelResult?.region);
+  const verifiedLabels = checkedLabels && checkedLabels.payload === labelPayload && volume &&
+    labelPayload.source_id === volume.context.source_id && labelPayload.source_sha256 === volume.context.source_sha256 &&
+    labelPayload.t === volume.context.t &&
+    checkedLabels.payload.result.result_id === labelResult?.result_id &&
+    checkedLabels.payload.result.revision_hash === labelResult?.revision_hash &&
+    JSON.stringify(checkedLabels.payload.region?.source_extent_xyzxyz) === JSON.stringify(labelResult?.region?.source_extent_xyzxyz)
+    ? checkedLabels : null;
+  const regionPayload = verifiedLabels && !verifiedLabels.payload.region && !labelsLoading && !labelsError && !loading && !error
+    ? verifiedLabels.payload : null;
+  const firstCropIndex = useMemo(() => verifiedLabels?.payload.region && selectedLabel
+    ? verifiedLabels.values.indexOf(selectedLabel) : -1, [verifiedLabels, selectedLabel]);
   const [labelStyle, setLabelStyle] = useState<VolumeLabelStyle>({ visible: true, opacity: 0.45, selected_only: false });
   const [boundCrosshair, setBoundCrosshair] = useState<{ binding: string; source: Vec3 } | null>(null);
   const liveEpochRef = useRef(0);
@@ -810,7 +826,7 @@ export function RawVolumeViewport({
       if (!cancelled) setVerifiedLabels(labels);
     }).catch((caught) => { if (!cancelled) setLabelError(caught instanceof Error ? caught.message : "Could not verify volume labels."); });
     return () => { cancelled = true; };
-  }, [labelPayload, labelResult?.result_id, labelResult?.revision_hash, volume]);
+  }, [labelPayload, labelResult?.result_id, labelResult?.revision_hash, regionKey, volume]);
 
   useEffect(() => {
     // Anchor the initial point to this source and time so a refined overview
@@ -1787,7 +1803,10 @@ export function RawVolumeViewport({
     if (!verifiedLabels || !selectedLabel || !volume) return;
     const dims = verifiedLabels.payload.dimensions_xyz;
     const min = [...dims], max = [-1, -1, -1];
-    for (let i = 0; i < verifiedLabels.values.length; i++) if (verifiedLabels.values[i] === selectedLabel) {
+    if (verifiedLabels.payload.region && firstCropIndex < 0) return;
+    const start = verifiedLabels.payload.region ? firstCropIndex : 0;
+    const stop = verifiedLabels.payload.region ? firstCropIndex + 1 : verifiedLabels.values.length;
+    for (let i = start; i < stop; i++) if (verifiedLabels.values[i] === selectedLabel) {
       const p = [i % dims[0], Math.floor(i / dims[0]) % dims[1], Math.floor(i / (dims[0] * dims[1]))];
       p.forEach((n, a) => { min[a] = Math.min(min[a], n); max[a] = Math.max(max[a], n); });
     }
@@ -1841,7 +1860,7 @@ export function RawVolumeViewport({
       scene.labelSurface.signature === sceneKey([boundLabels.payload.data_sha256, labelStyle, selectedLabel]);
     const panesReady = !showFour || !activePayload || slicePlanes.filter(p => !expandedPane || expandedPane === p.id).every(p =>
       workspaceRef.current?.querySelector<HTMLCanvasElement>(`[data-pane="${p.id}"] canvas`)?.dataset.renderBinding === mprCanvasSignature(activePayload, p, crosshair.world, transfers, verifiedLabels, labelStyle, selectedLabel));
-    const available = rawReady && labelsReady && panesReady && !loading && !labelsLoading && !error && !renderError && !labelError && !labelsError && !meshError &&
+    const available = !boundLabels?.payload.region && rawReady && labelsReady && panesReady && !loading && !labelsLoading && !error && !renderError && !labelError && !labelsError && !meshError &&
       contextState === "ready" && verifiedPlanes?.volume === volume && (!labelResult || Boolean(boundLabels)) &&
       scene.imageRecords[0]?.payload === volume.context && (!volume.focus || scene.imageRecords[1]?.payload === volume.focus);
     return { state, liveEpoch: liveEpochRef.current, rendererGeneration, busy: gestureRef.current || wheelTimer.current !== null || isDraggingSplit || exporting, available };
@@ -2101,6 +2120,7 @@ export function RawVolumeViewport({
                 onExpand={() => togglePane(plane.id)}
                 onCrosshair={moveCrosshair}
                 onSwap={() => swapWithNext(plane.id)}
+                region={region && region.payload === regionPayload ? region.box : null}
                 labels={verifiedLabels} labelStyle={labelStyle} selectedLabel={selectedLabel} onSelectLabel={onSelectLabel}
               />
             ) : null}
@@ -2190,14 +2210,21 @@ export function RawVolumeViewport({
           </>
         )}
       </div>
+      {verifiedLabels?.payload.region && <p role="status">Native label region · XYZ bounds (inclusive) {verifiedLabels.payload.region.source_extent_xyzxyz.join(", ")} · Objects may extend beyond these bounds.</p>}
       {meshError ? <p className="raw-volume-export-status" role="status">{meshError}</p> : null}
       {exportError ? <p className="raw-volume-export-status raw-volume-export-error" role="alert">{exportError}</p> : null}
       {exportStatus ? <p className="raw-volume-export-status" role="status">{exportStatus}</p> : null}
+      {regionExecute && regionPayload && <VolumeRegionPanel key={regionPayload.result.revision_hash} execute={regionExecute} payload={regionPayload}
+        onLocate={box => {
+          setSourceCrosshair(box.start_xyz.map((n,i) => Math.floor((n + box.stop_xyz[i] - 1) / 2)) as Vec3);
+          setLayout("four"); setExpandedPane(null);
+        }}
+        onBox={box => setRegion(box ? {payload: regionPayload, box} : null)} />}
       {onSelectLabel && (labelResult || labelsLoading || labelsError || labelError) ? <VolumeWorkspaceControls resultName={labelResult?.name} revisionShort={labelResult?.revision_hash.slice(0, 8)}
         selectedObject={selectedLabel} readiness={labelsLoading ? "loading" : !labelResult ? "raw-only" : verifiedLabels ? "ready" : "unavailable"}
         busy={sceneLocked} error={labelsError || labelError} labelsVisible={labelStyle.visible} labelOpacity={labelStyle.opacity} selectedOnly={labelStyle.selected_only}
-        canLocate={Boolean(verifiedLabels && selectedLabel)} canCorrect={Boolean(verifiedLabels && selectedLabel && onCorrectLabel)}
-        correctionReason={selectedLabel ? "Corrections open on an exact native source plane and create a new measured result." : null}
+        canLocate={Boolean(verifiedLabels && selectedLabel && (!verifiedLabels.payload.region || firstCropIndex >= 0))} canCorrect={Boolean(verifiedLabels && !verifiedLabels.payload.region && selectedLabel && onCorrectLabel)}
+        correctionReason={verifiedLabels?.payload.region ? "Locate moves to the first matching voxel in this crop (ZYX order). Corrections require the complete result grid." : selectedLabel ? "Corrections open on an exact native source plane and create a new measured result." : null}
         selectionHiddenReason={selectedLabel && clipEnabled ? "Clipping may hide the selected object. Locate object moves the crosshair; clipping stays unchanged." : undefined}
         onVisibilityChange={(visible) => setLabelStyle(s => ({ ...s, visible }))} onOpacityChange={(opacity) => setLabelStyle(s => ({ ...s, opacity }))}
         onSelectedOnlyChange={(selected_only) => setLabelStyle(s => ({ ...s, selected_only }))} onLocateObject={locateLabel}

@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Prepare exact fixtures and independently verify the packaged 3D workspace.
 
 Preparation never starts Loci, creates a result, downloads data or grants an
@@ -67,6 +66,25 @@ def synthetic_arrays():
     labels[4:8, 17:23, 23:29] = 65536
     labels[3:10, 30:39, 42:51] = 2**32 - 1
     return raw, labels
+
+
+def box_reference(labels, selection, case):
+    # Independent coordinate predicate per raw ID; never invoke the region operation.
+    offset = np.array([selection[k] for k in "xyz"])
+    start = offset.copy()
+    stop = start + labels.shape[::-1]
+    if case == "synthetic":
+        start += [4, 2, 0]
+        stop = offset + [32, 24, 10]
+    else:
+        stop[0] = start[0] + (22 if case == "kidney" else labels.shape[-1] // 2)
+    rows = []
+    for value in np.unique(labels):
+        if value:
+            xyz = np.argwhere(labels == value)[:, ::-1] + offset
+            inside = int(np.all((start <= xyz) & (xyz < stop), axis=1).sum())
+            rows.append([int(value), inside, len(xyz)])
+    return {"start_xyz": start.tolist(), "stop_xyz": stop.tolist(), "rows": rows}
 
 
 def expected_rows(labels, raw, affine, unit):
@@ -191,11 +209,22 @@ def public_arrays(case, public=PUBLIC, kidney=KIDNEY):
     return raw, labels, (1.24, 1.24, 1.25), "um", provenance
 
 
-def prepare(output, case="synthetic", *, allow_test_output=False, public=PUBLIC, kidney=KIDNEY):
-    output = Path(output).absolute()
+def prepare(
+    output,
+    case="synthetic",
+    *,
+    allow_test_output=False,
+    evidence_root=None,
+    public=PUBLIC,
+    kidney=KIDNEY,
+):
+    requested = Path(output)
+    require(not requested.is_symlink(), "Fixture output already names a symlink")
+    output = requested.resolve()
     if not allow_test_output:
+        root = Path(evidence_root or REPO / ".loci/evidence").resolve()
         require(
-            output.is_relative_to(REPO / ".loci/evidence"),
+            output != root and output.is_relative_to(root),
             "Preparation must remain in ignored local evidence",
         )
     output.mkdir(parents=True, exist_ok=False)
@@ -279,6 +308,7 @@ def prepare(output, case="synthetic", *, allow_test_output=False, public=PUBLIC,
         "unit": unit,
         "rows": rows,
         "target_label": target["label"],
+        "box_reference": box_reference(labels, selection, case),
         "probe_source_xyz": [int(point[2]), int(point[1]), int(point[0] + selection["z"])],
         "numerical_label_sha256": numerical_hash(labels),
         "data_sha256": hashlib.sha256(labels.astype("<u4").tobytes()).hexdigest(),
@@ -425,7 +455,18 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="command", required=True)
     prep = commands.add_parser("prepare")
     prep.add_argument("--output", type=Path, required=True)
-    prep.add_argument("--case", choices=["synthetic", "cellseg3d", "kidney"], default="synthetic")
+    prep.add_argument(
+        "--evidence-root", type=Path, help="Explicit local evidence directory"
+    )
+    prep.add_argument(
+        "--public-fixtures", type=Path, default=PUBLIC, help="CellSeg3D fixture root"
+    )
+    prep.add_argument(
+        "--kidney-fixtures", type=Path, default=KIDNEY, help="CC0 kidney fixture root"
+    )
+    prep.add_argument(
+        "--case", choices=["synthetic", "cellseg3d", "kidney"], default="synthetic"
+    )
     check = commands.add_parser("verify")
     check.add_argument("--fixture", type=Path, required=True)
     check.add_argument("--study", type=Path, required=True)
@@ -433,7 +474,13 @@ def main(argv=None):
     check.add_argument("--child")
     args = parser.parse_args(argv)
     result = (
-        prepare(args.output, args.case)
+        prepare(
+            args.output,
+            args.case,
+            evidence_root=args.evidence_root,
+            public=args.public_fixtures,
+            kidney=args.kidney_fixtures,
+        )
         if args.command == "prepare"
         else verify(args.fixture, args.study, args.parent, args.child)
     )

@@ -1097,7 +1097,7 @@ export interface ResearchDesktopApi {
     snapshot: ResearchSnapshot; conversion: Record<string, unknown>;
   } | null>;
   /** Native archive dialogs keep canonical paths outside renderer-safe state. */
-  exportStudy?(): Promise<unknown | null>;
+  exportStudy?(includeCytAssist?: boolean): Promise<unknown | null>;
   /** Native picker publishes the exact saved report; no renderer output path is accepted. */
   exportCorrectionEffect?(receiptSha256: string): Promise<import("./correction-effect-contracts").CorrectionEffectExport | null>;
   importStudy?(): Promise<ResearchSnapshot | null>;

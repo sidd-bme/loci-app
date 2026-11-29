@@ -14,8 +14,10 @@ export function isStudyDesign(value: unknown): value is StudyDesign {
     && Object.keys(labels).every(key => {
       const field = record[key];
       if (field === null) return true;
-      return key === "dose" || key === "time" ? typeof field === "number" && Number.isFinite(field) : typeof field === "string";
-    });
+      if (key === "dose" || key === "time") return typeof field === "number" && Number.isFinite(field);
+      return typeof field === "string" && field.trim().length > 0 && [...field].length <= 256 &&
+        !/[\u0000-\u0008\u000b-\u001f]/u.test(field);
+    }) && (record.dose === null) === (record.dose_unit === null) && (record.time === null) === (record.time_unit === null);
 }
 
 export function StudyDesignValues({ value }: { value?: StudyDesign | null }) {

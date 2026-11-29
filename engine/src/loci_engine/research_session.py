@@ -1,4 +1,4 @@
-"""Atomic local Save as; source locators remain private and originals are not copied."""
+"""Atomic local Save as for linked sources and managed study contents."""
 
 from __future__ import annotations
 
@@ -268,7 +268,16 @@ def clone_study(
                     if inspect_model_package(staging / relative).public_record() != expected:
                         raise ValueError("Saved model package identity changed")
             clone = ResearchProject(staging)
+            from .cytassist_portability import copy_managed
+
             with clone.connection() as verification:
+                copy_managed(
+                    project,
+                    staging,
+                    target,
+                    verification,
+                    budget - copied - (0 if upgrade_v1 else clone.database.stat().st_size),
+                )
                 for (result_id,) in verification.execute("SELECT id FROM results"):
                     result = clone.result(result_id)
                     if upgrade_v1:

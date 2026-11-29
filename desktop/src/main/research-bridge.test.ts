@@ -1393,6 +1393,24 @@ describe("native research bridge", () => {
     expect(events).toEqual([...sources.map((source) => `preflight:${source.id}`), "submit", "submit"]);
   });
 
+  it("includes CytAssist originals only after an explicit choice and destination", async () => {
+    const project = path.join(root, "Sections.loci-study");
+    const destination = path.join(root, "Portable.zip");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+    await call("create");
+    await expect(call("export-study", "true")).rejects.toThrow("Invalid original inclusion choice");
+    mocks.save.mockResolvedValueOnce({ canceled: true });
+    await expect(call("export-study", true)).resolves.toBeNull();
+    expect(mocks.request.mock.calls.some(([method]) => method === "research_project_export")).toBe(false);
+    for (const choice of [false, true]) {
+      mocks.save.mockResolvedValueOnce({ canceled: false, filePath: destination });
+      await call("export-study", choice);
+      expect(mocks.request).toHaveBeenLastCalledWith("research_project_export", {
+        project, destination, ...(choice ? { include_cytassist: true } : {}),
+      }, 0);
+    }
+  });
+
   it("exports exact workflow runs only through the native destination picker", async () => {
     const project = path.join(root, "Workflow export study.loci-study");
     mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
@@ -3007,6 +3025,23 @@ describe("native research bridge", () => {
     await expect(fs.lstat(path.join(root, "sessions"))).rejects.toMatchObject({ code: "ENOENT" });
   });
 
+  it("reads one bound study design and discards a response after the study closes", async () => {
+    const project = path.join(root, "Study.loci-study");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+    await call("create");
+    const operation = "sample_sheet_source_design";
+    const binding = { study_id: "a".repeat(32), source_id: "b".repeat(32), source_sha256: "c".repeat(64) };
+    await expect(call("execute", operation, { ...binding, source_name: "extra" })).rejects.toThrow("exact study and image");
+    let finish!: (value: unknown) => void;
+    mocks.request.mockImplementation((method: string) => method === "research_execute"
+      ? new Promise(resolve => { finish = resolve; }) : Promise.resolve({}));
+    const rejected = expect(call("execute", operation, binding)).rejects.toThrow("study changed");
+    expect(mocks.clients[1].request).toHaveBeenLastCalledWith("research_execute", { project, operation, request: binding });
+    await call("new-session");
+    finish({ ...binding, revision: 0, design: null });
+    await rejected;
+  });
+
   it("describes only an exact result revision on the read-only control worker", async () => {
     const project = path.join(root, "Study.loci-study");
     mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
@@ -4096,8 +4131,12 @@ describe("native research bridge", () => {
     await expect(
       call("execute", "experiment_observations_plot", { table_id: "t".repeat(32), max_points: 501 }),
     ).rejects.toThrow(/500/);
+    await expect(call("execute", "experiment_observations_pair", {
+      x_table_id: "a".repeat(32), y_table_id: "a".repeat(32),
+    })).rejects.toThrow(/distinct/);
     expect(mocks.request).not.toHaveBeenCalled();
 
+    let finishPair!: (value: unknown) => void;
     let finishGet!: (value: unknown) => void;
     let finishPlot!: (value: unknown) => void;
     mocks.request.mockImplementation(async (method: string, params: Record<string, unknown>) => {
@@ -4106,6 +4145,9 @@ describe("native research bridge", () => {
       }
       if (method === "research_execute" && params.operation === "experiment_observations_plot") {
         return new Promise((resolve) => { finishPlot = resolve; });
+      }
+      if (method === "research_execute" && params.operation === "experiment_observations_pair") {
+        return new Promise((resolve) => { finishPair = resolve; });
       }
       if (method === "research_create") {
         await fs.mkdir(params.path as string, { recursive: true });
@@ -4122,13 +4164,19 @@ describe("native research bridge", () => {
     const inFlightPlot = call("execute", "experiment_observations_plot", {
       table_id: "t".repeat(32),
     });
+    const inFlightPair = call("execute", "experiment_observations_pair", {
+      x_table_id: "a".repeat(32), y_table_id: "b".repeat(32),
+    });
+    await vi.waitFor(() => expect(finishPair).toBeDefined());
     await vi.waitFor(() => expect(finishGet).toBeDefined());
     await vi.waitFor(() => expect(finishPlot).toBeDefined());
     mocks.save.mockResolvedValueOnce({ canceled: false, filePath: studyB });
     await call("create");
+    finishPair({});
     finishGet({ table_id: "t".repeat(32) });
     finishPlot({ table_id: "t".repeat(32) });
     await expect(inFlight).rejects.toThrow(/study changed/);
+    await expect(inFlightPair).rejects.toThrow(/study changed/);
     await expect(inFlightPlot).rejects.toThrow(/study changed/);
   });
 

@@ -675,3 +675,87 @@ def test_public_filtered_spot_totals_match_source_oracle(tmp_path, monkeypatch):
                 barcode: (row["umis"][feature], row["library_umi"])
                 for barcode, row in expected["positions"].items()
             }
+
+
+def test_portable_cytassist_originals_offline_save_as_and_reexport(inputs, tmp_path):
+    import shutil
+    import zipfile
+
+    from loci_engine.research_interchange import export_project, import_project
+    from loci_engine.research_session import clone_study
+    from loci_engine.workbench import Workbench
+
+    project, req = inputs
+    # Register the image through the actual native reader.
+    image = tmp_path / "registered.png"
+    shutil.copyfile(tmp_path / "hires.png", image)
+    wb = Workbench(project)
+    try:
+        req["source_id"] = wb.import_native(str(image))["id"]
+    finally:
+        wb.close()
+    section = spatial.import_section(project, req)["section"]
+    archive = tmp_path / "study.zip"
+    export_project(project, archive, include_cytassist=True)
+    image.unlink()
+    Path(req["matrix_path"]).unlink()
+    with pytest.raises((ValueError, OSError)):
+        export_project(project, tmp_path / "missing.zip", include_cytassist=True)
+    assert not (tmp_path / "missing.zip").exists()
+    with zipfile.ZipFile(archive) as z:
+        names = [n for n in z.namelist() if n.startswith("cytassist-originals/")]
+        assert len(names) == 4
+        assert all(Path(n).stem == hashlib.sha256(z.read(n)).hexdigest() for n in names)
+        assert all(str(tmp_path).encode() not in z.read(n) for n in z.namelist() if n not in names)
+        forged = tmp_path / "changed.zip"
+        with zipfile.ZipFile(forged, "w") as bad:
+            for item in z.infolist():
+                data = z.read(item)
+                bad.writestr(item, bytes(len(data)) if item.filename.endswith(".h5") else data)
+    with pytest.raises(ValueError, match="fingerprint"):
+        import_project(forged, tmp_path / "bad")
+    assert not (tmp_path / "bad").exists()
+    # Rewriting the ZIP manifest cannot authorize an unregistered payload or waive
+    # the requirement for a section's exact set of originals.
+    from loci_engine.research_interchange import _zip_info
+
+    for change in ("extra", "missing", "legacy"):
+        tampered = tmp_path / f"{change}.zip"
+        with zipfile.ZipFile(archive) as original, zipfile.ZipFile(tampered, "w") as changed:
+            members = {n: original.read(n) for n in original.namelist() if n != "manifest.json"}
+            manifest = json.loads(original.read("manifest.json"))
+            if change == "extra":
+                data = b"unused"
+                digest = hashlib.sha256(data).hexdigest()
+                name = f"cytassist-originals/{digest}.csv"
+                members[name] = data
+                manifest["members"].append(
+                    dict(
+                        path=name,
+                        sha256=digest,
+                        size_bytes=len(data),
+                        media_type="application/octet-stream",
+                    )
+                )
+                manifest["members"].sort(key=lambda m: m["path"])
+            elif change == "missing":
+                del members[names[0]]
+                manifest["members"] = [m for m in manifest["members"] if m["path"] != names[0]]
+            else:
+                manifest.update(schema="loci.study-interchange/v2", raw_sources_included=False)
+            for name, data in sorted(members.items()):
+                changed.writestr(_zip_info(name), data)
+            changed.writestr(_zip_info("manifest.json"), json.dumps(manifest))
+        with pytest.raises(ValueError, match="original"):
+            import_project(tampered, tmp_path / "bad")
+        assert not (tmp_path / "bad").exists()
+    restored = import_project(archive, tmp_path / "restored")
+    clone = clone_study(restored, tmp_path / "copy.loci-study")
+    restored.root.rename(tmp_path / "moved")
+    assert (
+        spatial.query(clone, "lookup", dict(id=section["id"], feature_id="g1", barcode="A"))["umi"]
+        == 9
+    )
+    assert export_project(clone, tmp_path / "again.zip", include_cytassist=True)[
+        "raw_sources_included"
+    ]

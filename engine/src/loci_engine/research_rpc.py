@@ -403,8 +403,12 @@ def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
     if method == "research_project_export":
         from .research_interchange import export_project
 
-        exact_keys(params, {"project", "destination"}, method)
-        return export_project(_open(params["project"]).project, params["destination"])
+        fields = dict(params)
+        include = fields.pop("include_cytassist", False)
+        exact_keys(fields, {"project", "destination"}, method)
+        return export_project(
+            _open(fields["project"]).project, fields["destination"], include_cytassist=include
+        )
     if method == "research_project_import":
         from .research_interchange import import_project
 

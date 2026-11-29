@@ -61,7 +61,9 @@ archive. It contains:
 - terminal historical job records with request fingerprints; and
 - content-addressed numeric NPY artifacts with hashes, shapes and dtypes.
 
-Raw images and source locators are never copied. Managed model packages are not
+Version 2 adds review history. Both profiles omit raw images. Choosing **Export with all CytAssist originals** writes version 3 with content-addressed originals for each registered Space Ranger 2 section. Import rebuilds the section indexes before publishing the study. All three profiles omit original source locators. [CytAssist portable workflow](CYTASSIST_RESOURCES.md#taking-registered-sections-to-another-computer)
+
+Managed model packages are not
 included because they require a separate provenance, rights and runtime trust
 decision; their documents retain public package identity and explicitly record
 that the exact package must be reimported. Remote credentials, private request

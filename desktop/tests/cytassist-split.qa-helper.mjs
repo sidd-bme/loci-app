@@ -5,12 +5,23 @@ const camera = async (viewer) => JSON.parse(await viewer.getAttribute("data-came
 
 async function projectLandmark(viewer, target, diameter, dpr) {
   const canvas = viewer.locator("canvas");
-  const box = await canvas.evaluate((element) => {
-    const rect = element.getBoundingClientRect();
-    return { left: rect.left, top: rect.top, width: rect.width, height: rect.height,
-      backingWidth: element.width, backingHeight: element.height };
-  });
-  const current = await camera(viewer);
+  // ResizeObserver can update CSS layout one paint before the backing store.
+  // Capture the camera and fitted canvas together in the displayed frame.
+  const { box, current } = await canvas.evaluate(async (element, ratio) => {
+    const end = performance.now() + 10_000;
+    do {
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      const rect = element.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0 &&
+          element.width === Math.round(rect.width * ratio) &&
+          element.height === Math.round(rect.height * ratio)) {
+        return { box: { left: rect.left, top: rect.top, width: rect.width, height: rect.height,
+          backingWidth: element.width, backingHeight: element.height },
+          current: JSON.parse(element.closest("[data-camera]").dataset.camera) };
+      }
+    } while (performance.now() < end);
+    throw new Error("The split canvas did not reach its displayed pixel dimensions.");
+  }, dpr);
   const scale = current.scale * dpr;
   // These 10x fixture PNGs have square source pixels. The target and
   // diameter come from the independent Space Ranger file readback.
@@ -107,17 +118,19 @@ export async function verifySplitCanvases({
     await overlayToggle.uncheck();
     for (const { viewer } of panes) await expect(viewer).not.toHaveAttribute("data-spot-overlay");
     await frameAfterPaint();
-    const before = await Promise.all(samples.map(({ canvas, patch }) => settledPixels(canvas, patch)));
+    const before = await Promise.all(samples.map(({ canvas, patch, box, current }) =>
+      settledPixels(canvas, patch, { box, camera: current })));
     await overlayToggle.check();
     for (const { viewer } of panes) await expect(viewer).toHaveAttribute("data-spot-feature-id", featureId);
     await frameAfterPaint();
-    const after = await Promise.all(samples.map(({ canvas, patch }) => settledPixels(canvas, patch)));
+    const after = await Promise.all(samples.map(({ canvas, patch, box, current }) =>
+      settledPixels(canvas, patch, { box, camera: current })));
     for (const [index, { pane, target, expected }] of panes.entries()) {
       const { canvas, patch, projection, current, box } = samples[index];
-      const result = measureSpot(before[index], after[index], patch, projection);
       await save(`canvas-split-${expected.section_id}-${pass}.json`, {
         patch, before: before[index], after: after[index], projection, camera: current, box,
       });
+      const result = measureSpot(before[index], after[index], patch, projection);
       report.canvas.push({ stage: "split", section_id: expected.section_id, barcode: target.barcode,
         expected_hires_px: { x: target.x, y: target.y }, projection, ...result });
       if (pass === 2) {

@@ -166,3 +166,29 @@ it("shows extended declarations before atomic apply and displays authored zero",
   fireEvent.click(screen.getByRole("button", { name: "Apply to 1 images" }));
   await waitFor(() => expect(view.execute).toHaveBeenCalledWith("sample_sheet_apply", { preview }));
 });
+
+it("reads only an expanded image, replaces an old design on refresh and rejects another field's response", async () => {
+  const binding = { study_id: snapshot.project.project_id, source_id: source.id, source_sha256: source.sha256 };
+  const design = { schema: "loci.study-design/v1", field: "Edge", tissue_section: null, biological_unit_id: "D2",
+    biological_unit_type: "donor", treatment: null, dose: 0, dose_unit: "µM", time: null, time_unit: null, technical_replicate_id: "T2" };
+  const read = vi.fn().mockResolvedValueOnce({ ...binding, revision: 1, design });
+  let release!: (value: unknown) => void;
+  read.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+  const view = mount({ execute: async op => op === "sample_sheet_source_design" ? read() : undefined });
+  expect(read).not.toHaveBeenCalled();
+  const disclosure = screen.getByText("Study design", { selector: "summary" }).closest("details")!;
+  disclosure.open = true; fireEvent(disclosure, new Event("toggle"));
+  const details = within(disclosure);
+  expect(await details.findByText("D2")).toBeVisible();
+  expect(details.getByText("0")).toBeVisible();
+  expect(view.execute).toHaveBeenCalledWith("sample_sheet_source_design", binding);
+  fireEvent.click(details.getByRole("button", { name: "Refresh design" }));
+  await details.findByText("Reading saved design…");
+  expect(details.queryByText("D2")).toBeNull();
+  release({ ...binding, source_id: "e".repeat(32), revision: 2, design });
+  expect(await details.findByRole("alert")).toHaveTextContent("does not match this image");
+  expect(details.queryByText("D2")).toBeNull();
+  read.mockResolvedValueOnce({ ...binding, revision: 0, design: null });
+  fireEvent.click(details.getByRole("button", { name: "Refresh design" }));
+  expect(await details.findByText(/No extended study design/)).toBeVisible();
+});

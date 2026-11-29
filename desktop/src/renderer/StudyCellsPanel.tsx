@@ -33,6 +33,7 @@ import {
 import { CellTableExport } from "./CellTableExport";
 import { ScientificNumber } from "./ScientificNumber";
 import { StudyCellsPlot } from "./StudyCellsPlot";
+import { StudyCellScatter } from "./StudyCellScatter";
 import { StudyCellPopulations } from "./StudyCellPopulations";
 import "./StudyCellsPanel.css";
 
@@ -1261,6 +1262,11 @@ export function StudyCellsPanel({
                 Find in cell table
               </button>
             </div>
+          )}
+
+          {snapshotDrift.length === 0 && (
+            <StudyCellScatter key={page.table_id} api={api} page={page} tables={tables}
+              disabled={locked} selectedRowKey={highlightedRowKey} onLocate={handleLocateTableObject} />
           )}
 
           <StudyCellsPlot

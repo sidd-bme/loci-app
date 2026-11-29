@@ -1,7 +1,8 @@
 """Path-redacted recipe and study interchange.
 
 Study archives contain canonical JSON records and content-addressed NPY arrays.
-They never contain raw sources, source locators, managed model packages, remote
+Version 3 may include explicitly selected CytAssist originals. Archives omit
+source locators, managed model packages, remote
 credentials, live method authority, SQLite files, or pickle data. Bounded controlled
 method packages are retained as inert, validated bytes; import never executes them.
 Import rebuilds the database instead of trusting an archived database.
@@ -25,6 +26,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from . import cytassist_portability as cyt_port
 from .export import _fsync_directory, _rename_noreplace
 from .research_project import (
     ARRAY_NAME_PATTERN,
@@ -79,14 +81,18 @@ _RECORD_KINDS = frozenset(
         "intensity_report",
         "observation_table",
         "observation_population",
+        "volume_regions",
         "spatial_density_report",
         "wound_closure_report",
         "controlled_method",
+        "cytassist_section",
+        "cytassist_view",
     }
 )
 _MEMBER_PATTERN = re.compile(
     r"^(?:sources|results|jobs|reviews|review-history)/[a-f0-9]{32}\.json$"
     r"|^documents/[a-z][a-z0-9_-]{0,31}/[a-f0-9]{32}\.json$"
+    r"|^cytassist-originals/[a-f0-9]{64}\.(?:png|csv|json|h5)$"
     r"|^artifacts/[a-f0-9]{64}\.npy$"
 )
 
@@ -488,14 +494,17 @@ def _historical_job(record: dict[str, Any]) -> dict[str, Any]:
     return output
 
 
-def _database_snapshot(project: ResearchProject) -> dict[str, Any]:
+def _database_snapshot(project: ResearchProject, include_cytassist=False) -> dict[str, Any]:
     with project.connection() as connection:
         connection.execute("BEGIN")
-        if connection.execute(
-            "SELECT 1 FROM documents WHERE kind='cytassist_section' LIMIT 1"
-        ).fetchone():
+        if (
+            not include_cytassist
+            and connection.execute(
+                "SELECT 1 FROM documents WHERE kind='cytassist_section' LIMIT 1"
+            ).fetchone()
+        ):
             raise ValueError(
-                "Portable ZIP export cannot preserve CytAssist section indexes. "
+                "Portable ZIP export requires explicitly including CytAssist originals. "
                 "Use Save study as and keep the verified original files at their linked locations."
             )
         sources = [
@@ -637,6 +646,12 @@ def _archive_records(project: ResearchProject, snapshot: dict[str, Any]) -> dict
                 snapshot["documents"],
                 snapshot["jobs"],
             )
+        if envelope["kind"] == "volume_regions":
+            from .volume_regions import validate_portable
+
+            validate_portable(
+                envelope, project.result(envelope["id"], verify_scientific_arrays=False), project
+            )
         if envelope["kind"] == "population_group":
             from .research_groups import validate_group_document
 
@@ -673,7 +688,9 @@ def _archive_records(project: ResearchProject, snapshot: dict[str, Any]) -> dict
     return records
 
 
-def export_project(project: ResearchProject, destination: str | Path) -> dict[str, Any]:
+def export_project(
+    project: ResearchProject, destination: str | Path, *, include_cytassist: bool = False
+) -> dict[str, Any]:
     """Publish a deterministic, path-redacted study archive at an absent path."""
 
     if not isinstance(project, ResearchProject):
@@ -688,7 +705,12 @@ def export_project(project: ResearchProject, destination: str | Path) -> dict[st
     if target == project.root or project.root.is_relative_to(target):
         raise ValueError("Study interchange cannot replace its source study")
     parent_identity = (parent.stat().st_dev, parent.stat().st_ino)
-    snapshot = _database_snapshot(project)
+    if type(include_cytassist) is not bool:
+        raise ValueError("CytAssist inclusion must be explicitly selected")
+    snapshot = _database_snapshot(project, include_cytassist)
+    originals = cyt_port.originals(project, snapshot["documents"]) if include_cytassist else {}
+    if include_cytassist and not originals:
+        raise ValueError("This study has no registered CytAssist sections")
     for source in snapshot["sources"]:
         if source.get("locator_state") != "relink-required":
             project.source(source["id"], verify=True)
@@ -743,12 +765,13 @@ def export_project(project: ResearchProject, destination: str | Path) -> dict[st
             artifacts[descriptor["sha256"]] = project.arrays / (descriptor["sha256"] + ".npy")
     for review in snapshot["reviews"]:
         project.review_state(review["result_id"])
-    if len(records) + len(artifacts) + 1 > MAX_ARCHIVE_MEMBERS:
+    if len(records) + len(artifacts) + len(originals) + 1 > MAX_ARCHIVE_MEMBERS:
         raise ValueError("Study interchange exceeds its member-count bound")
     total = sum(len(value) for value in records.values()) + sum(
         path.stat().st_size for path in artifacts.values()
     )
-    if total > MAX_ARCHIVE_BYTES:
+    total += sum(path.stat().st_size for path, _ in originals.values())
+    if total > MAX_ARCHIVE_BYTES or (originals and total > project.meta["disk_budget_bytes"]):
         raise ValueError("Study interchange exceeds its expanded byte bound")
     members = [
         {
@@ -771,12 +794,22 @@ def export_project(project: ResearchProject, destination: str | Path) -> dict[st
                 "media_type": "application/x-npy",
             }
         )
+    for name, (path, role) in originals.items():
+        members.append(
+            {
+                "path": name,
+                "sha256": Path(name).stem,
+                "size_bytes": cyt_port.original_size(path, role),
+                "media_type": cyt_port.MEDIA,
+            }
+        )
     members.sort(key=lambda item: item["path"])
+    schema = REVIEW_PROJECT_SCHEMA if snapshot["review_histories"] else PROJECT_SCHEMA
     manifest = {
-        "schema": REVIEW_PROJECT_SCHEMA if snapshot["review_histories"] else PROJECT_SCHEMA,
+        "schema": cyt_port.SCHEMA if originals else schema,
         "project": snapshot["project"],
         "members": members,
-        "raw_sources_included": False,
+        "raw_sources_included": bool(originals),
         "source_locators_included": False,
         "managed_model_packages_included": False,
         "active_external_process_identities_included": False,
@@ -795,6 +828,9 @@ def export_project(project: ResearchProject, destination: str | Path) -> dict[st
                 name = member["path"]
                 if name in records:
                     archive.writestr(_zip_info(name), records[name])
+                elif name in originals:
+                    with archive.open(_zip_info(name), "w") as output:
+                        cyt_port.archive_original(*originals[name], member, output)
                 else:
                     source_path = artifacts[Path(name).stem]
                     with (
@@ -810,7 +846,7 @@ def export_project(project: ResearchProject, destination: str | Path) -> dict[st
         # Windows rejects fsync on a read-only CRT descriptor.
         with temporary_path.open("rb+") as stream:
             os.fsync(stream.fileno())
-        if _database_snapshot(project) != snapshot:
+        if _database_snapshot(project, include_cytassist) != snapshot:
             raise ValueError("Study records changed during interchange export")
         for digest, path in artifacts.items():
             if _sha256_file_stable(path, reject_symlink=True)[0] != digest:
@@ -818,6 +854,8 @@ def export_project(project: ResearchProject, destination: str | Path) -> dict[st
         for source in snapshot["sources"]:
             if source.get("locator_state") != "relink-required":
                 project.source(source["id"], verify=True)
+        if originals and cyt_port.originals(project, snapshot["documents"]) != originals:
+            raise ValueError("CytAssist locators changed before export publication")
         current = parent.stat()
         if (current.st_dev, current.st_ino) != parent_identity:
             raise ValueError("Study interchange directory changed before publication")
@@ -828,12 +866,12 @@ def export_project(project: ResearchProject, destination: str | Path) -> dict[st
             temporary_path.unlink()
     digest, size = _sha256_file_stable(target, reject_symlink=True)
     return {
-        "schema": PROJECT_SCHEMA,
+        "schema": cyt_port.SCHEMA if originals else PROJECT_SCHEMA,
         "export_name": target.name,
         "archive_sha256": digest,
         "archive_bytes": size,
         "member_count": len(members) + 1,
-        "raw_sources_included": False,
+        "raw_sources_included": bool(originals),
     }
 
 
@@ -1569,8 +1607,8 @@ def import_project(
             }:
                 raise ValueError("Study interchange manifest fields are unsupported")
             if (
-                manifest["schema"] not in {PROJECT_SCHEMA, REVIEW_PROJECT_SCHEMA}
-                or manifest["raw_sources_included"] is not False
+                manifest["schema"] not in {PROJECT_SCHEMA, REVIEW_PROJECT_SCHEMA, cyt_port.SCHEMA}
+                or manifest["raw_sources_included"] is not (manifest["schema"] == cyt_port.SCHEMA)
                 or manifest["source_locators_included"] is not False
                 or manifest["managed_model_packages_included"] is not False
                 or manifest["active_external_process_identities_included"] is not False
@@ -1598,6 +1636,7 @@ def import_project(
             members = manifest["members"]
             if not isinstance(members, list) or len(members) != len(names) - 1:
                 raise ValueError("Study member manifest length is invalid")
+            originals = {}
             member_paths: list[str] = []
             expected_total = 0
             for member in members:
@@ -1619,9 +1658,25 @@ def import_project(
                     isinstance(member["size_bytes"], bool)
                     or not isinstance(member["size_bytes"], int)
                     or not 1 <= member["size_bytes"] <= MAX_ARTIFACT_BYTES + 4096
-                    or member["media_type"] not in {"application/json", "application/x-npy"}
+                    or member["media_type"]
+                    not in {"application/json", "application/x-npy", cyt_port.MEDIA}
                 ):
                     raise ValueError("Study member manifest size or media type is invalid")
+                if manifest["schema"] == cyt_port.SCHEMA and name.startswith("artifacts/") != (
+                    member["media_type"] == "application/x-npy"
+                ):
+                    raise ValueError("Unexpected artifact media type")
+                if (
+                    name.startswith(cyt_port.DIRECTORY + "/")
+                    or member["media_type"] == cyt_port.MEDIA
+                ):
+                    if (
+                        manifest["schema"] != cyt_port.SCHEMA
+                        or member["media_type"] != cyt_port.MEDIA
+                        or not name.startswith(cyt_port.DIRECTORY + "/")
+                    ):
+                        raise ValueError("Unexpected CytAssist original member")
+                    originals[name] = member
                 member_paths.append(name)
                 expected_total += member["size_bytes"]
             if member_paths != sorted(set(member_paths)) or member_paths != names[:-1]:
@@ -1642,6 +1697,8 @@ def import_project(
                 info = by_name[member["path"]]
                 if info.file_size != member["size_bytes"]:
                     raise ValueError("Study archive member size disagrees with its manifest")
+                if member["path"] in originals:
+                    continue
                 if member["media_type"] == "application/json":
                     encoded = _read_member(archive, info, MAX_JSON_BYTES)
                     if _sha256_bytes(encoded) != member["sha256"]:
@@ -1652,6 +1709,11 @@ def import_project(
                     if parts[0] == "sources":
                         sources.append(_validate_source(record, expected_id))
                     elif parts[0] == "documents":
+                        if (
+                            parts[1] in {"cytassist_section", "cytassist_view"}
+                            and manifest["schema"] != cyt_port.SCHEMA
+                        ):
+                            raise ValueError("Spatial documents require a CytAssist archive")
                         documents.append(_validate_document(record, parts[1], expected_id))
                     elif parts[0] == "results":
                         results.append(_validate_result(record, expected_id))
@@ -1664,7 +1726,7 @@ def import_project(
                             )
                         reviews.append(record)
                     elif parts[0] == "review-history":
-                        if manifest["schema"] != REVIEW_PROJECT_SCHEMA:
+                        if manifest["schema"] == PROJECT_SCHEMA:
                             raise ValueError("Review histories require study interchange v2")
                         review_histories[expected_id] = record
                 else:
@@ -1748,7 +1810,7 @@ def import_project(
                     revision_hash=result_by_id[review["result_id"]]["revision_hash"],
                 )
                 if review.get("schema") == REVIEW_SCHEMA and (
-                    manifest["schema"] != REVIEW_PROJECT_SCHEMA
+                    manifest["schema"] == PROJECT_SCHEMA
                     or review["result_id"] not in review_histories
                 ):
                     raise ValueError("An event review requires its complete decision history")
@@ -1835,6 +1897,10 @@ def import_project(
             from .research_correction_effect import validate_document as validate_effect_document
 
             for document in documents:
+                if document["kind"] == "volume_regions":
+                    from .volume_regions import validate_portable
+
+                    validate_portable(document, result_by_id.get(document["id"]), project)
                 if document["kind"] == "wound_closure_report":
                     from .research_wound_closure import validate_portable_references
 
@@ -1876,6 +1942,8 @@ def import_project(
                         "INSERT INTO sources VALUES(?,?)", (source["id"], canonical_json(source))
                     )
                 for document in documents:
+                    if document["kind"] == "cytassist_section":
+                        continue
                     connection.execute(
                         "INSERT INTO documents VALUES(?,?,?,?)",
                         (
@@ -1911,6 +1979,8 @@ def import_project(
                             (event_key(review), canonical_json(review)),
                         )
             project = ResearchProject(stage)
+            if manifest["schema"] == cyt_port.SCHEMA:
+                cyt_port.restore(project, target, wrapper, documents, originals, archive)
             for result in results:
                 checked = project.result(result["id"])
                 for descriptor in checked["arrays"].values():

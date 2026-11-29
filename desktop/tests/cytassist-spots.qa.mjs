@@ -8,6 +8,7 @@
  *   node desktop/tests/cytassist-spots.qa.mjs [--prepare-only]
  * Set LOCI_QA_CYTASSIST_NORMALIZED=1 to persist the per-10,000 display across cold reopen.
  * Set LOCI_QA_CYTASSIST_REGIONS=1 to exercise saved-region counting and export.
+ * Set LOCI_QA_CYTASSIST_PORTABLE=1 to import the ZIP after moving both acquisitions offline.
  * Prepare-only verifies and copies the original fixtures without launching the app.
  */
 import assert from "node:assert/strict";
@@ -20,7 +21,7 @@ import { copyCytAssistAcquisitions, verifyCytAssistRelink } from "./cytassist-re
 import { measureSpot } from "../../scripts/qa/cytassist_canvas.mjs";
 import { verifySplitCanvases } from "./cytassist-split.qa-helper.mjs";
 import { startProcessTreeRssSampler } from "./navigation-performance-qa-helpers.mjs";
-import { fileMenuAction, waitForSnapshot } from "./workbench-qa-helpers.mjs";
+import { fileMenuAction, selectWorkbenchTool, waitForSnapshot } from "./workbench-qa-helpers.mjs";
 
 const exec = promisify(execFile);
 const repo = path.resolve(import.meta.dirname, "../..");
@@ -271,17 +272,24 @@ async function savedCamera(source, predicate) {
   return camera;
 }
 
-async function readPixels(canvas, patch) {
-  return canvas.evaluate((element, area) => {
+async function readPixels(canvas, patch, expectedFrame) {
+  return canvas.evaluate((element, { area, frame }) => {
+    if (frame) {
+      const rect = element.getBoundingClientRect();
+      const viewer = element.closest("[data-camera]");
+      if (rect.width !== frame.box.width || rect.height !== frame.box.height ||
+          element.width !== frame.box.backingWidth || element.height !== frame.box.backingHeight ||
+          viewer?.dataset.camera !== JSON.stringify(frame.camera)) return null;
+    }
     return Array.from(element.getContext("2d").getImageData(area.left, area.top, area.width, area.height).data);
-  }, patch);
+  }, { area: patch, frame: expectedFrame });
 }
 
-async function settledPixels(canvas, patch) {
+async function settledPixels(canvas, patch, expectedFrame) {
   let prior, current;
   await expect.poll(async () => {
-    current = await readPixels(canvas, patch);
-    const equal = prior && current.every((value, index) => value === prior[index]);
+    current = await readPixels(canvas, patch, expectedFrame);
+    const equal = current && prior && current.every((value, index) => value === prior[index]);
     prior = current;
     return Boolean(equal);
   }, { timeout: 12_000, intervals: [120, 140, 220, 320] }).toBe(true);
@@ -785,7 +793,7 @@ try {
     await transformSelect().selectOption(savedTransform);
     await opacitySlider().fill("0.45");
     await showExcluded().uncheck();
-    if (env.LOCI_QA_CYTASSIST_REGIONS === "1") {
+    if (env.LOCI_QA_CYTASSIST_REGIONS === "1" || env.LOCI_QA_CYTASSIST_PORTABLE === "1") {
       await showOverlay().check();
       await verifyRegionExport(second, primary);
     }
@@ -854,6 +862,35 @@ try {
       await verifySectionValues(expected, section, [primary], "cold");
     }
     await screenshot("cold-reopen");
+    if (env.LOCI_QA_CYTASSIST_PORTABLE === "1") {
+      const archive = path.join(output, "sections.zip");
+      const imported = path.join(output, "Portable.loci-study");
+      const annotations = () => api("execute", ["source_annotations", { source_id: second.source.id }]);
+      const before = await annotations();
+      assert.ok(before.annotations.some(item => item.label === "Independent rectangle"));
+      const view = await api("getCytAssistView");
+      await selectWorkbenchTool(page, "Portability");
+      await pick("Export study with all registered CytAssist originals", [archive], "save");
+      await button(page, "Export with all CytAssist originals").click();
+      await expect(page.getByRole("status").filter({ hasText: "Exported sections.zip" })).toBeVisible({ timeout: 120_000 });
+      await fs.rename(disposable, disposable + "-offline");
+      await pick("Import portable Loci study", [archive]);
+      await pick("Choose a new study directory", [imported], "save");
+      await button(page, "Import portable study").click();
+      await expect.poll(() => fs.stat(imported).then(s => s.isDirectory(), () => false), { timeout: 180_000 }).toBe(true);
+      await closeApp("portable-import");
+      await openApp(electron, executable, "portable-cold");
+      await pick("Open research study", [imported]);
+      await fileMenuAction(page, "Open study");
+      await waitForSnapshot(page, s => s?.project?.project_id === projectId, "cold portable study");
+      assert.deepEqual(await annotations(), before);
+      assert.deepEqual(await api("getCytAssistView"), view);
+      for (const [i, { section }] of bindings.entries()) {
+        assert.equal((await api("lookupCytAssistSpot", [{ id: section.id, feature_id: primary, barcode: sharedBarcode }])).umi, [101, 111][i]);
+      }
+      assert.deepEqual(await runOracle("--study", imported), originalReadback);
+      report.portable = { archive_sha256: await digest(archive), umi: [101, 111], roi_revision: before.revision, view_revision: view.revision };
+    }
     await closeApp("cold");
     const coldReadback = await runOracle("--study", study);
     await save("study-after-reopen.json", coldReadback);

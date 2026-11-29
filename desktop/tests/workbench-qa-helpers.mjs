@@ -111,9 +111,11 @@ export async function createEmptyStudy(page) {
 
 export async function fileMenuAction(page, name) {
   const action = page.getByRole("button", { name, exact: true });
-  const visible = await action.filter({ visible: true }).count();
-  if (visible) return action.filter({ visible: true }).first().click();
-  const menu = page.locator("details.workbench-file-menu");
+  const visible = action.filter({ visible: true }).first();
+  const menu = page.locator("details.workbench-file-menu").filter({ visible: true });
+  // A fresh window can exist while both the Welcome screen and its workbench are mounting.
+  await visible.or(menu).first().waitFor({ state: "visible" });
+  if (await visible.isVisible()) return visible.click();
   if (!(await menu.evaluate((element) => element.open))) await menu.locator(":scope > summary").click();
   await menu.getByRole("button", { name, exact: true }).click();
 }
