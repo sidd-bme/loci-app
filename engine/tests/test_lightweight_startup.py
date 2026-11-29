@@ -94,7 +94,7 @@ else:
         assert volume['context']['source_sha256'] == record['sha256']
         assert volume['context']['dimensions_xyz'] == [16, 12, 4]
 heavy = {'scipy', 'skimage', 'cv2', 'SimpleITK', 'loci_engine.ims', 'loci_engine.render',
-         'loci_engine.results', 'loci_engine.working_result'}
+         'loci_engine.results', 'loci_engine.working_result', 'loci_engine.observation_polygon'}
 assert not heavy.intersection(sys.modules), sorted(heavy.intersection(sys.modules))
 """
     process = subprocess.run(

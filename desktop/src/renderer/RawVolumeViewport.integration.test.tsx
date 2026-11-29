@@ -324,8 +324,8 @@ describe("RawVolumeViewport lifecycle", () => {
     const display = vi.fn(), refine = vi.fn();
     render(<RawVolumeViewport volume={{ schema_version: 1, context: context(), focus: null }}
       onDisplayChange={display} onRequestRefinement={refine} onSelectLabel={vi.fn()} onExportFigure={vi.fn()} />);
-    await waitFor(() => expect(vtk.addVolume).toHaveBeenCalledOnce());
-    const initialCameraResets = vtk.resetCamera.mock.calls.length;
+    await waitFor(() => expect(vtk.resetCamera).toHaveBeenCalledOnce());
+    expect(vtk.addVolume).toHaveBeenCalledOnce();
     expect(screen.getByRole("button", { name: "Four panes" })).toBeTruthy();
     const toolbar = screen.getByRole("group", { name: "Volume view controls" });
     const grid = toolbar.nextElementSibling!;
@@ -357,7 +357,7 @@ describe("RawVolumeViewport lifecycle", () => {
     fireEvent.pointerUp(pane);
     expect(disclosure.open).toBe(false);
     expect(screen.getByText(/Clip Z ·/)).toBeTruthy();
-    expect(vtk.resetCamera).toHaveBeenCalledTimes(initialCameraResets);
+    expect(vtk.resetCamera).toHaveBeenCalledOnce();
   });
 
   it("requests a wide native field with a bounded 64-plane depth", async () => {
@@ -385,8 +385,8 @@ describe("RawVolumeViewport lifecycle", () => {
 
   it("keeps interaction help outside the image canvases and preserves per-plane sampling context", async () => {
     render(<RawVolumeViewport volume={{ schema_version: 1, context: context(), focus: null }} />);
-    await waitFor(() => expect(vtk.addVolume).toHaveBeenCalledOnce());
-    const initialCameraResets = vtk.resetCamera.mock.calls.length;
+    await waitFor(() => expect(vtk.resetCamera).toHaveBeenCalledOnce());
+    expect(vtk.addVolume).toHaveBeenCalledOnce();
     openRenderingDetails();
     const summary = screen.getByText("Controls & sampling", { exact: true });
     expect(summary.closest("details")!.open).toBe(false);
@@ -399,7 +399,7 @@ describe("RawVolumeViewport lifecycle", () => {
     expect(summary.closest("details")!.open).toBe(true);
     expect(screen.getByText(/Drag the crosshair/)).toBeTruthy();
     expect(screen.getByText(/Use native source data for measurements/)).toBeTruthy();
-    expect(vtk.resetCamera).toHaveBeenCalledTimes(initialCameraResets);
+    expect(vtk.resetCamera).toHaveBeenCalledOnce();
   });
 
   it("reports graphics initialization failure inside the viewport", async () => {
