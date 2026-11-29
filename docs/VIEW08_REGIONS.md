@@ -19,6 +19,8 @@ Use the integrated, identity-qualified macOS package. Run from its matching chec
 "$LOCI_QA_PYTHON" scripts/qa_volume_workspace.py prepare --case kidney --output "$PWD/.loci/evidence/view08/kidney"
 ```
 
+For an external evidence volume, pass `--evidence-root` and choose a fresh output directory below it. The fixture records canonical paths for the native picker. Use `--kidney-fixtures` to select the directory containing the pinned kidney image and its provenance record, or `--public-fixtures` for the CellSeg3D inputs.
+
 Set the ordinary journey inputs to the absolute package path, existing Python interpreter and existing evidence output directory. Set the exact Sidecar Electron display ID or label from the host and the source commit embedded in the package.
 
 ```sh

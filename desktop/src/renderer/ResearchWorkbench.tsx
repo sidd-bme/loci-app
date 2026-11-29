@@ -162,7 +162,7 @@ import { ImageWelcome, WorkbenchTools, workbenchModifier, workbenchShortcutAvail
 import { FirstStudyGuide } from "./FirstStudyGuide";
 import { sourceRelinkKind } from "../shared/source-relink";
 import { RawVolumeViewport, type RawVolumeResponse, type RawVolumeRefinementRequest, type RawVolumeOpeningRenderStatus } from "./RawVolumeViewport";
-import type { VolumeLabelPayload } from "./volume-label-display";
+import { useVolumeLabelRead } from "./useVolumeLabelRead";
 import { VolumeSceneBridge, VolumeSceneSupersededError } from "./volume-scene-bridge";
 import type { VolumeSceneAdapter, VolumeViewDocument, VolumeViewState } from "./volume-scene-types";
 import BrandMark from "./BrandMark";
@@ -1133,9 +1133,6 @@ export default function ResearchWorkbench({
   const [rawVolumeError, setRawVolumeError] = useState<string | null>(null);
   const rawVolumeToken = useRef(0);
   const [volumeTarget, setVolumeTarget] = useState<{ t: number; channels: number[] } | null>(null);
-  const [volumeLabels, setVolumeLabels] = useState<VolumeLabelPayload | null>(null);
-  const [volumeLabelsLoading, setVolumeLabelsLoading] = useState(false);
-  const [volumeLabelsError, setVolumeLabelsError] = useState<string | null>(null);
   const volumeHandle = useRef<VolumeSceneAdapter | null>(null);
   const volumeBridge = useRef<VolumeSceneBridge | null>(null);
   const volumeBridgeScope = useRef<string | null>(null);
@@ -3375,6 +3372,21 @@ export default function ResearchWorkbench({
   const regionKey = JSON.stringify(region);
   const volumeLabelResult = selectedResult && selectedResult.source_id === source?.id && labelDescriptor?.shape?.length === 3
     ? { result_id: selectedResult.id, revision_hash: selectedResult.revision_hash, name: selectedResult.method_label ?? "3D label result", region } : null;
+  const labelTime = volumeTarget?.t ?? shownSelection.t;
+  const needsLabelFocus = Boolean(presenting && rawVolumeOpen && volumeLabelResult && wantsLabelCrop && !region);
+  const labelRequest = useMemo(() => {
+    if (!presenting || !rawVolumeOpen || !source || !volumeLabelResult || needsLabelFocus) return null;
+    return { source_id: source.id, result_id: volumeLabelResult.result_id, revision_hash: volumeLabelResult.revision_hash,
+      t: labelTime, ...(region ? { source_extent_xyzxyz: region.source_extent_xyzxyz } : {}) };
+  }, [presenting, rawVolumeOpen, source?.id, source?.sha256, volumeLabelResult?.result_id,
+    volumeLabelResult?.revision_hash, labelTime, needsLabelFocus, regionKey, documentEpoch]);
+  const labelRead = useVolumeLabelRead(api, labelRequest);
+  const labelContextReady = Boolean(labelRequest && rawVolume?.context.source_id === labelRequest.source_id &&
+    rawVolume.context.source_sha256 === source?.sha256 && rawVolume.context.t === labelTime);
+  const volumeLabels = labelContextReady ? labelRead.payload : null;
+  const volumeLabelsLoading = labelRead.loading;
+  const volumeLabelsError = needsLabelFocus
+    ? "Choose Detail at crosshair inside the label result to inspect a native label region." : labelRead.error;
   const volumeSelectedLabel = Number(populationObject?.label ?? (selectedRow === null ? null : rows[selectedRow]?.label)) || null;
   const volumeContext = useRef({ source, snapshot, sourceId, rawVolumeOpen, busy, documentEpoch, selectedResult, volumeLabels, viewSettingsReady });
   volumeContext.current = { source, snapshot, sourceId, rawVolumeOpen: presenting && rawVolumeOpen, busy, documentEpoch, selectedResult, volumeLabels, viewSettingsReady };
@@ -3385,20 +3397,6 @@ export default function ResearchWorkbench({
     setSelectedRow(label === null ? null : (() => { const i = rows.findIndex(row => row.label === label); return i < 0 ? null : i; })());
     setPopulationObject(label === null ? null : rows.find(row => row.label === label) ?? { label });
   }, [rows]);
-  useEffect(() => {
-    setVolumeLabels(null); setVolumeLabelsError(null); setVolumeLabelsLoading(false);
-    if (!presenting || !rawVolumeOpen || !source || !volumeLabelResult) return;
-    if (wantsLabelCrop && !region) {
-      setVolumeLabelsError("Choose Detail at crosshair inside the label result to inspect a native label region.");
-      return;
-    }
-    let cancelled = false; setVolumeLabelsLoading(true);
-    void api.execute("volume_labels", { ...(region ? { source_extent_xyzxyz: region.source_extent_xyzxyz } : {}), source_id: source.id, ...{ result_id: volumeLabelResult.result_id, revision_hash: volumeLabelResult.revision_hash }, t: volumeTarget?.t ?? shownSelection.t })
-      .then(value => { if (!cancelled) setVolumeLabels(value as VolumeLabelPayload); })
-      .catch(caught => { if (!cancelled) setVolumeLabelsError(message(caught, "These labels cannot be aligned to this volume.")); })
-      .finally(() => { if (!cancelled) setVolumeLabelsLoading(false); });
-    return () => { cancelled = true; };
-  }, [presenting, api, rawVolumeOpen, source?.id, source?.sha256, volumeLabelResult?.result_id, volumeLabelResult?.revision_hash, volumeTarget?.t, shownSelection.t, wantsLabelCrop, regionKey, documentEpoch]);
   useEffect(() => {
     volumeSceneGeneration.current++; volumeBridgeScope.current = null; volumeStarting.current = false;
     volumeSceneWrite.current = null; volumeAdapter.current = null;

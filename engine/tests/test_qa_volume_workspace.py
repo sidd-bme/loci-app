@@ -64,6 +64,21 @@ def test_preparation_exclusive_and_confined_to_evidence(fixture, tmp_path):
         QA.prepare(tmp_path / "outside")
 
 
+def test_preparation_records_canonical_picker_paths_under_linked_evidence(tmp_path):
+    root = tmp_path / "evidence"
+    root.mkdir()
+    linked = tmp_path / "checkout-evidence"
+    linked.symlink_to(root, target_is_directory=True)
+    prepared = QA.prepare(linked / "synthetic", evidence_root=linked)
+    for member in ("source", "labels"):
+        path = Path(prepared[member]["path"])
+        assert path.parent == root / "synthetic" and path == path.resolve(strict=True)
+    with pytest.raises(FileExistsError):
+        QA.prepare(linked / "synthetic", evidence_root=linked)
+    with pytest.raises(AssertionError, match="ignored local evidence"):
+        QA.prepare(tmp_path / "outside", evidence_root=linked)
+
+
 def test_oracle_checks_actual_import_correction_and_raw_measurements(fixture, tmp_path):
     from loci_engine.research_labels_import import create_import_grant
 

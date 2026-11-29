@@ -34,8 +34,11 @@ export async function checkVolumeLabelRegion({ page, fixture, range, wait }) {
   }
   assert.ok(first, 'the independent crop contains the selected object');
   const expected = hash.digest('hex');
-  await wait(() => page.locator('.mpr-pane canvas').evaluateAll(nodes => nodes.map(n =>
-    JSON.parse(n.dataset.renderBinding ?? '[]')[4])), values => values.length === 3 && values.every(v => v === expected), 'all three panes bound to independent native crop bytes');
+  const planes = ['axial', 'coronal', 'sagittal'];
+  await wait(() => Promise.all(planes.map(plane =>
+    page.locator(`[data-pane="${plane}"] canvas`).evaluateAll(nodes =>
+      nodes.length === 1 ? JSON.parse(nodes[0].dataset.renderBinding ?? '[]')[4] : null))),
+  values => values.every(value => value === expected), 'each orthogonal pane is bound to the independent native crop bytes');
   assert.ok(await page.getByRole('button', { name: 'Correct', exact: true }).isDisabled());
   await page.getByRole('button', { name: 'Locate object', exact: true }).click();
   for (const [i, axis] of axes.entries()) assert.equal(Number(await page.getByLabel(axis + ' source index', { exact: true }).textContent()), first[i]);

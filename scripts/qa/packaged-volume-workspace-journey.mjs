@@ -52,9 +52,10 @@ const scene = () => execute('volume_view', { source_id: source.id });
 async function wait(read, accept, label, timeout = 30000) {
   const deadline = Date.now() + timeout; let last;
   while (Date.now() < deadline) {
-    for (const alert of await page.locator('.research-alert[role="alert"], .volume-workspace-message[role="alert"]').all()) if (await alert.isVisible()) throw new Error(`${label}: ${await alert.textContent()}`);
-    const sceneError = page.getByRole('status').filter({ hasText: /^Shared 3D view:/u });
-    if (await sceneError.count()) throw new Error(`${label}: ${await sceneError.textContent()}`);
+    const alerts = await page.locator('.research-alert[role="alert"]:visible, .volume-workspace-message[role="alert"]:visible').allTextContents();
+    if (alerts.length) throw new Error(`${label}: ${alerts.join(' | ')}`);
+    const sceneErrors = await page.getByRole('status').filter({ hasText: /^Shared 3D view:/u }).allTextContents();
+    if (sceneErrors.length) throw new Error(`${label}: ${sceneErrors.join(' | ')}`);
     last = await read(); if (accept(last)) return last; await page.waitForTimeout(100);
   }
   throw new Error(`${label}: timed out; ${JSON.stringify(last)}`);

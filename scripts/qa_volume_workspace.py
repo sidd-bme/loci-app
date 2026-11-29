@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Prepare exact fixtures and independently verify the packaged 3D workspace.
 
 Preparation never starts Loci, creates a result, downloads data or grants an
@@ -210,11 +209,22 @@ def public_arrays(case, public=PUBLIC, kidney=KIDNEY):
     return raw, labels, (1.24, 1.24, 1.25), "um", provenance
 
 
-def prepare(output, case="synthetic", *, allow_test_output=False, public=PUBLIC, kidney=KIDNEY):
-    output = Path(output).absolute()
+def prepare(
+    output,
+    case="synthetic",
+    *,
+    allow_test_output=False,
+    evidence_root=None,
+    public=PUBLIC,
+    kidney=KIDNEY,
+):
+    requested = Path(output)
+    require(not requested.is_symlink(), "Fixture output already names a symlink")
+    output = requested.resolve()
     if not allow_test_output:
+        root = Path(evidence_root or REPO / ".loci/evidence").resolve()
         require(
-            output.is_relative_to(REPO / ".loci/evidence"),
+            output != root and output.is_relative_to(root),
             "Preparation must remain in ignored local evidence",
         )
     output.mkdir(parents=True, exist_ok=False)
@@ -445,7 +455,18 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="command", required=True)
     prep = commands.add_parser("prepare")
     prep.add_argument("--output", type=Path, required=True)
-    prep.add_argument("--case", choices=["synthetic", "cellseg3d", "kidney"], default="synthetic")
+    prep.add_argument(
+        "--evidence-root", type=Path, help="Explicit local evidence directory"
+    )
+    prep.add_argument(
+        "--public-fixtures", type=Path, default=PUBLIC, help="CellSeg3D fixture root"
+    )
+    prep.add_argument(
+        "--kidney-fixtures", type=Path, default=KIDNEY, help="CC0 kidney fixture root"
+    )
+    prep.add_argument(
+        "--case", choices=["synthetic", "cellseg3d", "kidney"], default="synthetic"
+    )
     check = commands.add_parser("verify")
     check.add_argument("--fixture", type=Path, required=True)
     check.add_argument("--study", type=Path, required=True)
@@ -453,7 +474,13 @@ def main(argv=None):
     check.add_argument("--child")
     args = parser.parse_args(argv)
     result = (
-        prepare(args.output, args.case)
+        prepare(
+            args.output,
+            args.case,
+            evidence_root=args.evidence_root,
+            public=args.public_fixtures,
+            kidney=args.kidney_fixtures,
+        )
         if args.command == "prepare"
         else verify(args.fixture, args.study, args.parent, args.child)
     )
