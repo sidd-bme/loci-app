@@ -143,11 +143,11 @@ function userClick(element: Element) {
 }
 async function startFollowing(state: ReturnType<typeof harness>) {
   render(<ResearchWorkbench api={state.api} onBack={vi.fn()} />);
-  await screen.findByRole("checkbox", { name: "Channel 1 visible" });
+  await screen.findByLabelText("Channel 1 visible", { selector: 'input[type="checkbox"]' });
   await waitFor(() => expect(screen.getByLabelText("Z plane")).toHaveValue("2"));
-  userClick(screen.getByRole("button", { name: "Agent session status" }));
-  userClick(screen.getByRole("switch", { name: "Follow agent" }));
-  userClick(screen.getByRole("button", { name: "Close agent session drawer" }));
+  userClick(screen.getByLabelText("Agent session status", { selector: "button" }));
+  userClick(screen.getByLabelText("Follow agent", { selector: 'input[role="switch"]' }));
+  userClick(screen.getByLabelText("Close agent session drawer", { selector: "button" }));
   now += 2000;
 }
 async function poll() {
@@ -160,13 +160,13 @@ describe("Agent navigation integration", () => {
     const state = harness();
     const preferences = { ...DEFAULT_PREFERENCES, agent: { followByDefault: true, expandActivityDetails: true } };
     const view = render(<ResearchWorkbench api={state.api} preferences={preferences} onBack={vi.fn()} />);
-    await screen.findByRole("checkbox", { name: "Channel 1 visible" });
-    userClick(screen.getByRole("button", { name: "Agent session status" }));
-    expect(screen.getByRole("switch", { name: "Follow agent" })).toBeChecked();
-    userClick(screen.getByRole("switch", { name: "Follow agent" }));
+    await screen.findByLabelText("Channel 1 visible", { selector: 'input[type="checkbox"]' });
+    userClick(screen.getByLabelText("Agent session status", { selector: "button" }));
+    expect(screen.getByLabelText("Follow agent", { selector: 'input[role="switch"]' })).toBeChecked();
+    userClick(screen.getByLabelText("Follow agent", { selector: 'input[role="switch"]' }));
     view.rerender(<ResearchWorkbench api={state.api}
       preferences={{ ...preferences, textSize: "large" }} onBack={vi.fn()} />);
-    expect(screen.getByRole("switch", { name: "Follow agent" })).not.toBeChecked();
+    expect(screen.getByLabelText("Follow agent", { selector: 'input[role="switch"]' })).not.toBeChecked();
   });
 
   it("fits followed regions to the live viewport and shows the inspected scalar channel with local display settings", async () => {
@@ -236,8 +236,8 @@ describe("Agent navigation integration", () => {
   it("opens the exact cached preview without adopting or rerunning it and clears it on source change", async () => {
     const state = harness(); await startFollowing(state);
     state.publishPreview(); await poll();
-    userClick(screen.getByRole("button", { name: "Agent session status" }));
-    userClick(screen.getByRole("button", { name: `Inspect preview ${"9".repeat(32)}` }));
+    userClick(screen.getByLabelText("Agent session status", { selector: "button" }));
+    userClick(screen.getByLabelText(`Inspect preview ${"9".repeat(32)}`, { selector: "button" }));
     await waitFor(() => expect(state.execute).toHaveBeenCalledWith("task_preview_get", { job_id: "9".repeat(32) }));
     await act(async () => { state.completePreview(); });
     expect(screen.getByRole("region", { name: "Agent preview comparison" })).toBeVisible();
@@ -260,7 +260,7 @@ describe("Agent navigation integration", () => {
     state.publishPreview();
     const approval = state.publishModelApproval();
     await poll();
-    userClick(screen.getByRole("button", { name: "Agent session status" }));
+    userClick(screen.getByLabelText("Agent session status", { selector: "button" }));
     expect(screen.queryByRole("button", { name: "Approve submit_action" })).toBeNull();
     userClick(screen.getByRole("button", { name: "Inspect model preview" }));
     expect(state.execute).toHaveBeenCalledWith("task_preview_get", { job_id: approval.parameters_summary.preview_job_id });
@@ -283,10 +283,12 @@ describe("Agent navigation integration", () => {
   it("discards a late preview cache response after a human selects another source", async () => {
     const state = harness(); await startFollowing(state);
     state.publishPreview(); await poll();
-    userClick(screen.getByRole("button", { name: "Agent session status" }));
-    userClick(screen.getByRole("button", { name: `Inspect preview ${"9".repeat(32)}` }));
+    userClick(screen.getByLabelText("Agent session status", { selector: "button" }));
+    userClick(screen.getByLabelText(`Inspect preview ${"9".repeat(32)}`, { selector: "button" }));
     await waitFor(() => expect(state.execute).toHaveBeenCalledWith("task_preview_get", { job_id: "9".repeat(32) }));
-    userClick(screen.getByRole("button", { name: /^Source B/ }));
+    const otherSource = document.querySelector<HTMLButtonElement>(`button[data-source-id="${ID_B}"]`)!;
+    expect(otherSource).toHaveAccessibleName(/^Source B/);
+    userClick(otherSource);
     await screen.findByLabelText("Image viewer: Source B");
     await act(async () => { state.completePreview(); });
     expect(screen.queryByRole("region", { name: "Agent preview comparison" })).not.toBeInTheDocument();
@@ -323,7 +325,7 @@ describe("native agent workspace renderer integration", () => {
   afterEach(() => { delete window.lociAgentWorkspace; });
   it("publishes the main Follow choice before acknowledging the detached command", async () => {
     const native = nativeHost(), state = harness(); render(<ResearchWorkbench api={state.api} onBack={vi.fn()} />);
-    await screen.findByRole("checkbox", { name: "Channel 1 visible" });
+    await screen.findByLabelText("Channel 1 visible", { selector: 'input[type="checkbox"]' });
     await waitFor(() => expect(native.api.publish).toHaveBeenCalled());
     await act(async () => { native.command({ kind: "follow", follow: true }); });
     await waitFor(() => expect(native.api.complete).toHaveBeenCalled());
@@ -333,7 +335,7 @@ describe("native agent workspace renderer integration", () => {
   it("acknowledges an exact result only after its source canvas paints the overlay", async () => {
     const native = nativeHost(), state = harness(); state.publishResult();
     render(<ResearchWorkbench api={state.api} onBack={vi.fn()} />);
-    await screen.findByRole("checkbox", { name: "Channel 1 visible" });
+    await screen.findByLabelText("Channel 1 visible", { selector: 'input[type="checkbox"]' });
     await waitFor(() => expect(viewer()).toHaveAttribute("data-prepared", "true"));
     await act(async () => { native.command({ kind: "navigate", request: { requestId: "exact-result", intent: "open-result",
       target: { kind: "result", id: result.id, revision_hash: result.revision_hash, source_id: result.source_id, source_sha256: result.source_sha256 } } }); });
