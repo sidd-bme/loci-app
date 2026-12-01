@@ -6,16 +6,16 @@ loci-connection {
 }
 
 loci-connection .lc-figure {
-  --lc-paper: var(--bg, Canvas);
+  --lc-paper: var(--surface, var(--bg, Canvas));
   --lc-mute: var(--ink-secondary, CanvasText);
   --lc-accent: var(--accent, LinkText);
-  --lc-line: color-mix(in srgb, currentColor 23%, transparent);
-  --lc-hairline: color-mix(in srgb, currentColor 13%, transparent);
-  --lc-grid: color-mix(in srgb, currentColor 7%, transparent);
+  --lc-line: color-mix(in srgb, currentColor 20%, transparent);
+  --lc-hairline: color-mix(in srgb, currentColor 11%, transparent);
+  --lc-grid: color-mix(in srgb, currentColor 6%, transparent);
   --lc-ease: cubic-bezier(.22, 1, .36, 1);
   margin: 0;
   border: 1px solid var(--lc-line);
-  border-radius: 14px;
+  border-radius: var(--radius-md, 10px);
   overflow: hidden;
   background: var(--lc-paper);
   text-align: left;
