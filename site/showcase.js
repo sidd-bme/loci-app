@@ -86,6 +86,10 @@
     const scaleBarEl = document.getElementById('specimen-scale-bar');
     const channelListEl = document.getElementById('specimen-channel-list');
     const resetBtn = document.getElementById('specimen-reset');
+    const probeEl = document.getElementById('specimen-probe');
+    const crosshairEl = document.getElementById('specimen-crosshair');
+    const gainSlider = document.getElementById('specimen-gain');
+    const gainValEl = document.getElementById('specimen-gain-val');
 
     if (!sectionEl || !canvas || !fallbackImg || !slider || !channelListEl) return;
 
@@ -110,6 +114,8 @@
     let displayedPixels = null;
     let outputImageData = null;
     let usingHeroFallback = false;
+    let displayGain = 1.0;
+    let lastProbeCoord = null;
 
     function setExplorerState(state) {
       sectionEl.dataset.specimenState = state;
@@ -338,22 +344,124 @@
       }
       const [fromRed, fromGreen, fromBlue] = mix;
       const out = outputImageData.data;
-      for (let pixel = 0; pixel < src.length; pixel += 4) {
-        const red = src[pixel];
-        const green = src[pixel + 1];
-        const blue = src[pixel + 2];
-        for (let component = 0; component < 3; component += 1) {
-          const sum = red * fromRed[component] + green * fromGreen[component] + blue * fromBlue[component];
-          out[pixel + component] = Math.round(sum / 255);
+      const gain = displayGain;
+      if (gain === 1) {
+        for (let pixel = 0; pixel < src.length; pixel += 4) {
+          const red = src[pixel];
+          const green = src[pixel + 1];
+          const blue = src[pixel + 2];
+          for (let component = 0; component < 3; component += 1) {
+            const sum = red * fromRed[component] + green * fromGreen[component] + blue * fromBlue[component];
+            out[pixel + component] = Math.round(sum / 255);
+          }
+          out[pixel + 3] = 255;
         }
-        out[pixel + 3] = 255;
+      } else {
+        for (let pixel = 0; pixel < src.length; pixel += 4) {
+          const red = src[pixel];
+          const green = src[pixel + 1];
+          const blue = src[pixel + 2];
+          for (let component = 0; component < 3; component += 1) {
+            const sum = red * fromRed[component] + green * fromGreen[component] + blue * fromBlue[component];
+            out[pixel + component] = Math.min(255, Math.round((sum * gain) / 255));
+          }
+          out[pixel + 3] = 255;
+        }
       }
 
       displayCtx.putImageData(outputImageData, 0, 0);
       canvas.hidden = false;
       fallbackImg.hidden = true;
       updateDisplayedCaption();
+      if (lastProbeCoord) renderProbeAt(lastProbeCoord.x, lastProbeCoord.y);
     }
+
+    function renderProbeAt(px, py) {
+      if (!probeEl || !displayedPixels || !manifest) return;
+      const { data, width, height } = displayedPixels;
+      const x = Math.max(0, Math.min(width - 1, Math.floor(px)));
+      const y = Math.max(0, Math.min(height - 1, Math.floor(py)));
+      const idx = (y * width + x) * 4;
+      const umX = manifest.spacingUm?.x ? (x * manifest.spacingUm.x).toFixed(1) : null;
+      const umY = manifest.spacingUm?.y ? (y * manifest.spacingUm.y).toFixed(1) : null;
+      const posText = umX && umY ? `X ${x} · Y ${y} (${umX}, ${umY} µm)` : `X ${x} · Y ${y} px`;
+
+      const coordsSpan = document.createElement('span');
+      coordsSpan.textContent = posText;
+
+      const valsWrap = document.createElement('span');
+      valsWrap.className = 'probe-vals';
+      for (const ch of channels) {
+        const byte = data[idx + ch.offset];
+        const item = document.createElement('span');
+        item.className = 'probe-ch';
+        const dot = document.createElement('span');
+        dot.className = 'probe-dot';
+        dot.style.setProperty('--dot', ch.color);
+        item.appendChild(dot);
+        item.appendChild(document.createTextNode(`${ch.id === 'membrane' ? 'Mem' : ch.id === 'tubulin' ? 'Tub' : 'DNA'} ${byte}/255`));
+        valsWrap.appendChild(item);
+      }
+      probeEl.replaceChildren(coordsSpan, valsWrap);
+    }
+
+    canvas.addEventListener('pointermove', (event) => {
+      if (!displayedPixels || !manifest) return;
+      const rect = canvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const rx = (event.clientX - rect.left) / rect.width;
+      const ry = (event.clientY - rect.top) / rect.height;
+      const px = rx * displayedPixels.width;
+      const py = ry * displayedPixels.height;
+      lastProbeCoord = { x: px, y: py };
+      if (crosshairEl) {
+        crosshairEl.hidden = false;
+        crosshairEl.style.setProperty('--px', `${(rx * 100).toFixed(2)}%`);
+        crosshairEl.style.setProperty('--py', `${(ry * 100).toFixed(2)}%`);
+      }
+      renderProbeAt(px, py);
+    });
+
+    canvas.addEventListener('pointerleave', () => {
+      lastProbeCoord = null;
+      if (crosshairEl) crosshairEl.hidden = true;
+      if (probeEl) {
+        const hint = document.createElement('span');
+        hint.className = 'probe-hint';
+        hint.textContent = 'Move cursor over specimen to inspect coordinates and windowed channel values (0–255)';
+        probeEl.replaceChildren(hint);
+      }
+    });
+
+    if (gainSlider) {
+      const syncGainFill = () => {
+        const min = parseFloat(gainSlider.min) || 0.5;
+        const max = parseFloat(gainSlider.max) || 2.2;
+        const val = parseFloat(gainSlider.value) || 1.0;
+        const pct = ((val - min) / (max - min)) * 100;
+        gainSlider.style.setProperty('--slider-pct', `${Math.max(0, Math.min(100, pct)).toFixed(2)}%`);
+      };
+      syncGainFill();
+      gainSlider.addEventListener('input', () => {
+        displayGain = parseFloat(gainSlider.value) || 1.0;
+        if (gainValEl) gainValEl.textContent = `${displayGain.toFixed(1)}×`;
+        syncGainFill();
+        paintDisplayed();
+      });
+    }
+
+    sectionEl.addEventListener('keydown', (event) => {
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.target.matches('input, textarea, select')) return;
+      const num = Number.parseInt(event.key, 10);
+      if (num >= 1 && num <= channels.length) {
+        const cb = channelListEl.querySelectorAll('input[type="checkbox"]')[num - 1];
+        if (cb && !cb.disabled) {
+          cb.checked = !cb.checked;
+          cb.dispatchEvent(new Event('change'));
+        }
+      }
+    });
 
     function showManifestFallbackOrHero(message) {
       if (manifest && typeof manifest.fallback === 'string' && manifest.fallback.length > 0) {
@@ -761,10 +869,13 @@
         event.preventDefault();
         trigger = link;
         setActualPixels(false);
-        const figureLink = link.closest('figure').querySelector('.open-image');
-        title.textContent = figureLink.dataset.title;
+        const figureLink = link.classList.contains('open-image')
+          ? link
+          : link.closest('figure')?.querySelector('.open-image') || link;
+        title.textContent = figureLink.dataset.title || 'Workbench view';
         original.href = link.href;
-        image.alt = figureLink.querySelector('img').alt;
+        const imgEl = figureLink.querySelector('img');
+        image.alt = imgEl ? imgEl.alt : title.textContent;
         image.src = link.href;
         dialog.showModal();
         close.focus({ preventScroll: true });
@@ -805,9 +916,325 @@
     });
   }
 
+  function initTraceWorkbench() {
+    const root = document.getElementById('trace-workbench');
+    const overlay = document.getElementById('trace-overlay');
+    const scatter = document.getElementById('trace-scatter');
+    if (!root || !overlay || !scatter) return;
+
+    const countEl = document.getElementById('trace-count');
+    const cellIdEl = document.getElementById('receipt-cell-id');
+    const areaEl = document.getElementById('receipt-area');
+    const nearestEl = document.getElementById('receipt-nearest');
+    const centroidEl = document.getElementById('receipt-centroid');
+    const filterBtns = Array.from(root.querySelectorAll('.filter-chip'));
+    const SVG_NS = 'http://www.w3.org/2000/svg';
+
+    let cells = [];
+    let selectedId = 18;
+    let activeFilter = 'all';
+    let loaded = false;
+
+    const inFilter = cell => activeFilter === 'all' || (cell.areaUm2 >= 120 && cell.areaUm2 <= 350 && cell.nearestUm >= 10 && cell.nearestUm <= 40);
+
+    function updateReceipt(cell) {
+      if (!cell) return;
+      if (cellIdEl) cellIdEl.textContent = `Cell #${cell.id}`;
+      if (areaEl) areaEl.textContent = `${cell.areaUm2.toFixed(2)} µm² (${cell.pixels.toLocaleString('en-US')} px)`;
+      if (nearestEl) nearestEl.textContent = `${cell.nearestUm.toFixed(2)} µm (Cell #${cell.nearestId})`;
+      if (centroidEl) centroidEl.textContent = `X ${cell.cx.toFixed(1)} · Y ${cell.cy.toFixed(1)} px`;
+    }
+
+    function syncVisualState() {
+      let visibleCount = 0;
+      const selected = cells.find(c => c.id === selectedId) || cells[0];
+      overlay.querySelectorAll('.cell-poly').forEach(poly => {
+        const id = Number(poly.dataset.cellId);
+        const cell = cells.find(c => c.id === id);
+        const pass = cell ? inFilter(cell) : true;
+        if (pass) visibleCount += 1;
+        poly.classList.toggle('is-selected', id === selectedId);
+        poly.classList.toggle('is-muted', !pass);
+      });
+      scatter.querySelectorAll('.plot-dot').forEach(dot => {
+        const id = Number(dot.dataset.cellId);
+        const cell = cells.find(c => c.id === id);
+        const pass = cell ? inFilter(cell) : true;
+        dot.classList.toggle('is-selected', id === selectedId);
+        dot.classList.toggle('is-muted', !pass);
+        dot.setAttribute('r', id === selectedId ? '6' : '4.2');
+      });
+      if (countEl) {
+        countEl.textContent = activeFilter === 'all' ? `${cells.length} cells` : `${visibleCount} of ${cells.length} in gate`;
+      }
+      updateReceipt(selected);
+    }
+
+    function selectCell(id) {
+      selectedId = id;
+      syncVisualState();
+    }
+
+    function render(data) {
+      cells = data.cells || [];
+      if (!cells.length) return;
+      root.dataset.traceState = 'ready';
+
+      // Draw exact cell polygons over image
+      const polyFrag = document.createDocumentFragment();
+      for (const cell of cells) {
+        if (!cell.path) continue;
+        const path = document.createElementNS(SVG_NS, 'path');
+        path.setAttribute('d', cell.path);
+        path.setAttribute('class', 'cell-poly');
+        path.setAttribute('tabindex', '0');
+        path.setAttribute('role', 'button');
+        path.setAttribute('aria-label', `Cell ${cell.id}, area ${cell.areaUm2.toFixed(1)} square micrometres`);
+        path.dataset.cellId = String(cell.id);
+        path.addEventListener('pointerenter', () => selectCell(cell.id));
+        path.addEventListener('click', () => selectCell(cell.id));
+        path.addEventListener('keydown', e => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            selectCell(cell.id);
+          }
+        });
+        polyFrag.appendChild(path);
+      }
+      overlay.replaceChildren(polyFrag);
+
+      // Draw interactive scatter plot (Area vs Nearest Centroid Distance)
+      const W = 420;
+      const H = 215;
+      const pad = { l: 42, r: 16, t: 14, b: 34 };
+      const pw = W - pad.l - pad.r;
+      const ph = H - pad.t - pad.b;
+      const maxX = 360;
+      const minY = 6;
+      const maxY = 17;
+      const mapX = v => pad.l + (Math.max(0, Math.min(maxX, v)) / maxX) * pw;
+      const mapY = v => pad.t + ph - ((Math.max(minY, Math.min(maxY, v)) - minY) / (maxY - minY)) * ph;
+
+      const plotFrag = document.createDocumentFragment();
+      const mk = (tag, attrs, text) => {
+        const el = document.createElementNS(SVG_NS, tag);
+        for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+        if (text !== undefined) el.textContent = text;
+        return el;
+      };
+
+      for (const tick of [0, 120, 240, 360]) {
+        const x = mapX(tick);
+        plotFrag.appendChild(mk('line', { x1: x, y1: pad.t, x2: x, y2: pad.t + ph, class: 'plot-grid' }));
+        plotFrag.appendChild(mk('text', { x, y: H - 14, 'text-anchor': 'middle', class: 'plot-label' }, String(tick)));
+      }
+      for (const tick of [8, 12, 16]) {
+        const y = mapY(tick);
+        plotFrag.appendChild(mk('line', { x1: pad.l, y1: y, x2: pad.l + pw, y2: y, class: 'plot-grid' }));
+        plotFrag.appendChild(mk('text', { x: pad.l - 8, y: y + 3, 'text-anchor': 'end', class: 'plot-label' }, `${tick}`));
+      }
+      plotFrag.appendChild(mk('line', { x1: pad.l, y1: pad.t + ph, x2: pad.l + pw, y2: pad.t + ph, class: 'plot-axis' }));
+      plotFrag.appendChild(mk('line', { x1: pad.l, y1: pad.t, x2: pad.l, y2: pad.t + ph, class: 'plot-axis' }));
+      plotFrag.appendChild(mk('text', { x: pad.l + pw / 2, y: H - 1, 'text-anchor': 'middle', class: 'plot-label' }, 'Area (µm²)'));
+      plotFrag.appendChild(mk('text', { x: 12, y: pad.t + ph / 2, 'text-anchor': 'middle', transform: `rotate(-90 12 ${pad.t + ph / 2})`, class: 'plot-label' }, 'Spacing (µm)'));
+
+      for (const cell of cells) {
+        const dot = mk('circle', {
+          cx: mapX(cell.areaUm2).toFixed(1),
+          cy: mapY(cell.nearestUm).toFixed(1),
+          r: '4.2',
+          class: 'plot-dot',
+          tabindex: '0',
+          role: 'button',
+          'aria-label': `Cell ${cell.id}: ${cell.areaUm2.toFixed(1)} µm², ${cell.nearestUm.toFixed(1)} µm spacing`,
+        });
+        dot.dataset.cellId = String(cell.id);
+        dot.addEventListener('pointerenter', () => selectCell(cell.id));
+        dot.addEventListener('click', () => selectCell(cell.id));
+        dot.addEventListener('keydown', e => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            selectCell(cell.id);
+          }
+        });
+        plotFrag.appendChild(dot);
+      }
+      scatter.replaceChildren(plotFrag);
+      syncVisualState();
+    }
+
+    filterBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        activeFilter = btn.dataset.filter || 'all';
+        filterBtns.forEach(other => {
+          const active = other === btn;
+          other.classList.toggle('is-active', active);
+          other.setAttribute('aria-pressed', String(active));
+        });
+        syncVisualState();
+      });
+    });
+
+    function load() {
+      if (loaded) return;
+      loaded = true;
+      fetch(new URL('media/measurement/colony-cells.json', document.baseURI).href)
+        .then(r => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+        .then(render)
+        .catch(() => {
+          root.dataset.traceState = 'fallback';
+        });
+    }
+
+    if (typeof IntersectionObserver === 'function') {
+      const obs = new IntersectionObserver(entries => {
+        if (entries.some(e => e.isIntersecting)) {
+          obs.disconnect();
+          load();
+        }
+      }, { rootMargin: '280px 0px' });
+      obs.observe(root);
+    } else {
+      load();
+    }
+  }
+
+  function initModelWipe() {
+    const stage = document.getElementById('wipe-stage');
+    const range = document.getElementById('wipe-range');
+    const beforeImg = document.getElementById('wipe-before');
+    const afterImg = document.getElementById('wipe-after');
+    const rightLabel = document.getElementById('wipe-label-right');
+    const captionEl = document.getElementById('wipe-caption');
+    const tabs = Array.from(document.querySelectorAll('.wipe-tab'));
+    if (!stage || !range || !beforeImg || !afterImg) return;
+
+    const MODELS = {
+      cellpose: {
+        before: 'media/models/cellpose-sam-v2/original.webp',
+        after: 'media/models/cellpose-sam-v2/overlay.webp',
+        label: 'Cellpose-SAM v2',
+        caption: '38 whole-cell contours · 924 × 624 px · BBBC034v1 (CC BY 4.0) · Cellpose 4.2.1.1',
+        altBefore: 'Original human iPSC fluorescence microscopy plane before segmentation overlay',
+        altAfter: 'Human iPSC fluorescence microscopy plane with 38 Cellpose-SAM v2 cell contours',
+      },
+      puma: {
+        before: 'media/models/puma-tissue-cpu/original.webp',
+        after: 'media/models/puma-tissue-cpu/overlay.webp',
+        label: 'PUMA nnU-Net',
+        caption: 'Predicted epidermis compartment · 1024 × 1024 px · PUMA melanoma H&E (CC0) · nnU-Net fold 4',
+        altBefore: 'Original H&E primary melanoma histopathology tile before tissue segmentation',
+        altAfter: 'H&E primary melanoma histopathology tile with PUMA nnU-Net predicted epidermis overlay',
+      },
+      stardist: {
+        before: 'media/models/stardist-2d-versatile-fluo/original.webp',
+        after: 'media/models/stardist-2d-versatile-fluo/overlay.webp',
+        label: 'StarDist 2D',
+        caption: '48 star-convex nuclear instances · 640 × 512 px · BBBC038v1 (CC0) · StarDist 0.9.2',
+        altBefore: 'Original fluorescence nuclei field before StarDist segmentation overlay',
+        altAfter: 'Fluorescence nuclei field with 48 StarDist 2D predicted nuclear outlines',
+      },
+    };
+
+    const setPos = val => {
+      const pct = Math.max(0, Math.min(100, Number(val)));
+      stage.style.setProperty('--wipe-pos', `${pct}%`);
+    };
+
+    range.addEventListener('input', () => setPos(range.value));
+
+    tabs.forEach(tab => {
+      tab.addEventListener('click', () => {
+        const entry = MODELS[tab.dataset.wipeId];
+        if (!entry) return;
+        tabs.forEach(other => {
+          const active = other === tab;
+          other.classList.toggle('is-active', active);
+          other.setAttribute('aria-pressed', String(active));
+        });
+        beforeImg.src = entry.before;
+        beforeImg.alt = entry.altBefore;
+        afterImg.src = entry.after;
+        afterImg.alt = entry.altAfter;
+        if (rightLabel) rightLabel.textContent = entry.label;
+        if (captionEl) captionEl.textContent = entry.caption;
+      });
+    });
+  }
+
+  function initAutoTabs() {
+    const deck = document.getElementById('auto-deck');
+    if (!deck) return;
+    const tabs = Array.from(deck.querySelectorAll('.auto-tab'));
+    const activate = target => {
+      tabs.forEach(tab => {
+        const active = tab === target;
+        tab.classList.toggle('is-active', active);
+        tab.setAttribute('aria-pressed', String(active));
+        const panel = document.getElementById(tab.getAttribute('aria-controls'));
+        if (panel) panel.hidden = !active;
+      });
+    };
+    tabs.forEach((tab, idx) => {
+      tab.addEventListener('click', () => activate(tab));
+      tab.addEventListener('keydown', e => {
+        if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          const next = tabs[(idx + 1) % tabs.length];
+          activate(next);
+          next.focus();
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          const prev = tabs[(idx - 1 + tabs.length) % tabs.length];
+          activate(prev);
+          prev.focus();
+        }
+      });
+    });
+  }
+
+  function initCopyButtons() {
+    document.querySelectorAll('.copy-btn[data-copy]').forEach(btn => {
+      const originalLabel = btn.textContent;
+      let timer;
+      btn.addEventListener('click', () => {
+        const text = btn.dataset.copy || '';
+        if (!navigator.clipboard?.writeText) return;
+        navigator.clipboard.writeText(text).then(() => {
+          btn.textContent = 'Copied';
+          clearTimeout(timer);
+          timer = setTimeout(() => { btn.textContent = originalLabel; }, 1800);
+        }).catch(() => {});
+      });
+    });
+  }
+
+  function initScrollReveals() {
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    if (reduced || typeof IntersectionObserver !== 'function') return;
+    const targets = document.querySelectorAll('.evidence-card, .choose-card, .spatial-card, .disagreement-card');
+    if (!targets.length) return;
+    document.documentElement.classList.add('reveal-ready');
+    targets.forEach(el => el.setAttribute('data-reveal', ''));
+    const obs = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('is-visible');
+          obs.unobserve(entry.target);
+        }
+      }
+    }, { threshold: 0.08, rootMargin: '0px 0px -30px 0px' });
+    targets.forEach(el => obs.observe(el));
+  }
+
   initFullWindowView();
   initFilms();
   initThemeToggle();
   initSpecimenExplorer();
   initModeExplorer();
+  initTraceWorkbench();
+  initModelWipe();
+  initAutoTabs();
+  initCopyButtons();
+  initScrollReveals();
 })();

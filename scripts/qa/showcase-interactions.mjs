@@ -701,7 +701,7 @@ async function specimenReady(page, manifest) {
   await visit(page, '#specimen');
   await page.locator('#specimen[data-specimen-state="ready"]').waitFor();
   await page.locator(specimenCanvas).waitFor();
-  const slider = page.getByRole('slider');
+  const slider = page.locator('#specimen-z');
   assert.equal(await slider.isEnabled(), true);
   assert.equal(await slider.getAttribute('max'), String(manifest.sections.length - 1));
   const initial = manifest.sections[manifest.initialSectionIndex];
@@ -751,7 +751,7 @@ async function exerciseSpecimen(page, evidence) {
 
 async function assertFallback(page, projection = false) {
   await page.locator('#specimen[data-specimen-state="fallback"]').waitFor();
-  assert.equal(await page.getByRole('slider').isDisabled(), true);
+  assert.equal(await page.locator('#specimen-z').isDisabled(), true);
   for (const channel of await page.locator('#specimen-channels').getByRole('checkbox').all()) {
     assert.equal(await channel.isDisabled(), true);
   }
@@ -848,6 +848,26 @@ try {
   await check('specimen manifest failure', { viewport: DESKTOP }, exerciseManifestFailure, { expectedResourceFailures: true });
   await check('specimen projection fallback', { viewport: DESKTOP }, exerciseProjectionFallback, { expectedResourceFailures: true });
   await check('specimen texture failure and recovery', { viewport: DESKTOP }, exerciseTextureFailure, { expectedResourceFailures: true });
+  await check('trace plot and provenance', { viewport: DESKTOP }, async page => {
+    await visit(page, '#workflows');
+    await page.locator('#trace-workbench[data-trace-state="ready"]').waitFor();
+    assert.equal(await page.locator('#trace-overlay .cell-poly').count(), 38);
+    assert.equal(await page.locator('#trace-scatter .plot-dot').count(), 38);
+    await page.locator('#trace-scatter .plot-dot[data-cell-id="4"]').click();
+    assert.equal((await page.locator('#receipt-cell-id').innerText()).trim(), 'Cell #4');
+    assert.ok((await page.locator('#receipt-area').innerText()).includes('198.60'));
+    await page.locator('#trace-workbench .filter-chip[data-filter="gated"]').click();
+    assert.equal((await page.locator('#trace-count').innerText()).trim(), '19 of 38 in gate');
+  });
+  await check('model wipe comparison', { viewport: DESKTOP }, async page => {
+    await visit(page, '#review');
+    await page.locator('.wipe-tab[data-wipe-id="puma"]').click();
+    assert.equal((await page.locator('#wipe-label-right').innerText()).trim(), 'PUMA nnU-Net');
+    await page.locator('#wipe-range').fill('30');
+    await page.locator('#wipe-range').dispatchEvent('input');
+    const pos = await page.locator('#wipe-stage').evaluate(el => el.style.getPropertyValue('--wipe-pos'));
+    assert.equal(pos, '30%');
+  });
 } finally {
   await browser.close();
   if (values.out) {
