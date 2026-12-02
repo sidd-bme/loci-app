@@ -9,9 +9,18 @@ permissions:
   contents: read
 
 jobs:
-  engine:
+  engine-tests:
+    name: engine-${{ matrix.suite }}
     runs-on: macos-15
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [core, quantitative]
+    env:
+      # These modules contain the longest quantitative scale checks. Select them
+      # and their complement from the same full pytest collection.
+      LOCI_ENGINE_QUANTITATIVE_TESTS: test_research_spatial_density or test_observation_pca
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
@@ -24,18 +33,27 @@ jobs:
         working-directory: engine
         run: uv sync --frozen --extra dev --extra onnx
       - name: Static checks
+        if: matrix.suite == 'core'
         working-directory: engine
         run: |
           uv run python -c 'import sys; assert sys.version_info[:2] == (3, 12)'
           uv run ruff check .
-      - name: Tests
+      - name: Tests and coverage (${{ matrix.suite }})
         working-directory: engine
+        env:
+          LOCI_ENGINE_TEST_SUITE: ${{ matrix.suite }}
         run: |
           uv pip install --no-deps --require-hashes --only-binary :all: -r ../.github/engine-ci-requirements.txt
+          case "$LOCI_ENGINE_TEST_SUITE" in
+            core) test_filter="not ($LOCI_ENGINE_QUANTITATIVE_TESTS)" ;;
+            quantitative) test_filter="$LOCI_ENGINE_QUANTITATIVE_TESTS" ;;
+            *) exit 2 ;;
+          esac
           # Keep tests from the same file together and leave a core for runner overhead.
           uv run --frozen --no-sync pytest -n 2 --dist=loadfile --durations=20 \
-            --cov=loci_engine --cov-report=term-missing
+            -k "$test_filter" --cov=loci_engine --cov-report=term-missing
       - name: Developer harness tests
+        if: matrix.suite == 'core'
         run: |
           PYTHONPATH=. uv run --project engine pytest scripts/tests
           uv run --project engine ruff check \
@@ -63,8 +81,21 @@ jobs:
             scripts/tests/test_release_supply_chain.py \
             scripts/tests/test_verify_frozen_engine_bundle.py
       - name: Audit Python dependencies
+        if: matrix.suite == 'core'
         working-directory: engine
         run: uv run --with pip-audit==2.10.1 pip-audit
+
+  engine:
+    needs: engine-tests
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions: {}
+    steps:
+      - name: Require both engine suites
+        env:
+          LOCI_ENGINE_TESTS_RESULT: ${{ needs.engine-tests.result }}
+        run: test "$LOCI_ENGINE_TESTS_RESULT" = success
 
   modeling:
     runs-on: macos-15
