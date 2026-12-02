@@ -125,7 +125,8 @@ def submit_job(
 
         exact_keys(
             request,
-            BINDING_KEYS | ({"target_node_id"} if operation == "workflow_preview" else set()),
+            BINDING_KEYS
+            | ({"target_node_id"} if operation == "workflow_preview" else {"channel_roles"}),
             "workflow task",
         )
         resolved = preflight(

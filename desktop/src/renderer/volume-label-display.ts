@@ -15,6 +15,7 @@ export type VolumeLabelPayload = {
 };
 export type VolumeLabelRegion = {
   level: 0; source_extent_xyzxyz: number[]; artifact_sha256: string; result_offset_xyz: number[];
+  result_dimensions_xyz?: Vec3;
 };
 export type VerifiedVolumeLabels = { payload: VolumeLabelPayload; values: Uint32Array };
 export type VolumeLabelStyle = { visible: boolean; opacity: number; selected_only: boolean };
@@ -27,6 +28,34 @@ const hash = (v: unknown) => typeof v === "string" && /^[a-f0-9]{64}$/.test(v);
 // Coordinate helpers only read these geometry fields.
 export const labelGeometry = (payload: VolumeLabelPayload) => payload as unknown as RawVolumePayload;
 
+/** Recover the whole retained result geometry for region inspection; never use a detail crop. */
+export function wholeResultLabelPayload(payload: VolumeLabelPayload, source: RawVolumePayload): VolumeLabelPayload | null {
+  if (!payload.region) return payload;
+  const dims = payload.region.result_dimensions_xyz;
+  if (!finite(dims, 3) || dims.some((n, i) => !Number.isSafeInteger(n) || n < (i === 2 ? 2 : 1))) return null;
+  const offset = payload.source_offset_xyz.map((n, i) => n - payload.region!.result_offset_xyz[i]) as Vec3;
+  if (offset.some((n, i) => !Number.isSafeInteger(n) || n < 0 || n + dims[i] > source.source_dimensions_xyz[i] ||
+      payload.region!.result_offset_xyz[i] + payload.dimensions_xyz[i] > dims[i])) return null;
+  const levelZero = volumeLevelZeroGeometry(source);
+  const spacing = levelZero.spacing;
+  const origin = worldAtVolumeIndex(levelZero.origin, spacing, source.direction_3x3, offset);
+  const affine = [0, 1, 2].map(r => [
+    source.direction_3x3[r] * spacing[0],
+    source.direction_3x3[3 + r] * spacing[1],
+    source.direction_3x3[6 + r] * spacing[2],
+    origin[r],
+  ]).concat([[0, 0, 0, 1]]);
+  return {
+    ...payload,
+    dimensions_xyz: [...dims] as Vec3,
+    source_offset_xyz: offset,
+    origin_xyz: origin,
+    spacing_xyz: [...spacing] as Vec3,
+    direction_3x3: [...source.direction_3x3],
+    affine_4x4: affine,
+  };
+}
+
 export async function verifyVolumeLabels(payload: VolumeLabelPayload, source: RawVolumePayload, expected: { result_id: string; revision_hash: string; region?: VolumeLabelRegion }): Promise<VerifiedVolumeLabels> {
   const region = expected.region;
   if (region && (!payload.region || !hash(region.artifact_sha256) || payload.region.artifact_sha256 !== region.artifact_sha256 ||
@@ -35,7 +64,15 @@ export async function verifyVolumeLabels(payload: VolumeLabelPayload, source: Ra
       !finite(payload.source_offset_xyz, 3) || !finite(payload.dimensions_xyz, 3) ||
       region.source_extent_xyzxyz.some((n, i) => payload.region!.source_extent_xyzxyz[i] !== n ||
         n !== payload.source_offset_xyz[i >> 1] + (i % 2 ? payload.dimensions_xyz[i >> 1] - 1 : 0)) ||
-      region.result_offset_xyz.some((n, i) => !Number.isSafeInteger(n) || n < 0 || payload.region!.result_offset_xyz[i] !== n))) {
+      region.result_offset_xyz.some((n, i) => !Number.isSafeInteger(n) || n < 0 || payload.region!.result_offset_xyz[i] !== n) ||
+      ((region.result_dimensions_xyz !== undefined || payload.region.result_dimensions_xyz !== undefined) && (
+        !finite(payload.region.result_dimensions_xyz, 3) ||
+        (region.result_dimensions_xyz !== undefined && (!finite(region.result_dimensions_xyz, 3) ||
+          region.result_dimensions_xyz.some((n, i) => payload.region!.result_dimensions_xyz![i] !== n))) ||
+        payload.region.result_dimensions_xyz.some((n, i) => !Number.isSafeInteger(n) || n < (i === 2 ? 2 : 1) ||
+          payload.region!.result_offset_xyz[i] + payload.dimensions_xyz[i] > n ||
+          payload.source_offset_xyz[i] - payload.region!.result_offset_xyz[i] < 0 ||
+          payload.source_offset_xyz[i] - payload.region!.result_offset_xyz[i] + n > source.source_dimensions_xyz[i]))))) {
     throw new Error("Label region differs from the requested native result extent.");
   }
   if (payload.schema !== (region ? "loci.volume-label-region/v1" : "loci.volume-labels/v1") || Boolean(payload.region) !== Boolean(region) || payload.scalar_type !== "uint32" || payload.sampling !== "exact-native-grid" ||

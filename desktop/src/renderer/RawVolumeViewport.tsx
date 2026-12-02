@@ -38,7 +38,7 @@ import { MprSlicePane } from "./MprSlicePane";
 import { indexToWorld, mprPlanes, sourceGridPlanes, worldToIndex, type MprScalars, type Vec3 } from "./mpr-reslice";
 import { orientToSourcePlane, panVolumeCamera, wheelZoomFactor, zoomVolumeCamera } from "./volume-camera";
 import { VolumeWorkspaceControls } from "./VolumeWorkspaceControls";
-import { labelBoundaryMesh, labelGeometry, mprCanvasSignature, pickLabelRay, verifyVolumeLabels, type VolumeLabelPayload, type VolumeLabelRegion, type VerifiedVolumeLabels, type VolumeLabelStyle } from "./volume-label-display";
+import { labelBoundaryMesh, labelGeometry, mprCanvasSignature, pickLabelRay, verifyVolumeLabels, wholeResultLabelPayload, type VolumeLabelPayload, type VolumeLabelRegion, type VerifiedVolumeLabels, type VolumeLabelStyle } from "./volume-label-display";
 import type { VolumeSceneAdapter, VolumeViewState, VolumeSceneSnapshot, VolumePane } from "./volume-scene-types";
 import { configureVolumeChannelColorMix, VOLUME_AVERAGE_PROJECTION_ALGORITHM, VOLUME_CHANNEL_COMPOSITING_ALGORITHM } from "./volume-channel-mix";
 import { applyVolumeDisplayChannels, volumeDisplayChannels, type VolumeDisplayControls } from "./raw-volume-display";
@@ -715,8 +715,15 @@ export function RawVolumeViewport({
     checkedLabels.payload.result.revision_hash === labelResult?.revision_hash &&
     JSON.stringify(checkedLabels.payload.region?.source_extent_xyzxyz) === JSON.stringify(labelResult?.region?.source_extent_xyzxyz)
     ? checkedLabels : null;
-  const regionPayload = verifiedLabels && !verifiedLabels.payload.region && !labelsLoading && !labelsError && !loading && !error
-    ? verifiedLabels.payload : null;
+  const regionPayload = useMemo(() => (
+    verifiedLabels && volume && !labelsLoading && !labelsError && !loading && !error
+      ? wholeResultLabelPayload(verifiedLabels.payload, volume.context) : null
+  ), [verifiedLabels, volume, labelsLoading, labelsError, loading, error]);
+  const sameRegionBinding = (a: VolumeLabelPayload, b: VolumeLabelPayload) =>
+    a.source_id === b.source_id && a.source_sha256 === b.source_sha256 && a.t === b.t &&
+    a.result.result_id === b.result.result_id && a.result.revision_hash === b.result.revision_hash &&
+    a.result.label_sha256 === b.result.label_sha256;
+  const activeRegion = region && regionPayload && sameRegionBinding(region.payload, regionPayload) ? region.box : null;
   const firstCropIndex = useMemo(() => verifiedLabels?.payload.region && selectedLabel
     ? verifiedLabels.values.indexOf(selectedLabel) : -1, [verifiedLabels, selectedLabel]);
   const [labelStyle, setLabelStyle] = useState<VolumeLabelStyle>({ visible: true, opacity: 0.45, selected_only: false });
@@ -2120,7 +2127,8 @@ export function RawVolumeViewport({
                 onExpand={() => togglePane(plane.id)}
                 onCrosshair={moveCrosshair}
                 onSwap={() => swapWithNext(plane.id)}
-                region={region && region.payload === regionPayload ? region.box : null}
+                region={activeRegion}
+                regionPayload={activeRegion ? regionPayload : null}
                 labels={verifiedLabels} labelStyle={labelStyle} selectedLabel={selectedLabel} onSelectLabel={onSelectLabel}
               />
             ) : null}

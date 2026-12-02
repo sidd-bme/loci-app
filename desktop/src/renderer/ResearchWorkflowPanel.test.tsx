@@ -500,3 +500,77 @@ describe("exact native agent workflow navigation", () => {
     expect(complete).not.toHaveBeenCalled();
   });
 });
+
+it("previews all selected role assignments, invalidates edits and submits only confirmed native requests", async () => {
+  const makeField = (id: string, name: string, names: string[]): ResearchSource => ({
+    ...source, id, name, source_kind: "native", metadata: { ...source.metadata, sample_semantics: "none",
+      dimensions: { ...source.metadata.dimensions!, c: 3 }, channel_names: names },
+  });
+  const first = makeField(source.id, "Field A", ["Structure", "Reporter", "Other"]);
+  const second = makeField("4".repeat(32), "Field B", ["Other", "Structure", "Reporter"]);
+  const { desktopApi } = setup({ source: first, sources: [first, second], selectedSourceIds: [first.id, second.id],
+    recipe: { ...recipe, measurement_channels: [1] } }, (op, request, normal) => {
+    if (op === "workflow_preflight" && request.channel_roles) return { ...request, recipe: { measurement_channels: [request.source_id === first.id ? 1 : 2] },
+      workflow: { id: request.workflow_id, revision: request.workflow_revision, definition_sha256: hash } };
+    return normal();
+  });
+  desktopApi.submitBatch = vi.fn(async () => ({ batch_id: "d".repeat(32), jobs: [] }));
+  desktopApi.runBatchJob = vi.fn();
+  await save();
+  fireEvent.click(screen.getByLabelText("Map channels per field"));
+  const preview = screen.getByRole("button", { name: "Preview channel mapping" });
+  const submit = screen.getByRole("button", { name: "Run mapped batch" });
+  const assign = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  assign("Segmentation input for Field A", "0");
+  assign("Raw measurement for Field A", "1");
+  assign("Segmentation input for Field B", "1");
+  expect(preview).toBeDisabled();
+  expect(submit).toBeDisabled();
+  assign("Raw measurement for Field B", "2");
+  fireEvent.click(preview);
+  await screen.findByText("Verified assignments for 2 selected fields.");
+  expect(desktopApi.submitBatch).not.toHaveBeenCalled();
+  assign("Segmentation input for Field B", "");
+  expect(submit).toBeDisabled();
+  assign("Segmentation input for Field B", "1");
+  expect(submit).toBeDisabled();
+  fireEvent.click(preview);
+  await screen.findByText("Verified assignments for 2 selected fields.");
+  fireEvent.click(submit);
+  await waitFor(() => expect(desktopApi.submitBatch).toHaveBeenCalledOnce());
+  const tasks = vi.mocked(desktopApi.submitBatch).mock.calls[0][0];
+  expect(tasks).toHaveLength(2);
+  expect(tasks.map(task => task.request.selection)).toEqual([selection, { ...selection, c: 1 }]);
+  expect(tasks[1].request.channel_roles).toMatchObject({ reference_source_id: first.id,
+    measurement: { reference: { index: 1, name: "Reporter" }, assigned: { index: 2, name: "Reporter" } } });
+  expect(tasks[0].request.workflow_id).toBe(tasks[1].request.workflow_id);
+});
+
+it("inspects a reopened mapped job on its own segmentation channel and reviews the exact revision", async () => {
+  const mappedSelection = { ...selection, c: 1 };
+  const field = { ...source, source_kind: "native" as const, metadata: { ...source.metadata, dimensions: { ...source.metadata.dimensions!, c: 2 },
+    channel_names: ["Reporter", "Structure"], sample_semantics: "none" } };
+  const channel = (index: number, name: string) => ({ index, name, acquisition_name: name });
+  const roles = { reference_source_id: "8".repeat(32), reference_source_sha256: "f".repeat(64),
+    segmentation: { reference: channel(0, "Structure"), assigned: channel(1, "Structure") },
+    measurement: { reference: channel(1, "Reporter"), assigned: channel(0, "Reporter") } };
+  const { props, desktopApi, rerender, getRecord, receipt } = setup({ source: field, sources: [field], displayedResult: result },
+    (op, _request, normal) => {
+      if (op !== "workflow_status") return normal();
+      const status = normal() as { state: string; workflow_outdated: boolean };
+      return { ...status, run: { id: runId, data: { ...receipt().data, selection: mappedSelection, channel_roles: roles } } };
+    });
+  desktopApi.submitBatch = vi.fn();
+  await save();
+  const saved = getRecord()!;
+  const request = { source_id: field.id, source_sha256: field.sha256, selection: mappedSelection,
+    workflow_id: saved.id, workflow_revision: saved.revision, definition_sha256: hash, channel_roles: roles };
+  const job: ResearchJob = { id: runId, operation: "workflow_run", request: { task_request: request, source_id: field.id },
+    request_key: "loci-batch:" + "b".repeat(32) + ":initial:00000", state: "succeeded", request_hash: hash,
+    created_at: "", updated_at: "", progress: 1, cancel_requested: false, result_ids: [result.id], error: null };
+  rerender(<ResearchWorkflowPanel {...props} jobs={[job]} />);
+  fireEvent.click(screen.getByRole("button", { name: "Inspect mapped result" }));
+  await waitFor(() => expect(props.onReview).toHaveBeenCalledWith(result, runId));
+  fireEvent.click(screen.getByRole("button", { name: "Mark reviewed" }));
+  await waitFor(() => expect(desktopApi.reviewResult).toHaveBeenCalledWith(result.id, result.revision_hash, "reviewed"));
+});

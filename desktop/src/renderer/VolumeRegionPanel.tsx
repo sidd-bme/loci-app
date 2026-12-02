@@ -95,7 +95,9 @@ export function VolumeRegionPanel({payload, execute, onBox, onLocate}: Props) {
     }}>3D region</button>
     {open && <div>
       <p>{shape === "box" ? "Level-zero source voxel centres · XYZ start inclusive, stop exclusive" :
-        "Centre at an absolute level-zero XYZ voxel. Includes stored voxel centres at or within the physical radius, clipped to the result grid"} · T {payload.t}. Counts use all voxels of each stored label in this result.</p>
+        "Centre at an absolute level-zero XYZ voxel. Includes stored voxel centres at or within the physical radius, clipped to the result grid"} · T {payload.t}.{payload.region
+        ? " Counts and bounds cover the complete retained result, not the displayed detail crop."
+        : " Counts use all voxels of each stored label in this result."}</p>
       <p>Result origin ({payload.origin_xyz.join(", ")}) · XYZ spacing ({payload.spacing_xyz.join(", ")}) {payload.unit} · {payload.frame} frame.</p>
       <details><summary>Source and result identity</summary><dl>
         <dt>Raw source ID / SHA-256</dt><dd>{payload.source_id} / {payload.source_sha256}</dd>

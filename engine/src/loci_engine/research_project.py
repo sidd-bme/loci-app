@@ -1012,6 +1012,25 @@ class ResearchProject:
         if after != digest or after_size != size or not finite:
             raise ValueError("Array artifact changed or contains invalid numerical values")
 
+    def _read_verified_label_npy_header(
+        self, stream: Any, shape: list[int], nbytes: int, expected_size: int
+    ) -> bytes:
+        # np.save uses NPY 1.0 for plain uint32. Bound the header before
+        # reading its declared size, and parse only the authenticated bytes.
+        prefix = stream.read(10)
+        if len(prefix) != 10 or prefix[:8] != b"\x93NUMPY\x01\x00":
+            raise ValueError("Label regions require an NPY 1.0 artifact")
+        header_size = int.from_bytes(prefix[8:], "little")
+        if header_size > 16384 or 10 + header_size + nbytes != expected_size:
+            raise ValueError("Invalid label artifact header size")
+        header = stream.read(header_size)
+        actual_shape, fortran, dtype = np.lib.format.read_array_header_1_0(
+            io.BytesIO(prefix[8:] + header), max_header_size=16384
+        )
+        if list(actual_shape) != shape or fortran or dtype != np.dtype("<u4"):
+            raise ValueError("Label regions require the exact C-order little-endian ZYX grid")
+        return prefix + header
+
     def read_label_region(
         self, artifact: dict[str, Any], starts: list[int], stops: list[int], max_bytes: int
     ) -> tuple[bytes, str]:
@@ -1048,21 +1067,9 @@ class ResearchProject:
             opened = os.fstat(stream.fileno())
             if not os.path.samestat(opened, before):
                 raise ValueError("Label artifact changed before region read")
-            # np.save uses NPY 1.0 for plain uint32. Bound the header before
-            # reading its declared size, and parse only the authenticated bytes.
-            prefix = stream.read(10)
-            if len(prefix) != 10 or prefix[:8] != b"\x93NUMPY\x01\x00":
-                raise ValueError("Label regions require an NPY 1.0 artifact")
-            header_size = int.from_bytes(prefix[8:], "little")
-            if header_size > 16384 or 10 + header_size + nbytes != before.st_size:
-                raise ValueError("Invalid label artifact header size")
-            header = stream.read(header_size)
-            actual_shape, fortran, dtype = np.lib.format.read_array_header_1_0(
-                io.BytesIO(prefix[8:] + header), max_header_size=16384
+            file_hash.update(
+                self._read_verified_label_npy_header(stream, shape, nbytes, before.st_size)
             )
-            if list(actual_shape) != shape or fortran or dtype != np.dtype("<u4"):
-                raise ValueError("Label regions require the exact C-order little-endian ZYX grid")
-            file_hash.update(prefix + header)
             offset = 0
             while offset < nbytes:
                 chunk = stream.read(min(1024**2, nbytes - offset))
@@ -1091,6 +1098,84 @@ class ResearchProject:
             if not os.path.samestat(opened, after) or before.st_mtime_ns != after.st_mtime_ns:
                 raise ValueError("Label artifact replaced during region read")
         return bytes(payload), label_hash.hexdigest()
+
+    def scan_label_volume(
+        self,
+        artifact: dict[str, Any],
+        visitor: Callable[[int, np.ndarray], None] | None = None,
+        *,
+        chunk_bytes: int = 1024**2,
+        guard: Callable[[], None] | None = None,
+    ) -> str:
+        """Stream a C-order <u4 ZYX NPY 1.0 artifact, verifying full-file and label hashes."""
+        file = self._array_artifact_path(artifact)
+        shape = artifact["shape"]
+        nbytes = math.prod(shape) * 4
+        if (
+            len(shape) != 3
+            or any(type(length) is not int or length < 1 for length in shape)
+            or artifact["dtype"] != "uint32"
+            or not 4 <= nbytes <= MAX_ARTIFACT_BYTES
+        ):
+            raise ValueError("Label regions require a bounded uint32 ZYX artifact")
+        if (
+            type(chunk_bytes) is not int
+            or chunk_bytes < 4
+            or chunk_bytes % 4 != 0
+            or chunk_bytes > 16 * 1024**2
+        ):
+            raise ValueError("Invalid label scan chunk size")
+        file_hash = hashlib.sha256()
+        identity = canonical_json({"dtype": "<u4", "shape": artifact["shape"]}).encode()
+        label_hash = hashlib.sha256(b"loci-label-array-v1\0" + identity + b"\0")
+        before = file.lstat()
+        if not stat.S_ISREG(before.st_mode) or before.st_size != artifact["bytes"]:
+            raise ValueError("Invalid label artifact file")
+        buf = bytearray(min(chunk_bytes, nbytes))
+        mv = memoryview(buf)
+        try:
+            with os.fdopen(
+                os.open(file, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)), "rb"
+            ) as stream:
+                opened = os.fstat(stream.fileno())
+                if not os.path.samestat(opened, before):
+                    raise ValueError("Label artifact changed before region read")
+                file_hash.update(
+                    self._read_verified_label_npy_header(stream, shape, nbytes, before.st_size)
+                )
+                offset = 0
+                while offset < nbytes:
+                    if guard is not None:
+                        guard()
+                    want = min(len(buf), nbytes - offset)
+                    filled = 0
+                    while filled < want:
+                        got = stream.readinto(mv[filled:want])
+                        if not got:
+                            raise ValueError("Incomplete label artifact")
+                        filled += got
+                    chunk = mv[:want]
+                    file_hash.update(chunk)
+                    label_hash.update(chunk)
+                    if visitor is not None:
+                        values = np.frombuffer(chunk, dtype="<u4")
+                        values.setflags(write=False)
+                        try:
+                            visitor(offset // 4, values)
+                        finally:
+                            del values
+                    del chunk
+                    offset += want
+                if stream.read(1) or file_hash.hexdigest() != artifact["sha256"]:
+                    raise ValueError("Label artifact hash changed during region read")
+                after = file.lstat()
+                if not os.path.samestat(opened, after) or before.st_mtime_ns != after.st_mtime_ns:
+                    raise ValueError("Label artifact replaced during region read")
+        finally:
+            mv.release()
+        if guard is not None:
+            guard()
+        return label_hash.hexdigest()
 
     def load_array(self, artifact: dict[str, Any]) -> np.ndarray:
         file, digest, size, array = self._open_array_artifact(artifact)

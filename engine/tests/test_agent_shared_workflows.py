@@ -397,3 +397,25 @@ def test_retained_preview_rechecks_exact_workflow_revision_without_replay(scene)
         inspect_action(agent, workbench, "task_preview_get", {"job_id": job["id"]})
     assert len(workbench.project.list_jobs()) == 1
     assert len(workbench.project.list_results()) == 1
+
+
+def test_native_role_binding_does_not_extend_workflow_or_result_grants(scene):
+    agent, wb, result, _ = scene
+    request = workflow_binding(wb, result)
+    name = wb.channel_metadata(request["source_id"])["channels"][0]["name"]
+    channel = {"index": 0, "name": name, "acquisition_name": name}
+    pair = {"reference": channel, "assigned": channel}
+    request["channel_roles"] = {
+        "reference_source_id": request["source_id"],
+        "reference_source_sha256": request["source_sha256"],
+        "segmentation": pair,
+        "measurement": pair,
+    }
+    with pytest.raises((ValueError, PermissionError)):
+        authorize_action(agent, wb, "workflow_run", request, mode="task")
+    assert wb.project.list_jobs() == []
+    job = submit_job(wb, request, "native-roles", "workflow_run")
+    output = run_job(wb, job["id"])
+    assert output["job"]["state"] == "succeeded"
+    with pytest.raises(PermissionError, match="native inspection"):
+        inspect_action(agent, wb, "workflow_status", {"run_id": job["id"]})

@@ -1069,7 +1069,8 @@ class PolicyAgent:
             )
         result = workbench.project.result(checked_id(result_id), verify_scientific_arrays=False)
         if (
-            "tissue_model" in result["provenance"]
+            "channel_roles" in result["provenance"].get("workflow", {})
+            or "tissue_model" in result["provenance"]
             or result.get("kind") == "model-segmentation"
             or "model_preview" in result["provenance"]
             or "cellpose_preview" in result["provenance"]

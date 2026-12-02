@@ -27,6 +27,7 @@ const bundle = required('LOCI_PACKAGED_APP'), python = required('LOCI_QA_PYTHON'
 const membershipExport = env.LOCI_QA_VIEW08_EXPORT === '1';
 const fixturePath = required('LOCI_QA_VOLUME_FIXTURE'), fixture = JSON.parse(await fs.readFile(fixturePath, 'utf8'));
 assert.equal(fixture.schema, 'loci.volume-workspace-fixture/v1'); assert.equal(fixture.phase, 'prepared-not-executed');
+const isLarge = fixture.shape_zyx.reduce((bytes, n) => bytes * n, 4) > 32 * 1024 ** 2;
 assert.match(env.LOCI_QA_SOURCE_COMMIT ?? '', /^[a-f0-9]{40}$/u);
 const output = await fs.mkdtemp(path.join(required('LOCI_QA_OUTPUT_ROOT'), 'packaged-volume-workspace-'));
 const study = path.join(output, 'Workspace.loci-study'), executable = path.join(bundle, 'Contents/MacOS/Loci');
@@ -174,7 +175,15 @@ async function clearObjectSelection() {
   return wait(() => scene(), value => value.state?.selected_object === null, 'cleared selection saved before a new pick');
 }
 async function checkRegion(reopen, shape = "box") {
-  const previousPoint = (await scene()).state.crosshair_source_xyz;
+  let previousPoint;
+  if (isLarge) {
+    await setVolumeDetailsOpen(page);
+    previousPoint = [];
+    for (const axis of ['X', 'Y', 'Z']) previousPoint.push(Number(await page.getByLabel(axis + ' slice', { exact: true }).inputValue()));
+    await setVolumeDetailsOpen(page, false);
+  } else {
+    previousPoint = (await scene()).state.crosshair_source_xyz;
+  }
   const expected = fixture[shape + "_reference"];
   assert.ok(expected, 'Prepare a fresh fixture with the independent box reference');
   const panel = page.getByRole('region', {name: 'Quantitative 3D region', exact: true});
@@ -268,7 +277,9 @@ async function checkRegion(reopen, shape = "box") {
   await setVolumeDetailsOpen(page);
   for (const [axis, label] of ['X', 'Y', 'Z'].entries()) await range(label + ' slice', previousPoint[axis]);
   await setVolumeDetailsOpen(page, false);
-  await wait(() => scene(), v => JSON.stringify(v.state.crosshair_source_xyz) === JSON.stringify(previousPoint), 'returned to previous source point');
+  if (!isLarge) {
+    await wait(() => scene(), v => JSON.stringify(v.state.crosshair_source_xyz) === JSON.stringify(previousPoint), 'returned to previous source point');
+  }
 }
 async function selectMpr() {
   await page.getByRole('button', { name: 'Four panes', exact: true }).click();
@@ -325,6 +336,11 @@ try {
   await selectWorkbenchTool(page, 'Display'); await page.getByLabel('Display scope').selectOption('max'); await page.getByLabel('Analysis depth').selectOption('volume');
   for (const [label, key] of [['Width', 'width'], ['Height', 'height'], ['X', 'x'], ['Y', 'y'], ['Z', 'z'], ['Z stop', 'z_stop'], ['T', 't']]) await setSelectionField(page, label, fixture.selection[key]);
   await selectWorkbenchTool(page, 'Analyze'); await page.getByLabel('Segmentation input', { exact: true }).selectOption(String(fixture.selection.c));
+  if (fixture.working_bytes) {
+    const resourceDetails = page.locator('.recipe-resources details');
+    if (await resourceDetails.getAttribute('open') === null) await page.locator('.recipe-resources summary').click();
+    await page.getByLabel('Recipe memory allowance', { exact: true }).selectOption(String(fixture.working_bytes));
+  }
   await revealExternalLabels(page);
   const memoryEstimate = page.locator('.recipe-resources summary strong');
   const waitMemory = label => wait(() => memoryEstimate.innerText(), value => /^\d[\d,.]* (?:MiB|GiB)$/u.test(value), label);
@@ -347,7 +363,32 @@ try {
   await page.getByRole('button', { name: 'Import on this volume', exact: true }).click();
   parent = (await waitForSnapshot(page, s => s.results.length === 1, 'actual volume label adoption', 120000)).results[0];
   assert.equal(parent.label_import.profile, 'scalar-native-zyx/v1'); assert.deepEqual(parent.selection, fixture.selection); assert.equal(parent.object_count, fixture.rows.length); assert.equal(parent.review, null);
-  await verifyArrays(); await openVolume();
+  await verifyArrays();
+  if (isLarge) {
+    const openLargeVolumeDetail = async () => {
+      const button = page.getByRole('button', { name: '3D volume', exact: true });
+      if (await button.isVisible()) await button.click();
+      await page.getByText('Choose Detail at crosshair inside the label result to inspect a native label region.', { exact: true }).waitFor({ timeout: 120000 });
+      await setVolumeDetailsOpen(page);
+      for (const [i, axis] of ['X', 'Y', 'Z'].entries()) await range(axis + ' slice', fixture.probe_source_xyz[i]);
+      await page.getByLabel('Detail span', { exact: true }).selectOption('32');
+      await page.getByRole('button', { name: 'Detail at crosshair', exact: true }).click();
+      await page.getByText(/Native label region · XYZ bounds/u).waitFor({ timeout: 120000 });
+      await setVolumeDetailsOpen(page, false);
+      await page.getByText(/Corrections require the complete result grid\./u).waitFor();
+      await page.getByRole('region', { name: 'Quantitative 3D region', exact: true }).waitFor();
+    };
+    await openLargeVolumeDetail();
+    await checkRegion(false);
+    await checkRegion(false, 'sphere');
+    await close();
+    await launch(2); await fileMenuAction(page, 'Open study'); await waitForSnapshot(page, s => s?.results.some(r => r.id === parent.id) === true, 'fresh profile reopen', 120000);
+    await chooseResult(parent);
+    await openLargeVolumeDetail();
+    await checkRegion(true);
+    await checkRegion(true, 'sphere');
+  } else {
+  await openVolume();
   const beforeTable = (await scene()).state.camera; await targetFromTable(); assert.deepEqual((await scene()).state.camera, beforeTable);
   await selectMpr(); await shot('01-linked-mpr-object'); await select3d(); await shot('02-native-3d-object');
   // Retain four panes so the cold-restore check can verify every visible slice.
@@ -411,6 +452,7 @@ try {
   child = (await waitForSnapshot(page, s => s.results.some(r => r.parent_id === parent.id), 'immutable corrected child', 120000)).results.find(r => r.parent_id === parent.id);
   assert.equal(child.review, null); await verifyArrays(); await shot('04-corrected-child');
   report.checks.push({ route: 'connected delete correction', parent_id: parent.id, child_id: child.id, exact_remeasurement: true });
+  }
   assert.deepEqual(report.page_errors, []); assert.deepEqual(report.console_errors, []); assert.deepEqual(report.network_requests, []);
   const labelDialogs = report.dialogs.filter(d => /^Import labels on this (plane|volume)$/u.test(d.title));
   assert.equal(labelDialogs.length, nativeLabels ? 2 : 1);

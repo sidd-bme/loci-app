@@ -47,6 +47,8 @@ def authorize_result(
         visiting.add(identity)
         record = workbench.project.result(identity, verify_scientific_arrays=False)
         provenance = record["provenance"]
+        if "channel_roles" in provenance.get("workflow", {}):
+            raise PermissionError("Mapped workflow results require native inspection")
         if "tissue_model" in provenance:
             from .research_tissue_integration import authorize_retained
 
