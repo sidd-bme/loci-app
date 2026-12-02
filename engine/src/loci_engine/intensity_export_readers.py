@@ -13,11 +13,15 @@ import csv
 import hashlib
 import json
 import math
+import re
 import sys
 from pathlib import Path
 
 PACKAGE = "loci.experiment-intensity-package/v1"
 REPORT = "loci.experiment-intensity-report/v1"
+CELL_PACKAGE = "loci.experiment-observations-package/v1"
+INDEXED_PACKAGE = "loci.experiment-observations-package/v2"
+INDEXED_REPORT = "loci.indexed-observations-report/v1"
 TABLES = {"objects.csv": "observations", "images.csv": "images",
           "replicates.csv": "replicates", "conditions.csv": "conditions", "audit.csv": "audit"}
 FILES = set(TABLES) | {"report.json", "schema.json", "provenance.json", "readme.md",
@@ -172,6 +176,8 @@ def hierarchy(report):
 
 def verify_table(table, report):
     features, bindings = [], []
+    indexed = report["schema"] == INDEXED_REPORT
+    index_keys = {"result_schema", "object_table", "label_sha256"}
     require(len({b["source_sha256"] for b in report["bindings"]}) == len(report["bindings"]),
             "Duplicate cell table source fingerprint")
     for b in report["bindings"]:
@@ -190,8 +196,26 @@ def verify_table(table, report):
                        **{k: report["endpoint"][k] for k in ("compartment", "statistic", "unit")})
         identity = hashlib.sha256(canonical(feature).encode()).hexdigest()
         features.append(dict(feature, id=identity))
-        bindings.append(dict(feature_id=identity, **{k: b[k] for k in ("source_id", "revision_hash", "result_id")}))
-    expected = dict(document_schema="loci.experiment-observations/v1", policy="one-revision-per-source",
+        binding = dict(feature_id=identity, **{k: b[k] for k in ("source_id", "revision_hash", "result_id")})
+        require(index_keys.intersection(b) == (index_keys if indexed else set()), "Unexpected indexed field identity")
+        if indexed:
+            index = b["object_table"]
+            require(isinstance(index, dict) and set(index) == {"schema", "sha256", "bytes", "count"}
+                    and index["schema"] == "loci.object-table/v1"
+                    and type(index["bytes"]) is int and 1 <= index["bytes"] <= 2**31
+                    and type(index["count"]) is int and 0 <= index["count"] <= 50_000
+                    and type(b["object_count"]) is int and index["count"] == b["object_count"]
+                    and b["result_schema"] == "loci.research-result/v2", "Invalid indexed object table")
+            for digest in (index["sha256"], b["label_sha256"]):
+                require(isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest),
+                        "Invalid indexed field fingerprint")
+            selected_c = b["scope"]["selection"]["c"]
+            require(compartment == "object" and type(selected_c) is int and selected_c == idx,
+                    "Indexed mean differs from selected source channel")
+            binding.update((key, b[key]) for key in index_keys)
+        bindings.append(binding)
+    document_schema = "loci.experiment-observations/v2" if indexed else "loci.experiment-observations/v1"
+    expected = dict(document_schema=document_schema, policy="one-revision-per-source",
                     table_id=report["report_hash"][:32], table_hash=report["report_hash"],
                     features=features, bindings=bindings)
     require(canonical(expected) == canonical(table), "Cell table feature or binding mismatch")
@@ -268,7 +292,7 @@ def verify(directory, companion=None, digest=None):
     manifest = decode((root/"manifest.json").read_text(encoding="utf-8"))
     require(set(manifest) == {"schema", "package_schema", "report_hash", "plan_hash", "export_software", "files"}
             and manifest["schema"] == "loci.intensity-export-manifest/v1"
-            and manifest["package_schema"] in {PACKAGE, "loci.experiment-observations-package/v1"}, "Unsupported package manifest")
+            and manifest["package_schema"] in {PACKAGE, CELL_PACKAGE, INDEXED_PACKAGE}, "Unsupported package manifest")
     software = manifest["export_software"]
     require(set(software) == {"kind", "sha256", "engine_version", "python_version"}
             and software["kind"] in {"source-modules-sha256", "frozen-executable-sha256"}
@@ -286,7 +310,8 @@ def verify(directory, companion=None, digest=None):
     report = decode((root/"report.json").read_text(encoding="utf-8"))
     require(set(report) == {"schema", "created_at", "software", "endpoint", "declaration", "result_ids", "bindings",
                             "observations", "images", "replicates", "conditions", "audit", "aggregation", "report_hash"}
-            and report["schema"] == REPORT, "Unsupported report schema")
+            and report["schema"] == (INDEXED_REPORT if manifest["package_schema"] == INDEXED_PACKAGE else REPORT),
+            "Unsupported report schema for this package")
     content_hash = hashlib.sha256(canonical({k:v for k,v in report.items() if k != "report_hash"}).encode()).hexdigest()
     require(content_hash == report["report_hash"] == manifest["report_hash"], "Report content hash mismatch")
     require(report["aggregation"] == AGGREGATION, "Unsupported aggregation definition")
@@ -345,6 +370,9 @@ R_READER = r"""#!/usr/bin/env Rscript
 suppressPackageStartupMessages(library(jsonlite))
 require_ok <- function(ok, message) { if (!isTRUE(ok)) stop(message, call.=FALSE) }
 PACKAGE <- "loci.experiment-intensity-package/v1"
+CELL_PACKAGE <- "loci.experiment-observations-package/v1"
+INDEXED_PACKAGE <- "loci.experiment-observations-package/v2"
+INDEXED_REPORT <- "loci.indexed-observations-report/v1"
 TABLES <- c("objects.csv"="observations", "images.csv"="images", "replicates.csv"="replicates",
             "conditions.csv"="conditions", "audit.csv"="audit")
 FILES <- c(names(TABLES), "report.json", "schema.json", "provenance.json", "readme.md", "read_report.py", "read_report.R")
@@ -520,6 +548,8 @@ feature_value <- function(value) {
 }
 verify_table <- function(table,report) {
   features <- list(); bindings <- list()
+  indexed <- identical(report$schema,INDEXED_REPORT)
+  index_keys <- c("result_schema","object_table","label_sha256")
   require_ok(!anyDuplicated(vapply(report$bindings,function(b)b$source_sha256,character(1))),"Duplicate cell table source fingerprint")
   for (b in report$bindings) {
     require_ok(b$review$disposition=="reviewed","Unreviewed cell table revision")
@@ -539,9 +569,29 @@ verify_table <- function(table,report) {
     members <- paste0('"',names(feature),'":',vapply(feature,feature_value,character(1)))
     id <- sha_text(paste0("{",paste0(members,collapse=","),"}"))
     features[[length(features)+1L]] <- c(feature,list(id=id))
-    bindings[[length(bindings)+1L]] <- c(b[c("source_id","result_id","revision_hash")],list(feature_id=id))
+    binding <- c(b[c("source_id","result_id","revision_hash")],list(feature_id=id))
+    require_ok(setequal(intersect(names(b),index_keys),if(indexed) index_keys else character()),
+               "Unexpected indexed field identity")
+    if (indexed) {
+      index <- b$object_table
+      require_ok(setequal(names(index),c("schema","sha256","bytes","count")) &&
+                 identical(index$schema,"loci.object-table/v1") &&
+                 is.numeric(index$bytes) && length(index$bytes)==1L && index$bytes==floor(index$bytes) &&
+                 index$bytes>=1 && index$bytes<=2^31 &&
+                 is.integer(index$count) && length(index$count)==1L && index$count>=0L &&
+                 index$count<=50000L && identical(index$count,b$object_count) &&
+                 identical(b$result_schema,"loci.research-result/v2"),"Invalid indexed object table")
+      for (digest in list(index$sha256,b$label_sha256))
+        require_ok(is.character(digest) && length(digest)==1L && nchar(digest)==64L &&
+                   grepl("^[0-9a-f]{64}$",digest),"Invalid indexed field fingerprint")
+      require_ok(identical(report$endpoint$compartment,"object") && identical(b$scope$selection$c,idx),
+                 "Indexed mean differs from selected source channel")
+      binding <- c(binding,b[index_keys])
+    }
+    bindings[[length(bindings)+1L]] <- binding
   }
-  expected <- list(document_schema="loci.experiment-observations/v1",policy="one-revision-per-source",
+  document_schema <- if (indexed) "loci.experiment-observations/v2" else "loci.experiment-observations/v1"
+  expected <- list(document_schema=document_schema,policy="one-revision-per-source",
                    table_id=substring(report$report_hash,1,32),table_hash=report$report_hash,
                    features=features,bindings=bindings)
   require_ok(equal_json(expected,table),"Cell table feature or binding mismatch")
@@ -621,7 +671,7 @@ verify <- function(directory, companion=NULL, digest=NULL) {
   require_ok(all(!file.info(paths)$isdir)&&all(!nzchar(Sys.readlink(paths))),"Package files must be plain")
   require_ok(sum(file.info(paths)$size)<=64*1024^2,"Package too large")
   manifest <- decode(text_file(file.path(root,"manifest.json")))
-  require_ok(setequal(names(manifest),c("schema","package_schema","report_hash","plan_hash","export_software","files"))&&manifest$schema=="loci.intensity-export-manifest/v1"&&manifest$package_schema %in% c(PACKAGE,"loci.experiment-observations-package/v1"),"Unsupported manifest")
+  require_ok(setequal(names(manifest),c("schema","package_schema","report_hash","plan_hash","export_software","files"))&&manifest$schema=="loci.intensity-export-manifest/v1"&&manifest$package_schema %in% c(PACKAGE,CELL_PACKAGE,INDEXED_PACKAGE),"Unsupported manifest")
   software <- manifest$export_software
   require_ok(setequal(names(software),c("kind","sha256","engine_version","python_version"))&&
     software$kind %in% c("source-modules-sha256","frozen-executable-sha256")&&
@@ -634,7 +684,8 @@ verify <- function(directory, companion=NULL, digest=NULL) {
   }
   require_ok(file.info(file.path(root,"report.json"))$size<=8*1024^2+1,"Report exceeds 8 MiB")
   report_text <- text_file(file.path(root,"report.json")); report <- decode(report_text)
-  require_ok(setequal(names(report),c("schema","created_at","software","endpoint","declaration","result_ids","bindings","observations","images","replicates","conditions","audit","aggregation","report_hash"))&&report$schema=="loci.experiment-intensity-report/v1","Unsupported report schema")
+  expected_report <- if (manifest$package_schema==INDEXED_PACKAGE) INDEXED_REPORT else "loci.experiment-intensity-report/v1"
+  require_ok(setequal(names(report),c("schema","created_at","software","endpoint","declaration","result_ids","bindings","observations","images","replicates","conditions","audit","aggregation","report_hash"))&&report$schema==expected_report,"Unsupported report schema for this package")
   require_ok(sha_text(unsigned_report_text(report_text))==report$report_hash&&report$report_hash==manifest$report_hash,"Report content hash mismatch")
   aggregation <- list(
     object_to_image="equal weight of finite stored object means",

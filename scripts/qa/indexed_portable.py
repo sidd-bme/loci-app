@@ -2,16 +2,76 @@
 
 import argparse
 import hashlib
+import io
 import json
+import re
 import sqlite3
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from uuid import NAMESPACE_URL, uuid5
 
 import numpy as np
 import tifffile
-from experiment_observations_oracle import FIELDS, SELECTION, components, measurements, read_crop
+from experiment_observations_oracle import (
+    FIELDS,
+    SELECTION,
+    components,
+    measurements,
+    read_crop,
+    read_pixels,
+)
+
+
+def write_engineering_grid(source, expected_sha, image):
+    # BBBC039 has no physical calibration. Unit pitch is an engineering fixture convention.
+    pixels = read_pixels(source, expected_sha, require_ome=False)
+    tifffile.imwrite(
+        image,
+        pixels,
+        ome=True,
+        tile=(128, 128),
+        metadata={
+            "axes": "YX",
+            "PhysicalSizeX": 1.0,
+            "PhysicalSizeXUnit": "µm",
+            "PhysicalSizeY": 1.0,
+            "PhysicalSizeYUnit": "µm",
+            "UUID": str(
+                uuid5(NAMESPACE_URL, "https://bbbc.broadinstitute.org/BBBC039/qa/" + expected_sha)
+            ),
+        },
+    )
+    with tifffile.TiffFile(image) as tiled:
+        series = tiled.series[0]
+        assert tiled.is_ome and tiled.pages[0].is_tiled
+        assert series.axes == "YX" and series.dtype == pixels.dtype
+        np.testing.assert_array_equal(series.asarray(), pixels)
+
+
+def read_indexed_grid(study, grid):
+    pixels = np.empty(grid["shape"], grid["dtype"])
+    covered = np.zeros(grid["shape"], dtype=bool)
+    for tile in grid["tiles"]:
+        descriptor = tile["artifact"]
+        digest = descriptor["sha256"]
+        assert re.fullmatch(r"[0-9a-f]{64}", digest)
+        artifact = study / "artifacts" / (digest + ".npy")
+        assert not artifact.is_symlink()
+        data = artifact.read_bytes()
+        assert hashlib.sha256(data).hexdigest() == digest and len(data) == descriptor["bytes"]
+        block = np.load(io.BytesIO(data), allow_pickle=False)
+        assert block.dtype == pixels.dtype and list(block.shape) == descriptor["shape"]
+        y, x = tile["y"], tile["x"]
+        h, w = block.shape
+        assert 0 <= y < y + h <= pixels.shape[0] and 0 <= x < x + w <= pixels.shape[1]
+        area = np.s_[y : y + h, x : x + w]
+        assert not covered[area].any()
+        covered[area] = True
+        pixels[area] = block
+    assert covered.all()
+    return pixels
 
 
 def check(training, directory, cli, archive=None):
@@ -21,21 +81,7 @@ def check(training, directory, cli, archive=None):
     raw = read_crop(source, source_sha)
     reference = components(raw)
     image = directory / "A06 engineering grid.ome.tif"
-    # BBBC039 carries no physical calibration. Unit pitch is an engineering fixture convention.
-    with tifffile.TiffFile(source) as src:
-        tifffile.imwrite(
-            image,
-            src.asarray(),
-            ome=True,
-            tile=(128, 128),
-            metadata={
-                "axes": "YX",
-                "PhysicalSizeX": 1.0,
-                "PhysicalSizeXUnit": "µm",
-                "PhysicalSizeY": 1.0,
-                "PhysicalSizeYUnit": "µm",
-            },
-        )
+    write_engineering_grid(source, source_sha, image)
     study = directory / "original.loci-study"
     archive = archive or directory / "indexed.zip"
     imported = directory / "restored.loci-study"
@@ -92,13 +138,7 @@ def check(training, directory, cli, archive=None):
                         0
                     ]
                 )
-            grid = record["arrays"]["labels"]
-            labels = np.zeros(raw.shape, np.uint32)
-            for tile in grid["tiles"]:
-                artifact = project / "artifacts" / (tile["artifact"]["sha256"] + ".npy")
-                data = np.load(artifact, allow_pickle=False)
-                y, x = tile["y"], tile["x"]
-                labels[y : y + data.shape[0], x : x + data.shape[1]] = data
+            labels = read_indexed_grid(project, record["arrays"]["labels"])
             # IDs can be assigned in tile order. Require a bijective match of every pixel.
             if result is parent:
                 mapping = {

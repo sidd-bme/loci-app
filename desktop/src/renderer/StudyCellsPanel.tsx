@@ -19,7 +19,9 @@ import {
   OBSERVATION_MAX_ROWS,
   OBSERVATION_PAGE_SIZES,
   OBSERVATION_POLICY,
+  isObservationResultCandidate,
   observationRowKey,
+  resolveObservationNavigationTarget,
   type ObservationBinding,
   type ObservationCompartment,
   type ObservationDeclaration,
@@ -51,7 +53,7 @@ export interface ActiveImageObjectRef {
 }
 
 export interface CellFindRequest {
-  target: ObservationFindTarget;
+  target: ObservationFindTarget | null;
   serial: number;
   tableId?: string;
 }
@@ -247,23 +249,21 @@ export function StudyCellsPanel({
     return snapshot.sources.map((source) => {
       const sample = sourceSampleSummary(snapshot, source.id);
       const sourceResults = snapshot.results.filter((row) => row.source_id === source.id);
-      const eligibleResults = sourceResults.filter(
-        (row) => row.schema !== "loci.research-result/v2" && dispositionOf(row) === "reviewed",
-      );
+      const candidates = sourceResults.filter(isObservationResultCandidate);
+      const eligibleResults = candidates.filter(row => dispositionOf(row) === "reviewed" &&
+        (row.schema !== "loci.research-result/v2" || source.locator_state !== "relink-required"));
       let ineligibleReason = "";
       if (!sample.assigned) {
         ineligibleReason = sample.summary;
       } else if (sourceResults.length === 0) {
         ineligibleReason = "No saved results on this field";
       } else if (eligibleResults.length === 0) {
-        const v2Only = sourceResults.every((row) => row.schema === "loci.research-result/v2");
-        const pendingCount = sourceResults.filter(
-          (row) => row.schema !== "loci.research-result/v2" && dispositionOf(row) === "pending",
-        ).length;
-        const excludedCount = sourceResults.filter(
-          (row) => row.schema !== "loci.research-result/v2" && dispositionOf(row) === "excluded",
-        ).length;
-        if (v2Only) ineligibleReason = "Indexed v2 results are unsupported";
+        const pendingCount = candidates.filter(row => dispositionOf(row) === "pending").length;
+        const excludedCount = candidates.filter(row => dispositionOf(row) === "excluded").length;
+        if (!candidates.length) ineligibleReason = "No supported object measurement revisions on this field";
+        else if (source.locator_state === "relink-required" && candidates.some(row =>
+          dispositionOf(row) === "reviewed" && row.schema === "loci.research-result/v2"))
+          ineligibleReason = "Relink the original source to verify this indexed field";
         else if (pendingCount > 0 && excludedCount > 0)
           ineligibleReason = `${pendingCount} pending, ${excludedCount} excluded — review a revision first`;
         else if (pendingCount > 0) ineligibleReason = "Review pending in Review & export";
@@ -329,7 +329,7 @@ export function StudyCellsPanel({
     if (resolvedSelection.some((entry) => !entry.eligibility || !entry.eligibility.sampleAssigned))
       return "Every selected field must have assigned study, sample, and condition metadata.";
     if (resolvedSelection.some((entry) => !entry.result))
-      return "Choose an available reviewed v1 revision for every selected field.";
+      return "Choose an available reviewed revision for every selected field.";
     if (selectedStudies.size > 1)
       return "All selected fields must belong to the same study declaration.";
     if (totalSelectedObjects > OBSERVATION_MAX_ROWS)
@@ -422,7 +422,7 @@ export function StudyCellsPanel({
     setNotice("");
   }, [seed?.serial]);
 
-  // Fetch intensity_catalog for selected exact revisions
+  // Fetch the observation feature catalog for selected exact revisions
   useEffect(() => {
     if (!active || !builderOpen || scopeReason || catalog?.identity === catalogIdentity) {
       setCatalogLoading(false);
@@ -432,7 +432,7 @@ export function StudyCellsPanel({
     setCatalogLoading(true);
     setCatalogError("");
     void api
-      .execute("intensity_catalog", { result_ids: exactSelectedResults.map((row) => row.id) })
+      .execute("experiment_observations_catalog", { result_ids: exactSelectedResults.map((row) => row.id) })
       .then((response) => {
         if (!mounted.current || token !== catalogGen.current) return;
         const value = response as IntensityCatalog;
@@ -445,6 +445,7 @@ export function StudyCellsPanel({
               row.result_id !== exactSelectedResults[index].id ||
               row.revision_hash !== exactSelectedResults[index].revision_hash ||
               row.source_id !== exactSelectedResults[index].source_id ||
+              row.review_status !== "reviewed" ||
               !Array.isArray(row.descriptors) ||
               row.descriptors.some((descriptor) => !isMeanDescriptor(descriptor)),
           )
@@ -591,9 +592,11 @@ export function StudyCellsPanel({
     async (
       target: ObservationFindTarget,
       explicitTableId?: string,
+      fromImage = false,
     ): Promise<{ page: ObservationTablePage; row: ObservationRow } | null> => {
       const token = ++pageGen.current;
       setPending("Locating object in cell table");
+      setHighlightedRowKey(null);
       setError("");
       setNotice("");
       try {
@@ -655,6 +658,7 @@ export function StudyCellsPanel({
           }
         }
 
+        if (fromImage) resolveObservationNavigationTarget(snapshot, resolvedPage, foundRow);
         const binding = resolvedPage.bindings.find(
           (entry) =>
             entry.source_id === foundRow.source_id &&
@@ -683,7 +687,7 @@ export function StudyCellsPanel({
         if (mounted.current && token === pageGen.current) setPending("");
       }
     },
-    [api],
+    [api, snapshot],
   );
 
   // Trigger external find requests (from image click or "Show in Cells table" button)
@@ -691,7 +695,14 @@ export function StudyCellsPanel({
   useEffect(() => {
     if (!findRequest || findRequest.serial === lastFindSerial.current) return;
     lastFindSerial.current = findRequest.serial;
-    void findObjectInTable(findRequest.target, findRequest.tableId);
+    if (findRequest.target) void findObjectInTable(findRequest.target, findRequest.tableId, true);
+    else {
+      pageGen.current++;
+      setPending("");
+      setHighlightedRowKey(null);
+      setNotice("");
+      setError("");
+    }
   }, [findRequest, findObjectInTable]);
 
   // Scroll highlighted row into view when visible on current page
@@ -1261,6 +1272,7 @@ export function StudyCellsPanel({
                       label: activeImageObject.label,
                     },
                     page.table_id,
+                    true,
                   )
                 }
               >

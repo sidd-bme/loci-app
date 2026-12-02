@@ -30,6 +30,8 @@ from .study_analysis import validate_sample_metadata
 from .working_result import _sha256_file_stable
 
 REPORT_SCHEMA = "loci.experiment-intensity-report/v1"
+INDEXED_REPORT_SCHEMA = "loci.indexed-observations-report/v1"
+INDEXED_RESULT = "loci.research-result/v2"
 ENDPOINT_SCHEMA = "loci.intensity-endpoint/v1"
 MAX_RESULTS = 100
 MAX_OBJECTS = 50_000
@@ -69,18 +71,25 @@ def _hash(value: Any) -> str:
     return hashlib.sha256(canonical_json(value).encode()).hexdigest()
 
 
-@lru_cache(maxsize=1)
-def _software() -> dict:
+@lru_cache(maxsize=2)
+def _software(indexed=False) -> dict:
     if getattr(sys, "frozen", False):
         digest, _ = _sha256_file_stable(Path(sys.executable), reject_symlink=True)
         implementation = {"kind": "frozen-executable-sha256", "sha256": digest}
     else:
         modules = {}
-        for name in (
-            "experiment_intensity.py",
-            "research_data_tables.py",
-            "research_population.py",
-        ):
+        files = ["experiment_intensity.py", "research_data_tables.py", "research_population.py"]
+        if indexed:
+            files.extend(
+                (
+                    "indexed_observations.py",
+                    "indexed_portability.py",
+                    "research_tiled_store.py",
+                    "research_large_exchange.py",
+                    "experiment_observations.py",
+                )
+            )
+        for name in files:
             digest, _ = _sha256_file_stable(Path(__file__).with_name(name), reject_symlink=True)
             modules[name] = digest
         implementation = {"kind": "source-modules-sha256", "sha256": _hash(modules)}
@@ -138,7 +147,7 @@ def _exact(value: Any, fields: set[str], name: str) -> None:
 
 def _ids(value: Any) -> list[str]:
     if not isinstance(value, list) or not 1 <= len(value) <= MAX_RESULTS:
-        raise ValueError("Choose between 1 and 100 exact v1 result revisions")
+        raise ValueError("Choose between 1 and 100 exact result revisions")
     for identity in value:
         checked_id(identity)
     if len(set(value)) != len(value):
@@ -483,8 +492,23 @@ def _scope(result: dict, source: dict, label_producers: dict | None = None) -> d
     }
     if "channel_dtypes" in metadata:
         acquisition["channel_dtypes"] = metadata["channel_dtypes"]
+    method = _method(provenance)
+    if result["schema"] == INDEXED_RESULT:
+        # Provisional labels reflect field contents, not a scientific setting.
+        normalized = dict(provenance)
+        normalized["segmentation"] = {
+            k: v for k, v in provenance["segmentation"].items() if k != "provisional_count"
+        }
+        method = _method(normalized)
+        # The CPU policy and series are validated before entering the snapshot.
+        indexed_settings = {
+            "execution_policy": provenance["execution_policy"],
+            "source_series": metadata["selected_series"],
+        }
+        method["sha256"] = _hash({"method_sha256": method["sha256"], **indexed_settings})
+        method["settings"].update(indexed_settings)
     return {
-        "method": _method(provenance),
+        "method": method,
         "producer_engine": result.get("engine_version"),
         "measurement_basis": basis,
         "geometry": geometry,
@@ -744,29 +768,55 @@ def _binding(project: Any, result: dict, inspection: dict, check=None) -> dict:
     return binding
 
 
-def _catalog(project: Any, result_ids: Any, check=None) -> tuple[dict, list[dict]]:
+def _catalog(project: Any, result_ids: Any, check=None, *, allow_indexed=False):
     identities = _ids(result_ids)
     entries, results, sources = [], [], set()
+    indexed_rows = {}
     total = 0
     for identity in identities:
         if check:
             check()
         result = project.result(identity, check=check)
-        if result.get("schema") != "loci.research-result/v1":
+        indexed = allow_indexed and result.get("schema") == INDEXED_RESULT
+        if not indexed and result.get("schema") != "loci.research-result/v1":
             raise ValueError(
                 "Experiment intensity supports bounded v1 results only; v2 is unsupported"
+            )
+        if results and results[0]["schema"] != result["schema"]:
+            raise ValueError(
+                "Choose results with the same verified measurement producer and storage scope"
             )
         if result["source_id"] in sources:
             raise ValueError("Choose only one exact result revision per source")
         sources.add(result["source_id"])
-        rows = result.get("provenance", {}).get("measurements")
-        if not isinstance(rows, list):
-            raise ValueError("Intensity comparison requires actual stored object measurements")
-        total += len(rows)
+        if indexed:
+            total += result["object_count"]
+        else:
+            rows = result.get("provenance", {}).get("measurements")
+            if not isinstance(rows, list):
+                raise ValueError("Intensity comparison requires actual stored object measurements")
+            total += len(rows)
         if total > MAX_OBJECTS:
             raise ValueError("Experiment intensity supports at most 50000 total objects")
-        inspection = inspect_item(project, {"result": result}, check=check)
+        if indexed:
+            from .indexed_observations import inspect_rows, verified_parent
+
+            parent = verified_parent(
+                result,
+                project.source(result["source_id"]),
+                lambda rid: project.result(rid, check=check),
+                check=check,
+            )
+            inspection, indexed_rows[identity] = inspect_rows(project, result, parent, check=check)
+        else:
+            inspection = inspect_item(project, {"result": result}, check=check)
         binding = _binding(project, result, inspection, check)
+        if indexed:
+            binding.update(
+                result_schema=INDEXED_RESULT,
+                object_table=result["object_table"],
+                label_sha256=result["label_sha256"],
+            )
         entries.append(
             {
                 "result_id": identity,
@@ -781,12 +831,16 @@ def _catalog(project: Any, result_ids: Any, check=None) -> tuple[dict, list[dict
             }
         )
         results.append(result)
-    return {"schema": "loci.experiment-intensity-catalog/v1", "results": entries}, results
+    return (
+        {"schema": "loci.experiment-intensity-catalog/v1", "results": entries},
+        results,
+        indexed_rows,
+    )
 
 
-def catalog(project: Any, result_ids: Any, check=None) -> dict:
+def catalog(project: Any, result_ids: Any, check=None, *, allow_indexed=False) -> dict:
     """Offer only actual raw mean descriptors for exact, byte-verified results."""
-    output, _ = _catalog(project, result_ids, check)
+    output, _, _ = _catalog(project, result_ids, check, allow_indexed=allow_indexed)
     _finite_tree(output)
     if len(canonical_json(output).encode()) > MAX_REPORT_BYTES:
         raise ValueError("Intensity catalog exceeds 8 MiB")
@@ -977,7 +1031,7 @@ def _summaries(bindings: list[dict], observations: list[dict]) -> tuple[list, li
     return images, replicates, conditions, audit
 
 
-def _preview(project: Any, request: Any, check=None) -> dict:
+def _preview(project: Any, request: Any, check=None, *, allow_indexed=False) -> dict:
     """Create a complete candidate immutable report from exact stored observations."""
     _exact(
         request,
@@ -988,7 +1042,9 @@ def _preview(project: Any, request: Any, check=None) -> dict:
     identities = _ids(request["result_ids"])
     metric_ids = request["metric_ids"]
     _exact(metric_ids, set(identities), "per-result literal metric mapping")
-    listing, results = _catalog(project, identities, check)
+    listing, results, indexed_rows = _catalog(
+        project, identities, check, allow_indexed=allow_indexed
+    )
     bindings, observations = [], []
     for entry, result in zip(listing["results"], results, strict=True):
         binding = entry["binding"]
@@ -1015,16 +1071,26 @@ def _preview(project: Any, request: Any, check=None) -> dict:
             _validate_channel_epochs(binding)
         binding["descriptor"] = descriptor
         binding["channel"] = _channel_binding(binding, descriptor, endpoint)
-        for row in _raw_rows(project, {"result": result}, check):
-            value, status = _metric_value(row, descriptor)
-            observations.append(
-                {"result_id": result["id"], "label": row["label"], "value": value, "status": status}
-            )
+        if result["id"] in indexed_rows:
+            observations.extend(indexed_rows.pop(result["id"]))
+        else:
+            for row in _raw_rows(project, {"result": result}, check):
+                value, status = _metric_value(row, descriptor)
+                observations.append(
+                    {
+                        "result_id": result["id"],
+                        "label": row["label"],
+                        "value": value,
+                        "status": status,
+                    }
+                )
         bindings.append(binding)
     report = {
-        "schema": REPORT_SCHEMA,
+        "schema": INDEXED_REPORT_SCHEMA
+        if results[0]["schema"] == INDEXED_RESULT
+        else REPORT_SCHEMA,
         "created_at": timestamp(),
-        "software": _software(),
+        "software": _software(indexed=results[0]["schema"] == INDEXED_RESULT),
         "endpoint": endpoint,
         "declaration": declaration,
         "result_ids": list(identities),
@@ -1036,10 +1102,10 @@ def _preview(project: Any, request: Any, check=None) -> dict:
         bindings, observations
     )
     report["report_hash"] = report_hash(report)
-    return validate_report(report)
+    return validate_report(report, allow_indexed=allow_indexed)
 
 
-def _validate_report(value: Any) -> dict:
+def _validate_report(value: Any, *, allow_indexed=False) -> dict:
     """Fail closed on malformed/hash/numerical state; return original saved values.
 
     Internal hierarchy arithmetic is checked solely against the saved object
@@ -1053,7 +1119,8 @@ def _validate_report(value: Any) -> dict:
         raise ValueError("Invalid intensity report JSON") from exc
     if len(encoded) > MAX_REPORT_BYTES:
         raise ValueError("Intensity report exceeds 8 MiB")
-    if value["schema"] != REPORT_SCHEMA:
+    indexed = allow_indexed and value["schema"] == INDEXED_REPORT_SCHEMA
+    if not indexed and value["schema"] != REPORT_SCHEMA:
         raise ValueError("Unsupported experiment intensity report schema")
     if (
         not isinstance(value["report_hash"], str)
@@ -1114,6 +1181,22 @@ def _validate_report(value: Any) -> dict:
         # producing snapshot also describes the exact compartment measurement.
         if endpoint["compartment"] != "object" and "measurement_channel_metadata" in binding:
             extras.add("measurement_channel_metadata")
+        if indexed:
+            from .research_tiled_store import validate_object_table_descriptor
+
+            extras |= {"result_schema", "object_table", "label_sha256"}
+            if (
+                endpoint["compartment"] != "object"
+                or binding.get("result_schema") != INDEXED_RESULT
+            ):
+                raise ValueError("Invalid indexed observation binding")
+            validate_object_table_descriptor(binding.get("object_table"))
+            if (
+                binding["object_table"]["count"] != binding["object_count"]
+                or not isinstance(binding.get("label_sha256"), str)
+                or not SHA_PATTERN.fullmatch(binding["label_sha256"])
+            ):
+                raise ValueError("Invalid indexed observation count or label identity")
         _exact(binding, required | extras, "report result binding")
         if binding["result_id"] != identity:
             raise ValueError("Intensity report result binding/order mismatch")
@@ -1221,6 +1304,8 @@ def _validate_report(value: Any) -> dict:
         raise ValueError("Intensity report exceeds 50000 observations")
     counts = defaultdict(int)
     seen = set()
+    result_order = {rid: index for index, rid in enumerate(identities)}
+    previous = (-1, 0)
     for row in observations:
         _exact(row, {"result_id", "label", "value", "status"}, "saved object observation")
         if (
@@ -1232,6 +1317,11 @@ def _validate_report(value: Any) -> dict:
         key = (row["result_id"], row["label"])
         if key in seen:
             raise ValueError("Duplicate intensity object observation")
+        if indexed:
+            position = (result_order[row["result_id"]], row["label"])
+            if position <= previous:
+                raise ValueError("Indexed observations must retain exact result and label order")
+            previous = position
         seen.add(key)
         counts[row["result_id"]] += 1
         if row["status"] not in {"value", "null", "missing"}:
@@ -1261,13 +1351,14 @@ def _validate_report(value: Any) -> dict:
 
 def current_status(project: Any, report: Any, check=None) -> dict:
     """Report current input changes separately; never mutate/recompute the report."""
-    saved = validate_report(report)
+    indexed = isinstance(report, dict) and report.get("schema") == INDEXED_REPORT_SCHEMA
+    saved = validate_report(report, allow_indexed=indexed)
     changes = []
     for binding in saved["bindings"]:
         if check:
             check()
         try:
-            listing = catalog(project, [binding["result_id"]], check=check)
+            listing = catalog(project, [binding["result_id"]], check=check, allow_indexed=indexed)
             current = listing["results"][0]["binding"]
             keys = (
                 "revision_hash",
@@ -1285,6 +1376,8 @@ def current_status(project: Any, report: Any, check=None) -> dict:
                 "references",
                 "label_inputs",
             )
+            if indexed:
+                keys += ("result_schema", "object_table", "label_sha256")
             reasons = [
                 key for key in keys if canonical_json(current[key]) != canonical_json(binding[key])
             ]
@@ -1340,24 +1433,39 @@ def _validate_reference_snapshots(result: dict, snapshots: list) -> None:
             raise ValueError("Saved intensity references disagree with producing provenance")
 
 
-def validate_references(report: Any, results: dict, sources: dict) -> None:
+def validate_references(
+    report: Any, results: dict, sources: dict, *, project=None, allow_indexed=False, check=None
+) -> None:
     """Bind a saved report to retained immutable results, without current metadata.
 
     Native/portable readers pass already validated result/source dictionaries.
     Pixel payloads and current mutable declarations are unnecessary. Sample,
     review and channel snapshots legitimately differ from current declarations.
     """
-    saved = validate_report(report)
+    saved = validate_report(report, allow_indexed=allow_indexed)
+    _check_retained_references(saved, results, sources, project=project, check=check)
+
+
+def _check_retained_references(
+    saved, results, sources, *, project, check, reuse_indexed_rows=False
+):
+    """Verify one validated snapshot; a native page may supply a proven row projection."""
+    indexed = saved["schema"] == INDEXED_REPORT_SCHEMA
     if not isinstance(results, dict) or not isinstance(sources, dict):
         raise ValueError("Report references require result/source identity dictionaries")
     observed = defaultdict(list)
-    for observation in saved["observations"]:
-        observed[observation["result_id"]].append(observation)
+    if not reuse_indexed_rows:
+        for index, observation in enumerate(saved["observations"]):
+            if check and index % 1000 == 0:
+                check()
+            observed[observation["result_id"]].append(observation)
     for binding in saved["bindings"]:
+        if check:
+            check()
         result, source = results.get(binding["result_id"]), sources.get(binding["source_id"])
         if not isinstance(result, dict) or not isinstance(source, dict):
             raise ValueError("Saved intensity report exact result/source reference is unavailable")
-        if result.get("schema") != "loci.research-result/v1":
+        if result.get("schema") != (INDEXED_RESULT if indexed else "loci.research-result/v1"):
             raise ValueError("Saved intensity report references an unsupported result")
         for key in ("source_id", "source_sha256", "revision_hash"):
             if result.get(key) != binding[key]:
@@ -1387,7 +1495,45 @@ def validate_references(report: Any, results: dict, sources: dict) -> None:
                 raise ValueError("Saved intensity report measurement channel binding mismatch")
         _validate_reference_snapshots(result, binding["references"])
         item = {"result": result}
-        inspection = inspect_item(None, item)
+        if indexed:
+            from .indexed_observations import inspect_rows, verified_parent
+
+            parent = verified_parent(
+                result,
+                source,
+                lambda rid: results.get(rid) or project.result(rid, check=check),
+                check=check,
+            )
+            retained = (
+                []
+                if parent is None
+                else [
+                    {
+                        "result_id": parent["id"],
+                        "revision_hash": parent["revision_hash"],
+                        "source_sha256": parent["source_sha256"],
+                    }
+                ]
+            )
+            if (
+                binding["references"] != retained
+                or binding["object_table"] != result["object_table"]
+                or binding["label_sha256"] != result["label_sha256"]
+                or binding["source"]
+                != {
+                    k: source[k]
+                    for k in ("id", "sha256", "name", "size_bytes", "source_kind")
+                    if k in source
+                }
+            ):
+                raise ValueError("Saved indexed result, object table or deletion lineage differs")
+            if reuse_indexed_rows:
+                # Fresh project.result calls verified the bytes for this revision and
+                # each immutable ancestor. The entire saved document must also match.
+                continue
+            inspection, expected = inspect_rows(project, result, parent, check=check)
+        else:
+            inspection = inspect_item(None, item)
         if (
             inspection["row_sha256"] != binding["row_sha256"]
             or inspection["total_count"] != binding["object_count"]
@@ -1407,27 +1553,33 @@ def validate_references(report: Any, results: dict, sources: dict) -> None:
             != binding["compartment_channels"]
         ):
             raise ValueError("Saved intensity compartment channel bindings changed")
-        expected = []
-        for row in _raw_rows(None, item, None):
-            value, status = _metric_value(row, binding["descriptor"])
-            expected.append(
-                {"result_id": result["id"], "label": row["label"], "value": value, "status": status}
-            )
+        if not indexed:
+            expected = []
+            for row in _raw_rows(None, item, None):
+                value, status = _metric_value(row, binding["descriptor"])
+                expected.append(
+                    {
+                        "result_id": result["id"],
+                        "label": row["label"],
+                        "value": value,
+                        "status": status,
+                    }
+                )
         if canonical_json(expected) != canonical_json(observed[binding["result_id"]]):
             raise ValueError("Saved intensity observations disagree with exact stored measurements")
 
 
-def validate_report(value: Any) -> dict:
+def validate_report(value: Any, *, allow_indexed=False) -> dict:
     """Validate a saved snapshot and preserve its exact stored values."""
     try:
-        return _validate_report(value)
+        return _validate_report(value, allow_indexed=allow_indexed)
     except (KeyError, TypeError, AttributeError, IndexError, OverflowError, RecursionError) as exc:
         raise ValueError("Malformed experiment intensity report") from exc
 
 
-def preview(project: Any, request: Any, check=None) -> dict:
+def preview(project: Any, request: Any, check=None, *, allow_indexed=False) -> dict:
     """Create a bounded immutable report candidate from current exact bindings."""
     try:
-        return _preview(project, request, check)
+        return _preview(project, request, check, allow_indexed=allow_indexed)
     except (KeyError, TypeError, AttributeError, IndexError, OverflowError, RecursionError) as exc:
         raise ValueError("Malformed experiment intensity request or stored measurement") from exc

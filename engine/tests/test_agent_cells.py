@@ -4,6 +4,7 @@ import asyncio
 import csv
 import io
 import json
+from dataclasses import replace
 
 import pytest
 from mcp.client.session import ClientSession
@@ -11,6 +12,9 @@ from mcp.client.stdio import StdioServerParameters, stdio_client
 from test_experiment_intensity import CHANNEL
 from test_experiment_intensity import study as study  # noqa: F401
 from test_experiment_observations import CREATE, GET, LIST, creation, key
+from test_indexed_observations import CHANNEL as INDEXED_CHANNEL
+from test_indexed_observations import ROI
+from test_indexed_observations import fields as fields  # noqa: F401
 from test_research_agent_setup import access_request
 
 from loci_engine.agent_policy import DISCLOSURES
@@ -153,8 +157,6 @@ def test_exact_cells_stdio(study, tmp_path):
 
 
 def test_compartment_requires_all_parent_inference_and_raw_channels(tmp_path):
-    from dataclasses import replace
-
     from test_experiment_intensity import actual_compartment_scene
 
     from loci_engine.agent_cells import read_page
@@ -207,3 +209,105 @@ def test_compartment_requires_all_parent_inference_and_raw_channels(tmp_path):
             read_page(replace(policy, saved_table_sha256=wrong_digest), wb, table)
     finally:
         wb.close()
+
+
+def test_indexed_cells_grant_binds_corrected_table_channel_and_crop(fields, tmp_path):
+    from loci_engine.agent_cells import read_page
+    from loci_engine.agent_policy import load_policy
+
+    wb, add = fields
+    parent, _ = add([(0, 0), (5, 6), (8, 10)])
+    second, _ = add([(12, 13)])
+    original = wb.execute(CREATE, creation([parent, second], channel=INDEXED_CHANNEL))
+    deletion = wb.execute(
+        "large_result_delete",
+        {"result_id": parent["id"], "revision_hash": parent["revision_hash"], "label": 2},
+    )
+    child = wb.project.result(deletion["result"]["id"])
+    wb.project.review(child["id"], child["revision_hash"], "reviewed")
+    table = wb.execute(CREATE, creation([child, second], channel=INDEXED_CHANNEL))
+    native = wb.execute(GET, table)
+    digest = next(
+        item["report_hash"]
+        for item in wb.execute(LIST, {})["tables"]
+        if item["table_id"] == table["table_id"]
+    )
+    assert [row["value"] for row in native["rows"]] == [0, 9, 12.5]
+    request = access_request(
+        {
+            "source_id": parent["source_id"],
+            "selection": ROI,
+            "recipe": {
+                "segmentation": {"method": "components", "threshold": 20},
+                "measurement_channels": [1],
+            },
+        },
+        allow_run=False,
+        client="codex",
+        delegation={
+            "client_id": "codex",
+            "result_scope": "granted-sources",
+            "allow_review": False,
+            "expires_at": None,
+        },
+        source_scope={
+            "mode": "study-sources",
+            "sources": [
+                {"id": p["source_id"], "sha256": p["source_sha256"]} for p in (parent, second)
+            ],
+        },
+        disclosures=sorted(DISCLOSURES),
+        actions=[GET],
+        saved_table_sha256=digest,
+    )
+    bundle = tmp_path / "indexed-grant"
+    receipt = create_agent_access(wb, request, bundle)
+    policy = load_policy(bundle / receipt["policy_filename"])
+    grant = policy.sources[parent["source_id"]]
+    for limited in (
+        replace(grant, c=(0,)),
+        replace(grant, measurement_channels=(0,)),
+        replace(grant, crop=(0, 0, ROI["width"], ROI["height"])),
+    ):
+        narrowed = replace(policy, sources={**policy.sources, parent["source_id"]: limited})
+        with pytest.raises(PermissionError, match="inputs exceed"):
+            read_page(narrowed, wb, table)
+    config = json.loads((bundle / "mcp-config.json").read_text())["mcpServers"]["loci-research"]
+
+    async def inspect():
+        async with (
+            stdio_client(StdioServerParameters(**config)) as streams,
+            ClientSession(*streams) as session,
+        ):
+            await session.initialize()
+
+            async def read(query):
+                return await session.call_tool(
+                    "inspect_action", {"operation": GET, "request": query}
+                )
+
+            result = await read(table)
+            assert not result.is_error, result.content
+            page = json.loads(result.content[0].text)
+            assert page["rows"] == native["rows"]
+            assert set(page) == {
+                "table_id",
+                "report_hash",
+                "total",
+                "offset",
+                "limit",
+                "features",
+                "rows",
+            }
+            assert (await read(original)).is_error
+            inspected = await read(table | {"find": key(native["rows"][-1])})
+            assert json.loads(inspected.content[0].text)["rows"] == native["rows"][-1:]
+            control_agent_session(
+                wb, {"action": "revoke_policy", "policy_sha256": receipt["policy_sha256"]}
+            )
+            revoked = await read(table)
+            assert revoked.is_error and revoked.content[0].text.endswith(
+                "The agent policy file is no longer available."
+            )
+
+    asyncio.run(inspect())

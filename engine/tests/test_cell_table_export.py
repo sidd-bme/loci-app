@@ -6,6 +6,8 @@ import pytest
 from test_experiment_intensity import CHANNEL, sample
 from test_experiment_intensity import study as study  # noqa: F401
 from test_experiment_observations import CREATE, GET, creation
+from test_indexed_observations import CHANNEL as INDEXED_CHANNEL
+from test_indexed_observations import fields as fields  # noqa: F401
 from test_intensity_reports import reader as reader  # noqa: F401
 from test_intensity_reports import rehash_manifest, run_readers
 
@@ -91,3 +93,31 @@ def test_reviewed_compartment_export_job(tmp_path, reader):
         assert run_readers(target, reader)[0]["compartment"] == "nuclear"
     finally:
         wb.close()
+
+
+def test_indexed_table_export_replays_stored_means_and_binds_both_indexes(fields, tmp_path, reader):
+    wb, add = fields
+    first, _ = add([(0, 0), (5, 6)])
+    second, _ = add([(12, 13)])
+    table = wb.execute(CREATE, creation([first, second], channel=INDEXED_CHANNEL))
+    target = tmp_path / "Indexed cells"
+    table_id = table["table_id"]
+    plan = export.plan(wb.project, table_id, input_kind=KIND)
+    export.publish(wb.project, table_id, plan, target)
+    verified = run_readers(target, reader)[0]
+    assert verified["report_hash"] == plan["report_hash"]
+    assert verified["object_count"] == 3
+    schema_path = target / "schema.json"
+    schema = json.loads(schema_path.read_text())
+    assert schema["schema"] == export.INDEXED_CELL_PACKAGE
+    assert schema["observation_table"]["document_schema"] == "loci.experiment-observations/v2"
+    bindings = schema["observation_table"]["bindings"]
+    for binding, parent in zip(bindings, [first, second], strict=True):
+        for field in ("object_table", "label_sha256", "revision_hash", "source_id"):
+            assert binding[field] == parent[field]
+    report = json.loads((target / "report.json").read_text())
+    assert [row["value"] for row in report["observations"]] == [0, 5.5, 12.5]
+    bindings[0]["object_table"] = bindings[1]["object_table"]
+    schema_path.write_text(json.dumps(schema))
+    rehash_manifest(target)
+    assert "binding mismatch" in run_readers(target, reader, expected_ok=False)[0]

@@ -112,7 +112,7 @@ def test_final_verification_cancel_is_durable_and_leaves_no_package(
     grant = export.grant(project, saved_report["report_id"], current["plan_hash"], target)
     req = {key: grant[key] for key in ("grant_id", "plan_hash")}
     job = submit_job(wb, req, "final verification cancellation", "intensity_export")
-    original_plan = export.plan
+    original_plan = export._verified_plan
     original_hash = working_result._sha256_file_stable
     state = {"plan_calls": 0, "cancelled": False}
 
@@ -147,7 +147,7 @@ def test_final_verification_cancel_is_durable_and_leaves_no_package(
             cancel()
         return original_hash(path, **kwargs)
 
-    monkeypatch.setattr(export, "plan", observed_plan)
+    monkeypatch.setattr(export, "_verified_plan", observed_plan)
     monkeypatch.setattr(working_result, "_sha256_file_stable", observed_hash)
     monkeypatch.setattr(project_module, "_sha256_file_stable", observed_hash)
     try:

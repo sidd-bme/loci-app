@@ -247,7 +247,7 @@ function makeApi(options: {
     if (operation.startsWith("experiment_observations_population_") && options.populationOperation) {
       return options.populationOperation(operation, payload);
     }
-    if (operation === "intensity_catalog") {
+    if (operation === "experiment_observations_catalog") {
       const ids = payload.result_ids as string[];
       if (options.catalogOverride) return options.catalogOverride(ids);
       return {
@@ -422,6 +422,23 @@ describe("StudyCellsPanel", () => {
     expect(row1B.getAttribute("data-cell-row-key")).not.toBe(row1A.getAttribute("data-cell-row-key"));
     expect(within(row1A).getByText(/C2: GFP/)).toBeVisible();
     expect(within(row1B).getByText(/C1: GFP/)).toBeVisible();
+  });
+
+  it("offers reviewed indexed parents and deletions in Cells and explains offline fields", async () => {
+    const view = mount({ snapshot: { ...baseSnapshot,
+      results: baseSnapshot.results.map(r => ({ ...r, schema: "loci.research-result/v2",
+        kind: r === resB ? "large-corrected-labels" : "large-components" })),
+    } });
+    for (const src of [srcA, srcB]) fireEvent.click(screen.getByRole("checkbox", { name: `Include field: ${src.name}` }));
+    expect(await screen.findByRole("option", { name: "Object mean" })).toBeVisible();
+    expect(view.execute).toHaveBeenCalledWith("experiment_observations_catalog", { result_ids: [resA.id, resB.id] });
+    expect(view.execute).not.toHaveBeenCalledWith("intensity_catalog", expect.anything());
+    expect(screen.getByRole("checkbox", { name: `Include field: ${srcPending.name}` })).toBeDisabled();
+    view.unmount();
+    mount({ snapshot: { ...baseSnapshot, sources: [{ ...srcB, locator_state: "relink-required" }],
+      results: [{ ...resB, schema: "loci.research-result/v2", kind: "large-components" }] } });
+    expect(screen.getByRole("checkbox", { name: `Include field: ${srcB.name}` })).toBeDisabled();
+    expect(screen.getByText("Relink the original source to verify this indexed field")).toBeVisible();
   });
 
   it("blocks creation when a selected field cannot supply the requested compartment feature", async () => {

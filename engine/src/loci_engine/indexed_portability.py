@@ -162,7 +162,9 @@ def rebuild(project, table, stream, member):
             raise ValueError("Rebuilt object index differs from its revision fingerprint")
 
 
-def validate_payload(project, result, source, parents):
+def validate_metadata(result, source, parent):
+    """Verify the native CPU producer, registered grid and immediate deletion lineage."""
+    validate_record(result)
     p = result["provenance"]
     required = {
         "selection",
@@ -229,28 +231,6 @@ def validate_payload(project, result, source, parents):
         "m",
     }:
         raise ValueError("Indexed affine disagrees with registered source geometry")
-    if "private_path" in source and result["parent_id"] is None:
-        with NativeImageSession(
-            source["private_path"],
-            series=meta["selected_series"],
-            expected_sha256=result["source_sha256"],
-        ) as session:
-            for y, x, tile in iter_tiles(project, image):
-                selected = NativeSelection(
-                    **{
-                        **selection,
-                        "y": selection["y"] + y,
-                        "x": selection["x"] + x,
-                        "width": tile.shape[1],
-                        "height": tile.shape[0],
-                    },
-                    series=meta["selected_series"],
-                    budget_bytes=64 << 20,
-                )
-                if not np.array_equal(session.read_region(selected).pixels, tile):
-                    raise ValueError("Indexed crop differs from registered raw source pixels")
-    if label_value_hash(project, labels) != result["label_sha256"]:
-        raise ValueError("Indexed label fingerprint disagrees with tile values")
     if result["kind"] == "large-components":
         if (
             result["parent_id"] is not None
@@ -259,13 +239,14 @@ def validate_payload(project, result, source, parents):
         ):
             raise ValueError("Invalid indexed components parent or count")
     else:
-        parent = parents.get(result["parent_id"])
         correction = p["correction"]
         label = correction["operations"][0]["label"]
         if (
             not parent
             or parent["schema"] != RESULT
             or parent["source_id"] != result["source_id"]
+            or parent["source_sha256"] != result["source_sha256"]
+            or parent["id"] != result["parent_id"]
             or type(label) is not int
             or label <= 0
             or parent["arrays"]["image"] != image
@@ -283,6 +264,39 @@ def validate_payload(project, result, source, parents):
             }
         ):
             raise ValueError("Indexed correction disagrees with parent revision")
+    return geometry
+
+
+def validate_payload(project, result, source, parents):
+    p = result["provenance"]
+    parent = parents.get(result["parent_id"])
+    geometry = validate_metadata(result, source, parent)
+    selection = p["selection"]
+    image, labels = (result["arrays"][k] for k in ("image", "labels"))
+    if "private_path" in source and result["parent_id"] is None:
+        with NativeImageSession(
+            source["private_path"],
+            series=source["metadata"]["selected_series"],
+            expected_sha256=result["source_sha256"],
+        ) as session:
+            for y, x, tile in iter_tiles(project, image):
+                selected = NativeSelection(
+                    **{
+                        **selection,
+                        "y": selection["y"] + y,
+                        "x": selection["x"] + x,
+                        "width": tile.shape[1],
+                        "height": tile.shape[0],
+                    },
+                    series=source["metadata"]["selected_series"],
+                    budget_bytes=64 << 20,
+                )
+                if not np.array_equal(session.read_region(selected).pixels, tile):
+                    raise ValueError("Indexed crop differs from registered raw source pixels")
+    if label_value_hash(project, labels) != result["label_sha256"]:
+        raise ValueError("Indexed label fingerprint disagrees with tile values")
+    if parent is not None:
+        label = p["correction"]["operations"][0]["label"]
         for y, x, child in iter_tiles(project, labels):
             original = read_region(project, parent["arrays"]["labels"], y, x, *child.shape)
             if not np.array_equal(child, np.where(original == label, 0, original)):

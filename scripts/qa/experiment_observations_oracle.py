@@ -54,15 +54,22 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def read_crop(path, expected_sha):
+def read_pixels(path, expected_sha, *, require_ome=True):
     # Decode the exact bytes just checked. Keep the publisher grid and original offset.
     raw = path.read_bytes()
-    assert sha(raw) == expected_sha, f"Prepared BBBC039 source digest mismatch: {path.name}"
+    assert sha(raw) == expected_sha, f"BBBC039 source digest mismatch: {path.name}"
     with tifffile.TiffFile(io.BytesIO(raw)) as tiff:
-        assert tiff.is_ome and len(tiff.series) == 1
+        assert (tiff.is_ome or not require_ome) and len(tiff.series) == 1
         series = tiff.series[0]
         assert (series.axes, series.shape, series.dtype) == ("YX", (520, 696), np.uint16)
-        pixels = series.asarray()
+        return series.asarray()
+
+
+def read_crop(path, expected_sha):
+    return crop_pixels(read_pixels(path, expected_sha))
+
+
+def crop_pixels(pixels):
     x, y, width, height = (SELECTION[key] for key in ("x", "y", "width", "height"))
     return pixels[y : y + height, x : x + width]
 
@@ -156,7 +163,7 @@ def check_artifact(study, record, expected_labels, expected_rows):
     return {"label_npy_sha256": checksum, "channel": channel}
 
 
-def saved_results(study, bindings):
+def saved_results(study, bindings, *, schema="loci.research-result/v1"):
     db_path = (study / "study.sqlite3").resolve(strict=True)
     results = {}
     with closing(sqlite3.connect(db_path.as_uri() + "?mode=ro", uri=True)) as db:
@@ -180,7 +187,7 @@ def saved_results(study, bindings):
             ).fetchone()
             source = json.loads(source_encoded)
             assert source["sha256"] == result["source_sha256"] == source_sha
-            assert result["schema"] == "loci.research-result/v1"
+            assert result["schema"] == schema
             assert result["id"] == result_id and result["revision_hash"] == revision
             assert source["id"] == result["source_id"] == field["source_id"]
             assert source["name"] == field["name"]

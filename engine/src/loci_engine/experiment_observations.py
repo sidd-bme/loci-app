@@ -1,6 +1,6 @@
 """Immutable cross-field object tables, using the verified raw mean snapshot contract.
 
-This first version permits one reviewed v1 grid per registered source and one
+A table permits one reviewed grid per registered source and one
 explicitly mapped raw mean feature per field. All fields must satisfy the
 intensity contract's common study, producer method and acquisition scope.
 The observation key is (source_id, result_id, revision_hash, label). Select
@@ -13,8 +13,8 @@ separate reviewed result and new snapshot. Their predecessor stays addressable.
 Portable and native reopens verify exact retained measurements and review
 history. Source pixels are never remeasured in this module. The population
 locator verifies the source and owned pixel/voxel at navigation time.
-Multi-feature matrices, normalization, tiled v2 results and selection of
-multiple grids from one source are outside this first version.
+Indexed CPU-component tables use a separate schema bound to the immutable object
+index, producing grid and whole-object deletion lineage.
 """
 
 from __future__ import annotations
@@ -26,11 +26,12 @@ from collections import defaultdict
 
 from . import experiment_intensity as intensity
 from .quantitative import exact_keys, integer
-from .research_intensity_reports import references
+from .research_intensity_reports import _native_references
 from .research_project import SHA_PATTERN, canonical_json, checked_id
 
 KIND = "observation_table"
 SCHEMA = "loci.experiment-observations/v1"
+INDEXED_SCHEMA = "loci.experiment-observations/v2"
 PLOT_SCHEMA = "loci.experiment-observations-plot/v1"
 POLICY = "one-revision-per-source"
 PLOT_DEFAULT_MAX_POINTS = 240
@@ -52,13 +53,16 @@ def _revision(value):
 def validate_document(record, document_id, revision):
     _keyset(record, {"schema", "policy", "report"}, "observation table")
     if (
-        record["schema"] != SCHEMA
+        record["schema"] not in (SCHEMA, INDEXED_SCHEMA)
         or record["policy"] != POLICY
         or type(revision) is not int
         or revision != 1
     ):
         raise ValueError("Invalid immutable observation table schema, policy or revision")
-    report = intensity.validate_report(record["report"])
+    indexed = record["schema"] == INDEXED_SCHEMA
+    report = intensity.validate_report(record["report"], allow_indexed=indexed)
+    if indexed != (report["schema"] == intensity.INDEXED_REPORT_SCHEMA):
+        raise ValueError("Observation table and report schemas disagree")
     if document_id != report["report_hash"][:32]:
         raise ValueError("Observation table hash mismatch")
     if any(b["review"]["disposition"] != "reviewed" for b in report["bindings"]):
@@ -68,19 +72,42 @@ def validate_document(record, document_id, revision):
     return report
 
 
-def stored_report(project, table_id):
+def _stored_document(project, table_id):
     docs = project.documents(KIND, document_id=checked_id(table_id))
     if len(docs) != 1:
         raise ValueError("Choose an exact saved observation table")
     doc = docs[0]
     if doc["kind"] != KIND or doc["id"] != table_id:
         raise ValueError("Observation table identity mismatch")
+    return doc
+
+
+def stored_report(project, table_id):
+    doc = _stored_document(project, table_id)
     return validate_document(doc["data"], table_id, doc["revision"])
 
 
-def load(project, table_id, check=None, *, verify_sources=False):
-    report = stored_report(project, table_id)
-    return references(project, report, check=check, verify_sources=verify_sources)
+def load(project, table_id, check=None, *, verify_sources=False, native_page=False):
+    if check:
+        check()
+    doc = _stored_document(project, table_id)
+    indexed = isinstance(doc.get("data"), dict) and doc["data"].get("schema") == INDEXED_SCHEMA
+    # Keep only bounded hashes, never row data or file handles. Recompute the digest
+    # from the current database document on every page. This also binds JSON types.
+    digest = hashlib.sha256(canonical_json(doc).encode()).digest() if indexed else None
+    proven = getattr(project, "_verified_indexed_cell_documents", ())
+    reuse = native_page and not verify_sources and indexed and digest in proven
+    report = (
+        doc["data"]["report"]
+        if reuse
+        else validate_document(doc["data"], table_id, doc["revision"])
+    )
+    report = _native_references(
+        project, report, check=check, verify_sources=verify_sources, reuse_indexed_rows=reuse
+    )
+    if indexed and not reuse and digest not in proven:
+        project._verified_indexed_cell_documents = (*proven[-15:], digest)
+    return report
 
 
 def _create(project, request, check):
@@ -115,10 +142,12 @@ def _create(project, request, check):
             "declaration": request["declaration"],
         },
         check=check,
+        allow_indexed=True,
     )
     if any(b["revision_hash"] != revisions[b["result_id"]] for b in report["bindings"]):
         raise ValueError("Observation selection requires the exact result revision")
-    record = {"schema": SCHEMA, "policy": POLICY, "report": report}
+    schema = INDEXED_SCHEMA if report["schema"] == intensity.INDEXED_REPORT_SCHEMA else SCHEMA
+    record = {"schema": schema, "policy": POLICY, "report": report}
     table_id = report["report_hash"][:32]
 
     def guard():
@@ -189,6 +218,11 @@ def _bindings_and_features(report):
                     "source_sha256",
                     "sample_document",
                 )
+            },
+            **{
+                k: binding[k]
+                for k in ("result_schema", "object_table", "label_sha256")
+                if k in binding
             },
             "source_name": binding["source"]["name"],
             "review": {
@@ -533,10 +567,15 @@ def execute(project, operation, request, check=None):
         from .observation_populations import execute as execute_population
 
         return execute_population(project, operation, request, check)
+    if operation == "experiment_observations_catalog":
+        _keyset(request, {"result_ids"}, operation)
+        return intensity.catalog(project, request["result_ids"], check=check, allow_indexed=True)
     if operation == "experiment_observations_create":
         return _create(project, request, check)
     if operation == "experiment_observations_get":
-        return query_page(load(project, request.get("table_id"), check=check), request)
+        return query_page(
+            load(project, request.get("table_id"), check=check, native_page=True), request
+        )
     if operation == "experiment_observations_list":
         return _listing(project, request)
     if operation == "experiment_observations_plot":

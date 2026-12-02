@@ -851,6 +851,10 @@ class ResearchProject:
         ):
             raise ValueError("Expected document revision must be a non-negative integer")
         with self.connection() as connection:
+            if kind == "observation_table" and publication_guard is not None:
+                # A table is bounded to 8 MiB. Keep its dirty pages until commit so
+                # the final guard can verify the previous state on its read connections.
+                connection.execute("PRAGMA cache_spill=OFF")
             connection.execute("BEGIN IMMEDIATE")
             existing = connection.execute(
                 "SELECT revision FROM documents WHERE kind=? AND id=?", (kind, document_id)
