@@ -356,8 +356,8 @@ async function exerciseMobileMenu(page) {
   assert.equal(await menu.evaluate(node => node.open), false);
   assert.ok(await summary.evaluate(node => node === document.activeElement), 'Escape restores menu focus');
   await summary.click();
-  await menu.locator('a[href="#specimen"]').click();
-  assert.equal(new URL(page.url()).hash, '#specimen');
+  await menu.locator('a[href="#film"]').click();
+  assert.equal(new URL(page.url()).hash, '#film');
   assert.equal(await menu.evaluate(node => node.open), false);
 }
 
@@ -474,7 +474,6 @@ function stageGeometry(stage) {
 async function exerciseModal(page) {
   const dialog = page.locator('#image-dialog');
   const opener = page.locator(`${PANEL} .open-image`);
-  if (!await dialog.count() && !await opener.count()) return 'modal absent';
   assert.equal(await dialog.count(), 1);
   assert.equal(await opener.count(), 1);
   const url = page.url();
@@ -511,15 +510,14 @@ async function exerciseModal(page) {
   assert.ok(await opener.evaluate(node => node === document.activeElement), 'Escape restores trigger focus');
   await assertHistoryUnchanged();
 
-  const caption = page.locator(`${PANEL} .expand-control`);
   const close = dialog.locator('button.close-image');
   const zoom = dialog.locator('button.zoom-image');
   const stageId = await zoom.getAttribute('aria-controls');
   assert.ok(stageId, 'zoom identifies its controlled image region');
   const stage = dialog.getByRole('region').and(dialog.locator(`[id="${stageId}"]`));
-  await caption.scrollIntoViewIfNeeded();
+  await opener.scrollIntoViewIfNeeded();
   const pageOffset = await page.evaluate(() => ({ x: scrollX, y: scrollY }));
-  await caption.click();
+  await opener.click();
   await dialog.waitFor({ state: 'visible' });
   await assertHistoryUnchanged();
 
@@ -562,6 +560,10 @@ async function exerciseModal(page) {
   near(bottomRight.edges.right, 0, 'native right edge is reachable');
   near(bottomRight.edges.bottom, 0, 'native bottom edge is reachable');
   assert.deepEqual(bottomRight.page, pageOffset, 'native scrolling preserves the underlying page scroll');
+  await stage.focus();
+  await page.keyboard.press('Home');
+  await page.waitForFunction(id => document.getElementById(id).scrollTop === 0, stageId);
+  assert.deepEqual(await page.evaluate(() => ({ x: scrollX, y: scrollY })), pageOffset, 'keyboard panning stays within the modal');
 
   await zoom.click();
   const returned = await assertFit();
@@ -570,7 +572,7 @@ async function exerciseModal(page) {
   assert.equal(await zoom.getAttribute('aria-pressed'), 'true');
   await close.click();
   await dialog.waitFor({ state: 'hidden' });
-  assert.ok(await caption.evaluate(node => node === document.activeElement), 'Close restores caption control focus');
+  assert.ok(await opener.evaluate(node => node === document.activeElement), 'Close restores the image opener focus');
   assert.deepEqual(await page.evaluate(() => ({ x: scrollX, y: scrollY })), pageOffset);
   await assertHistoryUnchanged();
 
@@ -595,11 +597,17 @@ async function exerciseNoScript(page) {
     assert.ok(await page.locator(hash).isVisible(), `static modality ${hash}`);
   }
   await page.locator('.mobile-menu summary').click();
-  await page.locator('.mobile-menu a[href="#specimen"]').click();
-  assert.equal(new URL(page.url()).hash, '#specimen');
+  await page.locator('.mobile-menu a[href="#film"]').click();
+  assert.equal(new URL(page.url()).hash, '#film');
+  assert.equal(await page.locator('#film img.volume-loop[src$=".jpg"]').count(), 2);
+  assert.equal(await page.locator('#volume-motion').isVisible(), false);
+  const instructions = page.locator('loci-connection ol li');
+  assert.equal(await instructions.count(), 6, 'six readable fallback steps');
+  for (const step of await instructions.all()) assert.ok(await step.isVisible());
+  await page.locator('footer a[href="examples.html#specimen"]').click();
+  assert.equal(page.url(), new URL('examples.html#specimen', base).href);
   assert.ok(await page.locator('#specimen-fallback').isVisible());
   assert.equal(await page.locator('#specimen-z').isDisabled(), true);
-  assert.ok(await page.locator('loci-connection').innerText(), 'connection retains static content');
 }
 
 async function exerciseFilms(page, evidence) {
@@ -650,39 +658,213 @@ async function exerciseFilms(page, evidence) {
 async function exerciseDiagram(page, reducedMotion) {
   const diagram = page.locator('loci-connection');
   const steps = diagram.getByRole('group').getByRole('button');
-  const play = diagram.getByRole('button', { name: /^(Play|Pause|Replay)\b/ });
   assert.equal(await steps.count(), 6);
-  const current = steps.and(page.locator('[aria-current="step"]'));
-  const assertStep = async index => {
-    await page.waitForFunction(index => {
-      const steps = [...document.querySelectorAll('loci-connection [role="group"] button')];
-      return steps.findIndex(step => step.getAttribute('aria-current') === 'step') === index;
-    }, index);
-    assert.equal(await current.count(), 1);
-    const captionId = await steps.nth(index).getAttribute('aria-controls');
-    assert.ok(captionId);
-    const text = await diagram.locator(`[id="${captionId}"]`).innerText();
-    assert.ok(text.trim());
-    return text;
-  };
-  const start = await assertStep(0);
-  const last = steps.last();
-  await steps.first().press('End');
-  assert.ok(await last.evaluate(button => button === document.activeElement));
-  await page.keyboard.press('Enter');
-  assert.notEqual(await assertStep(5), start);
-  if (reducedMotion) {
-    assert.equal(await play.count(), 0, 'manual steps remain available under reduced motion');
-    return;
+  assert.equal(await diagram.getByRole('button', { name: /^(Play|Pause|Replay)\b/ }).count(), 0);
+
+  const activeIndex = () => steps.evaluateAll(nodes => nodes.findIndex(node => node.getAttribute('aria-current') === 'step'));
+  const descriptions = new Set();
+  async function readStep(index) {
+    const selected = steps.nth(index);
+    assert.equal(await activeIndex(), index);
+    assert.equal(await diagram.locator('[aria-current="step"]').count(), 1);
+    assert.equal(await selected.getAttribute('tabindex'), '0');
+    assert.equal(await diagram.locator('button[tabindex="0"]').count(), 1);
+    const caption = diagram.locator('[id="' + await selected.getAttribute('aria-controls') + '"]');
+    const description = (await caption.locator('p').innerText()).trim();
+    assert.ok(description);
+    assert.equal([...new Intl.Segmenter('en', { granularity: 'sentence' }).segment(description)].length, 1, description);
+    descriptions.add(description);
   }
-  await steps.first().click();
-  await assertStep(0);
-  await play.click();
-  await diagram.getByRole('button', { name: /^Pause\b/ }).waitFor();
-  await assertStep(1);
-  await play.click();
-  await diagram.getByRole('button', { name: /^Play\b/ }).waitFor();
-  await assertStep(1);
+  await diagram.scrollIntoViewIfNeeded();
+  await page.mouse.move(1, 1);
+  await steps.first().focus();
+  await readStep(0);
+  for (let i = 1; i < 6; i++) {
+    await page.keyboard.press('ArrowRight');
+    assert.ok(await steps.nth(i).evaluate(button => button === document.activeElement));
+    await readStep(i);
+  }
+  assert.equal(descriptions.size, 6);
+  for (const [key, expected] of [['ArrowRight', 0], ['ArrowLeft', 5], ['Home', 0], ['End', 5]]) {
+    await page.keyboard.press(key);
+    assert.equal(await activeIndex(), expected);
+  }
+  // The page clock controls the auto-step timeout. IntersectionObserver still uses a real viewport.
+  const now = Date.now();
+  await page.clock.install({ time: new Date(now) });
+  await page.clock.pauseAt(new Date(now + 100));
+  await steps.first().evaluate(button => { button.focus(); button.blur(); });
+  await page.clock.fastForward(4299);
+  assert.equal(await activeIndex(), 0, 'current step holds for the full reading interval');
+  await page.clock.fastForward(1);
+  assert.equal(await activeIndex(), reducedMotion ? 0 : 1, 'in-view auto-step at 4.3 seconds');
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  assert.equal(await diagram.evaluate(node => node.getBoundingClientRect().top >= innerHeight), true);
+  // Wait for the browser's asynchronous intersection update before advancing application time.
+  await page.locator('loci-connection:not([data-running])').waitFor({ state: 'attached' });
+  await page.clock.fastForward(8600);
+  assert.equal(await activeIndex(), reducedMotion ? 0 : 1, 'off-screen diagram holds the last selected step');
+}
+
+async function exerciseVolumeMotion(page, reducedMotion, evidence) {
+  const loads = [];
+  page.on('request', request => {
+    if (/\/media\/volume-tour\/(mri|ipsc)\.webp$/.test(new URL(request.url()).pathname)) loads.push(request.url());
+  });
+  await visit(page);
+  const loops = page.locator('#film img.volume-loop');
+  const control = page.locator('#volume-motion');
+  assert.equal(await loops.count(), 2);
+  assert.equal(await loops.first().evaluate(node => node.getBoundingClientRect().top > innerHeight), true);
+  await twoFrames(page);
+  assert.deepEqual(loads, [], 'motion assets stay off the network outside the viewport');
+  async function expectFrames(extension) {
+    await page.waitForFunction(ext => [...document.querySelectorAll('#film img.volume-loop')].every(img =>
+      img.complete && img.naturalWidth === 1240 && img.naturalHeight === 711 && img.currentSrc.endsWith('.' + ext)), extension);
+    const files = await loops.evaluateAll(nodes => nodes.map(img => new URL(img.currentSrc).pathname.split('/').pop()));
+    assert.deepEqual(files, ['mri.' + extension, 'ipsc.' + extension]);
+  }
+  await page.locator('#film .volume-pair').scrollIntoViewIfNeeded();
+  await control.waitFor({ state: 'visible' });
+  await expectFrames(reducedMotion ? 'jpg' : 'webp');
+  if (reducedMotion) assert.deepEqual(loads, [], 'reduced motion begins with posters only');
+  await control.click();
+  await expectFrames(reducedMotion ? 'webp' : 'jpg');
+  await control.press('Space');
+  await expectFrames(reducedMotion ? 'jpg' : 'webp');
+  if (!reducedMotion) {
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+    await page.waitForFunction(() => [...document.querySelectorAll('#film img.volume-loop')].every(img => img.src.endsWith('.jpg')));
+    await page.locator('#film .volume-pair').scrollIntoViewIfNeeded();
+    await expectFrames('webp');
+  }
+  assert.equal(new Set(loads).size, 2);
+  evidence.push({ reducedMotion, files: [...new Set(loads)], resolution: [1240, 711] });
+}
+
+async function exerciseMeasurement(page, evidence) {
+  const response = await page.request.get(new URL('media/measurement/facts.json', base).href);
+  assert.ok(response.ok());
+  const { observations } = await response.json();
+  assert.deepEqual(observations.map(row => row.label), [1, 2, 3, 4, 5, 6]);
+  await visit(page, '#workflows');
+  const select = page.locator('#measurement-object');
+  await page.locator('.quant-figure').scrollIntoViewIfNeeded();
+  await select.waitFor({ state: 'visible' });
+  const mask = page.locator('#measurement-mask');
+  assert.equal(await select.locator('option').count(), observations.length);
+  assert.equal(await select.inputValue(), '6');
+  for (const row of observations) {
+    const id = String(row.label);
+    await select.selectOption(id);
+    await page.waitForFunction(id => {
+      const img = document.getElementById('measurement-mask');
+      return img.complete && img.naturalWidth === 256 && img.currentSrc.endsWith('/object-' + id + '.png');
+    }, id);
+    const text = (await page.locator('#measurement-readout').innerText()).replace(/[,\u00A0\u202F]/g, '');
+    assert.match(text, new RegExp('\\b(?:object|mask)\\s*#?'+id+'\\b', 'i'));
+    assert.ok(text.includes(row.mean_raw.toFixed(2)), text);
+    assert.match(text, new RegExp('\\b'+row.pixels+'\\s*pixels?\\b', 'i'));
+    assert.equal(/touches the crop edge/i.test(text), row.touches_crop_edge);
+    assert.equal(row.sum_raw / row.pixels, row.mean_raw);
+    const painted = await mask.evaluate(img => {
+      const canvas = document.createElement('canvas');
+      canvas.width = img.naturalWidth; canvas.height = img.naturalHeight;
+      const ctx = canvas.getContext('2d'); ctx.drawImage(img, 0, 0);
+      const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      let visible = 0;
+      for (let offset = 3; offset < pixels.length; offset += 4) if (pixels[offset]) visible++;
+      const box = img.getBoundingClientRect(), background = img.previousElementSibling.getBoundingClientRect();
+      return { width: canvas.width, height: canvas.height, visible, offsets: ['x', 'y', 'width', 'height'].map(key => box[key] - background[key]) };
+    });
+    assert.deepEqual(painted, { width: 256, height: 256, visible: row.pixels, offsets: [0, 0, 0, 0] });
+    evidence.push({ id, text, painted });
+  }
+}
+
+async function exerciseComparison(page, evidence) {
+  const sources = {
+    dense: ['cell-field/raw.webp', 'cell-field/labels.webp', 1024, 704],
+    cellpose: ['models/cellpose-sam-v2/original.webp', 'models/cellpose-sam-v2/overlay.webp', 924, 624],
+    puma: ['models/puma-tissue-cpu/original.webp', 'models/puma-tissue-cpu/overlay.webp', 1024, 1024],
+    stardist: ['models/stardist-2d-versatile-fluo/original.webp', 'models/stardist-2d-versatile-fluo/overlay.webp', 640, 512],
+  };
+  await visit(page, '#review');
+  const tab = id => page.locator('.wipe-tab[data-wipe-id="' + id + '"]');
+  const state = () => page.evaluate(() => ({
+    tab: document.querySelector('.wipe-tab[aria-pressed="true"]')?.dataset.wipeId,
+    files: ['wipe-before','wipe-after'].map(id => {
+      const img = document.getElementById(id);
+      return [img.src, img.currentSrc, img.naturalWidth, img.naturalHeight, img.alt];
+    }),
+    label: document.getElementById('wipe-label-right').innerText,
+    caption: document.getElementById('wipe-caption').innerText,
+  }));
+  const assertPair = async id => {
+    const [before, after, width, height] = sources[id];
+    await page.waitForFunction(id => document.querySelector('.wipe-tab[aria-pressed="true"]')?.dataset.wipeId === id, id);
+    await page.waitForFunction(([before, after]) => [before, after].every((suffix, i) => {
+      const img = document.getElementById(i ? 'wipe-after' : 'wipe-before');
+      return img.complete && img.naturalWidth && img.currentSrc.endsWith('/' + suffix);
+    }), [before, after]);
+    const current = await state();
+    assert.equal(await page.locator('.wipe-tab[aria-pressed="true"]').count(), 1);
+    assert.ok(current.label.trim() && current.caption.trim());
+    for (const [index, file] of [before, after].entries()) {
+      const [src, visible, w, h, alt] = current.files[index];
+      assert.equal(src, new URL('media/' + file, base).href);
+      assert.equal(visible, src);
+      assert.deepEqual([w, h], [width, height]);
+      assert.ok(alt.trim());
+    }
+    const views = await page.locator('#wipe-before, #wipe-after').evaluateAll(images => images.map(img => {
+      const box = img.getBoundingClientRect();
+      return { x: box.x, y: box.y, width: box.width, height: box.height, fit: getComputedStyle(img).objectFit };
+    }));
+    const [original, overlay] = views;
+    for (const key of ['x', 'y', 'width', 'height']) near(overlay[key], original[key], id + ' registered ' + key);
+    assert.equal(overlay.fit, original.fit);
+    if (!['contain', 'scale-down'].includes(original.fit)) {
+      near(original.height, original.width * height / width, id + ' entire field in view');
+    }
+    evidence.push(current);
+    return current;
+  };
+  assert.deepEqual(await page.locator('.wipe-tab').evaluateAll(nodes => nodes.map(n => n.dataset.wipeId)), Object.keys(sources));
+  await page.locator('#wipe-stage').scrollIntoViewIfNeeded();
+  const startingPair = await assertPair('dense');
+  // Hold the decoded PUMA overlay after the real decoder succeeds. The source pair
+  // and its metadata must not switch while the partner image is still pending.
+  const overlayURL = new URL('media/' + sources.puma[1], base).href;
+  await page.evaluate(url => {
+    const decode = HTMLImageElement.prototype.decode;
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    window.wipeDecodeProbe = { pending: false, release };
+    HTMLImageElement.prototype.decode = async function () {
+      await decode.call(this);
+      if (this.src === url) {
+        window.wipeDecodeProbe.pending = true;
+        await gate;
+        HTMLImageElement.prototype.decode = decode;
+      }
+    };
+  }, overlayURL);
+  try {
+    await tab('puma').click();
+    await page.waitForFunction(() => window.wipeDecodeProbe.pending);
+    assert.deepEqual(await state(), startingPair, 'source, overlay and caption remain paired until both images decode');
+    await tab('stardist').click();
+    await assertPair('stardist');
+  } finally { await page.evaluate(() => window.wipeDecodeProbe.release()); }
+  await twoFrames(page);
+  assert.equal((await state()).tab, 'stardist', 'a late decoder cannot restore a superseded selection');
+  await tab('puma').click();
+  await assertPair('puma');
+  for (const id of ['cellpose','stardist','dense']) { await tab(id).click(); await assertPair(id); }
+  await page.locator('#wipe-range').fill('30');
+  await page.locator('#wipe-range').dispatchEvent('input');
+  assert.equal(await page.locator('#wipe-stage').evaluate(el => el.style.getPropertyValue('--wipe-pos')), '30%');
 }
 
 const specimenRoute = '**/media/specimen.json';
@@ -698,7 +880,7 @@ async function manifestFrom(page) {
 }
 
 async function specimenReady(page, manifest) {
-  await visit(page, '#specimen');
+  await visit(page, 'examples.html#specimen');
   await page.locator('#specimen[data-specimen-state="ready"]').waitFor();
   await page.locator(specimenCanvas).waitFor();
   const slider = page.locator('#specimen-z');
@@ -764,7 +946,7 @@ async function assertFallback(page, projection = false) {
 
 async function exerciseManifestFailure(page) {
   await page.route(specimenRoute, route => route.abort());
-  await visit(page, '#specimen');
+  await visit(page, 'examples.html#specimen');
   await assertFallback(page);
 }
 
@@ -773,7 +955,7 @@ async function exerciseProjectionFallback(page) {
   const manifestUrl = new URL('media/specimen.json', base);
   const paths = [manifest.fallback, manifest.sections[manifest.initialSectionIndex].src];
   for (const path of paths) await page.route(new URL(path, manifestUrl).href, route => route.abort());
-  await visit(page, '#specimen');
+  await visit(page, 'examples.html#specimen');
   await assertFallback(page, true);
 }
 
@@ -835,10 +1017,12 @@ try {
     await exerciseNoScript(page);
   });
   await check('native microfilms', { viewport: DESKTOP }, async (page, evidence) => {
-    await visit(page, '#film');
+    await visit(page, 'examples.html#film');
     await exerciseFilms(page, evidence);
   });
   for (const reducedMotion of ['no-preference', 'reduce']) {
+    await check(`volume motion ${reducedMotion}`, { viewport: DESKTOP, reducedMotion },
+      (page, evidence) => exerciseVolumeMotion(page, reducedMotion === 'reduce', evidence));
     await check(`connection ${reducedMotion}`, { viewport: PHONE, reducedMotion }, async page => {
       await visit(page, '#assistant');
       await exerciseDiagram(page, reducedMotion === 'reduce');
@@ -859,15 +1043,8 @@ try {
     await page.locator('#trace-workbench .filter-chip[data-filter="gated"]').click();
     assert.equal((await page.locator('#trace-count').innerText()).trim(), '19 of 38 in gate');
   });
-  await check('model wipe comparison', { viewport: DESKTOP }, async page => {
-    await visit(page, '#review');
-    await page.locator('.wipe-tab[data-wipe-id="puma"]').click();
-    assert.equal((await page.locator('#wipe-label-right').innerText()).trim(), 'PUMA nnU-Net');
-    await page.locator('#wipe-range').fill('30');
-    await page.locator('#wipe-range').dispatchEvent('input');
-    const pos = await page.locator('#wipe-stage').evaluate(el => el.style.getPropertyValue('--wipe-pos'));
-    assert.equal(pos, '30%');
-  });
+  await check('six measured masks', { viewport: DESKTOP }, exerciseMeasurement);
+  await check('model wipe comparison', { viewport: DESKTOP }, exerciseComparison);
 } finally {
   await browser.close();
   if (values.out) {

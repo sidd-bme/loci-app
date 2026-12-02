@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sample explorer | Loci</title>
+  <meta name="description" content="Loci is an open-source desktop workbench for biomedical imaging. Explore microscopy, MRI and whole-slide images, measure cells on raw channels, and keep every result traceable to its source.">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#0b0d0f" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f3f1ec" media="(prefers-color-scheme: light)">
+  <link rel="alternate" type="text/plain" href="llms.txt" title="Loci interfaces and permissions">
+  <link rel="canonical" href="https://sidd-bme.github.io/loci-app/examples.html">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Sample explorer | Loci">
+  <meta property="og:description" content="An open-source desktop workbench for microscopy, MRI and whole-slide images. Inspect tissue, measure cells on raw channels, and reopen every result with its record.">
+  <meta property="og:url" content="https://sidd-bme.github.io/loci-app/">
+  <meta property="og:image" content="https://sidd-bme.github.io/loci-app/media/loci-workbench-share.jpg?v=2">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Loci scientific imaging workbench displaying a fluorescent human stem-cell colony.">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="media/loci-mark.png" type="image/png">
+  <link rel="preload" href="fonts/instrument-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/jetbrains-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('loci-theme');
+        if (saved === 'dark' || saved === 'light') {
+          document.documentElement.dataset.theme = saved;
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="style.css">
+
+  <noscript><style>.theme-toggle, .js-only { display: none !important; }</style></noscript>
+  <script src="showcase.js" defer></script>
+
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+
+  <header class="site-header" id="site-header"><div class="container example-nav">
+    <a class="brand" href="./"><img src="media/loci-symbol.webp" width="26" height="26" alt="">Loci</a>
+    <a href="./">Back to the workbench tour</a>
+  </div></header>
+  <main id="main">
+    <section class="section specimen-band" id="specimen" data-specimen-state="idle" aria-labelledby="specimen-heading">
+      <div class="container">
+        <div class="section-intro">
+          <h1 id="specimen-heading">Explore an optical stack</h1>
+          <p>Step through nine confocal sections of a human stem-cell colony, toggle channels, and move your cursor across the image to inspect coordinates and intensities live.</p>
+        </div>
+
+        <div class="specimen-layout">
+          <figure class="specimen-stage">
+            <div class="specimen-frame" id="specimen-frame">
+              <img
+                id="specimen-fallback"
+                class="specimen-fallback"
+                src="media/specimen/initial.webp"
+                loading="lazy"
+                width="1024"
+                height="1024"
+                alt="Human iPSC colony fluorescence at native optical section Z16 (+4.64 micrometres) showing amber plasma membrane, aqua GFP alpha-tubulin, and violet DNA"
+                decoding="async"
+              >
+              <canvas
+                id="specimen-canvas"
+                class="specimen-canvas"
+                width="1024"
+                height="1024"
+                hidden
+                role="img"
+                aria-label="Composited optical section of a human iPSC colony"
+              ></canvas>
+              <div class="probe-crosshair" id="specimen-crosshair" aria-hidden="true" hidden></div>
+              <div class="scale-bar" id="specimen-scale-bar" aria-hidden="true">
+                <span class="scale-bar-line"></span>
+                <span class="scale-bar-label mono">10 µm</span>
+              </div>
+              <div class="probe-hud mono" id="specimen-probe" aria-live="off">
+                <span class="probe-hint">Move cursor over specimen to inspect coordinates and windowed channel values (0–255)</span>
+              </div>
+            </div>
+            <div class="specimen-foot">
+              <figcaption class="specimen-caption" id="specimen-caption">
+                Displayed: native Z16 (+4.64 µm relative to Z0), 1024 × 1024 px (66.56 × 66.56 µm), 3 of 3 channels visible.
+              </figcaption>
+              <a class="specimen-projection" href="media/hero.webp">Open Z15–20 max projection ↗</a>
+            </div>
+          </figure>
+
+          <div class="specimen-controls" aria-label="Optical section controls">
+            <div class="readout-group">
+              <div class="readout-pair">
+                <span class="readout-label">Section</span>
+                <span class="readout-value mono tabular" id="specimen-displayed-z">Z16</span>
+              </div>
+              <div class="readout-pair">
+                <span class="readout-label">Relative depth</span>
+                <span class="readout-value mono tabular" id="specimen-displayed-um">+4.64 µm</span>
+              </div>
+            </div>
+
+            <div class="slider-group">
+              <div class="slider-header">
+                <label class="control-label" for="specimen-z">Optical section (Z)</label>
+                <span class="slider-selection mono tabular" id="specimen-pending" aria-live="polite">
+                  <noscript>Interactive controls require JavaScript. Showing native Z16.</noscript>
+                </span>
+              </div>
+              <input
+                id="specimen-z"
+                class="z-slider"
+                type="range"
+                min="0"
+                max="8"
+                step="1"
+                value="2"
+                disabled
+                aria-valuetext="Native Z16, +4.64 micrometres"
+              >
+              <div class="slider-bounds mono tabular" aria-hidden="true">
+                <span id="specimen-z-min">Z8</span>
+                <span id="specimen-z-mid">52 native sections</span>
+                <span id="specimen-z-max">Z40</span>
+              </div>
+            </div>
+
+            <fieldset class="channel-group" id="specimen-channels">
+              <legend class="control-label">Fluorescence channels</legend>
+              <div class="channel-list" id="specimen-channel-list">
+                <label class="channel-toggle">
+                  <input type="checkbox" data-channel-id="membrane" checked disabled>
+                  <span class="channel-swatch" style="--swatch: #FF993F;" aria-hidden="true"></span>
+                  <span class="channel-meta">
+                    <span class="channel-name">Plasma membrane</span>
+                    <span class="channel-detail mono tabular">CellMask Deep Red, 500–2380</span>
+                  </span>
+                </label>
+                <label class="channel-toggle">
+                  <input type="checkbox" data-channel-id="tubulin" checked disabled>
+                  <span class="channel-swatch" style="--swatch: #29DBBF;" aria-hidden="true"></span>
+                  <span class="channel-meta">
+                    <span class="channel-name">GFP α-tubulin</span>
+                    <span class="channel-detail mono tabular">mEGFP-tagged TUBA1B, 470–1430</span>
+                  </span>
+                </label>
+                <label class="channel-toggle">
+                  <input type="checkbox" data-channel-id="dna" checked disabled>
+                  <span class="channel-swatch" style="--swatch: #A477FB;" aria-hidden="true"></span>
+                  <span class="channel-meta">
+                    <span class="channel-name">DNA</span>
+                    <span class="channel-detail mono tabular">DNA fluorescence, 124–171</span>
+                  </span>
+                </label>
+              </div>
+              <button type="button" class="text-action" id="specimen-reset" hidden>Show all channels</button>
+            </fieldset>
+
+            <div class="gain-group js-only">
+              <div class="slider-header">
+                <label class="control-label" for="specimen-gain">Display exposure</label>
+                <span class="mono tabular gain-value" id="specimen-gain-val">1.0×</span>
+              </div>
+              <input id="specimen-gain" class="z-slider gain-slider" type="range" min="0.5" max="2.2" step="0.1" value="1.0" aria-label="Display exposure multiplier">
+              <p class="gain-note">Adjusts screen brightness only. The probe reports the original windowed 8-bit display values.</p>
+            </div>
+
+            <dl class="specimen-facts mono">
+              <div>
+                <dt>Calibration</dt>
+                <dd class="tabular" id="specimen-spacing">0.065 × 0.065 × 0.29 µm</dd>
+              </div>
+              <div>
+                <dt>Shortcuts</dt>
+                <dd>← / → step Z, 1 / 2 / 3 toggle channels</dd>
+              </div>
+              <div>
+                <dt>Dataset</dt>
+                <dd>
+                  Allen Institute for Cell Science, <a href="https://bbbc.broadinstitute.org/BBBC034">BBBC034v1</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>)
+                </dd>
+              </div>
+            </dl>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section id="film" class="section" aria-labelledby="film-heading">
+      <div class="container">
+        <div class="section-intro">
+          <h2 id="film-heading">Loci in motion</h2>
+          <p>Short recordings of the desktop workbench: orbit a confocal plant volume and jump straight from a scatter plot back to a measured cell.</p>
+        </div>
+        <div class="films">
+          <section class="clip" aria-labelledby="volume-film-title">
+            <figure>
+              <div class="film-well">
+                <video id="volume-film" data-tour-film controls playsinline preload="none" width="1366" height="962" aria-label="Orbit a confocal volume" poster="media/tour-films/volume-poster.webp">
+                  <source src="media/tour-films/volume-tour.mp4" type="video/mp4">
+                  <a href="media/tour-films/volume-tour.mp4">Open this film</a>
+                </video>
+              </div>
+              <figcaption>
+                <div class="film-title">
+                  <h3 id="volume-film-title">Orbit a confocal volume</h3>
+                  <div class="film-transport">
+                    <span class="mono tabular">0:10</span>
+                    <button class="film-toggle" type="button" aria-controls="volume-film" aria-label="Play film: Orbit a confocal volume" hidden>Play</button>
+                  </div>
+                </div>
+                <p>Normal-shaded reconstruction of an <em>Arabidopsis</em> ovule rotating in the 3D pane, ready for PlantSeg 3D label import.</p>
+              </figcaption>
+            </figure>
+          </section>
+
+          <section class="clip" aria-labelledby="measurements-film-title">
+            <figure>
+              <div class="film-well">
+                <video id="measurements-film" data-tour-film controls playsinline preload="none" width="1366" height="962" aria-label="Find a measured cell" poster="media/tour-films/measurements-poster.webp">
+                  <source src="media/tour-films/measurements-tour.mp4" type="video/mp4">
+                  <a href="media/tour-films/measurements-tour.mp4">Open this film</a>
+                </video>
+              </div>
+              <figcaption>
+                <div class="film-title">
+                  <h3 id="measurements-film-title">Find a measured cell</h3>
+                  <div class="film-transport">
+                    <span class="mono tabular">0:11</span>
+                    <button class="film-toggle" type="button" aria-controls="measurements-film" aria-label="Play film: Find a measured cell" hidden>Play</button>
+                  </div>
+                </div>
+                <p>Click a point in the colony distribution to highlight cell 18 on the source plane and read its calibrated area of <span class="mono tabular">309.32 µm²</span>.</p>
+              </figcaption>
+            </figure>
+          </section>
+        </div>
+      </div>
+    </section>
+    <section id="compare" class="section paper-band comparison" aria-labelledby="compare-heading">
+      <div class="container">
+        <div class="section-intro">
+          <h2 id="compare-heading">Choosing the right tool</h2>
+          <p>Each imaging tool was built for a different workflow. Compare where Loci fits alongside established open-source and commercial software.</p>
+        </div>
+
+        <div class="matrix-scroll" tabindex="0" aria-label="Software comparison table">
+          <table class="compare-matrix">
+            <thead>
+              <tr>
+                <th scope="col">Capability</th>
+                <th scope="col" class="col-loci">Loci</th>
+                <th scope="col"><a href="https://imagej.net/software/fiji/">Fiji / ImageJ</a></th>
+                <th scope="col"><a href="https://qupath.github.io/">QuPath</a></th>
+                <th scope="col"><a href="https://napari.org/stable/">napari</a></th>
+                <th scope="col"><a href="https://cellprofiler.org/">CellProfiler</a></th>
+                <th scope="col"><a href="https://imaris.oxinst.com/products/imaris-packages">Imaris</a></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Licence &amp; cost</th>
+                <td class="col-loci">Apache-2.0, free</td>
+                <td>GPL / open, free</td>
+                <td>GPL-3.0, free</td>
+                <td>BSD-3, free</td>
+                <td>BSD-3, free</td>
+                <td>Commercial</td>
+              </tr>
+              <tr>
+                <th scope="row">Platforms</th>
+                <td class="col-loci">macOS arm64 (beta); Win dev</td>
+                <td>Win, mac, Linux</td>
+                <td>Win, mac, Linux</td>
+                <td>Win, mac, Linux</td>
+                <td>Win, mac, Linux</td>
+                <td>Win, mac</td>
+              </tr>
+              <tr>
+                <th scope="row">Primary strength</th>
+                <td class="col-loci">Traceable multi-modal studies</td>
+                <td>Plugins &amp; macro ecosystem</td>
+                <td>Whole-slide pathology</td>
+                <td>Python-native n-D viewing</td>
+                <td>High-throughput screens</td>
+                <td>3D/4D rendering &amp; tracking</td>
+              </tr>
+              <tr>
+                <th scope="row">Whole-slide (SVS/NDPI)</th>
+                <td class="col-loci"><span class="dot dot-full" aria-label="Strong">●</span> View &amp; region analysis</td>
+                <td><span class="dot dot-part" aria-label="Partial">◐</span> Via plugins</td>
+                <td><span class="dot dot-full" aria-label="Strong">●</span> Core strength</td>
+                <td><span class="dot dot-part" aria-label="Partial">◐</span> Via plugins</td>
+                <td><span class="dot dot-none" aria-label="Not a focus">○</span></td>
+                <td><span class="dot dot-part" aria-label="Partial">◐</span></td>
+              </tr>
+              <tr>
+                <th scope="row">3D volumes</th>
+                <td class="col-loci"><span class="dot dot-part" aria-label="Partial">◐</span> Linked MPR &amp; surface</td>
+                <td><span class="dot dot-part" aria-label="Partial">◐</span> 3D Viewer / plugins</td>
+                <td><span class="dot dot-none" aria-label="Not a focus">○</span></td>
+                <td><span class="dot dot-full" aria-label="Strong">●</span> Core strength</td>
+                <td><span class="dot dot-part" aria-label="Partial">◐</span></td>
+                <td><span class="dot dot-full" aria-label="Strong">●</span> Core strength</td>
+              </tr>
+              <tr>
+                <th scope="row">Learned segmentation</th>
+                <td class="col-loci"><span class="dot dot-part" aria-label="Partial">◐</span> Cellpose-SAM, ONNX, PUMA</td>
+                <td><span class="dot dot-full" aria-label="Strong">●</span> Many plugins</td>
+                <td><span class="dot dot-full" aria-label="Strong">●</span> StarDist, InstanSeg</td>
+                <td><span class="dot dot-full" aria-label="Strong">●</span> Python plugins</td>
+                <td><span class="dot dot-part" aria-label="Partial">◐</span> Cellpose plugin</td>
+                <td><span class="dot dot-full" aria-label="Strong">●</span> Built-in ML</td>
+              </tr>
+              <tr>
+                <th scope="row">Provenance &amp; review</th>
+                <td class="col-loci"><span class="dot dot-full" aria-label="Strong">●</span> Built-in hashes &amp; revisions</td>
+                <td><span class="dot dot-none" aria-label="Not a focus">○</span> Macro log</td>
+                <td><span class="dot dot-part" aria-label="Partial">◐</span> Project history</td>
+                <td><span class="dot dot-none" aria-label="Not a focus">○</span> User code</td>
+                <td><span class="dot dot-part" aria-label="Partial">◐</span> Saved pipeline</td>
+                <td><span class="dot dot-part" aria-label="Partial">◐</span></td>
+              </tr>
+              <tr>
+                <th scope="row">Automation &amp; MCP</th>
+                <td class="col-loci">Recipes, CLI, scoped MCP</td>
+                <td>Macro, Groovy, Jython</td>
+                <td>Groovy scripts</td>
+                <td>Python, community MCP</td>
+                <td>Pipelines, Python</td>
+                <td>Workflows, XT API</td>
+              </tr>
+              <tr>
+                <th scope="row">No-code workbench</th>
+                <td class="col-loci"><span class="dot dot-full" aria-label="Strong">●</span></td>
+                <td><span class="dot dot-part" aria-label="Partial">◐</span></td>
+                <td><span class="dot dot-full" aria-label="Strong">●</span></td>
+                <td><span class="dot dot-none" aria-label="Not a focus">○</span></td>
+                <td><span class="dot dot-full" aria-label="Strong">●</span></td>
+                <td><span class="dot dot-full" aria-label="Strong">●</span></td>
+              </tr>
+              <tr>
+                <th scope="row">Maturity</th>
+                <td class="col-loci">Beta, active development</td>
+                <td>20+ years, vast</td>
+                <td>Mature, large</td>
+                <td>Mature, large</td>
+                <td>Mature, large</td>
+                <td>Mature, commercial</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="matrix-key mono"><span>● Strong built-in support</span><span>◐ Partial or via add-ons</span><span>○ Not a primary focus</span></p>
+
+        <div class="choose-grid">
+          <div class="choose-card choose-card-loci">
+            <h3>Choose Loci</h3>
+            <p>When you want one local study that links 2D, 3D and whole-slide images, raw measurements, model previews and manual corrections, reopening with its full record intact.</p>
+          </div>
+          <div class="choose-card">
+            <h3>Choose QuPath</h3>
+            <p>For high-volume digital pathology cohorts with trained pixel and cell classifiers across hundreds of brightfield or multiplex slides.</p>
+          </div>
+          <div class="choose-card">
+            <h3>Choose Fiji / ImageJ</h3>
+            <p>When a domain-specific community plugin or established ImageJ macro already solves your exact assay.</p>
+          </div>
+          <div class="choose-card">
+            <h3>Choose napari</h3>
+            <p>If your lab lives in Python and Jupyter notebooks and wants an interactive n-D viewer wired directly to custom code.</p>
+          </div>
+          <div class="choose-card">
+            <h3>Choose CellProfiler</h3>
+            <p>For unattended, high-throughput multi-well screening pipelines processing thousands of uniform fields.</p>
+          </div>
+          <div class="choose-card">
+            <h3>Choose Imaris</h3>
+            <p>For cinematic 3D/4D rendering, filament tracing and complex developmental tracking with dedicated commercial support.</p>
+          </div>
+        </div>
+
+        <p class="interop-note"><strong>Loci works alongside them.</strong> Open OME-TIFF and OME-Zarr, exchange ImageJ ROIs and GeoJSON, convert CZI/ND2/LIF via Bio-Formats, and export verified tables to Python or R.</p>
+      </div>
+    </section>
+  </main>
+  <footer class="container example-nav"><a href="./">Return to Loci</a><a href="media/credits.html">Image credits</a></footer>
+  <dialog id="image-dialog" aria-labelledby="dialog-title">
+    <div class="dialog-bar">
+      <h2 id="dialog-title">Workbench view</h2>
+      <button type="button" class="zoom-image" aria-pressed="false" aria-controls="dialog-stage">Actual pixels</button>
+      <a class="original-image">Original image</a>
+      <button type="button" class="close-image" autofocus>Close</button>
+    </div>
+    <div id="dialog-stage" class="dialog-stage" role="region" aria-label="Enlarged image"><img alt=""></div>
+  </dialog>
+</body>
+</html>

@@ -149,7 +149,7 @@
       if (displayedUmEl) displayedUmEl.textContent = 'Projection';
       if (captionEl) {
         captionEl.textContent =
-          'Displayed: Z15–20 maximum-intensity projection fallback · 1024 × 1024 px (66.56 × 66.56 µm).';
+          'Displayed: Z15–20 maximum-intensity projection fallback, 1024 × 1024 px (66.56 × 66.56 µm).';
       }
     }
 
@@ -286,7 +286,7 @@
           : `${manifest.width} × ${manifest.height} px`;
 
       if (captionEl) {
-        captionEl.textContent = `Displayed: native ${zLabel} (${umLabel} relative to Z0) · ${extentText} · ${activeCount} of ${totalChannels} channels visible.`;
+        captionEl.textContent = `Displayed: native ${zLabel} (${umLabel} relative to Z0), ${extentText}, ${activeCount} of ${totalChannels} channels visible.`;
       }
 
       const activeNames = channels
@@ -384,7 +384,7 @@
       const idx = (y * width + x) * 4;
       const umX = manifest.spacingUm?.x ? (x * manifest.spacingUm.x).toFixed(1) : null;
       const umY = manifest.spacingUm?.y ? (y * manifest.spacingUm.y).toFixed(1) : null;
-      const posText = umX && umY ? `X ${x} · Y ${y} (${umX}, ${umY} µm)` : `X ${x} · Y ${y} px`;
+      const posText = umX && umY ? `X ${x}, Y ${y} (${umX}, ${umY} µm)` : `X ${x}, Y ${y} px`;
 
       const coordsSpan = document.createElement('span');
       coordsSpan.textContent = posText;
@@ -555,7 +555,7 @@
             : '';
         const marker = ch.marker || extraMetaById[ch.id] || '';
         if (marker && windowText) {
-          detail.textContent = `${marker} · ${windowText}`;
+          detail.textContent = `${marker}, ${windowText}`;
         } else if (windowText) {
           detail.textContent = `Window ${windowText}`;
         } else {
@@ -873,10 +873,10 @@
           ? link
           : link.closest('figure')?.querySelector('.open-image') || link;
         title.textContent = figureLink.dataset.title || 'Workbench view';
-        original.href = link.href;
         const imgEl = figureLink.querySelector('img');
         image.alt = imgEl ? imgEl.alt : title.textContent;
-        image.src = link.href;
+        image.src = imgEl?.classList.contains('volume-loop') ? imgEl.src : link.href;
+        original.href = image.src;
         dialog.showModal();
         close.focus({ preventScroll: true });
       });
@@ -888,7 +888,89 @@
       if (event.clientX < rect.left || event.clientX > rect.right ||
           event.clientY < rect.top || event.clientY > rect.bottom) dialog.close();
     });
-    dialog.addEventListener('close', () => trigger?.focus({ preventScroll: true }));
+    dialog.addEventListener('close', () => {
+      image.removeAttribute('src');
+      trigger?.focus({ preventScroll: true });
+    });
+  }
+
+  function initVolumeTour() {
+    const images = [...document.querySelectorAll('img.volume-loop')];
+    const toggle = document.getElementById('volume-motion');
+    if (!images.length || !toggle) return;
+    const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+    let useStills = reducedMotion.matches || navigator.connection?.saveData === true;
+    const visible = new Set();
+    images.forEach(img => { img.dataset.poster = img.getAttribute('src'); });
+
+    function update() {
+      for (const img of images) {
+        const animate = visible.has(img) && !useStills && !document.hidden;
+        const src = animate ? img.dataset.animation : img.dataset.poster;
+        if (img.getAttribute('src') !== src) img.setAttribute('src', src);
+      }
+      toggle.textContent = useStills ? 'Show moving views' : 'Show still images';
+    }
+
+    if ('IntersectionObserver' in window) {
+      const observer = new IntersectionObserver(entries => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) visible.add(entry.target);
+          else visible.delete(entry.target);
+        }
+        update();
+      });
+      images.forEach(img => observer.observe(img));
+    } else {
+      images.forEach(img => visible.add(img));
+    }
+    toggle.addEventListener('click', () => { useStills = !useStills; update(); });
+    reducedMotion.addEventListener('change', () => {
+      useStills = reducedMotion.matches || navigator.connection?.saveData === true;
+      update();
+    });
+    document.addEventListener('visibilitychange', update);
+    toggle.hidden = false;
+    update();
+  }
+
+  async function initMaskMeasurement() {
+    const picker = document.getElementById('measurement-picker');
+    const select = document.getElementById('measurement-object');
+    const overlay = document.getElementById('measurement-mask');
+    const readout = document.getElementById('measurement-readout');
+    if (!picker || !select || !overlay || !readout) return;
+    try {
+      const response = await fetch('media/measurement/facts.json');
+      if (!response.ok) return;
+      const { observations, measurement_example: example } = await response.json();
+      const images = new Map();
+      await Promise.all(observations.map(async row => {
+        const image = new Image();
+        image.src = `media/measurement/object-${row.label}.png`;
+        await image.decode();
+        images.set(row.label, image.src);
+      }));
+      for (const row of observations) {
+        select.add(new Option(`Object ${row.label}`, String(row.label)));
+      }
+      function display() {
+        const row = observations.find(item => String(item.label) === select.value);
+        overlay.src = images.get(row.label);
+        overlay.alt = `Object ${row.label} overlaid on the measurement channel`;
+        const name = document.createElement('strong');
+        name.textContent = `Object ${row.label}`;
+        readout.replaceChildren(name, ` averages ${row.mean_raw.toFixed(2)} raw counts across ${row.pixels.toLocaleString('en-US')} pixels.`,
+          row.touches_crop_edge ? ' The mask touches the crop edge.' : '');
+        picker.style.setProperty('--object-ink', row.color);
+      }
+      select.value = String(example.label);
+      select.addEventListener('change', display);
+      display();
+      picker.hidden = false;
+    } catch {
+      // The original published mask and its measured mean remain visible offline.
+    }
   }
 
   function initFilms() {
@@ -942,7 +1024,7 @@
       if (cellIdEl) cellIdEl.textContent = `Cell #${cell.id}`;
       if (areaEl) areaEl.textContent = `${cell.areaUm2.toFixed(2)} µm² (${cell.pixels.toLocaleString('en-US')} px)`;
       if (nearestEl) nearestEl.textContent = `${cell.nearestUm.toFixed(2)} µm (Cell #${cell.nearestId})`;
-      if (centroidEl) centroidEl.textContent = `X ${cell.cx.toFixed(1)} · Y ${cell.cy.toFixed(1)} px`;
+      if (centroidEl) centroidEl.textContent = `X ${cell.cx.toFixed(1)}, Y ${cell.cy.toFixed(1)} px`;
     }
 
     function syncVisualState() {
@@ -1110,11 +1192,19 @@
     if (!stage || !range || !beforeImg || !afterImg) return;
 
     const MODELS = {
+      dense: {
+        before: 'media/cell-field/raw.webp',
+        after: 'media/cell-field/labels.webp',
+        label: 'Cellpose-SAM',
+        caption: 'Cellpose-SAM predicted 710 objects in this 1,024 × 704 pixel field.',
+        altBefore: 'Dense field of cultured mammalian cells before segmentation',
+        altAfter: 'Same field with 710 Cellpose-SAM predictions shown in color',
+      },
       cellpose: {
         before: 'media/models/cellpose-sam-v2/original.webp',
         after: 'media/models/cellpose-sam-v2/overlay.webp',
         label: 'Cellpose-SAM v2',
-        caption: '38 whole-cell contours · 924 × 624 px · BBBC034v1 (CC BY 4.0) · Cellpose 4.2.1.1',
+        caption: 'Cellpose-SAM v2 predicted 38 cell contours in this human iPSC colony.',
         altBefore: 'Original human iPSC fluorescence microscopy plane before segmentation overlay',
         altAfter: 'Human iPSC fluorescence microscopy plane with 38 Cellpose-SAM v2 cell contours',
       },
@@ -1122,7 +1212,7 @@
         before: 'media/models/puma-tissue-cpu/original.webp',
         after: 'media/models/puma-tissue-cpu/overlay.webp',
         label: 'PUMA nnU-Net',
-        caption: 'Predicted epidermis compartment · 1024 × 1024 px · PUMA melanoma H&E (CC0) · nnU-Net fold 4',
+        caption: 'The PUMA tissue model outlines predicted epidermis on this H&E section.',
         altBefore: 'Original H&E primary melanoma histopathology tile before tissue segmentation',
         altAfter: 'H&E primary melanoma histopathology tile with PUMA nnU-Net predicted epidermis overlay',
       },
@@ -1130,7 +1220,7 @@
         before: 'media/models/stardist-2d-versatile-fluo/original.webp',
         after: 'media/models/stardist-2d-versatile-fluo/overlay.webp',
         label: 'StarDist 2D',
-        caption: '48 star-convex nuclear instances · 640 × 512 px · BBBC038v1 (CC0) · StarDist 0.9.2',
+        caption: 'StarDist predicted 48 nuclei in this fluorescence field.',
         altBefore: 'Original fluorescence nuclei field before StarDist segmentation overlay',
         altAfter: 'Fluorescence nuclei field with 48 StarDist 2D predicted nuclear outlines',
       },
@@ -1143,10 +1233,29 @@
 
     range.addEventListener('input', () => setPos(range.value));
 
+    let selection = 0;
     tabs.forEach(tab => {
-      tab.addEventListener('click', () => {
+      tab.addEventListener('click', async () => {
         const entry = MODELS[tab.dataset.wipeId];
         if (!entry) return;
+        const request = ++selection;
+        // Decode the registered pair before changing either side or its caption.
+        const pair = [entry.before, entry.after].map(src => {
+          const image = new Image();
+          image.src = src;
+          return image;
+        });
+        try {
+          await Promise.all(pair.map(img => img.decode()));
+          if (request !== selection) return;
+          if (pair[0].naturalWidth !== pair[1].naturalWidth || pair[0].naturalHeight !== pair[1].naturalHeight) {
+            throw new Error('Unregistered comparison images');
+          }
+        } catch {
+          if (request === selection) captionEl.textContent = 'This comparison could not be loaded. Select the example to try again.';
+          return;
+        }
+        stage.style.aspectRatio = `${pair[0].naturalWidth} / ${pair[0].naturalHeight}`;
         tabs.forEach(other => {
           const active = other === tab;
           other.classList.toggle('is-active', active);
@@ -1228,6 +1337,8 @@
   }
 
   initFullWindowView();
+  initVolumeTour();
+  initMaskMeasurement();
   initFilms();
   initThemeToggle();
   initSpecimenExplorer();

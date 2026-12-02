@@ -59,16 +59,16 @@
   --band-pad: clamp(3.5rem, 6.8vw, 6.25rem);
 }
 
-/* Optical Porcelain Bands inside Dark Theme */
+/* Paper bands */
 .paper-band {
-  --bg: #eef2f0;
-  --bg-subtle: #e5ebe8;
-  --surface: #fafcfb;
-  --surface-raised: #dfe6e3;
+  --bg: #edebe6;
+  --bg-subtle: #e5e2dc;
+  --surface: #fbfaf7;
+  --surface-raised: #d9d7d2;
   --surface-hover: rgba(16, 22, 20, 0.045);
-  --ink: #101614;
-  --ink-secondary: #3c4642;
-  --ink-muted: #58635e;
+  --ink: #252420;
+  --ink-secondary: #464640;
+  --ink-muted: #5b5c55;
   --line: rgba(16, 22, 20, 0.11);
   --line-strong: rgba(16, 22, 20, 0.22);
   --accent: #126156;
@@ -83,22 +83,22 @@
 }
 
 .paper-band-alt {
-  --bg: #e6ece9;
-  --surface: #f7faf9;
+  --bg: #e4e1da;
+  --surface: #f7f6f2;
 }
 
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) {
     color-scheme: light;
-    --bg: #f4f6f5;
-    --bg-subtle: #eaf0ed;
+    --bg: #f3f1ec;
+    --bg-subtle: #edebe6;
     --surface: #ffffff;
-    --surface-raised: #e3eae7;
+    --surface-raised: #d9d7d2;
     --surface-hover: rgba(16, 22, 20, 0.045);
-    --header-bg: rgba(244, 246, 245, 0.9);
-    --ink: #101614;
-    --ink-secondary: #3c4642;
-    --ink-muted: #58635e;
+    --header-bg: rgba(243, 241, 236, 0.94);
+    --ink: #252420;
+    --ink-secondary: #464640;
+    --ink-muted: #5b5c55;
     --line: rgba(16, 22, 20, 0.11);
     --line-strong: rgba(16, 22, 20, 0.22);
     --accent: #126156;
@@ -114,27 +114,27 @@
   }
 
   :root:not([data-theme="dark"]) .paper-band {
-    --bg: #eaf0ed;
-    --surface: #fbfcfc;
+    --bg: #edebe6;
+    --surface: #faf9f6;
   }
 
   :root:not([data-theme="dark"]) .paper-band-alt {
-    --bg: #f4f6f5;
+    --bg: #f3f1ec;
     --surface: #ffffff;
   }
 }
 
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg: #f4f6f5;
-  --bg-subtle: #eaf0ed;
+  --bg: #f3f1ec;
+  --bg-subtle: #edebe6;
   --surface: #ffffff;
-  --surface-raised: #e3eae7;
+  --surface-raised: #d9d7d2;
   --surface-hover: rgba(16, 22, 20, 0.045);
-  --header-bg: rgba(244, 246, 245, 0.9);
-  --ink: #101614;
-  --ink-secondary: #3c4642;
-  --ink-muted: #58635e;
+  --header-bg: rgba(243, 241, 236, 0.94);
+  --ink: #252420;
+  --ink-secondary: #464640;
+  --ink-muted: #5b5c55;
   --line: rgba(16, 22, 20, 0.11);
   --line-strong: rgba(16, 22, 20, 0.22);
   --accent: #126156;
@@ -150,12 +150,12 @@
 }
 
 :root[data-theme="light"] .paper-band {
-  --bg: #eaf0ed;
-  --surface: #fbfcfc;
+  --bg: #edebe6;
+  --surface: #faf9f6;
 }
 
 :root[data-theme="light"] .paper-band-alt {
-  --bg: #f4f6f5;
+  --bg: #f3f1ec;
   --surface: #ffffff;
 }
 
@@ -765,6 +765,7 @@ h1 {
   margin-bottom: clamp(1.75rem, 3.6vw, 3rem);
 }
 
+.section-intro h1,
 .section-intro h2 {
   font-size: clamp(1.55rem, 3.1vw, 2.65rem);
   font-weight: 540;
@@ -1457,17 +1458,90 @@ h3 {
   font-weight: 600;
 }
 
+.measurement-stack { position: relative; }
+.measurement-stack #measurement-mask { position: absolute; inset: 0; }
+
 .quant-caption {
-  margin-top: 1rem;
-  font-size: 0.92rem;
+  margin-bottom: 1.2rem;
   color: var(--ink-secondary);
-  max-width: 78ch;
+  max-width: 74ch;
   line-height: 1.58;
 }
+.quant-caption p { font-size: .95rem; }
+.triptych .measurement-inspector figcaption { display: block; }
+.panel-legend { display: flex; align-items: baseline; gap: .4rem; }
+.measurement-result strong { color: var(--ink); }
 
-.quant-caption strong {
-  color: var(--ink);
+/* Linked orthogonal slices and their native projection. */
+.volume-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(1.5rem, 3vw, 2.5rem);
 }
+.volume-frame {
+  display: block;
+  overflow: hidden;
+  background: var(--well);
+  cursor: zoom-in;
+  outline: 1px solid var(--img-outline);
+  outline-offset: -1px;
+}
+.volume-frame img { width: 100%; height: auto; aspect-ratio: 1240 / 711; }
+.volume-demo figcaption { margin-top: .85rem; }
+.volume-demo h3, .quant-caption h3 {
+  margin-bottom: .3rem;
+  color: var(--ink);
+  font-weight: 560;
+  font-size: 1.1rem;
+}
+.volume-demo p { max-width: 60ch; font-size: .93rem; color: var(--ink-secondary); }
+.volume-motion { margin-top: 1rem; min-height: 40px; }
+.measurement-result {
+  display: grid;
+  align-content: start;
+  gap: .45rem;
+  margin-top: .75rem;
+  padding-top: .6rem;
+  border-top: 1px solid var(--line-strong);
+  font-weight: 400;
+  line-height: 1.5;
+  color: var(--ink-secondary);
+}
+#measurement-picker:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  width: fit-content;
+  flex-wrap: wrap;
+  color: var(--ink-secondary);
+}
+#measurement-picker::before {
+  content: '';
+  width: .7rem;
+  height: .7rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  background: var(--object-ink);
+}
+#measurement-object {
+  font: inherit;
+  padding: .3rem .5rem;
+  min-height: 36px;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+}
+#measurement-readout { font-variant-numeric: tabular-nums; }
+.example-nav {
+  min-height: 58px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.example-nav > a:last-child { font-size: .9rem; }
+.wipe-stage:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* 5. Model Wipe Slider & Method Disagreement (#review) */
 .review-layout {
@@ -1515,7 +1589,7 @@ h3 {
 
 .wipe-stage {
   position: relative;
-  aspect-ratio: 924 / 624;
+  aspect-ratio: 1024 / 704;
   width: 100%;
   background: var(--well);
   outline: 1px solid oklch(1 0 0 / 0.12);
@@ -1529,7 +1603,7 @@ h3 {
   inset: 0;
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   pointer-events: none;
 }
 
@@ -2575,9 +2649,21 @@ h3 {
   }
 
   .triptych {
-    grid-template-columns: 1fr;
-    max-width: 420px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 1.15rem;
   }
+  .triptych .measurement-inspector {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .65rem;
+    align-items: start;
+  }
+  .triptych .measurement-inspector figcaption { margin-top: 0; }
+  .measurement-result { margin-top: .55rem; }
+  #measurement-picker:not([hidden]) { column-gap: .35rem; row-gap: .2rem; }
+  .volume-pair { grid-template-columns: 1fr; }
+  .volume-demo + .volume-demo { padding-top: 1.1rem; border-top: 1px solid var(--line); }
 
   .receipt-grid {
     grid-template-columns: 1fr;
