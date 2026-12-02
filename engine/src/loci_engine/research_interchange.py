@@ -87,6 +87,7 @@ _RECORD_KINDS = frozenset(
         "volume_spheres",
         "observation_contrast",
         "observation_polygon",
+        "observation_pca",
         "spatial_density_report",
         "wound_closure_report",
         "controlled_method",
@@ -638,6 +639,10 @@ def _archive_records(project: ResearchProject, snapshot: dict[str, Any]) -> dict
             from .observation_polygon import validate_portable_references
 
             validate_portable_references(envelope, snapshot["documents"])
+        if envelope["kind"] == "observation_pca":
+            from .observation_pca import validate_portable_references
+
+            validate_portable_references(envelope, snapshot["documents"])
         if envelope["kind"] == "observation_population":
             from .observation_populations import validate_portable_references
 
@@ -1086,6 +1091,10 @@ def _validate_document(record: Any, kind: str, expected_id: str) -> dict[str, An
         from .observation_polygon import validate_document
 
         validate_document(record["data"], expected_id, record["revision"])
+    if kind == "observation_pca":
+        from .observation_pca import validate_document
+
+        validate_document(record["data"], expected_id, record["revision"])
     if kind == "observation_population":
         from .observation_populations import validate_document
 
@@ -1427,6 +1436,10 @@ def _validate_document_crossrefs(
         validate_portable_references(document, documents)
     if kind == "observation_polygon":
         from .observation_polygon import validate_portable_references
+
+        validate_portable_references(document, documents)
+    if kind == "observation_pca":
+        from .observation_pca import validate_portable_references
 
         validate_portable_references(document, documents)
     if kind == "observation_population":

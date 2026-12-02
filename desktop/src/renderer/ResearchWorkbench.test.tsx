@@ -2017,24 +2017,29 @@ describe("ResearchWorkbench", () => {
     const active = structuredClone(snapshot);
     active.sources[0].source_kind = "native";
     active.results = [];
-    let finishDefaults!: () => void;
+    let releaseDefaults!: () => void;
+    const pendingDefaults = new Promise<void>((resolve) => { releaseDefaults = resolve; });
     const labelsImportPreview = vi.fn(async (request: Parameters<NonNullable<ResearchDesktopApi["labelsImportPreview"]>>[0]) => labelsPreview(request));
     const desktop = api({ getSnapshot: vi.fn().mockResolvedValue(active), labelsImportPreview });
     const original = desktop.execute;
     desktop.execute = vi.fn(async (operation, request, options) => {
-      if (operation === "viewer_defaults") return new Promise((resolve) => {
-        finishDefaults = () => resolve(viewerContractResponse(operation, request, active));
-      });
+      if (operation === "viewer_defaults") {
+        await pendingDefaults;
+        return viewerContractResponse(operation, request, active);
+      }
       return original(operation, request, options);
     });
     render(<ResearchWorkbench api={desktop} onBack={vi.fn()} />);
     await openTool("Analyze", "Analyze");
     fireEvent.click(screen.getByText("Import existing labels", { selector: "summary" }));
     const choose = screen.getByRole("button", { name: "Import labels" });
+    await waitFor(() => expect(desktop.execute).toHaveBeenCalledWith(
+      "viewer_defaults", expect.objectContaining({ source_id: active.sources[0].id }),
+    ));
     expect(choose).toBeDisabled();
     fireEvent.click(choose);
     expect(labelsImportPreview).not.toHaveBeenCalled();
-    await act(async () => { finishDefaults(); });
+    await act(async () => releaseDefaults());
     await waitFor(() => expect(choose).toBeEnabled());
     fireEvent.click(choose);
     expect(await screen.findByAltText("Checked label overlay on the selected source plane")).toBeVisible();
@@ -3317,6 +3322,8 @@ describe("ResearchWorkbench", () => {
     const { container } = render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />);
     await openTool("Analyze", "Process");
     const inspector = within(container.querySelector<HTMLElement>(".research-inspector")!);
+    const firstPreview = inspector.getByRole("button", { name: "Preview selected crop" });
+    await waitFor(() => expect(firstPreview).toBeEnabled(), { container: firstPreview });
 
     // 1. Scope shows actual dimensions + Z for multi-Z source, and contextual drawing/cancel preserves scope
     const scopeRegion = inspector.getByRole("region", { name: "Analysis scope" });
@@ -3342,6 +3349,7 @@ describe("ResearchWorkbench", () => {
     // 2. Memory sits after Preview selected crop and starts collapsed
     const preprocessing = within(container.querySelector<HTMLElement>(".preprocess-inspector")!);
     const previewBtn = preprocessing.getByRole("button", { name: "Preview selected crop" });
+    await waitFor(() => expect(previewBtn).toBeEnabled(), { container: previewBtn });
     const memorySection = inspector.getByRole("region", { name: "Recipe resources" });
     expect(
       previewBtn.compareDocumentPosition(memorySection) & Node.DOCUMENT_POSITION_FOLLOWING,
@@ -3967,8 +3975,11 @@ describe("ResearchWorkbench", () => {
     const channel = screen.getByRole("combobox", { name: "Measurement channel" });
     expect(within(channel).getAllByRole("option").map((option) => ({ text: option.textContent?.trim(), value: (option as HTMLOptionElement).value })))
       .toEqual(labels.map((text, index) => ({ text, value: String(index) })));
+    const run = within(channel.closest<HTMLElement>(".research-panel")!).getByRole("button", { name: "Run recipe" });
+    await waitFor(() => expect(run).toBeEnabled(), { container: run });
     fireEvent.change(channel, { target: { value: "1" } });
-    fireEvent.click(screen.getByRole("button", { name: "Run recipe" }));
+    expect(channel).toHaveValue("1");
+    fireEvent.click(run);
     await waitFor(() => expect(bridge.execute).toHaveBeenCalledWith("run_recipe", expect.objectContaining({
       source_id: active.sources[0].id, recipe: expect.objectContaining({ measurement_channels: [1] }),
     })));

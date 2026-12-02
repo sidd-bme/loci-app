@@ -203,6 +203,12 @@ _GUI_ONLY_REASONS: dict[str, str] = {
         )
         for action in ("list", "get", "preview", "save")
     },
+    **{
+        "experiment_observations_pca_" + action: (
+            "Saved PCA scores and source identities have no registered MCP action."
+        )
+        for action in ("list", "get", "save")
+    },
     "sample_sheet_source_design": (
         "Source-level experimental design declarations are inspected in the desktop study table."
     ),

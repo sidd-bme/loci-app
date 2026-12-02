@@ -30,6 +30,10 @@ FIELDS = {
     ),
 }
 CHANNELS = ("Hoechst", "EGFP")
+DEEP_RED_HASH = {
+    "Colony center": "d6ec4e78faa41117fb8813ce0afb5053e056ae2e00ac339f7db97c463c077b69",
+    "Colony edge": "5eceebdb84a2caec6e3368b76e1640e71e47927ab58ba5f7499ffe28983a10be",
+}
 
 
 def verify_polygon(operation, pair, fields):
@@ -114,6 +118,110 @@ def verify_polygon(operation, pair, fields):
     }
 
 
+def verify_pca(operation, refs, fields):
+    """Solve the covariance eigenproblem on independently measured original crops."""
+    identities = ("source_id", "source_sha256", "result_id", "revision_hash", "label")
+    original = {
+        (*[f[k] for k in identities[:-1]], row["label"]): [
+            row["x"],
+            row["y"],
+            row["deep_red"],
+        ]
+        for f in fields
+        for row in f["rows"]
+    }
+    keys = sorted(original)
+    raw = np.asarray([original[k] for k in keys])
+    centered = raw - raw.mean(axis=0)
+    receipt = {}
+    for scaling in ("none", "sample-sd"):
+        scale = (
+            raw.std(axis=0, ddof=1) if scaling == "sample-sd" else np.ones(raw.shape[1])
+        )
+        matrix = centered / scale
+        values, vectors = np.linalg.eigh(np.cov(matrix.T))
+        values, vectors = values[::-1], vectors[:, ::-1][:, :2].copy()
+        for vector in vectors.T:
+            pivot = np.flatnonzero(abs(vector) >= max(abs(vector)) * (1 - 1e-12))[0]
+            if vector[pivot] < 0:
+                vector *= -1
+        scores = matrix @ vectors
+        start = time.perf_counter()
+        saved = operation(
+            "experiment_observations_pca_save",
+            {
+                "inputs": refs,
+                "name": f"BBBC034 {scaling}",
+                "scaling": scaling,
+            },
+        )
+        save_time = time.perf_counter() - start
+        model = saved["model"]
+        assert saved["inputs"] == refs and saved["metadata"]["complete"] == saved[
+            "metadata"
+        ]["total"] == len(keys)
+        assert saved["metadata"]["counts"] == [
+            {"zero": 0, "missing": 0, "null": 0}
+        ] * len(refs)
+        for actual, ref in [
+            (model["means"], raw.mean(axis=0)),
+            (model["scales"], scale),
+            (model["variance"], values),
+            (model["fraction"], values / values.sum()),
+            (model["loadings"], vectors.T),
+        ]:
+            np.testing.assert_allclose(actual, ref, atol=1e-11, rtol=1e-12)
+        digest = saved["analysis_sha256"]
+        scored = {}
+        for offset in range(0, len(keys), 25):
+            page = operation(
+                "experiment_observations_pca_get",
+                {
+                    "analysis_id": digest[:32],
+                    "anchor_hash": refs[0]["report_hash"],
+                    "offset": offset,
+                },
+            )
+            assert page["analysis_sha256"] == digest and page["offset"] == offset
+            for point in page["rows"]:
+                key = tuple(point["target"][k] for k in identities)
+                assert key not in scored
+                scored[key] = [point["pc1"], point["pc2"]]
+        assert scored.keys() == original.keys()
+        actual_scores = np.array([scored[k] for k in keys])
+        np.testing.assert_allclose(actual_scores, scores, atol=1e-10, rtol=1e-12)
+        receipt[scaling] = {
+            "sha256": digest,
+            "variance": values.tolist(),
+            "fraction": (values / values.sum()).tolist(),
+            "inputs": refs,
+            "counts": saved["metadata"]["counts"],
+            "complete": len(keys),
+            "max_abs_score_error": float(np.max(abs(actual_scores - scores))),
+            "save_cli_wall_s": save_time,
+            "scores": [
+                dict(zip(identities, k, strict=True)) | {"pc1": s[0], "pc2": s[1]}
+                for k, s in zip(keys, scores.tolist(), strict=True)
+            ],
+        }
+    # Resolve scored objects from opposite ends of the canonical score pages.
+    traces = []
+    for target in (
+        receipt["sample-sd"]["scores"][0],
+        receipt["sample-sd"]["scores"][-1],
+    ):
+        request = {k: target[k] for k in ("result_id", "revision_hash", "label")}
+        located = operation("population_locate", request)
+        field = next(f for f in fields if f["source_id"] == target["source_id"])
+        row = next(r for r in field["rows"] if r["label"] == target["label"])
+        assert field["source_sha256"] == target["source_sha256"]
+        assert located["point_index"] == row["point_index"]
+        assert all(located[k] == v for k, v in request.items())
+        traces.append({"target": target, "point_index": located["point_index"]})
+    receipt["sample-sd"]["native_locations"] = traces
+    return receipt
+
+
 def prepare(args):
     args.output.mkdir(exist_ok=False, parents=True)
     study = args.output / "Two fields.loci-study"
@@ -130,10 +238,14 @@ def prepare(args):
 
     cli("create", "--title", "BBBC034")
     fields = []
+    channel_names = (*CHANNELS, "DeepRed") if args.pca else CHANNELS
     for field, (prefix, x_hash, y_hash) in FIELDS.items():
         channels = []
+        hashes = (
+            (x_hash, y_hash, DEEP_RED_HASH[field]) if args.pca else (x_hash, y_hash)
+        )
         for channel, index, digest in zip(
-            CHANNELS, (5, 3), (x_hash, y_hash), strict=True
+            channel_names, (5, 3, 1)[: len(hashes)], hashes, strict=True
         ):
             path = (
                 args.inputs
@@ -149,12 +261,16 @@ def prepare(args):
                     channels.append(tif.pages[39].asarray()[192:448, 320:576])
         image = args.output / f"{prefix}.ome.tif"
         planes = np.stack(channels)
-        assert planes.dtype == np.uint16 and planes.shape == (2, 256, 256)
+        assert planes.dtype == np.uint16 and planes.shape == (
+            len(channel_names),
+            256,
+            256,
+        )
         tifffile.imwrite(
             image,
             planes,
             ome=True,
-            metadata={"axes": "CYX", "Channel": {"Name": CHANNELS}},
+            metadata={"axes": "CYX", "Channel": {"Name": channel_names}},
         )
         source = next(
             s for s in cli("import", str(image))["sources"] if s["name"] == image.name
@@ -171,7 +287,7 @@ def prepare(args):
                 "min_size": 8,
                 "exclude_border": False,
             },
-            "measurement_channels": [0, 1],
+            "measurement_channels": list(range(len(channel_names))),
         }
         request = {
             "source_id": source["id"],
@@ -209,6 +325,9 @@ def prepare(args):
             }
             for r in measurements(channels[0], labels)
         ]
+        if args.pca:
+            for row in rows:
+                row["deep_red"] = float(channels[2][labels == row["label"]].mean())
         assert len(rows) == result["object_count"] > 0
         fields.append(
             {
@@ -232,7 +351,7 @@ def prepare(args):
         "intensity_catalog", {"result_ids": [f["result_id"] for f in fields]}
     )
     ids = []
-    for i, channel in enumerate(CHANNELS):
+    for i, channel in enumerate(channel_names):
         selections = []
         for result in catalog["results"][:: 1 if i == 0 else -1]:
             (descriptor,) = [
@@ -261,7 +380,7 @@ def prepare(args):
         )
     pair = operation(
         "experiment_observations_pair",
-        dict(zip(("x_table_id", "y_table_id"), ids, strict=True)),
+        dict(zip(("x_table_id", "y_table_id"), ids[:2], strict=True)),
     )
     expected = {
         (
@@ -318,6 +437,14 @@ def prepare(args):
     }
     if args.polygon:
         receipt["polygon"] = verify_polygon(operation, pair, fields)
+    if args.pca:
+        snapshots = operation("experiment_observations_list", {})["tables"]
+        digests = {t["table_id"]: t["report_hash"] for t in snapshots}
+        refs = [
+            {"table_id": identity, "report_hash": digests[identity]} for identity in ids
+        ]
+        receipt["deep_red_publisher_hashes"] = DEEP_RED_HASH
+        receipt["pca"] = verify_pca(operation, refs, fields)
     (args.output / "oracle.json").write_text(json.dumps(receipt, indent=2))
     print(
         json.dumps(
@@ -337,5 +464,10 @@ if __name__ == "__main__":
         "--polygon",
         action="store_true",
         help="Verify full triangle membership across two fields",
+    )
+    parser.add_argument(
+        "--pca",
+        action="store_true",
+        help="Verify centered and sample-SD PCA against original crops",
     )
     prepare(parser.parse_args())

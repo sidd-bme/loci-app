@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ResearchDesktopApi } from "../shared/research-contracts";
 import type { ObservationBinding, ObservationFeature, ObservationTablePage } from "../shared/observation-contracts";
+import { StudyCellPca } from "./StudyCellPca";
 import { StudyCellScatter } from "./StudyCellScatter";
 
 afterEach(cleanup);
@@ -155,5 +156,66 @@ describe("paired polygon membership", () => {
       fireEvent.click(within(plot).getAllByRole("button")[0]);
       expect(onLocate).toHaveBeenCalledWith(targets[1]);
     } finally { vi.unstubAllGlobals(); }
+  });
+});
+
+describe("exploratory cell PCA", () => {
+  const anchor = xTable.repeat(2);
+  const digest = "d".repeat(64);
+  const inputRefs = tables.map(({table_id, report_hash}) => ({table_id, report_hash}));
+  const points = [
+    { target: targets[0], pc1: 0, pc2: -2 },
+    { target: targets[1], pc1: -4, pc2: 1 },
+    { target: { ...targets[1], label: 3 }, pc1: 4, pc2: 1 },
+  ];
+  const pca = {
+    schema: "loci.cell-pca/v1", analysis_sha256: digest, offset: 0, name: "Signals", scaling: "none",
+    policy: { relative_singular_gap: 1e-8, variance_ddof: 1 }, runtime: {numpy: "2", solver: "numpy.linalg.svd"},
+    inputs: inputRefs, model: {rank: 2, means: [10,12], scales: [1,1], variance: [16,3],
+      fraction: [16/19,3/19], loadings: [[1,0],[0,1]]},
+    metadata: {total: 5, complete: 3, counts: [{null: 1, missing: 0, zero: 1}, {null: 0, missing: 1, zero: 0}],
+      features: [xFeatures,yFeatures], fields},
+    rows: points, points, domain: [[-4,4],[-2,1]],
+  };
+  async function mount(invalid = false) {
+    const execute = vi.fn(async (op: string) => {
+      if (op.endsWith("_list")) return {analyses: [{analysis_id: digest.slice(0,32), name: "Signals"}]};
+      if (op === "experiment_observations_get") return {...page, table_id: yTable, limit: 1,
+        features: yFeatures, bindings: fields.map((f,i)=>({...f,feature_id:yFeatures[i].id}))};
+      if (invalid) return {...pca, rows: [{...points[0], target: {...targets[0], source_sha256: targets[1].source_sha256}}, ...points.slice(1)]};
+      return pca;
+    });
+    const onLocate = vi.fn();
+    render(<StudyCellPca api={{execute} as unknown as ResearchDesktopApi} page={{...page,total:5}} anchor={anchor}
+      tables={tables} onLocate={onLocate} disabled={false} selectedRowKey={null}/>);
+    fireEvent.click(screen.getByText("Exploratory PCA"));
+    await screen.findByRole("option",{name:/Signals/});
+    return {execute,onLocate};
+  }
+  it("fits ordered inputs, reports exclusions and locates exact same-named fields from scores and rows",async () => {
+    const {execute,onLocate} = await mount();
+    fireEvent.change(screen.getByLabelText("Add PCA feature"),{target:{value:yTable}});
+    await screen.findByRole("button",{name:"Remove feature 2"});
+    fireEvent.change(screen.getByLabelText("PCA name"),{target:{value:"Signals"}});
+    fireEvent.click(screen.getByRole("button",{name:"Fit and save PCA"}));
+    expect(await screen.findByText(/3 of 5 objects scored · 2 incomplete/)).toBeVisible();
+    expect(execute).toHaveBeenCalledWith("experiment_observations_pca_save",{inputs:inputRefs,name:"Signals",scaling:"none"});
+    fireEvent.click(screen.getByText("Feature loadings and preprocessing"));
+    expect(screen.getByRole("table",{name:"PCA feature loadings"})).toHaveTextContent("C2 · Signal · object · mean · source-intensity");
+    const plot=within(screen.getByRole("group",{name:"PCA score plot"}));
+    fireEvent.keyDown(plot.getByRole("button",{name:/PC1 0, PC2 -2/}),{key:"Enter"});
+    expect(onLocate).toHaveBeenLastCalledWith(targets[0]);
+    fireEvent.click(screen.getByText("Inspect PCA score rows"));
+    const rows=within(screen.getByRole("table",{name:"PCA score rows"}));
+    fireEvent.click(rows.getAllByRole("button",{name:"Locate #1"})[1]);
+    expect(onLocate).toHaveBeenLastCalledWith(targets[1]);
+  });
+  it("refuses to locate a saved score carrying a different field fingerprint",async () => {
+    const {execute,onLocate}=await mount(true);
+    fireEvent.change(screen.getByLabelText("Saved PCA"),{target:{value:digest.slice(0,32)}});
+    expect(await screen.findByRole("alert")).toHaveTextContent(/object identities/);
+    expect(execute).toHaveBeenCalledWith("experiment_observations_pca_get",{analysis_id:digest.slice(0,32),anchor_hash:anchor,offset:0});
+    expect(screen.queryByRole("group",{name:"PCA score plot"})).toBeNull();
+    expect(onLocate).not.toHaveBeenCalled();
   });
 });

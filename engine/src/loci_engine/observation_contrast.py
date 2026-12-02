@@ -1,6 +1,7 @@
 """Explicit one-to-one biological replicate contrasts over an immutable Cells table."""
 
 import math
+import re
 
 from . import experiment_observations as tables
 from .experiment_intensity import _mean
@@ -246,3 +247,27 @@ def execute(project, operation, request, check=None):
 
     project.put_document(KIND, identity, record, expected_revision=0, publication_guard=guard)
     return record
+
+
+def export_comparison(project, request, destination):
+    from .json_export import publish_json, validated_json_destination
+    from .research_interchange import _reject_absolute_strings
+
+    target = validated_json_destination(project, destination)
+    record = execute(project, PREFIX + "get", request)
+    _reject_absolute_strings(record, "paired comparison")
+    # These are the only user-authored strings. Reject embedded absolute paths
+    # as well as standalone paths before publishing the declaration unchanged.
+    for value in (
+        record["design"]["name"],
+        record["design"]["pairing_basis"],
+        record["design"]["reference_condition"],
+        record["design"]["comparison_condition"],
+        *record["summary"]["unpaired_reference"],
+        *record["summary"]["unpaired_comparison"],
+        *(rep for pair in record["design"]["pairs"] for rep in pair.values()),
+    ):
+        if re.search(r"""(?:^|[\s=:(\["'])(?:/[^\s]|[A-Za-z]:[\\/]|\\\\|~/)|file://""", value):
+            raise ValueError("Paired comparison text contains a local path")
+    digest = publish_json(target, (canonical_json(record) + "\n").encode())
+    return {**request, "basename": target.name, "sha256": digest}

@@ -25,6 +25,7 @@ export function StudyPairedConditions({api, plot, drafts, disabled, onLocate}: P
   const [savedHash, setSavedHash] = useState("");
   const [error, setError] = useState("");
   const [listError, setListError] = useState("");
+  const [exportNotice, setExportNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const version = useRef(0);
   const mounted = useRef(false);
@@ -55,6 +56,7 @@ export function StudyPairedConditions({api, plot, drafts, disabled, onLocate}: P
 
   function edit(next: ContrastDesign) {
     version.current++;
+    setExportNotice("");
     drafts.set(report_hash, next);
     setDesign(next);
     setResult(null);
@@ -65,6 +67,7 @@ export function StudyPairedConditions({api, plot, drafts, disabled, onLocate}: P
 
   async function run(op: "get" | "preview" | "save", sha?: string) {
     const token = ++version.current;
+    setExportNotice("");
     setError("");
     setBusy(true);
     if (op === "get") { setResult(null); setSavedHash(""); }
@@ -88,6 +91,22 @@ export function StudyPairedConditions({api, plot, drafts, disabled, onLocate}: P
       setResult(value);
     } catch (e) {
       if (token === version.current) setError(e instanceof Error ? e.message : "Could not read paired comparison.");
+    } finally {
+      if (token === version.current) setBusy(false);
+    }
+  }
+
+  async function exportComparison() {
+    if (!api.exportPairedComparison || !savedHash || savedHash !== result?.comparison_sha256) return;
+    const token = ++version.current;
+    setBusy(true);
+    setError("");
+    setExportNotice("");
+    try {
+      const receipt = await api.exportPairedComparison({table_id, report_hash, comparison_sha256: savedHash});
+      if (token === version.current) setExportNotice(receipt ? `Saved ${receipt.basename}.` : "Export cancelled.");
+    } catch (e) {
+      if (token === version.current) setError(e instanceof Error ? e.message : "Comparison export failed.");
     } finally {
       if (token === version.current) setBusy(false);
     }
@@ -141,6 +160,12 @@ export function StudyPairedConditions({api, plot, drafts, disabled, onLocate}: P
       {error && <p role="alert">{error}</p>}
       {result && <section aria-label="Comparison results" data-comparison-sha256={result.comparison_sha256}>
         <h4>{result.design.name}</h4>
+        {savedHash && <div>
+          <button disabled={disabled || busy || !api.exportPairedComparison} onClick={() => void exportComparison()}>Export paired comparison…</button>
+          <p className="cells-hint">Save the comparison JSON beside the folder from “Export cell table…”. The table readers use both files and this saved comparison SHA-256.</p>
+          <code>{savedHash}</code>
+          {exportNotice && <p role="status">{exportNotice}</p>}
+        </div>}
         <p>Equal-weight mean difference · <span data-mean-difference={result.summary.mean_difference}><ScientificNumber value={result.summary.mean_difference}/></span>
           {" "}{result.unit} · {result.summary.complete_pairs} complete of {result.summary.declared_pairs} declared pairs</p>
         <div className="cells-table-scroll"><table>

@@ -148,6 +148,18 @@ OPERATION_CATALOG = {
         "mutates": True,
         "summary": "Retain a verified one-to-one biological replicate comparison",
     },
+    "experiment_observations_pca_save": {
+        "mutates": True,
+        "summary": "Fit and save two exploratory cell principal components",
+    },
+    "experiment_observations_pca_list": {
+        "mutates": False,
+        "summary": "List saved cell PCA analyses for a first feature",
+    },
+    "experiment_observations_pca_get": {
+        "mutates": False,
+        "summary": "Read verified saved principal component scores",
+    },
     "experiment_observations_pair": {
         "mutates": False,
         "summary": "Inspect paired raw features on identical saved cell objects",
