@@ -8,6 +8,7 @@ import path from "node:path";
 import { close, dialogCalls, fileIdentity, inside, launch, plainFile, projectRoot, requiredPath, sha256, waitFor } from "./research-model-workbench.qa.mjs";
 import { fileMenuAction, selectWorkbenchTool, setSelectionField, sourceRowByName, waitForSnapshot } from "./workbench-qa-helpers.mjs";
 import { openAtlasAction, installAtlasPickers } from "./model-atlas-qa-helpers.mjs";
+import { readSemReference, sampleSemCanvas } from "./model-atlas-sem-probes.mjs";
 import { checkInstanSegReturn, verifySavedInstanSegReturns } from "./instanseg-atlas-return.mjs";
 
 const ADD = "Add microscopy or medical images";
@@ -23,12 +24,14 @@ const FIXTURES = {
 
 const fixturesRoot = requiredPath("LOCI_QA_ATLAS_FIXTURES");
 const fixtures = {};
+const semReferences = {};
 for (const [id, expected] of Object.entries(FIXTURES)) {
   const name = `${id}.ome.tif`;
   const file = path.join(fixturesRoot, name);
   await plainFile(file, name);
   const identity = await fileIdentity(file);
   assert.equal(identity.sha256, expected, `Unexpected public fixture: ${name}`);
+  if (id.startsWith("n2v2-")) semReferences[id] = await readSemReference(file, id);
   fixtures[id] = { name, file, sha256: expected, size: identity.size_bytes };
 }
 assert.ok(process.argv.length === 2 || (process.argv.length === 3 && process.argv[2] === "--fixture-preflight"));
@@ -47,27 +50,6 @@ function checkSource(snapshot, id) {
   assert.deepEqual(source.metadata.dimensions, { t: 1, c: 1, z: volume ? 40 : 1, y: volume ? 384 : 256, x: volume ? 416 : 256, s: 1 });
   assert.deepEqual(source.metadata.channel_dtypes, [volume ? "uint16" : "float32"]);
   return source.id;
-}
-
-async function semPixels(page, id) {
-  const handle = await page.waitForFunction(sourceId => {
-    const view = document.querySelector(`.image-viewport[data-viewer-source="${sourceId}"][data-prepared="true"]`);
-    const canvas = view?.querySelector("canvas");
-    const ctx = canvas?.getContext("2d");
-    if (!ctx || !canvas.clientWidth || !canvas.clientHeight || view.querySelector(".image-view-loading")) return false;
-    const camera = JSON.parse(view.dataset.camera);
-    const samples = [];
-    for (const y of [64.5, 96.5, 128.5, 160.5, 192.5]) for (const x of [64.5, 96.5, 128.5, 160.5, 192.5]) {
-      const px = Math.floor(canvas.width / 2 + (x - camera.x) * camera.scale * canvas.width / canvas.clientWidth);
-      const py = Math.floor(canvas.height / 2 + (y - camera.y) * camera.scale * canvas.height / canvas.clientHeight);
-      if (px < 0 || px >= canvas.width || py < 0 || py >= canvas.height) return false;
-      const [r, g, b, a] = ctx.getImageData(px, py, 1, 1).data;
-      if (a !== 255) return false;
-      samples.push((r << 16) + (g << 8) + b);
-    }
-    return new Set(samples).size > 2 && samples;
-  }, id, { timeout: 30_000 });
-  try { return await handle.jsonValue(); } finally { await handle.dispose(); }
 }
 
 async function checkLabels(page, summary) {
@@ -128,7 +110,8 @@ async function journey() {
     await page.getByRole("button", { name: "Open images", exact: true }).click();
     const initial = await waitForSnapshot(page, s => s?.sources.length === 1, "SEM acquisition");
     const raw = checkSource(initial, "n2v2-source");
-    const rawPaint = await semPixels(page, raw);
+    const rawView = await sampleSemCanvas(page, raw, semReferences["n2v2-source"]);
+    const rawPaint = rawView.samples;
     await openAtlasAction(page, "n2v2-sem", "Open denoised image…");
     const two = await waitForSnapshot(page, s => s?.sources.length === 2, "separate denoised SEM image");
     assert.equal(two.project.project_id, initial.project.project_id);
@@ -137,9 +120,11 @@ async function journey() {
     assert.equal(two.jobs.length, 0);
     const restored = checkSource(two, "n2v2-denoised");
     assert.notEqual(raw, restored);
-    const restoredPaint = await semPixels(page, restored);
+    const restoredView = await sampleSemCanvas(page, restored, semReferences["n2v2-denoised"]);
+    const restoredPaint = restoredView.samples;
     assert.notDeepEqual(rawPaint, restoredPaint);
-    report.sem = { raw, restored, rawPaint, restoredPaint };
+    report.sem = { raw, restored, rawPaint, restoredPaint, rawGeometry: rawView.geometry,
+      restoredGeometry: restoredView.geometry, coldGeometry: {} };
     await page.screenshot({ path: path.join(output, "01-denoised-sem.png") });
     // A single-plane SEM source cannot satisfy PlantSeg's volume contract.
     await fileMenuAction(page, "Model Zoo…");
@@ -218,7 +203,9 @@ async function journey() {
     for (const [id, sourceId, painted] of [["n2v2-source", raw, rawPaint], ["n2v2-denoised", restored, restoredPaint]]) {
       assert.equal(checkSource(state, id), sourceId);
       await (await sourceRowByName(cold, fixtures[id].name)).click();
-      assert.deepEqual(await semPixels(cold, sourceId), painted);
+      const reopened = await sampleSemCanvas(cold, sourceId, semReferences[id]);
+      assert.deepEqual(reopened.samples, painted);
+      report.sem.coldGeometry[id] = reopened.geometry;
     }
     report.coldReopen = true;
     report.stage = "InstanSeg dual compartment return";
