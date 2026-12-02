@@ -36,6 +36,7 @@ onnxruntime_root="$("${uv_run[@]}" python -c 'from importlib.util import find_sp
   --collect-all SimpleITK \
   --collect-all openslide \
   --collect-all openslide_bin \
+  --add-data "$engine_root/src/loci_engine/model_guide.json:loci_engine" \
   --collect-all zarr \
   --collect-all numcodecs \
   --hidden-import onnx \

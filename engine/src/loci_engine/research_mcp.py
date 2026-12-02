@@ -2783,6 +2783,22 @@ def build_server(policy_path: str | Path) -> MCPServer:
     def analysis_context(offset: int = 0, limit: int = 50) -> dict[str, Any]:
         return invoke(lambda: agent.analysis_context(offset, limit))
 
+    @server.resource("loci://guides/models", mime_type="application/json")
+    def model_index_resource() -> str:
+        """List the published Model Zoo profiles and their execution routes."""
+        from .model_guide import model_guide
+        from .research_project import canonical_json
+
+        return canonical_json(invoke(model_guide, resource=True))
+
+    @server.resource("loci://guides/models/{model_id}", mime_type="application/json")
+    def model_profile_resource(model_id: str) -> str:
+        """Describe one catalog model's inputs, output, version and license."""
+        from .model_guide import model_guide
+        from .research_project import canonical_json
+
+        return canonical_json(invoke(lambda: model_guide(model_id), resource=True))
+
     @server.resource("loci://guides/recipes", mime_type="application/json")
     def guide_resource() -> str:
         from .research_project import canonical_json

@@ -49,6 +49,21 @@ def _open(path: str) -> Workbench:
 
 
 def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
+    if method == "research_mindgrab_extract":
+        from .mindgrab import extract
+
+        exact_keys(
+            params,
+            {"project", "source_id", "source_sha256", "runtime_archive", "destination"},
+            method,
+        )
+        return extract(
+            _open(params["project"]).project,
+            params["source_id"],
+            params["source_sha256"],
+            params["runtime_archive"],
+            params["destination"],
+        )
     if method == "research_study_storage":
         from .research_project import checked_id
         from .study_storage import inventory

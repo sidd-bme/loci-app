@@ -37,10 +37,14 @@ describe("curated model library catalog", () => {
       "bioimageio-nuclei-boundary-onnx",
       "puma-tissue-cpu",
       "plantseg-ovules-ds1x",
+      "instanseg-fluorescence",
       "mesmer-multiplex-tissue",
       "dynacell-ipsc-nucleus",
       "care-planaria-3d",
       "organoidtracker-2",
+      "mindgrab",
+      "stardist-tapenade-3d",
+      "n2v2-sem",
     ]);
     for (const entry of MODEL_LIBRARY_ENTRIES) {
       expect(Object.isFrozen(entry)).toBe(true);
@@ -219,14 +223,18 @@ describe("curated model library catalog", () => {
       "bioimageio-nuclei-boundary-onnx",
       "puma-tissue-cpu",
       "dynacell-ipsc-nucleus",
+      "mindgrab",
     ]);
     expect(externalEntries.map((entry) => entry.id)).toEqual([
       "micro-sam-vit-b-lm",
       "stardist-2d-versatile-fluo",
       "plantseg-ovules-ds1x",
+      "instanseg-fluorescence",
       "mesmer-multiplex-tissue",
       "care-planaria-3d",
       "organoidtracker-2",
+      "stardist-tapenade-3d",
+      "n2v2-sem",
     ]);
   });
 
@@ -253,6 +261,28 @@ describe("curated model library catalog", () => {
     });
   });
 
+  it("routes 3D nuclei labels and denoised intensities through their respective importers", () => {
+    const instanseg = MODEL_LIBRARY_ENTRIES.find((item) => item.id === "instanseg-fluorescence");
+    expect(instanseg).toMatchObject({
+      filterGroup: "external", executionMode: "external-label-return", workbenchRoute: { kind: "labels-import" },
+      artifact: { sizeBytes: 19173946, sha256: "d5289ce1c74bc33e72b60551782210a3842d23c820dee86103c9a4fae5f0526e" },
+      citation: { doi: "10.1101/2024.09.04.611150", publicationStatus: "bioRxiv preprint (not peer-reviewed)" },
+    });
+    expect(MODEL_LIBRARY_ENTRIES.find(item => item.id === "plantseg-ovules-ds1x")?.workbenchRoute.kind).toBe("labels-import-volume");
+    const tapenade = MODEL_LIBRARY_ENTRIES.find((item) => item.id === "stardist-tapenade-3d");
+    expect(tapenade).toMatchObject({
+      filterGroup: "external", executionMode: "external-label-return", workbenchRoute: { kind: "labels-import-volume" },
+      artifact: { sizeBytes: 12628555, sha256: "c1b109a685254396838640b0f1dc48a8f5fda9a5a053ff17b23dac8703888ac8" },
+      citation: { doi: "10.7554/eLife.107154.3" },
+    });
+    const n2v2 = MODEL_LIBRARY_ENTRIES.find((item) => item.id === "n2v2-sem");
+    expect(n2v2).toMatchObject({
+      filterGroup: "external", executionMode: "external-restored-plane", workbenchRoute: { kind: "open-restored-volume" },
+      artifact: { sizeBytes: 1403272, sha256: "9982979ea1ffe1b7878213468faa53a98cf0a0fc59f431eec4e3fefed581962f" },
+      citation: { publicationStatus: "arXiv preprint" },
+    });
+  });
+
   it("maps every primary, secondary, and citation link ID to an approved HTTPS URL", () => {
     for (const entry of MODEL_LIBRARY_ENTRIES) {
       const linkIds = [
@@ -272,7 +302,9 @@ describe("curated model library catalog", () => {
     const credits = import.meta.glob<{ sourceUrl: string; publicationUrl: string; licenseUrl: string }>(
       "../renderer/model-zoo/examples/*/credit.json", { eager: true, import: "default" },
     );
-    expect(Object.keys(credits)).toHaveLength(5);
+    for (const entry of MODEL_LIBRARY_ENTRIES) {
+      expect(credits[`../renderer/model-zoo/examples/${entry.id}/credit.json`]).toBeDefined();
+    }
     for (const credit of Object.values(credits)) {
       for (const url of [credit.sourceUrl, credit.publicationUrl, credit.licenseUrl]) {
         const id = findModelLibraryLinkIdByUrl(url);

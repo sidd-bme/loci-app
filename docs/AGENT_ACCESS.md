@@ -575,6 +575,8 @@ Correct the inputs and rerun; direct correction of the derivative is refused.
 See [the endpoint and persistence contract](SPATIAL_DISTANCE_BANDS.md). This
 operation does not infer epidermis or establish tissue thickness.
 
+For offline method selection, read `loci://guides/models` and then `loci://guides/models/{model_id}`. These resources describe the same inputs, outputs, execution route and weight terms shown in the Model Zoo. The CLI equivalent is `loci guide models [PROFILE_ID] --json`. A connected assistant still needs permission for the particular study operation, source and channels. Use the study's inspection tools to check runtime availability.
+
 The verified installed BioImage.IO nuclei ONNX path
 (`nuclei-segmentation-boundary-model`, version `0.1.0-publication-20261015-r2`,
 `loci.model-package/1`) exposes path-free `model_list`, bounded `model_preview`,

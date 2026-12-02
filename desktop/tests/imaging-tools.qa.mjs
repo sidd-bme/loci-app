@@ -4,6 +4,7 @@
  * Required pins: LOCI_QA_SOURCE_COMMIT, LOCI_QA_BIO_IMAGE_SHA256.
  * Optional LOCI_QA_SECONDARY_DISPLAY and LOCI_QA_IMAGING_ROUTES (JSON).
  * --detached-preprocess limits the journey to the native Preprocess inspector.
+ * --model-zoo exercises the native catalog and its workbench destinations.
  * That mode uses numpy, tifffile and Pillow, and an existing external output root.
  * Run with Node 24.15.0. The harness substitutes only native picker responses
  * and the external URL dispatch. All app controls and conversions are real.
@@ -20,12 +21,14 @@ import { placeQaWindow } from "../../scripts/qa/display-placement.mjs";
 import { checkZooDestinations, checkZooLayouts } from "./model-zoo-workflows-qa.mjs";
 import { auditDetachedPreprocessing, auditPreprocessingInspector } from "./preprocessing-inspector-qa.mjs";
 import { closeSettings, escapeSettings, measureSettingsPaint, openSettings } from "./settings-qa-helpers.mjs";
-import { selectWorkbenchTool, waitForSnapshot } from "./workbench-qa-helpers.mjs";
+import { fileMenuAction, selectWorkbenchTool, waitForSnapshot } from "./workbench-qa-helpers.mjs";
 
 const exec = promisify(execFile);
 const desktop = path.resolve(import.meta.dirname, "..");
 const env = process.env;
 const detachedPreprocess = process.argv.includes("--detached-preprocess");
+const modelZooOnly = process.argv.includes("--model-zoo");
+assert.ok(!(modelZooOnly && detachedPreprocess), "Choose one focused journey");
 const kidneySha256 = "83f9df040b58d0d4ee175730e3087216bb313cb4d450c59ac5d612525c6c9564";
 const paperUrl = "https://doi.org/10.1101/2025.04.28.651001";
 const formats = [
@@ -82,7 +85,11 @@ const report = {
     "The model catalog is exercised without provisioning weights. The exact publisher link dispatch is intercepted in Electron.",
   ],
 };
-if (detachedPreprocess) {
+if (modelZooOnly) {
+  report.mode = "model-zoo";
+  report.scope = ["Offline gallery and workbench destinations with the registered kidney image.",
+    "Real Electron controls, substituted source picker and intercepted publisher link."];
+} else if (detachedPreprocess) {
   report.mode = "detached-preprocess";
   report.scope = [
     "One fingerprinted public fixture and a level-zero crop on one channel and plane.",
@@ -349,7 +356,21 @@ async function auditModelLibrary() {
   assert.equal(await zoo.locator("button button").count(), 0, "Model Zoo must not nest buttons");
 
   const cards = zoo.locator("article.model-zoo-card");
-  assert.equal(await cards.count(), 8, "Model Zoo must render all eight curated registry entries");
+  const catalogIds = await cards.evaluateAll(articles => articles.map(card => card.dataset.modelId));
+  for (const modelId of ["cellpose-sam-v2", "micro-sam-vit-b-lm", "stardist-2d-versatile-fluo",
+    "bioimageio-nuclei-boundary-onnx", "puma-tissue-cpu", "plantseg-ovules-ds1x", "mesmer-multiplex-tissue",
+    "dynacell-ipsc-nucleus", "care-planaria-3d", "organoidtracker-2", "mindgrab",
+    "stardist-tapenade-3d", "n2v2-sem", "instanseg-fluorescence"]) {
+    assert.ok(catalogIds.includes(modelId), `Model Zoo is missing ${modelId}`);
+  }
+  assert.equal(new Set(catalogIds).size, catalogIds.length, "Model Zoo cards must have unique catalog IDs");
+  const executionCounts = await cards.evaluateAll(articles => articles.reduce((counts, card) => {
+    const execution = card.querySelector(".model-zoo-execution");
+    if (!execution) throw new Error(`Missing execution label for ${card.dataset.modelId}`);
+    const group = execution.dataset.local === "true" ? "local" : "external";
+    counts[group]++;
+    return counts;
+  }, { local: 0, external: 0 }));
 
   // Verify equal-height rows, image-first media proportion, and true decoding of every bundled specimen image
   const layoutSummary = await zoo.evaluate((root) => {
@@ -362,6 +383,7 @@ async function auditModelLibrary() {
         example_kind: card.dataset.exampleKind,
         top: Math.round(cardRect.top),
         height: cardRect.height,
+        media_height: mediaRect?.height ?? 0,
         media_ratio: mediaRect && cardRect.height > 0 ? mediaRect.height / cardRect.height : 0,
       };
     });
@@ -373,14 +395,14 @@ async function auditModelLibrary() {
       `First-row cards must be equal height: ${JSON.stringify(firstRow)}`);
   }
   for (const item of layoutSummary) {
-    assert.ok(item.media_ratio >= 0.45 && item.media_ratio <= 0.72,
-      `Card media must be image-first (~55-60%): ${JSON.stringify(item)}`);
+    assert.ok(item.media_height >= 150 && item.media_ratio >= 0.45,
+      `Card media must give the specimen room for visual inspection: ${JSON.stringify(item)}`);
   }
 
   // Every bundled <img> must decode cleanly from local assets (zero HTTP(S) network egress)
   const cardImages = zoo.locator("article.model-zoo-card img.model-zoo-card__img");
   const cardImageCount = await cardImages.count();
-  assert.equal(cardImageCount, 5, "All five credited microscopy examples must remain available");
+  assert.equal(cardImageCount, catalogIds.length, "Every curated model must render its credited local example");
   const decodedCards = [];
   for (let index = 0; index < cardImageCount; index++) {
     const info = await sampleDecodedImage(cardImages.nth(index));
@@ -399,6 +421,15 @@ async function auditModelLibrary() {
   for (let index = 0; index < await inputOnlyCards.count(); index++) {
     assert.equal(await inputOnlyCards.nth(index).locator(".model-zoo-card__layer-toggle").count(), 0,
       "Input-only card must not render Original/Overlay prediction controls");
+  }
+  for (const [modelId, resultName] of [["care-planaria-3d", "Restored"], ["n2v2-sem", "Restored"], ["organoidtracker-2", "Tracks"]]) {
+    const card = zoo.locator(`article[data-model-id="${modelId}"]`);
+    await card.locator(".model-zoo-card__layer-toggle").getByText(resultName, { exact: true }).waitFor({ state: "attached" });
+    await card.locator(".model-zoo-card__select").click();
+    await zoo.getByRole("radio", { name: resultName, exact: true }).click();
+    await zoo.locator('.model-zoo-detail-stage[data-view-mode="overlay"]').waitFor();
+    await page.keyboard.press("Escape");
+    await zoo.and(page.locator('[data-view="grid"]')).waitFor();
   }
 
   // Verify genuine pair card initially shows Overlay and toggles to Original without reflow
@@ -444,11 +475,13 @@ async function auditModelLibrary() {
   const allFilter = filterGroup.getByRole("radio", { name: /^All/u });
   await allFilter.focus();
   await page.keyboard.press("ArrowRight");
-  assert.equal(await cards.count(), 4, "Local filter must show the four optional local entries");
+  assert.equal(await cards.count(), executionCounts.local, "Runs in Loci must show the local entries");
+  assert.equal(await cards.locator('.model-zoo-execution[data-local="false"]').count(), 0);
   await page.keyboard.press("ArrowRight");
-  assert.equal(await cards.count(), 4, "External filter must show the four external entries");
+  assert.equal(await cards.count(), executionCounts.external, "External results must show the external entries");
+  assert.equal(await cards.locator('.model-zoo-execution[data-local="true"]').count(), 0);
   await page.keyboard.press("Home");
-  assert.equal(await cards.count(), 8, "Home key must return to All models");
+  assert.equal(await cards.count(), catalogIds.length, "Home key must return to All models");
 
   // Select the paired model to verify contextual detail, aligned pixel space, and keyboard comparison slider
   const pairedTrigger = pairedCard.locator("button.model-zoo-card__select");
@@ -512,6 +545,8 @@ async function auditModelLibrary() {
   assert.deepEqual(await app.evaluate(() => globalThis.__lociImagingTools.external), []);
   const cellposeTrigger = zoo.locator('article.model-zoo-card[data-model-id="cellpose-sam-v2"] button.model-zoo-card__select');
   await cellposeTrigger.click();
+  const sourceDisclosure = zoo.locator("details.model-zoo-provenance > summary");
+  await sourceDisclosure.click();
   const reference = button(/^Cellpose-SAM preprint \(DOI\)/i, zoo);
   await reference.click();
   const publisher = await app.evaluate(async () => {
@@ -660,7 +695,11 @@ try {
     const value = await waitForSnapshot(page, state => state?.sources?.length === 1 && state.sources[0].sha256 === kidneySha256,
       "the pinned public kidney registered through the open picker", 90_000);
     await selectWorkbenchTool(page, "Display");
+    const sourceView = page.locator(`.image-viewport[data-viewer-source="${value.sources[0].id}"][data-prepared="true"]`);
+    await sourceView.waitFor();
+    if (modelZooOnly) return value;
     const z = page.getByRole("slider", { name: "Z plane", exact: true });
+    await z.focus();
     await z.press("Home");
     for (let plane = 0; plane < 8; plane++) await z.press("ArrowRight");
     assert.equal(await z.inputValue(), "8", "Expected the public middle plane");
@@ -690,7 +729,33 @@ try {
   const entry = snapshot.sources[0];
   assert.match(entry.id, /^[a-f0-9]{32}$/u);
   assert.equal(entry.locator_state ?? null, null, "The original source must be linked");
-  if (detachedPreprocess) {
+  if (modelZooOnly) {
+    report.stage = "model-library";
+    await auditModelLibrary();
+    const settings = await openSettings(app, page);
+    await settings.dialog.getByRole("tab", { name: "Appearance", exact: true }).click();
+    await settings.dialog.getByRole("combobox", { name: "Application theme", exact: true }).selectOption("paper");
+    await closeSettings(settings);
+    await page.locator('html[data-theme="paper"]').waitFor();
+    await fileMenuAction(page, "Model Zoo…");
+    const gallery = dialog("Model Zoo");
+    const sem = gallery.locator('article[data-model-id="n2v2-sem"] .model-zoo-card__select');
+    await sem.scrollIntoViewIfNeeded();
+    await gallery.evaluate(async panel => {
+      const backdrop = panel.closest(".model-library-backdrop");
+      await Promise.all([...backdrop.getAnimations(), ...panel.getAnimations()].map(animation => animation.finished));
+      if (getComputedStyle(backdrop).opacity !== "1" || getComputedStyle(panel).opacity !== "1") {
+        throw new Error("The Model Zoo is still blending with the workbench");
+      }
+    });
+    await capture("10-paper-volume-and-sem-cards");
+    await sem.click();
+    await gallery.locator('[data-aligned-geometry="256x256"]').waitFor();
+    await gallery.getByRole("radio", { name: "Restored", exact: true }).waitFor();
+    await capture("10-paper-sem-restoration");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+  } else if (detachedPreprocess) {
     report.stage = "detached-preprocess";
     report.preprocessing = { previews: [] };
     await auditDetachedPreprocessing({ app, page, entry, capture, evidence: report.preprocessing,
@@ -714,7 +779,7 @@ try {
   report.native_actions = await app.evaluate(() => globalThis.__lociImagingTools);
   assert.deepEqual(report.native_actions.pickers, [
     { type: "open", title: "Add microscopy or medical images" },
-    ...(detachedPreprocess ? [] : formats.map(format => ({ type: "save", title: "Save converted image", folder: format.id }))),
+    ...(detachedPreprocess || modelZooOnly ? [] : formats.map(format => ({ type: "save", title: "Save converted image", folder: format.id }))),
   ]);
   assert.deepEqual(report.native_actions.external, detachedPreprocess ? [] : [paperUrl]);
   assert.deepEqual(report.blocked_requests, [], "A local journey attempted HTTP(S) renderer requests");

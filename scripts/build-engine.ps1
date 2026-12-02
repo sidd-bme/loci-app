@@ -69,6 +69,7 @@ try {
         "--collect-all", "SimpleITK",
         "--collect-all", "openslide",
         "--collect-all", "openslide_bin",
+        "--add-data", "${EngineRoot}\src\loci_engine\model_guide.json;loci_engine",
         "--collect-all", "zarr",
         "--collect-all", "numcodecs",
         "--hidden-import", "onnx",

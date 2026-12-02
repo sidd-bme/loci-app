@@ -1,3 +1,4 @@
+import { MINDGRAB_ARCHIVE } from "./mindgrab";
 import {
   CELLPOSE_MODEL_REVISION,
   CELLPOSE_RUNTIME_VERSION,
@@ -10,6 +11,10 @@ import { NUCLEI_MODEL_INSTALL } from "./nuclei-model-install";
 import { DYNACELL_NUCLEUS } from "./dynacell";
 
 export type ModelLibraryId =
+  | "instanseg-fluorescence"
+  | "stardist-tapenade-3d"
+  | "n2v2-sem"
+  | "mindgrab"
   | "plantseg-ovules-ds1x"
   | "mesmer-multiplex-tissue"
   | "dynacell-ipsc-nucleus"
@@ -30,6 +35,30 @@ export type ModelLibraryTaskCategory =
 export type ModelLibraryTaskFilter = "all" | ModelLibraryTaskCategory;
 
 export type ModelLibraryLinkId =
+  | "instanseg-release"
+  | "instanseg-paper"
+  | "instanseg-example"
+  | "instanseg-license"
+  | "instanseg-training-data"
+  | "tapenade-record"
+  | "tapenade-paper"
+  | "tapenade-code"
+  | "n2v2-record"
+  | "n2v2-data"
+  | "n2v2-paper"
+  | "n2v-paper"
+  | "n2v2-plugin"
+  | "ovule-imaging-paper"
+  | "scifio-images"
+  | "wtc11-colony-paper"
+  | "care-challenge-planaria"
+  | "mni-template"
+  | "mni-template-data-paper"
+  | "mni-template-license"
+  | "arabidopsis-ovule-imaging-data"
+  | "image-bsd-3"
+  | "mindgrab-release"
+  | "mindgrab-paper"
   | "plantseg-record"
   | "plantseg-registry"
   | "plantseg-paper"
@@ -86,6 +115,7 @@ export type ModelLibraryExecutionMode =
   | "optional-local-profile"
   | "external-native-handoff"
   | "external-label-return"
+  | "external-restored-plane"
   | "external-restored-volume"
   | "external-tracking-graph"
   | "optional-local-onnx"
@@ -101,9 +131,11 @@ export type ModelLibraryVerificationKind =
   | "unvalidated-candidate-files-verified";
 
 export type ModelLibraryWorkbenchRouteKind =
+  | "mindgrab-extract"
   | "virtual-stain"
   | "segment-cellpose-v2"
   | "labels-usam-handoff"
+  | "labels-import-volume"
   | "labels-import"
   | "onnx-model-package"
   | "tissue-epidermis"
@@ -182,6 +214,7 @@ export interface ModelLibraryEntry {
   readonly verificationBadge: string;
   readonly verificationDetail: string;
   readonly target: string;
+  readonly outputSummary: string;
   readonly modalitySummary: string;
   readonly taskLabel: string;
   readonly modalityTags: readonly string[];
@@ -237,6 +270,8 @@ export const PUMA_ORIGINAL_FOLD4_CHECKPOINT_SHA256 =
   "938fea9f4c41a798cf0d92a6a98cb4de1fcee9342cd3bbf7d56bb5c036505faa" as const;
 
 const ALLOWED_EXTERNAL_HOSTS = new Set([
+  "scif.io",
+  "opensource.org",
   "deepcell.readthedocs.io",
   "biohub.github.io",
   "dynacell.s3.us-west-2.amazonaws.com",
@@ -272,6 +307,28 @@ export const MODEL_LIBRARY_TASK_LABELS: Readonly<Record<ModelLibraryTaskCategory
 
 export const MODEL_LIBRARY_OFFICIAL_LINKS: Readonly<Record<ModelLibraryLinkId, string>> =
   deepFreeze({
+    "instanseg-release": "https://github.com/instanseg/instanseg/releases/tag/instanseg_models_v0.1.1",
+    "instanseg-paper": "https://doi.org/10.1101/2024.09.04.611150",
+    "instanseg-example": "https://github.com/instanseg/instanseg/blob/414fbc9e8039c1d049cc27871d66409084ded21c/instanseg/examples/Fluorescence_example.tif",
+    "instanseg-license": "https://github.com/instanseg/instanseg/blob/414fbc9e8039c1d049cc27871d66409084ded21c/LICENSE",
+    "instanseg-training-data": "https://doi.org/10.1038/s41597-023-02108-z",
+    "tapenade-record": "https://doi.org/10.5281/zenodo.14748083",
+    "tapenade-paper": "https://doi.org/10.7554/eLife.107154.3",
+    "tapenade-code": "https://github.com/GuignardLab/tapenade/tree/d5c0b3da124857f0de2dc985fb153455da2814f3",
+    "n2v2-record": "https://doi.org/10.5281/zenodo.7386107",
+    "n2v2-data": "https://doi.org/10.5281/zenodo.21028053",
+    "n2v2-paper": "https://doi.org/10.48550/arXiv.2211.08512",
+    "n2v-paper": "https://doi.org/10.1109/CVPR.2019.00223",
+    "n2v2-plugin": "https://github.com/juglab/napari-n2v",
+    "ovule-imaging-paper": "https://doi.org/10.7554/eLife.66031",
+    "scifio-images": "https://scif.io/images/",
+    "wtc11-colony-paper": "https://doi.org/10.1038/s41467-022-30756-z",
+    "care-challenge-planaria": "https://doi.org/10.5281/zenodo.15615592",
+    "mni-template": "https://github.com/templateflow/tpl-MNI152NLin2009cAsym",
+    "mni-template-data-paper": "https://doi.org/10.1016/j.neuroimage.2010.07.033",
+    "mni-template-license": "https://github.com/templateflow/tpl-MNI152NLin2009cAsym/blob/b58320ff13145bc8c9e9872075e42f00e8350684/LICENSE",
+    "arabidopsis-ovule-imaging-data": "https://doi.org/10.5061/dryad.02v6wwq2c",
+    "image-bsd-3": "https://opensource.org/license/bsd-3-clause",
     "plantseg-record": "https://zenodo.org/records/7772553",
     "plantseg-registry": "https://github.com/kreshuklab/plant-seg/blob/9d748063cc9de8d8025aaf691a11483b94a5894c/plantseg/resources/models_zoo.yaml",
     "plantseg-paper": "https://doi.org/10.7554/eLife.57613",
@@ -279,6 +336,8 @@ export const MODEL_LIBRARY_OFFICIAL_LINKS: Readonly<Record<ModelLibraryLinkId, s
     "mesmer-registry": "https://github.com/vanvalenlab/deepcell-tf/blob/eb3d61975549f75ac52561fbaa9215134a39e3f1/deepcell/applications/mesmer.py",
     "mesmer-paper": "https://doi.org/10.1038/s41587-021-01094-0",
     "dynacell-project": "https://biohub.github.io/dynacell/",
+    "mindgrab-release": "https://github.com/neuroneural/brainchop-core/releases/tag/v1.1.3",
+    "mindgrab-paper": "https://doi.org/10.1016/j.neuroimage.2026.122074",
     "dynacell-checkpoint": DYNACELL_NUCLEUS.url,
     "dynacell-paper": "https://doi.org/10.48550/arXiv.2611.02324",
     "allen-terms": "https://www.allencell.org/terms-of-use.html",
@@ -381,6 +440,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     verificationBadge: "Unvalidated · Exact SHA-256 verified on import",
     verificationDetail:
       "Loci cryptographically verifies the 1,233,586,851-byte cpsam_v2 checkpoint before atomic adoption. This v2 checkpoint is unvalidated in Loci and is not promoted as default; the companion original cpsam profile (1,233,587,898 bytes) carries one-image experimental technical parity with the audited public Cellpose Space.",
+    outputSummary: "One integer label per cell and measurements from the selected raw image channels.",
     target: "Whole cells & cytoplasm (2D)",
     modalitySummary: "Brightfield, phase-contrast & 2D fluorescence",
     taskLabel: "2D cell instances",
@@ -434,7 +494,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
       weightsLicense: "BSD-3-Clause repository declaration; CC-BY-NC training-data lineage caveat",
       trainingDataLineage:
         "MouseLand declares the Hugging Face checkpoint repository BSD-3-Clause while noting official Cellpose models were trained on CC-BY-NC datasets.",
-      redistribution: "Unknown · never bundled by Loci",
+      redistribution: "Loci includes a rendered BBBC034 field (CC BY 4.0) and its Cellpose outlines. The checkpoint is obtained separately. Its redistribution remains under review.",
       commercialUse:
         "Restricted · on hold pending written rights-holder clarification on training-data lineage",
     },
@@ -492,6 +552,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     verificationBadge: "Declared external mask · Handoff & grid verified",
     verificationDetail:
       "Loci never executes micro-sam or loads its pickle checkpoints. Instead, Loci exports an immutable native scalar input.tif and manifest.json, then verifies the returned label TIFF against the study handoff, source SHA-256, channel declaration, and exact YX or ZYX pixel grid.",
+    outputSummary: "A 2D or 3D instance mask registered to the source, with measurements for each object.",
     target: "Cells, nuclei & organoids (2D / 3D)",
     modalitySummary: "2D plane or 3D Z-stack light microscopy",
     taskLabel: "2D/3D prompt & auto",
@@ -548,7 +609,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
         "CC-BY-4.0 supplier declaration in BioImage.IO diplomatic-bug 1.2 RDF (base Meta SAM: Apache-2.0)",
       trainingDataLineage:
         "Fine-tuned on seven light microscopy datasets listed in upstream doc/datasets/lm_v2.md (LIVECell, DeepBacs, TissueNet, PlantSeg Root, NeurIPS CellSeg, Cell Tracking Challenge, and DSB 2018); verify underlying dataset terms separately.",
-      redistribution: "External download · not bundled by Loci",
+      redistribution: "Loci includes a CC BY 4.0 DAPI section from the Marzec et al. dataset. The model checkpoint is obtained separately.",
       commercialUse:
         "Separate human review required (verify CC-BY-4.0 weights terms and underlying dataset licences)",
     },
@@ -601,6 +662,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     verificationBadge: "Declared external mask · Native YX grid verified",
     verificationDetail:
       "Run StarDist in Python, Fiji/ImageJ, napari, or QuPath and export an unsigned integer YX label TIFF. Loci verifies exact native source dimensions, Orientation 1, scalar unsigned integer dtype, and raw measurement channel binding before adoption.",
+    outputSummary: "One label per nucleus on the selected fluorescence plane.",
     target: "Crowded fluorescence nuclei (2D)",
     modalitySummary: "2D fluorescence (DAPI, Hoechst & nuclear stains)",
     taskLabel: "2D nuclear polygons",
@@ -657,7 +719,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
       weightsLicense: "BSD-3-Clause declaration (stardist/stardist-models v0.1)",
       trainingDataLineage:
         "Trained on a subset of the 2018 Data Science Bowl (BBBC038) fluorescence nuclei dataset; verify upstream dataset terms before commercial use.",
-      redistribution: "External download · not bundled by Loci",
+      redistribution: "Loci includes a BBBC038 field released under CC0 and the predicted outlines. The model weights are distributed separately.",
       commercialUse: "Requires independent review of DSB 2018 training-data lineage",
     },
     limitations: [
@@ -709,6 +771,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     verificationBadge: "Reference tensor verified · Unvalidated biology",
     verificationDetail:
       "Loci validates the ONNX operator subset, proves static graph memory bounds (2 GiB budget), and reproduces the embedded [1, 2, 224, 224] float32 reference tensors on CPUExecutionProvider (0 mismatches, max absolute error 3.45e-5 at rtol=1e-3, atol=1e-3) before import and before every run. Reference parity proves runtime compatibility only, not biological accuracy.",
+    outputSummary: "A foreground probability preview, then an instance mask and raw measurements after adoption.",
     target: "Fluorescence nuclei & boundaries (2D)",
     modalitySummary: "2D scalar fluorescence (BCYX static tiles)",
     taskLabel: "2D nuclear boundaries",
@@ -772,7 +835,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
       weightsLicense: "CC-BY-4.0 supplier declaration (Constantin Pape · Zenodo 10.5281/zenodo.6647674)",
       trainingDataLineage:
         "Supplier-declared fluorescence nuclei training set in BioImage.IO 0.4.4 RDF metadata (DSB 2018 subset); Loci records redistribution and commercial conclusions as requiring independent review.",
-      redistribution: "Separate human review required · not bundled by Loci",
+      redistribution: "Loci includes a display of the CC BY 4.0 package example and its predicted boundaries. The original BBBC038 pixels are CC0. Model-package redistribution requires separate review.",
       commercialUse: "Separate human review required",
     },
     limitations: [
@@ -828,6 +891,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     verificationBadge: "Unvalidated research candidate · Exact converted pair verified",
     verificationDetail:
       "Code-owned loci.tissue-model-profile/v1 contract pins exact converted fold-4 PlainConvUNet network_weights.pth (185,432,060 bytes) and conversion-receipt.json SHA-256 digests (distinct from the original fold-4 checkpoint inside Zenodo 14651631 checkpoints.zip; the paper's published multi-fold ensemble differs). Catalogue discovery inspects Python 3.12 / Torch 2.13.0 / NumPy 2.4.6 / SciPy 1.18.1 metadata without importing Torch; execution re-verifies both file identities in a disposable CPU worker.",
+    outputSummary: "Epidermis regions and the original six-class tissue prediction on the H&E image.",
     target: "Epidermis (class 4) within a six-class map, including background",
     modalitySummary: "2D H&E melanoma histopathology (uint8 RGB, ≤1024 px)",
     taskLabel: "Tissue compartments",
@@ -888,7 +952,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
       weightsLicense: "MIT declared on Zenodo record 10.5281/zenodo.14651631",
       trainingDataLineage:
         "PUMA melanoma histopathology dataset declares CC0 on Zenodo record 10.5281/zenodo.15050523; independent derivative distribution review not completed.",
-      redistribution: "Not bundled by Loci · derivative distribution review not completed",
+      redistribution: "Loci includes a rendered CC0 PUMA training field and its predicted epidermis overlay. Redistribution of the converted model weights remains under review.",
       commercialUse:
         "Separate human review required (upstream Zenodo record declares MIT and dataset CC0, but Loci has not completed a commercial or derivative-distribution review)",
     },
@@ -943,6 +1007,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     verificationKind: "external-unverified-grid-checked",
     verificationBadge: "External prediction · grid checked on import",
     verificationDetail: "Loci checks label geometry and integer IDs. Inspect alignment throughout the volume.",
+    outputSummary: "A 3D instance mask with one label per segmented cell.",
     target: "Cells in fixed Arabidopsis ovules",
     modalitySummary: "3D confocal cell-wall fluorescence",
     taskLabel: "3D cell segmentation",
@@ -955,7 +1020,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     inputContract: "One scalar confocal ZYX stack. Training spacing was 0.235 × 0.075 × 0.075 µm (ZYX). Use the full native XY grid at one T/C and a matching Z range of at least two planes.",
     lociPathway: "Return the final cell IDs on the original grid as a single-series, single-level TIFF with declared ZYX axes, one unsigned scalar YX page per Z, Orientation 1 and zero background. Select the matching source volume, review the middle-plane preview and confirm alignment across Z.",
     workbenchRoute: {
-      kind: "labels-import",
+      kind: "labels-import-volume",
       actionLabel: "Open volume label importer",
       inspectorLocation: "Analyze → Segment & measure → Import existing labels",
     },
@@ -973,7 +1038,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
       codeLicense: "MIT (PlantSeg)",
       weightsLicense: "CC BY 4.0 (Zenodo record 7772553)",
       trainingDataLineage: "Arabidopsis ovule confocal stacks, BioImage Archive S-BIAD1392. The archive applies EMBL-EBI Terms of Use where an accession lists no separate licence.",
-      redistribution: "External weights, attribution required. Training images excluded.",
+      redistribution: "Loci includes a CC0 section of an independently published Arabidopsis ovule from Dryad. The model weights and training stacks are distributed separately.",
       commercialUse: "Weight reuse requires attribution. Assess dataset rights separately.",
     },
     limitations: [
@@ -993,6 +1058,69 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     ],
   },
   {
+    id: "instanseg-fluorescence",
+    title: "InstanSeg · fluorescence",
+    subtitle: "Nuclear and whole-cell instances from a variable number of channels",
+    taskCategory: "segment",
+    filterGroup: "external",
+    executionMode: "external-label-return",
+    executionBadge: "External InstanSeg · YX label TIFF",
+    executionShortLabel: "External · plane labels",
+    verificationKind: "external-unverified-grid-checked",
+    verificationBadge: "Publisher prediction · native label return",
+    verificationDetail: "The gallery shows the publisher’s whole-cell output on its exact fluorescence input crop. Loci checks the returned plane and measures the selected source channel.",
+    outputSummary: "Separate nuclear and whole-cell masks. Each can be measured on its own source channel.",
+    target: "Nuclei and whole cells in multiplex fluorescence images",
+    modalitySummary: "2D fluorescence and multiplex tissue imaging",
+    taskLabel: "2D compartment segmentation",
+    modalityTags: ["Multiplex fluorescence", "Nuclei", "Whole cells"],
+    summary: "ChannelNet combines registered fluorescence channels for InstanSeg to predict a nuclear instance plane and a whole-cell instance plane.",
+    cardSummary: "Outline nuclei and whole cells with variable fluorescence marker panels.",
+    publisherBadge: "University of Edinburgh · InstanSeg",
+    searchTerms: ["InstanSeg", "ChannelNet", "QuPath", "CPDMI", "multiplex", "immunofluorescence"],
+    taskSummary: "Output channel 0 contains nuclear IDs and channel 1 contains whole-cell IDs. Each Loci result measures one compartment on one selected source channel.",
+    inputContract: "Use scalar fluorescence channels from one registered YX field. Supply the acquisition pixel size to the external runtime. The model’s working scale is 0.5 µm per pixel.",
+    lociPathway: "Run fluorescence_nuclei_and_cells externally in InstanSeg or its QuPath extension. Return one compartment as an unsigned scalar YX TIFF with zero background, registered to the full level-zero source plane. In Loci choose the matching time, Z and measurement channel, inspect the overlay and confirm alignment.",
+    workbenchRoute: {
+      kind: "labels-import",
+      actionLabel: "Import compartment labels",
+      inspectorLocation: "Analyze → Segment & measure → Import existing labels",
+    },
+    artifact: {
+      artifactId: "fluorescence_nuclei_and_cells",
+      fileName: "fluorescence_nuclei_and_cells.zip",
+      version: "InstanSeg model 0.1.1 · 1827669",
+      sha256: "d5289ce1c74bc33e72b60551782210a3842d23c820dee86103c9a4fae5f0526e",
+      sizeBytes: 19173946,
+      digestBasis: "loci-verified",
+      digestBasisLabel: "The archive matched the publisher’s SHA-256. The model descriptor also pins the weights and both reference tensors.",
+      runtimeRequirement: "External InstanSeg Python environment or QuPath InstanSeg extension. The release supplies TorchScript exported with PyTorch 2.0.0.",
+      companionNote: "instanseg.pt SHA-256 636833d26b5afcc03bde1357b3e669cf015e91dd1edda863aa51c19eee986562",
+    },
+    rights: {
+      codeLicense: "Apache-2.0",
+      weightsLicense: "Apache-2.0 in the model descriptor",
+      trainingDataLineage: "The publisher identifies the CPDMI 2023 cross-platform multiplex fluorescence dataset, licensed CC BY 4.0.",
+      redistribution: "The gallery shows an Apache-2.0 repository image and released whole-cell contours. The source fixtures include both label planes. The authors distribute the weights separately.",
+      commercialUse: "The declared Apache-2.0 and CC BY 4.0 licenses permit commercial use subject to their conditions.",
+    },
+    limitations: [
+      "The release example verifies label interchange on one field. Inspect boundaries for each new panel and preparation.",
+      "Import each compartment separately. Loci retains its integer IDs and measurements without constructing a cell–nucleus association table.",
+    ],
+    citation: {
+      authors: "Goldsborough, T. et al.", year: 2024,
+      title: "A novel channel invariant architecture for the segmentation of cells and nuclei in multiplexed images using InstanSeg",
+      venue: "bioRxiv", publicationStatus: "bioRxiv preprint (not peer-reviewed)",
+      doi: "10.1101/2024.09.04.611150", linkId: "instanseg-paper",
+    },
+    primaryLink: linkDescriptor("instanseg-release", "Model archive and test tensors", "download", "github.com"),
+    secondaryLinks: [
+      linkDescriptor("instanseg-paper", "ChannelNet and InstanSeg fluorescence methods", "paper", "doi.org"),
+      linkDescriptor("instanseg-training-data", "CPDMI dataset and annotations", "paper", "doi.org"),
+    ],
+  },
+  {
     id: "mesmer-multiplex-tissue",
     title: "Mesmer · multiplex tissue",
     subtitle: "Whole-cell or nuclear instance labels from two aligned markers",
@@ -1004,6 +1132,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     verificationKind: "external-unverified-grid-checked",
     verificationBadge: "External prediction · grid checked on import",
     verificationDetail: "Loci checks the returned native plane. External segmentation settings and accuracy require review.",
+    outputSummary: "A nuclear or whole-cell instance mask for the selected tissue plane.",
     target: "Whole cells or nuclei in tissue sections",
     modalitySummary: "2D multiplex tissue imaging",
     taskLabel: "2D instance segmentation",
@@ -1034,7 +1163,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
       codeLicense: "Modified Apache 2.0 · non-commercial academic use",
       weightsLicense: "DeepCell modified Apache licence · non-commercial academic use",
       trainingDataLineage: "TissueNet · modified Apache licence for non-commercial academic use",
-      redistribution: "Weights and training images excluded from Loci.",
+      redistribution: "Loci includes a CC0 mouse kidney section from the SCIFIO sample collection. Mesmer weights and TissueNet training images are distributed separately under DeepCell’s academic terms.",
       commercialUse: "Separate permission from the rights holder required.",
     },
     limitations: [
@@ -1065,6 +1194,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     verificationKind: "unvalidated-checkpoint-hash-verified",
     verificationBadge: "Pinned checkpoint · research prediction",
     verificationDetail: "Checkpoint identity is pinned. Acquisition-specific fidelity requires comparison with measured fluorescence.",
+    outputSummary: "A two-channel volume with the predicted nuclear signal and the original reconstructed phase.",
     target: "Nuclei in unperturbed healthy human WTC-11 iPSCs",
     modalitySummary: "Reconstructed 3D quantitative phase",
     taskLabel: "3D virtual staining",
@@ -1095,7 +1225,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
       codeLicense: "BSD-3-Clause (upstream)",
       weightsLicense: "BSD-3-Clause (upstream DynaCell weights)",
       trainingDataLineage: "WTC-11 microscopy from the Allen Institute. Allen image and derivative terms apply.",
-      redistribution: "Weights provisioned separately. Allen fixture images excluded.",
+      redistribution: "Loci includes a CC BY 4.0 crop from Figure 6a of Burlingham et al. DynaCell weights and the Allen comparison images are obtained separately.",
       commercialUse: "Review the Allen data terms separately from the BSD model licence.",
     },
     limitations: [
@@ -1128,6 +1258,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     verificationBadge: "Derived intensity",
     verificationDetail:
       "Loci opens the output as a separate image using the native file picker. Keep the original acquisition and record the input, CARE model and settings with the output. Opening a file establishes neither model provenance nor registration to the raw image.",
+    outputSummary: "A restored fluorescence volume on the input grid.",
     target: "Schmidtea mediterranea (planaria) nuclei",
     modalitySummary: "3D spinning-disk confocal fluorescence",
     taskLabel: "3D low-light denoising",
@@ -1163,7 +1294,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
       codeLicense: "BSD-2-Clause for the Fiji plugin. BSD-3-Clause for the CSBDeep Python toolbox.",
       weightsLicense: "The scenario page offers a demonstration and gives no separate checkpoint licence. Confirm terms with the publisher before reuse beyond the demo.",
       trainingDataLineage: "Paired low- and high-signal planaria nuclei stacks. The Edmond paper data record (10.17617/3.FDFZOF) declares CC0 1.0.",
-      redistribution: "Loci bundles no weights or example images for this entry.",
+      redistribution: "Loci includes a CC BY 4.0 planarian image from AI4Life-MDC25 and a rendering of its CARE restoration. The authors offer the separate checkpoint for demonstration. Their demo page grants no explicit permission to redistribute the checkpoint.",
       commercialUse: "Confirm checkpoint reuse rights with the publisher. The code and data licences apply to their respective assets.",
     },
     limitations: [
@@ -1205,6 +1336,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     verificationBadge: "Publisher model · Imported scores",
     verificationDetail:
       "Loci reads the exported graph and preserves link probability and marginal probability as separate optional values. Missing values stay missing. Loci's timed-label tracker runs independently of the imported graph.",
+    outputSummary: "Nuclear positions, links and divisions across frames, with link uncertainty when supplied.",
     target: "Dividing nuclei in mouse intestinal organoids",
     modalitySummary: "3D time-lapse confocal nuclear fluorescence (H2B-mCherry)",
     taskLabel: "Cell lineages and divisions",
@@ -1240,7 +1372,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
       codeLicense: "GPL-2.0 for the application. The repository identifies some neural network code under MIT.",
       weightsLicense: "CC-BY-4.0 for Zenodo 18479952.",
       trainingDataLineage: "Mouse intestinal organoid H2B-mCherry data, acquired at 0.32 × 0.32 × 2 µm XYZ spacing. The separate Zenodo example (13982844) declares CC-BY-4.0.",
-      redistribution: "Loci bundles no OrganoidTracker software, weights or datasets.",
+      redistribution: "Loci includes a rendered frame and tracks from the authors’ CC BY 4.0 example movie and automated tracking graph. The full movie, graph, software and weights are obtained separately.",
       commercialUse: "Follow the applicable software and attribution terms. Confirm access and reuse terms for separately requested training data.",
     },
     limitations: [
@@ -1268,6 +1400,127 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
       linkDescriptor("organoidtracker-paper", "Nature Methods 2025", "paper", "doi.org"),
       linkDescriptor("organoidtracker-pmc", "Open-access full text", "paper", "pmc.ncbi.nlm.nih.gov"),
     ],
+  },
+  {
+    id: "mindgrab",
+    title: "MindGrab",
+    subtitle: "3D brain extraction from structural MRI",
+    taskCategory: "segment",
+    filterGroup: "local",
+    executionMode: "optional-local-profile",
+    executionBadge: "Optional local runtime",
+    executionShortLabel: "Apple silicon",
+    verificationKind: "unvalidated-checkpoint-hash-verified",
+    verificationBadge: "Release archive verified",
+    verificationDetail: "Loci checks the official BrainChop Core release archive before loading its MindGrab model.",
+    outputSummary: "A brain mask, a skull-stripped MRI and a brain volume in mm³.",
+    target: "Brain",
+    modalitySummary: "3D structural head MRI",
+    taskLabel: "Brain extraction",
+    modalityTags: ["MRI", "3D", "NIfTI"],
+    summary: "Estimate a brain mask and export the masked structural image in its original NIfTI geometry.",
+    cardSummary: "Estimate a brain mask from a structural head MRI.",
+    publisherBadge: "BrainChop Core",
+    searchTerms: ["mindgrab", "skull stripping", "neuroimaging", "brain segmentation"],
+    taskSummary: "Review the predicted brain boundary on the source grid.",
+    inputContract: "One registered scalar 3D NIfTI volume of an uncropped structural head MRI on a calibrated orthogonal grid.",
+    lociPathway: "Choose the official Apple silicon archive and a new folder for the mask, stripped image and provenance.",
+    workbenchRoute: { kind: "mindgrab-extract", actionLabel: "Open brain extraction", inspectorLocation: "Analyze → Brain extraction" },
+    artifact: {
+      artifactId: "brainchop-core-macos-arm64", fileName: MINDGRAB_ARCHIVE.name, version: "1.1.3",
+      sha256: MINDGRAB_ARCHIVE.sha256, digestBasis: "loci-verified",
+      digestBasisLabel: "SHA-256 of the full publisher release archive",
+      sizeBytes: MINDGRAB_ARCHIVE.bytes,
+      companionNote: "The MindGrab weights are embedded in the publisher runtime.",
+      runtimeRequirement: "macOS 13.2 or later on Apple silicon. Local CPU inference uses two threads with turbo disabled and border zero.",
+    },
+    rights: {
+      codeLicense: "MIT (BrainChop Core)", weightsLicense: "MIT (publisher’s MindGrab model card)",
+      trainingDataLineage: "See the model publication for training data and evaluations.",
+      redistribution: "Loci includes an MNI152 template section and its predicted brain mask. Copies of the template must retain the MNI copyright notice. The MindGrab release archive is obtained separately.",
+      commercialUse: "Consult the publisher’s MIT terms and any applicable data terms.",
+    },
+    limitations: [
+      "The included field of view must fit the model’s 256 mm conformation.",
+      "Supports up to 32 Mi voxels and 256 MiB each of encoded and decoded source data.",
+      "Predictions require research review. Clinical use has not been validated in Loci.",
+    ],
+    citation: {
+      authors: "Fani, A., Doan, M., Le, I. et al.", year: 2026,
+      title: "MindGrab: A spectrally-motivated architecture for accessible deep learning in neuroimaging",
+      venue: "NeuroImage", publicationStatus: "Peer-reviewed journal article",
+      doi: "10.1016/j.neuroimage.2026.122074", linkId: "mindgrab-paper",
+    },
+    primaryLink: linkDescriptor("mindgrab-release", "Official release archives", "download", "github.com"),
+    secondaryLinks: [linkDescriptor("mindgrab-paper", "MindGrab study", "paper", "doi.org")],
+  },
+  {
+    id: "stardist-tapenade-3d",
+    title: "StarDist 3D · Tapenade",
+    subtitle: "Nuclear instances in whole-mount gastruloids",
+    taskCategory: "segment", filterGroup: "external", executionMode: "external-label-return",
+    executionBadge: "External StarDist · ZYX label import", executionShortLabel: "External · volume labels",
+    verificationKind: "external-unverified-grid-checked", verificationBadge: "Native volume grid checked",
+    verificationDetail: "Loci checks the label TIFF, source fingerprint, selected grid and instance IDs. External inference settings are user-declared.",
+    outputSummary: "A nuclear label volume with voxel counts and raw intensity measurements per nucleus.",
+    target: "Gastruloid nuclei", modalitySummary: "3D nuclear fluorescence · whole-mount two-photon microscopy",
+    taskLabel: "3D nuclear instances", modalityTags: ["Gastruloids", "Two-photon fluorescence", "3D nuclei"],
+    summary: "Separates densely packed nuclei in a nuclear fluorescence volume using star-convex polyhedra.",
+    cardSummary: "Separate and count nuclei through the depth of a whole-mount gastruloid.",
+    publisherBadge: "Gros et al. · Tapenade", searchTerms: ["StarDist3D", "organoid", "mouse", "Hoechst", "volumetric", "gastruloid"],
+    taskSummary: "Each predicted nucleus has one integer ID across Z. After import, Loci measures each object's voxels on the selected source channel.",
+    inputContract: "Tapenade expects one normalized 3D fluorescence channel, isotropic voxels and an average nuclear diameter of about 15 pixels. Return unsigned ZYX labels registered to the full grid of the selected source. If preprocessing changed the sampling, use the matching resampled source or map labels explicitly to the original grid.",
+    lociPathway: "Run the Tapenade checkpoint externally. Open its matching scalar Z stack and choose the measurement channel and time point. Open the volume importer to preview a center-plane overlay, confirm alignment, and adopt the integer labels.",
+    workbenchRoute: { kind: "labels-import-volume", actionLabel: "Import 3D nuclear labels", inspectorLocation: "Analyze → Import existing labels" },
+    artifact: {
+      artifactId: "tapenade_stardist", fileName: "stardist_tapenade_model.zip", version: "Zenodo 14748083",
+      sha256: "c1b109a685254396838640b0f1dc48a8f5fda9a5a053ff17b23dac8703888ac8", sizeBytes: 12628555,
+      digestBasis: "loci-verified", digestBasisLabel: "Archive checked during catalog preparation against the publisher's MD5 and recorded SHA-256. External runs are user-managed.",
+      runtimeRequirement: "External StarDist3D environment with TensorFlow, or napari-tapenade-processing",
+    },
+    rights: {
+      codeLicense: "MIT (Tapenade), BSD-3-Clause (StarDist)", weightsLicense: "CC BY 4.0, Zenodo 14748083",
+      trainingDataLineage: "Custom nuclear annotations from fixed and live gastruloid imaging. The authors provide the associated training data in the Zenodo record.",
+      redistribution: "Loci includes a CC BY 4.0 gastruloid image from Zenodo 14748083 and its predicted contours. The authors distribute the weights separately.",
+      commercialUse: "Permitted under the listed licenses with their applicable attribution and notice requirements.",
+    },
+    limitations: ["The star-convex representation can round elongated nuclei. Touching, dim and deep nuclei require review.", "Changing the sampling grid changes the coordinates. Matching dimensions alone cannot establish registration."],
+    citation: { authors: "Gros, A., Vanaret, J., Dunsing-Eichenauer, V. et al.", year: 2026, title: "A quantitative pipeline for whole-mount deep imaging and analysis of multi-layered organoids across scales", venue: "eLife", publicationStatus: "Peer-reviewed journal article", doi: "10.7554/eLife.107154.3", linkId: "tapenade-paper" },
+    primaryLink: linkDescriptor("tapenade-record", "Weights, annotations and analysis data", "catalog", "doi.org"),
+    secondaryLinks: [linkDescriptor("tapenade-code", "Tapenade analysis code", "repository", "github.com"), linkDescriptor("tapenade-paper", "Methods and nuclear segmentation results", "paper", "doi.org")],
+  },
+  {
+    id: "n2v2-sem", title: "Noise2Void 2 · SEM", subtitle: "Blind-spot denoising of scanning electron micrographs",
+    taskCategory: "restore", filterGroup: "external", executionMode: "external-restored-plane",
+    executionBadge: "External N2V2 · image import", executionShortLabel: "External · restored image",
+    verificationKind: "external-unverified-derived-signal", verificationBadge: "Publisher reference pair",
+    verificationDetail: "The gallery uses the deposited test input and model output. Loci can open an externally restored scalar TIFF as a separate image. The file picker cannot verify its processing history.",
+    outputSummary: "A separate denoised image with one continuous intensity estimate per source pixel.",
+    target: "Cellular ultrastructure", modalitySummary: "2D scanning electron microscopy", taskLabel: "Blind-spot denoising",
+    modalityTags: ["Electron microscopy", "2D", "Denoising"],
+    summary: "Predicts the intensity of a noisy pixel from its surroundings. N2V2 changes the U-Net and pixel replacement rule to reduce checkerboard artifacts.",
+    cardSummary: "Inspect the effect of blind-spot denoising on fine structure in a scanning electron micrograph.",
+    publisherBadge: "Human Technopole · N2V2", searchTerms: ["N2V", "Noise2Void", "SEM", "electron microscopy", "self-supervised", "restoration", "ultrastructure"],
+    taskSummary: "Estimates a continuous single-channel intensity image on the input grid. The reference package uses the median replacement strategy and BlurPool.",
+    inputContract: "One scalar SEM image. The published BioImage.IO test tensors use float32 BYXC with shape 1 × 256 × 256 × 1. Save the external estimate as a scalar TIFF with the intended source geometry.",
+    lociPathway: "Run the released model in a compatible external N2V2 environment. Save the estimate as a separate scalar TIFF and open it beside the acquisition for inspection. Keep the acquired image for intensity measurement.",
+    workbenchRoute: { kind: "open-restored-volume", actionLabel: "Open denoised image…", inspectorLocation: "File → Open images" },
+    artifact: {
+      artifactId: "n2v2-sem-demo", fileName: "weights_best.h5", version: "BioImage.IO 0.1.1 · Zenodo 7386107", sizeBytes: 1403272,
+      sha256: "9982979ea1ffe1b7878213468faa53a98cf0a0fc59f431eec4e3fefed581962f", digestBasis: "loci-verified",
+      digestBasisLabel: "The HDF5 file matched the publisher's SHA-256 during catalog preparation. External inference is user-managed.",
+      runtimeRequirement: "External N2V2-compatible runtime. The model descriptor lists Keras HDF5 and TensorFlow 2.10.0.",
+    },
+    rights: {
+      codeLicense: "BSD-3-Clause (napari-n2v plugin)", weightsLicense: "BSD-3-Clause, BioImage.IO package declaration",
+      trainingDataLineage: "The model record identifies the napari-n2v SEM example. The separate SEM dataset record credits Buchholz et al. and declares CC BY 4.0.",
+      redistribution: "Loci includes display renditions of the authors’ paired reference tensors. The SEM micrograph is CC BY 4.0 and the model package is BSD-3-Clause. The weights are distributed separately.",
+      commercialUse: "The declared BSD-3-Clause model and CC BY 4.0 SEM data terms allow use subject to notices and attribution.",
+    },
+    limitations: ["Blind-spot prediction depends on spatially predictable signal and suitable noise statistics. Correlated noise and fine structures can survive or disappear together.", "The publisher's reference prediction is an estimate. It provides no clean intensity target or evidence of denoising accuracy for a new specimen."],
+    citation: { authors: "Höck, E., Buchholz, T.-O., Brachmann, A., Jug, F. & Freytag, A.", year: 2022, title: "N2V2 — Fixing Noise2Void Checkerboard Artifacts with Modified Sampling Strategies and a Tweaked Network Architecture", venue: "arXiv:2211.08512", publicationStatus: "arXiv preprint", doi: "10.48550/arXiv.2211.08512", linkId: "n2v2-paper" },
+    primaryLink: linkDescriptor("n2v2-record", "Model, configuration and test pair", "catalog", "doi.org"),
+    secondaryLinks: [linkDescriptor("n2v2-plugin", "napari-n2v plugin", "repository", "github.com"), linkDescriptor("n2v2-paper", "N2V2 architecture and sampling", "paper", "doi.org"), linkDescriptor("n2v-paper", "Noise2Void · CVPR 2019", "paper", "doi.org"), linkDescriptor("n2v2-data", "SEM example data", "catalog", "doi.org")],
   },
 ]);
 

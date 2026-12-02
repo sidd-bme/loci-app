@@ -76,10 +76,10 @@ This figure shows plasma membrane and β-actin from the same native section. In 
 
 ![Model Zoo with task and execution filters above credited microscopy examples](site/media/model-zoo.webp)
 
-Browse ten workflows in **File → Model Zoo…**. Filter by task or execution location and inspect the original image and prediction wherever a paired example is available.
+The current source build includes 14 workflows in **File → Model Zoo…**. Browse by task, specimen or modality. Every profile includes a credited image, and ten include a model output you can compare on the same field. The [release notes](docs/RELEASE_STATUS.md) describe the downloadable beta.
 
-- **Local.** Set up Cellpose-SAM v2, the BioImage.IO 2D nuclei boundary ONNX model or PUMA’s tissue nnU-Net profile with its supported runtime and weights. DynaCell predicts a normalized nuclear signal on compatible reconstructed Phase3D volumes of unperturbed WTC-11 iPSCs.
-- **External.** Bring in instance labels from μSAM, StarDist, PlantSeg or Mesmer, a separately restored CARE volume, or an OrganoidTracker 2.0 `.aut` v1 graph. [Inputs, runtime requirements and licence terms for each workflow](docs/MODEL_LIBRARY.md)
+- **Local.** Set up Cellpose-SAM v2, the BioImage.IO 2D nuclei boundary ONNX model or PUMA’s tissue nnU-Net profile with its supported runtime and weights. DynaCell predicts a normalized nuclear signal on compatible reconstructed Phase3D volumes of unperturbed WTC-11 iPSCs. MindGrab extracts a brain mask from a structural head MRI using a separately provisioned Apple silicon runtime.
+- **External.** Import nuclear, cell or volume labels from μSAM, StarDist, PlantSeg, Mesmer, InstanSeg or the Tapenade StarDist3D checkpoint. Open a separately restored CARE volume or N2V2 electron micrograph, or import an OrganoidTracker 2.0 `.aut` v1 graph. [Inputs, runtime requirements and licence terms for each workflow](docs/MODEL_LIBRARY.md)
 
 ## Assistant connection
 

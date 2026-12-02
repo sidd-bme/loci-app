@@ -437,6 +437,96 @@ async function openAdvancedTool(tool: string) {
   fireEvent.click(await options.findByRole("option", { name: new RegExp(tool.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) }));
 }
 describe("ResearchWorkbench", () => {
+  async function openAtlasProfile(container: HTMLElement, profile: string, action: string) {
+    const file = container.querySelector<HTMLDetailsElement>("details.workbench-file-menu")!;
+    if (!file.open) fireEvent.click(file.querySelector("summary")!);
+    fireEvent.click(within(file).getByRole("button", { name: "Model Zoo…" }));
+    const zoo = await screen.findByRole("dialog", { name: "Model Zoo" });
+    fireEvent.click(zoo.querySelector(`article[data-model-id="${profile}"] .model-zoo-card__select`)!);
+    return within(zoo).getByRole("button", { name: action });
+  }
+
+  it("refuses the PlantSeg volume action on a single native plane", async () => {
+    const study = structuredClone(snapshot);
+    study.sources[0].metadata.dimensions!.z = 1;
+    study.sources[0].metadata.levels![0].dimensions.z = 1;
+    const picker = vi.fn().mockResolvedValue(null);
+    const { container } = render(<ResearchWorkbench api={api({ getSnapshot: vi.fn().mockResolvedValue(study),
+      labelsImportPreview: picker })} onBack={vi.fn()} />);
+    await screen.findByLabelText("Channel 1 visible");
+    const action = await openAtlasProfile(container, "plantseg-ovules-ds1x", "Open volume label importer");
+    expect(action).toBeDisabled();
+    expect(action).toHaveAccessibleDescription(/at least two planes/);
+    fireEvent.click(action);
+    expect(screen.getByRole("dialog", { name: "Model Zoo" })).toBeVisible();
+    expect(picker).not.toHaveBeenCalled();
+  });
+
+  it("submits only the selected native plane after leaving a volume profile on the same source", async () => {
+    const picker = vi.fn().mockResolvedValue(null);
+    const { container } = render(<ResearchWorkbench api={api({ labelsImportPreview: picker })} onBack={vi.fn()} />);
+    await screen.findByLabelText("Channel 1 visible");
+    const volume = await openAtlasProfile(container, "stardist-tapenade-3d", "Import 3D nuclear labels");
+    await waitFor(() => expect(volume).toBeEnabled());
+    fireEvent.click(volume);
+    fireEvent.click(await screen.findByRole("button", { name: /^Import labels$/ }));
+    const src = snapshot.sources[0];
+    const plane = { x: 0, y: 0, width: 64, height: 48, t: 0, z: 0, c: 0, level: 0 };
+    await waitFor(() => expect(picker).toHaveBeenLastCalledWith(expect.objectContaining({
+      source_id: src.id, source_sha256: src.sha256, selection: { ...plane, z_stop: 3 },
+    })));
+    const action = await openAtlasProfile(container, "instanseg-fluorescence", "Import compartment labels");
+    await waitFor(() => expect(action).toBeEnabled());
+    fireEvent.click(action);
+    fireEvent.click(await screen.findByRole("button", { name: /^Import labels$/ }));
+    await waitFor(() => expect(picker).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(picker).toHaveBeenLastCalledWith(expect.objectContaining({
+      source_id: src.id, source_sha256: src.sha256, selection: plane,
+    })));
+  });
+
+  it("keeps label targets locked while the assistant takes and holds display ownership", async () => {
+    const bridge = api();
+    const execute = bridge.execute;
+    const src = snapshot.sources[0];
+    let holdFollow = false;
+    let resumeFollow!: (value: unknown) => void;
+    let savedRevision = 0;
+    bridge.execute = vi.fn(async (op, args) => {
+      if (op === "source_view" && holdFollow) return new Promise(resolve => { resumeFollow = resolve; });
+      const out = await execute(op, args);
+      if (op === "save_source_view") savedRevision = (out as { revision: number }).revision;
+      return out;
+    });
+    const { container } = render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />);
+    await openAdvancedTool("Connect an assistant");
+    const follow = await screen.findByRole("checkbox", { name: "Follow assistant display" });
+    await waitFor(() => expect(follow).toBeEnabled());
+    holdFollow = true;
+    fireEvent.click(follow);
+    await waitFor(() => expect(resumeFollow).toBeTypeOf("function"));
+    const volume = await openAtlasProfile(container, "plantseg-ovules-ds1x", "Open volume label importer");
+    const zoo = screen.getByRole("dialog", { name: "Model Zoo" });
+    expect(volume).toBeDisabled();
+    fireEvent.click(volume);
+    expect(zoo).toBeVisible();
+    await act(async () => {
+      holdFollow = false;
+      resumeFollow({ source_id: src.id, source_sha256: src.sha256, revision: savedRevision, state: null });
+    });
+    expect(follow).toBeChecked();
+    fireEvent.click(within(zoo).getByRole("button", { name: /^Model Zoo$/ }));
+    fireEvent.click(zoo.querySelector('article[data-model-id="instanseg-fluorescence"] .model-zoo-card__select')!);
+    const plane = within(zoo).getByRole("button", { name: "Import compartment labels" });
+    expect(plane).toBeDisabled();
+    fireEvent.click(plane);
+    expect(zoo).toBeVisible();
+    fireEvent.click(within(zoo).getByRole("button", { name: "Close Model Zoo" }));
+    fireEvent.click(follow);
+    await waitFor(() => expect(follow).not.toBeChecked());
+    expect(await openAtlasProfile(container, "plantseg-ovules-ds1x", "Open volume label importer")).toBeEnabled();
+  });
+
   it("ends source preparation after a load failure even when its error is dismissed", async () => {
     const bridge = api();
     const execute = bridge.execute;

@@ -1,0 +1,47 @@
+{
+  "modelId": "plantseg-ovules-ds1x",
+  "modelVersion": "confocal_3D_unet_ovules_ds1x · Zenodo 7772553",
+  "kind": "input-only",
+  "subject": "Arabidopsis ovule · stage 2-II, Col-0",
+  "attribution": "Célia Baroux, Ethel Mendocilla-Sato and Daphné Autran. Confocal ovule EM_C_81, deposited with Hernandez-Lagana et al. (2021).",
+  "imageLicense": "CC0-1.0",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "sourceUrl": "https://doi.org/10.5061/dryad.02v6wwq2c",
+  "publicationUrl": "https://doi.org/10.7554/eLife.66031",
+  "displayTransform": "Full 256 × 256 native XY at Z index 95, T0, channel 0, primary Imaris dataset at resolution level 0. Stored intensity 1–175 is linearly mapped to pale green on black.",
+  "predictionOrigin": null,
+  "sourceFiles": {
+    "EM_C_81.ims": "39f77a60933c23a5c9e5b0cf8ab2617aff8fa0be7e6fd151cfdad3847515f6da"
+  },
+  "imageLabel": "Confocal cell walls",
+  "sourceAssetUrl": "https://zenodo.org/api/records/4433202/files/EM_C_81.ims/content",
+  "reproduction": "Supply EM_C_81.ims from the Dryad deposit or its Zenodo mirror. Use model_zoo_specimens.py with this profile ID.",
+  "sourceDataset": "/DataSet/ResolutionLevel 0/TimePoint 0/Channel 0/Data",
+  "sourceZYX": [
+    243,
+    256,
+    256
+  ],
+  "selection": {
+    "z": 95,
+    "t": 0,
+    "c": 0,
+    "level": 0
+  },
+  "files": {
+    "original.webp": {
+      "sha256": "79fb2d20c11de11935123a018471e23f5c380bd8a02bcad51170c0c38d9c365c",
+      "dimensionsXY": [
+        256,
+        256
+      ]
+    },
+    "thumbnail.webp": {
+      "sha256": "79fb2d20c11de11935123a018471e23f5c380bd8a02bcad51170c0c38d9c365c",
+      "dimensionsXY": [
+        256,
+        256
+      ]
+    }
+  }
+}
