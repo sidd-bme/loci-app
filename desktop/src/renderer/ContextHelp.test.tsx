@@ -2,6 +2,8 @@
 import "@testing-library/jest-dom/vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { ContextHelp, ResearchError, sanitizeRendererError } from "./ContextHelp";
 
 afterEach(() => { cleanup(); vi.useRealTimers(); });
@@ -71,6 +73,94 @@ describe("context help", () => {
     act(() => vi.advanceTimersByTime(1000));
     expect(tooltip).toBeVisible();
     fireEvent.pointerOut(tooltip, { relatedTarget: document.body });
+    act(() => vi.advanceTimersByTime(80));
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+
+  it("waits for rest, keeps one surface across siblings and gutters, and resets outside the group", () => {
+    vi.useFakeTimers();
+    render(<><nav data-help-group="side" aria-label="Images">
+      <button title="First image">First</button><button title="Second image">Second</button>
+    </nav><nav data-help-group="side"><button title="Third image">Third</button></nav><ContextHelp /></>);
+    const [first, second, third] = screen.getAllByRole("button");
+    const group = screen.getByRole("navigation", { name: "Images" });
+    const tick = (ms: number) => act(() => vi.advanceTimersByTime(ms));
+    fireEvent.mouseOver(first);
+    tick(400);
+    fireEvent.mouseMove(first, { clientX: 23 });
+    tick(499);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    tick(1);
+    const tip = screen.getByRole("tooltip");
+    fireEvent.mouseOut(first, { relatedTarget: group });
+    fireEvent.mouseOver(group);
+    tick(200);
+    // A neighboring row in the warm group can overlap the previous tip's passive text.
+    vi.spyOn(tip.parentElement!, "getBoundingClientRect").mockReturnValue(new DOMRect(20, 40, 180, 36));
+    fireEvent.mouseOver(second, { clientX: 64, clientY: 54 });
+    expect(screen.getByRole("tooltip")).toBe(tip);
+    expect(tip).toHaveTextContent("Second image");
+    expect(second).toHaveAttribute("aria-describedby", tip.id);
+    expect(first).not.toHaveAttribute("aria-describedby");
+    fireEvent.mouseOut(second, { relatedTarget: third });
+    fireEvent.mouseOver(third);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    tick(500);
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Third image");
+    fireEvent.scroll(document);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    fireEvent.mouseOver(third); tick(499);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    tick(1);
+    fireEvent.keyDown(third, { key: "Escape" });
+    fireEvent.mouseOver(third); tick(499);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+
+  it("keeps the tip readable while its passive text overlaps an actionable disclosure", () => {
+    vi.useFakeTimers();
+    const helpStyles = readFileSync(resolve("src/renderer/ResearchWorkbench.css"), "utf8");
+    render(<><style>{helpStyles}</style>
+      <button title="Expand or collapse display controls">Display channels</button>
+      <details><summary title="Rendering & detail">Rendering &amp; detail</summary><p>Settings</p></details>
+      <ContextHelp /></>);
+    const owner = screen.getByRole("button", { name: "Display channels" });
+    const summary = screen.getByText("Rendering & detail");
+    fireEvent.pointerOver(owner);
+    act(() => vi.advanceTimersByTime(500));
+    const tip = screen.getByRole("tooltip"), surface = tip.parentElement!;
+    vi.spyOn(surface, "getBoundingClientRect").mockReturnValue(new DOMRect(20, 40, 180, 36));
+    expect(getComputedStyle(tip).pointerEvents).toBe("none");
+    expect(getComputedStyle(screen.getByRole("button", { name: "Close tip" })).pointerEvents).toBe("auto");
+
+    const inside = { clientX: 64, clientY: 54 };
+    fireEvent.pointerOut(owner, { ...inside, relatedTarget: summary });
+    fireEvent.pointerOver(summary, inside);
+    fireEvent.pointerMove(summary, inside);
+    act(() => vi.advanceTimersByTime(600));
+    expect(tip).toHaveTextContent("Expand or collapse display controls");
+    expect(owner).toHaveAttribute("aria-describedby", tip.id);
+
+    fireEvent.pointerDown(summary, inside);
+    fireEvent.click(summary, inside);
+    expect(summary.parentElement).toHaveAttribute("open");
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    expect(owner).not.toHaveAttribute("aria-describedby");
+  });
+
+  it("dismisses help when the pointer leaves its text without changing underlying element", () => {
+    vi.useFakeTimers();
+    render(<><button title="Display controls">Display</button><main /><ContextHelp /></>);
+    const owner = screen.getByRole("button"), pane = screen.getByRole("main");
+    fireEvent.mouseOver(owner);
+    act(() => vi.advanceTimersByTime(500));
+    const tip = screen.getByRole("tooltip");
+    vi.spyOn(tip.parentElement!, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 30, 100, 32));
+    fireEvent.mouseOut(owner, { relatedTarget: pane, clientX: 30, clientY: 38 });
+    fireEvent.mouseOver(pane, { clientX: 30, clientY: 38 });
+    act(() => vi.advanceTimersByTime(500));
+    expect(tip).toBeVisible();
+    fireEvent.mouseMove(pane, { clientX: 30, clientY: 80 });
     act(() => vi.advanceTimersByTime(80));
     expect(screen.queryByRole("tooltip")).toBeNull();
   });

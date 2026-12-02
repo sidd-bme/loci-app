@@ -168,7 +168,7 @@ export function WorkbenchTools({ tab, onTab, source, hasResult, hasStudyResults 
     return () => window.removeEventListener("keydown", shortcut);
   });
   return <div className="workbench-tools">
-    <nav className="task-groups" aria-label="Task groups">
+    <nav className="task-groups" data-help-group="below" aria-label="Task groups">
       {GROUPS.map((item, index) => <button key={item}
         aria-pressed={group === item} className={group === item ? "active" : ""}
         title={`${item} (${workbenchModifier()}${index + 1})`}
@@ -194,7 +194,7 @@ export function WorkbenchTools({ tab, onTab, source, hasResult, hasStudyResults 
       {layoutControl}
     </div>
     {search !== null && <>
-      <div id={searchId} className="tool-search-results" role="listbox" aria-label="All tools" onKeyDown={onSearchKeyDown}>
+      <div id={searchId} className="tool-search-results" data-help-group="side" role="listbox" aria-label="All tools" onKeyDown={onSearchKeyDown}>
         {visible.map((tool) => <button key={tool.tab} id={`${searchId}-${tabId(tool.tab)}`} type="button" role="option" tabIndex={-1} aria-label={tool.label}
           aria-selected={tool.tab === tab} aria-disabled={Boolean(reason(tool.tab))} disabled={Boolean(reason(tool.tab))}
           className={tool.tab === activeSearchTool?.tab ? "is-active" : ""}
@@ -345,7 +345,7 @@ function ToolSelect({ label, value, tools, secondaryLabel, onChange }: {
     {open && position && <div
       ref={popupRef}
       id={selectId}
-      className={`workbench-tool-select__popup is-${position.placement}`}
+      className={`workbench-tool-select__popup is-${position.placement}`} data-help-group="side"
       role="listbox"
       aria-label={label}
       style={{ left: position.left, top: position.top, width: position.width, maxHeight: position.maxHeight }}
@@ -462,7 +462,7 @@ export function ImageWelcome({ api, onOpen, onOpenVolumeImage, onStudy, onLegacy
       <section className="recent-sessions" aria-labelledby="recent-work-heading">
         <header><h2 id="recent-work-heading">Recent work</h2>{recent.length > 5 && <button disabled={busy} onClick={() => setShowAllRecent((shown) => !shown)}>{showAllRecent ? "Show fewer" : "View all"}<ChevronRight /></button>}</header>
         {recent.length === 0 ? <div className="recent-empty">No recent work yet</div>
-          : <div className="recent-list">{visibleRecent.map((item) => <div key={item.sessionId}>
+          : <div className="recent-list" data-help-group="side">{visibleRecent.map((item) => <div key={item.sessionId}>
             <button aria-label={item.title} disabled={busy || item.status !== "ready"} onClick={() => void keep(item.sessionId)}><span>{item.title}</span><small>{item.storage === "managed" ? "Autosaved session" : "Saved study"}{item.status === "recoverable" ? " · unavailable" : ""}</small></button>
             {updatedLabel(item.updatedAt) && <time dateTime={item.updatedAt}>{updatedLabel(item.updatedAt)}</time>}
             {item.canDiscard && <button className="recent-discard" disabled={busy} aria-label={`Discard ${item.title}`} title="Move this managed session aside; undo is available" onClick={() => {

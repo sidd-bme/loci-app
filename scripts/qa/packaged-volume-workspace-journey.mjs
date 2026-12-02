@@ -28,6 +28,7 @@ const membershipExport = env.LOCI_QA_VIEW08_EXPORT === '1';
 const fixturePath = required('LOCI_QA_VOLUME_FIXTURE'), fixture = JSON.parse(await fs.readFile(fixturePath, 'utf8'));
 assert.equal(fixture.schema, 'loci.volume-workspace-fixture/v1'); assert.equal(fixture.phase, 'prepared-not-executed');
 const isLarge = fixture.shape_zyx.reduce((bytes, n) => bytes * n, 4) > 32 * 1024 ** 2;
+const focusSpan = 32;
 assert.match(env.LOCI_QA_SOURCE_COMMIT ?? '', /^[a-f0-9]{40}$/u);
 const output = await fs.mkdtemp(path.join(required('LOCI_QA_OUTPUT_ROOT'), 'packaged-volume-workspace-'));
 const study = path.join(output, 'Workspace.loci-study'), executable = path.join(bundle, 'Contents/MacOS/Loci');
@@ -247,12 +248,24 @@ async function checkRegion(reopen, shape = "box") {
   for (const plane of ['axial', 'coronal', 'sagittal']) {
     await page.locator('[data-pane="' + plane + '"] .mpr-region-section ' + (shape === 'box' ? 'polygon' : 'ellipse')).waitFor();
   }
+  const planeBounds = fixture.source_dimensions_xyz.map((length, axis) => {
+    if (!isLarge) return [0, length - 1];
+    const width = Math.min(focusSpan, length);
+    const first = Math.max(0, Math.min(length - width, fixture.probe_source_xyz[axis] - Math.floor(width / 2)));
+    return [first, first + width - 1];
+  });
+  const axisSpan = axis => planeBounds[axis][1] - planeBounds[axis][0];
   if (shape === 'sphere') {
-    const center = expected.center_source_xyz, dims = fixture.source_dimensions_xyz;
+    if (isLarge) {
+      const rendered = await page.locator('.raw-volume').getAttribute('data-focus-extent');
+      assert.equal(rendered, planeBounds.flat().join(','), 'The focus pane must use the requested native source extent');
+    }
+    const center = expected.center_source_xyz;
+    const position = axis => (center[axis] - planeBounds[axis][0]) / axisSpan(axis);
     const spacing = [0,1,2].map(i => fixture.affine[i][i]);
     for (const [plane,u,v] of [['axial',0,1],['coronal',0,2],['sagittal',1,2]]) {
-      const reference = [center[u]/(dims[u]-1), v === 2 ? 1-center[v]/(dims[v]-1) : center[v]/(dims[v]-1),
-        expected.radius/((dims[u]-1)*spacing[u]), expected.radius/((dims[v]-1)*spacing[v])];
+      const reference = [position(u), v === 2 ? 1-position(v) : position(v),
+        expected.radius/(axisSpan(u)*spacing[u]), expected.radius/(axisSpan(v)*spacing[v])];
       const ellipse = page.locator('[data-pane="' + plane + '"] .mpr-region-section ellipse');
       await wait(() => ellipse.evaluate(el => ['cx','cy','rx','ry'].map(k => Number(el.getAttribute(k)))),
         actual => actual.every((n,i) => Math.abs(n-reference[i]) < 1e-7), 'physical section in ' + plane);
@@ -268,7 +281,7 @@ async function checkRegion(reopen, shape = "box") {
     const axial = page.locator('[data-pane="axial"] .mpr-region-section ellipse');
     if (dz > expected.radius) await axial.waitFor({state:'detached'});
     else {
-      const rx = Math.sqrt(expected.radius**2 - dz**2) / ((fixture.source_dimensions_xyz[0]-1)*fixture.affine[0][0]);
+      const rx = Math.sqrt(expected.radius**2 - dz**2) / (axisSpan(0)*fixture.affine[0][0]);
       await wait(() => axial.getAttribute('rx'), value => Math.abs(Number(value)-rx) < 1e-7, 'off-centre sphere section');
     }
     await setVolumeDetailsOpen(page, false);
@@ -371,10 +384,17 @@ try {
       await page.getByText('Choose Detail at crosshair inside the label result to inspect a native label region.', { exact: true }).waitFor({ timeout: 120000 });
       await setVolumeDetailsOpen(page);
       for (const [i, axis] of ['X', 'Y', 'Z'].entries()) await range(axis + ' slice', fixture.probe_source_xyz[i]);
-      await page.getByLabel('Detail span', { exact: true }).selectOption('32');
+      await page.getByLabel('Detail span', { exact: true }).selectOption(String(focusSpan));
       await page.getByRole('button', { name: 'Detail at crosshair', exact: true }).click();
       await page.getByText(/Native label region · XYZ bounds/u).waitFor({ timeout: 120000 });
       await setVolumeDetailsOpen(page, false);
+      await selectWorkbenchTool(page, 'Population');
+      const labelEntry = page.getByLabel('Go to object label', { exact: true });
+      await labelEntry.fill(String(fixture.target_label));
+      await labelEntry.press('Enter');
+      await page.locator(`tr[data-label="${fixture.target_label}"][aria-selected="true"]`).waitFor();
+      const selection = page.getByRole('group', { name: `Selected object ${fixture.target_label}`, exact: true });
+      assert.ok(await selection.getByRole('button', { name: 'Correct', exact: true }).isDisabled());
       await page.getByText(/Corrections require the complete result grid\./u).waitFor();
       await page.getByRole('region', { name: 'Quantitative 3D region', exact: true }).waitFor();
     };
