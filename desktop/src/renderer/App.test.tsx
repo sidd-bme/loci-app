@@ -728,12 +728,14 @@ function detachedStudyFixture() {
   return { a, b, snapshot, annotations, research, imageWindows, emit };
 }
 
-async function selectAppWorkbenchTool(group: "Analyze" | "Annotate", label: string) {
-  const navigation = await screen.findByRole("navigation", { name: "Task groups" });
+function selectAppWorkbenchTool(workbench: HTMLElement, group: "Analyze" | "Annotate", label: string) {
+  const pane = workbench.querySelector<HTMLElement>("#research-tools-pane")!;
+  const navigation = within(pane).getByRole("navigation", { name: "Task groups" });
   const tools = within(navigation.parentElement!);
   fireEvent.click(within(navigation).getByRole("button", { name: group }));
   fireEvent.click(tools.getByRole("combobox", { name: `${group} tool` }));
   fireEvent.click(tools.getByRole("option", { name: label }));
+  return pane;
 }
 
 describe("Loci renderer", () => {
@@ -906,19 +908,21 @@ describe("Loci renderer", () => {
   it("keeps the real preprocessing draft through the native Window return", async () => {
     window.loci = mockApi({ onWorkspaceRequested: vi.fn().mockReturnValue(() => undefined) });
     const { a, annotations, research, imageWindows } = detachedStudyFixture();
-    render(<App />);
-    const workbench = await screen.findByRole("main", { name: "Research workspace" });
-    const detach = await screen.findByRole("button", { name: "Detach image" });
-    await waitFor(() => expect(detach).toBeEnabled());
-    await selectAppWorkbenchTool("Analyze", "Preprocess");
-    fireEvent.click(screen.getByRole("button", { name: "Add processing step" }));
-    fireEvent.click(screen.getByRole("button", { name: "Gaussian blur" }));
-    const sigma = screen.getByLabelText("Step 1 sigma");
+    await act(async () => { render(<App />); });
+    const workbench = screen.getByRole("main", { name: "Research workspace" });
+    const stage = workbench.querySelector<HTMLElement>("#research-image-stage")!;
+    const detach = within(stage).getByRole("button", { name: "Detach image" });
+    await waitFor(() => expect(detach).toBeEnabled(), { container: detach });
+    const pane = selectAppWorkbenchTool(workbench, "Analyze", "Preprocess");
+    const preprocess = within(pane.querySelector<HTMLElement>(".preprocess-inspector")!);
+    fireEvent.click(preprocess.getByRole("button", { name: "Add processing step" }));
+    fireEvent.click(preprocess.getByRole("button", { name: "Gaussian blur" }));
+    const sigma = preprocess.getByLabelText("Step 1 sigma");
     fireEvent.change(sigma, { target: { value: "" } });
-    expect(screen.getByRole("button", { name: "Preview selected crop" })).toBeDisabled();
+    expect(preprocess.getByRole("button", { name: "Preview selected crop" })).toBeDisabled();
 
-    fireEvent.click(detach);
-    await screen.findByRole("heading", { name: "Image controls" });
+    await act(async () => { fireEvent.click(detach); });
+    expect(screen.getByRole("heading", { name: "Image controls" })).toBeVisible();
     expect(screen.queryByRole("main", { name: "Research workspace" })).not.toBeInTheDocument();
     expect(document.querySelector("#research-image-stage")).toBeNull();
     expect(fireEvent.keyDown(window, { key: "[", metaKey: true })).toBe(true);
@@ -928,15 +932,16 @@ describe("Loci renderer", () => {
       z: 0, t: 0, points: [{ x: 6, y: 5 }], area: null, length: null, unit: "px" }]);
     await act(async () => vi.mocked(window.loci!.onWorkspaceRequested!).mock.calls.at(-1)![0]());
     expect(imageWindows.closeAll).toHaveBeenCalledOnce();
-    expect(await screen.findByRole("main", { name: "Research workspace" })).toBe(workbench);
-    expect(screen.getByLabelText("Active image")).toHaveTextContent(a.name);
-    expect(screen.getByLabelText("Step 1 sigma")).toBe(sigma);
+    expect(screen.getByRole("main", { name: "Research workspace" })).toBe(workbench);
+    expect(within(workbench.querySelector("header")!).getByLabelText("Active image")).toHaveTextContent(a.name);
+    expect(within(pane).getByLabelText("Step 1 sigma")).toBe(sigma);
     expect(sigma).toHaveValue("");
-    expect(screen.getByRole("button", { name: "Preview selected crop" })).toBeDisabled();
+    expect(within(pane).getByRole("button", { name: "Preview selected crop" })).toBeDisabled();
     expect(research.getSnapshot).toHaveBeenCalledTimes(3);
     expect(research.execute).not.toHaveBeenCalledWith("preview_recipe", expect.anything());
-    await selectAppWorkbenchTool("Annotate", "Draw & measure");
-    expect(await screen.findByText("Saved while viewing A")).toBeVisible();
+    selectAppWorkbenchTool(workbench, "Annotate", "Draw & measure");
+    const annotationPanel = within(pane.querySelector<HTMLElement>(".source-annotations")!);
+    expect(await annotationPanel.findByText("Saved while viewing A")).toBeVisible();
   });
 
   it("republishes the same reopened study to Agent after returning from detached images without an alert", async () => {
@@ -982,12 +987,15 @@ describe("Loci renderer", () => {
 
   it("recovers a source-bound annotation draft and refreshes committed records after the last image closes", async () => {
     const { a, b, snapshot, annotations, research, imageWindows, emit } = detachedStudyFixture();
-    render(<App />);
-    await selectAppWorkbenchTool("Annotate", "Draw & measure");
-    fireEvent.click(screen.getByRole("button", { name: "Distance" }));
-    const viewport = await screen.findByLabelText(`Image viewer: ${a.name}`);
-    await waitFor(() => expect(viewport).toHaveAttribute("data-prepared", "true"));
-    const canvas = screen.getByLabelText("Source image and bound annotations");
+    await act(async () => { render(<App />); });
+    const workbench = screen.getByRole("main", { name: "Research workspace" });
+    const pane = selectAppWorkbenchTool(workbench, "Annotate", "Draw & measure");
+    const annotationPanel = () => within(pane.querySelector<HTMLElement>(".source-annotations")!);
+    fireEvent.click(annotationPanel().getByRole("button", { name: "Distance" }));
+    const stage = within(workbench.querySelector<HTMLElement>("#research-image-stage")!);
+    const viewport = stage.getByLabelText(`Image viewer: ${a.name}`);
+    await waitFor(() => expect(viewport).toHaveAttribute("data-prepared", "true"), { container: viewport });
+    const canvas = within(viewport).getByLabelText("Source image and bound annotations");
     const camera = JSON.parse(viewport.getAttribute("data-camera")!);
     const expectedPoints = [{ x: 16, y: 14 }, { x: 26, y: 24 }];
     for (const point of expectedPoints) {
@@ -996,18 +1004,19 @@ describe("Loci renderer", () => {
       fireEvent.pointerDown(canvas, pointer);
       fireEvent.pointerUp(canvas, pointer);
     }
-    fireEvent.change(screen.getByLabelText("Annotation label"), { target: { value: "Unfinished distance on A" } });
-    expect(screen.getByRole("button", { name: "Save annotation" })).toBeEnabled();
-    fireEvent.click(screen.getByRole("button", { name: "Detach image" }));
-    const heading = await screen.findByRole("heading", { name: "Image controls" });
+    fireEvent.change(annotationPanel().getByLabelText("Annotation label"), { target: { value: "Unfinished distance on A" } });
+    expect(annotationPanel().getByRole("button", { name: "Save annotation" })).toBeEnabled();
+    await act(async () => { fireEvent.click(stage.getByRole("button", { name: "Detach image" })); });
+    const heading = screen.getByRole("heading", { name: "Image controls" });
     const panel = within(heading.closest("main")!);
     const first = (await imageWindows.state()).views[0];
     expect(first.initialPresentation).toMatchObject({ tool: "navigate", draft: [] });
-    const controlsA = await panel.findByRole("region", { name: "Controls for A" });
-    fireEvent.click(await within(controlsA).findByRole("button", { name: "Distance" }));
+    const controlsA = panel.getByRole("region", { name: "Controls for A" });
+    const detachedAnnotations = (controls: HTMLElement) => within(controls.querySelector<HTMLElement>(".source-annotations")!);
+    fireEvent.click(detachedAnnotations(controlsA).getByRole("button", { name: "Distance" }));
     const opacityA = within(controlsA).getByLabelText("A channel 1 opacity", { selector: "input" });
     fireEvent.change(opacityA, { target: { value: "0.23" } });
-    fireEvent.change(within(controlsA).getByLabelText("Annotation label"), { target: { value: "Independent detached draft" } });
+    fireEvent.change(detachedAnnotations(controlsA).getByLabelText("Annotation label"), { target: { value: "Independent detached draft" } });
     await act(async () => { fireEvent.click(panel.getByRole("button", { name: "Pin this target" })); });
     const sourcePicker = panel.getByLabelText("Open source in a new view");
     fireEvent.change(sourcePicker, { target: { value: b.id } });
@@ -1015,16 +1024,16 @@ describe("Loci renderer", () => {
     expect(openSecond).toBeEnabled();
     await act(async () => { fireEvent.click(openSecond); });
     expect(await imageWindows.state()).toMatchObject({ target: first.target, views: [first, expect.any(Object)] });
-    fireEvent.click(panel.getByRole("button", { name: "Follow focused view" }));
-    const controlsB = await panel.findByRole("region", { name: "Controls for B" });
-    await within(controlsB).findByRole("button", { name: "Distance" });
+    await act(async () => { fireEvent.click(panel.getByRole("button", { name: "Follow focused view" })); });
+    const controlsB = panel.getByRole("region", { name: "Controls for B" });
+    expect(detachedAnnotations(controlsB).getByRole("button", { name: "Distance" })).toBeVisible();
     expect(within(controlsB).getByLabelText("B channel 1 opacity", { selector: "input" })).toHaveValue("1");
     expect(within(controlsB).queryByLabelText("Annotation label")).toBeNull();
     const active = await imageWindows.state();
     expect(active.target?.sourceId).toBe(b.id);
     const second = active.views[1];
     await act(async () => imageWindows.focus(first.target));
-    expect(within(controlsA).getByLabelText("Annotation label")).toHaveValue("Independent detached draft");
+    expect(detachedAnnotations(controlsA).getByLabelText("Annotation label")).toHaveValue("Independent detached draft");
     expect(opacityA).toHaveValue("0.23");
     expect(imageWindows.execute.mock.calls.some(([, operation]) => operation === "save_source_view")).toBe(false);
     await act(async () => imageWindows.focus(second.target));
@@ -1034,25 +1043,26 @@ describe("Loci renderer", () => {
     const result = { id: "c".repeat(32), source_id: b.id, source_sha256: b.sha256, kind: "segmentation",
       revision_hash: "d".repeat(64), created_at: "2026-11-23", object_count: 1 };
     snapshot.results.push(result);
-    act(() => { emit({ ...active, views: [second] }); emit({ ...active, target: null, views: [] }); });
-    await waitFor(() => {
-      const activeImage = screen.getByLabelText("Active image");
-      expect(activeImage).toBeVisible();
-      expect(activeImage).toHaveTextContent(b.name);
-      expect(document.querySelector(`[data-result-id="${result.id}"]`)).toBeVisible();
+    await act(async () => { emit({ ...active, views: [second] }); emit({ ...active, target: null, views: [] }); });
+    const activeImage = within(workbench.querySelector("header")!).getByLabelText("Active image");
+    expect(activeImage).toBeVisible();
+    expect(activeImage).toHaveTextContent(b.name);
+    expect(workbench.querySelector(`#research-layer-stack [data-result-id="${result.id}"]`)).toBeVisible();
+    await act(async () => {
+      const sources = within(workbench.querySelector("#research-image-list")!);
+      fireEvent.click(sources.getByRole("button", { name: /^Specimen A\.ome\.tif/ }));
     });
-    fireEvent.click(screen.getByRole("button", { name: /^Specimen A\.ome\.tif/ }));
-    expect(await screen.findByText("Committed while detached")).toBeVisible();
-    expect(screen.getByLabelText("Annotation label")).toHaveValue("Unfinished distance on A");
-    const save = screen.getByRole("button", { name: "Save annotation" });
-    await waitFor(() => expect(save).toBeEnabled());
+    expect(annotationPanel().getByText("Committed while detached")).toBeVisible();
+    expect(annotationPanel().getByLabelText("Annotation label")).toHaveValue("Unfinished distance on A");
+    const save = annotationPanel().getByRole("button", { name: "Save annotation" });
+    expect(save).toBeEnabled();
     expect(research.execute).not.toHaveBeenCalledWith("annotate_source", expect.anything());
-    fireEvent.click(save);
-    await waitFor(() => expect(research.execute).toHaveBeenCalledWith("annotate_source", expect.objectContaining({
+    await act(async () => { fireEvent.click(save); });
+    expect(research.execute).toHaveBeenCalledWith("annotate_source", expect.objectContaining({
       source_id: a.id, source_sha256: a.sha256, expected_revision: 1,
       annotation: expect.objectContaining({ label: "Unfinished distance on A", kind: "line",
         z: 0, t: 0 }),
-    })));
+    }));
     const writes = research.execute.mock.calls.filter(([op]) => op === "annotate_source");
     expect(writes).toHaveLength(1);
     const points = (writes[0][1].annotation as { points: typeof expectedPoints }).points;
