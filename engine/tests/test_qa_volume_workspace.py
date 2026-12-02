@@ -283,3 +283,80 @@ def test_saved_membership_export_on_reference_volume(tmp_path, case):
                 assert not refused.exists()
     finally:
         wb.close()
+
+
+def test_synthetic_large_fixture_imports_natively_and_exports_streamed_regions(
+    tmp_path, monkeypatch
+):
+    import hashlib
+    import json
+
+    from loci_engine.research_labels_import import create_import_grant
+    from loci_engine.volume_region_export import export_membership
+
+    fixture = QA.prepare(tmp_path / "fixture", "synthetic-large", allow_test_output=True)
+    QA.identity(Path(fixture["output"]) / "fixture.json")
+    assert fixture["shape_zyx"] == [34, 512, 512]
+    assert fixture["working_bytes"] == 2 * 1024**3
+    project = ResearchProject.create(tmp_path / "study", "Large native region QA")
+    wb = Workbench(project)
+    try:
+        source = wb.import_native(fixture["source"]["path"])
+        grant = create_import_grant(
+            wb,
+            fixture["labels"]["path"],
+            source["id"],
+            source["sha256"],
+            fixture["selection"],
+            working_bytes=fixture["working_bytes"],
+        )
+        result = wb.execute(
+            "labels_import",
+            {
+                "source_id": source["id"],
+                "source_sha256": source["sha256"],
+                "grant_id": grant["grant_id"],
+                "alignment": "same-native-zyx-grid",
+            },
+        )["result"]
+        verified = QA.verify(
+            Path(fixture["output"]) / "fixture.json", wb.project.root, result["id"]
+        )
+        assert verified["status"] == "passed"
+        monkeypatch.setattr(wb.project, "load_array", lambda *_: pytest.fail("no full load"))
+        query = {
+            "result_id": result["id"],
+            "revision_hash": result["revision_hash"],
+            "source_id": source["id"],
+            "source_sha256": source["sha256"],
+            "t": fixture["selection"]["t"],
+            "label_sha256": fixture["numerical_label_sha256"],
+        }
+        for shape, prefix in (("box", "volume_region"), ("sphere", "volume_sphere")):
+            reference = fixture[shape + "_reference"]
+            region = {k: v for k, v in reference.items() if k != "rows"}
+            region.update(name="QA large " + shape, rule="full")
+            bound = {**query, shape: region}
+            saved = wb.execute(prefix + "_save", {**bound, "expected_revision": 0})
+            export_req = {
+                **bound,
+                "expected_revision": 1,
+                "saved_region_sha256": saved["saved_region_sha256"],
+            }
+            first_file = tmp_path / f"large-{shape}-1.json"
+            receipt = export_membership(wb, export_req, str(first_file))
+            encoded = first_file.read_bytes()
+            assert receipt["sha256"] == hashlib.sha256(encoded).hexdigest()
+            doc = json.loads(encoded)
+            assert doc["rows"] == [
+                {"label": label, "inside": n, "total": d, "included": n == d}
+                for label, n, d in reference["rows"]
+            ]
+            wb.close()
+            wb = Workbench(ResearchProject(project.root))
+            monkeypatch.setattr(wb.project, "load_array", lambda *_: pytest.fail("no full load"))
+            second_file = tmp_path / f"large-{shape}-2.json"
+            assert export_membership(wb, export_req, str(second_file)) == receipt
+            assert second_file.read_bytes() == encoded
+    finally:
+        wb.close()

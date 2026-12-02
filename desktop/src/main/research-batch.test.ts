@@ -104,3 +104,17 @@ describe("research durable batch contracts", () => {
     });
   });
 });
+
+it("rejects a partial role mapping or a changed field scope before batch submission", () => {
+  const other = { ...source, id: "f".repeat(32) };
+  const field = (s: ResearchSource, c: number) => ({ operation: "workflow_run",
+    source: { id: s.id, sha256: s.sha256 }, request: { source_id: s.id, workflow_id: batchId,
+      selection: { ...request.selection, c }, channel_roles: { reference_source_id: source.id,
+        reference_source_sha256: source.sha256, segmentation: { reference: { index: 0 }, assigned: { index: c } },
+        measurement: { reference: { index: 1 }, assigned: { index: c + 1 } } } } });
+  const a = field(source, 0), b = field(other, 1);
+  expect(validateResearchBatchTasks([a, b], [source, other])).toHaveLength(2);
+  expect(() => validateResearchBatchTasks([a, { ...b, request: { source_id: other.id } }], [source, other])).toThrow("Every field");
+  b.request.selection.t++;
+  expect(() => validateResearchBatchTasks([a, b], [source, other])).toThrow("XYZT");
+});

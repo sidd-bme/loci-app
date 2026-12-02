@@ -365,6 +365,7 @@ def test_exact_label_region_thin_slab_after_reopen(scene, monkeypatch):
         assert crop["dimensions_xyz"] == [3, 3, 1]
         assert crop["source_offset_xyz"] == [3, 3, 3]
         assert crop["region"]["result_offset_xyz"] == [1, 2, 2]
+        assert crop["region"]["result_dimensions_xyz"] == [5, 6, 4]
         assert crop["region"]["artifact_sha256"] == result["arrays"]["labels"]["sha256"]
         expected = labels[2:3, 2:5, 1:4]
         assert base64.b64decode(crop["data_base64"]) == expected.astype("<u4").tobytes()

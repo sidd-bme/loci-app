@@ -110,3 +110,43 @@ it("loads a saved physical sphere, locates its source anchor and saves its radiu
     expected_revision:1,sphere:{...sphere,radius:2.8,name:"Expanded"}
   }));
 });
+
+it("measures whole-result bounds in large-volume detail mode rather than the displayed crop", async () => {
+  const detailPayload: VolumeLabelPayload = {
+    ...payload,
+    schema: "loci.volume-label-region/v1",
+    region: {
+      level: 0,
+      source_extent_xyzxyz: [7, 9, 3, 4, 5, 6],
+      artifact_sha256: "4".repeat(64),
+      result_offset_xyz: [1, 1, 1],
+      result_dimensions_xyz: [9, 7, 5],
+    },
+  };
+  const execute = vi.fn(async (operation: string) => ({
+    binding: {
+      schema: "loci.source-grid-boxes/v1",
+      ...detailPayload.result,
+      source_id: detailPayload.source_id,
+      source_sha256: detailPayload.source_sha256,
+      selection: { x: 6, y: 2, z: 4, t: 1 },
+      dimensions_xyz: [9, 7, 5],
+      geometry: { unit: "um", frame: "image", affine: detailPayload.affine_4x4 },
+    },
+    revision: 0,
+    boxes: [],
+    rows: operation === "volume_region_list" ? null : [{ label: 17, inside: 1, total: 145, included: true }],
+  }));
+  render(<VolumeRegionPanel payload={detailPayload} execute={execute} onBox={vi.fn()} onLocate={vi.fn()} />);
+  fireEvent.click(screen.getByRole("button", { name: "3D region" }));
+  expect(await screen.findByText(/complete retained result, not the displayed detail crop/)).toBeTruthy();
+  await waitFor(() => expect((screen.getByLabelText("X start") as HTMLInputElement).disabled).toBe(false));
+  expect((screen.getByLabelText("X start") as HTMLInputElement).value).toBe("6");
+  expect((screen.getByLabelText("X stop") as HTMLInputElement).value).toBe("15");
+  fireEvent.click(screen.getByText("Inspect box"));
+  expect(await screen.findByText("1 included · 0 fully enclosed · 1 partial · 0 outside")).toBeTruthy();
+  expect(execute).toHaveBeenLastCalledWith("volume_region_inspect", expect.objectContaining({
+    label_sha256: detailPayload.result.label_sha256,
+    box: expect.objectContaining({ start_xyz: [6, 2, 4], stop_xyz: [15, 9, 9] }),
+  }));
+});

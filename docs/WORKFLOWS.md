@@ -43,9 +43,45 @@ old result as current.
 ## Execute, review and export
 
 Run the current image or select compatible sources for a batch. Every selected
-workflow target is preflighted before any batch job is submitted. The same explicit
-selection is applied to each source; dimensions, channels and units must fit.
-There is no implicit resizing, channel matching or biological interpretation.
+workflow target is preflighted before any batch job is submitted. By default,
+each field uses the current selection and the saved raw channel indices.
+
+When channel order varies, select the reference field, set the segmentation input
+and analysis region, then open the saved workflow. Under **Batch sources**, select
+the fields and enable **Map channels per field**. For every selected field, choose
+its segmentation input and raw measurement channel. Each row shows the reference
+channel and the assigned channel by one-based index and name. If a channel has a
+user-declared name, its acquisition name appears in parentheses. **Preview channel
+mapping** checks every field. Inspect the assignments, then choose **Run mapped
+batch**. Changing a choice requires a fresh preview.
+
+Mapping supports native scalar images and one saved raw measurement channel.
+The selected level must have matching XYZT dimensions, spatial spacing and units.
+The original crop, plane or Z range, time point and processing settings apply to
+every field. Shared input and measurement channels must stay shared. Distinct
+channels must stay distinct. Marker gates, intensity-dependent population filters
+and RGB inputs require the indexed workflow route. Fields are never matched by
+name or appearance.
+
+Each durable job retains the saved workflow ID, revision and definition hash,
+the reference and target source fingerprints, both channel assignments, the
+resolved selection and the executed recipe hash. Resume and retry reuse that
+field's request. An incompatible source or channel rename stops re-execution.
+To review a completed mapped field, select its image and original XYZT scope,
+open the saved revision and choose **Inspect mapped result** under **Batch sources**.
+Use **Batch history** to choose an earlier batch for that workflow.
+The reviewed export includes the assignments in `workflow.json`.
+
+The published BBBC013 control plate provides a reproducible two-channel example.
+Wells A01 and A12 use channel 2 for DNA and channel 1 for the FKHR-GFP reporter.
+Using the original 8-bit images, the example checks every label pixel and the
+raw reporter measurements of 297 and 164 objects, respectively. The two wells
+have no recorded biological replicate identity. [Images and plate map, Ilya
+Ravkin, CC BY 3.0](https://bbbc.broadinstitute.org/BBBC013)
+
+Run `python scripts/qa/bbbc013_plate_channels.py --help` for the original image
+archive, plate map, macOS app Resources directory, expected source commit and
+new output directory. The command writes a study and reviewed exports for both wells.
 
 Jobs are durable and visible in the existing job tray. Cancellation, interruption
 and failure retain exact requests. Resume continues untouched queued work and
@@ -63,6 +99,22 @@ selection receipt. Its selected-measurement table contains the full matching
 population, independent of plot sampling or table paging. Filtering does not
 renumber labels or erase the full segmentation. File hashes bind the receipt to
 the published bundle.
+
+### Verify channel mapping on a packaged macOS build
+
+Run this [packaged journey](../desktop/tests/plate-channel-roles.qa.mjs) from the
+checkout matching the app. Set `LOCI_PACKAGED_APP` and `LOCI_QA_OUTPUT_ROOT` to
+the absolute app and evidence-directory paths. The fixture writer uses the
+checkout's `engine/.venv/bin/python` by default. Set `LOCI_QA_PYTHON` to select
+another interpreter with the engine dependencies.
+
+```sh
+node desktop/tests/plate-channel-roles.qa.mjs
+```
+
+The journey generates two OME-TIFF fields with different channel orders, checks
+the raw reporter means and label arrays, reopens the study, retries a cancelled
+field, and verifies the reviewed exports.
 
 ## Composed workflows
 

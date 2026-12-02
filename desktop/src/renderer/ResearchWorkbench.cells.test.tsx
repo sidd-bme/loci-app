@@ -562,10 +562,14 @@ describe("ResearchWorkbench Cells bidirectional navigation", () => {
       if (delayRead && op === operation) return new Promise((_resolve, reject) => { rejectRead = reject; });
       return api.execute(op, args, options);
     } };
-    render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />);
+    // Both history revisions belong to B. Cross-field navigation has its own test.
+    render(<ResearchWorkbench api={bridge} initialSourceId={sourceB.id} onBack={vi.fn()} />);
     const table = await openCellsTab();
-    fireEvent.click(within(table).getByRole("button", { name: `Locate object 1 in ${sourceB.name}` }));
-    const canvas = await screen.findByRole("region", { name: "Large quantitative result" });
+    const firstObject = within(table).getByRole("button", { name: `Locate object 1 in ${sourceB.name}` });
+    await waitFor(() => expect(firstObject).toBeEnabled());
+    await act(async () => { fireEvent.click(firstObject); });
+    const stage = document.getElementById("research-image-stage")!;
+    const canvas = await within(stage).findByRole("region", { name: "Large quantitative result" });
     fireEvent.load(await within(canvas).findByRole("img"));
     expect(canvas.querySelector("[data-located-label]")).toHaveAttribute("data-located-label", "1");
 

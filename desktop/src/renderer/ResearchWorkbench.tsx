@@ -3375,7 +3375,8 @@ export default function ResearchWorkbench({
       : Math.max(n, offset[i >> 1]));
     if (offset.some((_, i) => extent[2*i] > extent[2*i+1])) return undefined;
     return { level: 0 as const, source_extent_xyzxyz: extent, artifact_sha256: labelDescriptor.sha256,
-      result_offset_xyz: offset.map((n, i) => extent[2*i] - n) };
+      result_offset_xyz: offset.map((n, i) => extent[2*i] - n),
+      result_dimensions_xyz: [labelDescriptor.shape[2], labelDescriptor.shape[1], labelDescriptor.shape[0]] as [number, number, number] };
   }, [wantsLabelCrop, labelSelection, focus, source?.id, source?.sha256, labelDescriptor]);
   const regionKey = JSON.stringify(region);
   const volumeLabelResult = selectedResult && selectedResult.source_id === source?.id && labelDescriptor?.shape?.length === 3
@@ -5291,7 +5292,7 @@ export default function ResearchWorkbench({
             disabled={imageDetachDisabled} title={imageDetachTitle}
             onDetach={() => detachImage()} onDropOutside={dropPoint => detachImage({ atPointer: true, dropPoint })} />}</div>}
           </div>
-          <div id="research-layer-stack" className="research-layer-stack" hidden={!layersOpen}>
+          <div id="research-layer-stack" className="research-layer-stack" data-help-group="side" hidden={!layersOpen}>
           {source && <button className={!resultId ? "selected original-layer" : "original-layer"} aria-pressed={!resultId}
             onClick={() => { largeNavigationIntent.current++; largeSelectionIntent.current++; objectPickToken.current++; setPopulationObject(null); setSelectedRow(null); setResultId(null); setResultView(null); setImage(null); }}><Layers aria-hidden="true" />Original image</button>}
           <ResultHistoryPage key={numberScope} results={sourceResults} selectedId={resultId} renderResult={(item) => {
@@ -5891,7 +5892,7 @@ export default function ResearchWorkbench({
         </div>
         {workflowOpened && source && dimensions && <div className="workflow-workspace-host" hidden={tab !== "Workflow"}>
           <ResearchWorkflowPanel key={documentEpoch}
-            api={api} source={source} sources={snapshot.sources}
+            api={api} source={source} sources={snapshot.sources} channelDeclarations={snapshot.channels}
             agentNavigation={agentWorkflowNavigation?.version === 1 ? agentWorkflowNavigation : null}
             onAgentNavigationComplete={finishAgentWorkflow}
             selectedSourceIds={selectedSourceIds}

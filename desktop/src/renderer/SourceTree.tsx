@@ -68,7 +68,7 @@ function FlatSources({ sources, allSources, activeSourceId, selectedSourceIds, o
     window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", abort); window.addEventListener("blur", abort);
   };
-  return <div className="research-sources-list" role="list" aria-label="Images in manual order" ref={list}>
+  return <div className="research-sources-list" data-help-group="side" role="list" aria-label="Images in manual order" ref={list}>
     {sources.map((item, index) => {
       let shift = 0;
       if (drag) {
@@ -240,7 +240,7 @@ export function SourceTree(props: Props) {
       }}><LocateFixed size={14} aria-hidden="true" /></button></div>
     </>}
     {treeMode ? <ul role="tree" aria-label="Study images" aria-description="Use arrow keys to browse, Space to select images, and Enter to open an image."
-      aria-multiselectable="true" className="source-browser__tree">{render(filtered)}</ul>
+      aria-multiselectable="true" className="source-browser__tree" data-help-group="side">{render(filtered)}</ul>
       : <FlatSources {...props} allSources={sources} sources={sources.filter(source => sourceDisplayPath(source, sources).toLowerCase().includes(query.trim().toLowerCase()))}
         reorderEnabled={!searching && !props.reorderDisabled} />}
     {searching && <p className="source-browser__search-status" role="status">{sources.filter(source => sourceDisplayPath(source, sources).toLowerCase().includes(query.trim().toLowerCase())).length || "No"} matching images</p>}

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 
 import type {
   ResearchBatchTask,
@@ -138,6 +139,23 @@ export function validateResearchBatchTasks(
       request,
     }) as ResearchBatchTask;
   });
+  if (checked.some(task => "channel_roles" in task.request)) {
+    const intents = checked.map(task => {
+      if (task.operation !== "workflow_run" || !task.request.channel_roles)
+        throw new Error("Every field in a mapped batch requires explicit workflow channel assignments.");
+      const roles = record(task.request.channel_roles, "Workflow channel roles");
+      const selection = record(task.request.selection, "Workflow selection");
+      return {
+        workflow: [task.request.workflow_id, task.request.workflow_revision, task.request.definition_sha256],
+        reference: [roles.reference_source_id, roles.reference_source_sha256],
+        segmentation: record(roles.segmentation, "Segmentation assignment").reference,
+        measurement: record(roles.measurement, "Measurement assignment").reference,
+        scope: { ...selection, c: undefined },
+      };
+    });
+    if (!intents.every(intent => isDeepStrictEqual(intent, intents[0])))
+      throw new Error("A mapped batch requires one workflow revision, reference, role intent and XYZT scope.");
+  }
   return checked;
 }
 

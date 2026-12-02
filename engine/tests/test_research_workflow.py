@@ -566,3 +566,193 @@ def test_empty_population_and_failed_bundle_staging_are_explicit(workflow, tmp_p
         )
     assert not (tmp_path / "failed-export").exists()
     assert wb.project.documents("workflow_export") == []
+
+
+def test_plate_channel_mapping_replays_native_requests_and_raw_pixel_means(tmp_path):
+    import runpy
+    from pathlib import Path
+
+    create = runpy.run_path(str(Path(__file__).parents[2] / "scripts/qa/plate_channel_fixture.py"))[
+        "create"
+    ]
+    fixture = create(tmp_path)
+    root = fixture["study"]
+    wb = Workbench(ResearchProject(root))
+    reference, permuted = fixture["fields"]
+    saved = fixture["workflow"]
+
+    def channel(field, role):
+        index = field[role]
+        name = field["channels"][index]
+        return {"index": index, "name": name, "acquisition_name": name}
+
+    def mapped(field):
+        roles = {
+            role: {"reference": channel(reference, role), "assigned": channel(field, role)}
+            for role in ("segmentation", "measurement")
+        }
+        return {
+            "workflow_id": saved["id"],
+            "workflow_revision": 1,
+            "definition_sha256": saved["data"]["definition_sha256"],
+            "source_id": field["id"],
+            "source_sha256": field["sha256"],
+            "selection": {
+                "x": 1,
+                "y": 1,
+                "width": 30,
+                "height": 20,
+                "t": 0,
+                "z": 0,
+                "level": 0,
+                "c": field["segmentation"],
+            },
+            "channel_roles": {
+                "reference_source_id": reference["id"],
+                "reference_source_sha256": reference["sha256"],
+                **roles,
+            },
+        }
+
+    requests = [mapped(field) for field in fixture["fields"]]
+    for key in ("measurement", "segmentation"):
+        missing = copy.deepcopy(requests[1])
+        del missing["channel_roles"][key]["assigned"]
+        with pytest.raises(ValueError):
+            submit_job(wb, missing, "incomplete", "workflow_run")
+    wrong_name = copy.deepcopy(requests[1])
+    wrong_name["channel_roles"]["measurement"]["assigned"]["name"] = "Other"
+    with pytest.raises(ValueError, match="recorded assignment"):
+        submit_job(wb, wrong_name, "stale-name", "workflow_run")
+    for change in ("gate", "multiple", "population", "rgb"):
+        candidate = copy.deepcopy(saved["data"]["definition"])
+        measure = candidate["nodes"][2]["settings"]
+        if change == "gate":
+            measure["gates"] = [
+                {"name": "positive", "channel": "2: Reporter", "threshold": 4, "control": "Fixture"}
+            ]
+        elif change == "multiple":
+            measure["measurement_channels"] = [0, 1]
+        elif change == "population":
+            candidate["nodes"].insert(
+                3,
+                {
+                    "id": "population",
+                    "type": "population",
+                    "settings": {
+                        "filters": [
+                            {
+                                "metric": "intensity:2: Reporter:mean",
+                                "unit": "source-intensity",
+                                "min": 2,
+                            }
+                        ]
+                    },
+                },
+            )
+            candidate["edges"] = [
+                {"from": a["id"], "to": b["id"]}
+                for a, b in zip(candidate["nodes"], candidate["nodes"][1:], strict=False)
+            ]
+        else:
+            candidate["nodes"][0]["settings"] = {"input_transform": "rgb_intensity"}
+            measure["measurement_channels"] = []
+        doc = wb.execute(
+            "workflow_save",
+            {
+                "definition": candidate,
+                "expected_revision": 0,
+                "workflow_id": {"gate": "b", "multiple": "c", "population": "d", "rgb": "e"}[change]
+                * 32,
+            },
+        )["workflow"]
+        with pytest.raises(ValueError, match="Channel mapping"):
+            submit_job(
+                wb,
+                {
+                    **requests[1],
+                    "workflow_id": doc["id"],
+                    "definition_sha256": doc["data"]["definition_sha256"],
+                },
+                "unsupported",
+                "workflow_run",
+            )
+    for size, calibrated in [(33, False), (32, True)]:
+        path = tmp_path / f"other-{size}.ome.tif"
+        meta = {"axes": "CYX", "Channel": {"Name": permuted["channels"]}}
+        if calibrated:
+            meta.update(
+                PhysicalSizeX=1.0, PhysicalSizeY=1.0, PhysicalSizeXUnit="µm", PhysicalSizeYUnit="µm"
+            )
+        tifffile.imwrite(
+            path, np.zeros((3, 24, size), np.uint16), metadata=meta, photometric="minisblack"
+        )
+        other = wb.import_native(str(path))
+        with pytest.raises(ValueError, match="dimensions, spacing and units"):
+            submit_job(
+                wb,
+                {**requests[1], "source_id": other["id"], "source_sha256": other["sha256"]},
+                "incompatible",
+                "workflow_run",
+            )
+    assert wb.project.list_jobs() == []
+    for req in requests:
+        preflight = wb.execute("workflow_preflight", req)
+        assert preflight["channel_roles"] == req["channel_roles"]
+        assert preflight["selection"] == req["selection"]
+    first = submit_job(wb, requests[0], "plate-initial-0", "workflow_run")
+    cancelled = submit_job(wb, requests[1], "plate-initial-1", "workflow_run")
+    cancel_job(wb.project, cancelled["id"])
+    wb.close()
+    wb = Workbench(ResearchProject(root))
+    stored = wb.project.job(cancelled["id"])["request"]["task_request"]
+    assert stored == requests[1]
+    retry = submit_job(wb, stored, "plate-retry-1", "workflow_run")
+    assert retry["request_hash"] == cancelled["request_hash"] != first["request_hash"]
+    try:
+        for field, job, req in zip(fixture["fields"], (first, retry), requests, strict=True):
+            output = run_job(wb, job["id"])
+            record = wb.project.result(output["result"]["id"])
+            assert record["provenance"]["workflow"]["definition"] == saved["data"]["definition"]
+            assert output["run"]["data"]["channel_roles"] == req["channel_roles"]
+            labels = wb.project.load_array(record["arrays"]["labels"])
+            expected = np.zeros((20, 30), dtype=labels.dtype)
+            expected[2:5, 3:6] = 1
+            expected[10:13, 13:17] = 2
+            np.testing.assert_array_equal(labels, expected)
+            key = f"{field['measurement'] + 1}: Reporter"
+            assert [row["intensity"][key]["mean"] for row in output["measurements"]] == field[
+                "means"
+            ]
+            wb.project.review(record["id"], record["revision_hash"], "reviewed")
+            destination = tmp_path / f"reviewed-{field['segmentation']}"
+            export_run(
+                wb,
+                {
+                    "run_id": job["id"],
+                    "result_id": record["id"],
+                    "revision_hash": record["revision_hash"],
+                    "destination": str(destination),
+                },
+            )
+            receipt = json.loads((destination / "workflow.json").read_text())
+            assert receipt["workflow"]["channel_roles"] == req["channel_roles"]
+            wb.close()
+            wb = Workbench(ResearchProject(root))
+            assert wb.execute("workflow_status", {"run_id": job["id"]})["state"] == "exported"
+        from loci_engine.research_interchange import export_project, import_project
+
+        archive = tmp_path / "mapped-study.zip"
+        exported = export_project(wb.project, archive)
+        restored = import_project(
+            archive,
+            tmp_path / "restored.loci-study",
+            expected_archive_sha256=exported["archive_sha256"],
+        )
+        for kind in ("workflow", "workflow_run", "workflow_export"):
+            assert {doc["id"]: doc for doc in restored.documents(kind)} == {
+                doc["id"]: doc for doc in wb.project.documents(kind)
+            }
+        assert restored.job(retry["id"])["request"] == retry["request"]
+    finally:
+        wb.close()

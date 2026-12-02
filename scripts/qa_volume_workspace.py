@@ -18,8 +18,8 @@ import numpy as np
 import tifffile
 
 REPO = Path(__file__).resolve().parents[1]
-PUBLIC = REPO / ".loci/evidence/2026-10-30/research-program/public-data"
-KIDNEY = REPO / ".loci/archive/qualification/2026-09-08/image-first/public-fixtures"
+PUBLIC = REPO / ".loci/fixtures/cellseg3d"
+KIDNEY = REPO / ".loci/fixtures/kidney"
 PINS = {
     "c5image.tif": "7aadf9c004aa4c89573bfe1d9d4e5d3d5bd0f8f50c5ddffc3ed4c22b1c0a1cff",
     "c5labels_new_label.tif": "61c2fd06391622264e48bb8c1cc796ccce88e7929d17e1b5fb98a44c9e003e18",
@@ -69,6 +69,30 @@ def synthetic_arrays():
     return raw, labels
 
 
+def synthetic_large_arrays():
+    # 34 * 512 * 512 * 4 = 35,651,584 bytes (34.0 MiB > 32 MiB full-grid display cap).
+    raw = np.zeros((2, 2, 38, 512, 512), np.uint16)
+    y = (np.arange(512, dtype=np.uint16) // 16)[:, None]
+    x = (np.arange(512, dtype=np.uint16) // 16)[None, :]
+    for t in range(2):
+        for c in range(2):
+            for z in range(38):
+                raw[t, c, z] = 10000 * t + 4000 * c + 100 * z + 3 * y + x
+    labels = np.zeros((34, 512, 512), np.uint32)
+    labels[2:6, 40:46, 50:56] = 17
+    labels[33, 500, 500] = 17  # disconnected voxel far outside detail crop & regions
+    labels[4:8, 60:66, 70:76] = 65536  # fully enclosed in both box and sphere
+    # Exact box boundary (start inclusive, stop-1 inclusive, stop exclusive) and
+    # exact sphere boundary around local [72, 62, 6] at radius 25.0 um (dx=+50 inside, +51 outside).
+    labels[2, 38, 48] = 70001
+    labels[9, 69, 79] = 70001
+    labels[2, 38, 80] = 70001
+    labels[6, 62, 122] = 70001
+    labels[6, 62, 123] = 70001
+    labels[12:15, 220:226, 240:246] = 2**32 - 1  # outside both box and sphere
+    return raw, labels
+
+
 def box_reference(labels, selection, case):
     # Independent coordinate predicate per raw ID; never invoke the region operation.
     offset = np.array([selection[k] for k in "xyz"])
@@ -77,6 +101,9 @@ def box_reference(labels, selection, case):
     if case == "synthetic":
         start += [4, 2, 0]
         stop = offset + [32, 24, 10]
+    elif case == "synthetic-large":
+        start += [48, 38, 2]
+        stop = offset + [80, 70, 10]
     else:
         stop[0] = start[0] + (22 if case == "kidney" else labels.shape[-1] // 2)
     rows = []
@@ -91,20 +118,22 @@ def box_reference(labels, selection, case):
 def sphere_reference(labels, selection, affine, unit, case):
     if unit == "pixel":
         return None
-    # Full physical point cloud and direct Euclidean distance, independent of
+    # Direct physical world-coordinate Euclidean distance per object, independent of
     # the worker's flat-block affine displacements and sparse histogram.
-    local_center, radius = (
-        ([22, 16, 4], 20.5) if case == "synthetic" else ([12, 10, 2], 1.245)
-    )
-    xyz = np.indices(labels.shape).reshape(3, -1)[::-1].T
-    world = xyz @ affine[:3, :3].T + affine[:3, 3]
-    center = affine @ [*local_center, 1]
-    mask = (np.linalg.norm(world - center[:3], axis=1) <= radius).reshape(labels.shape)
+    if case == "synthetic":
+        local_center, radius = ([22, 16, 4], 20.5)
+    elif case == "synthetic-large":
+        local_center, radius = ([72, 62, 6], 25.0)
+    else:
+        local_center, radius = ([12, 10, 2], 1.245)
+    center = (affine @ [*local_center, 1])[:3]
     rows = []
     for label in np.unique(labels):
         if label:
-            obj = labels == label
-            rows.append([int(label), int(np.count_nonzero(mask & obj)), int(obj.sum())])
+            xyz = np.argwhere(labels == label)[:, ::-1]
+            world = xyz @ affine[:3, :3].T + affine[:3, 3]
+            inside = int(np.count_nonzero(np.linalg.norm(world - center, axis=1) <= radius))
+            rows.append([int(label), inside, len(xyz)])
     return {
         "center_source_xyz": (
             np.array(local_center) + [selection[k] for k in "xyz"]
@@ -264,6 +293,7 @@ def prepare(
             "Preparation must remain in ignored local evidence",
         )
     output.mkdir(parents=True, exist_ok=False)
+    extra_manifest = {}
     if case == "synthetic":
         raw, labels = synthetic_arrays()
         selection = {
@@ -282,6 +312,25 @@ def prepare(
             "origin": "Authored asymmetric technical fixture",
             "biological_validation": False,
         }
+    elif case == "synthetic-large":
+        raw, labels = synthetic_large_arrays()
+        selection = {
+            "x": 0,
+            "y": 0,
+            "width": 512,
+            "height": 512,
+            "z": 2,
+            "z_stop": 36,
+            "t": 1,
+            "c": 1,
+            "level": 0,
+        }
+        spacing, unit = (0.5, 1.5, 2.5), "um"
+        provenance = {
+            "origin": "Authored >32 MiB asymmetric technical fixture (34 MiB uint32 labels)",
+            "biological_validation": False,
+        }
+        extra_manifest["working_bytes"] = 2 * 1024**3
     else:
         raw, labels, spacing, unit, provenance = public_arrays(case, public, kidney)
         selection = {
@@ -353,6 +402,7 @@ def prepare(
             name: sha(output / name) for name in ["expected-labels.npy", "expected-image.npy"]
         },
         "provenance": provenance,
+        **extra_manifest,
         "limits": [
             "Engineering acceptance only; no biological validation or human scientific review",
             "Prepared files do not establish app, picker, packaged or actual-host acceptance",
@@ -385,8 +435,13 @@ def identity(manifest_path):
     )
     if "sphere_reference" in fixture:
         require(
-            fixture["sphere_reference"] == sphere_reference(
-                labels, fixture["selection"], np.asarray(fixture["affine"]), fixture["unit"], fixture["case"]
+            fixture["sphere_reference"]
+            == sphere_reference(
+                labels,
+                fixture["selection"],
+                np.asarray(fixture["affine"]),
+                fixture["unit"],
+                fixture["case"],
             ),
             "Physical sphere reference differs from its retained labels and affine",
         )
@@ -509,7 +564,9 @@ def main(argv=None):
         "--kidney-fixtures", type=Path, default=KIDNEY, help="CC0 kidney fixture root"
     )
     prep.add_argument(
-        "--case", choices=["synthetic", "cellseg3d", "kidney"], default="synthetic"
+        "--case",
+        choices=["synthetic", "synthetic-large", "cellseg3d", "kidney"],
+        default="synthetic",
     )
     check = commands.add_parser("verify")
     check.add_argument("--fixture", type=Path, required=True)

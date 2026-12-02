@@ -9,10 +9,11 @@ import numpy as np
 
 from .quantitative import exact_keys, integer
 from .research_annotations import label_array_sha256
-from .research_project import canonical_json, checked_id
+from .research_project import MAX_ARTIFACT_BYTES, SHA_PATTERN, canonical_json, checked_id
 from .volume_labels import MAX_LABEL_BYTES, _retained_result, validate_volume_label_grid
 
 MAX_REGIONS_PER_SHAPE = 64
+_STREAM_BLOCK_VOXELS = 65536
 
 
 def validate_box(box, offset, shape):
@@ -103,6 +104,22 @@ def _counts(values):
     return counts
 
 
+def _rows_from_counts(total, inside, rule):
+    rows = []
+    for label, denominator in sorted(total.items()):
+        numerator = inside.get(label, 0)
+        full = numerator == denominator
+        rows.append(
+            {
+                "label": label,
+                "inside": numerator,
+                "total": denominator,
+                "included": full if rule == "full" else numerator > 0,
+            }
+        )
+    return rows
+
+
 def measure(labels, box, offset, geometry=None):
     total = _counts(labels)
     if "center_source_xyz" in box:
@@ -115,19 +132,71 @@ def measure(labels, box, offset, geometry=None):
             )
         )
         inside = _counts(labels[slices])
-    rows = []
-    for label, denominator in sorted(total.items()):
-        numerator = inside.get(label, 0)
-        full = numerator == denominator
-        rows.append(
-            {
-                "label": label,
-                "inside": numerator,
-                "total": denominator,
-                "included": full if box["rule"] == "full" else numerator > 0,
-            }
-        )
-    return rows
+    return _rows_from_counts(total, inside, box["rule"])
+
+
+def _stream_measure(project, descriptor, regions, offset, geometry=None, guard=None):
+    """Stream whole-result and per-region voxel counts without full-grid allocation."""
+    _, ny, nx = descriptor["shape"]
+    total: dict[int, int] = {}
+    insides: list[dict[int, int]] = [{} for _ in regions]
+    specs = []
+    basis = (
+        np.asarray(geometry["affine"], dtype=np.float64)[:3, :3]
+        if geometry is not None and any("center_source_xyz" in region for region in regions)
+        else None
+    )
+    for region in regions:
+        if "center_source_xyz" in region:
+            center = np.subtract(region["center_source_xyz"], offset)
+            specs.append(("sphere", basis, center, float(region["radius"])))
+        else:
+            x0, y0, z0 = (a - o for a, o in zip(region["start_xyz"], offset, strict=True))
+            x1, y1, z1 = (b - o for b, o in zip(region["stop_xyz"], offset, strict=True))
+            specs.append(("box", x0, x1, y0, y1, z0, z1))
+
+    def visit(voxel_start, values):
+        nz_pos = np.flatnonzero(values)
+        if not nz_pos.size:
+            return
+        nz_vals = values[nz_pos]
+        ids, sizes = np.unique(nz_vals, return_counts=True)
+        for label, size in zip(ids.tolist(), sizes.tolist(), strict=True):
+            total[label] = total.get(label, 0) + size
+            if len(total) > 4096:
+                raise ValueError("Region inspection supports at most 4096 distinct objects")
+        for start in range(0, nz_pos.size, _STREAM_BLOCK_VOXELS):
+            stop = min(start + _STREAM_BLOCK_VOXELS, nz_pos.size)
+            flat_idx = nz_pos[start:stop] + voxel_start
+            x = flat_idx % nx
+            rem = flat_idx // nx
+            y = rem % ny
+            z = rem // ny
+            block_vals = nz_vals[start:stop]
+            for spec, inside in zip(specs, insides, strict=True):
+                if spec[0] == "box":
+                    _, x0, x1, y0, y1, z0, z1 = spec
+                    mask = (x >= x0) & (x < x1) & (y >= y0) & (y < y1) & (z >= z0) & (z < z1)
+                else:
+                    _, mat, center, radius = spec
+                    rx = x - center[0]
+                    ry = y - center[1]
+                    rz = z - center[2]
+                    dx = mat[0, 0] * rx + mat[0, 1] * ry + mat[0, 2] * rz
+                    dy = mat[1, 0] * rx + mat[1, 1] * ry + mat[1, 2] * rz
+                    dz = mat[2, 0] * rx + mat[2, 1] * ry + mat[2, 2] * rz
+                    mask = np.hypot(np.hypot(dx, dy), dz) <= radius
+                hit = block_vals[mask]
+                if hit.size:
+                    hit_ids, hit_sizes = np.unique(hit, return_counts=True)
+                    for label, size in zip(hit_ids.tolist(), hit_sizes.tolist(), strict=True):
+                        inside[label] = inside.get(label, 0) + size
+
+    digest = project.scan_label_volume(descriptor, visit if regions else None, guard=guard)
+    return digest, [
+        _rows_from_counts(total, inside, region["rule"])
+        for region, inside in zip(regions, insides, strict=True)
+    ]
 
 
 def execute(wb, operation, request, guard=None):
@@ -155,7 +224,7 @@ def _execute(wb, operation, request, guard):
         raise ValueError("Volume regions require a complete native label binding")
     result = _retained_result(wb, checked_id(request["result_id"]))
     source = wb.project.source(checked_id(request["source_id"]))
-    selection, _ = validate_volume_label_grid(wb, source, result)
+    selection, grid_geometry = validate_volume_label_grid(wb, source, result, allow_streamed=True)
     t = integer(request["t"], "volume region time", 0, 2**31 - 1)
     if (
         result["revision_hash"] != request["revision_hash"]
@@ -163,11 +232,42 @@ def _execute(wb, operation, request, guard):
         or selection["t"] != t
     ):
         raise ValueError("Volume region source, time or revision changed")
+    if not isinstance(request["label_sha256"], str) or not SHA_PATTERN.fullmatch(
+        request["label_sha256"]
+    ):
+        raise ValueError("Volume region numerical label identity changed")
     offset = [selection[k] for k in "xyz"]
     descriptor = result["arrays"]["labels"]
     shape = descriptor["shape"][::-1]
-    labels = wb.project.load_array(descriptor)
-    digest = label_array_sha256(labels)
+    geometry_dict = grid_geometry.to_dict()
+    if writing or inspecting:
+        if sphere:
+            validate_sphere(request[item], offset, shape, geometry_dict)
+        else:
+            validate_box(request[item], offset, shape)
+    expected = (
+        integer(request["expected_revision"], "region revision", 0, MAX_REGIONS_PER_SHAPE)
+        if writing
+        else None
+    )
+    if math.prod(descriptor["shape"]) * 4 > MAX_LABEL_BYTES:
+        digest, measured = _stream_measure(
+            wb.project,
+            descriptor,
+            [request[item]] if (writing or inspecting) else [],
+            offset,
+            geometry_dict,
+            guard=guard,
+        )
+        rows = measured[0] if (writing or inspecting) else None
+    else:
+        labels = wb.project.load_array(descriptor)
+        digest = label_array_sha256(labels)
+        rows = (
+            measure(labels, request[item], offset, geometry_dict)
+            if (writing or inspecting)
+            else None
+        )
     if digest != request["label_sha256"]:
         raise ValueError("Volume region numerical label identity changed")
     binding = _binding(result, digest, sphere)
@@ -179,13 +279,7 @@ def _execute(wb, operation, request, guard):
         revision = document["revision"]
         regions = document["data"][items]
         counts = document["data"]["counts"]
-    rows = None
     if writing or inspecting:
-        if sphere:
-            validate_sphere(request[item], offset, shape, binding["geometry"])
-        else:
-            validate_box(request[item], offset, shape)
-        rows = measure(labels, request[item], offset, binding["geometry"])
         compact = [[r["label"], r["inside"], r["total"]] for r in rows]
         if request[item] in regions and canonical_json(
             counts[regions.index(request[item])]
@@ -201,9 +295,6 @@ def _execute(wb, operation, request, guard):
     ):
         raise ValueError("The source or result changed while checking region membership")
     if writing:
-        expected = integer(
-            request["expected_revision"], "region revision", 0, MAX_REGIONS_PER_SHAPE
-        )
         if revision != expected:
             raise ValueError("Regions changed. Reopen the region panel before saving")
         region = request[item]
@@ -301,13 +392,37 @@ def validate_portable(document, result, project):
         not descriptor
         or descriptor.get("dtype") != "uint32"
         or len(descriptor["shape"]) != 3
+        or any(type(length) is not int or length < 1 for length in descriptor["shape"])
         or descriptor["shape"][0] < 2
-        or math.prod(descriptor["shape"]) * 4 > MAX_LABEL_BYTES
+        or math.prod(descriptor["shape"]) * 4 > MAX_ARTIFACT_BYTES
     ):
         raise ValueError("Portable region requires bounded dense ZYX labels")
-    labels = project.load_array(descriptor)
     sphere = document["kind"] == "volume_spheres"
     items = "spheres" if sphere else "boxes"
+    if math.prod(descriptor["shape"]) * 4 > MAX_LABEL_BYTES:
+        data = document.get("data")
+        claimed = (
+            data.get("binding", {}).get("label_sha256")
+            if isinstance(data, dict) and isinstance(data.get("binding"), dict)
+            else None
+        )
+        if not isinstance(claimed, str) or not SHA_PATTERN.fullmatch(claimed):
+            raise ValueError("Stored volume regions no longer match their result")
+        binding = _binding(result, claimed, sphere)
+        validate_document(document, binding)
+        offsets = [binding["selection"][k] for k in "xyz"]
+        digest, all_rows = _stream_measure(
+            project, descriptor, document["data"][items], offsets, binding["geometry"]
+        )
+        if digest != claimed:
+            raise ValueError("Stored volume regions no longer match their result")
+        for rows, counts in zip(all_rows, document["data"]["counts"], strict=True):
+            if canonical_json(counts) != canonical_json(
+                [[r["label"], r["inside"], r["total"]] for r in rows]
+            ):
+                raise ValueError("Portable region membership disagrees with its retained labels")
+        return
+    labels = project.load_array(descriptor)
     binding = _binding(result, label_array_sha256(labels), sphere)
     validate_document(document, binding)
     offsets = [binding["selection"][k] for k in "xyz"]

@@ -35,7 +35,11 @@ def _retained_result(workbench: Workbench, result_id: str) -> dict[str, Any]:
 
 
 def validate_volume_label_grid(
-    workbench: Workbench, source: dict[str, Any], result: dict[str, Any]
+    workbench: Workbench,
+    source: dict[str, Any],
+    result: dict[str, Any],
+    *,
+    allow_streamed: bool = False,
 ) -> tuple[dict[str, Any], Geometry]:
     """Verify a bounded retained grid against its available scalar raw source.
 
@@ -45,7 +49,7 @@ def validate_volume_label_grid(
     it to read retained scene state when the original source is unavailable.
     """
     try:
-        return _validate_volume_label_grid(workbench, source, result)
+        return _validate_volume_label_grid(workbench, source, result, region=allow_streamed)
     except OSError as exc:
         raise ValueError("The linked raw source is unavailable for grid verification") from exc
 
@@ -83,7 +87,10 @@ def _validate_volume_label_grid(
         or shape[0] < 2
         or math.prod(shape) * 4 > (MAX_ARTIFACT_BYTES if region else MAX_LABEL_BYTES)
     ):
-        raise ValueError("The exact label grid must have depth and fit the 32 MiB viewer bound")
+        raise ValueError(
+            "The exact label grid must have depth and fit the "
+            + ("512 MiB artifact bound" if region else "32 MiB viewer bound")
+        )
     if descriptor.get("dtype") != "uint32":
         raise ValueError("Label inspection requires an exact uint32 ZYX array")
     if not {"x", "y", "width", "height", "z", "z_stop", "t", "c", "level"} <= selection.keys():
@@ -152,6 +159,7 @@ def _volume_labels(workbench: Workbench, request: dict[str, Any]) -> dict[str, A
     shape = descriptor["shape"]
     offset = [resolved[k] for k in "xyz"]
     dimensions = tuple(reversed(shape))
+    result_dimensions = list(dimensions)
     details = {}
     if region:
         extent = request["source_extent_xyzxyz"]
@@ -179,6 +187,7 @@ def _volume_labels(workbench: Workbench, request: dict[str, Any]) -> dict[str, A
                 "source_extent_xyzxyz": extent,
                 "artifact_sha256": descriptor["sha256"],
                 "result_offset_xyz": starts,
+                "result_dimensions_xyz": result_dimensions,
             }
         }
     else:

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { webcrypto } from "node:crypto";
 import type { RawVolumePayload } from "./RawVolumeViewport";
-import { compositeLabelPlane, labelAtWorld, labelBoundaryMesh, pickLabelRay, verifyVolumeLabels, type VolumeLabelPayload, type VerifiedVolumeLabels } from "./volume-label-display";
+import { compositeLabelPlane, labelAtWorld, labelBoundaryMesh, pickLabelRay, verifyVolumeLabels, wholeResultLabelPayload, type VolumeLabelPayload, type VerifiedVolumeLabels } from "./volume-label-display";
 import { indexToWorld, mprPlanes, planeGrid, type Vec3 } from "./mpr-reslice";
 
 const hash = async (bytes: Uint8Array) => Array.from(new Uint8Array(await webcrypto.subtle.digest("SHA-256", Uint8Array.from(bytes).buffer))).map(n => n.toString(16).padStart(2, "0")).join("");
@@ -67,6 +67,18 @@ describe("exact label geometry and categorical display", () => {
       { ...crop, origin_xyz: [12, -3, 13] as Vec3 },
       { ...crop, spacing_xyz: [2, 3, 10] as Vec3 },
     ]) await expect(verifyVolumeLabels(changed, source, wanted)).rejects.toThrow();
+    expect(wholeResultLabelPayload(crop, source)).toBeNull();
+    const cropWithDims = { ...crop, region: { ...region, result_dimensions_xyz: [4, 3, 2] as Vec3 } };
+    const checked = await verifyVolumeLabels(cropWithDims, source, { ...payload.result, region: cropWithDims.region });
+    const whole = wholeResultLabelPayload(checked.payload, source)!;
+    expect(whole.dimensions_xyz).toEqual([4, 3, 2]);
+    expect(whole.source_offset_xyz).toEqual([0, 0, 0]);
+    expect(whole.affine_4x4).toEqual(payload.affine_4x4);
+    for (const badDims of [[4, 3, 1], [5, 3, 2], [3, 3, 2]] as Vec3[]) {
+      await expect(verifyVolumeLabels({ ...crop, region: { ...region, result_dimensions_xyz: badDims } }, source, {
+        ...payload.result, region: { ...region, result_dimensions_xyz: badDims },
+      })).rejects.toThrow();
+    }
   });
   it("does not blend IDs across a categorical boundary", async () => {
     const { labels, source } = await fixture();

@@ -16,6 +16,7 @@ from uuid import uuid4
 
 import numpy as np
 
+from . import workflow_channel_roles
 from .quantitative import (
     DEFAULT_WORKING_BYTES,
     MAX_WORKING_BYTES,
@@ -232,7 +233,7 @@ def _validate_units(filters, metrics):
 
 
 def preflight(workbench, request):
-    exact_keys(request, BINDING_KEYS, "workflow binding")
+    exact_keys(request, BINDING_KEYS | {"channel_roles"}, "workflow binding")
     doc, validated = _get(workbench, request.get("workflow_id"))
     revision = integer(request.get("workflow_revision"), "workflow revision", 1, 2**31 - 1)
     if (
@@ -244,11 +245,16 @@ def preflight(workbench, request):
     source = workbench.project.source(source_id, verify=True)
     if _sha(request.get("source_sha256"), "Workflow source") != source["sha256"]:
         raise ValueError("Workflow source identity changed")
+    recipe = validated["recipe"]
+    if "channel_roles" in request:
+        roles = request["channel_roles"]
+        recipe = workflow_channel_roles.resolved_recipe(validated, roles, request.get("selection"))
+        workflow_channel_roles.check_sources(workbench, roles, source, request["selection"])
     normalized = workbench.validate_recipe(
         {
             "source_id": source_id,
             "selection": request.get("selection"),
-            "recipe": validated["recipe"],
+            "recipe": recipe,
         }
     )
     selection = normalized["selection"]
@@ -296,6 +302,7 @@ def preflight(workbench, request):
         _validate_units(population["filters"], metrics)
     return {
         **normalized,
+        **({"channel_roles": request["channel_roles"]} if "channel_roles" in request else {}),
         "source_sha256": source["sha256"],
         "workflow": {
             "id": doc["id"],
@@ -337,6 +344,10 @@ def _population(rows, definition, binding, *, _legacy_summary=False):
 def validate_result_population(provenance):
     """Validate filters before atomic result/job publication, never edit rows."""
     context = provenance["workflow"]
+    if "channel_roles" in context:
+        workflow_channel_roles.check_names(
+            context["channel_roles"], "assigned", provenance["channel_metadata"]
+        )
     _population(provenance["measurements"], context["definition"], {})
 
 
@@ -349,7 +360,8 @@ def workflow_export_data(result):
     validated = validate_definition(context["definition"])
     if (
         validated["definition_sha256"] != context["definition_sha256"]
-        or validated["recipe"] != provenance["recipe"]
+        or workflow_channel_roles.execution_recipe(validated, context, provenance)
+        != provenance["recipe"]
         or _hash(provenance["recipe"]) != context["recipe_sha256"]
         or provenance["selection"] != context["selection"]
         or result["source_id"] != context["source_id"]
@@ -429,6 +441,8 @@ def validate_workflow_document(document, sources, results, documents=()):
             "population",
             "created_at",
         }
+        if "channel_roles" in data:
+            keys.add("channel_roles")
         exact_keys(data, keys, "workflow run receipt")
         if set(data) != keys or data["schema"] != "loci.workflow-run/v1":
             raise ValueError("Invalid workflow run receipt schema")
@@ -459,6 +473,8 @@ def validate_workflow_document(document, sources, results, documents=()):
                 "recipe_sha256",
             )
         }
+        if "channel_roles" in data:
+            context["channel_roles"] = data["channel_roles"]
         provenance = result["provenance"]
         if (
             provenance.get("workflow") != context
@@ -471,10 +487,13 @@ def validate_workflow_document(document, sources, results, documents=()):
         validated = validate_definition(data["definition"])
         if (
             validated["definition_sha256"] != data["definition_sha256"]
-            or validated["recipe"] != provenance["recipe"]
+            or workflow_channel_roles.execution_recipe(validated, context, provenance)
+            != provenance["recipe"]
             or _hash(provenance["recipe"]) != data["recipe_sha256"]
         ):
             raise ValueError("Historical workflow or recipe identity is invalid")
+        if "channel_roles" in context:
+            workflow_channel_roles.check_reference(context["channel_roles"], sources_by_id)
         binding = {
             key: data[key] for key in ("result_id", "revision_hash", "source_id", "source_sha256")
         }
@@ -546,7 +565,11 @@ def _recover_run(workbench, run_id):
     if existing is not None:
         source = workbench.project.source(existing["data"]["source_id"], verify=True)
         result = workbench.project.result(existing["data"]["result_id"])
-        validate_workflow_document(existing, [source], [result])
+        sources = [source]
+        roles = existing["data"].get("channel_roles")
+        if roles is not None and roles["reference_source_id"] != source["id"]:
+            sources.append(workbench.project.source(roles["reference_source_id"]))
+        validate_workflow_document(existing, sources, [result])
         return existing
     job = workbench.project.job(run_id)
     if (
@@ -571,7 +594,11 @@ def _recover_run(workbench, run_id):
     ):
         raise ValueError("Workflow result recipe or selection binding is invalid")
     validated = validate_definition(context["definition"])
-    if validated["definition_sha256"] != context["definition_sha256"]:
+    if (
+        validated["definition_sha256"] != context["definition_sha256"]
+        or workflow_channel_roles.execution_recipe(validated, context, result["provenance"])
+        != result["provenance"]["recipe"]
+    ):
         raise ValueError("Historical workflow identity is invalid")
     source = workbench.project.source(context["source_id"], verify=True)
     if source["sha256"] != context["source_sha256"]:
@@ -799,6 +826,7 @@ def execute_workflow(workbench, operation, request, *, job_id=None, publication_
 
 def workflow_context(resolved):
     return {
+        **({"channel_roles": resolved["channel_roles"]} if "channel_roles" in resolved else {}),
         "workflow_id": resolved["workflow"]["id"],
         "workflow_revision": resolved["workflow"]["revision"],
         "definition_sha256": resolved["workflow"]["definition_sha256"],

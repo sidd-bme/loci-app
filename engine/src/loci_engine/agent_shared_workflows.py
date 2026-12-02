@@ -434,6 +434,8 @@ def authorize_shared_action(agent, workbench, operation, request):
     if operation in {"workflow_preflight", "workflow_preview", "workflow_run"}:
         from .research_workflow import BINDING_KEYS, preflight
 
+        if "channel_roles" in request:
+            raise PermissionError("Channel mapping requires the native workflow builder")
         policy.source_grant(workbench.project, request["source_id"])
         documents = _documents(agent, workbench, "workflow", identity=request["workflow_id"])
         resolved = preflight(

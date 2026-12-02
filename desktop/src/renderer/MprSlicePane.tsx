@@ -3,7 +3,7 @@ import { useId, useEffect, useMemo, useRef, useState, type PointerEvent } from "
 import type { RawVolumeComponent, RawVolumePayload } from "./RawVolumeViewport";
 import { dot, planeGrid, planePoint, renderMpr, type MprPlane, type MprScalars, type Vec3 } from "./mpr-reslice";
 import { boxSection, sphereSection, type VolumeRegion } from "./volume-region";
-import { compositeLabelPlane, labelAtWorld, mprCanvasSignature, type VerifiedVolumeLabels, type VolumeLabelStyle } from "./volume-label-display";
+import { compositeLabelPlane, labelAtWorld, mprCanvasSignature, type VerifiedVolumeLabels, type VolumeLabelPayload, type VolumeLabelStyle } from "./volume-label-display";
 
 type Props = {
   payload: RawVolumePayload; values: MprScalars; plane: MprPlane; crosshair: Vec3;
@@ -12,6 +12,7 @@ type Props = {
   onCrosshair: (point: Vec3) => void;
   onSwap?: () => void;
   region?: VolumeRegion | null;
+  regionPayload?: VolumeLabelPayload | null;
   labels?: VerifiedVolumeLabels | null;
   labelStyle?: VolumeLabelStyle;
   selectedLabel?: number | null;
@@ -19,7 +20,7 @@ type Props = {
 };
 
 export function MprSlicePane({ payload, values, plane, crosshair, transfers, expanded, visible = true, onExpand, onCrosshair, onSwap,
-  region, labels, labelStyle, selectedLabel = null, onSelectLabel }: Props) {
+  region, regionPayload, labels, labelStyle, selectedLabel = null, onSelectLabel }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -47,8 +48,9 @@ export function MprSlicePane({ payload, values, plane, crosshair, transfers, exp
     } catch (caught) { setError(caught instanceof Error ? caught.message : "Could not render this slice."); }
   }, [grid, payload, plane, transfers, values, visible, labels, labelStyle, selectedLabel]);
   const clipId = useId();
-  const sphere = labels && region && "center_source_xyz" in region ? sphereSection(region, labels.payload, plane, grid) : null;
-  const section = labels && region && "start_xyz" in region ? boxSection(region, labels.payload, plane, grid) : [];
+  const regionGrid = regionPayload ?? labels?.payload ?? null;
+  const sphere = regionGrid && region && "center_source_xyz" in region ? sphereSection(region, regionGrid, plane, grid) : null;
+  const section = regionGrid && region && "start_xyz" in region ? boxSection(region, regionGrid, plane, grid) : [];
   const horizontal = grid.uMax === grid.uMin ? 0.5 : (dot(crosshair, plane.u) - grid.uMin) / (grid.uMax - grid.uMin);
   const vertical = grid.vMax === grid.vMin ? 0.5 : (dot(crosshair, plane.v) - grid.vMin) / (grid.vMax - grid.vMin);
   // One step moves at least one context voxel even for anisotropic/oblique grids.

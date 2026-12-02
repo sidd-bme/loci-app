@@ -732,6 +732,101 @@ describe("RawVolumeViewport lifecycle", () => {
     expect((screen.getByRole("button", {name: "Locate object"}) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it("reaches 3D region in large-volume detail mode with whole-result geometry and overlays", async () => {
+    Object.defineProperty(globalThis, "crypto", { value: webcrypto, configurable: true });
+    const raw = sparseContext();
+    const rawBytes = Buffer.from([1, 2, 3, 4, 5, 6, 7, 8]);
+    raw.dimensions_xyz = [2, 2, 2];
+    raw.native_level_dimensions_xyz = [4, 3, 4];
+    raw.source_dimensions_xyz = [4, 3, 4];
+    raw.source_extent_xyzxyz = [0, 3, 0, 2, 0, 3];
+    raw.spacing_xyz = [1.2, 1.6, 7.5];
+    raw.affine_4x4 = [[1.2, 0, 0, 10], [0, 1.6, 0, 20], [0, 0, 7.5, 30], [0, 0, 0, 1]];
+    raw.sampling.source_indices_xyz = [[0, 3], [0, 2], [0, 3]];
+    raw.sampling.level_zero_indices_xyz = [[0, 3], [0, 2], [0, 3]];
+    raw.byte_length = rawBytes.length;
+    raw.data_base64 = rawBytes.toString("base64");
+    raw.data_sha256 = createHash("sha256").update(rawBytes).digest("hex");
+    raw.sampling.estimated_aggregate_bytes = 64;
+    const region = {
+      level: 0 as const,
+      artifact_sha256: "d".repeat(64),
+      source_extent_xyzxyz: [1, 3, 0, 0, 2, 2],
+      result_offset_xyz: [1, 0, 2],
+      result_dimensions_xyz: [4, 3, 3] as Vec3,
+    };
+    const result = { result_id: "b".repeat(32), revision_hash: "c".repeat(64), label_sha256: "e".repeat(64) };
+    const data = Buffer.from(new Uint32Array([4294967295, 0, 4294967295]).buffer);
+    const payload = {
+      ...context(),
+      schema: "loci.volume-label-region/v1" as const,
+      region,
+      result,
+      scalar_type: "uint32" as const,
+      sampling: "exact-native-grid" as const,
+      interpolation: "nearest" as const,
+      origin_xyz: [10.4, 20, 35] as Vec3,
+      dimensions_xyz: [3, 1, 1] as Vec3,
+      source_offset_xyz: [1, 0, 2] as Vec3,
+      affine_4x4: [[0.4, 0, 0, 10.4], [0, 0.8, 0, 20], [0, 0, 2.5, 35], [0, 0, 0, 1]],
+      byte_length: data.length,
+      data_base64: data.toString("base64"),
+      data_sha256: createHash("sha256").update(data).digest("hex"),
+    };
+    const wholeAffine = [[0.4, 0, 0, 10], [0, 0.8, 0, 20], [0, 0, 2.5, 30], [0, 0, 0, 1]];
+    const regionExecute = vi.fn(async (operation: string) => {
+      const sphere = operation.startsWith("volume_sphere");
+      return {
+        binding: {
+          schema: sphere ? "loci.physical-spheres/v1" : "loci.source-grid-boxes/v1",
+          ...result,
+          source_id: raw.source_id,
+          source_sha256: raw.source_sha256,
+          selection: { x: 0, y: 0, z: 0, t: raw.t },
+          dimensions_xyz: [4, 3, 3],
+          geometry: { unit: raw.unit, frame: raw.frame, affine: wholeAffine },
+        },
+        revision: 0,
+        ...(sphere ? { spheres: [] } : { boxes: [] }),
+        rows: operation.endsWith("_list") ? null : [{ label: 4294967295, inside: 2, total: 5, included: true }],
+      };
+    });
+    const volume = { schema_version: 1 as const, context: raw, focus: null };
+    render(
+      <RawVolumeViewport
+        volume={volume}
+        regionExecute={regionExecute}
+        onSelectLabel={vi.fn()}
+        onCorrectLabel={vi.fn()}
+        labelPayload={payload}
+        labelResult={{ ...result, name: "Large sparse", region }}
+        selectedLabel={4294967295}
+      />,
+    );
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Quantitative 3D region" })).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "3D region" }));
+    await waitFor(() => expect((screen.getByLabelText("X start") as HTMLInputElement).disabled).toBe(false));
+    // Whole-result bounds [0..4, 0..3, 0..3], NOT the 3x1x1 displayed crop [1..4, 0..1, 2..3].
+    expect((screen.getByLabelText("X start") as HTMLInputElement).value).toBe("0");
+    expect((screen.getByLabelText("X stop") as HTMLInputElement).value).toBe("4");
+    expect((screen.getByLabelText("Y stop") as HTMLInputElement).value).toBe("3");
+    expect((screen.getByLabelText("Z start") as HTMLInputElement).value).toBe("0");
+    expect((screen.getByLabelText("Z stop") as HTMLInputElement).value).toBe("3");
+    fireEvent.click(screen.getByRole("button", { name: "Inspect box" }));
+    await screen.findByRole("table", { name: "Box membership" });
+    fireEvent.click(screen.getByRole("button", { name: "Show box centre in four panes" }));
+    expect(document.querySelectorAll(".mpr-region-section polygon").length).toBe(3);
+    // Switch to calibrated sphere and verify sphere overlay renders on all three planes using whole extent.
+    fireEvent.change(screen.getByLabelText("Region shape"), { target: { value: "sphere" } });
+    await waitFor(() => expect((screen.getByLabelText("Sphere radius") as HTMLInputElement).disabled).toBe(false));
+    fireEvent.change(screen.getByLabelText("Sphere radius"), { target: { value: "1.2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Inspect sphere" }));
+    await screen.findByRole("table", { name: "Sphere membership" });
+    fireEvent.click(screen.getByRole("button", { name: "Show sphere centre in four panes" }));
+    expect(document.querySelectorAll(".mpr-region-section ellipse").length).toBe(3);
+    expect((screen.getByRole("button", { name: "Correct" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it("picks source coordinates through a translated pyramid and records the rendered MPR sample", async () => {
     const coarse = context();
     coarse.level = 1;
