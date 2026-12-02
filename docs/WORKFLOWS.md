@@ -72,6 +72,17 @@ open the saved revision and choose **Inspect mapped result** under **Batch sourc
 Use **Batch history** to choose an earlier batch for that workflow.
 The reviewed export includes the assignments in `workflow.json`.
 
+The published BBBC013 control plate provides a reproducible two-channel example.
+Wells A01 and A12 use channel 2 for DNA and channel 1 for the FKHR-GFP reporter.
+Using the original 8-bit images, the example checks every label pixel and the
+raw reporter measurements of 297 and 164 objects, respectively. The two wells
+have no recorded biological replicate identity. [Images and plate map, Ilya
+Ravkin, CC BY 3.0](https://bbbc.broadinstitute.org/BBBC013)
+
+Run `python scripts/qa/bbbc013_plate_channels.py --help` for the original image
+archive, plate map, macOS app Resources directory, expected source commit and
+new output directory. The command writes a study and reviewed exports for both wells.
+
 Jobs are durable and visible in the existing job tray. Cancellation, interruption
 and failure retain exact requests. Resume continues untouched queued work and
 explicitly retries interrupted work; retry handles failed or cancelled requests.

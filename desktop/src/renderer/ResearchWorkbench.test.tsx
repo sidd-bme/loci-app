@@ -4205,8 +4205,10 @@ describe("ResearchWorkbench", () => {
     render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />);
     await openTool("Analyze", "Analyze");
     fireEvent.change(screen.getByLabelText("Segmentation model"), { target: { value: "stain" } });
+    const preview = screen.getByRole("button", { name: /^Preview declared stain$/ });
+    await waitFor(() => expect(preview).toBeEnabled());
     fireEvent.click(screen.getByLabelText("Enable stain measurement rule"));
-    expect(screen.getByText("Preview declared stain")).toBeDisabled();
+    expect(preview).toBeDisabled();
     fireEvent.change(screen.getByLabelText("Stain rule name"), {
       target: { value: "Declared-positive" },
     });
@@ -4229,7 +4231,8 @@ describe("ResearchWorkbench", () => {
     expect(screen.getByLabelText("Stain rule control or evidence")).toHaveValue(
       "Threshold from the declared control section",
     );
-    fireEvent.click(screen.getByText("Preview declared stain"));
+    expect(preview).toBeEnabled();
+    await act(async () => { fireEvent.click(preview); });
     await waitFor(() => expect(bridge.execute).toHaveBeenCalledWith(
       "histology_preview",
       expect.objectContaining({
