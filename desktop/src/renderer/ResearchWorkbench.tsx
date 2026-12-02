@@ -2905,6 +2905,12 @@ export default function ResearchWorkbench({
     if (output && isCurrent()) setOrthogonalCrop({ scope: selectionScope, value: output });
     if (request === orthogonalRequest.current) setBusy(current => current === "volume" ? null : current);
   };
+  const beginObjectSelection = () => {
+    cellLocateToken.current++;
+    setPendingCellNavigation(null);
+    setLocatedCellContext(null);
+    return ++largeSelectionIntent.current;
+  };
   const loadResult = async (id: string, knownResult?: ResearchResult, isCurrent: () => boolean = () => true, manageBusy = true, nextSection: "review" | "export" = "review") => {
     if (!isCurrent() || documentSwitch.current) return;
     const exactResult =
@@ -2915,7 +2921,7 @@ export default function ResearchWorkbench({
       );
       return;
     }
-    largeSelectionIntent.current++;
+    beginObjectSelection();
     objectPickToken.current++;
     setPopulationObject(null);
     const loadToken = ++resultLoadToken.current;
@@ -4164,24 +4170,24 @@ export default function ResearchWorkbench({
     if (!snapshot || busy || documentSwitch.current) {
       throw new Error("Finish the current edit or operation before locating a cell in the image.");
     }
-    setLocatedCellContext(null);
+    beginObjectSelection();
     const target = resolveObservationNavigationTarget(snapshot, tablePage, row);
     const scope = exportDraftStudy;
-    const locateToken = ++cellLocateToken.current;
+    const locateToken = cellLocateToken.current;
     const intent = ++largeNavigationIntent.current;
-    largeSelectionIntent.current++;
     const isCurrent = () =>
       locateToken === cellLocateToken.current &&
       intent === largeNavigationIntent.current &&
       currentStudyScope.current === scope &&
       !documentSwitch.current;
 
+    const reportCurrentFailure = (error: unknown) => { if (isCurrent()) throw error; };
     const operation = target.binding.result_schema === "loci.research-result/v2" ? "large_result_locate" : "population_locate";
     const located = (await api.execute(operation, {
       result_id: target.result.id,
       revision_hash: target.result.revision_hash,
       label: target.row.label,
-    })) as { result_id: string; revision_hash: string; label: number; point_index: number[] };
+    }).catch(reportCurrentFailure)) as { result_id: string; revision_hash: string; label: number; point_index: number[] };
     if (!isCurrent()) return;
 
     const point = located?.point_index;
@@ -4223,7 +4229,7 @@ export default function ResearchWorkbench({
           tableId: tablePage.table_id,
         },
         isCurrent,
-      );
+      ).catch(reportCurrentFailure);
       return;
     }
 
@@ -5495,14 +5501,11 @@ export default function ResearchWorkbench({
         {selectedResult && isLargeResult(selectedResult) ? (
           <LargeResultViewport key={selectedResult.revision_hash} api={api} result={selectedResult} focus={largeFocus} locatedCell={resolvedLocatedCell} groupCentroids={exactGroupHighlight?.centroids.map((row) => ({ u: row.centroid_index[1], v: row.centroid_index[0] }))}
             onPickStart={() => {
-              cellLocateToken.current++;
-              setPendingCellNavigation(null);
-              return ++largeSelectionIntent.current;
+              const intent = beginObjectSelection();
+              return () => intent === largeSelectionIntent.current;
             }}
-            onPick={(row, intent) => {
-              if (intent !== largeSelectionIntent.current) return;
+            onPick={(row) => {
               setLargeObject(row);
-              setLocatedCellContext(null);
               if (tab === "Study" && studySection === "cells" && openCellTableId) {
                 if (!row) {
                   setCellFindRequest(old => ({ study: exportDraftStudy,
@@ -6741,8 +6744,8 @@ export default function ResearchWorkbench({
         )}
         {selectedResult && isLargeResult(selectedResult) && ["Info", "Correction"].includes(tab) && (
           <LargeResultInspector key={selectedResult.revision_hash} api={api} result={selectedResult} selected={largeObject}
-            onSelect={(row) => { largeSelectionIntent.current++; setLargeObject(row); }} onLocate={async (row) => {
-              const selectionIntent = ++largeSelectionIntent.current;
+            onSelect={(row) => { beginObjectSelection(); setLargeObject(row); }} onLocate={async (row) => {
+              const selectionIntent = beginObjectSelection();
               const navigationIntent = largeNavigationIntent.current;
               const label = row.label;
               const current = () => selectionIntent === largeSelectionIntent.current && navigationIntent === largeNavigationIntent.current;

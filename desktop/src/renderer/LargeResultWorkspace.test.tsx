@@ -32,7 +32,7 @@ it("fits native pixels to the stage without letterboxing the image hit bounds", 
   expect(fittedLargeImageSize([512, 512], 900, 450)).toEqual({ width: 450, height: 450 });
   const native = { ...reply({ x: 744, y: 744, width: 512, height: 512 }), step: 1, image_shape: [512, 512] };
   const execute = vi.fn().mockImplementation((_operation, request) => Promise.resolve(request.region.width === 512 ? native : reply()));
-  render(<LargeResultViewport api={api(execute)} result={result} focus={{ point_index: [1000, 1000] }} onPickStart={() => 1} onPick={vi.fn()} />);
+  render(<LargeResultViewport api={api(execute)} result={result} focus={{ point_index: [1000, 1000] }} onPickStart={() => () => true} onPick={vi.fn()} />);
   const stage = screen.getByLabelText(/Result navigation: drag to pan/);
   vi.spyOn(stage, "getBoundingClientRect").mockReturnValue({ x: 0, y: 0, left: 0, top: 0, width: 900, height: 450, right: 900, bottom: 450, toJSON: () => ({}) });
   resized();
@@ -47,16 +47,17 @@ it("focuses native detail on a located member pixel instead of the measured cent
   const execute = vi.fn().mockImplementation((_operation, request) => Promise.resolve({
     ...reply(request.region), step: 1, image_shape: [request.region.height, request.region.width],
   }));
-  render(<LargeResultViewport api={api(execute)} result={result} focus={{ point_index: [1000, 1000] }} onPickStart={() => 1} onPick={vi.fn()} />);
+  render(<LargeResultViewport api={api(execute)} result={result} focus={{ point_index: [1000, 1000] }} onPickStart={() => () => true} onPick={vi.fn()} />);
   await waitFor(() => expect(execute).toHaveBeenCalledWith("large_result_view", expect.objectContaining({
     revision_hash: result.revision_hash, region: { x: 744, y: 744, width: 512, height: 512 },
   })));
+  expect(execute.mock.calls.map(([, request]) => request.region)).toEqual([{ x: 744, y: 744, width: 512, height: 512 }]);
 });
 
 it("disables scientific input synchronously while a new region is loading and rejects stale replies", async () => {
   let resolveOld!: (value: unknown) => void;
   const execute = vi.fn().mockImplementationOnce(() => Promise.resolve(reply())).mockImplementationOnce(() => new Promise((resolve) => { resolveOld = resolve; })).mockImplementationOnce(() => Promise.resolve(reply()));
-  render(<LargeResultViewport api={api(execute)} result={result} focus={null} onPickStart={() => 1} onPick={vi.fn()} />);
+  render(<LargeResultViewport api={api(execute)} result={result} focus={null} onPickStart={() => () => true} onPick={vi.fn()} />);
   const section = screen.getByRole("region", { name: "Large quantitative result" });
   await screen.findByRole("img"); fireEvent.load(screen.getByRole("img"));
   expect(section).toHaveAttribute("data-ready", "true");
@@ -72,7 +73,7 @@ it("disables scientific input synchronously while a new region is loading and re
 
 it("shows an error and retry instead of accepting a mismatched scientific revision", async () => {
   const execute = vi.fn().mockResolvedValueOnce({ ...reply(), revision_hash: "wrong" }).mockResolvedValue(reply());
-  render(<LargeResultViewport api={api(execute)} result={result} focus={null} onPickStart={() => 1} onPick={vi.fn()} />);
+  render(<LargeResultViewport api={api(execute)} result={result} focus={null} onPickStart={() => () => true} onPick={vi.fn()} />);
   expect(await screen.findByRole("alert")).toHaveTextContent("exact result and region");
   fireEvent.click(screen.getByRole("button", { name: "Retry view" }));
   await screen.findByRole("img");
@@ -127,7 +128,7 @@ it("uses the explicit plane/threshold policy and invalidates preflight when para
 
 it("remounts identical PNG bytes for a new region and waits for that image to decode", async () => {
   const execute = vi.fn().mockImplementation((_op, request) => Promise.resolve({ ...reply(request.region), image_shape: [1024, 1024], step: request.region.width / 1024 }));
-  render(<LargeResultViewport api={api(execute)} result={result} focus={null} onPickStart={() => 1} onPick={vi.fn()} />);
+  render(<LargeResultViewport api={api(execute)} result={result} focus={null} onPickStart={() => () => true} onPick={vi.fn()} />);
   const previous = await screen.findByRole("img"); fireEvent.load(previous);
   fireEvent.click(screen.getByLabelText("Zoom into large result"));
   await waitFor(() => expect(screen.getByRole("img")).not.toBe(previous));
@@ -153,8 +154,8 @@ it("keeps the later table selection when an earlier image pick resolves", async 
     const intent = useRef(0);
     const [selected, setSelected] = useState<typeof row | null>(null);
     return <><LargeResultViewport api={bridge} result={result} focus={null}
-      onPickStart={() => ++intent.current}
-      onPick={(picked, expected) => { if (expected === intent.current) setSelected(picked as typeof row | null); }} />
+      onPickStart={() => { const expected = ++intent.current; return () => expected === intent.current; }}
+      onPick={(picked) => setSelected(picked as typeof row | null)} />
       <LargeResultInspector api={bridge} result={result} selected={selected}
         onSelect={(picked) => { intent.current++; setSelected(picked as typeof row | null); }}
         onLocate={vi.fn()} busy={false} onBusy={vi.fn()} onError={vi.fn()}

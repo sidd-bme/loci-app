@@ -75,6 +75,12 @@ def _load(project, report_id, input_kind, **kwargs):
 
 
 def plan(project, report_id, check=None, *, input_kind="intensity_report"):
+    checked, _ = _verified_plan(project, report_id, check=check, input_kind=input_kind)
+    return checked
+
+
+def _verified_plan(project, report_id, check=None, *, input_kind):
+    """Return the exact report already verified for this plan."""
     from .experiment_intensity import current_status
 
     if check:
@@ -90,12 +96,12 @@ def plan(project, report_id, check=None, *, input_kind="intensity_report"):
     }
     if check:
         check()
-    return {**value, "plan_hash": _hash(value)}
+    return {**value, "plan_hash": _hash(value)}, report
 
 
 def grant(project, report_id, expected_plan_hash, destination, *, input_kind="intensity_report"):
     _capability()
-    current = plan(project, report_id, input_kind=input_kind)
+    current, report = _verified_plan(project, report_id, input_kind=input_kind)
     if current["plan_hash"] != expected_plan_hash:
         raise ValueError("Report inputs changed; prepare a fresh export preview")
     target = _destination(project, destination)
@@ -109,7 +115,7 @@ def grant(project, report_id, expected_plan_hash, destination, *, input_kind="in
             "plan": current,
             "destination": str(target),
             "parent_identity": [parent.st_dev, parent.st_ino],
-            "source_id": _load(project, report_id, input_kind)["bindings"][0]["source_id"],
+            "source_id": report["bindings"][0]["source_id"],
             "project_id": project.meta["project_id"],
             "private_project_root": str(project.root),
             "created_at": timestamp(),
@@ -310,11 +316,12 @@ def publish(project, report_id, expected_plan, destination, check=None):
     def bound():
         if check:
             check()
-        if plan(project, report_id, check=check, input_kind=input_kind) != expected_plan:
+        verified, report = _verified_plan(project, report_id, check=check, input_kind=input_kind)
+        if verified != expected_plan:
             raise ValueError("Intensity export inputs changed; prepare a new preview")
+        return report
 
-    bound()
-    report = _load(project, report_id, input_kind, verify_sources=True, check=check)
+    report = bound()
     contents = _contents(report, expected_plan["status"], input_kind)
     records = {
         name: {

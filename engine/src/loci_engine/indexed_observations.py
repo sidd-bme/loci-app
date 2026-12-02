@@ -9,11 +9,13 @@ from .research_project import canonical_json
 from .research_tiled_store import iter_object_rows
 
 
-def _verified_parent(result, source, get_result):
+def verified_parent(result, source, get_result, check=None):
     """Check each retained revision to the native root without recursion."""
     child = result
     immediate = None
     while True:
+        if check:
+            check()
         parent_id = child["parent_id"]
         parent = get_result(parent_id) if parent_id is not None else None
         try:
@@ -51,22 +53,10 @@ def _retained_rows(project, result, parent, check):
             raise ValueError("Indexed deletion disagrees with retained parent labels")
 
 
-def inspect_rows(project, result, source, get_result, check=None):
+def inspect_rows(project, result, parent, check=None):
     """Hash stored rows and project literal means in one ordered scan per index."""
     if project is None:
         raise ValueError("Indexed observations require their retained object index")
-    parent = _verified_parent(result, source, get_result)
-    references = (
-        []
-        if parent is None
-        else [
-            {
-                "result_id": parent["id"],
-                "revision_hash": parent["revision_hash"],
-                "source_sha256": parent["source_sha256"],
-            }
-        ]
-    )
     channel = result["provenance"]["measurement_channel_name"]
     digest = hashlib.sha256()
     descriptor = None
@@ -86,7 +76,6 @@ def inspect_rows(project, result, source, get_result, check=None):
             {"result_id": result["id"], "label": row["label"], "value": value, "status": status}
         )
     return {
-        "references": references,
         "descriptors": [descriptor] if descriptor else [],
         "total_count": len(observations),
         "row_sha256": digest.hexdigest(),

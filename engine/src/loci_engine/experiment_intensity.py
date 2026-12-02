@@ -799,15 +799,15 @@ def _catalog(project: Any, result_ids: Any, check=None, *, allow_indexed=False):
         if total > MAX_OBJECTS:
             raise ValueError("Experiment intensity supports at most 50000 total objects")
         if indexed:
-            from .indexed_observations import inspect_rows
+            from .indexed_observations import inspect_rows, verified_parent
 
-            inspection, indexed_rows[identity] = inspect_rows(
-                project,
+            parent = verified_parent(
                 result,
                 project.source(result["source_id"]),
                 lambda rid: project.result(rid, check=check),
                 check=check,
             )
+            inspection, indexed_rows[identity] = inspect_rows(project, result, parent, check=check)
         else:
             inspection = inspect_item(project, {"result": result}, check=check)
         binding = _binding(project, result, inspection, check)
@@ -1443,13 +1443,25 @@ def validate_references(
     review and channel snapshots legitimately differ from current declarations.
     """
     saved = validate_report(report, allow_indexed=allow_indexed)
+    _check_retained_references(saved, results, sources, project=project, check=check)
+
+
+def _check_retained_references(
+    saved, results, sources, *, project, check, reuse_indexed_rows=False
+):
+    """Verify one validated snapshot; a native page may supply a proven row projection."""
     indexed = saved["schema"] == INDEXED_REPORT_SCHEMA
     if not isinstance(results, dict) or not isinstance(sources, dict):
         raise ValueError("Report references require result/source identity dictionaries")
     observed = defaultdict(list)
-    for observation in saved["observations"]:
-        observed[observation["result_id"]].append(observation)
+    if not reuse_indexed_rows:
+        for index, observation in enumerate(saved["observations"]):
+            if check and index % 1000 == 0:
+                check()
+            observed[observation["result_id"]].append(observation)
     for binding in saved["bindings"]:
+        if check:
+            check()
         result, source = results.get(binding["result_id"]), sources.get(binding["source_id"])
         if not isinstance(result, dict) or not isinstance(source, dict):
             raise ValueError("Saved intensity report exact result/source reference is unavailable")
@@ -1484,17 +1496,27 @@ def validate_references(
         _validate_reference_snapshots(result, binding["references"])
         item = {"result": result}
         if indexed:
-            from .indexed_observations import inspect_rows
+            from .indexed_observations import inspect_rows, verified_parent
 
-            inspection, expected = inspect_rows(
-                project,
+            parent = verified_parent(
                 result,
                 source,
                 lambda rid: results.get(rid) or project.result(rid, check=check),
                 check=check,
             )
+            retained = (
+                []
+                if parent is None
+                else [
+                    {
+                        "result_id": parent["id"],
+                        "revision_hash": parent["revision_hash"],
+                        "source_sha256": parent["source_sha256"],
+                    }
+                ]
+            )
             if (
-                binding["references"] != inspection["references"]
+                binding["references"] != retained
                 or binding["object_table"] != result["object_table"]
                 or binding["label_sha256"] != result["label_sha256"]
                 or binding["source"]
@@ -1505,6 +1527,11 @@ def validate_references(
                 }
             ):
                 raise ValueError("Saved indexed result, object table or deletion lineage differs")
+            if reuse_indexed_rows:
+                # Fresh project.result calls verified the bytes for this revision and
+                # each immutable ancestor. The entire saved document must also match.
+                continue
+            inspection, expected = inspect_rows(project, result, parent, check=check)
         else:
             inspection = inspect_item(None, item)
         if (

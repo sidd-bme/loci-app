@@ -3,7 +3,9 @@
 import copy
 import hashlib
 import json
+import os
 import zipfile
+from contextlib import contextmanager
 
 import numpy as np
 import pytest
@@ -365,3 +367,147 @@ def test_same_source_fingerprint_and_parent_child_revisions_cannot_be_combined(f
     with pytest.raises(ValueError, match="one exact result revision per source"):
         workbench.execute(CREATE, creation([first, child], channel=CHANNEL))
     assert not project.documents(cells.KIND)
+
+
+def test_native_pages_reuse_only_exact_document_and_rehash_ancestor_indexes(fields, monkeypatch):
+    from loci_engine import indexed_observations as indexed
+    from loci_engine import research_tiled_store as tiled
+
+    workbench, add = fields
+    project = workbench.project
+    parent, _ = add([(0, 0), (2, 3), (4, 5)])
+    child = project.result(
+        workbench.execute(
+            "large_result_delete",
+            {"result_id": parent["id"], "revision_hash": parent["revision_hash"], "label": 2},
+        )["result"]["id"]
+    )
+    project.review(child["id"], child["revision_hash"], "reviewed")
+    table = workbench.execute(CREATE, creation([child], channel=CHANNEL))
+    scans, verified_files = [], []
+    original_rows, original_path = indexed._retained_rows, tiled._table_path
+
+    def counted_rows(project, result, parent, check):
+        scans.append(result["id"])
+        yield from original_rows(project, result, parent, check)
+
+    def counted_path(project, descriptor, check=None):
+        path = original_path(project, descriptor, check=check)
+        verified_files.append(descriptor["sha256"])
+        return path
+
+    monkeypatch.setattr(indexed, "_retained_rows", counted_rows)
+    monkeypatch.setattr(tiled, "_table_path", counted_path)
+    original = workbench.execute(GET, table)
+    assert scans == [child["id"]]
+    for request in ({"limit": 1}, {"find": key(original["rows"][-1])}):
+        verified_files.clear()
+        page = workbench.execute(GET, {**table, **request})
+        assert page["rows"] == [original["rows"][-1 if "find" in request else 0]]
+        assert scans == [child["id"]]
+        assert {r["object_table"]["sha256"] for r in (child, parent)} <= set(verified_files)
+
+    cells.load(project, table["table_id"], verify_sources=True)
+    reopened = ResearchProject(project.root)
+    assert cells.execute(reopened, GET, table) == original
+    assert scans == [child["id"]] * 3  # first read, explicit audit, fresh process-equivalent open
+    (doc,) = project.documents(cells.KIND, document_id=table["table_id"])
+    modified = copy.deepcopy(doc)
+    modified["data"]["report"]["observations"][0]["value"] = None
+    with project.connection() as db:
+        db.execute(
+            "UPDATE documents SET record=? WHERE kind=? AND id=?",
+            (canonical_json(modified), cells.KIND, table["table_id"]),
+        )
+    with pytest.raises(ValueError, match="content hash mismatch"):
+        workbench.execute(GET, table)
+    with project.connection() as db:
+        db.execute(
+            "UPDATE documents SET record=? WHERE kind=? AND id=?",
+            (canonical_json(doc), cells.KIND, table["table_id"]),
+        )
+    # Identical index bytes cannot make a different ancestor revision eligible.
+    altered_parent = dict(parent, created_at="2026-01-01T00:00:00+00:00")
+    altered_parent["revision_hash"] = intensity._hash(
+        {k: v for k, v in altered_parent.items() if k != "revision_hash"}
+    )
+    with project.connection() as db:
+        db.execute(
+            "UPDATE results SET record=? WHERE id=?", (canonical_json(altered_parent), parent["id"])
+        )
+    with pytest.raises(ValueError, match="disagrees with parent revision"):
+        workbench.execute(GET, table)
+    with project.connection() as db:
+        db.execute("UPDATE results SET record=? WHERE id=?", (canonical_json(parent), parent["id"]))
+    path = project.arrays / (parent["object_table"]["sha256"] + ".sqlite3")
+    stamp = path.stat()
+    path.chmod(0o600)
+    with path.open("r+b") as stream:
+        stream.seek(-1, 2)
+        original_byte = stream.read(1)
+        stream.seek(-1, 2)
+        stream.write(bytes([original_byte[0] ^ 1]))
+    os.utime(path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+    with pytest.raises(ValueError, match="hash/size"):
+        workbench.execute(GET, {**table, "find": key(original["rows"][-1])})
+
+
+def test_page_rechecks_cancellation_and_source_binding_on_verified_document(fields, monkeypatch):
+    from loci_engine import indexed_observations as indexed
+
+    workbench, add = fields
+    project = workbench.project
+    result, _ = add([(0, 0)])
+    table = workbench.execute(CREATE, creation([result], channel=CHANNEL))
+    workbench.execute(GET, table)
+
+    def unexpected_scan(*args, **kwargs):
+        pytest.fail("An unchanged indexed page must reuse its completed row proof")
+
+    monkeypatch.setattr(indexed, "_retained_rows", unexpected_scan)
+    calls = []
+
+    def cancel():
+        calls.append(True)
+        if len(calls) == 4:
+            raise RuntimeError("cancel during retained input checks")
+
+    with pytest.raises(RuntimeError, match="cancel during retained"):
+        cells.execute(project, GET, table, check=cancel)
+    source = project.source(result["source_id"])
+    source["name"] += "-changed"
+    with project.connection() as db:
+        db.execute("UPDATE sources SET record=? WHERE id=?", (canonical_json(source), source["id"]))
+    with pytest.raises(ValueError, match="Saved indexed result"):
+        workbench.execute(GET, table)
+
+
+def test_guarded_table_allows_final_verifier_to_read_with_small_sqlite_cache(fields, monkeypatch):
+    workbench, add = fields
+    project = workbench.project
+    first, _ = add([(0, 0), (1, 3)])
+    second, _ = add([(4, 6), (5, 6)])
+    connect = project.connection
+
+    @contextmanager
+    def tiny_cache(*args, **kwargs):
+        with connect(*args, **kwargs) as db:
+            db.execute("PRAGMA cache_size=2")
+            db.execute("PRAGMA cache_spill=1")
+            db.execute("PRAGMA busy_timeout=200")
+            yield db
+
+    monkeypatch.setattr(project, "connection", tiny_cache)
+    status = intensity.current_status
+    checks = []
+
+    def checked(*args, **kwargs):
+        checks.append(True)
+        return status(*args, **kwargs)
+
+    monkeypatch.setattr(intensity, "current_status", checked)
+    spec = creation([first, second], channel=CHANNEL)
+    spec["declaration"]["rationale"] = "x" * 2000
+    table = workbench.execute(CREATE, spec)
+    assert len(checks) == 2
+    assert workbench.execute(GET, table)["total"] == 4

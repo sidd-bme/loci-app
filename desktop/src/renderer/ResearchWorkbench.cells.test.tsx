@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ResearchWorkbench from "./ResearchWorkbench";
 import type { ResearchDesktopApi, ResearchResult, ResearchSnapshot, ResearchSource } from "../shared/research-contracts";
@@ -249,12 +249,16 @@ function buildWorkbenchPlot(): ObservationPlotResponse {
   };
 }
 
-function buildWorkbenchApi(options: { snapshotOverride?: ResearchSnapshot; staleSourceB?: boolean; indexedB?: boolean; incorrectPick?: boolean } = {}) {
+function buildWorkbenchApi(options: { snapshotOverride?: ResearchSnapshot; staleSourceB?: boolean; indexedB?: boolean; incorrectPick?: boolean; otherResult?: ResearchResult } = {}) {
   // Cropped Field B uses source C0 at (x=5, y=7); both fields have labels 1 and 2.
   const indexedResult: ResearchResult = { ...resultB, schema: "loci.research-result/v2", kind: "large-corrected-labels",
     selection: { ...resultB.selection!, x: 5, y: 7, width: 55, height: 48, c: 0 },
     arrays: { image: { shape: [48, 55] }, labels: { shape: [48, 55] } },
     geometry: { axes: "YX", frame: "image", unit: "um", affine: [[1,0,0,5],[0,1,0,7],[0,0,1,0],[0,0,0,1]] } };
+  const indexedObjects = [
+    { label: 1, centroid_index: [18, 44], measure: 3, voxel_count: 3, intensity: { GFP: { mean: 99.5, sum: 298.5 } } },
+    { label: 2, centroid_index: [30, 40], measure: 4, voxel_count: 4, intensity: { GFP: { mean: 120, sum: 480 } } },
+  ];
   const savedB: ObservationBinding = options.indexedB ? {
     ...bindingB, result_schema: "loci.research-result/v2", selection: indexedResult.selection, geometry: indexedResult.geometry,
     shape: [48, 55], label_sha256: "5".repeat(64),
@@ -263,7 +267,7 @@ function buildWorkbenchApi(options: { snapshotOverride?: ResearchSnapshot; stale
   const snapshot: ResearchSnapshot = options.snapshotOverride ?? {
     project: { title: "Study", project_id: "8".repeat(32) },
     sources: [sourceA, options.staleSourceB ? { ...sourceB, sha256: "f".repeat(64) } : sourceB],
-    results: [resultA, options.indexedB ? indexedResult : resultB],
+    results: [resultA, options.indexedB ? indexedResult : resultB, ...(options.otherResult ? [options.otherResult] : [])],
     samples: [
       { id: sourceA.id, revision: 1, data: sampleA },
       { id: sourceB.id, revision: 1, data: sampleB },
@@ -332,10 +336,10 @@ function buildWorkbenchApi(options: { snapshotOverride?: ResearchSnapshot; stale
     if (op === "experiment_observations_plot") {
       return { ...buildWorkbenchPlot(), bindings: [bindingA, savedB] };
     }
-    if (op === "large_result_locate") return { ...args, point_index: [18, 44] };
+    if (op === "large_result_locate") return { ...args, point_index: args.label === 1 ? [18, 44] : [30, 40] };
     if (op === "large_result_pick") {
       const label = args.u === 44 && args.v === 18 && !options.incorrectPick ? 1 : 2;
-      return { result_id: args.result_id, revision_hash: args.revision_hash, label, measurement: { label } };
+      return { result_id: args.result_id, revision_hash: args.revision_hash, label, measurement: indexedObjects[label - 1] };
     }
     if (op === "large_result_view") {
       const region = args.region as { x: number; y: number; width: number; height: number };
@@ -351,17 +355,17 @@ function buildWorkbenchApi(options: { snapshotOverride?: ResearchSnapshot; stale
       };
     }
     if (op === "result") {
-      const target = args.result_id === resultB.id ? resultB : resultA;
+      const target = snapshot.results.find(r => r.id === args.result_id)!;
       return {
         result: target,
-        measurements: [
+        measurements: target.schema === "loci.research-result/v2" ? indexedObjects : [
           { label: 1, centroid_index: [12, 20] },
           { label: 2, centroid_index: [30, 40] },
         ],
       };
     }
     if (op === "result_view") {
-      const target = args.result_id === resultB.id ? resultB : resultA;
+      const target = snapshot.results.find(r => r.id === args.result_id)!;
       return {
         image: "data:image/png;base64,iVBORw0KGgo=",
         result_id: target.id,
@@ -511,6 +515,71 @@ describe("ResearchWorkbench Cells bidirectional navigation", () => {
     expect(execute).toHaveBeenCalledWith("experiment_observations_get", {
       table_id: tableId, find: { source_id: sourceB.id, result_id: resultB.id, revision_hash: resultB.revision_hash, label: 2 },
     });
+  });
+
+  it.each(["select", "locate"])("retires the Cells marker on inspector %s and ignores an older failed image pick", async (action) => {
+    const { api } = buildWorkbenchApi({ indexedB: true });
+    let rejectPick: ((error: Error) => void) | undefined;
+    let delayPick = false;
+    const bridge: ResearchDesktopApi = { ...api, execute: (op, args, options) => {
+      if (delayPick && op === "large_result_pick") {
+        return new Promise((_resolve, reject) => { rejectPick = reject; });
+      }
+      return api.execute(op, args, options);
+    } };
+    render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />);
+    const table = await openCellsTab();
+    fireEvent.click(within(table).getByRole("button", { name: `Locate object 1 in ${sourceB.name}` }));
+    const canvas = await screen.findByRole("region", { name: "Large quantitative result" });
+    const image = await within(canvas).findByRole("img");
+    fireEvent.load(image);
+    fireEvent.click(screen.getByRole("combobox", { name: "Results tool" }));
+    fireEvent.click(await screen.findByRole("option", { name: "Review & export" }));
+    const inspector = await screen.findByRole("region", { name: "Large result objects" });
+    expect(canvas.querySelector("[data-located-label]")).toHaveAttribute("data-located-label", "1");
+    fireEvent.click(await within(inspector).findByRole("button", { name: action === "select" ? "#2" : "Inspect object pixels" }));
+    expect(canvas.querySelector("[data-located-label]")).toBeNull();
+
+    delayPick = true;
+    image.setPointerCapture = vi.fn();
+    fireEvent.pointerDown(image, { button: 0, clientX: 20, clientY: 15, pointerId: 1 });
+    fireEvent.pointerUp(image, { button: 0, clientX: 20, clientY: 15, pointerId: 1 });
+    expect(rejectPick).toBeDefined();
+    const nextLabel = action === "select" ? 1 : 2;
+    fireEvent.click(within(inspector).getByRole("button", { name: `#${nextLabel}` }));
+    await act(async () => rejectPick!(new Error("Obsolete indexed image read")));
+    expect(screen.queryByText("Obsolete indexed image read")).toBeNull();
+    expect(canvas.querySelector("[data-located-label]")).toBeNull();
+    expect(within(inspector).getByRole("heading", { name: `Object #${nextLabel}` })).toBeVisible();
+  });
+
+  it.each(["large_result_locate", "large_result_pick"])("ignores late %s failure after a direct history selection", async operation => {
+    const other = { ...resultB, id: "e".repeat(32), revision_hash: "b3".repeat(32) };
+    const { api } = buildWorkbenchApi({ indexedB: true, otherResult: other });
+    let rejectRead: ((error: Error) => void) | undefined;
+    let delayRead = false;
+    const bridge: ResearchDesktopApi = { ...api, execute: (op, args, options) => {
+      if (delayRead && op === operation) return new Promise((_resolve, reject) => { rejectRead = reject; });
+      return api.execute(op, args, options);
+    } };
+    render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />);
+    const table = await openCellsTab();
+    fireEvent.click(within(table).getByRole("button", { name: `Locate object 1 in ${sourceB.name}` }));
+    const canvas = await screen.findByRole("region", { name: "Large quantitative result" });
+    fireEvent.load(await within(canvas).findByRole("img"));
+    expect(canvas.querySelector("[data-located-label]")).toHaveAttribute("data-located-label", "1");
+
+    delayRead = true;
+    fireEvent.click(within(table).getByRole("button", { name: `Locate object 2 in ${sourceB.name}` }));
+    await waitFor(() => expect(rejectRead).toBeDefined());
+    const history = document.querySelector<HTMLButtonElement>(`button[data-result-id="${other.id}"]`)!;
+    fireEvent.click(history);
+    await act(async () => rejectRead!(new Error("Obsolete table navigation")));
+    expect(history).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByText("Obsolete table navigation")).toBeNull();
+    expect(canvas).not.toBeInTheDocument();
+    expect(document.querySelector("[data-located-label]")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Show object 2 in Cells table" })).toBeNull();
   });
 
   it("refuses to mark an indexed pixel that no longer matches the located label", async () => {

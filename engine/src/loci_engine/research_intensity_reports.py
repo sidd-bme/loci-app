@@ -6,11 +6,13 @@ from .quantitative import exact_keys
 from .research_project import canonical_json, checked_id
 
 
-def validate_reviews(report, histories):
+def validate_reviews(report, histories, *, check=None):
     from .research_data_export import _review_record
     from .research_review import review_sha256
 
     for binding in report["bindings"]:
+        if check:
+            check()
         if not any(
             review_sha256(event) == binding["review_sha256"]
             and _review_record(event) == binding["review"]
@@ -20,9 +22,15 @@ def validate_reviews(report, histories):
 
 
 def references(project, report, *, verify_sources=False, check=None, allow_indexed=False):
-    from .experiment_intensity import validate_references, validate_report
+    from .experiment_intensity import validate_report
 
     report = validate_report(report, allow_indexed=allow_indexed)
+    return _native_references(project, report, verify_sources=verify_sources, check=check)
+
+
+def _native_references(project, report, *, verify_sources, check, reuse_indexed_rows=False):
+    from .experiment_intensity import _check_retained_references
+
     results = {}
     sources = {}
     for binding in report["bindings"]:
@@ -37,16 +45,22 @@ def references(project, report, *, verify_sources=False, check=None, allow_index
             results[result["id"]] = result
             source = project.source(result["source_id"], verify=verify_sources, check=check)
             sources[source["id"]] = source
-    validate_references(
-        report, results, sources, project=project, allow_indexed=allow_indexed, check=check
-    )
-    validate_reviews(
+    _check_retained_references(
         report,
-        {
-            identity: project.review_history(identity) or [project.review_state(identity)]
-            for identity in report["result_ids"]
-        },
+        results,
+        sources,
+        project=project,
+        check=check,
+        reuse_indexed_rows=reuse_indexed_rows,
     )
+    histories = {}
+    for identity in report["result_ids"]:
+        if check:
+            check()
+        histories[identity] = project.review_history(identity, check=check)
+    validate_reviews(report, histories, check=check)
+    if check:
+        check()
     return report
 
 

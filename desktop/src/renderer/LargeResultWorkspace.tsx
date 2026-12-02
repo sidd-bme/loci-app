@@ -109,15 +109,19 @@ export function fittedLargeImageSize(imageShape: number[], stageWidth: number, s
   return { width: width * scale, height: height * scale };
 }
 
+function locatedRegion([y, x]: number[], width: number, height: number): Region {
+  return clampLargeRegion({ x: x - 256, y: y - 256, width: 512, height: 512 }, width, height);
+}
+
 export function LargeResultViewport({ api, result, focus, locatedCell, onPickStart, onPick, groupCentroids = [] }: {
   api: ResearchDesktopApi; result: ResearchResult; focus: { point_index: number[] } | null;
   locatedCell?: { sourceId: string; sourceSha256: string; resultId: string; revisionHash: string; label: number;
     pointIndex: number[]; channel: number; z: number; t: number } | null;
   groupCentroids?: Array<{ u: number; v: number }>;
-  onPickStart: () => number; onPick: (row: Row | null, intent: number) => void;
+  onPickStart: () => () => boolean; onPick: (row: Row | null) => void;
 }) {
   const [height, width] = result.arrays!.image.shape!;
-  const [region, setRegion] = useState<Region>({ x: 0, y: 0, width, height });
+  const [region, setRegion] = useState<Region>(() => focus ? locatedRegion(focus.point_index, width, height) : { x: 0, y: 0, width, height });
   const [labels, setLabels] = useState(true);
   const [view, setView] = useState<LargeView | null>(null);
   const [decodedKey, setDecodedKey] = useState("");
@@ -153,8 +157,7 @@ export function LargeResultViewport({ api, result, focus, locatedCell, onPickSta
     y: (center?.[0] ?? current.y + current.height / 2) - current.height * factor / 2 }, width, height));
   useEffect(() => {
     if (Array.isArray(focus?.point_index)) {
-      const [y, x] = focus.point_index;
-      setRegion(clampLargeRegion({ x: x - 256, y: y - 256, width: 512, height: 512 }, width, height));
+      setRegion(locatedRegion(focus.point_index, width, height));
     }
   }, [focus, width, height]);
   useEffect(() => {
@@ -207,16 +210,17 @@ export function LargeResultViewport({ api, result, focus, locatedCell, onPickSta
           const point = largeDisplayPixel(view, (event.clientX - bounds.left) / bounds.width, (event.clientY - bounds.top) / bounds.height);
           if (!point) return;
           const expected = token.current;
-          const intent = onPickStart();
+          const currentSelection = onPickStart();
+          const currentPick = () => expected === token.current && currentSelection();
           void api.execute("large_result_pick", { result_id: result.id, revision_hash: result.revision_hash, ...point }).then((value) => {
-            if (expected !== token.current) return;
+            if (!currentPick()) return;
             const picked = value as { result_id: string; revision_hash: string; label: number; measurement: Row | null };
             if (picked.result_id !== result.id || picked.revision_hash !== result.revision_hash) throw new Error("Object selection returned a stale revision.");
             if (!Number.isSafeInteger(picked.label) || picked.label < 0 ||
                 (picked.label === 0 ? picked.measurement !== null : picked.measurement?.label !== picked.label))
               throw new Error("The picked pixel does not match its indexed object measurement.");
-            onPick(picked.measurement, intent);
-          }).catch((caught) => { if (expected === token.current) setError(message(caught)); });
+            onPick(picked.measurement);
+          }).catch((caught) => { if (currentPick()) setError(message(caught)); });
         }} />}
       {ready && view && imageSize && <div style={{ position: "absolute", width: imageSize.width, height: imageSize.height, pointerEvents: "none" }}>
         {cellInRegion && <i aria-hidden="true" className="large-cell-marker" style={{
