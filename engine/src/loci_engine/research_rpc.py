@@ -55,6 +55,13 @@ def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
 
         exact_keys(params, {"project", "project_id"}, method)
         return inventory(params["project"], project_id=checked_id(params["project_id"]))
+    if method == "research_observation_contrast_export":
+        from .observation_contrast import export_comparison
+
+        exact_keys(params, {"project", "request", "destination"}, method)
+        return export_comparison(
+            _open(params["project"]).project, params["request"], params["destination"]
+        )
     if method == "research_observation_population_export":
         if "y_table_id" in params.get("request", {}):
             from .observation_polygon import export_membership
@@ -334,6 +341,11 @@ def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
             params["revision_hash"],
             params["destination"],
         )
+    if method == "research_volume_region_export":
+        from .volume_region_export import export_membership
+
+        exact_keys(params, {"project", "request", "destination"}, method)
+        return export_membership(_open(params["project"]), params["request"], params["destination"])
     if method == "research_source_rendered_export":
         from .source_rendered_export import export_rendered_source
 

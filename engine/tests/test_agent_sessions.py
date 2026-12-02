@@ -1009,6 +1009,9 @@ def test_capability_map_distinguishes_unexposed_workbench_contracts():
         "field_assay_preview",
         "field_assay_run",
         "scientific_data_export",
+        "experiment_observations_pca_list",
+        "experiment_observations_pca_get",
+        "experiment_observations_pca_save",
     ):
         entry = entries[name]
         assert name not in REQUESTS

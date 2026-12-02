@@ -433,7 +433,12 @@ function checkedSampleDocument(value: unknown): ObservationSampleDocument {
   };
 }
 
-function checkedFeature(value: unknown): ObservationFeature {
+export function observationFeatureLabel(f: ObservationFeature): string {
+  return [f.channel_index === null ? "" : `C${f.channel_index + 1}`, f.channel_name,
+    f.compartment, f.statistic, f.unit].filter(Boolean).join(" · ");
+}
+
+export function checkedFeature(value: unknown): ObservationFeature {
   if (!isPlainObject(value) || !isNonEmptyString(value.id, 512) || !isNonEmptyString(value.source_id, 256) ||
       !(value.channel_index === null || isNonNegativeInt(value.channel_index)) ||
       typeof value.channel_name !== "string" || !isCompartment(value.compartment) ||
@@ -583,7 +588,7 @@ export function checkedObservationFindResponse(
  */
 export function resolveObservationNavigationTarget(
   snapshot: ResearchSnapshot | null,
-  page: ObservationTablePage,
+  page: Pick<ObservationTablePage, "bindings" | "features">,
   row: ObservationRow,
 ): ResolvedObservationNavigationTarget {
   if (!snapshot) throw new Error("Open a study before locating objects from a saved cell table.");

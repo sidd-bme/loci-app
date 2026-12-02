@@ -10,7 +10,13 @@
   "overrides": {
     "@electron/packager": "20.3.0",
     "@electron/rebuild": "4.2.0",
+    "cacache@19.0.1": {
+      "tar": "8.0.5"
+    },
     "extract-zip": "npm:@electron-internal/extract-zip@1.0.5",
+    "node-gyp@11.5.0 || 12.4.0": {
+      "tar": "$tar"
+    },
     "tmp": "0.2.7"
   },
   "scripts": {
@@ -31,7 +37,7 @@
     "qa:folder-import:mac": "node tests/folder-import.smoke.mjs",
     "typecheck": "tsc --noEmit",
     "check": "npm run typecheck && npm run test:packaging && npm run test",
-    "test:packaging": "node --test scripts/package-local.node-test.mjs"
+    "test:packaging": "node --test scripts/package-local.node-test.mjs scripts/node-gyp-tar-compat.node-test.mjs"
   },
   "dependencies": {
     "@kitware/vtk.js": "36.12.0",
@@ -60,6 +66,7 @@
     "electron": "44.11.5",
     "jsdom": "^28.1.0",
     "playwright": "^1.62.1",
+    "tar": "file:./scripts/node-gyp-tar-compat",
     "typescript": "^7.0.2",
     "vite": "^8.2.4",
     "vitest": "4.1.12"

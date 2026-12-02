@@ -1,4 +1,4 @@
-import { checkContrastRequest, contrastPrefix } from "../shared/paired-replicate-contracts";
+import { checkContrastExportBinding, checkContrastExportReceipt, checkContrastRequest, contrastPrefix } from "../shared/paired-replicate-contracts";
 import { isDeepStrictEqual } from "node:util";
 import { checkedImageConversion, checkedImageConversionReceipt } from "../shared/image-conversion";
 import {
@@ -1198,11 +1198,13 @@ export class ResearchBridge {
         throw new Error("The study changed during the paired comparison.");
       return output;
     }
-    if (operation.startsWith(CELL_POPULATION_PREFIX) || operation.startsWith("experiment_observations_polygon_")) {
+    if (operation.startsWith(CELL_POPULATION_PREFIX) ||
+        operation.startsWith("experiment_observations_polygon_") ||
+        operation.startsWith("experiment_observations_pca_")) {
       const epoch = this.viewDocumentEpoch;
       const output = await this.control.request("research_execute", { project, operation, request });
       if (this.project !== project || this.viewDocumentEpoch !== epoch)
-        throw new Error("The study changed during the cell population operation.");
+        throw new Error("The study changed during the cell analysis.");
       return output;
     }
     if (operation === "experiment_observations_create" ||
@@ -1227,6 +1229,44 @@ export class ResearchBridge {
     }
     if (operation === "viewer_defaults" || operation === "source_annotations") {
       return this.directSourceRead(project, operation, request);
+    }
+    if (operation === "volume_region_export") {
+      const input = request as Record<string, unknown>;
+      const shape = "sphere" in input ? "sphere" : "box";
+      const region = input[shape];
+      const fields = ["source_id", "source_sha256", "result_id", "revision_hash", "label_sha256", "t",
+        shape, "expected_revision", "saved_region_sha256"];
+      const regionFields = shape === "sphere" ? "center_source_xyz,name,radius,rule,unit" : "name,rule,start_xyz,stop_xyz";
+      if (Object.keys(input).sort().join() !== fields.sort().join() ||
+          !region || typeof region !== "object" || Object.keys(region).sort().join() !== regionFields ||
+          Buffer.byteLength(JSON.stringify(input)) > 4096 ||
+          !["source_id", "result_id"].every(k => typeof input[k] === "string" && /^[a-f0-9]{32}$/u.test(input[k])) ||
+          !["source_sha256", "revision_hash", "label_sha256", "saved_region_sha256"].every(k =>
+            typeof input[k] === "string" && /^[a-f0-9]{64}$/u.test(input[k])) ||
+          !Number.isSafeInteger(input.t) || (input.t as number) < 0 ||
+          !Number.isSafeInteger(input.expected_revision) || (input.expected_revision as number) < 1 ||
+          (input.expected_revision as number) > 64)
+        throw new Error("Choose an exact saved 3D region for export.");
+      if (this.running) throw new Error("Finish the active study operation first.");
+      const epoch = this.viewDocumentEpoch;
+      this.switching = true;
+      try {
+        const picked = await dialog.showSaveDialog({
+          title: "Export saved 3D region membership", defaultPath: `Loci-${shape}-membership.json`,
+          filters: [{ name: "Region membership JSON", extensions: ["json"] }],
+        });
+        if (picked.canceled || !picked.filePath) return null;
+        if (this.project !== project || this.viewDocumentEpoch !== epoch)
+          throw new Error("The study changed before region export.");
+        const receipt = await this.control.request<{ schema: string; sha256: string; saved_region_sha256: string; rows: number }>(
+          "research_volume_region_export", { project, request: input, destination: picked.filePath }, 0);
+        if (this.project !== project || this.viewDocumentEpoch !== epoch ||
+            receipt?.schema !== "loci.volume-region-membership/v1" || receipt.saved_region_sha256 !== input.saved_region_sha256 ||
+            typeof receipt.sha256 !== "string" || !/^[a-f0-9]{64}$/u.test(receipt.sha256) ||
+            !Number.isSafeInteger(receipt.rows) || receipt.rows < 0 || receipt.rows > 4096)
+          throw new Error("The export receipt does not match this saved region.");
+        return { sha256: receipt.sha256, rows: receipt.rows };
+      } finally { this.switching = false; }
     }
     if (["volume_sphere_list", "volume_sphere_inspect", "volume_sphere_save", "volume_region_inspect", "volume_region_list", "volume_region_save", "save_volume_view"].includes(operation) ||
         operation.startsWith("volume_view_")) {
@@ -2732,6 +2772,34 @@ export class ResearchBridge {
         ...binding,
         destination: picked.filePath,
       }, 0);
+    });
+    handle("export-paired-comparison", async (binding, ...extra) => {
+      if (extra.length) throw new Error("Provide only the saved comparison binding.");
+      checkContrastExportBinding(binding);
+      const project = this.requireProject(), epoch = this.viewDocumentEpoch;
+      if (this.running || this.switching || this.closing) throw new Error("Finish the active study operation first.");
+      const ensureCurrent = () => {
+        if (this.project !== project || this.viewDocumentEpoch !== epoch || this.closing)
+          throw new Error("The active study changed during comparison export.");
+      };
+      this.switching = true;
+      try {
+        const picked = await dialog.showSaveDialog({
+          title: "Export paired comparison",
+          defaultPath: "Loci-paired-comparison.json",
+          filters: [{ name: "Loci paired comparison", extensions: ["json"] }],
+        });
+        if (picked.canceled || !picked.filePath) return null;
+        ensureCurrent();
+        if (!path.isAbsolute(picked.filePath)) throw new Error("Choose an absolute JSON destination.");
+        const receipt = await this.control.request("research_observation_contrast_export", {
+          project, request: binding, destination: picked.filePath,
+        }, 0);
+        ensureCurrent();
+        return checkContrastExportReceipt(receipt, binding, path.basename(picked.filePath));
+      } finally {
+        this.switching = false;
+      }
     });
     handle("export-cell-population", async (value) => {
       const request = checkedCellPopulationExportBinding(value);

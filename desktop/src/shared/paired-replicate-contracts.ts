@@ -65,6 +65,20 @@ export function checkContrastRequest(operation: string, request: unknown) {
   if ("design" in request) checkDesign(request.design);
 }
 
+export type ContrastExportBinding = Pick<ContrastResult, "table_id" | "report_hash" | "comparison_sha256">;
+export type ContrastExportReceipt = ContrastExportBinding & { basename: string; sha256: string };
+
+export function checkContrastExportBinding(value: unknown): asserts value is ContrastExportBinding {
+  checkContrastRequest(contrastPrefix + "get", value);
+}
+
+export function checkContrastExportReceipt(value: unknown, binding: ContrastExportBinding, basename: string): ContrastExportReceipt {
+  requireValid(exact(value, ["table_id", "report_hash", "comparison_sha256", "basename", "sha256"]) &&
+    Object.entries(binding).every(([key, expected]) => value[key] === expected) &&
+    value.basename === basename && hash(value.sha256));
+  return {...binding, basename, sha256: value.sha256};
+}
+
 export function checkContrastList(v: unknown, plot: ObservationPlotResponse): SavedContrast[] {
   requireValid(record(v) && v.table_id === plot.table_id && v.report_hash === plot.report_hash &&
     Array.isArray(v.comparisons) && v.comparisons.length <= 64);

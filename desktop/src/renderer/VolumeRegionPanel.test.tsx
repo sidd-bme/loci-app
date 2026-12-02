@@ -37,9 +37,9 @@ it("projects the translated anisotropic voxel faces and omits unrelated slices",
 });
 
 it("reopens a named box, locates its extent and clears old membership when edited", async () => {
-  const execute = vi.fn(async (operation: string) => ({binding: {schema: "loci.source-grid-boxes/v1", ...payload.result, source_id: payload.source_id,
+  const execute = vi.fn(async (operation: string) => operation === "volume_region_export" ? {rows: 1} : ({binding: {schema: "loci.source-grid-boxes/v1", ...payload.result, source_id: payload.source_id,
     source_sha256: payload.source_sha256, selection:{x:6,y:2,z:4,t:1}, dimensions_xyz:payload.dimensions_xyz,
-    geometry:{unit:"um", frame:"image", affine:payload.affine_4x4}}, revision: 1, boxes: [box], rows:
+    geometry:{unit:"um", frame:"image", affine:payload.affine_4x4}}, revision: 1, saved_region_sha256: "a".repeat(64), boxes: [box], rows:
     operation === "volume_region_list" ? null : [{label: 4294967295, inside: 1, total: 2, included: false}]}));
   const onBox = vi.fn(), onLocate = vi.fn();
   render(<VolumeRegionPanel payload={payload} execute={execute} onBox={onBox} onLocate={onLocate} />);
@@ -50,8 +50,14 @@ it("reopens a named box, locates its extent and clears old membership when edite
   expect(onBox).toHaveBeenLastCalledWith(box);
   fireEvent.click(screen.getByText("Show box centre in four panes"));
   expect(onLocate).toHaveBeenCalledWith(box);
+  fireEvent.click(screen.getByRole("button", {name: "Export membership JSON…"}));
+  expect(execute).toHaveBeenLastCalledWith("volume_region_export", {source_id:payload.source_id,
+    source_sha256:payload.source_sha256, ...payload.result, t:1, expected_revision:1,
+    box, saved_region_sha256:"a".repeat(64)});
+  await waitFor(() => expect((screen.getByLabelText("X start") as HTMLInputElement).matches(":disabled")).toBe(false));
   fireEvent.change(screen.getByLabelText("X start"), {target: {value: "8"}});
   expect(screen.queryByRole("table")).toBeNull();
+  expect(screen.queryByRole("button", {name: "Export membership JSON…"})).toBeNull();
   expect(onBox).toHaveBeenLastCalledWith(null);
   fireEvent.change(screen.getByLabelText("Box name"), {target: {value: "Narrow"}});
   fireEvent.click(screen.getByText("Save named box"));

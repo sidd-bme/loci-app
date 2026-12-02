@@ -5,6 +5,7 @@
  * independent oracle without launching Electron. The full journey checks named range
  * membership against the original independently measured means. Use --check-export
  * to export both saved tables and verify each package with Python and R/jsonlite.
+ * Add --check-gallery to verify the five rendered crops and owned pixels against the original TIFFs.
  * Add --check-indexed-portable to roundtrip one indexed BBBC039 crop through the packaged CLI.
  * Add --check-assistant to qualify native grant selection and generated Codex MCP stdio
  * after cold reopen. LOCI_QA_MCP_PYTHON defaults to the reference interpreter.
@@ -537,6 +538,27 @@ try {
     await saveEvidence("table-original.json", originalTable);
     const originalPlot = await inspectPlot(originalId, original.fields, original.plot_summary);
     await saveEvidence("plot-original.json", originalPlot);
+    if (process.argv.includes("--check-gallery")) {
+      const gallery = saved().getByRole("region", { name: "Quantile object gallery" });
+      await button(gallery, "Object gallery").click();
+      const cards = gallery.locator("[data-gallery-result]");
+      await cards.nth(4).getByRole("img").waitFor();
+      const tiles = await cards.evaluateAll(entries => entries.map(card => ({
+        result: card.dataset.galleryResult, label: Number(card.dataset.galleryLabel),
+        image: card.querySelector("img").src, u: Number(card.querySelector("i").dataset.u),
+        v: Number(card.querySelector("i").dataset.v),
+        range: Array.from(card.querySelectorAll("small")).find(el => el.textContent.startsWith("Display range")).textContent,
+      })));
+      const tilesFile = await saveEvidence("gallery-tiles.json", tiles);
+      const checked = await json(python, [path.join(repo, "scripts/qa/verify_cell_gallery.py"), training,
+        path.join(output, "table-original.json"), tilesFile]);
+      await saveEvidence("gallery-verified.json", checked);
+      await shot("gallery-original");
+      await cards.last().getByRole("button").click();
+      await tableRows().and(page.locator(`[data-selected="true"][data-result-id="${tiles.at(-1).result}"][data-label="${tiles.at(-1).label}"]`)).waitFor();
+      await button(gallery, "Object gallery").click();
+      report.checks.push("Independent TIFF decode matched every pixel and label-owned focus in five displayed gallery crops.");
+    }
     const ordered = original.fields.toSorted((a, b) =>
       originalTable.rows.findIndex(row => row.source_id === a.source_id) -
       originalTable.rows.findIndex(row => row.source_id === b.source_id));

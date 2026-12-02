@@ -197,7 +197,68 @@ def verify_table(table, report):
     require(canonical(expected) == canonical(table), "Cell table feature or binding mismatch")
 
 
-def verify(directory):
+def verify_comparison(path, digest, report):
+    from statistics import mean
+
+    path = Path(path)
+    require(path.is_file() and not path.is_symlink() and path.stat().st_size <= 8*1024**2, "Invalid companion file")
+    record = decode(path.read_text(encoding="utf-8"))
+    require(set(record) == {"schema","table_id","report_hash","comparison_sha256","unit","design","pairs","summary"},
+            "Invalid comparison columns")
+    unsigned = {k:v for k,v in record.items() if k != "comparison_sha256"}
+    require(hashlib.sha256(canonical(unsigned).encode()).hexdigest() == record["comparison_sha256"] == digest,
+            "Saved comparison fingerprint mismatch")
+    table_hash = report["report_hash"]
+    require(record["schema"] == "loci.paired-replicate-contrast/v1" and record["report_hash"] == table_hash
+            and record["table_id"] == table_hash[:32] and record["unit"] == report["endpoint"]["unit"],
+            "Comparison table or unit mismatch")
+    design = record["design"]
+    require(set(design) == {"name","pairing_basis","reference_condition","comparison_condition","pairs"}
+            and 1 <= len(design["pairs"]) <= 50 and design["reference_condition"] != design["comparison_condition"],
+            "Invalid pairing design")
+    for key, maximum in (("name",128),("pairing_basis",512)):
+        require(isinstance(design[key], str) and design[key].strip() and len(design[key]) <= maximum, "Invalid declaration")
+    first = {}
+    for obj in report["observations"]:
+        if obj["status"] == "value":
+            first.setdefault(obj["result_id"], obj["label"])
+    used = {"reference":set(), "comparison":set()}
+    pairs = []
+    diffs = []
+    for mapping in design["pairs"]:
+        require(set(mapping) == {"reference_replicate","comparison_replicate"}, "Invalid pair keys")
+        pair = dict(mapping)
+        for side in used:
+            rep = mapping[side+"_replicate"]
+            condition = design[side+"_condition"]
+            images = [i for i in report["images"] if i["condition"] == condition and i["biological_replicate"] == rep]
+            require(isinstance(rep,str) and images and rep not in used[side], "Absent or reused replicate")
+            used[side].add(rep)
+            fields = []
+            for image in images:
+                fields.append(dict(source_id=image["source_id"], result_id=image["result_id"], revision_hash=image["revision_hash"],
+                                   field_mean=image["mean"], total_objects=image["object_count"], finite_objects=image["valid_object_count"],
+                                   missing_objects=image["missing_object_count"], null_objects=image["null_object_count"],
+                                   example_label=first.get(image["result_id"])))
+            pair[side+"_fields"] = fields
+            values = [f["field_mean"] for f in fields if f["field_mean"] is not None]
+            pair[side+"_mean"] = float(mean(values)) if values else None
+        a, b = pair["reference_mean"], pair["comparison_mean"]
+        pair["difference"] = b-a if a is not None and b is not None else None
+        if pair["difference"] is not None:
+            diffs.append(pair["difference"])
+        pairs.append(pair)
+    summary = dict(declared_pairs=len(pairs), complete_pairs=len(diffs), mean_difference=float(mean(diffs)) if diffs else None)
+    for side in used:
+        ids = [i["biological_replicate"] for i in report["images"] if i["condition"] == design[side+"_condition"]]
+        summary["unpaired_"+side] = sorted(set(ids) - {None} - used[side])
+        summary["unassigned_"+side+"_fields"] = ids.count(None)
+    require(canonical(pairs) == canonical(record["pairs"]) and canonical(summary) == canonical(record["summary"]),
+            "Comparison field, mapping or numerical result mismatch")
+    return dict(comparison_sha256=digest, design=design, pairs=pairs, summary=summary, unit=record["unit"])
+
+
+def verify(directory, companion=None, digest=None):
     root = Path(directory)
     require(root.is_dir() and not root.is_symlink(), "Choose a plain package directory")
     require({p.name for p in root.iterdir()} == FILES | {"manifest.json"}, "Unexpected/missing package files")
@@ -262,13 +323,18 @@ def verify(directory):
         actual = [dict(zip(columns, [decode(cell) for cell in row])) for row in rows[1:]]
         require(canonical(actual) == canonical(expected), "CSV rows differ from exact report: " + filename)
     hierarchy(report)
-    return {"verified": True, "report_hash": report["report_hash"], "compartment": endpoint["compartment"],
+    result = {"verified": True, "report_hash": report["report_hash"], "compartment": endpoint["compartment"],
             "object_count": len(report["observations"]), "conditions": report["conditions"]}
+    if companion is not None:
+        require(schema["schema"] != PACKAGE, "Comparison requires an exported Cells table")
+        result["comparison"] = verify_comparison(companion, digest, report)
+    return result
 
 
 if __name__ == "__main__":
     try:
-        print(json.dumps(verify(sys.argv[1] if len(sys.argv)>1 else "."), ensure_ascii=False, allow_nan=False))
+        require(len(sys.argv) in (1,2,4), "Usage: read_report.py TABLE [COMPANION SAVED_COMPARISON_SHA256]")
+        print(json.dumps(verify(*(sys.argv[1:] or ["."])), ensure_ascii=False, allow_nan=False))
     except Exception as error:
         print("Intensity package verification failed: " + str(error), file=sys.stderr)
         sys.exit(1)
@@ -480,7 +546,73 @@ verify_table <- function(table,report) {
                    features=features,bindings=bindings)
   require_ok(equal_json(expected,table),"Cell table feature or binding mismatch")
 }
-verify <- function(directory) {
+verify_comparison <- function(path, digest, report) {
+  require_ok(file_test("-f",path) && Sys.readlink(path)=="" && file.info(path)$size<=8*1024^2, "Invalid companion file")
+  text <- sub("\n$","",text_file(path))
+  record <- decode(text)
+  require_ok(setequal(names(record),c("schema","table_id","report_hash","comparison_sha256","unit","design","pairs","summary")),
+             "Invalid comparison columns")
+  # comparison_sha256 is the first member of the canonical companion JSON.
+  pattern <- '^\\{"comparison_sha256":"[a-f0-9]{64}",'
+  require_ok(grepl(pattern,text) && sha_text(sub(pattern,"{",text))==digest &&
+             identical(record$comparison_sha256,digest), "Saved comparison fingerprint mismatch")
+  require_ok(record$schema=="loci.paired-replicate-contrast/v1" && record$report_hash==report$report_hash &&
+             record$table_id==substring(report$report_hash,1,32) && record$unit==report$endpoint$unit, "Comparison table or unit mismatch")
+  d <- record$design
+  require_ok(setequal(names(d),c("name","pairing_basis","reference_condition","comparison_condition","pairs")) &&
+             d$reference_condition!=d$comparison_condition && length(d$pairs)>=1 && length(d$pairs)<=50 &&
+             is.character(d$name) && nzchar(trimws(d$name)) && nchar(d$name)<=128 &&
+             is.character(d$pairing_basis) && nzchar(trimws(d$pairing_basis)) && nchar(d$pairing_basis)<=512,
+             "Invalid pairing design")
+  first <- list()
+  for (obj in report$observations) {
+    if (obj$status=="value" && is.null(first[[obj$result_id]])) first[[obj$result_id]] <- obj$label
+  }
+  used <- list(reference=character(),comparison=character())
+  reconstructed <- list()
+  diffs <- numeric()
+  for (mapping in d$pairs) {
+    require_ok(setequal(names(mapping),c("reference_replicate","comparison_replicate")), "Invalid pair keys")
+    pair <- mapping
+    for (side in names(used)) {
+      rep <- mapping[[paste0(side,"_replicate")]]
+      cond <- d[[paste0(side,"_condition")]]
+      images <- Filter(function(i) identical(i$condition,cond) && identical(i$biological_replicate,rep),report$images)
+      require_ok(is.character(rep) && length(images)>0 && !(rep %in% used[[side]]), "Absent or reused replicate")
+      used[[side]] <- c(used[[side]],rep)
+      fields <- lapply(images,function(i) list(source_id=i$source_id,result_id=i$result_id,revision_hash=i$revision_hash,
+                          field_mean=i$mean,total_objects=i$object_count,finite_objects=i$valid_object_count,
+                          missing_objects=i$missing_object_count,null_objects=i$null_object_count,example_label=first[[i$result_id]]))
+      pair[[paste0(side,"_fields")]] <- fields
+      values <- unlist(lapply(fields,function(f)f$field_mean))
+      computed <- if(length(values)) mean(values) else NULL
+      verified <- Filter(function(r) identical(r$condition,cond) && identical(r$biological_replicate,rep),report$replicates)
+      require_ok(length(verified)==1 && isTRUE(all.equal(computed,verified[[1]]$mean,tolerance=1e-12)), "Replicate mean mismatch")
+      # Use the verified binary64 replicate mean for exact signed subtraction.
+      pair[paste0(side,"_mean")] <- list(verified[[1]]$mean)
+    }
+    difference <- if(is.null(pair$reference_mean)||is.null(pair$comparison_mean)) NULL else pair$comparison_mean-pair$reference_mean
+    pair["difference"] <- list(difference)
+    diffs <- c(diffs,difference)
+    reconstructed[[length(reconstructed)+1L]] <- pair
+  }
+  require_ok(equal_json(record$pairs,reconstructed), "Comparison field, mapping or numerical result mismatch")
+  summary <- list(declared_pairs=length(reconstructed),complete_pairs=length(diffs),mean_difference=if(length(diffs))mean(diffs) else NULL)
+  for(side in names(used)) {
+    images <- Filter(function(i) identical(i$condition,d[[paste0(side,"_condition")]]),report$images)
+    ids <- lapply(images,function(i)i$biological_replicate)
+    summary[[paste0("unpaired_",side)]] <- as.list(sort(setdiff(as.character(unlist(ids)),used[[side]]),method="radix"))
+    summary[[paste0("unassigned_",side,"_fields")]] <- sum(vapply(ids,is.null,logical(1)))
+  }
+  require_ok(setequal(names(summary),names(record$summary)), "Invalid summary columns")
+  for(k in names(summary)) {
+    ok <- if(k=="mean_difference") isTRUE(all.equal(summary[[k]],record$summary[[k]],tolerance=1e-12)) else equal_json(summary[[k]],record$summary[[k]])
+    require_ok(ok,paste("Comparison summary mismatch",k))
+  }
+  list(comparison_sha256=digest,design=d,pairs=reconstructed,summary=summary,unit=record$unit)
+}
+
+verify <- function(directory, companion=NULL, digest=NULL) {
   root <- normalizePath(directory,mustWork=TRUE)
   require_ok(dir.exists(root)&&!nzchar(Sys.readlink(directory)),"Choose a plain package directory")
   names <- list.files(root,all.files=TRUE,no..=TRUE)
@@ -539,12 +671,18 @@ verify <- function(directory) {
     require_ok(equal_json(actual,expected),paste("CSV differs from exact report",filename))
   }
   hierarchy(report)
-  list(verified=TRUE,report_hash=report$report_hash,compartment=endpoint$compartment,
+  result <- list(verified=TRUE,report_hash=report$report_hash,compartment=endpoint$compartment,
        object_count=length(report$observations),conditions=report$conditions)
+  if(!is.null(companion)) {
+    require_ok(schema$schema!=PACKAGE,"Comparison requires an exported Cells table")
+    result$comparison <- verify_comparison(companion,digest,report)
+  }
+  result
 }
 tryCatch({
   arguments <- commandArgs(trailingOnly=TRUE)
-  result <- verify(if(length(arguments))arguments[[1]] else ".")
+  require_ok(length(arguments) %in% c(0,1,3),"Usage: read_report.R TABLE [COMPANION SAVED_COMPARISON_SHA256]")
+  result <- do.call(verify,as.list(if(length(arguments))arguments else "."))
   cat(toJSON(result,auto_unbox=TRUE,null="null",digits=NA),"\n")
 },error=function(error){cat("Intensity package verification failed:",conditionMessage(error),"\n",file=stderr());quit(status=1)})
 """

@@ -24,6 +24,7 @@ const { _electron: electron } = require('playwright'), exec = promisify(execFile
 assert.equal(process.platform, 'darwin'); assert.equal(process.versions.node.split('.')[0], '24');
 const required = name => { assert.ok(path.isAbsolute(env[name] ?? ''), `${name} must be absolute`); return env[name]; };
 const bundle = required('LOCI_PACKAGED_APP'), python = required('LOCI_QA_PYTHON');
+const membershipExport = env.LOCI_QA_VIEW08_EXPORT === '1';
 const fixturePath = required('LOCI_QA_VOLUME_FIXTURE'), fixture = JSON.parse(await fs.readFile(fixturePath, 'utf8'));
 assert.equal(fixture.schema, 'loci.volume-workspace-fixture/v1'); assert.equal(fixture.phase, 'prepared-not-executed');
 assert.match(env.LOCI_QA_SOURCE_COMMIT ?? '', /^[a-f0-9]{40}$/u);
@@ -86,12 +87,19 @@ async function launch(number) {
     };
     dialog.showSaveDialog = async (...args) => {
       const title = args.at(-1)?.title;
+      if (paths.membershipExport && title === 'Export saved 3D region membership') {
+        const filename = args.at(-1).defaultPath;
+        if (!['Loci-box-membership.json', 'Loci-sphere-membership.json'].includes(filename))
+          throw new Error('Unexpected region export filename');
+        globalThis.__volumeQaDialogs.push({ title, simulated: true, filename });
+        return { canceled: false, filePath: paths.exportPrefix + filename };
+      }
       if (title !== 'Create research study') throw new Error('Unexpected save picker: ' + title);
       globalThis.__volumeQaDialogs.push({ title, simulated: true });
       return { canceled: false, filePath: paths.study };
     };
     dialog.showMessageBox = async (...args) => { throw new Error('Unexpected confirmation: ' + args.at(-1)?.message); };
-  }, { study, source: fixture.source.path, labels: fixture.labels.path, nativeLabels });
+  }, { study, source: fixture.source.path, labels: fixture.labels.path, nativeLabels, membershipExport, exportPrefix: path.join(output, number + '-') });
   await page.waitForFunction(() => Boolean(window.lociResearch));
   await page.locator('main.image-first-empty, main.image-first-workbench').waitFor({ timeout: 120000 });
 }
@@ -201,6 +209,27 @@ async function checkRegion(reopen, shape = "box") {
   } while (actual.length < expected.rows.length);
   assert.deepEqual(actual, expected.rows.map(([id, inside, total]) =>
     [String(id), String(inside), String(total), inside === total ? 'Yes' : 'No']));
+  if (membershipExport) {
+    await panel.getByRole('button', {name: 'Export membership JSON…'}).click();
+    await panel.getByText(`Exported membership for ${expected.rows.length} objects.`, {exact:true}).waitFor();
+    const filename = 'Loci-' + shape + '-membership.json';
+    const file = path.join(output, (reopen ? '2-' : '1-') + filename);
+    const data = JSON.parse(await fs.readFile(file, 'utf8'));
+    assert.equal(data.schema, 'loci.volume-region-membership/v1');
+    const {rows, ...geometry} = expected;
+    assert.deepEqual(data.region, {...geometry, name, rule: 'full'});
+    assert.deepEqual(data.rows, rows.map(([label, inside, total]) => ({label, inside, total, included: inside === total})));
+    assert.deepEqual(data.binding.geometry.affine, fixture.affine);
+    assert.equal(data.binding.geometry.unit, fixture.unit);
+    assert.deepEqual(data.binding.selection, fixture.selection);
+    assert.equal(data.binding.source_sha256, fixture.source.sha256);
+    assert.equal(data.binding.label_sha256, fixture.numerical_label_sha256);
+    assert.equal(data.binding.revision_hash, parent.revision_hash);
+    assert.equal(data.review.disposition, 'pending');
+    const digest = await hash(file);
+    if (reopen) assert.equal(digest, await hash(path.join(output, '1-' + filename)));
+    report.checks.push({route: 'saved region JSON export', shape, reopen, rows: rows.length, sha256: digest});
+  }
   const full = expected.rows.filter(([,n,d]) => n === d).length;
   const partial = expected.rows.filter(([,n,d]) => n > 0 && n < d).length;
   await panel.getByText(full + ' included · ' + full + ' fully enclosed · ' + partial + ' partial · ' +
@@ -325,8 +354,8 @@ try {
   // The preceding single-pane pick and capture remain a separate 3D check.
   await page.getByRole('button', { name: 'Four panes', exact: true }).click();
   await wait(() => scene(), v => selected(v) && v.state.layout.mode === 'four' && v.state.layout.expanded_pane === null, 'four-pane layout retained for cold restore');
-  if (env.LOCI_QA_VIEW08 === '1') await checkRegion(false);
-  if (env.LOCI_QA_VIEW08_SPHERE === '1') await checkRegion(false, 'sphere');
+  if (env.LOCI_QA_VIEW08 === '1' || membershipExport) await checkRegion(false);
+  if (env.LOCI_QA_VIEW08_SPHERE === '1' || membershipExport) await checkRegion(false, 'sphere');
   const labelControls = page.getByRole('region', { name: 'Volume labels and selection', exact: true });
   await labelControls.getByLabel('Selected only', { exact: true }).check(); await range('Label opacity', 70);
   await wait(() => scene(), v => selected(v) && v.state.labels.selected_only && v.state.labels.opacity === .7, 'label presentation controls persisted');
@@ -373,8 +402,8 @@ try {
       binding[2].every((coordinate, axis) => Math.abs(coordinate - expectedWorld[axis]) <= 1e-8)),
   'cold-reopened controls and rendered label panes', 120000);
   await shot('03-reopened-object-scene');
-  if (env.LOCI_QA_VIEW08 === '1') await checkRegion(true);
-  if (env.LOCI_QA_VIEW08_SPHERE === '1') await checkRegion(true, 'sphere');
+  if (env.LOCI_QA_VIEW08 === '1' || membershipExport) await checkRegion(true);
+  if (env.LOCI_QA_VIEW08_SPHERE === '1' || membershipExport) await checkRegion(true, 'sphere');
   report.checks.push(await checkVolumeLabelRegion({ page, fixture, range, wait }));
   await page.getByRole('button', { name: 'Correct', exact: true }).click(); await page.getByLabel('Correction label', { exact: true }).waitFor();
   await wait(() => page.getByLabel('Correction label', { exact: true }).inputValue(), v => Number(v) === fixture.target_label, 'connected exact correction label');

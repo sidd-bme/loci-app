@@ -188,3 +188,98 @@ def test_biological_preparation_requires_local_rights_and_hashes(tmp_path):
     altered.write_bytes(b"Changed or substituted public input")
     with pytest.raises(AssertionError, match="fingerprint"):
         QA.pinned(altered)
+
+
+@pytest.mark.parametrize("case", ["synthetic", "kidney"])
+def test_saved_membership_export_on_reference_volume(tmp_path, case):
+    import hashlib
+    import json
+    import os
+
+    from loci_engine.research_labels_import import create_import_grant
+    from loci_engine.volume_region_export import export_membership
+
+    kidney = Path(os.environ.get("LOCI_QA_KIDNEY_FIXTURES", QA.KIDNEY))
+    if case == "kidney" and not kidney.is_dir():
+        pytest.skip("Pinned public kidney fixture is unavailable")
+    fixture = QA.prepare(tmp_path / "fixture", case, kidney=kidney, allow_test_output=True)
+    QA.identity(Path(fixture["output"]) / "fixture.json")
+    project = ResearchProject.create(tmp_path / "study", "Saved region export")
+    wb = Workbench(project)
+    try:
+        source = wb.import_native(fixture["source"]["path"])
+        grant = create_import_grant(
+            wb, fixture["labels"]["path"], source["id"], source["sha256"], fixture["selection"]
+        )
+        result = wb.execute(
+            "labels_import",
+            {
+                "source_id": source["id"],
+                "source_sha256": source["sha256"],
+                "grant_id": grant["grant_id"],
+                "alignment": "same-native-zyx-grid",
+            },
+        )["result"]
+        query = {
+            "result_id": result["id"],
+            "revision_hash": result["revision_hash"],
+            "source_id": source["id"],
+            "source_sha256": source["sha256"],
+            "t": fixture["selection"]["t"],
+            "label_sha256": fixture["numerical_label_sha256"],
+        }
+        review = project.review(
+            result["id"],
+            result["revision_hash"],
+            "reviewed",
+            reason="Engineering check " + str(tmp_path),
+        )
+        for shape, prefix in (("box", "volume_region"), ("sphere", "volume_sphere")):
+            reference = fixture[shape + "_reference"]
+            region = {k: v for k, v in reference.items() if k != "rows"}
+            region.update(name="QA " + shape, rule="full")
+            bound = {**query, shape: region}
+            assert wb.execute(prefix + "_inspect", bound)["saved_region_sha256"] is None
+            saved = wb.execute(prefix + "_save", {**bound, "expected_revision": 0})
+            export = {
+                **bound,
+                "expected_revision": 1,
+                "saved_region_sha256": saved["saved_region_sha256"],
+            }
+            file = tmp_path / (shape + ".json")
+            receipt = export_membership(wb, export, str(file))
+            encoded = file.read_bytes()
+            assert receipt["sha256"] == hashlib.sha256(encoded).hexdigest()
+            doc = json.loads(encoded)
+            assert str(tmp_path).encode() not in encoded
+            assert doc["shape"] == shape and doc["region"] == region
+            assert doc["review"]["disposition"] == review["disposition"]
+            assert doc["binding"]["geometry"]["affine"] == fixture["affine"]
+            assert doc["binding"]["source_sha256"] == fixture["source"]["sha256"]
+            assert doc["binding"]["label_sha256"] == fixture["numerical_label_sha256"]
+            assert doc["provenance"]["external_label_file_sha256"] == fixture["labels"]["sha256"]
+            assert doc["rows"] == [
+                {"label": label, "inside": n, "total": d, "included": n == d}
+                for label, n, d in reference["rows"]
+            ]
+            assert doc["physical_spacing_xyz"] == [fixture["affine"][i][i] for i in range(3)]
+            wb.close()
+            wb = Workbench(ResearchProject(project.root))
+            again = tmp_path / (shape + "-reopened.json")
+            assert export_membership(wb, export, str(again)) == receipt
+            assert again.read_bytes() == encoded
+            with pytest.raises(ValueError, match="already exists"):
+                export_membership(wb, export, str(again))
+            refused = tmp_path / "refused.json"
+            for invalid in [
+                {shape: {**region, "rule": "any"}},
+                {"expected_revision": 2},
+                {"saved_region_sha256": "0" * 64},
+                {"label_sha256": "0" * 64},
+                {"destination": str(refused)},
+            ]:
+                with pytest.raises(ValueError):
+                    export_membership(wb, {**export, **invalid}, str(refused))
+                assert not refused.exists()
+    finally:
+        wb.close()
