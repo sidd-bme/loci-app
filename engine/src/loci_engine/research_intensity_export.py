@@ -14,6 +14,7 @@ from contextlib import suppress
 from pathlib import Path
 
 from . import experiment_observations as observations
+from .experiment_intensity import INDEXED_REPORT_SCHEMA
 from .export import _rename_noreplace
 from .research_data_export import (
     _DIRECTORY_FLAGS,
@@ -27,6 +28,7 @@ from .research_project import canonical_json, checked_id, timestamp
 
 SCHEMA = "loci.experiment-intensity-package/v1"
 CELL_PACKAGE = "loci.experiment-observations-package/v1"
+INDEXED_CELL_PACKAGE = "loci.experiment-observations-package/v2"
 MAX_BYTES = 64 * 1024**2
 MAX_FILES = 16
 
@@ -51,6 +53,7 @@ def _software(check=None):
                 "research_intensity_export.py",
                 "research_intensity_reports.py",
                 "experiment_observations.py",
+                "indexed_observations.py",
                 "intensity_export_readers.py",
             )
         }
@@ -148,17 +151,29 @@ def _csv(rows):
     return output.getvalue()
 
 
+def _package_schema(report, input_kind):
+    if report["schema"] == INDEXED_REPORT_SCHEMA:
+        if input_kind != observations.KIND:
+            raise ValueError("An indexed observation report requires a saved Cells table")
+        return INDEXED_CELL_PACKAGE
+    return CELL_PACKAGE if input_kind == observations.KIND else SCHEMA
+
+
 def _cell_schema(report):
     features = [observations.field_feature(report, b) for b in report["bindings"]]
+    indexed = report["schema"] == INDEXED_REPORT_SCHEMA
+    binding_keys = ("result_id", "revision_hash", "source_id")
+    if indexed:
+        binding_keys += ("result_schema", "object_table", "label_sha256")
     return {
-        "document_schema": observations.SCHEMA,
+        "document_schema": observations.INDEXED_SCHEMA if indexed else observations.SCHEMA,
         "policy": observations.POLICY,
         "table_id": report["report_hash"][:32],
         "table_hash": report["report_hash"],
         "features": features,
         "bindings": [
             {
-                **{key: b[key] for key in ("result_id", "revision_hash", "source_id")},
+                **{key: b[key] for key in binding_keys},
                 "feature_id": feature["id"],
             }
             for b, feature in zip(report["bindings"], features, strict=True)
@@ -215,7 +230,7 @@ def _contents(report, status, input_kind="intensity_report"):
     files["schema.json"] = (
         canonical_json(
             {
-                "schema": CELL_PACKAGE if cells else SCHEMA,
+                "schema": _package_schema(report, input_kind),
                 **({"observation_table": _cell_schema(report)} if cells else {}),
                 "report_hash": report["report_hash"],
                 "tables": tables,
@@ -274,6 +289,14 @@ def _contents(report, status, input_kind="intensity_report"):
             "your filename and full hash. Both readers verify the table, replay the declared "
             "mapping, and report comparison minus reference with equal weight per complete pair.\n"
         )
+    if cells and report["schema"] == INDEXED_REPORT_SCHEMA:
+        files["readme.md"] += (
+            "\nFor each indexed field, schema.json records the saved SQLite object index's "
+            "SHA-256, byte length and row count, plus the SHA-256 of the label values. "
+            "The index and image tiles are retained in the source study. The readers "
+            "check those identities across the exported records and reconstruct the "
+            "summaries from the stored raw means in objects.csv.\n"
+        )
     files["read_report.py"] = PYTHON_READER
     files["read_report.R"] = R_READER
     return files
@@ -304,7 +327,7 @@ def publish(project, report_id, expected_plan, destination, check=None):
         canonical_json(
             {
                 "schema": "loci.intensity-export-manifest/v1",
-                "package_schema": CELL_PACKAGE if input_kind == observations.KIND else SCHEMA,
+                "package_schema": _package_schema(report, input_kind),
                 "report_hash": report["report_hash"],
                 "plan_hash": expected_plan["plan_hash"],
                 "export_software": expected_plan["export_software"],

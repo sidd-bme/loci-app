@@ -166,8 +166,35 @@ a mismatch. Source IDs and
 channel indices remain source-specific bindings; matching display names do not
 prove biological identity. Missing exposure/gain and other acquisition facts are
 listed explicitly in the captured scope. Empty compartment means are null; empty
-object results with no stored endpoint descriptor cannot be selected. Indexed v2
-results remain unsupported here and retain their existing scientific CSV export.
+object results with no stored endpoint descriptor cannot be selected. The
+standalone Intensity report uses v1 results. To compare indexed CPU component
+measurements from several fields, use **Study → Cells**.
+
+## Build a Cells table from indexed objects
+
+Review one native CPU component result per field and assign the study, sample
+and condition in **Samples**. In **Cells**, choose each field and its reviewed
+revision, select the stored raw mean for each field and enter the shared
+channel and acquisition declarations. Each indexed run measures its selected
+source channel at one time point and Z plane on the level-zero crop. The
+fields must share the producing settings and acquisition scope. Creation
+verifies the connected originals and their saved measurement indexes. A table
+can hold up to 50,000 objects across up to 100 fields within the 8 MiB report
+limit.
+
+Select a row or distribution point to mark a pixel belonging to that exact
+label. Picking an object on the indexed mask finds its table row, including
+on another page. A label number can occur in several fields. The source,
+result revision and label identify the measured object together.
+
+After deleting a whole object, review the new result and build a second
+table. The original table still contains the removed label and its measured
+mean. To carry both snapshots to another machine, choose **Include indexed
+result crops** when exporting the study. The stored values and retained
+crops can be inspected after portable import with the originals offline.
+Relink an original to build a new table from its field or open that source
+image. Each table uses one storage format throughout. Indexed results
+retrieved from a remote exchange have a different provenance contract.
 
 CSV report cells use reversible JSON encoding, including strings and nulls. Parse
 each cell as JSON; the package's schema dictionary names every field and count.
@@ -243,6 +270,12 @@ and `replicates.csv` to trace the images contributing to each declared group.
 An unassigned replicate stays null. The canonical report retains source,
 producer and measurement provenance. Later assignments or reviews are recorded
 in the separate current-input status in `provenance.json`.
+
+For indexed tables, each field in `schema.json` also records the full label
+SHA-256 and the object index's SHA-256, byte length and row count. The Python
+and R readers check these values against the saved report and replay the
+summaries from the exported means. The portable study carries the label
+tiles and object index when **Include indexed result crops** is selected.
 
 ## Acceptance
 

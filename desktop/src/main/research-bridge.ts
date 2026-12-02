@@ -29,6 +29,7 @@ import { resolveCytAssistMatrixFile, resolveCytAssistSpatialDirectory } from "./
 import { CYTASSIST_CANCELED, CytAssistOperation } from "./cytassist-operation";
 import { checkedMethodInput, checkedMethodRights } from "../shared/controlled-method-contracts";
 import {
+  checkedObservationCatalogRequest,
   checkedObservationCreateRequest,
   checkedObservationGetRequest,
   checkedObservationListRequest,
@@ -1207,12 +1208,13 @@ export class ResearchBridge {
         throw new Error("The study changed during the cell analysis.");
       return output;
     }
-    if (operation === "experiment_observations_create" ||
+    if (operation === "experiment_observations_catalog" || operation === "experiment_observations_create" ||
         operation === "experiment_observations_get" ||
         operation === "experiment_observations_list" ||
         operation === "experiment_observations_pair" ||
         operation === "experiment_observations_plot") {
-      const validated = operation === "experiment_observations_create"
+      const validated = operation === "experiment_observations_catalog" ? checkedObservationCatalogRequest(request)
+        : operation === "experiment_observations_create"
         ? checkedObservationCreateRequest(request)
         : operation === "experiment_observations_get"
           ? checkedObservationGetRequest(request)

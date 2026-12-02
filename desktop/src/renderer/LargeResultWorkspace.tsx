@@ -109,8 +109,10 @@ export function fittedLargeImageSize(imageShape: number[], stageWidth: number, s
   return { width: width * scale, height: height * scale };
 }
 
-export function LargeResultViewport({ api, result, focus, onPickStart, onPick, groupCentroids = [] }: {
+export function LargeResultViewport({ api, result, focus, locatedCell, onPickStart, onPick, groupCentroids = [] }: {
   api: ResearchDesktopApi; result: ResearchResult; focus: { point_index: number[] } | null;
+  locatedCell?: { sourceId: string; sourceSha256: string; resultId: string; revisionHash: string; label: number;
+    pointIndex: number[]; channel: number; z: number; t: number } | null;
   groupCentroids?: Array<{ u: number; v: number }>;
   onPickStart: () => number; onPick: (row: Row | null, intent: number) => void;
 }) {
@@ -168,7 +170,16 @@ export function LargeResultViewport({ api, result, focus, onPickStart, onPick, g
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api, key]);
   const pan = (dx: number, dy: number) => setRegion((current) => clampLargeRegion({ ...current, x: current.x + dx * current.width, y: current.y + dy * current.height }, width, height));
-  return <section className="large-result-viewport" aria-label="Large quantitative result" data-ready={ready}>
+  const cell = ready && locatedCell && locatedCell.sourceId === result.source_id && locatedCell.sourceSha256 === result.source_sha256 &&
+    locatedCell.resultId === result.id && locatedCell.revisionHash === result.revision_hash && result.selection &&
+    locatedCell.channel === result.selection.c && locatedCell.z === result.selection.z && locatedCell.t === result.selection.t
+    ? locatedCell : null;
+  const cellInRegion = cell && view?.step === 1 && cell.pointIndex[0] >= region.y && cell.pointIndex[0] < region.y + region.height &&
+    cell.pointIndex[1] >= region.x && cell.pointIndex[1] < region.x + region.width;
+  return <section className="large-result-viewport" aria-label="Large quantitative result" data-ready={ready}
+    data-source-id={result.source_id} data-result-id={result.id} data-revision-hash={result.revision_hash}
+    data-region={ready ? [region.x, region.y, region.width, region.height].join(",") : undefined}
+    data-step={ready ? view.step : undefined}>
     <div className="large-result-toolbar">
       <button onClick={() => setRegion({ x: 0, y: 0, width, height })}>Fit result</button>
       <button aria-label="Zoom into large result" onClick={() => zoom(.5)}><Plus size={16} aria-hidden="true" /></button><button aria-label="Zoom out of large result" onClick={() => zoom(2)}><Minus size={16} aria-hidden="true" /></button>
@@ -199,16 +210,31 @@ export function LargeResultViewport({ api, result, focus, onPickStart, onPick, g
           const intent = onPickStart();
           void api.execute("large_result_pick", { result_id: result.id, revision_hash: result.revision_hash, ...point }).then((value) => {
             if (expected !== token.current) return;
-            const picked = value as { result_id: string; revision_hash: string; measurement: Row | null };
+            const picked = value as { result_id: string; revision_hash: string; label: number; measurement: Row | null };
             if (picked.result_id !== result.id || picked.revision_hash !== result.revision_hash) throw new Error("Object selection returned a stale revision.");
+            if (!Number.isSafeInteger(picked.label) || picked.label < 0 ||
+                (picked.label === 0 ? picked.measurement !== null : picked.measurement?.label !== picked.label))
+              throw new Error("The picked pixel does not match its indexed object measurement.");
             onPick(picked.measurement, intent);
           }).catch((caught) => { if (expected === token.current) setError(message(caught)); });
         }} />}
       {ready && view && imageSize && <div style={{ position: "absolute", width: imageSize.width, height: imageSize.height, pointerEvents: "none" }}>
+        {cellInRegion && <i aria-hidden="true" className="large-cell-marker" style={{
+          left: (cell.pointIndex[1] - region.x + 0.5) / region.width * 100 + "%",
+          top: (cell.pointIndex[0] - region.y + 0.5) / region.height * 100 + "%",
+        }} />}
         <GroupCentroidOverlay width={view.image_shape[1]} height={view.image_shape[0]} points={groupCentroids.filter((point) => point.u >= region.x && point.u < region.x + region.width && point.v >= region.y && point.v < region.y + region.height).map((point) => ({ u: (point.u - region.x + 0.5) / view.step - 0.5, v: (point.v - region.y + 0.5) / view.step - 0.5 }))} />
       </div>}
       {error && <div className="large-result-error" role="alert"><p>{error}</p><button onClick={() => setRetry((value) => value + 1)}>Retry view</button></div>}
     </div>
+    {cellInRegion && result.selection && <div className="large-result-caption"
+      data-located-source-id={cell.sourceId} data-located-result-id={cell.resultId} data-located-revision-hash={cell.revisionHash}
+      data-located-label={cell.label} data-located-point-index={cell.pointIndex.join(",")}
+      data-located-source-point-index={[result.selection.y + cell.pointIndex[0], result.selection.x + cell.pointIndex[1]].join(",")}
+      data-located-channel={cell.channel} data-located-z={cell.z} data-located-t={cell.t}>
+      Object #{cell.label} · Source pixel X {result.selection.x + cell.pointIndex[1]}, Y {result.selection.y + cell.pointIndex[0]}
+      {" · "}C{cell.channel + 1} · Z {cell.z + 1} · T {cell.t + 1}
+    </div>}
     <div className="large-result-caption">Result coordinates · X {region.x}–{region.x + region.width - 1}, Y {region.y}–{region.y + region.height - 1} · {result.object_count.toLocaleString()} objects</div>
   </section>;
 }

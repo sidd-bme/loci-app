@@ -174,7 +174,7 @@ it("keeps the later table selection when an earlier image pick resolves", async 
   await waitFor(() => expect(execute).toHaveBeenCalledWith("large_result_pick", expect.anything()));
   fireEvent.click(await screen.findByRole("button", { name: "#20" }));
   expect(screen.getByRole("region", { name: "Selected quantitative object" })).toHaveTextContent("Object #20");
-  resolvePick({ result_id: result.id, revision_hash: result.revision_hash, measurement: row });
+  resolvePick({ result_id: result.id, revision_hash: result.revision_hash, label: row.label, measurement: row });
   await waitFor(() => expect(screen.getByRole("region", { name: "Selected quantitative object" })).toHaveTextContent("Object #20"));
 });
 

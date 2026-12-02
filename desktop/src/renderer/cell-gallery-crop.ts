@@ -22,7 +22,7 @@ export async function readGalleryCrop(api: ResearchDesktopApi, snapshot: Researc
     throw new Error("Requires a scalar channel on a verified 2D source grid.");
 
   const identity = { result_id: point.result_id, revision_hash: point.revision_hash, label: point.label };
-  const located = await api.execute("population_locate", identity).catch(() => {
+  const located = await api.execute(binding.result_schema === "loci.research-result/v2" ? "large_result_locate" : "population_locate", identity).catch(() => {
     throw new Error("The saved label could not be located on its verified source.");
   }) as typeof identity & { point_index: number[] };
   if (!current()) throw new Error("Gallery closed.");

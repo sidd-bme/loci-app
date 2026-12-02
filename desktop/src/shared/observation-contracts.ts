@@ -93,6 +93,9 @@ export interface ObservationBinding {
   source_name: string;
   result_id: string;
   revision_hash: string;
+  result_schema?: "loci.research-result/v2";
+  object_table?: { schema: "loci.object-table/v1"; sha256: string; bytes: number; count: number };
+  label_sha256?: string;
   review: ObservationReview;
   sample_document: ObservationSampleDocument;
   geometry: ResearchResult["geometry"];
@@ -283,6 +286,20 @@ export function observationRowKey(
   return JSON.stringify([row.source_id, row.result_id, row.revision_hash, row.label]);
 }
 
+export function isObservationResultCandidate(result: ResearchResult): boolean {
+  return result.schema === undefined || result.schema === "loci.research-result/v1" ||
+    (result.schema === "loci.research-result/v2" &&
+      (result.kind === "large-components" || result.kind === "large-corrected-labels"));
+}
+
+export function checkedObservationCatalogRequest(value: unknown): { result_ids: string[] } {
+  if (!isPlainObject(value) || Object.keys(value).join() !== "result_ids" ||
+      !Array.isArray(value.result_ids) || !value.result_ids.length || value.result_ids.length > OBSERVATION_MAX_FIELDS ||
+      !value.result_ids.every(id => isNonEmptyString(id, 256)) || new Set(value.result_ids).size !== value.result_ids.length)
+    throw new Error("Choose distinct result revisions for the cell feature catalog.");
+  return { result_ids: value.result_ids };
+}
+
 export function checkedObservationCreateRequest(value: unknown): ObservationCreateRequest {
   if (!isPlainObject(value)) throw new Error("Invalid cell table creation request.");
   const allowedKeys = new Set(["selections", "compartment", "policy", "declaration"]);
@@ -465,7 +482,19 @@ function checkedBinding(value: unknown): ObservationBinding {
       !Array.isArray(value.shape) || value.shape.length < 2 || value.shape.length > 3 ||
       value.shape.some((dim) => !isPositiveInt(dim)))
     throw new Error("Saved cell table binding is invalid or unreviewed.");
+  let indexed: Pick<ObservationBinding, "result_schema" | "label_sha256" | "object_table"> = {};
+  if ("result_schema" in value || "object_table" in value || "label_sha256" in value) {
+    const table = value.object_table;
+    const digest = (hash: unknown): hash is string => typeof hash === "string" && /^[a-f0-9]{64}$/u.test(hash);
+    if (value.result_schema !== "loci.research-result/v2" || !digest(value.label_sha256) ||
+        !isPlainObject(table) || table.schema !== "loci.object-table/v1" || !digest(table.sha256) ||
+        !isPositiveInt(table.bytes) || !isNonNegativeInt(table.count) || table.count > OBSERVATION_MAX_ROWS)
+      throw new Error("Saved cell table has an invalid indexed result binding.");
+    indexed = { result_schema: value.result_schema, label_sha256: value.label_sha256,
+      object_table: { schema: table.schema, sha256: table.sha256, bytes: table.bytes, count: table.count } };
+  }
   return {
+    ...indexed,
     source_id: value.source_id,
     source_sha256: value.source_sha256,
     source_name: value.source_name,
@@ -622,6 +651,31 @@ export function resolveObservationNavigationTarget(
     throw new Error(`The exact bound result revision for "${binding.source_name}" is unavailable in this study. The saved cell table remains anchored to its snapshot.`);
   if (result.source_id !== binding.source_id || result.source_sha256 !== binding.source_sha256)
     throw new Error(`The bound result revision for "${binding.source_name}" no longer matches the saved source identity.`);
+
+  if (!isObservationResultCandidate(result) ||
+      (binding.result_schema === "loci.research-result/v2") !== (result.schema === "loci.research-result/v2"))
+    throw new Error("The stored result format does not match this cell table binding.");
+
+  if (binding.result_schema === "loci.research-result/v2") {
+    const scope = binding.selection, live = result.selection;
+    const dims = source.metadata.dimensions;
+    const sameScope = scope && live && (["x", "y", "width", "height", "level", "c", "z", "t", "z_stop"] as const)
+      .every(key => scope[key] === live[key]);
+    if (!sameScope || !dims || scope.level !== 0 || scope.z_stop !== undefined ||
+        !isNonNegativeInt(scope.x) || !isNonNegativeInt(scope.y) ||
+        scope.y + scope.height > dims.y || scope.x + scope.width > dims.x ||
+        feature.channel_index === null || feature.channel_index !== scope.c ||
+        binding.object_table?.count !== result.object_count || binding.shape.length !== 2 ||
+        binding.shape[0] !== scope.height || binding.shape[1] !== scope.width ||
+        !["image", "labels"].every(key => result.arrays?.[key]?.shape?.length === 2 &&
+          result.arrays[key].shape!.every((size, index) => size === binding.shape[index])) ||
+        !binding.geometry || binding.geometry.axes !== "YX" || binding.geometry.axes !== result.geometry?.axes ||
+        binding.geometry.frame !== result.geometry.frame || binding.geometry.unit !== result.geometry.unit ||
+        !Array.isArray(binding.geometry.affine) || binding.geometry.affine.length !== 4 ||
+        !binding.geometry.affine.every((axis, i) => Array.isArray(axis) && axis.length === 4 &&
+          axis.every((n, j) => Number.isFinite(n) && n === result.geometry?.affine?.[i]?.[j])))
+      throw new Error("The indexed result no longer matches the saved native grid, object table, or measured channel.");
+  }
 
   const liveShape = result.arrays?.labels?.shape ?? result.arrays?.image?.shape;
   if (liveShape && (liveShape.length !== binding.shape.length || liveShape.some((dim, i) => dim !== binding.shape[i])))

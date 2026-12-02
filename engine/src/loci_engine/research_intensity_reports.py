@@ -19,10 +19,10 @@ def validate_reviews(report, histories):
             raise ValueError("Saved intensity report review snapshot has no retained review event")
 
 
-def references(project, report, *, verify_sources=False, check=None):
+def references(project, report, *, verify_sources=False, check=None, allow_indexed=False):
     from .experiment_intensity import validate_references, validate_report
 
-    report = validate_report(report)
+    report = validate_report(report, allow_indexed=allow_indexed)
     results = {}
     sources = {}
     for binding in report["bindings"]:
@@ -33,11 +33,13 @@ def references(project, report, *, verify_sources=False, check=None):
         for identity in identities:
             if identity in results:
                 continue
-            result = project.result(identity)
+            result = project.result(identity, check=check)
             results[result["id"]] = result
             source = project.source(result["source_id"], verify=verify_sources, check=check)
             sources[source["id"]] = source
-    validate_references(report, results, sources)
+    validate_references(
+        report, results, sources, project=project, allow_indexed=allow_indexed, check=check
+    )
     validate_reviews(
         report,
         {

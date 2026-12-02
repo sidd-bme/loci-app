@@ -107,6 +107,10 @@ OPERATION_CATALOG = {
         "mutates": True,
         "summary": "Apply one current sample CSV preview atomically",
     },
+    "experiment_observations_catalog": {
+        "mutates": False,
+        "summary": "Inspect verified stored raw means for the native Cells table",
+    },
     "experiment_observations_create": {
         "mutates": True,
         "summary": "Save exact study observation table",

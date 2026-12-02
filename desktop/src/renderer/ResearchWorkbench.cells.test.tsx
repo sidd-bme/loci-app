@@ -249,11 +249,21 @@ function buildWorkbenchPlot(): ObservationPlotResponse {
   };
 }
 
-function buildWorkbenchApi(options: { snapshotOverride?: ResearchSnapshot; staleSourceB?: boolean } = {}) {
+function buildWorkbenchApi(options: { snapshotOverride?: ResearchSnapshot; staleSourceB?: boolean; indexedB?: boolean; incorrectPick?: boolean } = {}) {
+  // Cropped Field B uses source C0 at (x=5, y=7); both fields have labels 1 and 2.
+  const indexedResult: ResearchResult = { ...resultB, schema: "loci.research-result/v2", kind: "large-corrected-labels",
+    selection: { ...resultB.selection!, x: 5, y: 7, width: 55, height: 48, c: 0 },
+    arrays: { image: { shape: [48, 55] }, labels: { shape: [48, 55] } },
+    geometry: { axes: "YX", frame: "image", unit: "um", affine: [[1,0,0,5],[0,1,0,7],[0,0,1,0],[0,0,0,1]] } };
+  const savedB: ObservationBinding = options.indexedB ? {
+    ...bindingB, result_schema: "loci.research-result/v2", selection: indexedResult.selection, geometry: indexedResult.geometry,
+    shape: [48, 55], label_sha256: "5".repeat(64),
+    object_table: { schema: "loci.object-table/v1", sha256: "6".repeat(64), bytes: 8192, count: 2 },
+  } : bindingB;
   const snapshot: ResearchSnapshot = options.snapshotOverride ?? {
     project: { title: "Study", project_id: "8".repeat(32) },
     sources: [sourceA, options.staleSourceB ? { ...sourceB, sha256: "f".repeat(64) } : sourceB],
-    results: [resultA, resultB],
+    results: [resultA, options.indexedB ? indexedResult : resultB],
     samples: [
       { id: sourceA.id, revision: 1, data: sampleA },
       { id: sourceB.id, revision: 1, data: sampleB },
@@ -309,18 +319,28 @@ function buildWorkbenchApi(options: { snapshotOverride?: ResearchSnapshot; stale
         if (index < 0) throw new Error("Object absent from saved table.");
         return {
           table_id: tableId, created_at: "2026-11-28T17:00:00Z", total: allRows.length,
-          offset: index, limit: 1, bindings: [bindingA, bindingB], features: [featureA, featureB], rows: [allRows[index]],
+          offset: index, limit: 1, bindings: [bindingA, savedB], features: [featureA, featureB], rows: [allRows[index]],
         } satisfies ObservationTablePage;
       }
       const offset = Number(args.offset ?? 0);
       const limit = Number(args.limit ?? 50);
       return {
         table_id: tableId, created_at: "2026-11-28T17:00:00Z", total: allRows.length,
-        offset, limit, bindings: [bindingA, bindingB], features: [featureA, featureB], rows: allRows.slice(offset, offset + limit),
+        offset, limit, bindings: [bindingA, savedB], features: [featureA, featureB], rows: allRows.slice(offset, offset + limit),
       } satisfies ObservationTablePage;
     }
     if (op === "experiment_observations_plot") {
-      return buildWorkbenchPlot();
+      return { ...buildWorkbenchPlot(), bindings: [bindingA, savedB] };
+    }
+    if (op === "large_result_locate") return { ...args, point_index: [18, 44] };
+    if (op === "large_result_pick") {
+      const label = args.u === 44 && args.v === 18 && !options.incorrectPick ? 1 : 2;
+      return { result_id: args.result_id, revision_hash: args.revision_hash, label, measurement: { label } };
+    }
+    if (op === "large_result_view") {
+      const region = args.region as { x: number; y: number; width: number; height: number };
+      return { result_id: args.result_id, revision_hash: args.revision_hash, region, step: 1, shape: [48, 55],
+        image_shape: [region.height, region.width], image: "data:image/png;base64,aGVsbG8=" };
     }
     if (op === "population_locate") {
       return {
@@ -460,6 +480,46 @@ describe("ResearchWorkbench Cells bidirectional navigation", () => {
       expect(row2).not.toBeNull();
       expect(row2).toHaveAttribute("data-selected", "true");
     });
+  });
+
+  it("locates a saved indexed object on its cropped grid and finds a different off-page label on that field", async () => {
+    const { api, execute } = buildWorkbenchApi({ indexedB: true });
+    render(<ResearchWorkbench api={api} onBack={vi.fn()} />);
+    const table = await openCellsTab();
+    fireEvent.click(within(table).getByRole("button", { name: `Locate object 1 in ${sourceB.name}` }));
+    const canvas = await screen.findByRole("region", { name: "Large quantitative result" });
+    const image = await within(canvas).findByRole("img");
+    fireEvent.load(image);
+    const marker = canvas.querySelector("[data-located-label]");
+    expect(marker).toHaveAttribute("data-located-source-id", sourceB.id);
+    expect(marker).toHaveAttribute("data-located-point-index", "18,44");
+    expect(marker).toHaveAttribute("data-located-source-point-index", "25,49");
+    expect(marker).toHaveAttribute("data-located-channel", "0");
+    expect(marker).toHaveAttribute("data-located-z", "2");
+    expect(marker).toHaveAttribute("data-located-t", "1");
+    expect(execute).not.toHaveBeenCalledWith("result_view", expect.objectContaining({ result_id: resultB.id }));
+    expect(execute).not.toHaveBeenCalledWith("population_locate", expect.anything());
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Cell table page size" }), { target: { value: "25" } });
+    await waitFor(() => expect(table.querySelector(`tr[data-source-id="${sourceB.id}"]`)).toBeNull());
+    image.setPointerCapture = vi.fn();
+    fireEvent.pointerDown(image, { button: 0, clientX: 20, clientY: 15, pointerId: 1 });
+    fireEvent.pointerUp(image, { button: 0, clientX: 20, clientY: 15, pointerId: 1 });
+    await waitFor(() => expect(table.querySelector(`tr[data-source-id="${sourceB.id}"][data-label="2"]`))
+      .toHaveAttribute("data-selected", "true"));
+    expect(canvas.querySelector("[data-located-label]")).toBeNull();
+    expect(execute).toHaveBeenCalledWith("experiment_observations_get", {
+      table_id: tableId, find: { source_id: sourceB.id, result_id: resultB.id, revision_hash: resultB.revision_hash, label: 2 },
+    });
+  });
+
+  it("refuses to mark an indexed pixel that no longer matches the located label", async () => {
+    const { api } = buildWorkbenchApi({ indexedB: true, incorrectPick: true });
+    render(<ResearchWorkbench api={api} onBack={vi.fn()} />);
+    const table = await openCellsTab();
+    fireEvent.click(within(table).getByRole("button", { name: `Locate object 1 in ${sourceB.name}` }));
+    await waitFor(() => expect(screen.getByText(/located indexed pixel does not belong/, { selector: "span" })).toBeVisible());
+    expect(document.querySelector("[data-located-label]")).toBeNull();
   });
 
   it("refuses navigation when the bound source fingerprint is stale without calling population_locate", async () => {

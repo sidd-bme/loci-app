@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ResearchSnapshot } from "./research-contracts";
 import {
+  checkedObservationCatalogRequest,
   checkedObservationCreateRequest,
   checkedObservationCreateResponse,
   checkedObservationFindResponse,
@@ -211,6 +212,25 @@ describe("observation-contracts", () => {
         target,
       ),
     ).toThrow(/different object/);
+  });
+
+  it("binds indexed schema and table identity together without falling back to the v1 locator", () => {
+    const indexed = { ...bindingA, result_schema: "loci.research-result/v2" as const,
+      label_sha256: "9".repeat(64), object_table: { schema: "loci.object-table/v1" as const,
+        bytes: 8192, count: 3, sha256: "8".repeat(64) } };
+    const page = checkedObservationTablePage({ ...validPage, bindings: [indexed] });
+    expect(page.bindings[0]).toEqual(indexed);
+    const liveIndexed: ResearchSnapshot = { ...snapshot, results: [
+      { ...snapshot.results[0], schema: "loci.research-result/v2", kind: "large-components" },
+    ] };
+    expect(() => resolveObservationNavigationTarget(snapshot, page, validPage.rows[0])).toThrow(/format/);
+    expect(() => resolveObservationNavigationTarget(liveIndexed, validPage, validPage.rows[0])).toThrow(/format/);
+    expect(() => resolveObservationNavigationTarget(liveIndexed, page, validPage.rows[0])).toThrow(/indexed result/);
+    for (const corrupt of [{ object_table: undefined }, { result_schema: undefined }, { label_sha256: "invalid" }]) {
+      expect(() => checkedObservationTablePage({ ...validPage, bindings: [{ ...indexed, ...corrupt }] })).toThrow(/indexed/);
+    }
+    expect(checkedObservationCatalogRequest({ result_ids: [resultAId] })).toEqual({ result_ids: [resultAId] });
+    expect(() => checkedObservationCatalogRequest({ result_ids: [resultAId, resultAId] })).toThrow(/distinct/);
   });
 
   it("resolves exact navigation targets and refuses stale source SHA or revision mismatches", () => {

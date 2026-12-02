@@ -630,7 +630,7 @@ def _archive_records(project: ResearchProject, snapshot: dict[str, Any]) -> dict
                 from .experiment_observations import validate_document
 
                 report = validate_document(report, envelope["id"], envelope["revision"])
-            references(project, report)
+            references(project, report, allow_indexed=envelope["kind"] == "observation_table")
         if envelope["kind"] == "observation_contrast":
             from .observation_contrast import validate_portable_references
 
@@ -1426,10 +1426,13 @@ def _validate_document_crossrefs(
     if kind == "comparison":
         _validate_comparison_document(document, results)
     if kind in {"intensity_report", "observation_table"}:
-        from .experiment_intensity import validate_references
+        from .experiment_intensity import INDEXED_REPORT_SCHEMA, validate_references
 
         report = data["report"] if kind == "observation_table" else data
-        validate_references(report, results, sources)
+        # Indexed measurements live in separate members. Validate those against
+        # the saved table immediately after rebuilding the verified indexes.
+        if kind != "observation_table" or report["schema"] != INDEXED_REPORT_SCHEMA:
+            validate_references(report, results, sources)
     if kind == "observation_contrast":
         from .observation_contrast import validate_portable_references
 
@@ -2086,7 +2089,14 @@ def import_project(
 
                     report = document["data"]
                     if document["kind"] == "observation_table":
+                        from .experiment_intensity import INDEXED_REPORT_SCHEMA, validate_references
+
                         report = report["report"]
+                        if report["schema"] == INDEXED_REPORT_SCHEMA:
+                            validate_references(
+                                report, result_by_id, source_by_id, project=project,
+                                allow_indexed=True,
+                            )
                     validate_reviews(
                         report,
                         {

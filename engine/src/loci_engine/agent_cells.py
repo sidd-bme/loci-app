@@ -30,7 +30,7 @@ def authorized_report(policy, workbench):
                 measured = policy.cellpose_scope["measurement_channels"]
             if binding["channel"]["index"] not in measured:
                 raise PermissionError
-        return references(workbench.project, report, check=policy.recheck)
+        return references(workbench.project, report, allow_indexed=True, check=policy.recheck)
     except (OSError, ValueError, KeyError, TypeError):
         raise PermissionError("Saved Cells table or its inputs exceed the current grant") from None
 
