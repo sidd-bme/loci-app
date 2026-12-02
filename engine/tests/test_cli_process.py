@@ -158,7 +158,6 @@ assert not any(name in sys.modules for name in ('numpy', 'scipy', 'loci_engine.w
     assert "usage: loci submit" in help_output and "--request-key" in help_output
 
 
-
 def test_model_guide_round_trips_local_and_external_profiles_without_a_study():
     catalog = receipt("guide", "models")
     assert catalog["schema"] == "loci.model-guide/v1"
@@ -171,6 +170,16 @@ def test_model_guide_round_trips_local_and_external_profiles_without_a_study():
         assert detail["input"] and detail["workspace"] and detail["output"]
         assert detail["weights_license"] and detail["version"]
         assert detail["workspace"] in invoke("--plain", "guide", "models", model_id).stdout
+    brain = receipt("guide", "models", "mindgrab")["model"]
+    assert "macOS 13.2" in brain["runtime_requirement"]
+    assert "Apple silicon" in brain["runtime_requirement"]
+    assert brain["limitations"] and brain["verification"]
+    dynacell = receipt("guide", "models", "dynacell-ipsc-nucleus")["model"]
+    assert "Allen" in dynacell["training_data"]
+    rights = ("code_license", "weights_license", "commercial_use", "redistribution")
+    assert all(dynacell[key] for key in rights)
+    plain = invoke("--plain", "guide", "models", "n2v2-sem").stdout
+    assert "external" in plain and "arXiv preprint" in plain
     assert invoke("guide", "models", "unknown-model", check=False).returncode == 1
     assert invoke("guide", "recipe", "mindgrab", check=False).returncode == 1
 

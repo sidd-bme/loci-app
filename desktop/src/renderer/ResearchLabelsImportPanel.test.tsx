@@ -12,7 +12,7 @@ import type {
   ResearchUsamHandoffReceipt,
   ResearchUsamHandoffRecord,
 } from "../shared/research-contracts";
-import { ResearchLabelsImportPanel, checkedLabelsPreview, labelsImportUnavailable, volumeLabelImportTarget } from "./ResearchLabelsImportPanel";
+import { ResearchLabelsImportPanel, atlasLabelTarget, checkedLabelsPreview, labelsImportUnavailable, volumeLabelImportTarget } from "./ResearchLabelsImportPanel";
 
 afterEach(cleanup);
 const source: ResearchSource = { id: "a".repeat(32), name: "Synthetic plane", sha256: "b".repeat(64), source_kind: "native", metadata: { dimensions: { x: 8, y: 4, t: 1, c: 2, z: 2 }, axes: "TCZYX" } };
@@ -39,6 +39,18 @@ describe("checked external-label import", () => {
     expect(volumeLabelImportTarget(plane, crop)).toMatch(/at least two planes/);
     expect(volumeLabelImportTarget({ ...source, locator_state: "relink-required" }, crop)).toMatch(/Relink/);
     expect(volumeLabelImportTarget({ ...source, metadata: { ...source.metadata, sample_semantics: "rgb" } }, crop)).toMatch(/scalar/);
+  });
+  it("binds each atlas label route to the appropriate current grid", () => {
+    const stack = { ...source, metadata: { ...source.metadata, dimensions: { x: 8, y: 4, t: 2, c: 2, z: 7 } } };
+    const selected = { ...selection, t: 1, c: 1, z: 2, z_stop: 5 };
+    expect(atlasLabelTarget("labels-import-volume", stack, selected)).toEqual({ ...selected, z: 0, z_stop: 7 });
+    const plane = { ...selection, t: 1, c: 1, z: 2 };
+    expect(atlasLabelTarget("labels-import", stack, selected)).toEqual(plane);
+    expect(atlasLabelTarget("labels-usam-handoff", stack, selected)).toEqual(selected);
+    expect(atlasLabelTarget("labels-usam-handoff", stack, plane)).toEqual(plane);
+    expect(atlasLabelTarget("labels-usam-handoff", { ...stack, derivation: {} }, selected)).toMatch(/original/);
+    expect(atlasLabelTarget("labels-import", stack, { ...selected, x: 1, width: 7 })).toMatch(/without a crop/);
+    expect(atlasLabelTarget("labels-import", stack, { ...selected, c: 2 })).toMatch(/within the native source/);
   });
   it("shows real preview metadata and adopts only the opaque grant with unknown producer", async () => {
     const { props, picker, execute } = setup(); render(<ResearchLabelsImportPanel {...props} />);

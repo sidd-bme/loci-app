@@ -31,6 +31,7 @@ import {
   type ModelZooResolvedExample,
   exampleResultLabel,
 } from "./model-zoo/examples";
+import instansegLicence from "./model-zoo/examples/instanseg-fluorescence/LICENSE.txt?raw";
 import ModelZooComparison from "./model-zoo/ModelZooComparison";
 import {
   countModelZooEntries,
@@ -105,6 +106,72 @@ function CreditAddressValue({
     );
   }
   return <code className="model-zoo-plain-address">{url}</code>;
+}
+
+function ImageReuseTerms({ example, onOpenLink }: {
+  example: ModelZooResolvedExample;
+  onOpenLink: (id: ModelLibraryLinkId) => void;
+}): React.JSX.Element {
+  const { credit } = example;
+  const {
+    licenseUrl, licenseText, modelLicense, modelPackageLicense, modelPackageLicenseUrl,
+    packageNotice, packageLicenseTerms,
+  } = credit.extraMetadata;
+  const licence = typeof licenseUrl === "string" ? findModelLibraryLinkIdByUrl(licenseUrl) : null;
+  return (
+    <>
+      {licence === "image-cc-by-4" && (
+        <div>
+          <dt>Image reuse</dt>
+          <dd>CC BY 4.0 permits sharing and adaptation. Credit the creators, link the licence
+            and indicate changes. Keep supplied notices, avoid implying endorsement and
+            preserve recipients’ licensed freedoms.</dd>
+        </div>
+      )}
+      {licence === "image-cc0" && (
+        <div>
+          <dt>Image reuse</dt>
+          <dd>The source is dedicated to the public domain under CC0 1.0. It may be copied,
+            modified and redistributed, including commercially.</dd>
+        </div>
+      )}
+      {typeof modelLicense === "string" && (
+        <div><dt>Checkpoint terms</dt><dd>{modelLicense}</dd></div>
+      )}
+      {typeof modelPackageLicense === "string" && typeof modelPackageLicenseUrl === "string" && (
+        <div>
+          <dt>Package licence</dt>
+          <dd>
+            <CreditAddressValue
+              url={modelPackageLicenseUrl}
+              label="model package licence"
+              caption={modelPackageLicense}
+              onOpenLink={onOpenLink}
+            />
+          </dd>
+        </div>
+      )}
+      {typeof packageNotice === "string" && typeof packageLicenseTerms === "string" && (
+        <div><dt>Package notice</dt><dd className="model-zoo-licence-text">{packageNotice}{"\n\n"}{packageLicenseTerms}</dd></div>
+      )}
+      {typeof licenseText === "string" && (
+        <div><dt>Template notice</dt><dd>{licenseText}</dd></div>
+      )}
+      {licence === "instanseg-license" && (
+        <div>
+          <dt>Image reuse</dt>
+          <dd>
+            Include the Apache-2.0 licence, retain relevant notices and identify modified files.
+            <details className="model-zoo-licence-disclosure">
+              <summary>Read the publisher’s full licence and copyright notice</summary>
+              <p className="model-zoo-licence-text">{instansegLicence}</p>
+            </details>
+          </dd>
+        </div>
+      )}
+      <div><dt>Image changes</dt><dd>{credit.displayTransform}</dd></div>
+    </>
+  );
 }
 
 function ExecutionLabel({ group }: {
@@ -298,12 +365,11 @@ function ModelZooDetail({
             <dt>Input</dt>
             <dd>
               <strong>{entry.modalitySummary}</strong>
-              <p>{entry.inputContract}</p>
             </dd>
           </div>
           <div>
-            <dt>Output target</dt>
-            <dd>{entry.target}</dd>
+            <dt>Output</dt>
+            <dd>{entry.outputSummary}</dd>
           </div>
           <div>
             <dt>In Loci</dt>
@@ -362,6 +428,14 @@ function ModelZooDetail({
           <div className="model-library-details__body">
             <p className="model-zoo-detail__summary">{entry.summary}</p>
             <dl className="model-library-details__kv">
+              <div>
+                <dt>Input requirements</dt>
+                <dd>{entry.inputContract}</dd>
+              </div>
+              <div>
+                <dt>Biological target</dt>
+                <dd>{entry.target}</dd>
+              </div>
               <div>
                 <dt>Runtime</dt>
                 <dd>{entry.artifact.runtimeRequirement}</dd>
@@ -525,6 +599,7 @@ function ModelZooDetail({
                       ) : example.credit.imageLicense}
                     </dd>
                   </div>
+                  <ImageReuseTerms example={example} onOpenLink={onOpenLink} />
                   <div>
                     <dt>Prediction origin</dt>
                     <dd>

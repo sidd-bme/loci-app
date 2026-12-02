@@ -1160,6 +1160,19 @@ html:has(.model-library-backdrop) :is(body, #root) {
   font-variant-numeric: tabular-nums;
 }
 
+.model-zoo-licence-text {
+  white-space: pre-line;
+}
+
+.model-zoo-licence-disclosure {
+  margin-top: 4px;
+}
+
+.model-zoo-licence-disclosure > summary {
+  cursor: pointer;
+  color: var(--ink);
+}
+
 .model-library-details__kv code {
   font-family: var(--font-mono);
   font-size: 0.94em;

@@ -40,7 +40,7 @@ import { PreprocessingPanel, PreprocessingScopeControl } from "./PreprocessingPa
 import { usePreprocessingEditor } from "./use-preprocessing-editor";
 import { punctaDistanceUnit, UNVERIFIED_DISTANCE_UNIT } from "./puncta-distance-unit";
 import type { PreprocessInspectorEdit, PreprocessInspectorSnapshot } from "../shared/preprocess-inspector-api";
-import { ResearchLabelsImportPanel, volumeLabelImportTarget } from "./ResearchLabelsImportPanel";
+import { ResearchLabelsImportPanel, atlasLabelTarget, type AtlasLabelRoute } from "./ResearchLabelsImportPanel";
 import { ResearchCorrectionEffectPanel, type CorrectionEffectSeed } from "./ResearchCorrectionEffectPanel";
 import { SegmentationInputControl } from "./SegmentationInputControl";
 import { ResearchAdaptivePanel, type ResearchAdaptiveBatchConfiguration } from "./ResearchAdaptivePanel";
@@ -1182,6 +1182,7 @@ export default function ResearchWorkbench({
   const [viewReadyKey, setViewReadyKey] = useState("");
   const [abCompareMode, setAbCompareMode] = useState(false);
   const [modelLibraryState, setModelLibraryState] = useState<{
+    sourceScope: string;
     initialModelId?: ModelLibraryId;
   } | null>(null);
   const externalLabelsDisclosureRef = useRef<HTMLDetailsElement | null>(null);
@@ -2438,10 +2439,33 @@ export default function ResearchWorkbench({
     },
     [],
   );
-  const volumeImportReady = presenting && viewSettingsReady && !sourceIsChanging && !documentSwitching;
+  const openModelLibrary = (initialModelId?: ModelLibraryId) =>
+    setModelLibraryState({ initialModelId, sourceScope: sourcePreparationKey });
+  const labelSelectionLocked = !presenting || !viewSettingsReady || sourceIsChanging || documentSwitching ||
+    assistantFollowing || assistantFollowBusy || busy !== null;
+  const isAtlasLabelRoute = (route: ModelLibraryWorkbenchRouteKind): route is AtlasLabelRoute =>
+    route === "labels-import-volume" || route === "labels-import" || route === "labels-usam-handoff";
+  const resolveAtlasLabelTarget = (route: AtlasLabelRoute) => {
+    if (!source) return route === "labels-import-volume"
+      ? "Open a scalar Z stack with at least two planes." : "Open a native scalar image.";
+    if (modelLibraryState?.sourceScope !== sourcePreparationKey) return "Reopen Model Zoo for the newly selected source.";
+    if (assistantFollowing || assistantFollowBusy) return "Turn off Follow assistant display to choose a label import target.";
+    if (labelSelectionLocked || documentSwitch.current) return "Wait for the current operation and source display to finish.";
+    return atlasLabelTarget(route, source, shownSelection);
+  };
   const handleSelectModelLibraryRoute = (
     route: ModelLibraryWorkbenchRouteKind,
   ) => {
+    if (isAtlasLabelRoute(route)) {
+      const target = resolveAtlasLabelTarget(route);
+      if (typeof target === "string") return;
+      selectSourcePlane(target);
+      setModelLibraryState(null);
+      setToolsHidden(false);
+      openWorkbenchTab("Analyze");
+      setLabelDestination(route === "labels-usam-handoff" ? route : "labels-import");
+      return;
+    }
     setModelLibraryState(null);
     if (route === "open-restored-volume") {
       void openImages("files");
@@ -2452,15 +2476,6 @@ export default function ResearchWorkbench({
     if (route === "segment-cellpose-v2") {
       setSegmentationFamily("cellpose-sam-v2");
       openWorkbenchTab("Analyze");
-    } else if (route === "labels-import-volume") {
-      const target = volumeLabelImportTarget(source, shownSelection);
-      if (typeof target === "string" || !volumeImportReady) return;
-      selectSourcePlane(target);
-      openWorkbenchTab("Analyze");
-      setLabelDestination("labels-import");
-    } else if (route === "labels-usam-handoff" || route === "labels-import") {
-      openWorkbenchTab("Analyze");
-      setLabelDestination(route);
     } else if (route === "onnx-model-package") {
       openWorkbenchTab("Model");
       if (installedNucleiMatch?.state === "ready") {
@@ -2478,11 +2493,9 @@ export default function ResearchWorkbench({
   };
   const zooRouteUnavailable = (route: ModelLibraryWorkbenchRouteKind) => {
     if (route === "open-restored-volume") return null;
-    if (route === "labels-import-volume") {
-      if (!source) return "Open a scalar Z stack with at least two planes.";
-      const target = volumeLabelImportTarget(source, shownSelection);
-      if (typeof target === "string") return target;
-      return volumeImportReady ? null : "Wait for the selected Z stack to finish opening.";
+    if (isAtlasLabelRoute(route)) {
+      const target = resolveAtlasLabelTarget(route);
+      return typeof target === "string" ? target : null;
     }
     if (route === "mindgrab-extract") return api.mindGrabSupported && api.extractBrain
       ? mindGrabUnavailable(source ?? undefined) : "This runtime requires an Apple silicon Mac.";
@@ -5099,7 +5112,7 @@ export default function ResearchWorkbench({
           }
         }}>
         <header className="image-first-header"><div className="brand-lockup"><BrandMark /><span className="brand-name">Loci</span></div>
-          <span /><button type="button" className="model-library-header-btn" onClick={() => setModelLibraryState({})}>Model Zoo</button>{onOpenSettings && <button title="Appearance and preferences" aria-label="Open settings" onClick={onOpenSettings}><Settings2 /></button>}</header>
+          <span /><button type="button" className="model-library-header-btn" onClick={() => openModelLibrary()}>Model Zoo</button>{onOpenSettings && <button title="Appearance and preferences" aria-label="Open settings" onClick={onOpenSettings}><Settings2 /></button>}</header>
         <ImageWelcome api={api} onOpen={(kind) => void openImages(kind)}
           onOpenVolumeImage={desktopApi.openVolumeImage ? () => void openVolumeImage() : undefined}
           onConvert={() => openWorkbenchTab("Vendor import")}
@@ -5223,7 +5236,7 @@ export default function ResearchWorkbench({
             viewStore.current = null; projectionSourceId.current = null; displayToken.current++;
             setViewSettingsReady(false); setSnapshot(null); void api.sessionState?.().then(setSession);
           }, "Could not open recent work.")}>Recent work</button>
-          <button type="button" onClick={() => setModelLibraryState({})}>Model Zoo…</button>
+          <button type="button" onClick={() => openModelLibrary()}>Model Zoo…</button>
         </div></details>
         <span className="workbench-header-divider workbench-header-divider--optional" aria-hidden="true" />
         <button ref={toolsToggle} type="button" className="shell-panel-toggle" aria-controls="research-tools-pane"
@@ -6173,12 +6186,7 @@ export default function ResearchWorkbench({
               type="button"
               className="model-library-launch-btn"
               onClick={() =>
-                setModelLibraryState({
-                  initialModelId:
-                    segmentationFamily === "cellpose-sam-v2"
-                      ? "cellpose-sam-v2"
-                      : undefined,
-                })
+                openModelLibrary(segmentationFamily === "cellpose-sam-v2" ? "cellpose-sam-v2" : undefined)
               }
             >
               Browse Model Zoo…
@@ -6289,7 +6297,7 @@ export default function ResearchWorkbench({
           <ResearchLabelsImportPanel api={api} source={source} selection={shownSelection} workingBytes={recipe.working_bytes}
             usamDisclosureRef={usamDisclosureRef}
             navigationIntent={() => largeNavigationIntent.current}
-            scope={selectionScope} busy={busy !== null || documentSwitching || sourceIsChanging || !viewSettingsReady} onBusy={(message, owner) => {
+            scope={selectionScope} busy={labelSelectionLocked} onBusy={(message, owner) => {
               if (message) { labelImportBusyOwner.current = { owner, message }; setBusy(message); }
               else if (labelImportBusyOwner.current?.owner === owner) {
                 const ownMessage = labelImportBusyOwner.current.message;
@@ -6471,8 +6479,8 @@ export default function ResearchWorkbench({
             }); }}
             onCheckConnection={refreshAgentConnection}
             nucleiModelReady={installedNucleiMatch?.state === "ready"}
-            onChooseNucleiModel={() => setModelLibraryState({ initialModelId: "bioimageio-nuclei-boundary-onnx" })}
-            onChooseCellposeModel={() => setModelLibraryState({ initialModelId: "cellpose-sam-v2" })}
+            onChooseNucleiModel={() => openModelLibrary("bioimageio-nuclei-boundary-onnx")}
+            onChooseCellposeModel={() => openModelLibrary("cellpose-sam-v2")}
             modelLibraryOpen={modelLibraryOpen}
             onOpenWorkspace={() => {
               if (agentWorkspace.detached) agentWorkspace.focus();
@@ -6555,9 +6563,7 @@ export default function ResearchWorkbench({
             setImporting={setLocalModelImporting}
             onOpenMethods={() => openWorkbenchTab("Analyze")}
             onOpenModelLibrary={() =>
-              setModelLibraryState({
-                initialModelId: "bioimageio-nuclei-boundary-onnx",
-              })
+              openModelLibrary("bioimageio-nuclei-boundary-onnx")
             }
             refreshModels={async () => {
               await refreshModels(exportDraftStudy);

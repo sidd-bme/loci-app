@@ -20,4 +20,4 @@ def model_guide(model_id: str | None = None) -> dict:
     for profile in profiles:
         if profile["id"] == model_id:
             return {"schema": "loci.model-guide-profile/v1", "model": profile}
-    raise ValueError("Unknown Model Zoo profile. List profiles with loci guide models.")
+    raise ValueError("Unknown Model Zoo profile. Use an exact ID from the Model Zoo catalog.")

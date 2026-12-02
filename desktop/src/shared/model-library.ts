@@ -214,6 +214,7 @@ export interface ModelLibraryEntry {
   readonly verificationBadge: string;
   readonly verificationDetail: string;
   readonly target: string;
+  readonly outputSummary: string;
   readonly modalitySummary: string;
   readonly taskLabel: string;
   readonly modalityTags: readonly string[];
@@ -439,6 +440,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     verificationBadge: "Unvalidated · Exact SHA-256 verified on import",
     verificationDetail:
       "Loci cryptographically verifies the 1,233,586,851-byte cpsam_v2 checkpoint before atomic adoption. This v2 checkpoint is unvalidated in Loci and is not promoted as default; the companion original cpsam profile (1,233,587,898 bytes) carries one-image experimental technical parity with the audited public Cellpose Space.",
+    outputSummary: "One integer label per cell and measurements from the selected raw image channels.",
     target: "Whole cells & cytoplasm (2D)",
     modalitySummary: "Brightfield, phase-contrast & 2D fluorescence",
     taskLabel: "2D cell instances",
@@ -492,7 +494,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
       weightsLicense: "BSD-3-Clause repository declaration; CC-BY-NC training-data lineage caveat",
       trainingDataLineage:
         "MouseLand declares the Hugging Face checkpoint repository BSD-3-Clause while noting official Cellpose models were trained on CC-BY-NC datasets.",
-      redistribution: "Unknown · never bundled by Loci",
+      redistribution: "Loci includes a rendered BBBC034 field (CC BY 4.0) and its Cellpose outlines. The checkpoint is obtained separately. Its redistribution remains under review.",
       commercialUse:
         "Restricted · on hold pending written rights-holder clarification on training-data lineage",
     },
@@ -550,6 +552,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     verificationBadge: "Declared external mask · Handoff & grid verified",
     verificationDetail:
       "Loci never executes micro-sam or loads its pickle checkpoints. Instead, Loci exports an immutable native scalar input.tif and manifest.json, then verifies the returned label TIFF against the study handoff, source SHA-256, channel declaration, and exact YX or ZYX pixel grid.",
+    outputSummary: "A 2D or 3D instance mask registered to the source, with measurements for each object.",
     target: "Cells, nuclei & organoids (2D / 3D)",
     modalitySummary: "2D plane or 3D Z-stack light microscopy",
     taskLabel: "2D/3D prompt & auto",
@@ -606,7 +609,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
         "CC-BY-4.0 supplier declaration in BioImage.IO diplomatic-bug 1.2 RDF (base Meta SAM: Apache-2.0)",
       trainingDataLineage:
         "Fine-tuned on seven light microscopy datasets listed in upstream doc/datasets/lm_v2.md (LIVECell, DeepBacs, TissueNet, PlantSeg Root, NeurIPS CellSeg, Cell Tracking Challenge, and DSB 2018); verify underlying dataset terms separately.",
-      redistribution: "External download · not bundled by Loci",
+      redistribution: "Loci includes a CC BY 4.0 DAPI section from the Marzec et al. dataset. The model checkpoint is obtained separately.",
       commercialUse:
         "Separate human review required (verify CC-BY-4.0 weights terms and underlying dataset licences)",
     },
@@ -659,6 +662,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     verificationBadge: "Declared external mask · Native YX grid verified",
     verificationDetail:
       "Run StarDist in Python, Fiji/ImageJ, napari, or QuPath and export an unsigned integer YX label TIFF. Loci verifies exact native source dimensions, Orientation 1, scalar unsigned integer dtype, and raw measurement channel binding before adoption.",
+    outputSummary: "One label per nucleus on the selected fluorescence plane.",
     target: "Crowded fluorescence nuclei (2D)",
     modalitySummary: "2D fluorescence (DAPI, Hoechst & nuclear stains)",
     taskLabel: "2D nuclear polygons",
@@ -715,7 +719,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
       weightsLicense: "BSD-3-Clause declaration (stardist/stardist-models v0.1)",
       trainingDataLineage:
         "Trained on a subset of the 2018 Data Science Bowl (BBBC038) fluorescence nuclei dataset; verify upstream dataset terms before commercial use.",
-      redistribution: "External download · not bundled by Loci",
+      redistribution: "Loci includes a BBBC038 field released under CC0 and the predicted outlines. The model weights are distributed separately.",
       commercialUse: "Requires independent review of DSB 2018 training-data lineage",
     },
     limitations: [
@@ -767,6 +771,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     verificationBadge: "Reference tensor verified · Unvalidated biology",
     verificationDetail:
       "Loci validates the ONNX operator subset, proves static graph memory bounds (2 GiB budget), and reproduces the embedded [1, 2, 224, 224] float32 reference tensors on CPUExecutionProvider (0 mismatches, max absolute error 3.45e-5 at rtol=1e-3, atol=1e-3) before import and before every run. Reference parity proves runtime compatibility only, not biological accuracy.",
+    outputSummary: "A foreground probability preview, then an instance mask and raw measurements after adoption.",
     target: "Fluorescence nuclei & boundaries (2D)",
     modalitySummary: "2D scalar fluorescence (BCYX static tiles)",
     taskLabel: "2D nuclear boundaries",
@@ -830,7 +835,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
       weightsLicense: "CC-BY-4.0 supplier declaration (Constantin Pape · Zenodo 10.5281/zenodo.6647674)",
       trainingDataLineage:
         "Supplier-declared fluorescence nuclei training set in BioImage.IO 0.4.4 RDF metadata (DSB 2018 subset); Loci records redistribution and commercial conclusions as requiring independent review.",
-      redistribution: "Separate human review required · not bundled by Loci",
+      redistribution: "Loci includes a display of the CC BY 4.0 package example and its predicted boundaries. The original BBBC038 pixels are CC0. Model-package redistribution requires separate review.",
       commercialUse: "Separate human review required",
     },
     limitations: [
@@ -886,6 +891,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     verificationBadge: "Unvalidated research candidate · Exact converted pair verified",
     verificationDetail:
       "Code-owned loci.tissue-model-profile/v1 contract pins exact converted fold-4 PlainConvUNet network_weights.pth (185,432,060 bytes) and conversion-receipt.json SHA-256 digests (distinct from the original fold-4 checkpoint inside Zenodo 14651631 checkpoints.zip; the paper's published multi-fold ensemble differs). Catalogue discovery inspects Python 3.12 / Torch 2.13.0 / NumPy 2.4.6 / SciPy 1.18.1 metadata without importing Torch; execution re-verifies both file identities in a disposable CPU worker.",
+    outputSummary: "Epidermis regions and the original six-class tissue prediction on the H&E image.",
     target: "Epidermis (class 4) within a six-class map, including background",
     modalitySummary: "2D H&E melanoma histopathology (uint8 RGB, ≤1024 px)",
     taskLabel: "Tissue compartments",
@@ -946,7 +952,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
       weightsLicense: "MIT declared on Zenodo record 10.5281/zenodo.14651631",
       trainingDataLineage:
         "PUMA melanoma histopathology dataset declares CC0 on Zenodo record 10.5281/zenodo.15050523; independent derivative distribution review not completed.",
-      redistribution: "Not bundled by Loci · derivative distribution review not completed",
+      redistribution: "Loci includes a rendered CC0 PUMA training field and its predicted epidermis overlay. Redistribution of the converted model weights remains under review.",
       commercialUse:
         "Separate human review required (upstream Zenodo record declares MIT and dataset CC0, but Loci has not completed a commercial or derivative-distribution review)",
     },
@@ -1001,6 +1007,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     verificationKind: "external-unverified-grid-checked",
     verificationBadge: "External prediction · grid checked on import",
     verificationDetail: "Loci checks label geometry and integer IDs. Inspect alignment throughout the volume.",
+    outputSummary: "A 3D instance mask with one label per segmented cell.",
     target: "Cells in fixed Arabidopsis ovules",
     modalitySummary: "3D confocal cell-wall fluorescence",
     taskLabel: "3D cell segmentation",
@@ -1013,7 +1020,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     inputContract: "One scalar confocal ZYX stack. Training spacing was 0.235 × 0.075 × 0.075 µm (ZYX). Use the full native XY grid at one T/C and a matching Z range of at least two planes.",
     lociPathway: "Return the final cell IDs on the original grid as a single-series, single-level TIFF with declared ZYX axes, one unsigned scalar YX page per Z, Orientation 1 and zero background. Select the matching source volume, review the middle-plane preview and confirm alignment across Z.",
     workbenchRoute: {
-      kind: "labels-import",
+      kind: "labels-import-volume",
       actionLabel: "Open volume label importer",
       inspectorLocation: "Analyze → Segment & measure → Import existing labels",
     },
@@ -1031,7 +1038,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
       codeLicense: "MIT (PlantSeg)",
       weightsLicense: "CC BY 4.0 (Zenodo record 7772553)",
       trainingDataLineage: "Arabidopsis ovule confocal stacks, BioImage Archive S-BIAD1392. The archive applies EMBL-EBI Terms of Use where an accession lists no separate licence.",
-      redistribution: "External weights, attribution required. Training images excluded.",
+      redistribution: "Loci includes a CC0 section of an independently published Arabidopsis ovule from Dryad. The model weights and training stacks are distributed separately.",
       commercialUse: "Weight reuse requires attribution. Assess dataset rights separately.",
     },
     limitations: [
@@ -1062,6 +1069,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     verificationKind: "external-unverified-grid-checked",
     verificationBadge: "Publisher prediction · native label return",
     verificationDetail: "The gallery shows the publisher’s whole-cell output on its exact fluorescence input crop. Loci checks the returned plane and measures the selected source channel.",
+    outputSummary: "Separate nuclear and whole-cell masks. Each can be measured on its own source channel.",
     target: "Nuclei and whole cells in multiplex fluorescence images",
     modalitySummary: "2D fluorescence and multiplex tissue imaging",
     taskLabel: "2D compartment segmentation",
@@ -1093,7 +1101,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
       codeLicense: "Apache-2.0",
       weightsLicense: "Apache-2.0 in the model descriptor",
       trainingDataLineage: "The publisher identifies the CPDMI 2023 cross-platform multiplex fluorescence dataset, licensed CC BY 4.0.",
-      redistribution: "The authors distribute the model. Loci includes attributed derivatives of their repository example and released test outputs.",
+      redistribution: "The gallery shows an Apache-2.0 repository image and released whole-cell contours. The source fixtures include both label planes. The authors distribute the weights separately.",
       commercialUse: "The declared Apache-2.0 and CC BY 4.0 licenses permit commercial use subject to their conditions.",
     },
     limitations: [
@@ -1124,6 +1132,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     verificationKind: "external-unverified-grid-checked",
     verificationBadge: "External prediction · grid checked on import",
     verificationDetail: "Loci checks the returned native plane. External segmentation settings and accuracy require review.",
+    outputSummary: "A nuclear or whole-cell instance mask for the selected tissue plane.",
     target: "Whole cells or nuclei in tissue sections",
     modalitySummary: "2D multiplex tissue imaging",
     taskLabel: "2D instance segmentation",
@@ -1154,7 +1163,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
       codeLicense: "Modified Apache 2.0 · non-commercial academic use",
       weightsLicense: "DeepCell modified Apache licence · non-commercial academic use",
       trainingDataLineage: "TissueNet · modified Apache licence for non-commercial academic use",
-      redistribution: "Weights and training images excluded from Loci.",
+      redistribution: "Loci includes a CC0 mouse kidney section from the SCIFIO sample collection. Mesmer weights and TissueNet training images are distributed separately under DeepCell’s academic terms.",
       commercialUse: "Separate permission from the rights holder required.",
     },
     limitations: [
@@ -1185,6 +1194,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     verificationKind: "unvalidated-checkpoint-hash-verified",
     verificationBadge: "Pinned checkpoint · research prediction",
     verificationDetail: "Checkpoint identity is pinned. Acquisition-specific fidelity requires comparison with measured fluorescence.",
+    outputSummary: "A two-channel volume with the predicted nuclear signal and the original reconstructed phase.",
     target: "Nuclei in unperturbed healthy human WTC-11 iPSCs",
     modalitySummary: "Reconstructed 3D quantitative phase",
     taskLabel: "3D virtual staining",
@@ -1215,7 +1225,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
       codeLicense: "BSD-3-Clause (upstream)",
       weightsLicense: "BSD-3-Clause (upstream DynaCell weights)",
       trainingDataLineage: "WTC-11 microscopy from the Allen Institute. Allen image and derivative terms apply.",
-      redistribution: "Weights provisioned separately. Allen fixture images excluded.",
+      redistribution: "Loci includes a CC BY 4.0 crop from Figure 6a of Burlingham et al. DynaCell weights and the Allen comparison images are obtained separately.",
       commercialUse: "Review the Allen data terms separately from the BSD model licence.",
     },
     limitations: [
@@ -1248,6 +1258,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     verificationBadge: "Derived intensity",
     verificationDetail:
       "Loci opens the output as a separate image using the native file picker. Keep the original acquisition and record the input, CARE model and settings with the output. Opening a file establishes neither model provenance nor registration to the raw image.",
+    outputSummary: "A restored fluorescence volume on the input grid.",
     target: "Schmidtea mediterranea (planaria) nuclei",
     modalitySummary: "3D spinning-disk confocal fluorescence",
     taskLabel: "3D low-light denoising",
@@ -1283,7 +1294,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
       codeLicense: "BSD-2-Clause for the Fiji plugin. BSD-3-Clause for the CSBDeep Python toolbox.",
       weightsLicense: "The scenario page offers a demonstration and gives no separate checkpoint licence. Confirm terms with the publisher before reuse beyond the demo.",
       trainingDataLineage: "Paired low- and high-signal planaria nuclei stacks. The Edmond paper data record (10.17617/3.FDFZOF) declares CC0 1.0.",
-      redistribution: "Loci bundles no weights or example images for this entry.",
+      redistribution: "Loci includes a CC BY 4.0 planarian image from AI4Life-MDC25 and a rendering of its CARE restoration. The authors offer the separate checkpoint for demonstration. Their demo page grants no explicit permission to redistribute the checkpoint.",
       commercialUse: "Confirm checkpoint reuse rights with the publisher. The code and data licences apply to their respective assets.",
     },
     limitations: [
@@ -1325,6 +1336,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     verificationBadge: "Publisher model · Imported scores",
     verificationDetail:
       "Loci reads the exported graph and preserves link probability and marginal probability as separate optional values. Missing values stay missing. Loci's timed-label tracker runs independently of the imported graph.",
+    outputSummary: "Nuclear positions, links and divisions across frames, with link uncertainty when supplied.",
     target: "Dividing nuclei in mouse intestinal organoids",
     modalitySummary: "3D time-lapse confocal nuclear fluorescence (H2B-mCherry)",
     taskLabel: "Cell lineages and divisions",
@@ -1360,7 +1372,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
       codeLicense: "GPL-2.0 for the application. The repository identifies some neural network code under MIT.",
       weightsLicense: "CC-BY-4.0 for Zenodo 18479952.",
       trainingDataLineage: "Mouse intestinal organoid H2B-mCherry data, acquired at 0.32 × 0.32 × 2 µm XYZ spacing. The separate Zenodo example (13982844) declares CC-BY-4.0.",
-      redistribution: "Loci bundles no OrganoidTracker software, weights or datasets.",
+      redistribution: "Loci includes a rendered frame and tracks from the authors’ CC BY 4.0 example movie and automated tracking graph. The full movie, graph, software and weights are obtained separately.",
       commercialUse: "Follow the applicable software and attribution terms. Confirm access and reuse terms for separately requested training data.",
     },
     limitations: [
@@ -1401,6 +1413,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     verificationKind: "unvalidated-checkpoint-hash-verified",
     verificationBadge: "Release archive verified",
     verificationDetail: "Loci checks the official BrainChop Core release archive before loading its MindGrab model.",
+    outputSummary: "A brain mask, a skull-stripped MRI and a brain volume in mm³.",
     target: "Brain",
     modalitySummary: "3D structural head MRI",
     taskLabel: "Brain extraction",
@@ -1424,7 +1437,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     rights: {
       codeLicense: "MIT (BrainChop Core)", weightsLicense: "MIT (publisher’s MindGrab model card)",
       trainingDataLineage: "See the model publication for training data and evaluations.",
-      redistribution: "Obtain the release archive separately from the publisher.",
+      redistribution: "Loci includes an MNI152 template section and its predicted brain mask. Copies of the template must retain the MNI copyright notice. The MindGrab release archive is obtained separately.",
       commercialUse: "Consult the publisher’s MIT terms and any applicable data terms.",
     },
     limitations: [
@@ -1449,6 +1462,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     executionBadge: "External StarDist · ZYX label import", executionShortLabel: "External · volume labels",
     verificationKind: "external-unverified-grid-checked", verificationBadge: "Native volume grid checked",
     verificationDetail: "Loci checks the label TIFF, source fingerprint, selected grid and instance IDs. External inference settings are user-declared.",
+    outputSummary: "A nuclear label volume with voxel counts and raw intensity measurements per nucleus.",
     target: "Gastruloid nuclei", modalitySummary: "3D nuclear fluorescence · whole-mount two-photon microscopy",
     taskLabel: "3D nuclear instances", modalityTags: ["Gastruloids", "Two-photon fluorescence", "3D nuclei"],
     summary: "Separates densely packed nuclei in a nuclear fluorescence volume using star-convex polyhedra.",
@@ -1467,7 +1481,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     rights: {
       codeLicense: "MIT (Tapenade), BSD-3-Clause (StarDist)", weightsLicense: "CC BY 4.0, Zenodo 14748083",
       trainingDataLineage: "Custom nuclear annotations from fixed and live gastruloid imaging. The authors provide the associated training data in the Zenodo record.",
-      redistribution: "The CC BY 4.0 record permits reuse with attribution and an indication of changes. Weights are distributed by the authors.",
+      redistribution: "Loci includes a CC BY 4.0 gastruloid image from Zenodo 14748083 and its predicted contours. The authors distribute the weights separately.",
       commercialUse: "Permitted under the listed licenses with their applicable attribution and notice requirements.",
     },
     limitations: ["The star-convex representation can round elongated nuclei. Touching, dim and deep nuclei require review.", "Changing the sampling grid changes the coordinates. Matching dimensions alone cannot establish registration."],
@@ -1481,6 +1495,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     executionBadge: "External N2V2 · image import", executionShortLabel: "External · restored image",
     verificationKind: "external-unverified-derived-signal", verificationBadge: "Publisher reference pair",
     verificationDetail: "The gallery uses the deposited test input and model output. Loci can open an externally restored scalar TIFF as a separate image. The file picker cannot verify its processing history.",
+    outputSummary: "A separate denoised image with one continuous intensity estimate per source pixel.",
     target: "Cellular ultrastructure", modalitySummary: "2D scanning electron microscopy", taskLabel: "Blind-spot denoising",
     modalityTags: ["Electron microscopy", "2D", "Denoising"],
     summary: "Predicts the intensity of a noisy pixel from its surroundings. N2V2 changes the U-Net and pixel replacement rule to reduce checkerboard artifacts.",
@@ -1499,7 +1514,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     rights: {
       codeLicense: "BSD-3-Clause (napari-n2v plugin)", weightsLicense: "BSD-3-Clause, BioImage.IO package declaration",
       trainingDataLineage: "The model record identifies the napari-n2v SEM example. The separate SEM dataset record credits Buchholz et al. and declares CC BY 4.0.",
-      redistribution: "The authors distribute the weights and reference tensors. The gallery credits the source micrograph and the model package.",
+      redistribution: "Loci includes display renditions of the authors’ paired reference tensors. The SEM micrograph is CC BY 4.0 and the model package is BSD-3-Clause. The weights are distributed separately.",
       commercialUse: "The declared BSD-3-Clause model and CC BY 4.0 SEM data terms allow use subject to notices and attribution.",
     },
     limitations: ["Blind-spot prediction depends on spatially predictable signal and suitable noise statistics. Correlated noise and fine structures can survive or disappear together.", "The publisher's reference prediction is an estimate. It provides no clean intensity target or evidence of denoising accuracy for a new specimen."],

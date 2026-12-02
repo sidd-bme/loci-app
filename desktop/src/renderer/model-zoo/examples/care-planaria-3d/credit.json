@@ -20,7 +20,7 @@
   "sourceMemberCrc32": "d553a683",
   "modelArchiveSha256": "429e400ad7da95c34a1c1d636d29a18094e400f3ab5321bbb07e5a04fd488b41",
   "modelUrl": "https://csbdeep.bioimagecomputing.com/scenarios/denoisingplanaria/",
-  "modelLicense": "Publisher demonstration checkpoint, separate from the dataset licence. No checkpoint distributed.",
+  "modelLicense": "The CSBDeep authors offer the checkpoint for demonstration. The scenario page gives no separate redistribution licence for the checkpoint.",
   "reproduction": "Extract large_crops/noisy/1042.tif from Archive.zip. Supply it as 1042.tif with the pinned model-planaria.zip. Run model_zoo_care_planes.py with TensorFlow 2.16.2 (CPU), then model_zoo_specimens.py. The TIFF tags its leading 38 sections as C. The challenge describes these images as 3D stacks and the unchanged leading dimension is treated as Z.",
   "selection": {
     "modelCropZYXHalfOpen": [

@@ -268,6 +268,7 @@ describe("curated model library catalog", () => {
       artifact: { sizeBytes: 19173946, sha256: "d5289ce1c74bc33e72b60551782210a3842d23c820dee86103c9a4fae5f0526e" },
       citation: { doi: "10.1101/2024.09.04.611150", publicationStatus: "bioRxiv preprint (not peer-reviewed)" },
     });
+    expect(MODEL_LIBRARY_ENTRIES.find(item => item.id === "plantseg-ovules-ds1x")?.workbenchRoute.kind).toBe("labels-import-volume");
     const tapenade = MODEL_LIBRARY_ENTRIES.find((item) => item.id === "stardist-tapenade-3d");
     expect(tapenade).toMatchObject({
       filterGroup: "external", executionMode: "external-label-return", workbenchRoute: { kind: "labels-import-volume" },

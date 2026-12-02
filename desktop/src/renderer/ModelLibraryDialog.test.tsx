@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
+import { readFileSync } from "node:fs";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MODEL_LIBRARY_ENTRIES } from "../shared/model-library";
 import ModelLibraryDialog from "./ModelLibraryDialog";
 import ResearchWorkbench from "./ResearchWorkbench";
 import {
+  BUNDLED_MODEL_ZOO_EXAMPLES,
   buildModelZooExampleRegistry,
   type ModelZooExampleRegistry,
 } from "./model-zoo/examples";
@@ -224,6 +226,52 @@ describe("Model Zoo dialog", () => {
     expect(figure).toHaveAttribute("data-view-mode", "overlay");
     expect(within(figure).getByRole("img")).toHaveAccessibleName(new RegExp(resultName));
     expect(within(figure).queryByRole("radio", { name: "Overlay" })).toBeNull();
+  });
+
+  it.each(MODEL_LIBRARY_ENTRIES)("discloses the bundled image rights offline for $id", (entry) => {
+    const credit = BUNDLED_MODEL_ZOO_EXAMPLES[entry.id]!.credit;
+    const onOpenLink = vi.fn();
+    render(<ModelLibraryDialog onClose={vi.fn()} onOpenLink={onOpenLink} />);
+    fireEvent.click(screen.getByRole("button", { name: entry.title }));
+    const disclosure = screen.getByText("Rights, reference & provenance").closest("details")!;
+    expect(disclosure).not.toHaveAttribute("open");
+    fireEvent.click(disclosure.querySelector("summary")!);
+    const section = screen.getByRole("region", { name: "Example image credit" });
+    expect(section).toHaveTextContent(credit.attribution);
+    expect(section).toHaveTextContent(credit.displayTransform);
+    expect(disclosure).toHaveTextContent(entry.rights.redistribution);
+    const notices = readFileSync("../THIRD_PARTY_NOTICES.md", "utf8");
+    expect(notices).toContain(credit.sourceUrl);
+    if (credit.extraMetadata.licenseUrl === "https://creativecommons.org/licenses/by/4.0/") {
+      expect(section).toHaveTextContent("Credit the creators, link the licence and indicate changes");
+    }
+    if (credit.extraMetadata.licenseUrl === "https://creativecommons.org/publicdomain/zero/1.0/") {
+      expect(section).toHaveTextContent("public domain under CC0");
+    }
+    if (entry.id === "n2v2-sem") {
+      const notice = String(credit.extraMetadata.packageNotice);
+      const terms = String(credit.extraMetadata.packageLicenseTerms);
+      expect(section).toHaveTextContent(notice);
+      expect(section).toHaveTextContent(terms.replace(/\s+/g, " "));
+      expect(notices).toContain(notice);
+      expect(notices).toContain(terms);
+      expect(onOpenLink).not.toHaveBeenCalled();
+      fireEvent.click(within(section).getByRole("button", { name: "BSD-3-Clause" }));
+      expect(onOpenLink).toHaveBeenCalledExactlyOnceWith("image-bsd-3");
+    } else if (entry.id === "mindgrab") {
+      const terms = String(credit.extraMetadata.licenseText);
+      expect(section).toHaveTextContent(terms);
+      expect(notices).toContain(terms);
+    } else if (entry.id === "instanseg-fluorescence") {
+      const summary = within(section).getByText("Read the publisher’s full licence and copyright notice");
+      fireEvent.click(summary);
+      expect(summary.closest("details")).toHaveTextContent("Copyright [Thibaut Goldsborough]");
+      expect(summary.closest("details")).toHaveTextContent("END OF TERMS AND CONDITIONS");
+    } else if (entry.id === "care-planaria-3d") {
+      expect(section).toHaveTextContent("CC BY 4.0");
+      expect(section).toHaveTextContent("gives no separate redistribution licence for the checkpoint");
+      expect(entry.rights.redistribution).toContain("a rendering of its CARE restoration");
+    }
   });
 
   it("renders the minimal scientific atlas with zero schematic SVGs, equal-structure cards, and quiet native baselines", () => {

@@ -21,7 +21,7 @@ import { placeQaWindow } from "../../scripts/qa/display-placement.mjs";
 import { checkZooDestinations, checkZooLayouts } from "./model-zoo-workflows-qa.mjs";
 import { auditDetachedPreprocessing, auditPreprocessingInspector } from "./preprocessing-inspector-qa.mjs";
 import { closeSettings, escapeSettings, measureSettingsPaint, openSettings } from "./settings-qa-helpers.mjs";
-import { selectWorkbenchTool, waitForSnapshot } from "./workbench-qa-helpers.mjs";
+import { fileMenuAction, selectWorkbenchTool, waitForSnapshot } from "./workbench-qa-helpers.mjs";
 
 const exec = promisify(execFile);
 const desktop = path.resolve(import.meta.dirname, "..");
@@ -732,6 +732,22 @@ try {
   if (modelZooOnly) {
     report.stage = "model-library";
     await auditModelLibrary();
+    const settings = await openSettings(app, page);
+    await settings.dialog.getByRole("tab", { name: "Appearance", exact: true }).click();
+    await settings.dialog.getByRole("combobox", { name: "Application theme", exact: true }).selectOption("paper");
+    await closeSettings(settings);
+    await page.locator('html[data-theme="paper"]').waitFor();
+    await fileMenuAction(page, "Model Zoo…");
+    const gallery = dialog("Model Zoo");
+    const sem = gallery.locator('article[data-model-id="n2v2-sem"] .model-zoo-card__select');
+    await sem.scrollIntoViewIfNeeded();
+    await capture("10-paper-volume-and-sem-cards");
+    await sem.click();
+    await gallery.locator('[data-aligned-geometry="256x256"]').waitFor();
+    await gallery.getByRole("radio", { name: "Restored", exact: true }).waitFor();
+    await capture("10-paper-sem-restoration");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
   } else if (detachedPreprocess) {
     report.stage = "detached-preprocess";
     report.preprocessing = { previews: [] };

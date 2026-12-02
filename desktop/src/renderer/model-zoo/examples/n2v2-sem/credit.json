@@ -4,7 +4,7 @@
   "modelVersion": "N2V2 SEM demo · BioImage.IO 0.1.1",
   "subject": "A noisy scanning electron micrograph and the N2V2 estimate for the same field. The reference patch comes from the published training image.",
   "attribution": "SEM data by Tim-Oliver Buchholz, Alexander Krull, Réza Shahidi, Gaia Pigino, Gáspár Jékely and Florian Jug. Model and prediction deposited by Joran Deschamps, Human Technopole. Loci prepared matched display renditions.",
-  "imageLicense": "CC BY 4.0 (SEM image) · BSD-3-Clause (model package)",
+  "imageLicense": "CC BY 4.0 (SEM micrograph)",
   "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
   "sourceUrl": "https://doi.org/10.5281/zenodo.21028053",
   "publicationUrl": "https://doi.org/10.48550/arXiv.2211.08512",
@@ -13,6 +13,7 @@
   "imageLabel": "SEM acquisition",
   "resultLabel": "Denoised estimate",
   "modelPackageUrl": "https://doi.org/10.5281/zenodo.7386107",
+  "modelPackageLicense": "BSD-3-Clause",
   "modelPackageLicenseUrl": "https://opensource.org/license/bsd-3-clause",
   "sourceArrayFile": "inputs.npy",
   "sourceArraySha256": "1ed185b7bb28d09055285c288fac73481674770342e162f400f00d65b3f13a8e",
@@ -26,7 +27,7 @@
   "trainingTiffFile": "train.tif",
   "modelWeightsSha256": "9982979ea1ffe1b7878213468faa53a98cf0a0fc59f431eec4e3fefed581962f",
   "reproduction": "scripts/fixtures/model_atlas_external_pairs.py",
-  "packageNotice": "N2V2 SEM demo (2022), Joran Deschamps, Human Technopole. The model package declares the BSD 3-Clause License. See modelPackageLicenseUrl for terms.",
+  "packageNotice": "N2V2 SEM demo (2022), Joran Deschamps, Human Technopole. The model deposit declares BSD-3-Clause.",
   "tensorShapeBYXC": [
     1,
     256,
@@ -53,5 +54,5 @@
     "overlay.webp": "dd91af9522e3dafebab96efec376b325b091ba47bce53077868c507a266b79ce",
     "thumbnail.webp": "dd91af9522e3dafebab96efec376b325b091ba47bce53077868c507a266b79ce"
   },
-  "packageLicenseTerms": "Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met: (1) Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer. (2) Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution. (3) Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission. THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS “AS IS” AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE."
+  "packageLicenseTerms": "Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:\n\n(1) Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.\n\n(2) Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.\n\n(3) Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS “AS IS” AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.\n\nIN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE."
 }
