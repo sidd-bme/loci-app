@@ -44,6 +44,14 @@ export function labelsImportUnavailable(source: ResearchSource, selection: Resea
   return null;
 }
 
+/** The atlas volume action selects one native T/C and every Z plane on its full XY grid. */
+export function volumeLabelImportTarget(source: ResearchSource, selection: ResearchSelection): ResearchSelection | string {
+  const dims = source.metadata.dimensions;
+  if (!dims || (dims.z ?? 1) < 2) return "Open a scalar Z stack with at least two planes.";
+  const target = { ...selection, level: 0, z: 0, z_stop: dims.z, x: 0, y: 0, width: dims.x, height: dims.y };
+  return labelsImportUnavailable(source, target) ?? target;
+}
+
 export function usamHandoffUnavailable(source: ResearchSource, selection: ResearchSelection): string | null {
   const base = labelsImportUnavailable(source, selection);
   if (base) return base;

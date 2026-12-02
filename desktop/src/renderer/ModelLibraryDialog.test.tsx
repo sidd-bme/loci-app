@@ -2,6 +2,7 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MODEL_LIBRARY_ENTRIES } from "../shared/model-library";
 import ModelLibraryDialog from "./ModelLibraryDialog";
 import ResearchWorkbench from "./ResearchWorkbench";
 import {
@@ -141,8 +142,8 @@ function makeLoadedSnapshot(): ResearchSnapshot {
 
 function makeWorkbenchApi(
   openModelLibraryLink = vi.fn(async () => undefined),
+  snapshot = makeLoadedSnapshot(),
 ): ResearchDesktopApi {
-  const snapshot = makeLoadedSnapshot();
   return {
     createStudy: vi.fn(async () => snapshot),
     openStudy: vi.fn(async () => snapshot),
@@ -203,6 +204,26 @@ describe("Model Zoo dialog", () => {
   afterEach(() => {
     cleanup();
     delete document.documentElement.dataset.motion;
+  });
+
+  it.each([
+    ["care-planaria-3d", "Restored"],
+    ["n2v2-sem", "Restored"],
+    ["organoidtracker-2", "Tracks"],
+  ])("names the actual image returned by %s", (id, resultName) => {
+    render(<ModelLibraryDialog onClose={vi.fn()} onOpenLink={vi.fn()} />);
+    const card = document.querySelector<HTMLElement>(`article[data-model-id="${id}"]`)!;
+    expect(within(card).getByText(resultName)).toBeInTheDocument();
+    fireEvent.click(card.querySelector(".model-zoo-card__select")!);
+    const figure = screen.getByRole("figure");
+    for (const img of figure.querySelectorAll("img")) {
+      setNaturalDimensions(img, 256, 256);
+      fireEvent.load(img);
+    }
+    fireEvent.click(within(figure).getByRole("radio", { name: resultName }));
+    expect(figure).toHaveAttribute("data-view-mode", "overlay");
+    expect(within(figure).getByRole("img")).toHaveAccessibleName(new RegExp(resultName));
+    expect(within(figure).queryByRole("radio", { name: "Overlay" })).toBeNull();
   });
 
   it("renders the minimal scientific atlas with zero schematic SVGs, equal-structure cards, and quiet native baselines", () => {
@@ -274,7 +295,7 @@ describe("Model Zoo dialog", () => {
     expect(cellposeImg.getAttribute("alt")).toMatch(/prediction overlay/i);
 
     const toggleBtn = within(cellposeCard).getByRole("button", {
-      name: /switch to original input/i,
+      name: /show original input/i,
     });
     expect(toggleBtn).toHaveAttribute("aria-pressed", "false");
 
@@ -307,16 +328,20 @@ describe("Model Zoo dialog", () => {
     expect(
       usamCard.querySelector(".model-zoo-card__layer-toggle"),
     ).toBeNull();
+    expect(within(usamCard).getByText("Specimen example")).toBeVisible();
+    expect(within(usamCard).getByText(/2D light microscopy input field/i)).toBeVisible();
 
-    // Unbundled card renders honest placeholder text with zero broken <img> or toggle
+    // Unbundled models remain discoverable without taking up specimen image space.
     const stardistCard = document.querySelector<HTMLElement>(
       '[data-model-id="stardist-2d-versatile-fluo"]',
     )!;
     expect(stardistCard).toHaveAttribute("data-example-kind", "unavailable");
     expect(within(stardistCard).queryByRole("img")).toBeNull();
-    expect(
-      within(stardistCard).getByText(/no bundled example/i),
-    ).toBeInTheDocument();
+    const textResults = screen.getByRole("region", { name: "Models without bundled examples" });
+    expect(textResults).toContainElement(stardistCard);
+    expect(stardistCard.querySelector(".model-zoo-card__media")).toBeNull();
+    expect(within(stardistCard).getByText("Imports external result")).toBeVisible();
+    expect(within(cellposeCard).getByText("Runs in Loci")).toBeVisible();
     expect(
       stardistCard.querySelector(".model-zoo-card__layer-toggle"),
     ).toBeNull();
@@ -325,7 +350,7 @@ describe("Model Zoo dialog", () => {
     fireEvent.error(within(usamCard).getByRole("img"));
     fireEvent.error(within(usamCard).getByRole("img"));
     expect(
-      within(usamCard).getByText(/example image failed to decode/i),
+      within(usamCard).getByText(/example image could not be decoded/i),
     ).toBeInTheDocument();
   });
 
@@ -338,7 +363,7 @@ describe("Model Zoo dialog", () => {
   ])("opens the published workflow for %s from a text-only card", (query, title, action, route, modelId) => {
     const selectRoute = vi.fn();
     const openLink = vi.fn();
-    render(<ModelLibraryDialog onClose={vi.fn()} onOpenLink={openLink} onSelectWorkbenchRoute={selectRoute} />);
+    render(<ModelLibraryDialog onClose={vi.fn()} onOpenLink={openLink} onSelectWorkbenchRoute={selectRoute} examples={{}} />);
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: query } });
     fireEvent.click(screen.getByRole("button", { name: title }));
     expect(screen.queryByRole("slider")).toBeNull();
@@ -369,7 +394,7 @@ describe("Model Zoo dialog", () => {
     expect(
       screen.queryByRole("heading", { name: "Cellpose-SAM v2" }),
     ).not.toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent(/showing 1 of 10/i);
+    expect(screen.getByRole("status")).toHaveTextContent(`Showing 1 of ${MODEL_LIBRARY_ENTRIES.length} models.`);
 
     // Non-matching search shows explicit empty state with reset action
     fireEvent.change(search, { target: { value: "unmatched-modality-777" } });
@@ -385,7 +410,7 @@ describe("Model Zoo dialog", () => {
 
     // Filter radiogroup switches via keyboard ArrowRight
     const allRadio = within(filterGroup).getByRole("radio", { name: /^All/i });
-    const localRadio = within(filterGroup).getByRole("radio", { name: /^Local/i });
+    const localRadio = within(filterGroup).getByRole("radio", { name: /^Runs in Loci/i });
     const externalRadio = within(filterGroup).getByRole("radio", { name: /^External/i });
 
     allRadio.focus();
@@ -425,14 +450,14 @@ describe("Model Zoo dialog", () => {
 
     expect(screen.getByRole("button", { name: "CARE · low-light 3D planaria" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "OrganoidTracker 2.0" })).toBeNull();
-    expect(within(execution).getByRole("radio", { name: "External (1)" })).toBeInTheDocument();
-    fireEvent.click(within(execution).getByRole("radio", { name: "Local (0)" }));
+    expect(within(execution).getByRole("radio", { name: "External results (1)" })).toBeInTheDocument();
+    fireEvent.click(within(execution).getByRole("radio", { name: "Runs in Loci (0)" }));
     expect(screen.getByRole("status")).toHaveTextContent(/no models match/i);
 
     fireEvent.click(screen.getByRole("button", { name: "Reset search & filter" }));
     expect(task).toHaveValue("all");
     expect(search).toHaveValue("");
-    expect(within(execution).getByRole("radio", { name: "All (10)" })).toHaveAttribute("aria-checked", "true");
+    expect(within(execution).getByRole("radio", { name: `All (${MODEL_LIBRARY_ENTRIES.length})` })).toHaveAttribute("aria-checked", "true");
     fireEvent.change(task, { target: { value: "track" } });
     expect(screen.getByRole("button", { name: "OrganoidTracker 2.0" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "CARE · low-light 3D planaria" })).toBeNull();
@@ -492,10 +517,13 @@ describe("Model Zoo dialog", () => {
       screen.getByRole("heading", { name: "PUMA tissue nnU-Net · fold 4" }),
     ).toBeInTheDocument();
 
-    // Verify PUMA architecture & ensemble distinction visibly on the detail face
-    const detailSummary = document.querySelector<HTMLElement>(
-      ".model-zoo-detail__summary",
-    )!;
+    // Inputs, predicted target and workbench route are visible in the workflow.
+    expect(screen.getByText(/complete native level-0 uint8 RGB or RGBA plane/i)).toBeVisible();
+    expect(screen.getByText("Epidermis (class 4) within a six-class map, including background")).toBeVisible();
+    const modelDisclosure = screen.getByText("Model, runtime & limitations").closest("details")!;
+    expect(modelDisclosure).not.toHaveAttribute("open");
+    fireEvent.click(within(modelDisclosure).getByText("Model, runtime & limitations"));
+    const detailSummary = document.querySelector<HTMLElement>(".model-zoo-detail__summary")!;
     expect(detailSummary).toHaveTextContent(/Six-class PlainConvUNet/i);
     expect(detailSummary).toHaveTextContent(/paper's ensemble differs/i);
 
@@ -509,6 +537,9 @@ describe("Model Zoo dialog", () => {
     setNaturalDimensions(originalImg, 1024, 1024);
     setNaturalDimensions(overlayImg, 1024, 1024);
     fireEvent.load(originalImg);
+    expect(screen.queryByRole("slider")).toBeNull();
+    expect(overlayImg).toHaveAttribute("aria-hidden", "true");
+    expect(overlayImg.style.opacity).toBe("0");
     fireEvent.load(overlayImg);
 
     const stage = document.querySelector<HTMLElement>(".model-zoo-detail-stage")!;
@@ -536,18 +567,16 @@ describe("Model Zoo dialog", () => {
     expect(stage).toHaveAttribute("data-view-mode", "overlay");
     expect(overlayImg.style.clipPath).toBe("inset(0 0 0 0)");
 
-    // Precise destination-specific source links include pinned PUMA baseline repo
-    fireEvent.click(
-      screen.getByRole("button", { name: /PUMA baseline code \(21178205\)/i }),
-    );
-    expect(onOpenLink).toHaveBeenCalledExactlyOnceWith("puma-baseline-repo");
-
-    // Rights & provenance disclosure starts collapsed
+    // Rights and secondary official sources start collapsed.
     const provenance = document.querySelector<HTMLDetailsElement>(
       "details.model-zoo-provenance",
     )!;
     expect(provenance).not.toHaveAttribute("open");
     fireEvent.click(within(provenance).getByText("Rights, reference & provenance"));
+    fireEvent.click(
+      within(provenance).getByRole("button", { name: /PUMA baseline code \(21178205\)/i }),
+    );
+    expect(onOpenLink).toHaveBeenCalledExactlyOnceWith("puma-baseline-repo");
 
     // Registered publicationUrl in credit.json opens via fixed link ID "puma-paper"
     fireEvent.click(
@@ -593,7 +622,7 @@ describe("Model Zoo dialog", () => {
     expect(
       screen.queryByRole("radiogroup", { name: /example view mode/i }),
     ).toBeNull();
-    expect(screen.getByText("Reference input only")).toBeInTheDocument();
+    expect(screen.getByText("Specimen example")).toBeInTheDocument();
   });
 
   it("fails closed when a prediction pair reports mismatched natural dimensions and respects reduced motion", () => {
@@ -640,6 +669,7 @@ describe("Model Zoo dialog", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Cellpose-SAM v2" }));
+    fireEvent.click(screen.getByText("Rights, reference & provenance"));
     fireEvent.click(
       screen.getByRole("button", { name: /MouseLand\/cellpose repository/i }),
     );
@@ -661,6 +691,7 @@ describe("Model Zoo dialog", () => {
         name: "StarDist Versatile Fluorescence Nuclei",
       }),
     );
+    fireEvent.click(screen.getByText("Rights, reference & provenance"));
     fireEvent.click(
       screen.getByRole("button", { name: /stardist\/stardist repository/i }),
     );
@@ -730,6 +761,34 @@ describe("ResearchWorkbench Model Zoo integration on a loaded study", () => {
     vi.unstubAllGlobals();
   });
 
+  it("runs MindGrab from Model Zoo on the chosen registered medical source", async () => {
+    const snapshot = makeLoadedSnapshot();
+    snapshot.project.project_id = "c".repeat(32);
+    snapshot.sources = [{ id: sourceId, sha256: hash, name: "Structural MRI.nii", source_kind: "medical",
+      metadata: { format: "nifti", shape: [10, 12, 16], geometry: { axes: "ZYX", unit: "mm", frame: "LPS",
+        affine: [[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]] } } }];
+    const api = makeWorkbenchApi(undefined, snapshot);
+    api.mindGrabSupported = true;
+    api.extractBrain = vi.fn(async () => ({ source_id: sourceId, source_sha256: hash, mask_sha256: hash,
+      stripped_sha256: hash, voxel_count: 1920, brain_voxels: 500, volume_mm3: 500,
+      shape_zyx: [10, 12, 16] as [number, number, number], model: "MindGrab" as const, version: "1.1.3" as const }));
+    render(<ResearchWorkbench api={api} onBack={vi.fn()} />);
+    await screen.findByRole("button", { name: /Structural MRI.nii/ });
+    const fileMenu = document.querySelector<HTMLElement>("details.workbench-file-menu")!;
+    fireEvent.click(fileMenu.querySelector("summary")!);
+    fireEvent.click(within(fileMenu).getByRole("button", { name: "Model Zoo…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Model Zoo" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "MindGrab" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Open brain extraction" }));
+    const panel = await screen.findByTestId("mindgrab-panel");
+    fireEvent.click(within(panel).getByRole("checkbox"));
+    fireEvent.click(within(panel).getByRole("button", { name: /choose runtime/i }));
+    expect(await screen.findByTestId("mindgrab-receipt")).toHaveTextContent("500 voxels");
+    expect(api.extractBrain).toHaveBeenCalledExactlyOnceWith({ project_id: snapshot.project.project_id,
+      source_id: sourceId, source_sha256: hash, confirmed_structural_head_mri: true });
+    expect(api.addSources).not.toHaveBeenCalled();
+  });
+
   it("opens Model Zoo from Analyze and File menu in a loaded study, restores focus on Escape, and routes into workbench tools", async () => {
     const openModelLibraryLink = vi.fn(async () => undefined);
     const api = makeWorkbenchApi(openModelLibraryLink);
@@ -751,17 +810,19 @@ describe("ResearchWorkbench Model Zoo integration on a loaded study", () => {
     expect(dialog).toBeInTheDocument();
     expect(openModelLibraryLink).not.toHaveBeenCalled();
 
-    // Deliberate click on StarDist card publisher badge dispatches fixed-ID link
-    fireEvent.click(
-      within(dialog).getByRole("button", {
-        name: /open official stardist versatile fluorescence nuclei source/i,
-      }),
-    );
+    // Selecting the model stays local. Clicking its official artifact opens the registered link.
+    fireEvent.click(within(dialog).getByRole("button", { name: "StarDist Versatile Fluorescence Nuclei" }));
+    expect(openModelLibraryLink).not.toHaveBeenCalled();
+    const stardist = MODEL_LIBRARY_ENTRIES.find((entry) => entry.id === "stardist-2d-versatile-fluo")!;
+    fireEvent.click(within(dialog).getByRole("button", { name: stardist.primaryLink.label }));
+
     expect(openModelLibraryLink).toHaveBeenCalledExactlyOnceWith(
       "stardist-2d-versatile-fluo-zip",
     );
 
-    // Escape closes the dialog and returns focus to the Analyze launcher button
+    // First Escape returns to the model card. The second restores the Analyze launcher.
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "StarDist Versatile Fluorescence Nuclei" }));
     fireEvent.keyDown(window, { key: "Escape" });
     expect(
       screen.queryByRole("dialog", { name: /^Model Zoo$/i }),

@@ -392,7 +392,8 @@ describe("workbench tool selector", () => {
     expect(input).toHaveValue("");
     expect(input).toHaveFocus();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
-    expect(screen.getAllByRole("option")).toHaveLength(24);
+    expect(screen.getAllByRole("option")).toHaveLength(25);
+    expect(screen.getByRole("option", { name: "Brain extraction" })).toBeInTheDocument();
     expect(screen.getByRole("option", { name: "Virtual nuclear stain" })).toBeVisible();
     expect(screen.getByRole("option", { name: "Epidermis model" })).toBeEnabled();
     expect(screen.getByRole("option", { name: "Spatial expression" })).toBeEnabled();

@@ -1,0 +1,57 @@
+{
+  "modelId": "n2v2-sem",
+  "kind": "prediction",
+  "modelVersion": "N2V2 SEM demo · BioImage.IO 0.1.1",
+  "subject": "A noisy scanning electron micrograph and the N2V2 estimate for the same field. The reference patch comes from the published training image.",
+  "attribution": "SEM data by Tim-Oliver Buchholz, Alexander Krull, Réza Shahidi, Gaia Pigino, Gáspár Jékely and Florian Jug. Model and prediction deposited by Joran Deschamps, Human Technopole. Loci prepared matched display renditions.",
+  "imageLicense": "CC BY 4.0 (SEM image) · BSD-3-Clause (model package)",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "sourceUrl": "https://doi.org/10.5281/zenodo.21028053",
+  "publicationUrl": "https://doi.org/10.48550/arXiv.2211.08512",
+  "displayTransform": "The 256 × 256 source and restored image share a linear 0–65,535 intensity window. Seven predicted values exceed that display maximum. Both full-precision tensors remain available in the cited model record.",
+  "predictionOrigin": "Author-deposited outputs.npy paired with inputs.npy, Zenodo 7386107. Every input sample matches train.tif at Y 1400–1655, X 300–555 in Zenodo 21028053. This example illustrates the model response on a training field.",
+  "imageLabel": "SEM acquisition",
+  "resultLabel": "Denoised estimate",
+  "modelPackageUrl": "https://doi.org/10.5281/zenodo.7386107",
+  "modelPackageLicenseUrl": "https://opensource.org/license/bsd-3-clause",
+  "sourceArrayFile": "inputs.npy",
+  "sourceArraySha256": "1ed185b7bb28d09055285c288fac73481674770342e162f400f00d65b3f13a8e",
+  "predictionArrayFile": "outputs.npy",
+  "predictionArraySha256": "5c4f969571845cfceb7ba7662f51e73c34946c209bf479bb9c0b35cee9222d19",
+  "trainingTiffSha256": "8be263564a12381bcc0fc69c4271728f3a794aeed78ef85be5fac95e78f5ff73",
+  "trainingCropOriginYX": [
+    1400,
+    300
+  ],
+  "trainingTiffFile": "train.tif",
+  "modelWeightsSha256": "9982979ea1ffe1b7878213468faa53a98cf0a0fc59f431eec4e3fefed581962f",
+  "reproduction": "scripts/fixtures/model_atlas_external_pairs.py",
+  "packageNotice": "N2V2 SEM demo (2022), Joran Deschamps, Human Technopole. The model package declares the BSD 3-Clause License. See modelPackageLicenseUrl for terms.",
+  "tensorShapeBYXC": [
+    1,
+    256,
+    256,
+    1
+  ],
+  "planeShapeYX": [
+    256,
+    256
+  ],
+  "sourceRange": [
+    0.0,
+    65535.0
+  ],
+  "outputRange": [
+    24145.796875,
+    66985.125
+  ],
+  "changedSamples": 65536,
+  "outputSamplesAboveDisplayWindow": 7,
+  "meanAbsoluteChange": 10815.302497804165,
+  "viewFilesSha256": {
+    "original.webp": "ba146e7c2d5958f3a04ec19e27784bab29559f317691d3c5fdc5487d3fa099ee",
+    "overlay.webp": "dd91af9522e3dafebab96efec376b325b091ba47bce53077868c507a266b79ce",
+    "thumbnail.webp": "dd91af9522e3dafebab96efec376b325b091ba47bce53077868c507a266b79ce"
+  },
+  "packageLicenseTerms": "Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met: (1) Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer. (2) Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution. (3) Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission. THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS “AS IS” AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE."
+}

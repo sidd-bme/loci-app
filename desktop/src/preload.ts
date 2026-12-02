@@ -371,6 +371,8 @@ const researchApi: ResearchDesktopApi = {
   listCytAssistRegions: (request) => ipcRenderer.invoke("loci-research:cytassist-regions", request),
   getCytAssistRegion: (request) => ipcRenderer.invoke("loci-research:cytassist-region", request),
   exportCytAssistRegion: (request) => ipcRenderer.invoke("loci-research:cytassist-region-export", request),
+  mindGrabSupported: process.platform === "darwin" && process.arch === "arm64",
+  extractBrain: (selection) => ipcRenderer.invoke("loci-research:mindgrab-extract", selection),
   runVirtualStain: (request) => ipcRenderer.invoke("loci-research:virtual-stain", request),
   cancelNucleiModelInstall: () => ipcRenderer.invoke("loci-research:cancel-nuclei-model-install"),
   importTissueModel: (profileId) => ipcRenderer.invoke("loci-research:import-tissue-model", profileId),

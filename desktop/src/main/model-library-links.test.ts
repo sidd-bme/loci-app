@@ -12,7 +12,12 @@ import {
 describe("main-process fixed-ID model library link dispatcher", () => {
   it("opens each registered fixed-ID link with its exact pinned HTTPS URL", async () => {
     const keys = Object.keys(MODEL_LIBRARY_OFFICIAL_LINKS) as ModelLibraryLinkId[];
-    expect(keys.length).toBe(48);
+    expect(keys).toHaveLength(72);
+    expect(MODEL_LIBRARY_OFFICIAL_LINKS["instanseg-release"]).toBe("https://github.com/instanseg/instanseg/releases/tag/instanseg_models_v0.1.1");
+    expect(MODEL_LIBRARY_OFFICIAL_LINKS["tapenade-record"]).toBe("https://doi.org/10.5281/zenodo.14748083");
+    expect(MODEL_LIBRARY_OFFICIAL_LINKS["n2v2-record"]).toBe("https://doi.org/10.5281/zenodo.7386107");
+    expect(MODEL_LIBRARY_OFFICIAL_LINKS["mindgrab-release"]).toBe("https://github.com/neuroneural/brainchop-core/releases/tag/v1.1.3");
+    expect(MODEL_LIBRARY_OFFICIAL_LINKS["mindgrab-paper"]).toBe("https://doi.org/10.1016/j.neuroimage.2026.122074");
     expect(MODEL_LIBRARY_OFFICIAL_LINKS["care-planaria-scenario"]).toBe(
       "https://csbdeep.bioimagecomputing.com/scenarios/denoisingplanaria/",
     );

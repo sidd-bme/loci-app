@@ -1,0 +1,82 @@
+{
+  "modelId": "care-planaria-3d",
+  "modelVersion": "CSBDeep Fiji demonstration model · 3D Denoising – Planaria",
+  "kind": "prediction",
+  "subject": "Planarian nuclei · low-light fluorescence and CARE restoration",
+  "attribution": "Martin Weigert, Uwe Schmidt, Tobias Boothe et al., AI4Life-MDC25-Planaria (2025), based on the 2018 CARE data. Display and restored image rendered from the published low-light input.",
+  "imageLicense": "CC BY 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "sourceUrl": "https://doi.org/10.5281/zenodo.15615592",
+  "publicationUrl": "https://doi.org/10.1038/s41592-018-0216-7",
+  "displayTransform": "Same native XY field and Z index 19 on both sides. The input follows the Fiji demo normalization, with the crop’s 3rd and 99.8th percentile ranks (426, 678) mapped to 0 and 1 and lower-clamped. Both images use the same purple-to-amber scale over 0–1. The restoration shows the model’s estimated intensity.",
+  "predictionOrigin": "Offline CPU inference using the original CSBDeep Fiji Planaria checkpoint. The comparison displays the Laplace location channel. The challenge identifies the source as a 3D training stack. Overlap with the model’s training images is unknown.",
+  "sourceFiles": {
+    "care-display-planes.npz": "57536d29922eb48ce0b7f2f5b55724be993d46c9ca20aa0630e90f29381dd60f"
+  },
+  "imageLabel": "CARE-restored fluorescence",
+  "sourceAssetUrl": "https://zenodo.org/records/15615592/files/Archive.zip",
+  "sourceMember": "large_crops/noisy/1042.tif",
+  "sourceMemberSha256": "d762af2f7ad924ca577e3926dc59fd09b2b6c19ccb8924c0d1451d210697629f",
+  "sourceMemberCrc32": "d553a683",
+  "modelArchiveSha256": "429e400ad7da95c34a1c1d636d29a18094e400f3ab5321bbb07e5a04fd488b41",
+  "modelUrl": "https://csbdeep.bioimagecomputing.com/scenarios/denoisingplanaria/",
+  "modelLicense": "Publisher demonstration checkpoint, separate from the dataset licence. No checkpoint distributed.",
+  "reproduction": "Extract large_crops/noisy/1042.tif from Archive.zip. Supply it as 1042.tif with the pinned model-planaria.zip. Run model_zoo_care_planes.py with TensorFlow 2.16.2 (CPU), then model_zoo_specimens.py. The TIFF tags its leading 38 sections as C. The challenge describes these images as 3D stacks and the unchanged leading dimension is treated as Z.",
+  "selection": {
+    "modelCropZYXHalfOpen": [
+      [
+        11,
+        27
+      ],
+      [
+        480,
+        800
+      ],
+      [
+        140,
+        460
+      ]
+    ],
+    "z": 19,
+    "cropXYXYHalfOpen": [
+      156,
+      496,
+      444,
+      784
+    ],
+    "sourceShapeZYX": [
+      38,
+      1024,
+      1024
+    ],
+    "sourceTIFFAxes": "CYX",
+    "outputComponent": "Laplace location"
+  },
+  "float32PlaneSha256": {
+    "measured": "8d2e3981ec92f4afef1d0787a1eba2f37d0e879ac661b0b53e17588633d8bf44",
+    "restored": "78687af3ce58b68023dc5127baa876803eea7768cafca5586a9398d6a3b1e1c3"
+  },
+  "files": {
+    "original.webp": {
+      "sha256": "ff3049ba9cf4ae02bf971ccbe4b803a80e5e15a703fa03ff374249760929079a",
+      "dimensionsXY": [
+        288,
+        288
+      ]
+    },
+    "thumbnail.webp": {
+      "sha256": "510ec2e14ce2003a5c8db33decce9c36c07436b11c7284166a255a97d01ef809",
+      "dimensionsXY": [
+        288,
+        288
+      ]
+    },
+    "overlay.webp": {
+      "sha256": "510ec2e14ce2003a5c8db33decce9c36c07436b11c7284166a255a97d01ef809",
+      "dimensionsXY": [
+        288,
+        288
+      ]
+    }
+  }
+}

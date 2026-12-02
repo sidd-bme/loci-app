@@ -180,7 +180,9 @@ def test_context_and_guide_resources_use_same_permissions_and_sanitized_errors(
 
     async def exercise():
         resources = await server.list_resources()
-        assert {str(item.uri) for item in resources} == {"loci://context", "loci://guides/recipes"}
+        assert {str(item.uri) for item in resources} == {
+            "loci://context", "loci://guides/recipes", "loci://guides/models"
+        }
         resource = list(await server.read_resource("loci://context"))[0]
         assert json.loads(resource.content) == agent.analysis_context()
         tools = {item.name: item for item in await server.list_tools()}
@@ -242,6 +244,8 @@ def test_actual_stdio_sdk_context_pagination_resources_and_revocation(tmp_path):
                 await session.read_resource("loci://context")
             assert str(tmp_path) not in str(error.value)
             assert str(error.value) == unavailable
+            with pytest.raises(MCPError, match="policy file is no longer available"):
+                await session.read_resource("loci://guides/models/mindgrab")
             denied_guide = await session.call_tool("recipe_guide")
             assert denied_guide.is_error
             assert denied_guide.content[0].text.endswith(unavailable)
@@ -623,8 +627,17 @@ def test_actual_python_sdk_client_uses_stdio_and_sees_only_static_catalog(tmp_pa
             resources = await session.list_resources()
             assert {str(item.uri) for item in resources.resources} == {
                 "loci://guides/recipes",
+                "loci://guides/models",
                 "loci://context",
             }
+            from loci_engine.model_guide import model_guide
+
+            for uri, expected in (
+                ("loci://guides/models", model_guide()),
+                ("loci://guides/models/mindgrab", model_guide("mindgrab")),
+            ):
+                resource = await session.read_resource(uri)
+                assert json.loads(resource.contents[0].text) == expected
             guide_resource = await session.read_resource("loci://guides/recipes")
             assert json.loads(guide_resource.contents[0].text) == guide.structured_content
             denied_context = await session.call_tool("analysis_context")

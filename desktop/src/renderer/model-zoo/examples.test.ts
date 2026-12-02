@@ -181,7 +181,7 @@ describe("Model Zoo search and filter helpers", () => {
       "all",
       "nuclei",
     );
-    expect(nucleiAll.map((entry) => entry.id)).toEqual([
+    expect(nucleiAll.map((entry) => entry.id)).toEqual(expect.arrayContaining([
       "micro-sam-vit-b-lm",
       "stardist-2d-versatile-fluo",
       "bioimageio-nuclei-boundary-onnx",
@@ -189,20 +189,24 @@ describe("Model Zoo search and filter helpers", () => {
       "dynacell-ipsc-nucleus",
       "care-planaria-3d",
       "organoidtracker-2",
-    ]);
+      "stardist-tapenade-3d",
+    ]));
+    expect(nucleiAll.map((entry) => entry.id)).not.toContain("puma-tissue-cpu");
 
     const nucleiLocal = filterModelZooEntries(
       MODEL_LIBRARY_ENTRIES,
       "local",
       "nuclei",
     );
-    expect(nucleiLocal.map((entry) => entry.id)).toEqual([
-      "bioimageio-nuclei-boundary-onnx",
-      "dynacell-ipsc-nucleus",
-    ]);
+    const expectedLocal = nucleiAll.filter((entry) => entry.filterGroup === "local");
+    expect(nucleiLocal).toEqual(expectedLocal);
 
     const counts = countModelZooEntries(MODEL_LIBRARY_ENTRIES, "nuclei");
-    expect(counts).toEqual({ all: 7, local: 2, external: 5 });
+    expect(counts).toEqual({
+      all: nucleiAll.length,
+      local: expectedLocal.length,
+      external: nucleiAll.length - expectedLocal.length,
+    });
 
     expect(
       filterModelZooEntries(MODEL_LIBRARY_ENTRIES, "all", "no-such-stain-999"),

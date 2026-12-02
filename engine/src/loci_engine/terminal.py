@@ -597,6 +597,19 @@ def render(
             ],
         )
         sections.extend(textwrap.wrap(safe_text(output["scope"]), width) or [""])
+    elif output.get("schema") == "loci.model-guide/v1":
+        section(
+            "Model Zoo",
+            ["Profile ID", "Task", "Execution"],
+            [[m["id"], m["task"], m["execution"]] for m in output["models"]],
+        )
+        sections.append("loci guide models PROFILE_ID shows the inputs, output and workflow.")
+    elif output.get("schema") == "loci.model-guide-profile/v1":
+        model = output["model"]
+        sections.extend(_lines(safe_text(model["name"]), width))
+        for field in ("input", "output", "workspace", "action", "weights_license", "publication"):
+            title = field.replace("_", " ").capitalize()
+            sections.extend(_lines(f"{title}: {safe_text(model[field])}", width))
     elif command == "guide":
         sections.extend(_lines(safe_text(output.get("validator", "")), width))
         for advice in output.get("guidance", []):

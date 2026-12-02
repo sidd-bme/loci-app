@@ -1,0 +1,103 @@
+{
+  "modelId": "instanseg-fluorescence",
+  "modelVersion": "fluorescence_nuclei_and_cells 0.1.1 · model 1827669",
+  "kind": "prediction",
+  "subject": "Two-channel fluorescence field with predicted whole-cell outlines.",
+  "attribution": "Thibaut Goldsborough, University of Edinburgh, and the InstanSeg contributors. The source TIFF is the repository fluorescence example. Loci cropped it to the released test input, assigned display colours, and traced the released whole-cell IDs.",
+  "imageLicense": "Apache-2.0 (InstanSeg repository and model package)",
+  "licenseUrl": "https://github.com/instanseg/instanseg/blob/414fbc9e8039c1d049cc27871d66409084ded21c/LICENSE",
+  "sourceUrl": "https://github.com/instanseg/instanseg/blob/414fbc9e8039c1d049cc27871d66409084ded21c/instanseg/examples/Fluorescence_example.tif",
+  "publicationUrl": "https://doi.org/10.1101/2024.09.04.611150",
+  "displayTransform": "The original uses channel 0 in cyan (range 2–91) and channel 1 in rose (1–100), with linear clipping. The overlay traces the inner 4-connected contours of the whole-cell IDs in gold on the same 256 × 256 crop. All 2,097 changed pixels belong to the whole-cell foreground. The source gives no marker names or acquisition pixel size.",
+  "predictionOrigin": "The publisher supplied both predictions in test-output_instance_segmentation.npy. Channel 1 supplies the 30 whole-cell instances shown. The separate nuclear plane has 25 instances. The model was not executed for this example.",
+  "imageLabel": "Registered input crop",
+  "comparisonLabel": "Whole-cell outlines",
+  "modelArchiveUrl": "https://github.com/instanseg/instanseg/releases/download/instanseg_models_v0.1.1/fluorescence_nuclei_and_cells.zip",
+  "modelArchiveSha256": "d5289ce1c74bc33e72b60551782210a3842d23c820dee86103c9a4fae5f0526e",
+  "weightsSha256": "636833d26b5afcc03bde1357b3e669cf015e91dd1edda863aa51c19eee986562",
+  "referenceTensorAxes": "BCYX",
+  "referenceShape": [
+    1,
+    2,
+    256,
+    256
+  ],
+  "cropYXHW": [
+    74,
+    159,
+    256,
+    256
+  ],
+  "sourceShapeCYX": [
+    2,
+    450,
+    450
+  ],
+  "sourceFiles": {
+    "Fluorescence_example.tif": "d0f254594fcd69e74909e24df47263495aff5f925dbf1219bd351e26c783be9f",
+    "test-input.npy": "2c65ea28d752e79281f530ef5292b06fb221e9b314908d7e9092efaba02168ff",
+    "test-output_instance_segmentation.npy": "c723b2b160a1803dbe1933757334416ae8c0b29e561175a145d27669bd9f2924"
+  },
+  "compartments": [
+    {
+      "outputChannel": 0,
+      "name": "nuclei",
+      "file": "nuclei-labels.tif",
+      "distinctInstances": 25,
+      "foregroundPixels": 6074
+    },
+    {
+      "outputChannel": 1,
+      "name": "cells",
+      "file": "cells-labels.tif",
+      "distinctInstances": 30,
+      "foregroundPixels": 17419
+    }
+  ],
+  "referenceGrid": "Both input channels exactly match the repository TIFF crop. The test descriptor declares 0.5 µm per pixel as its working scale, while the original TIFF omits acquisition calibration. The fixture uses pixel units.",
+  "reproduction": "Download the fluorescence archive from release instanseg_models_v0.1.1 and the source TIFF at the linked revision. Run python scripts/fixtures/instanseg_fluorescence.py RELEASE_ZIP FLUORESCENCE_TIF. The script verifies both files and each tensor before writing the registered specimen and unsigned instance TIFFs.",
+  "files": {
+    "cells-labels.tif": {
+      "sha256": "f23793cf3bc3f7e96eb71fa80535e2023471323308341f29b0f299f3019d379e",
+      "dimensionsXY": [
+        256,
+        256
+      ]
+    },
+    "nuclei-labels.tif": {
+      "sha256": "26a3485b586130144a0519494d553be8a549b93c508054314a14cb1408782610",
+      "dimensionsXY": [
+        256,
+        256
+      ]
+    },
+    "original.webp": {
+      "sha256": "282766157350c2a94384fc67556c741753acacfc55a8504894b30486c9c4bb30",
+      "dimensionsXY": [
+        256,
+        256
+      ]
+    },
+    "overlay.webp": {
+      "sha256": "e4e9518111f71260b1224b4d168603610e2c12a9b1d11fbb7342a63fa1b16047",
+      "dimensionsXY": [
+        256,
+        256
+      ]
+    },
+    "source-crop.tif": {
+      "sha256": "b8f6449b0ead621eac704493ad4bb1f3e7406df5726cde1868867ba228a0d610",
+      "dimensionsXY": [
+        256,
+        256
+      ]
+    },
+    "thumbnail.webp": {
+      "sha256": "e4e9518111f71260b1224b4d168603610e2c12a9b1d11fbb7342a63fa1b16047",
+      "dimensionsXY": [
+        256,
+        256
+      ]
+    }
+  }
+}

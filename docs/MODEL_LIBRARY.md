@@ -1,41 +1,54 @@
 # Model Zoo
 
-Open **File → Model Zoo…** to browse ten microscopy workflows. Use **All tasks** to choose **Segment**, **Virtual stain**, **Restore** or **Track**. Search by model, target or modality, such as `confocal fluorescence` or `time lapse`. **Local** shows models you can provision and run in Loci. **External** shows methods you run separately and the labels, images or graphs you can bring into Loci.
+Open **File → Model Zoo…** to choose a workflow by task, specimen or modality. Each of the 14 profiles has an offline example. Select a card to see the input requirements, output and workbench action. **Runs in Loci** identifies local inference with a supported runtime and weights. **Imports external result** opens the tool for returning labels, restored images or tracks from another application.
+
+These workflows describe the development source. For the features in the downloadable beta, see [release status](RELEASE_STATUS.md).
 
 ## Inspect an example
 
-Select a model to inspect its image at higher resolution. When the example includes a verified model output, use **Original** and **Overlay** on its card or move the comparison divider in the detail view. Both sides show the same field of view. The example credits identify the specimen, image author, licence, processing and origin of the prediction. An entry with only a source image has a single view.
+Ten profiles show a measured source image alongside its registered model output. Inspect **Original** or the output alone, or drag the divider across the same coordinates. Restorations show estimated intensities. Segmentation examples show labels on the source, and the tracking example shows positions and links. Four profiles show an attributed source image with its acquisition context. Expand the example information for the image licence, processing and prediction origin.
 
-The catalog and its images open offline. Choose a publisher link to visit that destination, or use the workflow action to open the corresponding tool. Running a local model requires its exact supported files and runtime.
-
-| Example | What you can inspect |
+| Model | Example and workflow |
 | --- | --- |
-| Cellpose-SAM v2 | A three-channel optical section through a human stem-cell colony from BBBC034v1, with 38 predicted cell instances. |
-| μSAM | A native confocal section of DAPI-stained nuclei from the authors' example volume. This entry shows the input only. |
-| StarDist | The fluorescence field from the authors' prediction notebook, with 48 predicted nuclear instances. |
-| BioImage.IO nuclei boundary model | The supplier's 256 × 256 test image, with 45 connected components from the model's foreground probability at a threshold of 0.5. |
-| PUMA | A melanoma H&E training tile with the fold-4 tissue model's predicted epidermis. |
+| Cellpose-SAM v2 | Inspect 38 predicted cells on one three-channel optical section of a human stem-cell colony. **Segment & measure** runs the model and measures selected channels. |
+| µSAM Light Microscopy Generalist | Inspect a confocal DAPI plane from the authors' carcinoma-cell example. Export a native TIFF for prompted segmentation and return the external instance labels. |
+| StarDist Versatile Fluorescence Nuclei | Inspect 48 instances in the authors' 2D nuclear fluorescence example. Return the unsigned instance plane through **Import existing labels**. |
+| BioImage.IO 2D Nuclei Boundary ONNX | Inspect the supplier's 256 × 256 image and 45 connected components derived from the predicted foreground. Use the verified ONNX package in **Use a model**. |
+| PUMA tissue nnU-Net, fold 4 | Compare the predicted epidermis with the original melanoma H&E training tile. Open **Epidermis model** for the supported local tissue workflow. |
+| MindGrab brain extraction | Inspect the native sagittal section and predicted brain mask from the 1 mm T1-weighted MNI152 template. In **Brain extraction**, generate the mask and skull-stripped MRI on the acquisition grid. |
+| PlantSeg, Arabidopsis ovules | Inspect a confocal field of a stage 2-II ovule. Return an externally segmented native ZYX stack through **Import existing labels**. |
+| Mesmer, multiplex tissue | Inspect the DAPI and wheat germ agglutinin channels of a mouse kidney specimen. Return one external cell or nuclear instance plane for measurement. |
+| DynaCell, iPSC nuclear virtual stain | A 2D phase-contrast photograph shows the WTC-11 colony. The local virtual-staining workflow requires a reconstructed **3D Phase3D** acquisition with the stated calibration. |
+| CARE, low-light 3D planaria | Compare nuclear fluorescence in a low-light volume with the registered prediction from the original CSBDeep Fiji checkpoint. Open the external restored volume as a separate image. |
+| OrganoidTracker 2.0 | Inspect nuclear tracks spanning 36 minutes on the publisher's intestinal organoid movie. Import the external positions and links into **Track over time**. |
+| StarDist3D, Tapenade | Inspect a Hoechst-stained mammalian gastruloid and the instances on one plane through a registered 3D prediction. Return the complete label stack and measure its native voxel counts and raw intensities for the selected channel and time. |
+| N2V2, scanning electron microscopy | Inspect the noisy and restored SEM field at the same display range. Open the external float restoration as a separate source. The authors' deposited reference comes from a training field. |
+| InstanSeg, fluorescence | Inspect a two-channel fluorescence field and predicted whole-cell boundaries. Return nuclear and whole-cell instance planes separately and choose the measurement channel for each. Equal numeric IDs across the two compartments do not establish a match. |
 
-These examples document what each run produced on one field. Accuracy on a new specimen requires independent reference annotations.
+These examples establish registration and illustrate outputs on specific fields. Estimating accuracy on a new domain requires independent reference annotations. The [model selection and workbench priorities](design/MODEL_ZOO_SELECTION.md) document the evidence and acceptance criteria for other candidates.
 
-## Choose a workflow
-
-| Model | What it does | Workflow in Loci |
-| --- | --- | --- |
-| Cellpose-SAM v2 | Finds individual cells by grouping pixels along predicted flows from a SAM ViT-L backbone. | **Analyze → Segment & measure → Cellpose-SAM v2** |
-| μSAM Light Microscopy Generalist | Uses a microscopy-tuned SAM image encoder for prompted segmentation. The matched decoder supports automatic instances. | **Analyze → Segment & measure → Import existing labels → μSAM (standalone)** |
-| StarDist Versatile Fluorescence Nuclei | Predicts radial distances to the nuclear boundary and assembles star-convex polygons in 2D fluorescence images. | **Analyze → Segment & measure → Import existing labels** |
-| BioImage.IO 2D Nuclei Boundary ONNX | Predicts foreground and boundary probabilities in fluorescence images. Postprocessing separates nuclear instances. | **Analyze → Use a model** |
-| PUMA tissue nnU-Net · fold 4 | Segments tissue compartments in melanoma H&E. Loci surfaces the predicted epidermis from the six-class tissue output. | **Analyze → Epidermis model** |
-| PlantSeg · Arabidopsis ovules | Separates 3D cells in confocal cell-wall stacks. | **Import existing labels**, native ZYX volume |
-| Mesmer · multiplex tissue | Outlines cells or nuclei using paired markers. | **Import existing labels**, native YX plane |
-| DynaCell · iPSC nuclear virtual stain | Predicts normalized nuclear signal from reconstructed Phase3D. | **Open virtual stain control**, optional local CPU |
-| CARE · low-light 3D planaria | Restores low-signal 3D nuclear fluorescence externally in Fiji. | **Open restored volume…**, separate derived TIFF or OME-TIFF |
-| OrganoidTracker 2.0 | Tracks 3D time-lapse nuclei and divisions externally. | **Analyze → Track over time**, import a published-format `.aut` v1 graph |
+The same catalog is available offline without opening a study. List the profiles with `loci guide models`, or inspect a workflow with `loci guide models instanseg-fluorescence --json`. An assistant connected to the local MCP server can read `loci://guides/models` and `loci://guides/models/{model_id}`. Installed packages, available compute and study grants determine which actions the session can run.
 
 For an offline method with no learned weights, **Analyze → Segment & measure** includes classical thresholding, connected components and watershed.
 
 ## Model records
+
+### MindGrab brain extraction
+
+Open a calibrated, uncropped structural head MRI as a medical source. Choose **Model Zoo → MindGrab → Open brain extraction**, confirm the selected image, then choose the official `brainchop-1.1.3-macos-arm64.tar.gz` archive and a new output folder. Loci verifies the archive and embedded executable by SHA-256. This release runs locally on Apple silicon with macOS 13.2 or later, using two CPU threads and exact inference. [Publisher release](https://github.com/neuroneural/brainchop-core/releases/tag/v1.1.3) · [MindGrab paper](https://doi.org/10.1016/j.neuroimage.2026.122074)
+
+Open `brain-mask.nii.gz` and `brain-stripped.nii.gz` from the result panel to review the boundary in the linked slice views. The mask is binary. The stripped image retains the decoded MRI intensities and dtype inside the mask and contains zeros outside. This includes any intensity scaling declared in the NIfTI header. Both outputs retain the native grid, including the NIfTI qform and sform reference codes and transforms. The receipt reports the number of included voxel centres and their volume in mm³. The adjacent `provenance.json` records the registered source fingerprint, source file hash, physical affine, runtime, settings and output hashes.
+
+The standalone research workflow accepts a scalar, single-file NIfTI-1 in millimetres, up to 32 Mi voxels and 256 MiB for either the encoded or decoded image. The projected acquisition must fit the centred 256 mm model field along each physical axis. MRI contrast and acquisition coverage need human confirmation. The output represents one brain foreground class. An automatic mask needs review, particularly for images with altered anatomy or extensive pathology. The publisher’s evaluations and training references are described in the paper. [Methods and evaluation](https://pmc.ncbi.nlm.nih.gov/articles/PMC13527664/)
+
+The CLI uses the same model and the registered medical image fingerprint shown by `loci sources`.
+
+```sh
+loci brain-extract --project /path/to/Study.loci-study \
+  --source SOURCE_ID --source-sha256 REGISTERED_SOURCE_SHA256 \
+  --runtime-archive /path/to/brainchop-1.1.3-macos-arm64.tar.gz \
+  --destination /path/to/new-brain-extraction --json
+```
 
 ### Cellpose-SAM v2
 

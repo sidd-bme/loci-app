@@ -3,12 +3,12 @@
   "modelVersion": "2D_versatile_fluo · stardist-models v0.1",
   "kind": "prediction",
   "subject": "Fluorescence microscopy of nuclei from the 2018 Data Science Bowl. The full field is the versatile-model example in the official StarDist notebook.",
-  "attribution": "Image contributors to BBBC038v1, curated by the Broad Institute Imaging Platform (Caicedo et al., 2019). Field selected by the StarDist authors for their prediction notebook. WebP renditions and StarDist prediction contours prepared by Loci.",
+  "attribution": "Image contributors to BBBC038v1, curated by the Broad Institute Imaging Platform (Caicedo et al., 2019). Field selected by the StarDist authors for their prediction notebook. WebP renditions and StarDist prediction overlays prepared by Loci.",
   "imageLicense": "CC0-1.0",
   "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
   "sourceUrl": "https://bbbc.broadinstitute.org/BBBC038",
   "publicationUrl": "https://doi.org/10.1007/978-3-030-00934-2_30",
-  "displayTransform": "Full native 640 × 512 field. Original and Overlay use the same linear grayscale window of 4–70 in recorded uint8 intensity, with endpoint clipping. The overlay adds a one-pixel inner contour to each predicted instance. The thumbnail shows the same overlay at 512 × 410. The unwindowed source pixels are preserved in source.png.",
+  "displayTransform": "Full native 640 × 512 field. Original and Overlay use the same linear grayscale window of 4–70 in recorded uint8 intensity, with endpoint clipping. The overlay adds a 22% tint and a two-pixel inner contour to each predicted instance. Display colours cycle by integer instance ID and do not encode intensity or object type. The native overlay changes only predicted instance pixels. The thumbnail resizes the same overlay to 512 × 410 with Lanczos filtering, which blends neighbouring display pixels. The unwindowed source pixels are preserved in source.png.",
   "predictionOrigin": "External StarDist CPU inference for Loci using the exact versatile fluorescence checkpoint and its supplied thresholds. The notebook’s 1st to 99.8th percentile normalization is applied to the model input. The contours show 48 predicted instances. Dataset annotations are separate artifacts.",
   "datasetPublicationUrl": "https://doi.org/10.1038/s41592-019-0612-7",
   "sourceArchive": "dsb2018.zip",
@@ -86,17 +86,6 @@
     "backgroundId": 0,
     "sha256Basis": "C-order little-endian uint16 decoded samples"
   },
-  "overlayContour": {
-    "widthPx": 1,
-    "inward": true,
-    "connectivity": 4,
-    "rgb": [
-      70,
-      219,
-      184
-    ],
-    "opacity": 0.82
-  },
   "files": {
     "original.webp": {
       "sha256": "310ba58961604793166cda9cfe74deb85c936e75fd8363058f0c7c9c4ad384a2",
@@ -106,7 +95,7 @@
       ]
     },
     "overlay.webp": {
-      "sha256": "8dcf3ed406624924a59bf22148abf132229065871285143152c96a0ce158c352",
+      "sha256": "ee72d21b8c97c40d43001a6a90ab99b2e3755fef850901a9ce9f40b5dc463720",
       "dimensionsXY": [
         640,
         512
@@ -120,7 +109,7 @@
       ]
     },
     "thumbnail.webp": {
-      "sha256": "5058682d3fa29cc79230d1eb59739b525cb1a61f2a66aee5b6b939f9c97159f7",
+      "sha256": "63e64c477297967fb9328aa22c5f564a29f2c447ac03c2665a3496b892272bd0",
       "dimensionsXY": [
         512,
         410
@@ -146,6 +135,59 @@
     ],
     "gamma": 1,
     "sourceSamples": "source.png"
+  },
+  "displayOverlay": {
+    "backgroundId": 0,
+    "maskDtype": "uint16-le",
+    "paletteRgb": [
+      [
+        87,
+        221,
+        193
+      ],
+      [
+        250,
+        190,
+        107
+      ],
+      [
+        157,
+        168,
+        244
+      ],
+      [
+        242,
+        142,
+        166
+      ],
+      [
+        143,
+        207,
+        112
+      ],
+      [
+        105,
+        193,
+        237
+      ],
+      [
+        229,
+        165,
+        109
+      ],
+      [
+        194,
+        147,
+        235
+      ]
+    ],
+    "paletteIndex": "(instance ID − 1) modulo palette length",
+    "fillOpacity": 0.22,
+    "outline": {
+      "widthPx": 2,
+      "connectivity": 4,
+      "opacity": 0.93
+    }
   },
   "cardDisplay": {
     "source": "overlay.webp",

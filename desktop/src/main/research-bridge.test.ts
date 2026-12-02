@@ -778,6 +778,61 @@ describe("native research bridge", () => {
     expect(mocks.request).toHaveBeenCalledWith("research_virtual_stain", { project, checkpoint, request, destination }, 0);
   });
 
+  it("binds MindGrab to a registered study source and both native choices", async () => {
+    const project = path.join(root, "structural.loci-study");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+    await call("create");
+    const source = { id: "c".repeat(32), sha256: sha, name: "Head MRI", source_kind: "medical",
+      metadata: { format: "nifti", shape: [8, 9, 10], geometry: { axes: "ZYX", unit: "mm", frame: "LPS",
+      affine: [[-1,0,0,4],[0,1,0,5],[0,0,2,6],[0,0,0,1]] } } };
+    const selection = { project_id: "d".repeat(32), source_id: source.id, source_sha256: sha, confirmed_structural_head_mri: true };
+    const snapshot = { project: { project_id: selection.project_id }, sources: [source] };
+    const result = { source_id: source.id, source_sha256: sha, mask_sha256: "e".repeat(64), stripped_sha256: "f".repeat(64),
+      voxel_count: 720, brain_voxels: 123, volume_mm3: 246, shape_zyx: [8, 9, 10], model: "MindGrab", version: "1.1.3" };
+    await expect(call("mindgrab-extract", { ...selection, runtime_archive: "/renderer/choice" })).rejects.toThrow(/Confirm/);
+    await expect(call("mindgrab-extract", { ...selection, confirmed_structural_head_mri: false })).rejects.toThrow(/Confirm/);
+    if (process.platform !== "darwin" || process.arch !== "arm64") {
+      await expect(call("mindgrab-extract", selection)).rejects.toThrow(/Apple silicon/);
+      return;
+    }
+    mocks.request.mockResolvedValueOnce(snapshot);
+    await expect(call("mindgrab-extract", { ...selection, project_id: "1".repeat(32) })).rejects.toThrow(/current study/);
+    expect(mocks.open).not.toHaveBeenCalled();
+    mocks.request.mockResolvedValueOnce(snapshot);
+    mocks.open.mockResolvedValueOnce({ canceled: true, filePaths: [] });
+    expect(await call("mindgrab-extract", selection)).toBeNull();
+    const archive = path.join(root, "release.tar.gz"), destination = path.join(root, "result");
+    mocks.open.mockResolvedValue({ canceled: false, filePaths: [archive] });
+    mocks.save.mockResolvedValueOnce({ canceled: true });
+    mocks.request.mockResolvedValueOnce(snapshot);
+    expect(await call("mindgrab-extract", selection)).toBeNull();
+    const choose = () => mocks.save.mockResolvedValueOnce({ canceled: false, filePath: destination });
+    choose();
+    mocks.request.mockResolvedValueOnce(snapshot).mockResolvedValueOnce(result);
+    expect(await call("mindgrab-extract", selection)).toEqual(result);
+    expect(mocks.request).toHaveBeenCalledWith("research_mindgrab_extract", { project, source_id: source.id,
+      source_sha256: sha, runtime_archive: archive, destination }, 0);
+    choose();
+    mocks.request.mockResolvedValueOnce(snapshot).mockResolvedValueOnce({ ...result, private_path: archive });
+    await expect(call("mindgrab-extract", selection)).rejects.toThrow(/receipt/);
+    choose();
+    let finish!: (v: unknown) => void;
+    const inFlight = new Promise(resolve => { finish = resolve; });
+    let started!: () => void;
+    const dispatched = new Promise<void>(resolve => { started = resolve; });
+    mocks.request.mockResolvedValueOnce(snapshot).mockImplementationOnce(() => { started(); return inFlight; });
+    const run = call("mindgrab-extract", selection);
+    await dispatched;
+    await expect(call("new-session")).rejects.toThrow(/active study operation/);
+    const quit = bridge.dispose();
+    expect(mocks.clients[0].dispose).not.toHaveBeenCalled();
+    finish(result);
+    expect(await run).toBeNull();
+    await quit;
+    expect(mocks.clients[0].dispose).toHaveBeenCalledOnce();
+    mocks.open.mockReset();
+  });
+
   it("uses the fixed nuclei package, reserves the current study through qualification, and drains on quit", async () => {
     const project = path.join(root, "Fluorescence.loci-study");
     mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });

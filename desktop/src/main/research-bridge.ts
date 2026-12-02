@@ -1,3 +1,4 @@
+import { checkedMindGrabReceipt, isMindGrabSelection, mindGrabUnavailable } from "../shared/mindgrab";
 import { checkContrastExportBinding, checkContrastExportReceipt, checkContrastRequest, contrastPrefix } from "../shared/paired-replicate-contracts";
 import { isDeepStrictEqual } from "node:util";
 import { checkedImageConversion, checkedImageConversionReceipt } from "../shared/image-conversion";
@@ -54,7 +55,7 @@ import { isVirtualStainRequest } from "../shared/dynacell";
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { totalmem } from "node:os";
+import { release, totalmem } from "node:os";
 import { checkedVisionRequest, checkedVisionReceipt } from "../shared/vision-handoff";
 import {
   checkedLabelsBinding,
@@ -387,6 +388,7 @@ export class ResearchBridge {
   private nucleiInstall: { controller: AbortController; qualifying: boolean; finished: Promise<unknown> } | null = null;
   private readonly dynacell = new DynacellCheckpoint(() => app.getPath("userData"));
   private dynacellInstall: Promise<boolean> | null = null;
+  private mindGrabRun: Promise<unknown> | null = null;
   private virtualStainRun: Promise<unknown> | null = null;
   private dataExportActive: { key: string; project: string; stage: "plan" | "export"; cancelled: boolean; jobId?: string; finished: Promise<void>; finish: () => void } | null = null;
   private viewDocumentEpoch = 0;
@@ -2329,6 +2331,47 @@ export class ResearchBridge {
       if (args.length) throw new Error("Choose the registered DynaCell model.");
       return this.dynacell.cancel();
     });
+    handle("mindgrab-extract", async (selection, ...extra) => {
+      if (extra.length || !isMindGrabSelection(selection)) throw new Error("Confirm a registered structural head MRI.");
+      // macOS Ventura 13.2 uses Darwin 22.3, the earliest release supported by this archive.
+      const [major, minor] = release().split(".").map(Number);
+      if (process.platform !== "darwin" || process.arch !== "arm64" || !(major > 22 || (major === 22 && minor >= 3)))
+        throw new Error("MindGrab requires macOS 13.2 or later on Apple silicon.");
+      if (this.running || this.switching || this.closing) throw new Error("Finish the active study operation first.");
+      const project = this.requireProject();
+      const epoch = this.viewDocumentEpoch;
+      const current = () => this.project === project && this.viewDocumentEpoch === epoch && !this.closing;
+      this.running = { id: "mindgrab-extract", project };
+      const run = async () => {
+        const snapshot = await this.engineSnapshot(project);
+        const source = snapshot.sources.find(s => s.id === selection.source_id && s.sha256 === selection.source_sha256);
+        if (!current() || snapshot.project.project_id !== selection.project_id || !source)
+          throw new Error("Select the MRI again in the current study.");
+        const unavailable = mindGrabUnavailable(source);
+        if (unavailable) throw new Error(unavailable);
+        const archive = await dialog.showOpenDialog({
+          title: "Choose the BrainChop Core 1.1.3 Apple silicon archive",
+          properties: ["openFile"], filters: [{ name: "Gzip archive (.tar.gz)", extensions: ["gz"] }],
+        });
+        if (archive.canceled || !current()) return null;
+        if (archive.filePaths.length !== 1 || !path.isAbsolute(archive.filePaths[0]))
+          throw new Error("Choose one local MindGrab runtime archive.");
+        const output = await dialog.showSaveDialog({
+          title: "Choose a new folder for the brain mask and stripped MRI",
+          defaultPath: "MindGrab extraction", buttonLabel: "Run extraction",
+        });
+        if (output.canceled || !current()) return null;
+        if (!output.filePath || !path.isAbsolute(output.filePath)) throw new Error("Choose a new export folder.");
+        const result = await this.worker.request("research_mindgrab_extract", {
+          project, source_id: source.id, source_sha256: source.sha256,
+          runtime_archive: archive.filePaths[0], destination: output.filePath,
+        }, 0);
+        return current() ? checkedMindGrabReceipt(result, source) : null;
+      };
+      this.mindGrabRun = run();
+      try { return await this.mindGrabRun; }
+      finally { this.mindGrabRun = null; this.running = null; }
+    });
     handle("virtual-stain", async (request, ...extra) => {
       if (extra.length || !isVirtualStainRequest(request)) throw new Error("Confirm the reconstructed phase channel and source time point.");
       if (!dynacellPlatformSupported) throw new Error("DynaCell needs a platform with atomic directory publication.");
@@ -3398,6 +3441,7 @@ export class ResearchBridge {
       this.dynacell.cancel();
       await this.dynacellInstall.catch(() => undefined);
     }
+    if (this.mindGrabRun) await this.mindGrabRun.catch(() => undefined);
     if (this.virtualStainRun) await this.virtualStainRun.catch(() => undefined);
     // The import may have been posted behind a read. Drain it explicitly rather
     // than relying on the worker's protection for its head-of-queue write.

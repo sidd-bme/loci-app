@@ -12,7 +12,7 @@ import type {
   ResearchUsamHandoffReceipt,
   ResearchUsamHandoffRecord,
 } from "../shared/research-contracts";
-import { ResearchLabelsImportPanel, checkedLabelsPreview, labelsImportUnavailable } from "./ResearchLabelsImportPanel";
+import { ResearchLabelsImportPanel, checkedLabelsPreview, labelsImportUnavailable, volumeLabelImportTarget } from "./ResearchLabelsImportPanel";
 
 afterEach(cleanup);
 const source: ResearchSource = { id: "a".repeat(32), name: "Synthetic plane", sha256: "b".repeat(64), source_kind: "native", metadata: { dimensions: { x: 8, y: 4, t: 1, c: 2, z: 2 }, axes: "TCZYX" } };
@@ -32,6 +32,14 @@ function setup(overrides: Partial<Parameters<typeof ResearchLabelsImportPanel>[0
 }
 
 describe("checked external-label import", () => {
+  it("targets the full level-0 volume for the selected time and channel, and refuses unsupported sources", () => {
+    const crop = { ...selection, x: 4, width: 3, y: 2, height: 2, level: 1 };
+    expect(volumeLabelImportTarget(source, crop)).toEqual({ ...selection, z: 0, z_stop: 2 });
+    const plane = { ...source, metadata: { ...source.metadata, dimensions: { ...source.metadata.dimensions!, z: 1 } } };
+    expect(volumeLabelImportTarget(plane, crop)).toMatch(/at least two planes/);
+    expect(volumeLabelImportTarget({ ...source, locator_state: "relink-required" }, crop)).toMatch(/Relink/);
+    expect(volumeLabelImportTarget({ ...source, metadata: { ...source.metadata, sample_semantics: "rgb" } }, crop)).toMatch(/scalar/);
+  });
   it("shows real preview metadata and adopts only the opaque grant with unknown producer", async () => {
     const { props, picker, execute } = setup(); render(<ResearchLabelsImportPanel {...props} />);
     fireEvent.click(screen.getByRole("button", { name: "Import labels" }));

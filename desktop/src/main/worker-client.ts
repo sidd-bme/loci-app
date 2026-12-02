@@ -50,6 +50,7 @@ const DURABLE_METHODS = new Set([
   "research_cytassist_relink_apply",
   "research_organoidtracker_import",
   "research_virtual_stain",
+  "research_mindgrab_extract",
   "research_vendor_convert",
   "research_image_convert",
   "research_agent_access",

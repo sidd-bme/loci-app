@@ -40,7 +40,7 @@ import { PreprocessingPanel, PreprocessingScopeControl } from "./PreprocessingPa
 import { usePreprocessingEditor } from "./use-preprocessing-editor";
 import { punctaDistanceUnit, UNVERIFIED_DISTANCE_UNIT } from "./puncta-distance-unit";
 import type { PreprocessInspectorEdit, PreprocessInspectorSnapshot } from "../shared/preprocess-inspector-api";
-import { ResearchLabelsImportPanel } from "./ResearchLabelsImportPanel";
+import { ResearchLabelsImportPanel, volumeLabelImportTarget } from "./ResearchLabelsImportPanel";
 import { ResearchCorrectionEffectPanel, type CorrectionEffectSeed } from "./ResearchCorrectionEffectPanel";
 import { SegmentationInputControl } from "./SegmentationInputControl";
 import { ResearchAdaptivePanel, type ResearchAdaptiveBatchConfiguration } from "./ResearchAdaptivePanel";
@@ -190,6 +190,8 @@ import {
   type ResearchCellposeBatchConfiguration,
 } from "./ResearchCellposePanel";
 import ModelLibraryDialog from "./ModelLibraryDialog";
+import { MindGrabPanel } from "./MindGrabPanel";
+import { mindGrabUnavailable } from "../shared/mindgrab";
 import { VirtualStainPanel } from "./VirtualStainPanel";
 import {
   NUCLEI_INSTALL_DOWNLOADING_STATUS,
@@ -2436,6 +2438,7 @@ export default function ResearchWorkbench({
     },
     [],
   );
+  const volumeImportReady = presenting && viewSettingsReady && !sourceIsChanging && !documentSwitching;
   const handleSelectModelLibraryRoute = (
     route: ModelLibraryWorkbenchRouteKind,
   ) => {
@@ -2449,6 +2452,12 @@ export default function ResearchWorkbench({
     if (route === "segment-cellpose-v2") {
       setSegmentationFamily("cellpose-sam-v2");
       openWorkbenchTab("Analyze");
+    } else if (route === "labels-import-volume") {
+      const target = volumeLabelImportTarget(source, shownSelection);
+      if (typeof target === "string" || !volumeImportReady) return;
+      selectSourcePlane(target);
+      openWorkbenchTab("Analyze");
+      setLabelDestination("labels-import");
     } else if (route === "labels-usam-handoff" || route === "labels-import") {
       openWorkbenchTab("Analyze");
       setLabelDestination(route);
@@ -2459,6 +2468,8 @@ export default function ResearchWorkbench({
       }
     } else if (route === "tissue-epidermis") {
       openWorkbenchTab("Tissue model");
+    } else if (route === "mindgrab-extract") {
+      openWorkbenchTab("Brain extraction");
     } else if (route === "virtual-stain") {
       openWorkbenchTab("Virtual stain");
     } else if (route === "temporal-tracking") {
@@ -2467,6 +2478,14 @@ export default function ResearchWorkbench({
   };
   const zooRouteUnavailable = (route: ModelLibraryWorkbenchRouteKind) => {
     if (route === "open-restored-volume") return null;
+    if (route === "labels-import-volume") {
+      if (!source) return "Open a scalar Z stack with at least two planes.";
+      const target = volumeLabelImportTarget(source, shownSelection);
+      if (typeof target === "string") return target;
+      return volumeImportReady ? null : "Wait for the selected Z stack to finish opening.";
+    }
+    if (route === "mindgrab-extract") return api.mindGrabSupported && api.extractBrain
+      ? mindGrabUnavailable(source ?? undefined) : "This runtime requires an Apple silicon Mac.";
     if (route === "temporal-tracking" && (!source || !dimensions || dimensions.t <= 1))
       return "Open a calibrated time series to inspect a lineage.";
     return source && dimensions ? null : "Open an image first to configure this tool in the inspector.";
@@ -6485,6 +6504,27 @@ export default function ResearchWorkbench({
               );
             }}
           />
+        )}
+        {source && tab === "Brain extraction" && (
+          <MindGrabPanel key={numberScope} source={source} supported={Boolean(api.mindGrabSupported && api.extractBrain)}
+            busy={busy !== null || documentSwitching}
+            onOpen={() => { void openImages("files"); }}
+            onRun={async () => {
+              const projectId = snapshot.project.project_id;
+              if (!api.extractBrain || !projectId || busy || documentSwitch.current) return null;
+              const scope = currentStudyScope.current;
+              const sourceKey = JSON.stringify([source.id, source.sha256]);
+              const current = () => currentStudyScope.current === scope && !documentSwitch.current &&
+                liveModelUi.current.sourceKey === sourceKey && liveModelUi.current.tab === "Brain extraction";
+              setBusy("extracting brain");
+              try {
+                const result = await report(() => api.extractBrain!({
+                  project_id: projectId, source_id: source.id, source_sha256: source.sha256,
+                  confirmed_structural_head_mri: true,
+                }), "Brain extraction could not be completed.", current);
+                return current() ? result ?? null : null;
+              } finally { setBusy(value => value === "extracting brain" ? null : value); }
+            }} />
         )}
         {source && dimensions && tab === "Virtual stain" && (
           <VirtualStainPanel key={numberScope} api={api} source={source} timepoint={shownSelection.t}
