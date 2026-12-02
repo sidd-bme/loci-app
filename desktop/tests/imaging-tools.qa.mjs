@@ -741,6 +741,13 @@ try {
     const gallery = dialog("Model Zoo");
     const sem = gallery.locator('article[data-model-id="n2v2-sem"] .model-zoo-card__select');
     await sem.scrollIntoViewIfNeeded();
+    await gallery.evaluate(async panel => {
+      const backdrop = panel.closest(".model-library-backdrop");
+      await Promise.all([...backdrop.getAnimations(), ...panel.getAnimations()].map(animation => animation.finished));
+      if (getComputedStyle(backdrop).opacity !== "1" || getComputedStyle(panel).opacity !== "1") {
+        throw new Error("The Model Zoo is still blending with the workbench");
+      }
+    });
     await capture("10-paper-volume-and-sem-cards");
     await sem.click();
     await gallery.locator('[data-aligned-geometry="256x256"]').waitFor();
