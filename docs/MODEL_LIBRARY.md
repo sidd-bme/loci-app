@@ -2,6 +2,8 @@
 
 Open **File → Model Zoo…** to choose a workflow by task, specimen or modality. Each of the 14 profiles has an offline example. Select a card to see the input requirements, output and workbench action. **Runs in Loci** identifies local inference with a supported runtime and weights. **Imports external result** opens the tool for returning labels, restored images or tracks from another application.
 
+For an imported result, run the named model in its supported application, then use the card’s import action. Once registered to the original image, the result can be inspected in Loci. For instance labels, you can also measure the objects and save them with the study.
+
 These workflows describe the development source. For the features in the downloadable beta, see [release status](RELEASE_STATUS.md).
 
 ## Inspect an example
