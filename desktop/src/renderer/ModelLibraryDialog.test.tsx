@@ -403,7 +403,7 @@ describe("Model Zoo dialog", () => {
   });
 
   it.each([
-    ["ovule confocal", "PlantSeg · Arabidopsis ovules", "Open volume label importer", "labels-import", "plantseg-ovules-ds1x"],
+    ["ovule confocal", "PlantSeg · Arabidopsis ovules", "Open volume label importer", "labels-import-volume", "plantseg-ovules-ds1x"],
     ["multiplex tissue", "Mesmer · multiplex tissue", "Open plane label importer", "labels-import", "mesmer-multiplex-tissue"],
     ["Phase3D", "DynaCell · iPSC nuclear virtual stain", "Open virtual stain control", "virtual-stain", "dynacell-ipsc-nucleus"],
     ["planarian low light fluorescence", "CARE · low-light 3D planaria", "Open restored volume…", "open-restored-volume", "care-planaria-3d"],
@@ -565,12 +565,18 @@ describe("Model Zoo dialog", () => {
       screen.getByRole("heading", { name: "PUMA tissue nnU-Net · fold 4" }),
     ).toBeInTheDocument();
 
-    // Inputs, predicted target and workbench route are visible in the workflow.
-    expect(screen.getByText(/complete native level-0 uint8 RGB or RGBA plane/i)).toBeVisible();
-    expect(screen.getByText("Epidermis (class 4) within a six-class map, including background")).toBeVisible();
+    expect(screen.getByText("2D H&E melanoma histopathology (uint8 RGB, ≤1024 px)")).toBeVisible();
+    expect(screen.getByText("Epidermis regions and the original six-class tissue prediction on the H&E image.")).toBeVisible();
     const modelDisclosure = screen.getByText("Model, runtime & limitations").closest("details")!;
     expect(modelDisclosure).not.toHaveAttribute("open");
+    const technical = within(modelDisclosure);
+    const fullInput = technical.getByText(/complete native level-0 uint8 RGB or RGBA plane/i);
+    const tissueClass = technical.getByText("Epidermis (class 4) within a six-class map, including background");
+    expect(fullInput).not.toBeVisible();
+    expect(tissueClass).not.toBeVisible();
     fireEvent.click(within(modelDisclosure).getByText("Model, runtime & limitations"));
+    expect(fullInput).toBeVisible();
+    expect(tissueClass).toBeVisible();
     const detailSummary = document.querySelector<HTMLElement>(".model-zoo-detail__summary")!;
     expect(detailSummary).toHaveTextContent(/Six-class PlainConvUNet/i);
     expect(detailSummary).toHaveTextContent(/paper's ensemble differs/i);
