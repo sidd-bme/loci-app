@@ -16,7 +16,8 @@
     "xy_pitch_um": [
       0.10833333333333334,
       0.10833333333333334
-    ]
+    ],
+    "plane_file_sha256": "70655f858882e85928f8e10472bc72e2424485beb70dc9667ccf2d50b15345a1"
   },
   "display": {
     "encoding": "8-bit display pixels in lossless WebP",
@@ -51,12 +52,7 @@
         825,
         2450
       ],
-      "overlay": "Six original adopted prediction masks, with one-pixel gray outlines for labels 1–5 and a two-pixel mint outline for label 6",
-      "other_outline_rgb": [
-        193,
-        206,
-        216
-      ]
+      "overlay": "Instance colors from the original labels. Fill opacity 78/255 with opaque two-pixel inner boundaries."
     },
     "actin.webp": {
       "source_channel": 1,
@@ -66,6 +62,14 @@
         1030
       ],
       "overlay": "The same two-pixel mint outline of label 6"
+    },
+    "actin-raw.webp": {
+      "source_channel": 1,
+      "window_raw": [
+        500,
+        1030
+      ],
+      "overlay": "A separate transparent PNG identifies the selected object on this display plane."
     }
   },
   "model": {
@@ -76,7 +80,8 @@
     "citation_url": "https://doi.org/10.1101/2025.04.28.651001",
     "checkpoint_repository_url": "https://huggingface.co/mouseland/cellpose-sam",
     "license_note": "Checkpoint repository declares BSD-3-Clause. Maintainers report CC BY-NC training data.",
-    "maintainer_url": "https://github.com/MouseLand/cellpose"
+    "maintainer_url": "https://github.com/MouseLand/cellpose",
+    "label_npy_sha256": "de62f4cedf20ba8aec478b1f1ef5c56643e12da143aabcb6b477c34738c27d6f"
   },
   "measurement_example": {
     "label": 6,
@@ -86,5 +91,55 @@
     "unit": "raw intensity counts (uint16 source values)",
     "touches_crop_edge": false
   },
-  "scope": "Workflow example from one field. Five predicted masks intersect the crop edge. The colony-center field lacks reference annotations."
+  "scope": "Workflow example from one field. Five predicted masks intersect the crop edge. The colony-center field lacks reference annotations.",
+  "observations": [
+    {
+      "label": 1,
+      "pixels": 2000,
+      "mean_raw": 717.3995,
+      "sum_raw": 1434799,
+      "color": "#73BFE9",
+      "touches_crop_edge": true
+    },
+    {
+      "label": 2,
+      "pixels": 9841,
+      "mean_raw": 736.5977034854182,
+      "sum_raw": 7248858,
+      "color": "#D89CB7",
+      "touches_crop_edge": true
+    },
+    {
+      "label": 3,
+      "pixels": 13857,
+      "mean_raw": 670.1091145269539,
+      "sum_raw": 9285702,
+      "color": "#75D7C8",
+      "touches_crop_edge": true
+    },
+    {
+      "label": 4,
+      "pixels": 24155,
+      "mean_raw": 644.5013454771268,
+      "sum_raw": 15567930,
+      "color": "#A9B0EF",
+      "touches_crop_edge": true
+    },
+    {
+      "label": 5,
+      "pixels": 13095,
+      "mean_raw": 663.0187094310805,
+      "sum_raw": 8682230,
+      "color": "#DBC486",
+      "touches_crop_edge": true
+    },
+    {
+      "label": 6,
+      "pixels": 1298,
+      "mean_raw": 827.1563944530046,
+      "sum_raw": 1073649,
+      "color": "#FFD16C",
+      "touches_crop_edge": false
+    }
+  ]
 }

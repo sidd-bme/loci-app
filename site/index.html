@@ -3,15 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Loci · Microscopy that shows its work</title>
-  <meta name="description" content="Loci is an open-source desktop workbench for biomedical imaging. Explore 2D, 3D and whole-slide microscopy, measure cells on raw channels, and keep every result traceable to its source.">
+  <title>Loci | Biomedical imaging workbench</title>
+  <meta name="description" content="Loci is an open-source desktop workbench for biomedical imaging. Explore microscopy, MRI and whole-slide images, measure cells on raw channels, and keep every result traceable to its source.">
   <meta name="color-scheme" content="dark light">
   <meta name="theme-color" content="#0b0d0f" media="(prefers-color-scheme: dark)">
-  <meta name="theme-color" content="#f4f6f5" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#f3f1ec" media="(prefers-color-scheme: light)">
+  <link rel="alternate" type="text/plain" href="llms.txt" title="Loci interfaces and permissions">
   <link rel="canonical" href="https://sidd-bme.github.io/loci-app/">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="Loci · Microscopy that shows its work">
-  <meta property="og:description" content="An open-source desktop workbench for 2D, 3D and whole-slide microscopy. Inspect tissue, measure cells on raw channels, and reopen every result with its record.">
+  <meta property="og:title" content="Loci | Biomedical imaging workbench">
+  <meta property="og:description" content="An open-source desktop workbench for microscopy, MRI and whole-slide images. Inspect tissue, measure cells on raw channels, and reopen every result with its record.">
   <meta property="og:url" content="https://sidd-bme.github.io/loci-app/">
   <meta property="og:image" content="https://sidd-bme.github.io/loci-app/media/loci-workbench-share.jpg?v=2">
   <meta property="og:image:width" content="1200">
@@ -49,18 +50,12 @@
 
       <nav class="site-nav" aria-label="Primary">
         <a href="#modes">Workbench</a>
-        <a href="#specimen">Try a stack</a>
-        <a href="#workflows">Analysis</a>
-        <a href="#engineering">Evidence</a>
-        <a href="#compare">Compare</a>
-        <a href="#film">Films</a>
+        <a href="#film">Volume views</a>
+        <a href="#workflows">Measurements</a>
+        <a href="#assistant">Assistant</a>
       </nav>
 
       <div class="header-actions">
-        <a class="header-github" href="https://github.com/sidd-bme/loci-app" aria-label="Loci on GitHub">
-          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
-          <span>GitHub</span>
-        </a>
         <a class="nav-download" href="#download">Download</a>
         <button type="button" id="theme-toggle" class="theme-toggle" role="switch" aria-label="Dark theme" aria-checked="false">
           <svg viewBox="0 0 32 32" width="22" height="22" aria-hidden="true" focusable="false">
@@ -78,15 +73,12 @@
           <summary>Menu</summary>
           <nav aria-label="Site sections">
             <a tabindex="0" href="#modes">Workbench</a>
-            <a tabindex="0" href="#specimen">Try a stack</a>
-            <a tabindex="0" href="#workflows">Analysis</a>
-            <a tabindex="0" href="#review">Model predictions</a>
-            <a tabindex="0" href="#engineering">Evidence</a>
-            <a tabindex="0" href="#film">Films</a>
-            <a tabindex="0" href="#compare">Compare</a>
+            <a tabindex="0" href="#film">Volume views</a>
+            <a tabindex="0" href="#workflows">Measurements</a>
             <a tabindex="0" href="#assistant">Assistant</a>
+            <a tabindex="0" href="#review">Segmentation</a>
+            <a tabindex="0" href="#spatial">Spatial expression</a>
             <a tabindex="0" href="#download">Download</a>
-            <a tabindex="0" href="https://github.com/sidd-bme/loci-app">GitHub repository</a>
           </nav>
         </details>
       </div>
@@ -94,44 +86,26 @@
   </header>
 
   <main id="main">
-    <!-- 1. HERO -->
     <section id="top" class="hero" aria-labelledby="hero-heading">
       <div class="container masthead">
         <div class="hero-title">
-          <h1 id="hero-heading">Microscopy that<br class="hero-break"> shows its work.</h1>
+          <h1 id="hero-heading">A workbench for<br class="hero-break"> biomedical imaging</h1>
         </div>
         <div class="hero-intro">
-          <p>An open-source workbench for 2D, 3D and whole-slide microscopy. Inspect tissue, measure raw channels, keep the record.</p>
+          <p>Explore volumes, segment cells and measure the original image in one local study. Select a point in a plot to see the cell it came from.</p>
           <div class="hero-actions">
-            <a class="btn-primary" href="https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.2">
+            <a class="btn-primary" href="https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.2/Loci-0.2.0-beta.2-darwin-arm64.zip">
               <span>Download for Mac</span>
               <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" d="M8 2.5v9m0 0-3.25-3.25M8 11.5l3.25-3.25M3 13.75h10"/></svg>
             </a>
-            <a class="btn-secondary" href="https://github.com/sidd-bme/loci-app">View source</a>
+            <a class="btn-secondary" href="#workflows">Explore a measurement</a>
           </div>
-          <p class="release-note mono">v0.2.0-beta.2 · macOS Apple silicon · Apache-2.0 · Local-first</p>
+          <p class="release-note mono">Open source for Apple silicon Macs</p>
         </div>
       </div>
 
-      <div class="proof-strip" aria-label="Supported formats and ecosystems">
-        <div class="container proof-strip-inner mono">
-          <div class="proof-group">
-            <span class="proof-key">Opens</span>
-            <span class="proof-vals">OME-TIFF · OME-Zarr · IMS · Aperio SVS · NDPI · NIfTI · DICOM</span>
-          </div>
-          <div class="proof-group">
-            <span class="proof-key">Runs</span>
-            <span class="proof-vals">Cellpose-SAM · BioImage.IO · PUMA · StarDist</span>
-          </div>
-          <div class="proof-group">
-            <span class="proof-key">Exports</span>
-            <span class="proof-vals">CSV · Python · R · 16-bit TIFF</span>
-          </div>
-        </div>
-      </div>
     </section>
 
-    <!-- 2. MODALITY WORKBENCH (FIG. 1-6) -->
     <section id="modes" class="workbench-band" aria-label="Explore the workbench">
       <div class="container">
         <div class="mode-bar-wrap">
@@ -148,114 +122,102 @@
         <div id="mode-panels" class="mode-panels">
           <article class="mode-panel" id="mode-fluorescence" data-mode-panel="fluorescence">
             <figure class="mode-figure">
-              <a class="workbench-frame open-image" href="media/fluorescence.webp" aria-label="Enlarge the Fluorescence workbench" data-title="Fluorescence · See each channel in context">
+              <a class="workbench-frame open-image" href="media/fluorescence.webp" aria-label="Enlarge the Fluorescence workbench" data-title="Fluorescence, Inspect the original channels">
                 <img src="media/fluorescence.webp" alt="Full Loci window showing a three-color human stem-cell colony and the fluorescence channel inspector." width="2048" height="1442" decoding="async" fetchpriority="high">
               </a>
               <figcaption class="mode-caption">
-                <span class="fig-index mono">Fig. 1 · Fluorescence</span>
-                <h2>See each channel in context</h2>
+                <h2>Inspect the original channels</h2>
                 <p>Adjust display contrast per channel, step through Z, or project an optical range. Measurements always read the unwindowed source intensities.</p>
                 <dl class="fig-meta mono">
-                  <div><dt>Specimen</dt><dd><a href="https://bbbc.broadinstitute.org/BBBC034">Human iPSC colony (BBBC034v1)</a></dd></div>
-                  <div><dt>View</dt><dd>Z15–20 max projection · 3 channels</dd></div>
+                  <div><dt>Specimen</dt><dd>Human iPSC colony (BBBC034v1)</dd></div>
+                  <div><dt>View</dt><dd>Z15–20 max projection, 3 channels</dd></div>
                   <div><dt>Pitch</dt><dd>0.065 × 0.065 × 0.29 µm</dd></div>
                 </dl>
-                <a class="expand-control" href="media/fluorescence.webp">Inspect actual pixels <span aria-hidden="true">↗</span></a>
               </figcaption>
             </figure>
           </article>
 
           <article class="mode-panel" id="mode-volume-3d" data-mode-panel="volume-3d">
             <figure class="mode-figure">
-              <a class="workbench-frame open-image" href="media/volume-3d.webp" aria-label="Enlarge the 3D confocal workbench" data-title="3D confocal · Four linked views">
+              <a class="workbench-frame open-image" href="media/volume-3d.webp" aria-label="Enlarge the 3D confocal workbench" data-title="3D confocal, Four linked views">
                 <img src="media/volume-3d.webp" alt="Full Loci volume workspace with linked XY, XZ, YZ and 3D views of a confocal Arabidopsis ovule." width="2048" height="1442" decoding="async" loading="lazy">
               </a>
               <figcaption class="mode-caption">
-                <span class="fig-index mono">Fig. 2 · 3D confocal</span>
                 <h2>Explore a volume in four linked views</h2>
                 <p>Orbit a shaded 3D volume or snap along a native acquisition axis. One crosshair locates the exact voxel across XY, XZ and YZ planes.</p>
                 <dl class="fig-meta mono">
-                  <div><dt>Specimen</dt><dd><a href="https://zenodo.org/records/4433202">Arabidopsis thaliana ovule</a></dd></div>
-                  <div><dt>Format</dt><dd>Imaris IMS · normal shading</dd></div>
+                  <div><dt>Specimen</dt><dd>Arabidopsis thaliana ovule</dd></div>
+                  <div><dt>Format</dt><dd>Imaris IMS, normal shading</dd></div>
                   <div><dt>Grid</dt><dd>256 × 256 × 243 voxels</dd></div>
                 </dl>
-                <a class="expand-control" href="media/volume-3d.webp">Inspect actual pixels <span aria-hidden="true">↗</span></a>
               </figcaption>
             </figure>
           </article>
 
           <article class="mode-panel" id="mode-whole-slide" data-mode-panel="whole-slide">
             <figure class="mode-figure">
-              <a class="workbench-frame open-image" href="media/whole-slide.webp" aria-label="Enlarge the Whole-slide workbench" data-title="Whole-slide · Tissue to individual cells">
+              <a class="workbench-frame open-image" href="media/whole-slide.webp" aria-label="Enlarge the Whole-slide workbench" data-title="Whole-slide, Tissue to individual cells">
                 <img src="media/whole-slide.webp" alt="Full Loci window displaying a zoomed brightfield tissue section with its whole-slide navigator." width="1856" height="1307" decoding="async" loading="lazy">
               </a>
               <figcaption class="mode-caption">
-                <span class="fig-index mono">Fig. 3 · Whole-slide brightfield</span>
                 <h2>Move from tissue to individual cells</h2>
-                <p>Pick a region on the slide overview and decode only the tiles you view at native resolution. Saved regions stay anchored to slide coordinates.</p>
+                <p>Zoom from the slide overview to native pixels. Loci reads the tiles in view. Saved regions stay anchored to slide coordinates.</p>
                 <dl class="fig-meta mono">
-                  <div><dt>Specimen</dt><dd><a href="https://openslide.cs.cmu.edu/download/openslide-testdata/Aperio/">Aperio CMU-1 H&amp;E slide</a></dd></div>
+                  <div><dt>Specimen</dt><dd>Aperio CMU-1 H&amp;E slide</dd></div>
                   <div><dt>Extent</dt><dd>46,000 × 32,914 px (1.51 GP)</dd></div>
                   <div><dt>Decode</dt><dd>Bounded level-0 tile reads</dd></div>
                 </dl>
-                <a class="expand-control" href="media/whole-slide.webp">Inspect actual pixels <span aria-hidden="true">↗</span></a>
               </figcaption>
             </figure>
           </article>
 
           <article class="mode-panel" id="mode-linked-mri" data-mode-panel="linked-mri">
             <figure class="mode-figure">
-              <a class="workbench-frame open-image" href="media/linked-mri.webp" aria-label="Enlarge the Linked MRI workbench" data-title="Linked MRI · Physical anatomy across planes">
+              <a class="workbench-frame open-image" href="media/linked-mri.webp" aria-label="Enlarge the Linked MRI workbench" data-title="Linked MRI, Physical anatomy across planes">
                 <img src="media/linked-mri.webp" alt="Full Loci window showing three orthogonal sections of the ICBM152 brain template and their shared location." width="1856" height="1307" decoding="async" loading="lazy">
               </a>
               <figcaption class="mode-caption">
-                <span class="fig-index mono">Fig. 4 · Anatomical MRI</span>
                 <h2>Locate anatomy across planes</h2>
                 <p>Follow one physical millimetre coordinate through axial, coronal and sagittal sections with patient orientation preserved from source headers.</p>
                 <dl class="fig-meta mono">
-                  <div><dt>Specimen</dt><dd><a href="https://www.bic.mni.mcgill.ca/ServicesAtlases/ICBM152NLin2009">ICBM152 2009b T1 template</a></dd></div>
-                  <div><dt>Format</dt><dd>Scalar NIfTI · LPS frame</dd></div>
+                  <div><dt>Specimen</dt><dd>ICBM152 2009b T1 template</dd></div>
+                  <div><dt>Format</dt><dd>Scalar NIfTI, LPS frame</dd></div>
                   <div><dt>Spacing</dt><dd>0.5 mm isotropic</dd></div>
                 </dl>
-                <a class="expand-control" href="media/linked-mri.webp">Inspect actual pixels <span aria-hidden="true">↗</span></a>
               </figcaption>
             </figure>
           </article>
 
           <article class="mode-panel" id="mode-organoid-lineage" data-mode-panel="organoid-lineage">
             <figure class="mode-figure">
-              <a class="workbench-frame open-image" href="media/organoid-lineage.webp" aria-label="Enlarge the Time &amp; lineage workbench" data-title="Time &amp; lineage · Organoid tracking">
+              <a class="workbench-frame open-image" href="media/organoid-lineage.webp" aria-label="Enlarge the Time &amp; lineage workbench" data-title="Time &amp; lineage, Organoid tracking">
                 <img src="media/organoid-lineage.webp" alt="Full Loci time-series view with the organoid image, lineage controls and a selected tracking link." width="1856" height="1307" decoding="async" loading="lazy">
               </a>
               <figcaption class="mode-caption">
-                <span class="fig-index mono">Fig. 5 · Time series &amp; lineage</span>
                 <h2>Follow cells through time</h2>
                 <p>Play a 3D time-lapse, step through parent–daughter division links, and inspect every endpoint directly on its original source frame.</p>
                 <dl class="fig-meta mono">
-                  <div><dt>Specimen</dt><dd><a href="https://zenodo.org/records/13982844">OrganoidTracker 2.0 movie</a></dd></div>
-                  <div><dt>Graph</dt><dd>6,802 positions · 6,665 links</dd></div>
-                  <div><dt>Extent</dt><dd>51 time points · 30 Z slices</dd></div>
+                  <div><dt>Specimen</dt><dd>OrganoidTracker 2.0 movie</dd></div>
+                  <div><dt>Graph</dt><dd>6,802 positions, 6,665 links</dd></div>
+                  <div><dt>Extent</dt><dd>51 time points, 30 Z slices</dd></div>
                 </dl>
-                <a class="expand-control" href="media/organoid-lineage.webp">Inspect actual pixels <span aria-hidden="true">↗</span></a>
               </figcaption>
             </figure>
           </article>
 
           <article class="mode-panel" id="mode-phase-microscopy" data-mode-panel="phase-microscopy">
             <figure class="mode-figure">
-              <a class="workbench-frame open-image" href="media/phase-microscopy.webp" aria-label="Enlarge the Quantitative phase workbench" data-title="Quantitative phase · Calibrated measurements">
+              <a class="workbench-frame open-image" href="media/phase-microscopy.webp" aria-label="Enlarge the Quantitative phase workbench" data-title="Quantitative phase, Calibrated measurements">
                 <img src="media/phase-microscopy.webp" alt="Full Loci window displaying an unstained cell field and the calibrated line measurement." width="1856" height="1307" decoding="async" loading="lazy">
               </a>
               <figcaption class="mode-caption">
-                <span class="fig-index mono">Fig. 6 · Quantitative phase</span>
                 <h2>Measure on calibrated pixels</h2>
                 <p>Draw lines, boxes and polygons on label-free microscopy. Loci anchors every vertex to native coordinates and reports calibrated physical spans.</p>
                 <dl class="fig-meta mono">
-                  <div><dt>Specimen</dt><dd><a href="media/credits.html#phase">Digital holographic microscopy</a></dd></div>
+                  <div><dt>Specimen</dt><dd>Digital holographic microscopy</dd></div>
                   <div><dt>Span</dt><dd>13.589 µm saved line</dd></div>
-                  <div><dt>Pitch</dt><dd>0.107 µm/px · 550 × 660</dd></div>
+                  <div><dt>Pitch</dt><dd>0.107 µm/px, 550 × 660</dd></div>
                 </dl>
-                <a class="expand-control" href="media/phase-microscopy.webp">Inspect actual pixels <span aria-hidden="true">↗</span></a>
               </figcaption>
             </figure>
           </article>
@@ -263,157 +225,35 @@
       </div>
     </section>
 
-    <!-- 3. INTERACTIVE OPTICAL STACK EXPLORER (PROMOTED UP) -->
-    <section class="section specimen-band" id="specimen" data-specimen-state="idle" aria-labelledby="specimen-heading">
+    <section id="film" class="section volume-tour" aria-labelledby="volume-heading">
       <div class="container">
         <div class="section-intro">
-          <h2 id="specimen-heading">Explore an optical stack</h2>
-          <p>Step through nine confocal sections of a human stem-cell colony, toggle channels, and move your cursor across the image to inspect coordinates and intensities live.</p>
+          <h2 id="volume-heading">One location in four views</h2>
+          <p>Move the crosshair in Loci and all three sections follow the same point. Rotate the maximum-intensity projection to place that point in the volume.</p>
         </div>
-
-        <div class="specimen-layout">
-          <figure class="specimen-stage">
-            <div class="specimen-frame" id="specimen-frame">
-              <img
-                id="specimen-fallback"
-                class="specimen-fallback"
-                src="media/specimen/initial.webp"
-                loading="lazy"
-                width="1024"
-                height="1024"
-                alt="Human iPSC colony fluorescence at native optical section Z16 (+4.64 micrometres) showing amber plasma membrane, aqua GFP alpha-tubulin, and violet DNA"
-                decoding="async"
-              >
-              <canvas
-                id="specimen-canvas"
-                class="specimen-canvas"
-                width="1024"
-                height="1024"
-                hidden
-                role="img"
-                aria-label="Composited optical section of a human iPSC colony"
-              ></canvas>
-              <div class="probe-crosshair" id="specimen-crosshair" aria-hidden="true" hidden></div>
-              <div class="scale-bar" id="specimen-scale-bar" aria-hidden="true">
-                <span class="scale-bar-line"></span>
-                <span class="scale-bar-label mono">10 µm</span>
-              </div>
-              <div class="probe-hud mono" id="specimen-probe" aria-live="off">
-                <span class="probe-hint">Move cursor over specimen to inspect coordinates and windowed channel values (0–255)</span>
-              </div>
-            </div>
-            <div class="specimen-foot">
-              <figcaption class="specimen-caption" id="specimen-caption">
-                Displayed: native Z16 (+4.64 µm relative to Z0) · 1024 × 1024 px (66.56 × 66.56 µm) · 3 of 3 channels visible.
-              </figcaption>
-              <a class="specimen-projection" href="media/hero.webp">Open Z15–20 max projection ↗</a>
-            </div>
+        <div class="volume-pair">
+          <figure class="volume-demo">
+            <a class="open-image volume-frame" href="media/volume-tour/mri.jpg" data-title="Anatomical MRI in four views" aria-label="Enlarge the anatomical MRI views">
+              <img class="volume-loop" width="1240" height="711" src="media/volume-tour/mri.jpg" data-animation="media/volume-tour/mri.webp" alt="Three linked anatomical slices with a rotating projection of the ICBM152 template in Loci" loading="lazy" decoding="async">
+            </a>
+            <figcaption><h3>Anatomical MRI</h3><p>Follow the T1 signal through axial, coronal and sagittal slices of a human head template. The source grid has 0.5 mm isotropic spacing.</p></figcaption>
           </figure>
-
-          <div class="specimen-controls" aria-label="Optical section controls">
-            <div class="readout-group">
-              <div class="readout-pair">
-                <span class="readout-label">Section</span>
-                <span class="readout-value mono tabular" id="specimen-displayed-z">Z16</span>
-              </div>
-              <div class="readout-pair">
-                <span class="readout-label">Relative depth</span>
-                <span class="readout-value mono tabular" id="specimen-displayed-um">+4.64 µm</span>
-              </div>
-            </div>
-
-            <div class="slider-group">
-              <div class="slider-header">
-                <label class="control-label" for="specimen-z">Optical section (Z)</label>
-                <span class="slider-selection mono tabular" id="specimen-pending" aria-live="polite">
-                  <noscript>Interactive controls require JavaScript. Showing native Z16.</noscript>
-                </span>
-              </div>
-              <input
-                id="specimen-z"
-                class="z-slider"
-                type="range"
-                min="0"
-                max="8"
-                step="1"
-                value="2"
-                disabled
-                aria-valuetext="Native Z16, +4.64 micrometres"
-              >
-              <div class="slider-bounds mono tabular" aria-hidden="true">
-                <span id="specimen-z-min">Z8</span>
-                <span id="specimen-z-mid">52 native sections</span>
-                <span id="specimen-z-max">Z40</span>
-              </div>
-            </div>
-
-            <fieldset class="channel-group" id="specimen-channels">
-              <legend class="control-label">Fluorescence channels</legend>
-              <div class="channel-list" id="specimen-channel-list">
-                <label class="channel-toggle">
-                  <input type="checkbox" data-channel-id="membrane" checked disabled>
-                  <span class="channel-swatch" style="--swatch: #FF993F;" aria-hidden="true"></span>
-                  <span class="channel-meta">
-                    <span class="channel-name">Plasma membrane</span>
-                    <span class="channel-detail mono tabular">CellMask Deep Red · 500–2380</span>
-                  </span>
-                </label>
-                <label class="channel-toggle">
-                  <input type="checkbox" data-channel-id="tubulin" checked disabled>
-                  <span class="channel-swatch" style="--swatch: #29DBBF;" aria-hidden="true"></span>
-                  <span class="channel-meta">
-                    <span class="channel-name">GFP α-tubulin</span>
-                    <span class="channel-detail mono tabular">mEGFP-tagged TUBA1B · 470–1430</span>
-                  </span>
-                </label>
-                <label class="channel-toggle">
-                  <input type="checkbox" data-channel-id="dna" checked disabled>
-                  <span class="channel-swatch" style="--swatch: #A477FB;" aria-hidden="true"></span>
-                  <span class="channel-meta">
-                    <span class="channel-name">DNA</span>
-                    <span class="channel-detail mono tabular">DNA fluorescence · 124–171</span>
-                  </span>
-                </label>
-              </div>
-              <button type="button" class="text-action" id="specimen-reset" hidden>Show all channels</button>
-            </fieldset>
-
-            <div class="gain-group js-only">
-              <div class="slider-header">
-                <label class="control-label" for="specimen-gain">Display exposure</label>
-                <span class="mono tabular gain-value" id="specimen-gain-val">1.0×</span>
-              </div>
-              <input id="specimen-gain" class="z-slider gain-slider" type="range" min="0.5" max="2.2" step="0.1" value="1.0" aria-label="Display exposure multiplier">
-              <p class="gain-note">Adjusts screen brightness only. Pixel readout stays fixed to the channel counts.</p>
-            </div>
-
-            <dl class="specimen-facts mono">
-              <div>
-                <dt>Calibration</dt>
-                <dd class="tabular" id="specimen-spacing">0.065 × 0.065 × 0.29 µm</dd>
-              </div>
-              <div>
-                <dt>Shortcuts</dt>
-                <dd>← / → step Z · 1 / 2 / 3 toggle channels</dd>
-              </div>
-              <div>
-                <dt>Dataset</dt>
-                <dd>
-                  Allen Institute for Cell Science · <a href="https://bbbc.broadinstitute.org/BBBC034">BBBC034v1</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>)
-                </dd>
-              </div>
-            </dl>
-          </div>
+          <figure class="volume-demo">
+            <a class="open-image volume-frame" href="media/volume-tour/ipsc.jpg" data-title="Stem-cell fluorescence in four views" aria-label="Enlarge the stem-cell fluorescence views">
+              <img class="volume-loop" width="1240" height="711" src="media/volume-tour/ipsc.jpg" data-animation="media/volume-tour/ipsc.webp" alt="Three orthogonal fluorescence sections and a rotating projection of a human iPSC in Loci" loading="lazy" decoding="async">
+            </a>
+            <figcaption><h3>Stem-cell fluorescence</h3><p>Follow a human iPSC through its three fluorescence channels. Each optical section is 0.29 µm from the next, with 0.065 µm between pixels in the plane.</p></figcaption>
+          </figure>
         </div>
+        <button id="volume-motion" type="button" class="text-action volume-motion" hidden>Show still images</button>
       </div>
     </section>
 
-    <!-- 4. INTERACTIVE PLOT <-> CELL <-> PROVENANCE INSPECTOR -->
     <section id="workflows" class="section analysis" aria-labelledby="workflows-heading">
       <div class="container">
         <div class="section-intro">
           <h2 id="workflows-heading">Trace every measurement</h2>
-          <p>Select any cell on the image or any point in the plot. Loci links every area and raw-channel intensity back to its exact label, model checkpoint and source hash.</p>
+          <p>Choose a cell outline or a point on the plot. Its area, nearest neighbor and position belong to the same saved object. The fingerprints identify the image, model and label array used to measure it.</p>
         </div>
 
         <div class="trace-workbench" id="trace-workbench" data-trace-state="idle">
@@ -423,10 +263,10 @@
               <svg class="trace-overlay" id="trace-overlay" viewBox="0 0 924 624" role="img" aria-label="Interactive outlines of 38 Cellpose-SAM v2 predicted cells"></svg>
             </div>
             <div class="trace-stage-bar mono">
-              <span>BBBC034v1 · Z40 · 924 × 624 px · 0.108 µm/px</span>
+              <span>BBBC034v1, Z40, 924 × 624 px, 0.108 µm/px</span>
               <div class="trace-filters" role="group" aria-label="Filter cells">
                 <button type="button" class="filter-chip is-active" data-filter="all" aria-pressed="true">All 38 cells</button>
-                <button type="button" class="filter-chip" data-filter="gated" aria-pressed="false">120–350 µm² · ≥10 µm (19)</button>
+                <button type="button" class="filter-chip" data-filter="gated" aria-pressed="false">Area 120–350 µm², spacing 10–40 µm</button>
               </div>
             </div>
           </div>
@@ -447,11 +287,11 @@
               </div>
               <dl class="receipt-grid mono tabular">
                 <div><dt>Area</dt><dd id="receipt-area">309.32 µm² (26,356 px)</dd></div>
-                <div><dt>Nearest cell</dt><dd id="receipt-nearest">15.28 µm (Cell #19)</dd></div>
-                <div><dt>Centroid</dt><dd id="receipt-centroid">X 387.6 · Y 356.4 px</dd></div>
-                <div><dt>Plane</dt><dd>Z40 · native XY grid</dd></div>
-                <div><dt>Checkpoint</dt><dd class="hash-cell">cpsam_v2 · 0f1cc3f7…253c667</dd></div>
-                <div><dt>Source SHA-256</dt><dd class="hash-cell">c095822d…16055d4</dd></div>
+                <div><dt>Nearest cell</dt><dd id="receipt-nearest">15.28 µm (Cell #12)</dd></div>
+                <div><dt>Centroid</dt><dd id="receipt-centroid">X 387.6, Y 356.4 px</dd></div>
+                <div><dt>Plane</dt><dd>Z40, native XY grid</dd></div>
+                <div><dt>Checkpoint</dt><dd class="hash-cell">cpsam_v2, 0f1cc3f7…253c667</dd></div>
+                <div><dt>Input PNG SHA-256</dt><dd class="hash-cell">fa6edeff…2a1bcb</dd></div>
                 <div><dt>Label array</dt><dd class="hash-cell">6c76f68b…7d9c14b</dd></div>
                 <div><dt>Run receipt</dt><dd class="hash-cell">b2e4f9ff…85436d</dd></div>
               </dl>
@@ -460,48 +300,59 @@
         </div>
 
         <figure class="quant-figure">
+          <figcaption class="quant-caption">
+            <h3>One mask, two channels</h3>
+            <p>Cellpose found the boundaries on membrane fluorescence. Loci applied the same mask to the original 16-bit β-actin channel and averaged the pixels inside it.</p>
+          </figcaption>
           <div class="triptych">
             <figure>
               <div class="triptych-well"><img loading="lazy" width="256" height="256" src="media/measurement/membrane.webp" alt="Grayscale membrane fluorescence in a human stem-cell colony"></div>
               <figcaption><span class="mono panel-tag">a</span> Membrane fluorescence</figcaption>
             </figure>
             <figure>
-              <div class="triptych-well"><img loading="lazy" width="256" height="256" src="media/measurement/labels.webp" alt="The same membrane plane with six Cellpose outlines and one mask highlighted in mint"></div>
-              <figcaption><span class="mono panel-tag">b</span> Predicted boundaries</figcaption>
+              <div class="triptych-well"><img loading="lazy" width="256" height="256" src="media/measurement/labels.webp" alt="Six Cellpose instances shown in different colors on the membrane image"></div>
+              <figcaption><span class="mono panel-tag">b</span> Cellpose instances</figcaption>
             </figure>
-            <figure>
-              <div class="triptych-well"><img loading="lazy" width="256" height="256" src="media/measurement/actin.webp" alt="The corresponding beta-actin plane with the identical mint cell boundary"></div>
-              <figcaption><span class="mono panel-tag">c</span> Raw β-actin measurement</figcaption>
+            <figure class="measurement-inspector">
+              <div class="triptych-well measurement-stack">
+                <img loading="lazy" width="256" height="256" src="media/measurement/actin-raw.webp" alt="Grayscale beta-actin fluorescence on the same native grid">
+                <img id="measurement-mask" loading="lazy" width="256" height="256" src="media/measurement/object-6.png" alt="Object 6 overlaid on the measurement channel">
+              </div>
+              <figcaption>
+                <span class="panel-legend"><span class="mono panel-tag">c</span> β-actin in the selected mask</span>
+                <div class="measurement-result">
+                  <label for="measurement-object" id="measurement-picker" hidden>Inspect mask
+                    <select id="measurement-object"></select>
+                  </label>
+                  <p id="measurement-readout" aria-live="polite"><strong>Object 6</strong> averages 827.16 raw counts across 1,298 pixels.</p>
+                </div>
+              </figcaption>
             </figure>
           </div>
-          <figcaption class="quant-caption">
-            <strong>One mask, two channels.</strong> Predict boundaries on plasma membrane, then measure mean β-actin intensity (<span class="mono tabular">827.16</span> raw counts across <span class="mono tabular">1,298</span> px) directly on the untouched 16-bit channel.
-            <a href="media/measurement/facts.json">Numeric record ↗</a>
-          </figcaption>
         </figure>
       </div>
     </section>
 
-    <!-- 5. INTERACTIVE MODEL WIPE SLIDER & DISAGREEMENT -->
     <section id="review" class="section" aria-labelledby="review-heading">
       <div class="container">
         <div class="section-intro">
-          <h2 id="review-heading">Inspect before you approve</h2>
-          <p>Drag across real Loci model outputs to check boundaries pixel-by-pixel against the source image, or inspect where two segmentation methods disagree.</p>
+          <h2 id="review-heading">Review the segmentation</h2>
+          <p>Slide the divider to compare a model prediction with its input. In Loci you can inspect an object, correct its mask and return to either saved revision.</p>
         </div>
 
         <div class="review-layout">
           <div class="wipe-module">
             <div class="wipe-tabs" role="group" aria-label="Model examples">
-              <button type="button" class="wipe-tab is-active" aria-pressed="true" data-wipe-id="cellpose">Cellpose-SAM v2 · iPSC</button>
-              <button type="button" class="wipe-tab" aria-pressed="false" data-wipe-id="puma">PUMA nnU-Net · H&amp;E</button>
-              <button type="button" class="wipe-tab" aria-pressed="false" data-wipe-id="stardist">StarDist 2D · Nuclei</button>
+              <button type="button" class="wipe-tab is-active" aria-pressed="true" data-wipe-id="dense">Dense cell field</button>
+              <button type="button" class="wipe-tab" aria-pressed="false" data-wipe-id="cellpose">iPSC colony</button>
+              <button type="button" class="wipe-tab" aria-pressed="false" data-wipe-id="puma">H&amp;E tissue</button>
+              <button type="button" class="wipe-tab" aria-pressed="false" data-wipe-id="stardist">Nuclei</button>
             </div>
 
             <div class="wipe-stage" id="wipe-stage" style="--wipe-pos: 52%;">
-              <img id="wipe-before" class="wipe-img wipe-before" src="media/models/cellpose-sam-v2/original.webp" width="924" height="624" loading="lazy" decoding="async" alt="Original human iPSC fluorescence microscopy plane before segmentation overlay">
+              <img id="wipe-before" class="wipe-img wipe-before" src="media/cell-field/raw.webp" width="1024" height="704" loading="lazy" decoding="async" alt="Dense field of cultured mammalian cells before segmentation">
               <div class="wipe-after-clip" id="wipe-after-clip">
-                <img id="wipe-after" class="wipe-img wipe-after" src="media/models/cellpose-sam-v2/overlay.webp" width="924" height="624" loading="lazy" decoding="async" alt="Human iPSC fluorescence microscopy plane with 38 Cellpose-SAM v2 cell contours">
+                <img id="wipe-after" class="wipe-img wipe-after" src="media/cell-field/labels.webp" width="1024" height="704" loading="lazy" decoding="async" alt="Same field with 710 Cellpose-SAM predictions shown in color">
               </div>
               <div class="wipe-divider" aria-hidden="true">
                 <span class="wipe-handle">
@@ -509,39 +360,184 @@
                 </span>
               </div>
               <span class="wipe-pill wipe-pill-left mono">Original</span>
-              <span class="wipe-pill wipe-pill-right mono" id="wipe-label-right">Cellpose-SAM v2</span>
+              <span class="wipe-pill wipe-pill-right mono" id="wipe-label-right">Cellpose-SAM</span>
               <input id="wipe-range" class="wipe-range" type="range" min="0" max="100" value="52" aria-label="Compare original image and model prediction overlay">
             </div>
 
-            <p class="wipe-caption mono" id="wipe-caption">38 whole-cell contours · 924 × 624 px · BBBC034v1 (CC BY 4.0) · Cellpose 4.2.1.1</p>
+            <p class="wipe-caption mono" id="wipe-caption">Cellpose-SAM predicted 710 objects in this 1,024 × 704 pixel field.</p>
           </div>
 
           <figure class="disagreement-card">
-            <a class="workbench-frame open-image" href="media/compare-nuclei.webp" data-title="Method disagreement · ONNX vs. classical nuclei" aria-label="Enlarge nuclei method disagreement workbench">
+            <a class="workbench-frame open-image" href="media/compare-nuclei.webp" data-title="Method disagreement, ONNX vs. classical nuclei" aria-label="Enlarge nuclei method disagreement workbench">
               <img src="media/compare-nuclei.webp" width="1856" height="1307" loading="lazy" decoding="async" alt="Loci workbench comparing two nuclei segmentation predictions on Hoechst U2OS fluorescence with a ring highlighting an unmatched label.">
             </a>
             <figcaption class="disagreement-caption">
               <h3>Compare two masks directly</h3>
-              <p>Step object-by-object through where a learned model and a classical threshold disagree, then edit individual labels into a new tracked revision.</p>
+              <p>Step through the nuclei found by only one method. The comparison opens each one on the source image.</p>
               <div class="disagreement-stats mono tabular">
                 <span><strong>56</strong> matched</span>
-                <span><strong>+10</strong> ONNX only</span>
-                <span><strong>−11</strong> classical only</span>
-                <span>IoU <strong>0.76</strong> · Dice <strong>0.87</strong></span>
+                <span><strong>10</strong> ONNX only</span>
+                <span><strong>11</strong> classical only</span>
+                <span>IoU <strong>0.76</strong>, Dice <strong>0.87</strong></span>
               </div>
-              <a class="expand-control" href="media/compare-nuclei.webp">Inspect disagreement view <span aria-hidden="true">↗</span></a>
             </figcaption>
           </figure>
         </div>
       </div>
     </section>
 
-    <!-- 6. ENGINEERING EVIDENCE (ARCHIVAL PAPER BAND) -->
+    <section id="assistant" class="section" aria-labelledby="assistant-heading">
+      <div class="container">
+        <div class="section-intro">
+          <h2 id="assistant-heading">Connect an analysis agent</h2>
+          <p>Give your agent access to a study through the Model Context Protocol (MCP). Here it previews Cellpose on the membrane channel and requests your approval to measure β-actin.</p>
+        </div>
+        <loci-connection>
+          <ol class="connection-fallback">
+            <li>Ask an assistant to find cells using the membrane channel.</li>
+            <li>Choose the image, region, model and measurement channel to share.</li>
+            <li>The worker verifies the installed checkpoint before running a local preview.</li>
+            <li>The workbench retains the exact preview for inspection.</li>
+            <li>Inspect the overlay and approve the exact prediction.</li>
+            <li>Save the mask with its raw per-cell actin measurements.</li>
+          </ol>
+        </loci-connection>
+        <p class="agent-host-note">You can direct a connected agent remotely. Loci checks each request against your study permissions, which you can revoke at any time.</p>
+        <details class="reveal">
+          <summary>See setup and review screens in Loci</summary>
+          <div class="tool-plates">
+            <figure><a class="open-image" href="media/assistant-connect.webp" data-title="Connect a study"><img src="media/assistant-connect.webp" width="1366" height="962" loading="lazy" decoding="async" alt="Loci assistant setup showing explicit study access grants."><span>Connect a study <span aria-hidden="true">↗</span></span></a></figure>
+            <figure><a class="open-image" href="media/cellpose-review.webp" data-title="Review a model preview"><img src="media/cellpose-review.webp" width="1366" height="962" loading="lazy" decoding="async" alt="Loci workbench displaying a retained Cellpose preview waiting for approval."><span>Review a model preview <span aria-hidden="true">↗</span></span></a></figure>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <section id="spatial" class="section study-story" aria-labelledby="spatial-heading">
+      <div class="container">
+        <div class="section-intro">
+          <h2 id="spatial-heading">Read gene counts on tissue</h2>
+          <p>Select a gene to see its measured counts on registered H&amp;E sections. The two marked spots share a barcode but lie at different tissue locations. Loci keeps each count with its own section.</p>
+        </div>
+
+        <div class="section-pair">
+          <figure class="spatial-card">
+            <a class="open-image spatial-well" href="media/section-1.webp" data-title="Slc17a7 expression, Mouse coronal section 1" aria-label="Enlarge the section 1 expression map">
+              <img loading="lazy" src="media/section-1.webp" width="1872" height="2000" alt="Slc17a7 counts over mouse brain coronal section 1 H&amp;E image">
+            </a>
+            <figcaption>
+              <div>
+                <strong>Coronal section 1</strong>
+                <span class="mono tabular"><em>Slc17a7</em> accounts for 101 of 48,989 gene-expression UMIs here.</span>
+              </div>
+            </figcaption>
+          </figure>
+
+          <figure class="spatial-card">
+            <a class="open-image spatial-well" href="media/section-2.webp" data-title="Slc17a7 expression, Mouse coronal section 2" aria-label="Enlarge the section 2 expression map">
+              <img loading="lazy" src="media/section-2.webp" width="1692" height="2000" alt="Slc17a7 counts over mouse brain coronal section 2 H&amp;E image">
+            </a>
+            <figcaption>
+              <div>
+                <strong>Coronal section 2</strong>
+                <span class="mono tabular"><em>Slc17a7</em> accounts for 111 of 27,039 gene-expression UMIs here.</span>
+              </div>
+            </figcaption>
+          </figure>
+        </div>
+
+        <div class="spatial-meta-bar">
+          <div class="spot-key mono">
+            <strong><em>Slc17a7</em> UMIs</strong>
+            <span><b class="spot-zero"></b>0</span>
+            <span><b class="spot-low"></b>1–24</span>
+            <span><b class="spot-mid"></b>25–99</span>
+            <span><b class="spot-high"></b>100+</span>
+          </div>
+        </div>
+
+        <div id="field-comparison" class="field-strip">
+          <div class="field-strip-copy">
+            <h3 id="fields-heading">Cross-field cell populations</h3>
+            <p>Combine reviewed segmentations across fields in <strong>Study → Cells</strong>, save an intensity range, and click any row to jump to its nucleus on the original frame.</p>
+          </div>
+          <table class="mini-table mono tabular field-mini-table">
+            <thead><tr><th>BBBC039 field</th><th>Measured</th><th>In gate</th></tr></thead>
+            <tbody>
+              <tr><td>A06, site 6</td><td>59</td><td class="accent-num">21</td></tr>
+              <tr><td>A15, site 5</td><td>113</td><td class="accent-num">49</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="repeat" aria-labelledby="repeat-heading">
+      <div class="container">
+        <div class="section-intro">
+          <h2 id="repeat-heading">Use the same study from code</h2>
+          <p>Filter measured objects from the command line or export a saved Cells table for independent analysis. Loci includes Python and R readers with the table.</p>
+        </div>
+
+        <div class="auto-deck" id="auto-deck">
+          <div class="auto-tabs" role="group" aria-label="Automation and extensibility">
+            <button type="button" class="auto-tab is-active" aria-pressed="true" aria-controls="auto-panel-cli" id="auto-tab-cli">Command line</button>
+            <button type="button" class="auto-tab" aria-pressed="false" aria-controls="auto-panel-python" id="auto-tab-python">Python &amp; R export</button>
+            <button type="button" class="auto-tab" aria-pressed="false" aria-controls="auto-panel-zoo" id="auto-tab-zoo">Model Zoo</button>
+          </div>
+
+          <div class="auto-panel" id="auto-panel-cli" aria-labelledby="auto-tab-cli">
+            <div class="code-window">
+              <div class="code-bar mono">
+                <span>loci-cli, colony.loci-study</span>
+                <button type="button" class="copy-btn" data-copy="loci objects --project colony.loci-study --area 120:350 --spacing 10:40 --limit 3">Copy command</button>
+              </div>
+              <pre class="code-body mono"><code><span class="tok-prompt">$</span> loci objects --project colony.loci-study --area 120:350 --spacing 10:40 --limit 3
+<span class="tok-dim">Study: BBBC034, colony center  |  Objects: 19 of 38 after filters</span>
+
+Label   Area (um^2)   Nearest centroid distance (um)
+<span class="tok-dim">-----   -----------   ------------------------------</span>
+1       137.453       11.0888
+3       122.455       11.4567
+4       198.598       11.4567
+
+<span class="tok-prompt">$</span> loci locate 4 --project colony.loci-study
+<span class="tok-accent">Result-grid index (zero-based): Y=91, X=346</span></code></pre>
+            </div>
+          </div>
+
+          <div class="auto-panel" id="auto-panel-python" aria-labelledby="auto-tab-python" hidden>
+            <div class="code-window">
+              <div class="code-bar mono"><span>Verify a saved Cells table</span>
+                <button type="button" class="copy-btn" data-copy="loci export-cell-table --project &quot;$STUDY&quot; --table-id &quot;$TABLE_ID&quot; --destination &quot;$OUT&quot; --json&#10;python3 &quot;$OUT/read_report.py&quot; &quot;$OUT&quot;&#10;Rscript &quot;$OUT/read_report.R&quot; &quot;$OUT&quot;">Copy commands</button>
+              </div>
+              <pre class="code-body mono"><code><span class="tok-dim"># Set STUDY and TABLE_ID to the saved study and table.
+# OUT is a new absolute directory.</span>
+loci export-cell-table --project &quot;$STUDY&quot; --table-id &quot;$TABLE_ID&quot; --destination &quot;$OUT&quot; --json
+python3 &quot;$OUT/read_report.py&quot; &quot;$OUT&quot;
+Rscript &quot;$OUT/read_report.R&quot; &quot;$OUT&quot;</code></pre>
+            </div>
+          </div>
+
+          <div class="auto-panel" id="auto-panel-zoo" aria-labelledby="auto-tab-zoo" hidden>
+            <figure class="zoo-showcase">
+              <a class="workbench-frame open-image" href="media/model-zoo.webp" data-title="Model Zoo, Ten microscopy profiles" aria-label="Enlarge the Model Zoo">
+                <img src="media/model-zoo.webp" width="1856" height="1307" loading="lazy" decoding="async" alt="Loci Model Zoo showing Cellpose-SAM v2, micro-SAM, StarDist, BioImage.IO ONNX, PUMA tissue nnU-Net and PlantSeg profiles.">
+              </a>
+              <figcaption>
+                <span>Choose a model for the image in front of you. Each profile lists the expected inputs, checkpoint and how it runs.</span>
+              </figcaption>
+            </figure>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <section id="engineering" class="section paper-band" aria-labelledby="engineering-heading">
       <div class="container">
         <div class="section-intro">
-          <h2 id="engineering-heading">Built to stay small on big data</h2>
-          <p>Whole-slide pyramids, 3D volumes and channel figures run inside bounded local memory without silently resampling or altering source files.</p>
+          <h2 id="engineering-heading">Work with large images</h2>
+          <p>Loci opens a slide at an overview level and reads full-resolution tiles as you zoom. These timings come from individual reads in an isolated worker.</p>
         </div>
 
         <div class="evidence-grid">
@@ -562,12 +558,11 @@
                 <div class="bar-track"><div class="bar-fill bar-fill-accent" style="width: 2.1%;"></div></div>
               </div>
             </div>
-            <p class="evidence-source mono">Source: <a href="https://github.com/sidd-bme/loci-app/blob/main/docs/WSI_QUALIFICATION.md">WSI_QUALIFICATION.md</a> · CMU-1.ndpi</p>
           </article>
 
           <article class="evidence-card">
-            <h3>Sub-millisecond tile reads</h3>
-            <p class="evidence-lead">Warm native tile fetches finish in fractions of a millisecond, with SHA-256 identity hashing at open.</p>
+            <h3>Reading a native tile</h3>
+            <p class="evidence-lead">The first tile takes longer than a repeat read. Opening the file also records its fingerprint.</p>
             <table class="mini-table mono tabular">
               <thead>
                 <tr><th>Slide</th><th>Startup + hash</th><th>First read</th><th>Warm read</th></tr>
@@ -577,413 +572,26 @@
                 <tr><td>Hamamatsu NDPI</td><td>96 ms</td><td>1.6 ms</td><td class="accent-num">0.1 ms</td></tr>
               </tbody>
             </table>
-            <p class="evidence-source mono">Source: <a href="https://github.com/sidd-bme/loci-app/blob/main/docs/WSI_QUALIFICATION.md">WSI_QUALIFICATION.md</a> · isolated worker</p>
           </article>
 
           <article class="evidence-card">
-            <h3>Fits an 8 GB laptop</h3>
-            <p class="evidence-lead">Tested end-to-end as a packaged Apple silicon app, with explicit working-memory budgets for local models.</p>
-            <dl class="stat-list mono tabular">
-              <div><dt>Automated suite</dt><dd>3,637 tests</dd></div>
-              <div><dt>Packaged journeys</dt><dd>5 core + 4 extended</dd></div>
-              <div><dt>Cellpose preview cap</dt><dd>2 GiB working budget</dd></div>
-              <div><dt>Source immutability</dt><dd>Byte-identical on reopen</dd></div>
-            </dl>
-            <p class="evidence-source mono">Source: <a href="https://github.com/sidd-bme/loci-app/blob/main/docs/RELEASE_STATUS.md">RELEASE_STATUS.md</a> · v0.2.0-beta.2</p>
+            <h3>Local model previews</h3>
+            <p class="evidence-lead">Set the region and channels before inference. The Cellpose preview runs with a bounded working-memory budget and returns an overlay for inspection.</p>
           </article>
 
           <article class="evidence-card">
-            <h3>Bit-verified figure export</h3>
-            <p class="evidence-lead">Grayscale channel panels and color merges match exact display values in PNG and 16-bit TIFF across all 576,576 pixels.</p>
+            <h3>Export a calibrated figure</h3>
+            <p class="evidence-lead">Export individual channels, a color merge and a scale bar together. In this example each panel retained its 924 × 624 source grid in PNG and 16-bit TIFF.</p>
             <figure class="evidence-plate">
-              <a class="open-image" href="media/channel-figure.webp" data-title="Calibrated channel figure · Grayscale panels &amp; merge" aria-label="Enlarge exported calibrated channel figure">
+              <a class="open-image" href="media/channel-figure.webp" data-title="Calibrated channel figure, Grayscale panels &amp; merge" aria-label="Enlarge exported calibrated channel figure">
                 <img src="media/channel-figure.webp" width="1600" height="476" loading="lazy" decoding="async" alt="Exported calibrated fluorescence figure showing plasma membrane grayscale, beta-actin grayscale, color merge and a 20 micrometre scale bar.">
               </a>
             </figure>
-            <p class="evidence-source mono">Source: <a href="https://github.com/sidd-bme/loci-app/blob/main/docs/CHANNEL_FIGURES.md">CHANNEL_FIGURES.md</a> · <a href="https://github.com/sidd-bme/loci-app/pull/33">PR #33</a></p>
           </article>
         </div>
       </div>
     </section>
 
-    <!-- 7. LOCI IN MOTION -->
-    <section id="film" class="section" aria-labelledby="film-heading">
-      <div class="container">
-        <div class="section-intro">
-          <h2 id="film-heading">Loci in motion</h2>
-          <p>Short recordings of the desktop workbench: orbit a confocal plant volume and jump straight from a scatter plot back to a measured cell.</p>
-        </div>
-        <div class="films">
-          <section class="clip" aria-labelledby="volume-film-title">
-            <figure>
-              <div class="film-well">
-                <video id="volume-film" data-tour-film controls playsinline preload="none" width="1366" height="962" aria-label="Orbit a confocal volume" poster="media/tour-films/volume-poster.webp">
-                  <source src="media/tour-films/volume-tour.mp4" type="video/mp4">
-                  <a href="media/tour-films/volume-tour.mp4">Open this film</a>
-                </video>
-              </div>
-              <figcaption>
-                <div class="film-title">
-                  <h3 id="volume-film-title">Orbit a confocal volume</h3>
-                  <div class="film-transport">
-                    <span class="mono tabular">0:10</span>
-                    <button class="film-toggle" type="button" aria-controls="volume-film" aria-label="Play film: Orbit a confocal volume" hidden>Play</button>
-                  </div>
-                </div>
-                <p>Normal-shaded reconstruction of an <em>Arabidopsis</em> ovule rotating in the 3D pane, ready for <a href="https://github.com/sidd-bme/loci-app/blob/main/docs/MODEL_LIBRARY.md#plantseg--arabidopsis-ovules">PlantSeg 3D label import</a>.</p>
-              </figcaption>
-            </figure>
-          </section>
-
-          <section class="clip" aria-labelledby="measurements-film-title">
-            <figure>
-              <div class="film-well">
-                <video id="measurements-film" data-tour-film controls playsinline preload="none" width="1366" height="962" aria-label="Find a measured cell" poster="media/tour-films/measurements-poster.webp">
-                  <source src="media/tour-films/measurements-tour.mp4" type="video/mp4">
-                  <a href="media/tour-films/measurements-tour.mp4">Open this film</a>
-                </video>
-              </div>
-              <figcaption>
-                <div class="film-title">
-                  <h3 id="measurements-film-title">Find a measured cell</h3>
-                  <div class="film-transport">
-                    <span class="mono tabular">0:11</span>
-                    <button class="film-toggle" type="button" aria-controls="measurements-film" aria-label="Play film: Find a measured cell" hidden>Play</button>
-                  </div>
-                </div>
-                <p>Click a point in the colony distribution to highlight cell 18 on the source plane and read its calibrated area of <span class="mono tabular">309.32 µm²</span>.</p>
-              </figcaption>
-            </figure>
-          </section>
-        </div>
-      </div>
-    </section>
-
-    <!-- 8. SPATIAL EXPRESSION & CROSS-FIELD STUDIES -->
-    <section id="spatial" class="section study-story" aria-labelledby="spatial-heading">
-      <div class="container">
-        <div class="section-intro">
-          <h2 id="spatial-heading">Studies across tissue and fields</h2>
-          <p>Link multiple fields, plate wells and registered spatial transcriptomics sections inside one study. Jump from any count directly to the underlying image.</p>
-        </div>
-
-        <div class="section-pair">
-          <figure class="spatial-card">
-            <a class="open-image spatial-well" href="media/section-1.webp" data-title="Slc17a7 expression · Mouse coronal section 1" aria-label="Enlarge the section 1 expression map">
-              <img loading="lazy" src="media/section-1.webp" width="1872" height="2000" alt="Slc17a7 counts over mouse brain coronal section 1 H&amp;E image">
-            </a>
-            <figcaption>
-              <div>
-                <strong>Coronal section 1</strong>
-                <span class="mono tabular">101 / 48,989 <em>Slc17a7</em> UMIs at marked spot</span>
-              </div>
-              <a class="expand-control" href="media/section-1.webp" aria-label="Enlarge the section 1 expression map">Enlarge <span aria-hidden="true">↗</span></a>
-            </figcaption>
-          </figure>
-
-          <figure class="spatial-card">
-            <a class="open-image spatial-well" href="media/section-2.webp" data-title="Slc17a7 expression · Mouse coronal section 2" aria-label="Enlarge the section 2 expression map">
-              <img loading="lazy" src="media/section-2.webp" width="1692" height="2000" alt="Slc17a7 counts over mouse brain coronal section 2 H&amp;E image">
-            </a>
-            <figcaption>
-              <div>
-                <strong>Coronal section 2</strong>
-                <span class="mono tabular">111 / 27,039 <em>Slc17a7</em> UMIs at marked spot</span>
-              </div>
-              <a class="expand-control" href="media/section-2.webp" aria-label="Enlarge the section 2 expression map">Enlarge <span aria-hidden="true">↗</span></a>
-            </figcaption>
-          </figure>
-        </div>
-
-        <div class="spatial-meta-bar">
-          <div class="spot-key mono">
-            <strong><em>Slc17a7</em> UMIs</strong>
-            <span><b class="spot-zero"></b>0</span>
-            <span><b class="spot-low"></b>1–24</span>
-            <span><b class="spot-mid"></b>25–99</span>
-            <span><b class="spot-high"></b>100+</span>
-          </div>
-          <span class="status-chip status-dev mono">In development source · <a href="https://github.com/sidd-bme/loci-app/blob/main/docs/USING_LOCI.md#inspect-spatial-gene-expression">Spatial guide ↗</a></span>
-        </div>
-
-        <div id="field-comparison" class="field-strip">
-          <div class="field-strip-copy">
-            <h3 id="fields-heading">Cross-field cell populations</h3>
-            <p>Combine reviewed segmentations across fields in <strong>Study → Cells</strong>, save an intensity range, and click any row to jump to its nucleus on the original frame.</p>
-          </div>
-          <table class="mini-table mono tabular field-mini-table">
-            <thead><tr><th>BBBC039 field</th><th>Measured</th><th>In gate</th></tr></thead>
-            <tbody>
-              <tr><td>A06 · site 6</td><td>59</td><td class="accent-num">21</td></tr>
-              <tr><td>A15 · site 5</td><td>113</td><td class="accent-num">49</td></tr>
-            </tbody>
-          </table>
-          <div class="field-strip-action">
-            <a class="minor-link" href="https://github.com/sidd-bme/loci-app/blob/main/docs/EXPERIMENT_INTENSITY.md">Cells &amp; gates guide ↗</a>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- 9. AUTOMATE, MODEL ZOO & SCOPED ASSISTANT -->
-    <section class="section" id="repeat" aria-labelledby="repeat-heading">
-      <div class="container">
-        <div class="section-intro">
-          <h2 id="repeat-heading">Script it or stay visual</h2>
-          <p>Save visual recipes in the app, query studies from the CLI, bring tables straight into Python or R, or browse verified models in the Model Zoo.</p>
-        </div>
-
-        <div class="auto-deck" id="auto-deck">
-          <div class="auto-tabs" role="group" aria-label="Automation and extensibility">
-            <button type="button" class="auto-tab is-active" aria-pressed="true" aria-controls="auto-panel-cli" id="auto-tab-cli">Command line</button>
-            <button type="button" class="auto-tab" aria-pressed="false" aria-controls="auto-panel-python" id="auto-tab-python">Python &amp; R export</button>
-            <button type="button" class="auto-tab" aria-pressed="false" aria-controls="auto-panel-zoo" id="auto-tab-zoo">Model Zoo</button>
-          </div>
-
-          <div class="auto-panel" id="auto-panel-cli" aria-labelledby="auto-tab-cli">
-            <div class="code-window">
-              <div class="code-bar mono">
-                <span>loci-cli · colony.loci-study</span>
-                <button type="button" class="copy-btn" data-copy="loci objects --project colony.loci-study --area 120:350 --spacing 10:40 --limit 3">Copy command</button>
-              </div>
-              <pre class="code-body mono"><code><span class="tok-prompt">$</span> loci objects --project colony.loci-study --area 120:350 --spacing 10:40 --limit 3
-<span class="tok-dim">Study: BBBC034 · colony center  |  Objects: 19 of 38 after filters</span>
-
-Label   Area (um^2)   Nearest centroid distance (um)
-<span class="tok-dim">-----   -----------   ------------------------------</span>
-1       137.453       11.0888
-3       122.455       11.4567
-4       198.598       11.4567
-
-<span class="tok-prompt">$</span> loci locate 4 --project colony.loci-study
-<span class="tok-accent">Result-grid index (zero-based): Y=91, X=346</span></code></pre>
-            </div>
-            <div class="auto-links">
-              <a href="https://github.com/sidd-bme/loci-app/blob/main/docs/CLI.md">CLI reference ↗</a>
-              <a href="https://github.com/sidd-bme/loci-app/blob/main/docs/WORKFLOWS.md">Visual recipes ↗</a>
-              <a href="https://github.com/sidd-bme/loci-app/blob/main/docs/REMOTE_WORKFLOW.md">Remote SSH / Slurm / PBS ↗</a>
-            </div>
-          </div>
-
-          <div class="auto-panel" id="auto-panel-python" aria-labelledby="auto-tab-python" hidden>
-            <div class="code-window">
-              <div class="code-bar mono">
-                <span>analyze_study.py · exported Loci data package</span>
-                <button type="button" class="copy-btn" data-copy="import json, pandas as pd&#10;objects = pd.read_csv('export/objects.csv')&#10;meta = json.load(open('export/provenance.json'))&#10;gated = objects.query('120 &lt;= area_um2 &lt;= 350')">Copy snippet</button>
-              </div>
-              <pre class="code-body mono"><code><span class="tok-accent">import</span> json, pandas <span class="tok-accent">as</span> pd
-
-objects = pd.read_csv(<span class="tok-str">"export/objects.csv"</span>)
-meta = json.load(open(<span class="tok-str">"export/provenance.json"</span>))
-
-<span class="tok-dim"># Same calibrated table, exact source hash and review revision attached</span>
-gated = objects.query(<span class="tok-str">"120 &lt;= area_um2 &lt;= 350"</span>)
-print(meta[<span class="tok-str">"source_sha256"</span>], len(gated))</code></pre>
-            </div>
-            <div class="auto-links">
-              <a href="https://github.com/sidd-bme/loci-app/blob/main/docs/SCIENTIFIC_DATA_EXPORT.md">Scientific data packages ↗</a>
-              <a href="https://github.com/sidd-bme/loci-app/blob/main/docs/QUANTIFICATION.md">Measurement definitions ↗</a>
-            </div>
-          </div>
-
-          <div class="auto-panel" id="auto-panel-zoo" aria-labelledby="auto-tab-zoo" hidden>
-            <figure class="zoo-showcase">
-              <a class="workbench-frame open-image" href="media/model-zoo.webp" data-title="Model Zoo · Ten microscopy profiles" aria-label="Enlarge the Model Zoo">
-                <img src="media/model-zoo.webp" width="1856" height="1307" loading="lazy" decoding="async" alt="Loci Model Zoo showing Cellpose-SAM v2, micro-SAM, StarDist, BioImage.IO ONNX, PUMA tissue nnU-Net and PlantSeg profiles.">
-              </a>
-              <figcaption>
-                <span>Browse ten microscopy model profiles with explicit inputs, checkpoints and local or external workflows.</span>
-                <a href="https://github.com/sidd-bme/loci-app/blob/main/docs/MODEL_LIBRARY.md">Model Zoo guide ↗</a>
-              </figcaption>
-            </figure>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- 10. OPTIONAL SCOPED ASSISTANT -->
-    <section id="assistant" class="section" aria-labelledby="assistant-heading">
-      <div class="container">
-        <div class="section-intro">
-          <h2 id="assistant-heading">Optional assistant, scoped by you</h2>
-          <p>Connect Codex, Claude or Antigravity via study-scoped MCP. You choose the exact image and region it can see, and every prediction waits for your review.</p>
-        </div>
-        <loci-connection>
-          <ol class="connection-fallback">
-            <li>Ask an assistant to find cells using the membrane channel.</li>
-            <li>Choose the image, region, model and measurement channel to share.</li>
-            <li>Loci runs Cellpose locally.</li>
-            <li>The workbench retains the exact preview for inspection.</li>
-            <li>Inspect the overlay and approve the exact prediction.</li>
-            <li>Save the mask with its raw per-cell actin measurements.</li>
-          </ol>
-        </loci-connection>
-        <div class="figure-foot">
-          <p>Local analysis never leaves your computer. External assistants only receive the study context you explicitly grant.</p>
-          <div class="mono">
-            <a href="https://github.com/sidd-bme/loci-app/blob/main/docs/AGENT_ACCESS.md">MCP connection guide</a> ·
-            <a href="media/connection/study-connection.gif">Animated GIF</a>
-          </div>
-        </div>
-        <details class="reveal">
-          <summary>See setup and review screens in Loci</summary>
-          <div class="tool-plates">
-            <figure><a class="open-image" href="media/assistant-connect.webp" data-title="Connect a study"><img src="media/assistant-connect.webp" width="1366" height="962" loading="lazy" decoding="async" alt="Loci assistant setup showing explicit study access grants."><span>Connect a study <span aria-hidden="true">↗</span></span></a></figure>
-            <figure><a class="open-image" href="media/cellpose-review.webp" data-title="Review a model preview"><img src="media/cellpose-review.webp" width="1366" height="962" loading="lazy" decoding="async" alt="Loci workbench displaying a retained Cellpose preview waiting for approval."><span>Review a model preview <span aria-hidden="true">↗</span></span></a></figure>
-          </div>
-        </details>
-      </div>
-    </section>
-
-    <!-- 11. HONEST PRODUCT COMPARISON (ARCHIVAL PAPER BAND) -->
-    <section id="compare" class="section paper-band comparison" aria-labelledby="compare-heading">
-      <div class="container">
-        <div class="section-intro">
-          <h2 id="compare-heading">Choosing the right tool</h2>
-          <p>Each imaging tool was built for a different workflow. Compare where Loci fits alongside established open-source and commercial software.</p>
-        </div>
-
-        <div class="matrix-scroll" tabindex="0" aria-label="Software comparison table">
-          <table class="compare-matrix">
-            <thead>
-              <tr>
-                <th scope="col">Capability</th>
-                <th scope="col" class="col-loci"><a href="https://github.com/sidd-bme/loci-app/blob/main/docs/CAPABILITY_MATRIX.md">Loci</a></th>
-                <th scope="col"><a href="https://imagej.net/software/fiji/">Fiji / ImageJ</a></th>
-                <th scope="col"><a href="https://qupath.github.io/">QuPath</a></th>
-                <th scope="col"><a href="https://napari.org/stable/">napari</a></th>
-                <th scope="col"><a href="https://cellprofiler.org/">CellProfiler</a></th>
-                <th scope="col"><a href="https://imaris.oxinst.com/products/imaris-packages">Imaris</a></th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <th scope="row">Licence &amp; cost</th>
-                <td class="col-loci">Apache-2.0, free</td>
-                <td>GPL / open, free</td>
-                <td>GPL-3.0, free</td>
-                <td>BSD-3, free</td>
-                <td>BSD-3, free</td>
-                <td>Commercial</td>
-              </tr>
-              <tr>
-                <th scope="row">Platforms</th>
-                <td class="col-loci">macOS arm64 (beta); Win dev</td>
-                <td>Win · mac · Linux</td>
-                <td>Win · mac · Linux</td>
-                <td>Win · mac · Linux</td>
-                <td>Win · mac · Linux</td>
-                <td>Win · mac</td>
-              </tr>
-              <tr>
-                <th scope="row">Primary strength</th>
-                <td class="col-loci">Traceable multi-modal studies</td>
-                <td>Plugins &amp; macro ecosystem</td>
-                <td>Whole-slide pathology</td>
-                <td>Python-native n-D viewing</td>
-                <td>High-throughput screens</td>
-                <td>3D/4D rendering &amp; tracking</td>
-              </tr>
-              <tr>
-                <th scope="row">Whole-slide (SVS/NDPI)</th>
-                <td class="col-loci"><span class="dot dot-full" aria-label="Strong">●</span> View &amp; region analysis</td>
-                <td><span class="dot dot-part" aria-label="Partial">◐</span> Via plugins</td>
-                <td><span class="dot dot-full" aria-label="Strong">●</span> Core strength</td>
-                <td><span class="dot dot-part" aria-label="Partial">◐</span> Via plugins</td>
-                <td><span class="dot dot-none" aria-label="Not a focus">○</span></td>
-                <td><span class="dot dot-part" aria-label="Partial">◐</span></td>
-              </tr>
-              <tr>
-                <th scope="row">3D volumes</th>
-                <td class="col-loci"><span class="dot dot-part" aria-label="Partial">◐</span> Linked MPR &amp; surface</td>
-                <td><span class="dot dot-part" aria-label="Partial">◐</span> 3D Viewer / plugins</td>
-                <td><span class="dot dot-none" aria-label="Not a focus">○</span></td>
-                <td><span class="dot dot-full" aria-label="Strong">●</span> Core strength</td>
-                <td><span class="dot dot-part" aria-label="Partial">◐</span></td>
-                <td><span class="dot dot-full" aria-label="Strong">●</span> Core strength</td>
-              </tr>
-              <tr>
-                <th scope="row">Learned segmentation</th>
-                <td class="col-loci"><span class="dot dot-part" aria-label="Partial">◐</span> Cellpose-SAM, ONNX, PUMA</td>
-                <td><span class="dot dot-full" aria-label="Strong">●</span> Many plugins</td>
-                <td><span class="dot dot-full" aria-label="Strong">●</span> StarDist, InstanSeg</td>
-                <td><span class="dot dot-full" aria-label="Strong">●</span> Python plugins</td>
-                <td><span class="dot dot-part" aria-label="Partial">◐</span> Cellpose plugin</td>
-                <td><span class="dot dot-full" aria-label="Strong">●</span> Built-in ML</td>
-              </tr>
-              <tr>
-                <th scope="row">Provenance &amp; review</th>
-                <td class="col-loci"><span class="dot dot-full" aria-label="Strong">●</span> Built-in hashes &amp; revisions</td>
-                <td><span class="dot dot-none" aria-label="Not a focus">○</span> Macro log</td>
-                <td><span class="dot dot-part" aria-label="Partial">◐</span> Project history</td>
-                <td><span class="dot dot-none" aria-label="Not a focus">○</span> User code</td>
-                <td><span class="dot dot-part" aria-label="Partial">◐</span> Saved pipeline</td>
-                <td><span class="dot dot-part" aria-label="Partial">◐</span></td>
-              </tr>
-              <tr>
-                <th scope="row">Automation &amp; MCP</th>
-                <td class="col-loci">Recipes, CLI, scoped MCP</td>
-                <td>Macro, Groovy, Jython</td>
-                <td>Groovy scripts</td>
-                <td>Python, community MCP</td>
-                <td>Pipelines, Python</td>
-                <td>Workflows, XT API</td>
-              </tr>
-              <tr>
-                <th scope="row">No-code workbench</th>
-                <td class="col-loci"><span class="dot dot-full" aria-label="Strong">●</span></td>
-                <td><span class="dot dot-part" aria-label="Partial">◐</span></td>
-                <td><span class="dot dot-full" aria-label="Strong">●</span></td>
-                <td><span class="dot dot-none" aria-label="Not a focus">○</span></td>
-                <td><span class="dot dot-full" aria-label="Strong">●</span></td>
-                <td><span class="dot dot-full" aria-label="Strong">●</span></td>
-              </tr>
-              <tr>
-                <th scope="row">Maturity</th>
-                <td class="col-loci">Beta, active development</td>
-                <td>20+ years, vast</td>
-                <td>Mature, large</td>
-                <td>Mature, large</td>
-                <td>Mature, large</td>
-                <td>Mature, commercial</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <p class="matrix-key mono"><span>● Strong built-in support</span><span>◐ Partial or via add-ons</span><span>○ Not a primary focus</span></p>
-
-        <div class="choose-grid">
-          <div class="choose-card choose-card-loci">
-            <h3>Choose Loci</h3>
-            <p>When you want one local study that links 2D, 3D and whole-slide images, raw measurements, model previews and manual corrections, reopening with its full record intact.</p>
-          </div>
-          <div class="choose-card">
-            <h3>Choose QuPath</h3>
-            <p>For high-volume digital pathology cohorts with trained pixel and cell classifiers across hundreds of brightfield or multiplex slides.</p>
-          </div>
-          <div class="choose-card">
-            <h3>Choose Fiji / ImageJ</h3>
-            <p>When a domain-specific community plugin or established ImageJ macro already solves your exact assay.</p>
-          </div>
-          <div class="choose-card">
-            <h3>Choose napari</h3>
-            <p>If your lab lives in Python and Jupyter notebooks and wants an interactive n-D viewer wired directly to custom code.</p>
-          </div>
-          <div class="choose-card">
-            <h3>Choose CellProfiler</h3>
-            <p>For unattended, high-throughput multi-well screening pipelines processing thousands of uniform fields.</p>
-          </div>
-          <div class="choose-card">
-            <h3>Choose Imaris</h3>
-            <p>For cinematic 3D/4D rendering, filament tracing and complex developmental tracking with dedicated commercial support.</p>
-          </div>
-        </div>
-
-        <p class="interop-note"><strong>Loci works alongside them.</strong> Open OME-TIFF and OME-Zarr, exchange ImageJ ROIs and GeoJSON, convert CZI/ND2/LIF via Bio-Formats, and export verified tables to Python or R.</p>
-      </div>
-    </section>
-
-    <!-- 12. DOWNLOAD, FORMATS & OPEN PROJECT (PAPER BAND) -->
     <section id="download" class="section paper-band paper-band-alt download" aria-labelledby="download-heading">
       <div class="container download-columns">
         <div class="download-primary">
@@ -991,13 +599,12 @@ print(meta[<span class="tok-str">"source_sha256"</span>], len(gated))</code></pr
             <img src="media/loci-symbol.webp" width="44" height="44" alt="" loading="lazy">
             <h2 id="download-heading">Get Loci</h2>
           </div>
-          <p>Download the Apple silicon beta, verify its checksum, and run your first study in minutes. Windows builds and the Linux engine are available from source.</p>
+          <p>Download the Mac app, open an image and save your first study. The user manual is available inside Loci.</p>
           <div class="hero-actions">
-            <a class="btn-primary" href="https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.2">
+            <a class="btn-primary" href="https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.2/Loci-0.2.0-beta.2-darwin-arm64.zip">
               <span>Download v0.2.0-beta.2</span>
               <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" d="M8 2.5v9m0 0-3.25-3.25M8 11.5l3.25-3.25M3 13.75h10"/></svg>
             </a>
-            <a class="btn-secondary" href="https://github.com/sidd-bme/loci-app/blob/main/docs/INSTALLATION.md">Install guide</a>
           </div>
           <div class="checksum-box mono">
             <div class="checksum-row">
@@ -1006,35 +613,28 @@ print(meta[<span class="tok-str">"source_sha256"</span>], len(gated))</code></pr
             </div>
             <code>a9c303fca8e804459062bb8be4024c2bd566c18757235f8430400a781c08c01c</code>
           </div>
-          <p class="platform-spec mono">Apple silicon · macOS 13+ · 8 GB RAM · Unnotarized beta (<a href="https://github.com/sidd-bme/loci-app/blob/main/docs/INSTALLATION.md">first-launch steps</a> · <a href="https://github.com/sidd-bme/loci-app/blob/main/docs/RELEASE_STATUS.md">release status</a>)</p>
+          <p class="platform-spec">Apple silicon, macOS 13 or later. This beta uses an ad-hoc signature.</p>
+          <details class="install-notes"><summary>Installing for the first time</summary><p>Unzip the archive and move Loci to Applications. If macOS blocks this unnotarized build, verify the checksum and use <strong>Privacy &amp; Security → Open Anyway</strong> in System Settings.</p></details>
         </div>
 
         <div class="download-col">
           <h3>Supported formats</h3>
           <dl class="format-list">
-            <div><dt>Microscopy</dt><dd class="mono">TIFF · OME-TIFF · BigTIFF · OME-Zarr · IMS · PNG · JPEG</dd></div>
-            <div><dt>Whole-slide</dt><dd class="mono">Aperio SVS · Hamamatsu NDPI</dd></div>
-            <div><dt>3D medical</dt><dd class="mono">NIfTI · NRRD · CT / MR DICOM</dd></div>
-            <div><dt>Vendor conversion</dt><dd>CZI, ND2 and LIF via Bio-Formats (<a href="https://github.com/sidd-bme/loci-app/blob/main/docs/VENDOR_CONVERSION.md">guide</a>)</dd></div>
+            <div><dt>Microscopy</dt><dd class="mono">TIFF, OME-TIFF, BigTIFF, OME-Zarr, IMS, PNG, JPEG</dd></div>
+            <div><dt>Whole-slide</dt><dd class="mono">Aperio SVS, Hamamatsu NDPI</dd></div>
+            <div><dt>3D medical</dt><dd class="mono">NIfTI, NRRD, CT / MR DICOM</dd></div>
+            <div><dt>Vendor conversion</dt><dd>CZI, ND2 and LIF via Bio-Formats</dd></div>
           </dl>
-          <a class="minor-link" href="https://github.com/sidd-bme/loci-app/blob/main/docs/CAPABILITY_MATRIX.md">Full capability matrix ↗</a>
         </div>
 
         <div class="download-col">
-          <h3>Open project</h3>
-          <ul class="resource-links">
-            <li><a href="https://github.com/sidd-bme/loci-app/blob/main/docs/workflows/FIRST_STUDY.md">First study walkthrough</a></li>
-            <li><a href="https://github.com/sidd-bme/loci-app/blob/main/docs/USING_LOCI.md">User guide &amp; manual</a></li>
-            <li><a href="https://github.com/sidd-bme/loci-app/blob/main/docs/BUILDING.md">Build from source (Mac · Win · Linux)</a></li>
-            <li><a href="https://github.com/sidd-bme/loci-app/issues">Issues &amp; feature requests</a></li>
-            <li><a href="https://github.com/sidd-bme/loci-app/blob/main/CONTRIBUTING.md">Contributing (Apache-2.0)</a></li>
-          </ul>
+          <h3>Working with a study</h3>
+          <p>Keep the originals in place. Loci stores reviewed labels, measurements and revisions in the study. Use a portable study export to carry supported data between computers.</p>
           <div class="cite-box">
             <div class="checksum-row mono">
               <span class="checksum-label">Cite Loci</span>
-              <button type="button" class="copy-btn copy-btn-subtle" data-copy="@software{loci_workbench,&#10;  title = {Loci: Local-first Biomedical Imaging Workbench},&#10;  url = {https://github.com/sidd-bme/loci-app},&#10;  version = {0.2.0-beta.2},&#10;  license = {Apache-2.0}&#10;}">Copy BibTeX</button>
+              <button type="button" class="copy-btn copy-btn-subtle" data-copy="@software{loci_workbench,&#10;  title = {Loci: Local-first Biomedical Imaging Workbench},&#10;  url = {https://sidd-bme.github.io/loci-app/},&#10;  version = {0.2.0-beta.2},&#10;  license = {Apache-2.0}&#10;}">Copy BibTeX</button>
             </div>
-            <p class="privacy-line">No accounts. No telemetry. Your images stay on your computer.</p>
           </div>
         </div>
       </div>
@@ -1043,15 +643,11 @@ print(meta[<span class="tok-str">"source_sha256"</span>], len(gated))</code></pr
 
   <footer class="site-footer">
     <div class="container footer-inner">
-      <div class="footer-brand-col">
-        <a class="brand" href="#top"><img src="media/loci-symbol.webp" alt="" width="24" height="24">Loci</a>
-        <p class="footer-scope">Open-source research software. Every specimen on this page uses public datasets from the Allen Institute for Cell Science, BBBC, 10x Genomics, OpenSlide, MNI and OrganoidTracker.</p>
-      </div>
-      <nav aria-label="Project resources">
-        <a href="media/credits.html">Specimens &amp; credits</a>
-        <a href="https://github.com/sidd-bme/loci-app/blob/main/docs/media/optical-section-credits.md">Film credits</a>
-        <a href="https://github.com/sidd-bme/loci-app">GitHub</a>
-        <a href="https://github.com/sidd-bme/loci-app/blob/main/LICENSE">Apache-2.0</a>
+      <a class="brand" href="#top"><img src="media/loci-symbol.webp" alt="" width="24" height="24">Loci</a>
+      <nav aria-label="More about Loci">
+        <a id="specimen" href="examples.html#specimen">Sample explorer</a>
+        <a id="compare" href="examples.html#compare">Tool comparison</a>
+        <a href="media/credits.html">Image credits</a>
       </nav>
     </div>
   </footer>

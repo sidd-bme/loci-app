@@ -1,0 +1,16 @@
+# Loci
+
+> Loci is a local-first desktop workbench for biomedical images. This site contains a product tour and examples you can inspect in a browser.
+
+## Explore the workbench
+
+- [Product tour](index.html): Imaging modes, segmentation, measurements and saved studies.
+- [Linked volume views](index.html#film): Three orthogonal slices and a rotating projection of an anatomical MRI template and a fluorescent stem cell.
+- [Examples](examples.html): Optical sections, channel controls, workbench films and a tool comparison.
+- [Measurement example](index.html#workflows): Inspect a predicted cell mask and its mean intensity on a separately selected fluorescence channel.
+- [Measurement facts](media/measurement/facts.json): Source field and crop, channel indices, display windows, model identity, mask areas and raw-channel measurements.
+- [Image credits](media/credits.html): Specimen sources, image adaptations, licences and film credits.
+
+## Connect an assistant
+
+[Desktop setup and review](index.html#assistant): Open a study in Loci and choose **Connect an assistant**. The researcher grants the host access to selected study operations. Cellpose has separate grants for the inference channel and the channels used for measurement. The desktop host connects to the local Loci process through Model Context Protocol (MCP) over standard input and output. The researcher can inspect the resulting preview in Loci and approve that specific result.
