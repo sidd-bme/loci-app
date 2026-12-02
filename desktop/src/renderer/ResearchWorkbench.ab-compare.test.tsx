@@ -9,7 +9,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import ResearchWorkbench from "./ResearchWorkbench";
 import { dropPanelOutside, panelDropPoint } from "./panel-pointer.test-utils";
 import type { DisplayInspectorBinding, DisplayInspectorOwnerApi } from "../shared/display-inspector-api";
@@ -692,6 +692,14 @@ describe("Milestone 5B: A/B Image Viewing in ResearchWorkbench", () => {
   });
 
   it("keeps display sampling independent across A/B linked panes and persistent across annotation-tool switches", async () => {
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+    onTestFinished(() => { vi.useRealTimers(); });
+    const nextFrame = () => act(async () => { vi.advanceTimersToNextFrame(); });
+    const paintSource = async () => {
+      // Start the tile drain, then paint its decoded image on the next frame.
+      await nextFrame();
+      await nextFrame();
+    };
     type TrackedDraw = { smooth: unknown };
     type TrackedContext = Record<string, unknown> & {
       imageSmoothingEnabled?: boolean;
@@ -723,13 +731,18 @@ describe("Milestone 5B: A/B Image Viewing in ResearchWorkbench", () => {
 
     const api = mockApi();
     const execute = vi.mocked(api.execute);
-    render(<ResearchWorkbench api={api} onBack={vi.fn()} />);
-
-    const mainViewer = await screen.findByLabelText("Image viewer: Field_01_Untreated");
-    await waitFor(() => expect(mainViewer).toHaveAttribute("data-prepared", "true"));
-    const mainCanvas = mainViewer.querySelector("canvas")!;
-    const mainCtx = contexts.get(mainCanvas)!;
-    await waitFor(() => expect(mainCtx.drawCalls.length).toBeGreaterThan(0));
+    await act(async () => { render(<ResearchWorkbench api={api} onBack={vi.fn()} />); });
+    const viewerLabel = "Image viewer: Field_01_Untreated";
+    const preparedContext = (viewer: HTMLElement) => {
+      expect(viewer).toHaveAttribute("data-prepared", "true");
+      const canvas = within(viewer).getByLabelText("Source image and bound annotations");
+      const context = contexts.get(canvas as HTMLCanvasElement)!;
+      expect(context.drawCalls.length).toBeGreaterThan(0);
+      return context;
+    };
+    const mainViewer = screen.getByLabelText(viewerLabel);
+    await paintSource();
+    const mainCtx = preparedContext(mainViewer);
 
     const mainSampling = within(mainViewer).getByRole("group", { name: "Display sampling" });
     const mainReadout = within(mainViewer).getByLabelText("Image dimensions and display sampling");
@@ -743,21 +756,23 @@ describe("Milestone 5B: A/B Image Viewing in ResearchWorkbench", () => {
     fireEvent.click(within(mainSampling).getByRole("button", { name: "Nearest pixel" }));
     expect(within(mainSampling).getByRole("button", { name: "Nearest pixel" })).toHaveAttribute("aria-pressed", "true");
     expect(within(mainReadout).getByText("Reduced · nearest pixel")).toBeVisible();
-    await waitFor(() => expect(mainCtx.drawCalls.length).toBeGreaterThan(mainDrawsBefore));
+    await nextFrame();
+    expect(mainCtx.drawCalls.length).toBeGreaterThan(mainDrawsBefore);
     expect(mainCtx.drawCalls.at(-1)?.smooth).toBe(false);
     expect(mainViewer.getAttribute("data-camera")).toBe(mainCameraBefore);
     expect(execute.mock.calls.filter(([op]) => op === "viewer_tile")).toHaveLength(tileRequestsBeforeManual);
 
     // Switching annotation tools remounts the docked ImageViewport, while session sampling persists.
-    const navigation = screen.getByRole("navigation", { name: "Task groups" });
+    const navigation = screen.getByLabelText("Task groups");
+    const inspector = within(navigation.closest("aside")!);
     fireEvent.click(within(navigation).getByRole("button", { name: "Annotate" }));
     for (const toolName of ["Distance", "Polygon", "Point"]) {
-      fireEvent.click(await screen.findByRole("button", { name: toolName }));
-      const activeViewer = await screen.findByLabelText("Image viewer: Field_01_Untreated");
-      await waitFor(() => expect(activeViewer).toHaveAttribute("data-prepared", "true"));
-      const activeCanvas = activeViewer.querySelector("canvas")!;
-      const activeCtx = contexts.get(activeCanvas)!;
-      await waitFor(() => expect(activeCtx.drawCalls.length).toBeGreaterThan(0));
+      const tool = inspector.getByRole("button", { name: toolName });
+      fireEvent.click(tool);
+      expect(tool).toHaveAttribute("aria-pressed", "true");
+      await paintSource();
+      const activeViewer = screen.getByLabelText(viewerLabel);
+      const activeCtx = preparedContext(activeViewer);
       expect(within(activeViewer).getByRole("button", { name: "Nearest pixel" })).toHaveAttribute("aria-pressed", "true");
       expect(within(activeViewer).getByText("Reduced · nearest pixel")).toBeVisible();
       expect(activeCtx.drawCalls.at(-1)?.smooth).toBe(false);
@@ -765,32 +780,26 @@ describe("Milestone 5B: A/B Image Viewing in ResearchWorkbench", () => {
     }
 
     // Enter A/B comparison and link both panes on the same immutable source.
-    fireEvent.click(screen.getByRole("button", { name: "Compare A/B" }));
-    fireEvent.change(await screen.findByLabelText("Pinned Source B"), {
-      target: { value: "a".repeat(32) },
+    await act(async () => {
+      fireEvent.click(screen.getByLabelText("Compare A/B", { selector: "button" }));
     });
-
-    const linkCheckbox = screen.getByLabelText("Link pan and zoom") as HTMLInputElement;
-    await waitFor(() => expect(linkCheckbox).toBeEnabled());
-    await waitFor(() => {
-      const viewers = screen.getAllByLabelText("Image viewer: Field_01_Untreated");
-      expect(viewers).toHaveLength(2);
-      expect(viewers[0]).toHaveAttribute("data-prepared", "true");
-      expect(viewers[1]).toHaveAttribute("data-prepared", "true");
+    const toolbar = within(screen.getByLabelText("A/B image comparison toolbar"));
+    await act(async () => {
+      fireEvent.change(toolbar.getByLabelText("Pinned Source B"), {
+        target: { value: twoSourceSnapshot.sources[0].id },
+      });
     });
-
+    const linkCheckbox = toolbar.getByLabelText("Link pan and zoom") as HTMLInputElement;
+    expect(linkCheckbox).toBeEnabled();
+    await paintSource();
     fireEvent.click(linkCheckbox);
     expect(linkCheckbox.checked).toBe(true);
-
-    const [paneA, paneB] = screen.getAllByLabelText("Image viewer: Field_01_Untreated");
-    const canvasA = paneA.querySelector("canvas")!;
-    const canvasB = paneB.querySelector("canvas")!;
-    const ctxA = contexts.get(canvasA)!;
-    const ctxB = contexts.get(canvasB)!;
-    await waitFor(() => {
-      expect(ctxA.drawCalls.length).toBeGreaterThan(0);
-      expect(ctxB.drawCalls.length).toBeGreaterThan(0);
-    });
+    await nextFrame();
+    const viewers = screen.getAllByLabelText(viewerLabel);
+    expect(viewers).toHaveLength(2);
+    const [paneA, paneB] = viewers;
+    const ctxA = preparedContext(paneA);
+    const ctxB = preparedContext(paneB);
 
     const samplingA = within(paneA).getByRole("group", { name: "Display sampling" });
     const samplingB = within(paneB).getByRole("group", { name: "Display sampling" });
@@ -804,7 +813,8 @@ describe("Milestone 5B: A/B Image Viewing in ResearchWorkbench", () => {
     fireEvent.click(within(samplingA).getByRole("button", { name: "Nearest pixel" }));
     expect(within(samplingA).getByRole("button", { name: "Nearest pixel" })).toHaveAttribute("aria-pressed", "true");
     expect(within(samplingB).getByRole("button", { name: "Auto" })).toHaveAttribute("aria-pressed", "true");
-    await waitFor(() => expect(ctxA.drawCalls.length).toBeGreaterThan(drawsABefore));
+    await nextFrame();
+    expect(ctxA.drawCalls.length).toBeGreaterThan(drawsABefore);
     expect(ctxA.drawCalls.at(-1)?.smooth).toBe(false);
     expect(ctxB.drawCalls.length).toBe(drawsBBefore);
     expect(ctxB.drawCalls.at(-1)?.smooth).toBe(true);
@@ -813,45 +823,50 @@ describe("Milestone 5B: A/B Image Viewing in ResearchWorkbench", () => {
     expect(execute.mock.calls.filter(([op]) => op === "viewer_tile")).toHaveLength(abTilesBefore);
 
     // Linked 1:1 updates both cameras; Pane B (Auto) uses nearest pixel at 1:1, then override Pane B to Smooth.
+    const drawsBeforeNative = [ctxA.drawCalls.length, ctxB.drawCalls.length];
     fireEvent.click(within(paneA).getByRole("button", { name: "1:1" }));
-    await waitFor(() => {
-      expect(JSON.parse(paneA.getAttribute("data-camera")!).scale).toBe(1);
-      expect(JSON.parse(paneB.getAttribute("data-camera")!)).toEqual(JSON.parse(paneA.getAttribute("data-camera")!));
-      expect(ctxA.drawCalls.at(-1)?.smooth).toBe(false);
-      expect(ctxB.drawCalls.at(-1)?.smooth).toBe(false);
-    });
+    await nextFrame();
+    expect(JSON.parse(paneA.getAttribute("data-camera")!).scale).toBe(1);
+    expect(JSON.parse(paneB.getAttribute("data-camera")!)).toEqual(JSON.parse(paneA.getAttribute("data-camera")!));
+    expect(ctxA.drawCalls.length).toBeGreaterThan(drawsBeforeNative[0]);
+    expect(ctxB.drawCalls.length).toBeGreaterThan(drawsBeforeNative[1]);
+    expect(ctxA.drawCalls.at(-1)?.smooth).toBe(false);
+    expect(ctxB.drawCalls.at(-1)?.smooth).toBe(false);
 
     const drawsBAtNative = ctxB.drawCalls.length;
     fireEvent.click(within(samplingB).getByRole("button", { name: "Smooth" }));
     expect(within(samplingB).getByRole("button", { name: "Smooth" })).toHaveAttribute("aria-pressed", "true");
     expect(within(samplingA).getByRole("button", { name: "Nearest pixel" })).toHaveAttribute("aria-pressed", "true");
-    await waitFor(() => expect(ctxB.drawCalls.length).toBeGreaterThan(drawsBAtNative));
+    await nextFrame();
+    expect(ctxB.drawCalls.length).toBeGreaterThan(drawsBAtNative);
     expect(ctxB.drawCalls.at(-1)?.smooth).toBe(true);
     expect(ctxA.drawCalls.at(-1)?.smooth).toBe(false);
     expect(within(within(paneB).getByLabelText("Image dimensions and display sampling")).getByText("Smoothed")).toBeVisible();
     expect(within(within(paneA).getByLabelText("Image dimensions and display sampling")).getByText("Nearest pixel")).toBeVisible();
 
     // Linked zoom in keeps cameras locked and preserves independent sampling per pane.
+    const drawsBeforeZoom = [ctxA.drawCalls.length, ctxB.drawCalls.length];
     fireEvent.click(within(paneA).getByRole("button", { name: "Zoom in" }));
-    await waitFor(() => {
-      const cameraA = JSON.parse(paneA.getAttribute("data-camera")!);
-      const cameraB = JSON.parse(paneB.getAttribute("data-camera")!);
-      expect(cameraA.scale).toBeGreaterThan(1);
-      expect(cameraB).toEqual(cameraA);
-      expect(ctxA.drawCalls.at(-1)?.smooth).toBe(false);
-      expect(ctxB.drawCalls.at(-1)?.smooth).toBe(true);
-    });
+    await nextFrame();
+    const cameraA = JSON.parse(paneA.getAttribute("data-camera")!);
+    const cameraB = JSON.parse(paneB.getAttribute("data-camera")!);
+    expect(cameraA.scale).toBeGreaterThan(1);
+    expect(cameraB).toEqual(cameraA);
+    expect(ctxA.drawCalls.length).toBeGreaterThan(drawsBeforeZoom[0]);
+    expect(ctxB.drawCalls.length).toBeGreaterThan(drawsBeforeZoom[1]);
+    expect(ctxA.drawCalls.at(-1)?.smooth).toBe(false);
+    expect(ctxB.drawCalls.at(-1)?.smooth).toBe(true);
     expect(within(paneA).getByText("Beyond native · nearest pixel")).toBeVisible();
     expect(within(paneB).getByText("Beyond native · smoothed")).toBeVisible();
 
     // Exit A/B and verify main workbench pane retains its Nearest pixel choice.
-    fireEvent.click(screen.getByRole("button", { name: "Exit A/B" }));
-    const restoredMain = await screen.findByLabelText("Image viewer: Field_01_Untreated");
-    await waitFor(() => expect(restoredMain).toHaveAttribute("data-prepared", "true"));
+    fireEvent.click(toolbar.getByRole("button", { name: "Exit A/B" }));
+    await paintSource();
+    const restoredMain = screen.getByLabelText(viewerLabel);
+    const restoredCtx = preparedContext(restoredMain);
     expect(within(restoredMain).getByRole("button", { name: "Nearest pixel" })).toHaveAttribute("aria-pressed", "true");
     expect(within(restoredMain).getByText("Reduced · nearest pixel")).toBeVisible();
-    const restoredCtx = contexts.get(restoredMain.querySelector("canvas")!)!;
-    await waitFor(() => expect(restoredCtx.drawCalls.at(-1)?.smooth).toBe(false));
+    expect(restoredCtx.drawCalls.at(-1)?.smooth).toBe(false);
   });
 });
 

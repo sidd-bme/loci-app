@@ -41,7 +41,8 @@ vi.mock("./RawVolumeViewport", async () => {
   }) => {
     const sourceId = !loading ? volume?.context.source_id : undefined;
     const entry = sourceId ? renderers.get(sourceId) : undefined;
-    React.useEffect(() => {
+    // The imperative test handle must describe the same commit as the ready DOM marker.
+    React.useLayoutEffect(() => {
       volumeRequests.current = { volume, request: onRequestRefinement, loading };
       return () => { volumeRequests.current = null; };
     }, [loading, onRequestRefinement, volume]);
@@ -330,6 +331,9 @@ describe("Volume refinement ordering", () => {
     const f = fixture();
     await openVolume(f, false);
     const initialVolume = volumeRequests.current!.volume;
+    expect(initialVolume?.context).toMatchObject({ source_id: first.id, source_sha256: first.sha256, t: 0 });
+    expect(initialVolume?.focus).toBeNull();
+    expect(volumeRequests.current!.loading).toBe(false);
     const overview = f.holdRawVolume();
     act(() => { volumeRequests.current!.request({ target_long_axis: 256 }); });
     expect(overview.entered()).toBe(true);
@@ -356,6 +360,7 @@ describe("Volume refinement ordering", () => {
     if (order === "after") {
       await act(async () => { overview.release(); });
       expect(volumeRequests.current!.volume).toBe(focused);
+      expect(volumeRequests.current!.loading).toBe(false);
     }
   });
 });

@@ -124,9 +124,14 @@ jobs:
         working-directory: modeling
         run: uv run pytest
 
-  desktop:
+  desktop-tests:
+    name: desktop-tests-${{ matrix.shard }}
     runs-on: macos-15
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
@@ -135,6 +140,7 @@ jobs:
           cache: npm
           cache-dependency-path: desktop/package-lock.json
       - name: Public repository surface
+        if: matrix.shard == 1
         run: |
           node --test scripts/tests/check-public-surface.node-test.mjs
           node scripts/check-public-surface.mjs
@@ -142,11 +148,31 @@ jobs:
         working-directory: desktop
         run: npm ci
       - name: Dependency audit
+        if: matrix.shard == 1
         working-directory: desktop
         run: npm audit --audit-level=high
-      - name: Type and renderer tests
+      - name: Type and packaging tests
+        if: matrix.shard == 1
         working-directory: desktop
-        run: npm run check
+        run: npm run typecheck && npm run test:packaging
+      - name: Run desktop tests
+        working-directory: desktop
+        env:
+          LOCI_TEST_SHARD: ${{ matrix.shard }}
+          LOCI_SHARD_COUNT: ${{ strategy.job-total }}
+        run: npm test -- --shard="$LOCI_TEST_SHARD/$LOCI_SHARD_COUNT"
+
+  desktop:
+    needs: desktop-tests
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions: {}
+    steps:
+      - name: Require all desktop tests
+        env:
+          LOCI_DESKTOP_TESTS_RESULT: ${{ needs.desktop-tests.result }}
+        run: test "$LOCI_DESKTOP_TESTS_RESULT" = success
 
   package-macos:
     needs: [engine, desktop]

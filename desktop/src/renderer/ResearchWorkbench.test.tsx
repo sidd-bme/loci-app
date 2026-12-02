@@ -5477,31 +5477,41 @@ describe("ResearchWorkbench", () => {
         return Promise.resolve({});
       }),
     });
-    render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />);
-    const viewer = await screen.findByLabelText("Image viewer: Specimen");
-    await selectHistoryResult();
-    await waitFor(() => expect(viewer).toHaveAttribute("data-result-overlay",
-      `${original.id}:${original.revision_hash}`));
+    // Flush the mocked snapshot and display settings before capturing the source.
+    await act(async () => { render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />); });
+    const viewer = screen.getByLabelText("Image viewer: Specimen");
+    expect(viewer).toHaveAttribute("data-viewer-source", source.id);
+    const images = within(screen.getByRole("heading", { name: /^Images(?: \(\d+\))?$/, level: 2 }).closest("aside")!);
+    await act(async () => { fireEvent.click(images.getByRole("button", { name: /^Segmentation,/i })); });
+    expect(viewer).toHaveAttribute("data-result-overlay", `${original.id}:${original.revision_hash}`);
     await openTool("Annotate", "Correction");
-    await screen.findByText(/Label fingerprint/);
-    await waitFor(() => expect(viewer).toHaveAttribute("data-result-overlay",
-      `${original.id}:${original.revision_hash}`));
-    const canvas = screen.getByLabelText("Source image and bound annotations");
-    fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+    const correction = within(screen.getByLabelText("Task groups").closest("aside")!);
+    await waitFor(() => {
+      expect(correction.getByText(/Label fingerprint/)).toBeInTheDocument();
+      expect(viewer).toHaveAttribute("data-result-overlay", `${original.id}:${original.revision_hash}`);
+    });
+    const canvas = within(viewer).getByLabelText("Source image and bound annotations");
+    fireEvent.click(within(viewer).getByRole("button", { name: "Zoom in" }));
     const camera = viewer.getAttribute("data-camera");
 
-    fireEvent.click(screen.getByRole("button", { name: /Corrected segmentation/ }));
-    expect(await screen.findByText("Loading result…")).toBeVisible();
+    await act(async () => {
+      fireEvent.click(images.getByRole("button", { name: /Corrected segmentation/ }));
+    });
+    expect(bridge.execute).toHaveBeenCalledWith("result_view", {
+      result_id: child.id, axis: "z", index: 0, labels: true,
+    });
+    expect(screen.getByText("Loading result…")).toBeVisible();
     expect(screen.getByLabelText("Image viewer: Specimen")).toBe(viewer);
     expect(screen.getByLabelText("Source image and bound annotations")).toBe(canvas);
     expect(viewer).toHaveAttribute("data-camera", camera);
     expect(viewer).not.toHaveAttribute("data-result-overlay");
     expect(screen.queryByAltText("Exact selected result revision")).not.toBeInTheDocument();
 
-    resolveChild({ ...resultView(child, "z", 0, [8, 12]),
-      image: "data:image/png;base64,child#viewer-12x8", geometry: planeGeometry });
-    await waitFor(() => expect(viewer).toHaveAttribute("data-result-overlay",
-      `${child.id}:${child.revision_hash}`));
+    await act(async () => {
+      resolveChild({ ...resultView(child, "z", 0, [8, 12]),
+        image: "data:image/png;base64,child#viewer-12x8", geometry: planeGeometry });
+    });
+    expect(viewer).toHaveAttribute("data-result-overlay", `${child.id}:${child.revision_hash}`);
     expect(screen.getByLabelText("Image viewer: Specimen")).toBe(viewer);
     expect(screen.getByLabelText("Source image and bound annotations")).toBe(canvas);
     expect(viewer).toHaveAttribute("data-camera", camera);
