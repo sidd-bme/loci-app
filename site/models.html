@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Model Zoo | Loci</title>
+  <meta name="description" content="Browse imaging models by specimen, scientific task and how to use their results in Loci.">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#0b0d0f" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f3f1ec" media="(prefers-color-scheme: light)">
+  <link rel="alternate" type="text/plain" href="llms.txt" title="Loci interfaces and permissions">
+  <link rel="canonical" href="https://sidd-bme.github.io/loci-app/models.html">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Model Zoo | Loci">
+  <meta property="og:description" content="Browse imaging models by specimen, scientific task and how to use their results in Loci.">
+  <meta property="og:url" content="https://sidd-bme.github.io/loci-app/models.html">
+  <meta property="og:image" content="https://sidd-bme.github.io/loci-app/media/loci-workbench-share.jpg?v=2">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Loci scientific imaging workbench displaying a fluorescent human stem-cell colony.">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="media/loci-mark.png" type="image/png">
+  <link rel="preload" href="fonts/instrument-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/jetbrains-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('loci-theme');
+        if (saved === 'dark' || saved === 'light') {
+          document.documentElement.dataset.theme = saved;
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="reader.css">
+  <noscript><style>.theme-toggle, .js-only { display: none !important; }</style></noscript>
+  <script src="showcase.js" defer></script>
+  <script src="library.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+  <header class="site-header" id="site-header">
+    <div class="header-inner">
+      <a class="brand" href="./" aria-label="Loci home">
+        <img src="media/loci-symbol.webp" width="26" height="26" alt="" decoding="async">
+        <span class="brand-name">Loci</span>
+      </a>
+
+      <nav class="site-nav" aria-label="Primary">
+        <a href="workbench.html">Workbench</a>
+        <a href="models.html" aria-current="page">Model Zoo</a>
+        <a href="guide.html">User guide</a>
+        <a href="compare.html">Compare</a>
+        <a href="updates.html">Updates</a>
+      </nav>
+
+      <div class="header-actions">
+        <a class="nav-download" href="./#download">Download</a>
+        <button type="button" id="theme-toggle" class="theme-toggle" role="switch" aria-label="Dark theme" aria-checked="false">
+          <svg viewBox="0 0 32 32" width="22" height="22" aria-hidden="true" focusable="false">
+            <defs><mask id="eclipse-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="32">
+              <rect width="32" height="32" fill="white"/>
+              <circle class="eclipse-shadow" cx="30" cy="3" r="9.7" fill="black"/>
+            </mask></defs>
+            <g class="sun-rays" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none">
+              <path d="M16 2.5v3.2 M16 26.3v3.2 M2.5 16h3.2 M26.3 16h3.2 M6.45 6.45l2.25 2.25 M23.3 23.3l2.25 2.25 M6.45 25.55l2.25-2.25 M23.3 8.7l2.25-2.25"/>
+            </g>
+            <g mask="url(#eclipse-mask)"><circle class="celestial-disc" cx="16" cy="16" r="6.6" fill="currentColor"/></g>
+          </svg>
+        </button>
+        <details class="mobile-menu">
+          <summary>Menu</summary>
+          <nav aria-label="Site pages">
+        <a href="workbench.html">Workbench</a>
+        <a href="models.html" aria-current="page">Model Zoo</a>
+        <a href="guide.html">User guide</a>
+        <a href="compare.html">Compare</a>
+        <a href="updates.html">Updates</a>
+        <a href="./#download">Download</a>
+          </nav>
+        </details>
+      </div>
+    </div>
+  </header>
+  <main id="main" class="reader container">
+<header class="reader-head"><h1>Model Zoo</h1><p>Find a method for the image you have and the result you need. Open <strong>File → Model Zoo</strong> in Loci to inspect the example and its workflow.</p></header>
+    <div class="catalog-tools" data-catalog-tools hidden>
+      <div><label for="model-search">Find a model</label><input type="search" id="model-search" placeholder="Try nuclei, MRI or fluorescence" autocomplete="off"></div>
+      <div><label for="model-task">Task</label><select id="model-task"><option value="">All tasks</option></select></div>
+      <div><label for="model-route">Workflow</label><select id="model-route"><option value="">All workflows</option><option value="local">Run in Loci</option><option value="external">Import results</option></select></div>
+    </div>
+    <p id="model-count" class="catalog-count" role="status"></p>
+    <div class="model-grid" id="model-directory">
+      <!-- catalog:start -->
+      <article class="model-entry" id="cellpose-sam-v2" data-task="Segmentation" data-route="local">
+        <div class="model-summary">
+          <figure><img src="media/models/cellpose-sam-v2/overlay.webp" alt="Single optical section through the center of a human induced pluripotent stem cell colony. Membrane, beta-actin and DNA are displayed in red, green and blue." loading="lazy" decoding="async"><figcaption>Example output</figcaption></figure>
+          <div><p class="model-task">Segmentation</p><h2>Cellpose-SAM v2</h2><p>One integer label per cell and measurements from the selected raw image channels.</p><p class="execution">Run in Loci</p></div>
+        </div>
+        <details><summary>Model details<span class="visually-hidden"> for Cellpose-SAM v2</span></summary>
+          <dl><dt>Input to Loci</dt><dd>One native level-0 2D plane (explicit Z and T). Accepts one scalar intensity channel or interleaved RGB; routine uint8 inputs use the audited 1,000 px max-edge OpenCV resize path while higher bit depths preserve dynamic range.</dd><dt>Open in Loci</dt><dd>Analyze → Segment &amp; measure → Cellpose-SAM v2</dd><dt>Runtime</dt><dd>Separately provisioned cellpose==4.2.1.1 Python runtime</dd><dt>Weights</dt><dd>BSD-3-Clause repository declaration; CC-BY-NC training-data lineage caveat</dd></dl><p><a href="https://doi.org/10.1101/2025.04.28.651001">Method publication</a> (bioRxiv preprint (not peer-reviewed)). <a href="media/credits.html#model-cellpose-sam-v2">Example credit</a>.</p>
+        </details>
+      </article>
+      <article class="model-entry" id="micro-sam-vit-b-lm" data-task="Segmentation" data-route="external">
+        <div class="model-summary">
+          <figure><img src="media/model-directory/micro-sam-vit-b-lm.webp" alt="DAPI-stained human carcinoma cell nuclei in a confocal microscopy optical section." loading="lazy" decoding="async"><figcaption>Specimen reference</figcaption></figure>
+          <div><p class="model-task">Segmentation</p><h2>μSAM Light Microscopy Generalist</h2><p>A 2D or 3D instance mask registered to the source, with measurements for each object.</p><p class="execution">Import results</p></div>
+        </div>
+        <details><summary>Model details<span class="visually-hidden"> for μSAM Light Microscopy Generalist</span></summary>
+          <dl><dt>Input to Loci</dt><dd>Full native level-0 scalar source plane (scalar-native-yx/v1) or contiguous Z range of at least 2 planes (scalar-native-zyx/v1) without crop or resampling. Returned TIFF must be scalar minisblack with explicit YX or ZYX axes and background 0.</dd><dt>Open in Loci</dt><dd>Analyze → Segment &amp; measure → Import existing labels → μSAM (standalone)</dd><dt>Runtime</dt><dd>External Python ≥3.11 environment with micro-sam==2.0.1 (never executed inside Loci)</dd><dt>Weights</dt><dd>CC-BY-4.0 supplier declaration in BioImage.IO diplomatic-bug 1.2 RDF (base Meta SAM: Apache-2.0)</dd></dl><p><a href="https://doi.org/10.1038/s41592-024-02580-4">Method publication</a> (Peer-reviewed journal article). <a href="media/credits.html#model-micro-sam-vit-b-lm">Example credit</a>.</p>
+        </details>
+      </article>
+      <article class="model-entry" id="stardist-2d-versatile-fluo" data-task="Segmentation" data-route="external">
+        <div class="model-summary">
+          <figure><img src="media/models/stardist-2d-versatile-fluo/overlay.webp" alt="Fluorescence microscopy of nuclei from the 2018 Data Science Bowl. The full field is the versatile-model example in the official StarDist notebook." loading="lazy" decoding="async"><figcaption>Example output</figcaption></figure>
+          <div><p class="model-task">Segmentation</p><h2>StarDist Versatile Fluorescence Nuclei</h2><p>One label per nucleus on the selected fluorescence plane.</p><p class="execution">Import results</p></div>
+        </div>
+        <details><summary>Model details<span class="visually-hidden"> for StarDist Versatile Fluorescence Nuclei</span></summary>
+          <dl><dt>Input to Loci</dt><dd>Single-page scalar YX label TIFF (uint8, uint16, or uint32; Orientation 1; 0 = background) matching the full level-0 native YX dimensions of a scalar source channel without crop or resampling.</dd><dt>Open in Loci</dt><dd>Analyze → Segment &amp; measure → Import existing labels</dd><dt>Runtime</dt><dd>External StarDist Python, Fiji/ImageJ, napari, or QuPath environment</dd><dt>Weights</dt><dd>BSD-3-Clause declaration (stardist/stardist-models v0.1)</dd></dl><p><a href="https://doi.org/10.1007/978-3-030-00934-2_30">Method publication</a> (Peer-reviewed conference paper). <a href="media/credits.html#model-stardist-2d-versatile-fluo">Example credit</a>.</p>
+        </details>
+      </article>
+      <article class="model-entry" id="bioimageio-nuclei-boundary-onnx" data-task="Segmentation" data-route="local">
+        <div class="model-summary">
+          <figure><img src="media/model-directory/bioimageio-nuclei-boundary-onnx.webp" alt="Fluorescence microscopy of nuclei from the 2018 Data Science Bowl. This is the BioImage.IO model’s supplied example field." loading="lazy" decoding="async"><figcaption>Example output</figcaption></figure>
+          <div><p class="model-task">Segmentation</p><h2>BioImage.IO 2D Nuclei Boundary ONNX</h2><p>A foreground probability preview, then an instance mask and raw measurements after adoption.</p><p class="execution">Run in Loci</p></div>
+        </div>
+        <details><summary>Model details<span class="visually-hidden"> for BioImage.IO 2D Nuclei Boundary ONNX</span></summary>
+          <dl><dt>Input to Loci</dt><dd>One scalar fluorescence channel at the model’s declared pixel scale. Calibrated sources require an explicit scale declaration.</dd><dt>Open in Loci</dt><dd>Analyze → Use a model</dd><dt>Runtime</dt><dd>Local engine optional ONNX extra (uv sync --extra onnx, onnxruntime CPUExecutionProvider, 2 GiB working budget)</dd><dt>Weights</dt><dd>CC-BY-4.0 supplier declaration (Constantin Pape, Zenodo 10.5281/zenodo.6647674)</dd></dl><p><a href="https://doi.org/10.1007/978-3-319-24574-4_28">Method publication</a> (Peer-reviewed conference paper). <a href="media/credits.html#model-bioimageio-nuclei-boundary-onnx">Example credit</a>.</p>
+        </details>
+      </article>
+      <article class="model-entry" id="puma-tissue-cpu" data-task="Segmentation" data-route="local">
+        <div class="model-summary">
+          <figure><img src="media/models/puma-tissue-cpu/overlay.webp" alt="H&amp;E-stained primary melanoma, training region 004. The overlay highlights predicted epidermis." loading="lazy" decoding="async"><figcaption>Example output</figcaption></figure>
+          <div><p class="model-task">Segmentation</p><h2>PUMA tissue nnU-Net, fold 4</h2><p>Epidermis regions and the original six-class tissue prediction on the H&amp;E image.</p><p class="execution">Run in Loci</p></div>
+        </div>
+        <details><summary>Model details<span class="visually-hidden"> for PUMA tissue nnU-Net, fold 4</span></summary>
+          <dl><dt>Input to Loci</dt><dd>Complete native level-0 uint8 RGB or RGBA plane (YXRGB, maximum edge 1,024 px; RGBA discards alpha without compositing via puma-first-three-samples). Requires explicit user declaration of Hematoxylin &amp; eosin (H&amp;E) preparation from acquisition records.</dd><dt>Open in Loci</dt><dd>Analyze → Epidermis model</dd><dt>Runtime</dt><dd>Optional local CPU runtime: Python 3.12, torch==2.13.0, numpy==2.4.6, scipy==1.18.1 (2–8 GiB working budget)</dd><dt>Weights</dt><dd>MIT declared on Zenodo record 10.5281/zenodo.14651631</dd></dl><p><a href="https://doi.org/10.1093/gigascience/giaf011">Method publication</a> (Peer-reviewed journal article). <a href="media/credits.html#model-puma-tissue-cpu">Example credit</a>.</p>
+        </details>
+      </article>
+      <article class="model-entry" id="plantseg-ovules-ds1x" data-task="Segmentation" data-route="external">
+        <div class="model-summary">
+          <figure><img src="media/model-directory/plantseg-ovules-ds1x.webp" alt="Arabidopsis ovule, stage 2-II, Col-0" loading="lazy" decoding="async"><figcaption>Specimen reference</figcaption></figure>
+          <div><p class="model-task">Segmentation</p><h2>PlantSeg, Arabidopsis ovules</h2><p>A 3D instance mask with one label per segmented cell.</p><p class="execution">Import results</p></div>
+        </div>
+        <details><summary>Model details<span class="visually-hidden"> for PlantSeg, Arabidopsis ovules</span></summary>
+          <dl><dt>Input to Loci</dt><dd>One scalar confocal ZYX stack. Training spacing was 0.235 × 0.075 × 0.075 µm (ZYX). Use the full native XY grid at one T/C and a matching Z range of at least two planes.</dd><dt>Open in Loci</dt><dd>Analyze → Segment &amp; measure → Import existing labels</dd><dt>Runtime</dt><dd>External PlantSeg with the ds1x checkpoint and corresponding model configuration</dd><dt>Weights</dt><dd>CC BY 4.0 (Zenodo record 7772553)</dd></dl><p><a href="https://doi.org/10.7554/eLife.57613">Method publication</a> (Peer-reviewed journal article). <a href="media/credits.html#model-plantseg-ovules-ds1x">Example credit</a>.</p>
+        </details>
+      </article>
+      <article class="model-entry" id="instanseg-fluorescence" data-task="Segmentation" data-route="external">
+        <div class="model-summary">
+          <figure><img src="media/model-directory/instanseg-fluorescence.webp" alt="Two-channel fluorescence field with predicted whole-cell outlines." loading="lazy" decoding="async"><figcaption>Example output</figcaption></figure>
+          <div><p class="model-task">Segmentation</p><h2>InstanSeg, fluorescence</h2><p>Separate nuclear and whole-cell masks. Each can be measured on its own source channel.</p><p class="execution">Import results</p></div>
+        </div>
+        <details><summary>Model details<span class="visually-hidden"> for InstanSeg, fluorescence</span></summary>
+          <dl><dt>Input to Loci</dt><dd>Use scalar fluorescence channels from one registered YX field. Supply the acquisition pixel size to the external runtime. The model’s working scale is 0.5 µm per pixel.</dd><dt>Open in Loci</dt><dd>Analyze → Segment &amp; measure → Import existing labels</dd><dt>Runtime</dt><dd>External InstanSeg Python environment or QuPath InstanSeg extension. The release supplies TorchScript exported with PyTorch 2.0.0.</dd><dt>Weights</dt><dd>Apache-2.0 in the model descriptor</dd></dl><p><a href="https://doi.org/10.1101/2024.09.04.611150">Method publication</a> (bioRxiv preprint (not peer-reviewed)). <a href="media/credits.html#model-instanseg-fluorescence">Example credit</a>.</p>
+        </details>
+      </article>
+      <article class="model-entry" id="mesmer-multiplex-tissue" data-task="Segmentation" data-route="external">
+        <div class="model-summary">
+          <figure><img src="media/model-directory/mesmer-multiplex-tissue.webp" alt="Mouse kidney, DAPI and wheat germ agglutinin" loading="lazy" decoding="async"><figcaption>Specimen reference</figcaption></figure>
+          <div><p class="model-task">Segmentation</p><h2>Mesmer, multiplex tissue</h2><p>A nuclear or whole-cell instance mask for the selected tissue plane.</p><p class="execution">Import results</p></div>
+        </div>
+        <details><summary>Model details<span class="visually-hidden"> for Mesmer, multiplex tissue</span></summary>
+          <dl><dt>Input to Loci</dt><dd>Use one full native plane with two registered scalar channels in nuclear then membrane/cytoplasmic order. Supply the acquisition’s isotropic XY microns per pixel (training used 0.5 µm/pixel).</dd><dt>Open in Loci</dt><dd>Analyze → Segment &amp; measure → Import existing labels</dd><dt>Runtime</dt><dd>External DeepCell/TensorFlow. Initial weight acquisition requires DeepCell access in that environment.</dd><dt>Weights</dt><dd>DeepCell modified Apache licence, non-commercial academic use</dd></dl><p><a href="https://doi.org/10.1038/s41587-021-01094-0">Method publication</a> (Peer-reviewed journal article). <a href="media/credits.html#model-mesmer-multiplex-tissue">Example credit</a>.</p>
+        </details>
+      </article>
+      <article class="model-entry" id="dynacell-ipsc-nucleus" data-task="Virtual staining" data-route="local">
+        <div class="model-summary">
+          <figure><img src="media/model-directory/dynacell-ipsc-nucleus.webp" alt="WTC-11 colony, 2D phase contrast" loading="lazy" decoding="async"><figcaption>Specimen reference</figcaption></figure>
+          <div><p class="model-task">Virtual staining</p><h2>DynaCell, iPSC nuclear virtual stain</h2><p>A two-channel volume with the predicted nuclear signal and the original reconstructed phase.</p><p class="execution">Run in Loci</p></div>
+        </div>
+        <details><summary>Model details<span class="visually-hidden"> for DynaCell, iPSC nuclear virtual stain</span></summary>
+          <dl><dt>Input to Loci</dt><dd>A scalar float32 OME-TIFF of reconstructed Phase3D from unperturbed WTC-11 iPSCs. Select one time point, 15–40 Z sections of 512 × 512 pixels, sampled at 0.290 µm in Z and 0.108 µm in X and Y.</dd><dt>Open in Loci</dt><dd>Analyze → Virtual nuclear stain</dd><dt>Runtime</dt><dd>Optional installed weights and local CPU runtime</dd><dt>Weights</dt><dd>BSD-3-Clause (upstream DynaCell weights)</dd></dl><p><a href="https://doi.org/10.48550/arXiv.2611.02324">Method publication</a> (arXiv preprint). <a href="media/credits.html#model-dynacell-ipsc-nucleus">Example credit</a>.</p>
+        </details>
+      </article>
+      <article class="model-entry" id="care-planaria-3d" data-task="Restoration" data-route="external">
+        <div class="model-summary">
+          <figure><img src="media/model-directory/care-planaria-3d.webp" alt="Planarian nuclei, low-light fluorescence and CARE restoration" loading="lazy" decoding="async"><figcaption>Example output</figcaption></figure>
+          <div><p class="model-task">Restoration</p><h2>CARE, low-light 3D planaria</h2><p>A restored fluorescence volume on the input grid.</p><p class="execution">Import results</p></div>
+        </div>
+        <details><summary>Model details<span class="visually-hidden"> for CARE, low-light 3D planaria</span></summary>
+          <dl><dt>Input to Loci</dt><dd>Use a scalar 3D fluorescence Z-stack. Export the result as a separate calibrated TIFF or OME-TIFF. Check axis order, spacing and spatial correspondence before comparing it with the acquisition.</dd><dt>Open in Loci</dt><dd>the native image picker</dd><dt>Runtime</dt><dd>External Fiji with the CSBDeep plugin</dd><dt>Weights</dt><dd>The scenario page offers a demonstration and gives no separate checkpoint licence. Confirm terms with the publisher before reuse beyond the demo.</dd></dl><p><a href="https://doi.org/10.1038/s41592-018-0216-7">Method publication</a> (Peer-reviewed journal article). <a href="media/credits.html#model-care-planaria-3d">Example credit</a>.</p>
+        </details>
+      </article>
+      <article class="model-entry" id="organoidtracker-2" data-task="Tracking" data-route="external">
+        <div class="model-summary">
+          <figure><img src="media/model-directory/organoidtracker-2.webp" alt="Intestinal organoid, nuclear tracks over 36 minutes" loading="lazy" decoding="async"><figcaption>Example output</figcaption></figure>
+          <div><p class="model-task">Tracking</p><h2>OrganoidTracker 2.0</h2><p>Nuclear positions, links and divisions across frames, with link uncertainty when supplied.</p><p class="execution">Import results</p></div>
+        </div>
+        <details><summary>Model details<span class="visually-hidden"> for OrganoidTracker 2.0</span></summary>
+          <dl><dt>Input to Loci</dt><dd>Select the corresponding calibrated native 3D OME-TIFF time series with uniform timing. Import a plain .aut v1 JSON file containing D3 nodes and links, with matching XYZ spacing and time interval and without image offsets.</dd><dt>Open in Loci</dt><dd>Analyze → Track over time</dd><dt>Runtime</dt><dd>External OrganoidTracker environment</dd><dt>Weights</dt><dd>CC-BY-4.0 for Zenodo 18479952.</dd></dl><p><a href="https://doi.org/10.1038/s41592-025-02845-6">Method publication</a> (Peer-reviewed journal article). <a href="media/credits.html#model-organoidtracker-2">Example credit</a>.</p>
+        </details>
+      </article>
+      <article class="model-entry" id="mindgrab" data-task="Segmentation" data-route="local">
+        <div class="model-summary">
+          <figure><img src="media/model-directory/mindgrab.webp" alt="MNI152 template, sagittal brain extraction" loading="lazy" decoding="async"><figcaption>Example output</figcaption></figure>
+          <div><p class="model-task">Segmentation</p><h2>MindGrab</h2><p>A brain mask, a skull-stripped MRI and a brain volume in mm³.</p><p class="execution">Run in Loci</p></div>
+        </div>
+        <details><summary>Model details<span class="visually-hidden"> for MindGrab</span></summary>
+          <dl><dt>Input to Loci</dt><dd>One registered scalar 3D NIfTI volume of an uncropped structural head MRI on a calibrated orthogonal grid.</dd><dt>Open in Loci</dt><dd>Analyze → Brain extraction</dd><dt>Runtime</dt><dd>macOS 13.2 or later on Apple silicon. Local CPU inference uses two threads with turbo disabled and border zero.</dd><dt>Weights</dt><dd>MIT (publisher’s MindGrab model card)</dd></dl><p><a href="https://doi.org/10.1016/j.neuroimage.2026.122074">Method publication</a> (Peer-reviewed journal article). <a href="media/credits.html#model-mindgrab">Example credit</a>.</p>
+        </details>
+      </article>
+      <article class="model-entry" id="stardist-tapenade-3d" data-task="Segmentation" data-route="local">
+        <div class="model-summary">
+          <figure><img src="media/model-directory/stardist-tapenade-3d.webp" alt="Hoechst-stained nuclei in a two-photon microscopy volume of a gastruloid. This XY plane intersects 345 predicted nuclei." loading="lazy" decoding="async"><figcaption>Example output</figcaption></figure>
+          <div><p class="model-task">Segmentation</p><h2>StarDist 3D, Tapenade</h2><p>A nuclear label volume with voxel counts and raw intensity measurements per nucleus.</p><p class="execution">Run in Loci</p></div>
+        </div>
+        <details><summary>Model details<span class="visually-hidden"> for StarDist 3D, Tapenade</span></summary>
+          <dl><dt>Input to Loci</dt><dd>One native scalar fluorescence channel at one time point, with 0.7 µm isotropic voxels. Select 16–64 planes and 32–512 pixels per XY axis, up to 6,500,000 voxels. The model expects nuclei about 15 pixels across.</dd><dt>Open in Loci</dt><dd>Analyze → 3D nuclei</dd><dt>Runtime</dt><dd>Apple silicon macOS with the verified StarDist3D CPU environment and Tapenade checkpoint.</dd><dt>Weights</dt><dd>CC BY 4.0, Zenodo 14748083</dd></dl><p><a href="https://doi.org/10.7554/eLife.107154.3">Method publication</a> (Peer-reviewed journal article). <a href="media/credits.html#model-stardist-tapenade-3d">Example credit</a>.</p>
+        </details>
+      </article>
+      <article class="model-entry" id="n2v2-sem" data-task="Restoration" data-route="external">
+        <div class="model-summary">
+          <figure><img src="media/model-directory/n2v2-sem.webp" alt="A noisy scanning electron micrograph and the N2V2 estimate for the same field. The reference patch comes from the published training image." loading="lazy" decoding="async"><figcaption>Example output</figcaption></figure>
+          <div><p class="model-task">Restoration</p><h2>Noise2Void 2, SEM</h2><p>A separate denoised image with one continuous intensity estimate per source pixel.</p><p class="execution">Import results</p></div>
+        </div>
+        <details><summary>Model details<span class="visually-hidden"> for Noise2Void 2, SEM</span></summary>
+          <dl><dt>Input to Loci</dt><dd>One scalar SEM image. The published BioImage.IO test tensors use float32 BYXC with shape 1 × 256 × 256 × 1. Save the external estimate as a scalar TIFF with the intended source geometry.</dd><dt>Open in Loci</dt><dd>File → Open images</dd><dt>Runtime</dt><dd>External N2V2-compatible runtime. The model descriptor lists Keras HDF5 and TensorFlow 2.10.0.</dd><dt>Weights</dt><dd>BSD-3-Clause, BioImage.IO package declaration</dd></dl><p><a href="https://doi.org/10.48550/arXiv.2211.08512">Method publication</a> (arXiv preprint). <a href="media/credits.html#model-n2v2-sem">Example credit</a>.</p>
+        </details>
+      </article>
+      <article class="model-entry" id="spotiflow-fluo-live" data-task="Point detection" data-route="external">
+        <div class="model-summary">
+          <figure><img src="media/model-directory/spotiflow-fluo-live.webp" alt="Telomeres in a live HeLa fluorescence field. The displayed crop contains 92 predicted centers." loading="lazy" decoding="async"><figcaption>Example output</figcaption></figure>
+          <div><p class="model-task">Point detection</p><h2>Spotiflow, live-cell fluorescence</h2><p>A table of fractional spot centers with detector probabilities and interpolated source intensities.</p><p class="execution">Import results</p></div>
+        </div>
+        <details><summary>Model details<span class="visually-hidden"> for Spotiflow, live-cell fluorescence</span></summary>
+          <dl><dt>Input to Loci</dt><dd>Choose the same full-resolution scalar XY plane used for prediction, including its series, time, channel and Z. Detector coordinates are zero-based y,x in native pixels.</dd><dt>Open in Loci</dt><dd>Analyze → Detected points</dd><dt>Runtime</dt><dd>External Spotiflow 0.6.5 and PyTorch. The example used CPU inference and the release threshold of 0.5.</dd><dt>Weights</dt><dd>BSD-3-Clause in the model repository</dd></dl><p><a href="https://doi.org/10.1038/s41592-025-02662-x">Method publication</a> (Peer-reviewed journal article). <a href="media/credits.html#model-spotiflow-fluo-live">Example credit</a>.</p>
+        </details>
+      </article>
+<!-- catalog:end -->
+    </div>
+    <div id="model-empty" class="reading-note" hidden><h2>No matching models</h2><p>Try a specimen or target such as nuclei, or clear the filters to see every model.</p><button type="button" class="reader-button">Clear filters</button></div>
+    <section class="reading-note"><h2>Using a model in a study</h2><p><strong>Run in Loci</strong> opens a local workflow for a compatible image. The model details identify the required weights and runtime. <strong>Import results</strong> identifies methods run in another tool whose labels, images or detections you can take back into the study. Check the example, input geometry and model terms before choosing a method for your specimens.</p><a href="guide.html#segmentation">Choose a segmentation method</a></section>
+  </main>
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <a class="brand" href="./"><img src="media/loci-symbol.webp" alt="" width="24" height="24">Loci</a>
+      <nav aria-label="More about Loci">
+        <a href="guide.html">User guide</a>
+        <a href="updates.html">Updates</a>
+        <a href="examples.html#specimen">Sample explorer</a>
+        <a href="compare.html">Tool comparison</a>
+        <a href="media/credits.html">Image credits</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

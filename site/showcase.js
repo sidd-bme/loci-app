@@ -818,6 +818,33 @@
       });
     });
 
+    // Let the browser handle vertical scrolling and pinching. Only a deliberate
+    // single-finger horizontal gesture changes the selected view.
+    for (const surface of [tabList, panelsWrap]) {
+      let touchStart = null;
+      surface.addEventListener('touchstart', event => {
+        const touch = event.touches[0];
+        touchStart = event.touches.length === 1
+          ? { id: touch.identifier, x: touch.clientX, y: touch.clientY }
+          : null;
+      }, { passive: true });
+      surface.addEventListener('touchcancel', () => { touchStart = null; });
+      surface.addEventListener('touchend', event => {
+        const start = touchStart;
+        touchStart = null;
+        const end = event.changedTouches[0];
+        if (!start || !end || end.identifier !== start.id || event.touches.length) return;
+        const dx = end.clientX - start.x;
+        const dy = end.clientY - start.y;
+        if (Math.abs(dx) < 44 || Math.abs(dx) < 1.6 * Math.abs(dy)) return;
+        // Suppress the compatibility click on the screenshot's enlargement link.
+        if (event.cancelable) event.preventDefault();
+        const index = tabs.findIndex(tab => tab.getAttribute('aria-selected') === 'true');
+        const next = tabs[index + (dx < 0 ? 1 : -1)];
+        if (next) activateMode(next.dataset.mode, { updateHash: true });
+      }, { passive: false });
+    }
+
     window.addEventListener('hashchange', () => {
       const hashMode = modeFromHash();
       if (hashMode) {

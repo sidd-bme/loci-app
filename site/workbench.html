@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Inside the workbench | Loci</title>
+  <meta name="description" content="Explore the Loci interface in detail, from channel display and linked volume views to cell measurements and review.">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#0b0d0f" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f3f1ec" media="(prefers-color-scheme: light)">
+  <link rel="alternate" type="text/plain" href="llms.txt" title="Loci interfaces and permissions">
+  <link rel="canonical" href="https://sidd-bme.github.io/loci-app/workbench.html">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Inside the workbench | Loci">
+  <meta property="og:description" content="Explore the Loci interface in detail, from channel display and linked volume views to cell measurements and review.">
+  <meta property="og:url" content="https://sidd-bme.github.io/loci-app/workbench.html">
+  <meta property="og:image" content="https://sidd-bme.github.io/loci-app/media/loci-workbench-share.jpg?v=2">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Loci scientific imaging workbench displaying a fluorescent human stem-cell colony.">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="media/loci-mark.png" type="image/png">
+  <link rel="preload" href="fonts/instrument-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/jetbrains-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('loci-theme');
+        if (saved === 'dark' || saved === 'light') {
+          document.documentElement.dataset.theme = saved;
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="reader.css">
+  <noscript><style>.theme-toggle, .js-only { display: none !important; }</style></noscript>
+  <script src="showcase.js" defer></script>
+  <script src="library.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+  <header class="site-header" id="site-header">
+    <div class="header-inner">
+      <a class="brand" href="./" aria-label="Loci home">
+        <img src="media/loci-symbol.webp" width="26" height="26" alt="" decoding="async">
+        <span class="brand-name">Loci</span>
+      </a>
+
+      <nav class="site-nav" aria-label="Primary">
+        <a href="workbench.html" aria-current="page">Workbench</a>
+        <a href="models.html">Model Zoo</a>
+        <a href="guide.html">User guide</a>
+        <a href="compare.html">Compare</a>
+        <a href="updates.html">Updates</a>
+      </nav>
+
+      <div class="header-actions">
+        <a class="nav-download" href="./#download">Download</a>
+        <button type="button" id="theme-toggle" class="theme-toggle" role="switch" aria-label="Dark theme" aria-checked="false">
+          <svg viewBox="0 0 32 32" width="22" height="22" aria-hidden="true" focusable="false">
+            <defs><mask id="eclipse-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="32">
+              <rect width="32" height="32" fill="white"/>
+              <circle class="eclipse-shadow" cx="30" cy="3" r="9.7" fill="black"/>
+            </mask></defs>
+            <g class="sun-rays" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none">
+              <path d="M16 2.5v3.2 M16 26.3v3.2 M2.5 16h3.2 M26.3 16h3.2 M6.45 6.45l2.25 2.25 M23.3 23.3l2.25 2.25 M6.45 25.55l2.25-2.25 M23.3 8.7l2.25-2.25"/>
+            </g>
+            <g mask="url(#eclipse-mask)"><circle class="celestial-disc" cx="16" cy="16" r="6.6" fill="currentColor"/></g>
+          </svg>
+        </button>
+        <details class="mobile-menu">
+          <summary>Menu</summary>
+          <nav aria-label="Site pages">
+        <a href="workbench.html" aria-current="page">Workbench</a>
+        <a href="models.html">Model Zoo</a>
+        <a href="guide.html">User guide</a>
+        <a href="compare.html">Compare</a>
+        <a href="updates.html">Updates</a>
+        <a href="./#download">Download</a>
+          </nav>
+        </details>
+      </div>
+    </div>
+  </header>
+  <main id="main" class="reader container">
+<header class="reader-head"><h1>Inside the workbench</h1><p>Choose a source, inspect its pixels and follow the result into a table. These views show where each part of that work happens in Loci.</p></header>
+    <figure class="opening-figure">
+      <a class="open-image" href="media/cell-measurements.webp" data-title="Cell labels and measurements" aria-label="Enlarge the cell measurement workspace"><img src="media/cell-measurements.webp" width="1856" height="1307" fetchpriority="high" alt="A segmented stem-cell colony on the left and its area histogram and object scatter plot on the right"></a>
+      <figcaption><strong>One field, two ways to inspect it.</strong> The cell labels and the area distribution belong to the same saved result. Open the image to read the axes at native resolution.</figcaption>
+    </figure>
+    <div class="workbench-stories">
+      <section class="screen-story"><div><h2>Set the display for the question</h2><p>Give each fluorescence channel its own colour and intensity window. Here the membrane outlines the cells and DNA marks their nuclei. The measurements use the original channel values.</p><a href="guide.html#channels">Adjust channels and contrast</a></div>
+        <a class="open-image" href="media/fluorescence.webp" data-title="Image and channel controls" aria-label="Open the full fluorescence workspace"><img src="media/workbench/display.webp" alt="Detail of the fluorescent colony alongside its selected channels, histogram levels and colour controls" width="1024" height="928" loading="lazy"></a></section>
+      <section class="screen-story"><div><h2>Find the same voxel in four views</h2><p>The three cross-sections intersect at one location in this confocal ovule. Use the fourth pane to see how the tissue is arranged around it. The plane labels and crosshairs keep the orientation visible.</p><a href="./#film">See the linked views in motion</a></div>
+        <a class="open-image" href="media/volume-3d.webp" data-title="Linked confocal volume" aria-label="Open the full four-pane workspace"><img src="media/workbench/linked-views.webp" alt="XY, XZ and YZ slices of a confocal ovule with crosshairs and its shaded 3D volume" width="1553" height="1110" loading="lazy"></a></section>
+      <section class="screen-story"><div><h2>Inspect the nuclei two methods disagree on</h2><p>Step through paired and unmatched labels. The review panel places the selected object beside its area, overlap and matched object count. Inspecting that nucleus on the source helps you decide which result to keep.</p><a href="./#review">Explore segmentation review</a></div>
+        <a class="open-image" href="media/compare-nuclei.webp" data-title="Reviewing two nuclear segmentations" aria-label="Open the full comparison workspace"><img src="media/workbench/comparison.webp" alt="A selected nucleus next to controls for navigating disagreements and reading foreground overlap" width="972" height="895" loading="lazy"></a></section>
+      <section class="screen-story"><div><h2>Read the agent’s plan beside its evidence</h2><p>The agent workspace keeps the task plan, activity and approvals beside the image. Open the evidence for a step to see which revision the agent inspected. The session indicator shows whether a host is connected.</p><a href="guide.html#assistant">Configure an assistant</a></div>
+        <a class="open-image" href="media/agent-plan.webp" data-title="Agent plan and recorded evidence" aria-label="Open the full agent workspace"><img src="media/workbench/agent-plan.webp" alt="The task plan and evidence panel over a study containing labeled nuclei" width="958" height="912" loading="lazy"></a></section>
+    </div>
+  </main>
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <a class="brand" href="./"><img src="media/loci-symbol.webp" alt="" width="24" height="24">Loci</a>
+      <nav aria-label="More about Loci">
+        <a href="guide.html">User guide</a>
+        <a href="updates.html">Updates</a>
+        <a href="examples.html#specimen">Sample explorer</a>
+        <a href="compare.html">Tool comparison</a>
+        <a href="media/credits.html">Image credits</a>
+      </nav>
+    </div>
+  </footer>
+  <dialog id="image-dialog" aria-labelledby="dialog-title">
+    <div class="dialog-bar">
+      <h2 id="dialog-title">Workbench view</h2>
+      <button type="button" class="zoom-image" aria-pressed="false" aria-controls="dialog-stage">Actual pixels</button>
+      <a class="original-image">Original image</a>
+      <button type="button" class="close-image" autofocus>Close</button>
+    </div>
+    <div id="dialog-stage" class="dialog-stage" role="region" aria-label="Enlarged image"><img alt=""></div>
+  </dialog>
+</body>
+</html>

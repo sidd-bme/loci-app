@@ -43,20 +43,21 @@
 
   <header class="site-header" id="site-header">
     <div class="header-inner">
-      <a class="brand" href="#top" aria-label="Loci home">
+      <a class="brand" href="./" aria-label="Loci home">
         <img src="media/loci-symbol.webp" width="26" height="26" alt="" decoding="async">
         <span class="brand-name">Loci</span>
       </a>
 
       <nav class="site-nav" aria-label="Primary">
-        <a href="#modes">Workbench</a>
-        <a href="#film">Volume views</a>
-        <a href="#workflows">Measurements</a>
-        <a href="#assistant">Assistant</a>
+        <a href="workbench.html">Workbench</a>
+        <a href="models.html">Model Zoo</a>
+        <a href="guide.html">User guide</a>
+        <a href="compare.html">Compare</a>
+        <a href="updates.html">Updates</a>
       </nav>
 
       <div class="header-actions">
-        <a class="nav-download" href="#download">Download</a>
+        <a class="nav-download" href="./#download">Download</a>
         <button type="button" id="theme-toggle" class="theme-toggle" role="switch" aria-label="Dark theme" aria-checked="false">
           <svg viewBox="0 0 32 32" width="22" height="22" aria-hidden="true" focusable="false">
             <defs><mask id="eclipse-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="32">
@@ -71,14 +72,14 @@
         </button>
         <details class="mobile-menu">
           <summary>Menu</summary>
-          <nav aria-label="Site sections">
-            <a tabindex="0" href="#modes">Workbench</a>
-            <a tabindex="0" href="#film">Volume views</a>
-            <a tabindex="0" href="#workflows">Measurements</a>
-            <a tabindex="0" href="#assistant">Assistant</a>
-            <a tabindex="0" href="#review">Segmentation</a>
-            <a tabindex="0" href="#spatial">Spatial expression</a>
-            <a tabindex="0" href="#download">Download</a>
+          <nav aria-label="Site pages">
+        <a href="workbench.html">Workbench</a>
+        <a href="models.html">Model Zoo</a>
+        <a href="guide.html">User guide</a>
+        <a href="compare.html">Compare</a>
+        <a href="updates.html">Updates</a>
+        <a href="./#download">Download</a>
+        <a href="#film">Linked volume views</a>
           </nav>
         </details>
       </div>
@@ -337,7 +338,7 @@
       <div class="container">
         <div class="section-intro">
           <h2 id="review-heading">Review the segmentation</h2>
-          <p>Slide the divider to compare a model prediction with its input. In Loci you can inspect an object, correct its mask and return to either saved revision.</p>
+          <p>Slide the divider to compare a prediction with its input. Explore more methods in the <a href="models.html">Model Zoo</a>. In Loci you can inspect an object, correct its mask and return to either saved revision.</p>
         </div>
 
         <div class="review-layout">
@@ -599,7 +600,7 @@ Rscript &quot;$OUT/read_report.R&quot; &quot;$OUT&quot;</code></pre>
             <img src="media/loci-symbol.webp" width="44" height="44" alt="" loading="lazy">
             <h2 id="download-heading">Get Loci</h2>
           </div>
-          <p>Download the Mac app, open an image and save your first study. The user manual is available inside Loci.</p>
+          <p>Download the Mac app, open an image and save your first study. The <a href="guide.html">user guide</a> includes a first study you can try offline.</p>
           <div class="hero-actions">
             <a class="btn-primary" href="https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.2/Loci-0.2.0-beta.2-darwin-arm64.zip">
               <span>Download v0.2.0-beta.2</span>
@@ -643,10 +644,12 @@ Rscript &quot;$OUT/read_report.R&quot; &quot;$OUT&quot;</code></pre>
 
   <footer class="site-footer">
     <div class="container footer-inner">
-      <a class="brand" href="#top"><img src="media/loci-symbol.webp" alt="" width="24" height="24">Loci</a>
+      <a class="brand" href="./"><img src="media/loci-symbol.webp" alt="" width="24" height="24">Loci</a>
       <nav aria-label="More about Loci">
+        <a href="guide.html">User guide</a>
+        <a href="updates.html">Updates</a>
         <a id="specimen" href="examples.html#specimen">Sample explorer</a>
-        <a id="compare" href="examples.html#compare">Tool comparison</a>
+        <a id="compare" href="compare.html">Tool comparison</a>
         <a href="media/credits.html">Image credits</a>
       </nav>
     </div>

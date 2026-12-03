@@ -34,6 +34,7 @@ jobs:
       - run: python3 scripts/qa/check_showcase.py
       - run: node --check site/showcase.js
       - run: node --check site/connection.js
+      - run: node --check site/library.js
       - run: node --check scripts/qa/showcase-interactions.mjs
       - name: Install locked browser test dependencies
         run: npm ci --prefix desktop --ignore-scripts --no-audit --no-fund

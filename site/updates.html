@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Loci updates | Loci</title>
+  <meta name="description" content="Dated notes on new workflows, changes to the workbench and improvements to the Loci website.">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#0b0d0f" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f3f1ec" media="(prefers-color-scheme: light)">
+  <link rel="alternate" type="text/plain" href="llms.txt" title="Loci interfaces and permissions">
+  <link rel="canonical" href="https://sidd-bme.github.io/loci-app/updates.html">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Loci updates | Loci">
+  <meta property="og:description" content="Dated notes on new workflows, changes to the workbench and improvements to the Loci website.">
+  <meta property="og:url" content="https://sidd-bme.github.io/loci-app/updates.html">
+  <meta property="og:image" content="https://sidd-bme.github.io/loci-app/media/loci-workbench-share.jpg?v=2">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Loci scientific imaging workbench displaying a fluorescent human stem-cell colony.">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="media/loci-mark.png" type="image/png">
+  <link rel="preload" href="fonts/instrument-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/jetbrains-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('loci-theme');
+        if (saved === 'dark' || saved === 'light') {
+          document.documentElement.dataset.theme = saved;
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="reader.css">
+  <noscript><style>.theme-toggle, .js-only { display: none !important; }</style></noscript>
+  <script src="showcase.js" defer></script>
+  <script src="library.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+  <header class="site-header" id="site-header">
+    <div class="header-inner">
+      <a class="brand" href="./" aria-label="Loci home">
+        <img src="media/loci-symbol.webp" width="26" height="26" alt="" decoding="async">
+        <span class="brand-name">Loci</span>
+      </a>
+
+      <nav class="site-nav" aria-label="Primary">
+        <a href="workbench.html">Workbench</a>
+        <a href="models.html">Model Zoo</a>
+        <a href="guide.html">User guide</a>
+        <a href="compare.html">Compare</a>
+        <a href="updates.html" aria-current="page">Updates</a>
+      </nav>
+
+      <div class="header-actions">
+        <a class="nav-download" href="./#download">Download</a>
+        <button type="button" id="theme-toggle" class="theme-toggle" role="switch" aria-label="Dark theme" aria-checked="false">
+          <svg viewBox="0 0 32 32" width="22" height="22" aria-hidden="true" focusable="false">
+            <defs><mask id="eclipse-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="32">
+              <rect width="32" height="32" fill="white"/>
+              <circle class="eclipse-shadow" cx="30" cy="3" r="9.7" fill="black"/>
+            </mask></defs>
+            <g class="sun-rays" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none">
+              <path d="M16 2.5v3.2 M16 26.3v3.2 M2.5 16h3.2 M26.3 16h3.2 M6.45 6.45l2.25 2.25 M23.3 23.3l2.25 2.25 M6.45 25.55l2.25-2.25 M23.3 8.7l2.25-2.25"/>
+            </g>
+            <g mask="url(#eclipse-mask)"><circle class="celestial-disc" cx="16" cy="16" r="6.6" fill="currentColor"/></g>
+          </svg>
+        </button>
+        <details class="mobile-menu">
+          <summary>Menu</summary>
+          <nav aria-label="Site pages">
+        <a href="workbench.html">Workbench</a>
+        <a href="models.html">Model Zoo</a>
+        <a href="guide.html">User guide</a>
+        <a href="compare.html">Compare</a>
+        <a href="updates.html" aria-current="page">Updates</a>
+        <a href="./#download">Download</a>
+          </nav>
+        </details>
+      </div>
+    </div>
+  </header>
+  <main id="main" class="reader container">
+<header class="reader-head"><h1>Updates</h1><p>Changes to the imaging workbench and its guides, with a place to try each workflow.</p></header>
+    <div class="release-list">
+      <article><time datetime="2026-12-03">3 December 2026</time><div><h2>A field guide to Loci</h2><p>The website now has a searchable user guide, an illustrated Model Zoo and a closer look at the interface. On a phone, swipe the workbench image or its tabs to move between imaging modes.</p><a href="guide.html">Open the user guide</a></div></article>
+      <article><time datetime="2026-12-02">2 December 2026</time><div><h2>Follow a measurement across fields and into a volume</h2><p>Saved Cells tables can use indexed component results and retain their link to the exact object after correction. Reusable plate workflows can map acquisition channels per field. Named boxes and calibrated spheres can measure retained 3D labels above the full-grid display limit.</p><p>Exploratory PCA and polygon gates connect plotted objects to their source fields. A paired comparison preserves its replicate mapping and can be checked with the exported Python and R readers.</p><a href="guide.html#cell-tables">Compare cells across fields</a></div></article>
+      <article><time datetime="2026-11-29">29 November 2026</time><div><h2>Inspect gene counts on registered tissue sections</h2><p>Compare a gene across two Visium CytAssist sections, inspect a barcode on its own tissue image and save an ROI. The portable study workflow can include the original section files so the tissue and measured counts travel together.</p><a href="guide.html#spatial">Read spatial expression</a></div></article>
+      <article><time datetime="2026-11-28">28 November 2026</time><div><h2>Export fluorescence channels as a figure</h2><p>Place grayscale channels alongside their colour merge. Keep the same field across panels and put the scale bar or channel legend outside the specimen.</p><a href="guide.html#exports">Export a figure</a></div></article>
+      <article><time datetime="2026-10-19">19 October 2026</time><div><h2>Version 0.2.0 beta 2</h2><p>Folder-aware browsing, bounded classical previews and ROI parameters joined the desktop workflows. Folder selection and relative-path search make it easier to prepare image batches.</p><a href="./#download">Download Loci for Mac</a></div></article>
+    </div>
+  </main>
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <a class="brand" href="./"><img src="media/loci-symbol.webp" alt="" width="24" height="24">Loci</a>
+      <nav aria-label="More about Loci">
+        <a href="guide.html">User guide</a>
+        <a href="updates.html">Updates</a>
+        <a href="examples.html#specimen">Sample explorer</a>
+        <a href="compare.html">Tool comparison</a>
+        <a href="media/credits.html">Image credits</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>
