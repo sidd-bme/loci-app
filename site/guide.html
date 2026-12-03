@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Loci user guide | Loci</title>
+  <meta name="description" content="Step-by-step instructions for opening biomedical images, measuring cells, reviewing results and exporting a study.">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#0b0d0f" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f3f1ec" media="(prefers-color-scheme: light)">
+  <link rel="alternate" type="text/plain" href="llms.txt" title="Loci interfaces and permissions">
+  <link rel="canonical" href="https://sidd-bme.github.io/loci-app/guide.html">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Loci user guide | Loci">
+  <meta property="og:description" content="Step-by-step instructions for opening biomedical images, measuring cells, reviewing results and exporting a study.">
+  <meta property="og:url" content="https://sidd-bme.github.io/loci-app/guide.html">
+  <meta property="og:image" content="https://sidd-bme.github.io/loci-app/media/loci-workbench-share.jpg?v=2">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Loci scientific imaging workbench displaying a fluorescent human stem-cell colony.">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="media/loci-mark.png" type="image/png">
+  <link rel="preload" href="fonts/instrument-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/jetbrains-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('loci-theme');
+        if (saved === 'dark' || saved === 'light') {
+          document.documentElement.dataset.theme = saved;
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="reader.css">
+  <noscript><style>.theme-toggle, .js-only { display: none !important; }</style></noscript>
+  <script src="showcase.js" defer></script>
+  <script src="library.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+  <header class="site-header" id="site-header">
+    <div class="header-inner">
+      <a class="brand" href="./" aria-label="Loci home">
+        <img src="media/loci-symbol.webp" width="26" height="26" alt="" decoding="async">
+        <span class="brand-name">Loci</span>
+      </a>
+
+      <nav class="site-nav" aria-label="Primary">
+        <a href="workbench.html">Workbench</a>
+        <a href="models.html">Model Zoo</a>
+        <a href="guide.html" aria-current="page">User guide</a>
+        <a href="compare.html">Compare</a>
+        <a href="updates.html">Updates</a>
+      </nav>
+
+      <div class="header-actions">
+        <a class="nav-download" href="./#download">Download</a>
+        <button type="button" id="theme-toggle" class="theme-toggle" role="switch" aria-label="Dark theme" aria-checked="false">
+          <svg viewBox="0 0 32 32" width="22" height="22" aria-hidden="true" focusable="false">
+            <defs><mask id="eclipse-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="32">
+              <rect width="32" height="32" fill="white"/>
+              <circle class="eclipse-shadow" cx="30" cy="3" r="9.7" fill="black"/>
+            </mask></defs>
+            <g class="sun-rays" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none">
+              <path d="M16 2.5v3.2 M16 26.3v3.2 M2.5 16h3.2 M26.3 16h3.2 M6.45 6.45l2.25 2.25 M23.3 23.3l2.25 2.25 M6.45 25.55l2.25-2.25 M23.3 8.7l2.25-2.25"/>
+            </g>
+            <g mask="url(#eclipse-mask)"><circle class="celestial-disc" cx="16" cy="16" r="6.6" fill="currentColor"/></g>
+          </svg>
+        </button>
+        <details class="mobile-menu">
+          <summary>Menu</summary>
+          <nav aria-label="Site pages">
+        <a href="workbench.html">Workbench</a>
+        <a href="models.html">Model Zoo</a>
+        <a href="guide.html" aria-current="page">User guide</a>
+        <a href="compare.html">Compare</a>
+        <a href="updates.html">Updates</a>
+        <a href="./#download">Download</a>
+          </nav>
+        </details>
+      </div>
+    </div>
+  </header>
+  <main id="main" class="reader container">
+<header class="reader-head"><h1>User guide</h1><p>Open a study, measure an object and take the result back to its source. Start with a small practice image or find the tool you need.</p></header>
+    <div class="reader-search" data-guide-search hidden><label for="guide-search">Search the guide</label><div class="input-line"><input id="guide-search" type="search" autocomplete="off" placeholder="Try scale bar, raw intensity or relink"><button type="button" data-clear hidden>Clear</button></div></div>
+    <div id="guide-results" hidden><p role="status" aria-live="polite"></p><ol class="search-hits"></ol></div>
+    <div class="manual-layout" id="guide-reading">
+      <nav class="chapter-nav" aria-label="Guide chapters"><h2>Contents</h2>
+        <a href="#start">Start a study</a>
+        <a href="#view">Inspect the image</a>
+        <a href="#analyze">Analyze and measure</a>
+        <a href="#share">Review and share</a>
+      </nav>
+      <div class="manual-body">
+        <section class="manual-chapter" aria-labelledby="start"><h2 id="start">Start a study</h2>
+          <article class="guide-topic" id="first-study" data-terms="beginner tutorial synthetic segmentation threshold first run practice example"><h3>Make your first measurement</h3>
+<p>The opening screen offers a small practice image with three rectangles and known intensities. It works offline and lets you check the whole route on an image with an exact answer.</p>
+<ol><li>Choose <strong>Try a synthetic example</strong>. In <strong>View → Image &amp; channels</strong>, confirm a 256 × 256 plane with 0.5 µm per pixel in X and Y.</li>
+<li>In <strong>Analyze → Segment &amp; measure</strong>, choose <strong>Whole image → Classical methods → Components</strong>. Set the threshold to <strong>50</strong>, select <strong>Above threshold</strong> and enter <strong>1</strong> for minimum object area. Leave border exclusion off and preprocessing empty. Select <strong>Run recipe</strong>.</li>
+<li>Open the result and compare the object table with the values below. Select an object to inspect its label over the image.</li></ol>
+<table><caption>Expected values for the practice image</caption><thead><tr><th scope="col">Label</th><th scope="col">Pixels</th><th scope="col">Area</th><th scope="col">Mean intensity</th></tr></thead><tbody><tr><th scope="row">1</th><td>320</td><td>80 µm²</td><td>100</td></tr><tr><th scope="row">2</th><td>768</td><td>192 µm²</td><td>150</td></tr><tr><th scope="row">3</th><td>512</td><td>128 µm²</td><td>200</td></tr></tbody></table>
+<p>Choose <strong>Results → Review &amp; export → Review</strong>. After checking the overlay, mark the result reviewed, choose <strong>Export result</strong> and save the study. Reopen it from <strong>Recent work</strong> to see the same three objects.</p>
+          </article>
+          <article class="guide-topic" id="open-images" data-terms="import TIFF OME-TIFF OME-Zarr SVS NDPI IMS DICOM NIfTI MRI Bio-Formats CZI LIF ND2"><h3>Open an image, folder or store</h3>
+<p>Use <strong>Open images</strong> for individual TIFF, OME-TIFF, whole-slide or supported research volume files. Choose <strong>Open folder</strong> for a collection of ordinary images. A directory-based image store such as OME-Zarr needs its store-opening route so its chunks are read as one acquisition.</p>
+<p>For vendor formats such as CZI, ND2 or LIF, use the Bio-Formats conversion route under <strong>View → Import &amp; conversion</strong>. Choose the source series and destination, then check the converted channel, time and Z dimensions in <strong>Image info</strong>. For DICOM, use the medical series route to group related slices.</p>
+          </article>
+          <article class="guide-topic" id="save-study" data-terms="relink offline missing file recover recovery backup portable archive path"><h3>Save, move or reconnect a study</h3>
+<p>Choose <strong>Save study…</strong> to keep the image registrations, derived results, annotations and reviews in a <code>.loci-study</code> directory. Keep the linked acquisition files with the study when moving between disks. To return to a saved study, choose <strong>Open study</strong> or its entry in <strong>Recent work</strong>.</p>
+<p>If an original moves, use the relink action to select the same acquisition. Loci checks its identity and dimensions before restoring access. For a collaborator, use <strong>Results → Import &amp; share results</strong> to export a portable study and review which originals or crops the export includes.</p>
+          </article>
+          <article class="guide-topic" id="workspace" data-terms="interface sidebar detach window help keyboard shortcuts focus panels"><h3>Find a tool and arrange your workspace</h3>
+<p>Choose the acquisition in <strong>Images</strong> and the original or a specific revision in <strong>Layers &amp; results</strong>. The center shows the image. The inspector on the right contains <strong>View</strong>, <strong>Annotate</strong>, <strong>Analyze</strong> and <strong>Results</strong>.</p>
+<p>Press <kbd>⌘K</kbd> on a Mac or <kbd>Ctrl K</kbd> on Windows to find a tool. To make a long table or workflow easier to read, choose <strong>Focus panel</strong>. <strong>Show image</strong> returns to the canvas. Available detach controls give a view or the Display inspector its own window. Press <kbd>F1</kbd> for the offline manual with the controls for your installation.</p>
+          </article>
+        </section>
+        <section class="manual-chapter" aria-labelledby="view"><h2 id="view">Inspect the image</h2>
+          <article class="guide-topic" id="channels" data-terms="contrast LUT gamma saturation histogram fluorescence raw intensity RGB window level"><h3>Inspect channels, brightness and histograms</h3>
+<p>Open <strong>View → Image &amp; channels</strong>. Use <strong>Image info</strong> to check the declared axes, channel names and pixel type. For scalar fluorescence channels, toggle their visibility, assign display colours and set low and high values. Gamma changes the brightness of intermediate intensities.</p>
+<p>Use the histogram to see which source values the current window clips. Extending a display window can reveal acquired detail. A detector value already recorded at saturation cannot be recovered this way. An interleaved RGB image uses a shared image tone control. Check the acquisition record to identify a stain or reporter.</p>
+          </article>
+          <article class="guide-topic" id="calibration" data-terms="scale bar pixel size microns voxel spacing calibration DPI mm anisotropic"><h3>Check scale and physical units</h3>
+<p>Read the X, Y and Z spacing and the unit under <strong>Image info</strong>. X and Y can have different spacing, and optical sections are often farther apart than neighboring image pixels. Physical area uses the two in-plane spacings. Physical volume also requires the axial spacing.</p>
+<p>Without a supported acquisition calibration, report pixels. Changing the DPI for a printed figure sets its intended print size. To put a scale bar on a calibrated figure, open <strong>Export rendered image</strong> and enable <strong>Include calibrated scale bar</strong>.</p>
+          </article>
+          <article class="guide-topic" id="volumes" data-terms="MRI confocal Z stack MPR orthogonal coronal sagittal projection MIP skull volume crosshair"><h3>Navigate optical sections and linked 3D views</h3>
+<p>Use the Z control to inspect a single section or select a Z range for a display projection. For a supported scalar volume, open <strong>3D volume</strong>. Place the crosshair on a recognizable structure and follow the same position through the three orthogonal planes. Rotate the volume to see how that position sits within the specimen.</p>
+<p>Use a slice to verify which plane contains an object seen in a maximum-intensity projection. Check orientation and voxel spacing before interpreting a physical distance. <strong>Detail at crosshair</strong> reads a bounded native field on supported sources. The overview can use a coarser sampling level.</p>
+          </article>
+          <article class="guide-topic" id="regions" data-terms="region of interest polygon coordinates crop zoom ROI rectangle native resolution whole-slide"><h3>Draw an ROI and set analysis scope</h3>
+<p>Choose <strong>Annotate → Draw &amp; measure</strong> to add a supported annotation to its source. To restrict the next analysis, choose <strong>Region</strong> in the tool’s analysis scope and draw the rectangle. Check the reported size, channel, Z plane and time before running. <strong>Whole image</strong> restores the full supported plane.</p>
+<p>Panning or zooming moves the camera. The tool uses its declared analysis scope. On a whole-slide image, use the overview to find the specimen, then select a bounded region at the native level for measurements.</p>
+          </article>
+        </section>
+        <section class="manual-chapter" aria-labelledby="analyze"><h2 id="analyze">Analyze and measure</h2>
+          <article class="guide-topic" id="segmentation" data-terms="segment mask watershed connected components Cellpose StarDist model zoo import labels instance"><h3>Choose a segmentation method</h3>
+<p>Begin with a small representative field. For separated bright objects on a dark background, try <strong>Analyze → Segment &amp; measure → Classical methods → Components</strong>. Inspect adjacent objects at native scale. Watershed or a suitable instance model can help when neighboring objects merge.</p>
+<p>Open <strong>File → Model Zoo</strong> to inspect each model’s target, input and output. Local models require their listed runtime and weights. For an import workflow, run the specified method separately and bring its labels back with the original crop, grid, channel and time. <a href="models.html">Browse the model directory</a>.</p>
+          </article>
+          <article class="guide-topic" id="measure-channels" data-terms="raw reporter GFP intensity membrane mean fluorescence area segmentation mask signal per nucleus"><h3>Segment on one channel and measure another</h3>
+<p>A useful membrane outline and the reporter you want to quantify can come from different channels. In <strong>Analyze → Segment &amp; measure</strong>, choose the scalar channel used to find the objects, then select the raw measurement channels offered by the method. Check each against the acquisition metadata.</p>
+<p>Inspect the label overlay against the membrane channel, then switch to the reporter to check alignment. In the object table, look up the mean intensity and pixel count for the same label. Changing the display colour or brightness leaves the recorded raw values intact. The <a href="./#workflows">measurement example</a> shows this on an iPSC colony.</p>
+          </article>
+          <article class="guide-topic" id="cell-tables" data-terms="Cells plate sample sheet phenotyping replicates conditions polygon gate PCA scatter population biological replicate"><h3>Compare cells across fields</h3>
+<p>In <strong>Results → Study &amp; batch → Samples</strong>, assign field identities, conditions and known biological replicates. In <strong>Cells</strong>, select one reviewed result per field and choose the same stored feature and compartment. Record why the channel and acquisition conditions are comparable.</p>
+<p>Save the table before drawing a population or comparing features. Select an object in the numeric rows or a supported plot to locate it on its original field and revision. A zero is a recorded measurement. Keep missing measurements and unknown replicate identities explicit. For a paired comparison, map the biological replicates and record the pairing rationale.</p>
+          </article>
+          <article class="guide-topic" id="spatial" data-terms="spatial transcriptomics UMI Space Ranger H&amp;E spot barcode gene normalized Visium tissue counts"><h3>Read Visium CytAssist gene expression</h3>
+<ol><li>Open the section’s <code>tissue_hires_image.png</code>. Choose <strong>Analyze → Spatial expression → Import section</strong> and enter the section, library ID, sample and Space Ranger version. This workflow supports Visium CytAssist FFPE Gene Expression with Space Ranger 2.</li>
+<li>Select the matching <code>spatial</code> folder and filtered feature-barcode H5 matrix. Search by gene symbol or feature ID. Click a spot or enter its barcode to read the recorded UMI count.</li>
+<li>To compare two registered sections, use the same feature and colour scale. Each section owns its coordinates, even when a barcode appears in both.</li></ol>
+<p>A filtered spot can have a measured zero. An excluded position has no filtered measurement. The per-10,000 display divides the selected gene count by the spot’s total gene-expression UMIs and multiplies by 10,000.</p>
+          </article>
+          <article class="guide-topic" id="time-registration" data-terms="tracking lineage cell division organoid time lapse registration transform moving fixed resample"><h3>Track movement and align image grids</h3>
+<p>In <strong>Analyze → Track over time</strong>, confirm the time interval and source geometry before inspecting a trajectory. With supported OrganoidTracker graphs, set the first upstream time point, confirm the coordinate origin and inspect links and divisions on the original slices. Review uncertain links in neighboring frames.</p>
+<p>Use <strong>Analyze → Register &amp; resample</strong> when two images need a recorded alignment. Identify the fixed and moving data and inspect landmarks across the field. Keep the transform and its derived output with both source references so a colleague can trace the coordinates.</p>
+          </article>
+        </section>
+        <section class="manual-chapter" aria-labelledby="share"><h2 id="share">Review and share</h2>
+          <article class="guide-topic" id="correct-labels" data-terms="edit labels delete merge split undo redo review parent mask revision correction"><h3>Correct and review a segmentation</h3>
+<p>Choose the exact result in <strong>Layers &amp; results</strong> and inspect the overlay against the raw image. In <strong>Annotate → Edit labels &amp; ROIs</strong>, use the edits available for that result. A correction creates a child revision. The original remains available for comparison.</p>
+<p>Select the corrected revision in <strong>Results → Review &amp; export → Review</strong>. Check object identity, area, boundaries and measurements before marking it reviewed. Export from the revision you inspected. A later correction has its own review state.</p>
+          </article>
+          <article class="guide-topic" id="exports" data-terms="CSV Python R table measurements figure TIFF PNG scale bar scientific data portable batch"><h3>Export data, figures and studies</h3>
+<p>For a table or a segmentation, use <strong>Results → Review &amp; export</strong> and inspect the export preview before choosing a destination. Scientific data packages retain numerical measurements, the source and revision record, and the relevant metadata. The Cells table package includes independent Python and R readers.</p>
+<p>For a publication panel, use <strong>View → Image &amp; channels → Export rendered image</strong>. Choose a plane or projection, display channel windows and a supported extent. A calibrated scale bar and channel legend can sit outside the specimen. Export the raw measurements separately if someone will reanalyze the data.</p>
+          </article>
+          <article class="guide-topic" id="assistant" data-terms="AI MCP agent permissions grant policy approval revoke CLI automation jobs remote"><h3>Connect an assistant and control its access</h3>
+<p>Open <strong>Analyze → Connect an assistant</strong>. Choose the study scope, then use <strong>Customize permissions</strong> to specify what the assistant can inspect, compute or disclose. For Cellpose, the segmentation channel and the channels available for measurement have separate permissions.</p>
+<p>Choose <strong>Grant selected access</strong> and configure the generated connection in your assistant host. Watch the connection indicator to confirm a live session. Inspect the exact preview before approving adoption. Use the session controls to pause or revoke the grant. Scientific review applies to the resulting revision. <a href="./#assistant">See the connection walkthrough</a>.</p>
+          </article>
+        </section>
+      </div>
+    </div>
+  </main>
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <a class="brand" href="./"><img src="media/loci-symbol.webp" alt="" width="24" height="24">Loci</a>
+      <nav aria-label="More about Loci">
+        <a href="guide.html">User guide</a>
+        <a href="updates.html">Updates</a>
+        <a href="examples.html#specimen">Sample explorer</a>
+        <a href="compare.html">Tool comparison</a>
+        <a href="media/credits.html">Image credits</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

@@ -28,6 +28,8 @@
     summary { cursor: pointer; }
     pre { white-space: pre-wrap; font: inherit; font-size: .92rem; padding-left: 1rem; border-left: 2px solid var(--line-strong); }
     footer { padding-bottom: 3rem; }
+    article[id^="model-"] { margin-top: 1.45rem; overflow-wrap: anywhere; }
+    article[id^="model-"] h3 { font-size: 1.1rem; }
   </style>
 </head>
 <body>
@@ -95,6 +97,66 @@ this software package.</pre></details></section>
 <li>StarDist’s 2D versatile fluorescence model supplies the nuclear contours on a 2018 Data Science Bowl field. The Broad Institute Imaging Platform curated BBBC038v1 from the contributors’ images. <a href="https://bbbc.broadinstitute.org/BBBC038">Image and CC0 terms</a>, <a href="https://doi.org/10.1007/978-3-030-00934-2_30">StarDist method</a>.</li>
 </ul>
 <p>The gallery also includes a cropped, windowed DAPI section from Mariusz Marzec, Adam Piórkowski and Arkadiusz Gertych in the µSAM entry. The BioImage.IO nuclei boundary entry shows Constantin Pape’s example from BBBC038 with contours from the ONNX model’s foreground output. <a href="https://doi.org/10.5281/zenodo.4462097">DAPI volume</a>, <a href="https://doi.org/10.5281/zenodo.6647674">nuclei boundary example</a> (both <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>).</p></section>
+<section><h2>Workbench details</h2><p>The interface tour uses crops of the fluorescence, linked-volume, result-comparison and agent-plan views credited above. Each detail opens the full desktop capture.</p></section>
+<section><h2>Model directory images</h2>
+<!-- model-credits:start -->
+<article id="model-cellpose-sam-v2"><h3>Cellpose-SAM v2</h3>
+<p>AICS Microscopy &amp; Image Analysis Team, Allen Institute for Cell Science. Thirstrup et al. (2018), BBBC034v1, distributed by the Broad Bioimage Benchmark Collection (Ljosa et al., 2012). Channel composition, Cellpose prediction and contours prepared by Loci.</p><p><a href="https://bbbc.broadinstitute.org/BBBC034">Image source</a>. <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</p>
+</article>
+<article id="model-micro-sam-vit-b-lm"><h3>μSAM Light Microscopy Generalist</h3>
+<p>Mariusz Marzec, Adam Piórkowski and Arkadiusz Gertych (2022). Efficient automatic 3D segmentation of cell nuclei for high-content screening. Dataset DOI 10.5281/zenodo.4462097 (CC BY 4.0). The published µSAM sample was adapted by extracting Z=9, cropping, windowing to grayscale and resampling the thumbnail.</p><p><a href="https://doi.org/10.5281/zenodo.4462097">Image source</a>. <a href="https://creativecommons.org/licenses/by/4.0/">CC-BY-4.0</a>.</p>
+</article>
+<article id="model-stardist-2d-versatile-fluo"><h3>StarDist Versatile Fluorescence Nuclei</h3>
+<p>Image contributors to BBBC038v1, curated by the Broad Institute Imaging Platform (Caicedo et al., 2019). Field selected by the StarDist authors for their prediction notebook. WebP renditions and StarDist prediction overlays prepared by Loci.</p><p><a href="https://bbbc.broadinstitute.org/BBBC038">Image source</a>. <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0-1.0</a>.</p>
+</article>
+<article id="model-bioimageio-nuclei-boundary-onnx"><h3>BioImage.IO 2D Nuclei Boundary ONNX</h3>
+<p>Constantin Pape (EMBL Heidelberg), NucleiSegmentationBoundaryModel, Zenodo 6647674 (2022), sample_input_0.tif, CC BY 4.0. Original image from the contributors to BBBC038v1, curated by the Broad Institute Imaging Platform. WebP renditions and prediction overlays prepared by Loci.</p><p><a href="https://doi.org/10.5281/zenodo.6647674">Image source</a>. <a href="https://creativecommons.org/licenses/by/4.0/">CC-BY-4.0</a>.</p>
+</article>
+<article id="model-puma-tissue-cpu"><h3>PUMA tissue nnU-Net, fold 4</h3>
+<p>Mark Schuiveling, University Medical Center Utrecht, with Willeke Blokx and Gerben E. Breimer. PUMA melanoma histopathology dataset, version 5 (2025). Predicted epidermis overlay generated in Loci.</p><p><a href="https://doi.org/10.5281/zenodo.15050523">Image source</a>. <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0-1.0</a>.</p>
+</article>
+<article id="model-plantseg-ovules-ds1x"><h3>PlantSeg, Arabidopsis ovules</h3>
+<p>Célia Baroux, Ethel Mendocilla-Sato and Daphné Autran. Confocal ovule EM_C_81, deposited with Hernandez-Lagana et al. (2021).</p><p><a href="https://doi.org/10.5061/dryad.02v6wwq2c">Image source</a>. <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0-1.0</a>.</p>
+</article>
+<article id="model-instanseg-fluorescence"><h3>InstanSeg, fluorescence</h3>
+<p>Thibaut Goldsborough, University of Edinburgh, and the InstanSeg contributors. The source TIFF is the repository fluorescence example. Loci cropped it to the released test input, assigned display colours, and traced the released whole-cell IDs.</p><p><a href="https://github.com/instanseg/instanseg/blob/414fbc9e8039c1d049cc27871d66409084ded21c/instanseg/examples/Fluorescence_example.tif">Image source</a>. <a href="https://github.com/instanseg/instanseg/blob/414fbc9e8039c1d049cc27871d66409084ded21c/LICENSE">Apache-2.0 (InstanSeg repository and model package)</a>.</p>
+<p><a href="notices/instanseg-fluorescence-LICENSE.txt">Publisher’s full licence and attribution</a></p></article>
+<article id="model-mesmer-multiplex-tissue"><h3>Mesmer, multiplex tissue</h3>
+<p>Jean-Yves Tinevez, PFID Imagopôle, Institut Pasteur. Confocal fluorescence of an Invitrogen FluoCells prepared slide #3. Distributed through the SCIFIO sample collection.</p><p><a href="https://scif.io/images/">Image source</a>. <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0-1.0</a>.</p>
+</article>
+<article id="model-dynacell-ipsc-nucleus"><h3>DynaCell, iPSC nuclear virtual stain</h3>
+<p>S. R. Burlingham et al., Nature Communications 13, 3060 (2022), Figure 6a, left panel. The authors imaged these WTC-11 iPS cells independently of the DynaCell dataset.</p><p><a href="https://doi.org/10.1038/s41467-022-30756-z">Image source</a>. <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</p>
+</article>
+<article id="model-care-planaria-3d"><h3>CARE, low-light 3D planaria</h3>
+<p>Martin Weigert, Uwe Schmidt, Tobias Boothe et al., AI4Life-MDC25-Planaria (2025), based on the 2018 CARE data. Display and restored image rendered from the published low-light input.</p><p><a href="https://doi.org/10.5281/zenodo.15615592">Image source</a>. <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</p>
+<p>The CSBDeep authors offer the checkpoint for demonstration. The scenario page gives no separate redistribution licence for the checkpoint.</p></article>
+<article id="model-organoidtracker-2"><h3>OrganoidTracker 2.0</h3>
+<p>Max Betjes (2024), Example data OrganoidTracker 2.0, Zenodo 13982844. The publisher supplied the movie and tracking graph.</p><p><a href="https://doi.org/10.5281/zenodo.13982844">Image source</a>. <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</p>
+</article>
+<article id="model-mindgrab"><h3>MindGrab</h3>
+<p>Fonov, Evans, Botteron, Almli, McKinstry and Collins. ICBM 152 Nonlinear Asymmetrical template, 2009c. Copyright (C) 1993–2004 Louis Collins, McConnell Brain Imaging Centre, Montreal Neurological Institute, McGill University.</p><p><a href="https://github.com/templateflow/tpl-MNI152NLin2009cAsym">Image source</a>. <a href="https://github.com/templateflow/tpl-MNI152NLin2009cAsym/blob/b58320ff13145bc8c9e9872075e42f00e8350684/LICENSE">MNI permission to use, copy, modify and distribute with copyright notice</a>.</p>
+<p>Copyright (C) 1993–2004 Louis Collins, McConnell Brain Imaging Centre, Montreal Neurological Institute, McGill University. Permission to use, copy, modify, and distribute this software and its documentation for any purpose and without fee is hereby granted, provided that the above copyright notice appear in all copies. The authors and McGill University make no representations about the suitability of this software for any purpose. It is provided “as is” without express or implied warranty. The authors are not responsible for any data loss, equipment damage, property loss, or injury to subjects or patients resulting from the use or misuse of this software package.</p></article>
+<article id="model-stardist-tapenade-3d"><h3>StarDist 3D, Tapenade</h3>
+<p>Jules Vanaret, Alice Gros, Valentin Dunsing, Agathe Rostan, Léo Guignard and Sham Leïlah Tlili (Zenodo 14748083). Loci prepared the subvolume, ran the published weights externally and rendered the contours.</p><p><a href="https://doi.org/10.5281/zenodo.14748083">Image source</a>. <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</p>
+</article>
+<article id="model-n2v2-sem"><h3>Noise2Void 2, SEM</h3>
+<p>SEM data by Tim-Oliver Buchholz, Alexander Krull, Réza Shahidi, Gaia Pigino, Gáspár Jékely and Florian Jug. Model and prediction deposited by Joran Deschamps, Human Technopole. Loci prepared matched display renditions.</p><p><a href="https://doi.org/10.5281/zenodo.21028053">Image source</a>. <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0 (SEM micrograph)</a>.</p>
+<p>N2V2 SEM demo (2022), Joran Deschamps, Human Technopole. The model deposit declares BSD-3-Clause.</p><p>Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
+
+(1) Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+
+(2) Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
+
+(3) Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS “AS IS” AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.
+
+IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</p></article>
+<article id="model-spotiflow-fluo-live"><h3>Spotiflow, live-cell fluorescence</h3>
+<p>Albert Dominguez Mantes and coauthors, Spotiflow manuscript dataset. Loci rendered one crop and overlaid the centers returned by the released detector.</p><p><a href="https://doi.org/10.5281/zenodo.14914082">Image source</a>. <a href="https://opensource.org/license/bsd-3-clause">BSD-3-Clause (Spotiflow manuscript dataset)</a>.</p>
+<p><a href="notices/spotiflow-dataset.txt">Dataset attribution and BSD terms</a></p></article>
+<!-- model-credits:end -->
+</section>
 <section><h2>Typography</h2><p>Instrument Sans by the Instrument Sans Project Authors and JetBrains Mono by JetBrains s.r.o. are self-hosted under the SIL Open Font License 1.1. <a href="../fonts/OFL.txt">Instrument Sans licence</a>, <a href="../fonts/JetBrains-Mono-OFL.txt">JetBrains Mono licence</a></p></section>
 </main><footer><a href="../">Return to Loci</a></footer>
 </body></html>

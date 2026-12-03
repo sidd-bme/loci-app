@@ -102,6 +102,9 @@ async function geometry(page) {
     }
     return {
       boxes,
+      stacked: matchMedia('(max-width: 1040px)').matches,
+      captionGap: document.querySelector('#modes + section').getBoundingClientRect().top -
+        document.querySelector(panel + ' .fig-meta').getBoundingClientRect().bottom,
       scroll: { x: scrollX, y: scrollY },
       overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
       notesOpen: [...document.querySelectorAll(`${panel} details`)].some(details => details.open),
@@ -113,13 +116,18 @@ function near(actual, expected, description) {
   assert.ok(Math.abs(actual - expected) <= PIXEL, `${description}: ${expected} → ${actual} CSS px`);
 }
 
-function stableLayout(before, after, label) {
+function stableLayout(before, after, label, switching = false) {
   assert.ok(after.overflow <= PIXEL, `${label}: ${after.overflow}px document overflow`);
   assert.equal(after.notesOpen, false, `${label}: expected collapsed details`);
   for (const [name, box] of Object.entries(before.boxes)) {
     for (const field of Object.keys(box)) {
-      // The downstream section can have its own responsive height. Its start must stay fixed.
       if (name === 'downstream' && field === 'height') continue;
+      // Stacked captions reflow to their content when switching views. Decoding
+      // the image within a selected view must still preserve every position.
+      if (name === 'downstream' && field === 'y' && switching && after.stacked) {
+        assert.ok(after.captionGap >= 0 && after.captionGap <= 33, label + ': compact spacing after caption');
+        continue;
+      }
       near(after.boxes[name][field], box[field], `${label}: ${name}.${field}`);
     }
   }
@@ -278,9 +286,10 @@ async function exerciseTabs(page, evidence) {
       assert.ok(left >= -PIXEL && right >= -PIXEL, `${input} must reveal ${mode} in the strip`);
       if (input !== 'click') assert.ok(focused, `${input} must focus ${mode}`);
       for (const sample of [immediately, decoded]) {
-        stableLayout({ boxes: { ...baseline.boxes, brand: before.boxes.brand } }, sample, `${input} ${mode}`);
+        stableLayout({ boxes: { ...baseline.boxes, brand: before.boxes.brand } }, sample, `${input} ${mode}`, true);
         for (const axis of ['x', 'y']) near(sample.scroll[axis], before.scroll[axis], `${input} ${mode} page scroll.${axis}`);
       }
+      stableLayout(immediately, decoded, mode + ' decode');
       uncropped(image);
     } catch (error) {
       failures.push(error.message);
@@ -345,7 +354,7 @@ async function exerciseMobileMenu(page) {
   assert.ok(await summary.isVisible());
   assert.ok((await summary.textContent()).trim() || await summary.getAttribute('aria-label'));
   const nav = menu.getByRole('navigation', { name: /\S/ });
-  const links = menu.locator('nav a[href^="#"]');
+  const links = menu.locator('nav a');
   assert.equal(await menu.evaluate(node => node.open), false);
   assert.equal(await nav.count(), 0, 'closed navigation hidden from accessibility tree');
   await summary.press('Enter');
@@ -421,13 +430,13 @@ async function exerciseHistory(page, evidence) {
   await tab.click();
   await activeTab(page, tab);
   const modeHash = new URL(page.url()).hash;
-  await page.locator('.site-nav a[href="#film"]').click();
-  assert.equal(new URL(page.url()).hash, '#film');
+  await page.locator('.hero-actions a[href="#workflows"]').click();
+  assert.equal(new URL(page.url()).hash, '#workflows');
   await page.goBack();
   await page.waitForURL(url => url.hash === modeHash);
   await activeTab(page, tab);
   await page.goForward();
-  await page.waitForURL(url => url.hash === '#film');
+  await page.waitForURL(url => url.hash === '#workflows');
   await page.goto(new URL(modeHash, base).href);
   await page.reload({ waitUntil: 'domcontentloaded' });
   await activeTab(page, tab);
@@ -1044,6 +1053,59 @@ try {
     assert.equal((await page.locator('#trace-count').innerText()).trim(), '19 of 38 in gate');
   });
   await check('six measured masks', { viewport: DESKTOP }, exerciseMeasurement);
+  await check('researcher pages and guide search', { viewport: NARROW }, async page => {
+    for (const slug of ['workbench', 'models', 'guide', 'compare', 'updates']) {
+      await visit(page, slug + '.html');
+      assert.equal(await page.locator('main h1').count(), 1);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), slug + ' overflow');
+    }
+    await visit(page, 'models.html');
+    await page.getByLabel('Workflow', { exact: true }).selectOption('external');
+    await page.getByLabel('Find a model').fill('organoid');
+    assert.equal(await page.locator('.model-entry:visible').count(), 1);
+    await page.locator('.model-entry:visible summary').click();
+    assert.match(await page.locator('.model-entry:visible details').innerText(), /Track over time/);
+    await page.getByLabel('Find a model').fill('zzzz');
+    await page.getByRole('button', { name: 'Clear filters' }).click();
+    assert.ok(await page.locator('.model-entry:visible').count() >= 15);
+    await visit(page, 'guide.html');
+    const search = page.getByLabel('Search the guide');
+    await search.fill('How do I add a scale bar?');
+    await page.locator('#guide-results a[href="#calibration"]').click();
+    assert.equal(new URL(page.url()).hash, '#calibration');
+    assert.ok(await page.locator('#calibration').isVisible());
+    await search.fill('zzzz');
+    assert.match(await page.locator('#guide-results [role="status"]').innerText(), /No matching topics/);
+    await page.getByRole('button', { name: 'Clear', exact: true }).click();
+    assert.ok(await page.locator('#first-study').isVisible());
+  });
+  if (values.browser === 'chrome') {
+    await check('touch swipes between workbench modes', { viewport: PHONE, hasTouch: true, reducedMotion: 'reduce' }, async page => {
+      await visit(page, '#modes');
+      const cdp = await page.context().newCDPSession(page);
+      async function swipe(surface, dx, dy) {
+        await surface.scrollIntoViewIfNeeded();
+        const box = await surface.boundingBox();
+        const x = Math.round(box.x + box.width / 2), y = Math.round(box.y + box.height / 2);
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+        for (const fraction of [.3, .65, 1]) {
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + dx * fraction, y: y + dy * fraction }] });
+        }
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      }
+      const frame = page.locator(PANEL + ' .workbench-frame');
+      const tabs = page.locator('#mode-tabs');
+      await swipe(frame, -110, 5);
+      await activeTab(page, tabs.getByRole('tab').nth(1));
+      await swipe(tabs, 110, 0);
+      await activeTab(page, tabs.getByRole('tab').first());
+      await swipe(frame, 5, -100);
+      await activeTab(page, tabs.getByRole('tab').first());
+      assert.equal(await page.locator('dialog[open]').count(), 0);
+      await frame.tap();
+      assert.ok(await page.getByRole('dialog').isVisible());
+    });
+  }
   await check('model wipe comparison', { viewport: DESKTOP }, exerciseComparison);
 } finally {
   await browser.close();

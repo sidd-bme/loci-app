@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Compare imaging workbenches | Loci</title>
+  <meta name="description" content="Choose a workflow for microscopy, tissue slides and volume analysis with Loci, Fiji, QuPath, napari, CellProfiler and Imaris.">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#0b0d0f" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f3f1ec" media="(prefers-color-scheme: light)">
+  <link rel="alternate" type="text/plain" href="llms.txt" title="Loci interfaces and permissions">
+  <link rel="canonical" href="https://sidd-bme.github.io/loci-app/compare.html">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Compare imaging workbenches | Loci">
+  <meta property="og:description" content="Choose a workflow for microscopy, tissue slides and volume analysis with Loci, Fiji, QuPath, napari, CellProfiler and Imaris.">
+  <meta property="og:url" content="https://sidd-bme.github.io/loci-app/compare.html">
+  <meta property="og:image" content="https://sidd-bme.github.io/loci-app/media/loci-workbench-share.jpg?v=2">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Loci scientific imaging workbench displaying a fluorescent human stem-cell colony.">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="media/loci-mark.png" type="image/png">
+  <link rel="preload" href="fonts/instrument-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/jetbrains-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('loci-theme');
+        if (saved === 'dark' || saved === 'light') {
+          document.documentElement.dataset.theme = saved;
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="reader.css">
+  <noscript><style>.theme-toggle, .js-only { display: none !important; }</style></noscript>
+  <script src="showcase.js" defer></script>
+  <script src="library.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+  <header class="site-header" id="site-header">
+    <div class="header-inner">
+      <a class="brand" href="./" aria-label="Loci home">
+        <img src="media/loci-symbol.webp" width="26" height="26" alt="" decoding="async">
+        <span class="brand-name">Loci</span>
+      </a>
+
+      <nav class="site-nav" aria-label="Primary">
+        <a href="workbench.html">Workbench</a>
+        <a href="models.html">Model Zoo</a>
+        <a href="guide.html">User guide</a>
+        <a href="compare.html" aria-current="page">Compare</a>
+        <a href="updates.html">Updates</a>
+      </nav>
+
+      <div class="header-actions">
+        <a class="nav-download" href="./#download">Download</a>
+        <button type="button" id="theme-toggle" class="theme-toggle" role="switch" aria-label="Dark theme" aria-checked="false">
+          <svg viewBox="0 0 32 32" width="22" height="22" aria-hidden="true" focusable="false">
+            <defs><mask id="eclipse-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="32">
+              <rect width="32" height="32" fill="white"/>
+              <circle class="eclipse-shadow" cx="30" cy="3" r="9.7" fill="black"/>
+            </mask></defs>
+            <g class="sun-rays" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none">
+              <path d="M16 2.5v3.2 M16 26.3v3.2 M2.5 16h3.2 M26.3 16h3.2 M6.45 6.45l2.25 2.25 M23.3 23.3l2.25 2.25 M6.45 25.55l2.25-2.25 M23.3 8.7l2.25-2.25"/>
+            </g>
+            <g mask="url(#eclipse-mask)"><circle class="celestial-disc" cx="16" cy="16" r="6.6" fill="currentColor"/></g>
+          </svg>
+        </button>
+        <details class="mobile-menu">
+          <summary>Menu</summary>
+          <nav aria-label="Site pages">
+        <a href="workbench.html">Workbench</a>
+        <a href="models.html">Model Zoo</a>
+        <a href="guide.html">User guide</a>
+        <a href="compare.html" aria-current="page">Compare</a>
+        <a href="updates.html">Updates</a>
+        <a href="./#download">Download</a>
+          </nav>
+        </details>
+      </div>
+    </div>
+  </header>
+  <main id="main" class="reader container">
+<header class="reader-head"><h1>Compare imaging workbenches</h1><p>What do you need to take away from the experiment? A reviewed cell table, a whole-slide classification and a curated lineage each call for a different set of tools.</p></header>
+    <div class="comparison-list">
+      <article><h2>Loci</h2><div><h3>Trace a measurement back to the image</h3><p>Use a local study when you need the raw channel, mask revision, review decision and exported value to stay connected. Inspect individual cells across fields, move between planes in a volume, or grant an assistant access to a defined part of the study.</p><p class="compare-route">Desktop workbench, CLI and scoped MCP connection. <a href="workbench.html">Tour the interface</a></p></div></article>
+      <article><h2>Fiji / ImageJ</h2><div><h3>Run an established imaging protocol</h3><p>Fiji brings ImageJ and a large collection of scientific plugins together. It is a natural choice when a published assay specifies a particular plugin or a lab already has a working ImageJ macro. Record the plugin versions and settings with the analysis.</p><p class="compare-route">ImageJ macros, scripts and community plugins. <a href="https://imagej.net/software/fiji/">Fiji documentation</a></p></div></article>
+      <article><h2>QuPath</h2><div><h3>Analyze a cohort of tissue slides</h3><p>QuPath organizes slides into projects and keeps tissue annotations and detections in an object hierarchy. It fits workflows that train a pixel or object classifier, inspect its behavior across slides, and export measurements for a pathology study.</p><p class="compare-route">Whole-slide projects, classifiers and Groovy scripts. <a href="https://qupath.readthedocs.io/en/stable/">QuPath documentation</a></p></div></article>
+      <article><h2>napari</h2><div><h3>Inspect a new algorithm while writing it</h3><p>Load an image array alongside labels, points, shapes or tracks in an interactive Python viewer. It suits teams developing their own method in a notebook and wanting to inspect intermediate arrays or add a custom interaction.</p><p class="compare-route">Multidimensional layers, Python and plugins. <a href="https://napari.org/stable/">napari documentation</a></p></div></article>
+      <article><h2>CellProfiler</h2><div><h3>Measure many fields with one pipeline</h3><p>Build a sequence of modules to identify objects and measure intensity, shape or texture across image sets. A saved pipeline is particularly helpful for a screen with consistent acquisition and a repeatable set of measurements.</p><p class="compare-route">Modular pipelines and per-object measurements. <a href="https://cellprofiler.org/">CellProfiler</a></p></div></article>
+      <article><h2>Imaris</h2><div><h3>Reconstruct structures and follow them through time</h3><p>Imaris combines interactive volume rendering with tools for surfaces, spots, filaments and tracks. For a 3D or 4D microscopy project, check which package includes the reconstruction, lineage or batch tools your experiment uses.</p><p class="compare-route">Commercial 3D and 4D analysis packages. <a href="https://imaris.oxinst.com/products/imaris-packages">Imaris package guide</a></p></div></article>
+    </div>
+    <section class="reading-note"><h2>Move a result between tools</h2><p>Keep the original image, pixel spacing, axes and time points with the result. For a label image, preserve integer object IDs and record the source plane or volume. A coloured overlay is a figure. Downstream measurements need the labels and the corresponding source intensities.</p><a href="guide.html#exports">Choose an export in Loci</a></section>
+  </main>
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <a class="brand" href="./"><img src="media/loci-symbol.webp" alt="" width="24" height="24">Loci</a>
+      <nav aria-label="More about Loci">
+        <a href="guide.html">User guide</a>
+        <a href="updates.html">Updates</a>
+        <a href="examples.html#specimen">Sample explorer</a>
+        <a href="compare.html">Tool comparison</a>
+        <a href="media/credits.html">Image credits</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

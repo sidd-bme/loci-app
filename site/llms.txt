@@ -6,10 +6,16 @@
 
 - [Product tour](index.html): Imaging modes, segmentation, measurements and saved studies.
 - [Linked volume views](index.html#film): Three orthogonal slices and a rotating projection of an anatomical MRI template and a fluorescent stem cell.
-- [Examples](examples.html): Optical sections, channel controls, workbench films and a tool comparison.
+- [Examples](examples.html): Optical sections, channel controls and workbench films.
 - [Measurement example](index.html#workflows): Inspect a predicted cell mask and its mean intensity on a separately selected fluorescence channel.
 - [Measurement facts](media/measurement/facts.json): Source field and crop, channel indices, display windows, model identity, mask areas and raw-channel measurements.
 - [Image credits](media/credits.html): Specimen sources, image adaptations, licences and film credits.
+
+- [Inside the workbench](workbench.html): Actual desktop views of channel controls, MPR, object review and agent evidence.
+- [Model Zoo](models.html): Imaging models, input and output, execution route and example rights.
+- [User guide](guide.html): Searchable instructions from a practice study through measurement, review and export.
+- [Imaging workbench comparison](compare.html): Choose tools by research workflow.
+- [Updates](updates.html): Dated changes to the software and website.
 
 ## Connect an assistant
 

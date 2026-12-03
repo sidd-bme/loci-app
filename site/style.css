@@ -590,6 +590,7 @@ h1 {
 
 /* 2. Modality Workbench (#modes) */
 .workbench-band {
+  scroll-margin-top: 5rem;
   padding-block: clamp(1.5rem, 3vw, 2.5rem) clamp(3rem, 5.5vw, 5rem);
   background: var(--bg);
 }
@@ -636,6 +637,10 @@ h1 {
 .mode-panel {
   scroll-margin-top: 7.5rem;
   padding-top: clamp(1.25rem, 2.4vw, 1.9rem);
+}
+
+.mode-tabs[role="tablist"], .mode-panels.is-enhanced {
+  touch-action: pan-y pinch-zoom;
 }
 
 .mode-panel[hidden] {
@@ -2615,8 +2620,8 @@ h3 {
     grid-template-columns: 1fr;
   }
 
-  .mode-caption {
-    min-height: 22rem;
+  .workbench-band {
+    padding-bottom: 2rem;
   }
 
   .choose-grid {
@@ -2669,8 +2674,8 @@ h3 {
     grid-template-columns: 1fr;
   }
 
-  .mode-caption {
-    min-height: 27.5rem;
+  .workbench-band {
+    padding-bottom: 1.5rem;
   }
 
   .proof-strip-inner {

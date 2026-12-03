@@ -33,6 +33,7 @@
     })();
   </script>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="reader.css">
 
   <noscript><style>.theme-toggle, .js-only { display: none !important; }</style></noscript>
   <script src="showcase.js" defer></script>
@@ -41,10 +42,49 @@
 <body>
   <a class="skip-link" href="#main">Skip to main content</a>
 
-  <header class="site-header" id="site-header"><div class="container example-nav">
-    <a class="brand" href="./"><img src="media/loci-symbol.webp" width="26" height="26" alt="">Loci</a>
-    <a href="./">Back to the workbench tour</a>
-  </div></header>
+  <header class="site-header" id="site-header">
+    <div class="header-inner">
+      <a class="brand" href="./" aria-label="Loci home">
+        <img src="media/loci-symbol.webp" width="26" height="26" alt="" decoding="async">
+        <span class="brand-name">Loci</span>
+      </a>
+
+      <nav class="site-nav" aria-label="Primary">
+        <a href="workbench.html">Workbench</a>
+        <a href="models.html">Model Zoo</a>
+        <a href="guide.html">User guide</a>
+        <a href="compare.html">Compare</a>
+        <a href="updates.html">Updates</a>
+      </nav>
+
+      <div class="header-actions">
+        <a class="nav-download" href="./#download">Download</a>
+        <button type="button" id="theme-toggle" class="theme-toggle" role="switch" aria-label="Dark theme" aria-checked="false">
+          <svg viewBox="0 0 32 32" width="22" height="22" aria-hidden="true" focusable="false">
+            <defs><mask id="eclipse-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="32">
+              <rect width="32" height="32" fill="white"/>
+              <circle class="eclipse-shadow" cx="30" cy="3" r="9.7" fill="black"/>
+            </mask></defs>
+            <g class="sun-rays" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none">
+              <path d="M16 2.5v3.2 M16 26.3v3.2 M2.5 16h3.2 M26.3 16h3.2 M6.45 6.45l2.25 2.25 M23.3 23.3l2.25 2.25 M6.45 25.55l2.25-2.25 M23.3 8.7l2.25-2.25"/>
+            </g>
+            <g mask="url(#eclipse-mask)"><circle class="celestial-disc" cx="16" cy="16" r="6.6" fill="currentColor"/></g>
+          </svg>
+        </button>
+        <details class="mobile-menu">
+          <summary>Menu</summary>
+          <nav aria-label="Site pages">
+        <a href="workbench.html">Workbench</a>
+        <a href="models.html">Model Zoo</a>
+        <a href="guide.html">User guide</a>
+        <a href="compare.html">Compare</a>
+        <a href="updates.html">Updates</a>
+        <a href="./#download">Download</a>
+          </nav>
+        </details>
+      </div>
+    </div>
+  </header>
   <main id="main">
     <section class="section specimen-band" id="specimen" data-specimen-state="idle" aria-labelledby="specimen-heading">
       <div class="container">
@@ -240,154 +280,20 @@
         </div>
       </div>
     </section>
-    <section id="compare" class="section paper-band comparison" aria-labelledby="compare-heading">
-      <div class="container">
-        <div class="section-intro">
-          <h2 id="compare-heading">Choosing the right tool</h2>
-          <p>Each imaging tool was built for a different workflow. Compare where Loci fits alongside established open-source and commercial software.</p>
-        </div>
-
-        <div class="matrix-scroll" tabindex="0" aria-label="Software comparison table">
-          <table class="compare-matrix">
-            <thead>
-              <tr>
-                <th scope="col">Capability</th>
-                <th scope="col" class="col-loci">Loci</th>
-                <th scope="col"><a href="https://imagej.net/software/fiji/">Fiji / ImageJ</a></th>
-                <th scope="col"><a href="https://qupath.github.io/">QuPath</a></th>
-                <th scope="col"><a href="https://napari.org/stable/">napari</a></th>
-                <th scope="col"><a href="https://cellprofiler.org/">CellProfiler</a></th>
-                <th scope="col"><a href="https://imaris.oxinst.com/products/imaris-packages">Imaris</a></th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <th scope="row">Licence &amp; cost</th>
-                <td class="col-loci">Apache-2.0, free</td>
-                <td>GPL / open, free</td>
-                <td>GPL-3.0, free</td>
-                <td>BSD-3, free</td>
-                <td>BSD-3, free</td>
-                <td>Commercial</td>
-              </tr>
-              <tr>
-                <th scope="row">Platforms</th>
-                <td class="col-loci">macOS arm64 (beta); Win dev</td>
-                <td>Win, mac, Linux</td>
-                <td>Win, mac, Linux</td>
-                <td>Win, mac, Linux</td>
-                <td>Win, mac, Linux</td>
-                <td>Win, mac</td>
-              </tr>
-              <tr>
-                <th scope="row">Primary strength</th>
-                <td class="col-loci">Traceable multi-modal studies</td>
-                <td>Plugins &amp; macro ecosystem</td>
-                <td>Whole-slide pathology</td>
-                <td>Python-native n-D viewing</td>
-                <td>High-throughput screens</td>
-                <td>3D/4D rendering &amp; tracking</td>
-              </tr>
-              <tr>
-                <th scope="row">Whole-slide (SVS/NDPI)</th>
-                <td class="col-loci"><span class="dot dot-full" aria-label="Strong">●</span> View &amp; region analysis</td>
-                <td><span class="dot dot-part" aria-label="Partial">◐</span> Via plugins</td>
-                <td><span class="dot dot-full" aria-label="Strong">●</span> Core strength</td>
-                <td><span class="dot dot-part" aria-label="Partial">◐</span> Via plugins</td>
-                <td><span class="dot dot-none" aria-label="Not a focus">○</span></td>
-                <td><span class="dot dot-part" aria-label="Partial">◐</span></td>
-              </tr>
-              <tr>
-                <th scope="row">3D volumes</th>
-                <td class="col-loci"><span class="dot dot-part" aria-label="Partial">◐</span> Linked MPR &amp; surface</td>
-                <td><span class="dot dot-part" aria-label="Partial">◐</span> 3D Viewer / plugins</td>
-                <td><span class="dot dot-none" aria-label="Not a focus">○</span></td>
-                <td><span class="dot dot-full" aria-label="Strong">●</span> Core strength</td>
-                <td><span class="dot dot-part" aria-label="Partial">◐</span></td>
-                <td><span class="dot dot-full" aria-label="Strong">●</span> Core strength</td>
-              </tr>
-              <tr>
-                <th scope="row">Learned segmentation</th>
-                <td class="col-loci"><span class="dot dot-part" aria-label="Partial">◐</span> Cellpose-SAM, ONNX, PUMA</td>
-                <td><span class="dot dot-full" aria-label="Strong">●</span> Many plugins</td>
-                <td><span class="dot dot-full" aria-label="Strong">●</span> StarDist, InstanSeg</td>
-                <td><span class="dot dot-full" aria-label="Strong">●</span> Python plugins</td>
-                <td><span class="dot dot-part" aria-label="Partial">◐</span> Cellpose plugin</td>
-                <td><span class="dot dot-full" aria-label="Strong">●</span> Built-in ML</td>
-              </tr>
-              <tr>
-                <th scope="row">Provenance &amp; review</th>
-                <td class="col-loci"><span class="dot dot-full" aria-label="Strong">●</span> Built-in hashes &amp; revisions</td>
-                <td><span class="dot dot-none" aria-label="Not a focus">○</span> Macro log</td>
-                <td><span class="dot dot-part" aria-label="Partial">◐</span> Project history</td>
-                <td><span class="dot dot-none" aria-label="Not a focus">○</span> User code</td>
-                <td><span class="dot dot-part" aria-label="Partial">◐</span> Saved pipeline</td>
-                <td><span class="dot dot-part" aria-label="Partial">◐</span></td>
-              </tr>
-              <tr>
-                <th scope="row">Automation &amp; MCP</th>
-                <td class="col-loci">Recipes, CLI, scoped MCP</td>
-                <td>Macro, Groovy, Jython</td>
-                <td>Groovy scripts</td>
-                <td>Python, community MCP</td>
-                <td>Pipelines, Python</td>
-                <td>Workflows, XT API</td>
-              </tr>
-              <tr>
-                <th scope="row">No-code workbench</th>
-                <td class="col-loci"><span class="dot dot-full" aria-label="Strong">●</span></td>
-                <td><span class="dot dot-part" aria-label="Partial">◐</span></td>
-                <td><span class="dot dot-full" aria-label="Strong">●</span></td>
-                <td><span class="dot dot-none" aria-label="Not a focus">○</span></td>
-                <td><span class="dot dot-full" aria-label="Strong">●</span></td>
-                <td><span class="dot dot-full" aria-label="Strong">●</span></td>
-              </tr>
-              <tr>
-                <th scope="row">Maturity</th>
-                <td class="col-loci">Beta, active development</td>
-                <td>20+ years, vast</td>
-                <td>Mature, large</td>
-                <td>Mature, large</td>
-                <td>Mature, large</td>
-                <td>Mature, commercial</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <p class="matrix-key mono"><span>● Strong built-in support</span><span>◐ Partial or via add-ons</span><span>○ Not a primary focus</span></p>
-
-        <div class="choose-grid">
-          <div class="choose-card choose-card-loci">
-            <h3>Choose Loci</h3>
-            <p>When you want one local study that links 2D, 3D and whole-slide images, raw measurements, model previews and manual corrections, reopening with its full record intact.</p>
-          </div>
-          <div class="choose-card">
-            <h3>Choose QuPath</h3>
-            <p>For high-volume digital pathology cohorts with trained pixel and cell classifiers across hundreds of brightfield or multiplex slides.</p>
-          </div>
-          <div class="choose-card">
-            <h3>Choose Fiji / ImageJ</h3>
-            <p>When a domain-specific community plugin or established ImageJ macro already solves your exact assay.</p>
-          </div>
-          <div class="choose-card">
-            <h3>Choose napari</h3>
-            <p>If your lab lives in Python and Jupyter notebooks and wants an interactive n-D viewer wired directly to custom code.</p>
-          </div>
-          <div class="choose-card">
-            <h3>Choose CellProfiler</h3>
-            <p>For unattended, high-throughput multi-well screening pipelines processing thousands of uniform fields.</p>
-          </div>
-          <div class="choose-card">
-            <h3>Choose Imaris</h3>
-            <p>For cinematic 3D/4D rendering, filament tracing and complex developmental tracking with dedicated commercial support.</p>
-          </div>
-        </div>
-
-        <p class="interop-note"><strong>Loci works alongside them.</strong> Open OME-TIFF and OME-Zarr, exchange ImageJ ROIs and GeoJSON, convert CZI/ND2/LIF via Bio-Formats, and export verified tables to Python or R.</p>
-      </div>
-    </section>
+    <section id="compare" class="container more-reading"><h2>Comparing imaging tools</h2><p>See which workbench fits your experiment in the <a href="compare.html">software comparison</a>.</p></section>
   </main>
-  <footer class="container example-nav"><a href="./">Return to Loci</a><a href="media/credits.html">Image credits</a></footer>
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <a class="brand" href="./"><img src="media/loci-symbol.webp" alt="" width="24" height="24">Loci</a>
+      <nav aria-label="More about Loci">
+        <a href="guide.html">User guide</a>
+        <a href="updates.html">Updates</a>
+        <a href="examples.html#specimen">Sample explorer</a>
+        <a href="compare.html">Tool comparison</a>
+        <a href="media/credits.html">Image credits</a>
+      </nav>
+    </div>
+  </footer>
   <dialog id="image-dialog" aria-labelledby="dialog-title">
     <div class="dialog-bar">
       <h2 id="dialog-title">Workbench view</h2>
