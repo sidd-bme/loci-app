@@ -1046,6 +1046,8 @@ try {
     await page.locator('#trace-workbench[data-trace-state="ready"]').waitFor();
     assert.equal(await page.locator('#trace-overlay .cell-poly').count(), 38);
     assert.equal(await page.locator('#trace-scatter .plot-dot').count(), 38);
+    assert.equal((await page.locator('#receipt-cell-id').innerText()).trim(), 'Cell #18');
+    assert.equal((await page.locator('#receipt-nearest').innerText()).trim(), '15.27 µm (Cell #12)');
     await page.locator('#trace-scatter .plot-dot[data-cell-id="4"]').click();
     assert.equal((await page.locator('#receipt-cell-id').innerText()).trim(), 'Cell #4');
     assert.ok((await page.locator('#receipt-area').innerText()).includes('198.60'));
