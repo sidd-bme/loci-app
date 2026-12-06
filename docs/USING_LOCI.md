@@ -442,8 +442,6 @@ Open **Analyze → Fluorescence & field assay → Field assay** for two-channel 
 
 ### Inspect spatial gene expression
 
-Available in development source. See the [published beta and source development notes](RELEASE_STATUS.md#source-development-after-this-download).
-
 Open the section’s `tissue_hires_image.png` in the study. Under **Analyze → Spatial expression → Import section**, enter its Space Ranger version, library ID, section and sample. Choose the matching `spatial` folder and filtered feature-barcode H5 matrix. The current profile supports 10x Visium CytAssist FFPE Gene Expression with Space Ranger 2. The operator identifies files from the same acquisition. Loci checks their fingerprints, matrix identity, barcodes and image geometry. [Space Ranger outputs and QA fixtures](BUILDING.md#verify-cytassist-spatial-expression-and-saved-cells-access)
 
 Search by gene symbol or load a feature ID. Click a spot or enter its barcode to read the original integer UMI count. A measured zero means the feature was present in the filtered assay and had zero counts at that spot. An excluded position has no filtered-assay measurement. A missing feature, unknown barcode or disconnected original is reported separately.
