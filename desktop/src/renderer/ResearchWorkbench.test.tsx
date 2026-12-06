@@ -455,9 +455,13 @@ describe("ResearchWorkbench", () => {
     const row = { point_id: 1, x: 8.25, y: 11.75, x_text: "8.25", y_text: "11.75", pixel_x: 8, pixel_y: 12,
       raw_value: 0, detector_probability: 0.9, upstream_intensity: 15.1 };
     const listSpotiflow = vi.fn<NonNullable<ResearchDesktopApi["listSpotiflow"]>>(async b => ({ tables: b.c === 0 ? [table] : [] }));
-    const bridge = api({ getSnapshot: async () => study,
-      listSpotiflow, importSpotiflow: async () => null, spotiflowPoints: async () => ({ table, rows: [row], total: 1, offset: 0 })
+    let deliverPage!: () => void;
+    const pageReady = new Promise<void>(resolve => { deliverPage = resolve; });
+    const spotiflowPoints = vi.fn<NonNullable<ResearchDesktopApi["spotiflowPoints"]>>(async () => {
+      await pageReady;
+      return { table, rows: [row], total: 1, offset: 0 };
     });
+    const bridge = api({ getSnapshot: async () => study, listSpotiflow, spotiflowPoints, importSpotiflow: async () => null });
     const original = bridge.execute;
     let release!: () => void;
     const secondChannel = new Promise<void>(resolve => { release = resolve; });
@@ -470,8 +474,17 @@ describe("ResearchWorkbench", () => {
     const action = await openAtlasProfile(container, "spotiflow-fluo-live", "Detect spots");
     await waitFor(() => expect(action).toBeEnabled());
     fireEvent.click(action);
-    fireEvent.click(await screen.findByRole("button", { name: "Select point 1" }));
-    fireEvent.click(screen.getByRole("button", { name: "Locate point" }));
+    await waitFor(() => expect(spotiflowPoints).toHaveBeenCalledWith(
+      expect.objectContaining({ source_id: src.id, source_sha256: src.sha256, series: 0, t: 0, z: 1, c: 0 }), table.id, 0, expect.any(Number),
+    ));
+    const panel = within(screen.getByLabelText("Detected points", { selector: "section" }));
+    expect(panel.queryByRole("table", { name: "Detected point coordinates" })).toBeNull();
+    await act(async () => { deliverPage(); });
+    const coordinates = await panel.findByRole("table", { name: "Detected point coordinates" });
+    const point = within(coordinates).getByRole("button", { name: "Select point 1" });
+    await waitFor(() => expect(point).toBeEnabled());
+    fireEvent.click(point);
+    fireEvent.click(within(panel.getByRole("region", { name: "Point 1 measurements" })).getByRole("button", { name: "Locate point" }));
     const viewer = await screen.findByLabelText("Image viewer: Specimen");
     await waitFor(() => {
       expect(JSON.parse(viewer.dataset.camera!)).toMatchObject({ x: 8.75, y: 12.25 });
@@ -481,9 +494,10 @@ describe("ResearchWorkbench", () => {
     fireEvent.change(screen.getByLabelText("Detection C"), { target: { value: "2" } });
     await waitFor(() => expect(listSpotiflow).toHaveBeenLastCalledWith(expect.objectContaining({ c: 1, z: 1 })));
     await waitFor(() => expect(viewer.querySelector("canvas")).not.toHaveAttribute("data-detected-table"));
-    expect(screen.queryByRole("button", { name: "Locate point" })).toBeNull();
-    fireEvent.click(screen.getByRole("checkbox", { name: /confirm the CSV/ }));
-    const choose = screen.getByRole("button", { name: "Import Spotiflow CSV…" });
+    const nextPanel = within(screen.getByLabelText("Detected points", { selector: "section" }));
+    expect(nextPanel.queryByRole("button", { name: "Locate point" })).toBeNull();
+    fireEvent.click(nextPanel.getByRole("checkbox", { name: /confirm the CSV/ }));
+    const choose = nextPanel.getByRole("button", { name: "Import Spotiflow CSV…" });
     expect(choose).toBeDisabled();
     await act(async () => { release(); });
     await waitFor(() => expect(choose).toBeEnabled());
