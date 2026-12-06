@@ -3,9 +3,11 @@ import {
   ArrowUpRight,
   Boxes,
   ChevronDown,
+  ChevronRight,
+  CirclePlay,
   Compass,
   ExternalLink,
-  Layers,
+  Download,
   Search,
   X,
 } from "lucide-react";
@@ -27,7 +29,9 @@ import {
   BUNDLED_MODEL_ZOO_EXAMPLES,
   type ModelZooExampleRegistry,
   type ModelZooResolvedExample,
+  exampleResultLabel,
 } from "./model-zoo/examples";
+import instansegLicence from "./model-zoo/examples/instanseg-fluorescence/LICENSE.txt?raw";
 import ModelZooComparison from "./model-zoo/ModelZooComparison";
 import {
   countModelZooEntries,
@@ -104,17 +108,94 @@ function CreditAddressValue({
   return <code className="model-zoo-plain-address">{url}</code>;
 }
 
+function ImageReuseTerms({ example, onOpenLink }: {
+  example: ModelZooResolvedExample;
+  onOpenLink: (id: ModelLibraryLinkId) => void;
+}): React.JSX.Element {
+  const { credit } = example;
+  const {
+    licenseUrl, licenseText, modelLicense, modelPackageLicense, modelPackageLicenseUrl,
+    packageNotice, packageLicenseTerms,
+  } = credit.extraMetadata;
+  const licence = typeof licenseUrl === "string" ? findModelLibraryLinkIdByUrl(licenseUrl) : null;
+  return (
+    <>
+      {licence === "image-cc-by-4" && (
+        <div>
+          <dt>Image reuse</dt>
+          <dd>CC BY 4.0 permits sharing and adaptation. Credit the creators, link the licence
+            and indicate changes. Keep supplied notices, avoid implying endorsement and
+            preserve recipients’ licensed freedoms.</dd>
+        </div>
+      )}
+      {licence === "image-cc0" && (
+        <div>
+          <dt>Image reuse</dt>
+          <dd>The source is dedicated to the public domain under CC0 1.0. It may be copied,
+            modified and redistributed, including commercially.</dd>
+        </div>
+      )}
+      {typeof modelLicense === "string" && (
+        <div><dt>Checkpoint terms</dt><dd>{modelLicense}</dd></div>
+      )}
+      {typeof modelPackageLicense === "string" && typeof modelPackageLicenseUrl === "string" && (
+        <div>
+          <dt>Package licence</dt>
+          <dd>
+            <CreditAddressValue
+              url={modelPackageLicenseUrl}
+              label="model package licence"
+              caption={modelPackageLicense}
+              onOpenLink={onOpenLink}
+            />
+          </dd>
+        </div>
+      )}
+      {typeof packageNotice === "string" && typeof packageLicenseTerms === "string" && (
+        <div><dt>Package notice</dt><dd className="model-zoo-licence-text">{packageNotice}{"\n\n"}{packageLicenseTerms}</dd></div>
+      )}
+      {typeof licenseText === "string" && (
+        <div><dt>Template notice</dt><dd>{licenseText}</dd></div>
+      )}
+      {licence === "instanseg-license" && (
+        <div>
+          <dt>Image reuse</dt>
+          <dd>
+            Include the Apache-2.0 licence, retain relevant notices and identify modified files.
+            <details className="model-zoo-licence-disclosure">
+              <summary>Read the publisher’s full licence and copyright notice</summary>
+              <p className="model-zoo-licence-text">{instansegLicence}</p>
+            </details>
+          </dd>
+        </div>
+      )}
+      <div><dt>Image changes</dt><dd>{credit.displayTransform}</dd></div>
+    </>
+  );
+}
+
+function ExecutionLabel({ group }: {
+  group: ModelLibraryEntry["filterGroup"];
+}): React.JSX.Element {
+  const isLocal = group === "local";
+  const Icon = isLocal ? CirclePlay : Download;
+  return (
+    <span className="model-zoo-execution" data-local={isLocal}>
+      <Icon size={13} aria-hidden="true" />
+      {isLocal ? "Runs in Loci" : "Imports external result"}
+    </span>
+  );
+}
+
 function ModelZooCard({
   entry,
   example,
   onSelect,
-  onOpenLink,
   selectButtonRef,
 }: {
   entry: Readonly<ModelLibraryEntry>;
   example: Readonly<ModelZooResolvedExample> | null;
   onSelect: (modelId: ModelLibraryId) => void;
-  onOpenLink: (linkId: ModelLibraryLinkId) => void;
   selectButtonRef?: React.Ref<HTMLButtonElement>;
 }): React.JSX.Element {
   const titleId = useId();
@@ -128,8 +209,8 @@ function ModelZooCard({
     setMediaError(false);
   }, [entry.id, example?.thumbnailUrl, example?.originalUrl, example?.overlayUrl]);
 
-  const isLocal = entry.filterGroup === "local";
   const isPaired = example?.kind === "prediction";
+  const resultLabel = exampleResultLabel(entry.taskCategory);
 
   const activeImageSrc = example
     ? isPaired && showingOriginal
@@ -145,8 +226,8 @@ function ModelZooCard({
     ? isPaired
       ? showingOriginal
         ? `Original reference input for ${entry.title}: ${example.credit.subject}`
-        : `Prediction overlay example for ${entry.title}: ${example.credit.subject}`
-      : `Reference input image for ${entry.title}: ${example.credit.subject}`
+        : `${resultLabel === "Overlay" ? "Prediction overlay" : resultLabel} example for ${entry.title}. ${example.credit.subject}`
+      : `Specimen example for ${entry.title}. ${example.credit.subject}`
     : "";
 
   const previewLayerAttr = example
@@ -166,107 +247,69 @@ function ModelZooCard({
       data-example-kind={example?.kind ?? "unavailable"}
       data-preview-layer={previewLayerAttr}
     >
-      <div className="model-zoo-card__media">
-        {activeImageSrc && !mediaError ? (
-          <img
-            src={activeImageSrc}
-            alt={activeImageAlt}
-            decoding="async"
-            draggable={false}
-            className="model-zoo-card__img"
-            data-layer={previewLayerAttr}
-            onError={() => {
-              if (!showingOriginal && !thumbFallback && example) {
-                setThumbFallback(true);
-              } else {
-                setMediaError(true);
-              }
-            }}
-          />
-        ) : (
-          <div className="model-zoo-card__media-empty">
-            <span className="model-zoo-card__media-empty-title">
-              {mediaError
-                ? "Example image failed to decode"
-                : "No bundled example"}
-            </span>
-            <span className="model-zoo-card__media-empty-meta">
-              {entry.taskLabel}
-            </span>
-          </div>
-        )}
+      {example && (
+        <div className="model-zoo-card__media">
+          {activeImageSrc && !mediaError ? (
+            <img
+              src={activeImageSrc}
+              alt={activeImageAlt}
+              decoding="async"
+              draggable={false}
+              className="model-zoo-card__img"
+              data-layer={previewLayerAttr}
+              onError={() => {
+                if (!showingOriginal && !thumbFallback) {
+                  setThumbFallback(true);
+                } else {
+                  setMediaError(true);
+                }
+              }}
+            />
+          ) : (
+            <p className="model-zoo-card__media-empty">
+              Example image could not be decoded
+            </p>
+          )}
 
-        {isPaired && !mediaError && (
-          <button
-            type="button"
-            className="model-zoo-card__layer-toggle"
-            aria-pressed={showingOriginal}
-            aria-label={
-              showingOriginal
-                ? `Showing original input for ${entry.title}. Switch to prediction overlay`
-                : `Showing prediction overlay for ${entry.title}. Switch to original input`
-            }
-            onClick={() => setShowingOriginal((current) => !current)}
-          >
-            <span data-active={!showingOriginal ? "true" : "false"}>
-              Overlay
-            </span>
-            <span data-active={showingOriginal ? "true" : "false"}>
-              Original
-            </span>
-          </button>
-        )}
-      </div>
+          {isPaired && !mediaError && (
+            <button
+              type="button"
+              className="model-zoo-card__layer-toggle"
+              aria-pressed={showingOriginal}
+              aria-label={`Show original input for ${entry.title}`}
+              onClick={() => setShowingOriginal((current) => !current)}
+            >
+              <span data-active={!showingOriginal}>{resultLabel}</span>
+              <span data-active={showingOriginal}>Original</span>
+            </button>
+          )}
+        </div>
+      )}
 
       <div className="model-zoo-card__body">
-        <div className="model-zoo-card__head">
-          <h3 id={titleId} className="model-zoo-card__title">
-            <button
-              ref={selectButtonRef}
-              type="button"
-              className="model-zoo-card__select"
-              onClick={() => onSelect(entry.id)}
-            >
-              {entry.title}
-            </button>
-          </h3>
-        </div>
+        <h3 id={titleId} className="model-zoo-card__title">
+          <button
+            ref={selectButtonRef}
+            type="button"
+            className="model-zoo-card__select"
+            onClick={() => onSelect(entry.id)}
+          >
+            <span>{entry.title}</span>
+            <ChevronRight size={16} aria-hidden="true" />
+          </button>
+        </h3>
 
         <div className="model-zoo-card__meta">
-          <span
-            className={`model-library-badge ${
-              isLocal
-                ? "model-library-badge--execution-local"
-                : "model-library-badge--execution-external"
-            }`}
-          >
-            {isLocal ? (
-              <Boxes size={10} aria-hidden="true" />
-            ) : (
-              <Layers size={10} aria-hidden="true" />
-            )}
-            <span>{entry.executionShortLabel}</span>
-          </span>
           <span className="model-zoo-card__task">{entry.taskLabel}</span>
+          <ExecutionLabel group={entry.filterGroup} />
         </div>
 
         <p className="model-zoo-card__summary">{entry.cardSummary}</p>
-
-        <div className="model-zoo-card__footer">
-          <button
-            type="button"
-            className="model-zoo-card__publisher"
-            aria-label={`Open official ${entry.title} source (${entry.primaryLink.label} on ${entry.primaryLink.hostLabel})`}
-            title={`Open ${entry.primaryLink.label} (${entry.primaryLink.hostLabel}) in your browser`}
-            onClick={() => onOpenLink(entry.primaryLink.id)}
-          >
-            <span>{entry.publisherBadge}</span>
-            <ExternalLink size={11} aria-hidden="true" />
-          </button>
-          <span className="model-zoo-card__inspect-cue" aria-hidden="true">
-            Details
-          </span>
-        </div>
+        {example?.kind === "input-only" && !mediaError && (
+          <p className="model-zoo-card__specimen">
+            <strong>Specimen example</strong> {example.credit.subject}
+          </p>
+        )}
       </div>
     </article>
   );
@@ -292,7 +335,6 @@ function ModelZooDetail({
   workbenchRouteUnavailableReason?: string | null;
   nucleiInstall?: NucleiModelInstallController | null;
 }): React.JSX.Element {
-  const isLocal = entry.filterGroup === "local";
   const routeDisabled = Boolean(workbenchRouteUnavailableReason);
   const unavailableReasonId = useId();
 
@@ -313,27 +355,27 @@ function ModelZooDetail({
       )}
 
       <div className="model-zoo-detail__info-col">
-        <div className="model-zoo-detail__badges">
-          <span
-            className={`model-library-badge ${
-              isLocal
-                ? "model-library-badge--execution-local"
-                : "model-library-badge--execution-external"
-            }`}
-          >
-            {isLocal ? (
-              <Boxes size={11} aria-hidden="true" />
-            ) : (
-              <Layers size={11} aria-hidden="true" />
-            )}
-            <span>{entry.executionBadge}</span>
-          </span>
-          <span className="model-zoo-detail__verification">
-            {entry.verificationBadge}
-          </span>
+        <div className="model-zoo-detail__overview">
+          <ExecutionLabel group={entry.filterGroup} />
+          <p>{entry.cardSummary}</p>
         </div>
 
-        <p className="model-zoo-detail__summary">{entry.summary}</p>
+        <dl className="model-zoo-workflow">
+          <div>
+            <dt>Input</dt>
+            <dd>
+              <strong>{entry.modalitySummary}</strong>
+            </dd>
+          </div>
+          <div>
+            <dt>Output</dt>
+            <dd>{entry.outputSummary}</dd>
+          </div>
+          <div>
+            <dt>In Loci</dt>
+            <dd>{entry.lociPathway}</dd>
+          </div>
+        </dl>
 
         {entry.catalogInstall && nucleiInstall?.supported && (
           <NucleiModelInstallControl
@@ -341,35 +383,6 @@ function ModelZooDetail({
             install={nucleiInstall}
           />
         )}
-
-        <dl className="model-zoo-spec-list">
-          <div>
-            <dt>Version</dt>
-            <dd>{entry.artifact.version}</dd>
-          </div>
-          <div>
-            <dt>Target</dt>
-            <dd>{entry.target}</dd>
-          </div>
-          <div>
-            <dt>Modality</dt>
-            <dd>{entry.modalitySummary}</dd>
-          </div>
-          <div>
-            <dt>Mode</dt>
-            <dd>
-              {entry.executionBadge} · {entry.artifact.runtimeRequirement}
-            </dd>
-          </div>
-          <div>
-            <dt>Input contract</dt>
-            <dd>{entry.inputContract}</dd>
-          </div>
-          <div>
-            <dt>In Loci</dt>
-            <dd>{entry.lociPathway}</dd>
-          </div>
-        </dl>
 
         <div className="model-zoo-detail__primary-action">
           {onSelectWorkbenchRoute && (
@@ -397,41 +410,52 @@ function ModelZooDetail({
           )}
         </div>
 
-        <section
-          className="model-zoo-detail__links-section"
-          aria-label="Official publisher and paper links"
+        <button
+          type="button"
+          className="model-zoo-inline-link model-zoo-detail__source"
+          title={`Open the official model source on ${entry.primaryLink.hostLabel} in your browser`}
+          onClick={() => onOpenLink(entry.primaryLink.id)}
         >
-          <h3>Official sources &amp; publication</h3>
-          <div className="model-zoo-detail__links">
-            <button
-              type="button"
-              className="model-library-action-btn"
-              title={`Open official external source (${entry.primaryLink.hostLabel}) in your browser`}
-              onClick={() => onOpenLink(entry.primaryLink.id)}
-            >
-              <span>{entry.primaryLink.label}</span>
-              <span className="model-library-action-btn__host">
-                ({entry.primaryLink.hostLabel})
-              </span>
-              <ExternalLink size={12} aria-hidden="true" />
-            </button>
-            {entry.secondaryLinks.map((link) => (
-              <button
-                key={link.id}
-                type="button"
-                className="model-library-action-btn"
-                title={`Open official external reference (${link.hostLabel}) in your browser`}
-                onClick={() => onOpenLink(link.id)}
-              >
-                <span>{link.label}</span>
-                <span className="model-library-action-btn__host">
-                  ({link.hostLabel})
-                </span>
-                <ArrowUpRight size={12} aria-hidden="true" />
-              </button>
-            ))}
+          <span>{entry.primaryLink.label}</span>
+          <ExternalLink size={12} aria-hidden="true" />
+        </button>
+
+        <details className="model-library-details">
+          <summary>
+            <span>Model, runtime &amp; limitations</span>
+            <ChevronDown className="model-library-details__chevron" size={14} aria-hidden="true" />
+          </summary>
+          <div className="model-library-details__body">
+            <p className="model-zoo-detail__summary">{entry.summary}</p>
+            <dl className="model-library-details__kv">
+              <div>
+                <dt>Input requirements</dt>
+                <dd>{entry.inputContract}</dd>
+              </div>
+              <div>
+                <dt>Biological target</dt>
+                <dd>{entry.target}</dd>
+              </div>
+              <div>
+                <dt>Runtime</dt>
+                <dd>{entry.artifact.runtimeRequirement}</dd>
+              </div>
+            </dl>
+            <section className="model-library-details__section" aria-label="Task and verification">
+              <h4>{entry.verificationBadge}</h4>
+              <p>{entry.taskSummary}</p>
+              <p>{entry.verificationDetail}</p>
+            </section>
+            <section className="model-library-details__section" aria-label="Known limitations">
+              <h4>Known limitations</h4>
+              <ul>
+                {entry.limitations.map((limit) => (
+                  <li key={limit}>{limit}</li>
+                ))}
+              </ul>
+            </section>
           </div>
-        </section>
+        </details>
 
         <details className="model-library-details model-zoo-provenance">
           <summary>
@@ -443,13 +467,25 @@ function ModelZooDetail({
             />
           </summary>
           <div className="model-library-details__body">
-            <section
-              className="model-library-details__section"
-              aria-label="Task and verification"
-            >
-              <h4>Task &amp; verification</h4>
-              <p>{entry.taskSummary}</p>
-              <p>{entry.verificationDetail}</p>
+            <section className="model-library-details__section" aria-label="Official sources">
+              <h4>Official sources</h4>
+              <div className="model-zoo-detail__links">
+                {entry.secondaryLinks.map((link) => (
+                  <button
+                    key={link.id}
+                    type="button"
+                    className="model-library-action-btn"
+                    title={`Open official external reference (${link.hostLabel}) in your browser`}
+                    onClick={() => onOpenLink(link.id)}
+                  >
+                    <span>{link.label}</span>
+                    <span className="model-library-action-btn__host">
+                      ({link.hostLabel})
+                    </span>
+                    <ArrowUpRight size={12} aria-hidden="true" />
+                  </button>
+                ))}
+              </div>
             </section>
 
             <section
@@ -466,18 +502,6 @@ function ModelZooDetail({
               {entry.citation.secondaryNote && (
                 <p>{entry.citation.secondaryNote}</p>
               )}
-            </section>
-
-            <section
-              className="model-library-details__section"
-              aria-label="Known limitations"
-            >
-              <h4>Known limitations</h4>
-              <ul>
-                {entry.limitations.map((limit) => (
-                  <li key={limit}>{limit}</li>
-                ))}
-              </ul>
             </section>
 
             <section
@@ -522,10 +546,6 @@ function ModelZooDetail({
                     <dd>{entry.artifact.sizeBytes.toLocaleString()} bytes</dd>
                   </div>
                 )}
-                <div>
-                  <dt>Runtime</dt>
-                  <dd>{entry.artifact.runtimeRequirement}</dd>
-                </div>
                 <div>
                   <dt>Weights &amp; commercial</dt>
                   <dd>
@@ -579,11 +599,12 @@ function ModelZooDetail({
                       ) : example.credit.imageLicense}
                     </dd>
                   </div>
+                  <ImageReuseTerms example={example} onOpenLink={onOpenLink} />
                   <div>
                     <dt>Prediction origin</dt>
                     <dd>
                       {example.credit.predictionOrigin ??
-                        "None (reference input only)"}
+                        "None (specimen example)"}
                     </dd>
                   </div>
                   <div>
@@ -621,8 +642,8 @@ const FILTER_LABELS: ReadonlyArray<{
   readonly label: string;
 }> = [
   { id: "all", label: "All" },
-  { id: "local", label: "Local" },
-  { id: "external", label: "External" },
+  { id: "local", label: "Runs in Loci" },
+  { id: "external", label: "External results" },
 ];
 
 export default function ModelLibraryDialog({
@@ -636,7 +657,6 @@ export default function ModelLibraryDialog({
   reducedMotion,
   examples = BUNDLED_MODEL_ZOO_EXAMPLES,
 }: ModelLibraryDialogProps): React.JSX.Element {
-  const titleId = useId();
   const statusId = useId();
   const [filter, setFilter] = useState<ModelLibraryFilterGroup>("all");
   const [taskFilter, setTaskFilter] = useState<ModelLibraryTaskFilter>("all");
@@ -650,6 +670,8 @@ export default function ModelLibraryDialog({
   );
 
   const dialogRef = useRef<HTMLElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const galleryScrollRef = useRef(0);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const backButtonRef = useRef<HTMLButtonElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
@@ -756,7 +778,9 @@ export default function ModelLibraryDialog({
   }, [initialModelId]);
 
   useEffect(() => {
+    const body = bodyRef.current;
     if (selectedModelId !== null) {
+      if (body) body.scrollTop = 0;
       backButtonRef.current?.focus();
       return;
     }
@@ -765,13 +789,22 @@ export default function ModelLibraryDialog({
       returningModelIdRef.current = null;
       const cardBtn = cardSelectRefs.current[returningId];
       if (cardBtn) {
-        cardBtn.scrollIntoView?.({ block: "nearest" });
+        if (body) body.scrollTop = galleryScrollRef.current;
         cardBtn.focus();
       } else {
         searchInputRef.current?.focus();
       }
     }
   }, [selectedModelId]);
+
+  useEffect(() => {
+    if (bodyRef.current) bodyRef.current.scrollTop = 0;
+  }, [filter, query, taskFilter]);
+
+  const handleSelectModel = (id: ModelLibraryId) => {
+    galleryScrollRef.current = bodyRef.current?.scrollTop ?? 0;
+    setSelectedModelId(id);
+  };
 
   const handleOpenLink = (linkId: ModelLibraryLinkId) => {
     setLinkError(null);
@@ -860,10 +893,21 @@ export default function ModelLibraryDialog({
   const routeUnavailableReason = selectedEntry && getWorkbenchRouteUnavailableReason
     ? getWorkbenchRouteUnavailableReason(selectedEntry.workbenchRoute.kind, selectedEntry.id)
     : workbenchRouteUnavailableReason;
-  const isFiltered = trimmedQuery.length > 0 || filter !== "all" || taskFilter !== "all";
-  const countLabel = isFiltered
-    ? `${visibleEntries.length} of ${MODEL_LIBRARY_ENTRIES.length}`
-    : `${MODEL_LIBRARY_ENTRIES.length}`;
+  const isFiltered = Boolean(trimmedQuery) || filter !== "all" || taskFilter !== "all";
+  const illustratedEntries = visibleEntries.filter((entry) => examples[entry.id]);
+  const textEntries = visibleEntries.filter((entry) => !examples[entry.id]);
+
+  const renderCard = (entry: Readonly<ModelLibraryEntry>) => (
+    <ModelZooCard
+      key={entry.id}
+      entry={entry}
+      example={examples[entry.id] ?? null}
+      onSelect={handleSelectModel}
+      selectButtonRef={(node) => {
+        cardSelectRefs.current[entry.id] = node;
+      }}
+    />
+  );
 
   const statusText =
     visibleEntries.length === 0
@@ -872,7 +916,7 @@ export default function ModelLibraryDialog({
         : "No models match the current filters."
       : isFiltered
         ? `Showing ${visibleEntries.length} of ${MODEL_LIBRARY_ENTRIES.length} models.`
-        : `${MODEL_LIBRARY_ENTRIES.length} curated models.`;
+        : `${MODEL_LIBRARY_ENTRIES.length} models.`;
 
   return (
     <div
@@ -908,112 +952,108 @@ export default function ModelLibraryDialog({
               <span className="model-zoo-header__sep" aria-hidden="true">
                 /
               </span>
-              <h2 id={titleId} className="model-zoo-header__detail-title">
+              <h2 className="model-zoo-header__detail-title">
                 {selectedEntry.title}
               </h2>
             </div>
           ) : (
             <div className="model-zoo-header__brand">
-              <h2 id={titleId}>
-                <Boxes size={16} strokeWidth={1.65} aria-hidden="true" />
-                <span>Model Zoo</span>
+              <h2>
+                <Boxes size={18} strokeWidth={1.65} aria-hidden="true" />
+                Model Zoo
               </h2>
-              <span className="model-zoo-header__count" aria-hidden="true">
-                {countLabel}
-              </span>
             </div>
           )}
 
-          <div className="model-library-header__controls">
-            {!selectedEntry && (
-              <>
-                <div className="model-zoo-search">
-                  <Search
-                    className="model-zoo-search__icon"
-                    size={13}
-                    aria-hidden="true"
-                  />
-                  <input
-                    ref={searchInputRef}
-                    type="search"
-                    className="model-zoo-search__input"
-                    value={query}
-                    onChange={(event) => setQuery(event.target.value)}
-                    placeholder="Search models, modalities, tasks…"
-                    aria-label="Search Model Zoo"
-                    aria-describedby={statusId}
-                  />
-                  {query.length > 0 && (
+          {!selectedEntry && (
+            <div className="model-library-header__controls">
+              <div className="model-zoo-search">
+                <Search
+                  className="model-zoo-search__icon"
+                  size={13}
+                  aria-hidden="true"
+                />
+                <input
+                  ref={searchInputRef}
+                  type="search"
+                  className="model-zoo-search__input"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder="Search models…"
+                  aria-label="Search Model Zoo"
+                  aria-describedby={statusId}
+                />
+                {query.length > 0 && (
+                  <button
+                    type="button"
+                    className="model-zoo-search__clear"
+                    aria-label="Clear search"
+                    onClick={() => {
+                      setQuery("");
+                      searchInputRef.current?.focus();
+                    }}
+                  >
+                    <X size={12} aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+
+              <select
+                className="model-zoo-task-filter"
+                aria-label="Filter models by task"
+                value={taskFilter}
+                onChange={(event) => setTaskFilter(event.target.value as ModelLibraryTaskFilter)}
+              >
+                <option value="all">All tasks</option>
+                {Object.entries(MODEL_LIBRARY_TASK_LABELS).map(([id, label]) => (
+                  <option key={id} value={id}>{label}</option>
+                ))}
+              </select>
+
+              <div
+                className="model-library-filters"
+                role="radiogroup"
+                aria-label="Filter models by execution route"
+                onKeyDown={onFilterKeyDown}
+              >
+                {FILTER_LABELS.map((option) => {
+                  const checked = filter === option.id;
+                  const count = counts[option.id];
+                  return (
                     <button
+                      key={option.id}
                       type="button"
-                      className="model-zoo-search__clear"
-                      aria-label="Clear search"
-                      onClick={() => {
-                        setQuery("");
-                        searchInputRef.current?.focus();
-                      }}
+                      role="radio"
+                      className="model-library-filter-btn"
+                      aria-checked={checked}
+                      tabIndex={checked ? 0 : -1}
+                      onClick={() => setFilter(option.id)}
                     >
-                      <X size={12} aria-hidden="true" />
+                      <span>{option.label}</span>{" "}
+                      <span className="model-library-filter-btn__count">
+                        ({count})
+                      </span>
                     </button>
-                  )}
-                </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
-                <select
-                  className="model-zoo-task-filter"
-                  aria-label="Filter models by task"
-                  value={taskFilter}
-                  onChange={(event) => setTaskFilter(event.target.value as ModelLibraryTaskFilter)}
-                >
-                  <option value="all">All tasks</option>
-                  {Object.entries(MODEL_LIBRARY_TASK_LABELS).map(([id, label]) => (
-                    <option key={id} value={id}>{label}</option>
-                  ))}
-                </select>
-
-                <div
-                  className="model-library-filters"
-                  role="radiogroup"
-                  aria-label="Filter models by execution route"
-                  onKeyDown={onFilterKeyDown}
-                >
-                  {FILTER_LABELS.map((option) => {
-                    const checked = filter === option.id;
-                    const count = counts[option.id];
-                    return (
-                      <button
-                        key={option.id}
-                        type="button"
-                        role="radio"
-                        className="model-library-filter-btn"
-                        aria-checked={checked}
-                        tabIndex={checked ? 0 : -1}
-                        onClick={() => setFilter(option.id)}
-                      >
-                        <span>{option.label}</span>{" "}
-                        <span className="model-library-filter-btn__count">
-                          ({count})
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </>
-            )}
-
-            <button
-              ref={closeButtonRef}
-              type="button"
-              className="button button-quiet icon-button model-library-close-btn"
-              aria-label="Close Model Zoo"
-              title="Close Model Zoo (Esc)"
-              onClick={onClose}
-            >
-              <X size={17} aria-hidden="true" />
-            </button>
-          </div>
+          <button
+            ref={closeButtonRef}
+            type="button"
+            className="button button-quiet icon-button model-library-close-btn"
+            aria-label="Close Model Zoo"
+            title="Close Model Zoo (Esc)"
+            onClick={onClose}
+          >
+            <X size={17} aria-hidden="true" />
+          </button>
         </header>
 
         <div
+          ref={bodyRef}
           className="model-library-body"
           role="region"
           aria-label={
@@ -1076,20 +1116,21 @@ export default function ModelLibraryDialog({
                   </button>
                 </div>
               ) : (
-                <div className="model-library-grid">
-                  {visibleEntries.map((entry) => (
-                    <ModelZooCard
-                      key={entry.id}
-                      entry={entry}
-                      example={examples[entry.id] ?? null}
-                      onSelect={(id) => setSelectedModelId(id)}
-                      onOpenLink={handleOpenLink}
-                      selectButtonRef={(node) => {
-                        cardSelectRefs.current[entry.id] = node;
-                      }}
-                    />
-                  ))}
-                </div>
+                <>
+                  {illustratedEntries.length > 0 && (
+                    <div className="model-library-grid">
+                      {illustratedEntries.map(renderCard)}
+                    </div>
+                  )}
+                  {textEntries.length > 0 && (
+                    <section className="model-library-secondary-grid" aria-label="Models without bundled examples">
+                      <p className="model-library-secondary-grid__label">Models without bundled examples</p>
+                      <div className="model-library-grid model-library-grid--text">
+                        {textEntries.map(renderCard)}
+                      </div>
+                    </section>
+                  )}
+                </>
               )}
 
               <details className="model-library-baselines">

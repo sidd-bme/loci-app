@@ -1,0 +1,52 @@
+{
+  "modelId": "mesmer-multiplex-tissue",
+  "modelVersion": "Mesmer · MultiplexSegmentation-9",
+  "kind": "input-only",
+  "subject": "Mouse kidney · DAPI and wheat germ agglutinin",
+  "attribution": "Jean-Yves Tinevez, PFID Imagopôle, Institut Pasteur. Confocal fluorescence of an Invitrogen FluoCells prepared slide #3. Distributed through the SCIFIO sample collection.",
+  "imageLicense": "CC0-1.0",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "sourceUrl": "https://scif.io/images/",
+  "publicationUrl": "https://doi.org/10.1038/s41587-021-01094-0",
+  "displayTransform": "Native 512 × 512 XY section from the XYZ acquisition Series016, T0, Z index 12. DAPI maps stored values 115–1565 to blue. Alexa Fluor 488 WGA maps 60–3160 to amber. Aligned channels are additively combined with clipping at white.",
+  "predictionOrigin": null,
+  "sourceFiles": {
+    "mouse-kidney.lif": "874d0a5bc25bb854a88ec69b724f4a1a54e3d8d2f1715e05d86aef0ec0befcb2"
+  },
+  "imageLabel": "Two-marker tissue reference",
+  "sourceAssetUrl": "https://samples.scif.io/mouse-kidney.zip",
+  "sourceArchiveSha256": "ba242a9c2d6ba34f3a2832d519dab29b6494ba1732fcb3f48d2defcdeb096e54",
+  "reproduction": "Extract mouse-kidney.lif from the SCIFIO archive. The readme identifies the labels. The LIF records sequential detectors 1 and 3 (DAPI and Alexa 568), followed by detector 2 (Alexa 488) and transmission. Display uses native image channel indices 0 and 2. Bio-Formats 8.5.0 ImageReader.getIndex(12, c, 0) reproduced both raw byte spans. Run model_zoo_specimens.py with this profile ID.",
+  "selection": {
+    "seriesName": "Series016",
+    "seriesIndex": 0,
+    "sourceShapeZCYX": [
+      25,
+      4,
+      512,
+      512
+    ],
+    "t": 0,
+    "z": 12,
+    "channels": [
+      0,
+      2
+    ]
+  },
+  "files": {
+    "original.webp": {
+      "sha256": "7d2abd5a94ed2a9ccb4c03c12de5a8274f279e2c315fb2dcbcd33f75ffc620ac",
+      "dimensionsXY": [
+        512,
+        512
+      ]
+    },
+    "thumbnail.webp": {
+      "sha256": "7d2abd5a94ed2a9ccb4c03c12de5a8274f279e2c315fb2dcbcd33f75ffc620ac",
+      "dimensionsXY": [
+        512,
+        512
+      ]
+    }
+  }
+}

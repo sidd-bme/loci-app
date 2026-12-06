@@ -292,6 +292,12 @@ async def _exercise_frozen_mcp(
                 session.call_tool("recipe_guide"), timeout=60
             )
             resources = await asyncio.wait_for(session.list_resources(), timeout=60)
+            model_index = await asyncio.wait_for(
+                session.read_resource("loci://guides/models"), timeout=60
+            )
+            model_record = await asyncio.wait_for(
+                session.read_resource("loci://guides/models/mindgrab"), timeout=60
+            )
             guide_resource = await asyncio.wait_for(
                 session.read_resource("loci://guides/recipes"), timeout=60
             )
@@ -313,15 +319,25 @@ async def _exercise_frozen_mcp(
         raise BundleVerificationError("Frozen MCP recipe guide is missing or invalid")
     if {str(item.uri) for item in resources.resources} != {
         "loci://guides/recipes",
+        "loci://guides/models",
         "loci://context",
     }:
         raise BundleVerificationError("Frozen MCP returned unexpected resource handles")
+    profiles = json.loads(model_index.contents[0].text)["models"]
+    model = json.loads(model_record.contents[0].text)["model"]
+    if model["id"] != "mindgrab" or not any(p["id"] == model["id"] for p in profiles):
+        raise BundleVerificationError("Frozen MCP Model Zoo guide is missing its MRI profile")
     contents = guide_resource.contents
     if len(contents) != 1 or json.loads(contents[0].text) != guidance:
         raise BundleVerificationError("Frozen MCP guide tool and resource disagree")
     if getattr(denied_context, "is_error", None) is not True:
         raise BundleVerificationError("Frozen MCP exposed context without its grant")
-    return {**result, "recipe_guide_resource": "passed", "ungranted_context": "denied"}
+    return {
+        **result,
+        "recipe_guide_resource": "passed",
+        "model_guide_resource": "passed",
+        "ungranted_context": "denied",
+    }
 
 
 def _remove_owned_mcp_fixture(root: Path, *, attempts: int, delay: float) -> None:

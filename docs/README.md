@@ -13,6 +13,7 @@ Guides for working with images, understanding results and developing Loci.
 
 | I want to… | Guide |
 | --- | --- |
+| Choose a model for an image and review its output | [Model Zoo workflows](MODEL_LIBRARY.md) and [model selection evidence](design/MODEL_ZOO_SELECTION.md) |
 | Adjust channels, contrast and histograms | [Image display](USING_LOCI.md#view-images-and-set-display) |
 | Annotate structures or choose a region | [Annotations and scope](USING_LOCI.md#annotate-and-define-analysis-scope) |
 | Segment objects and inspect measurements | [Analysis workflows](USING_LOCI.md#run-practical-analysis-workflows) |

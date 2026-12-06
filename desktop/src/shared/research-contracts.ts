@@ -36,6 +36,7 @@ export interface ResearchSource {
     multiscale_index?: number | null;
   };
   metadata: {
+    estimated_decoded_bytes?: number;
     selected_series?: number;
     format?: string;
     axes?: string;
@@ -1048,6 +1049,8 @@ export interface ResearchDesktopApi {
   listCytAssistRegions?(request: import("./cytassist-region").CytAssistRegionsRequest): Promise<import("./cytassist-region").CytAssistRegionsResponse>;
   getCytAssistRegion?(request: import("./cytassist-region").CytAssistRegionRequest): Promise<import("./cytassist-region").CytAssistRegionEvaluation>;
   exportCytAssistRegion?(request: import("./cytassist-region").CytAssistRegionExportRequest): Promise<import("./cytassist-region").CytAssistRegionExportReceipt | null>;
+  mindGrabSupported?: boolean;
+  extractBrain?(selection: import("./mindgrab").MindGrabSelection): Promise<import("./mindgrab").MindGrabReceipt | null>;
   runVirtualStain?(request: import("./dynacell").VirtualStainRequest): Promise<{ snapshot: ResearchSnapshot; source: ResearchSource } | null>;
   /** Application-private targets; paths and credentials are never returned. */
   computeTargets?(operation: "list" | "import_ssh" | "save" | "test" | "resources" | "remember" | "use" | "forget",

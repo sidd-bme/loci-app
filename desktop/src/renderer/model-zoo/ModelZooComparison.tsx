@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from "react";
 import type { ModelLibraryEntry } from "../../shared/model-library";
-import type { ModelZooResolvedExample } from "./examples";
+import { exampleResultLabel, type ModelZooResolvedExample } from "./examples";
 
 export type ComparisonViewMode = "compare" | "overlay" | "original";
 
@@ -11,7 +11,7 @@ interface ImageDimensions {
 
 export interface ModelZooComparisonProps {
   entry: Readonly<ModelLibraryEntry>;
-  example: Readonly<ModelZooResolvedExample> | null;
+  example: Readonly<ModelZooResolvedExample>;
   reducedMotion: boolean;
 }
 
@@ -52,27 +52,11 @@ export default function ModelZooComparison({
     setOriginalError(false);
     setOverlayError(false);
     draggingRef.current = false;
-  }, [entry.id, example?.originalUrl, example?.overlayUrl]);
-
-  if (!example) {
-    return (
-      <figure
-        className="model-zoo-detail-stage"
-        data-example-kind="unavailable"
-      >
-        <div className="model-zoo-detail-stage__viewport model-zoo-detail-stage__viewport--empty">
-          <div className="model-zoo-stage-empty" role="status">
-            <strong>No bundled example</strong>
-            <span>
-              {entry.target} · {entry.modalitySummary}
-            </span>
-          </div>
-        </div>
-      </figure>
-    );
-  }
+  }, [entry.id, example.originalUrl, example.overlayUrl]);
 
   const isPrediction = example.kind === "prediction";
+  const resultLabel = exampleResultLabel(entry.taskCategory);
+  const resultName = resultLabel.toLowerCase();
   const geometryMismatch =
     isPrediction &&
     originalDims !== null &&
@@ -80,8 +64,10 @@ export default function ModelZooComparison({
     (originalDims.width !== overlayDims.width ||
       originalDims.height !== overlayDims.height);
 
-  const canCompare = isPrediction && !geometryMismatch && !overlayError && !originalError;
-  const activeDims = originalDims ?? overlayDims;
+  const canCompare = isPrediction && originalDims !== null && overlayDims !== null &&
+    !geometryMismatch && !overlayError && !originalError;
+  const activeDims = originalDims;
+  const caption = isPrediction ? "Original input" : "Specimen example";
   const frameStyle: React.CSSProperties | undefined = activeDims
     ? {
         aspectRatio: `${activeDims.width} / ${activeDims.height}`,
@@ -194,18 +180,20 @@ export default function ModelZooComparison({
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onPointerCancel={handlePointerUp}
+            onLostPointerCapture={() => { draggingRef.current = false; }}
           >
             <img
               src={example.originalUrl}
               alt={
                 isPrediction
                   ? `Original reference input for ${entry.title}: ${example.credit.subject}`
-                  : `Reference input image for ${entry.title}: ${example.credit.subject}`
+                  : `Specimen example for ${entry.title}. ${example.credit.subject}`
               }
               decoding="async"
               draggable={false}
               className="model-zoo-compare__img model-zoo-compare__img--original"
               data-layer="original"
+              aria-hidden={canCompare && viewMode === "overlay"}
               onLoad={(event) => {
                 const { naturalWidth, naturalHeight } = event.currentTarget;
                 if (naturalWidth > 0 && naturalHeight > 0) {
@@ -218,14 +206,15 @@ export default function ModelZooComparison({
             {isPrediction && !overlayError && !geometryMismatch && (
               <img
                 src={example.overlayUrl}
-                alt={`Model prediction overlay for ${entry.title}: ${example.credit.subject}`}
+                alt={`${resultLabel} for ${entry.title}. ${example.credit.subject}`}
                 decoding="async"
                 draggable={false}
                 className="model-zoo-compare__img model-zoo-compare__img--overlay"
                 data-layer="overlay"
+                aria-hidden={!canCompare || viewMode === "original"}
                 style={{
                   clipPath: overlayClipPath,
-                  opacity: viewMode === "original" ? 0 : 1,
+                  opacity: !canCompare || viewMode === "original" ? 0 : 1,
                 }}
                 onLoad={(event) => {
                   const { naturalWidth, naturalHeight } = event.currentTarget;
@@ -252,7 +241,7 @@ export default function ModelZooComparison({
 
       {geometryMismatch && originalDims && overlayDims && (
         <div className="model-zoo-compare__notice" role="status">
-          Original ({originalDims.width} × {originalDims.height} px) and overlay (
+          Original ({originalDims.width} × {originalDims.height} px) and {resultName} (
           {overlayDims.width} × {overlayDims.height} px) dimensions do not match.
           Showing original input only.
         </div>
@@ -260,7 +249,7 @@ export default function ModelZooComparison({
 
       {isPrediction && overlayError && !originalError && (
         <div className="model-zoo-compare__notice" role="status">
-          Prediction overlay could not be decoded. Showing original input only.
+          {resultLabel} could not be decoded. Showing original input only.
         </div>
       )}
 
@@ -284,7 +273,7 @@ export default function ModelZooComparison({
                   tabIndex={checked ? 0 : -1}
                   onClick={() => setViewMode(option.id)}
                 >
-                  {option.label}
+                  {option.id === "overlay" ? resultLabel : option.label}
                 </button>
               );
             })}
@@ -297,7 +286,7 @@ export default function ModelZooComparison({
                 <span className="model-zoo-compare__slider-readout">
                   {split}% / {100 - split}%
                 </span>
-                <span>Overlay</span>
+                <span>{resultLabel}</span>
               </label>
               <input
                 id={sliderId}
@@ -307,8 +296,8 @@ export default function ModelZooComparison({
                 step={1}
                 value={split}
                 className="model-zoo-compare__slider"
-                aria-label="Original and overlay comparison split"
-                aria-valuetext={`${split}% original, ${100 - split}% overlay`}
+                aria-label={`Original and ${resultName} comparison split`}
+                aria-valuetext={`${split}% original, ${100 - split}% ${resultName}`}
                 onChange={(event) => setSplit(clampSplit(Number(event.target.value)))}
               />
             </div>
@@ -319,7 +308,7 @@ export default function ModelZooComparison({
       <figcaption className="model-zoo-detail-stage__caption">
         <div className="model-zoo-detail-stage__caption-top">
           <span className="model-zoo-detail-stage__kind">
-            {isPrediction ? "Aligned original & prediction overlay" : "Reference input only"}
+            {canCompare ? `Original and ${resultName}` : caption}
           </span>
           {activeDims && (
             <span className="model-zoo-detail-stage__dims">
@@ -328,9 +317,10 @@ export default function ModelZooComparison({
           )}
         </div>
         <p className="model-zoo-detail-stage__subject">{example.credit.subject}</p>
-        <p className="model-zoo-detail-stage__transform">
-          {example.credit.displayTransform}
-        </p>
+        <details className="model-zoo-detail-stage__transform">
+          <summary>Example display settings</summary>
+          <p>{example.credit.displayTransform}</p>
+        </details>
       </figcaption>
     </figure>
   );

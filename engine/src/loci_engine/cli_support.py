@@ -225,7 +225,7 @@ _loci_complete() {{
     operation|execute) words='{operation_words}' ;;
     --operation) words='{task_words}' ;;
     example) words='{example_words}' ;;
-    guide) words='recipe' ;;
+    guide) words='recipe models' ;;
     completion) words='bash zsh fish' ;;
     --kind) words='files dicom' ;;
     --disposition) words='reviewed excluded pending' ;;
@@ -254,7 +254,7 @@ _loci() {{
     operation|execute) candidates=({operation_words}) ;;
     --operation) candidates=({task_words}) ;;
     example) candidates=({example_words}) ;;
-    guide) candidates=(recipe) ;;
+    guide) candidates=(recipe models) ;;
     completion) candidates=(bash zsh fish) ;;
     --kind) candidates=(files dicom) ;;
     --disposition) candidates=(reviewed excluded pending) ;;
@@ -271,7 +271,7 @@ complete -c loci -f
 complete -c loci -n '__fish_use_subcommand' -a '{command_words}'
 complete -c loci -n '__fish_seen_subcommand_from operation execute' -a '{operation_words}'
 complete -c loci -n '__fish_seen_subcommand_from example' -a '{example_words}'
-complete -c loci -n '__fish_seen_subcommand_from guide' -a recipe
+complete -c loci -n '__fish_seen_subcommand_from guide' -a 'recipe models'
 complete -c loci -n '__fish_seen_subcommand_from completion' -a 'bash zsh fish'
 complete -c loci -l operation -r -a '{task_words}'
 complete -c loci -l kind -r -a 'files dicom'

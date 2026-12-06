@@ -31,15 +31,20 @@ export async function checkZooLayouts(app, page, zoo, capture) {
 
 export async function checkZooDestinations(page) {
   const opened = [];
-  for (const modelId of ["cellpose-sam-v2", "micro-sam-vit-b-lm", "stardist-2d-versatile-fluo",
-    "bioimageio-nuclei-boundary-onnx", "puma-tissue-cpu"]) {
+  const destinations = [
+    ["cellpose-sam-v2", "Open Cellpose-SAM v2 in Analyze"],
+    ["micro-sam-vit-b-lm", "Open μSAM handoff in Analyze"],
+    ["stardist-2d-versatile-fluo", "Open label importer in Analyze"],
+    ["bioimageio-nuclei-boundary-onnx", "Open Use a model in Analyze"],
+    ["puma-tissue-cpu", "Open Epidermis model (needs converted pair)"],
+  ];
+  for (const [modelId, label] of destinations) {
     const file = page.locator("details.workbench-file-menu");
     await file.locator(":scope > summary").click();
     await file.getByRole("button", { name: "Model Zoo…", exact: true }).click();
     const zoo = page.getByRole("dialog", { name: "Model Zoo", exact: true });
     await zoo.locator('article[data-model-id="' + modelId + '"] .model-zoo-card__select').click();
-    const launch = zoo.locator(".model-zoo-detail__primary-action button");
-    const label = await launch.innerText();
+    const launch = zoo.getByRole("button", { name: label, exact: true });
     await launch.click();
     await zoo.waitFor({ state: "hidden" });
     if (modelId === "cellpose-sam-v2") {

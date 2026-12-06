@@ -37,11 +37,23 @@ export function labelsImportUnavailable(source: ResearchSource, selection: Resea
       selection.width !== dimensions.x || selection.height !== dimensions.y) {
     return "Choose a full level-0 YX plane or ZYX volume without a crop.";
   }
-  if (selection.z_stop !== undefined && (!Number.isSafeInteger(selection.z) || !Number.isSafeInteger(selection.z_stop) ||
-      selection.z < 0 || selection.z_stop - selection.z < 2 || selection.z_stop > (dimensions.z ?? 1))) {
+  if ((["t", "c", "z"] as const).some(axis => {
+    const index = selection[axis];
+    return !Number.isSafeInteger(index) || index < 0 || index >= dimensions[axis];
+  })) return "Choose a time, channel and Z plane within the native source.";
+  if (selection.z_stop !== undefined && (!Number.isSafeInteger(selection.z_stop) ||
+      selection.z_stop - selection.z < 2 || selection.z_stop > dimensions.z)) {
     return "Choose a native Z range containing at least two planes within the source.";
   }
   return null;
+}
+
+/** The atlas volume action selects one native T/C and every Z plane on its full XY grid. */
+export function volumeLabelImportTarget(source: ResearchSource, selection: ResearchSelection): ResearchSelection | string {
+  const dims = source.metadata.dimensions;
+  if (!dims || (dims.z ?? 1) < 2) return "Open a scalar Z stack with at least two planes.";
+  const target = { ...selection, level: 0, z: 0, z_stop: dims.z, x: 0, y: 0, width: dims.x, height: dims.y };
+  return labelsImportUnavailable(source, target) ?? target;
 }
 
 export function usamHandoffUnavailable(source: ResearchSource, selection: ResearchSelection): string | null {
@@ -51,6 +63,15 @@ export function usamHandoffUnavailable(source: ResearchSource, selection: Resear
     return "Choose an original native scalar source; derived sources cannot export a μSAM handoff.";
   }
   return null;
+}
+
+export type AtlasLabelRoute = "labels-import" | "labels-import-volume" | "labels-usam-handoff";
+
+export function atlasLabelTarget(route: AtlasLabelRoute, source: ResearchSource, selection: ResearchSelection): ResearchSelection | string {
+  if (route === "labels-import-volume") return volumeLabelImportTarget(source, selection);
+  if (route === "labels-usam-handoff") return usamHandoffUnavailable(source, selection) ?? selection;
+  const { z_stop: _end, ...plane } = selection;
+  return labelsImportUnavailable(source, plane) ?? plane;
 }
 
 export function checkedLabelsPreview(

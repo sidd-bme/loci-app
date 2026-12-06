@@ -1,0 +1,71 @@
+{
+  "modelId": "organoidtracker-2",
+  "modelVersion": "OrganoidTracker 2.0 · publisher example graph, 2024",
+  "kind": "prediction",
+  "subject": "Intestinal organoid · nuclear tracks over 36 minutes",
+  "attribution": "Max Betjes (2024), Example data OrganoidTracker 2.0, Zenodo 13982844. The publisher supplied the movie and tracking graph.",
+  "imageLicense": "CC BY 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "sourceUrl": "https://doi.org/10.5281/zenodo.13982844",
+  "publicationUrl": "https://doi.org/10.1038/s41592-025-02845-6",
+  "displayTransform": "At time index 31, the largest fluorescence value across native Z indices 5–16 is shown at each XY pixel. The crop is X 105–404, Y 125–394. Unsigned intensity 0–4095 maps to warm gray. Mint rings mark predicted centers at frame 31. Traces follow their reported links back to frame 28 or until leaving the displayed slab and crop.",
+  "predictionOrigin": "Automated nuclear positions and links from the publisher’s Marginalized positions.aut for this exact movie. Tracks are projected on XY. The example deposit predates the current v3 weights and does not identify the weight revision used.",
+  "sourceFiles": {
+    "publisher.tif": "0d90dc6baa56e6bd9a4a971d9867373b56c53b267589de4ee99d313ad383cabe",
+    "Marginalized positions.aut": "6147a70cb0e7b6783253f936dbcdddd2ac7f3e48a211e38c39b27fc224793278"
+  },
+  "imageLabel": "Predicted tracks",
+  "sourceAssetUrl": "https://zenodo.org/records/13982844/files/example_data_zenodo.zip",
+  "sourceArchiveMd5": "a57f0b5725e4304a52857b62e92da7cb",
+  "sourceMembers": [
+    "example_data_zenodo/nd799xy04-stacks_sample.tif",
+    "example_data_zenodo/tracking/Marginalized positions.aut"
+  ],
+  "reproduction": "Extract both sourceMembers. Name the unmodified ImageJ TIFF publisher.tif and keep the graph filename. Use model_zoo_specimens.py with this profile ID.",
+  "selection": {
+    "t": 31,
+    "zHalfOpen": [
+      5,
+      17
+    ],
+    "cropXYXYHalfOpen": [
+      105,
+      125,
+      405,
+      395
+    ],
+    "upstreamFramesInclusive": [
+      28,
+      31
+    ],
+    "spacingZYXMicrometers": [
+      2,
+      0.32,
+      0.32
+    ],
+    "intervalMinutes": 12
+  },
+  "files": {
+    "original.webp": {
+      "sha256": "7644f03f1c9fb6f28eb881902b4cae0056d918577b6ad32e002d2cd53500e1dc",
+      "dimensionsXY": [
+        300,
+        270
+      ]
+    },
+    "thumbnail.webp": {
+      "sha256": "29c10fe6f7122919e561ca018dcce5de2245e45d1c531bdfc5865e52921f0718",
+      "dimensionsXY": [
+        300,
+        270
+      ]
+    },
+    "overlay.webp": {
+      "sha256": "29c10fe6f7122919e561ca018dcce5de2245e45d1c531bdfc5865e52921f0718",
+      "dimensionsXY": [
+        300,
+        270
+      ]
+    }
+  }
+}

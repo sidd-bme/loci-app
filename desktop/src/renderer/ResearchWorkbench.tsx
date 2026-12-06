@@ -40,7 +40,7 @@ import { PreprocessingPanel, PreprocessingScopeControl } from "./PreprocessingPa
 import { usePreprocessingEditor } from "./use-preprocessing-editor";
 import { punctaDistanceUnit, UNVERIFIED_DISTANCE_UNIT } from "./puncta-distance-unit";
 import type { PreprocessInspectorEdit, PreprocessInspectorSnapshot } from "../shared/preprocess-inspector-api";
-import { ResearchLabelsImportPanel } from "./ResearchLabelsImportPanel";
+import { ResearchLabelsImportPanel, atlasLabelTarget, type AtlasLabelRoute } from "./ResearchLabelsImportPanel";
 import { ResearchCorrectionEffectPanel, type CorrectionEffectSeed } from "./ResearchCorrectionEffectPanel";
 import { SegmentationInputControl } from "./SegmentationInputControl";
 import { ResearchAdaptivePanel, type ResearchAdaptiveBatchConfiguration } from "./ResearchAdaptivePanel";
@@ -190,6 +190,8 @@ import {
   type ResearchCellposeBatchConfiguration,
 } from "./ResearchCellposePanel";
 import ModelLibraryDialog from "./ModelLibraryDialog";
+import { MindGrabPanel } from "./MindGrabPanel";
+import { mindGrabUnavailable } from "../shared/mindgrab";
 import { VirtualStainPanel } from "./VirtualStainPanel";
 import {
   NUCLEI_INSTALL_DOWNLOADING_STATUS,
@@ -1180,6 +1182,7 @@ export default function ResearchWorkbench({
   const [viewReadyKey, setViewReadyKey] = useState("");
   const [abCompareMode, setAbCompareMode] = useState(false);
   const [modelLibraryState, setModelLibraryState] = useState<{
+    sourceScope: string;
     initialModelId?: ModelLibraryId;
   } | null>(null);
   const externalLabelsDisclosureRef = useRef<HTMLDetailsElement | null>(null);
@@ -2436,9 +2439,33 @@ export default function ResearchWorkbench({
     },
     [],
   );
+  const openModelLibrary = (initialModelId?: ModelLibraryId) =>
+    setModelLibraryState({ initialModelId, sourceScope: sourcePreparationKey });
+  const labelSelectionLocked = !presenting || !viewSettingsReady || sourceIsChanging || documentSwitching ||
+    assistantFollowing || assistantFollowBusy || busy !== null;
+  const isAtlasLabelRoute = (route: ModelLibraryWorkbenchRouteKind): route is AtlasLabelRoute =>
+    route === "labels-import-volume" || route === "labels-import" || route === "labels-usam-handoff";
+  const resolveAtlasLabelTarget = (route: AtlasLabelRoute) => {
+    if (!source) return route === "labels-import-volume"
+      ? "Open a scalar Z stack with at least two planes." : "Open a native scalar image.";
+    if (modelLibraryState?.sourceScope !== sourcePreparationKey) return "Reopen Model Zoo for the newly selected source.";
+    if (assistantFollowing || assistantFollowBusy) return "Turn off Follow assistant display to choose a label import target.";
+    if (labelSelectionLocked || documentSwitch.current) return "Wait for the current operation and source display to finish.";
+    return atlasLabelTarget(route, source, shownSelection);
+  };
   const handleSelectModelLibraryRoute = (
     route: ModelLibraryWorkbenchRouteKind,
   ) => {
+    if (isAtlasLabelRoute(route)) {
+      const target = resolveAtlasLabelTarget(route);
+      if (typeof target === "string") return;
+      selectSourcePlane(target);
+      setModelLibraryState(null);
+      setToolsHidden(false);
+      openWorkbenchTab("Analyze");
+      setLabelDestination(route === "labels-usam-handoff" ? route : "labels-import");
+      return;
+    }
     setModelLibraryState(null);
     if (route === "open-restored-volume") {
       void openImages("files");
@@ -2449,9 +2476,6 @@ export default function ResearchWorkbench({
     if (route === "segment-cellpose-v2") {
       setSegmentationFamily("cellpose-sam-v2");
       openWorkbenchTab("Analyze");
-    } else if (route === "labels-usam-handoff" || route === "labels-import") {
-      openWorkbenchTab("Analyze");
-      setLabelDestination(route);
     } else if (route === "onnx-model-package") {
       openWorkbenchTab("Model");
       if (installedNucleiMatch?.state === "ready") {
@@ -2459,6 +2483,8 @@ export default function ResearchWorkbench({
       }
     } else if (route === "tissue-epidermis") {
       openWorkbenchTab("Tissue model");
+    } else if (route === "mindgrab-extract") {
+      openWorkbenchTab("Brain extraction");
     } else if (route === "virtual-stain") {
       openWorkbenchTab("Virtual stain");
     } else if (route === "temporal-tracking") {
@@ -2467,6 +2493,12 @@ export default function ResearchWorkbench({
   };
   const zooRouteUnavailable = (route: ModelLibraryWorkbenchRouteKind) => {
     if (route === "open-restored-volume") return null;
+    if (isAtlasLabelRoute(route)) {
+      const target = resolveAtlasLabelTarget(route);
+      return typeof target === "string" ? target : null;
+    }
+    if (route === "mindgrab-extract") return api.mindGrabSupported && api.extractBrain
+      ? mindGrabUnavailable(source ?? undefined) : "This runtime requires an Apple silicon Mac.";
     if (route === "temporal-tracking" && (!source || !dimensions || dimensions.t <= 1))
       return "Open a calibrated time series to inspect a lineage.";
     return source && dimensions ? null : "Open an image first to configure this tool in the inspector.";
@@ -5080,7 +5112,7 @@ export default function ResearchWorkbench({
           }
         }}>
         <header className="image-first-header"><div className="brand-lockup"><BrandMark /><span className="brand-name">Loci</span></div>
-          <span /><button type="button" className="model-library-header-btn" onClick={() => setModelLibraryState({})}>Model Zoo</button>{onOpenSettings && <button title="Appearance and preferences" aria-label="Open settings" onClick={onOpenSettings}><Settings2 /></button>}</header>
+          <span /><button type="button" className="model-library-header-btn" onClick={() => openModelLibrary()}>Model Zoo</button>{onOpenSettings && <button title="Appearance and preferences" aria-label="Open settings" onClick={onOpenSettings}><Settings2 /></button>}</header>
         <ImageWelcome api={api} onOpen={(kind) => void openImages(kind)}
           onOpenVolumeImage={desktopApi.openVolumeImage ? () => void openVolumeImage() : undefined}
           onConvert={() => openWorkbenchTab("Vendor import")}
@@ -5204,7 +5236,7 @@ export default function ResearchWorkbench({
             viewStore.current = null; projectionSourceId.current = null; displayToken.current++;
             setViewSettingsReady(false); setSnapshot(null); void api.sessionState?.().then(setSession);
           }, "Could not open recent work.")}>Recent work</button>
-          <button type="button" onClick={() => setModelLibraryState({})}>Model Zoo…</button>
+          <button type="button" onClick={() => openModelLibrary()}>Model Zoo…</button>
         </div></details>
         <span className="workbench-header-divider workbench-header-divider--optional" aria-hidden="true" />
         <button ref={toolsToggle} type="button" className="shell-panel-toggle" aria-controls="research-tools-pane"
@@ -6154,12 +6186,7 @@ export default function ResearchWorkbench({
               type="button"
               className="model-library-launch-btn"
               onClick={() =>
-                setModelLibraryState({
-                  initialModelId:
-                    segmentationFamily === "cellpose-sam-v2"
-                      ? "cellpose-sam-v2"
-                      : undefined,
-                })
+                openModelLibrary(segmentationFamily === "cellpose-sam-v2" ? "cellpose-sam-v2" : undefined)
               }
             >
               Browse Model Zoo…
@@ -6270,7 +6297,7 @@ export default function ResearchWorkbench({
           <ResearchLabelsImportPanel api={api} source={source} selection={shownSelection} workingBytes={recipe.working_bytes}
             usamDisclosureRef={usamDisclosureRef}
             navigationIntent={() => largeNavigationIntent.current}
-            scope={selectionScope} busy={busy !== null || documentSwitching || sourceIsChanging || !viewSettingsReady} onBusy={(message, owner) => {
+            scope={selectionScope} busy={labelSelectionLocked} onBusy={(message, owner) => {
               if (message) { labelImportBusyOwner.current = { owner, message }; setBusy(message); }
               else if (labelImportBusyOwner.current?.owner === owner) {
                 const ownMessage = labelImportBusyOwner.current.message;
@@ -6452,8 +6479,8 @@ export default function ResearchWorkbench({
             }); }}
             onCheckConnection={refreshAgentConnection}
             nucleiModelReady={installedNucleiMatch?.state === "ready"}
-            onChooseNucleiModel={() => setModelLibraryState({ initialModelId: "bioimageio-nuclei-boundary-onnx" })}
-            onChooseCellposeModel={() => setModelLibraryState({ initialModelId: "cellpose-sam-v2" })}
+            onChooseNucleiModel={() => openModelLibrary("bioimageio-nuclei-boundary-onnx")}
+            onChooseCellposeModel={() => openModelLibrary("cellpose-sam-v2")}
             modelLibraryOpen={modelLibraryOpen}
             onOpenWorkspace={() => {
               if (agentWorkspace.detached) agentWorkspace.focus();
@@ -6486,6 +6513,27 @@ export default function ResearchWorkbench({
             }}
           />
         )}
+        {source && tab === "Brain extraction" && (
+          <MindGrabPanel key={numberScope} source={source} supported={Boolean(api.mindGrabSupported && api.extractBrain)}
+            busy={busy !== null || documentSwitching}
+            onOpen={() => { void openImages("files"); }}
+            onRun={async () => {
+              const projectId = snapshot.project.project_id;
+              if (!api.extractBrain || !projectId || busy || documentSwitch.current) return null;
+              const scope = currentStudyScope.current;
+              const sourceKey = JSON.stringify([source.id, source.sha256]);
+              const current = () => currentStudyScope.current === scope && !documentSwitch.current &&
+                liveModelUi.current.sourceKey === sourceKey && liveModelUi.current.tab === "Brain extraction";
+              setBusy("extracting brain");
+              try {
+                const result = await report(() => api.extractBrain!({
+                  project_id: projectId, source_id: source.id, source_sha256: source.sha256,
+                  confirmed_structural_head_mri: true,
+                }), "Brain extraction could not be completed.", current);
+                return current() ? result ?? null : null;
+              } finally { setBusy(value => value === "extracting brain" ? null : value); }
+            }} />
+        )}
         {source && dimensions && tab === "Virtual stain" && (
           <VirtualStainPanel key={numberScope} api={api} source={source} timepoint={shownSelection.t}
             busy={busy !== null || documentSwitching}
@@ -6515,9 +6563,7 @@ export default function ResearchWorkbench({
             setImporting={setLocalModelImporting}
             onOpenMethods={() => openWorkbenchTab("Analyze")}
             onOpenModelLibrary={() =>
-              setModelLibraryState({
-                initialModelId: "bioimageio-nuclei-boundary-onnx",
-              })
+              openModelLibrary("bioimageio-nuclei-boundary-onnx")
             }
             refreshModels={async () => {
               await refreshModels(exportDraftStudy);

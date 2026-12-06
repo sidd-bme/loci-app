@@ -143,7 +143,7 @@ in [LICENSE](LICENSE); the PUMA permission notice follows below.
 PUMA model weights are separately provisioned. The profile records the
 upstream declarations and pinned identities. The Model Zoo includes a display
 copy of training region 004 from the authors' CC0 dataset and a Loci-generated
-prediction. The example credit gives the source and transformation. [PUMA image credit](desktop/src/renderer/model-zoo/examples/puma-tissue-cpu/credit.json)
+prediction. The example credit gives the source and transformation. [PUMA image dataset](https://doi.org/10.5281/zenodo.15050523) · [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) · [PUMA image credit](desktop/src/renderer/model-zoo/examples/puma-tissue-cpu/credit.json)
 
 Model-weight redistribution review is incomplete. Explicit
 import does not establish commercial clearance, technical compatibility or
@@ -171,7 +171,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-## Microscopy examples in the Model Zoo
+## Example images in the Model Zoo
+
+Each profile includes offline image attribution, source, licence conditions and the display changes under **Rights, reference & provenance → Example image credit**. The credits apply to the identified source materials. The profile records model-weight terms separately.
 
 The three-channel stem-cell field is BBBC034v1, Thirstrup et al. (2018), from the AICS Microscopy & Image Analysis Team at the Allen Institute for Cell Science, via the Broad Bioimage Benchmark Collection. Loci windowed three channels from one optical section and added contours from its Cellpose-SAM v2 inference. [BBBC034 and image terms](https://bbbc.broadinstitute.org/BBBC034) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) · [Cellpose image credit](desktop/src/renderer/model-zoo/examples/cellpose-sam-v2/credit.json)
 
@@ -179,4 +181,44 @@ The μSAM example is a cropped DAPI optical section from the dataset by Mariusz 
 
 The StarDist field comes from the 2018 Data Science Bowl contributors through the Broad Bioimage Benchmark Collection, released under CC0. Loci contributors ran the released StarDist weights in a separate CPU environment and overlaid the predicted contours on the authors' example field. [BBBC038](https://bbbc.broadinstitute.org/BBBC038) · [StarDist image credit](desktop/src/renderer/model-zoo/examples/stardist-2d-versatile-fluo/credit.json)
 
-The boundary-model field is Constantin Pape's example in Zenodo record 6647674, supplied under CC BY 4.0. Loci rendered the contours from its recorded ONNX inference. Both displays use an intensity window. The credits record the changes, and the source pixels and predicted instance IDs are retained at native resolution. [Zenodo model deposit](https://zenodo.org/records/6647674) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) · [ONNX image credit](desktop/src/renderer/model-zoo/examples/bioimageio-nuclei-boundary-onnx/credit.json)
+The boundary-model field is Constantin Pape's example in Zenodo record 6647674, supplied under CC BY 4.0. Loci rendered the contours from its recorded ONNX inference. Both displays use an intensity window. The credits record the changes, and the source pixels and predicted instance IDs are retained at native resolution. [Zenodo model deposit](https://doi.org/10.5281/zenodo.6647674) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) · [ONNX image credit](desktop/src/renderer/model-zoo/examples/bioimageio-nuclei-boundary-onnx/credit.json)
+
+The PlantSeg specimen is an optical section from Arabidopsis ovule EM_C_81 by Célia Baroux, Ethel Mendocilla-Sato and Daphné Autran. Loci windowed the section for display. The Mesmer specimen is a two-channel rendition of a mouse kidney section contributed by Jean-Yves Tinevez, PFID Imagopôle, Institut Pasteur. Both microscopy sources are CC0. [Ovule data](https://doi.org/10.5061/dryad.02v6wwq2c) · [SCIFIO kidney data](https://scif.io/images/) · [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
+
+The DynaCell specimen is a grayscale crop from Figure 6a of S. R. Burlingham et al. (2022), a published phase-contrast image of WTC-11 cells. [Publication and image credit](https://doi.org/10.1038/s41467-022-30756-z) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+
+The CARE example shows a section of a low-light planarian stack from AI4Life-MDC25-Planaria (Weigert et al., 2025) alongside its CARE restoration. Loci processed the input with the authors’ demonstration checkpoint and rendered the two planes with a common display scale. The input image is CC BY 4.0. CSBDeep supplies the checkpoint separately for demonstration. [Image data](https://doi.org/10.5281/zenodo.15615592) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) · [Checkpoint terms](https://csbdeep.bioimagecomputing.com/scenarios/denoisingplanaria/)
+
+The OrganoidTracker example displays a projection from the mouse intestinal organoid movie with tracks rendered from the accompanying automated graph. Max Betjes deposited the example data. [Movie and tracking data](https://doi.org/10.5281/zenodo.13982844) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+
+The Tapenade StarDist example shows a gastruloid optical section from Jules Vanaret, Alice Gros, Valentin Dunsing, Agathe Rostan, Léo Guignard and Sham Leïlah Tlili. Loci contributors cropped a subvolume, applied the authors’ weights and rendered the contours. [Gastruloid data and model](https://doi.org/10.5281/zenodo.14748083) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+
+### InstanSeg fluorescence example
+
+Thibaut Goldsborough, University of Edinburgh, and InstanSeg contributors supplied the repository image and reference labels under Apache-2.0. Loci cropped and coloured the image, traced the whole-cell outlines, and retained both label planes as source fixtures. The installed notices directory includes the Apache-2.0 text in `LOCI_LICENSE`. The publisher’s licence includes the following attribution. [Repository image](https://github.com/instanseg/instanseg/blob/414fbc9e8039c1d049cc27871d66409084ded21c/instanseg/examples/Fluorescence_example.tif) · [Publisher’s complete licence](desktop/src/renderer/model-zoo/examples/instanseg-fluorescence/LICENSE.txt)
+
+Copyright [Thibaut Goldsborough] [Thibaut Goldsborough, University of Edinburgh]
+
+### MindGrab template
+
+Fonov, Evans, Botteron, Almli, McKinstry and Collins supplied the MNI152 nonlinear asymmetrical 2009c atlas. Loci rendered the mid-sagittal T1 section and the contours of a MindGrab brain mask. The MNI notice follows. [Template](https://github.com/templateflow/tpl-MNI152NLin2009cAsym) · [Publisher’s licence](https://github.com/templateflow/tpl-MNI152NLin2009cAsym/blob/b58320ff13145bc8c9e9872075e42f00e8350684/LICENSE)
+
+Copyright (C) 1993–2004 Louis Collins, McConnell Brain Imaging Centre, Montreal Neurological Institute, McGill University. Permission to use, copy, modify, and distribute this software and its documentation for any purpose and without fee is hereby granted, provided that the above copyright notice appear in all copies. The authors and McGill University make no representations about the suitability of this software for any purpose. It is provided “as is” without express or implied warranty. The authors are not responsible for any data loss, equipment damage, property loss, or injury to subjects or patients resulting from the use or misuse of this software package.
+
+### Noise2Void 2 SEM example
+
+Tim-Oliver Buchholz, Alexander Krull, Réza Shahidi, Gaia Pigino, Gáspár Jékely and Florian Jug supplied the SEM data under CC BY 4.0. Loci rendered matched views of the input and denoised reference output from the BioImage.IO deposit. The model record names Joran Deschamps (Human Technopole) as the author and declares BSD-3-Clause for the package. [SEM data](https://doi.org/10.5281/zenodo.21028053) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) · [Model and reference tensors](https://doi.org/10.5281/zenodo.7386107) · [BSD-3-Clause](https://opensource.org/license/bsd-3-clause)
+
+N2V2 SEM demo (2022), Joran Deschamps, Human Technopole. The model deposit declares BSD-3-Clause.
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
+
+(1) Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+
+(2) Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
+
+(3) Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS “AS IS” AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.
+
+IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.

@@ -229,7 +229,7 @@ describe("EngineWorkerClient", () => {
     await client.dispose();
   });
 
-  it.each(["publish_working_result", "restore_working_result", "research_project_clone", "research_project_upgrade_copy", "research_workflow_export", "research_review_package_export"])(
+  it.each(["publish_working_result", "restore_working_result", "research_project_clone", "research_project_upgrade_copy", "research_workflow_export", "research_review_package_export", "research_mindgrab_extract"])(
     "treats %s as durable result-state publication",
     async (method) => {
       vi.useFakeTimers();
