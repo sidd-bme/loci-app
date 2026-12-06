@@ -175,7 +175,7 @@ def test_serialization_lock_rejects_concurrent_inference(tmp_path, monkeypatch):
 
 def test_synthetic_end_to_end_immutability_receipt_and_mid_run_cancellation(tmp_path, monkeypatch):
     """Exercise full preprocessing, immutability, receipt validation and cancellation."""
-    import torch
+    torch = pytest.importorskip("torch", exc_type=ModuleNotFoundError)
 
     monkeypatch.setenv("LOCI_MODEL_HOME", str(tmp_path / "models"))
     monkeypatch.setattr(backend, "_read_exact_regular_file", lambda *a, **kw: b"verified-archive")
