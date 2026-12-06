@@ -459,6 +459,127 @@ describe("native research bridge", () => {
     expect(mocks.request).toHaveBeenLastCalledWith("research_run", { project, job_id:"c".repeat(32) }, 0);
   });
 
+  it("binds Spotiflow preview and adoption to the submitted plane and exact stored preview", async () => {
+    const project = path.join(root, "Detector.loci-study");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+    await call("create");
+    const binding = { source_id: "a".repeat(32), source_sha256: sha, series: 0, t: 0, c: 0, z: 1, width: 64, height: 64 };
+    const id = "c".repeat(32), content = "d".repeat(64);
+    const preview = { adopted: false, job: { id, state: "succeeded" }, preview_id: id, preview_sha256: content,
+      binding, point_count: 1, rows: [{ point_id: 1, y: 12.5, x: 7.25, intensity: 0, probability: 0.68 }] };
+    const table = { ...binding, id: sha.slice(0, 32), document_sha256: sha, file_sha256: sha, model: "fluo_live",
+      software_version: "0.6.5", point_count: 1, preview_id: id, preview_sha256: content,
+      native_receipt: { model_id: "spotiflow-fluo-live", output_sha256: sha, point_count: 1 } };
+    mocks.request.mockImplementation(async (op: string) => op === "research_submit" ? { id } : op === "research_run" ? preview : table);
+    await expect(call("execute", "spotiflow_preview", { ...binding, csv: "y,x" })).rejects.toThrow(/source plane/);
+    await expect(call("execute", "spotiflow_preview", binding)).resolves.toMatchObject({ preview_id: id, preview_sha256: content, rows: preview.rows });
+    expect(mocks.request).toHaveBeenCalledWith("research_submit", { project, operation: "spotiflow_preview", request: binding, request_key: expect.any(String) });
+    await expect(call("spotiflow-adopt", binding, id, content, { model: "other" })).rejects.toThrow(/preview/i);
+    await expect(call("spotiflow-adopt", binding, id, content)).resolves.toEqual(table);
+    expect(mocks.request).toHaveBeenLastCalledWith("research_spotiflow_adopt", { project, binding, preview_id: id, preview_sha256: content }, 0);
+    await expect(call("spotiflow-adopt", { ...binding, z: 0 }, id, content)).rejects.toThrow(/reviewed preview/);
+    mocks.request.mockResolvedValueOnce({ id }).mockResolvedValueOnce({ ...preview, job: { id, state: "cancelled" } });
+    await expect(call("execute", "spotiflow_preview", binding)).rejects.toThrow(/cancelled/);
+    mocks.request.mockResolvedValueOnce({ id: "b".repeat(32) }).mockResolvedValueOnce(preview);
+    await expect(call("execute", "spotiflow_preview", binding)).rejects.toThrow(/preview/);
+  });
+
+  it("estimates Spotiflow setup without downloading and keeps installation paths and IDs in main", async () => {
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: path.join(root, "Setup.loci-study") }); await call("create");
+    const plan = { model_id: "spotiflow-fluo-live", platform_supported: true, download_bytes: 27, required_free_bytes: 95, available_bytes: 104 };
+    const status = { model_id: "spotiflow-fluo-live", platform_supported: true, runtime_ready: true, model_ready: false, ready: false };
+    let finish!: (value: unknown) => void;
+    mocks.request.mockImplementation(async (method: string) => {
+      if (method === "research_spotiflow_provision_plan") return plan;
+      if (method === "research_spotiflow_provision") return new Promise(resolve => { finish = resolve; });
+      if (method === "research_spotiflow_provision_cancel") return { cancel_requested: true };
+      return status;
+    });
+    await expect(call("spotiflow-install-plan")).resolves.toMatchObject({ download_bytes: 27 });
+    expect(mocks.request).not.toHaveBeenCalledWith("research_spotiflow_provision", expect.anything(), expect.anything());
+    await expect(call("spotiflow-install-runtime", "/forged/env")).rejects.toThrow(/invalid/i);
+    const active = call("spotiflow-install-runtime");
+    await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+    const params = mocks.request.mock.calls.find(([method]) => method === "research_spotiflow_provision")![1];
+    expect(params).toEqual({ install_id: expect.stringMatching(/^[a-f0-9]{32}$/) });
+    await expect(call("spotiflow-install-weights")).rejects.toThrow(/already running/);
+    await expect(call("spotiflow-install-cancel")).resolves.toBe(true);
+    expect(mocks.request).toHaveBeenLastCalledWith("research_spotiflow_provision_cancel", params);
+    finish(status);
+    await expect(active).resolves.toMatchObject({ runtime_ready: true, ready: false });
+    await expect(call("spotiflow-install-progress")).resolves.toBeNull();
+    await expect(call("spotiflow-setup", "weights", "/forged.zip")).rejects.toThrow(/setup component/);
+    mocks.open.mockResolvedValueOnce({ canceled: false, filePaths: ["/picked/official.zip"] });
+    await call("spotiflow-setup", "weights");
+    expect(mocks.request).toHaveBeenLastCalledWith("research_spotiflow_install", { path: "/picked/official.zip" }, 0);
+  });
+
+  it("uses native pickers for StarDist 2D setup and submits preview and inference as local tasks", async () => {
+    const project = path.join(root, "StarDist2D.loci-study");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+    await call("create");
+    const ready = {
+      platform_supported: true,
+      ready: true,
+      model_ready: true,
+      runtime_ready: true,
+      runtime_shared: true,
+    };
+    mocks.request.mockImplementation(async (op: string) =>
+      op === "research_submit" ? { id: "e".repeat(32) } : ready,
+    );
+    await expect(call("stardist2d-setup", "runtime", "/external/bin")).rejects.toThrow(
+      /setup component/,
+    );
+    mocks.open.mockResolvedValueOnce({ canceled: true });
+    expect(await call("stardist2d-setup", "runtime")).toBeNull();
+    mocks.open.mockResolvedValueOnce({ canceled: false, filePaths: ["/picked/venv"] });
+    await call("stardist2d-setup", "runtime");
+    expect(mocks.request).toHaveBeenLastCalledWith(
+      "research_stardist2d_register",
+      { path: "/picked/venv" },
+      0,
+    );
+    mocks.open.mockResolvedValueOnce({ canceled: false, filePaths: ["/picked/model2d.zip"] });
+    await call("stardist2d-setup", "weights");
+    expect(mocks.request).toHaveBeenLastCalledWith(
+      "research_stardist2d_install",
+      { path: "/picked/model2d.zip" },
+      0,
+    );
+    expect(await call("stardist2d-status")).toEqual(ready);
+    const request = {
+      source_id: "a".repeat(32),
+      source_sha256: sha,
+      series: 0,
+      selection: { x: 0, y: 0, z: 0, t: 0, c: 0, width: 640, height: 512, level: 0 },
+      prob_thresh: 0.479071463157368,
+      nms_thresh: 0.3,
+    };
+    await expect(
+      call("execute", "stardist2d_segment", { ...request, path: "/fake/model.zip" }),
+    ).rejects.toThrow(/exact native 2D plane/);
+    await call("execute", "stardist2d_preview", request);
+    expect(mocks.request).toHaveBeenCalledWith("research_submit", {
+      project,
+      request,
+      operation: "stardist2d_preview",
+      request_key: expect.any(String),
+    });
+    await call("execute", "stardist2d_segment", request);
+    expect(mocks.request).toHaveBeenCalledWith("research_submit", {
+      project,
+      request,
+      operation: "stardist2d_segment",
+      request_key: expect.any(String),
+    });
+    expect(mocks.request).toHaveBeenLastCalledWith(
+      "research_run",
+      { project, job_id: "e".repeat(32) },
+      0,
+    );
+  });
+
   it("reserves the active study and passes only the native picker's path for Spotiflow points", async () => {
     const project = path.join(root, "Points.loci-study");
     mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });

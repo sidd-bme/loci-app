@@ -1,4 +1,4 @@
-import { sameSpotPlane, spotPlane, type SpotPointOverlay } from "../shared/spotiflow";
+import { sameSpotPlane, spotPlane, type SpotiflowPreview, type SpotPointOverlay } from "../shared/spotiflow";
 import { GripVertical, Maximize, Minus, PanelBottom, PanelTop, Plus, RotateCcw, Scan } from "lucide-react";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { DisplayChannel } from "../shared/display-inspector-api";
@@ -107,7 +107,7 @@ export function ImageViewport({ api, source, selection, channels, projection = "
   resultDrawing?: (CorrectionPreview & { points: Array<{ u: number; v: number }> }) | null;
   resultCentroid?: { u: number; v: number } | null;
   resultGroupCentroids?: Array<{ u: number; v: number }>;
-  detectedPoints?: SpotPointOverlay | null;
+  detectedPoints?: SpotPointOverlay | { preview: SpotiflowPreview; rows: SpotiflowPreview["rows"]; selected: null } | null;
   spotOverlay?: ViewportSpotOverlay | null;
   onSpotClick?: (spot: ViewportSpotItem | null, point: ImagePoint) => void;
   initialCamera?: Camera | null; controlledCamera?: Camera | null;
@@ -261,7 +261,8 @@ export function ImageViewport({ api, source, selection, channels, projection = "
   const scope = JSON.stringify([source.id, source.sha256, source.locator_state, selection.t,
     selection.z, selection.c, projection, projection === "plane" ? null : selection.z_stop, channels]);
   const registeredPlane = detectedPoints ? spotPlane(source, selection, projection) : null;
-  const planePoints = registeredPlane && typeof registeredPlane !== "string" && detectedPoints && sameSpotPlane(registeredPlane, detectedPoints.table) ? detectedPoints : null;
+  const pointPlane = detectedPoints && ("preview" in detectedPoints ? detectedPoints.preview.binding : detectedPoints.table);
+  const planePoints = registeredPlane && typeof registeredPlane !== "string" && pointPlane && sameSpotPlane(registeredPlane, pointPlane) ? detectedPoints : null;
   const current = useRef({ camera, size, extent, scope, displaySampling: activeDisplaySampling, annotations, draft, regionDraft,
     draftClosed, drawingMode, selection, showRegion, resultOverlay, resultDrawing, resultCentroid, resultGroupCentroids, spotOverlay, planePoints });
   current.current = { camera, size, extent, scope, displaySampling: activeDisplaySampling, annotations, draft, regionDraft,
@@ -273,6 +274,7 @@ export function ImageViewport({ api, source, selection, channels, projection = "
       const surface = canvas.current;
       if (!surface) return;
       delete surface.dataset.detectedTable;
+      delete surface.dataset.detectedPreview;
       delete surface.dataset.detectedCount;
       delete surface.dataset.detectedSelected;
       const state = current.current;
@@ -534,7 +536,8 @@ export function ImageViewport({ api, source, selection, channels, projection = "
           context.stroke();
         }
         context.restore();
-        surface.dataset.detectedTable = detections.table.id;
+        if ("preview" in detections) surface.dataset.detectedPreview = detections.preview.preview_sha256;
+        else surface.dataset.detectedTable = detections.table.id;
         surface.dataset.detectedCount = String(detections.rows.length);
         if (detections.selected !== null) surface.dataset.detectedSelected = String(detections.selected);
       }

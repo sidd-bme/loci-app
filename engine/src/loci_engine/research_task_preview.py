@@ -18,6 +18,21 @@ MAX_PREVIEWS = 8
 PREFIX = "task-preview:"
 
 
+def _verified_spotiflow_csv(data, public):
+    from .spotiflow import MAX_CSV_BYTES
+
+    receipt = public.get("native_receipt")
+    if (
+        not isinstance(data, str)
+        or len(data) > MAX_CSV_BYTES
+        or not data.isascii()
+        or not isinstance(receipt, dict)
+        or hashlib.sha256(data.encode()).hexdigest() != receipt.get("output_sha256")
+    ):
+        raise ValueError("Native Spotiflow preview content changed")
+    return data
+
+
 def complete_preview(project, job_id: str, output: dict[str, Any], *, check=None):
     """Publish cache and terminal job state together, after the final guard."""
     job = project.job(checked_id(job_id))
@@ -26,6 +41,10 @@ def complete_preview(project, job_id: str, output: dict[str, Any], *, check=None
     if not isinstance(output, dict) or output.get("adopted") is True or "result" in output:
         raise ValueError("A preview cannot claim an adopted result")
     source = project.source(job["request"]["source_id"], verify=True, check=check)
+    native_csv = None
+    if job["operation"] == "spotiflow_preview":
+        output = dict(output)
+        native_csv = _verified_spotiflow_csv(output.pop("_native_csv", None), output)
     payload = canonical_json(output)
     if len(payload.encode()) > MAX_PREVIEW_BYTES:
         raise ValueError("Preview exceeds the shared display cache limit")
@@ -42,6 +61,8 @@ def complete_preview(project, job_id: str, output: dict[str, Any], *, check=None
         "output_sha256": hashlib.sha256(payload.encode()).hexdigest(),
         "output": output,
     }
+    if native_csv is not None:
+        record["native_csv"] = native_csv
     encoded = canonical_json(record)
     with project.connection() as connection:
         connection.execute("BEGIN IMMEDIATE")
@@ -71,7 +92,7 @@ def complete_preview(project, job_id: str, output: dict[str, Any], *, check=None
     return record
 
 
-def get_preview(project, job_id: str, *, check=None) -> dict[str, Any]:
+def get_preview(project, job_id: str, *, check=None, include_spotiflow_csv=False) -> dict[str, Any]:
     job = project.job(checked_id(job_id))
     if job["operation"] not in PREVIEW_OPERATIONS or job["state"] != "succeeded":
         raise ValueError("This job has no completed preview")
@@ -99,4 +120,9 @@ def get_preview(project, job_id: str, *, check=None) -> dict[str, Any]:
         raise ValueError("Stored preview does not match the exact task and source")
     if check is not None:
         check()
+    native_csv = record.pop("native_csv", None)
+    if job["operation"] == "spotiflow_preview":
+        _verified_spotiflow_csv(native_csv, record["output"])
+        if include_spotiflow_csv:
+            return {"preview": record, "native_csv": native_csv}
     return {"preview": record}

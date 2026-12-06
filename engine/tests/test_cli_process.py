@@ -166,8 +166,8 @@ def test_model_guide_round_trips_local_and_external_profiles_without_a_study():
     points = receipt("guide", "models", "spotiflow-fluo-live")["model"]
     assert (points["task"], points["execution"], points["action"]) == (
         "detect",
-        "external",
-        "Import spot detections",
+        "local",
+        "Detect spots",
     )
     for model_id, execution in (("mindgrab", "local"), ("organoidtracker-2", "external")):
         assert by_id[model_id]["execution"] == execution

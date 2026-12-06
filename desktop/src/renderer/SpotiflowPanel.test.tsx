@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { ComponentProps } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { ResearchDesktopApi, ResearchResult, ResearchSelection, ResearchSource } from "../shared/research-contracts";
-import { checkedSpotPlane, compatibleSpotMask, spotPlane, type SpotPage, type SpotTable } from "../shared/spotiflow";
+import { checkedSpotPlane, compatibleSpotMask, spotPlane, type SpotiflowPreview, type SpotiflowStatus, type SpotPage, type SpotTable } from "../shared/spotiflow";
 import { SpotiflowPanel } from "./SpotiflowPanel";
 
 afterEach(cleanup);
@@ -20,10 +21,10 @@ const mask: ResearchResult = { id: "e".repeat(32), revision_hash: "f".repeat(64)
 const batch = { table, total: rows.length, offset: 0, rows };
 const returnedCounts = { table, result_id: mask.id, revision_hash: mask.revision_hash, review_revision: 1, review_sha256: "0".repeat(64),
   point_channel: 1, label_channel: 0, offset: 0, total: 2, point_count: 26, background_count: 24, rows: [{ object_id: 7, spot_count: 2 }, { object_id: 199, spot_count: 0 }] };
-function setup(overrides: Partial<ResearchDesktopApi> = {}) {
+function setup(overrides: Partial<ResearchDesktopApi> = {}, native?: ComponentProps<typeof SpotiflowPanel>["native"]) {
   const api = { listSpotiflow: vi.fn().mockResolvedValue({ tables: [table] }), spotiflowPoints: vi.fn().mockResolvedValue(batch),
     spotiflowCounts: vi.fn().mockResolvedValue(returnedCounts), importSpotiflow: vi.fn().mockResolvedValue(table), ...overrides } as unknown as ResearchDesktopApi;
-  const props = { api, binding, name: source.name, results: [mask], busy: false, onOverlay: vi.fn(), onLocate: vi.fn() };
+  const props = { api, binding, name: source.name, results: [mask], busy: false, onOverlay: vi.fn(), onLocate: vi.fn(), onPreviewOverlay: vi.fn(), native };
   return { props, ...render(<SpotiflowPanel {...props} />) };
 }
 
@@ -80,4 +81,206 @@ it("discards a delayed point read after changing to another plane", async () => 
   await act(async () => resolve(batch));
   expect(screen.queryByRole("table", { name: "Detected point coordinates" })).toBeNull();
   expect(props.onOverlay).not.toHaveBeenCalledWith(expect.objectContaining({ table }));
+});
+
+const ready = { platform_supported: true, runtime_ready: true, model_ready: true, ready: true };
+const needsSetup = { platform_supported: true, runtime_ready: false, model_ready: false, ready: false };
+const preview: SpotiflowPreview = { binding, preview_id: "a".repeat(32), preview_sha256: "e".repeat(64), point_count: rows.length,
+  rows: rows.map(({ point_id, x, y }) => ({ point_id, x, y, intensity: 0, probability: .75 })) };
+function nativeApi() {
+  return {
+    status: vi.fn<() => Promise<SpotiflowStatus>>().mockResolvedValue(ready),
+    setup: vi.fn<(part: "runtime" | "weights") => Promise<SpotiflowStatus | null>>(),
+    preview: vi.fn().mockResolvedValue(preview),
+    save: vi.fn().mockResolvedValue({ ...table, preview_id: preview.preview_id, preview_sha256: preview.preview_sha256 }),
+  };
+}
+
+function managedApi() {
+  const runtimeReady = { ...needsSetup, runtime_ready: true };
+  return { ...nativeApi(),
+    status: vi.fn().mockResolvedValue(needsSetup),
+    planInstall: vi.fn().mockResolvedValue({ download_bytes: 289_000_000, required_free_bytes: 600_000_000, available_bytes: 800_000_000, platform_supported: true }),
+    installRuntime: vi.fn().mockResolvedValue(runtimeReady),
+    installModel: vi.fn().mockResolvedValue(ready),
+    installProgress: vi.fn().mockResolvedValue({ state: "running", phase: "download", completed_bytes: 50_000_000, total_bytes: 289_000_000 }),
+    cancelInstall: vi.fn().mockResolvedValue(true),
+  };
+}
+
+it("reviews the managed download before installing the runtime and released model", async () => {
+  const native = managedApi();
+  setup({}, native);
+  const plan = await screen.findByRole("button", { name: "Install detector" });
+  expect(native.planInstall).not.toHaveBeenCalled();
+  expect(native.installRuntime).not.toHaveBeenCalled();
+  expect(native.installModel).not.toHaveBeenCalled();
+  expect(screen.getByText("Use local files")).toBeVisible();
+  fireEvent.click(plan);
+  expect(await screen.findByText(/download.*CPU.*BSD-3-Clause/)).toHaveTextContent(`${(376.9).toLocaleString()} MB download`);
+  expect(screen.getByText("CPU runtime needs 600 MB free. 800 MB available.")).toBeVisible();
+  expect(native.installRuntime).not.toHaveBeenCalled();
+  expect(native.installModel).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Download and install" }));
+  expect(await screen.findByRole("button", { name: "Preview detections" })).toBeEnabled();
+  expect(native.installRuntime).toHaveBeenCalledTimes(1);
+  expect(native.installRuntime).toHaveBeenCalledBefore(native.installModel);
+  expect(native.installModel).toHaveBeenCalledTimes(1);
+  expect(native.preview).not.toHaveBeenCalled();
+});
+
+it("blocks an install without enough runtime space and permits a fresh plan", async () => {
+  const native = managedApi();
+  native.planInstall.mockResolvedValueOnce({ download_bytes: 289_000_000, required_free_bytes: 600_000_000, available_bytes: 100_000_000, platform_supported: true });
+  setup({}, native);
+  fireEvent.click(await screen.findByRole("button", { name: "Install detector" }));
+  const install = await screen.findByRole("button", { name: "Download and install" });
+  expect(install).toBeDisabled();
+  expect(screen.getByText("Free up space for the CPU runtime and check again.")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+  await waitFor(() => expect(install).toBeEnabled());
+  expect(native.planInstall).toHaveBeenCalledTimes(2);
+  expect(native.installRuntime).not.toHaveBeenCalled();
+});
+
+it("shows installation progress and stops before starting the next download after cancellation", async () => {
+  const native = managedApi();
+  native.cancelInstall.mockResolvedValueOnce(false);
+  let finish!: (state: SpotiflowStatus) => void;
+  native.installRuntime.mockReturnValueOnce(new Promise<SpotiflowStatus>(resolve => { finish = resolve; }));
+  setup({}, native);
+  fireEvent.click(await screen.findByRole("button", { name: "Install detector" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Download and install" }));
+  expect(await screen.findByText("50 MB of 289 MB")).toBeVisible();
+  expect(screen.getByRole("progressbar", { name: "Spotiflow installation" })).toHaveAttribute("value", "50000000");
+  fireEvent.click(screen.getByRole("button", { name: "Cancel installation" }));
+  expect(await screen.findByText("Waiting for the current step to finish.")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel installation" }));
+  expect(native.cancelInstall).toHaveBeenCalledTimes(2);
+  await act(async () => finish({ ...needsSetup, runtime_ready: true }));
+  expect(screen.getByText("Installation stopped. You can resume setup at any time.")).toBeVisible();
+  expect(native.installModel).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Install detector" }));
+  expect(await screen.findByText(/MB download/)).toHaveTextContent(`${(87.9).toLocaleString()} MB download`);
+  expect(screen.queryByText(/CPU runtime needs/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Download and install" }));
+  expect(await screen.findByRole("button", { name: "Preview detections" })).toBeEnabled();
+  expect(native.installRuntime).toHaveBeenCalledTimes(1);
+  expect(native.installModel).toHaveBeenCalledTimes(1);
+});
+
+it("does not start another transfer when an install response belongs to a previous plane", async () => {
+  const native = managedApi();
+  let finish!: (state: SpotiflowStatus) => void;
+  native.installRuntime.mockReturnValueOnce(new Promise<SpotiflowStatus>(resolve => { finish = resolve; }));
+  const { props, rerender } = setup({}, native);
+  fireEvent.click(await screen.findByRole("button", { name: "Install detector" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Download and install" }));
+  rerender(<SpotiflowPanel {...props} binding={{ ...binding, c: 0 }} api={{ ...props.api, listSpotiflow: async () => ({ tables: [] }) }} />);
+  await act(async () => finish({ ...needsSetup, runtime_ready: true }));
+  expect(native.installModel).not.toHaveBeenCalled();
+  expect(screen.getByRole("button", { name: "Install detector" })).toBeEnabled();
+  expect(screen.queryByRole("button", { name: "Preview detections" })).toBeNull();
+});
+
+it("uses separate pickers and offers inference only when the runtime and archive are verified", async () => {
+  const native = nativeApi();
+  native.status.mockResolvedValue(needsSetup);
+  native.setup.mockResolvedValueOnce(null).mockResolvedValueOnce({ ...needsSetup, runtime_ready: true }).mockResolvedValueOnce(ready);
+  setup({}, native);
+  const runtime = await screen.findByRole("button", { name: "Choose CPU runtime…" });
+  expect(screen.getByText("fluo_live.zip")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Preview detections" })).toBeNull();
+  fireEvent.click(runtime);
+  await waitFor(() => expect(runtime).toBeEnabled());
+  fireEvent.click(runtime);
+  await screen.findByText("CPU runtime registered");
+  fireEvent.click(screen.getByRole("button", { name: "Choose model archive…" }));
+  expect(await screen.findByRole("button", { name: "Preview detections" })).toBeEnabled();
+  expect(native.setup.mock.calls).toEqual([["runtime"], ["runtime"], ["weights"]]);
+  expect(native.preview).not.toHaveBeenCalled();
+});
+
+it("inspects the preview numerically and saves only the preview the user selected", async () => {
+  const native = nativeApi();
+  const { props } = setup({ listSpotiflow: async () => ({ tables: [] }) }, native);
+  fireEvent.click(await screen.findByRole("button", { name: "Preview detections" }));
+  expect(screen.getByText(/Track or cancel it in Job Center/)).toBeVisible();
+  const coordinates = await screen.findByRole("table", { name: "Spotiflow preview coordinates" });
+  const first = within(coordinates).getAllByRole("row")[1];
+  expect(within(first).getAllByRole("cell").map(cell => cell.textContent)).toEqual(["1", "0.5", "0.25", "0", "0.75"]);
+  expect(props.onOverlay).toHaveBeenLastCalledWith(null);
+  expect(props.onPreviewOverlay).toHaveBeenLastCalledWith(preview);
+  expect(native.preview).toHaveBeenCalledExactlyOnceWith(binding);
+  expect(native.save).not.toHaveBeenCalled();
+  fireEvent.click(within(screen.getByRole("navigation", { name: "Spotiflow preview" })).getByRole("button", { name: "Next" }));
+  expect(within(coordinates).getByRole("cell", { name: "26" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Save detections to study" }));
+  await screen.findByRole("button", { name: "Select point 1" });
+  expect(native.save).toHaveBeenCalledExactlyOnceWith(binding, preview.preview_id, preview.preview_sha256);
+  expect(screen.queryByRole("table", { name: "Spotiflow preview coordinates" })).toBeNull();
+  expect(props.onOverlay).toHaveBeenLastCalledWith({ table, rows, selected: null });
+  expect(props.onPreviewOverlay).toHaveBeenLastCalledWith(null);
+});
+
+it("shows the draft overlay alone and restores the prior point table when discarded", async () => {
+  const native = nativeApi();
+  const { props } = setup({}, native);
+  fireEvent.click(await screen.findByRole("button", { name: "Select point 4" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Preview detections" }));
+  const discard = await screen.findByRole("button", { name: "Discard preview" });
+  expect(screen.queryByRole("table", { name: "Detected point coordinates" })).toBeNull();
+  expect(props.onOverlay).toHaveBeenLastCalledWith(null);
+  expect(props.onPreviewOverlay).toHaveBeenLastCalledWith(preview);
+  fireEvent.click(discard);
+  expect(props.onPreviewOverlay).toHaveBeenLastCalledWith(null);
+  expect(props.onOverlay).toHaveBeenLastCalledWith({ table, rows, selected: 4 });
+  expect(screen.getByRole("table", { name: "Detected point coordinates" })).toBeVisible();
+  expect(native.save).not.toHaveBeenCalled();
+});
+
+it("ignores late detections even after returning to the previous plane", async () => {
+  const native = nativeApi();
+  let finish!: (value: SpotiflowPreview) => void;
+  native.preview.mockReturnValueOnce(new Promise<SpotiflowPreview>(resolve => { finish = resolve; }));
+  const { props, rerender } = setup({ listSpotiflow: async () => ({ tables: [] }) }, native);
+  fireEvent.click(await screen.findByRole("button", { name: "Preview detections" }));
+  rerender(<SpotiflowPanel {...props} binding={{ ...binding, c: 0 }} />);
+  rerender(<SpotiflowPanel {...props} />);
+  await act(async () => finish(preview));
+  expect(props.onPreviewOverlay).not.toHaveBeenCalledWith(preview);
+  expect(screen.queryByRole("button", { name: "Save detections to study" })).toBeNull();
+  expect(screen.queryByRole("table", { name: "Spotiflow preview coordinates" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Preview detections" })).toBeEnabled();
+});
+
+it("clears a completed preview on plane change and keeps CSV import available on an unsupported plane", async () => {
+  const native = nativeApi();
+  const { props, rerender } = setup({ listSpotiflow: async () => ({ tables: [] }) }, native);
+  fireEvent.click(await screen.findByRole("button", { name: "Preview detections" }));
+  await screen.findByRole("button", { name: "Save detections to study" });
+  rerender(<SpotiflowPanel {...props} binding={{ ...binding, z: 0 }} native={{ ...native, unavailable: "Choose a supported fluorescence channel." }} />);
+  expect(props.onPreviewOverlay).toHaveBeenLastCalledWith(null);
+  expect(screen.getByText("Choose a supported fluorescence channel.")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Save detections to study" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Preview detections" })).toBeNull();
+  fireEvent.click(screen.getByRole("checkbox"));
+  expect(screen.getByRole("button", { name: "Import Spotiflow CSV…" })).toBeEnabled();
+});
+
+it("retains a zero-detection result after a cancelled preview and adopts it only on save", async () => {
+  const native = nativeApi();
+  native.preview.mockRejectedValueOnce(new Error("Spotiflow preview was cancelled.")).mockResolvedValueOnce({ ...preview, point_count: 0, rows: [] });
+  const emptyTable = { ...table, point_count: 0 };
+  native.save.mockResolvedValueOnce(emptyTable);
+  setup({ listSpotiflow: async () => ({ tables: [] }), spotiflowPoints: async () => ({ table: emptyTable, total: 0, offset: 0, rows: [] }) }, native);
+  const button = await screen.findByRole("button", { name: "Preview detections" });
+  fireEvent.click(button);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Spotiflow preview was cancelled.");
+  fireEvent.click(button);
+  expect(await screen.findByRole("heading", { name: "0 detections in preview" })).toBeVisible();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.queryByRole("table", { name: "Spotiflow preview coordinates" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Save detections to study" }));
+  expect(await screen.findByRole("heading", { name: "0 detected points" })).toBeVisible();
 });

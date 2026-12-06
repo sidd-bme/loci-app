@@ -34,7 +34,7 @@ export async function checkZooDestinations(page) {
   const destinations = [
     ["cellpose-sam-v2", "Open Cellpose-SAM v2 in Analyze"],
     ["micro-sam-vit-b-lm", "Open μSAM handoff in Analyze"],
-    ["stardist-2d-versatile-fluo", "Open label importer in Analyze"],
+    ["stardist-2d-versatile-fluo", "Run on this plane"],
     ["bioimageio-nuclei-boundary-onnx", "Open Use a model in Analyze"],
     ["puma-tissue-cpu", "Open Epidermis model (needs converted pair)"],
   ];
@@ -52,9 +52,7 @@ export async function checkZooDestinations(page) {
     } else if (modelId === "micro-sam-vit-b-lm") {
       await page.getByRole("button", { name: "Export native TIFF for μSAM", exact: true }).waitFor();
     } else if (modelId === "stardist-2d-versatile-fluo") {
-      const summary = page.locator("details.external-labels-disclosure > summary").filter({ hasText: /^Import existing labels$/u });
-      assert.ok(await summary.evaluate(s => s.parentElement.open));
-      assert.equal(await page.getByRole("button", { name: "Export native TIFF for μSAM", exact: true }).isVisible(), false);
+      await page.getByRole("region", { name: "StarDist 2D nuclei", exact: true }).waitFor();
     } else if (modelId === "bioimageio-nuclei-boundary-onnx") {
       await page.getByRole("heading", { name: /no model packages in this study|^use a model$/iu }).first().waitFor();
     } else {

@@ -273,9 +273,21 @@ OPERATION_CATALOG = {
         "mutates": False,
         "summary": "Read the ordered revision-bound review decisions",
     },
+    "spotiflow_preview": {
+        "mutates": True,
+        "summary": "Preview registered subpixel centers with the verified local fluo_live detector",
+    },
     "tapenade_segment": {
         "mutates": True,
         "summary": "Run the verified Tapenade StarDist3D CPU model on a calibrated native volume",
+    },
+    "stardist2d_preview": {
+        "mutates": False,
+        "summary": "Preview the verified StarDist 2D fluorescence nuclei CPU model on a plane",
+    },
+    "stardist2d_segment": {
+        "mutates": True,
+        "summary": "Run the verified StarDist 2D fluorescence nuclei CPU model on a plane",
     },
     "labels_import": {
         "mutates": True,
@@ -656,7 +668,10 @@ TASK_OPERATIONS = frozenset(
         "exploration_run",
         "workflow_preview",
         "run_recipe",
+        "spotiflow_preview",
         "tapenade_segment",
+        "stardist2d_preview",
+        "stardist2d_segment",
         "labels_import",
         "large_components_run",
         "large_result_delete",
@@ -703,6 +718,7 @@ TASK_OPERATIONS = frozenset(
 )
 PREVIEW_OPERATIONS = frozenset(
     {
+        "spotiflow_preview",
         "tissue_model_preview",
         "exploration_preview",
         "exploration_compare",
@@ -715,5 +731,6 @@ PREVIEW_OPERATIONS = frozenset(
         "registration_preview",
         "puncta_preview",
         "field_assay_preview",
+        "stardist2d_preview",
     }
 )

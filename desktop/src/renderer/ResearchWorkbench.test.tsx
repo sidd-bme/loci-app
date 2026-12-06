@@ -467,7 +467,7 @@ describe("ResearchWorkbench", () => {
     };
     const { container } = render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />);
     await screen.findByLabelText("Channel 1 visible");
-    const action = await openAtlasProfile(container, "spotiflow-fluo-live", "Import spot detections");
+    const action = await openAtlasProfile(container, "spotiflow-fluo-live", "Detect spots");
     await waitFor(() => expect(action).toBeEnabled());
     fireEvent.click(action);
     fireEvent.click(await screen.findByRole("button", { name: "Select point 1" }));
@@ -487,6 +487,54 @@ describe("ResearchWorkbench", () => {
     expect(choose).toBeDisabled();
     await act(async () => { release(); });
     await waitFor(() => expect(choose).toBeEnabled());
+  });
+
+  it("opens StarDist on the source plane and waits for the selected nuclear channel to paint", async () => {
+    const study = structuredClone(snapshot), source = study.sources[0], previous = study.results[0];
+    source.source_kind = "native";
+    Object.assign(source.metadata, { selected_series: 0, sample_semantics: "none", channel_dtypes: ["uint16", "uint16"] });
+    const planeGeometry = { axes: "YX", unit: "pixel", frame: "image",
+      affine: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]] };
+    Object.assign(previous, { source_sha256: source.sha256, geometry: planeGeometry,
+      selection: { level: 0, t: 0, z: 0, c: 0, x: 0, y: 0, width: 64, height: 48 },
+      arrays: { image: { shape: [48, 64], dtype: "uint16" } } });
+    const bridge = api({ getSnapshot: async () => study,
+      stardist2dStatus: async () => ({ platform_supported: true, ready: true, runtime_shared: false, runtime_ready: true, model_ready: true }),
+      setupStarDist2D: async () => null,
+      execute: async (op, request) => {
+        if (op === "result") return resultPage(request, study.results);
+        if (op === "result_view") return { ...resultView(previous, "z", 0, [48, 64]), image: "data:image/png;base64,result#viewer-64x48", geometry: planeGeometry };
+        return {};
+      },
+    });
+    const normal = bridge.execute;
+    let changing = false, pendingChannelRead = false, finish!: () => void;
+    const paint = new Promise<void>(r => { finish = r; });
+    bridge.execute = vi.fn(async (op, request, options) => {
+      if (changing && op === "viewer_tile" && request.overview && request.c === 1) {
+        pendingChannelRead = true;
+        await paint;
+      }
+      return normal(op, request, options);
+    });
+    const { container } = render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />);
+    const viewer = await screen.findByLabelText("Image viewer: Specimen");
+    await selectHistoryResult();
+    await waitFor(() => expect(viewer).toHaveAttribute("data-result-overlay"));
+    const action = await openAtlasProfile(container, "stardist-2d-versatile-fluo", "Run on this plane");
+    fireEvent.click(action);
+    const panel = within(await screen.findByRole("region", { name: "StarDist 2D nuclei" }));
+    await waitFor(() => expect(panel.getByLabelText("Nuclear channel")).toBeEnabled());
+    expect(viewer).not.toHaveAttribute("data-result-overlay");
+    changing = true;
+    fireEvent.change(panel.getByLabelText("Nuclear channel"), { target: { value: "1" } });
+    await waitFor(() => expect(pendingChannelRead).toBe(true));
+    expect(screen.getByRole("checkbox", { name: /contains 2D nuclear fluorescence/ })).toBeDisabled();
+    await act(async () => { finish(); });
+    const current = within(await screen.findByRole("region", { name: "StarDist 2D nuclei" }));
+    await waitFor(() => expect(current.getByRole("checkbox", { name: /contains 2D nuclear fluorescence/ })).toBeEnabled());
+    expect(current.getByLabelText("Nuclear channel")).toHaveValue("1");
+    expect(viewer).not.toHaveAttribute("data-result-overlay");
   });
 
   it("discovers and cancels a new Tapenade job while the native run is pending", async () => {

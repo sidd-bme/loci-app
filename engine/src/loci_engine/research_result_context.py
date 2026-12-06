@@ -233,6 +233,8 @@ def method_label(result: dict[str, Any]) -> str:
     """Fixed vocabulary only; never embed source names, settings or identifiers."""
     if result.get("kind") == "tapenade-nuclei-3d":
         return "Tapenade StarDist3D nuclei"
+    if result.get("kind") == "stardist-nuclei-2d":
+        return "StarDist 2D nuclei"
     kind = result.get("kind")
     if kind in _KIND_LABELS:
         if kind == "nucleus-cell-association" and "compartment_measurement" in result.get(
@@ -1328,6 +1330,58 @@ def describe_result(workbench: Workbench, request: dict[str, Any]) -> dict[str, 
             tapenade,
             ("runtime_files_sha256", "python_sha256", "base_libraries_sha256"),
             "provenance.tapenade",
+            runtime,
+        )
+    stardist2d = provenance.get("stardist2d")
+    if isinstance(stardist2d, dict):
+        _fields(
+            stardist2d,
+            ("model_id", "model_version", "archive_sha256", "weights_sha256"),
+            "provenance.stardist2d",
+            model,
+        )
+        _fields(
+            stardist2d,
+            ("input_dtype", "shape_yx", "input_pixel_sha256", "output_sha256"),
+            "provenance.stardist2d",
+            settings,
+        )
+        _fields(
+            stardist2d.get("parameters"),
+            (
+                "axes",
+                "normalization",
+                "percentile_window",
+                "n_tiles",
+                "prob_thresh",
+                "nms_thresh",
+                "seed",
+                "device",
+            ),
+            "provenance.stardist2d.parameters",
+            settings,
+        )
+        _fields(
+            stardist2d.get("runtime"),
+            (
+                "python",
+                "stardist",
+                "csbdeep",
+                "tensorflow",
+                "keras",
+                "numpy",
+                "h5py",
+                "scipy",
+                "scikit-image",
+                "tifffile",
+            ),
+            "provenance.stardist2d.runtime",
+            runtime,
+        )
+        _fields(
+            stardist2d,
+            ("runtime_files_sha256", "python_sha256", "base_libraries_sha256"),
+            "provenance.stardist2d",
             runtime,
         )
     if "tissue_model" in provenance:

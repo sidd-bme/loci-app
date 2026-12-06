@@ -1069,6 +1069,10 @@ export interface ResearchDesktopApi extends SpotiflowApi {
   tapenadeSupported?: boolean;
   tapenadeStatus?(): Promise<import("./tapenade").TapenadeStatus>;
   setupTapenade?(part: "runtime" | "weights"): Promise<import("./tapenade").TapenadeStatus | null>;
+  stardist2dSupported?: boolean;
+  stardist2dStatus?(): Promise<import("./stardist2d").StarDist2DStatus>;
+  setupStarDist2D?(part: "runtime" | "weights" | "download"): Promise<import("./stardist2d").StarDist2DStatus | null>;
+  cancelStarDist2DDownload?(): Promise<boolean>;
   labelsImportPreview?(binding: ResearchLabelsImportBinding): Promise<ResearchLabelsImportPreview | null>;
   convertStudyImage?(request: import("./image-conversion").ImageConversionRequest): Promise<import("./image-conversion").ImageConversionReceipt | null>;
   exportUsamHandoff?(binding: ResearchLabelsImportBinding): Promise<ResearchUsamHandoffReceipt | null>;

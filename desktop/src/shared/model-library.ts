@@ -117,7 +117,6 @@ export type ModelLibraryLinkId =
 export type ModelLibraryFilterGroup = "all" | "local" | "external";
 
 export type ModelLibraryExecutionMode =
-  | "external-point-return"
   | "optional-local-virtual-stain"
   | "optional-local-profile"
   | "external-native-handoff"
@@ -129,7 +128,7 @@ export type ModelLibraryExecutionMode =
   | "optional-local-tissue";
 
 export type ModelLibraryVerificationKind =
-  | "external-point-reference-checked"
+  | "native-point-reference-checked"
   | "unvalidated-checkpoint-hash-verified"
   | "external-unverified-handoff-grid-checked"
   | "external-unverified-grid-checked"
@@ -140,6 +139,7 @@ export type ModelLibraryVerificationKind =
 
 export type ModelLibraryWorkbenchRouteKind =
   | "tapenade-segment"
+  | "stardist2d-segment"
   | "spotiflow-points"
   | "mindgrab-extract"
   | "virtual-stain"
@@ -670,15 +670,15 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     title: "StarDist Versatile Fluorescence Nuclei",
     subtitle: "Star-convex polygon nuclear instance detection · python_2D_versatile_fluo.zip (v0.1)",
     taskCategory: "segment",
-    filterGroup: "external",
-    executionMode: "external-label-return",
-    executionBadge: "External · Label TIFF return",
-    executionShortLabel: "External · label return",
-    verificationKind: "external-unverified-grid-checked",
-    verificationBadge: "Declared external mask · Native YX grid verified",
+    filterGroup: "local",
+    executionMode: "optional-local-profile",
+    executionBadge: "Local StarDist2D · CPU",
+    executionShortLabel: "Runs in Loci",
+    verificationKind: "unvalidated-checkpoint-hash-verified",
+    verificationBadge: "Checkpoint verified",
     verificationDetail:
-      "Run StarDist in Python, Fiji/ImageJ, napari, or QuPath and export an unsigned integer YX label TIFF. Loci verifies exact native source dimensions, Orientation 1, scalar unsigned integer dtype, and raw measurement channel binding before adoption.",
-    outputSummary: "One label per nucleus on the selected fluorescence plane.",
+      "Loci verifies the pinned StarDist CPU environment, archive SHA-256 and embedded checkpoint files before running StarDist 2D on the native acquisition grid. Review predictions on your specimen.",
+    outputSummary: "A 2D nuclear label plane with area and raw fluorescence intensity measurements per nucleus.",
     target: "Crowded fluorescence nuclei (2D)",
     modalitySummary: "2D fluorescence (DAPI, Hoechst & nuclear stains)",
     taskLabel: "2D nuclear polygons",
@@ -688,9 +688,9 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
       "Dense crowded nuclei",
     ],
     summary:
-      "Star-convex polygon detection for separating crowded, touching 2D fluorescence nuclei with native YX label TIFF return.",
+      "Star-convex polygon detection for separating crowded, touching 2D fluorescence nuclei on the native plane, with pilot preview, human review and raw intensity measurements.",
     cardSummary:
-      "Star-convex polygon detection for crowded 2D fluorescence nuclei with native YX label TIFF return.",
+      "Separate and measure crowded 2D fluorescence nuclei with star-convex polygons.",
     publisherBadge: "GitHub · v0.1 ZIP",
     searchTerms: [
       "stardist",
@@ -706,14 +706,19 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
       "qupath",
     ],
     taskSummary:
-      "Predicts per-pixel object probability and radial star-convex polygon distances in an external StarDist runtime; Loci adopts the resulting YX integer label TIFF and measures raw source intensities.",
+      "Predicts per-pixel object probability and 32-ray star-convex polygon distances on a native scalar fluorescence plane, previews contours before adoption, and measures raw source intensities per nucleus.",
     inputContract:
-      "Single-page scalar YX label TIFF (uint8, uint16, or uint32; Orientation 1; 0 = background) matching the full level-0 native YX dimensions of a scalar source channel without crop or resampling.",
+      "One native scalar 2D fluorescence plane (uint8, uint16 or float32), 32–4,096 pixels per axis, up to 4,194,304 pixels per run.",
     lociPathway:
-      "In Analyze → Segment & measure → Import existing labels, select the StarDist label TIFF, record producer 'StarDist' and model '2D_versatile_fluo', inspect the overlay preview, and confirm alignment.",
+      "Open a native scalar fluorescence image, verify the shared StarDist CPU environment and 5.1 MiB checkpoint once in Analyze → 2D nuclei, preview a bounded pilot or full plane, then save, review and correct nuclear instances.",
     workbenchRoute: {
+      kind: "stardist2d-segment",
+      actionLabel: "Run on this plane",
+      inspectorLocation: "Analyze → 2D nuclei",
+    },
+    importRoute: {
       kind: "labels-import",
-      actionLabel: "Open label importer in Analyze",
+      actionLabel: "Import 2D nuclear labels",
       inspectorLocation: "Analyze → Segment & measure → Import existing labels",
     },
     artifact: {
@@ -721,14 +726,14 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
       fileName: "python_2D_versatile_fluo.zip",
       version: "stardist-models v0.1 release · python_2D_versatile_fluo.zip",
       sha256: STARDIST_2D_VERSATILE_FLUO_PUBLISHER_SHA256,
-      digestBasis: "publisher-reported",
+      digestBasis: "loci-verified",
       digestBasisLabel:
-        "Publisher-reported in upstream stardist/models/__init__.py · not independently checked by Loci",
-      sizeBytes: null,
+        "Loci verifies the complete 5,320,433-byte archive SHA-256 and its config.json, thresholds.json and weights_best.h5 members on download, local import and every CPU run.",
+      sizeBytes: 5_320_433,
       companionNote:
-        "Upstream pins https://github.com/stardist/stardist-models/releases/download/v0.1/python_2D_versatile_fluo.zip. Verify the archive digest in your external StarDist environment and record it in the optional producer provenance fields during label import.",
+        "Explicit download fetches https://github.com/stardist/stardist-models/releases/download/v0.1/python_2D_versatile_fluo.zip (5.1 MiB) and verifies exact size and SHA-256. Offline local ZIP import and external YX label TIFF import remain available.",
       runtimeRequirement:
-        "External StarDist Python, Fiji/ImageJ, napari, or QuPath environment",
+        "Apple silicon macOS with the verified optional StarDist CPU environment (shared with Tapenade StarDist3D) and python_2D_versatile_fluo.zip.",
     },
     rights: {
       codeLicense: "BSD-3-Clause (stardist/stardist)",
@@ -740,8 +745,8 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     },
     limitations: [
       "Star-convex polygon geometry is tailored to roundish or moderately oval nuclei and can fragment strongly elongated, curved, or branched structures.",
-      "Probability (`prob_thresh`) and non-maximum suppression (`nms_thresh`) thresholds are chosen in the external tool and are not validated by Loci.",
-      "Shape agreement alone does not prove coordinate registration; inspect the plane overlay before confirming adoption.",
+      "Default thresholds (prob_thresh 0.4791, nms_thresh 0.30) and 1st–99.8th percentile normalization come from the upstream checkpoint; inspect a preview on your specimen before saving.",
+      "Region selection changes percentile normalization and boundary context. Predictions require human review before quantification.",
     ],
     citation: {
       authors: "Schmidt, U., Weigert, M., Broaddus, C. & Myers, G.",
@@ -1544,12 +1549,12 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     title: "Spotiflow · live-cell fluorescence",
     subtitle: "Subpixel spot detection in a fluorescence plane",
     taskCategory: "detect",
-    filterGroup: "external",
-    executionMode: "external-point-return",
-    executionBadge: "External Spotiflow · point CSV",
-    executionShortLabel: "External · spot detections",
-    verificationKind: "external-point-reference-checked",
-    verificationBadge: "CPU prediction · annotated test field",
+    filterGroup: "local",
+    executionMode: "optional-local-profile",
+    executionBadge: "Local CPU inference",
+    executionShortLabel: "Run in Loci",
+    verificationKind: "native-point-reference-checked",
+    verificationBadge: "Reference field checked",
     verificationDetail: "On one 1,024 × 1,024 HeLa test field, 878 pairs matched between 921 predicted centers and 914 manual annotations within 3 pixels. Median distance among matches was 0.108 px.",
     target: "Fluorescent puncta in live-cell microscopy",
     outputSummary: "A table of fractional spot centers with detector probabilities and interpolated source intensities.",
@@ -1560,12 +1565,12 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     cardSummary: "Locate fluorescent puncta and inspect each detection on the acquired image.",
     publisherBadge: "Weigert Lab · Spotiflow",
     searchTerms: ["Spotiflow", "telomere", "TERRA", "puncta", "spots", "subpixel", "HeLa", "fluo_live"],
-    taskSummary: "Preserve the CSV’s y and x coordinates and reported scores. Read the nearest original pixel separately from the detector’s interpolated intensity.",
-    inputContract: "Choose the same full-resolution scalar XY plane used for prediction, including its series, time, channel and Z. Detector coordinates are zero-based y,x in native pixels.",
-    lociPathway: "Run fluo_live in Spotiflow externally. Import its 2D CSV for the selected source plane and inspect the detections.",
+    taskSummary: "Inspect spot centres, detection probabilities and interpolated intensities. Save the detections to revisit individual pixels or count spots inside a reviewed mask.",
+    inputContract: "Choose a full native fluorescence plane with 64 to 1,024 pixels along each axis and a uint8, uint16 or float32 channel. Coordinates are zero-based Y and X in source pixels.",
+    lociPathway: "Open Detected points, set up the CPU model and preview the active channel. Save the preview to keep the complete point table. Existing Spotiflow CSV files can also be opened here.",
     workbenchRoute: {
       kind: "spotiflow-points",
-      actionLabel: "Import spot detections",
+      actionLabel: "Detect spots",
       inspectorLocation: "Analyze → Detected points",
     },
     artifact: {
@@ -1573,7 +1578,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
       sizeBytes: 87866897, sha256: "4d29f6874bc6ecbcacf760e2fb34d3547c0ec899ad449415fcbfd8637f32e729",
       digestBasis: "loci-verified", digestBasisLabel: "The archive matched the publisher’s SHA-256. The checkpoint, model configuration and detector threshold were individually verified.",
       companionNote: "best.pt SHA-256 9ffe622630950c888514a173990cb76dad8a578946481b112d7a701ce5d16278",
-      runtimeRequirement: "External Spotiflow 0.6.5 and PyTorch. The example used CPU inference and the release threshold of 0.5.",
+      runtimeRequirement: "Apple silicon macOS with the verified Spotiflow 0.6.5 CPU environment and the fluo_live model archive. The detector uses the published threshold of 0.5.",
     },
     rights: {
       codeLicense: "BSD-3-Clause", weightsLicense: "BSD-3-Clause in the model repository",

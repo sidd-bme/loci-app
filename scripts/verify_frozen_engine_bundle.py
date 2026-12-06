@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
 import json
 import re
 import shutil
@@ -395,6 +396,11 @@ def verify_bundle(
         raise BundleVerificationError(
             f"Frozen worker has no _internal directory: {internal}"
         )
+    runtime_lock = internal / "loci_engine" / "spotiflow-macos-arm64.txt"
+    _require_regular_nonempty(runtime_lock, "Frozen Spotiflow wheel lock is missing")
+    if (runtime_lock.stat().st_size != 23509 or hashlib.sha256(runtime_lock.read_bytes()).hexdigest()
+        != "b0cbac12546505595c99eb15ce38e002a8c880c4c3cef989a9849054e984594c"):
+        raise BundleVerificationError("Frozen Spotiflow wheel lock identity differs")
     locked = _locked_versions(lock_path)
     metadata = _distribution_metadata(internal)
     verified_versions: dict[str, str] = {}

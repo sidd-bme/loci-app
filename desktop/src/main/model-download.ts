@@ -135,8 +135,8 @@ export async function downloadModelArtifact(
   artifactId: string,
   registry: readonly PinnedModelArtifact[],
   targetFile: string,
-  { signal = new AbortController().signal, transport = requestHttps }: {
-    signal?: AbortSignal; transport?: ModelDownloadTransport;
+  { signal = new AbortController().signal, transport = requestHttps, onProgress }: {
+    signal?: AbortSignal; transport?: ModelDownloadTransport; onProgress?: (received: number) => void;
   } = {},
 ): Promise<{ artifactId: string; path: string; sha256: string; sizeBytes: number }> {
   cancelled(signal);
@@ -207,6 +207,7 @@ export async function downloadModelArtifact(
         }
         digest.update(chunk);
         sizeBytes += chunk.byteLength;
+        onProgress?.(sizeBytes);
       }
     } finally { signal.removeEventListener("abort", abort); }
     cancelled(signal);

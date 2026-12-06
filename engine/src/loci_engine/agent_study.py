@@ -49,6 +49,8 @@ def authorize_result(
         provenance = record["provenance"]
         if record.get("kind") == "tapenade-nuclei-3d" or "tapenade" in provenance:
             raise PermissionError("Tapenade predictions require native study inspection")
+        if record.get("kind") == "stardist-nuclei-2d" or "stardist2d" in provenance:
+            raise PermissionError("StarDist 2D predictions require native study inspection")
         if "channel_roles" in provenance.get("workflow", {}):
             raise PermissionError("Mapped workflow results require native inspection")
         if "tissue_model" in provenance:

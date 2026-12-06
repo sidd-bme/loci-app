@@ -9,6 +9,7 @@ import math
 import re
 from array import array
 from collections import Counter
+from copy import deepcopy
 from dataclasses import dataclass
 from decimal import ROUND_FLOOR, Decimal
 from pathlib import Path
@@ -21,6 +22,7 @@ from .research_review import review_sha256
 
 KIND = "spotiflow_points"
 SCHEMA = "loci.spotiflow-points/v1"
+NATIVE_SCHEMA = "loci.spotiflow-points/v2"
 VERSION = "0.6.5"
 MAX_POINTS = 50_000
 MAX_CSV_BYTES = 4 * 1024**2
@@ -148,8 +150,18 @@ def _rows(data, *, first_id=1, row_offsets=None):
         raise ValueError("Malformed Spotiflow CSV") from exc
 
 
+def native_preview_sha(binding, receipt, job_id):
+    return _digest(
+        {"binding": binding, "native_receipt": receipt, "preview_id": checked_id(job_id)}
+    )
+
+
 def validate(data, source, document_id, *, row_offsets=None, pixel_indices=None, check=None):
-    if not isinstance(data, dict) or set(data) != BINDING_KEYS | {
+    if not isinstance(data, dict):
+        raise ValueError("Invalid Spotiflow study document")
+    native = data.get("schema") == NATIVE_SCHEMA
+    extra = {"native_receipt", "preview_id", "preview_sha256"} if native else set()
+    if set(data) != BINDING_KEYS | extra | {
         "schema",
         "software_version",
         "model",
@@ -161,7 +173,7 @@ def validate(data, source, document_id, *, row_offsets=None, pixel_indices=None,
         raise ValueError("Invalid Spotiflow study document")
     _check_binding(source, {k: data[k] for k in BINDING_KEYS})
     if (
-        data["schema"] != SCHEMA
+        data["schema"] not in (SCHEMA, NATIVE_SCHEMA)
         or data["software_version"] != VERSION
         or data["registration"] != REGISTRATION
         or not isinstance(data["model"], str)
@@ -173,11 +185,38 @@ def validate(data, source, document_id, *, row_offsets=None, pixel_indices=None,
         or type(data["point_count"]) is not int
     ):
         raise ValueError("Spotiflow document content, count or identity changed")
+    if native:
+        from .spotiflow_inference import CSV_HEADER, MODEL_VERSION, validate_receipt
+
+        receipt = data["native_receipt"]
+        validate_receipt(
+            receipt,
+            shape_yx=[data["height"], data["width"]],
+            point_count=data["point_count"],
+            output_sha256=data["file_sha256"],
+        )
+        binding = {k: data[k] for k in BINDING_KEYS}
+        if (
+            data["model"] != MODEL_VERSION
+            or not data["csv"].startswith(CSV_HEADER.decode())
+            or receipt["input_dtype"]
+            != np.dtype(source["metadata"]["channel_dtypes"][data["c"]]).str
+            or data["preview_sha256"] != native_preview_sha(binding, receipt, data["preview_id"])
+        ):
+            raise ValueError("Native Spotiflow preview, source or runtime identity changed")
     sha = _digest(data)
     if document_id != sha[:32]:
         raise ValueError("Spotiflow document content, count or identity changed")
     count = 0
     for count, row in enumerate(_rows(data, row_offsets=row_offsets), 1):
+        if native and (
+            row["upstream_intensity"] is None
+            or row["detector_probability"] is None
+            or row["detector_probability"] < 0.5
+            or row["x"] < 0
+            or row["y"] < 0
+        ):
+            raise ValueError("Invalid native Spotiflow detector row")
         if pixel_indices is not None:
             pixel_indices.append(row["pixel_y"] * data["width"] + row["pixel_x"])
         if check is not None and count % MAX_PAGE == 0:
@@ -188,10 +227,10 @@ def validate(data, source, document_id, *, row_offsets=None, pixel_indices=None,
 
 
 def _summary(data, sha):
-    return {
-        k: data[k]
-        for k in BINDING_KEYS | {"model", "software_version", "point_count", "file_sha256"}
-    } | {
+    fields = BINDING_KEYS | {"model", "software_version", "point_count", "file_sha256"}
+    if data["schema"] == NATIVE_SCHEMA:
+        fields |= {"native_receipt", "preview_id", "preview_sha256"}
+    return {k: data[k] for k in fields} | {
         "id": sha[:32],
         "document_sha256": sha,
     }
@@ -213,12 +252,12 @@ def import_points(w, binding, path, model):
         csv=raw.decode("ascii"),
     )
     data["point_count"] = sum(1 for _ in _rows(data))
+    return _publish_table(w, data, source, lambda: _source(w, binding))
+
+
+def _publish_table(w, data, source, guard):
     summary = _summary(data, _digest(data))
     validate(data, source, summary["id"])
-
-    def guard():
-        _source(w, binding)
-
     try:
         w.project.put_document(
             KIND, summary["id"], data, expected_revision=0, publication_guard=guard
@@ -284,6 +323,11 @@ def _load(w, binding, table_id, *, verified_source=None, retain=True, check=None
             pixel_indices=pixel_indices,
             check=check,
         )
+        if data["schema"] == NATIVE_SCHEMA:
+            from .spotiflow_inference_workbench import verify_pixels
+
+            plane, _, _ = w.load_scalar(data["source_id"], _selection(data))
+            verify_pixels(plane, data["native_receipt"])
         table = _VerifiedTable(
             fingerprint,
             _summary(data, sha),
@@ -309,7 +353,7 @@ def list_tables(w, binding):
         ).fetchall()
     return {
         "tables": [
-            _load(w, binding, row[0], verified_source=source, retain=index == 0).summary.copy()
+            deepcopy(_load(w, binding, row[0], verified_source=source, retain=index == 0).summary)
             for index, row in enumerate(rows)
         ]
     }
@@ -336,7 +380,7 @@ def points(w, binding, id, offset, limit):
             raise ValueError("Native integer sample exceeds the exact portable numeric range")
         rows.append({**row, "raw_value": sample if math.isfinite(sample) else None})
     return {
-        "table": table.summary.copy(),
+        "table": deepcopy(table.summary),
         "offset": offset,
         "total": table.summary["point_count"],
         "rows": rows,
@@ -431,7 +475,7 @@ def counts(
     if project._bound_review_history(result_id, revision_hash) != history:
         raise ValueError("The selected label review changed while counting")
     return {
-        "table": table.summary.copy(),
+        "table": deepcopy(table.summary),
         "result_id": result_id,
         "revision_hash": revision_hash,
         "point_channel": binding["c"],

@@ -1,0 +1,377 @@
+"""Opt-in provisioning of one reviewed, CPU-only Spotiflow environment on macOS."""
+
+import hashlib
+import io
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import tarfile
+import tempfile
+import time
+from contextlib import contextmanager, suppress
+from pathlib import Path
+
+from . import spotiflow_inference as backend
+from . import spotiflow_provision_assets as assets
+from .cellpose_backend import _default_model_home
+from .method_runtime import _stop_child
+from .spotiflow_inference_runtime import PUBLISHER_BASE_SHA256, file_digest, tree_digest
+from .tapenade_backend import _bounded_read
+
+# Measured 930 MiB environment + 61 MiB interpreter, 276 MiB compressed cache,
+# uv's unpacked wheel cache and filesystem headroom even when hardlinks are unavailable.
+REQUIRED_FREE = 2560 * 1024**2
+TOTAL_BYTES = 288728715
+
+
+def _directory(path):
+    path.mkdir(mode=0o700, exist_ok=True)
+    if path.is_symlink() or not path.is_dir():
+        raise ValueError("Spotiflow setup requires private regular storage directories.")
+    return path
+
+
+def _root(create=False):
+    home = _default_model_home()
+    root = home / "spotiflow-provision-v1"
+    if create:
+        home.mkdir(parents=True, exist_ok=True)
+        return _directory(root)
+    if root.is_symlink():
+        raise ValueError("Invalid Spotiflow setup storage.")
+    return root
+
+
+def plan():
+    root = _root()
+    while not root.exists():
+        root = root.parent
+    return {
+        "model_id": backend.MODEL_ID,
+        "platform_supported": backend.supported(),
+        "download_bytes": TOTAL_BYTES,
+        "required_free_bytes": REQUIRED_FREE,
+        "available_bytes": shutil.disk_usage(root).free,
+    }
+
+
+def _ticket(install_id):
+    if not isinstance(install_id, str) or not re.fullmatch(r"[a-f0-9]{32}", install_id):
+        raise ValueError("Invalid Spotiflow setup identifier.")
+    return f"operation-{install_id}"
+
+
+def _state(state="pending", phase="pending", completed=0):
+    return {
+        "state": state,
+        "phase": phase,
+        "completed_bytes": completed,
+        "total_bytes": TOTAL_BYTES,
+    }
+
+
+def _write_state(operation, state):
+    path = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=operation, delete=False) as f:
+            path = Path(f.name)
+            f.write(json.dumps(state).encode())
+        os.replace(path, operation / "state.json")
+    finally:
+        if path:
+            path.unlink(missing_ok=True)
+
+
+def progress(install_id):
+    op = _root() / _ticket(install_id)
+    if op.is_symlink():
+        raise ValueError("Invalid Spotiflow setup identifier.")
+    try:
+        record = json.loads(_bounded_read(op / "state.json", 512))
+    except FileNotFoundError:
+        return _state("cancelled" if (op / "cancel").exists() else "pending")
+    if (
+        not isinstance(record, dict)
+        or set(record) != set(_state())
+        or (
+            record["state"] not in {"pending", "running", "succeeded", "cancelled", "failed"}
+            or record["phase"]
+            not in {"pending", "download", "unpack", "install", "verify", "ready"}
+            or record["total_bytes"] != TOTAL_BYTES
+            or type(record["completed_bytes"]) is not int
+            or not 0 <= record["completed_bytes"] <= TOTAL_BYTES
+        )
+    ):
+        raise ValueError("Invalid Spotiflow setup progress record.")
+    return record
+
+
+@contextmanager
+def _lock(path, *, wait=True):
+    import fcntl
+
+    fd = os.open(path, os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CREAT, 0o600)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError("Invalid Spotiflow setup lock.")
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+        except BlockingIOError:
+            raise ValueError("Another Spotiflow runtime installation is in progress.") from None
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def cancel(install_id):
+    name = _ticket(install_id)
+    if not backend.supported():
+        raise ValueError("Spotiflow setup requires Apple silicon macOS.")
+    root = _root(create=True)
+    op = _directory(root / name)
+    with _lock(op / "commit.lock"):
+        if progress(install_id)["state"] in {"succeeded", "failed"}:
+            return {"cancel_requested": False}
+        fd = os.open(op / "cancel", os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+        os.close(fd)
+    return {"cancel_requested": True}
+
+
+def _archive(cache, asset):
+    # Hold the same verified bytes throughout extraction. A cache replacement
+    # between the earlier acquisition step and bootstrap cannot introduce code.
+    data = _bounded_read(cache / asset.name, asset.size, exact_size=True)
+    if hashlib.sha256(data).hexdigest() != asset.sha256:
+        raise ValueError("Cached Spotiflow bootstrap archive identity changed")
+    return tarfile.open(fileobj=io.BytesIO(data), mode="r:gz")
+
+
+def _unpack(cache, stage, build, check):
+    with _archive(cache, assets.UV) as archive:
+        member = archive.getmember("uv-aarch64-apple-darwin/uv")
+        if not member.isfile() or member.size > 64 * 1024**2:
+            raise ValueError("Unexpected uv release member.")
+        with archive.extractfile(member) as src, (stage / "uv").open("xb") as dst:
+            shutil.copyfileobj(src, dst, 1024**2)
+    if file_digest(stage / "uv") != assets.UV_BINARY_SHA256:
+        raise ValueError("Unexpected uv binary identity.")
+    (stage / "uv").chmod(0o700)
+    check()
+    with _archive(cache, assets.PYTHON) as archive:
+        size = 0
+        for count, member in enumerate(archive, 1):
+            check()
+            size += member.size
+            if (
+                count > 2000
+                or size > 64 * 1024**2
+                or not member.name.startswith("python/")
+                or not (member.isfile() or member.issym())
+            ):
+                raise ValueError("Unexpected CPython release member.")
+            archive.extract(member, build, filter="data")
+    python = build / "python/bin/python3.12"
+    if file_digest(python) != backend.PYTHON_SHA256 or (
+        tree_digest(build / "python/lib", stdlib=True, cancel_check=check) != PUBLISHER_BASE_SHA256
+    ):
+        raise ValueError("Extracted publisher CPython differs from the reviewed distribution.")
+    return python
+
+
+def _run_uv(stage, args, check, lease):
+    # The child can only use the supplied local interpreter, local wheels and
+    # a fresh private cache. Never read any user or project uv/pip configuration.
+    env = {
+        "HOME": str(stage),
+        "TMPDIR": str(stage),
+        "PATH": "/usr/bin:/bin",
+        "LANG": "en_US.UTF-8",
+        "UV_NO_CONFIG": "1",
+        "UV_OFFLINE": "1",
+        "UV_PYTHON_DOWNLOADS": "never",
+        "UV_CACHE_DIR": str(stage / "uv-cache"),
+        "UV_LINK_MODE": "hardlink",
+        "UV_NO_PROGRESS": "1",
+        "UV_CONCURRENT_INSTALLS": "2",
+    }
+    with subprocess.Popen(
+        [str(stage / "uv"), *map(str, args)],
+        cwd=stage,
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+        # A parent crash must not allow a new setup to remove this child's scratch.
+        pass_fds=(lease,),
+    ) as child:
+        try:
+            end = time.monotonic() + 300
+            while child.poll() is None:
+                check()
+                if time.monotonic() >= end:
+                    raise TimeoutError("Spotiflow offline installation exceeded its time budget.")
+                time.sleep(0.1)
+            check()
+            if child.returncode:
+                raise ValueError(
+                    "Verified uv could not install the pinned offline Spotiflow environment."
+                )
+        except BaseException:
+            _stop_child(child)
+            raise
+
+
+def _registered():
+    try:
+        return backend._registered()
+    except (OSError, ValueError):
+        return None
+
+
+def _recover(root, registered):
+    # Only directories created by this installer carry these names and marker.
+    for path in root.glob("build-*"):
+        if path.is_symlink() or not (path / ".incomplete").is_file():
+            continue
+        if registered == path / "env":
+            (path / ".incomplete").unlink()
+        else:
+            shutil.rmtree(path)
+    for path in root.glob("stage-*"):
+        if path.is_dir() and not path.is_symlink() and (path / ".provision-stage").is_file():
+            shutil.rmtree(path)
+
+
+def provision(install_id):
+    from .research_tissue_integration import _native_lifetime
+
+    name = _ticket(install_id)
+    if not backend.supported():
+        raise ValueError("Spotiflow setup requires Apple silicon macOS.")
+    root = _root(create=True)
+    op = _directory(root / name)
+    deadline = time.monotonic() + 1800
+    with _lock(root / "installation.lock", wait=False) as lease, _native_lifetime() as supervisor:
+
+        def check():
+            supervisor()
+            if time.monotonic() >= deadline:
+                raise TimeoutError("Spotiflow setup exceeded its 30-minute budget.")
+            if (op / "cancel").exists():
+                raise InterruptedError("Spotiflow runtime installation was cancelled.")
+
+        phase = "verify"
+        completed = 0
+        candidate = None
+        published = False
+        try:
+            check()
+            _write_state(op, _state("running", phase))
+            registered = _registered()
+            _recover(root, registered)
+            if registered is not None:
+                ready = False
+                try:
+                    backend.validate_runtime(registered, check)
+                    ready = True
+                except ValueError:
+                    check()
+                if ready:
+                    with _lock(op / "commit.lock"):
+                        check()
+                        _write_state(op, _state("succeeded", "ready", TOTAL_BYTES))
+                    return backend.spotiflow_status()
+            if plan()["available_bytes"] < REQUIRED_FREE:
+                raise ValueError("Spotiflow setup requires 2.5 GiB of available local storage.")
+            raw, downloads = assets.manifest()
+            if sum(a.size for a in downloads) != TOTAL_BYTES:
+                raise ValueError("Unexpected Spotiflow download manifest.")
+            cache = _directory(root / "downloads")
+            for part in cache.glob(".part-*"):
+                part.unlink()
+            phase = "download"
+            _write_state(op, _state("running", phase))
+            last = 0.0
+
+            def update(part):
+                nonlocal last
+                now = time.monotonic()
+                if now - last >= 0.25:
+                    _write_state(op, _state("running", phase, completed + part))
+                    last = now
+
+            for asset in downloads:
+                assets.acquire(asset, cache, check, update)
+                completed += asset.size
+            phase = "unpack"
+            _write_state(op, _state("running", phase, completed))
+            candidate = Path(tempfile.mkdtemp(prefix="build-", dir=root))
+            (candidate / ".incomplete").touch()
+            with tempfile.TemporaryDirectory(prefix="stage-", dir=root) as temp:
+                stage = Path(temp)
+                (stage / ".provision-stage").touch()
+                python = _unpack(cache, stage, candidate, check)
+                phase = "install"
+                _write_state(op, _state("running", phase, completed))
+                lock = stage / "requirements.txt"
+                lock.write_bytes(raw)
+                env = candidate / "env"
+                _run_uv(stage, ["venv", "--offline", "--python", python, env], check, lease)
+                _run_uv(
+                    stage,
+                    [
+                        "pip",
+                        "install",
+                        "--offline",
+                        "--no-index",
+                        "--no-deps",
+                        "--only-binary",
+                        ":all:",
+                        "--require-hashes",
+                        "--find-links",
+                        cache,
+                        "--python",
+                        env / "bin/python",
+                        "-r",
+                        lock,
+                    ],
+                    check,
+                    lease,
+                )
+            phase = "verify"
+            _write_state(op, _state("running", phase, completed))
+            backend.validate_runtime(env, check)
+            with _lock(op / "commit.lock"):
+                check()
+                backend._publish(
+                    "runtime.json",
+                    json.dumps({"runtime": backend.SITE_SHA256, "directory": str(env)}).encode(),
+                )
+                published = True
+                _write_state(op, _state("succeeded", "ready", completed))
+            (candidate / ".incomplete").unlink()
+            return backend.spotiflow_status()
+        except BaseException as exc:
+            if not published:
+                with suppress(OSError):
+                    _write_state(
+                        op,
+                        _state(
+                            "cancelled" if isinstance(exc, InterruptedError) else "failed",
+                            phase,
+                            completed,
+                        ),
+                    )
+            if isinstance(exc, OSError) and not isinstance(exc, (InterruptedError, TimeoutError)):
+                raise ValueError(
+                    "Spotiflow setup could not access its official downloads or local storage. "
+                    "Retry to reuse verified files."
+                ) from None
+            raise
+        finally:
+            if candidate is not None and not published:
+                shutil.rmtree(candidate)

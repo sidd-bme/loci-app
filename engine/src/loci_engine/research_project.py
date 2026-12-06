@@ -858,8 +858,8 @@ class ResearchProject:
         ):
             raise ValueError("Expected document revision must be a non-negative integer")
         with self.connection() as connection:
-            if kind == "observation_table" and publication_guard is not None:
-                # A table is bounded to 8 MiB. Keep its dirty pages until commit so
+            if kind in {"observation_table", "spotiflow_points"} and publication_guard is not None:
+                # Keep bounded table pages until commit so
                 # the final guard can verify the previous state on its read connections.
                 connection.execute("PRAGMA cache_spill=OFF")
             connection.execute("BEGIN IMMEDIATE")

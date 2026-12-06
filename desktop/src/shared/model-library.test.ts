@@ -108,12 +108,15 @@ describe("curated model library catalog", () => {
     expect(usam.citation.publicationStatus).toBe("Peer-reviewed journal article");
 
     const stardist = MODEL_LIBRARY_ENTRIES.find((entry) => entry.id === "stardist-2d-versatile-fluo")!;
-    expect(stardist.executionMode).toBe("external-label-return");
+    expect(stardist.executionMode).toBe("optional-local-profile");
+    expect(stardist.filterGroup).toBe("local");
+    expect(stardist.workbenchRoute.kind).toBe("stardist2d-segment");
+    expect(stardist.importRoute?.kind).toBe("labels-import");
     expect(stardist.artifact.fileName).toBe("python_2D_versatile_fluo.zip");
     expect(stardist.artifact.sha256).toBe(STARDIST_2D_VERSATILE_FLUO_PUBLISHER_SHA256);
-    expect(stardist.artifact.digestBasis).toBe("publisher-reported");
-    expect(stardist.artifact.digestBasisLabel).toMatch(/publisher-reported/i);
-    expect(stardist.artifact.digestBasisLabel).toMatch(/not independently checked by loci/i);
+    expect(stardist.artifact.sizeBytes).toBe(5_320_433);
+    expect(stardist.artifact.digestBasis).toBe("loci-verified");
+    expect(stardist.artifact.digestBasisLabel).toMatch(/5,320,433-byte archive/i);
     expect(stardist.primaryLink.url).toBe(
       "https://github.com/stardist/stardist-models/releases/download/v0.1/python_2D_versatile_fluo.zip",
     );
@@ -221,30 +224,30 @@ describe("curated model library catalog", () => {
     const externalEntries = MODEL_LIBRARY_ENTRIES.filter((entry) => entry.filterGroup === "external");
     expect(localEntries.map((entry) => entry.id)).toEqual([
       "cellpose-sam-v2",
+      "stardist-2d-versatile-fluo",
       "bioimageio-nuclei-boundary-onnx",
       "puma-tissue-cpu",
       "dynacell-ipsc-nucleus",
       "mindgrab",
       "stardist-tapenade-3d",
+      "spotiflow-fluo-live",
     ]);
     expect(externalEntries.map((entry) => entry.id)).toEqual([
       "micro-sam-vit-b-lm",
-      "stardist-2d-versatile-fluo",
       "plantseg-ovules-ds1x",
       "instanseg-fluorescence",
       "mesmer-multiplex-tissue",
       "care-planaria-3d",
       "organoidtracker-2",
       "n2v2-sem",
-      "spotiflow-fluo-live",
     ]);
   });
 
-  it("routes a reviewed Spotiflow example to the external native-grid point import", () => {
+  it("routes the Spotiflow example to the local native-grid detector", () => {
     const model = MODEL_LIBRARY_ENTRIES.find((entry) => entry.id === "spotiflow-fluo-live");
     expect(model).toMatchObject({
-      taskCategory: "detect", executionMode: "external-point-return", filterGroup: "external",
-      workbenchRoute: {kind: "spotiflow-points", actionLabel: "Import spot detections"},
+      taskCategory: "detect", executionMode: "optional-local-profile", filterGroup: "local",
+      workbenchRoute: {kind: "spotiflow-points", actionLabel: "Detect spots"},
       artifact: {sha256: "4d29f6874bc6ecbcacf760e2fb34d3547c0ec899ad449415fcbfd8637f32e729", digestBasis: "loci-verified"},
       citation: {doi: "10.1038/s41592-025-02662-x", publicationStatus: "Peer-reviewed journal article"},
     });

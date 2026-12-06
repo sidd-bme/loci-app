@@ -1802,10 +1802,22 @@ class Workbench:
                     self.project, request.get("preview"), publication_guard=publication_guard
                 )
             raise ValueError("Unknown sample sheet operation")
+        if operation == "spotiflow_preview":
+            from .spotiflow_inference_workbench import preview
+
+            return preview(self, request, job_id, publication_guard)
         if operation == "tapenade_segment":
             from . import tapenade_workbench
 
             return tapenade_workbench.run(self, request, job_id, publication_guard)
+        if operation == "stardist2d_preview":
+            from . import stardist2d_workbench
+
+            return stardist2d_workbench.preview(self, request, job_id, publication_guard)
+        if operation == "stardist2d_segment":
+            from . import stardist2d_workbench
+
+            return stardist2d_workbench.run(self, request, job_id, publication_guard)
         if operation == "labels_import":
             from .research_labels_import import import_labels
 

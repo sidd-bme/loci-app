@@ -70,6 +70,7 @@ try {
         "--collect-all", "openslide",
         "--collect-all", "openslide_bin",
         "--add-data", "${EngineRoot}\src\loci_engine\model_guide.json;loci_engine",
+        "--add-data", "${EngineRoot}\src\loci_engine\spotiflow-macos-arm64.txt;loci_engine",
         "--collect-all", "zarr",
         "--collect-all", "numcodecs",
         "--hidden-import", "onnx",

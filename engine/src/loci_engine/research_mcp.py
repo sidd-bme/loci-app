@@ -1075,6 +1075,8 @@ class PolicyAgent:
             or "model_preview" in result["provenance"]
             or result.get("kind") == "tapenade-nuclei-3d"
             or "tapenade" in result["provenance"]
+            or result.get("kind") == "stardist-nuclei-2d"
+            or "stardist2d" in result["provenance"]
             or "cellpose_preview" in result["provenance"]
         ):
             from .agent_study import authorize_result

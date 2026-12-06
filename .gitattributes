@@ -1,2 +1,5 @@
 # The gallery binds these exact descriptor bytes to a verified model package.
 desktop/src/main/nuclei-model-package.json text eol=lf
+
+# The CPU installer verifies the same reviewed lock bytes on every build host.
+engine/src/loci_engine/spotiflow-macos-arm64.txt text eol=lf

@@ -1,7 +1,13 @@
 import { TapenadePanel } from "./TapenadePanel";
 import { checkedTapenadeResult, tapenadeTarget } from "../shared/tapenade";
+import { StarDist2DPanel } from "./StarDist2DPanel";
+import {
+  checkedStarDist2DPreview,
+  checkedStarDist2DResult,
+  stardist2DTarget,
+} from "../shared/stardist2d";
 import { SpotiflowPanel } from "./SpotiflowPanel";
-import { sameSpotPlane, spotPlane, type SpotPointOverlay } from "../shared/spotiflow";
+import { sameSpotPlane, spotPlane, spotiflowInputIssue, type SpotiflowPreview, type SpotPlane, type SpotPointOverlay } from "../shared/spotiflow";
 import { ResearchControlledMethodsPanel, ControlledMethodSummary } from "./ResearchControlledMethodsPanel";
 import {
   ResearchAnnotationEvaluationPanel,
@@ -295,6 +301,9 @@ type ResultView = {
 };
 const PREPROCESS_INTERRUPTED = "Preprocess was interrupted. Review the pipeline and restore applied numbers before previewing or running a recipe.";
 const TAPENADE_RUN_BUSY = "Segmenting nuclei on CPU";
+const SPOTIFLOW_RUN_BUSY = "Detecting spots on CPU";
+const STARDIST2D_PREVIEW_BUSY = "Previewing nuclei on CPU";
+const STARDIST2D_RUN_BUSY = "Segmenting 2D nuclei on CPU";
 const DEFAULT_SELECTION: ResearchSelection = {
   x: 0,
   y: 0,
@@ -1373,6 +1382,12 @@ export default function ResearchWorkbench({
       switchDocument(() => desktopApi.labelsImportPreview!(request), false, { preserveNavigationIntent: true }) } : {}),
     ...(desktopApi.setupTapenade ? { setupTapenade: part =>
       switchDocument(() => desktopApi.setupTapenade!(part), false, { preserveNavigationIntent: true }) } : {}),
+    ...(desktopApi.setupSpotiflow ? { setupSpotiflow: part =>
+      switchDocument(() => desktopApi.setupSpotiflow!(part), false, { preserveNavigationIntent: true }) } : {}),
+    ...(desktopApi.setupStarDist2D ? { setupStarDist2D: part =>
+      part === "download"
+        ? desktopApi.setupStarDist2D!(part)
+        : switchDocument(() => desktopApi.setupStarDist2D!(part), false, { preserveNavigationIntent: true }) } : {}),
     ...(desktopApi.importSpotiflow ? { importSpotiflow: (binding, model) =>
       switchDocument(() => desktopApi.importSpotiflow!(binding, model), false, { preserveNavigationIntent: true }) } : {}),
     ...(desktopApi.importOrganoidGraph ? { importOrganoidGraph: (binding, first, origin) =>
@@ -1843,10 +1858,15 @@ export default function ResearchWorkbench({
   const selectionScope = JSON.stringify([documentEpoch, source?.id, source?.sha256, shownSelection]);
   const spotBinding = source ? spotPlane(source, shownSelection, resolvedProjection) : "Open a native scalar image.";
   const detectedPlane = useMemo(() => spotBinding, [JSON.stringify(spotBinding)]);
-  const detectedChannels = useMemo(() => channels.map(channel => ({ ...channel, visible: channel.channel === shownSelection.c })), [channels, shownSelection.c]);
+  const showingDetectorPlane = tab === "Detected points" || tab === "2D nuclei";
+  const detectorChannels = useMemo(() => channels.map(channel => ({ ...channel, visible: channel.channel === shownSelection.c })), [channels, shownSelection.c]);
   const detectedScope = exportDraftStudy + selectionScope;
   const [detectedLayer, setDetectedLayer] = useState<{ scope: string; overlay: SpotPointOverlay | null } | null>(null);
   const showDetectedLayer = useCallback((overlay: SpotPointOverlay | null) => setDetectedLayer({ scope: detectedScope, overlay }), [detectedScope]);
+  const [spotPreview, setSpotPreview] = useState<{ scope: string; data: SpotiflowPreview } | null>(null);
+  const showSpotPreview = useCallback((data: SpotiflowPreview | null) => {
+    setSpotPreview(prev => data ? { scope: detectedScope, data } : prev?.scope === detectedScope ? null : prev);
+  }, [detectedScope]);
   const sourcePlaneReady = Boolean(presenting && source && viewSettingsReady && !sourceIsChanging &&
     !documentSwitching && source.locator_state !== "relink-required" && !assistantFollowing && !assistantFollowBusy &&
     !rawVolumeOpen && !abCompareMode && !surfaceOpen);
@@ -2480,6 +2500,40 @@ export default function ResearchWorkbench({
     assistantFollowing || assistantFollowBusy || busy !== null;
   const detectedActionsLocked = labelSelectionLocked || !sourcePlaneReady || Boolean(resultId) ||
     !source || viewReadyKey !== viewerPlaneKey(source, shownSelection);
+  const detectorDtype = source?.metadata.channel_dtypes?.[shownSelection.c];
+  const nativeSpotDetector = useMemo(() => {
+    if (typeof detectedPlane === "string" || !api.spotiflowStatus || !api.setupSpotiflow || !api.previewSpotiflow || !api.saveSpotiflow) return undefined;
+    const checkPlane = (b: SpotPlane) => {
+      if (documentSwitch.current || currentStudyScope.current !== exportDraftStudy || selectionScope !== liveSelectionScope.current ||
+          liveModelUi.current.tab !== "Detected points" || !sameSpotPlane(b, detectedPlane))
+        throw new Error("Reopen the detector on the selected source plane.");
+    };
+    return {
+      status: api.spotiflowStatus,
+      setup: api.setupSpotiflow,
+      planInstall: api.spotiflowInstallPlan,
+      installRuntime: api.installSpotiflowRuntime,
+      installModel: api.installSpotiflowModel,
+      installProgress: api.spotiflowInstallProgress,
+      cancelInstall: api.cancelSpotiflowInstall,
+      unavailable: spotiflowInputIssue(detectedPlane, detectorDtype),
+      preview: async (b: SpotPlane) => {
+        checkPlane(b);
+        setBusy(SPOTIFLOW_RUN_BUSY);
+        try {
+          const preview = await api.previewSpotiflow!(b);
+          checkPlane(b);
+          return preview;
+        } finally { setBusy(value => value === SPOTIFLOW_RUN_BUSY ? null : value); }
+      },
+      save: async (b: SpotPlane, id: string, sha256: string) => {
+        checkPlane(b);
+        const table = await api.saveSpotiflow!(b, id, sha256);
+        checkPlane(b);
+        return table;
+      },
+    };
+  }, [api, detectedPlane, detectorDtype, exportDraftStudy, selectionScope]);
   const isAtlasLabelRoute = (route: ModelLibraryWorkbenchRouteKind): route is AtlasLabelRoute =>
     route === "labels-import-volume" || route === "labels-import" || route === "labels-usam-handoff";
   const resolveAtlasLabelTarget = (route: AtlasLabelRoute) => {
@@ -2496,6 +2550,10 @@ export default function ResearchWorkbench({
     if (route === "tapenade-segment") {
       if (zooRouteUnavailable(route)) return;
       setModelLibraryState(null); void openWorkbenchTab("3D nuclei"); return;
+    }
+    if (route === "stardist2d-segment") {
+      if (zooRouteUnavailable(route)) return;
+      setModelLibraryState(null); void openWorkbenchTab("2D nuclei"); return;
     }
     if (route === "spotiflow-points") {
       if (zooRouteUnavailable(route)) return;
@@ -2549,9 +2607,18 @@ export default function ResearchWorkbench({
       const target = tapenadeTarget(source, shownSelection);
       return typeof target === "string" ? target : null;
     }
+    if (route === "stardist2d-segment") {
+      if (!source) return "Open a native scalar 2D nuclear fluorescence image.";
+      if (api.stardist2dSupported === false) return "The verified CPU runtime requires an Apple silicon Mac.";
+      if (!api.stardist2dStatus || !api.setupStarDist2D) return "This runtime cannot run the StarDist 2D profile.";
+      if (modelLibraryState?.sourceScope !== sourcePreparationKey || labelSelectionLocked || documentSwitch.current)
+        return "Wait for the active source or take control of the image.";
+      const target = stardist2DTarget(source, { ...shownSelection, z_stop: undefined });
+      return typeof target === "string" ? target : null;
+    }
     if (route === "spotiflow-points") {
       if (!source || typeof detectedPlane === "string") return typeof detectedPlane === "string" ? detectedPlane : "Open a native scalar image.";
-      if (!api.importSpotiflow) return "This runtime cannot import Spotiflow tables.";
+      if (!api.previewSpotiflow && !api.importSpotiflow) return "The spot detector is unavailable in this runtime.";
       if (modelLibraryState?.sourceScope !== sourcePreparationKey || labelSelectionLocked || documentSwitch.current)
         return "Wait for the active source or take control of the image.";
       return null;
@@ -2917,7 +2984,8 @@ export default function ResearchWorkbench({
   };
   const hasPendingJobs = Boolean(
     busy === "run" || busy === "tissue-model" || busy === "Large image segmentation" || busy === "Removing object" ||
-    busy === "Importing remote result" || busy === "Export" || busy === TAPENADE_RUN_BUSY ||
+    busy === "Importing remote result" || busy === "Export" || busy === TAPENADE_RUN_BUSY || busy === SPOTIFLOW_RUN_BUSY ||
+    busy === STARDIST2D_PREVIEW_BUSY || busy === STARDIST2D_RUN_BUSY ||
     snapshot?.jobs.some((job) => job.state === "queued" || job.state === "running"),
   );
   const hasActiveAgentActivity = Boolean(
@@ -4568,8 +4636,9 @@ export default function ResearchWorkbench({
     redoStack.at(-1) ?? (redoChildren.length === 1 ? redoChildren[0].id : null);
   const openWorkbenchTab = async (next: WorkbenchTab) => {
     setToolsHidden(false);
-    if (next === "Detected points" && (assistantFollowing || assistantFollowBusy || busy || documentSwitch.current)) return;
-    if (rawVolumeOpen && ["Workflow", "Annotate", "Epidermis", "Correction", "Detected points"].includes(next)) {
+    const opensDetectorPlane = next === "Detected points" || next === "2D nuclei";
+    if (opensDetectorPlane && (assistantFollowing || assistantFollowBusy || busy || documentSwitch.current)) return;
+    if (rawVolumeOpen && (opensDetectorPlane || ["Workflow", "Annotate", "Epidermis", "Correction"].includes(next))) {
       try { await volumeSceneFlush.current(); }
       catch (caught) { setVolumeSceneError(message(caught, "Save the current 3D view before changing workspaces.")); return; }
     }
@@ -4586,7 +4655,7 @@ export default function ResearchWorkbench({
     if (next === "Wound") setWoundOpened(true);
     if (next === "Morphology") setMorphologyOpened(true);
     if (next === "Tissue model") setTissueModelOpened(true);
-    if (next === "Spatial expression" || next === "Detected points") {
+    if (opensDetectorPlane || next === "Spatial expression") {
       if (next === "Spatial expression") setCytAssistOpened(true);
       setRawVolumeOpen(false);
       setSurfaceOpen(false);
@@ -4594,6 +4663,14 @@ export default function ResearchWorkbench({
       setResultId(null);
       setResultView(null);
       setImage(null);
+    }
+    if (next === "2D nuclei") {
+      setProjection("plane");
+      setSelection(previous => {
+        if (previous.z_stop === undefined) return previous;
+        const { z_stop: _stop, ...plane } = previous;
+        return plane;
+      });
     }
     if (next !== "Population") setStatisticsFocused(false);
     if (next === "Study") setStudyOpened(true);
@@ -5600,7 +5677,7 @@ export default function ResearchWorkbench({
               }}><ArrowLeftToLine /><span>Show source</span></button>}
             </div>
           </div>
-          {tab !== "Display" && tab !== "Detected points" && !displayDetached && source && channels.length > 0 && viewSettingsReady && !sourceIsChanging && !abCompareMode && (!selectedResult || sourceResultOverlay || rawVolumeOpen) && <CompactChannelControls
+          {tab !== "Display" && !showingDetectorPlane && !displayDetached && source && channels.length > 0 && viewSettingsReady && !sourceIsChanging && !abCompareMode && (!selectedResult || sourceResultOverlay || rawVolumeOpen) && <CompactChannelControls
             source={source} channels={channels} onChannels={setChannels}
             onSourceChannel={(c) => selectSourcePlane({ ...shownSelection, c })}
             disabled={documentSwitching || assistantFollowing || assistantFollowBusy}
@@ -5896,7 +5973,7 @@ export default function ResearchWorkbench({
               }, "The selected source did not match the archived fingerprint and size.");
             } : undefined}
             selection={sourceResultOverlay && sourceResultSelection ? sourceResultSelection : shownSelection}
-            channels={tab === "Detected points" && !assistantFollowing && !assistantFollowBusy ? detectedChannels : compareDefault ? defaultChannels : channels}
+            channels={showingDetectorPlane && !assistantFollowing && !assistantFollowBusy ? detectorChannels : compareDefault ? defaultChannels : channels}
             projection={sourceResultOverlay ? "plane" : resolvedProjection}
             initialCamera={viewCamera ?? savedCamera}
             controlledCamera={controlledViewCamera}
@@ -5910,11 +5987,13 @@ export default function ResearchWorkbench({
             onObjectClick={drawingAnalysisRegion ? undefined : handleObjectClick}
             onViewReady={annotationViewReady}
             onResultRendered={onAgentResultRendered}
-            overrideImage={tab === "Detected points" || sourceResultOverlay || pendingSourceResultCanvas ? null : image}
+            overrideImage={showingDetectorPlane || sourceResultOverlay || pendingSourceResultCanvas ? null : image}
             resultOverlay={sourceResultOverlay}
-            detectedPoints={tab === "Detected points" && !detectedActionsLocked && !sourceResultOverlay && typeof detectedPlane !== "string" &&
-              detectedLayer?.scope === detectedScope && detectedLayer.overlay && sameSpotPlane(detectedPlane, detectedLayer.overlay.table)
-              ? detectedLayer.overlay : null}
+            detectedPoints={tab === "Detected points" && !detectedActionsLocked && !sourceResultOverlay && typeof detectedPlane !== "string"
+              ? spotPreview?.scope === detectedScope && sameSpotPlane(detectedPlane, spotPreview.data.binding)
+                ? { preview: spotPreview.data, rows: spotPreview.data.rows, selected: null }
+                : detectedLayer?.scope === detectedScope ? detectedLayer.overlay : null
+              : null}
             spotOverlay={
               tab === "Spatial expression" &&
               cytAssistOverlay?.study === exportDraftStudy &&
@@ -6504,6 +6583,7 @@ export default function ResearchWorkbench({
                 setProjection("plane"); selectSourcePlane({ ...plane, level: 0, x: 0, y: 0, width: dimensions.x, height: dimensions.y });
               }}>Use full current XY plane</button>}</section> :
             <SpotiflowPanel key={detectedScope} api={api} binding={detectedPlane} name={source.name} results={snapshot.results} busy={detectedActionsLocked}
+              native={nativeSpotDetector} onPreviewOverlay={showSpotPreview}
               onOverlay={showDetectedLayer} onLocate={row => {
                 if (detectedActionsLocked || !detectedLayer?.overlay || detectedLayer.scope !== detectedScope ||
                     !sameSpotPlane(detectedLayer.overlay.table, detectedPlane) || !detectedLayer.overlay.rows.includes(row)) return;
@@ -6616,6 +6696,62 @@ export default function ResearchWorkbench({
             }}
           />
         )}
+        {source && tab === "2D nuclei" && <StarDist2DPanel key={detectedScope} api={api} source={source} selection={shownSelection}
+          selected={selectedResult} busy={detectedActionsLocked}
+          onChannel={c => { if (!labelSelectionLocked) changeSegmentationChannel(c); }}
+          onPlane={patch => { if (!labelSelectionLocked) selectSourcePlane({ ...shownSelection, ...patch }); }}
+          onPreview={async (request, requestKey) => {
+            if (detectedActionsLocked || documentSwitch.current) return null;
+            const scope = currentStudyScope.current, intent = largeNavigationIntent.current, binding = selectionScope;
+            const current = () => currentStudyScope.current === scope && !documentSwitch.current &&
+              liveSelectionScope.current === binding && intent === largeNavigationIntent.current && liveModelUi.current.tab === "2D nuclei";
+            setBusy(STARDIST2D_PREVIEW_BUSY);
+            try {
+              const output = await api.execute("stardist2d_preview", { ...request }, { request_key: requestKey });
+              const checked = checkedStarDist2DPreview(output, request);
+              return current() ? checked : null;
+            } finally { setBusy(value => value === STARDIST2D_PREVIEW_BUSY ? null : value); }
+          }}
+          onRun={async (request, requestKey) => {
+            if (detectedActionsLocked || documentSwitch.current) return null;
+            const scope = currentStudyScope.current, intent = largeNavigationIntent.current, binding = selectionScope;
+            const current = () => currentStudyScope.current === scope && !documentSwitch.current &&
+              liveSelectionScope.current === binding && intent === largeNavigationIntent.current && liveModelUi.current.tab === "2D nuclei";
+            setBusy(STARDIST2D_RUN_BUSY);
+            try {
+              const output = await api.execute("stardist2d_segment", { ...request }, { request_key: requestKey }) as { result: ResearchResult };
+              const saved = checkedStarDist2DResult(output.result, request);
+              if (currentStudyScope.current === scope && !documentSwitch.current) {
+                const next = await api.getSnapshot();
+                if (next?.project.project_id === snapshot.project.project_id && currentStudyScope.current === scope && !documentSwitch.current) setSnapshot(next);
+              }
+              return current() ? saved : null;
+            } finally { setBusy(value => value === STARDIST2D_RUN_BUSY ? null : value); }
+          }}
+          onInspect={async result => {
+            if (labelSelectionLocked || documentSwitch.current) return;
+            const target = stardist2DTarget(source, shownSelection);
+            if (typeof target === "string") return;
+            checkedStarDist2DResult(result, target);
+            const intent = largeNavigationIntent.current, scope = currentStudyScope.current;
+            const current = () => scope === currentStudyScope.current && !documentSwitch.current &&
+              intent === largeNavigationIntent.current && liveModelUi.current.tab === "2D nuclei";
+            if (await persistRevision(result, undefined, intent, current) && current()) {
+              setTab("Info");
+            }
+          }}
+          onEdit={async result => {
+            if (labelSelectionLocked || documentSwitch.current) return;
+            const target = stardist2DTarget(source, shownSelection);
+            if (typeof target === "string") return;
+            checkedStarDist2DResult(result, target);
+            const intent = largeNavigationIntent.current, scope = currentStudyScope.current;
+            const current = () => scope === currentStudyScope.current && !documentSwitch.current &&
+              intent === largeNavigationIntent.current && liveModelUi.current.tab === "2D nuclei";
+            if (await persistRevision(result, undefined, intent, current) && current()) {
+              setTab("Correction");
+            }
+          }} />}
         {source && tab === "3D nuclei" && <TapenadePanel key={detectedScope} api={api} source={source} selection={shownSelection}
           selected={selectedResult} busy={labelSelectionLocked}
           onChannel={c => { if (!labelSelectionLocked) changeSegmentationChannel(c); }}

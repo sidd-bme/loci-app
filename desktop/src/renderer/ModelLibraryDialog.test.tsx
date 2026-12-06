@@ -389,8 +389,12 @@ describe("Model Zoo dialog", () => {
     const textResults = screen.getByRole("region", { name: "Models without bundled examples" });
     expect(textResults).toContainElement(stardistCard);
     expect(stardistCard.querySelector(".model-zoo-card__media")).toBeNull();
-    expect(within(stardistCard).getByText("Imports a saved result")).toBeVisible();
+    expect(within(stardistCard).getByText("Runs in Loci")).toBeVisible();
     expect(within(cellposeCard).getByText("Runs in Loci")).toBeVisible();
+    const plantsegCard = document.querySelector<HTMLElement>(
+      '[data-model-id="plantseg-ovules-ds1x"]',
+    )!;
+    expect(within(plantsegCard).getByText("Imports a saved result")).toBeVisible();
     expect(
       stardistCard.querySelector(".model-zoo-card__layer-toggle"),
     ).toBeNull();
@@ -473,6 +477,9 @@ describe("Model Zoo dialog", () => {
       screen.getByRole("heading", { name: "PUMA tissue nnU-Net · fold 4" }),
     ).toBeInTheDocument();
     expect(
+      screen.getByRole("heading", { name: "StarDist Versatile Fluorescence Nuclei" }),
+    ).toBeInTheDocument();
+    expect(
       screen.queryByRole("heading", { name: "μSAM Light Microscopy Generalist" }),
     ).not.toBeInTheDocument();
 
@@ -482,7 +489,7 @@ describe("Model Zoo dialog", () => {
       screen.getByRole("heading", { name: "μSAM Light Microscopy Generalist" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { name: "StarDist Versatile Fluorescence Nuclei" }),
+      screen.getByRole("heading", { name: "PlantSeg · Arabidopsis ovules" }),
     ).toBeInTheDocument();
     expect(
       screen.queryByRole("heading", { name: "Cellpose-SAM v2" }),
