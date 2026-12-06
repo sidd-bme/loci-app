@@ -36,7 +36,7 @@ describe("main-process fixed-ID model library link dispatcher", () => {
       "https://github.com/tueimage/PUMA-challenge-baseline-track1/tree/211782054387f0d28e170ed565cdfb6e8b53d1a7",
     );
     expect(MODEL_LIBRARY_OFFICIAL_LINKS["micro-sam-bioimageio-card"]).toBe(
-      "https://bioimage.io/#/artifacts/diplomatic-bug/v0",
+      "https://bioimage.io/#/artifacts/diplomatic-bug/v3",
     );
     expect(MODEL_LIBRARY_OFFICIAL_LINKS["micro-sam-upstream-registry"]).toBe(
       "https://github.com/computational-cell-analytics/micro-sam/blob/d45ab70ece93a9eb3ca1e237b9067767b0a18263/micro_sam/v1/util.py",

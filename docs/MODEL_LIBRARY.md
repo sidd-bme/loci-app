@@ -13,7 +13,7 @@ Eleven profiles show a measured source image alongside its registered model outp
 | Model | Example and workflow |
 | --- | --- |
 | Cellpose-SAM v2 | Inspect 38 predicted cells on one three-channel optical section of a human stem-cell colony. **Segment & measure** runs the model and measures selected channels. |
-| µSAM Light Microscopy Generalist | Inspect a confocal DAPI plane from the authors' carcinoma-cell example. Export a native TIFF for prompted segmentation and return the external instance labels. |
+| µSAM Light Microscopy Generalist | Inspect a confocal DAPI plane from the authors' carcinoma-cell example. Draw a box to save a native 2D mask, or use the standalone TIFF handoff. |
 | StarDist Versatile Fluorescence Nuclei | Inspect 48 instances in the authors' 2D nuclear fluorescence example. Run the verified model locally on a scalar 2D plane in **Analyze → 2D nuclei** with pilot preview, human review and native object measurements, or import external labels. |
 | BioImage.IO 2D Nuclei Boundary ONNX | Inspect the supplier's 256 × 256 image and 45 connected components derived from the predicted foreground. Use the verified ONNX package in **Use a model**. |
 | PUMA tissue nnU-Net, fold 4 | Compare the predicted epidermis with the original melanoma H&E training tile. Open **Epidermis model** for the supported local tissue workflow. |
@@ -65,7 +65,13 @@ The registered local profile uses Cellpose `4.2.1.1` and the `cpsam_v2` checkpoi
 
 ### μSAM Light Microscopy Generalist
 
-The native TIFF handoff targets the `vit_b_lm` profile in the SAM1 registry of `micro-sam v2.0.1`. Its BioImage.IO record is **diplomatic-bug 1.2**. The publisher pins `vit_b.pt` and `vit_b_decoder.pt` with xxh128 digests `fe9252a29f3f4ea53c15a06de471e186` and `708b15ac620e235f90bb38612c4929ba`, respectively. Use the external tool on the exported image. Loci checks the returning labels against the exported source and native grid. [Versioned BioImage.IO model card](https://bioimage.io/#/artifacts/diplomatic-bug/v0) · [Pinned upstream registry](https://github.com/computational-cell-analytics/micro-sam/blob/d45ab70ece93a9eb3ca1e237b9067767b0a18263/micro_sam/v1/util.py) · [Archit et al., Nature Methods](https://doi.org/10.1038/s41592-024-02580-4) · [Standalone handoff guide](EXTERNAL_LABELS.md#offline-standalone-μsam-interchange)
+Open an original scalar light microscopy image. Select **Model Zoo → μSAM Light Microscopy Generalist → Segment with a box**. Use the source controls to select the channel, Z plane and time point. Choose **Draw box** or enter the XYXY bounds directly. Coordinates are zero-based pixel centres, and both endpoints lie inside the image. The full native plane must be uint8, uint16 or float32, with 2–4,096 pixels per side and at most 4,194,304 pixels.
+
+Choose **Download checkpoint (375 MB)** from BioImage.IO or **Choose checkpoint** for the original `vit_b.pt`. Loci checks the 375,023,499-byte file and its SHA-256 (`ffe862fa5b58d78375506041faf0eb3927ced5b5391e8be383e6d7ac07aed924`). The authors declare CC BY 4.0. Inference runs on local CPU. [Publisher checkpoint descriptor](https://hypha.aicell.io/bioimage-io/artifacts/diplomatic-bug/files/rdf.yaml?version=v3)
+
+Choose **Run box prompt**, then **Open saved mask** to review the predicted boundary or edit the saved labels. Each prompt creates a separate result on the full native grid. A prompt may return an empty mask. [Archit et al., Nature Methods](https://doi.org/10.1038/s41592-024-02580-4)
+
+**Open standalone TIFF handoff** retains the external YX and ZYX workflow. It targets the `vit_b_lm` profile in the SAM1 registry of `micro-sam v2.0.1`. Its BioImage.IO record is **diplomatic-bug 1.2**. The publisher pins `vit_b.pt` and `vit_b_decoder.pt` with xxh128 digests `fe9252a29f3f4ea53c15a06de471e186` and `708b15ac620e235f90bb38612c4929ba`, respectively. Use the external tool on the exported image. Loci checks the returning labels against the exported source and native grid. [BioImage.IO card used by the standalone handoff](https://bioimage.io/#/artifacts/diplomatic-bug/v0) · [Pinned upstream registry](https://github.com/computational-cell-analytics/micro-sam/blob/d45ab70ece93a9eb3ca1e237b9067767b0a18263/micro_sam/v1/util.py) · [Archit et al., Nature Methods](https://doi.org/10.1038/s41592-024-02580-4) · [Standalone handoff guide](EXTERNAL_LABELS.md#offline-standalone-μsam-interchange)
 
 The native 16-bit DAPI crop is available alongside its display image. [Native image crop](../desktop/src/renderer/model-zoo/examples/micro-sam-vit-b-lm/source.png) · [Source dataset](https://doi.org/10.5281/zenodo.4462097)
 

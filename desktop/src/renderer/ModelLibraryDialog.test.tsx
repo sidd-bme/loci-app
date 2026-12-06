@@ -408,6 +408,7 @@ describe("Model Zoo dialog", () => {
   });
 
   it.each([
+    ["box prompt", "μSAM Light Microscopy Generalist", "Segment with a box", "microsam-segment", "micro-sam-vit-b-lm"],
     ["ovule confocal", "PlantSeg · Arabidopsis ovules", "Segment 3D plant cells", "plantseg-segment", "plantseg-ovules-ds1x"],
     ["multiplex tissue", "Mesmer · multiplex tissue", "Open plane label importer", "labels-import", "mesmer-multiplex-tissue"],
     ["Phase3D", "DynaCell · iPSC nuclear virtual stain", "Open virtual stain control", "virtual-stain", "dynacell-ipsc-nucleus"],
@@ -480,8 +481,8 @@ describe("Model Zoo dialog", () => {
       screen.getByRole("heading", { name: "StarDist Versatile Fluorescence Nuclei" }),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole("heading", { name: "μSAM Light Microscopy Generalist" }),
-    ).not.toBeInTheDocument();
+      screen.getByRole("heading", { name: "μSAM Light Microscopy Generalist" }),
+    ).toBeInTheDocument();
 
     expect(
       screen.getByRole("heading", { name: "PlantSeg · Arabidopsis ovules" }),
@@ -489,8 +490,8 @@ describe("Model Zoo dialog", () => {
     fireEvent.keyDown(filterGroup, { key: "ArrowRight" });
     expect(externalRadio).toHaveAttribute("aria-checked", "true");
     expect(
-      screen.getByRole("heading", { name: "μSAM Light Microscopy Generalist" }),
-    ).toBeInTheDocument();
+      screen.queryByRole("heading", { name: "μSAM Light Microscopy Generalist" }),
+    ).not.toBeInTheDocument();
 
     expect(
       screen.queryByRole("heading", { name: "Cellpose-SAM v2" }),

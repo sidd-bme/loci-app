@@ -87,21 +87,22 @@ describe("curated model library catalog", () => {
     expect(cellposeV2.rights.commercialUse).toMatch(/restricted/i);
 
     const usam = MODEL_LIBRARY_ENTRIES.find((entry) => entry.id === "micro-sam-vit-b-lm")!;
-    expect(usam.executionMode).toBe("external-native-handoff");
-    expect(usam.artifact.version).toContain("d45ab70ece93a9eb3ca1e237b9067767b0a18263");
-    expect(usam.artifact.version).toContain("diplomatic-bug 1.2");
-    expect(usam.artifact.fileName).toBe("vit_b.pt + vit_b_decoder.pt (BioImage.IO diplomatic-bug 1.2)");
-    expect(usam.artifact.sha256).toBeNull();
-    expect(usam.artifact.digestBasis).toBe("external-unverified");
-    expect(usam.artifact.digestBasisLabel).toContain(MICRO_SAM_VIT_B_LM_PUBLISHER_XXH128);
-    expect(usam.artifact.digestBasisLabel).toContain(MICRO_SAM_VIT_B_LM_DECODER_PUBLISHER_XXH128);
-    expect(usam.artifact.digestBasisLabel).toMatch(/not loaded or verified by loci/i);
-    expect(usam.artifact.digestBasisLabel).toMatch(/not independently checked by loci/i);
-    expect(usam.artifact.companionNote).toContain("vit_b_decoder.pt");
+    expect(usam).toMatchObject({
+      executionMode: "optional-local-profile", filterGroup: "local",
+      workbenchRoute: { kind: "microsam-segment", actionLabel: "Segment with a box" },
+      importRoute: { kind: "labels-usam-handoff" },
+      artifact: {
+        fileName: "vit_b.pt", sizeBytes: 375_023_499, digestBasis: "loci-verified",
+        sha256: "ffe862fa5b58d78375506041faf0eb3927ced5b5391e8be383e6d7ac07aed924",
+      },
+    });
+    expect(usam.artifact.version).toContain("diplomatic-bug 1.2 (v3)");
+    expect(usam.artifact.companionNote).toContain(MICRO_SAM_VIT_B_LM_PUBLISHER_XXH128);
+    expect(usam.artifact.companionNote).toContain(MICRO_SAM_VIT_B_LM_DECODER_PUBLISHER_XXH128);
     expect(usam.primaryLink.id).toBe("micro-sam-bioimageio-card");
-    expect(usam.primaryLink.url).toBe("https://bioimage.io/#/artifacts/diplomatic-bug/v0");
+    expect(usam.primaryLink.url).toBe("https://bioimage.io/#/artifacts/diplomatic-bug/v3");
     expect(usam.secondaryLinks.map((link) => link.id)).toContain("micro-sam-upstream-registry");
-    expect(usam.rights.weightsLicense).toMatch(/^CC-BY-4\.0 supplier declaration/i);
+    expect(usam.rights.weightsLicense).toMatch(/^CC-BY-4\.0 in the BioImage.IO/i);
     expect(JSON.stringify(usam)).not.toContain("10524791");
     expect(JSON.stringify(usam)).not.toContain("vit_b_lm.pth");
     expect(usam.citation.doi).toBe("10.1038/s41592-024-02580-4");
@@ -224,6 +225,7 @@ describe("curated model library catalog", () => {
     const externalEntries = MODEL_LIBRARY_ENTRIES.filter((entry) => entry.filterGroup === "external");
     expect(localEntries.map((entry) => entry.id)).toEqual([
       "cellpose-sam-v2",
+      "micro-sam-vit-b-lm",
       "stardist-2d-versatile-fluo",
       "bioimageio-nuclei-boundary-onnx",
       "puma-tissue-cpu",
@@ -235,7 +237,6 @@ describe("curated model library catalog", () => {
       "spotiflow-fluo-live",
     ]);
     expect(externalEntries.map((entry) => entry.id)).toEqual([
-      "micro-sam-vit-b-lm",
       "mesmer-multiplex-tissue",
       "care-planaria-3d",
       "organoidtracker-2",

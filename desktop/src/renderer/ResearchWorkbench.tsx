@@ -1,3 +1,5 @@
+import { MicrosamPanel } from "./MicrosamPanel";
+import { checkedMicrosamResult, microsamPlane, microsamBoxFromRegion, microsamRegionFromBox, validMicrosamBox, type MicrosamBox } from "../shared/microsam";
 import { InstanSegPanel } from "./InstanSegPanel";
 import { checkedInstanSegPair, instanSegTarget } from "../shared/instanseg";
 import { PlantSegPanel } from "./PlantSegPanel";
@@ -304,6 +306,9 @@ type ResultView = {
   geometry: ResultGeometry;
 };
 const PREPROCESS_INTERRUPTED = "Preprocess was interrupted. Review the pipeline and restore applied numbers before previewing or running a recipe.";
+const microsamUnavailable = async (): Promise<never> => {
+  throw new Error("µSAM setup is unavailable in this version of Loci.");
+};
 const PLANTSEG_RUN_BUSY = "Segmenting plant cells on CPU";
 const TAPENADE_RUN_BUSY = "Segmenting nuclei on CPU";
 const SPOTIFLOW_RUN_BUSY = "Detecting spots on CPU";
@@ -1868,7 +1873,15 @@ export default function ResearchWorkbench({
   const selectionScope = JSON.stringify([documentEpoch, source?.id, source?.sha256, shownSelection]);
   const spotBinding = source ? spotPlane(source, shownSelection, resolvedProjection) : "Open a native scalar image.";
   const detectedPlane = useMemo(() => spotBinding, [JSON.stringify(spotBinding)]);
-  const showingDetectorPlane = tab === "Detected points" || tab === "2D nuclei" || tab === "3D plant cells";
+  const microsamTab = tab === "µSAM box prompt";
+  const showingDetectorPlane = tab === "Detected points" || tab === "2D nuclei" || tab === "3D plant cells" || microsamTab;
+  const microsamScope = JSON.stringify([documentEpoch, source?.id, source?.sha256,
+    shownSelection.t, shownSelection.c, shownSelection.z, shownSelection.level]);
+  const liveMicrosam = useRef({ scope: microsamScope, source, selection: shownSelection });
+  liveMicrosam.current = { scope: microsamScope, source, selection: shownSelection };
+  const [microsamPrompt, setMicrosamPrompt] = useState<{ scope: string; box: MicrosamBox } | null>(null);
+  const microsamBox = microsamPrompt?.scope === microsamScope ? microsamPrompt.box : null;
+  const microsamRegion = useMemo(() => microsamBox ? microsamRegionFromBox(microsamBox) : null, [microsamBox]);
   const detectorChannels = useMemo(() => channels.map(channel => ({ ...channel, visible: channel.channel === shownSelection.c })), [channels, shownSelection.c]);
   const detectedScope = exportDraftStudy + selectionScope;
   const [detectedLayer, setDetectedLayer] = useState<{ scope: string; overlay: SpotPointOverlay | null } | null>(null);
@@ -1885,7 +1898,18 @@ export default function ResearchWorkbench({
   if (regionDrawing && !drawingAnalysisRegion) setRegionDrawing(null);
   const selectDrawnRegion = useCallback((region: Pick<ResearchSelection, "x" | "y" | "width" | "height">) => {
     if (!regionDrawing) return;
-    setSelection((previous) => ({ ...previous, ...region, level: 0 }));
+    if (regionDrawing.tab === "µSAM box prompt") {
+      const { source: activeSource, selection: activePlane, scope } = liveMicrosam.current;
+      if (!activeSource) return;
+      const plane = microsamPlane(activeSource, activePlane);
+      const box = microsamBoxFromRegion(region);
+      if (typeof plane === "string" || !validMicrosamBox(box, plane)) {
+        setError("Draw a box at least two pixels wide and high within the native plane.");
+        return;
+      }
+      setError(null);
+      setMicrosamPrompt({ scope, box });
+    } else setSelection((previous) => ({ ...previous, ...region, level: 0 }));
     setRegionDrawing(null);
   }, [regionDrawing]);
   const liveSelectionScope = useRef(selectionScope);
@@ -2513,7 +2537,7 @@ export default function ResearchWorkbench({
   const plantVolume = tab === "3D plant cells";
   const VolumeModelPanel = plantVolume ? PlantSegPanel : TapenadePanel;
   const volumeBusy = plantVolume ? PLANTSEG_RUN_BUSY : TAPENADE_RUN_BUSY;
-  async function cancelSegmentationJob(key: string, operation: "instanseg_segment" | "plantseg_segment") {
+  async function cancelSegmentationJob(key: string, operation: "instanseg_segment" | "plantseg_segment" | "microsam_segment") {
     const scope = currentStudyScope.current;
     const deadline = Date.now() + 10_000;
     while (currentStudyScope.current === scope && !documentSwitch.current && Date.now() < deadline) {
@@ -2575,6 +2599,10 @@ export default function ResearchWorkbench({
   const handleSelectModelLibraryRoute = (
     route: ModelLibraryWorkbenchRouteKind,
   ) => {
+    if (route === "microsam-segment") {
+      if (zooRouteUnavailable(route)) return;
+      setModelLibraryState(null); void openWorkbenchTab("µSAM box prompt"); return;
+    }
     if (route === "instanseg-segment") {
       if (zooRouteUnavailable(route)) return;
       setModelLibraryState(null); void openWorkbenchTab("Nuclei and cells"); return;
@@ -2630,6 +2658,12 @@ export default function ResearchWorkbench({
   };
   const zooRouteUnavailable = (route: ModelLibraryWorkbenchRouteKind) => {
     if (route === "open-restored-volume") return null;
+    if (route === "microsam-segment") {
+      if (!source) return "Open a native microscopy image.";
+      if (modelLibraryState?.sourceScope !== sourcePreparationKey || labelSelectionLocked || documentSwitch.current)
+        return "Wait for the active source or take control of the image.";
+      return null;
+    }
     if (route === "instanseg-segment") {
       if (!source) return "Open a native fluorescence image.";
       if (!api.instansegStatus || !api.setupInstanSeg || !api.cancelInstanSegDownload) return "InstanSeg is unavailable in this runtime.";
@@ -4685,7 +4719,7 @@ export default function ResearchWorkbench({
     redoStack.at(-1) ?? (redoChildren.length === 1 ? redoChildren[0].id : null);
   const openWorkbenchTab = async (next: WorkbenchTab) => {
     setToolsHidden(false);
-    const opensDetectorPlane = next === "Detected points" || next === "2D nuclei" || next === "Nuclei and cells" || next === "3D plant cells";
+    const opensDetectorPlane = next === "Detected points" || next === "2D nuclei" || next === "Nuclei and cells" || next === "3D plant cells" || next === "µSAM box prompt";
     if (opensDetectorPlane && (assistantFollowing || assistantFollowBusy || busy || documentSwitch.current)) return;
     if (rawVolumeOpen && (opensDetectorPlane || ["Workflow", "Annotate", "Epidermis", "Correction"].includes(next))) {
       try { await volumeSceneFlush.current(); }
@@ -4714,7 +4748,7 @@ export default function ResearchWorkbench({
       setImage(null);
     }
     if (next === "3D plant cells") setProjection("plane");
-    if (next === "2D nuclei" || next === "Nuclei and cells") {
+    if (next === "2D nuclei" || next === "Nuclei and cells" || next === "µSAM box prompt") {
       setProjection("plane");
       setSelection(previous => {
         if (previous.z_stop === undefined) return previous;
@@ -6071,6 +6105,8 @@ export default function ResearchWorkbench({
             onResultPoint={sourceResultOverlay && tab === "Correction" && correctionViewReady && !busy && correctionPreview?.kind !== "vertices"
               ? (point) => setCorrectionPoints((old) => [...old, point]) : undefined}
             showRegion={!sourceResultOverlay && (plantVolume || ["Process", "Analyze", "Quantify", "Model"].includes(tab))}
+            nativeRegion={!sourceResultOverlay && microsamTab ? microsamRegion : null}
+            nativeRegionLabel="µSAM box"
             onRegion={drawingAnalysisRegion ? selectDrawnRegion : undefined}
             annotations={sourceAnnotations}
             draft={tab === "Temporal" && lineageFocus?.scope === numberScope && lineageFocus.t === shownSelection.t &&
@@ -6746,6 +6782,52 @@ export default function ResearchWorkbench({
             }}
           />
         )}
+        {source && microsamTab && <MicrosamPanel key={microsamScope} source={source} selection={shownSelection}
+          box={microsamBox} drawing={drawingAnalysisRegion} busy={detectedActionsLocked}
+          getStatus={api.microsamStatus ?? microsamUnavailable}
+          setup={api.setupMicrosam ?? microsamUnavailable}
+          cancelDownload={api.cancelMicrosamDownload ?? microsamUnavailable}
+          onDraw={() => drawingAnalysisRegion ? setRegionDrawing(null) : startAnalysisRegion("µSAM box prompt")}
+          onBox={box => setMicrosamPrompt({ scope: microsamScope, box })}
+          onRun={async (request, key) => {
+            if (detectedActionsLocked || documentSwitch.current) return null;
+            const scope = currentStudyScope.current, intent = largeNavigationIntent.current;
+            const sameStudy = () => workbenchMountedRef.current && currentStudyScope.current === scope && !documentSwitch.current;
+            const busyLabel = "Running µSAM box prompt";
+            setBusy(busyLabel);
+            try {
+              const reply = await api.execute("microsam_segment", { ...request }, { request_key: key }) as
+                { result?: ResearchResult; job?: { state?: string } };
+              if (!sameStudy()) return null;
+              if (reply?.job?.state === "cancelled" && !reply.result) return null;
+              const result = checkedMicrosamResult(reply?.result, request);
+              const next = await api.getSnapshot();
+              if (!sameStudy() || !next || next.project.project_id !== snapshot.project.project_id) return null;
+              const exact = checkedMicrosamResult(
+                next.results.find(item => item.id === result.id && item.revision_hash === result.revision_hash), request,
+              );
+              setSnapshot(next);
+              return liveMicrosam.current.scope === microsamScope && largeNavigationIntent.current === intent &&
+                liveModelUi.current.tab === "µSAM box prompt" ? exact : null;
+            } finally { setBusy(value => value === busyLabel ? null : value); }
+          }}
+          onCancel={key => cancelSegmentationJob(key, "microsam_segment")}
+          onOpen={async (result, request) => {
+            if (detectedActionsLocked || documentSwitch.current) return;
+            const scope = currentStudyScope.current, intent = largeNavigationIntent.current;
+            const current = () => workbenchMountedRef.current && scope === currentStudyScope.current && !documentSwitch.current &&
+              liveMicrosam.current.scope === microsamScope && intent === largeNavigationIntent.current &&
+              liveModelUi.current.tab === "µSAM box prompt";
+            const exact = snapshot.results.find(item => item.id === result.id && item.revision_hash === result.revision_hash);
+            if (await persistRevision(checkedMicrosamResult(exact, request), undefined, intent, current) && current()) setTab("Info");
+          }}
+          onHandoff={() => {
+            const target = atlasLabelTarget("labels-usam-handoff", source, shownSelection);
+            if (typeof target === "string") { setError(target); return; }
+            selectSourcePlane(target);
+            void openWorkbenchTab("Analyze");
+            setLabelDestination("labels-usam-handoff");
+          }} />}
         {source && tab === "Nuclei and cells" && api.instansegStatus && api.setupInstanSeg && api.cancelInstanSegDownload && (
           <InstanSegPanel key={detectedScope} source={source} selection={shownSelection} busy={detectedActionsLocked}
             getStatus={api.instansegStatus} setup={api.setupInstanSeg} cancelDownload={api.cancelInstanSegDownload}
@@ -9579,6 +9661,11 @@ export function Info({
                 <div><dt>Result ID</dt><dd>{result.id}</dd></div>
                 <div><dt>Revision SHA-256</dt><dd>{result.revision_hash}</dd></div>
               </dl>
+            {result.microsam && result.selection && <dl className="research-label-import-metadata" aria-label="µSAM prompt identity">
+              <div><dt>XYXY (zero-based pixel centres)</dt><dd>{result.microsam.prompt.xyxy.join(", ")}</dd></div>
+              <div><dt>Source plane</dt><dd>Channel {result.selection.c + 1} · Z {result.selection.z + 1} · T {result.selection.t + 1}</dd></div>
+              <div><dt>Native binary mask SHA-256</dt><dd>{result.microsam.mask_sha256}</dd></div>
+            </dl>}
             {result.label_import && <details><summary>Imported label details</summary><dl className="research-label-import-metadata" aria-label="Label import identity">
               <div><dt>Label file</dt><dd>{result.label_import.file_name}</dd></div>
               <div><dt>Producer</dt><dd>{result.label_import.producer ? `${result.label_import.producer.name}${result.label_import.producer.version ? ` · ${result.label_import.producer.version}` : " · version unknown"} (declared)` : "Unknown"}</dd></div>

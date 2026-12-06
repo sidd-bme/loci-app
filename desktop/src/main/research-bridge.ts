@@ -1,3 +1,4 @@
+import { assertMicrosamRequest, checkedMicrosamStatus, MICROSAM_WEIGHTS } from "../shared/microsam";
 import { assertInstanSegRequest, checkedInstanSegStatus, INSTANSEG_ARCHIVE, INSTANSEG_ARCHIVE_BYTES,
   INSTANSEG_ARCHIVE_SHA256, INSTANSEG_ARCHIVE_URL } from "../shared/instanseg";
 import { CheckpointDownload } from "./checkpoint-download";
@@ -148,6 +149,7 @@ const KEYED_TASK_PREFIXES = new Map<string, string>([
   ["stardist2d_segment", "stardist2d-run"],
   ["instanseg_segment", "instanseg-run"],
   ["plantseg_segment", "plantseg-run"],
+  ["microsam_segment", "microsam-run"],
 ]);
 const TASK_UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u;
 const VOLUME_PREVIEW_CHANNEL = "loci-research:volume-opening-preview";
@@ -437,7 +439,11 @@ export class ResearchBridge {
     () => fs.realpath(app.getPath("userData")),
     async filename => checkedInstanSegStatus(await this.control.request("research_instanseg_install", { path: filename }, 0)),
   );
-  private instansegSetup: Promise<unknown> | null = null;
+  private readonly microsamDownloads = new CheckpointDownload(
+    "µSAM", MICROSAM_WEIGHTS, () => fs.realpath(app.getPath("userData")),
+    filename => this.control.request("research_microsam_install", { checkpoint_path: filename }, 0).then(checkedMicrosamStatus),
+  );
+  private checkpointSetup: { finished: Promise<unknown>; cancel: () => boolean } | null = null;
   private mindGrabRun: Promise<unknown> | null = null;
   private virtualStainRun: Promise<unknown> | null = null;
   private dataExportActive: { key: string; project: string; stage: "plan" | "export"; cancelled: boolean; jobId?: string; finished: Promise<void>; finish: () => void } | null = null;
@@ -1363,6 +1369,7 @@ export class ResearchBridge {
       "stardist2d_preview",
       "stardist2d_segment",
       "instanseg_segment",
+      "microsam_segment",
       "cellpose_preview",
       "cellpose_adopt",
       "correct_result",
@@ -1392,6 +1399,7 @@ export class ResearchBridge {
     if (operation === "plantseg_segment") assertPlantSegRequest(request);
     if (operation === "tapenade_segment") assertTapenadeRequest(request as Record<string, unknown>);
     if (operation === "instanseg_segment") assertInstanSegRequest(request);
+    if (operation === "microsam_segment") assertMicrosamRequest(request);
     const spotPlane = operation === "spotiflow_preview" ? checkedSpotPlane(request) : null;
     if (operation === "stardist2d_preview" || operation === "stardist2d_segment") {
       assertStarDist2DRequest(request as Record<string, unknown>);
@@ -3393,46 +3401,53 @@ export class ResearchBridge {
         this.switching = false;
       }
     });
-    handle("instanseg-status", async (...args) => {
-      if (args.length) throw new Error("Invalid InstanSeg setup query.");
-      this.requireProject();
-      return checkedInstanSegStatus(await this.control.request("research_instanseg_status", {}, 0));
-    });
-    handle("instanseg-download-cancel", async (...args) => {
-      if (args.length) throw new Error("Invalid InstanSeg download cancellation.");
-      return this.instansegDownloads.cancel();
-    });
-    handle("instanseg-setup", async (mode, ...extra) => {
-      if (extra.length || (mode !== "download" && mode !== "weights")) throw new Error("Choose a model setup method.");
-      const project = this.requireProject(), epoch = this.viewDocumentEpoch;
-      if (this.closing || this.switching || this.running || this.instansegSetup) throw new Error("Finish the active study operation first.");
-      const checkStudy = () => {
-        if (this.closing || this.project !== project || this.viewDocumentEpoch !== epoch) {
-          throw new Error("The active study changed during InstanSeg setup.");
+    for (const [id, name, downloads, checkStatus, fileTitle, extension, pathField, cancelChannel] of [
+      ["instanseg", "InstanSeg", this.instansegDownloads, checkedInstanSegStatus,
+        "Choose InstanSeg fluorescence model archive", "zip", "path", "instanseg-download-cancel"],
+      ["microsam", "µSAM", this.microsamDownloads, checkedMicrosamStatus,
+        "Choose µSAM checkpoint", "pt", "checkpoint_path", "microsam-cancel-download"],
+    ] as const) {
+      handle(`${id}-status`, async (...args) => {
+        if (args.length) throw new Error("Invalid model setup query.");
+        this.requireProject();
+        return checkStatus(await this.control.request(`research_${id}_status`, {}, 0));
+      });
+      handle(cancelChannel, async (...args) => {
+        if (args.length) throw new Error("Invalid model download cancellation.");
+        return downloads.cancel();
+      });
+      handle(`${id}-setup`, async (mode, ...extra) => {
+        if (extra.length || (mode !== "download" && mode !== "weights")) throw new Error("Choose a model setup method.");
+        const project = this.requireProject(), epoch = this.viewDocumentEpoch;
+        if (this.closing || this.switching || this.running || this.checkpointSetup) throw new Error("Finish the active study operation first.");
+        const checkStudy = () => {
+          if (this.closing || this.project !== project || this.viewDocumentEpoch !== epoch) {
+            throw new Error(`The active study changed during ${name} setup.`);
+          }
+        };
+        if (mode === "download") {
+          const finished = downloads.install();
+          this.checkpointSetup = { finished, cancel: () => downloads.cancel() };
+          try {
+            const status = await finished;
+            checkStudy();
+            return status;
+          } finally { this.checkpointSetup = null; }
         }
-      };
-      if (mode === "download") {
-        const pending = this.instansegDownloads.install();
-        this.instansegSetup = pending;
+        this.switching = true;
         try {
-          const status = await pending;
+          const choice = await dialog.showOpenDialog({
+            title: fileTitle, properties: ["openFile"],
+            filters: [{ name: `${name} checkpoint`, extensions: [extension] }],
+          });
+          if (choice.canceled || !choice.filePaths[0]) return null;
           checkStudy();
-          return status;
-        } finally { this.instansegSetup = null; }
-      }
-      this.switching = true;
-      try {
-        const choice = await dialog.showOpenDialog({
-          title: "Choose InstanSeg fluorescence model archive", properties: ["openFile"],
-          filters: [{ name: "InstanSeg checkpoint ZIP", extensions: ["zip"] }],
-        });
-        if (choice.canceled || !choice.filePaths[0]) return null;
-        checkStudy();
-        const result = await this.control.request("research_instanseg_install", { path: choice.filePaths[0] }, 0);
-        checkStudy();
-        return checkedInstanSegStatus(result);
-      } finally { this.switching = false; }
-    });
+          const result = await this.control.request(`research_${id}_install`, { [pathField]: choice.filePaths[0] }, 0);
+          checkStudy();
+          return checkStatus(result);
+        } finally { this.switching = false; }
+      });
+    }
     handle("labels-import-preview", async (binding, ...extra) => {
       if (extra.length) throw new Error("Invalid label-import binding or memory budget.");
       const project = this.requireProject();
@@ -3751,9 +3766,9 @@ export class ResearchBridge {
       this.stardist2dDownloads.cancel();
       await this.stardist2dInstall.catch(() => undefined);
     }
-    if (this.instansegSetup) {
-      this.instansegDownloads.cancel();
-      await this.instansegSetup.catch(() => undefined);
+    if (this.checkpointSetup) {
+      this.checkpointSetup.cancel();
+      await this.checkpointSetup.finished.catch(() => undefined);
     }
     if (this.mindGrabRun) await this.mindGrabRun.catch(() => undefined);
     if (this.virtualStainRun) await this.virtualStainRun.catch(() => undefined);
@@ -3791,7 +3806,7 @@ export class ResearchBridge {
     this.cancelCytAssistReads();
     this.dynacell.cancel();
     this.stardist2dDownloads.cancel();
-    this.instansegDownloads.cancel();
+    this.checkpointSetup?.cancel();
     this.cancelNucleiModelInstall();
     this.volumePreview?.stop();
     this.viewerQueue.cancelPending(new Error("Loci is closing."));

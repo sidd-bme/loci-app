@@ -605,6 +605,109 @@ describe("ResearchWorkbench", () => {
     expect(panel.getByRole("button", { name: "Run and save nuclear labels" })).toBeEnabled();
   });
 
+  it("runs a native µSAM box, rejects an unrelated result and cancels the exact retry", async () => {
+    vi.stubGlobal("PointerEvent", MouseEvent);
+    const study = structuredClone(snapshot), source = study.sources[0];
+    source.source_kind = "native";
+    source.metadata.sample_semantics = "none";
+    source.metadata.selected_series = 0;
+    source.metadata.channel_dtypes = ["uint16", "uint16"];
+    study.results = [];
+    const alternate = { ...source, id: "b".repeat(32), name: "Other source", sha256: "f".repeat(64) };
+    study.sources.push(alternate);
+    const status = { model_id: "micro-sam-vit-b-lm", runtime_ready: true, model_ready: true, ready: true } as const;
+    let finishRun: (reply: unknown) => void = () => undefined;
+    let finishOpen: () => void = () => undefined;
+    const cancelJob = vi.fn(async () => {
+      const job = { ...study.jobs[0], state: "cancelled" as const };
+      study.jobs = [job];
+      finishRun({ job, result: undefined });
+      return job;
+    });
+    const bridge = api({
+      getSnapshot: async () => structuredClone(study), cancelJob,
+      microsamStatus: async () => status, setupMicrosam: async () => status, cancelMicrosamDownload: async () => false,
+    });
+    const original = bridge.execute;
+    let attempt = 0;
+    bridge.execute = vi.fn(async (operation, request, options) => {
+      if (operation === "select_result") {
+        const result = study.results[0];
+        return new Promise(resolve => { finishOpen = () => resolve({ result,
+          selection: { id: source.id, revision: 1, data: { result_id: result.id, revision_hash: result.revision_hash } },
+        }); });
+      }
+      if (operation !== "microsam_segment") return original(operation, request, options);
+      if (++attempt === 1) return { result: { ...snapshot.results[0], source_id: alternate.id } };
+      if (attempt === 3) {
+        const result = {
+          ...snapshot.results[0], schema: "loci.research-result/v1" as const,
+          source_id: source.id, source_sha256: source.sha256, kind: "microsam-box-2d", object_count: 1,
+          selection: request.selection as ResearchSelection,
+          arrays: { labels: { dtype: "uint32", shape: [48, 64], sha256: "7".repeat(64) } },
+          microsam: { model: status.model_id, prompt: { xyxy: [8, 14, 27, 38] as [number, number, number, number] },
+            mask_sha256: "9".repeat(64) },
+        };
+        study.results = [result];
+        return { result };
+      }
+      study.jobs = [{
+        id: "4".repeat(32), operation, request, request_key: options!.request_key!, request_hash: "5".repeat(64),
+        state: "running", progress: 0, cancel_requested: false, result_ids: [], error: null, created_at: "now", updated_at: "now",
+      }];
+      return new Promise(resolve => { finishRun = resolve; });
+    });
+    const { container } = render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />);
+    await screen.findByLabelText("Channel 1 visible");
+    const action = await openAtlasProfile(container, "micro-sam-vit-b-lm", "Segment with a box");
+    await waitFor(() => expect(action).toBeEnabled());
+    fireEvent.click(action);
+    const panel = () => within(screen.getByRole("region", { name: "µSAM box prompt" }));
+    const button = (name: string) => panel().getByRole("button", { name });
+    const viewport = await screen.findByLabelText("Image viewer: Specimen");
+    await waitFor(() => expect(button("Draw box")).toBeEnabled());
+    fireEvent.click(button("Draw box"));
+    await waitFor(() => expect(viewport).toHaveAttribute("data-prepared", "true"));
+    const canvas = within(viewport).getByLabelText("Source image and bound annotations");
+    fireEvent.pointerDown(canvas, { button: 0, clientX: 180, clientY: 140 });
+    fireEvent.pointerMove(canvas, { clientX: 320, clientY: 260 });
+    fireEvent.pointerUp(canvas, { button: 0, clientX: 320, clientY: 260 });
+    await waitFor(() => expect(canvasContext.fillText).toHaveBeenCalledWith("µSAM box", expect.any(Number), expect.any(Number)));
+    expect(panel().getByText(/^XYXY \[[1-9]/)).toBeVisible();
+
+    fireEvent.click(panel().getByText("Enter box coordinates"));
+    for (const [field, value] of [["X start", 8], ["Y start", 14], ["X end", 27], ["Y end", 38]] as const)
+      fireEvent.change(panel().getByLabelText(field), { target: { value } });
+    fireEvent.click(button("Apply box"));
+    fireEvent.click(button("Run box prompt"));
+    expect(bridge.execute).toHaveBeenCalledWith("microsam_segment", {
+      source_id: source.id, source_sha256: source.sha256,
+      selection: { x: 0, y: 0, width: 64, height: 48, t: 0, c: 0, z: 1, level: 0 },
+      box_xyxy: [8, 14, 27, 38],
+    }, { request_key: expect.stringMatching(/^microsam-run:[a-f0-9-]{36}$/) });
+    await panel().findByRole("alert");
+    expect(panel().queryByRole("button", { name: "Open saved mask" })).toBeNull();
+
+    await waitFor(() => expect(button("Run box prompt")).toBeEnabled());
+    fireEvent.click(button("Run box prompt"));
+    fireEvent.click(button("Cancel box prompt"));
+    await waitFor(() => expect(cancelJob).toHaveBeenCalledExactlyOnceWith("4".repeat(32)));
+    await panel().findByText("Box prompt cancelled.");
+    expect(panel().queryByRole("button", { name: "Open saved mask" })).toBeNull();
+    await waitFor(() => expect(button("Run box prompt")).toBeEnabled());
+    fireEvent.click(button("Run box prompt"));
+    fireEvent.click(await panel().findByRole("button", { name: "Open saved mask" }));
+    expect(bridge.execute).toHaveBeenCalledWith("select_result", expect.objectContaining({
+      result_id: study.results[0].id, revision_hash: study.results[0].revision_hash,
+    }));
+    fireEvent.click(screen.getByRole("button", { name: "Other source" }));
+    await waitFor(() => expect(screen.getByLabelText("Active image")).toHaveTextContent("Other source"));
+    await act(async () => { finishOpen(); });
+    expect(bridge.execute).not.toHaveBeenCalledWith("result", expect.objectContaining({ result_id: study.results[0].id }));
+    expect(button("Run box prompt")).toBeDisabled();
+    expect(panel().queryByText(/^XYXY \[/)).toBeNull();
+  });
+
   it.each(["running", "queued"] as const)("shows the ovule crop and cancels the exact %s PlantSeg job", async (state) => {
     const study = structuredClone(snapshot), source = study.sources[0];
     const dimensions = {x:192, y:192, z:80, t:1, c:2};

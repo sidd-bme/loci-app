@@ -106,6 +106,7 @@ export interface ResearchResult {
   };
   annotation_reference?: unknown;
   controlled_method?: unknown;
+  microsam?: import("./microsam").MicrosamReceipt;
   plantseg?: {
     model_id: string; weights_sha256: string; series: number;
     measurements_scope: string; crop_boundary_object_count: number;
@@ -1081,6 +1082,9 @@ export interface ResearchDesktopApi extends SpotiflowApi {
   tapenadeSupported?: boolean;
   tapenadeStatus?(): Promise<import("./tapenade").TapenadeStatus>;
   setupTapenade?(part: "runtime" | "weights"): Promise<import("./tapenade").TapenadeStatus | null>;
+  microsamStatus?(): Promise<import("./microsam").MicrosamStatus>;
+  setupMicrosam?(mode: "download" | "weights"): Promise<import("./microsam").MicrosamStatus | null>;
+  cancelMicrosamDownload?(): Promise<boolean>;
   instansegStatus?(): Promise<import("./instanseg").InstanSegStatus>;
   setupInstanSeg?(mode: "download" | "weights"): Promise<import("./instanseg").InstanSegStatus | null>;
   cancelInstanSegDownload?(): Promise<boolean>;

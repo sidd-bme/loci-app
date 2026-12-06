@@ -84,6 +84,7 @@ try {
         "--collect-all", "roifile",
         "--copy-metadata", "cellpose",
         "--copy-metadata", "torch",
+        "--copy-metadata", "segment-anything",
         "--copy-metadata", "torchvision",
         "--copy-metadata", "h5py",
         "--copy-metadata", "SimpleITK",

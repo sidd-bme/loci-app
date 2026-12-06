@@ -50,6 +50,7 @@ onnxruntime_root="$("${uv_run[@]}" python -c 'from importlib.util import find_sp
   --collect-all yaml \
   --collect-all roifile \
   --copy-metadata cellpose \
+  --copy-metadata segment-anything \
   --copy-metadata torchvision \
   --copy-metadata torch \
   --copy-metadata scipy \

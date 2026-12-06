@@ -1,3 +1,4 @@
+import { MICROSAM_WEIGHTS } from "./microsam";
 import { MINDGRAB_ARCHIVE } from "./mindgrab";
 import {
   CELLPOSE_MODEL_REVISION,
@@ -138,6 +139,7 @@ export type ModelLibraryVerificationKind =
   | "unvalidated-candidate-files-verified";
 
 export type ModelLibraryWorkbenchRouteKind =
+  | "microsam-segment"
   | "plantseg-segment"
   | "tapenade-segment"
   | "stardist2d-segment"
@@ -375,7 +377,7 @@ export const MODEL_LIBRARY_OFFICIAL_LINKS: Readonly<Record<ModelLibraryLinkId, s
     "cellpose-github-repo": "https://github.com/MouseLand/cellpose",
     "cellpose-sam-paper": "https://doi.org/10.1101/2025.04.28.651001",
     "cellpose-2021-paper": "https://doi.org/10.1038/s41592-020-01018-x",
-    "micro-sam-bioimageio-card": "https://bioimage.io/#/artifacts/diplomatic-bug/v0",
+    "micro-sam-bioimageio-card": "https://bioimage.io/#/artifacts/diplomatic-bug/v3",
     "micro-sam-upstream-registry":
       "https://github.com/computational-cell-analytics/micro-sam/blob/d45ab70ece93a9eb3ca1e237b9067767b0a18263/micro_sam/v1/util.py",
     "micro-sam-upstream-tag":
@@ -559,72 +561,52 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
   {
     id: "micro-sam-vit-b-lm",
     title: "μSAM Light Microscopy Generalist",
-    subtitle:
-      "Standalone 2D/3D promptable & automatic segmentation · BioImage.IO diplomatic-bug 1.2 (vit_b.pt + vit_b_decoder.pt)",
+    subtitle: "Box-prompted masks for light microscopy",
     taskCategory: "segment",
-    filterGroup: "external",
-    executionMode: "external-native-handoff",
-    executionBadge: "External · Native TIFF handoff",
-    executionShortLabel: "External · TIFF handoff",
-    verificationKind: "external-unverified-handoff-grid-checked",
-    verificationBadge: "Declared external mask · Handoff & grid verified",
-    verificationDetail:
-      "Loci never executes micro-sam or loads its pickle checkpoints. Instead, Loci exports an immutable native scalar input.tif and manifest.json, then verifies the returned label TIFF against the study handoff, source SHA-256, channel declaration, and exact YX or ZYX pixel grid.",
-    outputSummary: "A 2D or 3D instance mask registered to the source, with measurements for each object.",
-    target: "Cells, nuclei & organoids (2D / 3D)",
-    modalitySummary: "2D plane or 3D Z-stack light microscopy",
-    taskLabel: "2D/3D prompt & auto",
-    modalityTags: [
-      "2D & 3D light microscopy",
-      "Interactive prompt or auto-grid",
-      "Cells, nuclei & organoids",
-    ],
-    summary:
-      "Interactive promptable and automatic 2D or 3D cell and nucleus segmentation in standalone micro-sam v2.0.1 via native TIFF handoff.",
-    cardSummary:
-      "Promptable and automatic 2D/3D cell and nucleus segmentation in standalone micro-sam v2.0.1 via TIFF handoff.",
+    filterGroup: "local",
+    executionMode: "optional-local-profile",
+    executionBadge: "µSAM on CPU",
+    executionShortLabel: "Runs in Loci",
+    verificationKind: "unvalidated-checkpoint-hash-verified",
+    verificationBadge: "Pinned checkpoint verified",
+    verificationDetail: "The native workflow checks the exact released checkpoint. Each saved mask records the prompt and source plane.",
+    outputSummary: "One binary mask on the native image grid, with its prompt and source binding.",
+    target: "One object selected by a box",
+    modalitySummary: "One native scalar light microscopy plane",
+    taskLabel: "2D box prompt",
+    modalityTags: ["2D light microscopy", "Box prompt"],
+    summary: "Draw a box around an object and save the predicted mask on the original source plane.",
+    cardSummary: "Outline one object using a box drawn on a light microscopy image.",
     publisherBadge: "BioImage.IO · diplomatic-bug",
-    searchTerms: [
-      "usam",
-      "micro-sam",
-      "microsam",
-      "vit_b_lm",
-      "diplomatic-bug",
-      "3d",
-      "2d",
-      "promptable",
-      "organoids",
-      "tiff handoff",
-      "bioimage.io",
-    ],
-    taskSummary:
-      "Exports exact native scalar intensities (input.tif + manifest.json) for offline micro-sam segmentation, then adopts the returned unsigned uint8/uint16/uint32 YX or ZYX instance label TIFF to measure raw source intensities.",
-    inputContract:
-      "Full native level-0 scalar source plane (scalar-native-yx/v1) or contiguous Z range of at least 2 planes (scalar-native-zyx/v1) without crop or resampling. Returned TIFF must be scalar minisblack with explicit YX or ZYX axes and background 0.",
-    lociPathway:
-      "In Analyze → Segment & measure → Import existing labels → μSAM (standalone), export the native TIFF bundle, run micro-sam v2.0.1 offline with SAM1 registry model vit_b_lm (plus vit_b_decoder.pt for decoder-based segmentation), and return the label TIFF with its bound handoff manifest.",
+    searchTerms: ["usam", "micro-sam", "microsam", "vit_b_lm", "diplomatic-bug", "box prompt", "2d", "tiff handoff", "bioimage.io"],
+    taskSummary: "Review the predicted boundary on the source image. Each prompt saves a separate result.",
+    inputContract: "One complete level-0 native scalar uint8, uint16 or float32 plane, from 2 to 4,096 pixels per side and at most 4,194,304 pixels. A prompt is an ordered XYXY box in zero-based pixel-centre coordinates.",
+    lociPathway: "Open µSAM box prompt in Analyze. Install the checkpoint, draw a box, and run the prompt. Open the saved mask for review or editing.",
     workbenchRoute: {
+      kind: "microsam-segment",
+      actionLabel: "Segment with a box",
+      inspectorLocation: "Analyze → µSAM box prompt",
+    },
+    importRoute: {
       kind: "labels-usam-handoff",
       actionLabel: "Open μSAM handoff in Analyze",
       inspectorLocation: "Analyze → Segment & measure → Import existing labels → μSAM (standalone)",
     },
     artifact: {
       artifactId: "vit_b_lm",
-      fileName: "vit_b.pt + vit_b_decoder.pt (BioImage.IO diplomatic-bug 1.2)",
-      version:
-        "micro-sam v2.0.1 (d45ab70ece93a9eb3ca1e237b9067767b0a18263) · BioImage.IO diplomatic-bug 1.2 (v0)",
-      sha256: null,
-      digestBasis: "external-unverified",
-      digestBasisLabel: `Not loaded or verified by Loci; upstream micro_sam/v1/util.py pins publisher-reported Pooch xxh128 digests (vit_b.pt: ${MICRO_SAM_VIT_B_LM_PUBLISHER_XXH128}; vit_b_decoder.pt: ${MICRO_SAM_VIT_B_LM_DECODER_PUBLISHER_XXH128}), not independently checked by Loci`,
-      sizeBytes: null,
-      companionNote: `Pinned micro-sam v2.0.1 (micro_sam/v1/util.py) maps SAM1 registry model vit_b_lm to BioImage.IO diplomatic-bug version 1.2: vit_b.pt (publisher xxh128: ${MICRO_SAM_VIT_B_LM_PUBLISHER_XXH128}) plus vit_b_decoder.pt for decoder-based automatic instance segmentation (publisher xxh128: ${MICRO_SAM_VIT_B_LM_DECODER_PUBLISHER_XXH128}). Upstream checkpoints use PyTorch pickle serialization and are fetched/checked by Pooch inside your isolated micro-sam v2.0.1 environment, not verified by Loci; record the actual checkpoint identity during label return.`,
-      runtimeRequirement:
-        "External Python ≥3.11 environment with micro-sam==2.0.1 (never executed inside Loci)",
+      fileName: "vit_b.pt",
+      version: "SAM1 vit_b_lm · BioImage.IO diplomatic-bug 1.2 (v3)",
+      sha256: MICROSAM_WEIGHTS.sha256,
+      sizeBytes: MICROSAM_WEIGHTS.sizeBytes,
+      digestBasis: "loci-verified",
+      digestBasisLabel: "The native runner verifies the exact SHA-256 and size before loading only the approved weights.",
+      runtimeRequirement: "Local CPU inference with the pinned PyTorch runtime. Download the 375 MB checkpoint or choose the original file.",
+      companionNote: `The standalone TIFF handoff still supports external YX and ZYX labels. The upstream v2.0.1 registry reports xxh128 ${MICRO_SAM_VIT_B_LM_PUBLISHER_XXH128} for vit_b.pt and ${MICRO_SAM_VIT_B_LM_DECODER_PUBLISHER_XXH128} for the separate vit_b_decoder.pt used by external automatic segmentation.`,
     },
     rights: {
       codeLicense: "MIT (computational-cell-analytics/micro-sam)",
       weightsLicense:
-        "CC-BY-4.0 supplier declaration in BioImage.IO diplomatic-bug 1.2 RDF (base Meta SAM: Apache-2.0)",
+        "CC-BY-4.0 in the BioImage.IO diplomatic-bug 1.2 v3 descriptor (base Meta SAM: Apache-2.0)",
       trainingDataLineage:
         "Fine-tuned on seven light microscopy datasets listed in upstream doc/datasets/lm_v2.md (LIVECell, DeepBacs, TissueNet, PlantSeg Root, NeurIPS CellSeg, Cell Tracking Challenge, and DSB 2018); verify underlying dataset terms separately.",
       redistribution: "Loci includes a CC BY 4.0 DAPI section from the Marzec et al. dataset. The model checkpoint is obtained separately.",
@@ -632,9 +614,9 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
         "Separate human review required (verify CC-BY-4.0 weights terms and underlying dataset licences)",
     },
     limitations: [
-      "Loci does not verify how the external mask was generated (`mask_origin_verified_by_loci: false`, `model_validation: unknown`).",
-      "Default imageio writers can tag 3–4 Z planes as RGB(A) or longer stacks as ambiguous QYX; use the checked tifffile writer in the exported bundle README.",
-      "Interactive prompt placement and automatic IoU/stability thresholds materially change object boundaries and require overlay review before adoption.",
+      "The native task predicts one object for each box on one plane. An empty mask is possible.",
+      "Prompt placement can change the result. Inspect the prediction against the original acquisition before measuring it.",
+      "Use the standalone handoff for external 2D or 3D workflows. Loci checks the returned TIFF and source grid. The method that produced the imported mask remains externally declared.",
     ],
     citation: {
       authors: "Archit, A., Freckmann, L., Nair, S. et al.",
@@ -647,7 +629,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     },
     primaryLink: linkDescriptor(
       "micro-sam-bioimageio-card",
-      "BioImage.IO diplomatic-bug v1.2 card",
+      "BioImage.IO diplomatic-bug 1.2 (v3)",
       "catalog",
       "bioimage.io",
     ),

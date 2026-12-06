@@ -134,6 +134,17 @@ def submit_job(
                 owner=owner,
             )
         )
+    if operation == "microsam_segment":
+        from .microsam_workbench import resolve
+
+        if owner is not None:
+            raise PermissionError("µSAM requires an explicit manual box prompt")
+        resolve(workbench, request)
+        return public_job(
+            workbench.project.submit(
+                operation, {"source_id": request["source_id"], "task_request": request}, key
+            )
+        )
     if operation == "instanseg_segment":
         from .instanseg_workbench import resolve
 

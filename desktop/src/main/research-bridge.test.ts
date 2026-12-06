@@ -443,6 +443,35 @@ describe("native research bridge", () => {
     }
   });
 
+  it("uses only the main-picked µSAM checkpoint and accepts only an exact keyed box job", async () => {
+    const project = path.join(root, "Prompt.loci-study");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+    await call("create");
+    const ready = { model_id: "micro-sam-vit-b-lm", runtime_ready: true, model_ready: true, ready: true };
+    mocks.request.mockResolvedValue(ready);
+    await expect(call("microsam-status")).resolves.toEqual(ready);
+    expect(mocks.request).toHaveBeenLastCalledWith("research_microsam_status", {}, 0);
+    await expect(call("microsam-setup", "weights", "/renderer/vit_b.pt")).rejects.toThrow(/setup method/);
+    mocks.open.mockResolvedValueOnce({ canceled: false, filePaths: ["/picked/vit_b.pt"] });
+    await expect(call("microsam-setup", "weights")).resolves.toEqual(ready);
+    expect(mocks.request).toHaveBeenLastCalledWith("research_microsam_install", { checkpoint_path: "/picked/vit_b.pt" }, 0);
+    await expect(call("microsam-cancel-download")).resolves.toBe(false);
+    const request = {
+      source_id: "a".repeat(32), source_sha256: "b".repeat(64),
+      selection: { x: 0, y: 0, width: 110, height: 95, level: 0, t: 2, c: 1, z: 4 },
+      box_xyxy: [15, 19, 42, 58],
+    };
+    const uuid = "12345678-1234-1234-1234-123456789abc";
+    await expect(call("execute", "microsam_segment", request, { request_key: `instanseg-run:${uuid}` })).rejects.toThrow(/task key/);
+    await expect(call("execute", "microsam_segment", { ...request, box_xyxy: [15, 19, 110, 58] })).rejects.toThrow(/complete native/);
+    const cancelled = { job: { state: "cancelled" } };
+    mocks.request.mockResolvedValueOnce({ id: "c".repeat(32) }).mockResolvedValueOnce(cancelled);
+    await expect(call("execute", "microsam_segment", request, { request_key: `microsam-run:${uuid}` })).resolves.toEqual(cancelled);
+    expect(mocks.request).toHaveBeenCalledWith("research_submit", {
+      project, operation: "microsam_segment", request, request_key: `microsam-run:${uuid}`,
+    });
+  });
+
   it("restricts PlantSeg setup to its pinned installer and explicit native pickers", async () => {
     const project = path.join(root, "Ovule.loci-study");
     mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });

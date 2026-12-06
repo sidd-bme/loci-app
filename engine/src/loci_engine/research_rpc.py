@@ -141,6 +141,16 @@ def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
         if method == "research_stardist2d_register":
             return stardist2d_backend.register_stardist2d_runtime(params["path"])
         return stardist2d_backend.install_stardist2d_model(params["path"])
+    if method in {"research_microsam_status", "research_microsam_install"}:
+        from . import microsam_setup
+
+        if method == "research_microsam_status":
+            exact_keys(params, set(), method)
+            return microsam_setup.status()
+        exact_keys(params, {"checkpoint_path"}, method)
+        if not isinstance(params["checkpoint_path"], str):
+            raise ValueError("Choose a local µSAM checkpoint file.")
+        return microsam_setup.install_checkpoint(params["checkpoint_path"])
     if method in {"research_instanseg_status", "research_instanseg_install"}:
         from . import instanseg_backend
 

@@ -27,6 +27,7 @@ class BundleVerificationError(RuntimeError):
 REQUIRED_DISTRIBUTION_NOTICES = {
     "simpleitk": ("LICENSE", "NOTICE"),
     "torchvision": ("LICENSE",),
+    "segment-anything": ("LICENSE",),
     "openslide-python": ("licenses/COPYING.LESSER",),
     "openslide-bin": (
         "licenses/COPYING.LESSER",
@@ -375,6 +376,18 @@ def _verify_frozen_mcp(executable: Path) -> dict[str, object]:
         )
 
 
+def _verify_sam_source(internal: Path) -> None:
+    root = internal / "segment_anything"
+    if root.is_symlink() or not root.is_dir():
+        raise BundleVerificationError("Frozen Segment Anything source is missing")
+    digest = hashlib.sha256()
+    for path in sorted(root.rglob("*.py")):
+        _require_regular_nonempty(path, "Frozen Segment Anything module is missing")
+        digest.update(path.relative_to(root).as_posix().encode() + b"\0" + path.read_bytes() + b"\0")
+    if digest.hexdigest() != "dd5cd74cf67e207661012b61b3989fb8c585cca494b1da29f08e1629087fdb40":
+        raise BundleVerificationError("Frozen Segment Anything source differs from the locked wheel")
+
+
 def _verify_runtime_locks(internal: Path) -> None:
     for filename, size, digest in (
         ("spotiflow-macos-arm64.txt", 23509, "b0cbac12546505595c99eb15ce38e002a8c880c4c3cef989a9849054e984594c"),
@@ -413,6 +426,7 @@ def verify_bundle(
         raise BundleVerificationError(
             f"Frozen worker has no _internal directory: {internal}"
         )
+    _verify_sam_source(internal)
     _verify_runtime_locks(internal)
     locked = _locked_versions(lock_path)
     metadata = _distribution_metadata(internal)

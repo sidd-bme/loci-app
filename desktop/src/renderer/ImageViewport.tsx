@@ -88,7 +88,7 @@ function loadedImage(uri: string): Promise<HTMLImageElement> {
 
 export function ImageViewport({ api, source, selection, channels, projection = "plane",
   onError, onPoint, annotations = [], draft = [], drawingMode = "navigate", onDraftChange,
-  showRegion = false, overrideImage = null,
+  showRegion = false, nativeRegion = null, nativeRegionLabel, overrideImage = null,
   resultOverlay = null, onResultPoint, resultDrawing = null, resultCentroid = null, resultGroupCentroids = [],
   spotOverlay = null, onSpotClick, detectedPoints = null,
   initialCamera = null, controlledCamera = null, cameraLinked = false, onCamera, onCameraGesture, onViewportSize, onViewReady, onResultRendered, onRegion, paused = false,
@@ -100,6 +100,7 @@ export function ImageViewport({ api, source, selection, channels, projection = "
   channels: ViewerChannel[]; projection?: "plane" | "max" | "mean";
   onError: (message: string) => void; onPoint?: (point: ImagePoint) => void;
   annotations?: ImageAnnotation[]; draft?: ImagePoint[]; showRegion?: boolean;
+  nativeRegion?: Pick<ResearchSelection, "x" | "y" | "width" | "height"> | null; nativeRegionLabel?: string;
   drawingMode?: AnnotationTool; onDraftChange?: (points: ImagePoint[]) => void;
   overrideImage?: string | null;
   resultOverlay?: ResolvedResultPlaneOverlay | null;
@@ -264,9 +265,9 @@ export function ImageViewport({ api, source, selection, channels, projection = "
   const pointPlane = detectedPoints && ("preview" in detectedPoints ? detectedPoints.preview.binding : detectedPoints.table);
   const planePoints = registeredPlane && typeof registeredPlane !== "string" && pointPlane && sameSpotPlane(registeredPlane, pointPlane) ? detectedPoints : null;
   const current = useRef({ camera, size, extent, scope, displaySampling: activeDisplaySampling, annotations, draft, regionDraft,
-    draftClosed, drawingMode, selection, showRegion, resultOverlay, resultDrawing, resultCentroid, resultGroupCentroids, spotOverlay, planePoints });
+    draftClosed, drawingMode, selection, showRegion, nativeRegion, nativeRegionLabel, resultOverlay, resultDrawing, resultCentroid, resultGroupCentroids, spotOverlay, planePoints });
   current.current = { camera, size, extent, scope, displaySampling: activeDisplaySampling, annotations, draft, regionDraft,
-    draftClosed, drawingMode, selection, showRegion, resultOverlay, resultDrawing, resultCentroid, resultGroupCentroids, spotOverlay, planePoints };
+    draftClosed, drawingMode, selection, showRegion, nativeRegion, nativeRegionLabel, resultOverlay, resultDrawing, resultCentroid, resultGroupCentroids, spotOverlay, planePoints };
 
   const draw = useCallback(() => {
     cancelAnimationFrame(drawFrame.current);
@@ -289,7 +290,7 @@ export function ImageViewport({ api, source, selection, channels, projection = "
           cache.current.sourceScope === sourceScope && cache.current.lastRenderedScope &&
           reusablePaintGeometry.current === paintGeometry && displayedPlaneRef.current &&
           !state.annotations.length && !state.draft.length && !state.regionDraft.length &&
-          !state.resultOverlay && !state.spotOverlay && !state.planePoints && !state.showRegion && state.drawingMode === "navigate") {
+          !state.resultOverlay && !state.spotOverlay && !state.planePoints && !state.showRegion && !state.nativeRegion && state.drawingMode === "navigate") {
         paintedScope.current = "";
         displayedPlaneRef.current = { ...displayedPlaneRef.current, isMatching: false };
         setDisplayedPlane(previous => previous?.isMatching ? { ...previous, isMatching: false } : previous);
@@ -373,7 +374,7 @@ export function ImageViewport({ api, source, selection, channels, projection = "
       }
       context.imageSmoothingEnabled = sourceSmoothed;
       reusablePaintGeometry.current = !state.annotations.length && !state.draft.length &&
-        !state.regionDraft.length && !state.resultOverlay && !state.spotOverlay && !state.planePoints && !state.showRegion &&
+        !state.regionDraft.length && !state.resultOverlay && !state.spotOverlay && !state.planePoints && !state.showRegion && !state.nativeRegion &&
         !tiles.some(item => item.tile.key === "preview") ? paintGeometry : "";
       const overlay = state.resultOverlay;
       const overlayImage = resultOverlayImage.current;
@@ -425,13 +426,13 @@ export function ImageViewport({ api, source, selection, channels, projection = "
           } else context.fillText(label, first.x + 7, first.y - 7);
         }
       };
-      if (isMatchingPlane && state.showRegion) {
+      if (isMatchingPlane && (state.showRegion || state.nativeRegion)) {
         const level = sourceLevels(source).find((item) => item.index === state.selection.level);
-        const sx = level?.sx ?? 1, sy = level?.sy ?? 1;
-        const { x, y, width: w, height: h } = state.selection;
+        const sx = state.nativeRegion ? 1 : level?.sx ?? 1, sy = state.nativeRegion ? 1 : level?.sy ?? 1;
+        const { x, y, width: w, height: h } = state.nativeRegion ?? state.selection;
         context.setLineDash([5, 4]);
         outline([{ x: x * sx, y: y * sy }, { x: (x + w) * sx, y: y * sy },
-          { x: (x + w) * sx, y: (y + h) * sy }, { x: x * sx, y: (y + h) * sy }], "#ffd36a", true, "Analysis region");
+          { x: (x + w) * sx, y: (y + h) * sy }, { x: x * sx, y: (y + h) * sy }], "#ffd36a", true, state.nativeRegion ? state.nativeRegionLabel : "Analysis region");
         context.setLineDash([]);
       }
       const activeZ = isMatchingPlane ? state.selection.z : dispZ;
@@ -797,7 +798,7 @@ export function ImageViewport({ api, source, selection, channels, projection = "
     applyCamera(boundedCamera(controlledCamera, extent, size, insets));
   }, [applyCamera, controlledCamera?.x, controlledCamera?.y, controlledCamera?.scale, extent, size, insets]);
   useLayoutEffect(draw, [camera, size, draw, activeDisplaySampling, annotations, draft, draftClosed, drawingMode,
-    regionDraft, showRegion, selection, resultDrawing, resultCentroid, resultGroupCentroids, spotOverlay, planePoints]);
+    regionDraft, showRegion, nativeRegion, nativeRegionLabel, selection, resultDrawing, resultCentroid, resultGroupCentroids, spotOverlay, planePoints]);
 
   useLayoutEffect(() => {
     if (!resultOverlay || resultOverlayImage.current?.key !== resultOverlay.key)

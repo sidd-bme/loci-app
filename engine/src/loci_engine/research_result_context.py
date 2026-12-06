@@ -197,6 +197,7 @@ _RUNTIME = (
 )
 _KIND_LABELS = {
     "plantseg-cells-3d": "PlantSeg cells",
+    "microsam-box-2d": "µSAM box mask",
     "instanseg-nuclei-2d": "InstanSeg nuclei",
     "instanseg-cells-2d": "InstanSeg cells",
     "external-labels": "Imported labels",
@@ -483,6 +484,11 @@ def _replay(workbench: Workbench, result: dict[str, Any]) -> dict[str, Any]:
         "reason": "The complete original execution request is unavailable.",
     }
     provenance = result["provenance"]
+    if "microsam" in provenance:
+        return {
+            **unsupported,
+            "reason": "Start a new µSAM box prompt on the original source plane.",
+        }
     if "plantseg" in provenance:
         return {**unsupported, "reason": "Start a new PlantSeg CPU run from its model panel."}
     if "tapenade" in provenance:
@@ -1335,6 +1341,27 @@ def describe_result(workbench: Workbench, request: dict[str, Any]) -> dict[str, 
             tapenade,
             ("runtime_files_sha256", "python_sha256", "base_libraries_sha256"),
             "provenance.tapenade",
+            runtime,
+        )
+    microsam = provenance.get("microsam")
+    if isinstance(microsam, dict):
+        _fields(
+            microsam,
+            ("model", "bioimageio_artifact", "weights_sha256", "weights_license", "method_doi"),
+            "provenance.microsam",
+            model,
+        )
+        _fields(microsam.get("prompt"), ("frame", "xyxy"), "provenance.microsam.prompt", settings)
+        _fields(
+            microsam,
+            ("shape_yx", "normalization", "mask_sha256", "predicted_iou"),
+            "provenance.microsam",
+            settings,
+        )
+        _fields(
+            microsam.get("runtime"),
+            ("device", "threads", "torch", "torchvision", "numpy", "sam_source_sha256"),
+            "provenance.microsam.runtime",
             runtime,
         )
     plantseg = provenance.get("plantseg")

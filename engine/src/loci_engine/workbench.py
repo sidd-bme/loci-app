@@ -1825,6 +1825,10 @@ class Workbench:
             from . import tapenade_workbench
 
             return tapenade_workbench.run(self, request, job_id, publication_guard)
+        if operation == "microsam_segment":
+            from . import microsam_workbench
+
+            return microsam_workbench.run(self, request, job_id, publication_guard)
         if operation == "plantseg_segment":
             from . import plantseg_workbench
 

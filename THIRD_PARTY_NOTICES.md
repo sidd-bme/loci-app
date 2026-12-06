@@ -46,6 +46,7 @@ artifact identity, upstream source and qualification scope.
 | PyYAML 6.0.3 | MIT |
 | PyTorch | Apache-2.0 plus notices for bundled LLVM, BSD, Boost, and MIT components |
 | torchvision | BSD-3-Clause |
+| Segment Anything 1.0 | Apache-2.0. The frozen worker includes Meta’s distribution licence and the source used for box prompting. |
 | OpenCV Python headless | Apache-2.0 |
 | fastremap | LGPL-3.0 |
 | imagecodecs and roifile 2026.2.10 | BSD-3-Clause; imagecodecs also carries its codec-specific licence inventory |

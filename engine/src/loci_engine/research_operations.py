@@ -285,6 +285,10 @@ OPERATION_CATALOG = {
         "mutates": True,
         "summary": "Segment cells with PlantSeg on a calibrated native cell-wall volume crop",
     },
+    "microsam_segment": {
+        "mutates": True,
+        "summary": "Segment one object on a native plane using a drawn µSAM box prompt",
+    },
     "instanseg_segment": {
         "mutates": True,
         "summary": "Segment paired nuclei and cells on selected native fluorescence channels",
@@ -681,6 +685,7 @@ TASK_OPERATIONS = frozenset(
         "stardist2d_preview",
         "stardist2d_segment",
         "instanseg_segment",
+        "microsam_segment",
         "plantseg_segment",
         "labels_import",
         "large_components_run",

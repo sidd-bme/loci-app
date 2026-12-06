@@ -524,6 +524,7 @@ describe("preload research batch bridge", () => {
       { id: "sec-1", feature_id: "ENSMUSG00000070570", barcode: "AAACAAGTATCTCCCA-1" },
     );
     for (const [api, channel] of [
+      ["microsamStatus", "microsam-status"], ["cancelMicrosamDownload", "microsam-cancel-download"],
       ["plantsegStatus", "plantseg-status"], ["plantsegInstallPlan", "plantseg-install-plan"],
       ["installPlantSegRuntime", "plantseg-install-runtime"], ["installPlantSegModel", "plantseg-install-weights"],
       ["plantsegInstallProgress", "plantseg-install-progress"], ["cancelPlantSegInstall", "plantseg-install-cancel"],
@@ -531,6 +532,8 @@ describe("preload research batch bridge", () => {
       await researchApi[api]!();
       expect(electronMocks.invoke).toHaveBeenLastCalledWith("loci-research:" + channel);
     }
+    await researchApi.setupMicrosam!("weights");
+    expect(electronMocks.invoke).toHaveBeenLastCalledWith("loci-research:microsam-setup", "weights");
     await researchApi.setupPlantSeg!("weights");
     expect(electronMocks.invoke).toHaveBeenLastCalledWith("loci-research:plantseg-setup", "weights");
     await researchApi.stardistInstallPlan!();

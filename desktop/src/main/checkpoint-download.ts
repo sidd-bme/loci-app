@@ -50,7 +50,7 @@ export class CheckpointDownload<Status extends { model_ready: boolean }> {
       throw new Error(
         active.abort.signal.aborted
           ? `${this.name} checkpoint download cancelled. No checkpoint was imported.`
-          : `The ${this.name} checkpoint could not be downloaded and verified. Retry, or choose the local ZIP archive.`,
+          : `The ${this.name} checkpoint could not be downloaded and verified. Retry, or choose the verified local checkpoint.`,
       );
     } finally {
       try {
