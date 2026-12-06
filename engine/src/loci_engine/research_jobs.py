@@ -113,6 +113,18 @@ def submit_job(
 ) -> dict[str, Any]:
     if operation not in TASK_OPERATIONS:
         raise ValueError("Unknown local task operation")
+    if operation == "tapenade_segment":
+        from .tapenade_workbench import resolve
+
+        resolve(workbench, request)
+        return public_job(
+            workbench.project.submit(
+                operation,
+                {"source_id": request["source_id"], "task_request": request},
+                key,
+                owner=owner,
+            )
+        )
     if operation == "labels_import":
         from .research_labels_import import validate_request
 

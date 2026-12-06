@@ -27,6 +27,59 @@ describe("context help", () => {
     expect(button).toHaveAttribute("aria-describedby", "existing");
   });
 
+  it("waits for rest, keeps one surface across siblings and gutters, and resets outside the group", () => {
+    vi.useFakeTimers();
+    render(<><nav data-help-group="side" aria-label="Images">
+      <button title="First image">First</button><button title="Second image">Second</button>
+    </nav><nav data-help-group="side"><button title="Third image">Third</button></nav><ContextHelp /></>);
+    const [first, second, third] = screen.getAllByRole("button");
+    const group = screen.getByRole("navigation", { name: "Images" });
+    const tick = (ms: number) => act(() => vi.advanceTimersByTime(ms));
+    fireEvent.mouseOver(first);
+    tick(400);
+    fireEvent.mouseMove(first, { clientX: 23 });
+    tick(499);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    tick(1);
+    const tip = screen.getByRole("tooltip");
+    fireEvent.mouseOut(first, { relatedTarget: group });
+    fireEvent.mouseOver(group);
+    tick(200);
+    // A neighboring row in the warm group can overlap the previous tip's passive text.
+    vi.spyOn(tip.parentElement!, "getBoundingClientRect").mockReturnValue(new DOMRect(20, 40, 180, 36));
+    fireEvent.mouseOver(second, { clientX: 64, clientY: 54 });
+    expect(screen.getByRole("tooltip")).toBe(tip);
+    expect(tip).toHaveTextContent("Second image");
+    expect(second).toHaveAttribute("aria-describedby", tip.id);
+    expect(first).not.toHaveAttribute("aria-describedby");
+    fireEvent.mouseOut(second, { relatedTarget: third });
+    fireEvent.mouseOver(third);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    tick(500);
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Third image");
+    fireEvent.scroll(document);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    fireEvent.mouseOver(third); tick(499);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    tick(1);
+    fireEvent.keyDown(third, { key: "Escape" });
+    fireEvent.mouseOver(third); tick(499);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+
+  it("ignores touch and its compatibility mouse events, and accepts a subsequent mouse", () => {
+    vi.useFakeTimers();
+    render(<><button title="Image details">Image</button><ContextHelp /></>);
+    const button = screen.getByRole("button");
+    fireEvent(button, new PointerEvent("pointerover", { bubbles: true, pointerType: "touch" }));
+    fireEvent.mouseOver(button);
+    act(() => vi.advanceTimersByTime(600));
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    fireEvent(button, new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }));
+    act(() => vi.advanceTimersByTime(500));
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Image details");
+  });
+
   it("supports keyboard focus and Escape without duplicating help in a status area", () => {
     vi.useFakeTimers();
     render(<><button title="Stable display range">Auto</button><ContextHelp /></>);
@@ -77,49 +130,9 @@ describe("context help", () => {
     expect(screen.queryByRole("tooltip")).toBeNull();
   });
 
-  it("waits for rest, keeps one surface across siblings and gutters, and resets outside the group", () => {
-    vi.useFakeTimers();
-    render(<><nav data-help-group="side" aria-label="Images">
-      <button title="First image">First</button><button title="Second image">Second</button>
-    </nav><nav data-help-group="side"><button title="Third image">Third</button></nav><ContextHelp /></>);
-    const [first, second, third] = screen.getAllByRole("button");
-    const group = screen.getByRole("navigation", { name: "Images" });
-    const tick = (ms: number) => act(() => vi.advanceTimersByTime(ms));
-    fireEvent.mouseOver(first);
-    tick(400);
-    fireEvent.mouseMove(first, { clientX: 23 });
-    tick(499);
-    expect(screen.queryByRole("tooltip")).toBeNull();
-    tick(1);
-    const tip = screen.getByRole("tooltip");
-    fireEvent.mouseOut(first, { relatedTarget: group });
-    fireEvent.mouseOver(group);
-    tick(200);
-    // A neighboring row in the warm group can overlap the previous tip's passive text.
-    vi.spyOn(tip.parentElement!, "getBoundingClientRect").mockReturnValue(new DOMRect(20, 40, 180, 36));
-    fireEvent.mouseOver(second, { clientX: 64, clientY: 54 });
-    expect(screen.getByRole("tooltip")).toBe(tip);
-    expect(tip).toHaveTextContent("Second image");
-    expect(second).toHaveAttribute("aria-describedby", tip.id);
-    expect(first).not.toHaveAttribute("aria-describedby");
-    fireEvent.mouseOut(second, { relatedTarget: third });
-    fireEvent.mouseOver(third);
-    expect(screen.queryByRole("tooltip")).toBeNull();
-    tick(500);
-    expect(screen.getByRole("tooltip")).toHaveTextContent("Third image");
-    fireEvent.scroll(document);
-    expect(screen.queryByRole("tooltip")).toBeNull();
-    fireEvent.mouseOver(third); tick(499);
-    expect(screen.queryByRole("tooltip")).toBeNull();
-    tick(1);
-    fireEvent.keyDown(third, { key: "Escape" });
-    fireEvent.mouseOver(third); tick(499);
-    expect(screen.queryByRole("tooltip")).toBeNull();
-  });
-
   it("keeps the tip readable while its passive text overlaps an actionable disclosure", () => {
     vi.useFakeTimers();
-    const helpStyles = readFileSync(resolve("src/renderer/ResearchWorkbench.css"), "utf8");
+    const helpStyles = readFileSync(resolve("src/renderer/ContextHelp.css"), "utf8");
     render(<><style>{helpStyles}</style>
       <button title="Expand or collapse display controls">Display channels</button>
       <details><summary title="Rendering & detail">Rendering &amp; detail</summary><p>Settings</p></details>
@@ -196,7 +209,7 @@ describe("sanitizeRendererError and ResearchError", () => {
     expect(sanitized).not.toContain("selected source");
     expect(sanitized).not.toContain("experiment/specimen.tif");
 
-    const volumesRaw = "Could not load /Volumes/sid/Laboratory Data/specimen_01.ome.tiff: file corrupted";
+    const volumesRaw = "Could not load /Volumes/TestDrive/Laboratory Data/specimen_01.ome.tiff: file corrupted";
     const sanitizedVolumes = sanitizeRendererError(volumesRaw);
     expect(sanitizedVolumes).toBe("Could not load [local path redacted]: file corrupted");
     expect(sanitizedVolumes).not.toContain("selected source");

@@ -1,0 +1,23 @@
+/* Use a single, stable card when the pointer moves between related controls. */
+.context-tooltip {
+  position: fixed;
+  z-index: 10000;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(288px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: 8px 34px 8px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control, 6px);
+  color: var(--ink);
+  background: var(--graphite-850);
+  box-shadow: 0 4px 16px #0003;
+  font: var(--type-sm, 12px)/1.45 var(--font-ui, system-ui);
+  pointer-events: none;
+}
+.context-tooltip > button { pointer-events: auto; position: absolute; top: 3px; right: 3px; display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 3px; background: transparent; color: var(--ink); cursor: pointer; }
+.context-tooltip > button:hover { background: var(--mineral-wash); }
+.context-tooltip > button:focus-visible { outline: 2px solid var(--mineral-bright); }
+.context-tooltip-caption { display: block; margin-top: 2px; color: var(--ink-secondary); font-variant-numeric: tabular-nums; }

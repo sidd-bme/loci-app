@@ -11,6 +11,7 @@ const specimens = [
   ["mindgrab", "prediction"],
   ["organoidtracker-2", "prediction"],
   ["plantseg-ovules-ds1x", "input-only"],
+  ["spotiflow-fluo-live", "prediction"],
 ] as const;
 
 function dimensions(bytes: Buffer): readonly [number, number] {

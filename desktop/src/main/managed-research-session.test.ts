@@ -4,7 +4,7 @@ import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   ManagedResearchSessionError,
@@ -31,6 +31,7 @@ describe("managed research sessions", () => {
   });
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     await fs.rm(root, { recursive: true, force: true });
   });
 
@@ -86,6 +87,48 @@ describe("managed research sessions", () => {
     }]);
   });
 
+  it.each(["invalid JSON", "invalid session", "duplicate session", "dangling active session"])(
+    "preserves Recent work on %s and permits retry after repair", async (fault) => {
+      const store = new ManagedResearchSessionStore(root);
+      const previous = await createManaged(store);
+      const registry = path.join(root, "research-study.json");
+      const intact = await fs.readFile(registry);
+      const document = JSON.parse(intact.toString());
+      if (fault === "invalid session") document.sessions.push({ sessionId: "bad" });
+      if (fault === "duplicate session") document.sessions.push(document.sessions[0]);
+      if (fault === "dangling active session") document.activeSessionId = "33333333-3333-4333-8333-333333333333";
+      const damaged = fault === "invalid JSON" ? "{" : JSON.stringify(document);
+      await fs.writeFile(registry, damaged);
+      const selected = path.join(root, "Another study.loci-study");
+      await fs.mkdir(selected);
+      await expect(store.listRecovery()).rejects.toThrow(/Recent work/);
+      await expect(store.rememberOpened(selected, "Another study")).rejects.toThrow(/Recent work/);
+      expect(await fs.readFile(registry, "utf8")).toBe(damaged);
+      await fs.writeFile(registry, intact);
+      await store.rememberOpened(selected, "Another study");
+      expect((await store.listRecovery()).map((item) => item.sessionId)).toContain(previous.sessionId);
+    },
+  );
+
+  it("reuses the saved folder entry across repeated opens and retains the independent managed recovery", async () => {
+    const store = new ManagedResearchSessionStore(root);
+    const original = await createManaged(store, "First field");
+    const saved = path.join(root, "Named cells.loci-study");
+    await fs.mkdir(saved);
+    await store.rememberSaved(original.sessionId, saved);
+    const reopened = await store.rememberOpened(saved, "Named cells");
+    for (let i = 0; i < 35; i++) await store.rememberOpened(saved, "Named cells");
+    expect(await store.listRecovery()).toMatchObject([
+      { sessionId: reopened.sessionId, storage: "saved" },
+      { sessionId: original.sessionId, storage: "saved" },
+    ]);
+    await fs.rmdir(saved);
+    expect(await store.listRecovery()).toMatchObject([
+      { sessionId: reopened.sessionId, canKeep: false },
+      { sessionId: original.sessionId, canKeep: true },
+    ]);
+  });
+
   it("survives a missing saved location and keeps the managed recovery copy", async () => {
     const store = new ManagedResearchSessionStore(root);
     const reservation = await createManaged(store);
@@ -103,9 +146,10 @@ describe("managed research sessions", () => {
         canKeep: true,
       },
     });
-    const kept = await reopened.keep(reservation.sessionId);
+    const kept = await reopened.keep(reservation.sessionId, (folder) => fs.readFile(path.join(folder, "study.sqlite3"), "utf8"));
     expect(kept.projectPath).toBe(reservation.projectPath);
-    expect(kept.state).toMatchObject({ status: "ready", storage: "managed" });
+    expect(kept.result).toBe("engine-owned");
+    expect((await reopened.resolveActive()).state).toMatchObject({ status: "ready", storage: "managed" });
     expect(await fs.readFile(path.join(reservation.projectPath, "study.sqlite3"), "utf8"))
       .toBe("engine-owned");
   });
@@ -146,9 +190,10 @@ describe("managed research sessions", () => {
     await store.rememberSaved(reservation.sessionId, saved);
     await store.leaveActive();
 
-    const kept = await store.keep(reservation.sessionId);
+    const kept = await store.keep(reservation.sessionId, (folder) => fs.readFile(path.join(folder, "study.sqlite3"), "utf8"));
     expect(kept.projectPath).toBe(saved);
-    expect(kept.state).toMatchObject({ status: "ready", storage: "saved" });
+    expect(kept.result).toBe("saved-study");
+    expect((await store.resolveActive()).state).toMatchObject({ status: "ready", storage: "saved" });
     expect(await fs.readFile(path.join(saved, "study.sqlite3"), "utf8")).toBe("saved-study");
     expect(await fs.readFile(path.join(reservation.projectPath, "study.sqlite3"), "utf8"))
       .toBe("engine-owned");
@@ -217,5 +262,25 @@ describe("managed research sessions", () => {
     expect(await fs.readFile(path.join(reservation.projectPath, "study.sqlite3"), "utf8"))
       .toBe("engine-owned");
     expect((await store.resolveActive()).projectPath).toBe(saved);
+  });
+
+  it("retains an undo after a registry write fails and restores the original directory on retry", async () => {
+    const store = new ManagedResearchSessionStore(root);
+    const reservation = await createManaged(store);
+    const { undoToken } = await store.discard(reservation.sessionId);
+    const registryPath = path.join(root, "research-study.json");
+    const before = await fs.readFile(registryPath);
+    const rename = fs.rename.bind(fs);
+    vi.spyOn(fs, "rename").mockImplementation(async (source, destination) => {
+      if (destination === registryPath) throw Object.assign(new Error("Disk is full"), { code: "ENOSPC" });
+      return rename(source, destination);
+    });
+    await expect(store.undoDiscard(undoToken)).rejects.toMatchObject({ code: "ENOSPC" });
+    expect(await fs.readFile(registryPath)).toEqual(before);
+    await expect(fs.stat(reservation.projectPath)).rejects.toMatchObject({ code: "ENOENT" });
+    vi.restoreAllMocks();
+    await store.undoDiscard(undoToken);
+    expect((await store.resolveActive()).projectPath).toBe(reservation.projectPath);
+    expect(await fs.readFile(path.join(reservation.projectPath, "study.sqlite3"), "utf8")).toBe("engine-owned");
   });
 });

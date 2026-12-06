@@ -13,8 +13,13 @@ def validator(record):
         key in provenance for key in ("annotation_evaluation", "annotation_reference")
     )
     method = record.get("kind") == "controlled-method" or "controlled_method" in provenance
-    if annotation and method:
+    tapenade = record.get("kind") == "tapenade-nuclei-3d" or "tapenade" in provenance
+    if sum((annotation, method, tapenade)) > 1:
         raise ValueError("A result cannot combine incompatible derived scientific contracts")
+    if tapenade:
+        from . import tapenade_workbench
+
+        return tapenade_workbench
     if annotation:
         from . import research_annotation_evaluation
 
@@ -56,7 +61,10 @@ def validate_arrays(record, arrays, *, parents=None, check=None):
 
 
 def refuse_edit(record):
-    if validator(record) is not None:
+    module = validator(record)
+    if module is not None:
+        if record["kind"] == "tapenade-nuclei-3d":
+            raise ValueError("The Tapenade prediction and raw measurements are immutable.")
         raise ValueError(
             "This saved method or annotation report is immutable. "
             "Edit its input labels or annotations and create a new result."

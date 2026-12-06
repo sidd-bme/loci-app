@@ -1,3 +1,5 @@
+import { assertTapenadeRequest, checkedTapenadeStatus } from "../shared/tapenade";
+import { checkedSpotPlane, SPOT_MODEL_NAME } from "../shared/spotiflow";
 import { checkedMindGrabReceipt, isMindGrabSelection, mindGrabUnavailable } from "../shared/mindgrab";
 import { checkContrastExportBinding, checkContrastExportReceipt, checkContrastRequest, contrastPrefix } from "../shared/paired-replicate-contracts";
 import { isDeepStrictEqual } from "node:util";
@@ -116,6 +118,7 @@ import type {
 
 import {
   EngineWorkerClient,
+  EngineWorkerInterruptedError,
   sanitizedWorkerErrorMessage,
 } from "./worker-client";
 
@@ -1305,6 +1308,7 @@ export class ResearchBridge {
       "model_preview",
       "classical_run",
       "cellpose_run",
+      "tapenade_segment",
       "cellpose_preview",
       "cellpose_adopt",
       "correct_result",
@@ -1331,6 +1335,7 @@ export class ResearchBridge {
       "associate_results",
       "colocalisation_run",
     ]);
+    if (operation === "tapenade_segment") assertTapenadeRequest(request as Record<string, unknown>);
     if (!taskOperations.has(operation)) {
       return this.control.request("research_execute", {
         project,
@@ -1971,6 +1976,54 @@ export class ResearchBridge {
     const handle = (name: string, operation: (...args: unknown[]) => Promise<unknown>) =>
       handleFromFrame(name, (_event, ...args) => operation(...args));
     handle("recipe-resources", async () => recipeResources(totalmem()));
+    for (const action of ["import", "list", "points", "counts"] as const) {
+      handle("spotiflow-" + action, async (plane, ...args) => {
+        const binding = checkedSpotPlane(plane);
+        const project = this.requireProject();
+        const epoch = this.viewDocumentEpoch;
+        const current = () => {
+          if (this.project !== project || this.viewDocumentEpoch !== epoch || this.closing)
+            throw new Error("The active study changed while accessing detected points.");
+        };
+        if (action === "import") {
+          const [model] = args;
+          if (args.length !== 1 || typeof model !== "string" || !SPOT_MODEL_NAME.test(model))
+            throw new Error("Choose a short Spotiflow model name.");
+          if (this.running || this.switching) throw new Error("Finish the active study operation first.");
+          this.switching = true;
+          try {
+            const picked = await dialog.showOpenDialog({ title: "Import Spotiflow detections", properties: ["openFile"],
+              filters: [{ name: "Spotiflow CLI CSV", extensions: ["csv"] }] });
+            if (picked.canceled || !picked.filePaths[0]) return null;
+            current();
+            const receipt = await this.control.request("research_spotiflow_import", { project, binding, model, path: picked.filePaths[0] }, 0);
+            current();
+            return receipt;
+          } finally { this.switching = false; }
+        }
+        let request: Record<string, unknown> = { project, binding };
+        if (action === "list") {
+          if (args.length) throw new Error("Invalid point table request.");
+        } else {
+          const [id] = args;
+          const [offset, limit] = args.slice(-2);
+          if (typeof id !== "string" || !/^[a-f0-9]{32}$/.test(id) || args.length !== (action === "points" ? 3 : 5) ||
+              typeof offset !== "number" || !Number.isSafeInteger(offset) || offset < 0 ||
+              typeof limit !== "number" || !Number.isSafeInteger(limit) || limit < 1 || limit > 1000)
+            throw new Error("Choose an exact point table and a bounded page.");
+          request = { ...request, id, offset, limit };
+          if (action === "counts") {
+            const [, result_id, revision_hash] = args;
+            if (typeof result_id !== "string" || !/^[a-f0-9]{32}$/.test(result_id) ||
+                typeof revision_hash !== "string" || !/^[a-f0-9]{64}$/.test(revision_hash)) throw new Error("Choose a reviewed mask revision.");
+            request = { ...request, result_id, revision_hash };
+          }
+        }
+        const output = await this.control.request("research_spotiflow_" + action, request, 0);
+        current();
+        return output;
+      });
+    }
     for (const op of ["list", "load", "import"] as const) {
       handle("organoidtracker-" + op, async (value, ...args) => {
         const project = this.requireProject();
@@ -2510,15 +2563,17 @@ export class ResearchBridge {
         if (picked.canceled || !picked.filePath) return null;
         const candidate = picked.filePath.toLocaleLowerCase("en-US").endsWith(".loci-study")
           ? picked.filePath : `${picked.filePath}.loci-study`;
-        if (upgrade) {
-          await this.control.request("research_project_upgrade_copy", { project, destination: candidate }, 0);
-          return true;
-        }
-        const result = await this.control.request("research_project_clone", {
-          project,
-          destination: candidate,
-        }, 0);
-        const remembered = await this.sessions.rememberSaved(this.sessionId, candidate);
+        const method = upgrade ? "research_project_upgrade_copy" : "research_project_clone";
+        const result = await this.control.request(method, { project, destination: candidate }, 0).catch((error: unknown) => {
+          if (error instanceof EngineWorkerInterruptedError) {
+            throw new Error("The original study is still open. Loci lost the save response. Check the chosen folder. If a study copy exists, use Open study to verify it before retrying.", { cause: error });
+          }
+          throw error;
+        });
+        if (upgrade) return true;
+        const remembered = await this.sessions.rememberSaved(this.sessionId, candidate).catch((error: unknown) => {
+          throw new Error("The study copy was saved. The original is still open because Recent work could not be updated. Use Open study to select the saved copy after restoring access.", { cause: error });
+        });
         this.replaceViewDocument(candidate, remembered.sessionId);
         return result;
       } finally {
@@ -2551,11 +2606,9 @@ export class ResearchBridge {
       if (typeof sessionId !== "string") throw new Error("Select a valid recovery session.");
       this.switching = true;
       try {
-        const kept = await this.sessions.keep(sessionId);
-        if (!kept.projectPath) throw new Error("The selected recovery session is unavailable.");
-        const result = await this.engineSnapshot(kept.projectPath);
+        const kept = await this.sessions.keep(sessionId, (folder) => this.engineSnapshot(folder));
         this.replaceViewDocument(kept.projectPath, sessionId);
-        return result;
+        return kept.result;
       } finally {
         this.switching = false;
       }
@@ -3130,6 +3183,30 @@ export class ResearchBridge {
         } finally { this.switching = false; }
       });
     }
+    handle("tapenade-status", async (...args) => {
+      if (args.length) throw new Error("Invalid Tapenade setup query.");
+      this.requireProject();
+      return checkedTapenadeStatus(await this.control.request("research_tapenade_status", {}, 0));
+    });
+    handle("tapenade-setup", async (part, ...extra) => {
+      if (extra.length || (part !== "runtime" && part !== "weights")) throw new Error("Choose a Tapenade setup component.");
+      const project = this.requireProject(), epoch = this.viewDocumentEpoch;
+      if (this.closing || this.running || this.switching) throw new Error("Finish the active study operation first.");
+      this.switching = true;
+      const current = () => {
+        if (this.closing || this.project !== project || this.viewDocumentEpoch !== epoch) throw new Error("The active study changed during Tapenade setup.");
+      };
+      try {
+        const picked = await dialog.showOpenDialog(part === "runtime" ?
+          { title: "Choose Tapenade CPU environment", properties: ["openDirectory"] } :
+          { title: "Choose Tapenade model archive", properties: ["openFile"], filters: [{ name: "Tapenade checkpoint ZIP", extensions: ["zip"] }] });
+        if (picked.canceled || !picked.filePaths[0]) return null;
+        current();
+        const result = await this.control.request(part === "runtime" ? "research_tapenade_register" : "research_tapenade_install", { path: picked.filePaths[0] }, 0);
+        current();
+        return checkedTapenadeStatus(result);
+      } finally { this.switching = false; }
+    });
     handle("labels-import-preview", async (binding, ...extra) => {
       if (extra.length) throw new Error("Invalid label-import binding or memory budget.");
       const project = this.requireProject();

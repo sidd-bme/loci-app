@@ -1073,6 +1073,8 @@ class PolicyAgent:
             or "tissue_model" in result["provenance"]
             or result.get("kind") == "model-segmentation"
             or "model_preview" in result["provenance"]
+            or result.get("kind") == "tapenade-nuclei-3d"
+            or "tapenade" in result["provenance"]
             or "cellpose_preview" in result["provenance"]
         ):
             from .agent_study import authorize_result

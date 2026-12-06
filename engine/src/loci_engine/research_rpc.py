@@ -49,6 +49,21 @@ def _open(path: str) -> Workbench:
 
 
 def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
+    if method in {
+        "research_tapenade_status",
+        "research_tapenade_register",
+        "research_tapenade_install",
+    }:
+        from . import tapenade_backend
+
+        if method == "research_tapenade_status":
+            exact_keys(params, set(), method)
+            return tapenade_backend.tapenade_status()
+        if set(params) != {"path"} or not isinstance(params["path"], str):
+            raise ValueError("Select the local Tapenade setup item")
+        if method == "research_tapenade_register":
+            return tapenade_backend.register_tapenade_runtime(params["path"])
+        return tapenade_backend.install_tapenade_model(params["path"])
     if method == "research_mindgrab_extract":
         from .mindgrab import extract
 
@@ -313,6 +328,23 @@ def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
             params["destination"],
             params.get("working_bytes", 512 * 1024**2),
         )
+    if method.startswith("research_spotiflow_"):
+        from . import spotiflow
+
+        action = method.removeprefix("research_spotiflow_")
+        functions = {
+            "import": (spotiflow.import_points, {"path", "model"}),
+            "list": (spotiflow.list_tables, set()),
+            "points": (spotiflow.points, {"id", "offset", "limit"}),
+            "counts": (spotiflow.counts, {"id", "result_id", "revision_hash", "offset", "limit"}),
+        }
+        if action not in functions:
+            raise ValueError("Unknown Spotiflow operation")
+        fn, fields = functions[action]
+        required = fields | {"project", "binding"}
+        if set(params) != required:
+            raise ValueError("Spotiflow operation requires the exact project, binding and inputs")
+        return fn(_open(params["project"]), params["binding"], **{k: params[k] for k in fields})
     if method == "research_organoidtracker_import":
         from .organoidtracker import import_graph
 

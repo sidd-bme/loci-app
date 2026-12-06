@@ -163,6 +163,12 @@ def test_model_guide_round_trips_local_and_external_profiles_without_a_study():
     assert catalog["schema"] == "loci.model-guide/v1"
     by_id = {model["id"]: model for model in catalog["models"]}
     assert len(by_id) == len(catalog["models"])
+    points = receipt("guide", "models", "spotiflow-fluo-live")["model"]
+    assert (points["task"], points["execution"], points["action"]) == (
+        "detect",
+        "external",
+        "Import spot detections",
+    )
     for model_id, execution in (("mindgrab", "local"), ("organoidtracker-2", "external")):
         assert by_id[model_id]["execution"] == execution
         detail = receipt("guide", "models", model_id)["model"]

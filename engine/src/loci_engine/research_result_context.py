@@ -231,6 +231,8 @@ _KIND_LABELS = {
 
 def method_label(result: dict[str, Any]) -> str:
     """Fixed vocabulary only; never embed source names, settings or identifiers."""
+    if result.get("kind") == "tapenade-nuclei-3d":
+        return "Tapenade StarDist3D nuclei"
     kind = result.get("kind")
     if kind in _KIND_LABELS:
         if kind == "nucleus-cell-association" and "compartment_measurement" in result.get(
@@ -476,6 +478,8 @@ def _replay(workbench: Workbench, result: dict[str, Any]) -> dict[str, Any]:
         "reason": "The complete original execution request is unavailable.",
     }
     provenance = result["provenance"]
+    if "tapenade" in provenance:
+        return {**unsupported, "reason": "Start a new Tapenade CPU run from its model panel."}
     if "tissue_model" in provenance:
         return {
             "status": "unsupported",
@@ -1273,6 +1277,59 @@ def describe_result(workbench: Workbench, request: dict[str, Any]) -> dict[str, 
                     runtime,
                 )
     model: list[dict[str, Any]] = []
+    tapenade = provenance.get("tapenade")
+    if isinstance(tapenade, dict):
+        _fields(
+            tapenade,
+            ("model_id", "model_version", "archive_sha256", "weights_sha256"),
+            "provenance.tapenade",
+            model,
+        )
+        _fields(
+            tapenade,
+            ("input_dtype", "shape_zyx", "input_voxel_sha256", "output_sha256"),
+            "provenance.tapenade",
+            settings,
+        )
+        _fields(
+            tapenade["parameters"],
+            (
+                "axes",
+                "spacing_um_zyx",
+                "normalization",
+                "percentile_window",
+                "n_tiles",
+                "prob_thresh",
+                "nms_thresh",
+                "seed",
+                "device",
+            ),
+            "provenance.tapenade.parameters",
+            settings,
+        )
+        _fields(
+            tapenade["runtime"],
+            (
+                "python",
+                "stardist",
+                "csbdeep",
+                "tensorflow",
+                "keras",
+                "numpy",
+                "h5py",
+                "scipy",
+                "scikit-image",
+                "tifffile",
+            ),
+            "provenance.tapenade.runtime",
+            runtime,
+        )
+        _fields(
+            tapenade,
+            ("runtime_files_sha256", "python_sha256", "base_libraries_sha256"),
+            "provenance.tapenade",
+            runtime,
+        )
     if "tissue_model" in provenance:
         _fields(
             provenance["tissue_model"]["receipt"]["inference"]["profile"]["model"],

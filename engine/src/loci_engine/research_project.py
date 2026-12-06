@@ -747,6 +747,7 @@ class ResearchProject:
             "volume_view_request",
             "channels",
             "annotations",
+            "spotiflow_points",
             "organoidtracker_graph",
             "tracks",
             "selection",
@@ -782,6 +783,12 @@ class ResearchProject:
         }:
             raise ValueError("Unsupported study document kind")
         checked_id(document_id)
+        if kind == "spotiflow_points":
+            from .spotiflow import validate
+
+            if type(expected_revision) is not int or expected_revision != 0:
+                raise ValueError("Imported Spotiflow tables are immutable")
+            validate(record, self.source(record["source_id"]), document_id)
         if kind == "organoidtracker_graph":
             from .organoidtracker import validate
 
@@ -891,6 +898,19 @@ class ResearchProject:
                 for row in connection.execute(query + " ORDER BY rowid", parameters)
             ]
 
+    def artifact_bytes_used(self) -> int:
+        """Count each regular filename, including unreferenced artifacts, at its observed size."""
+        self._check_layout()
+        used = 0
+        for path in self.arrays.iterdir():
+            try:
+                info = path.lstat()
+            except FileNotFoundError:
+                continue
+            if stat.S_ISREG(info.st_mode):
+                used += info.st_size
+        return used
+
     def store_array(self, array: np.ndarray) -> dict[str, Any]:
         array = np.asarray(array)
         if (
@@ -901,11 +921,7 @@ class ResearchProject:
             raise ValueError("Artifacts require bounded real finite numeric arrays")
         if array.nbytes > MAX_ARTIFACT_BYTES:
             raise ValueError("Array exceeds the per-artifact byte budget")
-        self._check_layout()
-        used = sum(
-            p.stat().st_size for p in self.arrays.iterdir() if p.is_file() and not p.is_symlink()
-        )
-        if used + array.nbytes + 4096 > self.meta["disk_budget_bytes"]:
+        if self.artifact_bytes_used() + array.nbytes + 4096 > self.meta["disk_budget_bytes"]:
             raise ValueError("Study artifact budget reached; export/archive a completed study")
         descriptor, temporary = tempfile.mkstemp(prefix=".array-", dir=self.root)
         temporary_path = Path(temporary)
@@ -1683,14 +1699,17 @@ class ResearchProject:
 
         return metadata_page(self, limit=limit, source_id=source_id, cursor=cursor)
 
-    def iter_results(self, *, include=None):
+    def iter_results(self, *, include=None, defer_tapenade=False):
         """Yield verified records in publication order, filtering on identity before replay."""
         with self.connection() as connection:
             ids = [row[0] for row in connection.execute("SELECT id FROM results ORDER BY rowid")]
         for identity in ids:
             record = self._result_envelope(identity)
             if include is None or include(identity, checked_id(record["source_id"])):
-                yield self._validate_result_record(record, None, True)
+                # A navigation catalog reports recorded metadata only; exact readers
+                # continue to replay the model output digest and all raw object statistics.
+                scientific_arrays = not (defer_tapenade and record["kind"] == "tapenade-nuclei-3d")
+                yield self._validate_result_record(record, None, scientific_arrays)
 
     def list_results(self, source_id: str | None = None) -> list[dict[str, Any]]:
         if source_id is None:

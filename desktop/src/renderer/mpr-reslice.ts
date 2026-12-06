@@ -29,11 +29,17 @@ export function indexToWorld(payload: MprPayload, index: Vec3): Vec3 {
 
 // The payload validator requires an orthonormal direction matrix. Its inverse
 // is the transpose; anisotropic spacing is removed after this rotation.
-export function worldToIndex(payload: MprPayload, world: Vec3): Vec3 {
-  const delta = world.map((value, axis) => value - payload.origin_xyz[axis]);
-  return [0, 1, 2].map((col) => [0, 1, 2].reduce(
-    (sum, row) => sum + payload.direction_3x3[col * 3 + row] * delta[row], 0,
-  ) / payload.spacing_xyz[col]) as Vec3;
+export function worldToIndex(payload: MprPayload, world: Vec3, index: Vec3 = [0, 0, 0]): Vec3 {
+  const dx = world[0] - payload.origin_xyz[0];
+  const dy = world[1] - payload.origin_xyz[1];
+  const dz = world[2] - payload.origin_xyz[2];
+  const direction = payload.direction_3x3;
+  for (let col = 0; col < 3; col++) {
+    const start = col * 3;
+    // Keep the XYZ sum order for nearest-voxel rounding at boundaries.
+    index[col] = (0 + direction[start] * dx + direction[start + 1] * dy + direction[start + 2] * dz) / payload.spacing_xyz[col];
+  }
+  return index;
 }
 
 export function sourceGridPlanes(direction: MprPayload["direction_3x3"]): (MprPlane & { sourcePlane: string })[] {
@@ -72,10 +78,13 @@ export function planeGrid(payload: MprPayload, plane: MprPlane, crosshair: Vec3)
     height: Math.max(1, Math.round((vMax - vMin) / span * (edge - 1)) + 1) };
 }
 
-export function planePoint(plane: MprPlane, grid: MprGrid, x: number, y: number): Vec3 {
+export function planePoint(plane: MprPlane, grid: MprGrid, x: number, y: number, world: Vec3 = [0, 0, 0]): Vec3 {
   const u = grid.uMin + x * (grid.uMax - grid.uMin);
   const v = grid.vMin + y * (grid.vMax - grid.vMin);
-  return [0, 1, 2].map((axis) => plane.u[axis] * u + plane.v[axis] * v + plane.normal[axis] * grid.normalPosition) as Vec3;
+  for (let axis = 0; axis < 3; axis++) {
+    world[axis] = plane.u[axis] * u + plane.v[axis] * v + plane.normal[axis] * grid.normalPosition;
+  }
+  return world;
 }
 
 export function sampleTrilinear(payload: MprPayload, values: MprScalars, index: Vec3, component: number): number | null {

@@ -1,9 +1,10 @@
+import { sameSpotPlane, spotPlane, type SpotPointOverlay } from "../shared/spotiflow";
 import { GripVertical, Maximize, Minus, PanelBottom, PanelTop, Plus, RotateCcw, Scan } from "lucide-react";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { DisplayChannel } from "../shared/display-inspector-api";
 import type { ResearchDesktopApi, ResearchSelection, ResearchSource } from "../shared/research-contracts";
 import { boundedCamera, fitCamera, imageExtent, screenToSource, sourceLevels,
-  sourceToScreen, visibleTiles, zoomCamera, type Camera, type Tile } from "./viewer-camera";
+  sourceToScreen, viewerPlaneKey, visibleTiles, zoomCamera, type Camera, type Tile } from "./viewer-camera";
 import { sourcePointToResultPixel, type ResolvedResultPlaneOverlay } from "./result-plane-overlay";
 import {
   hitTestViewportSpot,
@@ -89,7 +90,7 @@ export function ImageViewport({ api, source, selection, channels, projection = "
   onError, onPoint, annotations = [], draft = [], drawingMode = "navigate", onDraftChange,
   showRegion = false, overrideImage = null,
   resultOverlay = null, onResultPoint, resultDrawing = null, resultCentroid = null, resultGroupCentroids = [],
-  spotOverlay = null, onSpotClick,
+  spotOverlay = null, onSpotClick, detectedPoints = null,
   initialCamera = null, controlledCamera = null, cameraLinked = false, onCamera, onCameraGesture, onViewportSize, onViewReady, onResultRendered, onRegion, paused = false,
   showScaleBar = true, showNavigator = true, dockedControls = false, requestLane, overlayRight = 0,
   displaySampling, onDisplaySamplingChange,
@@ -106,6 +107,7 @@ export function ImageViewport({ api, source, selection, channels, projection = "
   resultDrawing?: (CorrectionPreview & { points: Array<{ u: number; v: number }> }) | null;
   resultCentroid?: { u: number; v: number } | null;
   resultGroupCentroids?: Array<{ u: number; v: number }>;
+  detectedPoints?: SpotPointOverlay | null;
   spotOverlay?: ViewportSpotOverlay | null;
   onSpotClick?: (spot: ViewportSpotItem | null, point: ImagePoint) => void;
   initialCamera?: Camera | null; controlledCamera?: Camera | null;
@@ -258,16 +260,21 @@ export function ImageViewport({ api, source, selection, channels, projection = "
   const dpr = window.devicePixelRatio || 1;
   const scope = JSON.stringify([source.id, source.sha256, source.locator_state, selection.t,
     selection.z, selection.c, projection, projection === "plane" ? null : selection.z_stop, channels]);
+  const registeredPlane = detectedPoints ? spotPlane(source, selection, projection) : null;
+  const planePoints = registeredPlane && typeof registeredPlane !== "string" && detectedPoints && sameSpotPlane(registeredPlane, detectedPoints.table) ? detectedPoints : null;
   const current = useRef({ camera, size, extent, scope, displaySampling: activeDisplaySampling, annotations, draft, regionDraft,
-    draftClosed, drawingMode, selection, showRegion, resultOverlay, resultDrawing, resultCentroid, resultGroupCentroids, spotOverlay });
+    draftClosed, drawingMode, selection, showRegion, resultOverlay, resultDrawing, resultCentroid, resultGroupCentroids, spotOverlay, planePoints });
   current.current = { camera, size, extent, scope, displaySampling: activeDisplaySampling, annotations, draft, regionDraft,
-    draftClosed, drawingMode, selection, showRegion, resultOverlay, resultDrawing, resultCentroid, resultGroupCentroids, spotOverlay };
+    draftClosed, drawingMode, selection, showRegion, resultOverlay, resultDrawing, resultCentroid, resultGroupCentroids, spotOverlay, planePoints };
 
   const draw = useCallback(() => {
     cancelAnimationFrame(drawFrame.current);
     drawFrame.current = requestAnimationFrame(() => {
       const surface = canvas.current;
       if (!surface) return;
+      delete surface.dataset.detectedTable;
+      delete surface.dataset.detectedCount;
+      delete surface.dataset.detectedSelected;
       const state = current.current;
       const ratio = window.devicePixelRatio || 1;
       const autoSmoothed = state.camera.scale * ratio < 1;
@@ -280,7 +287,7 @@ export function ImageViewport({ api, source, selection, channels, projection = "
           cache.current.sourceScope === sourceScope && cache.current.lastRenderedScope &&
           reusablePaintGeometry.current === paintGeometry && displayedPlaneRef.current &&
           !state.annotations.length && !state.draft.length && !state.regionDraft.length &&
-          !state.resultOverlay && !state.spotOverlay && !state.showRegion && state.drawingMode === "navigate") {
+          !state.resultOverlay && !state.spotOverlay && !state.planePoints && !state.showRegion && state.drawingMode === "navigate") {
         paintedScope.current = "";
         displayedPlaneRef.current = { ...displayedPlaneRef.current, isMatching: false };
         setDisplayedPlane(previous => previous?.isMatching ? { ...previous, isMatching: false } : previous);
@@ -364,7 +371,7 @@ export function ImageViewport({ api, source, selection, channels, projection = "
       }
       context.imageSmoothingEnabled = sourceSmoothed;
       reusablePaintGeometry.current = !state.annotations.length && !state.draft.length &&
-        !state.regionDraft.length && !state.resultOverlay && !state.spotOverlay && !state.showRegion &&
+        !state.regionDraft.length && !state.resultOverlay && !state.spotOverlay && !state.planePoints && !state.showRegion &&
         !tiles.some(item => item.tile.key === "preview") ? paintGeometry : "";
       const overlay = state.resultOverlay;
       const overlayImage = resultOverlayImage.current;
@@ -392,7 +399,7 @@ export function ImageViewport({ api, source, selection, channels, projection = "
       }
       paintedScope.current = isMatchingPlane && currentOverview ? state.scope : "";
       setPrepared(Boolean(paintedScope.current));
-      onViewReady?.(paintedScope.current ? `${source.id}:${source.sha256}:${state.selection.t}:${state.selection.z}` : "");
+      onViewReady?.(paintedScope.current ? viewerPlaneKey(source, state.selection) : "");
       onResultRendered?.(labelsDrawn && overlay ? overlay.key : null);
       const point = (p: ImagePoint) => sourceToScreen(state.camera, state.size, state.extent, p.x, p.y);
       const outline = (points: ImagePoint[], color: string, closed: boolean, label?: string, labelHalo = false) => {
@@ -509,6 +516,27 @@ export function ImageViewport({ api, source, selection, channels, projection = "
           context.fill();
           context.restore();
         }
+      }
+      const detections = state.planePoints;
+      if (isMatchingPlane && !analysisPreviewDrawn && detections) {
+        context.save();
+        for (const selected of [false, true]) {
+          context.strokeStyle = selected ? "#ffd750" : "#51e1db";
+          context.lineWidth = selected ? 2 : 1;
+          context.beginPath();
+          const r = selected ? 7 : 3;
+          for (const row of detections.rows) {
+            if ((row.point_id === detections.selected) !== selected) continue;
+            const p = sourceToScreen(state.camera, state.size, state.extent, row.x + 0.5, row.y + 0.5);
+            context.moveTo(p.x + r, p.y);
+            context.arc(p.x, p.y, r, 0, 2 * Math.PI);
+          }
+          context.stroke();
+        }
+        context.restore();
+        surface.dataset.detectedTable = detections.table.id;
+        surface.dataset.detectedCount = String(detections.rows.length);
+        if (detections.selected !== null) surface.dataset.detectedSelected = String(detections.selected);
       }
       const spots = state.spotOverlay;
       if (
@@ -766,7 +794,7 @@ export function ImageViewport({ api, source, selection, channels, projection = "
     applyCamera(boundedCamera(controlledCamera, extent, size, insets));
   }, [applyCamera, controlledCamera?.x, controlledCamera?.y, controlledCamera?.scale, extent, size, insets]);
   useLayoutEffect(draw, [camera, size, draw, activeDisplaySampling, annotations, draft, draftClosed, drawingMode,
-    regionDraft, showRegion, selection, resultDrawing, resultCentroid, resultGroupCentroids, spotOverlay]);
+    regionDraft, showRegion, selection, resultDrawing, resultCentroid, resultGroupCentroids, spotOverlay, planePoints]);
 
   useLayoutEffect(() => {
     if (!resultOverlay || resultOverlayImage.current?.key !== resultOverlay.key)

@@ -2,6 +2,7 @@ import { ArrowLeft, ArrowRight, BookOpen, Boxes, Check, ChevronRight, Eye, Palet
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import type { InterfaceTextSize, LociTheme, UserPreferences } from "./preferences";
+import { ContextHelp } from "./ContextHelp";
 import CapabilityOverview from "./CapabilityOverview";
 import ComputeSettings from "./ComputeSettings";
 import type { ResearchDesktopApi } from "../shared/research-contracts";
@@ -24,14 +25,14 @@ interface SettingsDialogProps {
 
 export type SettingsPage = "appearance" | "viewing" | "saving" | "capabilities" | "compute" | "guide" | "agents";
 const pages = {
-  appearance: { label: "Appearance", icon: Palette },
-  viewing: { label: "Viewing & help", icon: Eye },
-  saving: { label: "Saving & export", icon: Save },
-  agents: { label: "External agents", icon: Waypoints },
-  capabilities: { label: "Capabilities", icon: Boxes },
-  compute: { label: "Compute", icon: Server },
-  guide: { label: "User guide", icon: BookOpen },
-} satisfies Record<SettingsPage, { label: string; icon: typeof Palette }>;
+  appearance: { label: "Appearance", icon: Palette, help: "Theme, font, text size, spacing and motion." },
+  viewing: { label: "Viewing & help", icon: Eye, help: "Scale bar, overview navigator and contextual guidance." },
+  saving: { label: "Saving & export", icon: Save, help: "Set the default resolution for rendered figures." },
+  agents: { label: "External agents", icon: Waypoints, help: "Choose how agent activity appears in the workspace." },
+  capabilities: { label: "Capabilities", icon: Boxes, help: "Check supported image formats and analysis options." },
+  compute: { label: "Compute", icon: Server, help: "Inspect configured local and remote compute targets." },
+  guide: { label: "User guide", icon: BookOpen, help: "Find offline instructions for viewing, analysis and export." },
+} satisfies Record<SettingsPage, { label: string; help: string; icon: typeof Palette }>;
 
 const pageGroups: Array<{ label: string; pages: SettingsPage[] }> = [
   { label: "Workbench", pages: ["appearance", "viewing", "saving"] },
@@ -283,6 +284,7 @@ export default function SettingsDialog({ preferences, onChange, onClose, onQuit,
 
   return <dialog ref={dialog} className="settings-shell" aria-modal="true" aria-labelledby={settingsTitleId}
     onCancel={event => { event.preventDefault(); escape(); }} onKeyDown={handleKeyDown}>
+      {active && <ContextHelp scopeRef={dialog} enabled={preferences.viewer.contextualHelp} />}
       <aside className="settings-sidebar">
         <div className="settings-sidebar-heading">
           <div className="settings-search"><Search size={16} aria-hidden="true" />
@@ -300,13 +302,13 @@ export default function SettingsDialog({ preferences, onChange, onClose, onQuit,
             }}><X size={14} aria-hidden="true" /></button>}
           </div>
         </div>
-        <nav className="settings-nav" aria-label="Settings categories" role="tablist" aria-orientation={horizontalNav ? "horizontal" : "vertical"}
+        <nav className="settings-nav" data-help-group={horizontalNav ? "below" : "side"} aria-label="Settings categories" role="tablist" aria-orientation={horizontalNav ? "horizontal" : "vertical"}
           onKeyDown={event => moveChoice(event, "[role='tab']")}>
           {pageGroups.map(group => <div key={group.label} role="group" aria-label={group.label} className="settings-nav-group">
             <p aria-hidden="true">{group.label}</p>
             {group.pages.map(id => {
               const { label, icon: Icon } = pages[id];
-              return <button key={id} type="button" role="tab" id={tabId(id)} aria-label={label}
+              return <button key={id} type="button" role="tab" data-loci-help={pages[id].help} id={tabId(id)} aria-label={label}
                 aria-selected={!terms.length && page === id} aria-controls={paneId} tabIndex={page === id ? 0 : -1}
                 onClick={() => navigate(id)}><Icon size={17} strokeWidth={1.65} aria-hidden="true" />{label}</button>;
             })}
@@ -348,7 +350,7 @@ export default function SettingsDialog({ preferences, onChange, onClose, onQuit,
               <ThemeChoices value={preferences.theme} onChange={setTheme} />
               <PreferenceGroup title="Interface">
                 <label className="settings-row" data-setting="font">
-                  <span className="settings-row-copy"><strong>Interface font</strong><small>Choose a font for application controls and text.</small></span>
+                  <span className="settings-row-copy"><strong>Interface font</strong></span>
                   <select className="interface-field" aria-label="Interface font" value={preferences.font ?? "system"}
                     onChange={event => onChange({ ...preferences, font: event.target.value as UserPreferences["font"] })}>
                     <option value="system">System</option><option value="arial">Arial</option><option value="verdana">Verdana</option>

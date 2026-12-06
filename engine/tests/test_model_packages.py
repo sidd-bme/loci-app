@@ -534,3 +534,103 @@ def test_resize_allocations_cannot_depend_on_image_values_or_declared_output_sha
     model = helper.make_model(helper.make_graph([resize], "unproven", [image, sizes], [output]))
     with pytest.raises(packages.ModelPackageError, match="Image-dependent"):
         packages._bounded_graph_shapes(model, onnx, 1024**3)
+
+
+def test_run_and_preview_reuse_one_scoped_session_per_call_and_never_across_calls(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import onnxruntime as ort
+
+    root, reference = _native_package(tmp_path / "scoped", shape=(1, 1, 8, 8), halo=(2, 2))
+    package = packages.inspect_model_package(root)
+    source = np.arange(11 * 13, dtype=np.float32).reshape(11, 13) / np.float32(255)
+
+    created_sessions: list[object] = []
+    call_log: list[tuple[int, str]] = []
+    original_session_cls = ort.InferenceSession
+
+    def tracked_session(*args, **kwargs):
+        session = original_session_cls(*args, **kwargs)
+        session_id = len(created_sessions)
+        created_sessions.append(session)
+        original_run = session.run
+
+        def tracked_run(output_names, input_feed, *run_args, **run_kwargs):
+            feed = input_feed[package.input.id]
+            tag = "reference" if np.array_equal(feed, reference) else "specimen"
+            call_log.append((session_id, tag))
+            return original_run(output_names, input_feed, *run_args, **run_kwargs)
+
+        monkeypatch.setattr(session, "run", tracked_run)
+        return session
+
+    monkeypatch.setattr(ort, "InferenceSession", tracked_session)
+
+    preview = packages.preview_inference(
+        package,
+        source,
+        source_axes="YX",
+        source_scale_yx=(0.5, 0.5),
+        source_scale_unit="um",
+    )
+    assert len(created_sessions) == 1
+    assert call_log[0] == (0, "reference")
+    assert all(sid == 0 and tag == "specimen" for sid, tag in call_log[1:])
+    assert len(call_log) == 1 + preview.record["preprocessing"][0]["tile_count"]
+
+    run = packages.run_inference(
+        package,
+        source,
+        source_axes="YX",
+        source_scale_yx=(0.5, 0.5),
+        source_scale_unit="um",
+    )
+    assert len(created_sessions) == 2
+    assert created_sessions[0] is not created_sessions[1]
+    second_call_entries = [entry for entry in call_log if entry[0] == 1]
+    assert second_call_entries[0] == (1, "reference")
+    assert len(second_call_entries) == 1 + run.record["preprocessing"][0]["tile_count"]
+
+    np.testing.assert_array_equal(preview.probabilities, run.probabilities)
+    np.testing.assert_array_equal(preview.labels, run.labels)
+    assert run.record["runtime"] is not run.record["reference_qualification"]["runtime"]
+    assert run.record["runtime"]["model_sha256"] == package.model.sha256
+
+    # Mutating the package on disk between calls must still be rejected; no session persists.
+    manifest_path = root / "loci-model.json"
+    manifest_path.write_text(manifest_path.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+    with pytest.raises(packages.ModelPackageError, match="changed after inspection"):
+        packages.run_inference(
+            package,
+            source,
+            source_axes="YX",
+            source_scale_yx=(0.5, 0.5),
+            source_scale_unit="um",
+        )
+    assert len(created_sessions) == 2
+
+
+def test_failing_or_interrupted_reference_never_reaches_specimen_and_can_retry(
+    tmp_path, monkeypatch
+):
+    import loci_engine.model_packages as packages
+
+    root, reference = _native_package(tmp_path / "replay")
+    specimen = reference[0, 0]
+    kwargs = dict(source_axes="YX", source_scale_yx=(0.5, 0.5), source_scale_unit="um")
+    original = packages._onnx_session
+
+    class Interrupted:
+        def run(self, *args, **kwargs):
+            raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(packages, "_onnx_session", lambda *a, **k: (Interrupted(), {}))
+        patch.setattr(
+            packages, "_tiled_inference", lambda *a: pytest.fail("Unexpected specimen run")
+        )
+        with pytest.raises(KeyboardInterrupt):
+            packages.run_inference(root, specimen, **kwargs)
+    assert packages._onnx_session is original
+    result = packages.run_inference(root, specimen, **kwargs)
+    np.testing.assert_array_equal(result.probabilities[0], specimen)

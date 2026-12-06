@@ -286,3 +286,44 @@ def test_integer_precision_boundary_checked_before_float_conversion(value, dtype
         validate_array(raw)
     boundary = np.array([[2**53]], dtype=np.uint64)
     assert validate_array(boundary)[0, 0] == 2**53
+
+
+def test_association_preserves_sparse_ids_in_strided_zyx_and_breaks_ties_by_cell_id():
+    from collections import Counter
+
+    rng = np.random.default_rng(43)
+    nuclei = rng.choice(np.array([0, 2**63 + 9, 7], np.uint64), (5, 9, 13))
+    cells = rng.choice(np.array([0, 2**63 + 1, 11, 22], np.uint64), nuclei.shape)
+    nuclei, cells = nuclei[::-1, ::2, ::-1], cells[::-1, ::2, ::-1]
+    rows = associate_labels(nuclei, cells)
+    assert [r["nucleus_label"] for r in rows] == [7, 2**63 + 9]
+    for row in rows:
+        counts = Counter(int(x) for x in cells[nuclei == row["nucleus_label"]])
+        total = sum(counts.values())
+        outside = counts.pop(0, 0)
+        winner = min(counts, key=lambda k: (-counts[k], k))
+        assert row["cell_label"] == winner
+        assert row["candidate_cells"] == sorted(counts)
+        assert row["overlap_fraction"] == counts[winner] / total
+        assert row["outside_fraction"] == outside / total
+        assert row["ambiguous"] == (len(counts) > 1)
+    tie = associate_labels(np.ones((1, 3), np.uint8), np.array([[20, 3, 0]], np.uint64))
+    assert tie[0]["cell_label"] == 3
+    assert not associate_labels(np.zeros((1, 3), np.int8), np.ones((1, 3), np.uint16))
+
+
+def test_validation_on_precision_and_magnitude_boundaries_keeps_borrowed_array():
+    for dtype in (np.bool_, np.uint8, np.uint32, np.int32, ">u2"):
+        pixels = np.ones((3, 4), dtype=dtype)[:, ::-1]
+        assert validate_array(pixels) is pixels
+    for value in (-1e30, 1e30):
+        pixels = np.array([[0.0, value]], np.float64)
+        assert validate_array(pixels) is pixels
+        pixels[0, 1] = np.nextafter(value, np.copysign(np.inf, value))
+        with pytest.raises(ValueError, match="magnitude"):
+            validate_array(pixels)
+    for value in (-np.inf, np.inf, np.nan):
+        with pytest.raises(ValueError, match="Non-finite"):
+            validate_array(np.array([[0.0, value, 16.0]], np.float32))
+    with pytest.raises(ValueError, match="non-negative integers"):
+        validate_array(np.array([[0, -1]], np.int8), labels=True)

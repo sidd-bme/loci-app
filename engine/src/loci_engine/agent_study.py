@@ -47,6 +47,8 @@ def authorize_result(
         visiting.add(identity)
         record = workbench.project.result(identity, verify_scientific_arrays=False)
         provenance = record["provenance"]
+        if record.get("kind") == "tapenade-nuclei-3d" or "tapenade" in provenance:
+            raise PermissionError("Tapenade predictions require native study inspection")
         if "channel_roles" in provenance.get("workflow", {}):
             raise PermissionError("Mapped workflow results require native inspection")
         if "tissue_model" in provenance:

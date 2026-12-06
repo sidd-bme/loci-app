@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { constants as fsConstants, promises as fs } from "node:fs";
 import path from "node:path";
+import { RECENT_WORK_READ_ERRORS } from "../shared/research-contracts";
 
 const REGISTRY_SCHEMA = "loci.managed-research-sessions/v1" as const;
 const MARKER_SCHEMA = "loci.managed-research-session/v1" as const;
@@ -137,8 +138,8 @@ function parseRecord(value: unknown): SessionRecord | null {
   return entry as unknown as SessionRecord;
 }
 
-function parseRegistry(value: unknown): RegistryDocument {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return emptyDocument();
+function parseRegistry(value: unknown): RegistryDocument | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const candidate = value as Record<string, unknown>;
   // Preserve compatibility with the old single-path record without trusting it
   // as an owned managed directory.
@@ -162,23 +163,22 @@ function parseRegistry(value: unknown): RegistryDocument {
   if (
     candidate.schemaVersion !== REGISTRY_SCHEMA ||
     (candidate.activeSessionId !== null && !validSessionId(candidate.activeSessionId)) ||
-    !Array.isArray(candidate.sessions) ||
+    !Array.isArray(candidate.sessions) || candidate.sessions.length > MAX_SESSIONS ||
     Object.keys(candidate).some((key) =>
       key !== "schemaVersion" && key !== "activeSessionId" && key !== "sessions")
-  ) return emptyDocument();
+  ) return null;
   const sessions: SessionRecord[] = [];
   const ids = new Set<string>();
   for (const valueEntry of candidate.sessions) {
     const entry = parseRecord(valueEntry);
-    if (!entry || ids.has(entry.sessionId)) continue;
+    if (!entry || ids.has(entry.sessionId)) return null;
     sessions.push(entry);
     ids.add(entry.sessionId);
-    if (sessions.length === MAX_SESSIONS) break;
   }
+  if (candidate.activeSessionId !== null && !ids.has(candidate.activeSessionId)) return null;
   return {
     schemaVersion: REGISTRY_SCHEMA,
-    activeSessionId: typeof candidate.activeSessionId === "string" &&
-      ids.has(candidate.activeSessionId) ? candidate.activeSessionId : null,
+    activeSessionId: candidate.activeSessionId,
     sessions,
   };
 }
@@ -208,11 +208,11 @@ async function atomicWrite(destination: string, value: unknown): Promise<void> {
   try {
     handle = await fs.open(temporary, "wx", 0o600);
     await handle.writeFile(bytes);
+    await handle.chmod(0o600);
     await handle.sync();
     await handle.close();
     handle = undefined;
     await fs.rename(temporary, destination);
-    await fs.chmod(destination, 0o600);
     await fsyncDirectory(path.dirname(destination));
   } finally {
     await handle?.close().catch(() => undefined);
@@ -308,16 +308,45 @@ export class ManagedResearchSessionStore {
 
   private async readDocument(): Promise<RegistryDocument> {
     const destination = this.registryPath();
+    const invalid = () => new ManagedResearchSessionError(
+      "unsafe-storage", RECENT_WORK_READ_ERRORS.invalid,
+    );
+    const inaccessible = (cause: unknown) => new ManagedResearchSessionError(
+      "unsafe-storage", RECENT_WORK_READ_ERRORS.inaccessible,
+      { cause },
+    );
+    const original = await fs.lstat(destination).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return null;
+      throw inaccessible(error);
+    });
+    if (!original) return emptyDocument();
+    if (!original.isFile() || original.size > MAX_REGISTRY_BYTES) throw invalid();
+    const handle = await fs.open(destination, fsConstants.O_RDONLY |
+      (fsConstants.O_NOFOLLOW ?? 0) | (fsConstants.O_NONBLOCK ?? 0)).catch((error) => {
+      throw inaccessible(error);
+    });
     try {
-      const stat = await fs.lstat(destination);
-      if (!stat.isFile() || stat.isSymbolicLink() || stat.size > MAX_REGISTRY_BYTES) {
-        return emptyDocument();
+      const stat = await handle.stat();
+      if (!stat.isFile() || stat.dev !== original.dev || stat.ino !== original.ino ||
+          stat.size !== original.size || stat.size === 0) throw invalid();
+      const bytes = Buffer.alloc(stat.size);
+      let offset = 0;
+      while (offset < bytes.length) {
+        const { bytesRead } = await handle.read(bytes, offset, bytes.length - offset, offset);
+        if (!bytesRead) throw invalid();
+        offset += bytesRead;
       }
-      const bytes = await fs.readFile(destination);
-      if (bytes.byteLength > MAX_REGISTRY_BYTES) return emptyDocument();
-      return parseRegistry(JSON.parse(bytes.toString("utf8")) as unknown);
-    } catch {
-      return emptyDocument();
+      const end = await handle.stat();
+      if (end.size !== stat.size || end.ctimeMs !== stat.ctimeMs) throw invalid();
+      const document = parseRegistry(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)));
+      if (!document) throw invalid();
+      return document;
+    } catch (error) {
+      if (error instanceof ManagedResearchSessionError) throw error;
+      if (error instanceof SyntaxError || error instanceof TypeError) throw invalid();
+      throw inaccessible(error);
+    } finally {
+      await handle.close();
     }
   }
 
@@ -372,6 +401,7 @@ export class ManagedResearchSessionStore {
   reserve(title: string): Promise<ManagedSessionReservation> {
     return this.exclusively(async () => {
       const safeTitle = validText(title) ? title : "Untitled study";
+      await this.readDocument();
       await this.ensureOwnedRoot(this.sessionsRoot());
       for (let attempt = 0; attempt < 16; attempt += 1) {
         const sessionId = this.idFactory();
@@ -406,6 +436,7 @@ export class ManagedResearchSessionStore {
           "The newly created recovery session is unavailable.",
         );
       }
+      const document = await this.readDocument();
       const marker: OwnershipMarker = {
         schemaVersion: MARKER_SCHEMA,
         sessionId: reservation.sessionId,
@@ -438,7 +469,6 @@ export class ManagedResearchSessionStore {
         createdAt: reservation.createdAt,
         updatedAt: timestamp,
       };
-      const document = await this.readDocument();
       document.sessions = [record, ...document.sessions.filter(({ sessionId }) =>
         sessionId !== record.sessionId)].slice(0, MAX_SESSIONS);
       document.activeSessionId = record.sessionId;
@@ -456,18 +486,22 @@ export class ManagedResearchSessionStore {
           "The selected study is unavailable or is not a plain study directory.",
         );
       }
+      const document = await this.readDocument();
+      // A saved-only entry represents this folder. Keep managed recovery sessions
+      // independent: a different study can later occupy the same saved path.
+      const existing = document.sessions.find((entry) => !entry.managed && entry.savedPath === projectPath);
       const timestamp = this.now();
       const record: SessionRecord = {
-        sessionId: randomUUID(),
+        sessionId: existing?.sessionId ?? randomUUID(),
         title: validText(title) ? title : path.basename(projectPath, ".loci-study"),
         managed: false,
         savedPath: projectPath,
         activeLocation: "saved",
-        createdAt: timestamp,
+        createdAt: existing?.createdAt ?? timestamp,
         updatedAt: timestamp,
       };
-      const document = await this.readDocument();
-      document.sessions = [record, ...document.sessions].slice(0, MAX_SESSIONS);
+      document.sessions = [record, ...document.sessions.filter((entry) =>
+        entry.managed || entry.savedPath !== projectPath)].slice(0, MAX_SESSIONS);
       document.activeSessionId = record.sessionId;
       await this.writeDocument(document);
       return this.summarize(record);
@@ -528,7 +562,7 @@ export class ManagedResearchSessionStore {
     });
   }
 
-  keep(sessionId: string): Promise<ResolvedManagedSession> {
+  keep<T>(sessionId: string, open: (projectPath: string) => Promise<T>): Promise<{ projectPath: string; result: T }> {
     return this.exclusively(async () => {
       const document = await this.readDocument();
       const record = document.sessions.find((entry) => entry.sessionId === sessionId);
@@ -548,17 +582,14 @@ export class ManagedResearchSessionStore {
         }
         record.activeLocation = "managed";
       }
+      const projectPath = record.activeLocation === "managed" ? this.managedPath(sessionId) : record.savedPath;
+      if (!projectPath) throw new ManagedResearchSessionError("session-unavailable", "The selected recovery session is unavailable.");
+      const result = await open(projectPath);
       record.updatedAt = this.now();
       document.activeSessionId = sessionId;
       document.sessions = [record, ...document.sessions.filter((entry) => entry !== record)];
       await this.writeDocument(document);
-      const state = await this.summarize(record);
-      return {
-        projectPath: record.activeLocation === "managed"
-          ? this.managedPath(sessionId)
-          : record.savedPath,
-        state,
-      };
+      return { projectPath, result };
     });
   }
 
@@ -611,6 +642,7 @@ export class ManagedResearchSessionStore {
       }
       const undo = this.undoByToken.get(token);
       if (!undo) throw new ManagedResearchSessionError("undo-unavailable", "The discard can no longer be undone.");
+      const document = await this.readDocument();
       if (undo.trashedPath) {
         if (await plainDirectory(this.managedPath(undo.record.sessionId)) !== "missing" ||
             await plainDirectory(undo.trashedPath) !== "ready") {
@@ -621,11 +653,15 @@ export class ManagedResearchSessionStore {
         }
         await fs.rename(undo.trashedPath, this.managedPath(undo.record.sessionId));
       }
-      const document = await this.readDocument();
       document.sessions = [undo.record, ...document.sessions.filter(({ sessionId }) =>
         sessionId !== undo.record.sessionId)].slice(0, MAX_SESSIONS);
       document.activeSessionId = undo.record.sessionId;
-      await this.writeDocument(document);
+      try {
+        await this.writeDocument(document);
+      } catch (error) {
+        if (undo.trashedPath) await fs.rename(this.managedPath(undo.record.sessionId), undo.trashedPath);
+        throw error;
+      }
       this.undoByToken.delete(token);
       return this.summarize(undo.record);
     });

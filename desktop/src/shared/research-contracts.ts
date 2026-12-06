@@ -1,3 +1,4 @@
+import type { SpotiflowApi } from "./spotiflow";
 import type { ResearchPerinuclearRecord } from "./perinuclear-contracts";
 import type { ScientificExportRequest, ScientificExportPreview, ScientificExportReceipt } from "./scientific-export-contracts";
 import type { StatisticsFigureExportRequest, StatisticsFigureExportReceipt } from "./statistics-figure-contracts";
@@ -53,7 +54,7 @@ export interface ResearchSource {
       lookup_policy: "actual-IFD-ColorMap";
       expansion: "exact-RGB-lookup-no-normalization";
     } | null;
-    physical_calibration?: { unit?: string; spacing?: number[] } | null;
+    physical_calibration?: { axes?: string; unit?: string; spacing?: number[] } | null;
     timing?: {
       source?: string;
       elapsed_times?: number[];
@@ -931,6 +932,11 @@ export type VolumeFigureExportReceipt = {
   height: number;
   hashes: { "image.png": string; "manifest.json": string };
 };
+export const RECENT_WORK_READ_ERRORS = {
+  inaccessible: "Recent work could not be read. Check access to the application data folder and try again.",
+  invalid: "Recent work could not be verified. Restore an intact session record and try again.",
+} as const;
+
 export interface ManagedSessionSummary {
   sessionId: string;
   title: string;
@@ -1028,7 +1034,7 @@ export interface ResearchTissueImportPhase {
   cancel_requested: boolean;
 }
 
-export interface ResearchDesktopApi {
+export interface ResearchDesktopApi extends SpotiflowApi {
   dynacellStatus?(): Promise<import("./dynacell").VirtualStainInstallState>;
   installDynacell?(source: "publisher" | "local"): Promise<boolean>;
   cancelDynacellInstall?(): Promise<boolean>;
@@ -1060,6 +1066,9 @@ export interface ResearchDesktopApi {
   reviewControlledMethodRights?(request: import("./controlled-method-contracts").ControlledMethodRightsReview): Promise<import("./controlled-method-contracts").ControlledMethodInfo | null>;
   chooseControlledMethodOutput?(request: import("./controlled-method-contracts").ControlledMethodInputBinding): Promise<{ output_grant_id: string; output_sha256: string; preflight_hash: string } | null>;
   exportControlledMethodInput?(request: import("./controlled-method-contracts").ControlledMethodInputBinding): Promise<{ basename: string; sha256: string; preflight_hash: string } | null>;
+  tapenadeSupported?: boolean;
+  tapenadeStatus?(): Promise<import("./tapenade").TapenadeStatus>;
+  setupTapenade?(part: "runtime" | "weights"): Promise<import("./tapenade").TapenadeStatus | null>;
   labelsImportPreview?(binding: ResearchLabelsImportBinding): Promise<ResearchLabelsImportPreview | null>;
   convertStudyImage?(request: import("./image-conversion").ImageConversionRequest): Promise<import("./image-conversion").ImageConversionReceipt | null>;
   exportUsamHandoff?(binding: ResearchLabelsImportBinding): Promise<ResearchUsamHandoffReceipt | null>;

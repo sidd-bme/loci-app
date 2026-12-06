@@ -212,6 +212,7 @@ describe("Model Zoo dialog", () => {
     ["care-planaria-3d", "Restored"],
     ["n2v2-sem", "Restored"],
     ["organoidtracker-2", "Tracks"],
+    ["spotiflow-fluo-live", "Detections"],
   ])("names the actual image returned by %s", (id, resultName) => {
     render(<ModelLibraryDialog onClose={vi.fn()} onOpenLink={vi.fn()} />);
     const card = document.querySelector<HTMLElement>(`article[data-model-id="${id}"]`)!;
@@ -388,7 +389,7 @@ describe("Model Zoo dialog", () => {
     const textResults = screen.getByRole("region", { name: "Models without bundled examples" });
     expect(textResults).toContainElement(stardistCard);
     expect(stardistCard.querySelector(".model-zoo-card__media")).toBeNull();
-    expect(within(stardistCard).getByText("Imports external result")).toBeVisible();
+    expect(within(stardistCard).getByText("Imports a saved result")).toBeVisible();
     expect(within(cellposeCard).getByText("Runs in Loci")).toBeVisible();
     expect(
       stardistCard.querySelector(".model-zoo-card__layer-toggle"),
@@ -459,7 +460,7 @@ describe("Model Zoo dialog", () => {
     // Filter radiogroup switches via keyboard ArrowRight
     const allRadio = within(filterGroup).getByRole("radio", { name: /^All/i });
     const localRadio = within(filterGroup).getByRole("radio", { name: /^Runs in Loci/i });
-    const externalRadio = within(filterGroup).getByRole("radio", { name: /^External/i });
+    const externalRadio = within(filterGroup).getByRole("radio", { name: /^Import results/i });
 
     allRadio.focus();
     fireEvent.keyDown(filterGroup, { key: "ArrowRight" });
@@ -498,7 +499,7 @@ describe("Model Zoo dialog", () => {
 
     expect(screen.getByRole("button", { name: "CARE · low-light 3D planaria" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "OrganoidTracker 2.0" })).toBeNull();
-    expect(within(execution).getByRole("radio", { name: "External results (1)" })).toBeInTheDocument();
+    expect(within(execution).getByRole("radio", { name: "Import results (1)" })).toBeInTheDocument();
     fireEvent.click(within(execution).getByRole("radio", { name: "Runs in Loci (0)" }));
     expect(screen.getByRole("status")).toHaveTextContent(/no models match/i);
 

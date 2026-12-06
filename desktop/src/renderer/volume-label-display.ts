@@ -110,24 +110,39 @@ export async function verifyVolumeLabels(payload: VolumeLabelPayload, source: Ra
 }
 
 export function labelAtWorld(labels: VerifiedVolumeLabels, world: Vec3): number {
-  const index = worldToIndex(labelGeometry(labels.payload), world).map(Math.round);
+  return nearestLabel(labels, worldToIndex(labelGeometry(labels.payload), world));
+}
+
+function nearestLabel(labels: VerifiedVolumeLabels, index: Vec3): number {
+  const x = Math.round(index[0]), y = Math.round(index[1]), z = Math.round(index[2]);
   const [nx, ny, nz] = labels.payload.dimensions_xyz;
-  if (index.some((n, axis) => !Number.isFinite(n) || n < 0 || n >= [nx, ny, nz][axis])) return 0;
-  return labels.values[(index[2] * ny + index[1]) * nx + index[0]];
+  if (x >= 0 && x < nx && y >= 0 && y < ny && z >= 0 && z < nz) return labels.values[(z * ny + y) * nx + x];
+  return 0;
 }
 
 export function labelColor(id: number, selected: boolean): Vec3 {
-  return selected ? [255, 238, 132] : [67, 97, 137].map(n => id * n % 223 + 32) as Vec3;
+  return selected ? [255, 238, 132] : [id * 67 % 223 + 32, id * 97 % 223 + 32, id * 137 % 223 + 32];
 }
 
 export function compositeLabelPlane(pixels: Uint8ClampedArray, labels: VerifiedVolumeLabels, plane: MprPlane, grid: MprGrid, style: VolumeLabelStyle, selected: number | null): void {
   if (!style.visible || style.opacity <= 0) return;
-  for (let y = 0; y < grid.height; y++) for (let x = 0; x < grid.width; x++) {
-    const id = labelAtWorld(labels, planePoint(plane, grid, grid.width > 1 ? x / (grid.width - 1) : 0.5, grid.height > 1 ? y / (grid.height - 1) : 0.5));
-    if (!id || style.selected_only && id !== selected) continue;
-    const rgb = labelColor(id, id === selected), alpha = id === selected ? Math.max(0.65, style.opacity) : style.opacity;
-    const offset = (y * grid.width + x) * 4;
-    for (let c = 0; c < 3; c++) pixels[offset + c] = Math.round(pixels[offset + c] * (1 - alpha) + rgb[c] * alpha);
+  const { width, height } = grid;
+  const geometry = labelGeometry(labels.payload);
+  const world: Vec3 = [0, 0, 0], index: Vec3 = [0, 0, 0];
+  // Reuse coordinates while evaluating each world point in the same order as
+  // picking. Affine stepping can choose another label at a half-voxel boundary.
+  for (let y = 0; y < height; y++) {
+    const v = height > 1 ? y / (height - 1) : 0.5;
+    for (let x = 0; x < width; x++) {
+      const u = width > 1 ? x / (width - 1) : 0.5;
+      planePoint(plane, grid, u, v, world);
+      worldToIndex(geometry, world, index);
+      const id = nearestLabel(labels, index);
+      if (!id || style.selected_only && id !== selected) continue;
+      const rgb = labelColor(id, id === selected), alpha = id === selected ? Math.max(0.65, style.opacity) : style.opacity;
+      const offset = (y * width + x) * 4;
+      for (let c = 0; c < 3; c++) pixels[offset + c] = Math.round(pixels[offset + c] * (1 - alpha) + rgb[c] * alpha);
+    }
   }
 }
 

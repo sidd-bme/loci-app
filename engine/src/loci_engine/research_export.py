@@ -99,6 +99,11 @@ def methods_text(result: dict[str, Any]) -> str:
                 "tissue_mask": provenance.get("tissue_mask"),
                 "tissue_mask_status": provenance.get("tissue_mask_status"),
                 "tissue_model": provenance.get("tissue_model"),
+                **(
+                    {"tapenade": provenance["tapenade"], "series": provenance["series"]}
+                    if "tapenade" in provenance
+                    else {}
+                ),
                 "host_runtime": provenance.get("host_runtime"),
                 "references": provenance.get("references"),
                 "model": provenance.get("model"),

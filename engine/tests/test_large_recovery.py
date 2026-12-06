@@ -210,14 +210,14 @@ import sys,time
 from pathlib import Path
 from loci_engine.research_project import ResearchProject
 from loci_engine.research_jobs import run_job
-from loci_engine.research_tiled_store import TiledArrayWriter
 from loci_engine.workbench import Workbench
-original=TiledArrayWriter.write
-def pause(self,y,x,values):
-    original(self,y,x,values)
-    Path(sys.argv[3]).write_text("core-written")
+original = ResearchProject.store_array
+def pause(self, values):
+    artifact = original(self, values)
+    Path(sys.argv[3]).write_text(artifact["sha256"])
     time.sleep(30)
-TiledArrayWriter.write=pause
+    return artifact
+ResearchProject.store_array = pause
 run_job(Workbench(ResearchProject(sys.argv[1])),sys.argv[2])
 """
     _kill_at_marker(code, project, job["id"], tmp_path / "chunk-started")

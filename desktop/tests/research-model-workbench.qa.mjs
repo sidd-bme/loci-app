@@ -685,6 +685,7 @@ try {
   assert.equal(usefulRecord.result.source_id, source.id);
   assert.equal(usefulRecord.result.source_sha256, sourceBefore.sha256);
   assert.deepEqual(usefulRecord.provenance.selection, {
+    c: 0,
     x: 0,
     y: 0,
     width: 256,

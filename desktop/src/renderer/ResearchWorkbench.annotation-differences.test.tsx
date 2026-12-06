@@ -33,7 +33,7 @@ vi.mock("./ImageViewport", () => ({
       resultCentroid: props.resultCentroid,
       controlledCamera: props.controlledCamera,
     });
-    if (props.onViewReady) queueMicrotask(() => props.onViewReady!(`${props.source.id}:${props.source.sha256}:0:0`));
+    if (props.onViewReady) queueMicrotask(() => props.onViewReady!(`${props.source.id}:${props.source.sha256}:0:0:0`));
     if (props.resultOverlay && props.onResultRendered) {
       const key = props.resultOverlay.key;
       queueMicrotask(() => props.onResultRendered!(key));

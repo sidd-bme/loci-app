@@ -1,3 +1,7 @@
+import { TapenadePanel } from "./TapenadePanel";
+import { checkedTapenadeResult, tapenadeTarget } from "../shared/tapenade";
+import { SpotiflowPanel } from "./SpotiflowPanel";
+import { sameSpotPlane, spotPlane, type SpotPointOverlay } from "../shared/spotiflow";
 import { ResearchControlledMethodsPanel, ControlledMethodSummary } from "./ResearchControlledMethodsPanel";
 import {
   ResearchAnnotationEvaluationPanel,
@@ -160,7 +164,7 @@ import { useAnnotationDrafts } from "./annotation-draft";
 import { subscribeWorkbenchCommands, type WorkbenchCommand } from "./workbench-commands";
 import { ValidatedNumberInput, useNumericValidity } from "./ValidatedNumberInput";
 import { WorkbenchFilename } from "./WorkbenchFilename";
-import { ImageWelcome, WorkbenchTools, workbenchModifier, workbenchShortcutAvailable, type WorkbenchTab } from "./WorkbenchChrome";
+import { ImageWelcome, WorkbenchTools, workbenchModifier, workbenchShortcutAvailable, recentRegistryError, type WorkbenchTab } from "./WorkbenchChrome";
 import { FirstStudyGuide } from "./FirstStudyGuide";
 import { sourceRelinkKind } from "../shared/source-relink";
 import { RawVolumeViewport, type RawVolumeResponse, type RawVolumeRefinementRequest, type RawVolumeOpeningRenderStatus } from "./RawVolumeViewport";
@@ -182,7 +186,7 @@ import { useStudyNavigatorOwner } from "./use-study-navigator-owner";
 import type { PanelOpenOptions } from "../shared/panel-open-options";
 import { SourceExportPanel } from "./SourceExportPanel";
 import { SourceViewStore, type SavedSourceView } from "./source-view-store";
-import type { Camera } from "./viewer-camera";
+import { type Camera, viewerPlaneKey } from "./viewer-camera";
 import { ContextHelp, ResearchError, sanitizeRendererError } from "./ContextHelp";
 import { DEFAULT_PREFERENCES, type UserPreferences } from "./preferences";
 import {
@@ -290,6 +294,7 @@ type ResultView = {
   geometry: ResultGeometry;
 };
 const PREPROCESS_INTERRUPTED = "Preprocess was interrupted. Review the pipeline and restore applied numbers before previewing or running a recipe.";
+const TAPENADE_RUN_BUSY = "Segmenting nuclei on CPU";
 const DEFAULT_SELECTION: ResearchSelection = {
   x: 0,
   y: 0,
@@ -1155,6 +1160,11 @@ export default function ResearchWorkbench({
   const [volumeSceneRevision, setVolumeSceneRevision] = useState<number | null>(null);
   const [volumeLocateRequest, setVolumeLocateRequest] = useState(0);
   const [session, setSession] = useState<ManagedSessionState>({ status: "empty" });
+  const [recoveryAttempt, setRecoveryAttempt] = useState(0);
+  const restoreAttempt = useRef(0);
+  const [recentReadError, setRecentReadError] = useState<string | null>(null);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
+  const [sessionReadError, setSessionReadError] = useState<string | null>(null);
   const [jobsOpen, setJobsOpen] = useState(false);
   const [sourceAnnotations, setSourceAnnotations] = useState<ImageAnnotation[]>([]);
   const [invalidNumberForms, setInvalidNumberForms] = useState<Record<string, true>>({});
@@ -1361,6 +1371,10 @@ export default function ResearchWorkbench({
     // caller has already captured the source/plane and navigation intent.
     ...(desktopApi.labelsImportPreview ? { labelsImportPreview: (request) =>
       switchDocument(() => desktopApi.labelsImportPreview!(request), false, { preserveNavigationIntent: true }) } : {}),
+    ...(desktopApi.setupTapenade ? { setupTapenade: part =>
+      switchDocument(() => desktopApi.setupTapenade!(part), false, { preserveNavigationIntent: true }) } : {}),
+    ...(desktopApi.importSpotiflow ? { importSpotiflow: (binding, model) =>
+      switchDocument(() => desktopApi.importSpotiflow!(binding, model), false, { preserveNavigationIntent: true }) } : {}),
     ...(desktopApi.importOrganoidGraph ? { importOrganoidGraph: (binding, first, origin) =>
       switchDocument(() => desktopApi.importOrganoidGraph!(binding, first, origin), false, { preserveNavigationIntent: true }) } : {}),
     ...(desktopApi.convertStudyImage ? { convertStudyImage: (request) =>
@@ -1410,9 +1424,14 @@ export default function ResearchWorkbench({
     snapshot?.sources.find((entry) => entry.id === sourceId) ?? null;
   const sourcePreparationKey = JSON.stringify([documentEpoch, source?.id, source?.sha256, source?.locator_state]);
   const currentSourcePreparation = sourcePreparation?.key === sourcePreparationKey ? sourcePreparation : null;
-  const displayedError = error ?? currentSourcePreparation?.error;
+  const welcomeReadError = (value: string | null) =>
+    recentReadError && value === recentReadError ? null : value;
+  const welcomeError = error ?? welcomeReadError(restoreError) ?? welcomeReadError(sessionReadError);
+  const displayedError = error ?? restoreError ?? sessionReadError ?? currentSourcePreparation?.error;
   const dismissDisplayedError = () => {
     if (error) setError(null);
+    else if (restoreError) setRestoreError(null);
+    else if (sessionReadError) setSessionReadError(null);
     else setSourcePreparation((previous) => previous ? { ...previous, error: null } : null);
   };
   const sourceResults = useMemo(() => snapshot?.results.filter((item) => item.source_id === sourceId) ?? [], [snapshot?.results, sourceId]);
@@ -1473,6 +1492,7 @@ export default function ResearchWorkbench({
   const reorderQueue = useRef<Promise<unknown>>(Promise.resolve());
   const adopt = useCallback((next: ResearchSnapshot | null, preferredId?: string | null) => {
     if (!next) return; // Cancelled pickers never replace an open document.
+    setRestoreError(null);
     setSnapshot((previousSnapshot) => {
       const prevIds = new Set(previousSnapshot?.sources.map((s) => s.id) ?? []);
       const newlyAdded = next.sources.find((s) => !prevIds.has(s.id));
@@ -1821,6 +1841,12 @@ export default function ResearchWorkbench({
     setSelection(next);
   };
   const selectionScope = JSON.stringify([documentEpoch, source?.id, source?.sha256, shownSelection]);
+  const spotBinding = source ? spotPlane(source, shownSelection, resolvedProjection) : "Open a native scalar image.";
+  const detectedPlane = useMemo(() => spotBinding, [JSON.stringify(spotBinding)]);
+  const detectedChannels = useMemo(() => channels.map(channel => ({ ...channel, visible: channel.channel === shownSelection.c })), [channels, shownSelection.c]);
+  const detectedScope = exportDraftStudy + selectionScope;
+  const [detectedLayer, setDetectedLayer] = useState<{ scope: string; overlay: SpotPointOverlay | null } | null>(null);
+  const showDetectedLayer = useCallback((overlay: SpotPointOverlay | null) => setDetectedLayer({ scope: detectedScope, overlay }), [detectedScope]);
   const sourcePlaneReady = Boolean(presenting && source && viewSettingsReady && !sourceIsChanging &&
     !documentSwitching && source.locator_state !== "relink-required" && !assistantFollowing && !assistantFollowBusy &&
     !rawVolumeOpen && !abCompareMode && !surfaceOpen);
@@ -1878,12 +1904,18 @@ export default function ResearchWorkbench({
   );
   useEffect(() => {
     let active = true;
-    workspaceRestore.current = report(
-      async () => { const next = await api.getSnapshot(); if (active) adopt(next); },
-      "Could not restore this study.",
-    );
+    const scope = currentStudyScope.current;
+    const attempt = restoreAttempt.current;
+    const isCurrent = () => active && scope === currentStudyScope.current && attempt === restoreAttempt.current;
+    workspaceRestore.current = api.getSnapshot().then(next => {
+      if (!isCurrent()) return;
+      setRestoreError(null);
+      adopt(next);
+    }).catch(caught => {
+      if (isCurrent()) setRestoreError(message(caught, "Could not restore this study."));
+    });
     return () => { active = false; };
-  }, [api, adopt, report]);
+  }, [api, adopt]);
   useEffect(() => {
     if (!visible || !returnRequest || completedReturn === returnRequest) return;
     let current = true;
@@ -1950,10 +1982,13 @@ export default function ResearchWorkbench({
   useEffect(() => {
     if (!presenting) return;
     let current = true;
-    void api.sessionState?.().then((state) => { if (current) setSession(state); })
-      .catch((caught) => { if (current) setError(message(caught, "Could not inspect session recovery.")); });
+    void api.sessionState?.().then(state => {
+      if (current) { setSession(state); setSessionReadError(null); }
+    }).catch(caught => {
+      if (current) setSessionReadError(message(caught, "Could not inspect session recovery."));
+    });
     return () => { current = false; };
-  }, [presenting, api, snapshot?.project]);
+  }, [presenting, api, snapshot?.project, recoveryAttempt]);
   const openImages = useCallback(async (kind: "files" | "folder" | "dicom" | "ome_zarr" = "files") => {
     resetEmptyDrop();
     setBusy("opening images");
@@ -2443,6 +2478,8 @@ export default function ResearchWorkbench({
     setModelLibraryState({ initialModelId, sourceScope: sourcePreparationKey });
   const labelSelectionLocked = !presenting || !viewSettingsReady || sourceIsChanging || documentSwitching ||
     assistantFollowing || assistantFollowBusy || busy !== null;
+  const detectedActionsLocked = labelSelectionLocked || !sourcePlaneReady || Boolean(resultId) ||
+    !source || viewReadyKey !== viewerPlaneKey(source, shownSelection);
   const isAtlasLabelRoute = (route: ModelLibraryWorkbenchRouteKind): route is AtlasLabelRoute =>
     route === "labels-import-volume" || route === "labels-import" || route === "labels-usam-handoff";
   const resolveAtlasLabelTarget = (route: AtlasLabelRoute) => {
@@ -2456,6 +2493,16 @@ export default function ResearchWorkbench({
   const handleSelectModelLibraryRoute = (
     route: ModelLibraryWorkbenchRouteKind,
   ) => {
+    if (route === "tapenade-segment") {
+      if (zooRouteUnavailable(route)) return;
+      setModelLibraryState(null); void openWorkbenchTab("3D nuclei"); return;
+    }
+    if (route === "spotiflow-points") {
+      if (zooRouteUnavailable(route)) return;
+      setModelLibraryState(null);
+      void openWorkbenchTab("Detected points");
+      return;
+    }
     if (isAtlasLabelRoute(route)) {
       const target = resolveAtlasLabelTarget(route);
       if (typeof target === "string") return;
@@ -2493,6 +2540,22 @@ export default function ResearchWorkbench({
   };
   const zooRouteUnavailable = (route: ModelLibraryWorkbenchRouteKind) => {
     if (route === "open-restored-volume") return null;
+    if (route === "tapenade-segment") {
+      if (!source) return "Open a calibrated native nuclear fluorescence stack.";
+      if (api.tapenadeSupported === false) return "The verified CPU runtime requires an Apple silicon Mac.";
+      if (!api.tapenadeStatus || !api.setupTapenade) return "This runtime cannot run the Tapenade profile.";
+      if (modelLibraryState?.sourceScope !== sourcePreparationKey || labelSelectionLocked || documentSwitch.current)
+        return "Wait for the active source or take control of the image.";
+      const target = tapenadeTarget(source, shownSelection);
+      return typeof target === "string" ? target : null;
+    }
+    if (route === "spotiflow-points") {
+      if (!source || typeof detectedPlane === "string") return typeof detectedPlane === "string" ? detectedPlane : "Open a native scalar image.";
+      if (!api.importSpotiflow) return "This runtime cannot import Spotiflow tables.";
+      if (modelLibraryState?.sourceScope !== sourcePreparationKey || labelSelectionLocked || documentSwitch.current)
+        return "Wait for the active source or take control of the image.";
+      return null;
+    }
     if (isAtlasLabelRoute(route)) {
       const target = resolveAtlasLabelTarget(route);
       return typeof target === "string" ? target : null;
@@ -2854,7 +2917,7 @@ export default function ResearchWorkbench({
   };
   const hasPendingJobs = Boolean(
     busy === "run" || busy === "tissue-model" || busy === "Large image segmentation" || busy === "Removing object" ||
-    busy === "Importing remote result" || busy === "Export" ||
+    busy === "Importing remote result" || busy === "Export" || busy === TAPENADE_RUN_BUSY ||
     snapshot?.jobs.some((job) => job.state === "queued" || job.state === "running"),
   );
   const hasActiveAgentActivity = Boolean(
@@ -4505,7 +4568,8 @@ export default function ResearchWorkbench({
     redoStack.at(-1) ?? (redoChildren.length === 1 ? redoChildren[0].id : null);
   const openWorkbenchTab = async (next: WorkbenchTab) => {
     setToolsHidden(false);
-    if (rawVolumeOpen && ["Workflow", "Annotate", "Epidermis", "Correction"].includes(next)) {
+    if (next === "Detected points" && (assistantFollowing || assistantFollowBusy || busy || documentSwitch.current)) return;
+    if (rawVolumeOpen && ["Workflow", "Annotate", "Epidermis", "Correction", "Detected points"].includes(next)) {
       try { await volumeSceneFlush.current(); }
       catch (caught) { setVolumeSceneError(message(caught, "Save the current 3D view before changing workspaces.")); return; }
     }
@@ -4522,8 +4586,8 @@ export default function ResearchWorkbench({
     if (next === "Wound") setWoundOpened(true);
     if (next === "Morphology") setMorphologyOpened(true);
     if (next === "Tissue model") setTissueModelOpened(true);
-    if (next === "Spatial expression") {
-      setCytAssistOpened(true);
+    if (next === "Spatial expression" || next === "Detected points") {
+      if (next === "Spatial expression") setCytAssistOpened(true);
       setRawVolumeOpen(false);
       setSurfaceOpen(false);
       setAbCompareMode(false);
@@ -4623,7 +4687,7 @@ export default function ResearchWorkbench({
         const selected = target.selection;
         return view.sourceId === exact.id && !view.sourceIsChanging && view.viewSettingsReady && !view.pendingAgentSource &&
           view.tab === "Display" && Boolean(document.querySelector(`[data-viewer-source="${exact.id}"][data-prepared="true"]`)) && view.viewReadyKey.startsWith(`${exact.id}:${exact.sha256}:`) &&
-          (!selected || view.viewReadyKey === `${exact.id}:${exact.sha256}:${selected.t}:${selected.z}`);
+          (!selected || view.viewReadyKey === viewerPlaneKey(exact, selected));
       };
     } else if (request.intent === "open-result" || request.intent === "review-result") {
       if (!target) throw new Error("The recorded result target is missing.");
@@ -4794,7 +4858,7 @@ export default function ResearchWorkbench({
         metadata: { dimensions, axes, sample_semantics, physical_calibration: calibration && { spacing: calibration.spacing, unit: calibration.unit },
           palette, channel_names, channel_dtypes } },
       channels, selection: shownSelection, projection: resolvedProjection, interpretation, rgbMapping,
-      viewReady: viewReadyKey === `${source.id}:${source.sha256}:${shownSelection.t}:${shownSelection.z}`,
+      viewReady: viewReadyKey === viewerPlaneKey(source, shownSelection),
     };
   }, [displayTarget, source, dimensions, channels, shownSelection, resolvedProjection, interpretation, rgbMapping, viewReadyKey]);
   const applyInspectorEdit = (action: DisplayInspectorAction): boolean => {
@@ -5119,11 +5183,23 @@ export default function ResearchWorkbench({
           onExample={api.tryExample ? () => { resetEmptyDrop(); void report(() => api.tryExample!().then(adopt), "Could not create the offline example."); } : undefined}
           onStudy={() => { resetEmptyDrop(); void report(() => api.openStudy().then(adopt), "Could not open this study."); }}
           onEmptyStudy={() => void createEmptyStudy()}
-          onLegacy={() => void openLegacy()} state={session} onRecovery={adopt} onError={setError}
+          onLegacy={() => void openLegacy()} state={session} onError={setError}
+          onRecovery={next => { if (next) setError(null); adopt(next); }}
+          onRecentReadError={setRecentReadError}
+          onRetryRecent={() => {
+            // Retrying history must leave the researcher on the list to choose a study.
+            restoreAttempt.current += 1;
+            setRestoreError(previous => recentRegistryError(previous) ? null : previous);
+            setRecoveryAttempt(n => n + 1);
+          }}
           dragActive={emptyDropActive} busy={busy !== null || documentSwitching} />
         {(busy || documentSwitching) && <div className="welcome-progress" role="status">{busy === "creating study" ? "Creating study…" : documentSwitching ? "Updating workspace…" : "Opening images…"}</div>}
-        {error && <ResearchError error={error} onDismiss={() => setError(null)} />}
-        <ContextHelp enabled={preferences.viewer.contextualHelp && !error} />
+        {welcomeError && <ResearchError error={welcomeError} onDismiss={() => {
+          if (error) setError(null);
+          else if (welcomeReadError(restoreError)) setRestoreError(null);
+          else setSessionReadError(null);
+        }} />}
+        <ContextHelp enabled={preferences.viewer.contextualHelp && !welcomeError} />
         {modelLibraryState !== null && (
           <ModelLibraryDialog
             onClose={() => setModelLibraryState(null)}
@@ -5326,6 +5402,7 @@ export default function ResearchWorkbench({
           </div>
           <div id="research-layer-stack" className="research-layer-stack" data-help-group="side" hidden={!layersOpen}>
           {source && <button className={!resultId ? "selected original-layer" : "original-layer"} aria-pressed={!resultId}
+            title="View the source image without a result overlay"
             onClick={() => { largeNavigationIntent.current++; largeSelectionIntent.current++; objectPickToken.current++; setPopulationObject(null); setSelectedRow(null); setResultId(null); setResultView(null); setImage(null); }}><Layers aria-hidden="true" />Original image</button>}
           <ResultHistoryPage key={numberScope} results={sourceResults} selectedId={resultId} renderResult={(item) => {
               const discriminator = resultDiscriminators.get(item.id);
@@ -5523,7 +5600,7 @@ export default function ResearchWorkbench({
               }}><ArrowLeftToLine /><span>Show source</span></button>}
             </div>
           </div>
-          {tab !== "Display" && !displayDetached && source && channels.length > 0 && viewSettingsReady && !sourceIsChanging && !abCompareMode && (!selectedResult || sourceResultOverlay || rawVolumeOpen) && <CompactChannelControls
+          {tab !== "Display" && tab !== "Detected points" && !displayDetached && source && channels.length > 0 && viewSettingsReady && !sourceIsChanging && !abCompareMode && (!selectedResult || sourceResultOverlay || rawVolumeOpen) && <CompactChannelControls
             source={source} channels={channels} onChannels={setChannels}
             onSourceChannel={(c) => selectSourcePlane({ ...shownSelection, c })}
             disabled={documentSwitching || assistantFollowing || assistantFollowBusy}
@@ -5819,7 +5896,7 @@ export default function ResearchWorkbench({
               }, "The selected source did not match the archived fingerprint and size.");
             } : undefined}
             selection={sourceResultOverlay && sourceResultSelection ? sourceResultSelection : shownSelection}
-            channels={compareDefault ? defaultChannels : channels}
+            channels={tab === "Detected points" && !assistantFollowing && !assistantFollowBusy ? detectedChannels : compareDefault ? defaultChannels : channels}
             projection={sourceResultOverlay ? "plane" : resolvedProjection}
             initialCamera={viewCamera ?? savedCamera}
             controlledCamera={controlledViewCamera}
@@ -5833,8 +5910,11 @@ export default function ResearchWorkbench({
             onObjectClick={drawingAnalysisRegion ? undefined : handleObjectClick}
             onViewReady={annotationViewReady}
             onResultRendered={onAgentResultRendered}
-            overrideImage={sourceResultOverlay || pendingSourceResultCanvas ? null : image}
+            overrideImage={tab === "Detected points" || sourceResultOverlay || pendingSourceResultCanvas ? null : image}
             resultOverlay={sourceResultOverlay}
+            detectedPoints={tab === "Detected points" && !detectedActionsLocked && !sourceResultOverlay && typeof detectedPlane !== "string" &&
+              detectedLayer?.scope === detectedScope && detectedLayer.overlay && sameSpotPlane(detectedPlane, detectedLayer.overlay.table)
+              ? detectedLayer.overlay : null}
             spotOverlay={
               tab === "Spatial expression" &&
               cytAssistOverlay?.study === exportDraftStudy &&
@@ -6081,7 +6161,7 @@ export default function ResearchWorkbench({
             source={source}
             sources={snapshot.sources}
             selectedSourceIds={selectedSourceIds.length ? selectedSourceIds : [source.id]}
-            viewReady={viewReadyKey === `${source.id}:${source.sha256}:${shownSelection.t}:${shownSelection.z}`}
+            viewReady={viewReadyKey === viewerPlaneKey(source, shownSelection)}
             projection={resolvedProjection}
             onProjection={setProjection}
             selection={shownSelection}
@@ -6407,6 +6487,29 @@ export default function ResearchWorkbench({
             canRedo={Boolean(redoTargetId)}
           />
         )}
+        {tab === "Detected points" && source && dimensions && <>
+          {(dimensions.t > 1 || dimensions.c > 1 || dimensions.z > 1) && <div className="research-actions" aria-label="Detection plane">
+            {(["t", "c", "z"] as const).filter(axis => dimensions[axis] > 1).map(axis => <label key={axis}>{axis.toUpperCase()} (1-based)
+              <input aria-label={`Detection ${axis.toUpperCase()}`} type="number" min={1} max={dimensions[axis]} value={shownSelection[axis] + 1}
+                disabled={labelSelectionLocked} onChange={e => {
+                  const value = e.target.valueAsNumber - 1;
+                  if (!labelSelectionLocked && Number.isSafeInteger(value) && value >= 0 && value < dimensions[axis])
+                    selectSourcePlane({ ...shownSelection, [axis]: value });
+                }} /></label>)}</div>}
+          {typeof detectedPlane === "string" ? <section className="research-panel"><h2>Detected points</h2><p>{detectedPlane}</p>
+            {typeof spotPlane(source, { ...shownSelection, level: 0, x: 0, y: 0, width: dimensions.x, height: dimensions.y, z_stop: undefined }, "plane") !== "string" &&
+              <button disabled={labelSelectionLocked} onClick={() => {
+                if (labelSelectionLocked) return;
+                const { z_stop: _stop, ...plane } = shownSelection;
+                setProjection("plane"); selectSourcePlane({ ...plane, level: 0, x: 0, y: 0, width: dimensions.x, height: dimensions.y });
+              }}>Use full current XY plane</button>}</section> :
+            <SpotiflowPanel key={detectedScope} api={api} binding={detectedPlane} name={source.name} results={snapshot.results} busy={detectedActionsLocked}
+              onOverlay={showDetectedLayer} onLocate={row => {
+                if (detectedActionsLocked || !detectedLayer?.overlay || detectedLayer.scope !== detectedScope ||
+                    !sameSpotPlane(detectedLayer.overlay.table, detectedPlane) || !detectedLayer.overlay.rows.includes(row)) return;
+                setControlledViewCamera({ x: row.x + .5, y: row.y + .5, scale: Math.max(viewCamera?.scale ?? 1, 3) });
+              }} />}
+        </>}
         {tab === "Temporal" && source && dimensions && api.importOrganoidGraph && (
           <OrganoidTrackerPanel key={JSON.stringify([exportDraftStudy, source.id, source.sha256])}
             source={source} api={api} busy={busy !== null || sourceIsChanging || documentSwitching}
@@ -6513,6 +6616,39 @@ export default function ResearchWorkbench({
             }}
           />
         )}
+        {source && tab === "3D nuclei" && <TapenadePanel key={detectedScope} api={api} source={source} selection={shownSelection}
+          selected={selectedResult} busy={labelSelectionLocked}
+          onChannel={c => { if (!labelSelectionLocked) changeSegmentationChannel(c); }}
+          onTime={t => { if (!labelSelectionLocked) selectSourcePlane({ ...shownSelection, t }); }}
+          onRun={async request => {
+            if (labelSelectionLocked || documentSwitch.current) return null;
+            const scope = currentStudyScope.current, intent = largeNavigationIntent.current, binding = selectionScope;
+            const current = () => currentStudyScope.current === scope && !documentSwitch.current &&
+              liveSelectionScope.current === binding && intent === largeNavigationIntent.current && liveModelUi.current.tab === "3D nuclei";
+            setBusy(TAPENADE_RUN_BUSY);
+            try {
+              const output = await api.execute("tapenade_segment", { ...request }) as { result: ResearchResult };
+              const saved = checkedTapenadeResult(output.result, request);
+              if (currentStudyScope.current === scope && !documentSwitch.current) {
+                const next = await api.getSnapshot();
+                if (next?.project.project_id === snapshot.project.project_id && currentStudyScope.current === scope && !documentSwitch.current) setSnapshot(next);
+              }
+              return current() ? saved : null;
+            } finally { setBusy(value => value === TAPENADE_RUN_BUSY ? null : value); }
+          }}
+          onInspect={async result => {
+            if (labelSelectionLocked || documentSwitch.current) return;
+            const target = tapenadeTarget(source, shownSelection);
+            if (typeof target === "string") return;
+            checkedTapenadeResult(result, target);
+            const intent = largeNavigationIntent.current, scope = currentStudyScope.current;
+            const current = () => scope === currentStudyScope.current && !documentSwitch.current &&
+              intent === largeNavigationIntent.current && liveModelUi.current.tab === "3D nuclei";
+            if (await persistRevision(result, undefined, intent, current) && current()) {
+              setAbCompareMode(false); setSurfaceOpen(false); setVolumeTarget({ t: target.selection.t, channels: [target.selection.c] });
+              setRawVolumeOpen(true);
+            }
+          }} />}
         {source && tab === "Brain extraction" && (
           <MindGrabPanel key={numberScope} source={source} supported={Boolean(api.mindGrabSupported && api.extractBrain)}
             busy={busy !== null || documentSwitching}

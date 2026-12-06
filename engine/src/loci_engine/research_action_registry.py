@@ -447,6 +447,27 @@ REQUESTS = {
         },
         ["frames", "time_declaration", "max_distance"],
     ),
+    "spotiflow_object_counts": _object(
+        {
+            **BOUND,
+            "source_id": ID,
+            "source_sha256": SHA,
+            "table_sha256": SHA,
+            "review_sha256": SHA,
+            "offset": INDEX,
+            "limit": {"type": "integer", "minimum": 1, "maximum": 100},
+        },
+        [
+            "result_id",
+            "revision_hash",
+            "source_id",
+            "source_sha256",
+            "table_sha256",
+            "review_sha256",
+            "offset",
+            "limit",
+        ],
+    ),
     "organoidtracker_links": _object(
         {
             "source_id": ID,
@@ -823,6 +844,7 @@ READ_ACTIONS = frozenset(
         "method_result",
         "method_query",
         "correction_info",
+        "spotiflow_object_counts",
         "organoidtracker_links",
         "tracking_result",
         "population_locate",

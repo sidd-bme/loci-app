@@ -446,6 +446,117 @@ describe("ResearchWorkbench", () => {
     return within(zoo).getByRole("button", { name: action });
   }
 
+  it("locates a Spotiflow subpixel centre on its exact native channel and clears points on a plane change", async () => {
+    const study = structuredClone(snapshot), src = study.sources[0];
+    src.source_kind = "native"; src.metadata.selected_series = 0; src.metadata.sample_semantics = "none";
+    const table = { id: "1".repeat(32), source_id: src.id, source_sha256: src.sha256, width: 64, height: 48,
+      series: 0, t: 0, c: 0, z: 1, point_count: 1, file_sha256: "2".repeat(64), document_sha256: "1".repeat(64),
+      model: "fluo_live", software_version: "0.6.5" };
+    const row = { point_id: 1, x: 8.25, y: 11.75, x_text: "8.25", y_text: "11.75", pixel_x: 8, pixel_y: 12,
+      raw_value: 0, detector_probability: 0.9, upstream_intensity: 15.1 };
+    const listSpotiflow = vi.fn<NonNullable<ResearchDesktopApi["listSpotiflow"]>>(async b => ({ tables: b.c === 0 ? [table] : [] }));
+    const bridge = api({ getSnapshot: async () => study,
+      listSpotiflow, importSpotiflow: async () => null, spotiflowPoints: async () => ({ table, rows: [row], total: 1, offset: 0 })
+    });
+    const original = bridge.execute;
+    let release!: () => void;
+    const secondChannel = new Promise<void>(resolve => { release = resolve; });
+    bridge.execute = async (operation, request, options) => {
+      if (operation === "viewer_tile" && request.overview && request.c === 1) await secondChannel;
+      return original(operation, request, options);
+    };
+    const { container } = render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />);
+    await screen.findByLabelText("Channel 1 visible");
+    const action = await openAtlasProfile(container, "spotiflow-fluo-live", "Import spot detections");
+    await waitFor(() => expect(action).toBeEnabled());
+    fireEvent.click(action);
+    fireEvent.click(await screen.findByRole("button", { name: "Select point 1" }));
+    fireEvent.click(screen.getByRole("button", { name: "Locate point" }));
+    const viewer = await screen.findByLabelText("Image viewer: Specimen");
+    await waitFor(() => {
+      expect(JSON.parse(viewer.dataset.camera!)).toMatchObject({ x: 8.75, y: 12.25 });
+      expect(viewer.querySelector("canvas")).toHaveAttribute("data-detected-selected", "1");
+    });
+    expect(canvasContext.arc).toHaveBeenCalledWith(320, 240, 7, 0, 2 * Math.PI);
+    fireEvent.change(screen.getByLabelText("Detection C"), { target: { value: "2" } });
+    await waitFor(() => expect(listSpotiflow).toHaveBeenLastCalledWith(expect.objectContaining({ c: 1, z: 1 })));
+    await waitFor(() => expect(viewer.querySelector("canvas")).not.toHaveAttribute("data-detected-table"));
+    expect(screen.queryByRole("button", { name: "Locate point" })).toBeNull();
+    fireEvent.click(screen.getByRole("checkbox", { name: /confirm the CSV/ }));
+    const choose = screen.getByRole("button", { name: "Import Spotiflow CSV…" });
+    expect(choose).toBeDisabled();
+    await act(async () => { release(); });
+    await waitFor(() => expect(choose).toBeEnabled());
+  });
+
+  it("discovers and cancels a new Tapenade job while the native run is pending", async () => {
+    const study = structuredClone(snapshot), source = study.sources[0];
+    study.project.project_id = "3".repeat(32);
+    study.results = [];
+    source.source_kind = "native";
+    const dimensions = { x: 64, y: 48, z: 16, t: 1, c: 2 };
+    Object.assign(source.metadata, {
+      dimensions, levels: [{ index: 0, dimensions }], selected_series: 0,
+      sample_semantics: "none", axes: "CZYX", channel_dtypes: ["uint16", "uint16"],
+      physical_calibration: { axes: "ZYX", unit: "µm", spacing: [0.7, 0.7, 0.7] },
+    });
+    const job: ResearchJob = {
+      id: "4".repeat(32), operation: "tapenade_segment", request: {},
+      request_key: "tapenade-run", request_hash: "5".repeat(64), state: "running",
+      created_at: "2026-12-06T00:00:00Z", updated_at: "2026-12-06T00:00:00Z",
+      progress: 0, cancel_requested: false, result_ids: [], error: null,
+    };
+    let rejectRun!: (error: Error) => void;
+    const cancelled: ResearchJob = { ...job, state: "cancelled", cancel_requested: true };
+    const cancelJob = vi.fn(async () => {
+      study.jobs = [cancelled];
+      rejectRun(new Error("Analysis cancelled."));
+      return cancelled;
+    });
+    const bridge = api({
+      getSnapshot: async () => structuredClone(study),
+      tapenadeStatus: async () => ({ platform_supported: true, runtime_ready: true, model_ready: true, ready: true }),
+      setupTapenade: async () => null,
+      cancelJob,
+    });
+    const original = bridge.execute;
+    bridge.execute = vi.fn(async (operation, request, options) => {
+      if (operation !== "tapenade_segment") return original(operation, request, options);
+      study.jobs = [{ ...job, request }];
+      return new Promise((_, reject) => { rejectRun = reject; });
+    });
+    const { container } = render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />);
+    await screen.findByLabelText("Channel 1 visible");
+    const action = await openAtlasProfile(container, "stardist-tapenade-3d", "Run on this volume");
+    await waitFor(() => expect(action).toBeEnabled());
+    fireEvent.click(action);
+    const panel = within(await screen.findByRole("region", { name: "StarDist 3D nuclei" }));
+    await panel.findByText("CPU environment registered · checkpoint verified.");
+    await waitFor(() => expect(panel.getByRole("checkbox", { name: /contains nuclear fluorescence/ })).toBeEnabled());
+    fireEvent.click(panel.getByRole("checkbox", { name: /contains nuclear fluorescence/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Jobs" }));
+    const jobs = within(screen.getByRole("region", { name: "Job center" }));
+    expect(jobs.getByText("Completed and running jobs appear here.")).toBeVisible();
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    onTestFinished(() => { vi.useRealTimers(); });
+
+    fireEvent.click(panel.getByRole("button", { name: "Run and save nuclear labels" }));
+    expect(bridge.execute).toHaveBeenCalledWith("tapenade_segment", {
+      source_id: source.id, source_sha256: source.sha256, series: 0,
+      selection: { x: 0, y: 0, width: 64, height: 48, c: 0, t: 0, z: 0, z_stop: 16, level: 0 },
+    });
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(jobs.getByText("Running", { exact: true })).toBeVisible();
+    fireEvent.click(jobs.getByRole("button", { name: "Cancel" }));
+    expect(cancelJob).toHaveBeenCalledExactlyOnceWith(job.id);
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(jobs.getByText("Cancelled", { exact: true })).toBeVisible();
+    expect(jobs.queryByRole("button", { name: "Cancel" })).toBeNull();
+    expect(panel.queryByRole("region", { name: "Saved Tapenade result" })).toBeNull();
+    expect(panel.getByRole("button", { name: "Run and save nuclear labels" })).toBeEnabled();
+  });
+
   it("refuses the PlantSeg volume action on a single native plane", async () => {
     const study = structuredClone(snapshot);
     study.sources[0].metadata.dimensions!.z = 1;
@@ -3206,6 +3317,28 @@ describe("ResearchWorkbench", () => {
     expect(vi.mocked(bridge.execute).mock.calls.length).toBe(calls);
     expect(calls).toBeLessThanOrEqual(5);
   });
+  it("retries unreadable Recent work in place and clears matching startup diagnostics", async () => {
+    const message = "Recent work could not be read. Check access to the application data folder and try again.";
+    const ipc = (method: string) => new Error(`Error invoking remote method 'research:${method}': Error: ${message}`);
+    let repaired = false;
+    const getSnapshot = vi.fn(async () => { if (!repaired) throw ipc("snapshot"); return snapshot; });
+    const sessionState = vi.fn(async () => { if (!repaired) throw ipc("session-state"); return { status: "empty" as const }; });
+    const recoveryList = vi.fn(async () => { if (!repaired) throw ipc("recovery-list"); return []; });
+    const bridge = api({ getSnapshot, sessionState, recoveryList });
+    render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />);
+    const retry = await screen.findByRole("button", { name: "Retry Recent work" });
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(screen.getByRole("alert")).toHaveTextContent(message);
+    expect(screen.queryByText("No recent work yet")).not.toBeInTheDocument();
+    repaired = true;
+    fireEvent.click(retry);
+    expect(await screen.findByText("No recent work yet")).toBeVisible();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(getSnapshot).toHaveBeenCalledOnce();
+    expect(sessionState).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("button", { name: "Open study" })).toBeEnabled();
+  });
+
   it("shows restore failures even on the welcome screen", async () => {
     render(
       <ResearchWorkbench

@@ -11,6 +11,7 @@ import { NUCLEI_MODEL_INSTALL } from "./nuclei-model-install";
 import { DYNACELL_NUCLEUS } from "./dynacell";
 
 export type ModelLibraryId =
+  | "spotiflow-fluo-live"
   | "instanseg-fluorescence"
   | "stardist-tapenade-3d"
   | "n2v2-sem"
@@ -27,6 +28,7 @@ export type ModelLibraryId =
   | "puma-tissue-cpu";
 
 export type ModelLibraryTaskCategory =
+  | "detect"
   | "segment"
   | "virtual-stain"
   | "restore"
@@ -35,6 +37,10 @@ export type ModelLibraryTaskCategory =
 export type ModelLibraryTaskFilter = "all" | ModelLibraryTaskCategory;
 
 export type ModelLibraryLinkId =
+  | "spotiflow-release"
+  | "spotiflow-paper"
+  | "spotiflow-data"
+  | "spotiflow-code"
   | "instanseg-release"
   | "instanseg-paper"
   | "instanseg-example"
@@ -111,6 +117,7 @@ export type ModelLibraryLinkId =
 export type ModelLibraryFilterGroup = "all" | "local" | "external";
 
 export type ModelLibraryExecutionMode =
+  | "external-point-return"
   | "optional-local-virtual-stain"
   | "optional-local-profile"
   | "external-native-handoff"
@@ -122,6 +129,7 @@ export type ModelLibraryExecutionMode =
   | "optional-local-tissue";
 
 export type ModelLibraryVerificationKind =
+  | "external-point-reference-checked"
   | "unvalidated-checkpoint-hash-verified"
   | "external-unverified-handoff-grid-checked"
   | "external-unverified-grid-checked"
@@ -131,6 +139,8 @@ export type ModelLibraryVerificationKind =
   | "unvalidated-candidate-files-verified";
 
 export type ModelLibraryWorkbenchRouteKind =
+  | "tapenade-segment"
+  | "spotiflow-points"
   | "mindgrab-extract"
   | "virtual-stain"
   | "segment-cellpose-v2"
@@ -230,6 +240,7 @@ export interface ModelLibraryEntry {
     readonly actionLabel: string;
     readonly inspectorLocation: string;
   };
+  readonly importRoute?: ModelLibraryEntry["workbenchRoute"];
   readonly catalogInstall?: ModelLibraryCatalogInstall;
   readonly artifact: ModelLibraryArtifactIdentity;
   readonly rights: ModelLibraryRightsSummary;
@@ -300,6 +311,7 @@ function deepFreeze<T>(value: T): Readonly<T> {
 export const MODEL_LIBRARY_TASK_LABELS: Readonly<Record<ModelLibraryTaskCategory, string>> =
   deepFreeze({
     segment: "Segment",
+    detect: "Detect spots",
     "virtual-stain": "Virtual stain",
     restore: "Restore",
     track: "Track",
@@ -307,6 +319,10 @@ export const MODEL_LIBRARY_TASK_LABELS: Readonly<Record<ModelLibraryTaskCategory
 
 export const MODEL_LIBRARY_OFFICIAL_LINKS: Readonly<Record<ModelLibraryLinkId, string>> =
   deepFreeze({
+    "spotiflow-release": "https://github.com/weigertlab/spotiflow-models/releases/tag/0.6.0",
+    "spotiflow-paper": "https://doi.org/10.1038/s41592-025-02662-x",
+    "spotiflow-data": "https://doi.org/10.5281/zenodo.14914082",
+    "spotiflow-code": "https://github.com/weigertlab/spotiflow/tree/0.6.5",
     "instanseg-release": "https://github.com/instanseg/instanseg/releases/tag/instanseg_models_v0.1.1",
     "instanseg-paper": "https://doi.org/10.1101/2024.09.04.611150",
     "instanseg-example": "https://github.com/instanseg/instanseg/blob/414fbc9e8039c1d049cc27871d66409084ded21c/instanseg/examples/Fluorescence_example.tif",
@@ -1458,25 +1474,26 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     id: "stardist-tapenade-3d",
     title: "StarDist 3D · Tapenade",
     subtitle: "Nuclear instances in whole-mount gastruloids",
-    taskCategory: "segment", filterGroup: "external", executionMode: "external-label-return",
-    executionBadge: "External StarDist · ZYX label import", executionShortLabel: "External · volume labels",
-    verificationKind: "external-unverified-grid-checked", verificationBadge: "Native volume grid checked",
-    verificationDetail: "Loci checks the label TIFF, source fingerprint, selected grid and instance IDs. External inference settings are user-declared.",
+    taskCategory: "segment", filterGroup: "local", executionMode: "optional-local-profile",
+    executionBadge: "Local StarDist3D · CPU", executionShortLabel: "Runs in Loci",
+    verificationKind: "unvalidated-checkpoint-hash-verified", verificationBadge: "Checkpoint verified",
+    verificationDetail: "Loci verifies the selected runtime and checkpoint, runs StarDist3D on the native source grid and records the saved label fingerprint. Review predictions on your specimen.",
     outputSummary: "A nuclear label volume with voxel counts and raw intensity measurements per nucleus.",
     target: "Gastruloid nuclei", modalitySummary: "3D nuclear fluorescence · whole-mount two-photon microscopy",
     taskLabel: "3D nuclear instances", modalityTags: ["Gastruloids", "Two-photon fluorescence", "3D nuclei"],
     summary: "Separates densely packed nuclei in a nuclear fluorescence volume using star-convex polyhedra.",
     cardSummary: "Separate and count nuclei through the depth of a whole-mount gastruloid.",
     publisherBadge: "Gros et al. · Tapenade", searchTerms: ["StarDist3D", "organoid", "mouse", "Hoechst", "volumetric", "gastruloid"],
-    taskSummary: "Each predicted nucleus has one integer ID across Z. After import, Loci measures each object's voxels on the selected source channel.",
-    inputContract: "Tapenade expects one normalized 3D fluorescence channel, isotropic voxels and an average nuclear diameter of about 15 pixels. Return unsigned ZYX labels registered to the full grid of the selected source. If preprocessing changed the sampling, use the matching resampled source or map labels explicitly to the original grid.",
-    lociPathway: "Run the Tapenade checkpoint externally. Open its matching scalar Z stack and choose the measurement channel and time point. Open the volume importer to preview a center-plane overlay, confirm alignment, and adopt the integer labels.",
-    workbenchRoute: { kind: "labels-import-volume", actionLabel: "Import 3D nuclear labels", inspectorLocation: "Analyze → Import existing labels" },
+    taskSummary: "Each predicted nucleus has one instance ID across Z. Loci measures its voxels and raw source intensity.",
+    inputContract: "One native scalar fluorescence channel at one time point, with 0.7 µm isotropic voxels. Select 16–64 planes and 32–512 pixels per XY axis, up to 6,500,000 voxels. The model expects nuclei about 15 pixels across.",
+    lociPathway: "Choose the nuclear fluorescence volume, verify the CPU environment and checkpoint once, then run and inspect the saved nuclear instances in 3D.",
+    workbenchRoute: { kind: "tapenade-segment", actionLabel: "Run on this volume", inspectorLocation: "Analyze → 3D nuclei" },
+    importRoute: { kind: "labels-import-volume", actionLabel: "Import 3D nuclear labels", inspectorLocation: "Analyze → Import existing labels" },
     artifact: {
       artifactId: "tapenade_stardist", fileName: "stardist_tapenade_model.zip", version: "Zenodo 14748083",
       sha256: "c1b109a685254396838640b0f1dc48a8f5fda9a5a053ff17b23dac8703888ac8", sizeBytes: 12628555,
-      digestBasis: "loci-verified", digestBasisLabel: "Archive checked during catalog preparation against the publisher's MD5 and recorded SHA-256. External runs are user-managed.",
-      runtimeRequirement: "External StarDist3D environment with TensorFlow, or napari-tapenade-processing",
+      digestBasis: "loci-verified", digestBasisLabel: "The local installer checks the complete archive SHA-256. The CPU backend also checks the model components before inference.",
+      runtimeRequirement: "Apple silicon macOS with the verified StarDist3D CPU environment and Tapenade checkpoint.",
     },
     rights: {
       codeLicense: "MIT (Tapenade), BSD-3-Clause (StarDist)", weightsLicense: "CC BY 4.0, Zenodo 14748083",
@@ -1521,6 +1538,65 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     citation: { authors: "Höck, E., Buchholz, T.-O., Brachmann, A., Jug, F. & Freytag, A.", year: 2022, title: "N2V2 — Fixing Noise2Void Checkerboard Artifacts with Modified Sampling Strategies and a Tweaked Network Architecture", venue: "arXiv:2211.08512", publicationStatus: "arXiv preprint", doi: "10.48550/arXiv.2211.08512", linkId: "n2v2-paper" },
     primaryLink: linkDescriptor("n2v2-record", "Model, configuration and test pair", "catalog", "doi.org"),
     secondaryLinks: [linkDescriptor("n2v2-plugin", "napari-n2v plugin", "repository", "github.com"), linkDescriptor("n2v2-paper", "N2V2 architecture and sampling", "paper", "doi.org"), linkDescriptor("n2v-paper", "Noise2Void · CVPR 2019", "paper", "doi.org"), linkDescriptor("n2v2-data", "SEM example data", "catalog", "doi.org")],
+  },
+  {
+    id: "spotiflow-fluo-live",
+    title: "Spotiflow · live-cell fluorescence",
+    subtitle: "Subpixel spot detection in a fluorescence plane",
+    taskCategory: "detect",
+    filterGroup: "external",
+    executionMode: "external-point-return",
+    executionBadge: "External Spotiflow · point CSV",
+    executionShortLabel: "External · spot detections",
+    verificationKind: "external-point-reference-checked",
+    verificationBadge: "CPU prediction · annotated test field",
+    verificationDetail: "On one 1,024 × 1,024 HeLa test field, 878 pairs matched between 921 predicted centers and 914 manual annotations within 3 pixels. Median distance among matches was 0.108 px.",
+    target: "Fluorescent puncta in live-cell microscopy",
+    outputSummary: "A table of fractional spot centers with detector probabilities and interpolated source intensities.",
+    modalitySummary: "Single-channel 2D fluorescence",
+    taskLabel: "Subpixel spot detection",
+    modalityTags: ["Fluorescence", "Live cells", "Telomeres"],
+    summary: "Spotiflow finds spot peaks and refines their positions with a learned displacement field. The fluo_live model was trained on fluorescent telomere and TERRA datasets.",
+    cardSummary: "Locate fluorescent puncta and inspect each detection on the acquired image.",
+    publisherBadge: "Weigert Lab · Spotiflow",
+    searchTerms: ["Spotiflow", "telomere", "TERRA", "puncta", "spots", "subpixel", "HeLa", "fluo_live"],
+    taskSummary: "Preserve the CSV’s y and x coordinates and reported scores. Read the nearest original pixel separately from the detector’s interpolated intensity.",
+    inputContract: "Choose the same full-resolution scalar XY plane used for prediction, including its series, time, channel and Z. Detector coordinates are zero-based y,x in native pixels.",
+    lociPathway: "Run fluo_live in Spotiflow externally. Import its 2D CSV for the selected source plane and inspect the detections.",
+    workbenchRoute: {
+      kind: "spotiflow-points",
+      actionLabel: "Import spot detections",
+      inspectorLocation: "Analyze → Detected points",
+    },
+    artifact: {
+      artifactId: "fluo_live", fileName: "fluo_live.zip", version: "Model release 0.6.0 · best.pt",
+      sizeBytes: 87866897, sha256: "4d29f6874bc6ecbcacf760e2fb34d3547c0ec899ad449415fcbfd8637f32e729",
+      digestBasis: "loci-verified", digestBasisLabel: "The archive matched the publisher’s SHA-256. The checkpoint, model configuration and detector threshold were individually verified.",
+      companionNote: "best.pt SHA-256 9ffe622630950c888514a173990cb76dad8a578946481b112d7a701ce5d16278",
+      runtimeRequirement: "External Spotiflow 0.6.5 and PyTorch. The example used CPU inference and the release threshold of 0.5.",
+    },
+    rights: {
+      codeLicense: "BSD-3-Clause", weightsLicense: "BSD-3-Clause in the model repository",
+      trainingDataLineage: "The authors identify Telomeres and Terra as the two live-cell training datasets. The manuscript data record declares BSD-3-Clause.",
+      redistribution: "The gallery includes attributed display renditions of the authors’ field with a new point overlay. The publisher distributes the model separately.",
+      commercialUse: "The declared BSD-3-Clause terms permit commercial use subject to the notice, disclaimer and non-endorsement conditions.",
+    },
+    limitations: [
+      "One annotated field establishes agreement for this example. Check detection and localization on independent preparations before quantitative use.",
+      "A center has no measured area or boundary. Detector probability describes model confidence.",
+    ],
+    citation: {
+      authors: "Dominguez Mantes, A. et al.", year: 2025,
+      title: "Spotiflow: accurate and efficient spot detection for fluorescence microscopy with deep stereographic flow regression",
+      venue: "Nature Methods 22, 1495–1504", publicationStatus: "Peer-reviewed journal article",
+      doi: "10.1038/s41592-025-02662-x", linkId: "spotiflow-paper",
+    },
+    primaryLink: linkDescriptor("spotiflow-release", "Released live-cell model", "download", "github.com"),
+    secondaryLinks: [
+      linkDescriptor("spotiflow-paper", "Detection and localization methods", "paper", "doi.org"),
+      linkDescriptor("spotiflow-data", "Microscopy fields and manual center annotations", "catalog", "doi.org"),
+      linkDescriptor("spotiflow-code", "Spotiflow 0.6.5", "repository", "github.com"),
+    ],
   },
 ]);
 

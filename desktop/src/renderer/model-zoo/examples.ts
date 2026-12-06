@@ -9,6 +9,7 @@ export type ModelZooExampleKind = "prediction" | "input-only";
 export function exampleResultLabel(task: ModelLibraryTaskCategory): string {
   if (task === "restore") return "Restored";
   if (task === "track") return "Tracks";
+  if (task === "detect") return "Detections";
   return "Overlay";
 }
 

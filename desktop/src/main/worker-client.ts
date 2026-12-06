@@ -85,6 +85,10 @@ const DURABLE_METHODS = new Set([
   "restore_working_result",
 ]);
 const DEFAULT_REQUEST_TIMEOUT_MS = 180_000;
+const STUDY_DESTINATION_METHODS = new Set([
+  "research_create", "research_project_clone", "research_project_upgrade_copy",
+  "research_project_export", "research_project_import",
+]);
 // A maximum 2048-square RGB display can approach 17 MiB once PNG bytes are
 // base64 encoded. Linked planes and bounded volume display can approach 48 MiB
 // in one JSON result. This cap leaves envelope headroom while bounding every
@@ -100,6 +104,9 @@ export function sanitizedWorkerErrorMessage(value: unknown): string {
     .replace(/((?:^|[\s:=(]))(?:(?:[A-Za-z]:[\\/])|(?:\\\\)|\/(?!\/)).*/g, "$1<local path>")
     .slice(0, 1_000);
 }
+
+/** A request was outstanding when its worker transport stopped without a reply. */
+export class EngineWorkerInterruptedError extends Error {}
 
 export class EngineWorkerClient {
   private instance: WorkerInstance | null = null;
@@ -256,7 +263,12 @@ export class EngineWorkerClient {
     this.clearRequestTimer(pending);
     this.pending.delete(response.id);
     if (response.error) {
-      pending.reject(new Error(sanitizedWorkerErrorMessage(response.error.message)));
+      const { type, message } = response.error;
+      const diskFull = (type === "OSError" && /^\[Errno 28\](?: |$)/u.test(message ?? "")) ||
+        (type === "OperationalError" && message === "database or disk is full");
+      pending.reject(new Error(diskFull && STUDY_DESTINATION_METHODS.has(pending.method)
+        ? "There is not enough disk space to finish writing the study. Free space or choose another drive and try again."
+        : sanitizedWorkerErrorMessage(message)));
     } else {
       pending.resolve(response.result);
     }
@@ -269,7 +281,7 @@ export class EngineWorkerClient {
     if (this.instance === instance) this.instance = null;
     instance.stdoutChunks = [];
     instance.stdoutBytes = 0;
-    const publicError = new Error(sanitizedWorkerErrorMessage(error.message));
+    const publicError = new EngineWorkerInterruptedError(sanitizedWorkerErrorMessage(error.message));
     if (publicError.message !== error.message) {
       console.error("Loci analysis engine stopped with a private diagnostic.", error);
     }
@@ -354,14 +366,14 @@ export class EngineWorkerClient {
           if (!pending || pending.generation !== instance.generation) return;
           if (timer) clearTimeout(timer);
           this.pending.delete(id);
-          reject(error);
+          reject(new EngineWorkerInterruptedError(sanitizedWorkerErrorMessage(error.message)));
           this.stopInstance(instance, error);
         });
       } catch (error) {
         if (timer) clearTimeout(timer);
         this.pending.delete(id);
         const writeError = error instanceof Error ? error : new Error(String(error));
-        reject(writeError);
+        reject(new EngineWorkerInterruptedError(sanitizedWorkerErrorMessage(writeError.message)));
         this.stopInstance(instance, writeError);
       }
     });

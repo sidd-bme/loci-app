@@ -360,7 +360,7 @@ async function auditModelLibrary() {
   for (const modelId of ["cellpose-sam-v2", "micro-sam-vit-b-lm", "stardist-2d-versatile-fluo",
     "bioimageio-nuclei-boundary-onnx", "puma-tissue-cpu", "plantseg-ovules-ds1x", "mesmer-multiplex-tissue",
     "dynacell-ipsc-nucleus", "care-planaria-3d", "organoidtracker-2", "mindgrab",
-    "stardist-tapenade-3d", "n2v2-sem", "instanseg-fluorescence"]) {
+    "stardist-tapenade-3d", "n2v2-sem", "instanseg-fluorescence", "spotiflow-fluo-live"]) {
     assert.ok(catalogIds.includes(modelId), `Model Zoo is missing ${modelId}`);
   }
   assert.equal(new Set(catalogIds).size, catalogIds.length, "Model Zoo cards must have unique catalog IDs");
@@ -422,7 +422,7 @@ async function auditModelLibrary() {
     assert.equal(await inputOnlyCards.nth(index).locator(".model-zoo-card__layer-toggle").count(), 0,
       "Input-only card must not render Original/Overlay prediction controls");
   }
-  for (const [modelId, resultName] of [["care-planaria-3d", "Restored"], ["n2v2-sem", "Restored"], ["organoidtracker-2", "Tracks"]]) {
+  for (const [modelId, resultName] of [["care-planaria-3d", "Restored"], ["n2v2-sem", "Restored"], ["organoidtracker-2", "Tracks"], ["spotiflow-fluo-live", "Detections"]]) {
     const card = zoo.locator(`article[data-model-id="${modelId}"]`);
     await card.locator(".model-zoo-card__layer-toggle").getByText(resultName, { exact: true }).waitFor({ state: "attached" });
     await card.locator(".model-zoo-card__select").click();
@@ -478,7 +478,7 @@ async function auditModelLibrary() {
   assert.equal(await cards.count(), executionCounts.local, "Runs in Loci must show the local entries");
   assert.equal(await cards.locator('.model-zoo-execution[data-local="false"]').count(), 0);
   await page.keyboard.press("ArrowRight");
-  assert.equal(await cards.count(), executionCounts.external, "External results must show the external entries");
+  assert.equal(await cards.count(), executionCounts.external, "Import results must show the external entries");
   assert.equal(await cards.locator('.model-zoo-execution[data-local="true"]').count(), 0);
   await page.keyboard.press("Home");
   assert.equal(await cards.count(), catalogIds.length, "Home key must return to All models");

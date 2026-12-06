@@ -126,18 +126,24 @@ def validate_array(
         raise ValueError("Only real boolean/integer/float scalar arrays are supported")
     if array.size * max(bytes_per_voxel, array.dtype.itemsize) > working_bytes:
         raise ValueError("Selection exceeds the operation working-memory budget; choose a crop")
-    if not np.isfinite(array).all():
-        raise ValueError("Non-finite image values are unsupported; choose an explicit valid crop")
-    if labels and (array.dtype.kind not in "ui" or np.any(array < 0)):
-        raise ValueError("Labels must be non-negative integers; zero is background")
-    if (
-        not labels
-        and array.dtype.kind in "ui"
-        and (int(array.min()) < -(2**53) or int(array.max()) > 2**53)
+    kind = array.dtype.kind
+    if labels:
+        if kind not in "ui" or (kind == "i" and array.min() < 0):
+            raise ValueError("Labels must be non-negative integers; zero is background")
+    elif kind == "f":
+        # NumPy min/max propagate NaN. Compare Python floats so the scientific
+        # bound is never rounded to the input precision (notably float32).
+        low, high = float(array.min()), float(array.max())
+        if not math.isfinite(low) or not math.isfinite(high):
+            raise ValueError(
+                "Non-finite image values are unsupported; choose an explicit valid crop"
+            )
+        if low < -1e30 or high > 1e30:
+            raise ValueError("Intensity magnitude exceeds the quantitative range of 1e30")
+    elif array.dtype.itemsize == 8 and (
+        (kind == "i" and int(array.min()) < -(2**53)) or int(array.max()) > 2**53
     ):
         raise ValueError("Integer intensities above 2^53 cannot be represented exactly as float64")
-    if not labels and np.any(np.abs(array.astype(np.float64)) > 1e30):
-        raise ValueError("Intensity magnitude exceeds the quantitative range of 1e30")
     return array
 
 
@@ -406,14 +412,17 @@ def segment_scalar(
     }
 
 
-def _compact_labels(labels: np.ndarray) -> np.ndarray:
-    ids = np.unique(labels)
-    positive = ids[ids != 0]
-    if len(positive) > MAX_OBJECTS:
+def _compact_labels(labels: np.ndarray, ids: np.ndarray | None = None) -> np.ndarray:
+    """Map sorted unique IDs to consecutive labels, reserving zero for background."""
+    if ids is None:
+        ids = np.unique(labels)
+    has_background = len(ids) > 0 and ids[0] == 0
+    if len(ids) - int(has_background) > MAX_OBJECTS:
         raise ValueError("Too many objects; choose a smaller region or revise the recipe")
     # Searchsorted scales with object count, not the largest external label ID.
-    output = np.searchsorted(positive, labels).astype(np.uint32) + 1
-    output[labels == 0] = 0
+    output = np.searchsorted(ids, labels).astype(np.uint32)
+    if not has_background:
+        output += 1
     return output
 
 
@@ -435,19 +444,28 @@ def measure_objects(
         validate_array(channel, geometry=geometry, working_bytes=working_bytes)
         if channel.shape != labels.shape:
             raise ValueError(f"Measurement channel shape disagrees with labels: {name}")
-    ids = np.unique(labels)
-    ids = ids[ids != 0]
-    if len(ids) > MAX_OBJECTS:
-        raise ValueError("Too many objects for this bounded measurement operation")
-    # Compress solely for bounding-box lookup; retain original IDs (including
-    # uint32 labels above 65535) in every public measurement row.
-    compact = _compact_labels(labels)
-    slices = ndi.find_objects(compact)
+    largest_id = int(labels.max())
+    if largest_id == 0:
+        return []
+    # find_objects allocates a slot per ID. Use the input grid directly when
+    # those slots are bounded by the voxel count and the object limit.
+    if largest_id <= min(labels.size, MAX_OBJECTS):
+        lookup = labels
+        original_ids = range(1, largest_id + 1)
+    else:
+        ids = np.unique(labels)
+        original_ids = ids[1:] if ids[0] == 0 else ids
+        if len(original_ids) > MAX_OBJECTS:
+            raise ValueError("Too many objects for this bounded measurement operation")
+        lookup = _compact_labels(labels, ids)
+    slices = ndi.find_objects(lookup, max_label=len(original_ids))
     basis = np.asarray(geometry.affine)[:3, : len(geometry.axes)]
     element_measure = float(np.sqrt(np.linalg.det(basis.T @ basis)))
     rows: list[dict[str, Any]] = []
-    for index, (original_id, region) in enumerate(zip(ids, slices, strict=True), 1):
-        local = compact[region] == index
+    for index, (original_id, region) in enumerate(zip(original_ids, slices, strict=True), 1):
+        if region is None:
+            continue
+        local = lookup[region] == index
         start = np.array([s.start for s in region])
         coordinates = np.argwhere(local) + start
         world = geometry.world(coordinates)
@@ -542,12 +560,23 @@ def associate_labels(nuclei: np.ndarray, cells: np.ndarray) -> list[dict[str, An
     cells = validate_array(cells, labels=True)
     if nuclei.shape != cells.shape:
         raise ValueError("Nucleus and cell labels must share exactly the same grid")
-    ids = np.unique(nuclei)
-    if len(ids) > MAX_OBJECTS + 1:
+    # Gather registered foreground pairs once. Sorting by nucleus preserves full
+    # integer IDs and makes each nucleus a contiguous slice of the cell array.
+    foreground = nuclei != 0
+    nucleus_ids = nuclei[foreground]
+    if not nucleus_ids.size:
+        return []
+    order = np.argsort(nucleus_ids, kind="stable")
+    sorted_ids = nucleus_ids[order]
+    starts = np.r_[0, np.flatnonzero(sorted_ids[1:] != sorted_ids[:-1]) + 1]
+    if len(starts) + int(nucleus_ids.size < nuclei.size) > MAX_OBJECTS + 1:
         raise ValueError("Too many nuclei for this bounded association")
+    cell_ids = cells[foreground][order]
+    stops = np.r_[starts[1:], sorted_ids.size]
     rows = []
-    for label in ids[ids != 0]:
-        values = cells[nuclei == label]
+    for start, stop in zip(starts, stops, strict=True):
+        label = sorted_ids[start]
+        values = cell_ids[start:stop]
         candidates, counts = np.unique(values[values != 0], return_counts=True)
         if len(candidates):
             best = int(np.argmax(counts))

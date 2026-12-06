@@ -13,9 +13,10 @@ import io
 import math
 from collections import OrderedDict
 from collections.abc import Callable
+from contextlib import nullcontext
 from dataclasses import asdict
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from PIL import Image
@@ -46,6 +47,9 @@ from .research_project import (
     validate_source_calibration,
 )
 from .study_analysis import validate_sample_metadata
+
+if TYPE_CHECKING:
+    from .spotiflow import _VerifiedTable
 
 MAX_VIEW_EDGE = 2048
 MAX_VIEW_CHANNELS = 16
@@ -386,6 +390,7 @@ class Workbench:
     def __init__(self, project: ResearchProject):
         self.project = project
         self.sessions: OrderedDict[str, Any] = OrderedDict()
+        self._spotiflow_index: _VerifiedTable | None = None
 
     def channel_metadata(self, source_id: str) -> dict[str, Any]:
         from .research_channels import channel_metadata
@@ -393,6 +398,7 @@ class Workbench:
         return channel_metadata(self.project, source_id)
 
     def close(self) -> None:
+        self._spotiflow_index = None
         for session in self.sessions.values():
             session.close()
         self.sessions.clear()
@@ -422,7 +428,7 @@ class Workbench:
             results, project_summary, jobs = self._navigation_results(disclosed)
         else:
             results = []
-            for record in self.project.iter_results(include=disclosed):
+            for record in self.project.iter_results(include=disclosed, defer_tapenade=True):
                 history = self.project._bound_review_history(record["id"], record["revision_hash"])
                 results.append(result_summary(record, history[-1] if history else None))
             project_summary = self.project.summary()
@@ -493,7 +499,10 @@ class Workbench:
                     and record["kind"] == "annotation-agreement"
                 )
                 project._validate_result_record(
-                    record, None, not agreement, tiled_catalog=tiled
+                    record,
+                    None,
+                    not (agreement or record["kind"] == "tapenade-nuclei-3d"),
+                    tiled_catalog=tiled,
                 )
                 summary = result_summary(record, review, defer_agreement=agreement)
                 if tiled:
@@ -744,24 +753,41 @@ class Workbench:
                 )
             if strict:
                 session.verify_strict()
-            planes = []
-            for z in range(selection["z"], selection["z"] + depth):
-                region = session.read_region(
-                    NativeSelection(
-                        x=selection["x"],
-                        y=selection["y"],
-                        width=selection["width"],
-                        height=selection["height"],
-                        z=z,
-                        t=selection["t"],
-                        c=selection["c"],
-                        level=selection["level"],
-                        series=session.metadata.selected_series,
-                        budget_bytes=min(MAX_NATIVE_READ_BUDGET_BYTES, working_bytes),
+            batch_reader = getattr(session, "region_reader", None)
+            reader = (
+                batch_reader() if depth > 1 and batch_reader else nullcontext(session.read_region)
+            )
+            with reader as read_plane:
+                for index in range(depth):
+                    region = read_plane(
+                        NativeSelection(
+                            x=selection["x"],
+                            y=selection["y"],
+                            width=selection["width"],
+                            height=selection["height"],
+                            z=selection["z"] + index,
+                            t=selection["t"],
+                            c=selection["c"],
+                            level=selection["level"],
+                            series=session.metadata.selected_series,
+                            budget_bytes=min(MAX_NATIVE_READ_BUDGET_BYTES, working_bytes),
+                        )
                     )
-                )
-                planes.append(region.pixels)
-            array = np.stack(planes) if volume else np.array(planes[0])
+                    plane = region.pixels
+                    if not volume:
+                        array = np.array(plane)
+                    else:
+                        if index == 0:
+                            # Match stack's native-endian result without retaining
+                            # a second volume of decoded planes alongside it.
+                            array = np.empty(
+                                (depth, *plane.shape), dtype=plane.dtype.newbyteorder("=")
+                            )
+                        if plane.shape != array.shape[1:] or not np.can_cast(
+                            plane.dtype, array.dtype, casting="equiv"
+                        ):
+                            raise ValueError("Native scalar planes disagree on shape or dtype")
+                        array[index] = plane
             geometry = self._native_geometry(session, selection, volume)
             if strict:
                 session.verify_strict()
@@ -1776,6 +1802,10 @@ class Workbench:
                     self.project, request.get("preview"), publication_guard=publication_guard
                 )
             raise ValueError("Unknown sample sheet operation")
+        if operation == "tapenade_segment":
+            from . import tapenade_workbench
+
+            return tapenade_workbench.run(self, request, job_id, publication_guard)
         if operation == "labels_import":
             from .research_labels_import import import_labels
 

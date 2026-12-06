@@ -131,7 +131,7 @@ def run(workbench, request, *, job_id=None, publication_guard=None):
         TiledArrayWriter,
         label_value_hash,
         object_rows,
-        read_region,
+        region_reader,
     )
     from .workbench import geometry_from_dict, result_summary, runtime_record
 
@@ -191,8 +191,8 @@ def run(workbench, request, *, job_id=None, publication_guard=None):
     table = ObjectTableWriter(project)
     try:
         measure_tiled(
-            lambda y, x, h, w: read_region(project, arrays["labels"], y, x, h, w),
-            lambda y, x, h, w: read_region(project, arrays["image"], y, x, h, w),
+            region_reader(project, arrays["labels"]),
+            region_reader(project, arrays["image"]),
             shape,
             geometry,
             channel_name,
@@ -408,12 +408,10 @@ def delete_object(workbench, request, *, job_id=None, publication_guard=None):
     from .large_components import measure_tiled
     from .research_tiled_store import (
         ObjectTableWriter,
-        TiledArrayWriter,
-        iter_tiles,
         label_value_hash,
         object_row,
         object_rows,
-        read_region,
+        region_reader,
     )
     from .workbench import geometry_from_dict, result_summary
 
@@ -428,21 +426,25 @@ def delete_object(workbench, request, *, job_id=None, publication_guard=None):
         raise ValueError("The selected object does not belong to this revision")
 
     grid = parent["arrays"]["labels"]
-    writer = TiledArrayWriter(workbench.project, tuple(grid["shape"]), "uint32", grid["tile_size"])
-    for y, x, tile in iter_tiles(workbench.project, grid):
+    tiles = []
+    for entry in grid["tiles"]:
         check()
-        edited = np.array(tile, copy=True)
-        edited[edited == label] = 0
-        writer.write(y, x, edited)
-    labels = writer.finish()
+        pixels = workbench.project.load_array(entry["artifact"])
+        removed = pixels == label
+        if np.any(removed):
+            corrected = pixels.copy()
+            corrected[removed] = 0
+            entry = {**entry, "artifact": workbench.project.store_array(corrected)}
+        tiles.append(entry)
+    labels = {**grid, "tiles": tiles}
     image = parent["arrays"]["image"]
     table = ObjectTableWriter(workbench.project)
     provenance = copy.deepcopy(parent["provenance"])
     provenance.pop("job_id", None)
     try:
         measure_tiled(
-            lambda y, x, h, w: read_region(workbench.project, labels, y, x, h, w),
-            lambda y, x, h, w: read_region(workbench.project, image, y, x, h, w),
+            region_reader(workbench.project, labels),
+            region_reader(workbench.project, image),
             tuple(grid["shape"]),
             geometry_from_dict(provenance["geometry"]),
             provenance["measurement_channel_name"],

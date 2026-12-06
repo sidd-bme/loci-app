@@ -11,6 +11,7 @@ passing the ONNX/reference checks establishes technical compatibility only.
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import importlib.metadata
 import json
@@ -1662,6 +1663,14 @@ def run_reference_test(
         package = inspect_model_package(package)
     else:
         package = _reverify_package(package)
+    _, _, receipt = _qualified_session(package, working_bytes=working_bytes)
+    return receipt
+
+
+def _qualified_session(
+    package: ModelPackage, *, working_bytes: int
+) -> tuple[Any, dict[str, Any], ReferenceResult]:
+    """Only return a fresh CPU session after its own reference tensors pass."""
     reference_input = _load_array(package, package.reference_input)
     expected = _load_array(package, package.reference_output)
     if reference_input.shape != package.input.shape or expected.shape not in {
@@ -1693,10 +1702,10 @@ def run_reference_test(
         raise ModelPackageError(
             f"ONNX reference test failed: {mismatch_ppm} mismatched elements per million"
         )
-    return ReferenceResult(
+    receipt = ReferenceResult(
         compatible=True,
         package=MappingProxyType(package.public_record()),
-        runtime=MappingProxyType({**runtime, "preprocessing": preprocessing}),
+        runtime=MappingProxyType({**copy.deepcopy(runtime), "preprocessing": preprocessing}),
         comparison=MappingProxyType(
             {
                 "shape": list(actual.shape),
@@ -1709,6 +1718,8 @@ def run_reference_test(
             }
         ),
     )
+
+    return session, runtime, receipt
 
 
 def _crop_halo(array: np.ndarray, halo: tuple[int, int]) -> np.ndarray:
@@ -1765,7 +1776,7 @@ def run_inference(
         package = _reverify_package(package)
     if purpose not in {"preview", "run"}:
         raise ModelPackageError("purpose must be preview or run")
-    qualification = run_reference_test(package, working_bytes=working_bytes)
+    session, runtime, qualification = _qualified_session(package, working_bytes=working_bytes)
     scale = tuple(_finite(item, "source scale", 1e-12, 1e12) for item in source_scale_yx)
     if scale != package.input.scale_yx or source_scale_unit != package.input.scale_unit:
         raise ModelPackageError(
@@ -1786,7 +1797,6 @@ def run_inference(
     )
     if estimated > working_bytes:
         raise ModelPackageError("Inference exceeds the working-memory budget")
-    session, runtime = _onnx_session(package, working_bytes=working_bytes)
     probabilities, preprocessing = _tiled_inference(package, session, source)
     labels = None
     if package.label_threshold is not None:

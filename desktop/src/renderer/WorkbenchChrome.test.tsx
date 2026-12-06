@@ -8,10 +8,11 @@ import { ImageWelcome, WorkbenchTools } from "./WorkbenchChrome";
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 function welcome(recent: Array<Record<string, unknown>> = [],
-  presentation: { dragActive?: boolean; busy?: boolean } = {}) {
+  presentation: { dragActive?: boolean; busy?: boolean } = {},
+  readList = vi.fn(async () => recent)) {
   const onExample = vi.fn(), onOpen = vi.fn(), onStudy = vi.fn(), onLegacy = vi.fn(), onEmptyStudy = vi.fn(), onConvert = vi.fn(), onRecovery = vi.fn();
   const api = {
-    recoveryList: vi.fn(async () => recent),
+    recoveryList: readList,
     recoveryKeep: vi.fn(),
   } as unknown as ResearchDesktopApi;
   const view = render(<ImageWelcome api={api} state={{ status: "empty" } as ManagedSessionState}
@@ -133,6 +134,34 @@ describe("image-first welcome", () => {
     expect(screen.queryByText(/Explore, annotate/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Opened sessions and saved studies/)).not.toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "Open images" })).toHaveLength(1);
+  });
+
+  it("offers a path-free retry after an unknown read failure and only reports empty after a successful read", async () => {
+    const readList = vi.fn().mockRejectedValueOnce(new Error("EACCES /private/lab/study")).mockResolvedValue([]);
+    const { onStudy } = welcome([], {}, readList);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Recent work is unavailable.");
+    expect(screen.queryByText(/private|EACCES/)).not.toBeInTheDocument();
+    expect(screen.queryByText("No recent work yet")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Open study" }));
+    expect(onStudy).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("button", { name: "Retry Recent work" }));
+    expect(await screen.findByText("No recent work yet")).toBeVisible();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(readList).toHaveBeenCalledTimes(2);
+  });
+
+  it("ignores a late successful read after a newer read reports a damaged registry", async () => {
+    let finish!: (rows: []) => void;
+    const readList = vi.fn().mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+      .mockRejectedValue(new Error("Recent work could not be verified. Restore an intact session record and try again."));
+    const { rerender, api, onOpen, onStudy, onLegacy, onRecovery } = welcome([], {}, readList);
+    expect(screen.getByText("Loading recent work…")).toBeVisible();
+    rerender(<ImageWelcome api={api} state={{ status: "empty" }} onOpen={onOpen} onStudy={onStudy}
+      onLegacy={onLegacy} onError={vi.fn()} onRecovery={onRecovery} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Restore an intact session record");
+    await act(async () => { finish([]); });
+    expect(screen.getByRole("button", { name: "Retry Recent work" })).toBeEnabled();
+    expect(screen.queryByText("No recent work yet")).not.toBeInTheDocument();
   });
 
   it("shows five recent sessions until View all, exposes registry update time, and reopens one", async () => {
@@ -392,7 +421,9 @@ describe("workbench tool selector", () => {
     expect(input).toHaveValue("");
     expect(input).toHaveFocus();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
-    expect(screen.getAllByRole("option")).toHaveLength(25);
+    expect(screen.getAllByRole("option")).toHaveLength(27);
+    expect(screen.getByRole("option", { name: /3D nuclei/ })).toBeVisible();
+    expect(screen.getByRole("option", { name: /Detected points/ })).toBeVisible();
     expect(screen.getByRole("option", { name: "Brain extraction" })).toBeInTheDocument();
     expect(screen.getByRole("option", { name: "Virtual nuclear stain" })).toBeVisible();
     expect(screen.getByRole("option", { name: "Epidermis model" })).toBeEnabled();

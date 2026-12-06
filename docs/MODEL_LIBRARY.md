@@ -1,6 +1,6 @@
 # Model Zoo
 
-Open **File → Model Zoo…** to choose a workflow by task, specimen or modality. Each of the 14 profiles has an offline example. Select a card to see the input requirements, output and workbench action. **Runs in Loci** identifies local inference with a supported runtime and weights. **Imports external result** opens the tool for returning labels, restored images or tracks from another application.
+Open **File → Model Zoo…** to choose a workflow by task, specimen or modality. Each of the 15 profiles has an offline example. Select a card to see the input requirements, output and workbench action. **Runs in Loci** identifies local inference with a supported runtime and weights. **Imports a saved result** lets you open labels, restored images, spot centers or tracks that you computed in another application.
 
 For an imported result, run the named model in its supported application, then use the card’s import action. Once registered to the original image, the result can be inspected in Loci. For instance labels, you can also measure the objects and save them with the study.
 
@@ -8,7 +8,7 @@ These workflows describe the development source. For the features in the downloa
 
 ## Inspect an example
 
-Ten profiles show a measured source image alongside its registered model output. Inspect **Original** or the output alone, or drag the divider across the same coordinates. Restorations show estimated intensities. Segmentation examples show labels on the source, and the tracking example shows positions and links. Four profiles show an attributed source image with its acquisition context. Expand the example information for the image licence, processing and prediction origin.
+Eleven profiles show a measured source image alongside its registered model output. Inspect **Original** or the output alone, or drag the divider across the same coordinates. Restorations show estimated intensities. Segmentation examples show labels on the source, the spot detector marks individual centers, and the tracking example shows positions and links. Four profiles show an attributed source image with its acquisition context. Expand the example information for the image licence, processing and prediction origin.
 
 | Model | Example and workflow |
 | --- | --- |
@@ -23,9 +23,10 @@ Ten profiles show a measured source image alongside its registered model output.
 | DynaCell, iPSC nuclear virtual stain | A 2D phase-contrast photograph shows the WTC-11 colony. The local virtual-staining workflow requires a reconstructed **3D Phase3D** acquisition with the stated calibration. |
 | CARE, low-light 3D planaria | Compare nuclear fluorescence in a low-light volume with the registered prediction from the original CSBDeep Fiji checkpoint. Open the external restored volume as a separate image. |
 | OrganoidTracker 2.0 | Inspect nuclear tracks spanning 36 minutes on the publisher's intestinal organoid movie. Import the external positions and links into **Track over time**. |
-| StarDist3D, Tapenade | Inspect a Hoechst-stained mammalian gastruloid and the instances on one plane through a registered 3D prediction. Return the complete label stack and measure its native voxel counts and raw intensities for the selected channel and time. |
+| StarDist3D, Tapenade | Inspect a Hoechst-stained mammalian gastruloid and the instances on one plane through a registered 3D prediction. Run the published model on a native fluorescence volume, then open the nuclear labels and inspect each nucleus’s volume and raw intensity. An existing label stack can also be imported. |
 | N2V2, scanning electron microscopy | Inspect the noisy and restored SEM field at the same display range. Open the external float restoration as a separate source. The authors' deposited reference comes from a training field. |
 | InstanSeg, fluorescence | Inspect a two-channel fluorescence field and predicted whole-cell boundaries. Return nuclear and whole-cell instance planes separately and choose the measurement channel for each. Equal numeric IDs across the two compartments do not establish a match. |
+| Spotiflow, live-cell fluorescence | Inspect a telomere field and the external detector’s subpixel centers. Use **Import spot detections** to return the CSV to its scalar source plane under **Analyze → Detected points**. |
 
 These examples establish registration and illustrate outputs on specific fields. Estimating accuracy on a new domain requires independent reference annotations. The [model selection and workbench priorities](design/MODEL_ZOO_SELECTION.md) document the evidence and acceptance criteria for other candidates.
 
@@ -34,6 +35,12 @@ The same catalog is available offline without opening a study. List the profiles
 For an offline method with no learned weights, **Analyze → Segment & measure** includes classical thresholding, connected components and watershed.
 
 ## Model records
+
+### Run Tapenade on a 3D volume
+
+Open the original scalar fluorescence stack and select **Model Zoo → StarDist 3D, Tapenade → Run on this volume**. On first use, choose the prepared CPU environment and the publisher’s model ZIP. Loci verifies both locally. On later images, select the time, nuclear channel and region, confirm the specimen, then choose **Run and save nuclear labels**. Use **Open 3D labels** to inspect the result. A saved nuclear instance has a source position, a volume in µm³ and measurements from the original intensity channel.
+
+This profile uses the gastruloid checkpoint with 0.7 µm isotropic sampling on Apple silicon. It accepts 16–64 planes, 32–512 pixels per side in XY and up to 6.5 million voxels per chosen region. Selecting a different region changes the intensity normalization and the context at its edges. The 3D estimates need review when used on a new specimen. [One-time runtime setup and exact model](../scripts/optional/TAPENADE.md) and [authors’ training data and methods](https://doi.org/10.7554/eLife.107154.3)
 
 ### MindGrab brain extraction
 
@@ -123,3 +130,18 @@ Review links and divisions against the source planes. Loci preserves the origina
 ## Reviewing study results
 
 Review a proposed result against the original image at the scale relevant to the research question. Author annotations, predicted labels, and a researcher's corrected revision have different provenance. Loci keeps the model and runtime identities and the review decision with the result. Weights, images and software each have their own licence. The example credit identifies the image terms. The model record gives the publisher's terms for the weights.
+
+## Spotiflow live-cell example
+
+Spotiflow 0.6.5 with the released `fluo_live` model found **921 centers** in `datasets/telomeres/test/img_001.tif`. At a three-pixel Euclidean tolerance, 878 predictions matched the 914 manual annotations one-to-one. Median distance among matches was 0.108 px. This single HeLa field illustrates a source-bound point return. The 92 rings in the gallery mark the detections inside its 224 × 224 display crop. [Peer-reviewed methods](https://doi.org/10.1038/s41592-025-02662-x) · [Field and annotations](https://doi.org/10.5281/zenodo.14914082) · [Model release](https://github.com/weigertlab/spotiflow-models/releases/tag/0.6.0)
+
+The official 2D CSV records `y,x,intensity,probability`, including fractional coordinates relative to the full-resolution plane. Spotiflow rounds the positions to four decimal places and reports interpolated source intensity separately from its detection probability. Loci reads the nearest original source pixel independently. The first detection in this field is at y 280.6371, x 284.2208. Its reported intensity is 134.80, its probability is 0.868, and source pixel (281, 284) reads 140. [Upstream CSV writer](https://github.com/weigertlab/spotiflow/blob/0.6.5/spotiflow/cli/predict.py)
+
+To reproduce the gallery, obtain the model archive and source dataset explicitly. Extract `fluo_live/`, the test image and its annotation CSV. Use the official Spotiflow environment and run the following from the repository root. The fixture script verifies all three input files before rendering the same crop in both panels.
+
+```sh
+spotiflow-predict "$TEST/img_001.tif" --model-dir "$MODEL/fluo_live" --device cpu \
+  --n-tiles 4 4 --exclude-border 0 --subpix true --subpix-radius 0 --out-dir "$RESULTS"
+python scripts/fixtures/spotiflow_telomeres.py \
+  "$TEST/img_001.tif" "$TEST/img_001.csv" "$RESULTS/img_001.csv"
+```

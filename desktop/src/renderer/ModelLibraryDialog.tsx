@@ -182,7 +182,7 @@ function ExecutionLabel({ group }: {
   return (
     <span className="model-zoo-execution" data-local={isLocal}>
       <Icon size={13} aria-hidden="true" />
-      {isLocal ? "Runs in Loci" : "Imports external result"}
+      {isLocal ? "Runs in Loci" : "Imports a saved result"}
     </span>
   );
 }
@@ -322,6 +322,7 @@ function ModelZooDetail({
   onOpenLink,
   onSelectWorkbenchRoute,
   workbenchRouteUnavailableReason,
+  importRouteUnavailableReason,
   nucleiInstall,
 }: {
   entry: Readonly<ModelLibraryEntry>;
@@ -333,10 +334,12 @@ function ModelZooDetail({
     modelId: ModelLibraryId,
   ) => void;
   workbenchRouteUnavailableReason?: string | null;
+  importRouteUnavailableReason?: string | null;
   nucleiInstall?: NucleiModelInstallController | null;
 }): React.JSX.Element {
   const routeDisabled = Boolean(workbenchRouteUnavailableReason);
   const unavailableReasonId = useId();
+  const importReasonId = useId();
 
   return (
     <div
@@ -403,6 +406,10 @@ function ModelZooDetail({
               <span>{entry.workbenchRoute.actionLabel}</span>
             </button>
           )}
+          {entry.importRoute && onSelectWorkbenchRoute && <button type="button" className="model-library-action-btn"
+            disabled={Boolean(importRouteUnavailableReason)} aria-describedby={importRouteUnavailableReason ? importReasonId : undefined}
+            onClick={() => onSelectWorkbenchRoute(entry.importRoute!.kind, entry.id)}>{entry.importRoute.actionLabel}</button>}
+          {importRouteUnavailableReason && <p id={importReasonId} className="model-zoo-detail__unavailable-note">{importRouteUnavailableReason}</p>}
           {workbenchRouteUnavailableReason && (
             <p id={unavailableReasonId} className="model-zoo-detail__unavailable-note">
               {workbenchRouteUnavailableReason}
@@ -643,7 +650,7 @@ const FILTER_LABELS: ReadonlyArray<{
 }> = [
   { id: "all", label: "All" },
   { id: "local", label: "Runs in Loci" },
-  { id: "external", label: "External results" },
+  { id: "external", label: "Import results" },
 ];
 
 export default function ModelLibraryDialog({
@@ -1082,6 +1089,8 @@ export default function ModelLibraryDialog({
               onOpenLink={handleOpenLink}
               onSelectWorkbenchRoute={onSelectWorkbenchRoute}
               workbenchRouteUnavailableReason={routeUnavailableReason}
+              importRouteUnavailableReason={selectedEntry.importRoute && getWorkbenchRouteUnavailableReason
+                ? getWorkbenchRouteUnavailableReason(selectedEntry.importRoute.kind, selectedEntry.id) : undefined}
               nucleiInstall={nucleiInstall}
             />
           ) : (

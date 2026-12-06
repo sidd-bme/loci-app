@@ -273,6 +273,10 @@ OPERATION_CATALOG = {
         "mutates": False,
         "summary": "Read the ordered revision-bound review decisions",
     },
+    "tapenade_segment": {
+        "mutates": True,
+        "summary": "Run the verified Tapenade StarDist3D CPU model on a calibrated native volume",
+    },
     "labels_import": {
         "mutates": True,
         "summary": (
@@ -364,6 +368,10 @@ OPERATION_CATALOG = {
     "track_results": {
         "mutates": True,
         "summary": "Track exact timed object revisions with explicit missing observations",
+    },
+    "spotiflow_object_counts": {
+        "mutates": False,
+        "summary": "Page registered Spotiflow counts for an exact reviewed 2D label revision",
     },
     "organoidtracker_links": {
         "mutates": False,
@@ -648,6 +656,7 @@ TASK_OPERATIONS = frozenset(
         "exploration_run",
         "workflow_preview",
         "run_recipe",
+        "tapenade_segment",
         "labels_import",
         "large_components_run",
         "large_result_delete",

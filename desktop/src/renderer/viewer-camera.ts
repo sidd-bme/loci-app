@@ -1,4 +1,8 @@
-import type { ResearchSource } from "../shared/research-contracts";
+import type { ResearchSelection, ResearchSource } from "../shared/research-contracts";
+
+export function viewerPlaneKey(source: Pick<ResearchSource, "id" | "sha256">, selection: Pick<ResearchSelection, "t" | "z" | "c">) {
+  return `${source.id}:${source.sha256}:${selection.t}:${selection.z}:${selection.c}`;
+}
 
 /** Camera coordinates are level-zero pixel edges, independent of analysis ROIs. */
 export type Camera = { x: number; y: number; scale: number };

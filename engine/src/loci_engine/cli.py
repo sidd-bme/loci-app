@@ -211,6 +211,7 @@ Analysis
   review / export      Review and atomically export an exact revision
   convert-image        Write a verified native series to OME-TIFF or OME-Zarr
   usam-handoff         Export a native scalar YX/ZYX TIFF handoff for standalone μSAM
+  spots                Import Spotiflow CSV, inspect detections and count by reviewed label
   import-labels        Preview an external scalar TIFF label plane or ZYX volume
   import-model         Qualify an explicitly selected local model package
 

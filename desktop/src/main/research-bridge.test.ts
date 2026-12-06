@@ -39,7 +39,8 @@ vi.mock("electron", () => ({
       mocks.handlers.set(name, operation),
   },
 }));
-vi.mock("./worker-client", () => ({
+vi.mock("./worker-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./worker-client")>()),
   EngineWorkerClient: class {
     request = vi.fn((...args: unknown[]) => mocks.request(...args));
     cancelCurrent = vi.fn(() => true);
@@ -62,6 +63,7 @@ vi.mock("./agent-host-handoff", () => ({
 
 import type { StatisticsFigureExportRequest } from "../shared/statistics-figure-contracts";
 import { ResearchBridge } from "./research-bridge";
+import { EngineWorkerInterruptedError } from "./worker-client";
 import { ManagedResearchSessionStore } from "./managed-research-session";
 import { NUCLEI_MODEL_INSTALL } from "../shared/nuclei-model-install";
 import { DYNACELL_NUCLEUS } from "../shared/dynacell";
@@ -437,6 +439,48 @@ describe("native research bridge", () => {
     } finally {
       remember.mockRestore();
     }
+  });
+
+  it("uses native pickers for Tapenade setup and submits inference as a durable local task", async () => {
+    const project = path.join(root, "Tapenade.loci-study");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project }); await call("create");
+    const ready = { platform_supported: true, ready: true, model_ready: true, runtime_ready: true };
+    mocks.request.mockImplementation(async (op: string) => op === "research_submit" ? { id: "c".repeat(32) } : ready);
+    await expect(call("tapenade-setup", "runtime", "/external/bin")).rejects.toThrow(/setup component/);
+    mocks.open.mockResolvedValueOnce({ canceled: true }); expect(await call("tapenade-setup", "runtime")).toBeNull();
+    mocks.open.mockResolvedValueOnce({ canceled: false, filePaths: ["/picked/venv"] }); await call("tapenade-setup", "runtime");
+    expect(mocks.request).toHaveBeenLastCalledWith("research_tapenade_register", { path: "/picked/venv" }, 0);
+    mocks.open.mockResolvedValueOnce({ canceled: false, filePaths: ["/picked/model.zip"] }); await call("tapenade-setup", "weights");
+    expect(mocks.request).toHaveBeenLastCalledWith("research_tapenade_install", { path: "/picked/model.zip" }, 0);
+    const request = { source_id: "a".repeat(32), source_sha256: sha, series: 0, selection: { x:0,y:0,z:0,z_stop:40,t:0,c:0,width:416,height:384,level:0 } };
+    await expect(call("execute", "tapenade_segment", { ...request, path: "/fake/model.zip" })).rejects.toThrow(/exact native volume/);
+    await call("execute", "tapenade_segment", request);
+    expect(mocks.request).toHaveBeenCalledWith("research_submit", { project, request, operation:"tapenade_segment", request_key: expect.any(String) });
+    expect(mocks.request).toHaveBeenLastCalledWith("research_run", { project, job_id:"c".repeat(32) }, 0);
+  });
+
+  it("reserves the active study and passes only the native picker's path for Spotiflow points", async () => {
+    const project = path.join(root, "Points.loci-study");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+    await call("create");
+    const binding = { source_id: "a".repeat(32), source_sha256: sha, series: 0, t: 0, c: 1, z: 2, width: 40, height: 30 };
+    await expect(call("spotiflow-import", { ...binding, path: "/forged.csv" }, "fluo_live")).rejects.toThrow(/source plane/i);
+    await expect(call("spotiflow-import", binding, "fluo_live", "/forged.csv")).rejects.toThrow(/model name/);
+    expect(mocks.open).not.toHaveBeenCalled();
+    mocks.open.mockResolvedValueOnce({ canceled: true });
+    expect(await call("spotiflow-import", binding, "fluo_live")).toBeNull();
+    let finish!: (choice: unknown) => void;
+    mocks.open.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    const pending = call("spotiflow-import", binding, "fluo_live");
+    await expect(call("spotiflow-import", binding, "fluo_live")).rejects.toThrow(/active study operation/);
+    finish({ canceled: false, filePaths: ["/chosen/actual.csv"] });
+    await pending;
+    expect(mocks.request).toHaveBeenLastCalledWith("research_spotiflow_import", { project, binding, model: "fluo_live", path: "/chosen/actual.csv" }, 0);
+    await expect(call("spotiflow-points", binding, "c".repeat(32), 0, 1001)).rejects.toThrow(/bounded page/);
+    await expect(call("spotiflow-counts", binding, "c".repeat(32), "bad", sha, 0, 25)).rejects.toThrow(/mask revision/);
+    await call("spotiflow-counts", binding, "c".repeat(32), "d".repeat(32), sha, 25, 25);
+    expect(mocks.request).toHaveBeenLastCalledWith("research_spotiflow_counts", { project, binding, id: "c".repeat(32),
+      result_id: "d".repeat(32), revision_hash: sha, offset: 25, limit: 25 }, 0);
   });
 
   it("imports OrganoidTracker data only through the native picker for the selected study", async () => {
@@ -3012,6 +3056,25 @@ describe("native research bridge", () => {
     });
   });
 
+  it("keeps the prior active study and Recent work order if the chosen recent study cannot open", async () => {
+    const broken = path.join(root, "Unavailable study.loci-study");
+    const working = path.join(root, "Current cells.loci-study");
+    for (const project of [broken, working]) {
+      mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+      await call("create");
+    }
+    const recent = await call("recovery-list") as Array<{ sessionId: string; title: string }>;
+    const before = await fs.readFile(path.join(root, "research-study.json"));
+    mocks.request.mockRejectedValueOnce(new Error("Study database is missing"));
+    await expect(call("recovery-keep", recent[1].sessionId)).rejects.toThrow("Study database is missing");
+    expect(await fs.readFile(path.join(root, "research-study.json"))).toEqual(before);
+    await expect(call("session-state")).resolves.toMatchObject({ sessionId: recent[0].sessionId });
+    await call("snapshot");
+    expect(mocks.request).toHaveBeenLastCalledWith("research_navigation_snapshot", { project: working });
+    await call("recovery-keep", recent[1].sessionId);
+    await expect(call("session-state")).resolves.toMatchObject({ sessionId: recent[1].sessionId });
+  });
+
   it("rejects leaving the active session while a main-process job is running", async () => {
     const project = path.join(root, "Busy.loci-study");
     mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
@@ -3080,6 +3143,37 @@ describe("native research bridge", () => {
     await expect(call("save-as")).rejects.toThrow();
     await call("snapshot");
     expect(mocks.request).toHaveBeenLastCalledWith("research_navigation_snapshot", { project });
+  });
+
+  it.each(["save-as", "upgrade-study-copy"])("reports an uncertain %s publication and keeps the original study open", async (operation) => {
+    const project = path.join(root, "Original.loci-study");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+    await call("create");
+    const copy = path.join(root, "Copy.loci-study");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: copy });
+    mocks.request.mockImplementationOnce(async () => {
+      await createEngineStudy(copy);
+      throw new EngineWorkerInterruptedError("The analysis engine stopped unexpectedly (SIGKILL).");
+    });
+    await expect(call(operation)).rejects.toThrow(/lost the save response.+Open study/);
+    await call("snapshot");
+    expect(mocks.request).toHaveBeenLastCalledWith("research_navigation_snapshot", { project });
+    expect((await fs.stat(copy)).isDirectory()).toBe(true);
+  });
+
+  it("reports the known saved copy when updating Recent work fails after Save As", async () => {
+    const project = path.join(root, "Original.loci-study");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+    await call("create");
+    const copy = path.join(root, "Saved copy.loci-study");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: copy });
+    vi.spyOn(ManagedResearchSessionStore.prototype, "rememberSaved").mockRejectedValueOnce(new Error("EACCES"));
+    await expect(call("save-as")).rejects.toThrow(/study copy was saved.+original is still open/);
+    await call("snapshot");
+    expect(mocks.request).toHaveBeenLastCalledWith("research_navigation_snapshot", { project });
+    mocks.open.mockResolvedValueOnce({ canceled: false, filePaths: [copy] });
+    await call("open");
+    await expect(call("session-state")).resolves.toMatchObject({ title: "Saved copy", storage: "saved" });
   });
 
   it("imports a main-validated legacy project into a fresh managed study", async () => {

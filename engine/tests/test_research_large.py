@@ -122,7 +122,7 @@ def test_locate_returns_actual_member_when_centroid_is_outside_concave_object(tm
         workbench.execute("large_result_locate", {**lookup, "label": 2})
 
 
-def test_native_calibrated_result_pick_delete_review_export_and_cold_reopen(tmp_path):
+def test_native_calibrated_result_pick_delete_review_export_and_cold_reopen(tmp_path, monkeypatch):
     workbench, path, source, request, expected, selected = _fixture(tmp_path)
     original_source_sha = hashlib.sha256(path.read_bytes()).hexdigest()
     plan, saved, parent = _published(workbench, request)
@@ -174,6 +174,16 @@ def test_native_calibrated_result_pick_delete_review_export_and_cold_reopen(tmp_
     assert view["image_shape"] == [8, 15]
     assert view["step"] == 1 and view["image"].startswith("data:image/png;base64,")
 
+    # Label 2 spans two of the four native tiles. Only those two need publishing.
+    writes = []
+    store_array = workbench.project.store_array
+
+    def track_write(array):
+        artifact = store_array(array)
+        writes.append(artifact["sha256"])
+        return artifact
+
+    monkeypatch.setattr(workbench.project, "store_array", track_write)
     child_summary = workbench.execute(
         "large_result_delete",
         {
@@ -182,7 +192,15 @@ def test_native_calibrated_result_pick_delete_review_export_and_cold_reopen(tmp_
             "label": 2,
         },
     )["result"]
+    assert len(writes) == 2
     child = workbench.project.result(child_summary["id"])
+    unchanged = [
+        previous == current
+        for previous, current in zip(
+            parent["arrays"]["labels"]["tiles"], child["arrays"]["labels"]["tiles"], strict=True
+        )
+    ]
+    assert unchanged == [False, True, False, True]
     assert child["parent_id"] == parent["id"]
     corrected = expected.copy()
     corrected[corrected == 2] = 0

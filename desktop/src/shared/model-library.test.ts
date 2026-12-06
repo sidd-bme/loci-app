@@ -45,6 +45,7 @@ describe("curated model library catalog", () => {
       "mindgrab",
       "stardist-tapenade-3d",
       "n2v2-sem",
+      "spotiflow-fluo-live",
     ]);
     for (const entry of MODEL_LIBRARY_ENTRIES) {
       expect(Object.isFrozen(entry)).toBe(true);
@@ -224,6 +225,7 @@ describe("curated model library catalog", () => {
       "puma-tissue-cpu",
       "dynacell-ipsc-nucleus",
       "mindgrab",
+      "stardist-tapenade-3d",
     ]);
     expect(externalEntries.map((entry) => entry.id)).toEqual([
       "micro-sam-vit-b-lm",
@@ -233,9 +235,19 @@ describe("curated model library catalog", () => {
       "mesmer-multiplex-tissue",
       "care-planaria-3d",
       "organoidtracker-2",
-      "stardist-tapenade-3d",
       "n2v2-sem",
+      "spotiflow-fluo-live",
     ]);
+  });
+
+  it("routes a reviewed Spotiflow example to the external native-grid point import", () => {
+    const model = MODEL_LIBRARY_ENTRIES.find((entry) => entry.id === "spotiflow-fluo-live");
+    expect(model).toMatchObject({
+      taskCategory: "detect", executionMode: "external-point-return", filterGroup: "external",
+      workbenchRoute: {kind: "spotiflow-points", actionLabel: "Import spot detections"},
+      artifact: {sha256: "4d29f6874bc6ecbcacf760e2fb34d3547c0ec899ad449415fcbfd8637f32e729", digestBasis: "loci-verified"},
+      citation: {doi: "10.1038/s41592-025-02662-x", publicationStatus: "Peer-reviewed journal article"},
+    });
   });
 
   it("records external restoration and lineage imports independently of local inference", () => {
@@ -271,7 +283,8 @@ describe("curated model library catalog", () => {
     expect(MODEL_LIBRARY_ENTRIES.find(item => item.id === "plantseg-ovules-ds1x")?.workbenchRoute.kind).toBe("labels-import-volume");
     const tapenade = MODEL_LIBRARY_ENTRIES.find((item) => item.id === "stardist-tapenade-3d");
     expect(tapenade).toMatchObject({
-      filterGroup: "external", executionMode: "external-label-return", workbenchRoute: { kind: "labels-import-volume" },
+      filterGroup: "local", executionMode: "optional-local-profile", workbenchRoute: { kind: "tapenade-segment" },
+      importRoute: { kind: "labels-import-volume" },
       artifact: { sizeBytes: 12628555, sha256: "c1b109a685254396838640b0f1dc48a8f5fda9a5a053ff17b23dac8703888ac8" },
       citation: { doi: "10.7554/eLife.107154.3" },
     });

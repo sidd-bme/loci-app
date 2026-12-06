@@ -1,15 +1,42 @@
-import { useEffect, useId, useState, useRef } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
+import "./ContextHelp.css";
 
-/** One dismissible help surface; native title bubbles are suppressed while mounted. */
-export function ContextHelp({ enabled = true }: { enabled?: boolean }) {
+type ShownHelp = { owner: HTMLElement; text: string; caption?: string; placement?: string };
+
+/** Native titles and explicitly authored help share one dismissible surface per window or dialog. */
+export function ContextHelp({ enabled = true, scopeRef }: {
+  enabled?: boolean;
+  scopeRef?: RefObject<HTMLElement | null>;
+}) {
   const id = useId();
   const surface = useRef<HTMLDivElement>(null);
   const dismiss = useRef<() => void>(() => {});
-  const [help, setHelp] = useState<{ text: string; x: number; y: number; above: boolean } | null>(null);
+  const [help, setHelp] = useState<ShownHelp | null>(null);
+
+  useLayoutEffect(() => {
+    if (!surface.current || !help) return;
+    const anchor = help.owner.getBoundingClientRect();
+    const tip = surface.current.getBoundingClientRect();
+    const gap = 6, edge = 8;
+    let x = anchor.left;
+    let y = anchor.bottom + gap;
+    if (help.placement === "side" && anchor.right + gap + tip.width <= window.innerWidth - edge) {
+      x = anchor.right + gap;
+      y = anchor.top;
+    } else if (help.placement === "side" && anchor.left - gap - tip.width >= edge) {
+      x = anchor.left - gap - tip.width;
+      y = anchor.top;
+    } else if ((help.placement !== "below" || y + tip.height > window.innerHeight - edge) && anchor.top - gap - tip.height >= edge) {
+      y = anchor.top - gap - tip.height;
+    }
+    surface.current.style.left = `${Math.max(edge, Math.min(x, window.innerWidth - edge - tip.width))}px`;
+    surface.current.style.top = `${Math.max(edge, Math.min(y, window.innerHeight - edge - tip.height))}px`;
+  }, [help]);
+
   useEffect(() => {
-    const scope = document.querySelector(".image-first-workbench, .image-first-empty") ?? document.body;
+    const scope = scopeRef?.current ?? document.querySelector(".image-first-workbench, .image-first-empty") ?? document.body;
     const titles = new Map<HTMLElement, string>();
     let dwell: ReturnType<typeof setTimeout> | undefined;
     let bridge: ReturnType<typeof setTimeout> | undefined;
@@ -62,36 +89,43 @@ export function ContextHelp({ enabled = true }: { enabled?: boolean }) {
       pending = target;
       const reveal = () => {
         if (pending !== target || !target.isConnected || !scope.contains(target)) return;
-        if (target.dataset.lociHelp !== text) return reset();
         pending = null;
         owner = target;
         ownerText = text;
         warmGroup = group;
         const describedBy = target.getAttribute("aria-describedby");
         target.setAttribute("aria-describedby", [describedBy, id].filter(Boolean).join(" "));
-        const bounds = target.getBoundingClientRect();
-        setHelp({ text, x: Math.max(12, Math.min(window.innerWidth - 300, bounds.left)),
-          y: bounds.top >= 100 ? bounds.top - 8 : bounds.bottom + 8, above: bounds.top >= 100 });
+        setHelp({ owner: target, text, caption: target.dataset.helpCaption, placement: group?.dataset.helpGroup });
       };
       if (immediate) reveal();
       else dwell = setTimeout(reveal, 500);
     };
     const suppressNative = (element: Element) => {
-      const controls = [element, ...element.querySelectorAll("[title]")];
-      for (const control of controls) if (control instanceof HTMLElement && control.hasAttribute("title")) {
-        const value = control.title;
-        titles.set(control, value); control.dataset.lociHelp = value; control.removeAttribute("title");
+      for (const control of [element, ...element.querySelectorAll("[title]")]) {
+        if (!(control instanceof HTMLElement) || !control.hasAttribute("title")) continue;
+        titles.set(control, control.title);
+        control.dataset.lociHelp = control.title;
+        control.removeAttribute("title");
       }
     };
     suppressNative(scope);
-    const observer = new MutationObserver((records) => {
+    const observer = new MutationObserver(records => {
       for (const record of records) {
-        if (record.type === "attributes") suppressNative(record.target as Element);
-        else for (const node of record.addedNodes) if (node instanceof Element) suppressNative(node);
+        if (record.type === "attributes" && record.attributeName === "title") suppressNative(record.target as Element);
+        if (record.attributeName === "aria-activedescendant" && keyboard && record.target === document.activeElement) {
+          const selectedId = document.activeElement.getAttribute("aria-activedescendant");
+          const target = selectedId && targetAt(document.getElementById(selectedId));
+          if (target) show(target, true);
+          else reset();
+        }
+        if (record.type === "childList") {
+          for (const node of record.addedNodes) if (node instanceof Element) suppressNative(node);
+        }
       }
-      if (owner && (!owner.isConnected || owner.dataset.lociHelp !== ownerText)) reset();
+      if (owner && (!scope.contains(owner) || owner.dataset.lociHelp !== ownerText ||
+        records.some(record => record.target === owner && record.attributeName === "data-help-caption"))) reset();
     });
-    observer.observe(scope, { childList: true, subtree: true, attributes: true, attributeFilter: ["title"] });
+    observer.observe(scope, { childList: true, subtree: true, attributes: true, attributeFilter: ["title", "data-loci-help", "data-help-caption", "aria-activedescendant"] });
 
     const ignorePointer = (event: MouseEvent) => {
       if ("pointerType" in event) touch = event.pointerType === "touch";
@@ -184,12 +218,13 @@ export function ContextHelp({ enabled = true }: { enabled?: boolean }) {
       reset();
       for (const [control, title] of titles) { control.setAttribute("title", title); delete control.dataset.lociHelp; }
     };
-  }, [id, enabled]);
-  return help ? createPortal(<div ref={surface} data-help-surface={id} className="context-tooltip"
-    style={{ left: help.x, top: help.y, transform: help.above ? "translateY(-100%)" : undefined }}>
-    <div role="tooltip" id={id}>{help.text}</div>
+  }, [id, enabled, scopeRef]);
+  return help ? createPortal(<div ref={surface} data-help-surface={id} className="context-tooltip">
+    <div role="tooltip" id={id}>{help.caption ? <>
+      <strong>{help.text}</strong><span className="context-tooltip-caption">{help.caption}</span>
+    </> : help.text}</div>
     <button type="button" aria-label="Close tip" onClick={() => dismiss.current()}><X size={14} /></button>
-  </div>, document.fullscreenElement ?? document.body) : null;
+  </div>, help.owner.closest("dialog[open]") ?? document.fullscreenElement ?? document.body) : null;
 }
 
 export function sanitizeRendererError(error: string): string {

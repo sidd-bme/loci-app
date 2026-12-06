@@ -736,3 +736,35 @@ def test_result_view_restores_recorded_allowance_for_large_display(workbench, tm
     )
     with pytest.raises(ValueError, match=r"working-memory budget; choose a crop"):
         workbench.result_view({"result_id": res_512mib["id"]})
+
+
+def test_quantitative_volume_reuses_one_tiff_reader_and_keeps_exact_tc_zyx(
+    workbench, tmp_path, monkeypatch
+):
+    from contextlib import contextmanager
+
+    path, source = import_stack(workbench, tmp_path)
+    selection = {"t": 0, "c": 0, "z": 1, "z_stop": 6, "y": 2, "x": 3, "width": 15, "height": 17}
+    session = workbench._session(source["id"])
+    enter_count = 0
+    reads = []
+    original_batch = type(session).region_reader
+
+    @contextmanager
+    def observed(reader):
+        nonlocal enter_count
+        enter_count += 1
+        with original_batch(reader) as read:
+            def observe(request):
+                reads.append((request.t, request.c, request.z))
+                return read(request)
+
+            yield observe
+
+    monkeypatch.setattr(type(session), "region_reader", observed)
+    array, geometry, resolved = workbench.load_scalar(source["id"], selection)
+    assert enter_count == 1
+    assert reads == [(0, 0, z) for z in range(1, 6)]
+    assert geometry.axes == "ZYX"
+    assert resolved["z"] == 1
+    np.testing.assert_array_equal(array, tifffile.imread(path)[0, 0, 1:6, 2:19, 3:18])
