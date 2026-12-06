@@ -230,6 +230,12 @@ npm ci
 npm run make:windows:local
 ```
 
+If NuGet reports that a path is too long, open a fresh PowerShell window for
+packaging. Point `TEMP` and `TMP` at a short, writable directory you control
+(for example, `D:\tmp`) and `SQUIRREL_TEMP` at a subdirectory such as
+`D:\tmp\sq`. Rerun `npm run make:windows:local` from `desktop`, then close
+that window so installed-app qualification uses your normal user profile.
+
 The explicit local command creates an unpacked app under
 `desktop/out/local-unsigned/Loci-win32-x64/`, a Squirrel.Windows Setup executable,
 full NuGet package, and `RELEASES` file under

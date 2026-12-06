@@ -326,6 +326,12 @@ jobs:
         run: node --test scripts/node-gyp-tar-compat.node-test.mjs
       - name: Build unsigned Windows qualification installer and ZIP
         working-directory: desktop
+        # NuGet walks the bundled licence trees using legacy Windows path limits.
+        # Keep both maker staging paths short for this build step only.
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          SQUIRREL_TEMP: ${{ runner.temp }}\sq
         run: npm run make:windows:local
       - name: Verify packaged worker, notices, installer, and ZIP
         working-directory: desktop

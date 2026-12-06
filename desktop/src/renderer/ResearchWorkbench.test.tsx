@@ -3715,6 +3715,13 @@ describe("ResearchWorkbench", () => {
   });
   it("previews ordered edits without adopting them and preserves the parameter", async () => {
     const bridge = api();
+    const execute = bridge.execute;
+    let releaseSourceView!: () => void;
+    const sourceView = new Promise<void>((resolve) => { releaseSourceView = resolve; });
+    bridge.execute = vi.fn(async (operation, request, options) => {
+      if (operation === "source_view") await sourceView;
+      return execute(operation, request, options);
+    });
     render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />);
     await openTool("Analyze", "Process");
     fireEvent.click(screen.getByRole("button", { name: "Add processing step" }));
@@ -3722,16 +3729,22 @@ describe("ResearchWorkbench", () => {
     fireEvent.change(screen.getByLabelText("Step 1 sigma"), {
       target: { value: "2.5" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Preview selected crop" }));
-    await waitFor(() =>
-      expect(bridge.execute).toHaveBeenCalledWith(
-        "preview_recipe",
-        expect.objectContaining({
-          recipe: expect.objectContaining({
-            steps: [{ op: "gaussian", sigma: 2.5 }],
-          }),
+    const preview = screen.getByRole("button", { name: "Preview selected crop" });
+    expect(preview).toBeDisabled();
+    fireEvent.click(preview);
+    await act(async () => { releaseSourceView(); });
+    expect(preview).toBeEnabled();
+    expect(bridge.execute).not.toHaveBeenCalledWith("preview_recipe", expect.anything());
+    await act(async () => { fireEvent.click(preview); });
+    expect(bridge.execute).toHaveBeenCalledWith(
+      "preview_recipe",
+      expect.objectContaining({
+        source_id: snapshot.sources[0].id,
+        selection: { level: 0, t: 0, c: 0, z: 1, x: 0, y: 0, width: 64, height: 48 },
+        recipe: expect.objectContaining({
+          steps: [{ op: "gaussian", sigma: 2.5 }],
         }),
-      ),
+      }),
     );
     expect(bridge.execute).not.toHaveBeenCalledWith(
       "run_recipe",
