@@ -188,3 +188,25 @@ def test_expected_context_denial_never_allows_additional_diagnostics():
     ):
         with pytest.raises(verify_frozen_engine_bundle.BundleVerificationError):
             check(forbidden)
+
+
+@pytest.mark.parametrize("profile", ["spotiflow", "stardist"])
+def test_frozen_wheel_locks_match_canonical_bytes(tmp_path, profile):
+    source = SCRIPT.parents[1] / "engine/src/loci_engine"
+    package = tmp_path / "loci_engine"
+    package.mkdir()
+    for name in ("spotiflow", "stardist"):
+        lock = f"{name}-macos-arm64.txt"
+        (package / lock).write_bytes((source / lock).read_bytes())
+    verify_frozen_engine_bundle._verify_runtime_locks(tmp_path)
+    target = package / f"{profile}-macos-arm64.txt"
+    target.write_bytes(b"x" + target.read_bytes()[1:])
+    with pytest.raises(
+        verify_frozen_engine_bundle.BundleVerificationError, match="identity differs"
+    ):
+        verify_frozen_engine_bundle._verify_runtime_locks(tmp_path)
+    target.unlink()
+    with pytest.raises(
+        verify_frozen_engine_bundle.BundleVerificationError, match="wheel lock is missing"
+    ):
+        verify_frozen_engine_bundle._verify_runtime_locks(tmp_path)

@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import {
-  close, fileIdentity, launch, plainFile, projectRoot, requiredPath, run, sha256, visible, waitFor,
+  close, fileIdentity, launch, plainFile, projectRoot, waitForSavedStudyCopy, requiredPath, run, sha256, visible, waitFor,
 } from "./research-model-workbench.qa.mjs";
 import { createEmptyStudy, fileMenuAction, sourceRowByName, waitForSnapshot } from "./workbench-qa-helpers.mjs";
 
@@ -161,8 +161,10 @@ try {
     assert.equal(await sha256(file), fixtureHashes[key], "Unexpected " + key + " identity");
   }
   const originalSource = await fileIdentity(source);
+  const originalMode = (await fs.stat(source)).mode & 0o777;
   const stagedSource = path.join(root, path.basename(source));
-  await fs.copyFile(source, stagedSource);
+  await fs.copyFile(source, stagedSource, fs.constants.COPYFILE_EXCL);
+  await fs.chmod(stagedSource, 0o600);
   const launchResult = await cleanLaunch("initial-profile");
   app = launchResult.app;
   const page = launchResult.page;
@@ -272,14 +274,9 @@ try {
     await expectSourceCanvas(page, item);
   }
   report.sources = all.sources.map(sourceStamp);
+  const beforeSave = await page.evaluate(() => window.lociResearch.sessionState());
   await fileMenuAction(page, "Save study");
-  await visible(page, page.getByText("Saved locally", { exact: true }), "saved study");
-  const database = path.join(saved, "study.sqlite3");
-  await waitFor(page, () => fs.lstat(database).catch(error => {
-    if (error.code === "ENOENT") return null;
-    throw error;
-  }), stat => stat?.isFile(), "new saved study database", 30_000);
-  await plainFile(database, "saved study database");
+  await waitForSavedStudyCopy(page, saved, beforeSave);
   report.dialogs.push(...await app.evaluate(() => globalThis.mindgrabQaDialogs));
   await close(app); app = undefined;
 
@@ -301,6 +298,7 @@ try {
   ];
   assert.deepEqual(report.dialogs.map(d => [d.kind, d.title]), pickerSequence);
   assert.deepEqual(await fileIdentity(source), originalSource);
+  assert.equal((await fs.stat(source)).mode & 0o777, originalMode);
   assert.equal(await sha256(stagedSource), fixtureHashes.source);
   assert.equal(await sha256(runtime), fixtureHashes.archive);
   report.status = "passed";

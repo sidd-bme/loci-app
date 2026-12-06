@@ -1,3 +1,5 @@
+import { InstanSegPanel } from "./InstanSegPanel";
+import { checkedInstanSegPair, instanSegTarget } from "../shared/instanseg";
 import { TapenadePanel } from "./TapenadePanel";
 import { checkedTapenadeResult, tapenadeTarget } from "../shared/tapenade";
 import { StarDist2DPanel } from "./StarDist2DPanel";
@@ -1384,6 +1386,9 @@ export default function ResearchWorkbench({
       switchDocument(() => desktopApi.setupTapenade!(part), false, { preserveNavigationIntent: true }) } : {}),
     ...(desktopApi.setupSpotiflow ? { setupSpotiflow: part =>
       switchDocument(() => desktopApi.setupSpotiflow!(part), false, { preserveNavigationIntent: true }) } : {}),
+    ...(desktopApi.setupInstanSeg ? { setupInstanSeg: mode =>
+      mode === "download" ? desktopApi.setupInstanSeg!(mode)
+        : switchDocument(() => desktopApi.setupInstanSeg!(mode), false, { preserveNavigationIntent: true }) } : {}),
     ...(desktopApi.setupStarDist2D ? { setupStarDist2D: part =>
       part === "download"
         ? desktopApi.setupStarDist2D!(part)
@@ -2547,6 +2552,10 @@ export default function ResearchWorkbench({
   const handleSelectModelLibraryRoute = (
     route: ModelLibraryWorkbenchRouteKind,
   ) => {
+    if (route === "instanseg-segment") {
+      if (zooRouteUnavailable(route)) return;
+      setModelLibraryState(null); void openWorkbenchTab("Nuclei and cells"); return;
+    }
     if (route === "tapenade-segment") {
       if (zooRouteUnavailable(route)) return;
       setModelLibraryState(null); void openWorkbenchTab("3D nuclei"); return;
@@ -2598,6 +2607,14 @@ export default function ResearchWorkbench({
   };
   const zooRouteUnavailable = (route: ModelLibraryWorkbenchRouteKind) => {
     if (route === "open-restored-volume") return null;
+    if (route === "instanseg-segment") {
+      if (!source) return "Open a native fluorescence image.";
+      if (!api.instansegStatus || !api.setupInstanSeg || !api.cancelInstanSegDownload) return "InstanSeg is unavailable in this runtime.";
+      if (modelLibraryState?.sourceScope !== sourcePreparationKey || labelSelectionLocked || documentSwitch.current)
+        return "Wait for the active source or take control of the image.";
+      const target = instanSegTarget(source, { ...shownSelection, z_stop: undefined }, [shownSelection.c]);
+      return typeof target === "string" ? target : null;
+    }
     if (route === "tapenade-segment") {
       if (!source) return "Open a calibrated native nuclear fluorescence stack.";
       if (api.tapenadeSupported === false) return "The verified CPU runtime requires an Apple silicon Mac.";
@@ -4636,7 +4653,7 @@ export default function ResearchWorkbench({
     redoStack.at(-1) ?? (redoChildren.length === 1 ? redoChildren[0].id : null);
   const openWorkbenchTab = async (next: WorkbenchTab) => {
     setToolsHidden(false);
-    const opensDetectorPlane = next === "Detected points" || next === "2D nuclei";
+    const opensDetectorPlane = next === "Detected points" || next === "2D nuclei" || next === "Nuclei and cells";
     if (opensDetectorPlane && (assistantFollowing || assistantFollowBusy || busy || documentSwitch.current)) return;
     if (rawVolumeOpen && (opensDetectorPlane || ["Workflow", "Annotate", "Epidermis", "Correction"].includes(next))) {
       try { await volumeSceneFlush.current(); }
@@ -4664,7 +4681,7 @@ export default function ResearchWorkbench({
       setResultView(null);
       setImage(null);
     }
-    if (next === "2D nuclei") {
+    if (next === "2D nuclei" || next === "Nuclei and cells") {
       setProjection("plane");
       setSelection(previous => {
         if (previous.z_stop === undefined) return previous;
@@ -6696,6 +6713,54 @@ export default function ResearchWorkbench({
             }}
           />
         )}
+        {source && tab === "Nuclei and cells" && api.instansegStatus && api.setupInstanSeg && api.cancelInstanSegDownload && (
+          <InstanSegPanel key={detectedScope} source={source} selection={shownSelection} busy={detectedActionsLocked}
+            getStatus={api.instansegStatus} setup={api.setupInstanSeg} cancelDownload={api.cancelInstanSegDownload}
+            onRun={async (request, key) => {
+              if (detectedActionsLocked || documentSwitch.current) return null;
+              const scope = currentStudyScope.current, intent = largeNavigationIntent.current, binding = selectionScope;
+              const sameStudy = () => currentStudyScope.current === scope && !documentSwitch.current;
+              const busyLabel = "Segmenting nuclei and whole cells";
+              setBusy(busyLabel);
+              try {
+                const reply = await api.execute("instanseg_segment", { ...request }, { request_key: key });
+                const pair = checkedInstanSegPair(reply, request);
+                if (!sameStudy()) return null;
+                const next = await api.getSnapshot();
+                if (!sameStudy() || next?.project.project_id !== snapshot.project.project_id) return null;
+                setSnapshot(next);
+                return liveSelectionScope.current === binding && largeNavigationIntent.current === intent &&
+                  liveModelUi.current.tab === "Nuclei and cells" ? pair : null;
+              } finally { setBusy(value => value === busyLabel ? null : value); }
+            }}
+            onCancel={async key => {
+              const scope = currentStudyScope.current;
+              const deadline = Date.now() + 10_000;
+              while (currentStudyScope.current === scope && !documentSwitch.current && Date.now() < deadline) {
+                const state = await api.getSnapshot();
+                if (!state || state.project.project_id !== snapshot.project.project_id || currentStudyScope.current !== scope) return;
+                const job = state.jobs.find(item => item.request_key === key && item.operation === "instanseg_segment");
+                if (job) {
+                  if (job.state === "queued" || job.state === "running") await api.cancelJob(job.id);
+                  return;
+                }
+                await new Promise(resolve => setTimeout(resolve, 100));
+              }
+              if (currentStudyScope.current === scope) throw new Error("The job is still being submitted. Try Cancel again.");
+            }}
+            onOpen={async result => {
+              if (labelSelectionLocked || documentSwitch.current || result.source_id !== source.id ||
+                result.source_sha256 !== source.sha256 || !snapshot.results.some(item =>
+                  item.id === result.id && item.revision_hash === result.revision_hash)) return;
+              const intent = largeNavigationIntent.current, scope = currentStudyScope.current, binding = selectionScope;
+              const current = () => scope === currentStudyScope.current && !documentSwitch.current &&
+                liveSelectionScope.current === binding && intent === largeNavigationIntent.current &&
+                liveModelUi.current.tab === "Nuclei and cells";
+              if (await persistRevision(result, undefined, intent, current) && current()) setTab("Info");
+            }} />
+        )}
+        {source && tab === "Nuclei and cells" && (!api.instansegStatus || !api.setupInstanSeg || !api.cancelInstanSegDownload) &&
+          <p role="status">InstanSeg is unavailable in this runtime.</p>}
         {source && tab === "2D nuclei" && <StarDist2DPanel key={detectedScope} api={api} source={source} selection={shownSelection}
           selected={selectedResult} busy={detectedActionsLocked}
           onChannel={c => { if (!labelSelectionLocked) changeSegmentationChannel(c); }}

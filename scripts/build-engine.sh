@@ -38,6 +38,7 @@ onnxruntime_root="$("${uv_run[@]}" python -c 'from importlib.util import find_sp
   --collect-all openslide_bin \
   --add-data "$engine_root/src/loci_engine/model_guide.json:loci_engine" \
   --add-data "$engine_root/src/loci_engine/spotiflow-macos-arm64.txt:loci_engine" \
+  --add-data "$engine_root/src/loci_engine/stardist-macos-arm64.txt:loci_engine" \
   --collect-all zarr \
   --collect-all numcodecs \
   --hidden-import onnx \
@@ -47,6 +48,7 @@ onnxruntime_root="$("${uv_run[@]}" python -c 'from importlib.util import find_sp
   --collect-all yaml \
   --collect-all roifile \
   --copy-metadata cellpose \
+  --copy-metadata torchvision \
   --copy-metadata torch \
   --copy-metadata scipy \
   --copy-metadata h5py \

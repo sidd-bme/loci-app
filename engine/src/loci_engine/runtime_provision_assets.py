@@ -11,8 +11,6 @@ from dataclasses import dataclass
 from importlib.resources import files
 from urllib.parse import urlsplit
 
-LOCK_SHA256 = "b0cbac12546505595c99eb15ce38e002a8c880c4c3cef989a9849054e984594c"
-
 
 @dataclass(frozen=True)
 class Asset:
@@ -45,23 +43,21 @@ WHEEL = re.compile(
 )
 
 
-def manifest():
-    raw = files("loci_engine").joinpath("spotiflow-macos-arm64.txt").read_bytes()
-    if hashlib.sha256(raw).hexdigest() != LOCK_SHA256:
-        raise ValueError(
-            "The packaged Spotiflow wheel manifest differs from its reviewed identity."
-        )
+def manifest(name, lock_sha256, wheel_count):
+    raw = files("loci_engine").joinpath(f"{name}-macos-arm64.txt").read_bytes()
+    if hashlib.sha256(raw).hexdigest() != lock_sha256:
+        raise ValueError("The packaged runtime wheel manifest differs from its reviewed identity.")
     wheels = []
     for line in raw.decode("ascii").splitlines():
         if line.startswith("#"):
             continue
         match = WHEEL.fullmatch(line)
         if match is None:
-            raise ValueError("Invalid Spotiflow wheel manifest.")
+            raise ValueError("Invalid runtime wheel manifest.")
         digest, size, url, name = match.groups()
         wheels.append(Asset(name, int(size), digest, url))
-    if len({w.name for w in wheels}) != len(wheels) or len(wheels) != 92:
-        raise ValueError("Incomplete Spotiflow wheel manifest.")
+    if len({w.name for w in wheels}) != len(wheels) or len(wheels) != wheel_count:
+        raise ValueError("Incomplete runtime wheel manifest.")
     return raw, [UV, PYTHON, *wheels]
 
 
@@ -81,7 +77,7 @@ class _ReleaseRedirect(urllib.request.HTTPRedirectHandler):
                 "files.pythonhosted.org",
             }
         ):
-            raise ValueError("Spotiflow setup received an unexpected download destination.")
+            raise ValueError("Runtime setup received an unexpected download destination.")
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
@@ -135,12 +131,12 @@ def acquire(asset, cache, check, progress):
                         break
                     count += len(chunk)
                     if count > asset.size:
-                        raise ValueError("Spotiflow download exceeded the published file size.")
+                        raise ValueError("Runtime download exceeded the published file size.")
                     digest.update(chunk)
                     dst.write(chunk)
                     progress(count)
             if count != asset.size or digest.hexdigest() != asset.sha256:
-                raise ValueError("Spotiflow download differs from its publisher fingerprint.")
+                raise ValueError("Runtime download differs from its publisher fingerprint.")
             dst.flush()
             os.fsync(dst.fileno())
         check()

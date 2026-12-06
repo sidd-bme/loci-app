@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type {
   ResearchDesktopApi,
@@ -237,4 +237,152 @@ it("cancels an active StarDist 2D inference job through cancelJob", async () => 
   await waitFor(() => expect(api.cancelJob).toHaveBeenCalledExactlyOnceWith("job-2d"));
   rejectRun(new Error("StarDist 2D inference was cancelled"));
   await screen.findByText(/cancelled/i);
+});
+
+function managed2DApi() {
+  const needsSetup = {
+    platform_supported: true,
+    runtime_ready: false,
+    runtime_shared: false,
+    model_ready: false,
+    ready: false,
+  };
+  const runtimeReady = { ...needsSetup, runtime_ready: true, runtime_shared: true };
+  const ready = { ...runtimeReady, model_ready: true, ready: true };
+  return {
+    needsSetup,
+    runtimeReady,
+    ready,
+    api: {
+      stardist2dStatus: vi.fn().mockResolvedValue(needsSetup),
+      setupStarDist2D: vi.fn().mockResolvedValue(null),
+      cancelStarDist2DDownload: vi.fn().mockResolvedValue(true),
+      stardistInstallPlan: vi.fn().mockResolvedValue({
+        platform_supported: true,
+        download_bytes: 432_214_228,
+        required_free_bytes: 4_294_967_296,
+        available_bytes: 20_000_000_000,
+      }),
+      installStarDistRuntime: vi.fn().mockResolvedValue({
+        platform_supported: true,
+        runtime_ready: true,
+        model_ready: false,
+        ready: false,
+      }),
+      installStarDist2DModel: vi.fn().mockResolvedValue(ready),
+      stardistInstallProgress: vi.fn().mockResolvedValue(null),
+      cancelStarDistInstall: vi.fn().mockResolvedValue(true),
+      getSnapshot: vi.fn().mockResolvedValue({ jobs: [] }),
+      cancelJob: vi.fn().mockResolvedValue({}),
+    },
+  };
+}
+
+it("installs the shared StarDist CPU environment from 2D, refreshes 2D status, then installs the 2D checkpoint", async () => {
+  const { api, needsSetup, runtimeReady } = managed2DApi();
+  api.stardist2dStatus
+    .mockResolvedValueOnce(needsSetup)
+    .mockResolvedValueOnce(runtimeReady);
+
+  render(
+    <StarDist2DPanel
+      api={api as unknown as ResearchDesktopApi}
+      source={source}
+      selection={selection}
+      busy={false}
+      selected={null}
+      onChannel={vi.fn()}
+      onPlane={vi.fn()}
+      onPreview={vi.fn()}
+      onRun={vi.fn()}
+      onInspect={vi.fn()}
+      onEdit={vi.fn()}
+    />,
+  );
+
+  const start = await screen.findByRole("button", { name: "Install StarDist setup" });
+  expect(api.stardistInstallPlan).not.toHaveBeenCalled();
+  expect(api.installStarDistRuntime).not.toHaveBeenCalled();
+  expect(api.installStarDist2DModel).not.toHaveBeenCalled();
+  expect(screen.getByRole("button", { name: "Choose CPU environment…" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Choose checkpoint ZIP…" })).toBeVisible();
+
+  fireEvent.click(start);
+  expect(await screen.findByText(/437\.5 MB download.*432\.2 MB shared CPU environment \+ 5\.3 MB checkpoint/)).toBeVisible();
+  expect(screen.getByText(/CPU runtime needs 4\.29 GB free\. 20 GB available\./)).toBeVisible();
+  expect(screen.getByText(/4ad678d0758e…c3dd/)).toBeVisible();
+  expect(screen.getByText(/Runs on local CPU\. StarDist code and weights are BSD-3-Clause; DSB 2018 training data requires separate review/)).toBeVisible();
+
+  fireEvent.click(screen.getByRole("button", { name: "Download and install" }));
+  await screen.findByText("Shared StarDist CPU environment registered. Checkpoint verified.");
+  expect(api.installStarDistRuntime).toHaveBeenCalledTimes(1);
+  // Initial mount status read + explicit 2D status refresh after shared runtime provision.
+  expect(api.stardist2dStatus).toHaveBeenCalledTimes(2);
+  expect(api.installStarDistRuntime).toHaveBeenCalledBefore(api.installStarDist2DModel);
+  expect(api.installStarDist2DModel).toHaveBeenCalledTimes(1);
+});
+
+it("recovers from cancellation and handles unmount and reattachment from 3D in StarDist 2D", async () => {
+  const { api, needsSetup, runtimeReady } = managed2DApi();
+  let finishRuntime!: (value: { platform_supported: boolean; runtime_ready: boolean; model_ready: boolean; ready: boolean }) => void;
+  api.installStarDistRuntime.mockReturnValueOnce(new Promise(resolve => { finishRuntime = resolve; }));
+  api.stardist2dStatus
+    .mockResolvedValueOnce(needsSetup)
+    .mockResolvedValueOnce(runtimeReady);
+
+  const mounted = render(
+    <StarDist2DPanel
+      api={api as unknown as ResearchDesktopApi}
+      source={source}
+      selection={selection}
+      busy={false}
+      selected={null}
+      onChannel={vi.fn()}
+      onPlane={vi.fn()}
+      onPreview={vi.fn()}
+      onRun={vi.fn()}
+      onInspect={vi.fn()}
+      onEdit={vi.fn()}
+    />,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Install StarDist setup" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Download and install" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Cancel installation" }));
+  expect(api.cancelStarDistInstall).toHaveBeenCalledTimes(1);
+  await act(async () => finishRuntime({ platform_supported: true, runtime_ready: true, model_ready: false, ready: false }));
+  expect(await screen.findByText("Shared StarDist CPU environment registered")).toBeVisible();
+  expect(screen.getByText("Installation stopped. You can resume setup at any time.")).toBeVisible();
+  expect(api.installStarDist2DModel).not.toHaveBeenCalled();
+  mounted.unmount();
+
+  // Switching to 2D while 3D's shared runtime install is active reattaches and refreshes 2D status when done.
+  let activeProgress: { state: "running"; phase: "download"; completed_bytes: number; total_bytes: number } | null = {
+    state: "running",
+    phase: "download",
+    completed_bytes: 200_000_000,
+    total_bytes: 432_214_228,
+  };
+  api.stardistInstallProgress.mockImplementation(async () => activeProgress);
+  api.stardist2dStatus
+    .mockResolvedValueOnce(needsSetup)
+    .mockResolvedValueOnce(runtimeReady);
+
+  render(
+    <StarDist2DPanel
+      api={api as unknown as ResearchDesktopApi}
+      source={source}
+      selection={selection}
+      busy={false}
+      selected={null}
+      onChannel={vi.fn()}
+      onPlane={vi.fn()}
+      onPreview={vi.fn()}
+      onRun={vi.fn()}
+      onInspect={vi.fn()}
+      onEdit={vi.fn()}
+    />,
+  );
+  expect(await screen.findByText("200 MB of 432.2 MB")).toBeVisible();
+  activeProgress = null;
+  expect(await screen.findByText("Shared StarDist CPU environment registered", {}, { timeout: 2000 })).toBeVisible();
 });

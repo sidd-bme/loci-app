@@ -13,7 +13,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import {
   close, dialogCalls, executableFile, fileIdentity, inside, launch, plainDirectory,
-  plainFile, projectRoot, requiredPath, run, sha256, visible,
+  plainFile, projectRoot, waitForSavedStudyCopy, requiredPath, run, sha256, visible,
 } from "./research-model-workbench.qa.mjs";
 import { createEmptyStudy, fileMenuAction, sourceRowByName, waitForSnapshot } from "./workbench-qa-helpers.mjs";
 
@@ -298,9 +298,9 @@ try {
   report.output = { ...science, source_id: derived.id, parent_source_id: parent.id };
 
   report.stage = "save";
+  const beforeSave = await page.evaluate(() => window.lociResearch.sessionState());
   await fileMenuAction(page, "Save study");
-  await visible(page, page.getByText("Saved locally", { exact: true }), "saved study");
-  await plainFile(path.join(savedStudy, "study.sqlite3"), "Saved study database");
+  await waitForSavedStudyCopy(page, savedStudy, beforeSave);
   const initialDialogs = await dialogCalls(app);
   assert.deepEqual(initialDialogs, [...installDialogs, picker("save", PICKER_PREDICT), picker("save", PICKER_SAVE)]);
   report.dialogs.initial = initialDialogs;

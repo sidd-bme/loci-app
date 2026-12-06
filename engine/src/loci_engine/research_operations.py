@@ -281,6 +281,10 @@ OPERATION_CATALOG = {
         "mutates": True,
         "summary": "Run the verified Tapenade StarDist3D CPU model on a calibrated native volume",
     },
+    "instanseg_segment": {
+        "mutates": True,
+        "summary": "Segment paired nuclei and cells on selected native fluorescence channels",
+    },
     "stardist2d_preview": {
         "mutates": False,
         "summary": "Preview the verified StarDist 2D fluorescence nuclei CPU model on a plane",
@@ -672,6 +676,7 @@ TASK_OPERATIONS = frozenset(
         "tapenade_segment",
         "stardist2d_preview",
         "stardist2d_segment",
+        "instanseg_segment",
         "labels_import",
         "large_components_run",
         "large_result_delete",

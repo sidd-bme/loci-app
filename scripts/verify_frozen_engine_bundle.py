@@ -26,6 +26,7 @@ class BundleVerificationError(RuntimeError):
 
 REQUIRED_DISTRIBUTION_NOTICES = {
     "simpleitk": ("LICENSE", "NOTICE"),
+    "torchvision": ("LICENSE",),
     "openslide-python": ("licenses/COPYING.LESSER",),
     "openslide-bin": (
         "licenses/COPYING.LESSER",
@@ -374,6 +375,20 @@ def _verify_frozen_mcp(executable: Path) -> dict[str, object]:
         )
 
 
+def _verify_runtime_locks(internal: Path) -> None:
+    for name, size, digest in (
+        ("spotiflow", 23509, "b0cbac12546505595c99eb15ce38e002a8c880c4c3cef989a9849054e984594c"),
+        ("stardist", 14575, "3976f20340ade24622b56cd76cd397c6e6a3bd8591bb5c29cf358ded8ed7e277"),
+    ):
+        runtime_lock = internal / "loci_engine" / f"{name}-macos-arm64.txt"
+        _require_regular_nonempty(runtime_lock, f"Frozen {name} wheel lock is missing")
+        if (
+            runtime_lock.stat().st_size != size
+            or hashlib.sha256(runtime_lock.read_bytes()).hexdigest() != digest
+        ):
+            raise BundleVerificationError(f"Frozen {name} wheel lock identity differs")
+
+
 def verify_bundle(
     bundle: Path, lock_path: Path, platform_name: str, arch: str
 ) -> dict[str, object]:
@@ -396,11 +411,7 @@ def verify_bundle(
         raise BundleVerificationError(
             f"Frozen worker has no _internal directory: {internal}"
         )
-    runtime_lock = internal / "loci_engine" / "spotiflow-macos-arm64.txt"
-    _require_regular_nonempty(runtime_lock, "Frozen Spotiflow wheel lock is missing")
-    if (runtime_lock.stat().st_size != 23509 or hashlib.sha256(runtime_lock.read_bytes()).hexdigest()
-        != "b0cbac12546505595c99eb15ce38e002a8c880c4c3cef989a9849054e984594c"):
-        raise BundleVerificationError("Frozen Spotiflow wheel lock identity differs")
+    _verify_runtime_locks(internal)
     locked = _locked_versions(lock_path)
     metadata = _distribution_metadata(internal)
     verified_versions: dict[str, str] = {}

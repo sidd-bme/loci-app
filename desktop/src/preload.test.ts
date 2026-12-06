@@ -523,5 +523,17 @@ describe("preload research batch bridge", () => {
       "loci-research:cytassist-lookup",
       { id: "sec-1", feature_id: "ENSMUSG00000070570", barcode: "AAACAAGTATCTCCCA-1" },
     );
+    await researchApi.stardistInstallPlan!();
+    expect(electronMocks.invoke).toHaveBeenLastCalledWith("loci-research:stardist-install-plan");
+    await researchApi.installStarDistRuntime!();
+    expect(electronMocks.invoke).toHaveBeenLastCalledWith("loci-research:stardist-install-runtime");
+    await researchApi.installTapenadeModel!();
+    expect(electronMocks.invoke).toHaveBeenLastCalledWith("loci-research:stardist-install-tapenade-weights");
+    await researchApi.installStarDist2DModel!();
+    expect(electronMocks.invoke).toHaveBeenLastCalledWith("loci-research:stardist-install-stardist2d-weights");
+    await researchApi.stardistInstallProgress!();
+    expect(electronMocks.invoke).toHaveBeenLastCalledWith("loci-research:stardist-install-progress");
+    await researchApi.cancelStarDistInstall!();
+    expect(electronMocks.invoke).toHaveBeenLastCalledWith("loci-research:stardist-install-cancel");
   });
 });

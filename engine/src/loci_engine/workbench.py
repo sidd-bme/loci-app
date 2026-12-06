@@ -1810,6 +1810,10 @@ class Workbench:
             from . import tapenade_workbench
 
             return tapenade_workbench.run(self, request, job_id, publication_guard)
+        if operation == "instanseg_segment":
+            from . import instanseg_workbench
+
+            return instanseg_workbench.run(self, request, job_id, publication_guard)
         if operation == "stardist2d_preview":
             from . import stardist2d_workbench
 

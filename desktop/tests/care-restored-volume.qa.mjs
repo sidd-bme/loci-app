@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import {
-  close, dialogCalls, fileIdentity, inside, launch, plainFile, projectRoot,
+  close, dialogCalls, fileIdentity, inside, launch, plainFile, projectRoot, waitForSavedStudyCopy,
   requiredPath, sha256, visible,
 } from "./research-model-workbench.qa.mjs";
 import { fileMenuAction, sourceRowByName, waitForSnapshot } from "./workbench-qa-helpers.mjs";
@@ -199,9 +199,9 @@ async function journey() {
     assert.notDeepEqual(derivedPaint, rawPaint, "The raw and restored stage samples must differ");
 
     report.stage = "save";
+    const beforeSave = await page.evaluate(() => window.lociResearch.sessionState());
     await fileMenuAction(page, "Save study");
-    await visible(page, page.getByText("Saved locally", { exact: true }), "saved CARE study", 30_000);
-    await plainFile(path.join(saved, "study.sqlite3"), "Saved study database");
+    await waitForSavedStudyCopy(page, saved, beforeSave);
     report.study = { raw: rawSource, restored: derivedSource, raw_painted: rawPaint,
       restored_painted: derivedPaint, pickers: await dialogCalls(activeApp) };
     assert.deepEqual(report.study.pickers, [{ kind: "open", title: ADD }, { kind: "open", title: ADD }, { kind: "save", title: SAVE }]);

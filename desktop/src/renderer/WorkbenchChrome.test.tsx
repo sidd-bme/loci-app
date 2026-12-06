@@ -421,8 +421,9 @@ describe("workbench tool selector", () => {
     expect(input).toHaveValue("");
     expect(input).toHaveFocus();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
-    expect(screen.getAllByRole("option")).toHaveLength(28);
+    expect(screen.getAllByRole("option")).toHaveLength(29);
     expect(screen.getByRole("option", { name: /2D nuclei/ })).toBeVisible();
+    expect(screen.getByRole("option", { name: /Nuclei and cells/ })).toBeVisible();
     expect(screen.getByRole("option", { name: /3D nuclei/ })).toBeVisible();
     expect(screen.getByRole("option", { name: /Detected points/ })).toBeVisible();
     expect(screen.getByRole("option", { name: "Brain extraction" })).toBeInTheDocument();

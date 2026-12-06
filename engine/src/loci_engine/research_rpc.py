@@ -49,18 +49,21 @@ def _open(path: str) -> Workbench:
 
 
 def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
-    if method.startswith("research_spotiflow_provision"):
-        from . import spotiflow_provision as setup
-
-        if method == "research_spotiflow_provision_plan" and not params:
-            return setup.plan()
+    if method.startswith(("research_spotiflow_provision", "research_stardist_provision")):
+        if method.startswith("research_spotiflow_provision"):
+            from .spotiflow_provision import installer
+        else:
+            from .stardist_provision import installer
+        prefix = f"research_{installer.name}_provision"
+        if method == prefix + "_plan" and not params:
+            return installer.plan()
         operations = {
-            "research_spotiflow_provision": setup.provision,
-            "research_spotiflow_provision_progress": setup.progress,
-            "research_spotiflow_provision_cancel": setup.cancel,
+            prefix: installer.provision,
+            prefix + "_progress": installer.progress,
+            prefix + "_cancel": installer.cancel,
         }
         if method not in operations or set(params) != {"install_id"}:
-            raise ValueError("Choose an exact Spotiflow installation operation")
+            raise ValueError("Choose an exact runtime installation operation")
         return operations[method](params["install_id"])
     if method in {
         "research_spotiflow_status",
@@ -108,6 +111,18 @@ def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
         if method == "research_stardist2d_register":
             return stardist2d_backend.register_stardist2d_runtime(params["path"])
         return stardist2d_backend.install_stardist2d_model(params["path"])
+    if method in {"research_instanseg_status", "research_instanseg_install"}:
+        from . import instanseg_backend
+
+        if method == "research_instanseg_status" and not params:
+            return instanseg_backend.instanseg_status()
+        if (
+            method == "research_instanseg_install"
+            and set(params) == {"path"}
+            and isinstance(params["path"], str)
+        ):
+            return instanseg_backend.install_instanseg_model(params["path"])
+        raise ValueError("Choose an exact InstanSeg setup operation")
     if method == "research_mindgrab_extract":
         from .mindgrab import extract
 

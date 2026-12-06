@@ -144,6 +144,16 @@ profile verifies its own exact size and SHA-256 identity and rejects the other
 checkpoint. The explicit native download control uses pinned upstream artifacts
 and the same atomic importer. Building the application never retrieves either artifact.
 
+The StarDist 2D and Tapenade workflows use a shared optional Apple silicon
+CPU environment. Their installer reads the pinned wheel manifest from the
+worker, verifies publisher downloads, and installs outside the application
+bundle. Each model has a separate verified checkpoint. InstanSeg uses the
+bundled PyTorch and torchvision runtime and retrieves its model ZIP only on
+explicit setup. Preserve the Torch and torchvision distribution metadata
+in the frozen worker so the runtime check can verify installed versions.
+See the [StarDist setup guide](../scripts/optional/TAPENADE.md) and
+[Model Zoo](MODEL_LIBRARY.md).
+
 Every `package` and `make` command resolves `engine/dist/loci-engine` by
 default, verifies that the platform worker executable exists (and is executable
 on macOS/Linux), copies it into the bundle, and verifies the copied worker

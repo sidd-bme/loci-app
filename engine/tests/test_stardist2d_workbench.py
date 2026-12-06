@@ -15,6 +15,7 @@ from loci_engine.research_interchange import export_project, import_project
 from loci_engine.research_jobs import cancel_job, run_job, submit_job
 from loci_engine.research_project import ResearchProject
 from loci_engine.research_rpc import dispatch_research
+from loci_engine.tapenade_runtime import BASE_SHA256, PUBLISHER_BASE_SHA256
 from loci_engine.workbench import Workbench
 
 
@@ -69,7 +70,7 @@ def test_double(image, *, prob_thresh, nms_thresh, cancel_check):
         "runtime": backend.RUNTIME_VERSIONS,
         "runtime_files_sha256": backend.SITE_SHA256,
         "python_sha256": backend.PYTHON_SHA256,
-        "base_libraries_sha256": backend.BASE_SHA256,
+        "base_libraries_sha256": BASE_SHA256,
         "parameters": {
             "axes": "YX",
             "normalization": "global 1st and 99.8th percentiles, linear float32, unclipped",
@@ -110,9 +111,16 @@ def test_preview_is_non_mutating_and_returns_overlay(monkeypatch, scene):
     assert output["stardist2d"]["model_id"] == backend.MODEL_ID
 
 
-def test_run_review_correct_reopen_and_portable(monkeypatch, scene, tmp_path):
+@pytest.mark.parametrize("base_sha256", [BASE_SHA256, PUBLISHER_BASE_SHA256])
+def test_run_review_correct_reopen_and_portable(monkeypatch, scene, tmp_path, base_sha256):
     w, req, _, raw = scene
-    monkeypatch.setattr(backend, "run_stardist2d", test_double)
+
+    def run(image, **settings):
+        labels, receipt = test_double(image, **settings)
+        receipt["base_libraries_sha256"] = base_sha256
+        return labels, receipt
+
+    monkeypatch.setattr(backend, "run_stardist2d", run)
     job = submit_job(w, req, "native-stardist2d", "stardist2d_segment")
     output = run_job(w, job["id"])
     assert output["job"]["state"] == "succeeded"
@@ -255,6 +263,12 @@ def test_cancellation_publishes_no_result_and_tamper_fails_reopen(monkeypatch, s
     job2 = submit_job(w, req, "valid-run", "stardist2d_segment")
     result = run_job(w, job2["id"])["result"]
     record = w.project.result(result["id"])
+    wrong_runtime = copy.deepcopy(record)
+    wrong_runtime["provenance"]["stardist2d"]["base_libraries_sha256"] = "0" * 64
+    with pytest.raises(ValueError, match="runtime identity"):
+        sw.validate_arrays(
+            wrong_runtime, {k: w.project.load_array(d) for k, d in record["arrays"].items()}
+        )
     tampered = copy.deepcopy(record)
     tampered["provenance"]["stardist2d"]["parameters"]["n_tiles"] = [4, 4]
     with pytest.raises(ValueError):

@@ -227,6 +227,7 @@ describe("curated model library catalog", () => {
       "stardist-2d-versatile-fluo",
       "bioimageio-nuclei-boundary-onnx",
       "puma-tissue-cpu",
+      "instanseg-fluorescence",
       "dynacell-ipsc-nucleus",
       "mindgrab",
       "stardist-tapenade-3d",
@@ -235,7 +236,6 @@ describe("curated model library catalog", () => {
     expect(externalEntries.map((entry) => entry.id)).toEqual([
       "micro-sam-vit-b-lm",
       "plantseg-ovules-ds1x",
-      "instanseg-fluorescence",
       "mesmer-multiplex-tissue",
       "care-planaria-3d",
       "organoidtracker-2",
@@ -279,7 +279,8 @@ describe("curated model library catalog", () => {
   it("routes 3D nuclei labels and denoised intensities through their respective importers", () => {
     const instanseg = MODEL_LIBRARY_ENTRIES.find((item) => item.id === "instanseg-fluorescence");
     expect(instanseg).toMatchObject({
-      filterGroup: "external", executionMode: "external-label-return", workbenchRoute: { kind: "labels-import" },
+      filterGroup: "local", executionMode: "optional-local-profile", workbenchRoute: { kind: "instanseg-segment" },
+      importRoute: { kind: "labels-import" },
       artifact: { sizeBytes: 19173946, sha256: "d5289ce1c74bc33e72b60551782210a3842d23c820dee86103c9a4fae5f0526e" },
       citation: { doi: "10.1101/2024.09.04.611150", publicationStatus: "bioRxiv preprint (not peer-reviewed)" },
     });

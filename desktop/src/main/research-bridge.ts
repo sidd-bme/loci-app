@@ -1,6 +1,10 @@
+import { assertInstanSegRequest, checkedInstanSegStatus, INSTANSEG_ARCHIVE, INSTANSEG_ARCHIVE_BYTES,
+  INSTANSEG_ARCHIVE_SHA256, INSTANSEG_ARCHIVE_URL } from "../shared/instanseg";
+import { CheckpointDownload } from "./checkpoint-download";
 import { assertTapenadeRequest, checkedTapenadeStatus } from "../shared/tapenade";
 import { checkedSavedDetections, checkedSpotiflowPreview, checkedSpotiflowStatus, checkedSpotPlane, SPOT_MODEL_NAME } from "../shared/spotiflow";
 import { SpotiflowInstaller } from "./spotiflow-install";
+import { StarDistInstaller } from "./stardist-install";
 import { assertStarDist2DRequest, checkedStarDist2DStatus } from "../shared/stardist2d";
 import { StarDist2DDownloads } from "./stardist2d-downloads";
 import { checkedMindGrabReceipt, isMindGrabSelection, mindGrabUnavailable } from "../shared/mindgrab";
@@ -133,6 +137,16 @@ const MAX_FOLDER_PATH_BYTES = 4 * 1024 * 1024;
 const CYTASSIST_IMAGE_OPERATIONS = new Set([
   "viewer_defaults", "viewer_tile", "viewer_histogram", "source_annotations", "source_view", "save_source_view",
 ]);
+// Only operations whose UI follows and cancels a particular job may supply its key.
+const KEYED_TASK_PREFIXES = new Map<string, string>([
+  ["exploration_preview", "exploration"],
+  ["exploration_compare", "exploration"],
+  ["exploration_run", "exploration"],
+  ["stardist2d_preview", "stardist2d-preview"],
+  ["stardist2d_segment", "stardist2d-run"],
+  ["instanseg_segment", "instanseg-run"],
+]);
+const TASK_UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u;
 const VOLUME_PREVIEW_CHANNEL = "loci-research:volume-opening-preview";
 const VOLUME_PREVIEW_DELAY_MS = 250;
 const VOLUME_PREVIEW_HEAD_START_MS = 1_500;
@@ -368,6 +382,7 @@ export class ResearchBridge {
   private readonly worker = new EngineWorkerClient();
   private readonly control = new EngineWorkerClient();
   private readonly spotiflowInstaller = new SpotiflowInstaller(this.control, () => app.getPath("temp"));
+  private readonly stardistInstaller = new StarDistInstaller(this.control, () => app.getPath("temp"));
   private viewer = new EngineWorkerClient();
   private readonly compute = new EngineWorkerClient();
   private viewerQueue = this.createViewerQueue();
@@ -407,6 +422,14 @@ export class ResearchBridge {
         .then(checkedStarDist2DStatus),
   );
   private stardist2dInstall: Promise<unknown> | null = null;
+  private readonly instansegDownloads = new CheckpointDownload(
+    "InstanSeg",
+    { id: INSTANSEG_ARCHIVE, url: INSTANSEG_ARCHIVE_URL, sha256: INSTANSEG_ARCHIVE_SHA256,
+      sizeBytes: INSTANSEG_ARCHIVE_BYTES, redirectOrigins: ["https://release-assets.githubusercontent.com", "https://objects.githubusercontent.com"] },
+    () => fs.realpath(app.getPath("userData")),
+    async filename => checkedInstanSegStatus(await this.control.request("research_instanseg_install", { path: filename }, 0)),
+  );
+  private instansegSetup: Promise<unknown> | null = null;
   private mindGrabRun: Promise<unknown> | null = null;
   private virtualStainRun: Promise<unknown> | null = null;
   private dataExportActive: { key: string; project: string; stage: "plan" | "export"; cancelled: boolean; jobId?: string; finished: Promise<void>; finish: () => void } | null = null;
@@ -1118,10 +1141,12 @@ export class ResearchBridge {
     let viewerLane = "default";
     let taskKey: string | undefined;
     if (options !== undefined) {
-      const guided = ["exploration_preview", "exploration_compare", "exploration_run"].includes(operation);
-      if (guided && options && typeof options === "object" && !Array.isArray(options) && Object.keys(options).join(",") === "request_key") {
+      const prefix = KEYED_TASK_PREFIXES.get(operation);
+      if (prefix && options && typeof options === "object" && !Array.isArray(options) && Object.keys(options).join(",") === "request_key") {
         const key = (options as Record<string, unknown>).request_key;
-        if (typeof key !== "string" || !/^exploration:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(key)) throw new Error("Invalid exploration task key.");
+        if (typeof key !== "string" || !key.startsWith(prefix + ":") || !TASK_UUID.test(key.slice(prefix.length + 1))) {
+          throw new Error(`Invalid ${prefix} task key.`);
+        }
         taskKey = key;
       } else {
         if (!QUEUED_VIEW_OPERATIONS.has(operation) || !options || typeof options !== "object" ||
@@ -1328,6 +1353,7 @@ export class ResearchBridge {
       "spotiflow_preview",
       "stardist2d_preview",
       "stardist2d_segment",
+      "instanseg_segment",
       "cellpose_preview",
       "cellpose_adopt",
       "correct_result",
@@ -1355,6 +1381,7 @@ export class ResearchBridge {
       "colocalisation_run",
     ]);
     if (operation === "tapenade_segment") assertTapenadeRequest(request as Record<string, unknown>);
+    if (operation === "instanseg_segment") assertInstanSegRequest(request);
     const spotPlane = operation === "spotiflow_preview" ? checkedSpotPlane(request) : null;
     if (operation === "stardist2d_preview" || operation === "stardist2d_segment") {
       assertStarDist2DRequest(request as Record<string, unknown>);
@@ -2013,6 +2040,19 @@ export class ResearchBridge {
         if (step === "cancel") return this.spotiflowInstaller.cancel();
         if (this.switching || this.running) throw new Error("Finish the active study operation before installing Spotiflow.");
         return this.spotiflowInstaller.install(step);
+      });
+    }
+    for (const step of ["plan", "runtime", "tapenade-weights", "stardist2d-weights", "progress", "cancel"] as const) {
+      handle("stardist-install-" + step, async (...args) => {
+        this.requireProject();
+        if (args.length || this.closing) throw new Error("Invalid StarDist installation request.");
+        if (step === "plan") return this.stardistInstaller.plan();
+        if (step === "progress") return this.stardistInstaller.progress();
+        if (step === "cancel") return this.stardistInstaller.cancel();
+        if (this.switching || this.running || this.stardist2dInstall) {
+          throw new Error("Finish the active study operation before installing StarDist.");
+        }
+        return this.stardistInstaller.install(step);
       });
     }
     for (const action of ["import", "adopt", "list", "points", "counts"] as const) {
@@ -3246,7 +3286,13 @@ export class ResearchBridge {
       handle(model + "-setup", async (part, ...extra) => {
         if (extra.length || (part !== "runtime" && part !== "weights")) throw new Error(`Choose a ${title} setup component.`);
         const project = this.requireProject(), epoch = this.viewDocumentEpoch;
-        if (this.closing || this.running || this.switching) throw new Error("Finish the active study operation first.");
+        if (
+          this.closing ||
+          this.running ||
+          this.switching ||
+          (model === "tapenade" && (this.stardistInstaller.isActive() || Boolean(this.stardist2dInstall))) ||
+          (model === "spotiflow" && this.spotiflowInstaller.isActive())
+        ) throw new Error("Finish the active study operation first.");
         this.switching = true;
         const current = () => {
           if (this.closing || this.project !== project || this.viewDocumentEpoch !== epoch) throw new Error(`The active study changed during ${title} setup.`);
@@ -3277,7 +3323,7 @@ export class ResearchBridge {
         throw new Error("Choose a StarDist 2D setup component.");
       }
       const project = this.requireProject(), epoch = this.viewDocumentEpoch;
-      if (this.closing || this.running || this.switching || this.stardist2dInstall) {
+      if (this.closing || this.running || this.switching || this.stardist2dInstall || this.stardistInstaller.isActive()) {
         throw new Error("Finish the active study operation first.");
       }
       const current = () => {
@@ -3319,6 +3365,46 @@ export class ResearchBridge {
       } finally {
         this.switching = false;
       }
+    });
+    handle("instanseg-status", async (...args) => {
+      if (args.length) throw new Error("Invalid InstanSeg setup query.");
+      this.requireProject();
+      return checkedInstanSegStatus(await this.control.request("research_instanseg_status", {}, 0));
+    });
+    handle("instanseg-download-cancel", async (...args) => {
+      if (args.length) throw new Error("Invalid InstanSeg download cancellation.");
+      return this.instansegDownloads.cancel();
+    });
+    handle("instanseg-setup", async (mode, ...extra) => {
+      if (extra.length || (mode !== "download" && mode !== "weights")) throw new Error("Choose a model setup method.");
+      const project = this.requireProject(), epoch = this.viewDocumentEpoch;
+      if (this.closing || this.switching || this.running || this.instansegSetup) throw new Error("Finish the active study operation first.");
+      const checkStudy = () => {
+        if (this.closing || this.project !== project || this.viewDocumentEpoch !== epoch) {
+          throw new Error("The active study changed during InstanSeg setup.");
+        }
+      };
+      if (mode === "download") {
+        const pending = this.instansegDownloads.install();
+        this.instansegSetup = pending;
+        try {
+          const status = await pending;
+          checkStudy();
+          return status;
+        } finally { this.instansegSetup = null; }
+      }
+      this.switching = true;
+      try {
+        const choice = await dialog.showOpenDialog({
+          title: "Choose InstanSeg fluorescence model archive", properties: ["openFile"],
+          filters: [{ name: "InstanSeg checkpoint ZIP", extensions: ["zip"] }],
+        });
+        if (choice.canceled || !choice.filePaths[0]) return null;
+        checkStudy();
+        const result = await this.control.request("research_instanseg_install", { path: choice.filePaths[0] }, 0);
+        checkStudy();
+        return checkedInstanSegStatus(result);
+      } finally { this.switching = false; }
     });
     handle("labels-import-preview", async (binding, ...extra) => {
       if (extra.length) throw new Error("Invalid label-import binding or memory budget.");
@@ -3624,6 +3710,7 @@ export class ResearchBridge {
   async dispose(): Promise<void> {
     this.closing = true;
     const spotiflowShutdown = this.spotiflowInstaller.dispose();
+    const stardistShutdown = this.stardistInstaller.dispose();
     this.cytassistImport?.cancel();
     this.cancelCytAssistReads();
     this.volumePreview?.stop();
@@ -3635,6 +3722,10 @@ export class ResearchBridge {
     if (this.stardist2dInstall) {
       this.stardist2dDownloads.cancel();
       await this.stardist2dInstall.catch(() => undefined);
+    }
+    if (this.instansegSetup) {
+      this.instansegDownloads.cancel();
+      await this.instansegSetup.catch(() => undefined);
     }
     if (this.mindGrabRun) await this.mindGrabRun.catch(() => undefined);
     if (this.virtualStainRun) await this.virtualStainRun.catch(() => undefined);
@@ -3659,17 +3750,19 @@ export class ResearchBridge {
     } else if (this.running && this.running.id !== "submitting") {
       await this.cancel(this.running.id);
     }
-    await spotiflowShutdown;
+    await Promise.all([spotiflowShutdown, stardistShutdown]);
     await Promise.all([this.worker.dispose(), this.control.dispose(), this.viewer.dispose(), this.compute.dispose()]);
   }
 
   forceDispose(): void {
     this.closing = true;
     this.spotiflowInstaller.forceDispose();
+    this.stardistInstaller.forceDispose();
     this.cytassistImport?.cancel();
     this.cancelCytAssistReads();
     this.dynacell.cancel();
     this.stardist2dDownloads.cancel();
+    this.instansegDownloads.cancel();
     this.cancelNucleiModelInstall();
     this.volumePreview?.stop();
     this.viewerQueue.cancelPending(new Error("Loci is closing."));

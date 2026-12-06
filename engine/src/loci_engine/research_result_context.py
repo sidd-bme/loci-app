@@ -196,6 +196,8 @@ _RUNTIME = (
     "package_sha256",
 )
 _KIND_LABELS = {
+    "instanseg-nuclei-2d": "InstanSeg nuclei",
+    "instanseg-cells-2d": "InstanSeg cells",
     "external-labels": "Imported labels",
     "corrected-labels": "Corrected segmentation",
     "large-corrected-labels": "Corrected segmentation",
@@ -1330,6 +1332,45 @@ def describe_result(workbench: Workbench, request: dict[str, Any]) -> dict[str, 
             tapenade,
             ("runtime_files_sha256", "python_sha256", "base_libraries_sha256"),
             "provenance.tapenade",
+            runtime,
+        )
+    instanseg = provenance.get("instanseg")
+    if isinstance(instanseg, dict):
+        _fields(
+            instanseg,
+            ("model_id", "model_version", "model_license", "weights_sha256", "archive_sha256"),
+            "provenance.instanseg",
+            model,
+        )
+        _fields(provenance, ("instanseg_layer", "measurement_channels"), "provenance", settings)
+        _fields(
+            instanseg,
+            ("input_dtype", "shape_cyx", "input_planes_sha256", "cross_layer_id_equivalence"),
+            "provenance.instanseg",
+            settings,
+        )
+        _fields(
+            instanseg.get("parameters"),
+            (
+                "scale_policy",
+                "acquisition_pixel_size_um",
+                "model_reference_pixel_size_um",
+                "working_shape_yx",
+            ),
+            "provenance.instanseg.parameters",
+            settings,
+        )
+        execution = instanseg.get("runtime", {})
+        _fields(
+            execution,
+            ("python_version", "torch_git_version", "torch_build_configuration_sha256", "device"),
+            "provenance.instanseg.runtime",
+            runtime,
+        )
+        _fields(
+            execution.get("versions"),
+            ("torch", "torchvision", "numpy"),
+            "provenance.instanseg.runtime.versions",
             runtime,
         )
     stardist2d = provenance.get("stardist2d")

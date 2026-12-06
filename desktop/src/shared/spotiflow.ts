@@ -1,3 +1,7 @@
+import type {
+  ManagedRuntimeInstallPlan,
+  ManagedRuntimeInstallProgress,
+} from "./managed-runtime-install";
 import type { ResearchResult, ResearchSelection, ResearchSource } from "./research-contracts";
 
 export interface SpotPlane {
@@ -8,12 +12,8 @@ export interface SpotTable extends SpotPlane {
   preview_id?: string; preview_sha256?: string;
 }
 export interface SpotiflowStatus { platform_supported: boolean; runtime_ready: boolean; model_ready: boolean; ready: boolean }
-export interface SpotiflowInstallPlan { download_bytes: number; required_free_bytes: number; available_bytes: number; platform_supported: boolean }
-export interface SpotiflowInstallProgress {
-  state: "pending" | "running" | "succeeded" | "cancelled" | "failed";
-  phase: "pending" | "download" | "unpack" | "install" | "verify" | "ready";
-  completed_bytes: number; total_bytes: number;
-}
+export type SpotiflowInstallPlan = ManagedRuntimeInstallPlan;
+export type SpotiflowInstallProgress = ManagedRuntimeInstallProgress;
 export interface SpotiflowPreview {
   preview_id: string; preview_sha256: string; binding: SpotPlane; point_count: number;
   rows: { point_id: number; y: number; x: number; intensity: number; probability: number }[];

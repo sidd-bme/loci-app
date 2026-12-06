@@ -134,6 +134,17 @@ def submit_job(
                 owner=owner,
             )
         )
+    if operation == "instanseg_segment":
+        from .instanseg_workbench import resolve
+
+        if owner is not None:
+            raise PermissionError("InstanSeg requires an explicit manual model selection")
+        resolve(workbench, request)
+        return public_job(
+            workbench.project.submit(
+                operation, {"source_id": request["source_id"], "task_request": request}, key
+            )
+        )
     if operation in {"stardist2d_preview", "stardist2d_segment"}:
         from .stardist2d_workbench import resolve
 

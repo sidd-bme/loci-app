@@ -14,6 +14,7 @@ from .quantitative import Geometry, integer, measure_objects
 from .research_channels import validate_declarations
 from .research_project import SHA_PATTERN, canonical_json, checked_id
 from .research_result_context import _native_level0
+from .tapenade_runtime import APPROVED_BASES
 
 KIND = "tapenade-nuclei-3d"
 SELECTION = {"t", "c", "z", "z_stop", "level", "x", "y", "width", "height"}
@@ -193,15 +194,19 @@ def _check_receipt(p, dtype):
         "runtime": backend.RUNTIME_VERSIONS,
         "runtime_files_sha256": backend.SITE_SHA256,
         "python_sha256": backend.PYTHON_SHA256,
-        "base_libraries_sha256": backend.BASE_SHA256,
         "shape_zyx": list(_shape(p["selection"])),
         "input_dtype": np.dtype(dtype).str,
         "output_dtype": "uint32",
     }
     _exact(
-        r, set(identity) | {"input_voxel_sha256", "output_sha256", "parameters"}, "model receipt"
+        r,
+        set(identity)
+        | {"base_libraries_sha256", "input_voxel_sha256", "output_sha256", "parameters"},
+        "model receipt",
     )
-    if any(r[k] != v for k, v in identity.items()):
+    if r["base_libraries_sha256"] not in APPROVED_BASES or any(
+        r[k] != v for k, v in identity.items()
+    ):
         raise ValueError("Tapenade model/runtime identity or native dimensions disagree")
     for key in ("input_voxel_sha256", "output_sha256"):
         if not isinstance(r[key], str) or not SHA_PATTERN.fullmatch(r[key]):

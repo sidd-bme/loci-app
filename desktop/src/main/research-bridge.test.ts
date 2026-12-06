@@ -1,3 +1,5 @@
+import { INSTANSEG_MODEL_ID, INSTANSEG_ARTIFACT_ID, INSTANSEG_MODEL_VERSION, INSTANSEG_ARCHIVE,
+  INSTANSEG_ARCHIVE_BYTES, INSTANSEG_ARCHIVE_SHA256, INSTANSEG_WEIGHTS_SHA256 } from "../shared/instanseg";
 // @vitest-environment node
 
 import { promises as fs } from "node:fs";
@@ -514,6 +516,106 @@ describe("native research bridge", () => {
     expect(mocks.request).toHaveBeenLastCalledWith("research_spotiflow_install", { path: "/picked/official.zip" }, 0);
   });
 
+  it("plans and coordinates shared StarDist runtime installation without accepting renderer paths or IDs", async () => {
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: path.join(root, "StarDistSetup.loci-study") });
+    await call("create");
+    const plan = {
+      model_id: "stardist-tapenade-3d",
+      platform_supported: true,
+      download_bytes: 432_214_228,
+      required_free_bytes: 4_294_967_296,
+      available_bytes: 12_000_000_000,
+    };
+    const runtimeReady = {
+      model_id: "stardist-tapenade-3d",
+      platform_supported: true,
+      runtime_ready: true,
+      model_ready: false,
+      ready: false,
+    };
+    let finish!: (value: unknown) => void;
+    mocks.request.mockImplementation(async (method: string) => {
+      if (method === "research_stardist_provision_plan") return plan;
+      if (method === "research_stardist_provision") return new Promise(resolve => { finish = resolve; });
+      if (method === "research_stardist_provision_progress") {
+        return { state: "running", phase: "download", completed_bytes: 64_000_000, total_bytes: 432_214_228 };
+      }
+      if (method === "research_stardist_provision_cancel") return { cancel_requested: true };
+      return runtimeReady;
+    });
+
+    await expect(call("stardist-install-plan")).resolves.toEqual({
+      platform_supported: true,
+      download_bytes: 432_214_228,
+      required_free_bytes: 4_294_967_296,
+      available_bytes: 12_000_000_000,
+    });
+    expect(mocks.request).not.toHaveBeenCalledWith("research_stardist_provision", expect.anything(), expect.anything());
+    await expect(call("stardist-install-runtime", "/forged/env")).rejects.toThrow(/invalid/i);
+    await expect(call("stardist-install-progress", "a".repeat(32))).rejects.toThrow(/invalid/i);
+    await expect(call("stardist-install-cancel", "a".repeat(32))).rejects.toThrow(/invalid/i);
+
+    const active = call("stardist-install-runtime");
+    await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+    const params = mocks.request.mock.calls.find(([method]) => method === "research_stardist_provision")![1];
+    expect(params).toEqual({ install_id: expect.stringMatching(/^[a-f0-9]{32}$/) });
+
+    // Concurrent managed and offline 2D/3D setup clicks are blocked while the shared runtime is installing.
+    await expect(call("stardist-install-runtime")).rejects.toThrow(/already running/);
+    await expect(call("stardist-install-tapenade-weights")).rejects.toThrow(/already running/);
+    await expect(call("stardist-install-stardist2d-weights")).rejects.toThrow(/already running/);
+    await expect(call("tapenade-setup", "runtime")).rejects.toThrow(/active study operation/);
+    await expect(call("stardist2d-setup", "runtime")).rejects.toThrow(/active study operation/);
+    await expect(call("stardist2d-setup", "download")).rejects.toThrow(/active study operation/);
+
+    await expect(call("stardist-install-progress")).resolves.toEqual({
+      state: "running",
+      phase: "download",
+      completed_bytes: 64_000_000,
+      total_bytes: 432_214_228,
+    });
+    expect(mocks.request).toHaveBeenLastCalledWith("research_stardist_provision_progress", params);
+
+    await expect(call("stardist-install-cancel")).resolves.toBe(true);
+    expect(mocks.request).toHaveBeenLastCalledWith("research_stardist_provision_cancel", params);
+
+    finish(runtimeReady);
+    await expect(active).resolves.toEqual({
+      platform_supported: true,
+      runtime_ready: true,
+      model_ready: false,
+      ready: false,
+    });
+    await expect(call("stardist-install-progress")).resolves.toBeNull();
+  });
+
+  it("installs the pinned InstanSeg archive through the picker and submits both layers as one job", async () => {
+    const project = path.join(root, "InstanSeg.loci-study");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+    await call("create");
+    const ready = { runtime_ready: true, model_ready: true, model_present: true, ready: true };
+    const identity = { model_id: INSTANSEG_MODEL_ID, artifact_id: INSTANSEG_ARTIFACT_ID, model_version: INSTANSEG_MODEL_VERSION,
+      archive_name: INSTANSEG_ARCHIVE, archive_bytes: INSTANSEG_ARCHIVE_BYTES, archive_sha256: INSTANSEG_ARCHIVE_SHA256,
+      weights_sha256: INSTANSEG_WEIGHTS_SHA256 };
+    mocks.request.mockImplementation(async (op: string) => op === "research_submit" ? { id: "e".repeat(32) } : { ...ready, ...identity });
+    expect(await call("instanseg-status")).toEqual(ready);
+    await expect(call("instanseg-setup", "weights", "/supplied/by/renderer")).rejects.toThrow(/setup method/);
+    mocks.open.mockResolvedValueOnce({ canceled: true });
+    expect(await call("instanseg-setup", "weights")).toBeNull();
+    mocks.open.mockResolvedValueOnce({ canceled: false, filePaths: ["/picked/fluorescence.zip"] });
+    expect(await call("instanseg-setup", "weights")).toEqual(ready);
+    expect(mocks.request).toHaveBeenLastCalledWith("research_instanseg_install", { path: "/picked/fluorescence.zip" }, 0);
+    const request = { source_id: "a".repeat(32), source_sha256: sha, series: 0, input_channels: [1, 0],
+      selection: { x: 3, y: 4, z: 0, t: 0, c: 1, width: 256, height: 256, level: 0 } };
+    await expect(call("execute", "instanseg_segment", { ...request, input_channels: [0, 1] })).rejects.toThrow();
+    const key = "instanseg-run:12345678-1234-1234-1234-123456789abc";
+    await expect(call("execute", "instanseg_segment", request, { request_key: key.replace("instanseg-run", "exploration") })).rejects.toThrow(/task key/);
+    await call("execute", "instanseg_segment", request, { request_key: key });
+    expect(mocks.request).toHaveBeenCalledWith("research_submit", {
+      project, request, operation: "instanseg_segment", request_key: key,
+    });
+  });
+
   it("uses native pickers for StarDist 2D setup and submits preview and inference as local tasks", async () => {
     const project = path.join(root, "StarDist2D.loci-study");
     mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
@@ -559,20 +661,14 @@ describe("native research bridge", () => {
     await expect(
       call("execute", "stardist2d_segment", { ...request, path: "/fake/model.zip" }),
     ).rejects.toThrow(/exact native 2D plane/);
-    await call("execute", "stardist2d_preview", request);
-    expect(mocks.request).toHaveBeenCalledWith("research_submit", {
-      project,
-      request,
-      operation: "stardist2d_preview",
-      request_key: expect.any(String),
-    });
-    await call("execute", "stardist2d_segment", request);
-    expect(mocks.request).toHaveBeenCalledWith("research_submit", {
-      project,
-      request,
-      operation: "stardist2d_segment",
-      request_key: expect.any(String),
-    });
+    const uuid = "12345678-1234-1234-1234-123456789abc";
+    const previewKey = `stardist2d-preview:${uuid}`;
+    const runKey = `stardist2d-run:${uuid}`;
+    await expect(call("execute", "stardist2d_segment", request, { request_key: previewKey })).rejects.toThrow(/task key/);
+    for (const [operation, key] of [["stardist2d_preview", previewKey], ["stardist2d_segment", runKey]]) {
+      await call("execute", operation, request, { request_key: key });
+      expect(mocks.request).toHaveBeenCalledWith("research_submit", { project, request, operation, request_key: key });
+    }
     expect(mocks.request).toHaveBeenLastCalledWith(
       "research_run",
       { project, job_id: "e".repeat(32) },

@@ -217,9 +217,14 @@ try {
   await waitFor(snapshot, (value) => value.results[0]?.review?.disposition === "reviewed", "review exact result");
   await fileMenuAction(page, "Save as study…");
   await waitFor(() => fs.stat(project).catch(() => null), (value) => value?.isDirectory(), "save managed session as a study");
+  await page.locator('main.image-first-workbench:not([inert]):not([aria-busy="true"])')
+    .getByText("Saved locally", { exact: true }).waitFor();
+  await waitFor(() => page.evaluate(() => window.lociResearch.sessionState()),
+    session => session.status === "ready" && session.storage === "saved", "saved study active");
   const saved = await snapshot();
   assert.equal(saved.sources.length, 1);
   assert.equal(saved.results.length, 1);
+  assert.equal(saved.results[0].id, summary.id);
   assert.equal(saved.results[0].review.disposition, "reviewed");
   const savedRecord = await resultRecord(summary.id);
   assert.deepEqual(savedRecord.result.arrays, computed.result.arrays);

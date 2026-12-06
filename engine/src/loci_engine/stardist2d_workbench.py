@@ -15,6 +15,7 @@ from .render import _display_float, png_data_url, render_overlay_rgb
 from .research_channels import validate_declarations
 from .research_project import SHA_PATTERN, canonical_json, checked_id
 from .research_result_context import _native_level0
+from .tapenade_runtime import APPROVED_BASES
 
 KIND = "stardist-nuclei-2d"
 SELECTION = {"t", "c", "z", "level", "x", "y", "width", "height"}
@@ -98,9 +99,7 @@ def _cancellation_poller(w, job_id, publication_guard):
     return cancelled
 
 
-def _preview_overlay_data_url(
-    image: np.ndarray, labels: np.ndarray, window: list[float]
-) -> str:
+def _preview_overlay_data_url(image: np.ndarray, labels: np.ndarray, window: list[float]) -> str:
     normalized = _display_float(image, display_bounds=(window[0], window[1]))
     overlay = render_overlay_rgb(normalized, labels, max_edge=1024)
     return png_data_url(overlay)
@@ -229,15 +228,19 @@ def _check_receipt(p, dtype):
         "runtime": backend.RUNTIME_VERSIONS,
         "runtime_files_sha256": backend.SITE_SHA256,
         "python_sha256": backend.PYTHON_SHA256,
-        "base_libraries_sha256": backend.BASE_SHA256,
         "shape_yx": list(_shape(p["selection"])),
         "input_dtype": np.dtype(dtype).str,
         "output_dtype": "uint32",
     }
     _exact(
-        r, set(identity) | {"input_pixel_sha256", "output_sha256", "parameters"}, "model receipt"
+        r,
+        set(identity)
+        | {"base_libraries_sha256", "input_pixel_sha256", "output_sha256", "parameters"},
+        "model receipt",
     )
-    if any(r[k] != v for k, v in identity.items()):
+    if r["base_libraries_sha256"] not in APPROVED_BASES or any(
+        r[k] != v for k, v in identity.items()
+    ):
         raise ValueError("StarDist 2D model/runtime identity or native dimensions disagree")
     for key in ("input_pixel_sha256", "output_sha256"):
         if not isinstance(r[key], str) or not SHA_PATTERN.fullmatch(r[key]):

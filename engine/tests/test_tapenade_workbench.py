@@ -14,6 +14,7 @@ from loci_engine.research_interchange import export_project, import_project
 from loci_engine.research_jobs import cancel_job, run_job, submit_job
 from loci_engine.research_project import ResearchProject
 from loci_engine.research_rpc import dispatch_research
+from loci_engine.tapenade_runtime import APPROVED_BASES
 from loci_engine.workbench import Workbench
 
 
@@ -87,9 +88,16 @@ def test_double(image, spacing, *, cancel_check):
 test_double.__test__ = False
 
 
-def test_run_reopen_and_portable(monkeypatch, scene, tmp_path):
+@pytest.mark.parametrize("observed_base", APPROVED_BASES)
+def test_run_reopen_and_portable(monkeypatch, scene, tmp_path, observed_base):
     w, req, _, raw = scene
-    monkeypatch.setattr(backend, "run_tapenade", test_double)
+
+    def run(*args, **kwargs):
+        labels, receipt = test_double(*args, **kwargs)
+        receipt["base_libraries_sha256"] = observed_base
+        return labels, receipt
+
+    monkeypatch.setattr(backend, "run_tapenade", run)
     job = submit_job(w, req, "native-tapenade", "tapenade_segment")
     output = run_job(w, job["id"])
     assert output["job"]["state"] == "succeeded"
@@ -99,6 +107,7 @@ def test_run_reopen_and_portable(monkeypatch, scene, tmp_path):
     record = w.project.result(summary["id"])
     p = record["provenance"]
     assert summary["tapenade"] == p["tapenade"]
+    assert p["tapenade"]["base_libraries_sha256"] == observed_base
     assert p["selection"] == req["selection"] and p["series"] == 0
     np.testing.assert_array_equal(w.project.load_array(record["arrays"]["image"]), raw)
     one, two = p["measurements"]
@@ -158,14 +167,26 @@ def test_invalid_request_refused_before_backend(scene, mutation):
 
 @pytest.mark.parametrize(
     "bad",
-    ["cancel", "source", "channel", "dtype", "hash", "parameters", "runtime", "normalization"],
+    [
+        "cancel",
+        "source",
+        "channel",
+        "dtype",
+        "hash",
+        "parameters",
+        "runtime",
+        "normalization",
+        "base",
+    ],
 )
 def test_concurrent_changes_and_invalid_outputs_never_publish(scene, monkeypatch, bad):
     w, req, path, _ = scene
 
     def run(*args, **kwargs):
         labels, receipt = test_double(*args, **kwargs)
-        if bad == "cancel":
+        if bad == "base":
+            receipt["base_libraries_sha256"] = "0" * 64
+        elif bad == "cancel":
             cancel_job(w.project, job["id"])
         elif bad == "source":
             with path.open("ab") as stream:

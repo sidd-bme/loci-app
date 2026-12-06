@@ -17,13 +17,15 @@ from zipfile import ZipFile
 import numpy as np
 
 from .cellpose_backend import _default_model_home
+from .tapenade_runtime import BASE_SHA256 as BASE_SHA256
 from .tapenade_runtime import (
-    BASE_SHA256,
     PYTHON_SHA256,
     RUNTIME_VERSIONS,
     SITE_SHA256,
     check_cancel,
+    supported,
     validate_runtime,
+    validate_runtime_with_identity,
 )
 from .tapenade_worker import CPU_PROGRAM
 
@@ -121,17 +123,17 @@ def _registered():
 
 def tapenade_status():
     runtime_ready = model_ready = False
-    with suppress(OSError, ValueError):
-        runtime_ready = (_registered() / "bin/python").is_file()
-    try:
-        _model_bytes(_store() / MODEL_NAME)
-        model_ready = True
-    except (OSError, ValueError):
-        pass
+    platform_supported = supported()
+    if platform_supported:
+        with suppress(OSError, ValueError):
+            runtime_ready = (_registered() / "bin/python").is_file()
+        with suppress(OSError, ValueError):
+            _model_bytes(_store() / MODEL_NAME)
+            model_ready = True
     return {
         "model_id": MODEL_ID,
         "model_version": "Zenodo 14748083",
-        "platform_supported": os.sys.platform == "darwin" and os.uname().machine == "arm64",
+        "platform_supported": platform_supported,
         "runtime_ready": runtime_ready,
         "model_ready": model_ready,
         "ready": runtime_ready and model_ready,
@@ -281,7 +283,7 @@ def run_tapenade(volume_zyx, spacing_um_zyx, *, cancel_check=None):
             "The first and 99.8th percentiles must span a finite float32 intensity window."
         )
     try:
-        python, site = validate_runtime(_registered(), cancel_check)
+        python, site, observed_base = validate_runtime_with_identity(_registered(), cancel_check)
         archive = _model_bytes(_store() / MODEL_NAME)
     except InterruptedError:
         raise
@@ -332,7 +334,7 @@ def run_tapenade(volume_zyx, spacing_um_zyx, *, cancel_check=None):
         "runtime": dict(RUNTIME_VERSIONS),
         "runtime_files_sha256": SITE_SHA256,
         "python_sha256": PYTHON_SHA256,
-        "base_libraries_sha256": BASE_SHA256,
+        "base_libraries_sha256": observed_base,
         "parameters": {
             "axes": "ZYX",
             "spacing_um_zyx": list(map(float, spacing_um_zyx)),

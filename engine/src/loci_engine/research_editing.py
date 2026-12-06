@@ -172,14 +172,16 @@ def _measurements(
                 and provenance["segmentation"].get("method") == "cellpose"
             )
         )
-        max_channels = 32 if is_cellpose else 16
-        if is_cellpose and isinstance(requested_channels, list):
+        extended_channels = is_cellpose or "instanseg" in provenance
+        max_channels = 32 if extended_channels else 16
+        if extended_channels and isinstance(requested_channels, list):
             aggregate_bytes = sum(int(item["bytes"]) for item in parent["arrays"].values()) + int(
                 labels.size
             ) * (96 + 8 * len(requested_channels))
             if aggregate_bytes > working_bytes:
+                method = "Cellpose" if is_cellpose else "InstanSeg"
                 raise ValueError(
-                    f"Edited Cellpose raw measurement channels require {aggregate_bytes} bytes, "
+                    f"Edited {method} raw measurement channels require {aggregate_bytes} bytes, "
                     f"exceeding the aggregate working-memory budget of {working_bytes} bytes"
                 )
         channels = _raw_channels(

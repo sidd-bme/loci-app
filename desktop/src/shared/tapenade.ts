@@ -1,13 +1,32 @@
+import type {
+  ManagedRuntimeInstallPlan,
+  ManagedRuntimeInstallProgress,
+} from "./managed-runtime-install";
 import type { ResearchResult, ResearchSelection, ResearchSource } from "./research-contracts";
 
+export const TAPENADE_MODEL_ID = "stardist-tapenade-3d";
 export const TAPENADE_ARCHIVE = "stardist_tapenade_model.zip";
+export const TAPENADE_ARCHIVE_BYTES = 12_628_555;
+export const TAPENADE_ARCHIVE_SHA256 =
+  "c1b109a685254396838640b0f1dc48a8f5fda9a5a053ff17b23dac8703888ac8";
+export const TAPENADE_ARCHIVE_URL =
+  "https://zenodo.org/records/14748083/files/stardist_tapenade_model.zip?download=1";
+export const TAPENADE_ARCHIVE_ARTIFACT = {
+  id: TAPENADE_MODEL_ID,
+  sizeBytes: TAPENADE_ARCHIVE_BYTES,
+  sha256: TAPENADE_ARCHIVE_SHA256,
+  url: TAPENADE_ARCHIVE_URL,
+} as const;
+export type StarDistInstallPlan = ManagedRuntimeInstallPlan;
+export type StarDistInstallProgress = ManagedRuntimeInstallProgress;
 export interface TapenadeStatus { platform_supported: boolean; runtime_ready: boolean; model_ready: boolean; ready: boolean }
 export interface TapenadeRequest {
   source_id: string; source_sha256: string; series: number; selection: ResearchSelection & { z_stop: number };
 }
 export function checkedTapenadeStatus(value: unknown): TapenadeStatus {
-  const item = value as Partial<TapenadeStatus> | null;
-  if (!item || typeof item.platform_supported !== "boolean" || typeof item.runtime_ready !== "boolean" || typeof item.model_ready !== "boolean" ||
+  const item = value as (Partial<TapenadeStatus> & { model_id?: unknown }) | null;
+  if (!item || (item.model_id !== undefined && item.model_id !== TAPENADE_MODEL_ID) ||
+      typeof item.platform_supported !== "boolean" || typeof item.runtime_ready !== "boolean" || typeof item.model_ready !== "boolean" ||
       item.ready !== (item.runtime_ready && item.model_ready)) throw new Error("Invalid Tapenade setup status.");
   return { platform_supported: item.platform_supported, runtime_ready: item.runtime_ready, model_ready: item.model_ready, ready: item.ready };
 }

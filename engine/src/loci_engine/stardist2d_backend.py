@@ -26,11 +26,11 @@ import numpy as np
 from .cellpose_backend import _default_model_home
 from .stardist2d_worker import CPU_PROGRAM
 from .tapenade_runtime import (
-    BASE_SHA256,
     PYTHON_SHA256,
     RUNTIME_VERSIONS,
     SITE_SHA256,
     validate_runtime,
+    validate_runtime_with_identity,
 )
 
 MODEL_ID = "stardist-2d-versatile-fluo"
@@ -369,7 +369,7 @@ def run_stardist2d(
         )
     try:
         env, _ = _registered()
-        python, site = validate_runtime(env, cancel_check)
+        python, site, base_sha256 = validate_runtime_with_identity(env, cancel_check)
         archive = _model_bytes(_store() / MODEL_NAME)
     except InterruptedError:
         raise
@@ -428,7 +428,7 @@ def run_stardist2d(
         "runtime": dict(RUNTIME_VERSIONS),
         "runtime_files_sha256": SITE_SHA256,
         "python_sha256": PYTHON_SHA256,
-        "base_libraries_sha256": BASE_SHA256,
+        "base_libraries_sha256": base_sha256,
         "parameters": {
             "axes": "YX",
             "normalization": "global 1st and 99.8th percentiles, linear float32, unclipped",

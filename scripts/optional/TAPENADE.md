@@ -1,6 +1,10 @@
-# Optional Tapenade CPU environment on Apple silicon
+# Shared StarDist CPU environment on Apple silicon
 
-Tapenade StarDist3D uses the authors’ gastruloid model archive from Zenodo version 14748083. Jules Vanaret, Alice Gros, Valentin Dunsing, Agathe Rostan, Léo Guignard and Sham Leïlah Tlili released it under CC BY 4.0. StarDist and CSBDeep provide the external inference libraries. Register the environment and import the model once under **Analyze**; subsequent predictions run in a separate local CPU process. [Data, weights and attribution](https://doi.org/10.5281/zenodo.14748083) · [Peer-reviewed Tapenade methods](https://doi.org/10.7554/eLife.107154.3)
+Tapenade StarDist3D uses the authors’ gastruloid model archive from Zenodo version 14748083. Jules Vanaret, Alice Gros, Valentin Dunsing, Agathe Rostan, Léo Guignard and Sham Leïlah Tlili released it under CC BY 4.0. StarDist and CSBDeep provide the external inference libraries. Subsequent predictions run in a separate local CPU process. [Data, weights and attribution](https://doi.org/10.5281/zenodo.14748083) · [Peer-reviewed Tapenade methods](https://doi.org/10.7554/eLife.107154.3)
+
+Open either StarDist model in **Model Zoo**. Under **Local setup**, choose **Install StarDist setup** and review the download sizes, origins and model terms. The installer checks free space before you confirm **Download and install**. One environment serves both profiles, and each profile installs its own checkpoint. After setup, the model runs on local CPU with no network requirement. The app can also register an existing verified CPU environment and a publisher checkpoint ZIP.
+
+## Manual installation
 
 For this release, use the macOS arm64 CPython 3.12.13 standalone build dated 20260414, uv 0.11.7, and the pinned wheel hashes in this directory. To provision from a populated wheel cache, select an empty environment path, set `CPYTHON` to that interpreter, and run the following from the repository root.
 

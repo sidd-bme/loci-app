@@ -140,6 +140,7 @@ export type ModelLibraryVerificationKind =
 export type ModelLibraryWorkbenchRouteKind =
   | "tapenade-segment"
   | "stardist2d-segment"
+  | "instanseg-segment"
   | "spotiflow-points"
   | "mindgrab-extract"
   | "virtual-stain"
@@ -1083,14 +1084,14 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     title: "InstanSeg · fluorescence",
     subtitle: "Nuclear and whole-cell instances from a variable number of channels",
     taskCategory: "segment",
-    filterGroup: "external",
-    executionMode: "external-label-return",
-    executionBadge: "External InstanSeg · YX label TIFF",
-    executionShortLabel: "External · plane labels",
-    verificationKind: "external-unverified-grid-checked",
-    verificationBadge: "Publisher prediction · native label return",
-    verificationDetail: "The gallery shows the publisher’s whole-cell output on its exact fluorescence input crop. Loci checks the returned plane and measures the selected source channel.",
-    outputSummary: "Separate nuclear and whole-cell masks. Each can be measured on its own source channel.",
+    filterGroup: "local",
+    executionMode: "optional-local-profile",
+    executionBadge: "InstanSeg on CPU",
+    executionShortLabel: "Runs in Loci",
+    verificationKind: "reference-tensor-verified-unvalidated",
+    verificationBadge: "Publisher example reproduced",
+    verificationDetail: "Loci reproduced the published nuclear and whole-cell masks on a two-channel field. All 25 nuclei and 30 whole cells retained their original IDs.",
+    outputSummary: "Two registered label layers, with raw intensities from each selected channel.",
     target: "Nuclei and whole cells in multiplex fluorescence images",
     modalitySummary: "2D fluorescence and multiplex tissue imaging",
     taskLabel: "2D compartment segmentation",
@@ -1099,10 +1100,15 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     cardSummary: "Outline nuclei and whole cells with variable fluorescence marker panels.",
     publisherBadge: "University of Edinburgh · InstanSeg",
     searchTerms: ["InstanSeg", "ChannelNet", "QuPath", "CPDMI", "multiplex", "immunofluorescence"],
-    taskSummary: "Output channel 0 contains nuclear IDs and channel 1 contains whole-cell IDs. Each Loci result measures one compartment on one selected source channel.",
-    inputContract: "Use scalar fluorescence channels from one registered YX field. Supply the acquisition pixel size to the external runtime. The model’s working scale is 0.5 µm per pixel.",
-    lociPathway: "Run fluorescence_nuclei_and_cells externally in InstanSeg or its QuPath extension. Return one compartment as an unsigned scalar YX TIFF with zero background, registered to the full level-zero source plane. In Loci choose the matching time, Z and measurement channel, inspect the overlay and confirm alignment.",
+    taskSummary: "Review each compartment independently. Each result records area, centroid and fluorescence measurements on the original image.",
+    inputContract: "Choose co-registered scalar fluorescence channels at one time point and Z slice. Regions can be 32 to 1,024 pixels per side. Known acquisition spacing sets the model scale. Images with unknown spacing stay on their native grid.",
+    lociPathway: "Choose Nuclei and cells in Analyze, install the checkpoint and select the fluorescence channels. A single run saves both masks in the study for review and measurement.",
     workbenchRoute: {
+      kind: "instanseg-segment",
+      actionLabel: "Segment nuclei and cells",
+      inspectorLocation: "Analyze → Nuclei and cells",
+    },
+    importRoute: {
       kind: "labels-import",
       actionLabel: "Import compartment labels",
       inspectorLocation: "Analyze → Segment & measure → Import existing labels",
@@ -1115,7 +1121,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
       sizeBytes: 19173946,
       digestBasis: "loci-verified",
       digestBasisLabel: "The archive matched the publisher’s SHA-256. The model descriptor also pins the weights and both reference tensors.",
-      runtimeRequirement: "External InstanSeg Python environment or QuPath InstanSeg extension. The release supplies TorchScript exported with PyTorch 2.0.0.",
+      runtimeRequirement: "The Loci CPU worker uses the pinned PyTorch and torchvision runtime. Install the 18.3 MiB checkpoint once, or choose a local copy of the release ZIP.",
       companionNote: "instanseg.pt SHA-256 636833d26b5afcc03bde1357b3e669cf015e91dd1edda863aa51c19eee986562",
     },
     rights: {
@@ -1126,8 +1132,8 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
       commercialUse: "The declared Apache-2.0 and CC BY 4.0 licenses permit commercial use subject to their conditions.",
     },
     limitations: [
-      "The release example verifies label interchange on one field. Inspect boundaries for each new panel and preparation.",
-      "Import each compartment separately. Loci retains its integer IDs and measurements without constructing a cell–nucleus association table.",
+      "Reference agreement covers one public fluorescence field. Inspect boundaries on each new marker panel and specimen preparation.",
+      "Nuclear and whole-cell labels have independent IDs. Matching numbers alone do not establish a biological association.",
     ],
     citation: {
       authors: "Goldsborough, T. et al.", year: 2024,

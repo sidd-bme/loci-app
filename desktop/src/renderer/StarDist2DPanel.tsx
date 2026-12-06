@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   ResearchDesktopApi,
   ResearchResult,
@@ -7,6 +7,8 @@ import type {
 } from "../shared/research-contracts";
 import {
   STARDIST2D_ARCHIVE,
+  STARDIST2D_ARCHIVE_BYTES,
+  STARDIST2D_ARCHIVE_SHA256,
   STARDIST2D_DEFAULT_NMS_THRESH,
   STARDIST2D_DEFAULT_PROB_THRESH,
   STARDIST2D_PILOT_EDGE,
@@ -17,6 +19,7 @@ import {
   type StarDist2DSelection,
   type StarDist2DStatus,
 } from "../shared/stardist2d";
+import { StarDistSetupControl } from "./StarDistSetupControl";
 
 export function StarDist2DPanel({
   api,
@@ -47,6 +50,8 @@ export function StarDist2DPanel({
   onEdit: (result: ResearchResult) => Promise<void>;
 }) {
   const [setup, setSetup] = useState<StarDist2DStatus | null>(null);
+  const [statusRetry, setStatusRetry] = useState(0);
+  const [setupBusy, setSetupBusy] = useState(false);
   const [pending, setPending] = useState<"" | "runtime" | "weights" | "download" | "preview" | "run" | "open" | "edit">("");
   const [cancelling, setCancelling] = useState(false);
   const [error, setError] = useState("");
@@ -60,7 +65,13 @@ export function StarDist2DPanel({
   const [result, setResult] = useState<ResearchResult | null>(null);
   const alive = useRef(false);
   const operation = useRef(false);
+  const setupGeneration = useRef(0);
   const activeTask = useRef<{ operation: "stardist2d_preview" | "stardist2d_segment"; key: string } | null>(null);
+
+  const applySetup = useCallback((next: StarDist2DStatus) => {
+    setupGeneration.current++;
+    setSetup(next);
+  }, []);
 
   const dimensions = source.metadata.dimensions;
   const probThresh = Number(probText);
@@ -76,12 +87,24 @@ export function StarDist2DPanel({
     pilot: pilotOnly,
   });
 
+  const refreshStatus = useCallback(async (): Promise<StarDist2DStatus> => {
+    if (!api.stardist2dStatus) throw new Error("Could not verify local StarDist 2D setup.");
+    return checkedStarDist2DStatus(await api.stardist2dStatus());
+  }, [api]);
+
+  const installModel = api.installStarDist2DModel
+    ? async () => checkedStarDist2DStatus(await api.installStarDist2DModel!())
+    : undefined;
+
   useEffect(() => {
     alive.current = true;
     let current = true;
+    const generation = setupGeneration.current;
     api.stardist2dStatus?.()
       .then((value) => {
-        if (current && !operation.current) setSetup(checkedStarDist2DStatus(value));
+        if (current && !operation.current && generation === setupGeneration.current) {
+          setSetup(checkedStarDist2DStatus(value));
+        }
       })
       .catch((e) => {
         if (current) setError(e instanceof Error ? e.message : "Could not verify local StarDist 2D setup.");
@@ -90,9 +113,9 @@ export function StarDist2DPanel({
       current = false;
       alive.current = false;
     };
-  }, [api]);
+  }, [api, statusRetry]);
 
-  const locked = busy || Boolean(pending);
+  const locked = busy || Boolean(pending) || setupBusy;
 
   const cancelRunningTask = async () => {
     if (pending === "download") {
@@ -160,7 +183,7 @@ export function StarDist2DPanel({
         }
       } else {
         const status = await api.setupStarDist2D?.(part);
-        if (alive.current && status) setSetup(checkedStarDist2DStatus(status));
+        if (alive.current && status) applySetup(checkedStarDist2DStatus(status));
       }
     } catch (e) {
       if (alive.current) {
@@ -252,84 +275,53 @@ export function StarDist2DPanel({
         )}
       </div>
 
-      <h3>Local setup</h3>
-      {setup && !setup.platform_supported ? (
-        <p>This verified CPU profile requires an Apple silicon Mac.</p>
-      ) : setup?.ready ? (
-        <p role="status">
-          {setup.runtime_shared
+      <StarDistSetupControl
+        profile="2d"
+        api={api}
+        status={setup}
+        statusError={error}
+        busy={busy || Boolean(pending)}
+        offlinePending={
+          pending === "runtime" || pending === "weights" || pending === "download" ? pending : ""
+        }
+        offlineCancelling={cancelling}
+        canOfflineSetup={Boolean(api.setupStarDist2D)}
+        onRetryStatus={() => {
+          setError("");
+          setStatusRetry((n) => n + 1);
+        }}
+        onStatus={applySetup}
+        refreshStatus={refreshStatus}
+        installModel={installModel}
+        onOfflineSetup={perform}
+        onCancelOfflineDownload={api.cancelStarDist2DDownload ? cancelRunningTask : undefined}
+        onBusyChange={setSetupBusy}
+        archiveName={STARDIST2D_ARCHIVE}
+        archiveBytes={STARDIST2D_ARCHIVE_BYTES}
+        archiveSha256={STARDIST2D_ARCHIVE_SHA256}
+        archiveSource="github.com/stardist/stardist-models v0.1"
+        termsSummary="Runs on local CPU. StarDist code and weights are BSD-3-Clause; DSB 2018 training data requires separate review before commercial use. Loci verifies exact digests before use."
+        unsupportedMessage="This verified CPU profile requires an Apple silicon Mac."
+        readyMessage={(current) =>
+          current.runtime_shared
             ? "Shared StarDist CPU environment registered. Checkpoint verified."
-            : "StarDist CPU environment registered. Checkpoint verified."}
-        </p>
-      ) : (
-        <>
-          <p>
+            : "StarDist CPU environment registered. Checkpoint verified."
+        }
+        runtimeReadyBadge={(current) =>
+          current.runtime_shared
+            ? "Shared StarDist CPU environment registered"
+            : "CPU environment registered"
+        }
+        setupDescription={
+          <>
             Reuses the pinned StarDist CPU environment and the publisher’s{" "}
             <code>{STARDIST2D_ARCHIVE}</code> (5.1 MiB ·{" "}
             <code>github.com/stardist/stardist-models</code> · BSD-3-Clause weights; DSB 2018
             training data requires separate review before commercial use). Loci verifies exact
             digests before use.
-          </p>
-          {setup && (
-            <div className="research-actions">
-              {setup.runtime_ready ? (
-                <span>
-                  {setup.runtime_shared
-                    ? "Shared StarDist CPU environment registered"
-                    : "CPU environment registered"}
-                </span>
-              ) : (
-                <button
-                  type="button"
-                  disabled={locked || !api.setupStarDist2D}
-                  onClick={() => void perform("runtime")}
-                >
-                  Choose CPU environment…
-                </button>
-              )}
-              {setup.model_ready ? (
-                <span>Checkpoint verified</span>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    disabled={locked || !api.setupStarDist2D}
-                    onClick={() => void perform("download")}
-                  >
-                    {pending === "download"
-                      ? "Downloading checkpoint…"
-                      : "Download checkpoint (5.1 MiB)"}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={locked || !api.setupStarDist2D}
-                    onClick={() => void perform("weights")}
-                  >
-                    Choose checkpoint ZIP…
-                  </button>
-                </>
-              )}
-              {pending === "download" && api.cancelStarDist2DDownload && (
-                <button
-                  type="button"
-                  disabled={cancelling}
-                  onClick={() => void cancelRunningTask()}
-                >
-                  {cancelling ? "Cancelling…" : "Cancel download"}
-                </button>
-              )}
-            </div>
-          )}
-        </>
-      )}
-
-      {setup?.runtime_ready && setup.platform_supported && (
-        <details>
-          <summary>Runtime settings</summary>
-          <button type="button" disabled={locked || !api.setupStarDist2D}
-            onClick={() => void perform("runtime")}>Change CPU environment…</button>
-        </details>
-      )}
+          </>
+        }
+      />
       {error && <p role="alert">{error}</p>}
 
       {typeof planeTarget === "string" ? (

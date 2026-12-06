@@ -193,9 +193,24 @@ The OrganoidTracker example displays a projection from the mouse intestinal orga
 
 The Tapenade StarDist example shows a gastruloid optical section from Jules Vanaret, Alice Gros, Valentin Dunsing, Agathe Rostan, Léo Guignard and Sham Leïlah Tlili. Loci contributors cropped a subvolume, applied the authors’ weights and rendered the contours. [Gastruloid data and model](https://doi.org/10.5281/zenodo.14748083) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 
+### Optional StarDist setup
+
+On Apple silicon, the app can install the shared StarDist CPU environment from
+pinned publisher artifacts. The CPython distribution, uv bootstrap and wheels
+are installed separately from Loci. Each upstream distribution supplies its
+own licence terms. The 2D Versatile Fluorescence checkpoint and the Tapenade
+3D model are downloaded separately. The [StarDist release](https://github.com/stardist/stardist-models/releases/tag/v0.1)
+and [Tapenade model record](https://doi.org/10.5281/zenodo.14748083) identify
+the model authors and terms.
+
 ### InstanSeg fluorescence example
 
 Thibaut Goldsborough, University of Edinburgh, and InstanSeg contributors supplied the repository image and reference labels under Apache-2.0. Loci cropped and coloured the image, traced the whole-cell outlines, and retained both label planes as source fixtures. The installed notices directory includes the Apache-2.0 text in `LOCI_LICENSE`. The publisher’s licence includes the following attribution. [Repository image](https://github.com/instanseg/instanseg/blob/414fbc9e8039c1d049cc27871d66409084ded21c/instanseg/examples/Fluorescence_example.tif) · [Publisher’s complete licence](desktop/src/renderer/model-zoo/examples/instanseg-fluorescence/LICENSE.txt)
+
+The optional fluorescence checkpoint ZIP comes from the authors'
+[InstanSeg model release](https://github.com/instanseg/instanseg/releases/tag/instanseg_models_v0.1.1).
+Its descriptor declares Apache-2.0. The publisher distributes the checkpoint
+separately from Loci.
 
 Copyright [Thibaut Goldsborough] [Thibaut Goldsborough, University of Edinburgh]
 

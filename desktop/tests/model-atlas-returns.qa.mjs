@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { close, dialogCalls, fileIdentity, inside, launch, plainFile, projectRoot, requiredPath, sha256, waitFor } from "./research-model-workbench.qa.mjs";
+import { close, dialogCalls, fileIdentity, inside, launch, plainFile, projectRoot, waitForSavedStudyCopy, requiredPath, sha256, waitFor } from "./research-model-workbench.qa.mjs";
 import { fileMenuAction, selectWorkbenchTool, setSelectionField, sourceRowByName, waitForSnapshot } from "./workbench-qa-helpers.mjs";
 import { openAtlasAction, installAtlasPickers } from "./model-atlas-qa-helpers.mjs";
 import { readSemReference, sampleSemCanvas } from "./model-atlas-sem-probes.mjs";
@@ -185,9 +185,9 @@ async function journey() {
     const adopted = await waitForSnapshot(page, s => s?.results.length === 1, "volume labels", 120_000);
     assert.equal(adopted.results[0].source_id, volume);
     report.tapenade = await checkLabels(page, adopted.results[0]);
+    const beforeSave = await page.evaluate(() => window.lociResearch.sessionState());
     await fileMenuAction(page, "Save study");
-    await page.getByText("Saved locally", { exact: true }).waitFor();
-    await plainFile(path.join(saved, "study.sqlite3"), "Saved atlas study");
+    await waitForSavedStudyCopy(page, saved, beforeSave);
     assert.deepEqual(await dialogCalls(activeApp), [ADD, ADD, ADD, LABELS, SAVE].map(title => ({ title, kind: title === SAVE ? "save" : "open" })));
     await close(activeApp);
     activeApp = undefined;

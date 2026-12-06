@@ -4,15 +4,12 @@ import os
 import sys
 from pathlib import Path
 
-from .tapenade_runtime import BASE_SHA256, PYTHON_SHA256, file_digest, tree_digest
+from .tapenade_runtime import APPROVED_BASES, PYTHON_SHA256, file_digest, tree_digest
+from .tapenade_runtime import BASE_SHA256 as BASE_SHA256
 
 # Generated from a fresh --only-binary :all: --require-hashes installation of
 # scripts/optional/spotiflow-macos-arm64.txt using the approved base interpreter.
 SITE_SHA256 = "d756ebb96003f98fab9d88b92de58a3b72a980e5fa80f2d0e1f860d43393f279"
-# Unmodified 20260414 python-build-standalone install_only_stripped archive.
-# The original manual installation used uv's prefix-specific relocation.
-PUBLISHER_BASE_SHA256 = "8d8211de37433daffa637655378d5602504a207e02ecc64dc07968ee53ecd292"
-APPROVED_BASES = (BASE_SHA256, PUBLISHER_BASE_SHA256)
 RUNTIME_VERSIONS = {
     "python": "3.12.13",
     "spotiflow": "0.6.5",

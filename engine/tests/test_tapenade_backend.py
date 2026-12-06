@@ -1,4 +1,5 @@
 import hashlib
+import itertools
 import json
 import os
 import signal
@@ -63,6 +64,21 @@ def test_runtime_integrity_includes_changed_code_and_extra_files(tmp_path):
     rogue.symlink_to(module)
     with pytest.raises(ValueError, match="storage"):
         runtime.tree_digest(tmp_path)
+
+
+@pytest.mark.parametrize("file_sizes", [(24,) * 16, (4 * 1024**2,)])
+def test_runtime_hash_is_cancellable_inside_directories_and_large_files(
+    tmp_path, monkeypatch, file_sizes
+):
+    for index, size in enumerate(file_sizes):
+        (tmp_path / f"file-{index}").write_bytes(b"x" * size)
+    expected = runtime.tree_digest(tmp_path)
+    assert runtime.tree_digest(tmp_path, cancel_check=lambda: False) == expected
+    ticks = itertools.count()
+    monkeypatch.setattr(runtime, "monotonic", lambda: next(ticks))
+    checks = itertools.count()
+    with pytest.raises(InterruptedError, match="cancelled"):
+        runtime.tree_digest(tmp_path, cancel_check=lambda: next(checks) == 3)
 
 
 @pytest.mark.parametrize(
@@ -152,7 +168,7 @@ from loci_engine import tapenade_backend as b
 root=Path(sys.argv[1])
 tempfile.tempdir=str(root/"scratch")
 b._registered=lambda: root
-b.validate_runtime=lambda *args: (Path(sys.executable),root)
+b.validate_runtime_with_identity=lambda *args: (Path(sys.executable),root,b.BASE_SHA256)
 b._model_bytes=lambda *args: b"public-fixture"
 def put_model(archive, work):
     (work/"test-model").write_bytes(archive)

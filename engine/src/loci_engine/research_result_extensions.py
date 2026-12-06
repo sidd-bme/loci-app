@@ -14,28 +14,32 @@ def validator(record):
     )
     method = record.get("kind") == "controlled-method" or "controlled_method" in provenance
     tapenade = record.get("kind") == "tapenade-nuclei-3d" or "tapenade" in provenance
-    stardist2d_child = (
-        record.get("parent_id") is not None
-        and (
-            (
-                record.get("kind") == "corrected-labels"
-                and isinstance(provenance.get("correction"), dict)
-            )
-            or (
-                record.get("kind") == "annotated-result"
-                and isinstance(provenance.get("annotations"), list)
-            )
+    edited_child = record.get("parent_id") is not None and (
+        (
+            record.get("kind") == "corrected-labels"
+            and isinstance(provenance.get("correction"), dict)
+        )
+        or (
+            record.get("kind") == "annotated-result"
+            and isinstance(provenance.get("annotations"), list)
         )
     )
     stardist2d = record.get("kind") == "stardist-nuclei-2d" or (
-        "stardist2d" in provenance and not stardist2d_child
+        "stardist2d" in provenance and not edited_child
     )
-    if sum((annotation, method, tapenade, stardist2d)) > 1:
+    instanseg = record.get("kind") in {"instanseg-nuclei-2d", "instanseg-cells-2d"} or (
+        "instanseg" in provenance and not edited_child
+    )
+    if sum((annotation, method, tapenade, stardist2d, instanseg)) > 1:
         raise ValueError("A result cannot combine incompatible derived scientific contracts")
     if tapenade:
         from . import tapenade_workbench
 
         return tapenade_workbench
+    if instanseg:
+        from . import instanseg_workbench
+
+        return instanseg_workbench
     if stardist2d:
         from . import stardist2d_workbench
 
@@ -83,7 +87,7 @@ def validate_arrays(record, arrays, *, parents=None, check=None):
 def refuse_edit(record):
     module = validator(record)
     if module is not None:
-        if record["kind"] == "stardist-nuclei-2d":
+        if record["kind"] in {"stardist-nuclei-2d", "instanseg-nuclei-2d", "instanseg-cells-2d"}:
             return
         if record["kind"] == "tapenade-nuclei-3d":
             raise ValueError("The Tapenade prediction and raw measurements are immutable.")

@@ -6,6 +6,7 @@ const labels: Record<string, string> = {
   "large-components": "Threshold segmentation",
   "adaptive-segmentation": "Adaptive watershed segmentation", "cellpose-segmentation": "Cellpose segmentation",
   "model-segmentation": "Model segmentation", "cell-segmentation": "Cell segmentation",
+  "instanseg-nuclei-2d": "InstanSeg nuclei", "instanseg-cells-2d": "InstanSeg whole cells",
   "stardist-nuclei-2d": "StarDist 2D nuclei", "tapenade-nuclei-3d": "Tapenade StarDist3D nuclei",
   processed: "Image processing", "annotated-result": "Annotated result", puncta: "Puncta detection",
   "declared-stain-analysis": "Declared stain analysis", "tissue-region-mask": "Tissue region mask",

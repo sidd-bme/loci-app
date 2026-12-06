@@ -1,6 +1,15 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ResearchDesktopApi, ResearchResult, ResearchSelection, ResearchSource } from "../shared/research-contracts";
-import { TAPENADE_ARCHIVE, checkedTapenadeStatus, tapenadeTarget, type TapenadeRequest, type TapenadeStatus } from "../shared/tapenade";
+import {
+  TAPENADE_ARCHIVE,
+  TAPENADE_ARCHIVE_BYTES,
+  TAPENADE_ARCHIVE_SHA256,
+  checkedTapenadeStatus,
+  tapenadeTarget,
+  type TapenadeRequest,
+  type TapenadeStatus,
+} from "../shared/tapenade";
+import { StarDistSetupControl } from "./StarDistSetupControl";
 
 export function TapenadePanel({ api, source, selection, busy, selected, onChannel, onTime, onRun, onInspect }: {
   api: ResearchDesktopApi; source: ResearchSource; selection: ResearchSelection; busy: boolean; selected: ResearchResult | null;
@@ -8,21 +17,42 @@ export function TapenadePanel({ api, source, selection, busy, selected, onChanne
   onRun: (request: TapenadeRequest) => Promise<ResearchResult | null>; onInspect: (result: ResearchResult) => Promise<void>;
 }) {
   const [setup, setSetup] = useState<TapenadeStatus | null>(null);
-  const [pending, setPending] = useState("");
+  const [statusRetry, setStatusRetry] = useState(0);
+  const [setupBusy, setSetupBusy] = useState(false);
+  const [pending, setPending] = useState<"" | "runtime" | "weights" | "run" | "open">("");
   const [error, setError] = useState("");
   const [confirmed, setConfirmed] = useState(false);
   const [result, setResult] = useState<ResearchResult | null>(null);
-  const alive = useRef(false), operation = useRef(false);
+  const alive = useRef(false), operation = useRef(false), setupGeneration = useRef(0);
   const dimensions = source.metadata.dimensions;
   const target = tapenadeTarget(source, selection);
+
+  const applySetup = useCallback((next: TapenadeStatus) => {
+    setupGeneration.current++;
+    setSetup(next);
+  }, []);
+
+  const refreshStatus = useCallback(async (): Promise<TapenadeStatus> => {
+    if (!api.tapenadeStatus) throw new Error("Could not verify local CPU setup.");
+    return checkedTapenadeStatus(await api.tapenadeStatus());
+  }, [api]);
+
+  const installModel = api.installTapenadeModel
+    ? async () => checkedTapenadeStatus(await api.installTapenadeModel!())
+    : undefined;
+
   useEffect(() => {
     alive.current = true;
     let current = true;
-    api.tapenadeStatus?.().then(value => { if (current && !operation.current) setSetup(checkedTapenadeStatus(value)); })
+    const generation = setupGeneration.current;
+    api.tapenadeStatus?.().then(value => {
+      if (current && !operation.current && generation === setupGeneration.current) setSetup(checkedTapenadeStatus(value));
+    })
       .catch(e => { if (current) setError(e instanceof Error ? e.message : "Could not verify local CPU setup."); });
     return () => { current = false; alive.current = false; };
-  }, [api]);
-  const locked = busy || Boolean(pending);
+  }, [api, statusRetry]);
+
+  const locked = busy || Boolean(pending) || setupBusy;
   const perform = async (part: "runtime" | "weights" | "run" | "open") => {
     if (locked || operation.current) return;
     operation.current = true; setPending(part); setError("");
@@ -34,7 +64,7 @@ export function TapenadePanel({ api, source, selection, busy, selected, onChanne
         if (alive.current && output) { setResult(output); setConfirmed(false); }
       } else {
         const status = await api.setupTapenade?.(part);
-        if (alive.current && status) setSetup(checkedTapenadeStatus(status));
+        if (alive.current && status) applySetup(checkedTapenadeStatus(status));
       }
     } catch (e) { if (alive.current) setError(e instanceof Error ? e.message : "Tapenade could not finish."); }
     finally { operation.current = false; if (alive.current) setPending(""); }
@@ -50,14 +80,30 @@ export function TapenadePanel({ api, source, selection, busy, selected, onChanne
       {dimensions && dimensions.t > 1 && <label>Time point <input type="number" min={1} max={dimensions.t} value={selection.t+1} disabled={locked}
         onChange={e => { const t = e.target.valueAsNumber-1; if (Number.isSafeInteger(t) && t >= 0 && t < dimensions.t) onTime(t); }} /></label>}
     </div>
-    <h3>Local setup</h3>
-    {setup && !setup.platform_supported ? <p>This CPU profile requires an Apple silicon Mac.</p> : setup?.ready ? <p role="status">CPU environment registered · checkpoint verified.</p> : <>
-      <p>Choose the pinned StarDist CPU environment and the publisher’s <code>{TAPENADE_ARCHIVE}</code>. Loci verifies both before use.</p>
-      {setup && <div className="research-actions">
-        {setup.runtime_ready ? <span>CPU environment verified</span> : <button disabled={locked || !api.setupTapenade} onClick={() => void perform("runtime")}>Choose CPU environment…</button>}
-        {setup.model_ready ? <span>Checkpoint verified</span> : <button disabled={locked || !api.setupTapenade} onClick={() => void perform("weights")}>Choose checkpoint ZIP…</button>}
-      </div>}
-    </>}
+    <StarDistSetupControl
+      profile="3d"
+      api={api}
+      status={setup}
+      statusError={error}
+      busy={busy || Boolean(pending)}
+      offlinePending={pending === "runtime" || pending === "weights" ? pending : ""}
+      canOfflineSetup={Boolean(api.setupTapenade)}
+      onRetryStatus={() => { setError(""); setStatusRetry(n => n + 1); }}
+      onStatus={applySetup}
+      refreshStatus={refreshStatus}
+      installModel={installModel}
+      onOfflineSetup={part => perform(part === "download" ? "weights" : part)}
+      onBusyChange={setSetupBusy}
+      archiveName={TAPENADE_ARCHIVE}
+      archiveBytes={TAPENADE_ARCHIVE_BYTES}
+      archiveSha256={TAPENADE_ARCHIVE_SHA256}
+      archiveSource="Zenodo 14748083"
+      termsSummary="Runs on local CPU. Tapenade weights are CC BY 4.0 (Gros, Vanaret et al., Zenodo 14748083); Tapenade code is MIT and StarDist is BSD-3-Clause. Loci verifies exact digests before use."
+      unsupportedMessage="This CPU profile requires an Apple silicon Mac."
+      readyMessage={() => "CPU environment registered · checkpoint verified."}
+      runtimeReadyBadge={() => "CPU environment verified"}
+      setupDescription={<>Choose or install the shared StarDist CPU environment and the publisher’s <code>{TAPENADE_ARCHIVE}</code> (12.6 MB · Zenodo 14748083 · CC BY 4.0). Loci verifies exact digests before use.</>}
+    />
     {error && <p role="alert">{error}</p>}
     {typeof target === "string" ? <p role="status">{target}</p> : <>
       <h3>Source volume</h3>
