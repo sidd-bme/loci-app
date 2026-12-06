@@ -25,6 +25,8 @@ export function PlantSegPanel({ api, source, selection, selected, busy, onSelect
   const [confirmed, setConfirmed] = useState(false);
   const [error, setError] = useState("");
   const [cancelPending, setCancelPending] = useState(false);
+  const [notice, setNotice] = useState("");
+  const cancelledKey = useRef("");
   const [result, setResult] = useState<ResearchResult | null>(null);
   const active = useRef(false), jobKey = useRef(""), alive = useRef(false), generation = useRef(0);
   const applyStatus = useCallback((value: PlantSegStatus) => { generation.current++; setStatus(value); }, []);
@@ -51,7 +53,7 @@ export function PlantSegPanel({ api, source, selection, selected, busy, onSelect
 
   async function perform(part: "runtime" | "weights" | "run" | "open") {
     if (locked || active.current) return;
-    active.current = true; setPending(part); setError("");
+    active.current = true; setPending(part); setError(""); setNotice("");
     try {
       if (part === "open") { if (saved) await onInspect(saved); }
       else if (part === "run") {
@@ -59,15 +61,24 @@ export function PlantSegPanel({ api, source, selection, selected, busy, onSelect
         jobKey.current = `plantseg-run:${crypto.randomUUID()}`;
         const output = await onRun(target.request, jobKey.current);
         if (alive.current && output) { setResult(checkedPlantSegResult(output, target.request)); setConfirmed(false); }
+        else if (alive.current && cancelledKey.current === jobKey.current) setNotice("Segmentation cancelled.");
       } else {
         const next = await api.setupPlantSeg?.(part);
         if (alive.current && next) applyStatus(checkedPlantSegStatus(next));
       }
-    } catch (e) { if (alive.current) setError(e instanceof Error ? e.message : "PlantSeg could not finish."); }
+    } catch (e) {
+      if (alive.current) {
+        const message = e instanceof Error ? e.message : "PlantSeg could not finish.";
+        if (part === "run" && cancelledKey.current === jobKey.current && /(?:^|: )Analysis cancelled\.$/.test(message)) {
+          setNotice("Segmentation cancelled.");
+        } else setError(message);
+      }
+    }
     finally { active.current = false; jobKey.current = ""; if (alive.current) { setPending(""); setCancelPending(false); } }
   }
   async function cancel() {
     if (!jobKey.current || cancelPending) return;
+    cancelledKey.current = jobKey.current;
     setCancelPending(true);
     try { await onCancel(jobKey.current); }
     catch (e) { if (alive.current) { setCancelPending(false); setError(e instanceof Error ? e.message : "Could not cancel PlantSeg."); } }
@@ -87,6 +98,7 @@ export function PlantSegPanel({ api, source, selection, selected, busy, onSelect
       readyMessage={() => "CPU decoder and ovule checkpoint ready."} runtimeReadyBadge={() => "CPU decoder registered"}
       setupDescription="Review the optional CPU decoder and ovule checkpoint, or choose verified local files." />
     {error && <p role="alert">{error}</p>}
+    {notice && <p role="status">{notice}</p>}
     <h3>Source region</h3>
     <p>{source.name} · series {(source.metadata.selected_series ?? 0)+1}</p>
     {source.metadata.dimensions && <div className="research-grid">
@@ -125,7 +137,7 @@ export function PlantSegPanel({ api, source, selection, selected, busy, onSelect
       <p>X {target.request.selection.x+1}–{target.request.selection.x+target.request.selection.width}, Y {target.request.selection.y+1}–{target.request.selection.y+target.request.selection.height}, Z {target.request.selection.z+1}–{target.request.selection.z_stop} (1-based)</p>
       <p>Native context {target.context.join(" × ")} (Z × Y × X), including up to eight surrounding source voxels per side. Model grid {target.model.join(" × ")}.</p>
       <p>Cell volume and raw intensity cover the selected crop. Cells touching the crop border may extend beyond it.</p>
-      <label><input type="checkbox" disabled={locked || drawing || !status?.ready} checked={confirmed} onChange={e => setConfirmed(e.target.checked)} /> I confirm this channel shows ovule cell walls.</label>
+      <label className="research-check"><input type="checkbox" disabled={locked || drawing || !status?.ready} checked={confirmed} onChange={e => setConfirmed(e.target.checked)} /> I confirm this channel shows ovule cell walls.</label>
       <div className="research-actions"><button className="research-primary" disabled={locked || drawing || !status?.ready || !confirmed} onClick={() => void perform("run")}>
         {pending === "run" ? "Segmenting plant cells…" : "Run and save cell labels"}</button>
         {pending === "run" && <button disabled={cancelPending} onClick={() => void cancel()}>{cancelPending ? "Cancelling…" : "Cancel segmentation"}</button>}

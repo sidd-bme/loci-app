@@ -1,7 +1,7 @@
 import { InstanSegPanel } from "./InstanSegPanel";
 import { checkedInstanSegPair, instanSegTarget } from "../shared/instanseg";
 import { PlantSegPanel } from "./PlantSegPanel";
-import { checkedPlantSegResult, plantSegSource, plantSegTarget } from "../shared/plantseg";
+import { checkedPlantSegResult, checkedPlantSegRun, plantSegSource, plantSegTarget } from "../shared/plantseg";
 import { TapenadePanel } from "./TapenadePanel";
 import { checkedTapenadeResult, tapenadeTarget } from "../shared/tapenade";
 import { StarDist2DPanel } from "./StarDist2DPanel";
@@ -6070,7 +6070,7 @@ export default function ResearchWorkbench({
             resultGroupCentroids={sourceResultOverlay ? groupCentroids : []}
             onResultPoint={sourceResultOverlay && tab === "Correction" && correctionViewReady && !busy && correctionPreview?.kind !== "vertices"
               ? (point) => setCorrectionPoints((old) => [...old, point]) : undefined}
-            showRegion={!sourceResultOverlay && ["Process", "Analyze", "Quantify", "Model"].includes(tab)}
+            showRegion={!sourceResultOverlay && (plantVolume || ["Process", "Analyze", "Quantify", "Model"].includes(tab))}
             onRegion={drawingAnalysisRegion ? selectDrawnRegion : undefined}
             annotations={sourceAnnotations}
             draft={tab === "Temporal" && lineageFocus?.scope === numberScope && lineageFocus.t === shownSelection.t &&
@@ -6859,13 +6859,13 @@ export default function ResearchWorkbench({
               const output = await (plantVolume
                 ? api.execute("plantseg_segment", { ...request }, { request_key: key! })
                 : api.execute("tapenade_segment", { ...request })) as { result: ResearchResult };
-              const saved = (plantVolume ? checkedPlantSegResult : checkedTapenadeResult)(output.result, request);
+              const saved = plantVolume ? checkedPlantSegRun(output, request) : checkedTapenadeResult(output.result, request);
               if (currentStudyScope.current !== scope || documentSwitch.current) return null;
               const next = await api.getSnapshot();
               if (!next || next.project.project_id !== snapshot.project.project_id ||
                   currentStudyScope.current !== scope || documentSwitch.current) return null;
               setSnapshot(next);
-              if (plantVolume && !next.results.some(item => item.id === saved.id && item.revision_hash === saved.revision_hash)) {
+              if (plantVolume && saved && !next.results.some(item => item.id === saved.id && item.revision_hash === saved.revision_hash)) {
                 throw new Error("The study does not contain the returned PlantSeg revision.");
               }
               return current() ? saved : null;

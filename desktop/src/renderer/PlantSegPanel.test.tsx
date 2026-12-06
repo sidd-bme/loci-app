@@ -3,7 +3,7 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { ResearchDesktopApi, ResearchResult, ResearchSource } from "../shared/research-contracts";
-import { PLANTSEG_ID, PLANTSEG_WEIGHTS, assertPlantSegRequest, centralPlantSegCrop, checkedPlantSegResult, checkedPlantSegStatus, plantSegTarget } from "../shared/plantseg";
+import { PLANTSEG_ID, PLANTSEG_WEIGHTS, assertPlantSegRequest, centralPlantSegCrop, checkedPlantSegResult, checkedPlantSegRun, checkedPlantSegStatus, plantSegTarget } from "../shared/plantseg";
 import { PlantSegPanel } from "./PlantSegPanel";
 
 afterEach(cleanup);
@@ -22,6 +22,14 @@ const result: ResearchResult = {
   plantseg: { model_id: PLANTSEG_ID, weights_sha256: PLANTSEG_WEIGHTS.sha256, series: 2,
     measurements_scope: "analysis-crop-only", crop_boundary_object_count: 11 },
 };
+it("only accepts a cancelled job if it published no result", () => {
+  const job = {operation:"plantseg_segment",state:"cancelled",cancel_requested:true,result_ids:[]};
+  expect(checkedPlantSegRun({job},request)).toBeNull();
+  expect(() => checkedPlantSegRun({job,result},request)).toThrow("inconsistent");
+  expect(() => checkedPlantSegRun({job:{...job,result_ids:[result.id]}},request)).toThrow("inconsistent");
+  expect(() => checkedPlantSegRun({job:{...job,operation:"another_task"}},request)).toThrow("inconsistent");
+});
+
 const ready = { model_id: PLANTSEG_ID, runtime_ready: true, model_ready: true, platform_supported: true, ready: true } as const;
 const initial = { ...ready, ready: false, runtime_ready: false, model_ready: false };
 const api = () => ({

@@ -108,6 +108,22 @@ export function plantSegTarget(source: ResearchSource, selection: ResearchSelect
   return { request: { source_id: source.id, source_sha256: source.sha256, series: source.metadata.selected_series!, selection: s }, context, model, xy: grid.xy };
 }
 
+export function checkedPlantSegRun(value: unknown, request: PlantSegRequest): ResearchResult | null {
+  const reply = value as {
+    result?: ResearchResult;
+    results?: unknown;
+    job?: { operation?: string; state?: string; cancel_requested?: boolean; result_ids?: unknown };
+  } | null;
+  const job = reply?.job;
+  if (job?.state === "cancelled") {
+    if (job.operation === "plantseg_segment" && job.cancel_requested === true &&
+        Array.isArray(job.result_ids) && job.result_ids.length === 0 &&
+        reply?.result === undefined && reply?.results === undefined) return null;
+    throw new Error("The cancelled PlantSeg job reported an inconsistent result.");
+  }
+  return checkedPlantSegResult(reply?.result, request);
+}
+
 export function checkedPlantSegResult(result: ResearchResult | undefined, request: PlantSegRequest): ResearchResult {
   const s = request.selection;
   const p = result?.plantseg;

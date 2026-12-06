@@ -262,6 +262,13 @@ describe("explicit pinned model download", () => {
     await noArtifacts();
   });
 
+  it("explains a publisher refusal and leaves the local-file route available", async () => {
+    const transport = transportFor(response(Readable.from([]), { statusCode: 403 }));
+    await expect(downloadModelArtifact(artifact.id, [artifact], target, { transport })).rejects.toThrow("HTTP 403");
+    expect(transport).toHaveBeenCalledOnce();
+    await noArtifacts();
+  });
+
   it.each([
     { statusCode: 206 }, { statusCode: 503 }, { statusCode: 302 },
     { headers: { "content-encoding": "gzip" } }, { headers: { "content-length": ["1", "2"] } },
