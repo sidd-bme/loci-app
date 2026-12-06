@@ -195,6 +195,13 @@ jobs:
           cache-dependency-path: desktop/package-lock.json
       - name: Build frozen engine
         run: ./scripts/build-engine.sh
+      - name: Verify InstanSeg and PlantSeg with the packaging environment
+        working-directory: engine
+        run: |
+          .venv/bin/python -c 'import torch, torchvision'
+          .venv/bin/python -m pytest \
+            tests/test_instanseg_backend.py::test_synthetic_end_to_end_immutability_receipt_and_mid_run_cancellation \
+            tests/test_plantseg_ovules.py::test_slab_convolution_matches_full_cpu_operation_including_ends
       - name: Install desktop dependencies
         working-directory: desktop
         run: npm ci
@@ -326,6 +333,12 @@ jobs:
         run: node --test scripts/node-gyp-tar-compat.node-test.mjs
       - name: Build unsigned Windows qualification installer and ZIP
         working-directory: desktop
+        # NuGet walks the bundled licence trees using legacy Windows path limits.
+        # Keep both maker staging paths short for this build step only.
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          SQUIRREL_TEMP: ${{ runner.temp }}\sq
         run: npm run make:windows:local
       - name: Verify packaged worker, notices, installer, and ZIP
         working-directory: desktop

@@ -158,7 +158,7 @@ describe("ImageViewport plane navigation contract", () => {
     });
 
     await waitFor(() => expect(viewport.dataset.prepared).toBe("true"));
-    expect(onViewReady).toHaveBeenCalledWith(`${source.id}:${source.sha256}:0:0`);
+    expect(onViewReady).toHaveBeenCalledWith(`${source.id}:${source.sha256}:0:0:0`);
 
     // Rapidly change Z: 1, 2, 3
     for (const nextZ of [1, 2, 3]) {
@@ -202,8 +202,8 @@ describe("ImageViewport plane navigation contract", () => {
 
     // Viewport must NOT become ready for Z=1 or Z=2 because Z=3 is the requested plane
     expect(viewport.dataset.prepared).toBe("false");
-    expect(onViewReady).not.toHaveBeenCalledWith(`${source.id}:${source.sha256}:0:1`);
-    expect(onViewReady).not.toHaveBeenCalledWith(`${source.id}:${source.sha256}:0:2`);
+    expect(onViewReady).not.toHaveBeenCalledWith(`${source.id}:${source.sha256}:0:1:0`);
+    expect(onViewReady).not.toHaveBeenCalledWith(`${source.id}:${source.sha256}:0:2:0`);
 
     // Now resolve the newest matching receipt: Z=3
     await act(async () => {
@@ -217,7 +217,7 @@ describe("ImageViewport plane navigation contract", () => {
     });
 
     await waitFor(() => expect(viewport.dataset.prepared).toBe("true"));
-    expect(onViewReady).toHaveBeenCalledWith(`${source.id}:${source.sha256}:0:3`);
+    expect(onViewReady).toHaveBeenCalledWith(`${source.id}:${source.sha256}:0:3:0`);
   });
 
   it("gates all scientific gestures during stale display while keeping panning usable", async () => {
@@ -588,7 +588,7 @@ describe("ImageViewport plane navigation contract", () => {
     );
 
     await waitFor(() => expect(execute).toHaveBeenCalled());
-    expect(onViewReady).toHaveBeenCalledWith(`${source.id}:${source.sha256}:0:0`);
+    expect(onViewReady).toHaveBeenCalledWith(`${source.id}:${source.sha256}:0:0:0`);
 
     // Switch to Z=1
     rerender(
@@ -602,7 +602,7 @@ describe("ImageViewport plane navigation contract", () => {
       />
     );
 
-    await waitFor(() => expect(onViewReady).toHaveBeenCalledWith(`${source.id}:${source.sha256}:0:1`));
+    await waitFor(() => expect(onViewReady).toHaveBeenCalledWith(`${source.id}:${source.sha256}:0:1:0`));
 
     // Return to cached Z=0 - paints promptly
     onViewReady.mockClear();
@@ -617,7 +617,7 @@ describe("ImageViewport plane navigation contract", () => {
       />
     );
 
-    await waitFor(() => expect(onViewReady).toHaveBeenCalledWith(`${source.id}:${source.sha256}:0:0`));
+    await waitFor(() => expect(onViewReady).toHaveBeenCalledWith(`${source.id}:${source.sha256}:0:0:0`));
   });
 
   it("pauses and unpauses request draining without losing readiness upon unpause", async () => {
@@ -850,7 +850,7 @@ describe("M4 integration boundaries", () => {
 
     const viewport = view.container.querySelector(".image-viewport") as HTMLElement;
     await waitFor(() => expect(viewport).toHaveAttribute("data-prepared", "true"));
-    expect(onViewReady).toHaveBeenLastCalledWith(`${source.id}:${source.sha256}:0:0`);
+    expect(onViewReady).toHaveBeenLastCalledWith(`${source.id}:${source.sha256}:0:0:0`);
     expect(drawSamples.some((sample) => sample.src.includes("plane-z0") && sample.smooth === true)).toBe(true);
 
     const cameraBefore = viewport.dataset.camera;
@@ -883,8 +883,8 @@ describe("M4 integration boundaries", () => {
     expect(execute).toHaveBeenCalledTimes(requestsInFlight);
     expect(viewport.dataset.camera).toBe(cameraBefore);
     expect(viewport).toHaveAttribute("data-prepared", "false");
-    expect(onViewReady).not.toHaveBeenCalledWith(`${source.id}:${source.sha256}:0:0`);
-    expect(onViewReady).not.toHaveBeenCalledWith(`${source.id}:${source.sha256}:0:1`);
+    expect(onViewReady).not.toHaveBeenCalledWith(`${source.id}:${source.sha256}:0:0:0`);
+    expect(onViewReady).not.toHaveBeenCalledWith(`${source.id}:${source.sha256}:0:1:0`);
     expect(onViewReady).toHaveBeenLastCalledWith("");
     expect(within(view.container).getByText("Showing Z 1 · loading Z 2")).toBeVisible();
 
@@ -908,7 +908,7 @@ describe("M4 integration boundaries", () => {
     });
 
     await waitFor(() => expect(viewport).toHaveAttribute("data-prepared", "true"));
-    expect(onViewReady).toHaveBeenLastCalledWith(`${source.id}:${source.sha256}:0:1`);
+    expect(onViewReady).toHaveBeenLastCalledWith(`${source.id}:${source.sha256}:0:1:0`);
     expect(drawSamples.slice(drawsBeforeResolve).some((sample) => sample.src.includes("plane-z1") && sample.smooth === false)).toBe(true);
     expect(error).not.toHaveBeenCalled();
   });

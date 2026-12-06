@@ -1,3 +1,5 @@
+import { INSTANSEG_MODEL_ID, INSTANSEG_ARTIFACT_ID, INSTANSEG_MODEL_VERSION, INSTANSEG_ARCHIVE,
+  INSTANSEG_ARCHIVE_BYTES, INSTANSEG_ARCHIVE_SHA256, INSTANSEG_WEIGHTS_SHA256 } from "../shared/instanseg";
 // @vitest-environment node
 
 import { promises as fs } from "node:fs";
@@ -39,7 +41,8 @@ vi.mock("electron", () => ({
       mocks.handlers.set(name, operation),
   },
 }));
-vi.mock("./worker-client", () => ({
+vi.mock("./worker-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./worker-client")>()),
   EngineWorkerClient: class {
     request = vi.fn((...args: unknown[]) => mocks.request(...args));
     cancelCurrent = vi.fn(() => true);
@@ -62,6 +65,7 @@ vi.mock("./agent-host-handoff", () => ({
 
 import type { StatisticsFigureExportRequest } from "../shared/statistics-figure-contracts";
 import { ResearchBridge } from "./research-bridge";
+import { EngineWorkerInterruptedError } from "./worker-client";
 import { ManagedResearchSessionStore } from "./managed-research-session";
 import { NUCLEI_MODEL_INSTALL } from "../shared/nuclei-model-install";
 import { DYNACELL_NUCLEUS } from "../shared/dynacell";
@@ -439,6 +443,326 @@ describe("native research bridge", () => {
     }
   });
 
+  it("uses only the main-picked µSAM checkpoint and accepts only an exact keyed box job", async () => {
+    const project = path.join(root, "Prompt.loci-study");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+    await call("create");
+    const ready = { model_id: "micro-sam-vit-b-lm", runtime_ready: true, model_ready: true, ready: true };
+    mocks.request.mockResolvedValue(ready);
+    await expect(call("microsam-status")).resolves.toEqual(ready);
+    expect(mocks.request).toHaveBeenLastCalledWith("research_microsam_status", {}, 0);
+    await expect(call("microsam-setup", "weights", "/renderer/vit_b.pt")).rejects.toThrow(/setup method/);
+    mocks.open.mockResolvedValueOnce({ canceled: false, filePaths: ["/picked/vit_b.pt"] });
+    await expect(call("microsam-setup", "weights")).resolves.toEqual(ready);
+    expect(mocks.request).toHaveBeenLastCalledWith("research_microsam_install", { checkpoint_path: "/picked/vit_b.pt" }, 0);
+    await expect(call("microsam-cancel-download")).resolves.toBe(false);
+    const request = {
+      source_id: "a".repeat(32), source_sha256: "b".repeat(64),
+      selection: { x: 0, y: 0, width: 110, height: 95, level: 0, t: 2, c: 1, z: 4 },
+      box_xyxy: [15, 19, 42, 58],
+    };
+    const uuid = "12345678-1234-1234-1234-123456789abc";
+    await expect(call("execute", "microsam_segment", request, { request_key: `instanseg-run:${uuid}` })).rejects.toThrow(/task key/);
+    await expect(call("execute", "microsam_segment", { ...request, box_xyxy: [15, 19, 110, 58] })).rejects.toThrow(/complete native/);
+    const cancelled = { job: { state: "cancelled" } };
+    mocks.request.mockResolvedValueOnce({ id: "c".repeat(32) }).mockResolvedValueOnce(cancelled);
+    await expect(call("execute", "microsam_segment", request, { request_key: `microsam-run:${uuid}` })).resolves.toEqual(cancelled);
+    expect(mocks.request).toHaveBeenCalledWith("research_submit", {
+      project, operation: "microsam_segment", request, request_key: `microsam-run:${uuid}`,
+    });
+  });
+
+  it("restricts PlantSeg setup to its pinned installer and explicit native pickers", async () => {
+    const project = path.join(root, "Ovule.loci-study");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+    await call("create");
+    const model_id = "plantseg-ovules-ds1x", status = { model_id, platform_supported: true, model_ready: true, runtime_ready: true, ready: true };
+    mocks.request.mockResolvedValue(status);
+    expect(await call("plantseg-status")).toEqual(status);
+    expect(mocks.request).toHaveBeenLastCalledWith("research_plantseg_status", {}, 0);
+    mocks.request.mockResolvedValueOnce({ ...status, path: "/private/worker" });
+    await expect(call("plantseg-status")).rejects.toThrow(/invalid/i);
+    await expect(call("plantseg-setup", "runtime", "/unpicked")).rejects.toThrow(/setup component/);
+    await expect(call("plantseg-install-weights", "/unpicked")).rejects.toThrow(/invalid/i);
+    mocks.open.mockResolvedValueOnce({ canceled: false, filePaths: ["/picked/decoder"] });
+    expect(await call("plantseg-setup", "runtime")).toEqual(status);
+    expect(mocks.request).toHaveBeenLastCalledWith("research_plantseg_register", {path: "/picked/decoder"}, 0);
+    mocks.open.mockResolvedValueOnce({ canceled: false, filePaths: ["/picked/ovule.pytorch"] });
+    expect(await call("plantseg-setup", "weights")).toEqual(status);
+    expect(mocks.request).toHaveBeenLastCalledWith("research_plantseg_install", {path: "/picked/ovule.pytorch"}, 0);
+    mocks.request.mockResolvedValueOnce({ model_id, platform_supported: true, download_bytes: 171476687, required_free_bytes: 2**30, available_bytes: 2**31 });
+    expect(await call("plantseg-install-plan")).toMatchObject({ download_bytes: 171476687 });
+    expect(mocks.request).not.toHaveBeenCalledWith("research_plantseg_provision", expect.anything(), expect.anything());
+    const request = {
+      source_id: "a".repeat(32), source_sha256: "b".repeat(64), series: 0,
+      selection: { level: 0, t: 0, c: 0, z: 8, z_stop: 56, x: 8, y: 8, width: 96, height: 96 },
+    };
+    const uuid = "12345678-1234-1234-1234-123456789abc";
+    await expect(call("execute", "plantseg_segment", request, { request_key: `instanseg-run:${uuid}` })).rejects.toThrow(/task key/);
+    mocks.request.mockResolvedValueOnce({ id: "c".repeat(32) }).mockResolvedValueOnce({ result: {} });
+    await call("execute", "plantseg_segment", request, { request_key: `plantseg-run:${uuid}` });
+    expect(mocks.request).toHaveBeenCalledWith("research_submit", {
+      project, operation: "plantseg_segment", request, request_key: `plantseg-run:${uuid}`,
+    });
+  });
+
+  it("uses native pickers for Tapenade setup and submits inference as a durable local task", async () => {
+    const project = path.join(root, "Tapenade.loci-study");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project }); await call("create");
+    const ready = { platform_supported: true, ready: true, model_ready: true, runtime_ready: true };
+    mocks.request.mockImplementation(async (op: string) => op === "research_submit" ? { id: "c".repeat(32) } : ready);
+    await expect(call("tapenade-setup", "runtime", "/external/bin")).rejects.toThrow(/setup component/);
+    mocks.open.mockResolvedValueOnce({ canceled: true }); expect(await call("tapenade-setup", "runtime")).toBeNull();
+    mocks.open.mockResolvedValueOnce({ canceled: false, filePaths: ["/picked/venv"] }); await call("tapenade-setup", "runtime");
+    expect(mocks.request).toHaveBeenLastCalledWith("research_tapenade_register", { path: "/picked/venv" }, 0);
+    mocks.open.mockResolvedValueOnce({ canceled: false, filePaths: ["/picked/model.zip"] }); await call("tapenade-setup", "weights");
+    expect(mocks.request).toHaveBeenLastCalledWith("research_tapenade_install", { path: "/picked/model.zip" }, 0);
+    const request = { source_id: "a".repeat(32), source_sha256: sha, series: 0, selection: { x:0,y:0,z:0,z_stop:40,t:0,c:0,width:416,height:384,level:0 } };
+    await expect(call("execute", "tapenade_segment", { ...request, path: "/fake/model.zip" })).rejects.toThrow(/exact native volume/);
+    await call("execute", "tapenade_segment", request);
+    expect(mocks.request).toHaveBeenCalledWith("research_submit", { project, request, operation:"tapenade_segment", request_key: expect.any(String) });
+    expect(mocks.request).toHaveBeenLastCalledWith("research_run", { project, job_id:"c".repeat(32) }, 0);
+  });
+
+  it("binds Spotiflow preview and adoption to the submitted plane and exact stored preview", async () => {
+    const project = path.join(root, "Detector.loci-study");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+    await call("create");
+    const binding = { source_id: "a".repeat(32), source_sha256: sha, series: 0, t: 0, c: 0, z: 1, width: 64, height: 64 };
+    const id = "c".repeat(32), content = "d".repeat(64);
+    const preview = { adopted: false, job: { id, state: "succeeded" }, preview_id: id, preview_sha256: content,
+      binding, point_count: 1, rows: [{ point_id: 1, y: 12.5, x: 7.25, intensity: 0, probability: 0.68 }] };
+    const table = { ...binding, id: sha.slice(0, 32), document_sha256: sha, file_sha256: sha, model: "fluo_live",
+      software_version: "0.6.5", point_count: 1, preview_id: id, preview_sha256: content,
+      native_receipt: { model_id: "spotiflow-fluo-live", output_sha256: sha, point_count: 1 } };
+    mocks.request.mockImplementation(async (op: string) => op === "research_submit" ? { id } : op === "research_run" ? preview : table);
+    await expect(call("execute", "spotiflow_preview", { ...binding, csv: "y,x" })).rejects.toThrow(/source plane/);
+    await expect(call("execute", "spotiflow_preview", binding)).resolves.toMatchObject({ preview_id: id, preview_sha256: content, rows: preview.rows });
+    expect(mocks.request).toHaveBeenCalledWith("research_submit", { project, operation: "spotiflow_preview", request: binding, request_key: expect.any(String) });
+    await expect(call("spotiflow-adopt", binding, id, content, { model: "other" })).rejects.toThrow(/preview/i);
+    await expect(call("spotiflow-adopt", binding, id, content)).resolves.toEqual(table);
+    expect(mocks.request).toHaveBeenLastCalledWith("research_spotiflow_adopt", { project, binding, preview_id: id, preview_sha256: content }, 0);
+    await expect(call("spotiflow-adopt", { ...binding, z: 0 }, id, content)).rejects.toThrow(/reviewed preview/);
+    mocks.request.mockResolvedValueOnce({ id }).mockResolvedValueOnce({ ...preview, job: { id, state: "cancelled" } });
+    await expect(call("execute", "spotiflow_preview", binding)).rejects.toThrow(/cancelled/);
+    mocks.request.mockResolvedValueOnce({ id: "b".repeat(32) }).mockResolvedValueOnce(preview);
+    await expect(call("execute", "spotiflow_preview", binding)).rejects.toThrow(/preview/);
+  });
+
+  it("estimates Spotiflow setup without downloading and keeps installation paths and IDs in main", async () => {
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: path.join(root, "Setup.loci-study") }); await call("create");
+    const plan = { model_id: "spotiflow-fluo-live", platform_supported: true, download_bytes: 27, required_free_bytes: 95, available_bytes: 104 };
+    const status = { model_id: "spotiflow-fluo-live", platform_supported: true, runtime_ready: true, model_ready: false, ready: false };
+    let finish!: (value: unknown) => void;
+    mocks.request.mockImplementation(async (method: string) => {
+      if (method === "research_spotiflow_provision_plan") return plan;
+      if (method === "research_spotiflow_provision") return new Promise(resolve => { finish = resolve; });
+      if (method === "research_spotiflow_provision_cancel") return { cancel_requested: true };
+      return status;
+    });
+    await expect(call("spotiflow-install-plan")).resolves.toMatchObject({ download_bytes: 27 });
+    expect(mocks.request).not.toHaveBeenCalledWith("research_spotiflow_provision", expect.anything(), expect.anything());
+    await expect(call("spotiflow-install-runtime", "/forged/env")).rejects.toThrow(/invalid/i);
+    const active = call("spotiflow-install-runtime");
+    await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+    const params = mocks.request.mock.calls.find(([method]) => method === "research_spotiflow_provision")![1];
+    expect(params).toEqual({ install_id: expect.stringMatching(/^[a-f0-9]{32}$/) });
+    await expect(call("spotiflow-install-weights")).rejects.toThrow(/already running/);
+    await expect(call("spotiflow-install-cancel")).resolves.toBe(true);
+    expect(mocks.request).toHaveBeenLastCalledWith("research_spotiflow_provision_cancel", params);
+    finish(status);
+    await expect(active).resolves.toMatchObject({ runtime_ready: true, ready: false });
+    await expect(call("spotiflow-install-progress")).resolves.toBeNull();
+    await expect(call("spotiflow-setup", "weights", "/forged.zip")).rejects.toThrow(/setup component/);
+    mocks.open.mockResolvedValueOnce({ canceled: false, filePaths: ["/picked/official.zip"] });
+    await call("spotiflow-setup", "weights");
+    expect(mocks.request).toHaveBeenLastCalledWith("research_spotiflow_install", { path: "/picked/official.zip" }, 0);
+  });
+
+  it("plans and coordinates shared StarDist runtime installation without accepting renderer paths or IDs", async () => {
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: path.join(root, "StarDistSetup.loci-study") });
+    await call("create");
+    const plan = {
+      model_id: "stardist-tapenade-3d",
+      platform_supported: true,
+      download_bytes: 432_214_228,
+      required_free_bytes: 4_294_967_296,
+      available_bytes: 12_000_000_000,
+    };
+    const runtimeReady = {
+      model_id: "stardist-tapenade-3d",
+      platform_supported: true,
+      runtime_ready: true,
+      model_ready: false,
+      ready: false,
+    };
+    let finish!: (value: unknown) => void;
+    mocks.request.mockImplementation(async (method: string) => {
+      if (method === "research_stardist_provision_plan") return plan;
+      if (method === "research_stardist_provision") return new Promise(resolve => { finish = resolve; });
+      if (method === "research_stardist_provision_progress") {
+        return { state: "running", phase: "download", completed_bytes: 64_000_000, total_bytes: 432_214_228 };
+      }
+      if (method === "research_stardist_provision_cancel") return { cancel_requested: true };
+      return runtimeReady;
+    });
+
+    await expect(call("stardist-install-plan")).resolves.toEqual({
+      platform_supported: true,
+      download_bytes: 432_214_228,
+      required_free_bytes: 4_294_967_296,
+      available_bytes: 12_000_000_000,
+    });
+    expect(mocks.request).not.toHaveBeenCalledWith("research_stardist_provision", expect.anything(), expect.anything());
+    await expect(call("stardist-install-runtime", "/forged/env")).rejects.toThrow(/invalid/i);
+    await expect(call("stardist-install-progress", "a".repeat(32))).rejects.toThrow(/invalid/i);
+    await expect(call("stardist-install-cancel", "a".repeat(32))).rejects.toThrow(/invalid/i);
+
+    const active = call("stardist-install-runtime");
+    await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+    const params = mocks.request.mock.calls.find(([method]) => method === "research_stardist_provision")![1];
+    expect(params).toEqual({ install_id: expect.stringMatching(/^[a-f0-9]{32}$/) });
+
+    // Concurrent managed and offline 2D/3D setup clicks are blocked while the shared runtime is installing.
+    await expect(call("stardist-install-runtime")).rejects.toThrow(/already running/);
+    await expect(call("stardist-install-tapenade-weights")).rejects.toThrow(/already running/);
+    await expect(call("stardist-install-stardist2d-weights")).rejects.toThrow(/already running/);
+    await expect(call("tapenade-setup", "runtime")).rejects.toThrow(/active study operation/);
+    await expect(call("stardist2d-setup", "runtime")).rejects.toThrow(/active study operation/);
+    await expect(call("stardist2d-setup", "download")).rejects.toThrow(/active study operation/);
+
+    await expect(call("stardist-install-progress")).resolves.toEqual({
+      state: "running",
+      phase: "download",
+      completed_bytes: 64_000_000,
+      total_bytes: 432_214_228,
+    });
+    expect(mocks.request).toHaveBeenLastCalledWith("research_stardist_provision_progress", params);
+
+    await expect(call("stardist-install-cancel")).resolves.toBe(true);
+    expect(mocks.request).toHaveBeenLastCalledWith("research_stardist_provision_cancel", params);
+
+    finish(runtimeReady);
+    await expect(active).resolves.toEqual({
+      platform_supported: true,
+      runtime_ready: true,
+      model_ready: false,
+      ready: false,
+    });
+    await expect(call("stardist-install-progress")).resolves.toBeNull();
+  });
+
+  it("installs the pinned InstanSeg archive through the picker and submits both layers as one job", async () => {
+    const project = path.join(root, "InstanSeg.loci-study");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+    await call("create");
+    const ready = { runtime_ready: true, model_ready: true, model_present: true, ready: true };
+    const identity = { model_id: INSTANSEG_MODEL_ID, artifact_id: INSTANSEG_ARTIFACT_ID, model_version: INSTANSEG_MODEL_VERSION,
+      archive_name: INSTANSEG_ARCHIVE, archive_bytes: INSTANSEG_ARCHIVE_BYTES, archive_sha256: INSTANSEG_ARCHIVE_SHA256,
+      weights_sha256: INSTANSEG_WEIGHTS_SHA256 };
+    mocks.request.mockImplementation(async (op: string) => op === "research_submit" ? { id: "e".repeat(32) } : { ...ready, ...identity });
+    expect(await call("instanseg-status")).toEqual(ready);
+    await expect(call("instanseg-setup", "weights", "/supplied/by/renderer")).rejects.toThrow(/setup method/);
+    mocks.open.mockResolvedValueOnce({ canceled: true });
+    expect(await call("instanseg-setup", "weights")).toBeNull();
+    mocks.open.mockResolvedValueOnce({ canceled: false, filePaths: ["/picked/fluorescence.zip"] });
+    expect(await call("instanseg-setup", "weights")).toEqual(ready);
+    expect(mocks.request).toHaveBeenLastCalledWith("research_instanseg_install", { path: "/picked/fluorescence.zip" }, 0);
+    const request = { source_id: "a".repeat(32), source_sha256: sha, series: 0, input_channels: [1, 0],
+      selection: { x: 3, y: 4, z: 0, t: 0, c: 1, width: 256, height: 256, level: 0 } };
+    await expect(call("execute", "instanseg_segment", { ...request, input_channels: [0, 1] })).rejects.toThrow();
+    const key = "instanseg-run:12345678-1234-1234-1234-123456789abc";
+    await expect(call("execute", "instanseg_segment", request, { request_key: key.replace("instanseg-run", "exploration") })).rejects.toThrow(/task key/);
+    await call("execute", "instanseg_segment", request, { request_key: key });
+    expect(mocks.request).toHaveBeenCalledWith("research_submit", {
+      project, request, operation: "instanseg_segment", request_key: key,
+    });
+  });
+
+  it("uses native pickers for StarDist 2D setup and submits preview and inference as local tasks", async () => {
+    const project = path.join(root, "StarDist2D.loci-study");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+    await call("create");
+    const ready = {
+      platform_supported: true,
+      ready: true,
+      model_ready: true,
+      runtime_ready: true,
+      runtime_shared: true,
+    };
+    mocks.request.mockImplementation(async (op: string) =>
+      op === "research_submit" ? { id: "e".repeat(32) } : ready,
+    );
+    await expect(call("stardist2d-setup", "runtime", "/external/bin")).rejects.toThrow(
+      /setup component/,
+    );
+    mocks.open.mockResolvedValueOnce({ canceled: true });
+    expect(await call("stardist2d-setup", "runtime")).toBeNull();
+    mocks.open.mockResolvedValueOnce({ canceled: false, filePaths: ["/picked/venv"] });
+    await call("stardist2d-setup", "runtime");
+    expect(mocks.request).toHaveBeenLastCalledWith(
+      "research_stardist2d_register",
+      { path: "/picked/venv" },
+      0,
+    );
+    mocks.open.mockResolvedValueOnce({ canceled: false, filePaths: ["/picked/model2d.zip"] });
+    await call("stardist2d-setup", "weights");
+    expect(mocks.request).toHaveBeenLastCalledWith(
+      "research_stardist2d_install",
+      { path: "/picked/model2d.zip" },
+      0,
+    );
+    expect(await call("stardist2d-status")).toEqual(ready);
+    const request = {
+      source_id: "a".repeat(32),
+      source_sha256: sha,
+      series: 0,
+      selection: { x: 0, y: 0, z: 0, t: 0, c: 0, width: 640, height: 512, level: 0 },
+      prob_thresh: 0.479071463157368,
+      nms_thresh: 0.3,
+    };
+    await expect(
+      call("execute", "stardist2d_segment", { ...request, path: "/fake/model.zip" }),
+    ).rejects.toThrow(/exact native 2D plane/);
+    const uuid = "12345678-1234-1234-1234-123456789abc";
+    const previewKey = `stardist2d-preview:${uuid}`;
+    const runKey = `stardist2d-run:${uuid}`;
+    await expect(call("execute", "stardist2d_segment", request, { request_key: previewKey })).rejects.toThrow(/task key/);
+    for (const [operation, key] of [["stardist2d_preview", previewKey], ["stardist2d_segment", runKey]]) {
+      await call("execute", operation, request, { request_key: key });
+      expect(mocks.request).toHaveBeenCalledWith("research_submit", { project, request, operation, request_key: key });
+    }
+    expect(mocks.request).toHaveBeenLastCalledWith(
+      "research_run",
+      { project, job_id: "e".repeat(32) },
+      0,
+    );
+  });
+
+  it("reserves the active study and passes only the native picker's path for Spotiflow points", async () => {
+    const project = path.join(root, "Points.loci-study");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+    await call("create");
+    const binding = { source_id: "a".repeat(32), source_sha256: sha, series: 0, t: 0, c: 1, z: 2, width: 40, height: 30 };
+    await expect(call("spotiflow-import", { ...binding, path: "/forged.csv" }, "fluo_live")).rejects.toThrow(/source plane/i);
+    await expect(call("spotiflow-import", binding, "fluo_live", "/forged.csv")).rejects.toThrow(/model name/);
+    expect(mocks.open).not.toHaveBeenCalled();
+    mocks.open.mockResolvedValueOnce({ canceled: true });
+    expect(await call("spotiflow-import", binding, "fluo_live")).toBeNull();
+    let finish!: (choice: unknown) => void;
+    mocks.open.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    const pending = call("spotiflow-import", binding, "fluo_live");
+    await expect(call("spotiflow-import", binding, "fluo_live")).rejects.toThrow(/active study operation/);
+    finish({ canceled: false, filePaths: ["/chosen/actual.csv"] });
+    await pending;
+    expect(mocks.request).toHaveBeenLastCalledWith("research_spotiflow_import", { project, binding, model: "fluo_live", path: "/chosen/actual.csv" }, 0);
+    await expect(call("spotiflow-points", binding, "c".repeat(32), 0, 1001)).rejects.toThrow(/bounded page/);
+    await expect(call("spotiflow-counts", binding, "c".repeat(32), "bad", sha, 0, 25)).rejects.toThrow(/mask revision/);
+    await call("spotiflow-counts", binding, "c".repeat(32), "d".repeat(32), sha, 25, 25);
+    expect(mocks.request).toHaveBeenLastCalledWith("research_spotiflow_counts", { project, binding, id: "c".repeat(32),
+      result_id: "d".repeat(32), revision_hash: sha, offset: 25, limit: 25 }, 0);
+  });
+
   it("imports OrganoidTracker data only through the native picker for the selected study", async () => {
     const project = path.join(root, "Lineage.loci-study");
     mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
@@ -776,6 +1100,61 @@ describe("native research bridge", () => {
     mocks.save.mockResolvedValueOnce({ canceled: false, filePath: destination });
     await call("virtual-stain", request);
     expect(mocks.request).toHaveBeenCalledWith("research_virtual_stain", { project, checkpoint, request, destination }, 0);
+  });
+
+  it("binds MindGrab to a registered study source and both native choices", async () => {
+    const project = path.join(root, "structural.loci-study");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+    await call("create");
+    const source = { id: "c".repeat(32), sha256: sha, name: "Head MRI", source_kind: "medical",
+      metadata: { format: "nifti", shape: [8, 9, 10], geometry: { axes: "ZYX", unit: "mm", frame: "LPS",
+      affine: [[-1,0,0,4],[0,1,0,5],[0,0,2,6],[0,0,0,1]] } } };
+    const selection = { project_id: "d".repeat(32), source_id: source.id, source_sha256: sha, confirmed_structural_head_mri: true };
+    const snapshot = { project: { project_id: selection.project_id }, sources: [source] };
+    const result = { source_id: source.id, source_sha256: sha, mask_sha256: "e".repeat(64), stripped_sha256: "f".repeat(64),
+      voxel_count: 720, brain_voxels: 123, volume_mm3: 246, shape_zyx: [8, 9, 10], model: "MindGrab", version: "1.1.3" };
+    await expect(call("mindgrab-extract", { ...selection, runtime_archive: "/renderer/choice" })).rejects.toThrow(/Confirm/);
+    await expect(call("mindgrab-extract", { ...selection, confirmed_structural_head_mri: false })).rejects.toThrow(/Confirm/);
+    if (process.platform !== "darwin" || process.arch !== "arm64") {
+      await expect(call("mindgrab-extract", selection)).rejects.toThrow(/Apple silicon/);
+      return;
+    }
+    mocks.request.mockResolvedValueOnce(snapshot);
+    await expect(call("mindgrab-extract", { ...selection, project_id: "1".repeat(32) })).rejects.toThrow(/current study/);
+    expect(mocks.open).not.toHaveBeenCalled();
+    mocks.request.mockResolvedValueOnce(snapshot);
+    mocks.open.mockResolvedValueOnce({ canceled: true, filePaths: [] });
+    expect(await call("mindgrab-extract", selection)).toBeNull();
+    const archive = path.join(root, "release.tar.gz"), destination = path.join(root, "result");
+    mocks.open.mockResolvedValue({ canceled: false, filePaths: [archive] });
+    mocks.save.mockResolvedValueOnce({ canceled: true });
+    mocks.request.mockResolvedValueOnce(snapshot);
+    expect(await call("mindgrab-extract", selection)).toBeNull();
+    const choose = () => mocks.save.mockResolvedValueOnce({ canceled: false, filePath: destination });
+    choose();
+    mocks.request.mockResolvedValueOnce(snapshot).mockResolvedValueOnce(result);
+    expect(await call("mindgrab-extract", selection)).toEqual(result);
+    expect(mocks.request).toHaveBeenCalledWith("research_mindgrab_extract", { project, source_id: source.id,
+      source_sha256: sha, runtime_archive: archive, destination }, 0);
+    choose();
+    mocks.request.mockResolvedValueOnce(snapshot).mockResolvedValueOnce({ ...result, private_path: archive });
+    await expect(call("mindgrab-extract", selection)).rejects.toThrow(/receipt/);
+    choose();
+    let finish!: (v: unknown) => void;
+    const inFlight = new Promise(resolve => { finish = resolve; });
+    let started!: () => void;
+    const dispatched = new Promise<void>(resolve => { started = resolve; });
+    mocks.request.mockResolvedValueOnce(snapshot).mockImplementationOnce(() => { started(); return inFlight; });
+    const run = call("mindgrab-extract", selection);
+    await dispatched;
+    await expect(call("new-session")).rejects.toThrow(/active study operation/);
+    const quit = bridge.dispose();
+    expect(mocks.clients[0].dispose).not.toHaveBeenCalled();
+    finish(result);
+    expect(await run).toBeNull();
+    await quit;
+    expect(mocks.clients[0].dispose).toHaveBeenCalledOnce();
+    mocks.open.mockReset();
   });
 
   it("uses the fixed nuclei package, reserves the current study through qualification, and drains on quit", async () => {
@@ -2957,6 +3336,25 @@ describe("native research bridge", () => {
     });
   });
 
+  it("keeps the prior active study and Recent work order if the chosen recent study cannot open", async () => {
+    const broken = path.join(root, "Unavailable study.loci-study");
+    const working = path.join(root, "Current cells.loci-study");
+    for (const project of [broken, working]) {
+      mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+      await call("create");
+    }
+    const recent = await call("recovery-list") as Array<{ sessionId: string; title: string }>;
+    const before = await fs.readFile(path.join(root, "research-study.json"));
+    mocks.request.mockRejectedValueOnce(new Error("Study database is missing"));
+    await expect(call("recovery-keep", recent[1].sessionId)).rejects.toThrow("Study database is missing");
+    expect(await fs.readFile(path.join(root, "research-study.json"))).toEqual(before);
+    await expect(call("session-state")).resolves.toMatchObject({ sessionId: recent[0].sessionId });
+    await call("snapshot");
+    expect(mocks.request).toHaveBeenLastCalledWith("research_navigation_snapshot", { project: working });
+    await call("recovery-keep", recent[1].sessionId);
+    await expect(call("session-state")).resolves.toMatchObject({ sessionId: recent[1].sessionId });
+  });
+
   it("rejects leaving the active session while a main-process job is running", async () => {
     const project = path.join(root, "Busy.loci-study");
     mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
@@ -3025,6 +3423,37 @@ describe("native research bridge", () => {
     await expect(call("save-as")).rejects.toThrow();
     await call("snapshot");
     expect(mocks.request).toHaveBeenLastCalledWith("research_navigation_snapshot", { project });
+  });
+
+  it.each(["save-as", "upgrade-study-copy"])("reports an uncertain %s publication and keeps the original study open", async (operation) => {
+    const project = path.join(root, "Original.loci-study");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+    await call("create");
+    const copy = path.join(root, "Copy.loci-study");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: copy });
+    mocks.request.mockImplementationOnce(async () => {
+      await createEngineStudy(copy);
+      throw new EngineWorkerInterruptedError("The analysis engine stopped unexpectedly (SIGKILL).");
+    });
+    await expect(call(operation)).rejects.toThrow(/lost the save response.+Open study/);
+    await call("snapshot");
+    expect(mocks.request).toHaveBeenLastCalledWith("research_navigation_snapshot", { project });
+    expect((await fs.stat(copy)).isDirectory()).toBe(true);
+  });
+
+  it("reports the known saved copy when updating Recent work fails after Save As", async () => {
+    const project = path.join(root, "Original.loci-study");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+    await call("create");
+    const copy = path.join(root, "Saved copy.loci-study");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: copy });
+    vi.spyOn(ManagedResearchSessionStore.prototype, "rememberSaved").mockRejectedValueOnce(new Error("EACCES"));
+    await expect(call("save-as")).rejects.toThrow(/study copy was saved.+original is still open/);
+    await call("snapshot");
+    expect(mocks.request).toHaveBeenLastCalledWith("research_navigation_snapshot", { project });
+    mocks.open.mockResolvedValueOnce({ canceled: false, filePaths: [copy] });
+    await call("open");
+    await expect(call("session-state")).resolves.toMatchObject({ title: "Saved copy", storage: "saved" });
   });
 
   it("imports a main-validated legacy project into a fresh managed study", async () => {

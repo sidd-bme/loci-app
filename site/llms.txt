@@ -2,6 +2,11 @@
 
 > Loci is a local-first desktop workbench for biomedical images. This site contains a product tour and examples you can inspect in a browser.
 
+## Download
+
+- [Mac beta 3 and ZIP checksum](index.html#download) for Apple silicon with macOS 14 or later.
+- [First launch](guide.html#install) and [release record](https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.3).
+
 ## Explore the workbench
 
 - [Product tour](index.html): Imaging modes, segmentation, measurements and saved studies.

@@ -144,6 +144,28 @@ profile verifies its own exact size and SHA-256 identity and rejects the other
 checkpoint. The explicit native download control uses pinned upstream artifacts
 and the same atomic importer. Building the application never retrieves either artifact.
 
+The StarDist 2D and Tapenade workflows use a shared optional Apple silicon
+CPU environment. Their installer reads the pinned wheel manifest from the
+worker, verifies publisher downloads, and installs outside the application
+bundle. Each model has a separate verified checkpoint. InstanSeg uses the
+bundled PyTorch and torchvision runtime and retrieves its model ZIP only on
+explicit setup. Preserve the Torch and torchvision distribution metadata
+in the frozen worker so the runtime check can verify installed versions.
+See the [StarDist setup guide](../scripts/optional/TAPENADE.md) and
+[Model Zoo](MODEL_LIBRARY.md).
+
+PlantSeg ovule inference uses the bundled PyTorch runtime and an optional
+Multicut decoder installed separately on Apple silicon. The worker freezer
+includes the exact decoder worker source and wheel manifest. The packaged
+PlantSeg driver takes its N590 reference bundle, prepared OME-TIFF and Python
+interpreter from `LOCI_QA_PLANTSEG_REFERENCE`, `LOCI_QA_PLANTSEG_CONTEXT`
+and `LOCI_QA_PLANTSEG_PYTHON`. These fixtures include the independent
+reference label TIFF and must be supplied locally. Use `--managed-install`
+to exercise the managed setup or set `LOCI_QA_PLANTSEG_RUNTIME` for the
+local environment route. Use `--fixture-preflight` to verify inputs without
+launching Loci. [Decoder setup](../scripts/optional/PLANTSEG_MULTICUT.md) ·
+[PlantSeg QA driver](../desktop/tests/plantseg-native.qa.mjs)
+
 Every `package` and `make` command resolves `engine/dist/loci-engine` by
 default, verifies that the platform worker executable exists (and is executable
 on macOS/Linux), copies it into the bundle, and verifies the copied worker
@@ -207,6 +229,12 @@ Set-Location desktop
 npm ci
 npm run make:windows:local
 ```
+
+If NuGet reports that a path is too long, open a fresh PowerShell window for
+packaging. Point `TEMP` and `TMP` at a short, writable directory you control
+(for example, `D:\tmp`) and `SQUIRREL_TEMP` at a subdirectory such as
+`D:\tmp\sq`. Rerun `npm run make:windows:local` from `desktop`, then close
+that window so installed-app qualification uses your normal user profile.
 
 The explicit local command creates an unpacked app under
 `desktop/out/local-unsigned/Loci-win32-x64/`, a Squirrel.Windows Setup executable,

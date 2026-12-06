@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
 import json
 import re
 import shutil
@@ -25,6 +26,8 @@ class BundleVerificationError(RuntimeError):
 
 REQUIRED_DISTRIBUTION_NOTICES = {
     "simpleitk": ("LICENSE", "NOTICE"),
+    "torchvision": ("LICENSE",),
+    "segment-anything": ("LICENSE",),
     "openslide-python": ("licenses/COPYING.LESSER",),
     "openslide-bin": (
         "licenses/COPYING.LESSER",
@@ -292,6 +295,12 @@ async def _exercise_frozen_mcp(
                 session.call_tool("recipe_guide"), timeout=60
             )
             resources = await asyncio.wait_for(session.list_resources(), timeout=60)
+            model_index = await asyncio.wait_for(
+                session.read_resource("loci://guides/models"), timeout=60
+            )
+            model_record = await asyncio.wait_for(
+                session.read_resource("loci://guides/models/mindgrab"), timeout=60
+            )
             guide_resource = await asyncio.wait_for(
                 session.read_resource("loci://guides/recipes"), timeout=60
             )
@@ -313,15 +322,25 @@ async def _exercise_frozen_mcp(
         raise BundleVerificationError("Frozen MCP recipe guide is missing or invalid")
     if {str(item.uri) for item in resources.resources} != {
         "loci://guides/recipes",
+        "loci://guides/models",
         "loci://context",
     }:
         raise BundleVerificationError("Frozen MCP returned unexpected resource handles")
+    profiles = json.loads(model_index.contents[0].text)["models"]
+    model = json.loads(model_record.contents[0].text)["model"]
+    if model["id"] != "mindgrab" or not any(p["id"] == model["id"] for p in profiles):
+        raise BundleVerificationError("Frozen MCP Model Zoo guide is missing its MRI profile")
     contents = guide_resource.contents
     if len(contents) != 1 or json.loads(contents[0].text) != guidance:
         raise BundleVerificationError("Frozen MCP guide tool and resource disagree")
     if getattr(denied_context, "is_error", None) is not True:
         raise BundleVerificationError("Frozen MCP exposed context without its grant")
-    return {**result, "recipe_guide_resource": "passed", "ungranted_context": "denied"}
+    return {
+        **result,
+        "recipe_guide_resource": "passed",
+        "model_guide_resource": "passed",
+        "ungranted_context": "denied",
+    }
 
 
 def _remove_owned_mcp_fixture(root: Path, *, attempts: int, delay: float) -> None:
@@ -357,6 +376,34 @@ def _verify_frozen_mcp(executable: Path) -> dict[str, object]:
         )
 
 
+def _verify_sam_source(internal: Path) -> None:
+    root = internal / "segment_anything"
+    if root.is_symlink() or not root.is_dir():
+        raise BundleVerificationError("Frozen Segment Anything source is missing")
+    digest = hashlib.sha256()
+    for path in sorted(root.rglob("*.py")):
+        _require_regular_nonempty(path, "Frozen Segment Anything module is missing")
+        digest.update(path.relative_to(root).as_posix().encode() + b"\0" + path.read_bytes() + b"\0")
+    if digest.hexdigest() != "dd5cd74cf67e207661012b61b3989fb8c585cca494b1da29f08e1629087fdb40":
+        raise BundleVerificationError("Frozen Segment Anything source differs from the locked wheel")
+
+
+def _verify_runtime_locks(internal: Path) -> None:
+    for filename, size, digest in (
+        ("spotiflow-macos-arm64.txt", 23509, "b0cbac12546505595c99eb15ce38e002a8c880c4c3cef989a9849054e984594c"),
+        ("stardist-macos-arm64.txt", 14575, "3976f20340ade24622b56cd76cd397c6e6a3bd8591bb5c29cf358ded8ed7e277"),
+        ("plantseg-macos-arm64.txt", 12060, "e3384e326009dd139a906c803542253cb49af9e26b17742294351fd39a549202"),
+        ("plantseg_decoder_worker.py", 4878, "17f843a90062753c9bec888befd02ac9748659661a160e687cd166192c35fefd"),
+    ):
+        resource = internal / "loci_engine" / filename
+        _require_regular_nonempty(resource, f"Frozen {filename} is missing")
+        if (
+            resource.stat().st_size != size
+            or hashlib.sha256(resource.read_bytes()).hexdigest() != digest
+        ):
+            raise BundleVerificationError(f"Frozen {filename} identity differs")
+
+
 def verify_bundle(
     bundle: Path, lock_path: Path, platform_name: str, arch: str
 ) -> dict[str, object]:
@@ -379,6 +426,8 @@ def verify_bundle(
         raise BundleVerificationError(
             f"Frozen worker has no _internal directory: {internal}"
         )
+    _verify_sam_source(internal)
+    _verify_runtime_locks(internal)
     locked = _locked_versions(lock_path)
     metadata = _distribution_metadata(internal)
     verified_versions: dict[str, str] = {}

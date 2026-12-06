@@ -49,6 +49,135 @@ def _open(path: str) -> Workbench:
 
 
 def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
+    if method.startswith(
+        (
+            "research_spotiflow_provision",
+            "research_stardist_provision",
+            "research_plantseg_provision",
+        )
+    ):
+        if method.startswith("research_spotiflow_provision"):
+            from .spotiflow_provision import installer
+        elif method.startswith("research_plantseg_provision"):
+            from .plantseg_provision import installer
+        else:
+            from .stardist_provision import installer
+        prefix = f"research_{installer.name}_provision"
+        if method == prefix + "_plan" and not params:
+            return installer.plan()
+        operations = {
+            prefix: installer.provision,
+            prefix + "_progress": installer.progress,
+            prefix + "_cancel": installer.cancel,
+        }
+        if method not in operations or set(params) != {"install_id"}:
+            raise ValueError("Choose an exact runtime installation operation")
+        result = operations[method](params["install_id"])
+        if method == "research_plantseg_provision":
+            from .plantseg_assets import status
+
+            return status()
+        return result
+    if method in {
+        "research_plantseg_status",
+        "research_plantseg_install",
+        "research_plantseg_register",
+    }:
+        from . import plantseg_assets, plantseg_decoder_runtime
+
+        if method == "research_plantseg_status":
+            exact_keys(params, set(), method)
+            return plantseg_assets.status()
+        exact_keys(params, {"path"}, method)
+        if not isinstance(params["path"], str):
+            raise ValueError("Choose a local PlantSeg setup item.")
+        if method == "research_plantseg_install":
+            return plantseg_assets.install_checkpoint(params["path"])
+        plantseg_decoder_runtime.register_runtime(params["path"])
+        return plantseg_assets.status()
+    if method in {
+        "research_spotiflow_status",
+        "research_spotiflow_register",
+        "research_spotiflow_install",
+    }:
+        from . import spotiflow_inference
+
+        if method == "research_spotiflow_status":
+            exact_keys(params, set(), method)
+            return spotiflow_inference.spotiflow_status()
+        exact_keys(params, {"path"}, method)
+        if not isinstance(params.get("path"), str):
+            raise ValueError("Select the local Spotiflow setup item")
+        if method == "research_spotiflow_register":
+            return spotiflow_inference.register_spotiflow_runtime(params["path"])
+        return spotiflow_inference.install_spotiflow_model(params["path"])
+    if method in {
+        "research_tapenade_status",
+        "research_tapenade_register",
+        "research_tapenade_install",
+    }:
+        from . import tapenade_backend
+
+        if method == "research_tapenade_status":
+            exact_keys(params, set(), method)
+            return tapenade_backend.tapenade_status()
+        if set(params) != {"path"} or not isinstance(params["path"], str):
+            raise ValueError("Select the local Tapenade setup item")
+        if method == "research_tapenade_register":
+            return tapenade_backend.register_tapenade_runtime(params["path"])
+        return tapenade_backend.install_tapenade_model(params["path"])
+    if method in {
+        "research_stardist2d_status",
+        "research_stardist2d_register",
+        "research_stardist2d_install",
+    }:
+        from . import stardist2d_backend
+
+        if method == "research_stardist2d_status":
+            exact_keys(params, set(), method)
+            return stardist2d_backend.stardist2d_status()
+        if set(params) != {"path"} or not isinstance(params["path"], str):
+            raise ValueError("Select the local StarDist 2D setup item")
+        if method == "research_stardist2d_register":
+            return stardist2d_backend.register_stardist2d_runtime(params["path"])
+        return stardist2d_backend.install_stardist2d_model(params["path"])
+    if method in {"research_microsam_status", "research_microsam_install"}:
+        from . import microsam_setup
+
+        if method == "research_microsam_status":
+            exact_keys(params, set(), method)
+            return microsam_setup.status()
+        exact_keys(params, {"checkpoint_path"}, method)
+        if not isinstance(params["checkpoint_path"], str):
+            raise ValueError("Choose a local µSAM checkpoint file.")
+        return microsam_setup.install_checkpoint(params["checkpoint_path"])
+    if method in {"research_instanseg_status", "research_instanseg_install"}:
+        from . import instanseg_backend
+
+        if method == "research_instanseg_status" and not params:
+            return instanseg_backend.instanseg_status()
+        if (
+            method == "research_instanseg_install"
+            and set(params) == {"path"}
+            and isinstance(params["path"], str)
+        ):
+            return instanseg_backend.install_instanseg_model(params["path"])
+        raise ValueError("Choose an exact InstanSeg setup operation")
+    if method == "research_mindgrab_extract":
+        from .mindgrab import extract
+
+        exact_keys(
+            params,
+            {"project", "source_id", "source_sha256", "runtime_archive", "destination"},
+            method,
+        )
+        return extract(
+            _open(params["project"]).project,
+            params["source_id"],
+            params["source_sha256"],
+            params["runtime_archive"],
+            params["destination"],
+        )
     if method == "research_study_storage":
         from .research_project import checked_id
         from .study_storage import inventory
@@ -298,6 +427,34 @@ def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
             params["destination"],
             params.get("working_bytes", 512 * 1024**2),
         )
+    if method == "research_spotiflow_adopt":
+        from .spotiflow_inference_workbench import adopt
+
+        if set(params) != {"project", "binding", "preview_id", "preview_sha256"}:
+            raise ValueError("Choose an exact Spotiflow preview and source plane")
+        return adopt(
+            _open(params["project"]),
+            params["binding"],
+            params["preview_id"],
+            params["preview_sha256"],
+        )
+    if method.startswith("research_spotiflow_"):
+        from . import spotiflow
+
+        action = method.removeprefix("research_spotiflow_")
+        functions = {
+            "import": (spotiflow.import_points, {"path", "model"}),
+            "list": (spotiflow.list_tables, set()),
+            "points": (spotiflow.points, {"id", "offset", "limit"}),
+            "counts": (spotiflow.counts, {"id", "result_id", "revision_hash", "offset", "limit"}),
+        }
+        if action not in functions:
+            raise ValueError("Unknown Spotiflow operation")
+        fn, fields = functions[action]
+        required = fields | {"project", "binding"}
+        if set(params) != required:
+            raise ValueError("Spotiflow operation requires the exact project, binding and inputs")
+        return fn(_open(params["project"]), params["binding"], **{k: params[k] for k in fields})
     if method == "research_organoidtracker_import":
         from .organoidtracker import import_graph
 

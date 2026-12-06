@@ -2,6 +2,14 @@ import { useId, useRef, type ReactNode } from "react";
 import { Columns2, Image } from "lucide-react";
 
 export type StudySection = "samples" | "cells" | "intensity" | "batch" | "corrections" | "storage";
+const help: Record<StudySection, string> = {
+  samples: "Assign samples, conditions and replicate identities to images.",
+  cells: "Explore linked cells and saved populations across fields.",
+  intensity: "Compare fluorescence measurements across study images.",
+  batch: "Apply a recipe across selected images and review batch progress.",
+  corrections: "Review correction records across study results.",
+  storage: "Inspect study files, linked inputs and their recorded sizes.",
+};
 const labels: Record<StudySection, string> = {
   samples: "Samples", cells: "Cells", intensity: "Intensity", batch: "Batch", corrections: "Corrections", storage: "Storage",
 };
@@ -38,9 +46,9 @@ export function StudyWorkspace({ active, section, onSection, focused, onToggleFo
         <Columns2 aria-hidden="true" />{focused ? "Show image" : "Focus study"}
       </button>
     </div>
-    <div className="study-section-tabs" role="tablist" aria-label="Study sections">
+    <div className="study-section-tabs" data-help-group="below" role="tablist" aria-label="Study sections">
       {sections.map((name, index) => <button key={name} ref={(node) => { buttons.current[name] = node; }}
-        type="button" role="tab" id={`${id}-tab-${name}`} aria-controls={`${id}-panel-${name}`}
+        type="button" role="tab" title={help[name]} id={`${id}-tab-${name}`} aria-controls={`${id}-panel-${name}`}
         aria-selected={selected === name} tabIndex={selected === name ? 0 : -1}
         onClick={() => onSection(name)} onKeyDown={(event) => {
           const next = event.key === "ArrowRight" ? sections[(index + 1) % sections.length] :

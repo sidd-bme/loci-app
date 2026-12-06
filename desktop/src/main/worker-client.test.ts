@@ -27,7 +27,7 @@ vi.mock("node:fs", () => ({
   existsSync: vi.fn(() => true),
 }));
 
-import { EngineWorkerClient, sanitizedWorkerErrorMessage } from "./worker-client";
+import { EngineWorkerClient, EngineWorkerInterruptedError, sanitizedWorkerErrorMessage } from "./worker-client";
 
 class MockChild extends EventEmitter {
   readonly stdin = new PassThrough();
@@ -106,10 +106,29 @@ describe("EngineWorkerClient", () => {
     child.emit("error", new Error("spawn /Users/researcher/private/loci-engine ENOENT"));
 
     await expect(inspection).rejects.toThrow("spawn <local path>");
+    await expect(inspection).rejects.toBeInstanceOf(EngineWorkerInterruptedError);
     expect(invalidated).toHaveBeenCalledWith({
       generation: 1,
       reason: expect.objectContaining({ message: "spawn <local path>" }),
     });
+    await client.dispose();
+  });
+
+  it.each([
+    ["research_project_clone", "OperationalError", "database or disk is full"],
+    ["research_create", "OSError", "[Errno 28] No space left on device: '/Volumes/example/Temp study'"],
+    ["research_project_export", "OSError", "[Errno 28] No space left on device"],
+  ])("reports a full disk during %s and accepts a retry", async (method, type, message) => {
+    const client = new EngineWorkerClient();
+    const attempt = client.request(method, {});
+    const child = spawnedChildren[0];
+    const { id } = JSON.parse(child.writes[0]);
+    child.stdout.write(JSON.stringify({ id, error: { type, message } }) + "\n");
+    await expect(attempt).rejects.toThrow("Free space or choose another drive and try again.");
+    await expect(attempt).rejects.not.toBeInstanceOf(EngineWorkerInterruptedError);
+    const retry = client.request(method, {});
+    child.respond("saved");
+    await expect(retry).resolves.toBe("saved");
     await client.dispose();
   });
 
@@ -229,7 +248,7 @@ describe("EngineWorkerClient", () => {
     await client.dispose();
   });
 
-  it.each(["publish_working_result", "restore_working_result", "research_project_clone", "research_project_upgrade_copy", "research_workflow_export", "research_review_package_export"])(
+  it.each(["publish_working_result", "restore_working_result", "research_project_clone", "research_project_upgrade_copy", "research_workflow_export", "research_review_package_export", "research_mindgrab_extract"])(
     "treats %s as durable result-state publication",
     async (method) => {
       vi.useFakeTimers();

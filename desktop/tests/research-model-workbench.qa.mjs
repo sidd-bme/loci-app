@@ -120,6 +120,15 @@ export async function waitFor(page, read, predicate, label, timeout = 600_000) {
   );
 }
 
+/** The current named study can already display “Saved locally” while Save As is copying. */
+export async function waitForSavedStudyCopy(page, folder, previous) {
+  await waitFor(page, () => page.evaluate(() => window.lociResearch.sessionState()),
+    state => state?.status === "ready" && state.storage === "saved" &&
+      typeof state.updatedAt === "string" && state.updatedAt !== previous.updatedAt,
+    "completed Save As", 60_000);
+  await plainFile(path.join(folder, "study.sqlite3"), "Saved study database");
+}
+
 export async function screenshot(page, name, screenshotsDir = defaultScreenshotsDir) {
   const destination = path.join(screenshotsDir, `${name}.png`);
   await page.screenshot({ path: destination, fullPage: true });
@@ -685,6 +694,7 @@ try {
   assert.equal(usefulRecord.result.source_id, source.id);
   assert.equal(usefulRecord.result.source_sha256, sourceBefore.sha256);
   assert.deepEqual(usefulRecord.provenance.selection, {
+    c: 0,
     x: 0,
     y: 0,
     width: 256,

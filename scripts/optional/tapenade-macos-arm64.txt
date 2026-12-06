@@ -1,0 +1,2 @@
+# Canonical wheel identities shared with the in-app StarDist installer.
+-r ../../engine/src/loci_engine/stardist-macos-arm64.txt

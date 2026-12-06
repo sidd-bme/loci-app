@@ -1073,6 +1073,16 @@ class PolicyAgent:
             or "tissue_model" in result["provenance"]
             or result.get("kind") == "model-segmentation"
             or "model_preview" in result["provenance"]
+            or result.get("kind") == "tapenade-nuclei-3d"
+            or "tapenade" in result["provenance"]
+            or result.get("kind") == "microsam-box-2d"
+            or "microsam" in result["provenance"]
+            or result.get("kind") == "plantseg-cells-3d"
+            or "plantseg" in result["provenance"]
+            or result.get("kind") == "stardist-nuclei-2d"
+            or "stardist2d" in result["provenance"]
+            or result.get("kind") in {"instanseg-nuclei-2d", "instanseg-cells-2d"}
+            or "instanseg" in result["provenance"]
             or "cellpose_preview" in result["provenance"]
         ):
             from .agent_study import authorize_result
@@ -2782,6 +2792,22 @@ def build_server(policy_path: str | Path) -> MCPServer:
     )
     def analysis_context(offset: int = 0, limit: int = 50) -> dict[str, Any]:
         return invoke(lambda: agent.analysis_context(offset, limit))
+
+    @server.resource("loci://guides/models", mime_type="application/json")
+    def model_index_resource() -> str:
+        """List the published Model Zoo profiles and their execution routes."""
+        from .model_guide import model_guide
+        from .research_project import canonical_json
+
+        return canonical_json(invoke(model_guide, resource=True))
+
+    @server.resource("loci://guides/models/{model_id}", mime_type="application/json")
+    def model_profile_resource(model_id: str) -> str:
+        """Describe one catalog model's inputs, output, version and license."""
+        from .model_guide import model_guide
+        from .research_project import canonical_json
+
+        return canonical_json(invoke(lambda: model_guide(model_id), resource=True))
 
     @server.resource("loci://guides/recipes", mime_type="application/json")
     def guide_resource() -> str:

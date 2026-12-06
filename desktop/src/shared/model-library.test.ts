@@ -37,10 +37,15 @@ describe("curated model library catalog", () => {
       "bioimageio-nuclei-boundary-onnx",
       "puma-tissue-cpu",
       "plantseg-ovules-ds1x",
+      "instanseg-fluorescence",
       "mesmer-multiplex-tissue",
       "dynacell-ipsc-nucleus",
       "care-planaria-3d",
       "organoidtracker-2",
+      "mindgrab",
+      "stardist-tapenade-3d",
+      "n2v2-sem",
+      "spotiflow-fluo-live",
     ]);
     for (const entry of MODEL_LIBRARY_ENTRIES) {
       expect(Object.isFrozen(entry)).toBe(true);
@@ -82,33 +87,37 @@ describe("curated model library catalog", () => {
     expect(cellposeV2.rights.commercialUse).toMatch(/restricted/i);
 
     const usam = MODEL_LIBRARY_ENTRIES.find((entry) => entry.id === "micro-sam-vit-b-lm")!;
-    expect(usam.executionMode).toBe("external-native-handoff");
-    expect(usam.artifact.version).toContain("d45ab70ece93a9eb3ca1e237b9067767b0a18263");
-    expect(usam.artifact.version).toContain("diplomatic-bug 1.2");
-    expect(usam.artifact.fileName).toBe("vit_b.pt + vit_b_decoder.pt (BioImage.IO diplomatic-bug 1.2)");
-    expect(usam.artifact.sha256).toBeNull();
-    expect(usam.artifact.digestBasis).toBe("external-unverified");
-    expect(usam.artifact.digestBasisLabel).toContain(MICRO_SAM_VIT_B_LM_PUBLISHER_XXH128);
-    expect(usam.artifact.digestBasisLabel).toContain(MICRO_SAM_VIT_B_LM_DECODER_PUBLISHER_XXH128);
-    expect(usam.artifact.digestBasisLabel).toMatch(/not loaded or verified by loci/i);
-    expect(usam.artifact.digestBasisLabel).toMatch(/not independently checked by loci/i);
-    expect(usam.artifact.companionNote).toContain("vit_b_decoder.pt");
+    expect(usam).toMatchObject({
+      executionMode: "optional-local-profile", filterGroup: "local",
+      workbenchRoute: { kind: "microsam-segment", actionLabel: "Segment with a box" },
+      importRoute: { kind: "labels-usam-handoff" },
+      artifact: {
+        fileName: "vit_b.pt", sizeBytes: 375_023_499, digestBasis: "loci-verified",
+        sha256: "ffe862fa5b58d78375506041faf0eb3927ced5b5391e8be383e6d7ac07aed924",
+      },
+    });
+    expect(usam.artifact.version).toContain("diplomatic-bug 1.2 (v3)");
+    expect(usam.artifact.companionNote).toContain(MICRO_SAM_VIT_B_LM_PUBLISHER_XXH128);
+    expect(usam.artifact.companionNote).toContain(MICRO_SAM_VIT_B_LM_DECODER_PUBLISHER_XXH128);
     expect(usam.primaryLink.id).toBe("micro-sam-bioimageio-card");
-    expect(usam.primaryLink.url).toBe("https://bioimage.io/#/artifacts/diplomatic-bug/v0");
+    expect(usam.primaryLink.url).toBe("https://bioimage.io/#/artifacts/diplomatic-bug/v3");
     expect(usam.secondaryLinks.map((link) => link.id)).toContain("micro-sam-upstream-registry");
-    expect(usam.rights.weightsLicense).toMatch(/^CC-BY-4\.0 supplier declaration/i);
+    expect(usam.rights.weightsLicense).toMatch(/^CC-BY-4\.0 in the BioImage.IO/i);
     expect(JSON.stringify(usam)).not.toContain("10524791");
     expect(JSON.stringify(usam)).not.toContain("vit_b_lm.pth");
     expect(usam.citation.doi).toBe("10.1038/s41592-024-02580-4");
     expect(usam.citation.publicationStatus).toBe("Peer-reviewed journal article");
 
     const stardist = MODEL_LIBRARY_ENTRIES.find((entry) => entry.id === "stardist-2d-versatile-fluo")!;
-    expect(stardist.executionMode).toBe("external-label-return");
+    expect(stardist.executionMode).toBe("optional-local-profile");
+    expect(stardist.filterGroup).toBe("local");
+    expect(stardist.workbenchRoute.kind).toBe("stardist2d-segment");
+    expect(stardist.importRoute?.kind).toBe("labels-import");
     expect(stardist.artifact.fileName).toBe("python_2D_versatile_fluo.zip");
     expect(stardist.artifact.sha256).toBe(STARDIST_2D_VERSATILE_FLUO_PUBLISHER_SHA256);
-    expect(stardist.artifact.digestBasis).toBe("publisher-reported");
-    expect(stardist.artifact.digestBasisLabel).toMatch(/publisher-reported/i);
-    expect(stardist.artifact.digestBasisLabel).toMatch(/not independently checked by loci/i);
+    expect(stardist.artifact.sizeBytes).toBe(5_320_433);
+    expect(stardist.artifact.digestBasis).toBe("loci-verified");
+    expect(stardist.artifact.digestBasisLabel).toMatch(/5,320,433-byte archive/i);
     expect(stardist.primaryLink.url).toBe(
       "https://github.com/stardist/stardist-models/releases/download/v0.1/python_2D_versatile_fluo.zip",
     );
@@ -216,18 +225,33 @@ describe("curated model library catalog", () => {
     const externalEntries = MODEL_LIBRARY_ENTRIES.filter((entry) => entry.filterGroup === "external");
     expect(localEntries.map((entry) => entry.id)).toEqual([
       "cellpose-sam-v2",
-      "bioimageio-nuclei-boundary-onnx",
-      "puma-tissue-cpu",
-      "dynacell-ipsc-nucleus",
-    ]);
-    expect(externalEntries.map((entry) => entry.id)).toEqual([
       "micro-sam-vit-b-lm",
       "stardist-2d-versatile-fluo",
+      "bioimageio-nuclei-boundary-onnx",
+      "puma-tissue-cpu",
       "plantseg-ovules-ds1x",
+      "instanseg-fluorescence",
+      "dynacell-ipsc-nucleus",
+      "mindgrab",
+      "stardist-tapenade-3d",
+      "spotiflow-fluo-live",
+    ]);
+    expect(externalEntries.map((entry) => entry.id)).toEqual([
       "mesmer-multiplex-tissue",
       "care-planaria-3d",
       "organoidtracker-2",
+      "n2v2-sem",
     ]);
+  });
+
+  it("routes the Spotiflow example to the local native-grid detector", () => {
+    const model = MODEL_LIBRARY_ENTRIES.find((entry) => entry.id === "spotiflow-fluo-live");
+    expect(model).toMatchObject({
+      taskCategory: "detect", executionMode: "optional-local-profile", filterGroup: "local",
+      workbenchRoute: {kind: "spotiflow-points", actionLabel: "Detect spots"},
+      artifact: {sha256: "4d29f6874bc6ecbcacf760e2fb34d3547c0ec899ad449415fcbfd8637f32e729", digestBasis: "loci-verified"},
+      citation: {doi: "10.1038/s41592-025-02662-x", publicationStatus: "Peer-reviewed journal article"},
+    });
   });
 
   it("records external restoration and lineage imports independently of local inference", () => {
@@ -253,6 +277,31 @@ describe("curated model library catalog", () => {
     });
   });
 
+  it("routes 3D nuclei labels and denoised intensities through their respective importers", () => {
+    const instanseg = MODEL_LIBRARY_ENTRIES.find((item) => item.id === "instanseg-fluorescence");
+    expect(instanseg).toMatchObject({
+      filterGroup: "local", executionMode: "optional-local-profile", workbenchRoute: { kind: "instanseg-segment" },
+      importRoute: { kind: "labels-import" },
+      artifact: { sizeBytes: 19173946, sha256: "d5289ce1c74bc33e72b60551782210a3842d23c820dee86103c9a4fae5f0526e" },
+      citation: { doi: "10.1101/2024.09.04.611150", publicationStatus: "bioRxiv preprint (not peer-reviewed)" },
+    });
+    expect(MODEL_LIBRARY_ENTRIES.find(item => item.id === "plantseg-ovules-ds1x")?.workbenchRoute.kind).toBe("plantseg-segment");
+    expect(MODEL_LIBRARY_ENTRIES.find(item => item.id === "plantseg-ovules-ds1x")?.importRoute?.kind).toBe("labels-import-volume");
+    const tapenade = MODEL_LIBRARY_ENTRIES.find((item) => item.id === "stardist-tapenade-3d");
+    expect(tapenade).toMatchObject({
+      filterGroup: "local", executionMode: "optional-local-profile", workbenchRoute: { kind: "tapenade-segment" },
+      importRoute: { kind: "labels-import-volume" },
+      artifact: { sizeBytes: 12628555, sha256: "c1b109a685254396838640b0f1dc48a8f5fda9a5a053ff17b23dac8703888ac8" },
+      citation: { doi: "10.7554/eLife.107154.3" },
+    });
+    const n2v2 = MODEL_LIBRARY_ENTRIES.find((item) => item.id === "n2v2-sem");
+    expect(n2v2).toMatchObject({
+      filterGroup: "external", executionMode: "external-restored-plane", workbenchRoute: { kind: "open-restored-volume" },
+      artifact: { sizeBytes: 1403272, sha256: "9982979ea1ffe1b7878213468faa53a98cf0a0fc59f431eec4e3fefed581962f" },
+      citation: { publicationStatus: "arXiv preprint" },
+    });
+  });
+
   it("maps every primary, secondary, and citation link ID to an approved HTTPS URL", () => {
     for (const entry of MODEL_LIBRARY_ENTRIES) {
       const linkIds = [
@@ -272,7 +321,9 @@ describe("curated model library catalog", () => {
     const credits = import.meta.glob<{ sourceUrl: string; publicationUrl: string; licenseUrl: string }>(
       "../renderer/model-zoo/examples/*/credit.json", { eager: true, import: "default" },
     );
-    expect(Object.keys(credits)).toHaveLength(5);
+    for (const entry of MODEL_LIBRARY_ENTRIES) {
+      expect(credits[`../renderer/model-zoo/examples/${entry.id}/credit.json`]).toBeDefined();
+    }
     for (const credit of Object.values(credits)) {
       for (const url of [credit.sourceUrl, credit.publicationUrl, credit.licenseUrl]) {
         const id = findModelLibraryLinkIdByUrl(url);

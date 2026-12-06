@@ -1,9 +1,17 @@
 import {
   isModelLibraryId,
   type ModelLibraryId,
+  type ModelLibraryTaskCategory,
 } from "../../shared/model-library";
 
 export type ModelZooExampleKind = "prediction" | "input-only";
+
+export function exampleResultLabel(task: ModelLibraryTaskCategory): string {
+  if (task === "restore") return "Restored";
+  if (task === "track") return "Tracks";
+  if (task === "detect") return "Detections";
+  return "Overlay";
+}
 
 export interface ModelZooExampleCredit {
   readonly modelId: ModelLibraryId;

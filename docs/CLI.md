@@ -39,6 +39,17 @@ The installed Python entrypoint is cross-platform. A frozen worker also accepts
 `loci-engine --loci ...` (or `loci-engine.exe --loci ...` on Windows).
 Only the recorded host and package are qualified by a local test receipt.
 
+## Browse the Model Zoo
+
+Use the offline model guide to inspect the available profiles and the exact input and output of a chosen workflow. These commands can run before you open a study.
+
+```sh
+loci guide models --json
+loci guide models instanseg-fluorescence --json
+```
+
+For the illustrated examples and workbench actions, see the [Model Zoo guide](MODEL_LIBRARY.md).
+
 ## Inspect measured objects
 
 In an interactive `loci` session, open an existing study and query its measured

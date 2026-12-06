@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { webcrypto } from "node:crypto";
 import type { RawVolumePayload } from "./RawVolumeViewport";
 import { compositeLabelPlane, labelAtWorld, labelBoundaryMesh, pickLabelRay, verifyVolumeLabels, wholeResultLabelPayload, type VolumeLabelPayload, type VerifiedVolumeLabels } from "./volume-label-display";
-import { indexToWorld, mprPlanes, planeGrid, type Vec3 } from "./mpr-reslice";
+import { dot, indexToWorld, mprPlanes, planeGrid, type Vec3 } from "./mpr-reslice";
 
 const hash = async (bytes: Uint8Array) => Array.from(new Uint8Array(await webcrypto.subtle.digest("SHA-256", Uint8Array.from(bytes).buffer))).map(n => n.toString(16).padStart(2, "0")).join("");
 async function fixture() {
@@ -91,6 +91,34 @@ describe("exact label geometry and categorical display", () => {
     const hidden = new Uint8ClampedArray(pixels.length);
     compositeLabelPlane(hidden, labels, plane, grid, { visible: false, opacity: 1, selected_only: false }, null);
     expect(hidden.every(n => n === 0)).toBe(true);
+  });
+  it("preserves RGBA at exact half-voxel boundaries of a translated crop in all three planes", async () => {
+    const { labels, source } = await fixture();
+    const selected = 0xffffffff;
+    labels.values[0] = selected;
+    labels.values[4] = 7;
+    labels.payload.source_offset_xyz = [1, 1, 1];
+    source.origin_xyz = [15, -5, 3];
+    source.dimensions_xyz = source.source_dimensions_xyz = [6, 5, 4];
+    const cropOrigin = indexToWorld(source, labels.payload.source_offset_xyz);
+    expect(cropOrigin).toEqual(labels.payload.origin_xyz);
+    const input = Uint8ClampedArray.from([91, 92, 93, 94, 95].flatMap(alpha => [17, 79, 141, alpha]));
+    const style = { visible: true, opacity: 0.3, selected_only: false };
+    for (const plane of mprPlanes(source)) {
+      const u = dot(cropOrigin, plane.u), v = dot(cropOrigin, plane.v);
+      const step = source.spacing_xyz[plane.id === "sagittal" ? 1 : 0];
+      const grid = { width: 5, height: 1, uMin: u - step, uMax: u + step, vMin: v - 1, vMax: v + 1,
+        normalPosition: dot(cropOrigin, plane.normal) };
+      const pixels = input.slice();
+      compositeLabelPlane(pixels, labels, plane, grid, style, selected);
+      expect([...pixels]).toEqual([17, 79, 141, 91, 172, 182, 135, 92, 172, 182, 135, 93, 28, 68, 128, 94, 28, 68, 128, 95]);
+      const isolated = input.slice();
+      compositeLabelPlane(isolated, labels, plane, grid, { ...style, selected_only: true }, selected);
+      expect([...isolated]).toEqual([17, 79, 141, 91, 172, 182, 135, 92, 172, 182, 135, 93, 17, 79, 141, 94, 17, 79, 141, 95]);
+      const single = input.slice(0, 4);
+      compositeLabelPlane(single, labels, plane, { ...grid, width: 1 }, style, selected);
+      expect([...single]).toEqual([172, 182, 135, 91]);
+    }
   });
   it("picks native labels along calibrated rays and honors selection and clipping", async () => {
     const { labels, source } = await fixture();

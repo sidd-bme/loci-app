@@ -113,6 +113,72 @@ def submit_job(
 ) -> dict[str, Any]:
     if operation not in TASK_OPERATIONS:
         raise ValueError("Unknown local task operation")
+    if operation in {"spotiflow_preview", "tapenade_segment"}:
+        if operation == "spotiflow_preview":
+            from .spotiflow_inference_workbench import preflight
+
+            if owner is not None:
+                raise PermissionError(
+                    "Spotiflow inference requires an explicit manual model selection"
+                )
+            preflight(workbench, request)
+        else:
+            from .tapenade_workbench import resolve
+
+            resolve(workbench, request)
+        return public_job(
+            workbench.project.submit(
+                operation,
+                {"source_id": request["source_id"], "task_request": request},
+                key,
+                owner=owner,
+            )
+        )
+    if operation == "microsam_segment":
+        from .microsam_workbench import resolve
+
+        if owner is not None:
+            raise PermissionError("µSAM requires an explicit manual box prompt")
+        resolve(workbench, request)
+        return public_job(
+            workbench.project.submit(
+                operation, {"source_id": request["source_id"], "task_request": request}, key
+            )
+        )
+    if operation == "instanseg_segment":
+        from .instanseg_workbench import resolve
+
+        if owner is not None:
+            raise PermissionError("InstanSeg requires an explicit manual model selection")
+        resolve(workbench, request)
+        return public_job(
+            workbench.project.submit(
+                operation, {"source_id": request["source_id"], "task_request": request}, key
+            )
+        )
+    if operation in {"stardist2d_preview", "stardist2d_segment"}:
+        from .stardist2d_workbench import resolve
+
+        resolve(workbench, request)
+        return public_job(
+            workbench.project.submit(
+                operation,
+                {"source_id": request["source_id"], "task_request": request},
+                key,
+                owner=owner,
+            )
+        )
+    if operation == "plantseg_segment":
+        from .plantseg_workbench import resolve
+
+        if owner is not None:
+            raise PermissionError("PlantSeg requires an explicit manual model selection")
+        resolve(workbench, request)
+        return public_job(
+            workbench.project.submit(
+                operation, {"source_id": request["source_id"], "task_request": request}, key
+            )
+        )
     if operation == "labels_import":
         from .research_labels_import import validate_request
 
@@ -401,7 +467,8 @@ def run_job(
         if preview:
             from .research_task_preview import complete_preview
 
-            complete_preview(project, job_id, output, check=publication_guard)
+            completed = complete_preview(project, job_id, output, check=publication_guard)
+            output = completed["output"]
         return {**output, "job": public_job(project.job(job_id))}
     except BaseException as exc:
         current = project.job(job_id)

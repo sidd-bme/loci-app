@@ -7,6 +7,7 @@ at adoption, while region reads verify every shard they actually decode.
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import math
 import os
@@ -14,6 +15,7 @@ import sqlite3
 import tempfile
 from collections.abc import Callable, Iterator
 from contextlib import closing, suppress
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -191,6 +193,25 @@ def read_region(
     width: int,
 ) -> np.ndarray:
     validate_grid(project, descriptor)
+    return _read_region(project, descriptor, y, x, height, width)
+
+
+def region_reader(
+    project: ResearchProject, descriptor: dict[str, Any]
+) -> Callable[[int, int, int, int], np.ndarray]:
+    """Bind a validated tile manifest for one operation. Shards are verified on every read."""
+    validate_grid(project, descriptor)
+    return partial(_read_region, project, copy.deepcopy(descriptor))
+
+
+def _read_region(
+    project: ResearchProject,
+    descriptor: dict[str, Any],
+    y: int,
+    x: int,
+    height: int,
+    width: int,
+) -> np.ndarray:
     dimensions = descriptor["shape"]
     if (
         type(y) is not int
@@ -239,7 +260,7 @@ def iter_tiles(
 
 
 def label_value_hash(project: ResearchProject, descriptor: dict[str, Any], check=None) -> str:
-    validate_grid(project, descriptor)
+    read = region_reader(project, descriptor)
     if descriptor["dtype"] != "uint32":
         raise ValueError("Label value hashing requires uint32 tiles")
     height, width = descriptor["shape"]
@@ -255,17 +276,15 @@ def label_value_hash(project: ResearchProject, descriptor: dict[str, Any], check
             check()
         block_height = min(stripe_height, height - y)
         if stripe_width == width:
-            values = read_region(project, descriptor, y, 0, block_height, width)
-            digest.update(values.astype("<u4", copy=False).tobytes(order="C"))
+            values = read(y, 0, block_height, width)
+            digest.update(memoryview(values.astype("<u4", copy=False)).cast("B"))
         else:
             for row in range(block_height):
                 for x in range(0, width, stripe_width):
                     if check:
                         check()
-                    values = read_region(
-                        project, descriptor, y + row, x, 1, min(stripe_width, width - x)
-                    )
-                    digest.update(values.astype("<u4", copy=False).tobytes(order="C"))
+                    values = read(y + row, x, 1, min(stripe_width, width - x))
+                    digest.update(memoryview(values.astype("<u4", copy=False)).cast("B"))
     return digest.hexdigest()
 
 
@@ -453,13 +472,8 @@ class ObjectTableWriter:
         ):
             raise ValueError("Unsupported SQLite page size")
         self.project = project
-        project._check_layout()
-        used = sum(
-            entry.stat().st_size
-            for entry in project.arrays.iterdir()
-            if entry.is_file() and not entry.is_symlink()
-        )
-        remaining = min(max_bytes, project.meta["disk_budget_bytes"] - used)
+        free_budget = project.meta["disk_budget_bytes"] - project.artifact_bytes_used()
+        remaining = min(max_bytes, free_budget)
         if remaining < (2 * page_size if page_size is not None else 8192):
             raise ValueError("Study artifact budget cannot hold an object table")
         fd, name = tempfile.mkstemp(prefix=".objects-", suffix=".sqlite3", dir=project.root)
@@ -543,13 +557,7 @@ class ObjectTableWriter:
             digest, size = _sha256_file_stable(self._temporary, reject_symlink=True)
             if size > MAX_TABLE_BYTES:
                 raise ValueError("Object table exceeds its byte budget")
-            self.project._check_layout()
-            used = sum(
-                p.stat().st_size
-                for p in self.project.arrays.iterdir()
-                if p.is_file() and not p.is_symlink() and p != self._temporary
-            )
-            if used + size > self.project.meta["disk_budget_bytes"]:
+            if self.project.artifact_bytes_used() + size > self.project.meta["disk_budget_bytes"]:
                 raise ValueError("Study artifact budget reached")
             target = self.project.arrays / (digest + ".sqlite3")
             try:

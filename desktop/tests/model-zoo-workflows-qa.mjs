@@ -31,15 +31,20 @@ export async function checkZooLayouts(app, page, zoo, capture) {
 
 export async function checkZooDestinations(page) {
   const opened = [];
-  for (const modelId of ["cellpose-sam-v2", "micro-sam-vit-b-lm", "stardist-2d-versatile-fluo",
-    "bioimageio-nuclei-boundary-onnx", "puma-tissue-cpu"]) {
+  const destinations = [
+    ["cellpose-sam-v2", "Open Cellpose-SAM v2 in Analyze"],
+    ["micro-sam-vit-b-lm", "Open μSAM handoff in Analyze"],
+    ["stardist-2d-versatile-fluo", "Run on this plane"],
+    ["bioimageio-nuclei-boundary-onnx", "Open Use a model in Analyze"],
+    ["puma-tissue-cpu", "Open Epidermis model (needs converted pair)"],
+  ];
+  for (const [modelId, label] of destinations) {
     const file = page.locator("details.workbench-file-menu");
     await file.locator(":scope > summary").click();
     await file.getByRole("button", { name: "Model Zoo…", exact: true }).click();
     const zoo = page.getByRole("dialog", { name: "Model Zoo", exact: true });
     await zoo.locator('article[data-model-id="' + modelId + '"] .model-zoo-card__select').click();
-    const launch = zoo.locator(".model-zoo-detail__primary-action button");
-    const label = await launch.innerText();
+    const launch = zoo.getByRole("button", { name: label, exact: true });
     await launch.click();
     await zoo.waitFor({ state: "hidden" });
     if (modelId === "cellpose-sam-v2") {
@@ -47,9 +52,7 @@ export async function checkZooDestinations(page) {
     } else if (modelId === "micro-sam-vit-b-lm") {
       await page.getByRole("button", { name: "Export native TIFF for μSAM", exact: true }).waitFor();
     } else if (modelId === "stardist-2d-versatile-fluo") {
-      const summary = page.locator("details.external-labels-disclosure > summary").filter({ hasText: /^Import existing labels$/u });
-      assert.ok(await summary.evaluate(s => s.parentElement.open));
-      assert.equal(await page.getByRole("button", { name: "Export native TIFF for μSAM", exact: true }).isVisible(), false);
+      await page.getByRole("region", { name: "StarDist 2D nuclei", exact: true }).waitFor();
     } else if (modelId === "bioimageio-nuclei-boundary-onnx") {
       await page.getByRole("heading", { name: /no model packages in this study|^use a model$/iu }).first().waitFor();
     } else {

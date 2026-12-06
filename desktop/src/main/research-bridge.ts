@@ -1,3 +1,16 @@
+import { assertMicrosamRequest, checkedMicrosamStatus, MICROSAM_WEIGHTS } from "../shared/microsam";
+import { assertInstanSegRequest, checkedInstanSegStatus, INSTANSEG_ARCHIVE, INSTANSEG_ARCHIVE_BYTES,
+  INSTANSEG_ARCHIVE_SHA256, INSTANSEG_ARCHIVE_URL } from "../shared/instanseg";
+import { CheckpointDownload } from "./checkpoint-download";
+import { assertTapenadeRequest, checkedTapenadeStatus } from "../shared/tapenade";
+import { checkedSavedDetections, checkedSpotiflowPreview, checkedSpotiflowStatus, checkedSpotPlane, SPOT_MODEL_NAME } from "../shared/spotiflow";
+import { SpotiflowInstaller } from "./spotiflow-install";
+import { ManagedRuntimeInstaller } from "./managed-runtime-install";
+import { assertPlantSegRequest, checkedPlantSegStatus, PLANTSEG_ID, PLANTSEG_FILE, PLANTSEG_WEIGHTS } from "../shared/plantseg";
+import { StarDistInstaller } from "./stardist-install";
+import { assertStarDist2DRequest, checkedStarDist2DStatus } from "../shared/stardist2d";
+import { StarDist2DDownloads } from "./stardist2d-downloads";
+import { checkedMindGrabReceipt, isMindGrabSelection, mindGrabUnavailable } from "../shared/mindgrab";
 import { checkContrastExportBinding, checkContrastExportReceipt, checkContrastRequest, contrastPrefix } from "../shared/paired-replicate-contracts";
 import { isDeepStrictEqual } from "node:util";
 import { checkedImageConversion, checkedImageConversionReceipt } from "../shared/image-conversion";
@@ -54,7 +67,7 @@ import { isVirtualStainRequest } from "../shared/dynacell";
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { totalmem } from "node:os";
+import { release, totalmem } from "node:os";
 import { checkedVisionRequest, checkedVisionReceipt } from "../shared/vision-handoff";
 import {
   checkedLabelsBinding,
@@ -115,6 +128,7 @@ import type {
 
 import {
   EngineWorkerClient,
+  EngineWorkerInterruptedError,
   sanitizedWorkerErrorMessage,
 } from "./worker-client";
 
@@ -126,6 +140,18 @@ const MAX_FOLDER_PATH_BYTES = 4 * 1024 * 1024;
 const CYTASSIST_IMAGE_OPERATIONS = new Set([
   "viewer_defaults", "viewer_tile", "viewer_histogram", "source_annotations", "source_view", "save_source_view",
 ]);
+// Only operations whose UI follows and cancels a particular job may supply its key.
+const KEYED_TASK_PREFIXES = new Map<string, string>([
+  ["exploration_preview", "exploration"],
+  ["exploration_compare", "exploration"],
+  ["exploration_run", "exploration"],
+  ["stardist2d_preview", "stardist2d-preview"],
+  ["stardist2d_segment", "stardist2d-run"],
+  ["instanseg_segment", "instanseg-run"],
+  ["plantseg_segment", "plantseg-run"],
+  ["microsam_segment", "microsam-run"],
+]);
+const TASK_UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u;
 const VOLUME_PREVIEW_CHANNEL = "loci-research:volume-opening-preview";
 const VOLUME_PREVIEW_DELAY_MS = 250;
 const VOLUME_PREVIEW_HEAD_START_MS = 1_500;
@@ -360,6 +386,13 @@ async function collectImageFolder(rootPath: string): Promise<string[]> {
 export class ResearchBridge {
   private readonly worker = new EngineWorkerClient();
   private readonly control = new EngineWorkerClient();
+  private readonly spotiflowInstaller = new SpotiflowInstaller(this.control, () => app.getPath("temp"));
+  private readonly plantsegInstaller = new ManagedRuntimeInstaller(this.control, () => app.getPath("temp"), {
+    label: "PlantSeg", modelId: PLANTSEG_ID, planRpc: "research_plantseg_provision_plan",
+    provisionRpc: "research_plantseg_provision", progressRpc: "research_plantseg_provision_progress",
+    cancelRpc: "research_plantseg_provision_cancel", checkRuntimeStatus: checkedPlantSegStatus,
+  });
+  private readonly stardistInstaller = new StarDistInstaller(this.control, () => app.getPath("temp"));
   private viewer = new EngineWorkerClient();
   private readonly compute = new EngineWorkerClient();
   private viewerQueue = this.createViewerQueue();
@@ -387,6 +420,31 @@ export class ResearchBridge {
   private nucleiInstall: { controller: AbortController; qualifying: boolean; finished: Promise<unknown> } | null = null;
   private readonly dynacell = new DynacellCheckpoint(() => app.getPath("userData"));
   private dynacellInstall: Promise<boolean> | null = null;
+  private readonly stardist2dDownloads = new StarDist2DDownloads(
+    async () => {
+      const root = path.join(await fs.realpath(app.getPath("userData")), "stardist2d-downloads");
+      await fs.mkdir(root, { mode: 0o700, recursive: true });
+      return root;
+    },
+    (filename) =>
+      this.control
+        .request("research_stardist2d_install", { path: filename }, 0)
+        .then(checkedStarDist2DStatus),
+  );
+  private stardist2dInstall: Promise<unknown> | null = null;
+  private readonly instansegDownloads = new CheckpointDownload(
+    "InstanSeg",
+    { id: INSTANSEG_ARCHIVE, url: INSTANSEG_ARCHIVE_URL, sha256: INSTANSEG_ARCHIVE_SHA256,
+      sizeBytes: INSTANSEG_ARCHIVE_BYTES, redirectOrigins: ["https://release-assets.githubusercontent.com", "https://objects.githubusercontent.com"] },
+    () => fs.realpath(app.getPath("userData")),
+    async filename => checkedInstanSegStatus(await this.control.request("research_instanseg_install", { path: filename }, 0)),
+  );
+  private readonly microsamDownloads = new CheckpointDownload(
+    "µSAM", MICROSAM_WEIGHTS, () => fs.realpath(app.getPath("userData")),
+    filename => this.control.request("research_microsam_install", { checkpoint_path: filename }, 0).then(checkedMicrosamStatus),
+  );
+  private checkpointSetup: { finished: Promise<unknown>; cancel: () => boolean } | null = null;
+  private mindGrabRun: Promise<unknown> | null = null;
   private virtualStainRun: Promise<unknown> | null = null;
   private dataExportActive: { key: string; project: string; stage: "plan" | "export"; cancelled: boolean; jobId?: string; finished: Promise<void>; finish: () => void } | null = null;
   private viewDocumentEpoch = 0;
@@ -1097,10 +1155,12 @@ export class ResearchBridge {
     let viewerLane = "default";
     let taskKey: string | undefined;
     if (options !== undefined) {
-      const guided = ["exploration_preview", "exploration_compare", "exploration_run"].includes(operation);
-      if (guided && options && typeof options === "object" && !Array.isArray(options) && Object.keys(options).join(",") === "request_key") {
+      const prefix = KEYED_TASK_PREFIXES.get(operation);
+      if (prefix && options && typeof options === "object" && !Array.isArray(options) && Object.keys(options).join(",") === "request_key") {
         const key = (options as Record<string, unknown>).request_key;
-        if (typeof key !== "string" || !/^exploration:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(key)) throw new Error("Invalid exploration task key.");
+        if (typeof key !== "string" || !key.startsWith(prefix + ":") || !TASK_UUID.test(key.slice(prefix.length + 1))) {
+          throw new Error(`Invalid ${prefix} task key.`);
+        }
         taskKey = key;
       } else {
         if (!QUEUED_VIEW_OPERATIONS.has(operation) || !options || typeof options !== "object" ||
@@ -1303,6 +1363,13 @@ export class ResearchBridge {
       "model_preview",
       "classical_run",
       "cellpose_run",
+      "plantseg_segment",
+      "tapenade_segment",
+      "spotiflow_preview",
+      "stardist2d_preview",
+      "stardist2d_segment",
+      "instanseg_segment",
+      "microsam_segment",
       "cellpose_preview",
       "cellpose_adopt",
       "correct_result",
@@ -1329,6 +1396,14 @@ export class ResearchBridge {
       "associate_results",
       "colocalisation_run",
     ]);
+    if (operation === "plantseg_segment") assertPlantSegRequest(request);
+    if (operation === "tapenade_segment") assertTapenadeRequest(request as Record<string, unknown>);
+    if (operation === "instanseg_segment") assertInstanSegRequest(request);
+    if (operation === "microsam_segment") assertMicrosamRequest(request);
+    const spotPlane = operation === "spotiflow_preview" ? checkedSpotPlane(request) : null;
+    if (operation === "stardist2d_preview" || operation === "stardist2d_segment") {
+      assertStarDist2DRequest(request as Record<string, unknown>);
+    }
     if (!taskOperations.has(operation)) {
       return this.control.request("research_execute", {
         project,
@@ -1350,11 +1425,16 @@ export class ResearchBridge {
         },
       );
       this.running.id = job.id;
-      return await this.worker.request(
+      const result = await this.worker.request(
         "research_run",
         { project, job_id: job.id },
         0,
       );
+      if (spotPlane) {
+        if ((result as { job?: { state?: string } })?.job?.state === "cancelled") throw new Error("Spot detection was cancelled.");
+        return checkedSpotiflowPreview(result, spotPlane, job.id);
+      }
+      return result;
     } finally {
       this.running = null;
     }
@@ -1969,6 +2049,105 @@ export class ResearchBridge {
     const handle = (name: string, operation: (...args: unknown[]) => Promise<unknown>) =>
       handleFromFrame(name, (_event, ...args) => operation(...args));
     handle("recipe-resources", async () => recipeResources(totalmem()));
+    for (const step of ["plan", "runtime", "weights", "progress", "cancel"] as const) {
+      handle("spotiflow-install-" + step, async (...args) => {
+        this.requireProject();
+        if (args.length || this.closing) throw new Error("Invalid Spotiflow installation request.");
+        if (step === "plan") return this.spotiflowInstaller.plan();
+        if (step === "progress") return this.spotiflowInstaller.progress();
+        if (step === "cancel") return this.spotiflowInstaller.cancel();
+        if (this.switching || this.running) throw new Error("Finish the active study operation before installing Spotiflow.");
+        return this.spotiflowInstaller.install(step);
+      });
+    }
+    for (const step of ["plan", "runtime", "weights", "progress", "cancel"] as const) {
+      handle("plantseg-install-" + step, async (...args) => {
+        this.requireProject();
+        if (args.length || this.closing) throw new Error("Invalid PlantSeg installation request.");
+        if (step === "plan") return this.plantsegInstaller.plan();
+        if (step === "progress") return this.plantsegInstaller.progress();
+        if (step === "cancel") return this.plantsegInstaller.cancel();
+        if (this.switching || this.running) throw new Error("Finish the active study operation first.");
+        if (step === "runtime") return this.plantsegInstaller.installRuntime();
+        return this.plantsegInstaller.installWeights({
+          label: "PlantSeg", tempPrefix: "loci-plantseg-", fileName: PLANTSEG_FILE,
+          artifact: PLANTSEG_WEIGHTS, installRpc: "research_plantseg_install", checkStatus: checkedPlantSegStatus,
+        });
+      });
+    }
+    for (const step of ["plan", "runtime", "tapenade-weights", "stardist2d-weights", "progress", "cancel"] as const) {
+      handle("stardist-install-" + step, async (...args) => {
+        this.requireProject();
+        if (args.length || this.closing) throw new Error("Invalid StarDist installation request.");
+        if (step === "plan") return this.stardistInstaller.plan();
+        if (step === "progress") return this.stardistInstaller.progress();
+        if (step === "cancel") return this.stardistInstaller.cancel();
+        if (this.switching || this.running || this.stardist2dInstall) {
+          throw new Error("Finish the active study operation before installing StarDist.");
+        }
+        return this.stardistInstaller.install(step);
+      });
+    }
+    for (const action of ["import", "adopt", "list", "points", "counts"] as const) {
+      handle("spotiflow-" + action, async (plane, ...args) => {
+        const binding = checkedSpotPlane(plane);
+        const project = this.requireProject();
+        const epoch = this.viewDocumentEpoch;
+        const current = () => {
+          if (this.project !== project || this.viewDocumentEpoch !== epoch || this.closing)
+            throw new Error("The active study changed while accessing detected points.");
+        };
+        if (action === "adopt") {
+          const [id, sha256] = args;
+          if (args.length !== 2 || typeof id !== "string" || !/^[a-f0-9]{32}$/.test(id) ||
+              typeof sha256 !== "string" || !/^[a-f0-9]{64}$/.test(sha256)) throw new Error("Choose a saved Spotiflow preview.");
+          if (this.running || this.switching) throw new Error("Finish the active study operation first.");
+          this.switching = true;
+          try {
+            const saved = await this.control.request("research_spotiflow_adopt", { project, binding, preview_id: id, preview_sha256: sha256 }, 0);
+            current();
+            return checkedSavedDetections(saved, binding, id, sha256);
+          } finally { this.switching = false; }
+        }
+        if (action === "import") {
+          const [model] = args;
+          if (args.length !== 1 || typeof model !== "string" || !SPOT_MODEL_NAME.test(model))
+            throw new Error("Choose a short Spotiflow model name.");
+          if (this.running || this.switching) throw new Error("Finish the active study operation first.");
+          this.switching = true;
+          try {
+            const picked = await dialog.showOpenDialog({ title: "Import Spotiflow detections", properties: ["openFile"],
+              filters: [{ name: "Spotiflow CLI CSV", extensions: ["csv"] }] });
+            if (picked.canceled || !picked.filePaths[0]) return null;
+            current();
+            const receipt = await this.control.request("research_spotiflow_import", { project, binding, model, path: picked.filePaths[0] }, 0);
+            current();
+            return receipt;
+          } finally { this.switching = false; }
+        }
+        let request: Record<string, unknown> = { project, binding };
+        if (action === "list") {
+          if (args.length) throw new Error("Invalid point table request.");
+        } else {
+          const [id] = args;
+          const [offset, limit] = args.slice(-2);
+          if (typeof id !== "string" || !/^[a-f0-9]{32}$/.test(id) || args.length !== (action === "points" ? 3 : 5) ||
+              typeof offset !== "number" || !Number.isSafeInteger(offset) || offset < 0 ||
+              typeof limit !== "number" || !Number.isSafeInteger(limit) || limit < 1 || limit > 1000)
+            throw new Error("Choose an exact point table and a bounded page.");
+          request = { ...request, id, offset, limit };
+          if (action === "counts") {
+            const [, result_id, revision_hash] = args;
+            if (typeof result_id !== "string" || !/^[a-f0-9]{32}$/.test(result_id) ||
+                typeof revision_hash !== "string" || !/^[a-f0-9]{64}$/.test(revision_hash)) throw new Error("Choose a reviewed mask revision.");
+            request = { ...request, result_id, revision_hash };
+          }
+        }
+        const output = await this.control.request("research_spotiflow_" + action, request, 0);
+        current();
+        return output;
+      });
+    }
     for (const op of ["list", "load", "import"] as const) {
       handle("organoidtracker-" + op, async (value, ...args) => {
         const project = this.requireProject();
@@ -2329,6 +2508,47 @@ export class ResearchBridge {
       if (args.length) throw new Error("Choose the registered DynaCell model.");
       return this.dynacell.cancel();
     });
+    handle("mindgrab-extract", async (selection, ...extra) => {
+      if (extra.length || !isMindGrabSelection(selection)) throw new Error("Confirm a registered structural head MRI.");
+      // macOS Ventura 13.2 uses Darwin 22.3, the earliest release supported by this archive.
+      const [major, minor] = release().split(".").map(Number);
+      if (process.platform !== "darwin" || process.arch !== "arm64" || !(major > 22 || (major === 22 && minor >= 3)))
+        throw new Error("MindGrab requires macOS 13.2 or later on Apple silicon.");
+      if (this.running || this.switching || this.closing) throw new Error("Finish the active study operation first.");
+      const project = this.requireProject();
+      const epoch = this.viewDocumentEpoch;
+      const current = () => this.project === project && this.viewDocumentEpoch === epoch && !this.closing;
+      this.running = { id: "mindgrab-extract", project };
+      const run = async () => {
+        const snapshot = await this.engineSnapshot(project);
+        const source = snapshot.sources.find(s => s.id === selection.source_id && s.sha256 === selection.source_sha256);
+        if (!current() || snapshot.project.project_id !== selection.project_id || !source)
+          throw new Error("Select the MRI again in the current study.");
+        const unavailable = mindGrabUnavailable(source);
+        if (unavailable) throw new Error(unavailable);
+        const archive = await dialog.showOpenDialog({
+          title: "Choose the BrainChop Core 1.1.3 Apple silicon archive",
+          properties: ["openFile"], filters: [{ name: "Gzip archive (.tar.gz)", extensions: ["gz"] }],
+        });
+        if (archive.canceled || !current()) return null;
+        if (archive.filePaths.length !== 1 || !path.isAbsolute(archive.filePaths[0]))
+          throw new Error("Choose one local MindGrab runtime archive.");
+        const output = await dialog.showSaveDialog({
+          title: "Choose a new folder for the brain mask and stripped MRI",
+          defaultPath: "MindGrab extraction", buttonLabel: "Run extraction",
+        });
+        if (output.canceled || !current()) return null;
+        if (!output.filePath || !path.isAbsolute(output.filePath)) throw new Error("Choose a new export folder.");
+        const result = await this.worker.request("research_mindgrab_extract", {
+          project, source_id: source.id, source_sha256: source.sha256,
+          runtime_archive: archive.filePaths[0], destination: output.filePath,
+        }, 0);
+        return current() ? checkedMindGrabReceipt(result, source) : null;
+      };
+      this.mindGrabRun = run();
+      try { return await this.mindGrabRun; }
+      finally { this.mindGrabRun = null; this.running = null; }
+    });
     handle("virtual-stain", async (request, ...extra) => {
       if (extra.length || !isVirtualStainRequest(request)) throw new Error("Confirm the reconstructed phase channel and source time point.");
       if (!dynacellPlatformSupported) throw new Error("DynaCell needs a platform with atomic directory publication.");
@@ -2467,15 +2687,17 @@ export class ResearchBridge {
         if (picked.canceled || !picked.filePath) return null;
         const candidate = picked.filePath.toLocaleLowerCase("en-US").endsWith(".loci-study")
           ? picked.filePath : `${picked.filePath}.loci-study`;
-        if (upgrade) {
-          await this.control.request("research_project_upgrade_copy", { project, destination: candidate }, 0);
-          return true;
-        }
-        const result = await this.control.request("research_project_clone", {
-          project,
-          destination: candidate,
-        }, 0);
-        const remembered = await this.sessions.rememberSaved(this.sessionId, candidate);
+        const method = upgrade ? "research_project_upgrade_copy" : "research_project_clone";
+        const result = await this.control.request(method, { project, destination: candidate }, 0).catch((error: unknown) => {
+          if (error instanceof EngineWorkerInterruptedError) {
+            throw new Error("The original study is still open. Loci lost the save response. Check the chosen folder. If a study copy exists, use Open study to verify it before retrying.", { cause: error });
+          }
+          throw error;
+        });
+        if (upgrade) return true;
+        const remembered = await this.sessions.rememberSaved(this.sessionId, candidate).catch((error: unknown) => {
+          throw new Error("The study copy was saved. The original is still open because Recent work could not be updated. Use Open study to select the saved copy after restoring access.", { cause: error });
+        });
         this.replaceViewDocument(candidate, remembered.sessionId);
         return result;
       } finally {
@@ -2508,11 +2730,9 @@ export class ResearchBridge {
       if (typeof sessionId !== "string") throw new Error("Select a valid recovery session.");
       this.switching = true;
       try {
-        const kept = await this.sessions.keep(sessionId);
-        if (!kept.projectPath) throw new Error("The selected recovery session is unavailable.");
-        const result = await this.engineSnapshot(kept.projectPath);
+        const kept = await this.sessions.keep(sessionId, (folder) => this.engineSnapshot(folder));
         this.replaceViewDocument(kept.projectPath, sessionId);
-        return result;
+        return kept.result;
       } finally {
         this.switching = false;
       }
@@ -3087,6 +3307,147 @@ export class ResearchBridge {
         } finally { this.switching = false; }
       });
     }
+    for (const [model, title, checkStatus] of [
+      ["plantseg", "PlantSeg", checkedPlantSegStatus],
+      ["tapenade", "Tapenade", checkedTapenadeStatus],
+      ["spotiflow", "Spotiflow", checkedSpotiflowStatus],
+    ] as const) {
+      handle(model + "-status", async (...args) => {
+        if (args.length) throw new Error(`Invalid ${title} setup query.`);
+        this.requireProject();
+        return checkStatus(await this.control.request(`research_${model}_status`, {}, 0));
+      });
+      handle(model + "-setup", async (part, ...extra) => {
+        if (extra.length || (part !== "runtime" && part !== "weights")) throw new Error(`Choose a ${title} setup component.`);
+        const project = this.requireProject(), epoch = this.viewDocumentEpoch;
+        if (
+          this.closing ||
+          this.running ||
+          this.switching ||
+          (model === "plantseg" && this.plantsegInstaller.isActive()) ||
+          (model === "tapenade" && (this.stardistInstaller.isActive() || Boolean(this.stardist2dInstall))) ||
+          (model === "spotiflow" && this.spotiflowInstaller.isActive())
+        ) throw new Error("Finish the active study operation first.");
+        this.switching = true;
+        const current = () => {
+          if (this.closing || this.project !== project || this.viewDocumentEpoch !== epoch) throw new Error(`The active study changed during ${title} setup.`);
+        };
+        try {
+          const picked = await dialog.showOpenDialog(part === "runtime" ?
+            { title: `Choose ${title} CPU environment`, properties: ["openDirectory"] } :
+            { title: model === "plantseg" ? "Choose PlantSeg checkpoint" : `Choose ${title} model archive`, properties: ["openFile"], filters: [{ name: model === "plantseg" ? "PlantSeg checkpoint" : `${title} checkpoint ZIP`, extensions: [model === "plantseg" ? "pytorch" : "zip"] }] });
+          if (picked.canceled || !picked.filePaths[0]) return null;
+          current();
+          const result = await this.control.request(`research_${model}_${part === "runtime" ? "register" : "install"}`, { path: picked.filePaths[0] }, 0);
+          current();
+          return checkStatus(result);
+        } finally { this.switching = false; }
+      });
+    }
+    handle("stardist2d-status", async (...args) => {
+      if (args.length) throw new Error("Invalid StarDist 2D setup query.");
+      this.requireProject();
+      return checkedStarDist2DStatus(await this.control.request("research_stardist2d_status", {}, 0));
+    });
+    handle("stardist2d-download-cancel", async (...args) => {
+      if (args.length) throw new Error("Invalid StarDist 2D download cancellation.");
+      return this.stardist2dDownloads.cancel();
+    });
+    handle("stardist2d-setup", async (part, ...extra) => {
+      if (extra.length || (part !== "runtime" && part !== "weights" && part !== "download")) {
+        throw new Error("Choose a StarDist 2D setup component.");
+      }
+      const project = this.requireProject(), epoch = this.viewDocumentEpoch;
+      if (this.closing || this.running || this.switching || this.stardist2dInstall || this.stardistInstaller.isActive()) {
+        throw new Error("Finish the active study operation first.");
+      }
+      const current = () => {
+        if (this.closing || this.project !== project || this.viewDocumentEpoch !== epoch) {
+          throw new Error("The active study changed during StarDist 2D setup.");
+        }
+      };
+      if (part === "download") {
+        const pending = this.stardist2dDownloads.install();
+        this.stardist2dInstall = pending;
+        try {
+          const result = await pending;
+          current();
+          return checkedStarDist2DStatus(result);
+        } finally {
+          if (this.stardist2dInstall === pending) this.stardist2dInstall = null;
+        }
+      }
+      this.switching = true;
+      try {
+        const picked = await dialog.showOpenDialog(
+          part === "runtime"
+            ? { title: "Choose StarDist CPU environment", properties: ["openDirectory"] }
+            : {
+                title: "Choose StarDist 2D model archive",
+                properties: ["openFile"],
+                filters: [{ name: "StarDist 2D checkpoint ZIP", extensions: ["zip"] }],
+              },
+        );
+        if (picked.canceled || !picked.filePaths[0]) return null;
+        current();
+        const result = await this.control.request(
+          part === "runtime" ? "research_stardist2d_register" : "research_stardist2d_install",
+          { path: picked.filePaths[0] },
+          0,
+        );
+        current();
+        return checkedStarDist2DStatus(result);
+      } finally {
+        this.switching = false;
+      }
+    });
+    for (const [id, name, downloads, checkStatus, fileTitle, extension, pathField, cancelChannel] of [
+      ["instanseg", "InstanSeg", this.instansegDownloads, checkedInstanSegStatus,
+        "Choose InstanSeg fluorescence model archive", "zip", "path", "instanseg-download-cancel"],
+      ["microsam", "µSAM", this.microsamDownloads, checkedMicrosamStatus,
+        "Choose µSAM checkpoint", "pt", "checkpoint_path", "microsam-cancel-download"],
+    ] as const) {
+      handle(`${id}-status`, async (...args) => {
+        if (args.length) throw new Error("Invalid model setup query.");
+        this.requireProject();
+        return checkStatus(await this.control.request(`research_${id}_status`, {}, 0));
+      });
+      handle(cancelChannel, async (...args) => {
+        if (args.length) throw new Error("Invalid model download cancellation.");
+        return downloads.cancel();
+      });
+      handle(`${id}-setup`, async (mode, ...extra) => {
+        if (extra.length || (mode !== "download" && mode !== "weights")) throw new Error("Choose a model setup method.");
+        const project = this.requireProject(), epoch = this.viewDocumentEpoch;
+        if (this.closing || this.switching || this.running || this.checkpointSetup) throw new Error("Finish the active study operation first.");
+        const checkStudy = () => {
+          if (this.closing || this.project !== project || this.viewDocumentEpoch !== epoch) {
+            throw new Error(`The active study changed during ${name} setup.`);
+          }
+        };
+        if (mode === "download") {
+          const finished = downloads.install();
+          this.checkpointSetup = { finished, cancel: () => downloads.cancel() };
+          try {
+            const status = await finished;
+            checkStudy();
+            return status;
+          } finally { this.checkpointSetup = null; }
+        }
+        this.switching = true;
+        try {
+          const choice = await dialog.showOpenDialog({
+            title: fileTitle, properties: ["openFile"],
+            filters: [{ name: `${name} checkpoint`, extensions: [extension] }],
+          });
+          if (choice.canceled || !choice.filePaths[0]) return null;
+          checkStudy();
+          const result = await this.control.request(`research_${id}_install`, { [pathField]: choice.filePaths[0] }, 0);
+          checkStudy();
+          return checkStatus(result);
+        } finally { this.switching = false; }
+      });
+    }
     handle("labels-import-preview", async (binding, ...extra) => {
       if (extra.length) throw new Error("Invalid label-import binding or memory budget.");
       const project = this.requireProject();
@@ -3390,6 +3751,9 @@ export class ResearchBridge {
 
   async dispose(): Promise<void> {
     this.closing = true;
+    const spotiflowShutdown = this.spotiflowInstaller.dispose();
+    const plantsegShutdown = this.plantsegInstaller.dispose();
+    const stardistShutdown = this.stardistInstaller.dispose();
     this.cytassistImport?.cancel();
     this.cancelCytAssistReads();
     this.volumePreview?.stop();
@@ -3398,6 +3762,15 @@ export class ResearchBridge {
       this.dynacell.cancel();
       await this.dynacellInstall.catch(() => undefined);
     }
+    if (this.stardist2dInstall) {
+      this.stardist2dDownloads.cancel();
+      await this.stardist2dInstall.catch(() => undefined);
+    }
+    if (this.checkpointSetup) {
+      this.checkpointSetup.cancel();
+      await this.checkpointSetup.finished.catch(() => undefined);
+    }
+    if (this.mindGrabRun) await this.mindGrabRun.catch(() => undefined);
     if (this.virtualStainRun) await this.virtualStainRun.catch(() => undefined);
     // The import may have been posted behind a read. Drain it explicitly rather
     // than relying on the worker's protection for its head-of-queue write.
@@ -3420,14 +3793,20 @@ export class ResearchBridge {
     } else if (this.running && this.running.id !== "submitting") {
       await this.cancel(this.running.id);
     }
+    await Promise.all([spotiflowShutdown, stardistShutdown, plantsegShutdown]);
     await Promise.all([this.worker.dispose(), this.control.dispose(), this.viewer.dispose(), this.compute.dispose()]);
   }
 
   forceDispose(): void {
     this.closing = true;
+    this.spotiflowInstaller.forceDispose();
+    this.stardistInstaller.forceDispose();
+    this.plantsegInstaller.forceDispose();
     this.cytassistImport?.cancel();
     this.cancelCytAssistReads();
     this.dynacell.cancel();
+    this.stardist2dDownloads.cancel();
+    this.checkpointSetup?.cancel();
     this.cancelNucleiModelInstall();
     this.volumePreview?.stop();
     this.viewerQueue.cancelPending(new Error("Loci is closing."));

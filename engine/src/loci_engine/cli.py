@@ -75,6 +75,23 @@ def parser() -> argparse.ArgumentParser:
     from .cli_study import add_commands
 
     add_commands(sub)
+    brain = sub.add_parser(
+        "brain-extract",
+        help="Extract a brain mask from a registered structural head MRI with MindGrab",
+    )
+    brain.add_argument("--project", required=True)
+    brain.add_argument("--source", required=True, help="Registered 3D NIfTI source ID")
+    brain.add_argument(
+        "--source-sha256", required=True, help="Registered medical source fingerprint"
+    )
+    brain.add_argument(
+        "--runtime-archive",
+        required=True,
+        help="Original brainchop 1.1.3 macOS arm64 release archive",
+    )
+    brain.add_argument(
+        "--destination", required=True, help="New output directory outside the study"
+    )
     storage = sub.add_parser("storage", help="Inspect the storage used by a native study")
     storage.add_argument("--project", required=True, help="Absolute native study directory")
     export = sub.add_parser("export-study", help="Export a portable study ZIP")
@@ -137,8 +154,9 @@ def parser() -> argparse.ArgumentParser:
     for name in ("sources", "results"):
         command = sub.add_parser(name, help=f"Show this study's registered {name}")
         command.add_argument("--project", required=True)
-    guide = sub.add_parser("guide", help="Read source-independent recipe structure and examples")
-    guide.add_argument("topic", choices=["recipe"])
+    guide = sub.add_parser("guide", help="Read the offline recipe or Model Zoo guide")
+    guide.add_argument("topic", choices=["recipe", "models"])
+    guide.add_argument("model_id", nargs="?", help="Exact profile ID from the Model Zoo")
     example = sub.add_parser(
         "example", help="Print an authored recipe request as JSON; never run it"
     )
@@ -175,6 +193,7 @@ def parser() -> argparse.ArgumentParser:
   discover [QUERY]     Search the operation catalog
   operation NAME       Read an exact invocation route
   guide recipe         Read authored recipe structure and units
+  guide models [ID]    List Model Zoo profiles or read one model’s inputs and output
   examples / example   List or print authored editable requests
 
 Study
@@ -192,6 +211,7 @@ Analysis
   review / export      Review and atomically export an exact revision
   convert-image        Write a verified native series to OME-TIFF or OME-Zarr
   usam-handoff         Export a native scalar YX/ZYX TIFF handoff for standalone μSAM
+  spots                Import Spotiflow CSV, inspect detections and count by reviewed label
   import-labels        Preview an external scalar TIFF label plane or ZYX volume
   import-model         Qualify an explicitly selected local model package
 
@@ -213,6 +233,17 @@ def _json(value: dict[str, Any]) -> str:
 
 
 def _friendly_execute(args: argparse.Namespace) -> dict[str, Any]:
+    if args.command == "brain-extract":
+        from .mindgrab import extract
+        from .research_project import ResearchProject
+
+        return extract(
+            ResearchProject(args.project),
+            args.source,
+            args.source_sha256,
+            args.runtime_archive,
+            args.destination,
+        )
     if args.command == "storage":
         from .study_storage import inventory
 
@@ -299,6 +330,12 @@ def _friendly_execute(args: argparse.Namespace) -> dict[str, Any]:
         }
     if args.command == "logo":
         return {"schema": "loci.cli-logo/v1", "mark": logo_frame()}
+    if args.command == "guide" and args.topic == "models":
+        from .model_guide import model_guide
+
+        return model_guide(args.model_id)
+    if args.command == "guide" and args.model_id is not None:
+        raise ValueError("A model ID applies only to loci guide models.")
     if args.command in {"guide", "example"}:
         from .research_recipe_guide import recipe_guide
 

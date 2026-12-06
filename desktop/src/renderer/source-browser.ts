@@ -1,5 +1,34 @@
 import type { ResearchSource } from "../shared/research-contracts";
 
+import { sourceMetadataDimensions, sourceSampleLayout } from "../shared/study-navigator-api";
+
+export function formatDimensionsSummary(
+  dims: ReturnType<typeof sourceMetadataDimensions>,
+  samples: ReturnType<typeof sourceSampleLayout>,
+): string {
+  const parts: string[] = [];
+  if (dims.x !== undefined && dims.y !== undefined) {
+    parts.push(`${dims.x.toLocaleString()} × ${dims.y.toLocaleString()} px`);
+  } else {
+    if (dims.x !== undefined) parts.push(`${dims.x.toLocaleString()} px X`);
+    if (dims.y !== undefined) parts.push(`${dims.y.toLocaleString()} px Y`);
+  }
+  if (samples) {
+    parts.push(samples.description);
+    if (dims.c !== undefined && dims.c > 1 && dims.s !== undefined && dims.s > 1) parts.push(`${dims.c} C groups`);
+  } else if (dims.c !== undefined) {
+    parts.push(`${dims.c} C`);
+  }
+  if (dims.z !== undefined && dims.z > 1) parts.push(`${dims.z} Z`);
+  if (dims.t !== undefined && dims.t > 1) parts.push(`${dims.t} T`);
+  return parts.join(" · ");
+}
+
+export function sourceHelpCaption(source: ResearchSource, dimensions = sourceMetadataDimensions(source.metadata),
+  samples = sourceSampleLayout(source.metadata, dimensions.s)): string | undefined {
+  return [source.metadata.format, formatDimensionsSummary(dimensions, samples)].filter(Boolean).join(" · ") || undefined;
+}
+
 export type SourceBrowserNode = SourceBrowserFolder | SourceBrowserImage;
 export type SourceBrowserFolder = {
   kind: "folder"; id: string; label: string; path: string;

@@ -1,11 +1,28 @@
 # Loci development beta
 
-The current development beta is **v0.2.0-beta.2 for macOS Apple Silicon**.
-The internal desktop and engine version remains `0.2.0`.
-The [release page](https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.2)
-contains the application, checksums, software inventories and dependency licences.
+## Beta 3 for Apple silicon
 
-## Source development after this download
+**v0.2.0-beta.3 (build 96)** requires macOS 14 or later on an Apple silicon Mac. The app is ad-hoc signed and unnotarized. Windows has no tested installer for this beta. The release includes no Linux or Intel Mac installer. [Install the Mac app](INSTALLATION.md)
+
+| Release artifact | Identity |
+| --- | --- |
+| [Mac ZIP](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/Loci-0.2.0-beta.3-darwin-arm64.zip) | `Loci-0.2.0-beta.3-darwin-arm64.zip`, 462,339,195 bytes |
+| ZIP SHA-256 | `2e7159e04d42fa24dc2861ec47b5846026963ad463c909958c68c13e78da3d32` |
+| App build source | [`ee2d9fc`](https://github.com/sidd-bme/loci-app/commit/ee2d9fcb303b9e3405ee08b12b3c02c6388ae71e) |
+
+Find the archive and accompanying records on the [beta 3 release page](https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.3). Compare your download with the [published checksums](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/SHA256SUMS.txt).
+
+### Model workflows in build 96
+
+**File → Model Zoo…** offers 15 profiles. Eleven run in Loci after setup. Draw a box around one object with µSAM, save nuclei and cell masks with InstanSeg, detect spots with Spotiflow, or segment compatible 3D data with Tapenade and PlantSeg. The four external workflows open Mesmer labels, CARE Planaria restorations, OrganoidTracker tracks and N2V2 SEM restorations. [Model Zoo guide](MODEL_LIBRARY.md)
+
+The Mac package includes Cellpose 4.2.1.1. Select the intended profile in **Segment & measure**, then download or import its matching checkpoint. On the 256 × 256 fluorescence TIFF from Zenodo record 6647674, Cellpose-SAM v2 on CPU matched all 65,536 reference mask pixels and all 48 measurement rows. The result was reviewed, exported and reopened. This comparison checks that workflow on one field. [Published test field](https://zenodo.org/records/6647674) and [Cellpose compatibility](CELLPOSE_COMPATIBILITY.md)
+
+Local profiles have different prerequisites. StarDist 2D and Tapenade share an optional CPU environment. PUMA needs a converted checkpoint and its matching receipt. MindGrab uses the original Apple silicon runtime archive. Consult the [installation guide](INSTALLATION.md) for the first-run routes and the [capability matrix](CAPABILITY_MATRIX.md) for source, platform and fixture limits.
+
+<a id="source-development-after-this-download"></a>
+
+## Development history between beta 2 and beta 3
 
 Open Settings with **⌘,** on macOS or **Ctrl+,** on Windows. The inset panel
 opens over the current image. **F1** opens the offline user manual with search,
@@ -18,17 +35,6 @@ Loci reopens the output and checks every pixel before publishing the new folder.
 With the supported Bio-Formats runtime you can also convert a CZI, LIF or ND2
 series, a C/Z/T range, or a cropped plane to OME-TIFF. The [converter guide](VENDOR_CONVERSION.md)
 covers the formats, bounds, channel order, plane timing and stage coordinates.
-
-**File → Model Zoo…** opens eight microscopy profiles. Inspect credited microscopy
-images and compare original pixels with four verified model outputs. The μSAM
-entry shows a native confocal input section. Each
-entry links to the publisher and opens its supported workflow. Cellpose-SAM v2,
-the BioImage.IO nuclei boundary model and the PUMA tissue profile use separately
-provisioned runtimes. DynaCell runs a local CPU prediction on calibrated
-WTC-11 iPSC phase volumes on macOS, Linux, and fixed local NTFS drives on
-Windows x64. PlantSeg and Mesmer join μSAM
-and StarDist as workflows that import externally generated labels.
-The [Model Zoo guide](MODEL_LIBRARY.md) records checkpoint identities, source images and usage terms.
 
 **Analyze → Preprocess** presents the recipe as ordered, editable steps. Choose
 **Add processing step** to add a filter, select a row to adjust its parameters,
@@ -50,7 +56,7 @@ TIFF layouts and how to record a model or checkpoint.
 The source tree includes newer shared researcher/agent workflows, named actions,
 retained image previews and comparisons, activity targets, expiring approvals and
 explicit Follow controls, plus scientific data packages and study intensity
-comparisons. These additions are not all included in **v0.2.0-beta.2**. See the
+comparisons. These additions followed beta 2. See the
 [capability matrix](CAPABILITY_MATRIX.md), [agent-access guide](AGENT_ACCESS.md)
 and [scientific export guide](SCIENTIFIC_DATA_EXPORT.md) for their supported scopes.
 
@@ -63,13 +69,13 @@ numerical methods, source data, calibration, provenance and review authority.
 Development build 82 source adds linked CytAssist FFPE spot inspection, two-section
 comparison and saved spatial views. It also adds an explicit assistant grant for
 one saved Cells table. Build 83 subsequently verified that the generated stdio connection could read the granted table and rejected a read on the same session after revocation.
-These features are outside the published beta. [Spatial workflow](USING_LOCI.md#inspect-spatial-gene-expression) ·
+[Spatial workflow](USING_LOCI.md#inspect-spatial-gene-expression) ·
 [Saved Cells table access](AGENT_ACCESS.md#read-a-saved-cells-table-with-an-assistant)
 
 Development build 83 source adds saved tissue-region counts, verified
 acquisition-folder relink, bounded spatial reads and cancellation, and deferred
 verification of tiled and agreement artifacts when navigating saved result
-history. These features are outside the published beta. [Spatial workflow](USING_LOCI.md#inspect-spatial-gene-expression) ·
+history. [Spatial workflow](USING_LOCI.md#inspect-spatial-gene-expression) ·
 [Result history](RESULT_HISTORY.md)
 
 Development build **84** at public commit `b8c5110` passed the five core packaged journeys on Apple silicon. **Study → Samples** supports typed experimental designs and a plate map. **Study → Cells** can save named populations. In two BBBC039 fields the saved range recovered all 70 reference members. Independent Python and R readers matched the original 172-row table and its 171-row correction. [Study Cells and population workflows](EXPERIMENT_INTENSITY.md#save-a-population-by-measurement-range)
@@ -82,18 +88,13 @@ In the 3D viewer, a saved box reopened on both an authored volume and a CC0 kidn
 
 Development build 87 source adds exploratory PCA over compatible saved cell
 features, a source object gallery for observed quantile ranks, and export and
-independent replay of saved paired comparisons. These source additions are
-outside the published beta. [Study Cells workflows](EXPERIMENT_INTENSITY.md#explore-variation-across-multiple-cell-features)
+independent replay of saved paired comparisons. [Study Cells workflows](EXPERIMENT_INTENSITY.md#explore-variation-across-multiple-cell-features)
 
-A staged development app is an unreleased candidate, not another public beta.
-Its identity and qualification record apply only to that exact artifact; an
-earlier staged app or source check does not qualify later source changes.
-[Development build numbering](DEVELOPMENT_BUILDS.md) explains the distinction.
-No new binary release, scientific validation or actual agent-host qualification
-is asserted by these source notes. The published-beta checks below retain their
-original source and artifact identities.
+The checks in this history apply to the named build and fixture. [Development build numbering](DEVELOPMENT_BUILDS.md)
 
-## What's new in v0.2.0-beta.2
+## Previous release: v0.2.0-beta.2
+
+### What changed in beta 2
 
 Try classical segmentation settings on explicit image regions, compare up to three
 regions and three settings, and adopt the exact inspected preview. Persistent
@@ -107,7 +108,7 @@ RGB review packages that preserve pending review state. See the
 [changelog](../CHANGELOG.md), [user guide](USING_LOCI.md), and
 [exploration and groups guide](EXPLORATION_AND_GROUPS.md).
 
-## Build and checks
+### Build and checks
 
 The app was built from clean public source
 [`a04d83f`](https://github.com/sidd-bme/loci-app/commit/a04d83f217e67d772ace268c5cbcce70c4879423).
@@ -146,7 +147,7 @@ Release assets include [checksums](https://github.com/sidd-bme/loci-app/releases
 [app and archive evidence](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.2/macos-release-evidence.json)
 and a [development verification record](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.2/development-verification.json).
 
-## Platform and model notes
+### Beta 2 platform and model notes
 
 - This is an explicitly published **development beta** with an ad-hoc integrity
   signature. It is **unnotarized**. Developer ID trust, a notarization staple and

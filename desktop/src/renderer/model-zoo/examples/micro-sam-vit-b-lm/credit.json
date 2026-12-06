@@ -1,16 +1,16 @@
 {
   "modelId": "micro-sam-vit-b-lm",
-  "modelVersion": "micro-sam v2.0.1 (d45ab70ece93a9eb3ca1e237b9067767b0a18263) · BioImage.IO diplomatic-bug v0 (manifest 1.2)",
-  "kind": "input-only",
-  "subject": "DAPI-stained human carcinoma cell nuclei in a confocal microscopy optical section.",
+  "modelVersion": "micro-sam v2.0.1 (d45ab70ece93a9eb3ca1e237b9067767b0a18263) · BioImage.IO diplomatic-bug v3 (manifest 1.2)",
+  "kind": "prediction",
+  "subject": "One prompted nuclear mask on a DAPI-stained confocal section of human carcinoma cells.",
   "modality": "Confocal laser-scanning fluorescence microscopy (Leica TCS SP5 X Supercontinuum; 12-bit DAPI nuclear channel; 120 nm × 120 nm × 250 nm nominal voxel size)",
-  "attribution": "Mariusz Marzec, Adam Piórkowski and Arkadiusz Gertych (2022). Efficient automatic 3D segmentation of cell nuclei for high-content screening. Dataset DOI 10.5281/zenodo.4462097 (CC BY 4.0). The published µSAM sample was adapted by extracting Z=9, cropping, windowing to grayscale and resampling the thumbnail.",
+  "attribution": "Mariusz Marzec, Adam Piórkowski and Arkadiusz Gertych (2022). Efficient automatic 3D segmentation of cell nuclei for high-content screening. Dataset DOI 10.5281/zenodo.4462097 (CC BY 4.0). Loci extracted the section at zero-based Z=9, cropped it and windowed it to grayscale.",
   "imageLicense": "CC-BY-4.0",
   "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
   "sourceUrl": "https://doi.org/10.5281/zenodo.4462097",
   "publicationUrl": "https://doi.org/10.1186/s12859-022-04737-4",
-  "displayTransform": "Native confocal section 9 of 18. The 1360 × 1020 crop begins at X=204, Y=0. Both views use a linear 0–2387 display window. The detail image keeps one display pixel per source pixel. The source.png file retains the 16-bit intensities.",
-  "predictionOrigin": null,
+  "displayTransform": "The full comparison uses the native 1360 × 1020 YX crop starting at X=204, Y=0 and the same linear 0–2387 display window in both layers. The overlay tints the predicted pixels and traces an inward contour. The card preview crops around the prompted nucleus.",
+  "predictionOrigin": "Loci CPU inference using the pinned µSAM light microscopy checkpoint and one box prompt. The binary mask matched an independent upstream replay at all 1,387,200 pixels.",
   "creators": [
     "Marzec, Mariusz",
     "Piórkowski, Adam",
@@ -31,23 +31,25 @@
     "exactSampleFileSha256": "4946896f747dc1c3fc82fb2e1320226d92f99d22be88ea5f9c37e3ba4e281205",
     "exactSampleFileSizeBytes": 89419014,
     "modelPublicationUrl": "https://doi.org/10.1038/s41592-024-02580-4",
-    "modelCardUrl": "https://bioimage.io/#/artifacts/diplomatic-bug/v0",
-    "modelRegistryUrl": "https://github.com/computational-cell-analytics/micro-sam/blob/d45ab70ece93a9eb3ca1e237b9067767b0a18263/micro_sam/v1/util.py"
+    "modelCardUrl": "https://bioimage.io/#/artifacts/diplomatic-bug/v3",
+    "modelRegistryUrl": "https://github.com/computational-cell-analytics/micro-sam/blob/d45ab70ece93a9eb3ca1e237b9067767b0a18263/micro_sam/v1/util.py",
+    "modelDescriptorUrl": "https://hypha.aicell.io/bioimage-io/artifacts/diplomatic-bug/files/rdf.yaml?version=v3"
   },
   "modelIdentity": {
     "artifactId": "vit_b_lm",
     "upstreamPackage": "micro-sam==2.0.1",
     "upstreamCommit": "d45ab70ece93a9eb3ca1e237b9067767b0a18263",
     "bioimageioArtifact": "diplomatic-bug",
-    "bioimageioVersion": "v0 (manifest 1.2)",
+    "bioimageioVersion": "v3 (manifest 1.2)",
     "encoderFile": "vit_b.pt",
     "encoderPublisherXxh128": "fe9252a29f3f4ea53c15a06de471e186",
-    "encoderBioimageioV0Sha256": "e684636c775be03afc36335525584cf239a050ad70650ee85e50f8b55eba8e7f",
-    "decoderFile": "vit_b_decoder.pt",
-    "decoderPublisherXxh128": "708b15ac620e235f90bb38612c4929ba",
-    "decoderBioimageioV0Sha256": "a23c636b3619c96838ed8ce862d6e88fb7e3b5b6c43b646e41b415c07ed81523",
-    "checkpointExecuted": false,
-    "executionBoundary": "Representative microscopy input from the publisher’s µSAM example. A segmentation is unavailable for the pinned checkpoint on this field."
+    "checkpointExecuted": true,
+    "encoderSha256": "ffe862fa5b58d78375506041faf0eb3927ced5b5391e8be383e6d7ac07aed924",
+    "encoderBytes": 375023499,
+    "weightsLicense": "CC-BY-4.0",
+    "weightsLicenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "descriptorSha256": "4501e9b7931a69fe734f21fb9bd5f8b92b60b495e61a83d78b960414bcd4bb58",
+    "executionBoundary": "One interactive box on one scalar native image plane."
   },
   "rawData": {
     "originalFileName": "3d-nucleus-data.tif",
@@ -66,9 +68,11 @@
       "z": 250,
       "source": "Marzec et al. (2022) BMC Bioinformatics 23:203 Methods (not embedded in TIFF resolution tags)"
     },
-    "rawOutputSha256": null,
     "nativeCropFile": "input-native.tif",
-    "nativeCropSha256": "2d847b40c526414d08903f986240342fbe26e0cdbc28a652df8f46b1fff811e6"
+    "nativeCropSha256": "2d847b40c526414d08903f986240342fbe26e0cdbc28a652df8f46b1fff811e6",
+    "nativePlaneArraySha256": "a5ee5026c3c4f4976c224b366e46b861ce1590ff471570704569853f33fe202a",
+    "upstreamPromptMaskNpySha256": "50767370b518a6cd3ba6887a3127c545a889ccee29fe6fc836ccb4b1659012a9",
+    "lociSavedLabelNpySha256": "54ab56f1337023c0a3030b35957d5a7196f8e8f15c3ecd82001cde12a28b2a31"
   },
   "cropAndIntensity": {
     "zIndex0Based": 9,
@@ -100,12 +104,12 @@
       "bytes": 496966
     },
     "thumbnail.webp": {
-      "sha256": "625a36ea4a656c3125297dc3c926c79339fdd9a03b50f53dfc963229174ed3b2",
       "dimensionsXY": [
-        768,
-        576
+        480,
+        300
       ],
-      "bytes": 142378
+      "bytes": 61336,
+      "sha256": "27170d9d9c8684ef18b0ad0f7b258c4e97850c88a5bc6964afcd66cf08bfab4b"
     },
     "source.png": {
       "sha256": "aab4b392fb41704e30187c0a9fd64264e0a584764f5ba53760af8faeadab0381",
@@ -114,12 +118,76 @@
         1020
       ],
       "bytes": 1464432
+    },
+    "overlay.webp": {
+      "dimensionsXY": [
+        1360,
+        1020
+      ],
+      "bytes": 503920,
+      "sha256": "b608b07a4f2934357ed1fb14ce5b6832a84bba47f7bfa4c3e5b6193e6da46c5b"
+    },
+    "prediction.png": {
+      "dimensionsXY": [
+        1360,
+        1020
+      ],
+      "bytes": 1936,
+      "sha256": "780fd7d8ba3ca649e5271930ba9da3a96b91d8395e92a3d0cd14abdc0ced79db"
     }
   },
   "cardDisplay": {
-    "source": "original.webp",
-    "resampling": "Lanczos at recorded thumbnail dimensions",
-    "encoding": "lossless WebP",
-    "field": "same native crop as the detail viewer"
-  }
+    "source": "overlay.webp",
+    "cropBoxXYXY": [
+      300,
+      620,
+      940,
+      1020
+    ],
+    "cropConvention": "native pixels, half-open XYXY",
+    "resampling": "Lanczos from 640 × 400 native pixels to 480 × 300 image pixels",
+    "encoding": "lossless WebP"
+  },
+  "prompt": {
+    "kind": "box",
+    "frame": "YX source crop, zero-based native pixel centres",
+    "boxXYXYInclusive": [
+      414,
+      820,
+      555,
+      995
+    ]
+  },
+  "predictedInstanceCount": 1,
+  "predictedForegroundPixels": 12759,
+  "predictedLabelArraySha256": "f0a33acf4e966dfb4fe43d52f585851e9a956af5416bc2911d166241b8544614",
+  "comparison": {
+    "reference": "Original Meta SAM predictor at dca509fe793f601edb92606367a655c15ac00fdf with the publisher’s BioImage.IO adaptor and µSAM v2.0.1 preprocessing.",
+    "comparedNativePixels": 1387200,
+    "differentPixels": 0,
+    "estimate": "Binary prompted prediction. The reference is a numerical replay of the same model."
+  },
+  "displayOverlay": {
+    "maskDtype": "uint8",
+    "backgroundId": 0,
+    "paletteRgb": [
+      [
+        45,
+        170,
+        156
+      ]
+    ],
+    "fillOpacity": 0.18,
+    "outline": {
+      "widthPx": 4,
+      "connectivity": 4,
+      "rgb": [
+        102,
+        226,
+        210
+      ],
+      "opacity": 0.96
+    }
+  },
+  "reproduction": "Run scripts/fixtures/model_zoo_media.py --microsam-reference-mask with the pinned upstream replay NPY. The helper checks the unmodified source plane and display window, imports the binary mask, and verifies both lossless renderings."
 }

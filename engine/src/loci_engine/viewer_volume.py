@@ -321,6 +321,17 @@ def _ngff_level_zero_sampling(
     return {"scale_xyz": scale.tolist(), "translation_xyz": translation.tolist()}, mapped_indices
 
 
+def _axis_reads(indices: np.ndarray, max_span: int):
+    """Split output samples into bounded source reads, preserving duplicate indices."""
+    start = 0
+    while start < len(indices):
+        origin = int(indices[start])
+        stop = int(np.searchsorted(indices, origin + max_span, side="left"))
+        output = slice(start, stop)
+        yield output, origin, int(indices[stop - 1]) - origin + 1, indices[output] - origin
+        start = stop
+
+
 def _native_block(
     session: Any,
     read_region: Callable[[NativeSelection], NativeRegion],
@@ -388,52 +399,22 @@ def _native_block(
     for component, channel in enumerate(channels):
         source_itemsize = np.dtype(metadata.channel_dtypes[channel]).itemsize
         maximum_width = max(1, tile_budget // source_itemsize)
-        x_groups: list[tuple[int, int, np.ndarray]] = []
-        group_start = 0
-        while group_start < len(x_indices):
-            group_stop = group_start + 1
-            while (
-                group_stop < len(x_indices)
-                and int(x_indices[group_stop] - x_indices[group_start] + 1) <= maximum_width
-            ):
-                group_stop += 1
-            x_groups.append(
-                (
-                    int(x_indices[group_start]),
-                    int(x_indices[group_stop - 1]),
-                    np.arange(group_start, group_stop, dtype=np.int64),
-                )
-            )
-            group_start = group_stop
+        x_groups = tuple(_axis_reads(x_indices, maximum_width))
+        # The sampling grid is identical on every Z plane. Equal read widths
+        # share one Y plan even when they occur at different X positions.
+        y_groups = {
+            width: tuple(_axis_reads(y_indices, max(1, tile_budget // (width * source_itemsize))))
+            for width in {group[2] for group in x_groups}
+        }
         for output_z, source_z in enumerate(z_indices):
-            for read_x0, read_x1, output_x_positions in x_groups:
-                read_width = read_x1 - read_x0 + 1
-                maximum_height = max(1, tile_budget // (read_width * source_itemsize))
-                y_groups: list[tuple[int, int, np.ndarray]] = []
-                group_start = 0
-                while group_start < len(y_indices):
-                    group_stop = group_start + 1
-                    while (
-                        group_stop < len(y_indices)
-                        and int(y_indices[group_stop] - y_indices[group_start] + 1)
-                        <= maximum_height
-                    ):
-                        group_stop += 1
-                    y_groups.append(
-                        (
-                            int(y_indices[group_start]),
-                            int(y_indices[group_stop - 1]),
-                            np.arange(group_start, group_stop, dtype=np.int64),
-                        )
-                    )
-                    group_start = group_stop
-                for read_y0, read_y1, output_y_positions in y_groups:
+            for output_x, read_x0, read_width, x_offsets in x_groups:
+                for output_y, read_y0, read_height, y_offsets in y_groups[read_width]:
                     region = read_region(
                         NativeSelection(
                             x=read_x0,
                             y=read_y0,
                             width=read_width,
-                            height=read_y1 - read_y0 + 1,
+                            height=read_height,
                             t=t,
                             c=channel,
                             z=int(source_z),
@@ -448,13 +429,11 @@ def _native_block(
                         peak_source_read_bytes, region.estimated_peak_bytes, region.pixels.nbytes
                     )
                     tile = np.asarray(region.pixels)
-                    expected_shape = (read_y1 - read_y0 + 1, read_width)
+                    expected_shape = (read_height, read_width)
                     if tile.ndim != 2 or tile.shape != expected_shape:
                         raise ViewerVolumeError(
                             "The native reader returned an inconsistent scalar tile."
                         )
-                    x_offsets = x_indices[output_x_positions] - read_x0
-                    y_offsets = y_indices[output_y_positions] - read_y0
                     sampled = tile[np.ix_(y_offsets, x_offsets)]
                     if sampled.dtype.kind == "f" and not np.isfinite(sampled).all():
                         raise ViewerVolumeError(
@@ -466,7 +445,7 @@ def _native_block(
                             "A display cast would create non-finite voxel values."
                         )
                     output_plane = values[output_z, :, :, component]
-                    output_plane[np.ix_(output_y_positions, output_x_positions)] = converted
+                    output_plane[output_y, output_x] = converted
 
     # Acquisition settings and dtype fallbacks are stable across LOD/focus requests.
     resolved = tuple(
@@ -480,7 +459,7 @@ def _native_block(
         )
     )
     resolved_by_channel = {display.channel: display for display in resolved}
-    encoded_bytes = values.tobytes(order="C")
+    encoded_bytes = memoryview(values).cast("B")
     digest = hashlib.sha256(encoded_bytes).hexdigest()
     sampling: dict[str, Any] = {"method": "nearest-whole-extent"}
     if transformed_sampling is not None:
@@ -730,7 +709,7 @@ def _medical_block(
     origin, spacing, direction, affine = _decompose_geometry(
         geometry, source_shape_xyz, output_shape_xyz
     )
-    encoded_bytes = values.tobytes(order="C")
+    encoded_bytes = memoryview(values).cast("B")
     identity = inspection.source_identity
     source_sha256 = identity.removeprefix("sha256:")
     return {

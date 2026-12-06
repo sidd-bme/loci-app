@@ -1,0 +1,49 @@
+{
+  "modelId": "dynacell-ipsc-nucleus",
+  "modelVersion": "DynaCell v1 · iPSC nucleus UNeXt2",
+  "kind": "input-only",
+  "subject": "WTC-11 colony · 2D phase contrast",
+  "attribution": "S. R. Burlingham et al., Nature Communications 13, 3060 (2022), Figure 6a, left panel. The authors imaged these WTC-11 iPS cells independently of the DynaCell dataset.",
+  "imageLicense": "CC BY 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "sourceUrl": "https://doi.org/10.1038/s41467-022-30756-z",
+  "publicationUrl": "https://doi.org/10.1038/s41467-022-30756-z",
+  "displayTransform": "Crop of the published 2D phase-contrast panel in its original grayscale. The source does not report a stack index. This is a specimen reference. The model requires a reconstructed 3D Phase3D stack.",
+  "predictionOrigin": null,
+  "sourceFiles": {
+    "wtc11.png": "e47531337674586c9b7eb7024ae73fe649405c9325d15d28c1d6ce8a7ac20bd6"
+  },
+  "imageLabel": "WTC-11 colony · 2D phase contrast",
+  "exampleNote": "Specimen reference. The model requires a reconstructed 3D Phase3D stack.",
+  "sourceAssetUrl": "https://media.springernature.com/full/springer-static/image/art%3A10.1038%2Fs41467-022-30756-z/MediaObjects/41467_2022_30756_Fig6_HTML.png",
+  "reproduction": "Save the full-resolution published Figure 6 PNG as wtc11.png. Use model_zoo_specimens.py with this profile ID.",
+  "selection": {
+    "panel": "6a, left, WTC-11 iPS cells",
+    "sourceDimensionsXY": [
+      1995,
+      1796
+    ],
+    "cropXYXYHalfOpen": [
+      12,
+      114,
+      297,
+      377
+    ]
+  },
+  "files": {
+    "original.webp": {
+      "sha256": "02b535a5fc8426530e0e5cdebbfe1b33423810e26b9fe87458bea024de0f2080",
+      "dimensionsXY": [
+        285,
+        263
+      ]
+    },
+    "thumbnail.webp": {
+      "sha256": "02b535a5fc8426530e0e5cdebbfe1b33423810e26b9fe87458bea024de0f2080",
+      "dimensionsXY": [
+        285,
+        263
+      ]
+    }
+  }
+}

@@ -135,8 +135,8 @@ export async function downloadModelArtifact(
   artifactId: string,
   registry: readonly PinnedModelArtifact[],
   targetFile: string,
-  { signal = new AbortController().signal, transport = requestHttps }: {
-    signal?: AbortSignal; transport?: ModelDownloadTransport;
+  { signal = new AbortController().signal, transport = requestHttps, onProgress }: {
+    signal?: AbortSignal; transport?: ModelDownloadTransport; onProgress?: (received: number) => void;
   } = {},
 ): Promise<{ artifactId: string; path: string; sha256: string; sizeBytes: number }> {
   cancelled(signal);
@@ -181,6 +181,9 @@ export async function downloadModelArtifact(
       if (!artifact.origins.has(next.origin)) throw new DownloadError("The model download redirected outside its reviewed origins.");
       url = next;
     }
+    if (response.statusCode === 403) {
+      throw new DownloadError("The model host declined this download (HTTP 403). You can choose a verified local copy.");
+    }
     if (response.statusCode !== 200) throw new DownloadError("The model download did not return a complete HTTP 200 response.");
     const encoding = header(response, "content-encoding");
     if (encoding && encoding.toLowerCase() !== "identity") throw new DownloadError("Encoded model download responses are unsupported.");
@@ -207,6 +210,7 @@ export async function downloadModelArtifact(
         }
         digest.update(chunk);
         sizeBytes += chunk.byteLength;
+        onProgress?.(sizeBytes);
       }
     } finally { signal.removeEventListener("abort", abort); }
     cancelled(signal);

@@ -96,6 +96,10 @@
       </nav>
       <div class="manual-body">
         <section class="manual-chapter" aria-labelledby="start"><h2 id="start">Start a study</h2>
+          <article class="guide-topic" id="install" data-terms="Mac Apple silicon macOS download checksum SHA256 ZIP signing Gatekeeper Windows installer"><h3>Install Loci on a Mac</h3>
+<p>Beta 3 runs on Apple silicon with macOS 14 or later. Download the 462 MB ZIP, compare its SHA-256 checksum with the release record, then unzip it and move Loci to Applications. The app is ad-hoc signed and unnotarized. If macOS blocks the verified copy, use <strong>System Settings → Privacy &amp; Security → Open Anyway</strong> for Loci. <a href="./#download">Get the Mac app and checksum</a>.</p>
+<p>You can measure the practice image without installing a model. Windows has no tested installer for this beta.</p>
+          </article>
           <article class="guide-topic" id="first-study" data-terms="beginner tutorial synthetic segmentation threshold first run practice example"><h3>Make your first measurement</h3>
 <p>The opening screen offers a small practice image with three rectangles and known intensities. It works offline and lets you check the whole route on an image with an exact answer.</p>
 <ol><li>Choose <strong>Try a synthetic example</strong>. In <strong>View → Image &amp; channels</strong>, confirm a 256 × 256 plane with 0.5 µm per pixel in X and Y.</li>
@@ -138,7 +142,7 @@
         <section class="manual-chapter" aria-labelledby="analyze"><h2 id="analyze">Analyze and measure</h2>
           <article class="guide-topic" id="segmentation" data-terms="segment mask watershed connected components Cellpose StarDist model zoo import labels instance"><h3>Choose a segmentation method</h3>
 <p>Begin with a small representative field. For separated bright objects on a dark background, try <strong>Analyze → Segment &amp; measure → Classical methods → Components</strong>. Inspect adjacent objects at native scale. Watershed or a suitable instance model can help when neighboring objects merge.</p>
-<p>Open <strong>File → Model Zoo</strong> to inspect each model’s target, input and output. Local models require their listed runtime and weights. For an import workflow, run the specified method separately and bring its labels back with the original crop, grid, channel and time. <a href="models.html">Browse the model directory</a>.</p>
+<p>Open <strong>File → Model Zoo</strong> to inspect each model’s target, input and output. For one object on a scalar light microscopy plane, choose <strong>µSAM → Segment with a box</strong>, install its checkpoint and draw a box around the object. For an entire field of fluorescent nuclei, choose <strong>StarDist → Run on this plane</strong> and review the CPU setup. For an external segmentation workflow, import the labels with the original crop, grid, channel and time. <a href="models.html">Browse the model directory</a>.</p>
           </article>
           <article class="guide-topic" id="measure-channels" data-terms="raw reporter GFP intensity membrane mean fluorescence area segmentation mask signal per nucleus"><h3>Segment on one channel and measure another</h3>
 <p>A useful membrane outline and the reporter you want to quantify can come from different channels. In <strong>Analyze → Segment &amp; measure</strong>, choose the scalar channel used to find the objects, then select the raw measurement channels offered by the method. Check each against the acquisition metadata.</p>

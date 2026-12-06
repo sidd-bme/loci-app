@@ -1,0 +1,60 @@
+{
+  "modelId": "mindgrab",
+  "modelVersion": "MindGrab · BrainChop Core 1.1.3",
+  "kind": "prediction",
+  "subject": "MNI152 template · sagittal brain extraction",
+  "attribution": "Fonov, Evans, Botteron, Almli, McKinstry and Collins. ICBM 152 Nonlinear Asymmetrical template, 2009c. Copyright (C) 1993–2004 Louis Collins, McConnell Brain Imaging Centre, Montreal Neurological Institute, McGill University.",
+  "imageLicense": "MNI permission to use, copy, modify and distribute with copyright notice",
+  "licenseUrl": "https://github.com/templateflow/tpl-MNI152NLin2009cAsym/blob/b58320ff13145bc8c9e9872075e42f00e8350684/LICENSE",
+  "sourceUrl": "https://github.com/templateflow/tpl-MNI152NLin2009cAsym",
+  "publicationUrl": "https://doi.org/10.1016/j.neuroimage.2010.07.033",
+  "displayTransform": "Mid-sagittal plane at native X index 96. The anterior and superior ends face left and up. Intensity 0–9,300 maps linearly to grayscale. The same-grid predicted mask has 19% teal fill and a one-native-pixel inner boundary.",
+  "predictionOrigin": "The local Loci MindGrab workflow ran the publisher’s BrainChop Core 1.1.3 Apple silicon runtime in exact CPU mode with two threads and zero border. The displayed mask is that prediction on the 1 mm T1-weighted MNI template.",
+  "sourceFiles": {
+    "tpl-MNI152NLin2009cAsym_res-01_T1w.nii.gz": "1f27aabea9f7183dc0c69dafa71e1787b921ca778d655d9c1bf302b273d5627a",
+    "brain-mask-1mm.nii.gz": "50c74a5ff3adfc7db48ea23930c2edc8b54f5196f616af1248a511bc62daae8c"
+  },
+  "imageLabel": "Predicted brain mask",
+  "sourceAssetUrl": "https://templateflow.s3.amazonaws.com/tpl-MNI152NLin2009cAsym/tpl-MNI152NLin2009cAsym_res-01_T1w.nii.gz",
+  "licenseText": "Copyright (C) 1993–2004 Louis Collins, McConnell Brain Imaging Centre, Montreal Neurological Institute, McGill University. Permission to use, copy, modify, and distribute this software and its documentation for any purpose and without fee is hereby granted, provided that the above copyright notice appear in all copies. The authors and McGill University make no representations about the suitability of this software for any purpose. It is provided “as is” without express or implied warranty. The authors are not responsible for any data loss, equipment damage, property loss, or injury to subjects or patients resulting from the use or misuse of this software package.",
+  "reproduction": "Register the credited 1 mm T1-weighted NIfTI in a local study and run loci brain-extract with the official BrainChop Core 1.1.3 macOS arm64 archive. Supply its brain-mask.nii.gz as brain-mask-1mm.nii.gz with the original template to model_zoo_specimens.py.",
+  "runtimeArchiveSha256": "8eaa48ae5db22215dd26fd5a75ede993a5b5f678ee7fa48b07cbf48f3a79a69d",
+  "selection": {
+    "x": 96,
+    "orientation": "sagittal",
+    "sourceDimensionsXYZ": [
+      193,
+      229,
+      193
+    ],
+    "voxelSizeXYZMillimeters": [
+      1,
+      1,
+      1
+    ]
+  },
+  "files": {
+    "original.webp": {
+      "sha256": "a7db0fdf8e0bf3e4335763d3acac09ab41aefeb95f3464c58df5a3d7b1eb25b2",
+      "dimensionsXY": [
+        229,
+        193
+      ]
+    },
+    "thumbnail.webp": {
+      "sha256": "67c9076ea049f0bb898a2f2bdf297453e47f2b14dc7189a3e28842430ee7cfcf",
+      "dimensionsXY": [
+        229,
+        193
+      ]
+    },
+    "overlay.webp": {
+      "sha256": "67c9076ea049f0bb898a2f2bdf297453e47f2b14dc7189a3e28842430ee7cfcf",
+      "dimensionsXY": [
+        229,
+        193
+      ]
+    }
+  },
+  "runtimeExecutableSha256": "e089402bc1559235d74df886ee62762ee0a41254fe00fcfbe92c7dc0bf9a163a"
+}

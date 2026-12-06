@@ -91,6 +91,28 @@ def parser() -> argparse.ArgumentParser:
     )
     usam.add_argument("--destination", required=True, help="Absent absolute destination folder")
     usam.add_argument("--working-bytes", type=int, default=512 * 1024**2)
+    spots = sub.add_parser("spots", help="Import and inspect native-plane Spotiflow detections")
+    commands = spots.add_subparsers(dest="spots_action", required=True)
+    for action in ("import", "list", "points", "counts"):
+        command = commands.add_parser(action)
+        command.add_argument("--project", required=True, help="Existing study directory")
+        command.add_argument(
+            "--binding",
+            required=True,
+            help="JSON or @file with source_id, source_sha256, series, t, c, z, width and height",
+        )
+        if action == "import":
+            command.add_argument("--path", required=True, help="Full-plane Spotiflow 0.6.5 CLI CSV")
+            command.add_argument(
+                "--model", required=True, help="Declared model name or unspecified"
+            )
+        if action in {"points", "counts"}:
+            command.add_argument("--id", required=True, help="Registered point table ID")
+            command.add_argument("--offset", type=int, default=0)
+            command.add_argument("--limit", type=int, default=100)
+        if action == "counts":
+            command.add_argument("--result", required=True, help="Reviewed 2D label result ID")
+            command.add_argument("--revision", required=True, help="Exact result revision SHA-256")
     for name in ("snapshot", "jobs"):
         command = sub.add_parser(name)
         command.add_argument("--project", required=True)
@@ -357,6 +379,21 @@ def execute(args: argparse.Namespace) -> dict[str, Any]:
                     "paths": [str(Path(p).absolute()) for p in args.paths],
                     "kind": args.kind,
                 },
+            )
+        if args.command == "spots":
+            from . import spotiflow
+
+            binding = _request(args.binding)
+            if args.spots_action == "import":
+                return spotiflow.import_points(
+                    workbench, binding, os.path.abspath(args.path), args.model
+                )
+            if args.spots_action == "list":
+                return spotiflow.list_tables(workbench, binding)
+            if args.spots_action == "points":
+                return spotiflow.points(workbench, binding, args.id, args.offset, args.limit)
+            return spotiflow.counts(
+                workbench, binding, args.id, args.result, args.revision, args.offset, args.limit
             )
         if args.command == "import-labels":
             from .research_labels_import import create_import_grant

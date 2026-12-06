@@ -1,12 +1,14 @@
-"""Check the local microscopy files and credits used by the packaged Model Zoo."""
+"""Verify the five original Model Zoo examples and render their documented display overlays."""
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import numpy as np
 from PIL import Image, ImageChops
 
 EXAMPLES = (
@@ -19,6 +21,143 @@ PROFILE_IDS = {
     "bioimageio-nuclei-boundary-onnx",
     "puma-tissue-cpu",
 }
+RENDERED_PROFILE_IDS = {
+    "bioimageio-nuclei-boundary-onnx",
+    "micro-sam-vit-b-lm",
+    "puma-tissue-cpu",
+    "stardist-2d-versatile-fluo",
+}
+
+
+def file_sha256(path: Path) -> str:
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def render_overlay(directory: Path, credit: dict) -> tuple[Image.Image, np.ndarray]:
+    style = credit["displayOverlay"]
+    original_path = directory / "original.webp"
+    labels_path = directory / "prediction.png"
+    for path in (original_path, labels_path):
+        assert file_sha256(path) == credit["files"][path.name]["sha256"], path.name
+    with Image.open(original_path) as image:
+        original = np.array(image.convert("RGB"))
+    with Image.open(labels_path) as image:
+        labels = np.array(image)
+
+    dtype = {"uint8": "u1", "uint16-le": "<u2"}[style["maskDtype"]]
+    assert labels.dtype == np.dtype(dtype) and labels.shape == original.shape[:2]
+    assert (
+        hashlib.sha256(labels.tobytes()).hexdigest()
+        == credit["predictedLabelArraySha256"]
+    )
+    if "classId" in style:
+        counts = np.bincount(labels.ravel(), minlength=len(credit["classPixelCounts"]))
+        assert counts.tolist() == credit["classPixelCounts"]
+        target = labels == style["classId"]
+    else:
+        assert style["backgroundId"] == 0
+        target = labels != 0
+        assert np.count_nonzero(target) == credit["predictedForegroundPixels"]
+        assert np.unique(labels[target]).size == credit["predictedInstanceCount"]
+
+    # Repeated four-neighbour erosion gives an inward ring for each exact ID.
+    outline = style["outline"]
+    assert outline["connectivity"] == 4 and outline["widthPx"] > 0
+    interior = np.where(target, labels, 0)
+    for _ in range(outline["widthPx"]):
+        padded = np.pad(interior, 1)
+        same_id = (
+            (interior == padded[:-2, 1:-1])
+            & (interior == padded[2:, 1:-1])
+            & (interior == padded[1:-1, :-2])
+            & (interior == padded[1:-1, 2:])
+        )
+        interior = np.where(same_id, interior, 0)
+
+    palette = np.asarray(style["paletteRgb"], dtype=np.uint8)
+    palette_indices = (labels[target].astype(np.int64) - 1) % len(palette)
+    colors = palette[palette_indices]
+    on_edge = interior[target] == 0
+    if "rgb" in outline:
+        colors[on_edge] = outline["rgb"]
+    alpha = np.where(on_edge, outline["opacity"], style["fillOpacity"])[:, None]
+    assert np.all((0 < alpha) & (alpha <= 1))
+    rendered = original.copy()
+    rendered[target] = np.rint((1 - alpha) * original[target] + alpha * colors).astype(
+        np.uint8
+    )
+    return Image.fromarray(rendered), target
+
+
+def render_thumbnail(
+    image: Image.Image, credit: dict, size: tuple[int, int]
+) -> Image.Image:
+    crop = credit.get("cardDisplay", {}).get("cropBoxXYXY")
+    if crop is not None:
+        left, top, right, bottom = crop
+        assert 0 <= left < right <= image.width and 0 <= top < bottom <= image.height
+        image = image.crop(tuple(crop))
+    return image.resize(size, Image.Resampling.LANCZOS)
+
+
+def verify_microsam_source(directory: Path, credit: dict) -> None:
+    with (
+        Image.open(directory / "source.png") as source,
+        Image.open(directory / "original.webp") as display,
+    ):
+        raw = np.asarray(source)
+        assert raw.dtype == np.uint16 and raw.shape == (1020, 1360)
+        assert (
+            hashlib.sha256(raw.astype("<u2", copy=False).tobytes()).hexdigest()
+            == credit["rawData"]["nativePlaneArraySha256"]
+        )
+        max_value = credit["cropAndIntensity"]["intensityWindow"]["maxValue"]
+        gray = np.rint(np.clip(raw, 0, max_value) * (255.0 / max_value)).astype(
+            np.uint8
+        )
+        np.testing.assert_array_equal(
+            np.asarray(display.convert("RGB")), np.repeat(gray[..., None], 3, axis=2)
+        )
+
+
+def import_microsam_prediction(directory: Path, reference: Path) -> None:
+    """Publish the exact upstream reference plane without running or changing the model."""
+    credit_path = directory / "credit.json"
+    credit = json.loads(credit_path.read_text())
+    verify_microsam_source(directory, credit)
+    assert file_sha256(reference) == credit["rawData"]["upstreamPromptMaskNpySha256"]
+    batch = np.load(reference, allow_pickle=False)
+    assert batch.dtype == np.uint8 and batch.shape == (1, 1, 1, 1020, 1360)
+    labels = batch[0, 0, 0]
+    assert np.unique(labels).tolist() == [0, 1]
+    assert (
+        hashlib.sha256(labels.tobytes()).hexdigest()
+        == credit["predictedLabelArraySha256"]
+    )
+    assert int(np.count_nonzero(labels)) == credit["predictedForegroundPixels"]
+    path = directory / "prediction.png"
+    Image.fromarray(labels).save(path, optimize=True)
+    credit["files"][path.name]["sha256"] = file_sha256(path)
+    credit["files"][path.name]["bytes"] = path.stat().st_size
+    credit_path.write_text(json.dumps(credit, ensure_ascii=False, indent=2) + "\n")
+    regenerate_overlay(directory)
+
+
+def regenerate_overlay(directory: Path) -> None:
+    """Regenerate lossless renditions from the existing display image and frozen label PNG."""
+    credit_path = directory / "credit.json"
+    credit = json.loads(credit_path.read_text())
+    overlay, _ = render_overlay(directory, credit)
+    thumbnail_size = tuple(credit["files"]["thumbnail.webp"]["dimensionsXY"])
+    thumbnail = render_thumbnail(overlay, credit, thumbnail_size)
+    for name, image in (("overlay.webp", overlay), ("thumbnail.webp", thumbnail)):
+        path = directory / name
+        image.save(path, lossless=True, method=6)
+        credit["files"][name]["sha256"] = file_sha256(path)
+        if "bytes" in credit["files"][name]:
+            credit["files"][name]["bytes"] = path.stat().st_size
+    credit_path.write_text(json.dumps(credit, ensure_ascii=False, indent=2) + "\n")
 
 
 def verify_example(directory: Path) -> dict:
@@ -59,9 +198,7 @@ def verify_example(directory: Path) -> dict:
     dimensions = {}
     for name in sorted(files):
         path = directory / name
-        with path.open("rb") as stream:
-            digest = hashlib.file_digest(stream, "sha256").hexdigest()
-        assert digest == credit["files"][name]["sha256"], name
+        assert file_sha256(path) == credit["files"][name]["sha256"], name
         with Image.open(path) as image:
             image.load()
             assert image.format == {".webp": "WEBP", ".png": "PNG"}[path.suffix.lower()]
@@ -90,18 +227,53 @@ def verify_example(directory: Path) -> dict:
         Image.open(directory / preview_source) as full,
         Image.open(directory / "thumbnail.webp") as thumbnail,
     ):
-        expected = full.convert("RGB").resize((tw, th), Image.Resampling.LANCZOS)
+        expected = render_thumbnail(full.convert("RGB"), credit, (tw, th))
         assert (
             ImageChops.difference(expected, thumbnail.convert("RGB")).getbbox() is None
         ), (
             directory.name,
-            "the card must show the same field, contrast and prediction layer as its detail view",
+            "the card must show the recorded crop and the same contrast and prediction layer as its detail view",
         )
-    return {"model_id": directory.name, "kind": credit["kind"], "sizes_xy": dimensions}
+    result = {
+        "model_id": directory.name,
+        "kind": credit["kind"],
+        "sizes_xy": dimensions,
+    }
+    if directory.name == "micro-sam-vit-b-lm":
+        verify_microsam_source(directory, credit)
+    if directory.name in RENDERED_PROFILE_IDS:
+        expected_overlay, target = render_overlay(directory, credit)
+        with (
+            Image.open(directory / "original.webp") as source,
+            Image.open(directory / "overlay.webp") as overlay,
+        ):
+            observed = np.asarray(overlay.convert("RGB"))
+            changed = np.any(np.asarray(source.convert("RGB")) != observed, axis=2)
+            assert np.array_equal(observed, np.asarray(expected_overlay)), (
+                directory.name
+            )
+            assert np.count_nonzero(changed & ~target) == 0, directory.name
+            result["native_outside_mask_changed_pixels"] = int(
+                np.count_nonzero(changed & ~target)
+            )
+            result["native_changed_pixels"] = int(np.count_nonzero(changed))
+            result["native_target_pixels"] = int(np.count_nonzero(target))
+    return result
 
 
 if __name__ == "__main__":
-    assert {path.name for path in EXAMPLES.iterdir() if path.is_dir()} == PROFILE_IDS
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--regenerate-overlay", action="append", choices=sorted(RENDERED_PROFILE_IDS)
+    )
+    parser.add_argument("--microsam-reference-mask", type=Path)
+    args = parser.parse_args()
+    if args.microsam_reference_mask:
+        import_microsam_prediction(
+            EXAMPLES / "micro-sam-vit-b-lm", args.microsam_reference_mask
+        )
+    for model_id in args.regenerate_overlay or ():
+        regenerate_overlay(EXAMPLES / model_id)
     print(
         json.dumps(
             [verify_example(EXAMPLES / model_id) for model_id in sorted(PROFILE_IDS)]

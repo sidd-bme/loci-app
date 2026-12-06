@@ -1634,7 +1634,6 @@
 .cellpose-panel summary { cursor: pointer; }
 .cellpose-identity dd { overflow-wrap: anywhere; margin: 4px 0 10px; }
 .model-availability small { display: block; margin: 10px 0; font-size: var(--type-sm); line-height: 1.5; color: var(--ink-muted); }
-.context-tooltip { position: fixed; z-index: 10000; max-width: 288px; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 6px; color: var(--ink); background: var(--graphite-850); box-shadow: 0 4px 16px #0003; font: 12px/1.45 var(--font-ui, system-ui); pointer-events: none; }
 .recoverable-error { align-items: start; }
 .recoverable-error > div { min-width: 0; flex: 1; }
 .recoverable-error details { margin-top: 5px; font-size: var(--type-sm); }
@@ -2121,10 +2120,6 @@
 .image-first-workbench .task-tool-row { padding: var(--space-2) var(--space-2) var(--space-2); gap: var(--space-1); }
 .image-first-workbench .workbench-tool-select__trigger { min-height: var(--control-height); box-shadow: none; padding-block: var(--space-1); }
 
-.context-tooltip { padding-right: 34px; }
-.context-tooltip > button { pointer-events: auto; position: absolute; top: 3px; right: 3px; display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 3px; background: transparent; color: var(--ink); cursor: pointer; }
-.context-tooltip > button:hover { background: var(--mineral-wash); }
-.context-tooltip > button:focus-visible { outline: 2px solid var(--mineral-bright); }
 
 /* Numeric display controls keep focus inside the field, away from neighbouring values. */
 .research-workbench input:not([type="range"]):not([type="checkbox"]):not([type="color"]):focus-visible {
@@ -3030,3 +3025,19 @@
 .research-result-pagination > button {
   min-height: 40px;
 }
+
+@media (hover: hover) {
+  .image-first-workbench .task-groups button:hover:not(:disabled) {
+    background: var(--surface-3);
+  }
+}
+
+.spotiflow-panel details > label { display: block; margin-block: 8px; }
+.spotiflow-panel table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.spotiflow-panel th, .spotiflow-panel td { padding: 3px 6px; text-align: right; }
+.spotiflow-panel th:first-child, .spotiflow-panel td:first-child { text-align: left; }
+.spotiflow-coordinates { max-height: 16rem; overflow: auto; }
+.spotiflow-coordinates th { position: sticky; top: 0; background: var(--surface-2); }
+.spotiflow-coordinates [aria-pressed="true"] { outline: 2px solid currentColor; }
+.spotiflow-panel nav form { display: inline-flex; gap: 4px; align-items: center; }
+.spotiflow-panel nav input { width: 5em; }

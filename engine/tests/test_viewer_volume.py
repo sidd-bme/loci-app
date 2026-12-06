@@ -269,3 +269,15 @@ def test_xy_pyramid_preserves_requested_detail_when_z_is_unchanged():
     assert context["dimensions_xyz"] == [126, 128, 110]
     assert context["source_extent_xyzxyz"] == [0, 134, 0, 136, 0, 235]
     assert all(read.level == 1 for read in session.reads)
+
+
+def test_axis_read_plan_preserves_duplicate_samples_and_bounds_each_source_read():
+    from loci_engine.viewer_volume import _axis_reads
+
+    indices = np.array([3, 3, 4, 11, 12, 13, 22], dtype=np.int64)
+    actual = np.empty_like(indices)
+    for output, origin, length, offsets in _axis_reads(indices, 3):
+        assert 0 < length <= 3
+        assert offsets.min() == 0 and offsets.max() == length - 1
+        actual[output] = origin + offsets
+    np.testing.assert_array_equal(actual, indices)

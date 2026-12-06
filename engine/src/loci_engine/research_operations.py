@@ -273,6 +273,34 @@ OPERATION_CATALOG = {
         "mutates": False,
         "summary": "Read the ordered revision-bound review decisions",
     },
+    "spotiflow_preview": {
+        "mutates": True,
+        "summary": "Preview registered subpixel centers with the verified local fluo_live detector",
+    },
+    "tapenade_segment": {
+        "mutates": True,
+        "summary": "Run the verified Tapenade StarDist3D CPU model on a calibrated native volume",
+    },
+    "plantseg_segment": {
+        "mutates": True,
+        "summary": "Segment cells with PlantSeg on a calibrated native cell-wall volume crop",
+    },
+    "microsam_segment": {
+        "mutates": True,
+        "summary": "Segment one object on a native plane using a drawn µSAM box prompt",
+    },
+    "instanseg_segment": {
+        "mutates": True,
+        "summary": "Segment paired nuclei and cells on selected native fluorescence channels",
+    },
+    "stardist2d_preview": {
+        "mutates": False,
+        "summary": "Preview the verified StarDist 2D fluorescence nuclei CPU model on a plane",
+    },
+    "stardist2d_segment": {
+        "mutates": True,
+        "summary": "Run the verified StarDist 2D fluorescence nuclei CPU model on a plane",
+    },
     "labels_import": {
         "mutates": True,
         "summary": (
@@ -364,6 +392,10 @@ OPERATION_CATALOG = {
     "track_results": {
         "mutates": True,
         "summary": "Track exact timed object revisions with explicit missing observations",
+    },
+    "spotiflow_object_counts": {
+        "mutates": False,
+        "summary": "Page registered Spotiflow counts for an exact reviewed 2D label revision",
     },
     "organoidtracker_links": {
         "mutates": False,
@@ -648,6 +680,13 @@ TASK_OPERATIONS = frozenset(
         "exploration_run",
         "workflow_preview",
         "run_recipe",
+        "spotiflow_preview",
+        "tapenade_segment",
+        "stardist2d_preview",
+        "stardist2d_segment",
+        "instanseg_segment",
+        "microsam_segment",
+        "plantseg_segment",
         "labels_import",
         "large_components_run",
         "large_result_delete",
@@ -694,6 +733,7 @@ TASK_OPERATIONS = frozenset(
 )
 PREVIEW_OPERATIONS = frozenset(
     {
+        "spotiflow_preview",
         "tissue_model_preview",
         "exploration_preview",
         "exploration_compare",
@@ -706,5 +746,6 @@ PREVIEW_OPERATIONS = frozenset(
         "registration_preview",
         "puncta_preview",
         "field_assay_preview",
+        "stardist2d_preview",
     }
 )

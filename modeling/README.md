@@ -159,93 +159,9 @@ identity across different GPU architectures is not promised. Release export
 compares PyTorch and ONNX Runtime numerically on two dynamic shapes and also
 requires identical postprocessed counts.
 
-## Vanda runtime awaiting security qualification
+## Cluster training
 
-All three Vanda modeling launchers currently exit with status 2 before module
-loading, environment activation, source access or output creation. Their former
-PyTorch 2.1.2 / Pillow 10 stack has known vulnerabilities and does not satisfy
-the current package requirements. The local lock and synthetic tests do not
-qualify a replacement CUDA cluster environment. No remote module, dataset or
-model artifact was changed. A secure cluster stack needs independent dependency
-audit, deterministic GPU checks and ONNX parity checks before these launchers
-can be re-enabled.
-
-<details>
-<summary>Historical Vanda procedure, retained for provenance; do not execute</summary>
-
-The former procedure was: before a real cluster run, submit
-[`scripts/vanda_gpu_smoke.pbs`](scripts/vanda_gpu_smoke.pbs) to prove that the
-allocated GPU can complete a strict-determinism forward/backward/optimizer
-step. Next run the fixed, test-locked
-[`scripts/vanda_real_data_smoke.pbs`](scripts/vanda_real_data_smoke.pbs) to
-exercise manifest verification, a tiny train/validation pass, and release ONNX
-export against the staged corpus. Only after both smokes pass should
-[`scripts/vanda_train.pbs`](scripts/vanda_train.pbs) be used for a versioned
-training run. All launchers expect the pinned PyTorch module in
-`LOCI_PYTORCH_MODULE` and an isolated, prebuilt environment in
-`LOCI_MODEL_ENV`.
-
-Build a wheel from the exact reviewed checkout on the workstation, record its
-SHA-256 digest, and transfer that immutable artifact to Vanda. This keeps the
-cluster install independent of package-index access for build backends:
-
-```bash
-uv build --wheel --out-dir .loci/modeling-dist modeling
-export LOCI_MODEL_WHEEL=.loci/modeling-dist/loci_modeling-0.1.0-py3-none-any.whl
-shasum -a 256 "${LOCI_MODEL_WHEEL}"
-scp "${LOCI_MODEL_WHEEL}" \
-  vanda:VANDASCRATCH/repo/modeling/dist/loci_modeling-0.1.0-py3-none-any.whl
-```
-
-On Vanda, build `LOCI_MODEL_ENV` with the non-Torch pins in
-[`constraints-vanda.txt`](constraints-vanda.txt), independently verify that the
-transferred wheel digest matches the workstation value, then install without
-dependency resolution so `pip` cannot replace the cluster CUDA stack:
-
-```bash
-unset PYTHONHOME PYTHONPATH
-module purge
-module load PyTorch/2.1.2-foss-2023a-CUDA-12.1.1
-export LOCI_MODEL_ENV=VANDASCRATCH/venv
-export LOCI_MODEL_WHEEL=VANDASCRATCH/repo/modeling/dist/loci_modeling-0.1.0-py3-none-any.whl
-python -m venv "${LOCI_MODEL_ENV}"
-source "${LOCI_MODEL_ENV}/bin/activate"
-unset PYTHONPATH
-python -m pip install -c modeling/constraints-vanda.txt \
-  numpy onnx onnxruntime pillow scikit-image scipy tifffile
-sha256sum "${LOCI_MODEL_WHEEL}"
-python -m pip install --no-deps "${LOCI_MODEL_WHEEL}"
-```
-
-Both PBS launchers fail before any data access unless the loaded module exposes
-CUDA-enabled `torch==2.1.2` and the exact reviewed non-Torch runtime versions.
-They clear inherited Python paths and disable the user site before importing
-the stack. `LOCI_EVALUATE_TEST=1` is the only Vanda launcher switch that releases
-the test split; omission keeps it locked.
-
-Submit with an explicit environment-variable allowlist. Do not use broad
-`qsub -V`, and do not place credentials in these variables:
-
-```bash
-cd VANDASCRATCH/repo/modeling
-export LOCI_PYTORCH_MODULE=PyTorch/2.1.2-foss-2023a-CUDA-12.1.1
-export LOCI_MODEL_ENV=VANDASCRATCH/venv
-qsub -v LOCI_PYTORCH_MODULE,LOCI_MODEL_ENV scripts/vanda_gpu_smoke.pbs
-
-export LOCI_MODEL_MANIFEST=VANDASCRATCH/manifest.json
-export LOCI_RAW_ROOT=VANDASCRATCH/data/raw
-export LOCI_MASK_ROOT=VANDASCRATCH/data/segmented
-export LOCI_MODEL_OUTPUT=VANDASCRATCH/runs/native-v1
-export LOCI_PROFILE_ID=loci-lab-native-v1
-export LOCI_PROFILE_VERSION=0.1.0
-export LOCI_PROFILE_DISPLAY_NAME="Loci Lab Native v1"
-export LOCI_CODE_REVISION=GIT_COMMIT_SHA
-qsub -v LOCI_PYTORCH_MODULE,LOCI_MODEL_ENV,LOCI_MODEL_MANIFEST,LOCI_RAW_ROOT,LOCI_MASK_ROOT,LOCI_MODEL_OUTPUT,LOCI_PROFILE_ID,LOCI_PROFILE_VERSION,LOCI_PROFILE_DISPLAY_NAME,LOCI_CODE_REVISION scripts/vanda_real_data_smoke.pbs
-
-# Use a new, absent LOCI_MODEL_OUTPUT before the full run.
-export LOCI_MODEL_OUTPUT=VANDASCRATCH/runs/native-v1-full
-export LOCI_EVALUATE_TEST=0
-qsub -v LOCI_PYTORCH_MODULE,LOCI_MODEL_ENV,LOCI_MODEL_MANIFEST,LOCI_RAW_ROOT,LOCI_MASK_ROOT,LOCI_MODEL_OUTPUT,LOCI_PROFILE_ID,LOCI_PROFILE_VERSION,LOCI_PROFILE_DISPLAY_NAME,LOCI_CODE_REVISION,LOCI_EVALUATE_TEST scripts/vanda_train.pbs
-```
-
-</details>
+The included PBS launchers are disabled. Their former CUDA environment uses
+unsupported dependencies. The local workflow above documents the current training
+and export requirements. Qualifying a new cluster environment also requires a
+deterministic GPU training check and a comparison of PyTorch and ONNX outputs.

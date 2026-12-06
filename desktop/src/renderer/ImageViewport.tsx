@@ -1,9 +1,10 @@
+import { sameSpotPlane, spotPlane, type SpotiflowPreview, type SpotPointOverlay } from "../shared/spotiflow";
 import { GripVertical, Maximize, Minus, PanelBottom, PanelTop, Plus, RotateCcw, Scan } from "lucide-react";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { DisplayChannel } from "../shared/display-inspector-api";
 import type { ResearchDesktopApi, ResearchSelection, ResearchSource } from "../shared/research-contracts";
 import { boundedCamera, fitCamera, imageExtent, screenToSource, sourceLevels,
-  sourceToScreen, visibleTiles, zoomCamera, type Camera, type Tile } from "./viewer-camera";
+  sourceToScreen, viewerPlaneKey, visibleTiles, zoomCamera, type Camera, type Tile } from "./viewer-camera";
 import { sourcePointToResultPixel, type ResolvedResultPlaneOverlay } from "./result-plane-overlay";
 import {
   hitTestViewportSpot,
@@ -87,9 +88,9 @@ function loadedImage(uri: string): Promise<HTMLImageElement> {
 
 export function ImageViewport({ api, source, selection, channels, projection = "plane",
   onError, onPoint, annotations = [], draft = [], drawingMode = "navigate", onDraftChange,
-  showRegion = false, overrideImage = null,
+  showRegion = false, nativeRegion = null, nativeRegionLabel, overrideImage = null,
   resultOverlay = null, onResultPoint, resultDrawing = null, resultCentroid = null, resultGroupCentroids = [],
-  spotOverlay = null, onSpotClick,
+  spotOverlay = null, onSpotClick, detectedPoints = null,
   initialCamera = null, controlledCamera = null, cameraLinked = false, onCamera, onCameraGesture, onViewportSize, onViewReady, onResultRendered, onRegion, paused = false,
   showScaleBar = true, showNavigator = true, dockedControls = false, requestLane, overlayRight = 0,
   displaySampling, onDisplaySamplingChange,
@@ -99,6 +100,7 @@ export function ImageViewport({ api, source, selection, channels, projection = "
   channels: ViewerChannel[]; projection?: "plane" | "max" | "mean";
   onError: (message: string) => void; onPoint?: (point: ImagePoint) => void;
   annotations?: ImageAnnotation[]; draft?: ImagePoint[]; showRegion?: boolean;
+  nativeRegion?: Pick<ResearchSelection, "x" | "y" | "width" | "height"> | null; nativeRegionLabel?: string;
   drawingMode?: AnnotationTool; onDraftChange?: (points: ImagePoint[]) => void;
   overrideImage?: string | null;
   resultOverlay?: ResolvedResultPlaneOverlay | null;
@@ -106,6 +108,7 @@ export function ImageViewport({ api, source, selection, channels, projection = "
   resultDrawing?: (CorrectionPreview & { points: Array<{ u: number; v: number }> }) | null;
   resultCentroid?: { u: number; v: number } | null;
   resultGroupCentroids?: Array<{ u: number; v: number }>;
+  detectedPoints?: SpotPointOverlay | { preview: SpotiflowPreview; rows: SpotiflowPreview["rows"]; selected: null } | null;
   spotOverlay?: ViewportSpotOverlay | null;
   onSpotClick?: (spot: ViewportSpotItem | null, point: ImagePoint) => void;
   initialCamera?: Camera | null; controlledCamera?: Camera | null;
@@ -258,16 +261,23 @@ export function ImageViewport({ api, source, selection, channels, projection = "
   const dpr = window.devicePixelRatio || 1;
   const scope = JSON.stringify([source.id, source.sha256, source.locator_state, selection.t,
     selection.z, selection.c, projection, projection === "plane" ? null : selection.z_stop, channels]);
+  const registeredPlane = detectedPoints ? spotPlane(source, selection, projection) : null;
+  const pointPlane = detectedPoints && ("preview" in detectedPoints ? detectedPoints.preview.binding : detectedPoints.table);
+  const planePoints = registeredPlane && typeof registeredPlane !== "string" && pointPlane && sameSpotPlane(registeredPlane, pointPlane) ? detectedPoints : null;
   const current = useRef({ camera, size, extent, scope, displaySampling: activeDisplaySampling, annotations, draft, regionDraft,
-    draftClosed, drawingMode, selection, showRegion, resultOverlay, resultDrawing, resultCentroid, resultGroupCentroids, spotOverlay });
+    draftClosed, drawingMode, selection, showRegion, nativeRegion, nativeRegionLabel, resultOverlay, resultDrawing, resultCentroid, resultGroupCentroids, spotOverlay, planePoints });
   current.current = { camera, size, extent, scope, displaySampling: activeDisplaySampling, annotations, draft, regionDraft,
-    draftClosed, drawingMode, selection, showRegion, resultOverlay, resultDrawing, resultCentroid, resultGroupCentroids, spotOverlay };
+    draftClosed, drawingMode, selection, showRegion, nativeRegion, nativeRegionLabel, resultOverlay, resultDrawing, resultCentroid, resultGroupCentroids, spotOverlay, planePoints };
 
   const draw = useCallback(() => {
     cancelAnimationFrame(drawFrame.current);
     drawFrame.current = requestAnimationFrame(() => {
       const surface = canvas.current;
       if (!surface) return;
+      delete surface.dataset.detectedTable;
+      delete surface.dataset.detectedPreview;
+      delete surface.dataset.detectedCount;
+      delete surface.dataset.detectedSelected;
       const state = current.current;
       const ratio = window.devicePixelRatio || 1;
       const autoSmoothed = state.camera.scale * ratio < 1;
@@ -280,7 +290,7 @@ export function ImageViewport({ api, source, selection, channels, projection = "
           cache.current.sourceScope === sourceScope && cache.current.lastRenderedScope &&
           reusablePaintGeometry.current === paintGeometry && displayedPlaneRef.current &&
           !state.annotations.length && !state.draft.length && !state.regionDraft.length &&
-          !state.resultOverlay && !state.spotOverlay && !state.showRegion && state.drawingMode === "navigate") {
+          !state.resultOverlay && !state.spotOverlay && !state.planePoints && !state.showRegion && !state.nativeRegion && state.drawingMode === "navigate") {
         paintedScope.current = "";
         displayedPlaneRef.current = { ...displayedPlaneRef.current, isMatching: false };
         setDisplayedPlane(previous => previous?.isMatching ? { ...previous, isMatching: false } : previous);
@@ -364,7 +374,7 @@ export function ImageViewport({ api, source, selection, channels, projection = "
       }
       context.imageSmoothingEnabled = sourceSmoothed;
       reusablePaintGeometry.current = !state.annotations.length && !state.draft.length &&
-        !state.regionDraft.length && !state.resultOverlay && !state.spotOverlay && !state.showRegion &&
+        !state.regionDraft.length && !state.resultOverlay && !state.spotOverlay && !state.planePoints && !state.showRegion && !state.nativeRegion &&
         !tiles.some(item => item.tile.key === "preview") ? paintGeometry : "";
       const overlay = state.resultOverlay;
       const overlayImage = resultOverlayImage.current;
@@ -392,7 +402,7 @@ export function ImageViewport({ api, source, selection, channels, projection = "
       }
       paintedScope.current = isMatchingPlane && currentOverview ? state.scope : "";
       setPrepared(Boolean(paintedScope.current));
-      onViewReady?.(paintedScope.current ? `${source.id}:${source.sha256}:${state.selection.t}:${state.selection.z}` : "");
+      onViewReady?.(paintedScope.current ? viewerPlaneKey(source, state.selection) : "");
       onResultRendered?.(labelsDrawn && overlay ? overlay.key : null);
       const point = (p: ImagePoint) => sourceToScreen(state.camera, state.size, state.extent, p.x, p.y);
       const outline = (points: ImagePoint[], color: string, closed: boolean, label?: string, labelHalo = false) => {
@@ -416,13 +426,13 @@ export function ImageViewport({ api, source, selection, channels, projection = "
           } else context.fillText(label, first.x + 7, first.y - 7);
         }
       };
-      if (isMatchingPlane && state.showRegion) {
+      if (isMatchingPlane && (state.showRegion || state.nativeRegion)) {
         const level = sourceLevels(source).find((item) => item.index === state.selection.level);
-        const sx = level?.sx ?? 1, sy = level?.sy ?? 1;
-        const { x, y, width: w, height: h } = state.selection;
+        const sx = state.nativeRegion ? 1 : level?.sx ?? 1, sy = state.nativeRegion ? 1 : level?.sy ?? 1;
+        const { x, y, width: w, height: h } = state.nativeRegion ?? state.selection;
         context.setLineDash([5, 4]);
         outline([{ x: x * sx, y: y * sy }, { x: (x + w) * sx, y: y * sy },
-          { x: (x + w) * sx, y: (y + h) * sy }, { x: x * sx, y: (y + h) * sy }], "#ffd36a", true, "Analysis region");
+          { x: (x + w) * sx, y: (y + h) * sy }, { x: x * sx, y: (y + h) * sy }], "#ffd36a", true, state.nativeRegion ? state.nativeRegionLabel : "Analysis region");
         context.setLineDash([]);
       }
       const activeZ = isMatchingPlane ? state.selection.z : dispZ;
@@ -509,6 +519,28 @@ export function ImageViewport({ api, source, selection, channels, projection = "
           context.fill();
           context.restore();
         }
+      }
+      const detections = state.planePoints;
+      if (isMatchingPlane && !analysisPreviewDrawn && detections) {
+        context.save();
+        for (const selected of [false, true]) {
+          context.strokeStyle = selected ? "#ffd750" : "#51e1db";
+          context.lineWidth = selected ? 2 : 1;
+          context.beginPath();
+          const r = selected ? 7 : 3;
+          for (const row of detections.rows) {
+            if ((row.point_id === detections.selected) !== selected) continue;
+            const p = sourceToScreen(state.camera, state.size, state.extent, row.x + 0.5, row.y + 0.5);
+            context.moveTo(p.x + r, p.y);
+            context.arc(p.x, p.y, r, 0, 2 * Math.PI);
+          }
+          context.stroke();
+        }
+        context.restore();
+        if ("preview" in detections) surface.dataset.detectedPreview = detections.preview.preview_sha256;
+        else surface.dataset.detectedTable = detections.table.id;
+        surface.dataset.detectedCount = String(detections.rows.length);
+        if (detections.selected !== null) surface.dataset.detectedSelected = String(detections.selected);
       }
       const spots = state.spotOverlay;
       if (
@@ -766,7 +798,7 @@ export function ImageViewport({ api, source, selection, channels, projection = "
     applyCamera(boundedCamera(controlledCamera, extent, size, insets));
   }, [applyCamera, controlledCamera?.x, controlledCamera?.y, controlledCamera?.scale, extent, size, insets]);
   useLayoutEffect(draw, [camera, size, draw, activeDisplaySampling, annotations, draft, draftClosed, drawingMode,
-    regionDraft, showRegion, selection, resultDrawing, resultCentroid, resultGroupCentroids, spotOverlay]);
+    regionDraft, showRegion, nativeRegion, nativeRegionLabel, selection, resultDrawing, resultCentroid, resultGroupCentroids, spotOverlay, planePoints]);
 
   useLayoutEffect(() => {
     if (!resultOverlay || resultOverlayImage.current?.key !== resultOverlay.key)

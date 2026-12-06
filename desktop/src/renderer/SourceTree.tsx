@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { ChevronRight, FileImage, Folder, FolderOpen, GripVertical, List, ListTree, LocateFixed, Search, X } from "lucide-react";
 import type { ResearchSource } from "../shared/research-contracts";
 import { sourceMetadataDimensions, sourceSampleLayout } from "../shared/study-navigator-api";
-import { buildSourceBrowser, filterSourceBrowser, sourceAncestors, sourceDisplayPath, visibleSourceRows, type SourceBrowserNode } from "./source-browser";
+import { buildSourceBrowser, filterSourceBrowser, sourceAncestors, sourceDisplayPath, sourceHelpCaption, visibleSourceRows, type SourceBrowserNode } from "./source-browser";
 import { WorkbenchFilename } from "./WorkbenchFilename";
 import "./SourceTree.css";
 
@@ -77,7 +77,8 @@ function FlatSources({ sources, allSources, activeSourceId, selectedSourceIds, o
         else if (index > drag.start && index <= drag.current) shift = -step;
         else if (index < drag.start && index >= drag.current) shift = step;
       }
-      const { c, z, s } = sourceMetadataDimensions(item.metadata);
+      const dimensions = sourceMetadataDimensions(item.metadata);
+      const { c, z, s } = dimensions;
       const samples = sourceSampleLayout(item.metadata, s);
       const showChannels = c !== undefined && (!samples || (s !== undefined && s > 1 && c > 1));
       const channelLabel = samples ? "C groups" : "Channels";
@@ -90,13 +91,11 @@ function FlatSources({ sources, allSources, activeSourceId, selectedSourceIds, o
         z === undefined ? null : `Z planes ${z}`,
       ].filter(Boolean).join(", ");
       const path = sourceDisplayPath(item, allSources);
-      const title = [samples?.description, showChannels ? `${c} ${samples ? "C groups" : "C"}` : null,
-        z === undefined ? null : `${z} Z`].filter(Boolean).join(" / ");
       return <button key={item.id} type="button" data-source-id={item.id}
         className={`research-source-item source-browser__leaf ${selectedSourceIds.includes(item.id) ? "selected" : ""} ${activeSourceId === item.id ? "active" : ""} ${drag?.item.id === item.id ? "is-ghost" : ""} ${dropped === item.id ? "is-dropped" : ""}`}
         aria-selected={selectedSourceIds.includes(item.id)} aria-current={activeSourceId === item.id ? "true" : undefined}
         aria-label={item.name} aria-description={description || undefined}
-        title={title ? `${path} · ${title}` : path}
+        title={path} data-help-caption={sourceHelpCaption(item, dimensions, samples)}
         style={{ transform: shift ? `translateY(${shift}px)` : undefined }}
         onPointerDown={event => pointerDown(item, index, event)}
         onClick={event => { if (dragged.current) { dragged.current = false; return; } onActivate(item, event, sources.map(source => source.id)); }}
@@ -109,7 +108,7 @@ function FlatSources({ sources, allSources, activeSourceId, selectedSourceIds, o
           onReorder(next); flash(item.id);
         }}>
         {reorderEnabled && sources.length > 1 ? <span className="research-source-drag-handle" title="Drag to reorder the working list" aria-hidden="true"><GripVertical size={13} /></span> : <FileImage size={14} aria-hidden="true" />}
-        <span className="research-source-name"><WorkbenchFilename name={item.name} /></span>
+        <span className="research-source-name"><WorkbenchFilename name={item.name} showTitle={false} /></span>
         {compactSummary && <span className="source-browser__dimensions" aria-hidden="true">{compactSummary}</span>}
       </button>;
     })}
@@ -208,6 +207,7 @@ export function SourceTree(props: Props) {
         className={`source-browser__row ${folder ? "source-browser__folder" : `research-source-item source-browser__leaf ${selectedSourceIds.includes(node.source.id) ? "selected" : ""} ${activeSourceId === node.source.id ? "active" : ""}`}`}
         data-source-id={folder ? undefined : node.source.id} data-folder-id={folder ? node.id : undefined}
         aria-label={node.label} aria-description={folder ? `${node.sourceIds.length} images` : node.path}
+        data-help-caption={folder ? undefined : sourceHelpCaption(node.source)}
         aria-level={level} aria-expanded={folder ? open : undefined}
         aria-owns={folder && open ? groupId : undefined}
         aria-selected={folder ? undefined : selectedSourceIds.includes(node.source.id)}
@@ -218,7 +218,7 @@ export function SourceTree(props: Props) {
         onClick={event => { setFocused(node.id); if (folder) toggle(node.id); else onActivate(node.source, event, visibleIds); }}>
         {folder ? <><ChevronRight size={12} className={open ? "is-expanded" : ""} aria-hidden="true" />
           {open ? <FolderOpen size={15} aria-hidden="true" /> : <Folder size={15} aria-hidden="true" />}</> : <FileImage size={14} className="source-browser__file-icon" aria-hidden="true" />}
-        <span className="research-source-name">{folder ? node.label : <WorkbenchFilename name={node.label} />}</span>
+        <span className="research-source-name">{folder ? node.label : <WorkbenchFilename name={node.label} showTitle={false} />}</span>
         {folder && <span className="source-browser__count" aria-label={`${node.sourceIds.length} images`}>{node.sourceIds.length}</span>}
       </button>
       {folder && open && <ul role="group" id={groupId}>{render(node.children, level + 1)}</ul>}
@@ -231,8 +231,8 @@ export function SourceTree(props: Props) {
         {query && <button type="button" aria-label="Clear image search" onClick={() => search("")}><X size={13} /></button>}
       </div>
       <div className="source-browser__toolbar"><div role="group" aria-label="Image list view">
-        <button type="button" aria-label="Folder tree" title="Folder tree" aria-pressed={treeMode} onClick={() => setMode("tree")}><ListTree /><span>Tree</span></button>
-        <button type="button" aria-label="Flat list" title="Flat list" aria-pressed={!treeMode} onClick={() => setMode("flat")}><List /><span>List</span></button>
+        <button type="button" aria-label="Folder tree" title="Browse images by their imported folders" aria-pressed={treeMode} onClick={() => setMode("tree")}><ListTree /><span>Tree</span></button>
+        <button type="button" aria-label="Flat list" title="Browse images in manual order" aria-pressed={!treeMode} onClick={() => setMode("flat")}><List /><span>List</span></button>
       </div><button type="button" className="source-browser__reveal" aria-label="Reveal current image" title="Reveal current image" disabled={!activeSourceId} onClick={() => {
         if (activeSourceId) pendingReveal.current = { id: activeSourceId, focus: true };
         search(""); setExpanded(previous => new Set([...previous, ...ancestors]));

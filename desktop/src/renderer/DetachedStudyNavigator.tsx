@@ -9,7 +9,8 @@ import {
   type StudyNavigatorSource,
   type StudyNavigatorState,
 } from "../shared/study-navigator-api";
-import { sourceDisplayPath } from "./source-browser";
+import { formatDimensionsSummary, sourceDisplayPath } from "./source-browser";
+import { ContextHelp } from "./ContextHelp";
 import { SourceTree } from "./SourceTree";
 import { useUserPreferences } from "./use-user-preferences";
 import { WorkbenchFilename } from "./WorkbenchFilename";
@@ -56,28 +57,6 @@ function formatDtypes(source: StudyNavigatorSource): string | null {
   return Array.from(new Set(dtypes)).join(" / ");
 }
 
-function formatDimensionsSummary(
-  dims: ReturnType<typeof sourceMetadataDimensions>,
-  samples: ReturnType<typeof sourceSampleLayout>,
-): string {
-  const parts: string[] = [];
-  if (dims.x !== undefined && dims.y !== undefined) {
-    parts.push(`${dims.x.toLocaleString()} × ${dims.y.toLocaleString()} px`);
-  } else {
-    if (dims.x !== undefined) parts.push(`${dims.x.toLocaleString()} px X`);
-    if (dims.y !== undefined) parts.push(`${dims.y.toLocaleString()} px Y`);
-  }
-  if (samples) {
-    parts.push(samples.description);
-    if (dims.c !== undefined && dims.c > 1 && dims.s !== undefined && dims.s > 1) parts.push(`${dims.c} C groups`);
-  } else if (dims.c !== undefined) {
-    parts.push(`${dims.c} C`);
-  }
-  if (dims.z !== undefined && dims.z > 1) parts.push(`${dims.z} Z`);
-  if (dims.t !== undefined && dims.t > 1) parts.push(`${dims.t} T`);
-  return parts.join(" · ");
-}
-
 function folderContext(source: StudyNavigatorSource, allSources: StudyNavigatorSource[]): string | null {
   const full = sourceDisplayPath(source, allSources);
   const slash = full.lastIndexOf("/");
@@ -85,7 +64,7 @@ function folderContext(source: StudyNavigatorSource, allSources: StudyNavigatorS
 }
 
 export function DetachedStudyNavigator({ api }: { api: StudyNavigatorApi }) {
-  useUserPreferences();
+  const [preferences] = useUserPreferences();
   const [state, setState] = useState<StudyNavigatorState | null>(null);
   const [error, setError] = useState("");
   const dockButton = useRef<HTMLButtonElement>(null);
@@ -155,6 +134,7 @@ export function DetachedStudyNavigator({ api }: { api: StudyNavigatorApi }) {
 
   return (
     <main className="study-navigator-window" aria-label="Images navigator">
+      <ContextHelp enabled={preferences.viewer.contextualHelp} />
       <header className="study-navigator-heading">
         <div>
           <h1>

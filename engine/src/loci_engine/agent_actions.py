@@ -156,6 +156,11 @@ def authorize_action(
             raise PermissionError("Cells table is outside the grant")
         if "find" in request and ("offset" in request or "limit" in request):
             raise ValueError("Choose paging or exact object lookup")
+    if operation == "spotiflow_object_counts":
+        from .spotiflow_actions import authorized_binding
+
+        _schema_check(request, contract)
+        authorized_binding(agent, workbench, request)
     if operation == "organoidtracker_links":
         from .organoidtracker_actions import authorized_graph
 
@@ -179,6 +184,7 @@ def authorize_action(
         if not isinstance(binding, dict):
             raise ValueError("Action requires an exact result binding")
         if operation in {
+            "spotiflow_object_counts",
             "annotation_evaluation_run",
             "annotation_evaluation_get",
             "annotation_reference_run",
@@ -463,6 +469,10 @@ def inspect_action(agent, workbench, operation, request):
         from .research_models import inspect_agent_models
 
         output = inspect_agent_models(workbench, policy=agent.policy)
+    elif operation == "spotiflow_object_counts":
+        from .spotiflow_actions import count_page
+
+        output = count_page(agent, workbench, request)
     elif operation == "organoidtracker_links":
         from .organoidtracker_actions import inspect_links
 

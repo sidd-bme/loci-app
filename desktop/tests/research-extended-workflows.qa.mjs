@@ -300,16 +300,24 @@ export async function qualifyExtendedWorkflows({
   await page.getByLabel("Correction tool").selectOption("roi");
   await page.getByLabel("ROI ID").fill("qa-roi");
   await page.getByText("Loading the selected exact plane…").waitFor({ state: "hidden" });
-  const overlayCanvas = page.locator(".image-viewport canvas");
+  const frame = frames[0];
+  const overlayCanvas = page.locator(
+    `.image-viewport[data-viewer-source="${frame.source_id}"][data-result-overlay="${frame.id}:${frame.revision_hash}"][data-prepared="true"] canvas`,
+  );
   const standaloneImage = page.getByAltText("Exact selected result revision");
-  const isOverlay = await overlayCanvas.isVisible();
+  const isOverlay = await page.locator(".image-viewport canvas").isVisible();
   const targetSurface = isOverlay ? overlayCanvas : standaloneImage;
   await targetSurface.waitFor({ state: "visible" });
+  const correction = page.locator(".research-correction");
+  await correction.getByText(/\b0 drawn points$/).waitFor();
   const bounds = await targetSurface.boundingBox();
   assert.ok(bounds, "Interactive result surface must be measurable for ROI drawing");
-  for (const [x, y] of [[0.4, 0.4], [0.6, 0.4], [0.5, 0.6]]) {
-    await page.mouse.click(bounds.x + bounds.width * x, bounds.y + bounds.height * y);
-    await page.waitForTimeout(100);
+  const vertices = [[0.4, 0.4], [0.6, 0.4], [0.5, 0.6]];
+  for (const [i, [x, y]] of vertices.entries()) {
+    const point = { x: bounds.x + bounds.width * x, y: bounds.y + bounds.height * y };
+    if (isOverlay) assert.equal(await page.evaluate(({x, y}) => document.elementFromPoint(x, y)?.tagName, point), "CANVAS");
+    await page.mouse.click(point.x, point.y);
+    await correction.getByText(new RegExp(`\\b${i + 1} drawn points$`)).waitFor();
   }
   if (!isOverlay) {
     await page.getByLabel("Polygon preview in voxel coordinates").waitFor({ state: "visible" });

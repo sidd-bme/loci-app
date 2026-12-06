@@ -196,6 +196,10 @@ _RUNTIME = (
     "package_sha256",
 )
 _KIND_LABELS = {
+    "plantseg-cells-3d": "PlantSeg cells",
+    "microsam-box-2d": "µSAM box mask",
+    "instanseg-nuclei-2d": "InstanSeg nuclei",
+    "instanseg-cells-2d": "InstanSeg cells",
     "external-labels": "Imported labels",
     "corrected-labels": "Corrected segmentation",
     "large-corrected-labels": "Corrected segmentation",
@@ -231,6 +235,10 @@ _KIND_LABELS = {
 
 def method_label(result: dict[str, Any]) -> str:
     """Fixed vocabulary only; never embed source names, settings or identifiers."""
+    if result.get("kind") == "tapenade-nuclei-3d":
+        return "Tapenade StarDist3D nuclei"
+    if result.get("kind") == "stardist-nuclei-2d":
+        return "StarDist 2D nuclei"
     kind = result.get("kind")
     if kind in _KIND_LABELS:
         if kind == "nucleus-cell-association" and "compartment_measurement" in result.get(
@@ -476,6 +484,15 @@ def _replay(workbench: Workbench, result: dict[str, Any]) -> dict[str, Any]:
         "reason": "The complete original execution request is unavailable.",
     }
     provenance = result["provenance"]
+    if "microsam" in provenance:
+        return {
+            **unsupported,
+            "reason": "Start a new µSAM box prompt on the original source plane.",
+        }
+    if "plantseg" in provenance:
+        return {**unsupported, "reason": "Start a new PlantSeg CPU run from its model panel."}
+    if "tapenade" in provenance:
+        return {**unsupported, "reason": "Start a new Tapenade CPU run from its model panel."}
     if "tissue_model" in provenance:
         return {
             "status": "unsupported",
@@ -1273,6 +1290,229 @@ def describe_result(workbench: Workbench, request: dict[str, Any]) -> dict[str, 
                     runtime,
                 )
     model: list[dict[str, Any]] = []
+    tapenade = provenance.get("tapenade")
+    if isinstance(tapenade, dict):
+        _fields(
+            tapenade,
+            ("model_id", "model_version", "archive_sha256", "weights_sha256"),
+            "provenance.tapenade",
+            model,
+        )
+        _fields(
+            tapenade,
+            ("input_dtype", "shape_zyx", "input_voxel_sha256", "output_sha256"),
+            "provenance.tapenade",
+            settings,
+        )
+        _fields(
+            tapenade["parameters"],
+            (
+                "axes",
+                "spacing_um_zyx",
+                "normalization",
+                "percentile_window",
+                "n_tiles",
+                "prob_thresh",
+                "nms_thresh",
+                "seed",
+                "device",
+            ),
+            "provenance.tapenade.parameters",
+            settings,
+        )
+        _fields(
+            tapenade["runtime"],
+            (
+                "python",
+                "stardist",
+                "csbdeep",
+                "tensorflow",
+                "keras",
+                "numpy",
+                "h5py",
+                "scipy",
+                "scikit-image",
+                "tifffile",
+            ),
+            "provenance.tapenade.runtime",
+            runtime,
+        )
+        _fields(
+            tapenade,
+            ("runtime_files_sha256", "python_sha256", "base_libraries_sha256"),
+            "provenance.tapenade",
+            runtime,
+        )
+    microsam = provenance.get("microsam")
+    if isinstance(microsam, dict):
+        _fields(
+            microsam,
+            ("model", "bioimageio_artifact", "weights_sha256", "weights_license", "method_doi"),
+            "provenance.microsam",
+            model,
+        )
+        _fields(microsam.get("prompt"), ("frame", "xyxy"), "provenance.microsam.prompt", settings)
+        _fields(
+            microsam,
+            ("shape_yx", "normalization"),
+            "provenance.microsam",
+            settings,
+        )
+        for key, original_name in (
+            ("mask_sha256", "original_prediction_mask_sha256"),
+            ("predicted_iou", "original_model_iou_estimate"),
+        ):
+            settings.append(
+                {
+                    "name": original_name if provenance.get("correction") else key,
+                    "value": _value(microsam[key]),
+                    "source": f"provenance.microsam.{key}",
+                }
+            )
+        _fields(
+            microsam.get("runtime"),
+            ("device", "threads", "torch", "torchvision", "numpy", "sam_source_sha256"),
+            "provenance.microsam.runtime",
+            runtime,
+        )
+    plantseg = provenance.get("plantseg")
+    if isinstance(plantseg, dict):
+        decoder = plantseg["decoder"]
+        boundary = decoder["boundary"]
+        _fields(
+            boundary,
+            ("model", "weights_doi", "weights_license", "weights_sha256", "method_doi"),
+            "provenance.plantseg.decoder.boundary",
+            model,
+        )
+        _fields(
+            plantseg,
+            ("measurements_scope",),
+            "provenance.plantseg",
+            settings,
+        )
+        _fields(
+            boundary["grid"],
+            ("native_shape_zyx", "spacing_zyx_um", "model_shape_zyx", "model_spacing_zyx_um"),
+            "provenance.plantseg.decoder.boundary.grid",
+            settings,
+        )
+        _fields(
+            boundary,
+            ("raw_sha256", "boundary_sha256"),
+            "provenance.plantseg.decoder.boundary",
+            settings,
+        )
+        _fields(
+            decoder,
+            ("panseg_commit", "labels_sha256", "raw_crop_sha256", "background_corners_of_eight"),
+            "provenance.plantseg.decoder",
+            settings,
+        )
+        _fields(
+            decoder["runtime_distribution"],
+            (
+                "python",
+                "platform",
+                "python_sha256",
+                "runtime_files_sha256",
+                "wheel_lock_sha256",
+                "worker_sha256",
+            ),
+            "provenance.plantseg.decoder.runtime_distribution",
+            runtime,
+        )
+    instanseg = provenance.get("instanseg")
+    if isinstance(instanseg, dict):
+        _fields(
+            instanseg,
+            ("model_id", "model_version", "model_license", "weights_sha256", "archive_sha256"),
+            "provenance.instanseg",
+            model,
+        )
+        _fields(provenance, ("instanseg_layer", "measurement_channels"), "provenance", settings)
+        _fields(
+            instanseg,
+            ("input_dtype", "shape_cyx", "input_planes_sha256", "cross_layer_id_equivalence"),
+            "provenance.instanseg",
+            settings,
+        )
+        _fields(
+            instanseg.get("parameters"),
+            (
+                "scale_policy",
+                "acquisition_pixel_size_um",
+                "model_reference_pixel_size_um",
+                "working_shape_yx",
+            ),
+            "provenance.instanseg.parameters",
+            settings,
+        )
+        execution = instanseg.get("runtime", {})
+        _fields(
+            execution,
+            ("python_version", "torch_git_version", "torch_build_configuration_sha256", "device"),
+            "provenance.instanseg.runtime",
+            runtime,
+        )
+        _fields(
+            execution.get("versions"),
+            ("torch", "torchvision", "numpy"),
+            "provenance.instanseg.runtime.versions",
+            runtime,
+        )
+    stardist2d = provenance.get("stardist2d")
+    if isinstance(stardist2d, dict):
+        _fields(
+            stardist2d,
+            ("model_id", "model_version", "archive_sha256", "weights_sha256"),
+            "provenance.stardist2d",
+            model,
+        )
+        _fields(
+            stardist2d,
+            ("input_dtype", "shape_yx", "input_pixel_sha256", "output_sha256"),
+            "provenance.stardist2d",
+            settings,
+        )
+        _fields(
+            stardist2d.get("parameters"),
+            (
+                "axes",
+                "normalization",
+                "percentile_window",
+                "n_tiles",
+                "prob_thresh",
+                "nms_thresh",
+                "seed",
+                "device",
+            ),
+            "provenance.stardist2d.parameters",
+            settings,
+        )
+        _fields(
+            stardist2d.get("runtime"),
+            (
+                "python",
+                "stardist",
+                "csbdeep",
+                "tensorflow",
+                "keras",
+                "numpy",
+                "h5py",
+                "scipy",
+                "scikit-image",
+                "tifffile",
+            ),
+            "provenance.stardist2d.runtime",
+            runtime,
+        )
+        _fields(
+            stardist2d,
+            ("runtime_files_sha256", "python_sha256", "base_libraries_sha256"),
+            "provenance.stardist2d",
+            runtime,
+        )
     if "tissue_model" in provenance:
         _fields(
             provenance["tissue_model"]["receipt"]["inference"]["profile"]["model"],

@@ -1,0 +1,87 @@
+{
+  "modelId": "stardist-tapenade-3d",
+  "kind": "prediction",
+  "modelVersion": "Tapenade · Zenodo 14748083, weights_best.h5",
+  "subject": "Hoechst-stained nuclei in a two-photon microscopy volume of a gastruloid. This XY plane intersects 345 predicted nuclei.",
+  "attribution": "Jules Vanaret, Alice Gros, Valentin Dunsing, Agathe Rostan, Léo Guignard and Sham Leïlah Tlili (Zenodo 14748083). Loci prepared the subvolume, ran the published weights externally and rendered the contours.",
+  "imageLicense": "CC BY 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "sourceUrl": "https://doi.org/10.5281/zenodo.14748083",
+  "publicationUrl": "https://doi.org/10.7554/eLife.107154.3",
+  "displayTransform": "Native XY slice at source Z 173. Both views use a linear 0–713 intensity window and the same 416 × 384 field. Cyan lines mark the inner edge of each predicted instance. No projection or spatial resampling.",
+  "predictionOrigin": "External CPU StarDist3D inference in a 40 × 384 × 416 voxel crop using the released Tapenade weights. Thresholds supplied with the checkpoint produced 951 volume instances. Contours come from the 3D labels before any selection of the display plane.",
+  "imageLabel": "Hoechst intensity",
+  "resultLabel": "Nuclear contours",
+  "sourceArchive": "zenodo_tapenade_data.zip",
+  "sourceArchivePublisherMd5": "f9aeb61f0106aa48f966a77c24b483b7",
+  "sourceMember": "S2_segmentation_performances/S2d_local_global/hoechst_unnormalized.tif",
+  "sourceSha256": "25494284d7131cc13741bf4e973f3f9c2413716f54d04170fdc0518cc57cbe0b",
+  "sourceShapeZYX": [
+    347,
+    467,
+    477
+  ],
+  "sourceDtype": "uint16",
+  "sourceAxes": "ZYX",
+  "sourceScaleEvidence": "https://github.com/jules-vanaret/paper_tapenade/blob/46196e47a57eb223d1721eebc9401f88704d47e7/scripts/Sups/S2/Score_segmentation_local_global.py#L174",
+  "modelArchiveSha256": "c1b109a685254396838640b0f1dc48a8f5fda9a5a053ff17b23dac8703888ac8",
+  "predictionSettings": {
+    "percentileWindow": [
+      1,
+      99.8
+    ],
+    "clipTo": [
+      0,
+      1
+    ],
+    "probabilityThreshold": 0.465262536359377,
+    "nmsThreshold": 0.30000000000000004,
+    "tilesZYX": [
+      1,
+      4,
+      4
+    ],
+    "runtimeBasis": "external CPU, single-thread TensorFlow, seed 0"
+  },
+  "reproduction": "scripts/fixtures/model_atlas_external_pairs.py",
+  "shapeZYX": [
+    40,
+    384,
+    416
+  ],
+  "cropOriginZYX": [
+    153,
+    40,
+    38
+  ],
+  "planeIndex": 20,
+  "voxelSpacingZYXMicrometers": [
+    0.7,
+    0.7,
+    0.7
+  ],
+  "displayAndNormalizationWindow": [
+    0.0,
+    713.0
+  ],
+  "modelWeightsSha256": "f5e2baa8f771e1fc2bc49f7c599b598d0ae694f8e2f03197bf4c12c8bb4bdf50",
+  "predictedVolumeLabelsSha256": "a2223b516d41b91cd8854f55621f08b971f0bd3ab5996aa8f771f515ef8d14ad",
+  "instanceCount": 951,
+  "foregroundVoxels": 1389478,
+  "planeInstances": 345,
+  "planeForegroundPixels": 33950,
+  "runtime": {
+    "stardist": "0.9.2",
+    "csbdeep": "0.8.2",
+    "tensorflow": "2.16.2",
+    "keras": "3.15.1",
+    "numpy": "1.26.4",
+    "scikit-image": "0.26.0",
+    "tifffile": "2025.5.10"
+  },
+  "viewFilesSha256": {
+    "original.webp": "48b0a2bdfbeee65ec8aadf9cdffef61ae49f2d31c29183179c8cc12f5f8fb8c4",
+    "overlay.webp": "20ed4f8f322cf314848f119032ffc009ece6c53209a48881eba5ee0a884248ae",
+    "thumbnail.webp": "20ed4f8f322cf314848f119032ffc009ece6c53209a48881eba5ee0a884248ae"
+  }
+}

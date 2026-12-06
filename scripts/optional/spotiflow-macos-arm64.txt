@@ -1,0 +1,2 @@
+# Canonical first-setup and manual installation lock.
+-r ../../engine/src/loci_engine/spotiflow-macos-arm64.txt

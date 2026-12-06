@@ -148,7 +148,7 @@ from loci_engine.cli import main
 assert main(sys.argv[1:]) == 0
 assert not any(name in sys.modules for name in ('numpy', 'scipy', 'loci_engine.workbench'))
 """
-    for arguments in ([], ["--help"], ["--json", "guide", "recipe"]):
+    for arguments in ([], ["--help"], ["--json", "guide", "recipe"], ["guide", "models"]):
         result = subprocess.run(
             [sys.executable, "-c", script, *arguments], capture_output=True, text=True, timeout=10
         )
@@ -156,6 +156,38 @@ assert not any(name in sys.modules for name in ('numpy', 'scipy', 'loci_engine.w
         assert "\x1b" not in result.stdout + result.stderr
     help_output = invoke("submit", "--help").stdout
     assert "usage: loci submit" in help_output and "--request-key" in help_output
+
+
+def test_model_guide_round_trips_local_and_external_profiles_without_a_study():
+    catalog = receipt("guide", "models")
+    assert catalog["schema"] == "loci.model-guide/v1"
+    by_id = {model["id"]: model for model in catalog["models"]}
+    assert len(by_id) == len(catalog["models"])
+    points = receipt("guide", "models", "spotiflow-fluo-live")["model"]
+    assert (points["task"], points["execution"], points["action"]) == (
+        "detect",
+        "local",
+        "Detect spots",
+    )
+    for model_id, execution in (("mindgrab", "local"), ("organoidtracker-2", "external")):
+        assert by_id[model_id]["execution"] == execution
+        detail = receipt("guide", "models", model_id)["model"]
+        assert {field: detail[field] for field in by_id[model_id]} == by_id[model_id]
+        assert detail["input"] and detail["workspace"] and detail["output"]
+        assert detail["weights_license"] and detail["version"]
+        assert detail["workspace"] in invoke("--plain", "guide", "models", model_id).stdout
+    brain = receipt("guide", "models", "mindgrab")["model"]
+    assert "macOS 13.2" in brain["runtime_requirement"]
+    assert "Apple silicon" in brain["runtime_requirement"]
+    assert brain["limitations"] and brain["verification"]
+    dynacell = receipt("guide", "models", "dynacell-ipsc-nucleus")["model"]
+    assert "Allen" in dynacell["training_data"]
+    rights = ("code_license", "weights_license", "commercial_use", "redistribution")
+    assert all(dynacell[key] for key in rights)
+    plain = invoke("--plain", "guide", "models", "n2v2-sem").stdout
+    assert "external" in plain and "arXiv preprint" in plain
+    assert invoke("guide", "models", "unknown-model", check=False).returncode == 1
+    assert invoke("guide", "recipe", "mindgrab", check=False).returncode == 1
 
 
 def test_no_args_pipes_structured_help_and_conflicting_format_flags():

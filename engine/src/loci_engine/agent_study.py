@@ -47,6 +47,19 @@ def authorize_result(
         visiting.add(identity)
         record = workbench.project.result(identity, verify_scientific_arrays=False)
         provenance = record["provenance"]
+        if record.get("kind") == "microsam-box-2d" or "microsam" in provenance:
+            raise PermissionError("µSAM predictions require native study inspection")
+        if record.get("kind") == "plantseg-cells-3d" or "plantseg" in provenance:
+            raise PermissionError("PlantSeg predictions require native study inspection")
+        if record.get("kind") == "tapenade-nuclei-3d" or "tapenade" in provenance:
+            raise PermissionError("Tapenade predictions require native study inspection")
+        if (
+            record.get("kind") in {"instanseg-nuclei-2d", "instanseg-cells-2d"}
+            or "instanseg" in provenance
+        ):
+            raise PermissionError("InstanSeg predictions require native study inspection")
+        if record.get("kind") == "stardist-nuclei-2d" or "stardist2d" in provenance:
+            raise PermissionError("StarDist 2D predictions require native study inspection")
         if "channel_roles" in provenance.get("workflow", {}):
             raise PermissionError("Mapped workflow results require native inspection")
         if "tissue_model" in provenance:

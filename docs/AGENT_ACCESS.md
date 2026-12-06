@@ -26,7 +26,7 @@ Read `analysis_context.cellpose_scope` for the granted selection and channels. C
 
 ## Read a saved Cells table with an assistant
 
-Available in development build 82 source. Packaged verification for this grant is pending. See the [published beta and source development notes](RELEASE_STATUS.md#source-development-after-this-download).
+This grant is available in beta 3. The [release record](RELEASE_STATUS.md) lists the workflows verified in the packaged app.
 
 In **Connect an assistant**, choose a desktop host and an access level that covers the table's source regions, inference channels and raw measurement channels. Click **Choose saved Cells table**, select the immutable snapshot by its ID, date and object count, then click **Grant selected access**. The default selection is **None** at every access level. Choosing a multi-field table requires existing rights to every field and its producing results.
 
@@ -574,6 +574,8 @@ undefined density. All three input masks remain permission-bound dependencies.
 Correct the inputs and rerun; direct correction of the derivative is refused.
 See [the endpoint and persistence contract](SPATIAL_DISTANCE_BANDS.md). This
 operation does not infer epidermis or establish tissue thickness.
+
+For offline method selection, read `loci://guides/models` and then `loci://guides/models/{model_id}`. These resources describe the same inputs, outputs, execution route and weight terms shown in the Model Zoo. The CLI equivalent is `loci guide models [PROFILE_ID] --json`. A connected assistant still needs permission for the particular study operation, source and channels. Use the study's inspection tools to check runtime availability.
 
 The verified installed BioImage.IO nuclei ONNX path
 (`nuclei-segmentation-boundary-model`, version `0.1.0-publication-20261015-r2`,

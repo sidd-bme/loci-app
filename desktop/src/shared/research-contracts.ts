@@ -1,3 +1,4 @@
+import type { SpotiflowApi } from "./spotiflow";
 import type { ResearchPerinuclearRecord } from "./perinuclear-contracts";
 import type { ScientificExportRequest, ScientificExportPreview, ScientificExportReceipt } from "./scientific-export-contracts";
 import type { StatisticsFigureExportRequest, StatisticsFigureExportReceipt } from "./statistics-figure-contracts";
@@ -36,6 +37,7 @@ export interface ResearchSource {
     multiscale_index?: number | null;
   };
   metadata: {
+    estimated_decoded_bytes?: number;
     selected_series?: number;
     format?: string;
     axes?: string;
@@ -52,7 +54,7 @@ export interface ResearchSource {
       lookup_policy: "actual-IFD-ColorMap";
       expansion: "exact-RGB-lookup-no-normalization";
     } | null;
-    physical_calibration?: { unit?: string; spacing?: number[] } | null;
+    physical_calibration?: { axes?: string; unit?: string; spacing?: number[] } | null;
     timing?: {
       source?: string;
       elapsed_times?: number[];
@@ -104,6 +106,11 @@ export interface ResearchResult {
   };
   annotation_reference?: unknown;
   controlled_method?: unknown;
+  microsam?: import("./microsam").MicrosamReceipt;
+  plantseg?: {
+    model_id: string; weights_sha256: string; series: number;
+    measurements_scope: string; crop_boundary_object_count: number;
+  };
   tissue_model?: {
     schema: "loci.puma-tissue-result/v1";
     label_semantics: "original_selected_compartment" | "edited_selected_compartment";
@@ -930,6 +937,11 @@ export type VolumeFigureExportReceipt = {
   height: number;
   hashes: { "image.png": string; "manifest.json": string };
 };
+export const RECENT_WORK_READ_ERRORS = {
+  inaccessible: "Recent work could not be read. Check access to the application data folder and try again.",
+  invalid: "Recent work could not be verified. Restore an intact session record and try again.",
+} as const;
+
 export interface ManagedSessionSummary {
   sessionId: string;
   title: string;
@@ -1027,7 +1039,7 @@ export interface ResearchTissueImportPhase {
   cancel_requested: boolean;
 }
 
-export interface ResearchDesktopApi {
+export interface ResearchDesktopApi extends SpotiflowApi {
   dynacellStatus?(): Promise<import("./dynacell").VirtualStainInstallState>;
   installDynacell?(source: "publisher" | "local"): Promise<boolean>;
   cancelDynacellInstall?(): Promise<boolean>;
@@ -1048,6 +1060,8 @@ export interface ResearchDesktopApi {
   listCytAssistRegions?(request: import("./cytassist-region").CytAssistRegionsRequest): Promise<import("./cytassist-region").CytAssistRegionsResponse>;
   getCytAssistRegion?(request: import("./cytassist-region").CytAssistRegionRequest): Promise<import("./cytassist-region").CytAssistRegionEvaluation>;
   exportCytAssistRegion?(request: import("./cytassist-region").CytAssistRegionExportRequest): Promise<import("./cytassist-region").CytAssistRegionExportReceipt | null>;
+  mindGrabSupported?: boolean;
+  extractBrain?(selection: import("./mindgrab").MindGrabSelection): Promise<import("./mindgrab").MindGrabReceipt | null>;
   runVirtualStain?(request: import("./dynacell").VirtualStainRequest): Promise<{ snapshot: ResearchSnapshot; source: ResearchSource } | null>;
   /** Application-private targets; paths and credentials are never returned. */
   computeTargets?(operation: "list" | "import_ssh" | "save" | "test" | "resources" | "remember" | "use" | "forget",
@@ -1057,6 +1071,33 @@ export interface ResearchDesktopApi {
   reviewControlledMethodRights?(request: import("./controlled-method-contracts").ControlledMethodRightsReview): Promise<import("./controlled-method-contracts").ControlledMethodInfo | null>;
   chooseControlledMethodOutput?(request: import("./controlled-method-contracts").ControlledMethodInputBinding): Promise<{ output_grant_id: string; output_sha256: string; preflight_hash: string } | null>;
   exportControlledMethodInput?(request: import("./controlled-method-contracts").ControlledMethodInputBinding): Promise<{ basename: string; sha256: string; preflight_hash: string } | null>;
+  plantsegSupported?: boolean;
+  plantsegStatus?(): Promise<import("./plantseg").PlantSegStatus>;
+  setupPlantSeg?(part: "runtime" | "weights"): Promise<import("./plantseg").PlantSegStatus | null>;
+  plantsegInstallPlan?(): Promise<import("./managed-runtime-install").ManagedRuntimeInstallPlan>;
+  installPlantSegRuntime?(): Promise<import("./plantseg").PlantSegStatus>;
+  installPlantSegModel?(): Promise<import("./plantseg").PlantSegStatus>;
+  plantsegInstallProgress?(): Promise<import("./managed-runtime-install").ManagedRuntimeInstallProgress | null>;
+  cancelPlantSegInstall?(): Promise<boolean>;
+  tapenadeSupported?: boolean;
+  tapenadeStatus?(): Promise<import("./tapenade").TapenadeStatus>;
+  setupTapenade?(part: "runtime" | "weights"): Promise<import("./tapenade").TapenadeStatus | null>;
+  microsamStatus?(): Promise<import("./microsam").MicrosamStatus>;
+  setupMicrosam?(mode: "download" | "weights"): Promise<import("./microsam").MicrosamStatus | null>;
+  cancelMicrosamDownload?(): Promise<boolean>;
+  instansegStatus?(): Promise<import("./instanseg").InstanSegStatus>;
+  setupInstanSeg?(mode: "download" | "weights"): Promise<import("./instanseg").InstanSegStatus | null>;
+  cancelInstanSegDownload?(): Promise<boolean>;
+  stardist2dSupported?: boolean;
+  stardist2dStatus?(): Promise<import("./stardist2d").StarDist2DStatus>;
+  setupStarDist2D?(part: "runtime" | "weights" | "download"): Promise<import("./stardist2d").StarDist2DStatus | null>;
+  cancelStarDist2DDownload?(): Promise<boolean>;
+  stardistInstallPlan?(): Promise<import("./tapenade").StarDistInstallPlan>;
+  installStarDistRuntime?(): Promise<import("./tapenade").TapenadeStatus>;
+  installTapenadeModel?(): Promise<import("./tapenade").TapenadeStatus>;
+  installStarDist2DModel?(): Promise<import("./stardist2d").StarDist2DStatus>;
+  stardistInstallProgress?(): Promise<import("./tapenade").StarDistInstallProgress | null>;
+  cancelStarDistInstall?(): Promise<boolean>;
   labelsImportPreview?(binding: ResearchLabelsImportBinding): Promise<ResearchLabelsImportPreview | null>;
   convertStudyImage?(request: import("./image-conversion").ImageConversionRequest): Promise<import("./image-conversion").ImageConversionReceipt | null>;
   exportUsamHandoff?(binding: ResearchLabelsImportBinding): Promise<ResearchUsamHandoffReceipt | null>;

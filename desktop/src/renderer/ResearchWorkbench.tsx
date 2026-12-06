@@ -1,3 +1,19 @@
+import { MicrosamPanel } from "./MicrosamPanel";
+import { checkedMicrosamResult, microsamPlane, microsamBoxFromRegion, microsamRegionFromBox, validMicrosamBox, type MicrosamBox } from "../shared/microsam";
+import { InstanSegPanel } from "./InstanSegPanel";
+import { checkedInstanSegPair, instanSegTarget } from "../shared/instanseg";
+import { PlantSegPanel } from "./PlantSegPanel";
+import { checkedPlantSegResult, checkedPlantSegRun, plantSegSource, plantSegTarget } from "../shared/plantseg";
+import { TapenadePanel } from "./TapenadePanel";
+import { checkedTapenadeResult, tapenadeTarget } from "../shared/tapenade";
+import { StarDist2DPanel } from "./StarDist2DPanel";
+import {
+  checkedStarDist2DPreview,
+  checkedStarDist2DResult,
+  stardist2DTarget,
+} from "../shared/stardist2d";
+import { SpotiflowPanel } from "./SpotiflowPanel";
+import { sameSpotPlane, spotPlane, spotiflowInputIssue, type SpotiflowPreview, type SpotPlane, type SpotPointOverlay } from "../shared/spotiflow";
 import { ResearchControlledMethodsPanel, ControlledMethodSummary } from "./ResearchControlledMethodsPanel";
 import {
   ResearchAnnotationEvaluationPanel,
@@ -40,7 +56,7 @@ import { PreprocessingPanel, PreprocessingScopeControl } from "./PreprocessingPa
 import { usePreprocessingEditor } from "./use-preprocessing-editor";
 import { punctaDistanceUnit, UNVERIFIED_DISTANCE_UNIT } from "./puncta-distance-unit";
 import type { PreprocessInspectorEdit, PreprocessInspectorSnapshot } from "../shared/preprocess-inspector-api";
-import { ResearchLabelsImportPanel } from "./ResearchLabelsImportPanel";
+import { ResearchLabelsImportPanel, atlasLabelTarget, type AtlasLabelRoute } from "./ResearchLabelsImportPanel";
 import { ResearchCorrectionEffectPanel, type CorrectionEffectSeed } from "./ResearchCorrectionEffectPanel";
 import { SegmentationInputControl } from "./SegmentationInputControl";
 import { ResearchAdaptivePanel, type ResearchAdaptiveBatchConfiguration } from "./ResearchAdaptivePanel";
@@ -160,7 +176,7 @@ import { useAnnotationDrafts } from "./annotation-draft";
 import { subscribeWorkbenchCommands, type WorkbenchCommand } from "./workbench-commands";
 import { ValidatedNumberInput, useNumericValidity } from "./ValidatedNumberInput";
 import { WorkbenchFilename } from "./WorkbenchFilename";
-import { ImageWelcome, WorkbenchTools, workbenchModifier, workbenchShortcutAvailable, type WorkbenchTab } from "./WorkbenchChrome";
+import { ImageWelcome, WorkbenchTools, workbenchModifier, workbenchShortcutAvailable, recentRegistryError, type WorkbenchTab } from "./WorkbenchChrome";
 import { FirstStudyGuide } from "./FirstStudyGuide";
 import { sourceRelinkKind } from "../shared/source-relink";
 import { RawVolumeViewport, type RawVolumeResponse, type RawVolumeRefinementRequest, type RawVolumeOpeningRenderStatus } from "./RawVolumeViewport";
@@ -182,7 +198,7 @@ import { useStudyNavigatorOwner } from "./use-study-navigator-owner";
 import type { PanelOpenOptions } from "../shared/panel-open-options";
 import { SourceExportPanel } from "./SourceExportPanel";
 import { SourceViewStore, type SavedSourceView } from "./source-view-store";
-import type { Camera } from "./viewer-camera";
+import { type Camera, viewerPlaneKey } from "./viewer-camera";
 import { ContextHelp, ResearchError, sanitizeRendererError } from "./ContextHelp";
 import { DEFAULT_PREFERENCES, type UserPreferences } from "./preferences";
 import {
@@ -190,6 +206,8 @@ import {
   type ResearchCellposeBatchConfiguration,
 } from "./ResearchCellposePanel";
 import ModelLibraryDialog from "./ModelLibraryDialog";
+import { MindGrabPanel } from "./MindGrabPanel";
+import { mindGrabUnavailable } from "../shared/mindgrab";
 import { VirtualStainPanel } from "./VirtualStainPanel";
 import {
   NUCLEI_INSTALL_DOWNLOADING_STATUS,
@@ -288,6 +306,14 @@ type ResultView = {
   geometry: ResultGeometry;
 };
 const PREPROCESS_INTERRUPTED = "Preprocess was interrupted. Review the pipeline and restore applied numbers before previewing or running a recipe.";
+const microsamUnavailable = async (): Promise<never> => {
+  throw new Error("µSAM setup is unavailable in this version of Loci.");
+};
+const PLANTSEG_RUN_BUSY = "Segmenting plant cells on CPU";
+const TAPENADE_RUN_BUSY = "Segmenting nuclei on CPU";
+const SPOTIFLOW_RUN_BUSY = "Detecting spots on CPU";
+const STARDIST2D_PREVIEW_BUSY = "Previewing nuclei on CPU";
+const STARDIST2D_RUN_BUSY = "Segmenting 2D nuclei on CPU";
 const DEFAULT_SELECTION: ResearchSelection = {
   x: 0,
   y: 0,
@@ -1153,6 +1179,11 @@ export default function ResearchWorkbench({
   const [volumeSceneRevision, setVolumeSceneRevision] = useState<number | null>(null);
   const [volumeLocateRequest, setVolumeLocateRequest] = useState(0);
   const [session, setSession] = useState<ManagedSessionState>({ status: "empty" });
+  const [recoveryAttempt, setRecoveryAttempt] = useState(0);
+  const restoreAttempt = useRef(0);
+  const [recentReadError, setRecentReadError] = useState<string | null>(null);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
+  const [sessionReadError, setSessionReadError] = useState<string | null>(null);
   const [jobsOpen, setJobsOpen] = useState(false);
   const [sourceAnnotations, setSourceAnnotations] = useState<ImageAnnotation[]>([]);
   const [invalidNumberForms, setInvalidNumberForms] = useState<Record<string, true>>({});
@@ -1180,6 +1211,7 @@ export default function ResearchWorkbench({
   const [viewReadyKey, setViewReadyKey] = useState("");
   const [abCompareMode, setAbCompareMode] = useState(false);
   const [modelLibraryState, setModelLibraryState] = useState<{
+    sourceScope: string;
     initialModelId?: ModelLibraryId;
   } | null>(null);
   const externalLabelsDisclosureRef = useRef<HTMLDetailsElement | null>(null);
@@ -1358,6 +1390,21 @@ export default function ResearchWorkbench({
     // caller has already captured the source/plane and navigation intent.
     ...(desktopApi.labelsImportPreview ? { labelsImportPreview: (request) =>
       switchDocument(() => desktopApi.labelsImportPreview!(request), false, { preserveNavigationIntent: true }) } : {}),
+    ...(desktopApi.setupPlantSeg ? { setupPlantSeg: part =>
+      switchDocument(() => desktopApi.setupPlantSeg!(part), false, { preserveNavigationIntent: true }) } : {}),
+    ...(desktopApi.setupTapenade ? { setupTapenade: part =>
+      switchDocument(() => desktopApi.setupTapenade!(part), false, { preserveNavigationIntent: true }) } : {}),
+    ...(desktopApi.setupSpotiflow ? { setupSpotiflow: part =>
+      switchDocument(() => desktopApi.setupSpotiflow!(part), false, { preserveNavigationIntent: true }) } : {}),
+    ...(desktopApi.setupInstanSeg ? { setupInstanSeg: mode =>
+      mode === "download" ? desktopApi.setupInstanSeg!(mode)
+        : switchDocument(() => desktopApi.setupInstanSeg!(mode), false, { preserveNavigationIntent: true }) } : {}),
+    ...(desktopApi.setupStarDist2D ? { setupStarDist2D: part =>
+      part === "download"
+        ? desktopApi.setupStarDist2D!(part)
+        : switchDocument(() => desktopApi.setupStarDist2D!(part), false, { preserveNavigationIntent: true }) } : {}),
+    ...(desktopApi.importSpotiflow ? { importSpotiflow: (binding, model) =>
+      switchDocument(() => desktopApi.importSpotiflow!(binding, model), false, { preserveNavigationIntent: true }) } : {}),
     ...(desktopApi.importOrganoidGraph ? { importOrganoidGraph: (binding, first, origin) =>
       switchDocument(() => desktopApi.importOrganoidGraph!(binding, first, origin), false, { preserveNavigationIntent: true }) } : {}),
     ...(desktopApi.convertStudyImage ? { convertStudyImage: (request) =>
@@ -1407,9 +1454,14 @@ export default function ResearchWorkbench({
     snapshot?.sources.find((entry) => entry.id === sourceId) ?? null;
   const sourcePreparationKey = JSON.stringify([documentEpoch, source?.id, source?.sha256, source?.locator_state]);
   const currentSourcePreparation = sourcePreparation?.key === sourcePreparationKey ? sourcePreparation : null;
-  const displayedError = error ?? currentSourcePreparation?.error;
+  const welcomeReadError = (value: string | null) =>
+    recentReadError && value === recentReadError ? null : value;
+  const welcomeError = error ?? welcomeReadError(restoreError) ?? welcomeReadError(sessionReadError);
+  const displayedError = error ?? restoreError ?? sessionReadError ?? currentSourcePreparation?.error;
   const dismissDisplayedError = () => {
     if (error) setError(null);
+    else if (restoreError) setRestoreError(null);
+    else if (sessionReadError) setSessionReadError(null);
     else setSourcePreparation((previous) => previous ? { ...previous, error: null } : null);
   };
   const sourceResults = useMemo(() => snapshot?.results.filter((item) => item.source_id === sourceId) ?? [], [snapshot?.results, sourceId]);
@@ -1470,6 +1522,7 @@ export default function ResearchWorkbench({
   const reorderQueue = useRef<Promise<unknown>>(Promise.resolve());
   const adopt = useCallback((next: ResearchSnapshot | null, preferredId?: string | null) => {
     if (!next) return; // Cancelled pickers never replace an open document.
+    setRestoreError(null);
     setSnapshot((previousSnapshot) => {
       const prevIds = new Set(previousSnapshot?.sources.map((s) => s.id) ?? []);
       const newlyAdded = next.sources.find((s) => !prevIds.has(s.id));
@@ -1818,6 +1871,25 @@ export default function ResearchWorkbench({
     setSelection(next);
   };
   const selectionScope = JSON.stringify([documentEpoch, source?.id, source?.sha256, shownSelection]);
+  const spotBinding = source ? spotPlane(source, shownSelection, resolvedProjection) : "Open a native scalar image.";
+  const detectedPlane = useMemo(() => spotBinding, [JSON.stringify(spotBinding)]);
+  const microsamTab = tab === "µSAM box prompt";
+  const showingDetectorPlane = tab === "Detected points" || tab === "2D nuclei" || tab === "3D plant cells" || microsamTab;
+  const microsamScope = JSON.stringify([documentEpoch, source?.id, source?.sha256,
+    shownSelection.t, shownSelection.c, shownSelection.z, shownSelection.level]);
+  const liveMicrosam = useRef({ scope: microsamScope, source, selection: shownSelection });
+  liveMicrosam.current = { scope: microsamScope, source, selection: shownSelection };
+  const [microsamPrompt, setMicrosamPrompt] = useState<{ scope: string; box: MicrosamBox } | null>(null);
+  const microsamBox = microsamPrompt?.scope === microsamScope ? microsamPrompt.box : null;
+  const microsamRegion = useMemo(() => microsamBox ? microsamRegionFromBox(microsamBox) : null, [microsamBox]);
+  const detectorChannels = useMemo(() => channels.map(channel => ({ ...channel, visible: channel.channel === shownSelection.c })), [channels, shownSelection.c]);
+  const detectedScope = exportDraftStudy + selectionScope;
+  const [detectedLayer, setDetectedLayer] = useState<{ scope: string; overlay: SpotPointOverlay | null } | null>(null);
+  const showDetectedLayer = useCallback((overlay: SpotPointOverlay | null) => setDetectedLayer({ scope: detectedScope, overlay }), [detectedScope]);
+  const [spotPreview, setSpotPreview] = useState<{ scope: string; data: SpotiflowPreview } | null>(null);
+  const showSpotPreview = useCallback((data: SpotiflowPreview | null) => {
+    setSpotPreview(prev => data ? { scope: detectedScope, data } : prev?.scope === detectedScope ? null : prev);
+  }, [detectedScope]);
   const sourcePlaneReady = Boolean(presenting && source && viewSettingsReady && !sourceIsChanging &&
     !documentSwitching && source.locator_state !== "relink-required" && !assistantFollowing && !assistantFollowBusy &&
     !rawVolumeOpen && !abCompareMode && !surfaceOpen);
@@ -1826,7 +1898,18 @@ export default function ResearchWorkbench({
   if (regionDrawing && !drawingAnalysisRegion) setRegionDrawing(null);
   const selectDrawnRegion = useCallback((region: Pick<ResearchSelection, "x" | "y" | "width" | "height">) => {
     if (!regionDrawing) return;
-    setSelection((previous) => ({ ...previous, ...region, level: 0 }));
+    if (regionDrawing.tab === "µSAM box prompt") {
+      const { source: activeSource, selection: activePlane, scope } = liveMicrosam.current;
+      if (!activeSource) return;
+      const plane = microsamPlane(activeSource, activePlane);
+      const box = microsamBoxFromRegion(region);
+      if (typeof plane === "string" || !validMicrosamBox(box, plane)) {
+        setError("Draw a box at least two pixels wide and high within the native plane.");
+        return;
+      }
+      setError(null);
+      setMicrosamPrompt({ scope, box });
+    } else setSelection((previous) => ({ ...previous, ...region, level: 0 }));
     setRegionDrawing(null);
   }, [regionDrawing]);
   const liveSelectionScope = useRef(selectionScope);
@@ -1875,12 +1958,18 @@ export default function ResearchWorkbench({
   );
   useEffect(() => {
     let active = true;
-    workspaceRestore.current = report(
-      async () => { const next = await api.getSnapshot(); if (active) adopt(next); },
-      "Could not restore this study.",
-    );
+    const scope = currentStudyScope.current;
+    const attempt = restoreAttempt.current;
+    const isCurrent = () => active && scope === currentStudyScope.current && attempt === restoreAttempt.current;
+    workspaceRestore.current = api.getSnapshot().then(next => {
+      if (!isCurrent()) return;
+      setRestoreError(null);
+      adopt(next);
+    }).catch(caught => {
+      if (isCurrent()) setRestoreError(message(caught, "Could not restore this study."));
+    });
     return () => { active = false; };
-  }, [api, adopt, report]);
+  }, [api, adopt]);
   useEffect(() => {
     if (!visible || !returnRequest || completedReturn === returnRequest) return;
     let current = true;
@@ -1947,10 +2036,13 @@ export default function ResearchWorkbench({
   useEffect(() => {
     if (!presenting) return;
     let current = true;
-    void api.sessionState?.().then((state) => { if (current) setSession(state); })
-      .catch((caught) => { if (current) setError(message(caught, "Could not inspect session recovery.")); });
+    void api.sessionState?.().then(state => {
+      if (current) { setSession(state); setSessionReadError(null); }
+    }).catch(caught => {
+      if (current) setSessionReadError(message(caught, "Could not inspect session recovery."));
+    });
     return () => { current = false; };
-  }, [presenting, api, snapshot?.project]);
+  }, [presenting, api, snapshot?.project, recoveryAttempt]);
   const openImages = useCallback(async (kind: "files" | "folder" | "dicom" | "ome_zarr" = "files") => {
     resetEmptyDrop();
     setBusy("opening images");
@@ -2436,9 +2528,114 @@ export default function ResearchWorkbench({
     },
     [],
   );
+  const openModelLibrary = (initialModelId?: ModelLibraryId) =>
+    setModelLibraryState({ initialModelId, sourceScope: sourcePreparationKey });
+  const labelSelectionLocked = !presenting || !viewSettingsReady || sourceIsChanging || documentSwitching ||
+    assistantFollowing || assistantFollowBusy || busy !== null;
+  const detectedActionsLocked = labelSelectionLocked || !sourcePlaneReady || Boolean(resultId) ||
+    !source || viewReadyKey !== viewerPlaneKey(source, shownSelection);
+  const plantVolume = tab === "3D plant cells";
+  const VolumeModelPanel = plantVolume ? PlantSegPanel : TapenadePanel;
+  const volumeBusy = plantVolume ? PLANTSEG_RUN_BUSY : TAPENADE_RUN_BUSY;
+  async function cancelSegmentationJob(key: string, operation: "instanseg_segment" | "plantseg_segment" | "microsam_segment") {
+    const scope = currentStudyScope.current;
+    const deadline = Date.now() + 10_000;
+    while (currentStudyScope.current === scope && !documentSwitch.current && Date.now() < deadline) {
+      const state = await api.getSnapshot();
+      if (!state || state.project.project_id !== snapshot?.project.project_id || currentStudyScope.current !== scope) return;
+      const job = state.jobs.find(item => item.request_key === key && item.operation === operation);
+      if (job) {
+        if (job.state === "queued" || job.state === "running") {
+          await api.cancelJob(job.id);
+          const updated = await api.getSnapshot();
+          if (workbenchMountedRef.current && currentStudyScope.current === scope && !documentSwitch.current &&
+              updated?.project.project_id === state.project.project_id) setSnapshot(updated);
+        }
+        return;
+      }
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    if (currentStudyScope.current === scope) throw new Error("The job is still being submitted. Try Cancel again.");
+  }
+  const detectorDtype = source?.metadata.channel_dtypes?.[shownSelection.c];
+  const nativeSpotDetector = useMemo(() => {
+    if (typeof detectedPlane === "string" || !api.spotiflowStatus || !api.setupSpotiflow || !api.previewSpotiflow || !api.saveSpotiflow) return undefined;
+    const checkPlane = (b: SpotPlane) => {
+      if (documentSwitch.current || currentStudyScope.current !== exportDraftStudy || selectionScope !== liveSelectionScope.current ||
+          liveModelUi.current.tab !== "Detected points" || !sameSpotPlane(b, detectedPlane))
+        throw new Error("Reopen the detector on the selected source plane.");
+    };
+    return {
+      status: api.spotiflowStatus,
+      setup: api.setupSpotiflow,
+      planInstall: api.spotiflowInstallPlan,
+      installRuntime: api.installSpotiflowRuntime,
+      installModel: api.installSpotiflowModel,
+      installProgress: api.spotiflowInstallProgress,
+      cancelInstall: api.cancelSpotiflowInstall,
+      unavailable: spotiflowInputIssue(detectedPlane, detectorDtype),
+      preview: async (b: SpotPlane) => {
+        checkPlane(b);
+        setBusy(SPOTIFLOW_RUN_BUSY);
+        try {
+          const preview = await api.previewSpotiflow!(b);
+          checkPlane(b);
+          return preview;
+        } finally { setBusy(value => value === SPOTIFLOW_RUN_BUSY ? null : value); }
+      },
+      save: async (b: SpotPlane, id: string, sha256: string) => {
+        checkPlane(b);
+        const table = await api.saveSpotiflow!(b, id, sha256);
+        checkPlane(b);
+        return table;
+      },
+    };
+  }, [api, detectedPlane, detectorDtype, exportDraftStudy, selectionScope]);
+  const isAtlasLabelRoute = (route: ModelLibraryWorkbenchRouteKind): route is AtlasLabelRoute =>
+    route === "labels-import-volume" || route === "labels-import" || route === "labels-usam-handoff";
+  const resolveAtlasLabelTarget = (route: AtlasLabelRoute) => {
+    if (!source) return route === "labels-import-volume"
+      ? "Open a scalar Z stack with at least two planes." : "Open a native scalar image.";
+    if (modelLibraryState?.sourceScope !== sourcePreparationKey) return "Reopen Model Zoo for the newly selected source.";
+    if (assistantFollowing || assistantFollowBusy) return "Turn off Follow assistant display to choose a label import target.";
+    if (labelSelectionLocked || documentSwitch.current) return "Wait for the current operation and source display to finish.";
+    return atlasLabelTarget(route, source, shownSelection);
+  };
   const handleSelectModelLibraryRoute = (
     route: ModelLibraryWorkbenchRouteKind,
   ) => {
+    if (route === "microsam-segment") {
+      if (zooRouteUnavailable(route)) return;
+      setModelLibraryState(null); void openWorkbenchTab("µSAM box prompt"); return;
+    }
+    if (route === "instanseg-segment") {
+      if (zooRouteUnavailable(route)) return;
+      setModelLibraryState(null); void openWorkbenchTab("Nuclei and cells"); return;
+    }
+    if (route === "plantseg-segment" || route === "tapenade-segment") {
+      if (zooRouteUnavailable(route)) return;
+      setModelLibraryState(null); void openWorkbenchTab(route === "plantseg-segment" ? "3D plant cells" : "3D nuclei"); return;
+    }
+    if (route === "stardist2d-segment") {
+      if (zooRouteUnavailable(route)) return;
+      setModelLibraryState(null); void openWorkbenchTab("2D nuclei"); return;
+    }
+    if (route === "spotiflow-points") {
+      if (zooRouteUnavailable(route)) return;
+      setModelLibraryState(null);
+      void openWorkbenchTab("Detected points");
+      return;
+    }
+    if (isAtlasLabelRoute(route)) {
+      const target = resolveAtlasLabelTarget(route);
+      if (typeof target === "string") return;
+      selectSourcePlane(target);
+      setModelLibraryState(null);
+      setToolsHidden(false);
+      openWorkbenchTab("Analyze");
+      setLabelDestination(route === "labels-usam-handoff" ? route : "labels-import");
+      return;
+    }
     setModelLibraryState(null);
     if (route === "open-restored-volume") {
       void openImages("files");
@@ -2449,9 +2646,6 @@ export default function ResearchWorkbench({
     if (route === "segment-cellpose-v2") {
       setSegmentationFamily("cellpose-sam-v2");
       openWorkbenchTab("Analyze");
-    } else if (route === "labels-usam-handoff" || route === "labels-import") {
-      openWorkbenchTab("Analyze");
-      setLabelDestination(route);
     } else if (route === "onnx-model-package") {
       openWorkbenchTab("Model");
       if (installedNucleiMatch?.state === "ready") {
@@ -2459,6 +2653,8 @@ export default function ResearchWorkbench({
       }
     } else if (route === "tissue-epidermis") {
       openWorkbenchTab("Tissue model");
+    } else if (route === "mindgrab-extract") {
+      openWorkbenchTab("Brain extraction");
     } else if (route === "virtual-stain") {
       openWorkbenchTab("Virtual stain");
     } else if (route === "temporal-tracking") {
@@ -2467,6 +2663,60 @@ export default function ResearchWorkbench({
   };
   const zooRouteUnavailable = (route: ModelLibraryWorkbenchRouteKind) => {
     if (route === "open-restored-volume") return null;
+    if (route === "microsam-segment") {
+      if (!source) return "Open a native microscopy image.";
+      if (modelLibraryState?.sourceScope !== sourcePreparationKey || labelSelectionLocked || documentSwitch.current)
+        return "Wait for the active source or take control of the image.";
+      return null;
+    }
+    if (route === "instanseg-segment") {
+      if (!source) return "Open a native fluorescence image.";
+      if (!api.instansegStatus || !api.setupInstanSeg || !api.cancelInstanSegDownload) return "InstanSeg is unavailable in this runtime.";
+      if (modelLibraryState?.sourceScope !== sourcePreparationKey || labelSelectionLocked || documentSwitch.current)
+        return "Wait for the active source or take control of the image.";
+      const target = instanSegTarget(source, { ...shownSelection, z_stop: undefined }, [shownSelection.c]);
+      return typeof target === "string" ? target : null;
+    }
+    if (route === "plantseg-segment") {
+      if (!source) return "Open an original confocal cell-wall stack.";
+      if (api.plantsegSupported === false) return "The CPU decoder requires macOS 14 or later on Apple silicon.";
+      if (!api.plantsegStatus || !api.setupPlantSeg) return "PlantSeg is unavailable in this runtime.";
+      if (modelLibraryState?.sourceScope !== sourcePreparationKey || labelSelectionLocked || documentSwitch.current)
+        return "Wait for the active source or take control of the image.";
+      const grid = plantSegSource(source, shownSelection);
+      return typeof grid === "string" ? grid : null;
+    }
+    if (route === "tapenade-segment") {
+      if (!source) return "Open a calibrated native nuclear fluorescence stack.";
+      if (api.tapenadeSupported === false) return "The verified CPU runtime requires an Apple silicon Mac.";
+      if (!api.tapenadeStatus || !api.setupTapenade) return "This runtime cannot run the Tapenade profile.";
+      if (modelLibraryState?.sourceScope !== sourcePreparationKey || labelSelectionLocked || documentSwitch.current)
+        return "Wait for the active source or take control of the image.";
+      const target = tapenadeTarget(source, shownSelection);
+      return typeof target === "string" ? target : null;
+    }
+    if (route === "stardist2d-segment") {
+      if (!source) return "Open a native scalar 2D nuclear fluorescence image.";
+      if (api.stardist2dSupported === false) return "The verified CPU runtime requires an Apple silicon Mac.";
+      if (!api.stardist2dStatus || !api.setupStarDist2D) return "This runtime cannot run the StarDist 2D profile.";
+      if (modelLibraryState?.sourceScope !== sourcePreparationKey || labelSelectionLocked || documentSwitch.current)
+        return "Wait for the active source or take control of the image.";
+      const target = stardist2DTarget(source, { ...shownSelection, z_stop: undefined });
+      return typeof target === "string" ? target : null;
+    }
+    if (route === "spotiflow-points") {
+      if (!source || typeof detectedPlane === "string") return typeof detectedPlane === "string" ? detectedPlane : "Open a native scalar image.";
+      if (!api.previewSpotiflow && !api.importSpotiflow) return "The spot detector is unavailable in this runtime.";
+      if (modelLibraryState?.sourceScope !== sourcePreparationKey || labelSelectionLocked || documentSwitch.current)
+        return "Wait for the active source or take control of the image.";
+      return null;
+    }
+    if (isAtlasLabelRoute(route)) {
+      const target = resolveAtlasLabelTarget(route);
+      return typeof target === "string" ? target : null;
+    }
+    if (route === "mindgrab-extract") return api.mindGrabSupported && api.extractBrain
+      ? mindGrabUnavailable(source ?? undefined) : "This runtime requires an Apple silicon Mac.";
     if (route === "temporal-tracking" && (!source || !dimensions || dimensions.t <= 1))
       return "Open a calibrated time series to inspect a lineage.";
     return source && dimensions ? null : "Open an image first to configure this tool in the inspector.";
@@ -2822,7 +3072,8 @@ export default function ResearchWorkbench({
   };
   const hasPendingJobs = Boolean(
     busy === "run" || busy === "tissue-model" || busy === "Large image segmentation" || busy === "Removing object" ||
-    busy === "Importing remote result" || busy === "Export" ||
+    busy === "Importing remote result" || busy === "Export" || busy === TAPENADE_RUN_BUSY || busy === PLANTSEG_RUN_BUSY || busy === SPOTIFLOW_RUN_BUSY ||
+    busy === STARDIST2D_PREVIEW_BUSY || busy === STARDIST2D_RUN_BUSY ||
     snapshot?.jobs.some((job) => job.state === "queued" || job.state === "running"),
   );
   const hasActiveAgentActivity = Boolean(
@@ -4473,7 +4724,9 @@ export default function ResearchWorkbench({
     redoStack.at(-1) ?? (redoChildren.length === 1 ? redoChildren[0].id : null);
   const openWorkbenchTab = async (next: WorkbenchTab) => {
     setToolsHidden(false);
-    if (rawVolumeOpen && ["Workflow", "Annotate", "Epidermis", "Correction"].includes(next)) {
+    const opensDetectorPlane = next === "Detected points" || next === "2D nuclei" || next === "Nuclei and cells" || next === "3D plant cells" || next === "µSAM box prompt";
+    if (opensDetectorPlane && (assistantFollowing || assistantFollowBusy || busy || documentSwitch.current)) return;
+    if (rawVolumeOpen && (opensDetectorPlane || ["Workflow", "Annotate", "Epidermis", "Correction"].includes(next))) {
       try { await volumeSceneFlush.current(); }
       catch (caught) { setVolumeSceneError(message(caught, "Save the current 3D view before changing workspaces.")); return; }
     }
@@ -4490,14 +4743,23 @@ export default function ResearchWorkbench({
     if (next === "Wound") setWoundOpened(true);
     if (next === "Morphology") setMorphologyOpened(true);
     if (next === "Tissue model") setTissueModelOpened(true);
-    if (next === "Spatial expression") {
-      setCytAssistOpened(true);
+    if (opensDetectorPlane || next === "Spatial expression") {
+      if (next === "Spatial expression") setCytAssistOpened(true);
       setRawVolumeOpen(false);
       setSurfaceOpen(false);
       setAbCompareMode(false);
       setResultId(null);
       setResultView(null);
       setImage(null);
+    }
+    if (next === "3D plant cells") setProjection("plane");
+    if (next === "2D nuclei" || next === "Nuclei and cells" || next === "µSAM box prompt") {
+      setProjection("plane");
+      setSelection(previous => {
+        if (previous.z_stop === undefined) return previous;
+        const { z_stop: _stop, ...plane } = previous;
+        return plane;
+      });
     }
     if (next !== "Population") setStatisticsFocused(false);
     if (next === "Study") setStudyOpened(true);
@@ -4591,7 +4853,7 @@ export default function ResearchWorkbench({
         const selected = target.selection;
         return view.sourceId === exact.id && !view.sourceIsChanging && view.viewSettingsReady && !view.pendingAgentSource &&
           view.tab === "Display" && Boolean(document.querySelector(`[data-viewer-source="${exact.id}"][data-prepared="true"]`)) && view.viewReadyKey.startsWith(`${exact.id}:${exact.sha256}:`) &&
-          (!selected || view.viewReadyKey === `${exact.id}:${exact.sha256}:${selected.t}:${selected.z}`);
+          (!selected || view.viewReadyKey === viewerPlaneKey(exact, selected));
       };
     } else if (request.intent === "open-result" || request.intent === "review-result") {
       if (!target) throw new Error("The recorded result target is missing.");
@@ -4762,7 +5024,7 @@ export default function ResearchWorkbench({
         metadata: { dimensions, axes, sample_semantics, physical_calibration: calibration && { spacing: calibration.spacing, unit: calibration.unit },
           palette, channel_names, channel_dtypes } },
       channels, selection: shownSelection, projection: resolvedProjection, interpretation, rgbMapping,
-      viewReady: viewReadyKey === `${source.id}:${source.sha256}:${shownSelection.t}:${shownSelection.z}`,
+      viewReady: viewReadyKey === viewerPlaneKey(source, shownSelection),
     };
   }, [displayTarget, source, dimensions, channels, shownSelection, resolvedProjection, interpretation, rgbMapping, viewReadyKey]);
   const applyInspectorEdit = (action: DisplayInspectorAction): boolean => {
@@ -5080,18 +5342,30 @@ export default function ResearchWorkbench({
           }
         }}>
         <header className="image-first-header"><div className="brand-lockup"><BrandMark /><span className="brand-name">Loci</span></div>
-          <span /><button type="button" className="model-library-header-btn" onClick={() => setModelLibraryState({})}>Model Zoo</button>{onOpenSettings && <button title="Appearance and preferences" aria-label="Open settings" onClick={onOpenSettings}><Settings2 /></button>}</header>
+          <span /><button type="button" className="model-library-header-btn" onClick={() => openModelLibrary()}>Model Zoo</button>{onOpenSettings && <button title="Appearance and preferences" aria-label="Open settings" onClick={onOpenSettings}><Settings2 /></button>}</header>
         <ImageWelcome api={api} onOpen={(kind) => void openImages(kind)}
           onOpenVolumeImage={desktopApi.openVolumeImage ? () => void openVolumeImage() : undefined}
           onConvert={() => openWorkbenchTab("Vendor import")}
           onExample={api.tryExample ? () => { resetEmptyDrop(); void report(() => api.tryExample!().then(adopt), "Could not create the offline example."); } : undefined}
           onStudy={() => { resetEmptyDrop(); void report(() => api.openStudy().then(adopt), "Could not open this study."); }}
           onEmptyStudy={() => void createEmptyStudy()}
-          onLegacy={() => void openLegacy()} state={session} onRecovery={adopt} onError={setError}
+          onLegacy={() => void openLegacy()} state={session} onError={setError}
+          onRecovery={next => { if (next) setError(null); adopt(next); }}
+          onRecentReadError={setRecentReadError}
+          onRetryRecent={() => {
+            // Retrying history must leave the researcher on the list to choose a study.
+            restoreAttempt.current += 1;
+            setRestoreError(previous => recentRegistryError(previous) ? null : previous);
+            setRecoveryAttempt(n => n + 1);
+          }}
           dragActive={emptyDropActive} busy={busy !== null || documentSwitching} />
         {(busy || documentSwitching) && <div className="welcome-progress" role="status">{busy === "creating study" ? "Creating study…" : documentSwitching ? "Updating workspace…" : "Opening images…"}</div>}
-        {error && <ResearchError error={error} onDismiss={() => setError(null)} />}
-        <ContextHelp enabled={preferences.viewer.contextualHelp && !error} />
+        {welcomeError && <ResearchError error={welcomeError} onDismiss={() => {
+          if (error) setError(null);
+          else if (welcomeReadError(restoreError)) setRestoreError(null);
+          else setSessionReadError(null);
+        }} />}
+        <ContextHelp enabled={preferences.viewer.contextualHelp && !welcomeError} />
         {modelLibraryState !== null && (
           <ModelLibraryDialog
             onClose={() => setModelLibraryState(null)}
@@ -5204,7 +5478,7 @@ export default function ResearchWorkbench({
             viewStore.current = null; projectionSourceId.current = null; displayToken.current++;
             setViewSettingsReady(false); setSnapshot(null); void api.sessionState?.().then(setSession);
           }, "Could not open recent work.")}>Recent work</button>
-          <button type="button" onClick={() => setModelLibraryState({})}>Model Zoo…</button>
+          <button type="button" onClick={() => openModelLibrary()}>Model Zoo…</button>
         </div></details>
         <span className="workbench-header-divider workbench-header-divider--optional" aria-hidden="true" />
         <button ref={toolsToggle} type="button" className="shell-panel-toggle" aria-controls="research-tools-pane"
@@ -5294,6 +5568,7 @@ export default function ResearchWorkbench({
           </div>
           <div id="research-layer-stack" className="research-layer-stack" data-help-group="side" hidden={!layersOpen}>
           {source && <button className={!resultId ? "selected original-layer" : "original-layer"} aria-pressed={!resultId}
+            title="View the source image without a result overlay"
             onClick={() => { largeNavigationIntent.current++; largeSelectionIntent.current++; objectPickToken.current++; setPopulationObject(null); setSelectedRow(null); setResultId(null); setResultView(null); setImage(null); }}><Layers aria-hidden="true" />Original image</button>}
           <ResultHistoryPage key={numberScope} results={sourceResults} selectedId={resultId} renderResult={(item) => {
               const discriminator = resultDiscriminators.get(item.id);
@@ -5491,7 +5766,7 @@ export default function ResearchWorkbench({
               }}><ArrowLeftToLine /><span>Show source</span></button>}
             </div>
           </div>
-          {tab !== "Display" && !displayDetached && source && channels.length > 0 && viewSettingsReady && !sourceIsChanging && !abCompareMode && (!selectedResult || sourceResultOverlay || rawVolumeOpen) && <CompactChannelControls
+          {tab !== "Display" && !showingDetectorPlane && !displayDetached && source && channels.length > 0 && viewSettingsReady && !sourceIsChanging && !abCompareMode && (!selectedResult || sourceResultOverlay || rawVolumeOpen) && <CompactChannelControls
             source={source} channels={channels} onChannels={setChannels}
             onSourceChannel={(c) => selectSourcePlane({ ...shownSelection, c })}
             disabled={documentSwitching || assistantFollowing || assistantFollowBusy}
@@ -5787,7 +6062,7 @@ export default function ResearchWorkbench({
               }, "The selected source did not match the archived fingerprint and size.");
             } : undefined}
             selection={sourceResultOverlay && sourceResultSelection ? sourceResultSelection : shownSelection}
-            channels={compareDefault ? defaultChannels : channels}
+            channels={showingDetectorPlane && !assistantFollowing && !assistantFollowBusy ? detectorChannels : compareDefault ? defaultChannels : channels}
             projection={sourceResultOverlay ? "plane" : resolvedProjection}
             initialCamera={viewCamera ?? savedCamera}
             controlledCamera={controlledViewCamera}
@@ -5801,8 +6076,13 @@ export default function ResearchWorkbench({
             onObjectClick={drawingAnalysisRegion ? undefined : handleObjectClick}
             onViewReady={annotationViewReady}
             onResultRendered={onAgentResultRendered}
-            overrideImage={sourceResultOverlay || pendingSourceResultCanvas ? null : image}
+            overrideImage={showingDetectorPlane || sourceResultOverlay || pendingSourceResultCanvas ? null : image}
             resultOverlay={sourceResultOverlay}
+            detectedPoints={tab === "Detected points" && !detectedActionsLocked && !sourceResultOverlay && typeof detectedPlane !== "string"
+              ? spotPreview?.scope === detectedScope && sameSpotPlane(detectedPlane, spotPreview.data.binding)
+                ? { preview: spotPreview.data, rows: spotPreview.data.rows, selected: null }
+                : detectedLayer?.scope === detectedScope ? detectedLayer.overlay : null
+              : null}
             spotOverlay={
               tab === "Spatial expression" &&
               cytAssistOverlay?.study === exportDraftStudy &&
@@ -5829,7 +6109,9 @@ export default function ResearchWorkbench({
             resultGroupCentroids={sourceResultOverlay ? groupCentroids : []}
             onResultPoint={sourceResultOverlay && tab === "Correction" && correctionViewReady && !busy && correctionPreview?.kind !== "vertices"
               ? (point) => setCorrectionPoints((old) => [...old, point]) : undefined}
-            showRegion={!sourceResultOverlay && ["Process", "Analyze", "Quantify", "Model"].includes(tab)}
+            showRegion={!sourceResultOverlay && (plantVolume || ["Process", "Analyze", "Quantify", "Model"].includes(tab))}
+            nativeRegion={!sourceResultOverlay && microsamTab ? microsamRegion : null}
+            nativeRegionLabel="µSAM box"
             onRegion={drawingAnalysisRegion ? selectDrawnRegion : undefined}
             annotations={sourceAnnotations}
             draft={tab === "Temporal" && lineageFocus?.scope === numberScope && lineageFocus.t === shownSelection.t &&
@@ -6049,7 +6331,7 @@ export default function ResearchWorkbench({
             source={source}
             sources={snapshot.sources}
             selectedSourceIds={selectedSourceIds.length ? selectedSourceIds : [source.id]}
-            viewReady={viewReadyKey === `${source.id}:${source.sha256}:${shownSelection.t}:${shownSelection.z}`}
+            viewReady={viewReadyKey === viewerPlaneKey(source, shownSelection)}
             projection={resolvedProjection}
             onProjection={setProjection}
             selection={shownSelection}
@@ -6154,12 +6436,7 @@ export default function ResearchWorkbench({
               type="button"
               className="model-library-launch-btn"
               onClick={() =>
-                setModelLibraryState({
-                  initialModelId:
-                    segmentationFamily === "cellpose-sam-v2"
-                      ? "cellpose-sam-v2"
-                      : undefined,
-                })
+                openModelLibrary(segmentationFamily === "cellpose-sam-v2" ? "cellpose-sam-v2" : undefined)
               }
             >
               Browse Model Zoo…
@@ -6270,7 +6547,7 @@ export default function ResearchWorkbench({
           <ResearchLabelsImportPanel api={api} source={source} selection={shownSelection} workingBytes={recipe.working_bytes}
             usamDisclosureRef={usamDisclosureRef}
             navigationIntent={() => largeNavigationIntent.current}
-            scope={selectionScope} busy={busy !== null || documentSwitching || sourceIsChanging || !viewSettingsReady} onBusy={(message, owner) => {
+            scope={selectionScope} busy={labelSelectionLocked} onBusy={(message, owner) => {
               if (message) { labelImportBusyOwner.current = { owner, message }; setBusy(message); }
               else if (labelImportBusyOwner.current?.owner === owner) {
                 const ownMessage = labelImportBusyOwner.current.message;
@@ -6380,6 +6657,30 @@ export default function ResearchWorkbench({
             canRedo={Boolean(redoTargetId)}
           />
         )}
+        {tab === "Detected points" && source && dimensions && <>
+          {(dimensions.t > 1 || dimensions.c > 1 || dimensions.z > 1) && <div className="research-actions" aria-label="Detection plane">
+            {(["t", "c", "z"] as const).filter(axis => dimensions[axis] > 1).map(axis => <label key={axis}>{axis.toUpperCase()} (1-based)
+              <input aria-label={`Detection ${axis.toUpperCase()}`} type="number" min={1} max={dimensions[axis]} value={shownSelection[axis] + 1}
+                disabled={labelSelectionLocked} onChange={e => {
+                  const value = e.target.valueAsNumber - 1;
+                  if (!labelSelectionLocked && Number.isSafeInteger(value) && value >= 0 && value < dimensions[axis])
+                    selectSourcePlane({ ...shownSelection, [axis]: value });
+                }} /></label>)}</div>}
+          {typeof detectedPlane === "string" ? <section className="research-panel"><h2>Detected points</h2><p>{detectedPlane}</p>
+            {typeof spotPlane(source, { ...shownSelection, level: 0, x: 0, y: 0, width: dimensions.x, height: dimensions.y, z_stop: undefined }, "plane") !== "string" &&
+              <button disabled={labelSelectionLocked} onClick={() => {
+                if (labelSelectionLocked) return;
+                const { z_stop: _stop, ...plane } = shownSelection;
+                setProjection("plane"); selectSourcePlane({ ...plane, level: 0, x: 0, y: 0, width: dimensions.x, height: dimensions.y });
+              }}>Use full current XY plane</button>}</section> :
+            <SpotiflowPanel key={detectedScope} api={api} binding={detectedPlane} name={source.name} results={snapshot.results} busy={detectedActionsLocked}
+              native={nativeSpotDetector} onPreviewOverlay={showSpotPreview}
+              onOverlay={showDetectedLayer} onLocate={row => {
+                if (detectedActionsLocked || !detectedLayer?.overlay || detectedLayer.scope !== detectedScope ||
+                    !sameSpotPlane(detectedLayer.overlay.table, detectedPlane) || !detectedLayer.overlay.rows.includes(row)) return;
+                setControlledViewCamera({ x: row.x + .5, y: row.y + .5, scale: Math.max(viewCamera?.scale ?? 1, 3) });
+              }} />}
+        </>}
         {tab === "Temporal" && source && dimensions && api.importOrganoidGraph && (
           <OrganoidTrackerPanel key={JSON.stringify([exportDraftStudy, source.id, source.sha256])}
             source={source} api={api} busy={busy !== null || sourceIsChanging || documentSwitching}
@@ -6452,8 +6753,8 @@ export default function ResearchWorkbench({
             }); }}
             onCheckConnection={refreshAgentConnection}
             nucleiModelReady={installedNucleiMatch?.state === "ready"}
-            onChooseNucleiModel={() => setModelLibraryState({ initialModelId: "bioimageio-nuclei-boundary-onnx" })}
-            onChooseCellposeModel={() => setModelLibraryState({ initialModelId: "cellpose-sam-v2" })}
+            onChooseNucleiModel={() => openModelLibrary("bioimageio-nuclei-boundary-onnx")}
+            onChooseCellposeModel={() => openModelLibrary("cellpose-sam-v2")}
             modelLibraryOpen={modelLibraryOpen}
             onOpenWorkspace={() => {
               if (agentWorkspace.detached) agentWorkspace.focus();
@@ -6486,6 +6787,212 @@ export default function ResearchWorkbench({
             }}
           />
         )}
+        {source && microsamTab && <MicrosamPanel key={microsamScope} source={source} selection={shownSelection}
+          box={microsamBox} drawing={drawingAnalysisRegion} busy={detectedActionsLocked}
+          getStatus={api.microsamStatus ?? microsamUnavailable}
+          setup={api.setupMicrosam ?? microsamUnavailable}
+          cancelDownload={api.cancelMicrosamDownload ?? microsamUnavailable}
+          onDraw={() => drawingAnalysisRegion ? setRegionDrawing(null) : startAnalysisRegion("µSAM box prompt")}
+          onBox={box => setMicrosamPrompt({ scope: microsamScope, box })}
+          onRun={async (request, key) => {
+            if (detectedActionsLocked || documentSwitch.current) return null;
+            const scope = currentStudyScope.current, intent = largeNavigationIntent.current;
+            const sameStudy = () => workbenchMountedRef.current && currentStudyScope.current === scope && !documentSwitch.current;
+            const busyLabel = "Running µSAM box prompt";
+            setBusy(busyLabel);
+            try {
+              const reply = await api.execute("microsam_segment", { ...request }, { request_key: key }) as
+                { result?: ResearchResult; job?: { state?: string } };
+              if (!sameStudy()) return null;
+              if (reply?.job?.state === "cancelled" && !reply.result) return null;
+              const result = checkedMicrosamResult(reply?.result, request);
+              const next = await api.getSnapshot();
+              if (!sameStudy() || !next || next.project.project_id !== snapshot.project.project_id) return null;
+              const exact = checkedMicrosamResult(
+                next.results.find(item => item.id === result.id && item.revision_hash === result.revision_hash), request,
+              );
+              setSnapshot(next);
+              return liveMicrosam.current.scope === microsamScope && largeNavigationIntent.current === intent &&
+                liveModelUi.current.tab === "µSAM box prompt" ? exact : null;
+            } finally { setBusy(value => value === busyLabel ? null : value); }
+          }}
+          onCancel={key => cancelSegmentationJob(key, "microsam_segment")}
+          onOpen={async (result, request) => {
+            if (detectedActionsLocked || documentSwitch.current) return;
+            const scope = currentStudyScope.current, intent = largeNavigationIntent.current;
+            const current = () => workbenchMountedRef.current && scope === currentStudyScope.current && !documentSwitch.current &&
+              liveMicrosam.current.scope === microsamScope && intent === largeNavigationIntent.current &&
+              liveModelUi.current.tab === "µSAM box prompt";
+            const exact = snapshot.results.find(item => item.id === result.id && item.revision_hash === result.revision_hash);
+            if (await persistRevision(checkedMicrosamResult(exact, request), undefined, intent, current) && current()) setTab("Info");
+          }}
+          onHandoff={() => {
+            const target = atlasLabelTarget("labels-usam-handoff", source, shownSelection);
+            if (typeof target === "string") { setError(target); return; }
+            selectSourcePlane(target);
+            void openWorkbenchTab("Analyze");
+            setLabelDestination("labels-usam-handoff");
+          }} />}
+        {source && tab === "Nuclei and cells" && api.instansegStatus && api.setupInstanSeg && api.cancelInstanSegDownload && (
+          <InstanSegPanel key={detectedScope} source={source} selection={shownSelection} busy={detectedActionsLocked}
+            getStatus={api.instansegStatus} setup={api.setupInstanSeg} cancelDownload={api.cancelInstanSegDownload}
+            onRun={async (request, key) => {
+              if (detectedActionsLocked || documentSwitch.current) return null;
+              const scope = currentStudyScope.current, intent = largeNavigationIntent.current, binding = selectionScope;
+              const sameStudy = () => currentStudyScope.current === scope && !documentSwitch.current;
+              const busyLabel = "Segmenting nuclei and whole cells";
+              setBusy(busyLabel);
+              try {
+                const reply = await api.execute("instanseg_segment", { ...request }, { request_key: key });
+                const pair = checkedInstanSegPair(reply, request);
+                if (!pair || !sameStudy()) return null;
+                const next = await api.getSnapshot();
+                if (!sameStudy() || next?.project.project_id !== snapshot.project.project_id) return null;
+                setSnapshot(next);
+                return liveSelectionScope.current === binding && largeNavigationIntent.current === intent &&
+                  liveModelUi.current.tab === "Nuclei and cells" ? pair : null;
+              } finally { setBusy(value => value === busyLabel ? null : value); }
+            }}
+            onCancel={key => cancelSegmentationJob(key, "instanseg_segment")}
+            onOpen={async result => {
+              if (labelSelectionLocked || documentSwitch.current || result.source_id !== source.id ||
+                result.source_sha256 !== source.sha256 || !snapshot.results.some(item =>
+                  item.id === result.id && item.revision_hash === result.revision_hash)) return;
+              const intent = largeNavigationIntent.current, scope = currentStudyScope.current, binding = selectionScope;
+              const current = () => scope === currentStudyScope.current && !documentSwitch.current &&
+                liveSelectionScope.current === binding && intent === largeNavigationIntent.current &&
+                liveModelUi.current.tab === "Nuclei and cells";
+              if (await persistRevision(result, undefined, intent, current) && current()) setTab("Info");
+            }} />
+        )}
+        {source && tab === "Nuclei and cells" && (!api.instansegStatus || !api.setupInstanSeg || !api.cancelInstanSegDownload) &&
+          <p role="status">InstanSeg is unavailable in this runtime.</p>}
+        {source && tab === "2D nuclei" && <StarDist2DPanel key={detectedScope} api={api} source={source} selection={shownSelection}
+          selected={selectedResult} busy={detectedActionsLocked}
+          onChannel={c => { if (!labelSelectionLocked) changeSegmentationChannel(c); }}
+          onPlane={patch => { if (!labelSelectionLocked) selectSourcePlane({ ...shownSelection, ...patch }); }}
+          onPreview={async (request, requestKey) => {
+            if (detectedActionsLocked || documentSwitch.current) return null;
+            const scope = currentStudyScope.current, intent = largeNavigationIntent.current, binding = selectionScope;
+            const current = () => currentStudyScope.current === scope && !documentSwitch.current &&
+              liveSelectionScope.current === binding && intent === largeNavigationIntent.current && liveModelUi.current.tab === "2D nuclei";
+            setBusy(STARDIST2D_PREVIEW_BUSY);
+            try {
+              const output = await api.execute("stardist2d_preview", { ...request }, { request_key: requestKey });
+              const checked = checkedStarDist2DPreview(output, request);
+              return current() ? checked : null;
+            } finally { setBusy(value => value === STARDIST2D_PREVIEW_BUSY ? null : value); }
+          }}
+          onRun={async (request, requestKey) => {
+            if (detectedActionsLocked || documentSwitch.current) return null;
+            const scope = currentStudyScope.current, intent = largeNavigationIntent.current, binding = selectionScope;
+            const current = () => currentStudyScope.current === scope && !documentSwitch.current &&
+              liveSelectionScope.current === binding && intent === largeNavigationIntent.current && liveModelUi.current.tab === "2D nuclei";
+            setBusy(STARDIST2D_RUN_BUSY);
+            try {
+              const output = await api.execute("stardist2d_segment", { ...request }, { request_key: requestKey }) as { result: ResearchResult };
+              const saved = checkedStarDist2DResult(output.result, request);
+              if (currentStudyScope.current === scope && !documentSwitch.current) {
+                const next = await api.getSnapshot();
+                if (next?.project.project_id === snapshot.project.project_id && currentStudyScope.current === scope && !documentSwitch.current) setSnapshot(next);
+              }
+              return current() ? saved : null;
+            } finally { setBusy(value => value === STARDIST2D_RUN_BUSY ? null : value); }
+          }}
+          onInspect={async result => {
+            if (labelSelectionLocked || documentSwitch.current) return;
+            const target = stardist2DTarget(source, shownSelection);
+            if (typeof target === "string") return;
+            checkedStarDist2DResult(result, target);
+            const intent = largeNavigationIntent.current, scope = currentStudyScope.current;
+            const current = () => scope === currentStudyScope.current && !documentSwitch.current &&
+              intent === largeNavigationIntent.current && liveModelUi.current.tab === "2D nuclei";
+            if (await persistRevision(result, undefined, intent, current) && current()) {
+              setTab("Info");
+            }
+          }}
+          onEdit={async result => {
+            if (labelSelectionLocked || documentSwitch.current) return;
+            const target = stardist2DTarget(source, shownSelection);
+            if (typeof target === "string") return;
+            checkedStarDist2DResult(result, target);
+            const intent = largeNavigationIntent.current, scope = currentStudyScope.current;
+            const current = () => scope === currentStudyScope.current && !documentSwitch.current &&
+              intent === largeNavigationIntent.current && liveModelUi.current.tab === "2D nuclei";
+            if (await persistRevision(result, undefined, intent, current) && current()) {
+              setTab("Correction");
+            }
+          }} />}
+        {source && (plantVolume || tab === "3D nuclei") && <VolumeModelPanel key={detectedScope} api={api} source={source} selection={shownSelection}
+          selected={selectedResult} busy={plantVolume ? detectedActionsLocked : labelSelectionLocked}
+          onSelect={next => { if (!labelSelectionLocked) selectSourcePlane(next); }}
+          drawing={drawingAnalysisRegion}
+          onDraw={() => {
+            if (detectedActionsLocked) return;
+            if (drawingAnalysisRegion) setRegionDrawing(null);
+            else startAnalysisRegion("3D plant cells");
+          }}
+          onCancel={key => cancelSegmentationJob(key, "plantseg_segment")}
+          onChannel={c => { if (!labelSelectionLocked) changeSegmentationChannel(c); }}
+          onTime={t => { if (!labelSelectionLocked) selectSourcePlane({ ...shownSelection, t }); }}
+          onRun={async (request, key?: string) => {
+            if ((plantVolume ? detectedActionsLocked : labelSelectionLocked) || documentSwitch.current) return null;
+            const scope = currentStudyScope.current, intent = largeNavigationIntent.current, binding = selectionScope;
+            const current = () => currentStudyScope.current === scope && !documentSwitch.current &&
+              liveSelectionScope.current === binding && intent === largeNavigationIntent.current && liveModelUi.current.tab === tab;
+            setBusy(volumeBusy);
+            try {
+              if (plantVolume && !key) throw new Error("PlantSeg needs a job identifier.");
+              const output = await (plantVolume
+                ? api.execute("plantseg_segment", { ...request }, { request_key: key! })
+                : api.execute("tapenade_segment", { ...request })) as { result: ResearchResult };
+              const saved = plantVolume ? checkedPlantSegRun(output, request) : checkedTapenadeResult(output.result, request);
+              if (currentStudyScope.current !== scope || documentSwitch.current) return null;
+              const next = await api.getSnapshot();
+              if (!next || next.project.project_id !== snapshot.project.project_id ||
+                  currentStudyScope.current !== scope || documentSwitch.current) return null;
+              setSnapshot(next);
+              if (plantVolume && saved && !next.results.some(item => item.id === saved.id && item.revision_hash === saved.revision_hash)) {
+                throw new Error("The study does not contain the returned PlantSeg revision.");
+              }
+              return current() ? saved : null;
+            } finally { setBusy(value => value === volumeBusy ? null : value); }
+          }}
+          onInspect={async result => {
+            if (labelSelectionLocked || documentSwitch.current) return;
+            const resolved = plantVolume ? plantSegTarget(source, shownSelection) : tapenadeTarget(source, shownSelection);
+            if (typeof resolved === "string") return;
+            const target = "request" in resolved ? resolved.request : resolved;
+            (plantVolume ? checkedPlantSegResult : checkedTapenadeResult)(result, target);
+            const intent = largeNavigationIntent.current, scope = currentStudyScope.current;
+            const current = () => scope === currentStudyScope.current && !documentSwitch.current &&
+              intent === largeNavigationIntent.current && liveModelUi.current.tab === tab;
+            if (await persistRevision(result, undefined, intent, current) && current()) {
+              setAbCompareMode(false); setSurfaceOpen(false); setVolumeTarget({ t: target.selection.t, channels: [target.selection.c] });
+              setRawVolumeOpen(true);
+            }
+          }} />}
+        {source && tab === "Brain extraction" && (
+          <MindGrabPanel key={numberScope} source={source} supported={Boolean(api.mindGrabSupported && api.extractBrain)}
+            busy={busy !== null || documentSwitching}
+            onOpen={() => { void openImages("files"); }}
+            onRun={async () => {
+              const projectId = snapshot.project.project_id;
+              if (!api.extractBrain || !projectId || busy || documentSwitch.current) return null;
+              const scope = currentStudyScope.current;
+              const sourceKey = JSON.stringify([source.id, source.sha256]);
+              const current = () => currentStudyScope.current === scope && !documentSwitch.current &&
+                liveModelUi.current.sourceKey === sourceKey && liveModelUi.current.tab === "Brain extraction";
+              setBusy("extracting brain");
+              try {
+                const result = await report(() => api.extractBrain!({
+                  project_id: projectId, source_id: source.id, source_sha256: source.sha256,
+                  confirmed_structural_head_mri: true,
+                }), "Brain extraction could not be completed.", current);
+                return current() ? result ?? null : null;
+              } finally { setBusy(value => value === "extracting brain" ? null : value); }
+            }} />
+        )}
         {source && dimensions && tab === "Virtual stain" && (
           <VirtualStainPanel key={numberScope} api={api} source={source} timepoint={shownSelection.t}
             busy={busy !== null || documentSwitching}
@@ -6515,9 +7022,7 @@ export default function ResearchWorkbench({
             setImporting={setLocalModelImporting}
             onOpenMethods={() => openWorkbenchTab("Analyze")}
             onOpenModelLibrary={() =>
-              setModelLibraryState({
-                initialModelId: "bioimageio-nuclei-boundary-onnx",
-              })
+              openModelLibrary("bioimageio-nuclei-boundary-onnx")
             }
             refreshModels={async () => {
               await refreshModels(exportDraftStudy);
@@ -9161,6 +9666,11 @@ export function Info({
                 <div><dt>Result ID</dt><dd>{result.id}</dd></div>
                 <div><dt>Revision SHA-256</dt><dd>{result.revision_hash}</dd></div>
               </dl>
+            {result.microsam && result.selection && <dl className="research-label-import-metadata" aria-label="µSAM prompt identity">
+              <div><dt>XYXY (zero-based pixel centres)</dt><dd>{result.microsam.prompt.xyxy.join(", ")}</dd></div>
+              <div><dt>Source plane</dt><dd>Channel {result.selection.c + 1} · Z {result.selection.z + 1} · T {result.selection.t + 1}</dd></div>
+              <div><dt>Native binary mask SHA-256</dt><dd>{result.microsam.mask_sha256}</dd></div>
+            </dl>}
             {result.label_import && <details><summary>Imported label details</summary><dl className="research-label-import-metadata" aria-label="Label import identity">
               <div><dt>Label file</dt><dd>{result.label_import.file_name}</dd></div>
               <div><dt>Producer</dt><dd>{result.label_import.producer ? `${result.label_import.producer.name}${result.label_import.producer.version ? ` · ${result.label_import.producer.version}` : " · version unknown"} (declared)` : "Unknown"}</dd></div>

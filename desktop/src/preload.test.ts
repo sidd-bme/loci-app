@@ -523,5 +523,30 @@ describe("preload research batch bridge", () => {
       "loci-research:cytassist-lookup",
       { id: "sec-1", feature_id: "ENSMUSG00000070570", barcode: "AAACAAGTATCTCCCA-1" },
     );
+    for (const [api, channel] of [
+      ["microsamStatus", "microsam-status"], ["cancelMicrosamDownload", "microsam-cancel-download"],
+      ["plantsegStatus", "plantseg-status"], ["plantsegInstallPlan", "plantseg-install-plan"],
+      ["installPlantSegRuntime", "plantseg-install-runtime"], ["installPlantSegModel", "plantseg-install-weights"],
+      ["plantsegInstallProgress", "plantseg-install-progress"], ["cancelPlantSegInstall", "plantseg-install-cancel"],
+    ] as const) {
+      await researchApi[api]!();
+      expect(electronMocks.invoke).toHaveBeenLastCalledWith("loci-research:" + channel);
+    }
+    await researchApi.setupMicrosam!("weights");
+    expect(electronMocks.invoke).toHaveBeenLastCalledWith("loci-research:microsam-setup", "weights");
+    await researchApi.setupPlantSeg!("weights");
+    expect(electronMocks.invoke).toHaveBeenLastCalledWith("loci-research:plantseg-setup", "weights");
+    await researchApi.stardistInstallPlan!();
+    expect(electronMocks.invoke).toHaveBeenLastCalledWith("loci-research:stardist-install-plan");
+    await researchApi.installStarDistRuntime!();
+    expect(electronMocks.invoke).toHaveBeenLastCalledWith("loci-research:stardist-install-runtime");
+    await researchApi.installTapenadeModel!();
+    expect(electronMocks.invoke).toHaveBeenLastCalledWith("loci-research:stardist-install-tapenade-weights");
+    await researchApi.installStarDist2DModel!();
+    expect(electronMocks.invoke).toHaveBeenLastCalledWith("loci-research:stardist-install-stardist2d-weights");
+    await researchApi.stardistInstallProgress!();
+    expect(electronMocks.invoke).toHaveBeenLastCalledWith("loci-research:stardist-install-progress");
+    await researchApi.cancelStarDistInstall!();
+    expect(electronMocks.invoke).toHaveBeenLastCalledWith("loci-research:stardist-install-cancel");
   });
 });

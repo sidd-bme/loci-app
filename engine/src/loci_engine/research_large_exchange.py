@@ -36,7 +36,7 @@ from .research_tiled_store import (
     iter_object_rows,
     label_value_hash,
     object_rows,
-    read_region,
+    region_reader,
     validate_grid,
     validate_object_table,
 )
@@ -1068,8 +1068,8 @@ def adopt_large_result(
             verified_count += 1
 
         measure_tiled(
-            lambda y, x, h, w: read_region(project, arrays["labels"], y, x, h, w),
-            lambda y, x, h, w: read_region(project, arrays["image"], y, x, h, w),
+            region_reader(project, arrays["labels"]),
+            region_reader(project, arrays["image"]),
             shape,
             local_geom,
             local_channel_name,

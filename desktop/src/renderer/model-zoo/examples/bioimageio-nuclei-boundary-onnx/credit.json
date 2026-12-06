@@ -3,12 +3,12 @@
   "modelVersion": "NucleiSegmentationBoundaryModel 0.1.0 · Zenodo 6647674, v7",
   "kind": "prediction",
   "subject": "Fluorescence microscopy of nuclei from the 2018 Data Science Bowl. This is the BioImage.IO model’s supplied example field.",
-  "attribution": "Constantin Pape (EMBL Heidelberg), NucleiSegmentationBoundaryModel, Zenodo 6647674 (2022), sample_input_0.tif, CC BY 4.0. Original image from the contributors to BBBC038v1, curated by the Broad Institute Imaging Platform. WebP renditions and prediction contours prepared by Loci.",
+  "attribution": "Constantin Pape (EMBL Heidelberg), NucleiSegmentationBoundaryModel, Zenodo 6647674 (2022), sample_input_0.tif, CC BY 4.0. Original image from the contributors to BBBC038v1, curated by the Broad Institute Imaging Platform. WebP renditions and prediction overlays prepared by Loci.",
   "imageLicense": "CC-BY-4.0",
   "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
   "sourceUrl": "https://doi.org/10.5281/zenodo.6647674",
   "publicationUrl": "https://doi.org/10.1007/978-3-319-24574-4_28",
-  "displayTransform": "Full native 256 × 256 field. Original and Overlay use the same linear grayscale window of 10–160 in recorded uint8 intensity, with endpoint clipping. The overlay adds a one-pixel inner contour to each predicted instance. The thumbnail shows the same overlay at 256 × 256. The unwindowed source pixels are preserved in source.png.",
+  "displayTransform": "Full native 256 × 256 field. Original and Overlay use the same linear grayscale window of 10–160 in recorded uint8 intensity, with endpoint clipping. The overlay adds a 25% tint and a one-pixel inner contour to each predicted instance. Display colours cycle by integer instance ID and do not encode intensity or object type. The native overlay changes only predicted instance pixels. The thumbnail shows the same overlay at 256 × 256. The unwindowed source pixels are preserved in source.png.",
   "predictionOrigin": "Loci ONNX Runtime CPU inference with the exact Zenodo weights. Four-connected components of foreground probability ≥ 0.5 yield 45 candidate instances on this field. These contours show model-derived predictions. The supplier’s probability maps and dataset annotations are separate artifacts.",
   "sourceMember": "sample_input_0.tif",
   "sourceFileUrl": "https://zenodo.org/records/6647674/files/sample_input_0.tif",
@@ -118,17 +118,6 @@
     "backgroundId": 0,
     "sha256Basis": "C-order little-endian uint16 decoded samples"
   },
-  "overlayContour": {
-    "widthPx": 1,
-    "inward": true,
-    "connectivity": 4,
-    "rgb": [
-      70,
-      219,
-      184
-    ],
-    "opacity": 0.82
-  },
   "files": {
     "original.webp": {
       "sha256": "56a04b4391b8956e7f73c214e22baaa3f4fbbddf29ff594d86e356a31595a863",
@@ -138,7 +127,7 @@
       ]
     },
     "overlay.webp": {
-      "sha256": "0a8f523f89f6790b28fc0fba49d8613a2b826a76d400971d03db3c82087a4777",
+      "sha256": "86f1a71c425332617c3de8c68724dbcf5e97c9f59af39eb96f15eb55e212f3d5",
       "dimensionsXY": [
         256,
         256
@@ -152,7 +141,7 @@
       ]
     },
     "thumbnail.webp": {
-      "sha256": "0a8f523f89f6790b28fc0fba49d8613a2b826a76d400971d03db3c82087a4777",
+      "sha256": "86f1a71c425332617c3de8c68724dbcf5e97c9f59af39eb96f15eb55e212f3d5",
       "dimensionsXY": [
         256,
         256
@@ -178,6 +167,59 @@
     ],
     "gamma": 1,
     "sourceSamples": "source.png"
+  },
+  "displayOverlay": {
+    "backgroundId": 0,
+    "maskDtype": "uint16-le",
+    "paletteRgb": [
+      [
+        87,
+        221,
+        193
+      ],
+      [
+        250,
+        190,
+        107
+      ],
+      [
+        157,
+        168,
+        244
+      ],
+      [
+        242,
+        142,
+        166
+      ],
+      [
+        143,
+        207,
+        112
+      ],
+      [
+        105,
+        193,
+        237
+      ],
+      [
+        229,
+        165,
+        109
+      ],
+      [
+        194,
+        147,
+        235
+      ]
+    ],
+    "paletteIndex": "(instance ID − 1) modulo palette length",
+    "fillOpacity": 0.25,
+    "outline": {
+      "widthPx": 1,
+      "connectivity": 4,
+      "opacity": 0.93
+    }
   },
   "cardDisplay": {
     "source": "overlay.webp",

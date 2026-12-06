@@ -872,9 +872,12 @@ describe("Loci renderer", () => {
     const target = { sourceId: "source-a" } as ImageWindowState["target"];
     const state = { role: "control", target, views: [{ target }], pinned: false } as ImageWindowState;
     const closeAll = vi.fn().mockResolvedValue(undefined);
-    window.lociImageWindows = { state: vi.fn().mockResolvedValue(state),
+    let finishInitialization!: (value: ImageWindowState) => void;
+    const initialState = new Promise<ImageWindowState>((resolve) => { finishInitialization = resolve; });
+    window.lociImageWindows = { state: vi.fn().mockReturnValue(initialState),
       onState: vi.fn().mockReturnValue(() => undefined), closeAll } as unknown as ImageWindowApi;
     const view = render(<App />);
+    await act(async () => finishInitialization(state));
     await screen.findByRole("main", { name: "Detached controls" });
     await act(async () => vi.mocked(window.loci!.onWorkspaceRequested!).mock.calls.at(-1)![0]());
     await screen.findByRole("main", { name: "Research workspace" });

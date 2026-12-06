@@ -1,0 +1,66 @@
+{
+  "modelId": "spotiflow-fluo-live",
+  "modelVersion": "fluo_live 0.6.0 · Spotiflow 0.6.5",
+  "kind": "prediction",
+  "subject": "Telomeres in a live HeLa fluorescence field. The displayed crop contains 92 predicted centers.",
+  "attribution": "Albert Dominguez Mantes and coauthors, Spotiflow manuscript dataset. Loci rendered one crop and overlaid the centers returned by the released detector.",
+  "imageLicense": "BSD-3-Clause (Spotiflow manuscript dataset)",
+  "licenseUrl": "https://opensource.org/license/bsd-3-clause",
+  "sourceUrl": "https://doi.org/10.5281/zenodo.14914082",
+  "sourceAssetUrl": "https://zenodo.org/records/14914082/files/spotiflow_datasets.zip",
+  "publicationUrl": "https://doi.org/10.1038/s41592-025-02662-x",
+  "displayTransform": "Both panels show Y 736–959 and X 72–295 of the same YX image at a shared linear display window of 100–140 recorded intensity units. Each ring is centered on a returned CSV position; its radius of 2.9 pixels is a display choice.",
+  "predictionOrigin": "External CPU inference with the released fluo_live best checkpoint on the entire test image. Of 921 predictions, 878 matched one of 914 manual annotations within 3 native pixels; the matched median distance was 0.108 px.",
+  "imageLabel": "Telomere fluorescence",
+  "comparisonLabel": "Predicted spot centers",
+  "sourceMember": "datasets/telomeres/test/img_001.tif",
+  "annotationMember": "datasets/telomeres/test/img_001.csv",
+  "sourceShapeYX": [
+    1024,
+    1024
+  ],
+  "cropYXHW": [
+    736,
+    72,
+    224,
+    224
+  ],
+  "nativePixelSizeMicrometersFromSupplement": 0.11,
+  "modelArchiveSha256": "4d29f6874bc6ecbcacf760e2fb34d3547c0ec899ad449415fcbfd8637f32e729",
+  "weightsSha256": "9ffe622630950c888514a173990cb76dad8a578946481b112d7a701ce5d16278",
+  "csvColumns": [
+    "y",
+    "x",
+    "intensity",
+    "probability"
+  ],
+  "sourceFiles": {
+    "img_001.tif": "ade8454962a1c4ea6cb4a34447434d66378ecf2b292fcf7e04432305dec45cef",
+    "img_001.csv": "da98ed987db5f8effd6b31dae6264843be9b3dd7a418e8874646816bea86cea0",
+    "detections.csv": "8bd5c6c4925c07b7215ee1eed280b675a547a4257ad5522d0cf99ee6ec17c068"
+  },
+  "files": {
+    "original.webp": {
+      "sha256": "ec04d8efce3a7ed1156a5dc3c659c78f94cb19555cd1dd4dc7a462da041b66a4",
+      "dimensionsXY": [
+        448,
+        448
+      ]
+    },
+    "overlay.webp": {
+      "sha256": "0aae6f6537ca75c17ab602144abe5e6af6629ae13e7d70a45cba1aca8d483416",
+      "dimensionsXY": [
+        448,
+        448
+      ]
+    },
+    "thumbnail.webp": {
+      "sha256": "c24d09edca3f9dce5b7f706de1d333caae326321e8d8eecac278b6ec280e722e",
+      "dimensionsXY": [
+        224,
+        224
+      ]
+    }
+  },
+  "reproduction": "Run scripts/fixtures/spotiflow_telomeres.py with the source TIFF, original annotations and the external CLI CSV. See docs/MODEL_LIBRARY.md for the exact invocation."
+}

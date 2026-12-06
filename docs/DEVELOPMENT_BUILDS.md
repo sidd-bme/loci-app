@@ -1,8 +1,8 @@
 # Development build numbering
 
-Development packages are unreleased working builds. They do not create a beta or
-release. Desktop and engine compatibility remain `0.2.0`; the latest published
-beta remains `v0.2.0-beta.2` until a separately authorized release changes it.
+A development build number identifies a particular application package. The
+compatibility version for this release line is `0.2.0`. The [release record](RELEASE_STATUS.md)
+lists the build number, source revision and download for each published beta.
 
 `desktop/development-build.json` records the development channel and a numeric
 counter, initially **Development build 1**. Increment it once for each future

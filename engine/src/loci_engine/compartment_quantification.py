@@ -70,6 +70,13 @@ def measure_compartment_channel(
     validate_array(raw, geometry=geometry, working_bytes=working_bytes)
     if raw.shape != cells.shape:
         raise ValueError("Raw compartment measurement channel must share the exact label grid")
+    # Every uint8/16/32 sample fits float64 exactly. Sum the integers before
+    # rounding once to float64, provided even a full grid cannot wrap uint64.
+    exact_unsigned = (
+        raw.dtype.kind == "u"
+        and raw.dtype.itemsize <= 4
+        and raw.size * int(np.iinfo(raw.dtype).max) <= np.iinfo(np.uint64).max
+    )
     for row in rows:
         region = tuple(
             slice(a, b) for a, b in zip(row["bbox_start"], row["bbox_stop_exclusive"], strict=True)
@@ -83,11 +90,13 @@ def measure_compartment_channel(
                 if name == "cell"
                 else whole & ((nuclei[region] > 0) if name == "nuclear" else (nuclei[region] == 0))
             )
-            values = raw[region][mask].astype(np.float64)
+            values = raw[region][mask]
             count = int(values.size)
-            total = math.fsum(values)
             if count != row["compartments"][name]["voxel_count"]:
                 raise ValueError("Compartment intensity counts disagree with the label partition")
+            integer_sum = int(values.sum(dtype=np.uint64)) if exact_unsigned else None
+            values = values.astype(np.float64)
+            total = float(integer_sum) if integer_sum is not None else math.fsum(values)
             statistics = {
                 "count": count,
                 "sum": total,
@@ -101,7 +110,9 @@ def measure_compartment_channel(
             row["compartments"][name]["intensity"][channel_name] = statistics
             sums.append(total)
             if name == "cell":
-                absolute_sum = math.fsum(abs(value) for value in values)
+                absolute_sum = (
+                    total if exact_unsigned else math.fsum(abs(value) for value in values)
+                )
         if not math.isclose(
             sums[0],
             math.fsum(sums[1:]),

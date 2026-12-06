@@ -1,35 +1,33 @@
 # Install Loci on macOS
 
-The current development beta is for **Apple Silicon Macs**.
+**Beta 3 (build 96) requires an Apple silicon Mac with macOS 14 or later.** The ZIP is 462,339,195 bytes (about 462 MB). The app uses an ad-hoc signature and is unnotarized.
 
-1. Download **`Loci-0.2.0-beta.2-darwin-arm64.zip`** from the [release page](https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.2).
-2. Download `SHA256SUMS.txt` to the same folder. To check the archive in Terminal, run:
+1. Download [`Loci-0.2.0-beta.3-darwin-arm64.zip`](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/Loci-0.2.0-beta.3-darwin-arm64.zip) and [`SHA256SUMS.txt`](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/SHA256SUMS.txt) from the [beta 3 release](https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.3).
+2. In Terminal, open the folder containing the ZIP and run the following command.
 
    ```sh
-   shasum -a 256 Loci-0.2.0-beta.2-darwin-arm64.zip
+   shasum -a 256 Loci-0.2.0-beta.3-darwin-arm64.zip
    ```
 
-   Compare the result with the matching entry in `SHA256SUMS.txt`.
-3. Unzip the archive and move `Loci.app` to **Applications**.
-4. Open Loci. This development beta is **unnotarized** and uses an ad-hoc integrity signature, so macOS may block its first launch. Follow [Apple’s instructions](https://support.apple.com/en-au/102445): open **System Settings → Privacy & Security**, choose **Open Anyway** for Loci, and confirm **Open**. Managed Macs may require help from your IT administrator.
+   The result should match the ZIP entry in `SHA256SUMS.txt` and the digest below. If it differs, discard that copy and download the archive again.
 
-The first launch can take longer while macOS checks the application. Keep the
-app open while it starts. No model checkpoints are bundled or downloaded
-silently; the [Cellpose guide](CELLPOSE_COMPATIBILITY.md) covers supplying a model.
+   ```text
+   2e7159e04d42fa24dc2861ec47b5846026963ad463c909958c68c13e78da3d32
+   ```
+
+3. Unzip the verified archive, move `Loci.app` to **Applications** and open it.
+4. If macOS blocks the verified app, go to **System Settings → Privacy & Security**, choose **Open Anyway** for Loci and confirm. On a managed Mac, your administrator may need to approve it. [Apple’s instructions](https://support.apple.com/en-us/102445)
 
 ## Your first study
 
-[Open your first image](workflows/FIRST_STUDY.md), adjust its display and try a
-recipe. Review the result before exporting measurements, and use **Save study…**
-to return to your work later.
+Choose **Try a synthetic example** on the opening screen. You can use the practice image, classical methods and measurements offline without a model checkpoint. Use **Save study…** to return to your work. [First study walkthrough](workflows/FIRST_STUDY.md)
 
-The [user manual](USING_LOCI.md) is also available inside Loci. For terminal
-workflows, see the [CLI guide](CLI.md).
+## Set up a model
 
-## Release details
+Open **File → Model Zoo…**, choose a profile and read the input and setup instructions. Browsing the directory does not start a model download. The Mac app offers these routes:
 
-The release includes checksums, dependency licences, software inventories and
-an evidence record. See [release status](RELEASE_STATUS.md) for the exact build
-and checks. Earlier releases remain available on GitHub.
+- For **µSAM** or **InstanSeg**, choose the profile’s checkpoint download or select the verified original file on disk. For **StarDist 2D**, **Tapenade**, **Spotiflow** and **PlantSeg**, review the optional CPU setup from the model panel. StarDist 2D and Tapenade share one environment and each uses its own checkpoint.
+- For **Cellpose**, the Mac app includes the pinned 4.2.1.1 runtime. Go to **Analyze → Segment & measure**, select **Cellpose-SAM** or **Cellpose-SAM v2**, then choose **Download verified checkpoint** or **Import checkpoint…**. Each profile needs its own approximately 1.23 GB file (`cpsam` or `cpsam_v2`). [Cellpose compatibility and rights](CELLPOSE_COMPATIBILITY.md)
+- **PUMA** requires previously converted weights and their matching conversion receipt. **MindGrab** uses a separately obtained Apple silicon executable archive. The four external profiles open outputs that you first generate with their respective tools. Use the publisher’s setup instructions for the external tool. For instance, CARE Planaria uses the CSBDeep Fiji plugin and Mesmer uses a separate DeepCell environment. Source installations can also require terminal setup for optional runtimes. [Model Zoo guide](MODEL_LIBRARY.md)
 
-Windows, Linux and Intel Mac installers are not included in this beta.
+**F1** opens the user manual inside Loci. The [CLI guide](CLI.md) covers terminal workflows. There is no tested Windows installer for beta 3. Linux and Intel Mac installers are also unavailable. [Release status](RELEASE_STATUS.md)

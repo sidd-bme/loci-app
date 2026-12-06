@@ -15,14 +15,19 @@ import {
 } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
-import type { ManagedSessionState, ManagedSessionSummary, ResearchDesktopApi, ResearchSnapshot, ResearchSource } from "../shared/research-contracts";
+import { RECENT_WORK_READ_ERRORS, type ManagedSessionState, type ManagedSessionSummary, type ResearchDesktopApi, type ResearchSnapshot, type ResearchSource } from "../shared/research-contracts";
 import BrandMark from "./BrandMark";
+import { sanitizeRendererError } from "./ContextHelp";
 import "./WorkbenchChrome.css";
 
 export type WorkbenchTab = "Display" | "Annotate" | "Epidermis" | "Process" | "Analyze" | "Workflow" | "Quantify" | "Density" | "Population" | "Correction" |
-  "Temporal" | "Wound" | "Morphology" | "Tissue model" | "Virtual stain" | "Spatial expression" | "Registration" | "Agent" | "Remote" | "Model" | "Study" | "Portability" | "Vendor import" | "Info";
+  "Temporal" | "Wound" | "Morphology" | "Tissue model" | "Brain extraction" | "Virtual stain" | "2D nuclei" | "Nuclei and cells" | "3D nuclei" | "3D plant cells" | "µSAM box prompt" | "Detected points" | "Spatial expression" | "Registration" | "Agent" | "Remote" | "Model" | "Study" | "Portability" | "Vendor import" | "Info";
 const GROUPS = ["View", "Annotate", "Analyze", "Results"] as const;
 type Group = typeof GROUPS[number];
+const GROUP_HELP: Record<Group, string> = {
+  View: "Image channels, display and import", Annotate: "Drawing, measurements and label correction",
+  Analyze: "Segmentation, preprocessing, models and workflows", Results: "Review, compare and export results",
+};
 const tabId = (tab: WorkbenchTab) => tab.replaceAll(" ", "-");
 const ADVANCED_LABELS: Partial<Record<Group, string>> = {
   View: "Import & conversion", Analyze: "Connections", Results: "Portable results",
@@ -36,8 +41,15 @@ const TOOLS: Array<{ tab: WorkbenchTab; label: string; group: Group; advanced?: 
   { tab: "Process", label: "Preprocess", group: "Analyze" },
   { tab: "Workflow", label: "Workflow builder", group: "Analyze", keywords: "pipeline automation nodes batch recipe" },
   { tab: "Model", label: "Use a model", group: "Analyze" },
+  { tab: "Brain extraction", label: "Brain extraction", group: "Analyze", keywords: "MindGrab MRI NIfTI skull stripping brain mask" },
   { tab: "Virtual stain", label: "Virtual nuclear stain", group: "Analyze", keywords: "DynaCell iPSC reconstructed phase 3D prediction" },
   { tab: "Tissue model", label: "Epidermis model", group: "Analyze", keywords: "PUMA tissue histology H&E hematoxylin eosin epidermis compartment mask" },
+  { tab: "2D nuclei", label: "2D nuclei", group: "Analyze", keywords: "StarDist 2D nuclear segmentation fluorescence nuclei versatile" },
+  { tab: "Nuclei and cells", label: "Nuclei and cells", group: "Analyze", keywords: "InstanSeg fluorescence multiplex compartment segmentation" },
+  { tab: "µSAM box prompt", label: "µSAM box prompt", group: "Analyze", keywords: "microsam segment anything prompt rectangle mask" },
+  { tab: "3D plant cells", label: "3D plant cells", group: "Analyze", keywords: "PlantSeg Arabidopsis ovule cell wall confocal volume" },
+  { tab: "3D nuclei", label: "3D nuclei", group: "Analyze", keywords: "Tapenade StarDist nuclear segmentation fluorescence volume" },
+  { tab: "Detected points", label: "Detected points", group: "Analyze", keywords: "Spotiflow detections subpixel puncta spots CSV" },
   { tab: "Spatial expression", label: "Spatial expression", group: "Analyze", keywords: "10x CytAssist FFPE Visium Space Ranger gene UMI spot H&E transcriptomics" },
   { tab: "Quantify", label: "Fluorescence & field assay", group: "Analyze", keywords: "fluorescence signal nuclei background intensity puncta association perinuclear nuclear ring enrichment" },
   { tab: "Morphology", label: "Nuclear & cell shape", group: "Analyze", keywords: "morphology morphometrics circularity eccentricity elongation surface perimeter sphericity organoid" },
@@ -62,8 +74,15 @@ const TOOL_HELP: Record<WorkbenchTab, string> = {
   Analyze: "Choose a method, preview its settings, and create objects with measurements.",
   Process: "Build an ordered preprocessing recipe and preview its effect on a declared region.",
   Model: "Run an explicitly provisioned model with its recorded runtime, settings and validation limits.",
+  "Brain extraction": "Estimate a brain mask and export a stripped structural MRI on the source grid.",
   "Virtual stain": "Predict nuclear structure from a reconstructed phase stack of healthy human iPS cells.",
   "Tissue model": "Import exact PUMA files, declare H&E preparation, preview epidermis and inspect original predictions separately from compartment edits.",
+  "2D nuclei": "Run the StarDist 2D versatile model on a native nuclear fluorescence plane.",
+  "Nuclei and cells": "Segment nuclei and whole cells together from registered fluorescence channels.",
+  "µSAM box prompt": "Draw a box around an object and save its mask on the native plane.",
+  "3D plant cells": "Segment ovule cell walls in a calibrated confocal volume.",
+  "3D nuclei": "Run the Tapenade StarDist model on a calibrated nuclear fluorescence volume.",
+  "Detected points": "Inspect subpixel spot detections on their registered image plane and count them inside reviewed objects.",
   "Spatial expression": "Register and inspect 10x CytAssist FFPE Space Ranger 2 spot expression on a native hires H&E PNG without altering source pixels.",
   Quantify: "Measure regional fluorescence, puncta and channel association in declared scalar channels.",
   Morphology: "Add digital shape measurements to exact saved 2D or 3D object masks, then inspect linked objects and distributions.",
@@ -171,7 +190,7 @@ export function WorkbenchTools({ tab, onTab, source, hasResult, hasStudyResults 
     <nav className="task-groups" data-help-group="below" aria-label="Task groups">
       {GROUPS.map((item, index) => <button key={item}
         aria-pressed={group === item} className={group === item ? "active" : ""}
-        title={`${item} (${workbenchModifier()}${index + 1})`}
+        title={`${GROUP_HELP[item]} (${workbenchModifier()}${index + 1})`}
         onClick={() => openGroup(item)}>{item}</button>)}
     </nav>
     <div className="task-tool-row">
@@ -345,7 +364,8 @@ function ToolSelect({ label, value, tools, secondaryLabel, onChange }: {
     {open && position && <div
       ref={popupRef}
       id={selectId}
-      className={`workbench-tool-select__popup is-${position.placement}`} data-help-group="side"
+      data-help-group="side"
+      className={`workbench-tool-select__popup is-${position.placement}`}
       role="listbox"
       aria-label={label}
       style={{ left: position.left, top: position.top, width: position.width, maxHeight: position.maxHeight }}
@@ -403,7 +423,13 @@ function updatedLabel(value?: string) {
   }).format(date)}`;
 }
 
-export function ImageWelcome({ api, onOpen, onOpenVolumeImage, onStudy, onLegacy, onEmptyStudy, onConvert, onExample, state, onRecovery, onError,
+export function recentRegistryError(value: unknown): string | null {
+  const text = value instanceof Error ? value.message : typeof value === "string" ? value : "";
+  const clean = sanitizeRendererError(text);
+  return Object.values(RECENT_WORK_READ_ERRORS).find(message => clean === message) ?? null;
+}
+
+export function ImageWelcome({ api, onOpen, onOpenVolumeImage, onStudy, onLegacy, onEmptyStudy, onConvert, onExample, state, onRecovery, onError, onRetryRecent, onRecentReadError,
   dragActive = false, busy = false }: {
   api: ResearchDesktopApi; onOpen: (kind?: "files" | "folder" | "dicom" | "ome_zarr") => void;
   onOpenVolumeImage?: () => void;
@@ -412,21 +438,50 @@ export function ImageWelcome({ api, onOpen, onOpenVolumeImage, onStudy, onLegacy
   onExample?: () => void;
   onConvert?: () => void;
   onRecovery: (snapshot: ResearchSnapshot | null) => void; onError: (message: string) => void;
+  onRetryRecent?: () => void;
+  onRecentReadError?: (error: string | null) => void;
   dragActive?: boolean; busy?: boolean;
 }) {
-  const [recent, setRecent] = useState<ManagedSessionSummary[]>([]);
+  const [recent, setRecent] = useState<{
+    entries: ManagedSessionSummary[]; status: "loading" | "ready" | "unavailable"; message?: string;
+  }>({ entries: [], status: "loading" });
+  const [recentAttempt, setRecentAttempt] = useState(0);
   const [undo, setUndo] = useState<string | null>(null);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [showAllRecent, setShowAllRecent] = useState(false);
 
   useEffect(() => {
-    void api.recoveryList?.().then(setRecent).catch((error) => onError(error.message));
-  }, [api, state, undo, onError]);
+    let current = true;
+    setRecent({ entries: [], status: "loading" });
+    if (!api.recoveryList) {
+      setRecent({ entries: [], status: "unavailable", message: "Recent work is unavailable." });
+      onRecentReadError?.(null);
+      return;
+    }
+    const readList = api.recoveryList;
+    const read = async () => {
+      try {
+        const entries = await readList();
+        if (current) {
+          setRecent({ entries, status: "ready" });
+          onRecentReadError?.(null);
+        }
+      } catch (error) {
+        if (current) {
+          const message = recentRegistryError(error) ?? "Recent work is unavailable.";
+          setRecent({ entries: [], status: "unavailable", message });
+          onRecentReadError?.(message);
+        }
+      }
+    };
+    void read();
+    return () => { current = false; };
+  }, [api, state, undo, recentAttempt, onRecentReadError]);
   const keep = async (sessionId: string) => {
     try { if (api.recoveryKeep) onRecovery(await api.recoveryKeep(sessionId)); }
     catch (error) { onError(error instanceof Error ? error.message : "Could not reopen this session."); }
   };
-  const visibleRecent = showAllRecent ? recent : recent.slice(0, 5);
+  const visibleRecent = showAllRecent ? recent.entries : recent.entries.slice(0, 5);
   return <div className={`image-welcome${dragActive ? " is-drag-active" : ""}`} aria-busy={busy || undefined}>
     <div className="welcome-heading"><WelcomeEmblem /><h1>{dragActive ? "Drop to open" : "Open data"}</h1></div>
     {dragActive && <p role="status">Release to let Loci validate and open the selected files.</p>}
@@ -460,10 +515,16 @@ export function ImageWelcome({ api, onOpen, onOpenVolumeImage, onStudy, onLegacy
     </section>
     <div className="welcome-researcher-panels">
       <section className="recent-sessions" aria-labelledby="recent-work-heading">
-        <header><h2 id="recent-work-heading">Recent work</h2>{recent.length > 5 && <button disabled={busy} onClick={() => setShowAllRecent((shown) => !shown)}>{showAllRecent ? "Show fewer" : "View all"}<ChevronRight /></button>}</header>
-        {recent.length === 0 ? <div className="recent-empty">No recent work yet</div>
+        <header><h2 id="recent-work-heading">Recent work</h2>{recent.entries.length > 5 && <button disabled={busy} onClick={() => setShowAllRecent((shown) => !shown)}>{showAllRecent ? "Show fewer" : "View all"}<ChevronRight /></button>}</header>
+        {recent.status === "loading" ? <div className="recent-empty" role="status">Loading recent work…</div>
+          : recent.status === "unavailable" ? <div className="recent-empty"><span role={api.recoveryList ? "alert" : undefined}>{recent.message}</span>
+            {api.recoveryList && <button type="button" disabled={busy} onClick={() => {
+              setRecentAttempt(n => n + 1); onRetryRecent?.();
+            }}>Retry Recent work</button>}
+          </div>
+          : recent.entries.length === 0 ? <div className="recent-empty">No recent work yet</div>
           : <div className="recent-list" data-help-group="side">{visibleRecent.map((item) => <div key={item.sessionId}>
-            <button aria-label={item.title} disabled={busy || item.status !== "ready"} onClick={() => void keep(item.sessionId)}><span>{item.title}</span><small>{item.storage === "managed" ? "Autosaved session" : "Saved study"}{item.status === "recoverable" ? " · unavailable" : ""}</small></button>
+            <button aria-label={item.title} title={[item.title, updatedLabel(item.updatedAt)].filter(Boolean).join(" · ")} disabled={busy || item.status !== "ready"} onClick={() => void keep(item.sessionId)}><span>{item.title}</span><small>{item.storage === "managed" ? "Autosaved session" : "Saved study"}{item.status === "recoverable" ? " · unavailable" : ""}</small></button>
             {updatedLabel(item.updatedAt) && <time dateTime={item.updatedAt}>{updatedLabel(item.updatedAt)}</time>}
             {item.canDiscard && <button className="recent-discard" disabled={busy} aria-label={`Discard ${item.title}`} title="Move this managed session aside; undo is available" onClick={() => {
               void api.recoveryDiscard?.(item.sessionId).then((receipt) => setUndo(receipt.undoToken)).catch((error) => onError(error.message));

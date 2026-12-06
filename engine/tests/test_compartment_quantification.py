@@ -85,8 +85,10 @@ def test_exact_pixel_partition_oracle_sparse_holes_cross_cell_empty_and_two_chan
         np.testing.assert_array_equal(original, actual)
 
 
-def scene(tmp_path: Path, volume=False):
+def scene(tmp_path: Path, volume=False, *, unsigned=False):
     cells, nuclei, raw = fields(volume)
+    if unsigned:
+        raw = [(channel + 2048).astype(np.uint16) for channel in raw]
     project = ResearchProject.create(tmp_path / "compartments.loci-study", "Compartments")
     wb = Workbench(project)
     source_path = tmp_path / "raw.ome.tif"
@@ -132,8 +134,9 @@ def scene(tmp_path: Path, volume=False):
 
 
 @pytest.mark.parametrize("volume", [False, True])
-def test_raw_not_processed_parent_atomic_export_reopen_and_statistics(tmp_path, volume):
-    wb, _, _, parents, request, raw = scene(tmp_path, volume)
+@pytest.mark.parametrize("unsigned", [False, True])
+def test_raw_not_processed_parent_atomic_export_reopen_and_statistics(tmp_path, volume, unsigned):
+    wb, _, _, parents, request, raw = scene(tmp_path, volume, unsigned=unsigned)
     frozen = [wb.project.result(parent["id"]) for parent in parents]
     output = execute_quantification(wb, "associate_results", request)
     child = wb.project.result(output["result"]["id"])
@@ -435,3 +438,49 @@ def test_signed_cancellation_retains_stable_sum_mean_and_explicit_conservation_t
     assert statistics["sum"] == 1
     assert statistics["mean"] == 1 / 3
     assert statistics["std_population"] == pytest.approx(np.sqrt(2 / 3) * 1e30)
+
+
+@pytest.mark.parametrize("volume", [False, True])
+@pytest.mark.parametrize("dtype", [np.uint8, np.uint16, np.dtype(">u4")])
+def test_exact_unsigned_compartments_match_raw_partition(volume, dtype):
+    cells, nuclei, _ = fields(volume)
+    maximum = np.iinfo(dtype).max
+    raw = (maximum - np.arange(cells.size).reshape(cells.shape)).astype(dtype)
+    geometry = Geometry.diagonal((2, 1, 0.5) if volume else (1, 0.5), "um")
+    rows = compartment_rows(cells, nuclei, geometry, working_bytes=1024**2)
+    measure_compartment_channel(rows, cells, nuclei, raw, geometry, "raw", working_bytes=1024**2)
+    for row in rows:
+        whole = cells == row["label"]
+        masks = {"cell": whole, "nuclear": whole & (nuclei > 0), "cytoplasm": whole & (nuclei == 0)}
+        for name, mask in masks.items():
+            integers = [int(value) for value in raw[mask]]
+            total = float(sum(integers))
+            count = len(integers)
+            actual = row["compartments"][name]["intensity"]["raw"]
+            assert actual == {
+                "count": count,
+                "sum": total,
+                "mean": total / count if count else None,
+                "min": float(min(integers)) if count else None,
+                "max": float(max(integers)) if count else None,
+                "std_population": float(np.std(np.array(integers, dtype=np.float64)))
+                if count
+                else None,
+            }
+
+
+def test_uint64_uses_exact_float_accumulation_past_uint64_total():
+    cells = np.ones((32, 128), dtype=np.uint32)
+    nuclei = cells.copy()
+    nuclei[:, 64:] = 0
+    raw = np.full(cells.shape, 2**53, dtype=np.uint64)
+    raw[:, ::2] -= 1
+    geometry = Geometry.diagonal((1, 1))
+    rows = compartment_rows(cells, nuclei, geometry, working_bytes=1024**2)
+    measure_compartment_channel(rows, cells, nuclei, raw, geometry, "raw", working_bytes=1024**2)
+    expected = sum(map(int, raw.flat))
+    assert expected > np.iinfo(np.uint64).max
+    compartments = rows[0]["compartments"]
+    assert compartments["cell"]["intensity"]["raw"]["sum"] == float(expected)
+    assert compartments["nuclear"]["intensity"]["raw"]["sum"] == float(expected // 2)
+    assert compartments["cytoplasm"]["intensity"]["raw"]["sum"] == float(expected // 2)

@@ -67,6 +67,7 @@ _RECORD_KINDS = frozenset(
         "display",
         "channels",
         "annotations",
+        "spotiflow_points",
         "organoidtracker_graph",
         "tracks",
         "selection",
@@ -614,6 +615,14 @@ def _archive_records(project: ResearchProject, snapshot: dict[str, Any]) -> dict
                 envelope["data"],
                 {item["id"]: item for item in snapshot["sources"]},
                 {item["id"]: item for item in snapshot["results"]},
+            )
+        if envelope["kind"] == "spotiflow_points":
+            from .spotiflow import validate
+
+            if envelope["revision"] != 1:
+                raise ValueError("Invalid Spotiflow table revision")
+            validate(
+                envelope["data"], project.source(envelope["data"]["source_id"]), envelope["id"]
             )
         if envelope["kind"] == "organoidtracker_graph":
             from .organoidtracker import validate
@@ -1357,6 +1366,12 @@ def _validate_document_crossrefs(
         from .research_workspace_records import validate_visibility
 
         validate_visibility(data, sources, results)
+    if kind == "spotiflow_points":
+        from .spotiflow import validate
+
+        if document["revision"] != 1 or data.get("source_id") not in sources:
+            raise ValueError("Portable Spotiflow binding is invalid")
+        validate(data, sources[data["source_id"]], document["id"])
     if kind == "organoidtracker_graph":
         from .organoidtracker import validate
 
@@ -2094,7 +2109,10 @@ def import_project(
                         report = report["report"]
                         if report["schema"] == INDEXED_REPORT_SCHEMA:
                             validate_references(
-                                report, result_by_id, source_by_id, project=project,
+                                report,
+                                result_by_id,
+                                source_by_id,
+                                project=project,
                                 allow_indexed=True,
                             )
                     validate_reviews(

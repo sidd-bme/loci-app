@@ -12,7 +12,14 @@ import {
 describe("main-process fixed-ID model library link dispatcher", () => {
   it("opens each registered fixed-ID link with its exact pinned HTTPS URL", async () => {
     const keys = Object.keys(MODEL_LIBRARY_OFFICIAL_LINKS) as ModelLibraryLinkId[];
-    expect(keys.length).toBe(48);
+    expect(keys).toHaveLength(76);
+    expect(MODEL_LIBRARY_OFFICIAL_LINKS["spotiflow-release"]).toBe("https://github.com/weigertlab/spotiflow-models/releases/tag/0.6.0");
+    expect(MODEL_LIBRARY_OFFICIAL_LINKS["spotiflow-data"]).toBe("https://doi.org/10.5281/zenodo.14914082");
+    expect(MODEL_LIBRARY_OFFICIAL_LINKS["instanseg-release"]).toBe("https://github.com/instanseg/instanseg/releases/tag/instanseg_models_v0.1.1");
+    expect(MODEL_LIBRARY_OFFICIAL_LINKS["tapenade-record"]).toBe("https://doi.org/10.5281/zenodo.14748083");
+    expect(MODEL_LIBRARY_OFFICIAL_LINKS["n2v2-record"]).toBe("https://doi.org/10.5281/zenodo.7386107");
+    expect(MODEL_LIBRARY_OFFICIAL_LINKS["mindgrab-release"]).toBe("https://github.com/neuroneural/brainchop-core/releases/tag/v1.1.3");
+    expect(MODEL_LIBRARY_OFFICIAL_LINKS["mindgrab-paper"]).toBe("https://doi.org/10.1016/j.neuroimage.2026.122074");
     expect(MODEL_LIBRARY_OFFICIAL_LINKS["care-planaria-scenario"]).toBe(
       "https://csbdeep.bioimagecomputing.com/scenarios/denoisingplanaria/",
     );
@@ -29,7 +36,7 @@ describe("main-process fixed-ID model library link dispatcher", () => {
       "https://github.com/tueimage/PUMA-challenge-baseline-track1/tree/211782054387f0d28e170ed565cdfb6e8b53d1a7",
     );
     expect(MODEL_LIBRARY_OFFICIAL_LINKS["micro-sam-bioimageio-card"]).toBe(
-      "https://bioimage.io/#/artifacts/diplomatic-bug/v0",
+      "https://bioimage.io/#/artifacts/diplomatic-bug/v3",
     );
     expect(MODEL_LIBRARY_OFFICIAL_LINKS["micro-sam-upstream-registry"]).toBe(
       "https://github.com/computational-cell-analytics/micro-sam/blob/d45ab70ece93a9eb3ca1e237b9067767b0a18263/micro_sam/v1/util.py",
