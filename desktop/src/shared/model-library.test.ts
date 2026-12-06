@@ -227,6 +227,7 @@ describe("curated model library catalog", () => {
       "stardist-2d-versatile-fluo",
       "bioimageio-nuclei-boundary-onnx",
       "puma-tissue-cpu",
+      "plantseg-ovules-ds1x",
       "instanseg-fluorescence",
       "dynacell-ipsc-nucleus",
       "mindgrab",
@@ -235,7 +236,6 @@ describe("curated model library catalog", () => {
     ]);
     expect(externalEntries.map((entry) => entry.id)).toEqual([
       "micro-sam-vit-b-lm",
-      "plantseg-ovules-ds1x",
       "mesmer-multiplex-tissue",
       "care-planaria-3d",
       "organoidtracker-2",
@@ -284,7 +284,8 @@ describe("curated model library catalog", () => {
       artifact: { sizeBytes: 19173946, sha256: "d5289ce1c74bc33e72b60551782210a3842d23c820dee86103c9a4fae5f0526e" },
       citation: { doi: "10.1101/2024.09.04.611150", publicationStatus: "bioRxiv preprint (not peer-reviewed)" },
     });
-    expect(MODEL_LIBRARY_ENTRIES.find(item => item.id === "plantseg-ovules-ds1x")?.workbenchRoute.kind).toBe("labels-import-volume");
+    expect(MODEL_LIBRARY_ENTRIES.find(item => item.id === "plantseg-ovules-ds1x")?.workbenchRoute.kind).toBe("plantseg-segment");
+    expect(MODEL_LIBRARY_ENTRIES.find(item => item.id === "plantseg-ovules-ds1x")?.importRoute?.kind).toBe("labels-import-volume");
     const tapenade = MODEL_LIBRARY_ENTRIES.find((item) => item.id === "stardist-tapenade-3d");
     expect(tapenade).toMatchObject({
       filterGroup: "local", executionMode: "optional-local-profile", workbenchRoute: { kind: "tapenade-segment" },

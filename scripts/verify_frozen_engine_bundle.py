@@ -376,17 +376,19 @@ def _verify_frozen_mcp(executable: Path) -> dict[str, object]:
 
 
 def _verify_runtime_locks(internal: Path) -> None:
-    for name, size, digest in (
-        ("spotiflow", 23509, "b0cbac12546505595c99eb15ce38e002a8c880c4c3cef989a9849054e984594c"),
-        ("stardist", 14575, "3976f20340ade24622b56cd76cd397c6e6a3bd8591bb5c29cf358ded8ed7e277"),
+    for filename, size, digest in (
+        ("spotiflow-macos-arm64.txt", 23509, "b0cbac12546505595c99eb15ce38e002a8c880c4c3cef989a9849054e984594c"),
+        ("stardist-macos-arm64.txt", 14575, "3976f20340ade24622b56cd76cd397c6e6a3bd8591bb5c29cf358ded8ed7e277"),
+        ("plantseg-macos-arm64.txt", 12060, "e3384e326009dd139a906c803542253cb49af9e26b17742294351fd39a549202"),
+        ("plantseg_decoder_worker.py", 4878, "17f843a90062753c9bec888befd02ac9748659661a160e687cd166192c35fefd"),
     ):
-        runtime_lock = internal / "loci_engine" / f"{name}-macos-arm64.txt"
-        _require_regular_nonempty(runtime_lock, f"Frozen {name} wheel lock is missing")
+        resource = internal / "loci_engine" / filename
+        _require_regular_nonempty(resource, f"Frozen {filename} is missing")
         if (
-            runtime_lock.stat().st_size != size
-            or hashlib.sha256(runtime_lock.read_bytes()).hexdigest() != digest
+            resource.stat().st_size != size
+            or hashlib.sha256(resource.read_bytes()).hexdigest() != digest
         ):
-            raise BundleVerificationError(f"Frozen {name} wheel lock identity differs")
+            raise BundleVerificationError(f"Frozen {filename} identity differs")
 
 
 def verify_bundle(

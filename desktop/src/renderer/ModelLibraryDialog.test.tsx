@@ -394,7 +394,7 @@ describe("Model Zoo dialog", () => {
     const plantsegCard = document.querySelector<HTMLElement>(
       '[data-model-id="plantseg-ovules-ds1x"]',
     )!;
-    expect(within(plantsegCard).getByText("Imports a saved result")).toBeVisible();
+    expect(within(plantsegCard).getByText("Runs in Loci")).toBeVisible();
     expect(
       stardistCard.querySelector(".model-zoo-card__layer-toggle"),
     ).toBeNull();
@@ -408,7 +408,7 @@ describe("Model Zoo dialog", () => {
   });
 
   it.each([
-    ["ovule confocal", "PlantSeg · Arabidopsis ovules", "Open volume label importer", "labels-import-volume", "plantseg-ovules-ds1x"],
+    ["ovule confocal", "PlantSeg · Arabidopsis ovules", "Segment 3D plant cells", "plantseg-segment", "plantseg-ovules-ds1x"],
     ["multiplex tissue", "Mesmer · multiplex tissue", "Open plane label importer", "labels-import", "mesmer-multiplex-tissue"],
     ["Phase3D", "DynaCell · iPSC nuclear virtual stain", "Open virtual stain control", "virtual-stain", "dynacell-ipsc-nucleus"],
     ["planarian low light fluorescence", "CARE · low-light 3D planaria", "Open restored volume…", "open-restored-volume", "care-planaria-3d"],
@@ -483,14 +483,15 @@ describe("Model Zoo dialog", () => {
       screen.queryByRole("heading", { name: "μSAM Light Microscopy Generalist" }),
     ).not.toBeInTheDocument();
 
+    expect(
+      screen.getByRole("heading", { name: "PlantSeg · Arabidopsis ovules" }),
+    ).toBeInTheDocument();
     fireEvent.keyDown(filterGroup, { key: "ArrowRight" });
     expect(externalRadio).toHaveAttribute("aria-checked", "true");
     expect(
       screen.getByRole("heading", { name: "μSAM Light Microscopy Generalist" }),
     ).toBeInTheDocument();
-    expect(
-      screen.getByRole("heading", { name: "PlantSeg · Arabidopsis ovules" }),
-    ).toBeInTheDocument();
+
     expect(
       screen.queryByRole("heading", { name: "Cellpose-SAM v2" }),
     ).not.toBeInTheDocument();

@@ -1,12 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { checkedPlantSegStatus } from "../shared/plantseg";
 import type { ResearchDesktopApi } from "../shared/research-contracts";
-import {
-  checkedTapenadeStatus,
-  type StarDistInstallPlan,
-  type StarDistInstallProgress,
-} from "../shared/tapenade";
+import { checkedTapenadeStatus } from "../shared/tapenade";
+import type { ManagedRuntimeInstallPlan, ManagedRuntimeInstallProgress } from "../shared/managed-runtime-install";
 
-export interface StarDistSetupStatus {
+export interface ManagedModelSetupStatus {
   platform_supported: boolean;
   runtime_ready: boolean;
   model_ready: boolean;
@@ -14,7 +12,7 @@ export interface StarDistSetupStatus {
   runtime_shared?: boolean;
 }
 
-const installPhaseLabel: Record<StarDistInstallProgress["phase"], string> = {
+const installPhaseLabel: Record<ManagedRuntimeInstallProgress["phase"], string> = {
   pending: "Preparing",
   download: "Downloading",
   unpack: "Unpacking",
@@ -31,11 +29,11 @@ function formatBytes(bytes: number): string {
 }
 
 function shortError(error: unknown): string {
-  return error instanceof Error ? error.message : "StarDist setup could not finish.";
+  return error instanceof Error ? error.message : "Model setup could not finish.";
 }
 
-export interface StarDistSetupControlProps<TStatus extends StarDistSetupStatus> {
-  profile: "2d" | "3d";
+export interface ManagedModelSetupControlProps<TStatus extends ManagedModelSetupStatus> {
+  profile: "2d" | "3d" | "plantseg";
   api: ResearchDesktopApi;
   status: TStatus | null;
   statusError: string;
@@ -61,7 +59,7 @@ export interface StarDistSetupControlProps<TStatus extends StarDistSetupStatus> 
   setupDescription: ReactNode;
 }
 
-export function StarDistSetupControl<TStatus extends StarDistSetupStatus>({
+export function ManagedModelSetupControl<TStatus extends ManagedModelSetupStatus>({
   profile,
   api,
   status,
@@ -86,12 +84,18 @@ export function StarDistSetupControl<TStatus extends StarDistSetupStatus>({
   readyMessage,
   runtimeReadyBadge,
   setupDescription,
-}: StarDistSetupControlProps<TStatus>) {
+}: ManagedModelSetupControlProps<TStatus>) {
+  const plantseg = profile === "plantseg";
+  const family = plantseg ? "PlantSeg" : "StarDist";
+  const runtimeLabel = plantseg ? "PlantSeg CPU decoder" : "shared StarDist CPU environment";
+  const installPlan = plantseg ? api.plantsegInstallPlan : api.stardistInstallPlan;
+  const installRuntime = plantseg ? api.installPlantSegRuntime : api.installStarDistRuntime;
+  const cancelSetup = plantseg ? api.cancelPlantSegInstall : api.cancelStarDistInstall;
   const [action, setAction] = useState<"" | "plan" | "install">("");
   const [reviewing, setReviewing] = useState(false);
-  const [plan, setPlan] = useState<StarDistInstallPlan | null>(null);
+  const [plan, setPlan] = useState<ManagedRuntimeInstallPlan | null>(null);
   const [installPart, setInstallPart] = useState<"runtime" | "weights" | null>(null);
-  const [installProgress, setInstallProgress] = useState<StarDistInstallProgress | null>(null);
+  const [installProgress, setInstallProgress] = useState<ManagedRuntimeInstallProgress | null>(null);
   const [attached, setAttached] = useState(false);
   const [installNotice, setInstallNotice] = useState("");
   const [installError, setInstallError] = useState("");
@@ -106,7 +110,7 @@ export function StarDistSetupControl<TStatus extends StarDistSetupStatus>({
   refreshStatusRef.current = refreshStatus;
   onStatusRef.current = onStatus;
 
-  const canInstallRuntime = Boolean(api.stardistInstallPlan && api.installStarDistRuntime);
+  const canInstallRuntime = Boolean(installPlan && installRuntime);
   const canInstallModel = Boolean(installModel);
   const canPlanManaged = Boolean(
     status &&
@@ -124,8 +128,8 @@ export function StarDistSetupControl<TStatus extends StarDistSetupStatus>({
     onBusyChange(Boolean(action || attached));
   }, [action, attached, onBusyChange]);
 
-  // Reattach to an already-active shared StarDist install (e.g. started from the other depth panel).
-  const readProgress = api.stardistInstallProgress;
+  // Reattach when the user reopens this model family during an active installation.
+  const readProgress = plantseg ? api.plantsegInstallProgress : api.stardistInstallProgress;
   useEffect(() => {
     if (!readProgress) return;
     let current = true;
@@ -151,7 +155,6 @@ export function StarDistSetupControl<TStatus extends StarDistSetupStatus>({
         const next = await readProgress();
         if (!current) return;
         if (attached && !installPart && !next) {
-          setAttached(false);
           setInstallProgress(null);
           setCancelling(false);
           const wasCancelled = attachedCancelled.current;
@@ -165,6 +168,8 @@ export function StarDistSetupControl<TStatus extends StarDistSetupStatus>({
             }
           } catch (error) {
             if (current) setInstallError(shortError(error));
+          } finally {
+            if (current) setAttached(false);
           }
           return;
         }
@@ -209,11 +214,11 @@ export function StarDistSetupControl<TStatus extends StarDistSetupStatus>({
       setReviewing(true);
       return;
     }
-    if (!api.stardistInstallPlan) return;
+    if (!installPlan) return;
     activeOperation.current = true;
     setAction("plan");
     try {
-      const next = await api.stardistInstallPlan();
+      const next = await installPlan();
       if (alive.current) {
         setPlan(next);
         setReviewing(true);
@@ -239,13 +244,14 @@ export function StarDistSetupControl<TStatus extends StarDistSetupStatus>({
     let installed = status;
     let attachedAfterError = false;
     try {
-      if (!installed.runtime_ready && api.installStarDistRuntime) {
+      if (!installed.runtime_ready && installRuntime) {
         setInstallPart("runtime");
         setInstallProgress(null);
-        const runtimeStatus = checkedTapenadeStatus(await api.installStarDistRuntime());
+        const reply = await installRuntime();
+        const runtimeStatus = plantseg ? checkedPlantSegStatus(reply) : checkedTapenadeStatus(reply);
         if (!alive.current) return;
         if (!runtimeStatus.runtime_ready && !control.stopAfterPart) {
-          throw new Error("The StarDist CPU environment was not registered.");
+          throw new Error(`The ${family} CPU environment was not registered.`);
         }
         if (profile === "2d") {
           installed = await refreshStatus();
@@ -255,7 +261,7 @@ export function StarDistSetupControl<TStatus extends StarDistSetupStatus>({
         }
         onStatus(installed);
         if (!installed.runtime_ready && !control.stopAfterPart) {
-          throw new Error("The StarDist CPU environment was not registered.");
+          throw new Error(`The ${family} CPU environment was not registered.`);
         }
       }
       if (!control.stopAfterPart && !installed.model_ready && installModel) {
@@ -269,7 +275,7 @@ export function StarDistSetupControl<TStatus extends StarDistSetupStatus>({
         !control.stopAfterPart &&
         ((needsRuntime && !installed.runtime_ready) || (needsModel && !installed.model_ready))
       ) {
-        throw new Error("StarDist setup is incomplete. Check setup and try again.");
+        throw new Error(`${family} setup is incomplete. Check setup and try again.`);
       }
     } catch (error) {
       if (alive.current) {
@@ -314,7 +320,7 @@ export function StarDistSetupControl<TStatus extends StarDistSetupStatus>({
   };
 
   const cancelInstall = async () => {
-    if (!api.cancelStarDistInstall) return;
+    if (!cancelSetup) return;
     const control = installControl.current;
     if (control) {
       if (control.cancelPending) return;
@@ -322,7 +328,7 @@ export function StarDistSetupControl<TStatus extends StarDistSetupStatus>({
       control.cancelPending = true;
       setCancelling(true);
       try {
-        if (await api.cancelStarDistInstall()) return;
+        if (await cancelSetup()) return;
         if (alive.current && installControl.current === control) {
           setInstallNotice("Waiting for the current step to finish.");
         }
@@ -341,12 +347,14 @@ export function StarDistSetupControl<TStatus extends StarDistSetupStatus>({
     attachedCancelled.current = true;
     setCancelling(true);
     try {
-      if (await api.cancelStarDistInstall()) return;
+      if (await cancelSetup()) return;
+      attachedCancelled.current = false;
       if (alive.current) {
         setInstallNotice("Waiting for the current step to finish.");
         setCancelling(false);
       }
     } catch (error) {
+      attachedCancelled.current = false;
       if (alive.current) {
         setInstallError(shortError(error));
         setCancelling(false);
@@ -369,23 +377,55 @@ export function StarDistSetupControl<TStatus extends StarDistSetupStatus>({
 
   const activeTargetLabel =
     installPart === "runtime"
-      ? "the shared StarDist CPU environment"
+      ? `the ${runtimeLabel}`
       : installPart === "weights"
         ? profile === "2d"
           ? "the StarDist 2D checkpoint"
-          : "the Tapenade 3D checkpoint"
-        : "the shared StarDist setup";
+          : plantseg ? "the PlantSeg checkpoint" : "the Tapenade 3D checkpoint"
+        : plantseg ? "the PlantSeg setup" : "the shared StarDist setup";
 
   const primaryButtonLabel =
     action === "plan"
       ? "Checking installation…"
       : !status?.runtime_ready && !status?.model_ready
-        ? "Install StarDist setup"
+        ? `Install ${family} setup`
         : !status?.runtime_ready
           ? "Install CPU environment"
           : "Download checkpoint";
 
   const shortSha = `${archiveSha256.slice(0, 12)}…${archiveSha256.slice(-4)}`;
+
+  const progressControls = (
+    <>
+      <p role="status">
+        {cancelling
+          ? "Stopping installation…"
+          : `${installProgress ? installPhaseLabel[installProgress.phase] : "Preparing"} ${activeTargetLabel}…`}
+      </p>
+      <div className="research-actions">
+        <progress
+          aria-label={`${family} installation`}
+          max={downloadProgress?.total_bytes ?? 1}
+          value={downloadProgress?.completed_bytes}
+        />
+        {downloadProgress && (
+          <span>
+            {formatBytes(downloadProgress.completed_bytes)} of{" "}
+            {formatBytes(downloadProgress.total_bytes)}
+          </span>
+        )}
+        {cancelSetup && (
+          <button
+            type="button"
+            disabled={cancelling}
+            onClick={() => void cancelInstall()}
+          >
+            Cancel installation
+          </button>
+        )}
+      </div>
+    </>
+  );
 
   return (
     <>
@@ -398,12 +438,15 @@ export function StarDistSetupControl<TStatus extends StarDistSetupStatus>({
             </button>
           </div>
         ) : (
-          <p role="status">Checking local StarDist setup…</p>
+          <p role="status">Checking local {family} setup…</p>
         )
       ) : !status.platform_supported ? (
         <p>{unsupportedMessage}</p>
       ) : status.ready ? (
-        <p role="status">{readyMessage(status)}</p>
+        <>
+          <p role="status">{readyMessage(status)}</p>
+          {attached && progressControls}
+        </>
       ) : (
         <>
           {!reviewing && <p>{setupDescription}</p>}
@@ -411,7 +454,7 @@ export function StarDistSetupControl<TStatus extends StarDistSetupStatus>({
             {status.runtime_ready ? (
               <span>{runtimeReadyBadge(status)}</span>
             ) : (
-              <span>CPU environment: not installed (shared by 2D and 3D nuclei)</span>
+              <span>CPU environment: not installed{plantseg ? "" : " (shared by 2D and 3D nuclei)"}</span>
             )}
             {status.model_ready ? (
               <span>Checkpoint verified</span>
@@ -425,53 +468,24 @@ export function StarDistSetupControl<TStatus extends StarDistSetupStatus>({
           {(canPlanManaged || action === "install" || attached) && (
             <>
               {action === "install" || attached ? (
-                <>
-                  <p role="status">
-                    {cancelling
-                      ? "Stopping installation…"
-                      : `${installProgress ? installPhaseLabel[installProgress.phase] : "Preparing"} ${activeTargetLabel}…`}
-                  </p>
-                  <div className="research-actions">
-                    <progress
-                      aria-label="StarDist installation"
-                      max={downloadProgress?.total_bytes ?? 1}
-                      value={downloadProgress?.completed_bytes}
-                    />
-                    {downloadProgress && (
-                      <span>
-                        {formatBytes(downloadProgress.completed_bytes)} of{" "}
-                        {formatBytes(downloadProgress.total_bytes)}
-                      </span>
-                    )}
-                    {api.cancelStarDistInstall && (
-                      <button
-                        type="button"
-                        disabled={cancelling}
-                        onClick={() => void cancelInstall()}
-                      >
-                        Cancel installation
-                      </button>
-                    )}
-                  </div>
-                </>
+                progressControls
               ) : reviewing ? (
                 <>
                   <p>
                     {needsRuntime && plan
                       ? plan.download_bytes > 0
                         ? needsModel
-                          ? `${formatBytes(downloadTotal)} download (${formatBytes(plan.download_bytes)} shared CPU environment + ${formatBytes(archiveBytes)} checkpoint).`
-                          : `${formatBytes(plan.download_bytes)} download for the shared StarDist CPU environment.`
+                          ? `${formatBytes(downloadTotal)} download (${formatBytes(plan.download_bytes)} ${plantseg ? "CPU decoder" : "shared CPU environment"} + ${formatBytes(archiveBytes)} checkpoint).`
+                          : `${formatBytes(plan.download_bytes)} download for the ${runtimeLabel}.`
                         : needsModel
-                          ? `Uses the StarDist CPU environment files already cached on this Mac, plus a ${formatBytes(archiveBytes)} download for ${archiveName}.`
-                          : "Uses the StarDist CPU environment files already cached on this Mac."
+                          ? `Uses the ${family} CPU environment files already cached on this Mac, plus a ${formatBytes(archiveBytes)} download for ${archiveName}.`
+                          : `Uses the ${family} CPU environment files already cached on this Mac.`
                       : `${formatBytes(archiveBytes)} download for ${archiveName}.`}
                   </p>
                   {needsRuntime && plan && (
                     <p>
                       CPU runtime needs {formatBytes(plan.required_free_bytes)} free.{" "}
-                      {formatBytes(plan.available_bytes)} available. One shared install serves both
-                      2D and 3D nuclei with no terminal or preinstalled Python.
+                      {formatBytes(plan.available_bytes)} available. {plantseg ? "Setup uses 47 CPU wheels and two bootstrap archives." : "One shared install serves both 2D and 3D nuclei with no terminal or preinstalled Python."}
                     </p>
                   )}
                   {needsModel && (
@@ -482,7 +496,7 @@ export function StarDistSetupControl<TStatus extends StarDistSetupStatus>({
                   )}
                   <p>{termsSummary}</p>
                   {needsRuntime && plan && !plan.platform_supported && (
-                    <p role="status">This Mac does not support the managed StarDist installer.</p>
+                    <p role="status">This Mac does not support the managed {family} installer.</p>
                   )}
                   {needsRuntime && plan && plan.platform_supported && !runtimeFits && (
                     <p role="status">Free up space for the CPU runtime and check again.</p>
@@ -559,7 +573,7 @@ export function StarDistSetupControl<TStatus extends StarDistSetupStatus>({
                   disabled={controlsLocked || !canOfflineSetup}
                   onClick={() => void handleOffline("weights")}
                 >
-                  Choose checkpoint ZIP…
+                  {plantseg ? "Choose checkpoint file…" : "Choose checkpoint ZIP…"}
                 </button>
               </>
             )}

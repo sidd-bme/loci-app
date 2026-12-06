@@ -104,6 +104,11 @@ def methods_text(result: dict[str, Any]) -> str:
                     if "tapenade" in provenance
                     else {}
                 ),
+                **(
+                    {"plantseg": provenance["plantseg"], "series": provenance["series"]}
+                    if "plantseg" in provenance
+                    else {}
+                ),
                 "host_runtime": provenance.get("host_runtime"),
                 "references": provenance.get("references"),
                 "model": provenance.get("model"),
@@ -153,6 +158,16 @@ def methods_text(result: dict[str, Any]) -> str:
         "```",
         "",
     ]
+    if "plantseg" in provenance:
+        lines.extend(
+            [
+                "## PlantSeg measurement scope",
+                "",
+                "Volumes and intensity measurements cover only voxels inside the analysis crop.",
+                "Rows with `touches_crop_border` set may represent truncated cells.",
+                "",
+            ]
+        )
     if runtime.get("scipy"):
         lines.append(
             "- SciPy operation reference: https://docs.scipy.org/doc/scipy/reference/ndimage.html"

@@ -106,6 +106,10 @@ export interface ResearchResult {
   };
   annotation_reference?: unknown;
   controlled_method?: unknown;
+  plantseg?: {
+    model_id: string; weights_sha256: string; series: number;
+    measurements_scope: string; crop_boundary_object_count: number;
+  };
   tissue_model?: {
     schema: "loci.puma-tissue-result/v1";
     label_semantics: "original_selected_compartment" | "edited_selected_compartment";
@@ -1066,6 +1070,14 @@ export interface ResearchDesktopApi extends SpotiflowApi {
   reviewControlledMethodRights?(request: import("./controlled-method-contracts").ControlledMethodRightsReview): Promise<import("./controlled-method-contracts").ControlledMethodInfo | null>;
   chooseControlledMethodOutput?(request: import("./controlled-method-contracts").ControlledMethodInputBinding): Promise<{ output_grant_id: string; output_sha256: string; preflight_hash: string } | null>;
   exportControlledMethodInput?(request: import("./controlled-method-contracts").ControlledMethodInputBinding): Promise<{ basename: string; sha256: string; preflight_hash: string } | null>;
+  plantsegSupported?: boolean;
+  plantsegStatus?(): Promise<import("./plantseg").PlantSegStatus>;
+  setupPlantSeg?(part: "runtime" | "weights"): Promise<import("./plantseg").PlantSegStatus | null>;
+  plantsegInstallPlan?(): Promise<import("./managed-runtime-install").ManagedRuntimeInstallPlan>;
+  installPlantSegRuntime?(): Promise<import("./plantseg").PlantSegStatus>;
+  installPlantSegModel?(): Promise<import("./plantseg").PlantSegStatus>;
+  plantsegInstallProgress?(): Promise<import("./managed-runtime-install").ManagedRuntimeInstallProgress | null>;
+  cancelPlantSegInstall?(): Promise<boolean>;
   tapenadeSupported?: boolean;
   tapenadeStatus?(): Promise<import("./tapenade").TapenadeStatus>;
   setupTapenade?(part: "runtime" | "weights"): Promise<import("./tapenade").TapenadeStatus | null>;

@@ -9,7 +9,7 @@ import {
   type TapenadeRequest,
   type TapenadeStatus,
 } from "../shared/tapenade";
-import { StarDistSetupControl } from "./StarDistSetupControl";
+import { ManagedModelSetupControl } from "./ManagedModelSetupControl";
 
 export function TapenadePanel({ api, source, selection, busy, selected, onChannel, onTime, onRun, onInspect }: {
   api: ResearchDesktopApi; source: ResearchSource; selection: ResearchSelection; busy: boolean; selected: ResearchResult | null;
@@ -80,7 +80,7 @@ export function TapenadePanel({ api, source, selection, busy, selected, onChanne
       {dimensions && dimensions.t > 1 && <label>Time point <input type="number" min={1} max={dimensions.t} value={selection.t+1} disabled={locked}
         onChange={e => { const t = e.target.valueAsNumber-1; if (Number.isSafeInteger(t) && t >= 0 && t < dimensions.t) onTime(t); }} /></label>}
     </div>
-    <StarDistSetupControl
+    <ManagedModelSetupControl
       profile="3d"
       api={api}
       status={setup}

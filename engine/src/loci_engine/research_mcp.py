@@ -1075,6 +1075,8 @@ class PolicyAgent:
             or "model_preview" in result["provenance"]
             or result.get("kind") == "tapenade-nuclei-3d"
             or "tapenade" in result["provenance"]
+            or result.get("kind") == "plantseg-cells-3d"
+            or "plantseg" in result["provenance"]
             or result.get("kind") == "stardist-nuclei-2d"
             or "stardist2d" in result["provenance"]
             or result.get("kind") in {"instanseg-nuclei-2d", "instanseg-cells-2d"}

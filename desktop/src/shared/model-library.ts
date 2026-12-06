@@ -138,6 +138,7 @@ export type ModelLibraryVerificationKind =
   | "unvalidated-candidate-files-verified";
 
 export type ModelLibraryWorkbenchRouteKind =
+  | "plantseg-segment"
   | "tapenade-segment"
   | "stardist2d-segment"
   | "instanseg-segment"
@@ -1022,26 +1023,27 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     title: "PlantSeg · Arabidopsis ovules",
     subtitle: "Confocal cell-wall boundaries and 3D cell instances",
     taskCategory: "segment",
-    filterGroup: "external",
-    executionMode: "external-label-return",
-    executionBadge: "External · ZYX label TIFF",
-    executionShortLabel: "External · volume labels",
-    verificationKind: "external-unverified-grid-checked",
-    verificationBadge: "External prediction · grid checked on import",
-    verificationDetail: "Loci checks label geometry and integer IDs. Inspect alignment throughout the volume.",
-    outputSummary: "A 3D instance mask with one label per segmented cell.",
+    filterGroup: "local",
+    executionMode: "optional-local-profile",
+    executionBadge: "Local PlantSeg · CPU",
+    executionShortLabel: "Runs in Loci",
+    verificationKind: "unvalidated-checkpoint-hash-verified",
+    verificationBadge: "Checkpoint verified",
+    verificationDetail: "Loci verifies the ovule checkpoint and CPU decoder. Inspect cell boundaries at multiple depths in your specimen.",
+    outputSummary: "Native 3D cell labels with raw intensity and physical volume measured inside the selected crop.",
     target: "Cells in fixed Arabidopsis ovules",
     modalitySummary: "3D confocal cell-wall fluorescence",
     taskLabel: "3D cell segmentation",
     modalityTags: ["plant tissue", "confocal", "cell wall", "ZYX"],
-    summary: "The ds1x network predicts cell walls in an ovule stack. Watershed and graph partitioning, such as Multicut or GASP, produce the cell IDs for import.",
+    summary: "The ds1x network predicts cell walls in an ovule stack. Watershed and Multicut partition these boundaries into individual cell labels.",
     cardSummary: "Separate individual plant cells in a confocal cell-wall volume.",
     publisherBadge: "Zenodo · 7772553",
     searchTerms: ["plantseg", "arabidopsis", "ovule", "3D U-Net", "Multicut", "GASP", "watershed"],
     taskSummary: "Partition a 3D boundary probability volume into labeled cells.",
-    inputContract: "One scalar confocal ZYX stack. Training spacing was 0.235 × 0.075 × 0.075 µm (ZYX). Use the full native XY grid at one T/C and a matching Z range of at least two planes.",
-    lociPathway: "Return the final cell IDs on the original grid as a single-series, single-level TIFF with declared ZYX axes, one unsigned scalar YX page per Z, Orientation 1 and zero background. Select the matching source volume, review the middle-plane preview and confirm alignment across Z.",
-    workbenchRoute: {
+    inputContract: "One original scalar confocal Z stack at one T/C. Z spacing must be 0.235 µm and both XY axes 0.075 or 0.15 µm. The selected crop and up to eight source voxels per side must fit 32–64 Z and 128–224 Y and X on the model grid.",
+    lociPathway: "Choose the cell-wall channel and region, review the optional setup, and confirm the specimen. Run and save uint32 cell IDs on the original crop grid. Inspect border cells when interpreting volumes.",
+    workbenchRoute: { kind: "plantseg-segment", actionLabel: "Segment 3D plant cells", inspectorLocation: "Analyze → 3D plant cells" },
+    importRoute: {
       kind: "labels-import-volume",
       actionLabel: "Open volume label importer",
       inspectorLocation: "Analyze → Segment & measure → Import existing labels",
@@ -1052,9 +1054,9 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
       version: "Zenodo v2 · record 7772553 · ds1x",
       sha256: "9fd5bdb05f01b6eb284c2aac278570a5563dab5c2356d044a95e4c2df179d308",
       digestBasis: "loci-verified",
-      digestBasisLabel: "Loci verified the checkpoint SHA-256 and Zenodo MD5 1f63b96697b968f5e8085ca454b5498c in a held-out ovule run. Review alignment when importing your own labels.",
+      digestBasisLabel: "Loci verified the checkpoint SHA-256 and Zenodo MD5 1f63b96697b968f5e8085ca454b5498c in a held-out ovule run.",
       sizeBytes: 16_345_313,
-      runtimeRequirement: "External PlantSeg with the ds1x checkpoint and corresponding model configuration",
+      runtimeRequirement: "macOS 14 or later on Apple silicon, with the verified PlantSeg CPU decoder and ovule ds1x checkpoint",
     },
     rights: {
       codeLicense: "MIT (PlantSeg)",
@@ -1065,7 +1067,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     },
     limitations: [
       "Different voxel spacing or faint cell walls can change split and merge errors. Check interior and peripheral cells on representative stacks.",
-      "Boundary probabilities are floating-point predictions. Import only the final instance IDs as uint8, uint16 or uint32, preserving every ID.",
+      "Cell volumes and raw intensities cover the analysis crop. Cells at its boundary may extend outside it.",
     ],
     citation: {
       authors: "Wolny, A., Cerrone, L. et al.", year: 2020,

@@ -157,6 +157,11 @@ it("rejects mismatched status and invalid, incomplete or cross-linked result pai
   expect(() => checkedInstanSegStatus({ ...wireStatus, archive_sha256: "other" })).toThrow(/setup status/);
   const { nuclei, cells } = pairFor(request);
   expect(checkedInstanSegPair({ result: nuclei, results: [nuclei, cells] }, request)).toEqual({ nuclei, cells });
+  const cancelled = { operation: "instanseg_segment", state: "cancelled", cancel_requested: true, result_ids: [] };
+  expect(checkedInstanSegPair({ job: cancelled }, request)).toBeNull();
+  expect(() => checkedInstanSegPair({ job: { ...cancelled, result_ids: [nuclei.id] } }, request)).toThrow();
+  expect(() => checkedInstanSegPair({ job: cancelled, result: nuclei }, request)).toThrow();
+  expect(() => checkedInstanSegPair({ job: cancelled, result: nuclei, results: [nuclei, cells] }, request)).toThrow();
   for (const results of [
     [nuclei],
     [cells, nuclei],

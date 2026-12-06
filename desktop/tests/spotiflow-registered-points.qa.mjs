@@ -13,7 +13,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { close, dialogCalls, fileIdentity, inside, launch, plainFile, projectRoot, requiredPath, sha256 } from "./research-model-workbench.qa.mjs";
+import { close, dialogCalls, fileIdentity, inside, launch, plainFile, waitForSavedStudyCopy, projectRoot, requiredPath, sha256 } from "./research-model-workbench.qa.mjs";
 import { fileMenuAction, selectResultSection, selectWorkbenchTool, sourceRowByName, waitForSnapshot } from "./workbench-qa-helpers.mjs";
 import { installAtlasPickers, openAtlasAction } from "./model-atlas-qa-helpers.mjs";
 
@@ -479,9 +479,9 @@ async function journey() {
     await otherView.waitFor();
     assert.equal(await otherView.locator("canvas[data-detected-table]").count(), 0);
     assert.equal(await page.getByRole("table", { name: "Detected point coordinates" }).count(), 0);
+    const beforeSave = await page.evaluate(() => window.lociResearch.sessionState());
     await fileMenuAction(page, "Save study");
-    await page.getByText("Saved locally", { exact: true }).waitFor();
-    await plainFile(path.join(saved, "study.sqlite3"), "Saved registered points study");
+    await waitForSavedStudyCopy(page, saved, beforeSave);
     assert.deepEqual((await dialogCalls(app)).map(d => d.title), [...picks.map(pick => pick.title), "Save research study as"]);
     await close(app); app = undefined;
     report.stage = "Cold reopen";

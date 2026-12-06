@@ -281,6 +281,10 @@ OPERATION_CATALOG = {
         "mutates": True,
         "summary": "Run the verified Tapenade StarDist3D CPU model on a calibrated native volume",
     },
+    "plantseg_segment": {
+        "mutates": True,
+        "summary": "Segment cells with PlantSeg on a calibrated native cell-wall volume crop",
+    },
     "instanseg_segment": {
         "mutates": True,
         "summary": "Segment paired nuclei and cells on selected native fluorescence channels",
@@ -677,6 +681,7 @@ TASK_OPERATIONS = frozenset(
         "stardist2d_preview",
         "stardist2d_segment",
         "instanseg_segment",
+        "plantseg_segment",
         "labels_import",
         "large_components_run",
         "large_result_delete",

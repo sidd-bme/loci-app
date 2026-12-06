@@ -1699,7 +1699,7 @@ class ResearchProject:
 
         return metadata_page(self, limit=limit, source_id=source_id, cursor=cursor)
 
-    def iter_results(self, *, include=None, defer_tapenade=False):
+    def iter_results(self, *, include=None, defer_native_volume=False):
         """Yield verified records in publication order, filtering on identity before replay."""
         with self.connection() as connection:
             ids = [row[0] for row in connection.execute("SELECT id FROM results ORDER BY rowid")]
@@ -1708,7 +1708,10 @@ class ResearchProject:
             if include is None or include(identity, checked_id(record["source_id"])):
                 # A navigation catalog reports recorded metadata only; exact readers
                 # continue to replay the model output digest and all raw object statistics.
-                scientific_arrays = not (defer_tapenade and record["kind"] == "tapenade-nuclei-3d")
+                scientific_arrays = not (
+                    defer_native_volume
+                    and record["kind"] in {"tapenade-nuclei-3d", "plantseg-cells-3d"}
+                )
                 yield self._validate_result_record(record, None, scientific_arrays)
 
     def list_results(self, source_id: str | None = None) -> list[dict[str, Any]]:

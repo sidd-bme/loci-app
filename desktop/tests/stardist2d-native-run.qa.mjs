@@ -1,6 +1,7 @@
 /** Supply LOCI_QA_STARDIST2D_SOURCE (checked-in source.png), LOCI_QA_STARDIST2D_ARCHIVE
  * (python_2D_versatile_fluo.zip) and LOCI_QA_STARDIST2D_RUNTIME (verified StarDist CPU env).
- * --fixture-preflight never launches the app.
+ * --managed-install downloads and verifies the optional runtime and weights from the normal
+ * Model Zoo panel. It requires only the source fixture. --fixture-preflight never launches the app.
  * The native run also requires LOCI_PACKAGED_APP, LOCI_QA_SOURCE_COMMIT and a new LOCI_QA_OUTPUT_ROOT.
  */
 import assert from "node:assert/strict";
@@ -14,6 +15,7 @@ import {
   inside,
   launch,
   plainFile,
+  waitForSavedStudyCopy,
   projectRoot,
   requiredPath,
   sha256,
@@ -22,21 +24,24 @@ import { installAtlasPickers, openAtlasAction } from "./model-atlas-qa-helpers.m
 import { fileMenuAction, waitForSnapshot } from "./workbench-qa-helpers.mjs";
 
 const source = requiredPath("LOCI_QA_STARDIST2D_SOURCE");
-const archive = requiredPath("LOCI_QA_STARDIST2D_ARCHIVE");
-const runtime = requiredPath("LOCI_QA_STARDIST2D_RUNTIME");
+const managedInstall = process.argv.includes("--managed-install");
+const archive = managedInstall ? null : requiredPath("LOCI_QA_STARDIST2D_ARCHIVE");
+const runtime = managedInstall ? null : requiredPath("LOCI_QA_STARDIST2D_RUNTIME");
 const sourceHash = "d9f5b2b19eeb6648374eafbbb686289bb05c70110d311765ecdabb859463b194";
 const archiveHash = "4ad678d0758eed6e55625f1b5ae30771e59adb79f1239e09b9772eac8846c3dd";
 const cancelFirst = process.argv.includes("--cancel-first");
 
 await plainFile(source, "StarDist 2D fluorescence source plane");
-await plainFile(archive, "Published StarDist 2D checkpoint archive");
 assert.equal((await fileIdentity(source)).sha256, sourceHash);
-assert.equal((await fileIdentity(archive)).sha256, archiveHash);
-assert.ok((await fs.stat(runtime)).isDirectory());
-assert.ok((await fs.stat(path.join(runtime, "bin/python"))).isFile());
+if (!managedInstall) {
+  await plainFile(archive, "Published StarDist 2D checkpoint archive");
+  assert.equal((await fileIdentity(archive)).sha256, archiveHash);
+  assert.ok((await fs.stat(runtime)).isDirectory());
+  assert.ok((await fs.stat(path.join(runtime, "bin/python"))).isFile());
+}
 
-if (process.argv[2] === "--fixture-preflight") {
-  console.log(JSON.stringify({ sourceHash, archiveHash, runtime: path.basename(runtime) }));
+if (process.argv.includes("--fixture-preflight")) {
+  console.log(JSON.stringify({ sourceHash, archiveHash, runtime: runtime ? path.basename(runtime) : "managed" }));
 } else {
   await journey();
 }
@@ -163,7 +168,7 @@ async function journey() {
     const chooseArchive = "Choose StarDist 2D model archive";
     const page = await start(
       "first-profile",
-      [
+      managedInstall ? [{ title: add, file: source }] : [
         { title: add, file: source },
         { title: chooseRuntime, property: "openDirectory", file: runtime },
         { title: chooseArchive, file: archive },
@@ -191,11 +196,38 @@ async function journey() {
     assert.equal(await predict.isEnabled(), false);
     await page.screenshot({ path: path.join(output, "01-missing-setup.png") });
 
-    report.stage = "Register CPU runtime and checkpoint";
-    await panel.getByRole("button", { name: "Choose CPU environment…", exact: true }).click();
-    await panel.getByText("CPU environment registered", { exact: true }).waitFor({ timeout: 120_000 });
-    await panel.getByRole("button", { name: "Choose checkpoint ZIP…", exact: true }).click();
-    await panel.getByText("StarDist CPU environment registered. Checkpoint verified.", { exact: true }).waitFor();
+    if (managedInstall) {
+      report.stage = "Review and install shared StarDist CPU environment and 2D checkpoint";
+      const approve = panel.getByRole("button", { name: "Download and install", exact: true });
+      const failure = panel.getByRole("alert");
+      assert.equal(await approve.count(), 0);
+      await panel.getByRole("button", { name: "Install StarDist setup", exact: true }).click();
+      await approve.or(failure).first().waitFor();
+      assert.deepEqual(await failure.allTextContents(), []);
+      const planText = await panel.getByText(/download \(.+shared CPU environment \+ .+checkpoint\)/u).innerText();
+      const total = 432_214_228 + 5_320_433;
+      const size = await page.evaluate(bytes => (bytes / 1_000_000).toLocaleString(undefined, { maximumFractionDigits: 1 }), total);
+      assert.ok(planText.includes(`${size} MB`), planText);
+      assert.ok(await approve.isEnabled(), await panel.innerText());
+      assert.equal((await status()).ready, false);
+      assert.equal(await page.evaluate(() => window.lociResearch.stardistInstallProgress()), null);
+      await approve.click();
+      const ready = panel.getByText("Shared StarDist CPU environment registered. Checkpoint verified.", { exact: true });
+      await ready.or(failure).first().waitFor({ timeout: 600_000 });
+      assert.deepEqual(await failure.allTextContents(), []);
+      await ready.waitFor();
+      const installed = await status();
+      const peer = await page.evaluate(() => window.lociResearch.tapenadeStatus());
+      assert.ok(installed.ready && installed.runtime_shared);
+      assert.ok(peer.runtime_ready && !peer.model_ready && !peer.ready);
+      report.installation = { mode: "managed", bytes: total, displayed: planText, installed, peer };
+    } else {
+      report.stage = "Register CPU runtime and checkpoint";
+      await panel.getByRole("button", { name: "Choose CPU environment…", exact: true }).click();
+      await panel.getByText("CPU environment registered", { exact: true }).waitFor({ timeout: 120_000 });
+      await panel.getByRole("button", { name: "Choose checkpoint ZIP…", exact: true }).click();
+      await panel.getByText("StarDist CPU environment registered. Checkpoint verified.", { exact: true }).waitFor();
+    }
     assert.equal(await predict.isEnabled(), false);
 
     await panel.getByRole("checkbox", { name: /contains 2D nuclear fluorescence/ }).check();
@@ -244,12 +276,12 @@ async function journey() {
     );
     await page.screenshot({ path: path.join(output, "03-reviewed-2d-labels.png") });
 
+    const beforeSave = await page.evaluate(() => window.lociResearch.sessionState());
     await fileMenuAction(page, "Save study");
-    await page.getByText("Saved locally", { exact: true }).waitFor();
-    await plainFile(path.join(saved, "study.sqlite3"), "Native StarDist 2D study");
+    await waitForSavedStudyCopy(page, saved, beforeSave);
     assert.deepEqual(
       (await dialogCalls(app)).map((c) => c.title),
-      [add, chooseRuntime, chooseArchive, "Save research study as"],
+      managedInstall ? [add, "Save research study as"] : [add, chooseRuntime, chooseArchive, "Save research study as"],
     );
     await close(app);
     app = undefined;

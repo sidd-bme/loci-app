@@ -30,12 +30,17 @@ def validator(record):
     instanseg = record.get("kind") in {"instanseg-nuclei-2d", "instanseg-cells-2d"} or (
         "instanseg" in provenance and not edited_child
     )
-    if sum((annotation, method, tapenade, stardist2d, instanseg)) > 1:
+    plantseg = record.get("kind") == "plantseg-cells-3d" or "plantseg" in provenance
+    if sum((annotation, method, tapenade, stardist2d, instanseg, plantseg)) > 1:
         raise ValueError("A result cannot combine incompatible derived scientific contracts")
     if tapenade:
         from . import tapenade_workbench
 
         return tapenade_workbench
+    if plantseg:
+        from . import plantseg_workbench
+
+        return plantseg_workbench
     if instanseg:
         from . import instanseg_workbench
 
@@ -89,6 +94,8 @@ def refuse_edit(record):
     if module is not None:
         if record["kind"] in {"stardist-nuclei-2d", "instanseg-nuclei-2d", "instanseg-cells-2d"}:
             return
+        if record["kind"] == "plantseg-cells-3d":
+            raise ValueError("The PlantSeg prediction and raw crop measurements are immutable.")
         if record["kind"] == "tapenade-nuclei-3d":
             raise ValueError("The Tapenade prediction and raw measurements are immutable.")
         raise ValueError(

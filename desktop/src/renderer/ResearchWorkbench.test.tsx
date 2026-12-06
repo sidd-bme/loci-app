@@ -605,6 +605,51 @@ describe("ResearchWorkbench", () => {
     expect(panel.getByRole("button", { name: "Run and save nuclear labels" })).toBeEnabled();
   });
 
+  it("opens an oversized ovule source, submits its central crop and cancels exactly that PlantSeg job", async () => {
+    const study = structuredClone(snapshot), source = study.sources[0];
+    const dimensions = {x:192, y:192, z:80, t:1, c:2};
+    study.project.project_id = "3".repeat(32);
+    study.results = [];
+    source.source_kind = "native";
+    Object.assign(source.metadata, {dimensions, levels:[{index:0, dimensions}], selected_series:1, axes:"CZYX",
+      sample_semantics:"none", channel_dtypes:["uint16","uint16"],
+      physical_calibration:{axes:"ZYX",unit:"nm",spacing:[235,150,150]}});
+    let reject!: (reason: Error) => void;
+    const cancelJob = vi.fn(async () => { reject(new Error("Analysis cancelled.")); return study.jobs[0]; });
+    const bridge = api({getSnapshot:async () => structuredClone(study), cancelJob, setupPlantSeg:async () => null,
+      plantsegStatus:async () => ({model_id:"plantseg-ovules-ds1x", platform_supported:true, model_ready:true, runtime_ready:true, ready:true})});
+    const original = bridge.execute;
+    bridge.execute = vi.fn(async (op, req, options) => {
+      if (op !== "plantseg_segment") return original(op,req,options);
+      study.jobs = [{id:"4".repeat(32), operation:op, request:req, request_key:options!.request_key!,
+        request_hash:"5".repeat(64), state:"running", progress:0, cancel_requested:false,
+        result_ids:[], error:null, created_at:"now", updated_at:"now"}];
+      return new Promise((_,rej) => { reject=rej; });
+    });
+    const {container} = render(<ResearchWorkbench api={bridge} onBack={vi.fn()}/>);
+    await screen.findByLabelText("Channel 1 visible");
+    const open = await openAtlasProfile(container,"plantseg-ovules-ds1x","Segment 3D plant cells");
+    await waitFor(() => expect(open).toBeEnabled());
+    fireEvent.click(open);
+    const panel = () => within(screen.getByRole("region",{name:"PlantSeg 3D plant cells"}));
+    const center = await panel().findByRole("button",{name:"Use central crop"});
+    await waitFor(() => expect(center).toBeEnabled());
+    fireEvent.click(center);
+    const check = await panel().findByRole("checkbox",{name:/ovule cell walls/i});
+    await waitFor(() => expect(check).toBeEnabled());
+    expect(panel().getByText(/Native context 64 × 112 × 112/)).toBeVisible();
+    fireEvent.click(check);
+    fireEvent.click(panel().getByRole("button",{name:"Run and save cell labels"}));
+    expect(bridge.execute).toHaveBeenCalledWith("plantseg_segment", {
+      source_id:source.id, source_sha256:source.sha256, series:1,
+      selection:{level:0,t:0,c:0,z:16,z_stop:64,x:48,y:48,width:96,height:96},
+    }, {request_key:expect.stringMatching(/^plantseg-run:[a-f0-9-]{36}$/)});
+    fireEvent.click(panel().getByRole("button",{name:"Cancel segmentation"}));
+    await waitFor(() => expect(cancelJob).toHaveBeenCalledExactlyOnceWith("4".repeat(32)));
+    await panel().findByText("Analysis cancelled.");
+    expect(panel().queryByRole("button",{name:"Open 3D labels"})).toBeNull();
+  });
+
   it("refuses the PlantSeg volume action on a single native plane", async () => {
     const study = structuredClone(snapshot);
     study.sources[0].metadata.dimensions!.z = 1;

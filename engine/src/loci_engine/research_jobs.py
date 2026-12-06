@@ -157,6 +157,17 @@ def submit_job(
                 owner=owner,
             )
         )
+    if operation == "plantseg_segment":
+        from .plantseg_workbench import resolve
+
+        if owner is not None:
+            raise PermissionError("PlantSeg requires an explicit manual model selection")
+        resolve(workbench, request)
+        return public_job(
+            workbench.project.submit(
+                operation, {"source_id": request["source_id"], "task_request": request}, key
+            )
+        )
     if operation == "labels_import":
         from .research_labels_import import validate_request
 

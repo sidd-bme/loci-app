@@ -4,6 +4,8 @@ import { CheckpointDownload } from "./checkpoint-download";
 import { assertTapenadeRequest, checkedTapenadeStatus } from "../shared/tapenade";
 import { checkedSavedDetections, checkedSpotiflowPreview, checkedSpotiflowStatus, checkedSpotPlane, SPOT_MODEL_NAME } from "../shared/spotiflow";
 import { SpotiflowInstaller } from "./spotiflow-install";
+import { ManagedRuntimeInstaller } from "./managed-runtime-install";
+import { assertPlantSegRequest, checkedPlantSegStatus, PLANTSEG_ID, PLANTSEG_FILE, PLANTSEG_WEIGHTS } from "../shared/plantseg";
 import { StarDistInstaller } from "./stardist-install";
 import { assertStarDist2DRequest, checkedStarDist2DStatus } from "../shared/stardist2d";
 import { StarDist2DDownloads } from "./stardist2d-downloads";
@@ -145,6 +147,7 @@ const KEYED_TASK_PREFIXES = new Map<string, string>([
   ["stardist2d_preview", "stardist2d-preview"],
   ["stardist2d_segment", "stardist2d-run"],
   ["instanseg_segment", "instanseg-run"],
+  ["plantseg_segment", "plantseg-run"],
 ]);
 const TASK_UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u;
 const VOLUME_PREVIEW_CHANNEL = "loci-research:volume-opening-preview";
@@ -382,6 +385,11 @@ export class ResearchBridge {
   private readonly worker = new EngineWorkerClient();
   private readonly control = new EngineWorkerClient();
   private readonly spotiflowInstaller = new SpotiflowInstaller(this.control, () => app.getPath("temp"));
+  private readonly plantsegInstaller = new ManagedRuntimeInstaller(this.control, () => app.getPath("temp"), {
+    label: "PlantSeg", modelId: PLANTSEG_ID, planRpc: "research_plantseg_provision_plan",
+    provisionRpc: "research_plantseg_provision", progressRpc: "research_plantseg_provision_progress",
+    cancelRpc: "research_plantseg_provision_cancel", checkRuntimeStatus: checkedPlantSegStatus,
+  });
   private readonly stardistInstaller = new StarDistInstaller(this.control, () => app.getPath("temp"));
   private viewer = new EngineWorkerClient();
   private readonly compute = new EngineWorkerClient();
@@ -1349,6 +1357,7 @@ export class ResearchBridge {
       "model_preview",
       "classical_run",
       "cellpose_run",
+      "plantseg_segment",
       "tapenade_segment",
       "spotiflow_preview",
       "stardist2d_preview",
@@ -1380,6 +1389,7 @@ export class ResearchBridge {
       "associate_results",
       "colocalisation_run",
     ]);
+    if (operation === "plantseg_segment") assertPlantSegRequest(request);
     if (operation === "tapenade_segment") assertTapenadeRequest(request as Record<string, unknown>);
     if (operation === "instanseg_segment") assertInstanSegRequest(request);
     const spotPlane = operation === "spotiflow_preview" ? checkedSpotPlane(request) : null;
@@ -2040,6 +2050,21 @@ export class ResearchBridge {
         if (step === "cancel") return this.spotiflowInstaller.cancel();
         if (this.switching || this.running) throw new Error("Finish the active study operation before installing Spotiflow.");
         return this.spotiflowInstaller.install(step);
+      });
+    }
+    for (const step of ["plan", "runtime", "weights", "progress", "cancel"] as const) {
+      handle("plantseg-install-" + step, async (...args) => {
+        this.requireProject();
+        if (args.length || this.closing) throw new Error("Invalid PlantSeg installation request.");
+        if (step === "plan") return this.plantsegInstaller.plan();
+        if (step === "progress") return this.plantsegInstaller.progress();
+        if (step === "cancel") return this.plantsegInstaller.cancel();
+        if (this.switching || this.running) throw new Error("Finish the active study operation first.");
+        if (step === "runtime") return this.plantsegInstaller.installRuntime();
+        return this.plantsegInstaller.installWeights({
+          label: "PlantSeg", tempPrefix: "loci-plantseg-", fileName: PLANTSEG_FILE,
+          artifact: PLANTSEG_WEIGHTS, installRpc: "research_plantseg_install", checkStatus: checkedPlantSegStatus,
+        });
       });
     }
     for (const step of ["plan", "runtime", "tapenade-weights", "stardist2d-weights", "progress", "cancel"] as const) {
@@ -3275,6 +3300,7 @@ export class ResearchBridge {
       });
     }
     for (const [model, title, checkStatus] of [
+      ["plantseg", "PlantSeg", checkedPlantSegStatus],
       ["tapenade", "Tapenade", checkedTapenadeStatus],
       ["spotiflow", "Spotiflow", checkedSpotiflowStatus],
     ] as const) {
@@ -3290,6 +3316,7 @@ export class ResearchBridge {
           this.closing ||
           this.running ||
           this.switching ||
+          (model === "plantseg" && this.plantsegInstaller.isActive()) ||
           (model === "tapenade" && (this.stardistInstaller.isActive() || Boolean(this.stardist2dInstall))) ||
           (model === "spotiflow" && this.spotiflowInstaller.isActive())
         ) throw new Error("Finish the active study operation first.");
@@ -3300,7 +3327,7 @@ export class ResearchBridge {
         try {
           const picked = await dialog.showOpenDialog(part === "runtime" ?
             { title: `Choose ${title} CPU environment`, properties: ["openDirectory"] } :
-            { title: `Choose ${title} model archive`, properties: ["openFile"], filters: [{ name: `${title} checkpoint ZIP`, extensions: ["zip"] }] });
+            { title: model === "plantseg" ? "Choose PlantSeg checkpoint" : `Choose ${title} model archive`, properties: ["openFile"], filters: [{ name: model === "plantseg" ? "PlantSeg checkpoint" : `${title} checkpoint ZIP`, extensions: [model === "plantseg" ? "pytorch" : "zip"] }] });
           if (picked.canceled || !picked.filePaths[0]) return null;
           current();
           const result = await this.control.request(`research_${model}_${part === "runtime" ? "register" : "install"}`, { path: picked.filePaths[0] }, 0);
@@ -3710,6 +3737,7 @@ export class ResearchBridge {
   async dispose(): Promise<void> {
     this.closing = true;
     const spotiflowShutdown = this.spotiflowInstaller.dispose();
+    const plantsegShutdown = this.plantsegInstaller.dispose();
     const stardistShutdown = this.stardistInstaller.dispose();
     this.cytassistImport?.cancel();
     this.cancelCytAssistReads();
@@ -3750,7 +3778,7 @@ export class ResearchBridge {
     } else if (this.running && this.running.id !== "submitting") {
       await this.cancel(this.running.id);
     }
-    await Promise.all([spotiflowShutdown, stardistShutdown]);
+    await Promise.all([spotiflowShutdown, stardistShutdown, plantsegShutdown]);
     await Promise.all([this.worker.dispose(), this.control.dispose(), this.viewer.dispose(), this.compute.dispose()]);
   }
 
@@ -3758,6 +3786,7 @@ export class ResearchBridge {
     this.closing = true;
     this.spotiflowInstaller.forceDispose();
     this.stardistInstaller.forceDispose();
+    this.plantsegInstaller.forceDispose();
     this.cytassistImport?.cancel();
     this.cancelCytAssistReads();
     this.dynacell.cancel();

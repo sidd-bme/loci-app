@@ -428,7 +428,7 @@ class Workbench:
             results, project_summary, jobs = self._navigation_results(disclosed)
         else:
             results = []
-            for record in self.project.iter_results(include=disclosed, defer_tapenade=True):
+            for record in self.project.iter_results(include=disclosed, defer_native_volume=True):
                 history = self.project._bound_review_history(record["id"], record["revision_hash"])
                 results.append(result_summary(record, history[-1] if history else None))
             project_summary = self.project.summary()
@@ -501,7 +501,9 @@ class Workbench:
                 project._validate_result_record(
                     record,
                     None,
-                    not (agreement or record["kind"] == "tapenade-nuclei-3d"),
+                    not (
+                        agreement or record["kind"] in {"tapenade-nuclei-3d", "plantseg-cells-3d"}
+                    ),
                     tiled_catalog=tiled,
                 )
                 summary = result_summary(record, review, defer_agreement=agreement)
@@ -711,7 +713,10 @@ class Workbench:
         strict: bool = True,
         working_bytes: int = DEFAULT_WORKING_BYTES,
         allow_rgb: bool = False,
+        check: Callable[[], None] | None = None,
     ) -> tuple[np.ndarray, Geometry, dict[str, Any]]:
+        if check:
+            check()
         selection = self.selection(source_id, selection)
         source = self.project.source(source_id)
         volume = "z_stop" in selection
@@ -746,19 +751,24 @@ class Workbench:
                 array = array[0]
                 geometry = Geometry("YX", geometry.affine, geometry.unit, geometry.frame)
         else:
-            session = self._session(source_id)
+            session = self._session(source_id, check=check) if check else self._session(source_id)
             if session.metadata.dimensions.s > 1 and not allow_rgb:
                 raise ValueError(
                     "RGB samples are not biological channels; choose declared stain analysis"
                 )
             if strict:
-                session.verify_strict()
+                if check and isinstance(session, NativeImageSession):
+                    session.verify_strict(check=check)
+                else:
+                    session.verify_strict()
             batch_reader = getattr(session, "region_reader", None)
             reader = (
                 batch_reader() if depth > 1 and batch_reader else nullcontext(session.read_region)
             )
             with reader as read_plane:
                 for index in range(depth):
+                    if check:
+                        check()
                     region = read_plane(
                         NativeSelection(
                             x=selection["x"],
@@ -790,7 +800,12 @@ class Workbench:
                         array[index] = plane
             geometry = self._native_geometry(session, selection, volume)
             if strict:
-                session.verify_strict()
+                if check and isinstance(session, NativeImageSession):
+                    session.verify_strict(check=check)
+                else:
+                    session.verify_strict()
+        if check:
+            check()
         return array, geometry, selection
 
     def view(
@@ -1810,6 +1825,10 @@ class Workbench:
             from . import tapenade_workbench
 
             return tapenade_workbench.run(self, request, job_id, publication_guard)
+        if operation == "plantseg_segment":
+            from . import plantseg_workbench
+
+            return plantseg_workbench.run(self, request, job_id, publication_guard)
         if operation == "instanseg_segment":
             from . import instanseg_workbench
 

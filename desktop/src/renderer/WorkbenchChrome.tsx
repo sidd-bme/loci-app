@@ -21,7 +21,7 @@ import { sanitizeRendererError } from "./ContextHelp";
 import "./WorkbenchChrome.css";
 
 export type WorkbenchTab = "Display" | "Annotate" | "Epidermis" | "Process" | "Analyze" | "Workflow" | "Quantify" | "Density" | "Population" | "Correction" |
-  "Temporal" | "Wound" | "Morphology" | "Tissue model" | "Brain extraction" | "Virtual stain" | "2D nuclei" | "Nuclei and cells" | "3D nuclei" | "Detected points" | "Spatial expression" | "Registration" | "Agent" | "Remote" | "Model" | "Study" | "Portability" | "Vendor import" | "Info";
+  "Temporal" | "Wound" | "Morphology" | "Tissue model" | "Brain extraction" | "Virtual stain" | "2D nuclei" | "Nuclei and cells" | "3D nuclei" | "3D plant cells" | "Detected points" | "Spatial expression" | "Registration" | "Agent" | "Remote" | "Model" | "Study" | "Portability" | "Vendor import" | "Info";
 const GROUPS = ["View", "Annotate", "Analyze", "Results"] as const;
 type Group = typeof GROUPS[number];
 const GROUP_HELP: Record<Group, string> = {
@@ -46,6 +46,7 @@ const TOOLS: Array<{ tab: WorkbenchTab; label: string; group: Group; advanced?: 
   { tab: "Tissue model", label: "Epidermis model", group: "Analyze", keywords: "PUMA tissue histology H&E hematoxylin eosin epidermis compartment mask" },
   { tab: "2D nuclei", label: "2D nuclei", group: "Analyze", keywords: "StarDist 2D nuclear segmentation fluorescence nuclei versatile" },
   { tab: "Nuclei and cells", label: "Nuclei and cells", group: "Analyze", keywords: "InstanSeg fluorescence multiplex compartment segmentation" },
+  { tab: "3D plant cells", label: "3D plant cells", group: "Analyze", keywords: "PlantSeg Arabidopsis ovule cell wall confocal volume" },
   { tab: "3D nuclei", label: "3D nuclei", group: "Analyze", keywords: "Tapenade StarDist nuclear segmentation fluorescence volume" },
   { tab: "Detected points", label: "Detected points", group: "Analyze", keywords: "Spotiflow detections subpixel puncta spots CSV" },
   { tab: "Spatial expression", label: "Spatial expression", group: "Analyze", keywords: "10x CytAssist FFPE Visium Space Ranger gene UMI spot H&E transcriptomics" },
@@ -77,6 +78,7 @@ const TOOL_HELP: Record<WorkbenchTab, string> = {
   "Tissue model": "Import exact PUMA files, declare H&E preparation, preview epidermis and inspect original predictions separately from compartment edits.",
   "2D nuclei": "Run the StarDist 2D versatile model on a native nuclear fluorescence plane.",
   "Nuclei and cells": "Segment nuclei and whole cells together from registered fluorescence channels.",
+  "3D plant cells": "Segment ovule cell walls in a calibrated confocal volume.",
   "3D nuclei": "Run the Tapenade StarDist model on a calibrated nuclear fluorescence volume.",
   "Detected points": "Inspect subpixel spot detections on their registered image plane and count them inside reviewed objects.",
   "Spatial expression": "Register and inspect 10x CytAssist FFPE Space Ranger 2 spot expression on a native hires H&E PNG without altering source pixels.",

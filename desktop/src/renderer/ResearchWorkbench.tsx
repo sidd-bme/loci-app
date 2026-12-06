@@ -1,5 +1,7 @@
 import { InstanSegPanel } from "./InstanSegPanel";
 import { checkedInstanSegPair, instanSegTarget } from "../shared/instanseg";
+import { PlantSegPanel } from "./PlantSegPanel";
+import { checkedPlantSegResult, plantSegSource, plantSegTarget } from "../shared/plantseg";
 import { TapenadePanel } from "./TapenadePanel";
 import { checkedTapenadeResult, tapenadeTarget } from "../shared/tapenade";
 import { StarDist2DPanel } from "./StarDist2DPanel";
@@ -302,6 +304,7 @@ type ResultView = {
   geometry: ResultGeometry;
 };
 const PREPROCESS_INTERRUPTED = "Preprocess was interrupted. Review the pipeline and restore applied numbers before previewing or running a recipe.";
+const PLANTSEG_RUN_BUSY = "Segmenting plant cells on CPU";
 const TAPENADE_RUN_BUSY = "Segmenting nuclei on CPU";
 const SPOTIFLOW_RUN_BUSY = "Detecting spots on CPU";
 const STARDIST2D_PREVIEW_BUSY = "Previewing nuclei on CPU";
@@ -1382,6 +1385,8 @@ export default function ResearchWorkbench({
     // caller has already captured the source/plane and navigation intent.
     ...(desktopApi.labelsImportPreview ? { labelsImportPreview: (request) =>
       switchDocument(() => desktopApi.labelsImportPreview!(request), false, { preserveNavigationIntent: true }) } : {}),
+    ...(desktopApi.setupPlantSeg ? { setupPlantSeg: part =>
+      switchDocument(() => desktopApi.setupPlantSeg!(part), false, { preserveNavigationIntent: true }) } : {}),
     ...(desktopApi.setupTapenade ? { setupTapenade: part =>
       switchDocument(() => desktopApi.setupTapenade!(part), false, { preserveNavigationIntent: true }) } : {}),
     ...(desktopApi.setupSpotiflow ? { setupSpotiflow: part =>
@@ -1863,7 +1868,7 @@ export default function ResearchWorkbench({
   const selectionScope = JSON.stringify([documentEpoch, source?.id, source?.sha256, shownSelection]);
   const spotBinding = source ? spotPlane(source, shownSelection, resolvedProjection) : "Open a native scalar image.";
   const detectedPlane = useMemo(() => spotBinding, [JSON.stringify(spotBinding)]);
-  const showingDetectorPlane = tab === "Detected points" || tab === "2D nuclei";
+  const showingDetectorPlane = tab === "Detected points" || tab === "2D nuclei" || tab === "3D plant cells";
   const detectorChannels = useMemo(() => channels.map(channel => ({ ...channel, visible: channel.channel === shownSelection.c })), [channels, shownSelection.c]);
   const detectedScope = exportDraftStudy + selectionScope;
   const [detectedLayer, setDetectedLayer] = useState<{ scope: string; overlay: SpotPointOverlay | null } | null>(null);
@@ -2505,6 +2510,24 @@ export default function ResearchWorkbench({
     assistantFollowing || assistantFollowBusy || busy !== null;
   const detectedActionsLocked = labelSelectionLocked || !sourcePlaneReady || Boolean(resultId) ||
     !source || viewReadyKey !== viewerPlaneKey(source, shownSelection);
+  const plantVolume = tab === "3D plant cells";
+  const VolumeModelPanel = plantVolume ? PlantSegPanel : TapenadePanel;
+  const volumeBusy = plantVolume ? PLANTSEG_RUN_BUSY : TAPENADE_RUN_BUSY;
+  async function cancelSegmentationJob(key: string, operation: "instanseg_segment" | "plantseg_segment") {
+    const scope = currentStudyScope.current;
+    const deadline = Date.now() + 10_000;
+    while (currentStudyScope.current === scope && !documentSwitch.current && Date.now() < deadline) {
+      const state = await api.getSnapshot();
+      if (!state || state.project.project_id !== snapshot?.project.project_id || currentStudyScope.current !== scope) return;
+      const job = state.jobs.find(item => item.request_key === key && item.operation === operation);
+      if (job) {
+        if (job.state === "queued" || job.state === "running") await api.cancelJob(job.id);
+        return;
+      }
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    if (currentStudyScope.current === scope) throw new Error("The job is still being submitted. Try Cancel again.");
+  }
   const detectorDtype = source?.metadata.channel_dtypes?.[shownSelection.c];
   const nativeSpotDetector = useMemo(() => {
     if (typeof detectedPlane === "string" || !api.spotiflowStatus || !api.setupSpotiflow || !api.previewSpotiflow || !api.saveSpotiflow) return undefined;
@@ -2556,9 +2579,9 @@ export default function ResearchWorkbench({
       if (zooRouteUnavailable(route)) return;
       setModelLibraryState(null); void openWorkbenchTab("Nuclei and cells"); return;
     }
-    if (route === "tapenade-segment") {
+    if (route === "plantseg-segment" || route === "tapenade-segment") {
       if (zooRouteUnavailable(route)) return;
-      setModelLibraryState(null); void openWorkbenchTab("3D nuclei"); return;
+      setModelLibraryState(null); void openWorkbenchTab(route === "plantseg-segment" ? "3D plant cells" : "3D nuclei"); return;
     }
     if (route === "stardist2d-segment") {
       if (zooRouteUnavailable(route)) return;
@@ -2614,6 +2637,15 @@ export default function ResearchWorkbench({
         return "Wait for the active source or take control of the image.";
       const target = instanSegTarget(source, { ...shownSelection, z_stop: undefined }, [shownSelection.c]);
       return typeof target === "string" ? target : null;
+    }
+    if (route === "plantseg-segment") {
+      if (!source) return "Open an original confocal cell-wall stack.";
+      if (api.plantsegSupported === false) return "The CPU decoder requires macOS 14 or later on Apple silicon.";
+      if (!api.plantsegStatus || !api.setupPlantSeg) return "PlantSeg is unavailable in this runtime.";
+      if (modelLibraryState?.sourceScope !== sourcePreparationKey || labelSelectionLocked || documentSwitch.current)
+        return "Wait for the active source or take control of the image.";
+      const grid = plantSegSource(source, shownSelection);
+      return typeof grid === "string" ? grid : null;
     }
     if (route === "tapenade-segment") {
       if (!source) return "Open a calibrated native nuclear fluorescence stack.";
@@ -3001,7 +3033,7 @@ export default function ResearchWorkbench({
   };
   const hasPendingJobs = Boolean(
     busy === "run" || busy === "tissue-model" || busy === "Large image segmentation" || busy === "Removing object" ||
-    busy === "Importing remote result" || busy === "Export" || busy === TAPENADE_RUN_BUSY || busy === SPOTIFLOW_RUN_BUSY ||
+    busy === "Importing remote result" || busy === "Export" || busy === TAPENADE_RUN_BUSY || busy === PLANTSEG_RUN_BUSY || busy === SPOTIFLOW_RUN_BUSY ||
     busy === STARDIST2D_PREVIEW_BUSY || busy === STARDIST2D_RUN_BUSY ||
     snapshot?.jobs.some((job) => job.state === "queued" || job.state === "running"),
   );
@@ -4653,7 +4685,7 @@ export default function ResearchWorkbench({
     redoStack.at(-1) ?? (redoChildren.length === 1 ? redoChildren[0].id : null);
   const openWorkbenchTab = async (next: WorkbenchTab) => {
     setToolsHidden(false);
-    const opensDetectorPlane = next === "Detected points" || next === "2D nuclei" || next === "Nuclei and cells";
+    const opensDetectorPlane = next === "Detected points" || next === "2D nuclei" || next === "Nuclei and cells" || next === "3D plant cells";
     if (opensDetectorPlane && (assistantFollowing || assistantFollowBusy || busy || documentSwitch.current)) return;
     if (rawVolumeOpen && (opensDetectorPlane || ["Workflow", "Annotate", "Epidermis", "Correction"].includes(next))) {
       try { await volumeSceneFlush.current(); }
@@ -4681,6 +4713,7 @@ export default function ResearchWorkbench({
       setResultView(null);
       setImage(null);
     }
+    if (next === "3D plant cells") setProjection("plane");
     if (next === "2D nuclei" || next === "Nuclei and cells") {
       setProjection("plane");
       setSelection(previous => {
@@ -6725,7 +6758,7 @@ export default function ResearchWorkbench({
               try {
                 const reply = await api.execute("instanseg_segment", { ...request }, { request_key: key });
                 const pair = checkedInstanSegPair(reply, request);
-                if (!sameStudy()) return null;
+                if (!pair || !sameStudy()) return null;
                 const next = await api.getSnapshot();
                 if (!sameStudy() || next?.project.project_id !== snapshot.project.project_id) return null;
                 setSnapshot(next);
@@ -6733,21 +6766,7 @@ export default function ResearchWorkbench({
                   liveModelUi.current.tab === "Nuclei and cells" ? pair : null;
               } finally { setBusy(value => value === busyLabel ? null : value); }
             }}
-            onCancel={async key => {
-              const scope = currentStudyScope.current;
-              const deadline = Date.now() + 10_000;
-              while (currentStudyScope.current === scope && !documentSwitch.current && Date.now() < deadline) {
-                const state = await api.getSnapshot();
-                if (!state || state.project.project_id !== snapshot.project.project_id || currentStudyScope.current !== scope) return;
-                const job = state.jobs.find(item => item.request_key === key && item.operation === "instanseg_segment");
-                if (job) {
-                  if (job.state === "queued" || job.state === "running") await api.cancelJob(job.id);
-                  return;
-                }
-                await new Promise(resolve => setTimeout(resolve, 100));
-              }
-              if (currentStudyScope.current === scope) throw new Error("The job is still being submitted. Try Cancel again.");
-            }}
+            onCancel={key => cancelSegmentationJob(key, "instanseg_segment")}
             onOpen={async result => {
               if (labelSelectionLocked || documentSwitch.current || result.source_id !== source.id ||
                 result.source_sha256 !== source.sha256 || !snapshot.results.some(item =>
@@ -6817,34 +6836,50 @@ export default function ResearchWorkbench({
               setTab("Correction");
             }
           }} />}
-        {source && tab === "3D nuclei" && <TapenadePanel key={detectedScope} api={api} source={source} selection={shownSelection}
-          selected={selectedResult} busy={labelSelectionLocked}
+        {source && (plantVolume || tab === "3D nuclei") && <VolumeModelPanel key={detectedScope} api={api} source={source} selection={shownSelection}
+          selected={selectedResult} busy={plantVolume ? detectedActionsLocked : labelSelectionLocked}
+          onSelect={next => { if (!labelSelectionLocked) selectSourcePlane(next); }}
+          drawing={drawingAnalysisRegion}
+          onDraw={() => {
+            if (detectedActionsLocked) return;
+            if (drawingAnalysisRegion) setRegionDrawing(null);
+            else startAnalysisRegion("3D plant cells");
+          }}
+          onCancel={key => cancelSegmentationJob(key, "plantseg_segment")}
           onChannel={c => { if (!labelSelectionLocked) changeSegmentationChannel(c); }}
           onTime={t => { if (!labelSelectionLocked) selectSourcePlane({ ...shownSelection, t }); }}
-          onRun={async request => {
-            if (labelSelectionLocked || documentSwitch.current) return null;
+          onRun={async (request, key?: string) => {
+            if ((plantVolume ? detectedActionsLocked : labelSelectionLocked) || documentSwitch.current) return null;
             const scope = currentStudyScope.current, intent = largeNavigationIntent.current, binding = selectionScope;
             const current = () => currentStudyScope.current === scope && !documentSwitch.current &&
-              liveSelectionScope.current === binding && intent === largeNavigationIntent.current && liveModelUi.current.tab === "3D nuclei";
-            setBusy(TAPENADE_RUN_BUSY);
+              liveSelectionScope.current === binding && intent === largeNavigationIntent.current && liveModelUi.current.tab === tab;
+            setBusy(volumeBusy);
             try {
-              const output = await api.execute("tapenade_segment", { ...request }) as { result: ResearchResult };
-              const saved = checkedTapenadeResult(output.result, request);
-              if (currentStudyScope.current === scope && !documentSwitch.current) {
-                const next = await api.getSnapshot();
-                if (next?.project.project_id === snapshot.project.project_id && currentStudyScope.current === scope && !documentSwitch.current) setSnapshot(next);
+              if (plantVolume && !key) throw new Error("PlantSeg needs a job identifier.");
+              const output = await (plantVolume
+                ? api.execute("plantseg_segment", { ...request }, { request_key: key! })
+                : api.execute("tapenade_segment", { ...request })) as { result: ResearchResult };
+              const saved = (plantVolume ? checkedPlantSegResult : checkedTapenadeResult)(output.result, request);
+              if (currentStudyScope.current !== scope || documentSwitch.current) return null;
+              const next = await api.getSnapshot();
+              if (!next || next.project.project_id !== snapshot.project.project_id ||
+                  currentStudyScope.current !== scope || documentSwitch.current) return null;
+              setSnapshot(next);
+              if (plantVolume && !next.results.some(item => item.id === saved.id && item.revision_hash === saved.revision_hash)) {
+                throw new Error("The study does not contain the returned PlantSeg revision.");
               }
               return current() ? saved : null;
-            } finally { setBusy(value => value === TAPENADE_RUN_BUSY ? null : value); }
+            } finally { setBusy(value => value === volumeBusy ? null : value); }
           }}
           onInspect={async result => {
             if (labelSelectionLocked || documentSwitch.current) return;
-            const target = tapenadeTarget(source, shownSelection);
-            if (typeof target === "string") return;
-            checkedTapenadeResult(result, target);
+            const resolved = plantVolume ? plantSegTarget(source, shownSelection) : tapenadeTarget(source, shownSelection);
+            if (typeof resolved === "string") return;
+            const target = "request" in resolved ? resolved.request : resolved;
+            (plantVolume ? checkedPlantSegResult : checkedTapenadeResult)(result, target);
             const intent = largeNavigationIntent.current, scope = currentStudyScope.current;
             const current = () => scope === currentStudyScope.current && !documentSwitch.current &&
-              intent === largeNavigationIntent.current && liveModelUi.current.tab === "3D nuclei";
+              intent === largeNavigationIntent.current && liveModelUi.current.tab === tab;
             if (await persistRevision(result, undefined, intent, current) && current()) {
               setAbCompareMode(false); setSurfaceOpen(false); setVolumeTarget({ t: target.selection.t, channels: [target.selection.c] });
               setRawVolumeOpen(true);

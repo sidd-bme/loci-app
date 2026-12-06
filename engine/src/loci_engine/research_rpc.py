@@ -49,9 +49,17 @@ def _open(path: str) -> Workbench:
 
 
 def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
-    if method.startswith(("research_spotiflow_provision", "research_stardist_provision")):
+    if method.startswith(
+        (
+            "research_spotiflow_provision",
+            "research_stardist_provision",
+            "research_plantseg_provision",
+        )
+    ):
         if method.startswith("research_spotiflow_provision"):
             from .spotiflow_provision import installer
+        elif method.startswith("research_plantseg_provision"):
+            from .plantseg_provision import installer
         else:
             from .stardist_provision import installer
         prefix = f"research_{installer.name}_provision"
@@ -64,7 +72,29 @@ def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
         }
         if method not in operations or set(params) != {"install_id"}:
             raise ValueError("Choose an exact runtime installation operation")
-        return operations[method](params["install_id"])
+        result = operations[method](params["install_id"])
+        if method == "research_plantseg_provision":
+            from .plantseg_assets import status
+
+            return status()
+        return result
+    if method in {
+        "research_plantseg_status",
+        "research_plantseg_install",
+        "research_plantseg_register",
+    }:
+        from . import plantseg_assets, plantseg_decoder_runtime
+
+        if method == "research_plantseg_status":
+            exact_keys(params, set(), method)
+            return plantseg_assets.status()
+        exact_keys(params, {"path"}, method)
+        if not isinstance(params["path"], str):
+            raise ValueError("Choose a local PlantSeg setup item.")
+        if method == "research_plantseg_install":
+            return plantseg_assets.install_checkpoint(params["path"])
+        plantseg_decoder_runtime.register_runtime(params["path"])
+        return plantseg_assets.status()
     if method in {
         "research_spotiflow_status",
         "research_spotiflow_register",

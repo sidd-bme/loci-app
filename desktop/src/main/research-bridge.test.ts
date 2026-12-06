@@ -443,6 +443,40 @@ describe("native research bridge", () => {
     }
   });
 
+  it("restricts PlantSeg setup to its pinned installer and explicit native pickers", async () => {
+    const project = path.join(root, "Ovule.loci-study");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+    await call("create");
+    const model_id = "plantseg-ovules-ds1x", status = { model_id, platform_supported: true, model_ready: true, runtime_ready: true, ready: true };
+    mocks.request.mockResolvedValue(status);
+    expect(await call("plantseg-status")).toEqual(status);
+    expect(mocks.request).toHaveBeenLastCalledWith("research_plantseg_status", {}, 0);
+    mocks.request.mockResolvedValueOnce({ ...status, path: "/private/worker" });
+    await expect(call("plantseg-status")).rejects.toThrow(/invalid/i);
+    await expect(call("plantseg-setup", "runtime", "/unpicked")).rejects.toThrow(/setup component/);
+    await expect(call("plantseg-install-weights", "/unpicked")).rejects.toThrow(/invalid/i);
+    mocks.open.mockResolvedValueOnce({ canceled: false, filePaths: ["/picked/decoder"] });
+    expect(await call("plantseg-setup", "runtime")).toEqual(status);
+    expect(mocks.request).toHaveBeenLastCalledWith("research_plantseg_register", {path: "/picked/decoder"}, 0);
+    mocks.open.mockResolvedValueOnce({ canceled: false, filePaths: ["/picked/ovule.pytorch"] });
+    expect(await call("plantseg-setup", "weights")).toEqual(status);
+    expect(mocks.request).toHaveBeenLastCalledWith("research_plantseg_install", {path: "/picked/ovule.pytorch"}, 0);
+    mocks.request.mockResolvedValueOnce({ model_id, platform_supported: true, download_bytes: 171476687, required_free_bytes: 2**30, available_bytes: 2**31 });
+    expect(await call("plantseg-install-plan")).toMatchObject({ download_bytes: 171476687 });
+    expect(mocks.request).not.toHaveBeenCalledWith("research_plantseg_provision", expect.anything(), expect.anything());
+    const request = {
+      source_id: "a".repeat(32), source_sha256: "b".repeat(64), series: 0,
+      selection: { level: 0, t: 0, c: 0, z: 8, z_stop: 56, x: 8, y: 8, width: 96, height: 96 },
+    };
+    const uuid = "12345678-1234-1234-1234-123456789abc";
+    await expect(call("execute", "plantseg_segment", request, { request_key: `instanseg-run:${uuid}` })).rejects.toThrow(/task key/);
+    mocks.request.mockResolvedValueOnce({ id: "c".repeat(32) }).mockResolvedValueOnce({ result: {} });
+    await call("execute", "plantseg_segment", request, { request_key: `plantseg-run:${uuid}` });
+    expect(mocks.request).toHaveBeenCalledWith("research_submit", {
+      project, operation: "plantseg_segment", request, request_key: `plantseg-run:${uuid}`,
+    });
+  });
+
   it("uses native pickers for Tapenade setup and submits inference as a durable local task", async () => {
     const project = path.join(root, "Tapenade.loci-study");
     mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project }); await call("create");

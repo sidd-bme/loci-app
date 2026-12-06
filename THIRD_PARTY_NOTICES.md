@@ -193,6 +193,17 @@ The OrganoidTracker example displays a projection from the mouse intestinal orga
 
 The Tapenade StarDist example shows a gastruloid optical section from Jules Vanaret, Alice Gros, Valentin Dunsing, Agathe Rostan, Léo Guignard and Sham Leïlah Tlili. Loci contributors cropped a subvolume, applied the authors’ weights and rendered the contours. [Gastruloid data and model](https://doi.org/10.5281/zenodo.14748083) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 
+### Optional PlantSeg ovule setup
+
+Loci retrieves the PlantSeg ds1x checkpoint by Adrian Wolny and Lorenzo Cerrone
+from the authors' versioned deposit under CC BY 4.0 on explicit setup. The
+optional Multicut environment installs original publisher wheels separately.
+Loci's partition kernel adapts MIT-licensed PanSeg calls and retains the
+European Molecular Biology Laboratory and Heidelberg Collaboratory for Image
+Processing copyright and licence text in the source. [Checkpoint and attribution](https://zenodo.org/records/7772553) ·
+[PanSeg MIT licence](https://github.com/kreshuklab/panseg/blob/805efae6e344d4d0865ec03dc0b576cab1b6d133/LICENSE) ·
+[Decoder dependency terms](scripts/optional/PLANTSEG_MULTICUT.md)
+
 ### Optional StarDist setup
 
 On Apple silicon, the app can install the shared StarDist CPU environment from

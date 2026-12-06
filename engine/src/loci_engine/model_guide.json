@@ -142,16 +142,16 @@
     "id": "plantseg-ovules-ds1x",
     "name": "PlantSeg · Arabidopsis ovules",
     "task": "segment",
-    "execution": "external",
+    "execution": "local",
     "target": "Cells in fixed Arabidopsis ovules",
-    "input": "One scalar confocal ZYX stack. Training spacing was 0.235 × 0.075 × 0.075 µm (ZYX). Use the full native XY grid at one T/C and a matching Z range of at least two planes.",
-    "output_summary": "A 3D instance mask with one label per segmented cell.",
+    "input": "One original scalar confocal Z stack at one T/C. Z spacing must be 0.235 µm and both XY axes 0.075 or 0.15 µm. The selected crop and up to eight source voxels per side must fit 32–64 Z and 128–224 Y and X on the model grid.",
+    "output_summary": "Native 3D cell labels with raw intensity and physical volume measured inside the selected crop.",
     "output": "Partition a 3D boundary probability volume into labeled cells.",
-    "workspace": "Analyze → Segment & measure → Import existing labels",
-    "action": "Open volume label importer",
+    "workspace": "Analyze → 3D plant cells",
+    "action": "Segment 3D plant cells",
     "version": "Zenodo v2 · record 7772553 · ds1x",
-    "runtime_requirement": "External PlantSeg with the ds1x checkpoint and corresponding model configuration",
-    "verification": "Loci checks label geometry and integer IDs. Inspect alignment throughout the volume.",
+    "runtime_requirement": "macOS 14 or later on Apple silicon, with the verified PlantSeg CPU decoder and ovule ds1x checkpoint",
+    "verification": "Loci verifies the ovule checkpoint and CPU decoder. Inspect cell boundaries at multiple depths in your specimen.",
     "code_license": "MIT (PlantSeg)",
     "weights_license": "CC BY 4.0 (Zenodo record 7772553)",
     "training_data": "Arabidopsis ovule confocal stacks, BioImage Archive S-BIAD1392. The archive applies EMBL-EBI Terms of Use where an accession lists no separate licence.",
@@ -159,7 +159,7 @@
     "commercial_use": "Weight reuse requires attribution. Assess dataset rights separately.",
     "limitations": [
       "Different voxel spacing or faint cell walls can change split and merge errors. Check interior and peripheral cells on representative stacks.",
-      "Boundary probabilities are floating-point predictions. Import only the final instance IDs as uint8, uint16 or uint32, preserving every ID."
+      "Cell volumes and raw intensities cover the analysis crop. Cells at its boundary may extend outside it."
     ],
     "publication": "10.7554/eLife.57613",
     "publication_status": "Peer-reviewed journal article"

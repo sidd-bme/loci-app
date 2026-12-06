@@ -10,14 +10,19 @@ import numpy as np
 
 from . import tapenade_backend as backend
 from .native_image import native_geometry
-from .quantitative import Geometry, integer, measure_objects
+from .quantitative import Geometry, measure_objects
 from .research_channels import validate_declarations
+from .research_native_volume import (
+    SELECTION,
+    native_scalar_level,
+    selection_shape_zyx,
+    spacing_zyx_um,
+    validate_stage_positions,
+)
 from .research_project import SHA_PATTERN, canonical_json, checked_id
-from .research_result_context import _native_level0
 from .tapenade_runtime import APPROVED_BASES
 
 KIND = "tapenade-nuclei-3d"
-SELECTION = {"t", "c", "z", "z_stop", "level", "x", "y", "width", "height"}
 BUDGET = 1024**3
 
 
@@ -26,69 +31,17 @@ def _exact(value, fields, name):
         raise ValueError(f"Incomplete or unsupported Tapenade {name}")
 
 
-def _spacing(geometry):
-    scale = {"nm": 0.001, "um": 1, "mm": 1000, "m": 1_000_000}.get(geometry.unit)
-    if scale is None or geometry.axes != "ZYX":
-        raise ValueError("Tapenade requires calibrated native ZYX")
-    return tuple(v * scale for v in geometry.orthogonal_spacing())
-
-
-def _shape(s):
-    return (s["z_stop"] - s["z"], s["height"], s["width"])
-
-
 def _grid(source, request):
     metadata = source["metadata"]
-    if (
-        source.get("source_kind") != "native"
-        or source.get("derivation") is not None
-        or metadata.get("sample_semantics") != "none"
-        or metadata.get("palette") is not None
-        or "S" in metadata["axes"]
-        or "Z" not in metadata["axes"]
-        or type(request["series"]) is not int
-        or request["series"] != metadata["selected_series"]
-    ):
-        raise ValueError("Tapenade requires an original scalar native series with a Z axis")
-    level = _native_level0(metadata["levels"][0])
-    if level is None or level.dimensions.s != 1:
-        raise ValueError("Invalid scalar acquisition grid")
-    s = request["selection"]
-    _exact(s, SELECTION, "selection")
-    dims = level.dimensions
-    for name in ("x", "y", "z", "t", "c"):
-        integer(s[name], name, 0, getattr(dims, name) - 1)
-    integer(s["level"], "native level", 0, 0)
-    for size, axis in (("width", "x"), ("height", "y")):
-        integer(s[size], size, 1, getattr(dims, axis) - s[axis])
-    integer(s["z_stop"], "z_stop", s["z"] + 1, dims.z)
-    geom = native_geometry((level,), s, True)
-    spacing = _spacing(geom)
-    backend.validate_tapenade_grid(_shape(s), spacing, metadata["channel_dtypes"][s["c"]])
-    # OME stage coordinates do not specify a pixel anchor. Differences may
-    # corroborate the regular grid or contradict it; they never set its origin.
-    stage = {}
-    for item in metadata.get("plane_positions", []):
-        z = item["z"]
-        if item["t"] == s["t"] and item["c"] == s["c"] and s["z"] <= z < s["z_stop"]:
-            for axis, (raw, value) in enumerate(
-                zip(item["position_xyz"], item["position_micrometres_xyz"], strict=True)
-            ):
-                if raw is not None and value is None:
-                    raise ValueError(
-                        "Tapenade requires physical units on declared OME plane positions"
-                    )
-                if value is not None:
-                    stage.setdefault(axis, []).append((z, value))
-    for axis, values in stage.items():
-        values.sort()
-        for (z0, a), (z1, b) in zip(values, values[1:], strict=False):
-            expected = 0 if axis < 2 else (z1 - z0) * spacing[0]
-            if axis == 2 and b < a:
-                raise ValueError("Descending OME Z positions are unsupported by this Tapenade grid")
-            if not np.isclose(b - a, expected, atol=1e-6, rtol=0):
-                raise ValueError("OME plane positions disagree with the declared native ZYX grid")
-    return geom
+    selection = request["selection"]
+    level = native_scalar_level(source, request["series"], selection, "Tapenade")
+    geometry = native_geometry((level,), selection, True)
+    spacing = spacing_zyx_um(geometry, "Tapenade")
+    backend.validate_tapenade_grid(
+        selection_shape_zyx(selection), spacing, metadata["channel_dtypes"][selection["c"]]
+    )
+    validate_stage_positions(metadata, selection, spacing, "Tapenade")
+    return geometry
 
 
 def resolve(w, request):
@@ -135,7 +88,9 @@ def run(w, request, job_id, publication_guard=None):
     if geometry != loaded_geometry or selection != request["selection"]:
         raise ValueError("Native selection or geometry changed before Tapenade inference")
     image.setflags(write=False)
-    labels, receipt = backend.run_tapenade(image, _spacing(geometry), cancel_check=cancelled)
+    labels, receipt = backend.run_tapenade(
+        image, spacing_zyx_um(geometry, "Tapenade"), cancel_check=cancelled
+    )
 
     def guard():
         cancelled(force=True)
@@ -194,7 +149,7 @@ def _check_receipt(p, dtype):
         "runtime": backend.RUNTIME_VERSIONS,
         "runtime_files_sha256": backend.SITE_SHA256,
         "python_sha256": backend.PYTHON_SHA256,
-        "shape_zyx": list(_shape(p["selection"])),
+        "shape_zyx": list(selection_shape_zyx(p["selection"])),
         "input_dtype": np.dtype(dtype).str,
         "output_dtype": "uint32",
     }
@@ -212,7 +167,7 @@ def _check_receipt(p, dtype):
         if not isinstance(r[key], str) or not SHA_PATTERN.fullmatch(r[key]):
             raise ValueError("Invalid Tapenade voxel fingerprint")
     geometry = Geometry(**p["geometry"])
-    spacing = _spacing(geometry)
+    spacing = spacing_zyx_um(geometry, "Tapenade")
     shape = r["shape_zyx"]
     backend.validate_tapenade_grid(shape, spacing, dtype)
     parameters = {
@@ -268,7 +223,7 @@ def validate_record(record):
     )
     s = p["selection"]
     _exact(s, SELECTION, "selection")
-    shape = list(_shape(s))
+    shape = list(selection_shape_zyx(s))
     arrays = record["arrays"]
     if (
         any(d["shape"] != shape for d in arrays.values())

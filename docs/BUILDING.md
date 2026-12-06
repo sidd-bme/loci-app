@@ -154,6 +154,18 @@ in the frozen worker so the runtime check can verify installed versions.
 See the [StarDist setup guide](../scripts/optional/TAPENADE.md) and
 [Model Zoo](MODEL_LIBRARY.md).
 
+PlantSeg ovule inference uses the bundled PyTorch runtime and an optional
+Multicut decoder installed separately on Apple silicon. The worker freezer
+includes the exact decoder worker source and wheel manifest. The packaged
+PlantSeg driver takes its N590 reference bundle, prepared OME-TIFF and Python
+interpreter from `LOCI_QA_PLANTSEG_REFERENCE`, `LOCI_QA_PLANTSEG_CONTEXT`
+and `LOCI_QA_PLANTSEG_PYTHON`. These fixtures include the independent
+reference label TIFF and must be supplied locally. Use `--managed-install`
+to exercise the managed setup or set `LOCI_QA_PLANTSEG_RUNTIME` for the
+local environment route. Use `--fixture-preflight` to verify inputs without
+launching Loci. [Decoder setup](../scripts/optional/PLANTSEG_MULTICUT.md) ·
+[PlantSeg QA driver](../desktop/tests/plantseg-native.qa.mjs)
+
 Every `package` and `make` command resolves `engine/dist/loci-engine` by
 default, verifies that the platform worker executable exists (and is executable
 on macOS/Linux), copies it into the bundle, and verifies the copied worker

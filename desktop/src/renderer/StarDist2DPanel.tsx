@@ -19,7 +19,7 @@ import {
   type StarDist2DSelection,
   type StarDist2DStatus,
 } from "../shared/stardist2d";
-import { StarDistSetupControl } from "./StarDistSetupControl";
+import { ManagedModelSetupControl } from "./ManagedModelSetupControl";
 
 export function StarDist2DPanel({
   api,
@@ -275,7 +275,7 @@ export function StarDist2DPanel({
         )}
       </div>
 
-      <StarDistSetupControl
+      <ManagedModelSetupControl
         profile="2d"
         api={api}
         status={setup}

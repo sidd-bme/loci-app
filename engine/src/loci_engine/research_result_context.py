@@ -196,6 +196,7 @@ _RUNTIME = (
     "package_sha256",
 )
 _KIND_LABELS = {
+    "plantseg-cells-3d": "PlantSeg cells",
     "instanseg-nuclei-2d": "InstanSeg nuclei",
     "instanseg-cells-2d": "InstanSeg cells",
     "external-labels": "Imported labels",
@@ -482,6 +483,8 @@ def _replay(workbench: Workbench, result: dict[str, Any]) -> dict[str, Any]:
         "reason": "The complete original execution request is unavailable.",
     }
     provenance = result["provenance"]
+    if "plantseg" in provenance:
+        return {**unsupported, "reason": "Start a new PlantSeg CPU run from its model panel."}
     if "tapenade" in provenance:
         return {**unsupported, "reason": "Start a new Tapenade CPU run from its model panel."}
     if "tissue_model" in provenance:
@@ -1332,6 +1335,53 @@ def describe_result(workbench: Workbench, request: dict[str, Any]) -> dict[str, 
             tapenade,
             ("runtime_files_sha256", "python_sha256", "base_libraries_sha256"),
             "provenance.tapenade",
+            runtime,
+        )
+    plantseg = provenance.get("plantseg")
+    if isinstance(plantseg, dict):
+        decoder = plantseg["decoder"]
+        boundary = decoder["boundary"]
+        _fields(
+            boundary,
+            ("model", "weights_doi", "weights_license", "weights_sha256", "method_doi"),
+            "provenance.plantseg.decoder.boundary",
+            model,
+        )
+        _fields(
+            plantseg,
+            ("measurements_scope",),
+            "provenance.plantseg",
+            settings,
+        )
+        _fields(
+            boundary["grid"],
+            ("native_shape_zyx", "spacing_zyx_um", "model_shape_zyx", "model_spacing_zyx_um"),
+            "provenance.plantseg.decoder.boundary.grid",
+            settings,
+        )
+        _fields(
+            boundary,
+            ("raw_sha256", "boundary_sha256"),
+            "provenance.plantseg.decoder.boundary",
+            settings,
+        )
+        _fields(
+            decoder,
+            ("panseg_commit", "labels_sha256", "raw_crop_sha256", "background_corners_of_eight"),
+            "provenance.plantseg.decoder",
+            settings,
+        )
+        _fields(
+            decoder["runtime_distribution"],
+            (
+                "python",
+                "platform",
+                "python_sha256",
+                "runtime_files_sha256",
+                "wheel_lock_sha256",
+                "worker_sha256",
+            ),
+            "provenance.plantseg.decoder.runtime_distribution",
             runtime,
         )
     instanseg = provenance.get("instanseg")

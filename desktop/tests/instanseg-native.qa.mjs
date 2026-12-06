@@ -11,7 +11,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { installAtlasPickers, openAtlasAction } from "./model-atlas-qa-helpers.mjs";
 import {
-  close, dialogCalls, executableFile, fileIdentity, inside, launch, plainFile, projectRoot,
+  close, dialogCalls, executableFile, fileIdentity, inside, launch, plainFile, waitForSavedStudyCopy, projectRoot,
   requiredPath, run, sha256,
 } from "./research-model-workbench.qa.mjs";
 import { fileMenuAction, waitForSnapshot } from "./workbench-qa-helpers.mjs";
@@ -261,9 +261,9 @@ async function journey() {
     await page.screenshot({ path: path.join(output, "01-whole-cell-labels.png") });
     await openResultRow(page, results[0]);
     await page.screenshot({ path: path.join(output, "02-nuclear-labels.png") });
+    const beforeSave = await page.evaluate(() => window.lociResearch.sessionState());
     await fileMenuAction(page, "Save study");
-    await page.getByText("Saved locally", { exact: true }).waitFor();
-    await plainFile(path.join(saved, "study.sqlite3"), "Saved paired InstanSeg study");
+    await waitForSavedStudyCopy(page, saved, beforeSave);
     const artifacts = report.results.map((item) =>
       path.join(saved, "artifacts", item.labels_artifact_sha256 + ".npy"));
     for (const artifact of artifacts) await plainFile(artifact, "Saved InstanSeg label array");

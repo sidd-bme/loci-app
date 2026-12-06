@@ -165,11 +165,21 @@ export function instanSegTarget(
   };
 }
 
-export function checkedInstanSegPair(value: unknown, request: InstanSegRequest): InstanSegPair {
+export function checkedInstanSegPair(value: unknown, request: InstanSegRequest): InstanSegPair | null {
   const output = value as {
+    job?: { operation?: string; state?: string; cancel_requested?: boolean; result_ids?: unknown[] };
     result?: InstanSegResult;
     results?: [InstanSegResult, InstanSegResult];
   } | null;
+  const job = output?.job;
+  if (job?.state === "cancelled") {
+    if (
+      job.operation === "instanseg_segment" && job.cancel_requested === true &&
+      Array.isArray(job.result_ids) && job.result_ids.length === 0 &&
+      !output?.result && !output?.results
+    ) return null;
+    throw new Error("The cancelled InstanSeg job reported an inconsistent result.");
+  }
   const [nuclei, cells] = Array.isArray(output?.results) ? output.results : [];
   const selection = request.selection;
   function matches(result: InstanSegResult | undefined, layer: "nuclei" | "cells"): result is InstanSegResult {

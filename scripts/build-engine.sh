@@ -39,6 +39,8 @@ onnxruntime_root="$("${uv_run[@]}" python -c 'from importlib.util import find_sp
   --add-data "$engine_root/src/loci_engine/model_guide.json:loci_engine" \
   --add-data "$engine_root/src/loci_engine/spotiflow-macos-arm64.txt:loci_engine" \
   --add-data "$engine_root/src/loci_engine/stardist-macos-arm64.txt:loci_engine" \
+  --add-data "$engine_root/src/loci_engine/plantseg-macos-arm64.txt:loci_engine" \
+  --add-data "$engine_root/src/loci_engine/plantseg_decoder_worker.py:loci_engine" \
   --collect-all zarr \
   --collect-all numcodecs \
   --hidden-import onnx \
