@@ -46,14 +46,26 @@ function makeSyntheticExamples(): ModelZooExampleRegistry {
       },
       "./examples/micro-sam-vit-b-lm/credit.json": {
         modelId: "micro-sam-vit-b-lm",
-        modelVersion: "micro-sam v2.0.1 · diplomatic-bug 1.2",
-        kind: "input-only",
-        subject: "Synthetic UI test double: 2D light microscopy input field.",
+        modelVersion: "micro-sam v2.0.1 · diplomatic-bug v3",
+        kind: "prediction",
+        subject: "Synthetic UI test double: one prompted nucleus.",
         attribution: "UI Test Double Attribution",
         imageLicense: "CC-BY-4.0",
-        sourceUrl: "https://bioimage.io/#/artifacts/diplomatic-bug/v0",
-        publicationUrl: "https://doi.org/10.1038/s41592-024-02580-4",
-        displayTransform: "Percentile-stretched scalar input.",
+        sourceUrl: "https://doi.org/10.5281/zenodo.4462097",
+        publicationUrl: "https://doi.org/10.1186/s12859-022-04737-4",
+        displayTransform: "Shared display window and a crop for the thumbnail.",
+        predictionOrigin: "Synthetic UI test double for one box prompt.",
+      },
+      "./examples/mesmer-multiplex-tissue/credit.json": {
+        modelId: "mesmer-multiplex-tissue",
+        modelVersion: "Mesmer specimen example",
+        kind: "input-only",
+        subject: "Synthetic UI test double: light microscopy input field.",
+        attribution: "UI Test Double Attribution",
+        imageLicense: "CC0-1.0",
+        sourceUrl: "https://example.org/mesmer-test-double-source",
+        publicationUrl: "https://doi.org/10.1038/s41587-021-01094-0",
+        displayTransform: "Scalar input.",
         predictionOrigin: null,
       },
       "./examples/puma-tissue-cpu/credit.json": {
@@ -77,8 +89,11 @@ function makeSyntheticExamples(): ModelZooExampleRegistry {
       "./examples/cellpose-sam-v2/thumbnail.webp": syntheticThumbOverlay,
       "./examples/cellpose-sam-v2/original.webp": syntheticOriginal,
       "./examples/cellpose-sam-v2/overlay.webp": syntheticOverlay,
-      "./examples/micro-sam-vit-b-lm/thumbnail.webp": syntheticOriginal,
+      "./examples/micro-sam-vit-b-lm/thumbnail.webp": syntheticThumbOverlay,
       "./examples/micro-sam-vit-b-lm/original.webp": syntheticOriginal,
+      "./examples/micro-sam-vit-b-lm/overlay.webp": syntheticOverlay,
+      "./examples/mesmer-multiplex-tissue/thumbnail.webp": syntheticOriginal,
+      "./examples/mesmer-multiplex-tissue/original.webp": syntheticOriginal,
       "./examples/puma-tissue-cpu/thumbnail.webp": syntheticThumbOverlay,
       "./examples/puma-tissue-cpu/original.webp": syntheticOriginal,
       "./examples/puma-tissue-cpu/overlay.webp": syntheticOverlay,
@@ -364,21 +379,27 @@ describe("Model Zoo dialog", () => {
       syntheticThumbOverlay,
     );
 
-    // Input-only card displays genuine input with zero Original/Overlay toggle
     const usamCard = document.querySelector<HTMLElement>(
       '[data-model-id="micro-sam-vit-b-lm"]',
     )!;
-    expect(usamCard).toHaveAttribute("data-example-kind", "input-only");
-    expect(usamCard).toHaveAttribute("data-preview-layer", "original");
-    expect(within(usamCard).getByRole("img")).toHaveAttribute(
-      "src",
-      syntheticOriginal,
+    expect(usamCard).toHaveAttribute("data-example-kind", "prediction");
+    expect(within(usamCard).getByRole("img", { name: /one prompted nucleus/i })).toHaveAttribute(
+      "src", syntheticThumbOverlay,
     );
-    expect(
-      usamCard.querySelector(".model-zoo-card__layer-toggle"),
-    ).toBeNull();
-    expect(within(usamCard).getByText("Specimen example")).toBeVisible();
-    expect(within(usamCard).getByText(/2D light microscopy input field/i)).toBeVisible();
+    fireEvent.click(within(usamCard).getByRole("button", { name: /show original input/i }));
+    expect(usamCard).toHaveAttribute("data-preview-layer", "original");
+    expect(within(usamCard).getByRole("img")).toHaveAttribute("src", syntheticOriginal);
+    fireEvent.click(within(usamCard).getByRole("button", { name: /show original input/i }));
+
+    const mesmerCard = document.querySelector<HTMLElement>(
+      '[data-model-id="mesmer-multiplex-tissue"]',
+    )!;
+    expect(mesmerCard).toHaveAttribute("data-example-kind", "input-only");
+    expect(mesmerCard).toHaveAttribute("data-preview-layer", "original");
+    expect(within(mesmerCard).getByRole("img")).toHaveAttribute("src", syntheticOriginal);
+    expect(mesmerCard.querySelector(".model-zoo-card__layer-toggle")).toBeNull();
+    expect(within(mesmerCard).getByText("Specimen example")).toBeVisible();
+    expect(within(mesmerCard).getByText(/light microscopy input field/i)).toBeVisible();
 
     // Unbundled models remain discoverable without taking up specimen image space.
     const stardistCard = document.querySelector<HTMLElement>(
@@ -678,14 +699,21 @@ describe("Model Zoo dialog", () => {
       screen.getByRole("button", { name: "PUMA tissue nnU-Net · fold 4" }),
     );
 
-    // Input-only model detail shows genuine input with ZERO comparison controls
-    fireEvent.click(
-      screen.getByRole("button", { name: "μSAM Light Microscopy Generalist" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "μSAM Light Microscopy Generalist" }));
+    const usamStage = document.querySelector<HTMLElement>(".model-zoo-detail-stage")!;
+    for (const layer of ["original", "overlay"]) {
+      const img = usamStage.querySelector<HTMLImageElement>(`img[data-layer="${layer}"]`)!;
+      setNaturalDimensions(img, 1360, 1020);
+      fireEvent.load(img);
+    }
+    expect(usamStage).toHaveAttribute("data-aligned-geometry", "1360x1020");
+    expect(screen.getByRole("slider")).toBeInTheDocument();
+    expect(screen.getByRole("radiogroup", { name: /example view mode/i })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Mesmer · multiplex tissue" }));
     expect(screen.queryByRole("slider")).toBeNull();
-    expect(
-      screen.queryByRole("radiogroup", { name: /example view mode/i }),
-    ).toBeNull();
+    expect(screen.queryByRole("radiogroup", { name: /example view mode/i })).toBeNull();
     expect(screen.getByText("Specimen example")).toBeInTheDocument();
   });
 

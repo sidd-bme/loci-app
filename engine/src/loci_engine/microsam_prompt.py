@@ -9,6 +9,7 @@ v0 deposit has different weights. Only the interactive decoder is used.
 from __future__ import annotations
 
 import hashlib
+import importlib.metadata
 import importlib.util
 import io
 import math
@@ -88,11 +89,13 @@ def _prepare(raw, box_xyxy):
 
 def _sam_source():
     spec = importlib.util.find_spec("segment_anything")
-    if spec is None or spec.origin is None:
+    if spec is None or spec.origin is None or Path(spec.origin).name != "__init__.py":
         raise ValueError("µSAM needs the verified optional segment-anything runtime")
     root = Path(spec.origin).parent
     digest = hashlib.sha256()
     for file in sorted(root.rglob("*.py")):
+        if file.is_symlink() or not file.is_file():
+            raise ValueError("µSAM needs the verified segment-anything source files")
         name = file.relative_to(root).as_posix().encode()
         digest.update(name + b"\0" + file.read_bytes() + b"\0")
     identity = digest.hexdigest()
@@ -178,6 +181,19 @@ def _predict(model, plane, boxes):
     )
 
 
+def runtime_installed() -> bool:
+    """Check the installed CPU package metadata without loading the numerical libraries."""
+    try:
+        versions_match = (
+            importlib.metadata.version("torch") == "2.13.0"
+            and importlib.metadata.version("torchvision").split("+")[0] == "0.28.0"
+            and np.__version__ == "2.4.6"
+        )
+        return versions_match and _sam_source() in SAM_SOURCES
+    except (importlib.metadata.PackageNotFoundError, OSError, ValueError):
+        return False
+
+
 def check_runtime() -> str:
     """Verify the explicitly activated numerical runtime and return the SAM source digest."""
     source_code = _sam_source()
@@ -261,7 +277,7 @@ def predict_microsam_box(raw_yx, *, box_xyxy, checkpoint: bytes, cancel_check=No
             "runtime": {
                 "torch": str(torch.__version__),
                 "torch_git": TORCH_GIT,
-                "torchvision": torchvision.__version__,
+                "torchvision": torchvision.__version__.split("+")[0],
                 "numpy": np.__version__,
                 "sam_source_sha256": source_code,
                 "device": "cpu",

@@ -18,6 +18,8 @@ from .tissue_model_store import CHUNK_BYTES, _directory, _file, _flags, _identit
 
 _STORE = "microsam-vit-b-lm-v3"
 _FILENAME = "vit_b.pt"
+# Status polling can reuse one verified inode. Inference always reads and hashes its own bytes.
+_verified_status_identity = None
 
 
 def _path(value):
@@ -69,7 +71,7 @@ def _check(cancel_check):
 def _stream(parent, name, *, write=None, cancel_check=None, progress=None):
     """Only pass verified content to the caller. Bound every read, including the final EOF."""
     _check(cancel_check)
-    with _file(parent.fd, name, expected_bytes=model.WEIGHTS_BYTES) as (fd, _):
+    with _file(parent.fd, name, expected_bytes=model.WEIGHTS_BYTES) as (fd, identity):
         digest = hashlib.sha256()
         size = 0
         while size < model.WEIGHTS_BYTES:
@@ -91,16 +93,13 @@ def _stream(parent, name, *, write=None, cancel_check=None, progress=None):
             raise ValueError("Select the exact diplomatic-bug v3 µSAM ViT-B LM checkpoint.")
     parent.verify()
     _check(cancel_check)
+    return identity
 
 
 def _status(model_ready):
-    runtime_ready = False
-    if os.open in os.supports_dir_fd and hasattr(os, "O_NOFOLLOW"):
-        try:
-            model.check_runtime()
-            runtime_ready = True
-        except (OSError, ValueError, ImportError, RuntimeError):
-            pass
+    runtime_ready = (
+        os.open in os.supports_dir_fd and hasattr(os, "O_NOFOLLOW") and model.runtime_installed()
+    )
     return {
         "model_id": model.MODEL_ID,
         "model_ready": model_ready,
@@ -111,9 +110,15 @@ def _status(model_ready):
 
 def status():
     """Path-free installed state. Querying the profile creates no files and does no setup."""
+    global _verified_status_identity
     model_ready = False
     with suppress(OSError, ValueError), _store() as store:
-        _stream(store, _FILENAME)
+        with _file(store.fd, _FILENAME, expected_bytes=model.WEIGHTS_BYTES) as (_, identity):
+            key = (identity, model.WEIGHTS_SHA256)
+            if key != _verified_status_identity and _stream(store, _FILENAME) != identity:
+                raise ValueError("The managed µSAM checkpoint changed during verification.")
+        store.verify()
+        _verified_status_identity = key
         model_ready = True
     return _status(model_ready)
 

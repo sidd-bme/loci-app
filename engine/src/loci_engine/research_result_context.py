@@ -1354,10 +1354,21 @@ def describe_result(workbench: Workbench, request: dict[str, Any]) -> dict[str, 
         _fields(microsam.get("prompt"), ("frame", "xyxy"), "provenance.microsam.prompt", settings)
         _fields(
             microsam,
-            ("shape_yx", "normalization", "mask_sha256", "predicted_iou"),
+            ("shape_yx", "normalization"),
             "provenance.microsam",
             settings,
         )
+        for key, original_name in (
+            ("mask_sha256", "original_prediction_mask_sha256"),
+            ("predicted_iou", "original_model_iou_estimate"),
+        ):
+            settings.append(
+                {
+                    "name": original_name if provenance.get("correction") else key,
+                    "value": _value(microsam[key]),
+                    "source": f"provenance.microsam.{key}",
+                }
+            )
         _fields(
             microsam.get("runtime"),
             ("device", "threads", "torch", "torchvision", "numpy", "sam_source_sha256"),

@@ -120,6 +120,11 @@ def reference(assets, out, raw, fixture, name):
 
 
 def compare(assets, out, raw, fixture):
+    for name, outputs in FULL_REFERENCE.items():
+        for label, digest in outputs.items():
+            array = np.load(out / f"reference-{name}-{label}.npy", allow_pickle=False)
+            if hashlib.sha256(array.tobytes(order="C")).hexdigest() != digest:
+                raise ValueError(f"{name} {label} differs from the full 12-head reference")
     weights = (assets / "vit_b.pt").read_bytes()
     output = ms.predict_microsam_box(raw, box_xyxy=BOX, checkpoint=weights)
     mask = np.load(out / "reference-dapi-mask.npy", allow_pickle=False)[0, 0, 0]

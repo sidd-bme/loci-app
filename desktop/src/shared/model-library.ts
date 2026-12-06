@@ -600,7 +600,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
       sizeBytes: MICROSAM_WEIGHTS.sizeBytes,
       digestBasis: "loci-verified",
       digestBasisLabel: "The native runner verifies the exact SHA-256 and size before loading only the approved weights.",
-      runtimeRequirement: "Local CPU inference with the pinned PyTorch runtime. Download the 375 MB checkpoint or choose the original file.",
+      runtimeRequirement: "Verified on Apple silicon macOS using the local PyTorch CPU runtime. Download the 375 MB checkpoint or choose the original file.",
       companionNote: `The standalone TIFF handoff still supports external YX and ZYX labels. The upstream v2.0.1 registry reports xxh128 ${MICRO_SAM_VIT_B_LM_PUBLISHER_XXH128} for vit_b.pt and ${MICRO_SAM_VIT_B_LM_DECODER_PUBLISHER_XXH128} for the separate vit_b_decoder.pt used by external automatic segmentation.`,
     },
     rights: {

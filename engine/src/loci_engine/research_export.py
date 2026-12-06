@@ -93,6 +93,15 @@ def methods_text(result: dict[str, Any]) -> str:
                 "execution_policy": provenance.get("execution_policy"),
                 "segmentation": provenance.get("segmentation"),
                 "correction": provenance.get("correction"),
+                **(
+                    {
+                        "microsam_original_prediction": provenance["microsam"],
+                        "series": provenance["series"],
+                        "box_xyxy": provenance["box_xyxy"],
+                    }
+                    if "microsam" in provenance
+                    else {}
+                ),
                 "recipe": provenance.get("recipe"),
                 "measurement_basis": provenance.get("measurement_basis"),
                 "stain_separation": provenance.get("stain_separation"),
@@ -158,6 +167,28 @@ def methods_text(result: dict[str, Any]) -> str:
         "```",
         "",
     ]
+    if "microsam" in provenance:
+        lines.extend(
+            [
+                "## Original µSAM box prediction",
+                "",
+                "The box records inclusive XYXY pixel centres on the native plane. "
+                "The decoder score is the model's own estimate for that original mask.",
+                "",
+            ]
+        )
+        if "labels" in result["arrays"]:
+            labels_sha = result["arrays"]["labels"]["sha256"]
+            lines.extend([f"The label array for this revision has SHA-256 `{labels_sha}`.", ""])
+        if provenance.get("correction"):
+            lines.extend(
+                [
+                    "The correction produced a new label revision. Its measurements use the edited "
+                    "mask. The prediction digest, foreground count and score refer to the original "
+                    "model output.",
+                    "",
+                ]
+            )
     if "plantseg" in provenance:
         lines.extend(
             [

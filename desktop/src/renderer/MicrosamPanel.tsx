@@ -75,6 +75,8 @@ export function MicrosamPanel({
       }
     } catch (failure) {
       if (part === "download" && operation.cancelled) setNotice("Download cancelled.");
+      else if (part === "run" && operation.cancelled && failure instanceof Error && /cancel(?:led|ed)/i.test(failure.message))
+        setNotice("Box prompt cancelled.");
       else setError(failure instanceof Error ? failure.message : "µSAM could not complete the action.");
     } finally {
       active.current = null; setPending(null); setCancelling(false);

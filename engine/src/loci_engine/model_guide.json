@@ -39,7 +39,7 @@
     "workspace": "Analyze → µSAM box prompt",
     "action": "Segment with a box",
     "version": "SAM1 vit_b_lm · BioImage.IO diplomatic-bug 1.2 (v3)",
-    "runtime_requirement": "Local CPU inference with the pinned PyTorch runtime. Download the 375 MB checkpoint or choose the original file.",
+    "runtime_requirement": "Verified on Apple silicon macOS using the local PyTorch CPU runtime. Download the 375 MB checkpoint or choose the original file.",
     "verification": "The native workflow checks the exact released checkpoint. Each saved mask records the prompt and source plane.",
     "code_license": "MIT (computational-cell-analytics/micro-sam)",
     "weights_license": "CC-BY-4.0 in the BioImage.IO diplomatic-bug 1.2 v3 descriptor (base Meta SAM: Apache-2.0)",

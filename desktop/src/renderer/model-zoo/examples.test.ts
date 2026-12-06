@@ -176,13 +176,15 @@ describe("Model Zoo search and filter helpers", () => {
     );
     expect(pumaMatches.map((entry) => entry.id)).toEqual(["puma-tissue-cpu"]);
 
+    const boxPrompt = filterModelZooEntries(MODEL_LIBRARY_ENTRIES, "local", "box prompt");
+    expect(boxPrompt.map((entry) => entry.id)).toContain("micro-sam-vit-b-lm");
+
     const nucleiAll = filterModelZooEntries(
       MODEL_LIBRARY_ENTRIES,
       "all",
       "nuclei",
     );
     expect(nucleiAll.map((entry) => entry.id)).toEqual(expect.arrayContaining([
-      "micro-sam-vit-b-lm",
       "stardist-2d-versatile-fluo",
       "bioimageio-nuclei-boundary-onnx",
       "mesmer-multiplex-tissue",

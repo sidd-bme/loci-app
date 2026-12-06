@@ -14,6 +14,7 @@ import tifffile
 
 from loci_engine import microsam_prompt as ms
 from loci_engine import microsam_workbench as study
+from loci_engine.research_export import methods_text
 from loci_engine.research_interchange import export_project, import_project
 from loci_engine.research_jobs import cancel_job, run_job, submit_job
 from loci_engine.research_project import ResearchProject
@@ -150,6 +151,34 @@ def _cold_edit_portable(w, record, root):
         child = restored.project.result(output["result"]["id"])
         assert child["kind"] == "corrected-labels" and child["parent_id"] == record["id"]
         assert child["provenance"]["measurements"] == []
+        assert (
+            child["provenance"]["microsam_mask_status"]
+            == "original-prediction-before-label-correction"
+        )
+        assert child["provenance"]["microsam"] == record["provenance"]["microsam"]
+        for result in (record, child):
+            text = methods_text(result)
+            for token in (
+                "diplomatic-bug/v3",
+                "10.1038/s41592-024-02580-4",
+                ms.WEIGHTS_SHA256,
+                "CC-BY-4.0",
+                "inclusive XYXY",
+                result["arrays"]["labels"]["sha256"],
+            ):
+                assert token in text
+            assert ("The correction produced a new label revision" in text) == (result is child)
+            ctx = restored.execute(
+                "describe_result",
+                {"result_id": result["id"], "revision_hash": result["revision_hash"]},
+            )
+            names = {field["name"]: field["value"] for field in ctx["settings"]}
+            score = record["provenance"]["microsam"]["predicted_iou"]
+            if result is child:
+                assert names["original_model_iou_estimate"] == score
+                assert "predicted_iou" not in names
+            else:
+                assert names["predicted_iou"] == score
         assert restored.project.result(record["id"]) == record
         archive = root / "portable.zip"
         export_project(restored.project, archive)

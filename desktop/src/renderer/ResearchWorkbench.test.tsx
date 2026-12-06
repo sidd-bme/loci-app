@@ -605,7 +605,7 @@ describe("ResearchWorkbench", () => {
     expect(panel.getByRole("button", { name: "Run and save nuclear labels" })).toBeEnabled();
   });
 
-  it("runs a native µSAM box, rejects an unrelated result and cancels the exact retry", async () => {
+  it.each(["queued", "running"] as const)("runs a native µSAM box, rejects an unrelated result and cancels the exact %s retry", async state => {
     vi.stubGlobal("PointerEvent", MouseEvent);
     const study = structuredClone(snapshot), source = study.sources[0];
     source.source_kind = "native";
@@ -616,12 +616,12 @@ describe("ResearchWorkbench", () => {
     const alternate = { ...source, id: "b".repeat(32), name: "Other source", sha256: "f".repeat(64) };
     study.sources.push(alternate);
     const status = { model_id: "micro-sam-vit-b-lm", runtime_ready: true, model_ready: true, ready: true } as const;
-    let finishRun: (reply: unknown) => void = () => undefined;
+    let finishRun = () => {};
     let finishOpen: () => void = () => undefined;
     const cancelJob = vi.fn(async () => {
       const job = { ...study.jobs[0], state: "cancelled" as const };
       study.jobs = [job];
-      finishRun({ job, result: undefined });
+      finishRun();
       return job;
     });
     const bridge = api({
@@ -653,9 +653,11 @@ describe("ResearchWorkbench", () => {
       }
       study.jobs = [{
         id: "4".repeat(32), operation, request, request_key: options!.request_key!, request_hash: "5".repeat(64),
-        state: "running", progress: 0, cancel_requested: false, result_ids: [], error: null, created_at: "now", updated_at: "now",
+        state, progress: 0, cancel_requested: false, result_ids: [], error: null, created_at: "now", updated_at: "now",
       }];
-      return new Promise(resolve => { finishRun = resolve; });
+      return new Promise((resolve, reject) => {
+        finishRun = () => state === "running" ? reject(new Error("Analysis cancelled.")) : resolve({job: study.jobs[0]});
+      });
     });
     const { container } = render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />);
     await screen.findByLabelText("Channel 1 visible");
@@ -693,6 +695,7 @@ describe("ResearchWorkbench", () => {
     fireEvent.click(button("Cancel box prompt"));
     await waitFor(() => expect(cancelJob).toHaveBeenCalledExactlyOnceWith("4".repeat(32)));
     await panel().findByText("Box prompt cancelled.");
+    expect(panel().queryByRole("alert")).toBeNull();
     expect(panel().queryByRole("button", { name: "Open saved mask" })).toBeNull();
     await waitFor(() => expect(button("Run box prompt")).toBeEnabled());
     fireEvent.click(button("Run box prompt"));

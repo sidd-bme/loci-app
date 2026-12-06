@@ -12,7 +12,7 @@ def fixture(tmp_path, monkeypatch):
     raw = b"verified test fixture" * 12_345
     monkeypatch.setattr(setup.model, "WEIGHTS_BYTES", len(raw))
     monkeypatch.setattr(setup.model, "WEIGHTS_SHA256", hashlib.sha256(raw).hexdigest())
-    monkeypatch.setattr(setup.model, "check_runtime", lambda: "verified")
+    monkeypatch.setattr(setup.model, "runtime_installed", lambda: True)
     monkeypatch.setattr(setup, "CHUNK_BYTES", 4096)
     store = tmp_path / "models"
     monkeypatch.setenv("LOCI_MODEL_HOME", os.fspath(store))
@@ -47,16 +47,54 @@ def test_explicit_local_install_and_immutable_handoff(fixture, monkeypatch):
     original = setup.require_checkpoint()
     assert type(original) is bytes and original == raw
 
-    def unavailable():
-        raise ValueError("Unavailable runtime")
-
-    monkeypatch.setattr(setup.model, "check_runtime", unavailable)
+    monkeypatch.setattr(setup.model, "runtime_installed", lambda: False)
     assert setup.status() == dict(ready, runtime_ready=False, ready=False)
     installed.write_bytes(raw[::-1])
     assert original == raw
     assert not setup.status()["model_ready"]
     with pytest.raises(ValueError, match="exact diplomatic-bug"):
         setup.require_checkpoint()
+
+
+def test_status_reuses_only_an_unchanged_verified_file_and_inference_verifies_again(
+    fixture, monkeypatch
+):
+    selected, installed, raw = fixture
+    setup.install_checkpoint(selected)
+    calls = []
+    stream = setup._stream
+
+    def count(*args, **kwargs):
+        calls.append(args[1])
+        return stream(*args, **kwargs)
+
+    monkeypatch.setattr(setup, "_stream", count)
+    assert setup.status()["ready"] and setup.status()["ready"]
+    assert len(calls) == 1
+    assert setup.require_checkpoint() == raw and len(calls) == 2
+    before = installed.stat()
+    installed.write_bytes(raw[::-1])
+    os.utime(installed, ns=(before.st_atime_ns, before.st_mtime_ns))
+    assert not setup.status()["ready"] and len(calls) == 3
+
+
+def test_runtime_metadata_never_imports_torch(monkeypatch):
+    import builtins
+
+    original = builtins.__import__
+
+    def guarded(name, *args, **kwargs):
+        assert name.split(".", 1)[0] not in {"torch", "torchvision", "segment_anything"}
+        return original(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", guarded)
+    monkeypatch.setattr(
+        setup.model.importlib.metadata,
+        "version",
+        {"torch": "2.13.0", "torchvision": "0.28.0+cpu"}.__getitem__,
+    )
+    monkeypatch.setattr(setup.model, "_sam_source", lambda: next(iter(setup.model.SAM_SOURCES)))
+    assert setup.model.runtime_installed()
 
 
 def test_rejected_selected_file_and_cancel_keep_previous_release(fixture):

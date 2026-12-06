@@ -54,3 +54,42 @@ describe("source-bound Model Zoo specimen media", () => {
     }
   });
 });
+
+it("pairs the native µSAM DAPI field with its verified single-box prediction", () => {
+  const id = "micro-sam-vit-b-lm";
+  const example = BUNDLED_MODEL_ZOO_EXAMPLES[id];
+  expect(example).toMatchObject({ kind: "prediction", overlayUrl: expect.any(String) });
+  const root = resolve("src/renderer/model-zoo/examples", id);
+  const credit = JSON.parse(readFileSync(resolve(root, "credit.json"), "utf8"));
+  expect(credit).toMatchObject({
+    kind: "prediction", imageLicense: "CC-BY-4.0",
+    modelIdentity: {
+      bioimageioVersion: "v3 (manifest 1.2)", weightsLicense: "CC-BY-4.0", checkpointExecuted: true,
+    },
+    prompt: { boxXYXYInclusive: [414, 820, 555, 995] },
+    predictedInstanceCount: 1,
+    predictedForegroundPixels: 12759,
+    predictedLabelArraySha256: "f0a33acf4e966dfb4fe43d52f585851e9a956af5416bc2911d166241b8544614",
+    comparison: { comparedNativePixels: 1387200, differentPixels: 0 },
+    cardDisplay: { cropBoxXYXY: [300, 620, 940, 1020] },
+    files: {
+      "source.png": { sha256: "aab4b392fb41704e30187c0a9fd64264e0a584764f5ba53760af8faeadab0381" },
+      "original.webp": { sha256: "a1d6921fe0f607fdeb84af334637a5d441b755faab2ac50cefa45c1a48433373" },
+    },
+  });
+  for (const [name, size] of [
+    ["original.webp", [1360, 1020]], ["overlay.webp", [1360, 1020]], ["thumbnail.webp", [480, 300]],
+    ["source.png", [1360, 1020]], ["prediction.png", [1360, 1020]],
+  ] as const) {
+    const bytes = readFileSync(resolve(root, name));
+    expect(createHash("sha256").update(bytes).digest("hex")).toBe(credit.files[name].sha256);
+    expect(credit.files[name].dimensionsXY).toEqual(size);
+    if (name.endsWith(".webp")) expect(dimensions(bytes)).toEqual(size);
+    else {
+      expect(bytes.toString("ascii", 12, 16)).toBe("IHDR");
+      expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual(size);
+      expect(bytes[24]).toBe(name === "source.png" ? 16 : 8);
+      expect(bytes[25]).toBe(0);
+    }
+  }
+});

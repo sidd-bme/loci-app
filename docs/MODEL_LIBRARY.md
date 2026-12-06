@@ -8,12 +8,12 @@ These workflows describe the development source. For the features in the downloa
 
 ## Inspect an example
 
-Eleven profiles show a measured source image alongside its registered model output. Inspect **Original** or the output alone, or drag the divider across the same coordinates. Restorations show estimated intensities. Segmentation examples show labels on the source, the spot detector marks individual centers, and the tracking example shows positions and links. Four profiles show an attributed source image with its acquisition context. Expand the example information for the image licence, processing and prediction origin.
+Twelve profiles show a measured source image alongside its registered model output. Inspect **Original** or the output alone, or drag the divider across the same coordinates. Restorations show estimated intensities. Segmentation examples show labels on the source, the spot detector marks individual centers, and the tracking example shows positions and links. Three profiles show an attributed source image with its acquisition context. Expand the example information for the image licence, processing and prediction origin.
 
 | Model | Example and workflow |
 | --- | --- |
 | Cellpose-SAM v2 | Inspect 38 predicted cells on one three-channel optical section of a human stem-cell colony. **Segment & measure** runs the model and measures selected channels. |
-| µSAM Light Microscopy Generalist | Inspect a confocal DAPI plane from the authors' carcinoma-cell example. Draw a box to save a native 2D mask, or use the standalone TIFF handoff. |
+| µSAM Light Microscopy Generalist | Compare one box-prompted nuclear mask with its original confocal DAPI section. Draw a box to save a native 2D mask, or use the standalone TIFF handoff. |
 | StarDist Versatile Fluorescence Nuclei | Inspect 48 instances in the authors' 2D nuclear fluorescence example. Run the verified model locally on a scalar 2D plane in **Analyze → 2D nuclei** with pilot preview, human review and native object measurements, or import external labels. |
 | BioImage.IO 2D Nuclei Boundary ONNX | Inspect the supplier's 256 × 256 image and 45 connected components derived from the predicted foreground. Use the verified ONNX package in **Use a model**. |
 | PUMA tissue nnU-Net, fold 4 | Compare the predicted epidermis with the original melanoma H&E training tile. Open **Epidermis model** for the supported local tissue workflow. |
@@ -73,7 +73,7 @@ Choose **Run box prompt**, then **Open saved mask** to review the predicted boun
 
 **Open standalone TIFF handoff** retains the external YX and ZYX workflow. It targets the `vit_b_lm` profile in the SAM1 registry of `micro-sam v2.0.1`. Its BioImage.IO record is **diplomatic-bug 1.2**. The publisher pins `vit_b.pt` and `vit_b_decoder.pt` with xxh128 digests `fe9252a29f3f4ea53c15a06de471e186` and `708b15ac620e235f90bb38612c4929ba`, respectively. Use the external tool on the exported image. Loci checks the returning labels against the exported source and native grid. [BioImage.IO card used by the standalone handoff](https://bioimage.io/#/artifacts/diplomatic-bug/v0) · [Pinned upstream registry](https://github.com/computational-cell-analytics/micro-sam/blob/d45ab70ece93a9eb3ca1e237b9067767b0a18263/micro_sam/v1/util.py) · [Archit et al., Nature Methods](https://doi.org/10.1038/s41592-024-02580-4) · [Standalone handoff guide](EXTERNAL_LABELS.md#offline-standalone-μsam-interchange)
 
-The native 16-bit DAPI crop is available alongside its display image. [Native image crop](../desktop/src/renderer/model-zoo/examples/micro-sam-vit-b-lm/source.png) · [Source dataset](https://doi.org/10.5281/zenodo.4462097)
+The example shows one prompted nucleus on a 1,360 × 1,020 native DAPI section. The binary mask contains 12,759 foreground pixels and matches independent upstream replay across the field. Both comparison layers use the same display window. The thumbnail crops around the prompted nucleus and its neighbours. [Native image crop](../desktop/src/renderer/model-zoo/examples/micro-sam-vit-b-lm/source.png) · [Source dataset](https://doi.org/10.5281/zenodo.4462097)
 
 ### StarDist Versatile Fluorescence Nuclei
 

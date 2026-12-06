@@ -27,6 +27,7 @@ const selection = { t: 0, c: 0, z: 0, level: 0, x: 0, y: 0, width: 1360, height:
 const box = [414, 820, 555, 995]; // Inclusive native XYXY pixel centres.
 const operation = "microsam_segment";
 const cancelFirst = process.argv.includes("--cancel-first");
+const download = process.argv.includes("--download");
 
 async function readOracle(study) {
   const { stdout } = await run(python, [
@@ -115,6 +116,7 @@ async function journey() {
   const saved = path.join(output, "Native DAPI box.loci-study");
   const report = {
     status: "running", stage: "launch", build, source_sha256: sourceSha, weights_sha256: weightsSha, box_xyxy: box,
+    checkpoint_setup: download ? "in-app download" : "local file selection",
     asar_sha256: await sha256(path.join(resources, "app.asar")), worker_sha256: await sha256(path.join(resources, "loci-engine/loci-engine")),
   };
   const add = "Add microscopy or medical images", choose = "Choose µSAM checkpoint", open = "Open research study";
@@ -127,7 +129,9 @@ async function journey() {
     return launched.page;
   }
   try {
-    const page = await start("first-profile", [{ title: add, file: source }, { title: choose, file: weights }], saved);
+    const pickers = [{ title: add, file: source }];
+    if (!download) pickers.push({ title: choose, file: weights });
+    const page = await start("first-profile", pickers, saved);
     await page.getByRole("button", { name: "Open images", exact: true }).click();
     const before = await waitForSnapshot(page, s => s?.sources.length === 1, "original 16-bit DAPI plane");
     const [src] = before.sources;
@@ -137,14 +141,14 @@ async function journey() {
     assert.deepEqual(src.metadata.channel_dtypes, ["uint16"]);
     assert.deepEqual(before.results, []);
     await page.locator(`[data-viewer-source="${src.id}"][data-prepared="true"]`).waitFor();
-    report.stage = "Open Model Zoo and choose the official offline checkpoint";
+    report.stage = "Open Model Zoo and install the official checkpoint";
     await openAtlasAction(page, model, "Segment with a box");
     const panel = page.getByRole("region", { name: "µSAM box prompt", exact: true });
     await panel.getByText(/Channel 1.*Z 1 · T 1/).waitFor();
     const predict = panel.getByRole("button", { name: "Run box prompt", exact: true });
     assert.equal(await predict.isEnabled(), false);
-    await panel.getByRole("button", { name: "Choose checkpoint", exact: true }).click();
-    await panel.getByText("Light microscopy checkpoint ready.", { exact: true }).waitFor({ timeout: 120_000 });
+    await panel.getByRole("button", { name: download ? "Download checkpoint (375 MB)" : "Choose checkpoint", exact: true }).click();
+    await panel.getByText("Light microscopy checkpoint ready.", { exact: true }).waitFor({ timeout: download ? 300_000 : 120_000 });
     assert.equal(await predict.isEnabled(), false);
 
     report.stage = "Choose the frozen native XYXY box";
@@ -195,7 +199,7 @@ async function journey() {
     assert.equal(report.saved.id, result.id);
     assert.equal(report.saved.revision_hash, result.revision_hash);
     assert.deepEqual(report.saved.arrays, result.arrays);
-    assert.deepEqual((await dialogCalls(app)).map(c => c.title), [add, choose, "Save research study as"]);
+    assert.deepEqual((await dialogCalls(app)).map(c => c.title), [...pickers.map(p => p.title), "Save research study as"]);
     await close(app);
     app = undefined;
 

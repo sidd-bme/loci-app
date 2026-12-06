@@ -2545,7 +2545,12 @@ export default function ResearchWorkbench({
       if (!state || state.project.project_id !== snapshot?.project.project_id || currentStudyScope.current !== scope) return;
       const job = state.jobs.find(item => item.request_key === key && item.operation === operation);
       if (job) {
-        if (job.state === "queued" || job.state === "running") await api.cancelJob(job.id);
+        if (job.state === "queued" || job.state === "running") {
+          await api.cancelJob(job.id);
+          const updated = await api.getSnapshot();
+          if (workbenchMountedRef.current && currentStudyScope.current === scope && !documentSwitch.current &&
+              updated?.project.project_id === state.project.project_id) setSnapshot(updated);
+        }
         return;
       }
       await new Promise(resolve => setTimeout(resolve, 100));

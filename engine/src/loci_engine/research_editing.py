@@ -396,6 +396,8 @@ def execute_edit(
         }
         if "puncta" in provenance:
             provenance["puncta_peak_status"] = "initial-detections-before-manual-label-correction"
+        if "microsam" in provenance:
+            provenance["microsam_mask_status"] = "original-prediction-before-label-correction"
         if "tissue_mask" in provenance:
             provenance["tissue_mask_status"] = (
                 "initial-mask-statistics-before-manual-label-correction"
