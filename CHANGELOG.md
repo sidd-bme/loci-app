@@ -7,10 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- Local packages identify themselves as numbered unreleased development builds with their own source revision; the compatibility version and published beta.2 download remain unchanged.
+## [v0.2.0-beta.3] - 2026-12-06
+
+The Apple silicon download contains build 96 and requires macOS 14 or later. The app is ad-hoc signed and unnotarized. [Release notes and model checks](docs/RELEASE_STATUS.md) and [installation](docs/INSTALLATION.md).
 
 ### Added
 
+- The Model Zoo has 15 illustrated profiles. Eleven run in the workbench after setup, including µSAM box prompts, 2D StarDist, 3D Tapenade and PlantSeg, InstanSeg nuclei and cell segmentation, and Spotiflow point detection. Four profiles import external outputs. [Model Zoo workflows](docs/MODEL_LIBRARY.md)
 - Scientific data packages with exact stored measurements, review and sample metadata, complete group memberships, provenance, and standalone Python/R readers.
 - Transactional sample-sheet import and raw mean intensity reports that preserve image, declared replicate and condition aggregation, exact saved revisions, and atomic package export.
 - Study and export navigation that retains explicit result scope and provides recovery actions for missing review or groups.
@@ -23,8 +26,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Ordinary results open in Review; Export contains result and scientific data exports. Editable data-export choices survive navigation; reopening requires a fresh preview.
 - Classical scalar analysis names the segmentation input separately from raw measurement and display channels, with one-based T/Z scope labels.
-
-These are source changes. The published download remains **v0.2.0-beta.2**; no new release assets are included.
 
 ## [v0.2.0-beta.2] - 2026-10-19
 

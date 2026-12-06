@@ -95,13 +95,13 @@
         <div class="hero-intro">
           <p>Explore volumes, segment cells and measure the original image in one local study. Select a point in a plot to see the cell it came from.</p>
           <div class="hero-actions">
-            <a class="btn-primary" href="https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.2/Loci-0.2.0-beta.2-darwin-arm64.zip">
+            <a class="btn-primary" href="https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/Loci-0.2.0-beta.3-darwin-arm64.zip">
               <span>Download for Mac</span>
               <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" d="M8 2.5v9m0 0-3.25-3.25M8 11.5l3.25-3.25M3 13.75h10"/></svg>
             </a>
             <a class="btn-secondary" href="#workflows">Explore a measurement</a>
           </div>
-          <p class="release-note mono">Open source for Apple silicon Macs</p>
+          <p class="release-note mono">Beta 3 for Apple silicon Macs, macOS 14 or later</p>
         </div>
       </div>
 
@@ -522,11 +522,11 @@ Rscript &quot;$OUT/read_report.R&quot; &quot;$OUT&quot;</code></pre>
 
           <div class="auto-panel" id="auto-panel-zoo" aria-labelledby="auto-tab-zoo" hidden>
             <figure class="zoo-showcase">
-              <a class="workbench-frame open-image" href="media/model-zoo.webp" data-title="Model Zoo, Ten microscopy profiles" aria-label="Enlarge the Model Zoo">
+              <a class="workbench-frame open-image" href="media/model-zoo.webp" data-title="Loci Model Zoo" aria-label="Enlarge the Model Zoo">
                 <img src="media/model-zoo.webp" width="1856" height="1307" loading="lazy" decoding="async" alt="Loci Model Zoo showing Cellpose-SAM v2, micro-SAM, StarDist, BioImage.IO ONNX, PUMA tissue nnU-Net and PlantSeg profiles.">
               </a>
               <figcaption>
-                <span>Choose a model for the image in front of you. Each profile lists the expected inputs, checkpoint and how it runs.</span>
+                <span>Open the <a href="models.html">15 model profiles</a> to find a method for your specimen, check which files it needs and see an example on a real image.</span>
               </figcaption>
             </figure>
           </div>
@@ -602,20 +602,20 @@ Rscript &quot;$OUT/read_report.R&quot; &quot;$OUT&quot;</code></pre>
           </div>
           <p>Download the Mac app, open an image and save your first study. The <a href="guide.html">user guide</a> includes a first study you can try offline.</p>
           <div class="hero-actions">
-            <a class="btn-primary" href="https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.2/Loci-0.2.0-beta.2-darwin-arm64.zip">
-              <span>Download v0.2.0-beta.2</span>
+            <a class="btn-primary" href="https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/Loci-0.2.0-beta.3-darwin-arm64.zip">
+              <span>Download v0.2.0-beta.3</span>
               <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" d="M8 2.5v9m0 0-3.25-3.25M8 11.5l3.25-3.25M3 13.75h10"/></svg>
             </a>
           </div>
           <div class="checksum-box mono">
             <div class="checksum-row">
               <span class="checksum-label">macOS ZIP SHA-256</span>
-              <button type="button" class="copy-btn copy-btn-subtle" data-copy="a9c303fca8e804459062bb8be4024c2bd566c18757235f8430400a781c08c01c">Copy</button>
+              <button type="button" class="copy-btn copy-btn-subtle" data-copy="2e7159e04d42fa24dc2861ec47b5846026963ad463c909958c68c13e78da3d32">Copy</button>
             </div>
-            <code>a9c303fca8e804459062bb8be4024c2bd566c18757235f8430400a781c08c01c</code>
+            <code>2e7159e04d42fa24dc2861ec47b5846026963ad463c909958c68c13e78da3d32</code>
           </div>
-          <p class="platform-spec">Apple silicon, macOS 13 or later. This beta uses an ad-hoc signature.</p>
-          <details class="install-notes"><summary>Installing for the first time</summary><p>Unzip the archive and move Loci to Applications. If macOS blocks this unnotarized build, verify the checksum and use <strong>Privacy &amp; Security → Open Anyway</strong> in System Settings.</p></details>
+          <p class="platform-spec">462 MB ZIP for Apple silicon, macOS 14 or later. Ad-hoc signed and unnotarized. <a href="https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.3">Release notes</a>.</p>
+          <details class="install-notes"><summary>Installing for the first time</summary><p>Compare the ZIP checksum with the <a href="https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/SHA256SUMS.txt">release checksums</a>, then unzip it and move Loci to Applications. If macOS blocks the verified app, use <strong>Privacy &amp; Security → Open Anyway</strong> in System Settings.</p></details>
         </div>
 
         <div class="download-col">
@@ -634,7 +634,7 @@ Rscript &quot;$OUT/read_report.R&quot; &quot;$OUT&quot;</code></pre>
           <div class="cite-box">
             <div class="checksum-row mono">
               <span class="checksum-label">Cite Loci</span>
-              <button type="button" class="copy-btn copy-btn-subtle" data-copy="@software{loci_workbench,&#10;  title = {Loci: Local-first Biomedical Imaging Workbench},&#10;  url = {https://sidd-bme.github.io/loci-app/},&#10;  version = {0.2.0-beta.2},&#10;  license = {Apache-2.0}&#10;}">Copy BibTeX</button>
+              <button type="button" class="copy-btn copy-btn-subtle" data-copy="@software{loci_workbench,&#10;  title = {Loci: Local-first Biomedical Imaging Workbench},&#10;  url = {https://sidd-bme.github.io/loci-app/},&#10;  version = {0.2.0-beta.3},&#10;  license = {Apache-2.0}&#10;}">Copy BibTeX</button>
             </div>
           </div>
         </div>

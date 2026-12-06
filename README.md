@@ -2,9 +2,9 @@
 
 Loci is an open-source desktop workbench for biomedical imaging. Explore optical sections, segment cells and measure tissue on your own computer. Trace a measurement back to its source image, analysis settings and review history.
 
-[Download the Apple silicon beta](https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.2) · [Interactive product tour](https://sidd-bme.github.io/loci-app/) · [Try your first study](docs/workflows/FIRST_STUDY.md) · [Installation and checksum verification](docs/INSTALLATION.md)
+[Download beta 3 for Apple silicon](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/Loci-0.2.0-beta.3-darwin-arm64.zip) · [Interactive product tour](https://sidd-bme.github.io/loci-app/) · [Try your first study](docs/workflows/FIRST_STUDY.md) · [Installation and checksum verification](docs/INSTALLATION.md)
 
-The download is the unnotarized **v0.2.0-beta.2** prerelease. This tour shows the newer development build. [Release status](docs/RELEASE_STATUS.md)
+**Beta 3 (build 96)** runs on Apple silicon with macOS 14 or later. The 462 MB ZIP contains an ad-hoc signed, unnotarized app. [Release notes and checksums](https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.3)
 
 ![Human iPSC colony shown as a fluorescence projection, with an amber membrane network, aqua microtubules and violet nuclei](site/media/fluorescence.webp)
 
@@ -76,10 +76,11 @@ This figure shows plasma membrane and β-actin from the same native section. In 
 
 ![Model Zoo with task and execution filters above credited microscopy examples](site/media/model-zoo.webp)
 
-The current source build includes 14 workflows in **File → Model Zoo…**. Browse by task, specimen or modality. Every profile includes a credited image, and ten include a model output you can compare on the same field. The [release notes](docs/RELEASE_STATUS.md) describe the downloadable beta.
+Open **File → Model Zoo…** to find a method by task, specimen or modality. Beta 3 has 15 profiles. Eleven run in Loci after setup and four open results produced elsewhere.
 
-- **Local.** Set up Cellpose-SAM v2, the BioImage.IO 2D nuclei boundary ONNX model or PUMA’s tissue nnU-Net profile with its supported runtime and weights. DynaCell predicts a normalized nuclear signal on compatible reconstructed Phase3D volumes of unperturbed WTC-11 iPSCs. MindGrab extracts a brain mask from a structural head MRI using a separately provisioned Apple silicon runtime.
-- **External.** Import nuclear, cell or volume labels from μSAM, StarDist, PlantSeg, Mesmer, InstanSeg or the Tapenade StarDist3D checkpoint. Open a separately restored CARE volume or N2V2 electron micrograph, or import an OrganoidTracker 2.0 `.aut` v1 graph. [Inputs, runtime requirements and licence terms for each workflow](docs/MODEL_LIBRARY.md)
+- **Segment, detect or predict locally.** Draw a µSAM box around one object, segment fluorescence nuclei with StarDist 2D, or obtain separate nuclei and cell masks with InstanSeg. Spotiflow saves spot coordinates. Tapenade and PlantSeg provide specimen-specific 3D segmentation. The other local profiles are Cellpose-SAM v2, BioImage.IO nuclei boundary ONNX, PUMA tissue, DynaCell virtual staining and MindGrab brain extraction.
+- **Choose what to install.** The Mac app includes the Cellpose 4.2.1.1 runtime. In **Segment & measure**, select the intended Cellpose profile and download or import its own verified checkpoint (about 1.23 GB). StarDist 2D and Tapenade share an optional CPU setup. PUMA requires converted weights and their matching receipt, and MindGrab requires the publisher’s Apple silicon runtime archive. [Model inputs, setup and licences](docs/MODEL_LIBRARY.md)
+- **Bring in an existing result.** Import Mesmer segmentation labels, a CARE Planaria restoration from Fiji, an OrganoidTracker tracking graph or an N2V2 SEM restoration. Keep the original acquisition available to inspect the result in its source context.
 
 ## Assistant connection
 
@@ -116,7 +117,7 @@ Save your own study and substitute its path and measurement bounds. The example 
 
 ## Installation and documentation
 
-The public Apple silicon beta comes with checksums. Verify the ZIP, unzip it and move `Loci.app` to Applications. If macOS blocks the first launch, use the documented steps in Privacy & Security. Windows x64, Linux and Intel Mac installers are unavailable for this prerelease. For current source features, follow the build guide. [Install the beta](docs/INSTALLATION.md) · [Build from source](docs/BUILDING.md) · [Windows x64 build](docs/BUILDING.md#local-windows-x64-qualification-package)
+Verify the ZIP, unzip it and move `Loci.app` to Applications. If macOS blocks the verified app on first launch, follow the steps in Privacy & Security. Windows has no tested installer for beta 3. The release also has no Linux or Intel Mac installer. [Install the beta](docs/INSTALLATION.md) · [Build from source](docs/BUILDING.md) · [Windows x64 build](docs/BUILDING.md#local-windows-x64-qualification-package)
 
 - **Microscopy.** Open supported TIFF, BigTIFF, OME-TIFF, Imaris IMS, local OME-NGFF 0.4 / Zarr v2 stores, or single-frame PNG and JPEG. [Native formats and limits](docs/CAPABILITY_MATRIX.md)
 - **Whole slides and research volumes.** Open supported Aperio SVS and Hamamatsu NDPI slides, scalar NIfTI and NRRD images, or conventional CT/MR DICOM series. [Slide support](docs/WHOLE_SLIDE_SUPPORT.md) · [Medical source formats](docs/USING_LOCI.md#medical-research-sources)

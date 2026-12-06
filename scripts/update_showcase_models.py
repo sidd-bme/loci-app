@@ -21,6 +21,21 @@ TASKS = {
     "detect": "Point detection",
 }
 ROUTES = {"local": "Run in Loci", "external": "Import results"}
+# Desktop release instructions differ from the source-environment requirements.
+MAC_BETA_RUNTIME = {
+    "cellpose-sam-v2": (
+        "The Mac beta includes Cellpose 4.2.1.1. Select Cellpose-SAM v2 in "
+        "Segment & measure, then download or import its verified cpsam_v2 checkpoint (1.23 GB)."
+    ),
+    "bioimageio-nuclei-boundary-onnx": (
+        "The Mac beta includes the ONNX CPU runtime. Choose Install from catalog "
+        "in Use a model, or import the supported model package from disk."
+    ),
+    "mindgrab": (
+        "Choose the official brainchop-1.1.3-macos-arm64.tar.gz runtime archive. "
+        "The Mac beta requires Apple silicon and macOS 14 or later."
+    ),
+}
 # These registered images already ship with the interactive model comparison.
 SHARED_IMAGES = {"cellpose-sam-v2", "puma-tissue-cpu", "stardist-2d-versatile-fluo"}
 
@@ -91,7 +106,10 @@ def main():
             ("Runtime", "runtime_requirement"),
             ("Weights", "weights_license"),
         ]:
-            details.append(f"<dt>{title}</dt><dd>{words(profile[field])}</dd>")
+            value = profile[field]
+            if field == "runtime_requirement":
+                value = MAC_BETA_RUNTIME.get(key, value)
+            details.append(f"<dt>{title}</dt><dd>{words(value)}</dd>")
         paper = link(
             "https://doi.org/" + quote(profile["publication"], safe="/._-()"),
             "Method publication",

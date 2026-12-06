@@ -4,7 +4,7 @@ Open **File → Model Zoo…** to choose a workflow by task, specimen or modalit
 
 For an imported result, run the named model in its supported application, then use the card’s import action. Once registered to the original image, the result can be inspected in Loci. For instance labels, you can also measure the objects and save them with the study.
 
-These workflows describe the development source. For the features in the downloadable beta, see [release status](RELEASE_STATUS.md).
+Beta 3 (build 96) has 11 in-app profiles and four external workflows. Mesmer, CARE Planaria, OrganoidTracker and N2V2 use their own prediction tools. The Mac app requires Apple silicon and macOS 14 or later. [Install and choose a model](INSTALLATION.md) and [release checks](RELEASE_STATUS.md).
 
 ## Inspect an example
 
@@ -44,7 +44,7 @@ This profile uses the gastruloid checkpoint with 0.7 µm isotropic sampling on A
 
 ### MindGrab brain extraction
 
-Open a calibrated, uncropped structural head MRI as a medical source. Choose **Model Zoo → MindGrab → Open brain extraction**, confirm the selected image, then choose the official `brainchop-1.1.3-macos-arm64.tar.gz` archive and a new output folder. Loci verifies the archive and embedded executable by SHA-256. This release runs locally on Apple silicon with macOS 13.2 or later, using two CPU threads and exact inference. [Publisher release](https://github.com/neuroneural/brainchop-core/releases/tag/v1.1.3) · [MindGrab paper](https://doi.org/10.1016/j.neuroimage.2026.122074)
+Open a calibrated, uncropped structural head MRI as a medical source. Choose **Model Zoo → MindGrab → Open brain extraction**, confirm the selected image, then choose the official `brainchop-1.1.3-macos-arm64.tar.gz` archive and a new output folder. Loci verifies the archive and embedded executable by SHA-256. The standalone MindGrab runtime supports macOS 13.2 or later. Running it in the beta 3 app requires Apple silicon and macOS 14 or later. Inference uses two CPU threads. [Publisher release](https://github.com/neuroneural/brainchop-core/releases/tag/v1.1.3) · [MindGrab paper](https://doi.org/10.1016/j.neuroimage.2026.122074)
 
 Open `brain-mask.nii.gz` and `brain-stripped.nii.gz` from the result panel to review the boundary in the linked slice views. The mask is binary. The stripped image retains the decoded MRI intensities and dtype inside the mask and contains zeros outside. This includes any intensity scaling declared in the NIfTI header. Both outputs retain the native grid, including the NIfTI qform and sform reference codes and transforms. The receipt reports the number of included voxel centres and their volume in mm³. The adjacent `provenance.json` records the registered source fingerprint, source file hash, physical affine, runtime, settings and output hashes.
 
@@ -60,6 +60,8 @@ loci brain-extract --project /path/to/Study.loci-study \
 ```
 
 ### Cellpose-SAM v2
+
+Choose **Analyze → Segment & measure → Cellpose-SAM v2**, then **Download verified checkpoint** or **Import checkpoint…**. The Mac package includes the pinned runtime and verifies the original checkpoint separately. [Checkpoint setup and rights](CELLPOSE_COMPATIBILITY.md)
 
 The registered local profile uses Cellpose `4.2.1.1` and the `cpsam_v2` checkpoint from publisher revision `7c61431b5fbb`. Its SHA-256 is `0f1cc3f7ecdd8a037a57c6c48d9d8921391be4cbce3fa9f13c3e3a2e1253c667`. The original `cpsam` checkpoint has a separate profile in Loci. The Cellpose-SAM preprint describes the method family. The versioned file and publisher's model notes identify v2. [Pinned v2 weights](https://huggingface.co/mouseland/cellpose-sam/blob/7c61431b5fbb078f3296754bd15d9f51b320f837/cpsam_v2) · [Publisher's model notes](https://cellpose.readthedocs.io/en/latest/models.html) · [Pachitariu, Rariden & Stringer, bioRxiv preprint](https://doi.org/10.1101/2025.04.28.651001) · [Original Cellpose method, Nature Methods](https://doi.org/10.1038/s41592-020-01018-x)
 
@@ -152,6 +154,8 @@ Review links and divisions against the source planes. Loci preserves the origina
 Review a proposed result against the original image at the scale relevant to the research question. Author annotations, predicted labels, and a researcher's corrected revision have different provenance. Loci keeps the model and runtime identities and the review decision with the result. Weights, images and software each have their own licence. The example credit identifies the image terms. The model record gives the publisher's terms for the weights.
 
 ## Spotiflow live-cell example
+
+Open **File → Model Zoo → Spotiflow → Detect spots** on a scalar fluorescence plane. Review the optional CPU setup and install the model, or choose the verified files on disk. Preview the detections on the original plane and save the point table. Use the terminal commands below to reproduce the gallery field with the upstream software.
 
 Spotiflow 0.6.5 with the released `fluo_live` model found **921 centers** in `datasets/telomeres/test/img_001.tif`. At a three-pixel Euclidean tolerance, 878 predictions matched the 914 manual annotations one-to-one. Median distance among matches was 0.108 px. This single HeLa field illustrates a source-bound point return. The 92 rings in the gallery mark the detections inside its 224 × 224 display crop. [Peer-reviewed methods](https://doi.org/10.1038/s41592-025-02662-x) · [Field and annotations](https://doi.org/10.5281/zenodo.14914082) · [Model release](https://github.com/weigertlab/spotiflow-models/releases/tag/0.6.0)
 

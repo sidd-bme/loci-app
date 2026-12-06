@@ -4,14 +4,15 @@
 
 | Application | Availability and evidence |
 | --- | --- |
-| **Download · v0.2.0-beta.2** | Published 19 October 2026 for Apple silicon on macOS 13 or later. The ZIP is ad-hoc signed and unnotarized. [Published build and checks](RELEASE_STATUS.md#build-and-checks) · [Installation](INSTALLATION.md) |
+| **Download: v0.2.0-beta.3, build 96** | Apple silicon, macOS 14 or later. The ad-hoc signed, unnotarized Mac app has 15 model profiles, including 11 in-app workflows with model-specific setup. [Beta 3 build and checks](RELEASE_STATUS.md#beta-3-for-apple-silicon) and [installation](INSTALLATION.md). |
+| **Previous download: v0.2.0-beta.2** | Published 19 October 2026 for Apple silicon on macOS 13 or later. The ZIP is ad-hoc signed and unnotarized. [Published build and checks](RELEASE_STATUS.md#build-and-checks) · [Installation](INSTALLATION.md) |
 | **Development · build 79** | The Apple silicon app built from public source `77eccbe` passed five packaged journeys. [Packaged evidence](https://github.com/sidd-bme/loci-app/pull/33) · [Workbench tour](media/tour/README.md) |
-| **Development · build 84** | The public-source Apple silicon package at `b8c5110` passed all five core journeys. It adds extended experimental design, plate and population navigation, and side-by-side spatial expression with raw and per-10,000 UMI display. [Packaged scope](RELEASE_STATUS.md#source-development-after-this-download) · [Spatial workflow](USING_LOCI.md#inspect-spatial-gene-expression) |
-| **Development · build 85** | The Apple silicon package from public source `374bbdb2` passed the five core journeys. It verified image navigation for 54 cells measured on two channels, exact label crops in three orthogonal planes, and portable gene-expression studies with the acquisition folders offline. [Packaged results](RELEASE_STATUS.md#source-development-after-this-download) · [Public source tested](https://github.com/sidd-bme/loci-app/commit/374bbdb2b93fcec60df628a4729f8a6899c6f339) |
+| **Development · build 84** | The public-source Apple silicon package at `b8c5110` passed all five core journeys. It adds extended experimental design, plate and population navigation, and side-by-side spatial expression with raw and per-10,000 UMI display. [Packaged scope](RELEASE_STATUS.md#development-history-between-beta-2-and-beta-3) · [Spatial workflow](USING_LOCI.md#inspect-spatial-gene-expression) |
+| **Development · build 85** | The Apple silicon package from public source `374bbdb2` passed the five core journeys. It verified image navigation for 54 cells measured on two channels, exact label crops in three orthogonal planes, and portable gene-expression studies with the acquisition folders offline. [Packaged results](RELEASE_STATUS.md#development-history-between-beta-2-and-beta-3) · [Public source tested](https://github.com/sidd-bme/loci-app/commit/374bbdb2b93fcec60df628a4729f8a6899c6f339) |
 | **Development · builds 86 and 87** | Build 86 adds polygon gates, explicit replicate pairing and a storage inventory. The build 87 Apple silicon app from public source `27343d39` passed all five core journeys. It reopened a saved PCA with 54 scores, verified five gallery crops against source images, and exported a paired comparison and calibrated 3D regions. [Build 86 scope](https://github.com/sidd-bme/loci-app/pull/42) · [Build 87 checks and fixtures](https://github.com/sidd-bme/loci-app/pull/43) |
 | **Builds 89 and 90** | Study Cells can combine fields with indexed measurements and return to any cell in its original image. On Apple silicon, build 90 at `1bb35ca` ran one protocol on two fields with different acquisition channel orders and recovered their original reporter measurements after restart. It also saved and reopened whole-object counts for boxes and calibrated spheres in a 34 MiB label volume. [Per-field channel mapping](WORKFLOWS.md) and [3D region measurements](VIEW08_REGIONS.md) |
 | **Build 91** | The Apple silicon package at `b4f3aed` has 14 illustrated model profiles, five with in-app inference and nine with result imports. It reopened 951 Tapenade 3D nuclei, independent nuclear and whole-cell InstanSeg results, and the original and restored SEM images. All five core packaged journeys passed. [Model workflows](MODEL_LIBRARY.md) and [scientific scope](design/MODEL_ZOO_SELECTION.md) |
-| **Windows x64** | An unsigned per-user development installer has separate packaging and qualification checks. [Windows package and checks](BUILDING.md#local-windows-x64-qualification-package) |
+| **Windows x64** | Beta 3 has no tested Windows installer. Source builds have separate packaging and qualification checks. [Windows package and checks](BUILDING.md#local-windows-x64-qualification-package) |
 | **Linux / Intel Mac** | The beta has no installer for either platform. Linux supports the engine and prepared remote-worker routes. [Build guide](BUILDING.md) · [Remote workflow](REMOTE_WORKFLOW.md) |
 
 The study features below describe the current source. The beta and development
@@ -33,8 +34,7 @@ The composition supports eight declared native adapters, including prepared
 tissue-model adoption, qualified controlled-method execution and terminal
 annotation-agreement reports. Tissue inputs require a fresh exact preview;
 method runtime and rights requirements remain in force. Arbitrary code execution
-is not included. These source additions do not change the published beta or
-establish scientific validation.
+is not included. These workflows postdate beta 2. Their technical checks apply to the named fixtures.
 
 Current source adds [object shape, filled-wound closure and observed
 trajectory measurements](ASSAY_MEASUREMENTS.md), donor-density plots and editable
