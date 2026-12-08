@@ -256,10 +256,14 @@ present, but both official checkpoints remain separately provisioned and are
 never retrieved by the build.
 
 These Windows artifacts are unsigned qualification builds. SmartScreen and
-publisher trust are therefore unresolved, and the workflow does not publish a
-GitHub Release. Public Windows distribution requires code signing, clean-host
+publisher trust are therefore unresolved, and the CI workflow does not
+automatically publish a GitHub Release. Stable, trusted public Windows
+distribution requires Authenticode code signing, physical clean-host
 installer/uninstaller and application journey testing, and release evidence
-for the exact artifact.
+for the exact artifact. An owner-authorized, explicitly labelled unsigned
+Windows x64 alpha installer may be published as an opt-in pre-release with its
+SHA-256 digest, hosted CI verification evidence, explicit unsigned/scope
+disclosure, and the matching OpenSlide corresponding source archive below.
 
 OpenSlide 4.0.1.2 and its Python binding are LGPL-2.1. Their exact wheel licence
 files are included, but [OpenSlide's official Windows guidance](https://openslide.org/docs/windows/)

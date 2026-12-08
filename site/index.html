@@ -99,9 +99,12 @@
               <span>Download for Mac</span>
               <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" d="M8 2.5v9m0 0-3.25-3.25M8 11.5l3.25-3.25M3 13.75h10"/></svg>
             </a>
+            <a class="btn-secondary" href="https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/Loci-0.2.0-beta.3-win32-x64-alpha-Setup.exe">
+              <span>Windows x64 (alpha)</span>
+            </a>
             <a class="btn-secondary" href="#workflows">Explore a measurement</a>
           </div>
-          <p class="release-note mono">Beta 3 for Apple silicon Macs, macOS 14 or later</p>
+          <p class="release-note mono">Beta 3 for Apple silicon (macOS 14+) · Alpha for Windows x64 (unsigned)</p>
         </div>
       </div>
 
@@ -600,11 +603,14 @@ Rscript &quot;$OUT/read_report.R&quot; &quot;$OUT&quot;</code></pre>
             <img src="media/loci-symbol.webp" width="44" height="44" alt="" loading="lazy">
             <h2 id="download-heading">Get Loci</h2>
           </div>
-          <p>Download the Mac app, open an image and save your first study. The <a href="guide.html">user guide</a> includes a first study you can try offline.</p>
+          <p>Download Loci for Apple silicon or Windows x64, open an image and save your first study. The <a href="guide.html">user guide</a> includes a first study you can try offline.</p>
           <div class="hero-actions">
             <a class="btn-primary" href="https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/Loci-0.2.0-beta.3-darwin-arm64.zip">
-              <span>Download v0.2.0-beta.3</span>
+              <span>Download for Mac</span>
               <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" d="M8 2.5v9m0 0-3.25-3.25M8 11.5l3.25-3.25M3 13.75h10"/></svg>
+            </a>
+            <a class="btn-secondary" href="https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/Loci-0.2.0-beta.3-win32-x64-alpha-Setup.exe">
+              <span>Download for Windows x64 (alpha)</span>
             </a>
           </div>
           <div class="checksum-box mono">
@@ -614,8 +620,15 @@ Rscript &quot;$OUT/read_report.R&quot; &quot;$OUT&quot;</code></pre>
             </div>
             <code>2e7159e04d42fa24dc2861ec47b5846026963ad463c909958c68c13e78da3d32</code>
           </div>
-          <p class="platform-spec">462 MB ZIP for Apple silicon, macOS 14 or later. Ad-hoc signed and unnotarized. <a href="https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.3">Release notes</a>.</p>
-          <details class="install-notes"><summary>Installing for the first time</summary><p>Compare the ZIP checksum with the <a href="https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/SHA256SUMS.txt">release checksums</a>, then unzip it and move Loci to Applications. If macOS blocks the verified app, use <strong>Privacy &amp; Security → Open Anyway</strong> in System Settings.</p></details>
+          <div class="checksum-box mono">
+            <div class="checksum-row">
+              <span class="checksum-label">Windows x64 Setup SHA-256</span>
+              <button type="button" class="copy-btn copy-btn-subtle" data-copy="cd884c81e0eb7065724525699de6f19b16a2a300d7e3e5bbad002b9e5f816b88">Copy</button>
+            </div>
+            <code>cd884c81e0eb7065724525699de6f19b16a2a300d7e3e5bbad002b9e5f816b88</code>
+          </div>
+          <p class="platform-spec">Mac: 462 MB ZIP for Apple silicon, macOS 14+ (ad-hoc signed, unnotarized). Windows x64 alpha: 474 MB per-user installer, unsigned; Windows may show an unknown-publisher warning. <a href="https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.3">Release notes</a>.</p>
+          <details class="install-notes"><summary>Installing for the first time</summary><p>Compare your download’s SHA-256 with the <a href="https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/SHA256SUMS.txt">release checksums</a>. On Mac, unzip and move Loci to Applications; if macOS blocks the verified app, use <strong>Privacy &amp; Security → Open Anyway</strong> in System Settings. On Windows x64, run the verified per-user Setup; because this alpha is unsigned, Windows may show an unknown-publisher warning, and organization-managed PCs may require IT approval.</p></details>
         </div>
 
         <div class="download-col">

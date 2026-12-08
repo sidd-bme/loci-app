@@ -1,4 +1,6 @@
-# Install Loci on macOS
+# Install Loci
+
+## macOS (Apple silicon, beta 3)
 
 **Beta 3 (build 96) requires an Apple silicon Mac with macOS 14 or later.** The ZIP is 462,339,195 bytes (about 462 MB). The app uses an ad-hoc signature and is unnotarized.
 
@@ -18,6 +20,28 @@
 3. Unzip the verified archive, move `Loci.app` to **Applications** and open it.
 4. If macOS blocks the verified app, go to **System Settings → Privacy & Security**, choose **Open Anyway** for Loci and confirm. On a managed Mac, your administrator may need to approve it. [Apple’s instructions](https://support.apple.com/en-us/102445)
 
+## Windows x64 (alpha, unsigned)
+
+**Windows x64 alpha** is an unsigned per-user Squirrel.Windows installer (`496,933,376` bytes, about 474 MB). Because it is unsigned, Windows may show an unknown-publisher warning. On organization-managed PCs, your IT team may need to approve it.
+
+1. Download [`Loci-0.2.0-beta.3-win32-x64-alpha-Setup.exe`](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/Loci-0.2.0-beta.3-win32-x64-alpha-Setup.exe) and [`SHA256SUMS.txt`](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/SHA256SUMS.txt) from the [beta 3 release](https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.3).
+2. In PowerShell, verify the SHA-256 checksum before running the installer:
+
+   ```powershell
+   Get-FileHash -Algorithm SHA256 .\Loci-0.2.0-beta.3-win32-x64-alpha-Setup.exe
+   ```
+
+   Confirm it matches `SHA256SUMS.txt` and the digest below (discard and re-download if it differs):
+
+   ```text
+   cd884c81e0eb7065724525699de6f19b16a2a300d7e3e5bbad002b9e5f816b88
+   ```
+
+3. Run the verified installer from your normal user account (no administrator installation required). Loci installs under `%LOCALAPPDATA%\Loci` and adds a Start Menu entry.
+4. To uninstall later, use **Windows Settings → Apps → Installed apps → Loci → Uninstall**.
+
+This alpha includes PyTorch `2.13.0+cpu` and was verified in hosted Windows Server 2025 CI (it has not undergone physical Windows laptop QA and does not claim full parity with macOS-only optional model runtimes or directory-based conversions). Corresponding OpenSlide 4.0.1.2 source (`openslide_bin-4.0.1.2.tar.gz`) is published on the same release.
+
 ## Your first study
 
 Choose **Try a synthetic example** on the opening screen. You can use the practice image, classical methods and measurements offline without a model checkpoint. Use **Save study…** to return to your work. [First study walkthrough](workflows/FIRST_STUDY.md)
@@ -30,4 +54,4 @@ Open **File → Model Zoo…**, choose a profile and read the input and setup in
 - For **Cellpose**, the Mac app includes the pinned 4.2.1.1 runtime. Go to **Analyze → Segment & measure**, select **Cellpose-SAM** or **Cellpose-SAM v2**, then choose **Download verified checkpoint** or **Import checkpoint…**. Each profile needs its own approximately 1.23 GB file (`cpsam` or `cpsam_v2`). [Cellpose compatibility and rights](CELLPOSE_COMPATIBILITY.md)
 - **PUMA** requires previously converted weights and their matching conversion receipt. **MindGrab** uses a separately obtained Apple silicon executable archive. The four external profiles open outputs that you first generate with their respective tools. Use the publisher’s setup instructions for the external tool. For instance, CARE Planaria uses the CSBDeep Fiji plugin and Mesmer uses a separate DeepCell environment. Source installations can also require terminal setup for optional runtimes. [Model Zoo guide](MODEL_LIBRARY.md)
 
-**F1** opens the user manual inside Loci. The [CLI guide](CLI.md) covers terminal workflows. There is no tested Windows installer for beta 3. Linux and Intel Mac installers are also unavailable. [Release status](RELEASE_STATUS.md)
+**F1** opens the user manual inside Loci. The [CLI guide](CLI.md) covers terminal workflows. Linux, Windows ARM and Intel Mac installers are unavailable. [Release status](RELEASE_STATUS.md)

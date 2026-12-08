@@ -2,9 +2,9 @@
 
 Loci is an open-source desktop workbench for biomedical imaging. Explore optical sections, segment cells and measure tissue on your own computer. Trace a measurement back to its source image, analysis settings and review history.
 
-[Download beta 3 for Apple silicon](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/Loci-0.2.0-beta.3-darwin-arm64.zip) · [Interactive product tour](https://sidd-bme.github.io/loci-app/) · [Try your first study](docs/workflows/FIRST_STUDY.md) · [Installation and checksum verification](docs/INSTALLATION.md)
+[Download beta 3 for Apple silicon](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/Loci-0.2.0-beta.3-darwin-arm64.zip) · [Download alpha for Windows x64](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/Loci-0.2.0-beta.3-win32-x64-alpha-Setup.exe) · [Interactive product tour](https://sidd-bme.github.io/loci-app/) · [Try your first study](docs/workflows/FIRST_STUDY.md) · [Installation and checksum verification](docs/INSTALLATION.md)
 
-**Beta 3 (build 96)** runs on Apple silicon with macOS 14 or later. The 462 MB ZIP contains an ad-hoc signed, unnotarized app. [Release notes and checksums](https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.3)
+**Beta 3 (build 96)** runs on Apple silicon with macOS 14 or later (462 MB ZIP, ad-hoc signed, unnotarized). **Windows x64 alpha** is a 474 MB unsigned per-user installer; Windows may show an unknown-publisher warning. [Release notes and checksums](https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.3)
 
 ![Human iPSC colony shown as a fluorescence projection, with an amber membrane network, aqua microtubules and violet nuclei](site/media/fluorescence.webp)
 
@@ -117,7 +117,7 @@ Save your own study and substitute its path and measurement bounds. The example 
 
 ## Installation and documentation
 
-Verify the ZIP, unzip it and move `Loci.app` to Applications. If macOS blocks the verified app on first launch, follow the steps in Privacy & Security. Windows has no tested installer for beta 3. The release also has no Linux or Intel Mac installer. [Install the beta](docs/INSTALLATION.md) · [Build from source](docs/BUILDING.md) · [Windows x64 build](docs/BUILDING.md#local-windows-x64-qualification-package)
+On macOS, verify the ZIP, unzip it and move `Loci.app` to Applications; if macOS blocks the verified app on first launch, follow the steps in Privacy & Security. On Windows x64, verify the unsigned alpha Setup installer and run it for your user account; Windows may show an unknown-publisher warning. The release has no Linux, Windows ARM or Intel Mac installer. [Install Loci](docs/INSTALLATION.md) · [Build from source](docs/BUILDING.md) · [Windows x64 build](docs/BUILDING.md#local-windows-x64-qualification-package)
 
 - **Microscopy.** Open supported TIFF, BigTIFF, OME-TIFF, Imaris IMS, local OME-NGFF 0.4 / Zarr v2 stores, or single-frame PNG and JPEG. [Native formats and limits](docs/CAPABILITY_MATRIX.md)
 - **Whole slides and research volumes.** Open supported Aperio SVS and Hamamatsu NDPI slides, scalar NIfTI and NRRD images, or conventional CT/MR DICOM series. [Slide support](docs/WHOLE_SLIDE_SUPPORT.md) · [Medical source formats](docs/USING_LOCI.md#medical-research-sources)

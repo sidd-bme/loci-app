@@ -4,7 +4,7 @@
 
 ## Download
 
-- [Mac beta 3 and ZIP checksum](index.html#download) for Apple silicon with macOS 14 or later.
+- [Mac beta 3 (Apple silicon, macOS 14+) and Windows x64 alpha (unsigned) downloads and SHA-256 checksums](index.html#download).
 - [First launch](guide.html#install) and [release record](https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.3).
 
 ## Explore the workbench

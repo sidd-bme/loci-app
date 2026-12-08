@@ -1,16 +1,20 @@
 # Loci development beta
 
-## Beta 3 for Apple silicon
+## Beta 3 for Apple silicon & Windows x64 alpha
 
-**v0.2.0-beta.3 (build 96)** requires macOS 14 or later on an Apple silicon Mac. The app is ad-hoc signed and unnotarized. Windows has no tested installer for this beta. The release includes no Linux or Intel Mac installer. [Install the Mac app](INSTALLATION.md)
+**v0.2.0-beta.3 (build 96)** runs on macOS 14 or later on Apple silicon (ad-hoc signed, unnotarized). An opt-in **Windows x64 alpha** per-user installer is also published on the same release tag; it is unsigned (Windows may show an unknown-publisher warning) and was verified in hosted Windows Server 2025 CI without physical Windows laptop QA. The release includes no Linux, Windows ARM or Intel Mac installer. [Install Loci](INSTALLATION.md)
 
 | Release artifact | Identity |
 | --- | --- |
 | [Mac ZIP](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/Loci-0.2.0-beta.3-darwin-arm64.zip) | `Loci-0.2.0-beta.3-darwin-arm64.zip`, 462,339,195 bytes |
-| ZIP SHA-256 | `2e7159e04d42fa24dc2861ec47b5846026963ad463c909958c68c13e78da3d32` |
-| App build source | [`ee2d9fc`](https://github.com/sidd-bme/loci-app/commit/ee2d9fcb303b9e3405ee08b12b3c02c6388ae71e) |
+| Mac ZIP SHA-256 | `2e7159e04d42fa24dc2861ec47b5846026963ad463c909958c68c13e78da3d32` |
+| Mac app build source | [`ee2d9fc`](https://github.com/sidd-bme/loci-app/commit/ee2d9fcb303b9e3405ee08b12b3c02c6388ae71e) |
+| [Windows x64 alpha Setup](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/Loci-0.2.0-beta.3-win32-x64-alpha-Setup.exe) | `Loci-0.2.0-beta.3-win32-x64-alpha-Setup.exe`, 496,933,376 bytes (unsigned) |
+| Windows Setup SHA-256 | `cd884c81e0eb7065724525699de6f19b16a2a300d7e3e5bbad002b9e5f816b88` |
+| [OpenSlide 4.0.1.2 source](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/openslide_bin-4.0.1.2.tar.gz) | `openslide_bin-4.0.1.2.tar.gz`, 18,591,480 bytes (`83c9a4a598f3a5fe1dea83e123745e48b94ce7eab99833f04902bdf4fa0af1db`) |
+| Windows alpha build source | [`08eb679`](https://github.com/sidd-bme/loci-app/commit/08eb6791098f0da3e4dd7a3bf10fe8d4139d1dbb) ([CI run 47629214393](https://github.com/sidd-bme/loci-app/actions/runs/47629214393)) |
 
-Find the archive and accompanying records on the [beta 3 release page](https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.3). Compare your download with the [published checksums](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/SHA256SUMS.txt).
+Find the downloads, [Windows alpha evidence](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/windows-alpha-release-evidence.json) and accompanying records on the [beta 3 release page](https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.3). Compare your download with the [published checksums](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/SHA256SUMS.txt).
 
 ### Model workflows in build 96
 
