@@ -961,42 +961,395 @@
     update();
   }
 
+  function enhanceSelect(select, config = {}) {
+    if (!select || select.dataset.ddEnhanced === 'true') {
+      select?._lociRefreshDropdown?.();
+      return;
+    }
+    select.dataset.ddEnhanced = 'true';
+    const wrapper = document.createElement('div');
+    wrapper.className = 'loci-dd' + (config.block ? ' is-block' : '');
+    if (config.align) wrapper.dataset.align = config.align;
+    wrapper.dataset.open = 'false';
+    select.parentNode.insertBefore(wrapper, select);
+    wrapper.appendChild(select);
+    select.classList.add('loci-dd-native');
+    select.tabIndex = -1;
+    select.setAttribute('aria-hidden', 'true');
+
+    const menuId = (select.id || 'loci-select') + '-menu';
+    const label = select.id ? document.querySelector(`label[for="${select.id}"]`) : null;
+    if (label && !label.id) label.id = select.id + '-label';
+
+    const trigger = document.createElement('button');
+    trigger.type = 'button';
+    trigger.className = 'loci-dd-trigger';
+    trigger.setAttribute('role', 'combobox');
+    trigger.setAttribute('aria-haspopup', 'listbox');
+    trigger.setAttribute('aria-expanded', 'false');
+    trigger.setAttribute('aria-controls', menuId);
+    if (config.ariaLabel) trigger.setAttribute('aria-label', config.ariaLabel);
+    else if (label?.id) trigger.setAttribute('aria-labelledby', label.id);
+
+    const valueWrap = document.createElement('span');
+    valueWrap.className = 'loci-dd-value';
+    const chevron = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    chevron.setAttribute('viewBox', '0 0 16 16');
+    chevron.setAttribute('aria-hidden', 'true');
+    chevron.classList.add('loci-dd-chevron');
+    chevron.innerHTML = '<path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" d="M4 6.25 8 10.25l4-4"/>';
+    trigger.append(valueWrap, chevron);
+
+    const menu = document.createElement('div');
+    menu.id = menuId;
+    menu.className = 'loci-dd-menu';
+    menu.setAttribute('role', 'listbox');
+    if (label?.id) menu.setAttribute('aria-labelledby', label.id);
+
+    wrapper.append(trigger, menu);
+
+    if (label && !label.contains(select)) {
+      label.addEventListener('click', event => {
+        event.preventDefault();
+        trigger.focus();
+        toggle();
+      });
+    } else if (label) {
+      label.addEventListener('click', event => {
+        if (wrapper.contains(event.target)) return;
+        event.preventDefault();
+        trigger.focus();
+      });
+    }
+
+    let options = [];
+    let activeIndex = -1;
+
+    function swatchFor(option) {
+      return config.swatch?.(option.value) || option.dataset.swatch || '';
+    }
+
+    function syncTrigger() {
+      const selected = select.options[select.selectedIndex] || select.options[0];
+      valueWrap.replaceChildren();
+      if (selected) {
+        const swatch = swatchFor(selected);
+        if (swatch) {
+          const dot = document.createElement('span');
+          dot.className = 'loci-dd-swatch';
+          dot.style.setProperty('--swatch', swatch);
+          valueWrap.appendChild(dot);
+        }
+        const text = document.createElement('span');
+        text.textContent = selected.textContent;
+        valueWrap.appendChild(text);
+      }
+      options.forEach(item => {
+        const isSelected = item.dataset.value === select.value;
+        item.setAttribute('aria-selected', String(isSelected));
+      });
+    }
+
+    function buildMenu() {
+      menu.replaceChildren();
+      options = Array.from(select.options).map((opt, idx) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'loci-dd-option';
+        btn.setAttribute('role', 'option');
+        btn.id = `${menuId}-opt-${idx}`;
+        btn.dataset.value = opt.value;
+        btn.tabIndex = -1;
+        const main = document.createElement('span');
+        main.className = 'loci-dd-option-main';
+        const swatch = swatchFor(opt);
+        if (swatch) {
+          const dot = document.createElement('span');
+          dot.className = 'loci-dd-swatch';
+          dot.style.setProperty('--swatch', swatch);
+          main.appendChild(dot);
+        }
+        const labelSpan = document.createElement('span');
+        labelSpan.textContent = opt.textContent;
+        main.appendChild(labelSpan);
+        const check = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        check.setAttribute('viewBox', '0 0 16 16');
+        check.setAttribute('aria-hidden', 'true');
+        check.classList.add('loci-dd-check');
+        check.innerHTML = '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M3.5 8.5 6.5 11.5 12.5 5"/>';
+        btn.append(main, check);
+        btn.addEventListener('click', event => {
+          event.stopPropagation();
+          choose(opt.value);
+        });
+        btn.addEventListener('pointerenter', () => setActive(idx));
+        menu.appendChild(btn);
+        return btn;
+      });
+      syncTrigger();
+    }
+
+    function setActive(index) {
+      activeIndex = index;
+      options.forEach((btn, idx) => btn.classList.toggle('is-active', idx === index));
+      if (index >= 0 && options[index]) {
+        trigger.setAttribute('aria-activedescendant', options[index].id);
+        options[index].scrollIntoView({ block: 'nearest' });
+      } else {
+        trigger.removeAttribute('aria-activedescendant');
+      }
+    }
+
+    function open() {
+      if (wrapper.dataset.open === 'true') return;
+      document.querySelectorAll('.loci-dd[data-open="true"]').forEach(el => {
+        if (el !== wrapper) el._lociClose?.();
+      });
+      const rect = trigger.getBoundingClientRect();
+      const spaceBelow = window.innerHeight - rect.bottom;
+      wrapper.dataset.flip = spaceBelow < 220 && rect.top > spaceBelow ? 'up' : 'down';
+      wrapper.dataset.open = 'true';
+      trigger.setAttribute('aria-expanded', 'true');
+      const idx = Math.max(0, options.findIndex(btn => btn.dataset.value === select.value));
+      setActive(idx);
+    }
+
+    function close(restoreFocus = false) {
+      if (wrapper.dataset.open !== 'true') return;
+      wrapper.dataset.open = 'false';
+      trigger.setAttribute('aria-expanded', 'false');
+      setActive(-1);
+      if (restoreFocus) trigger.focus();
+    }
+
+    function toggle() {
+      if (wrapper.dataset.open === 'true') close();
+      else open();
+    }
+
+    function choose(value) {
+      const changed = select.value !== value;
+      select.value = value;
+      syncTrigger();
+      close(true);
+      if (changed) {
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    }
+
+    wrapper._lociClose = () => close(false);
+    select._lociRefreshDropdown = () => buildMenu();
+    select._lociSyncDropdown = () => syncTrigger();
+
+    trigger.addEventListener('click', event => {
+      event.stopPropagation();
+      toggle();
+    });
+
+    trigger.addEventListener('keydown', event => {
+      const isOpen = wrapper.dataset.open === 'true';
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        if (!isOpen) open();
+        else setActive((activeIndex + 1) % options.length);
+      } else if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        if (!isOpen) open();
+        else setActive((activeIndex - 1 + options.length) % options.length);
+      } else if (event.key === 'Home' && isOpen) {
+        event.preventDefault();
+        setActive(0);
+      } else if (event.key === 'End' && isOpen) {
+        event.preventDefault();
+        setActive(options.length - 1);
+      } else if ((event.key === 'Enter' || event.key === ' ') && isOpen) {
+        event.preventDefault();
+        if (activeIndex >= 0 && options[activeIndex]) choose(options[activeIndex].dataset.value);
+        else close(true);
+      } else if (event.key === 'Escape' && isOpen) {
+        event.preventDefault();
+        close(true);
+      } else if (event.key === 'Tab' && isOpen) {
+        close(false);
+      } else if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        const ch = event.key.toLowerCase();
+        const start = isOpen ? activeIndex + 1 : select.selectedIndex + 1;
+        for (let offset = 0; offset < options.length; offset++) {
+          const idx = (start + offset) % options.length;
+          if (options[idx].textContent.trim().toLowerCase().startsWith(ch)) {
+            if (isOpen) setActive(idx);
+            else choose(options[idx].dataset.value);
+            break;
+          }
+        }
+      }
+    });
+
+    select.addEventListener('change', syncTrigger);
+    document.addEventListener('click', event => {
+      if (!wrapper.contains(event.target)) close(false);
+    });
+    buildMenu();
+  }
+  window.lociEnhanceSelect = enhanceSelect;
+
   async function initMaskMeasurement() {
-    const picker = document.getElementById('measurement-picker');
-    const select = document.getElementById('measurement-object');
     const overlay = document.getElementById('measurement-mask');
+    const hoverOverlay = document.getElementById('measurement-hover-mask');
+    const labelsSelected = document.getElementById('labels-selected-mask');
+    const labelsHover = document.getElementById('labels-hover-mask');
+    const pillsHost = document.getElementById('measurement-pills');
     const readout = document.getElementById('measurement-readout');
-    if (!picker || !select || !overlay || !readout) return;
+    const labelsWell = document.getElementById('measurement-labels-well');
+    const actinWell = document.getElementById('measurement-actin-well');
+    if (!overlay || !readout || !pillsHost) return;
     try {
       const response = await fetch('media/measurement/facts.json');
       if (!response.ok) return;
-      const { observations, measurement_example: example } = await response.json();
+      const { observations } = await response.json();
       const images = new Map();
+      const hitMap = new Uint8Array(256 * 256);
+      const hitCanvas = document.createElement('canvas');
+      hitCanvas.width = 256;
+      hitCanvas.height = 256;
+      const hitCtx = hitCanvas.getContext('2d', { willReadFrequently: true });
+
       await Promise.all(observations.map(async row => {
         const image = new Image();
         image.src = `media/measurement/object-${row.label}.png`;
         await image.decode();
-        images.set(row.label, image.src);
+        images.set(row.label, image);
       }));
+
       for (const row of observations) {
-        select.add(new Option(`Object ${row.label}`, String(row.label)));
+        if (hitCtx) {
+          hitCtx.clearRect(0, 0, 256, 256);
+          hitCtx.drawImage(images.get(row.label), 0, 0, 256, 256);
+          const { data } = hitCtx.getImageData(0, 0, 256, 256);
+          for (let i = 0; i < 256 * 256; i++) {
+            if (data[i * 4 + 3] > 20) hitMap[i] = row.label;
+          }
+        }
       }
+
+      let selectedId = 4;
+      const pillButtons = [];
+      pillsHost.replaceChildren();
+      for (const [idx, row] of observations.entries()) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'mask-pill';
+        btn.setAttribute('role', 'radio');
+        btn.dataset.maskId = String(row.label);
+        btn.style.setProperty('--pill-ink', row.color);
+        btn.setAttribute('aria-checked', 'false');
+        btn.setAttribute('aria-label', `Object ${row.label}`);
+        btn.tabIndex = -1;
+        const dot = document.createElement('span');
+        dot.className = 'mask-pill-dot';
+        dot.setAttribute('aria-hidden', 'true');
+        btn.append(dot, document.createTextNode(String(row.label)));
+        btn.addEventListener('click', () => selectMask(row.label));
+        btn.addEventListener('pointerenter', () => setHover(row.label));
+        btn.addEventListener('pointerleave', () => setHover(0));
+        btn.addEventListener('keydown', event => {
+          const map = {
+            ArrowRight: (idx + 1) % observations.length,
+            ArrowDown: (idx + 1) % observations.length,
+            ArrowLeft: (idx - 1 + observations.length) % observations.length,
+            ArrowUp: (idx - 1 + observations.length) % observations.length,
+            Home: 0,
+            End: observations.length - 1,
+          };
+          if (!Object.hasOwn(map, event.key)) return;
+          event.preventDefault();
+          const next = observations[map[event.key]];
+          selectMask(next.label);
+          pillButtons[map[event.key]].focus();
+        });
+        pillsHost.appendChild(btn);
+        pillButtons.push(btn);
+      }
+      pillsHost.hidden = false;
+
+      function setHover(labelId) {
+        const show = labelId && labelId !== selectedId && images.has(labelId);
+        if (hoverOverlay) {
+          if (show) {
+            hoverOverlay.src = images.get(labelId).src;
+            hoverOverlay.classList.add('is-visible');
+          } else {
+            hoverOverlay.classList.remove('is-visible');
+          }
+        }
+        if (labelsHover) {
+          if (show) {
+            labelsHover.src = images.get(labelId).src;
+            labelsHover.classList.add('is-visible');
+          } else {
+            labelsHover.classList.remove('is-visible');
+          }
+        }
+      }
+
       function display() {
-        const row = observations.find(item => String(item.label) === select.value);
-        overlay.src = images.get(row.label);
+        const row = observations.find(item => item.label === selectedId) || observations[3] || observations[0];
+        const src = images.get(row.label).src;
+        overlay.src = src;
         overlay.alt = `Object ${row.label} overlaid on the measurement channel`;
+        if (labelsSelected) {
+          labelsSelected.src = src;
+          labelsWell?.classList.add('has-selection');
+        }
         const name = document.createElement('strong');
         name.textContent = `Object ${row.label}`;
-        readout.replaceChildren(name, ` averages ${row.mean_raw.toFixed(2)} raw counts across ${row.pixels.toLocaleString('en-US')} pixels.`,
-          row.touches_crop_edge ? ' The mask touches the crop edge.' : '');
-        picker.style.setProperty('--object-ink', row.color);
+        readout.replaceChildren(
+          name,
+          ` averages ${row.mean_raw.toFixed(2)} raw counts across ${row.pixels.toLocaleString('en-US')} pixels.`,
+          row.touches_crop_edge ? ' The mask touches the crop edge.' : '',
+        );
+        for (const btn of pillButtons) {
+          const isActive = Number(btn.dataset.maskId) === row.label;
+          btn.setAttribute('aria-checked', String(isActive));
+          btn.tabIndex = isActive ? 0 : -1;
+        }
+        setHover(0);
       }
-      select.value = String(example.label);
-      select.addEventListener('change', display);
+
+      function selectMask(labelId) {
+        if (!images.has(labelId) || selectedId === labelId) return;
+        selectedId = labelId;
+        display();
+      }
+
+      function labelAtEvent(well, event) {
+        const rect = well.getBoundingClientRect();
+        const x = Math.floor(((event.clientX - rect.left) / rect.width) * 256);
+        const y = Math.floor(((event.clientY - rect.top) / rect.height) * 256);
+        if (x < 0 || x >= 256 || y < 0 || y >= 256) return 0;
+        return hitMap[y * 256 + x] || 0;
+      }
+
+      for (const well of [labelsWell, actinWell].filter(Boolean)) {
+        well.classList.add('is-interactive');
+        well.addEventListener('pointermove', event => {
+          const hit = labelAtEvent(well, event);
+          well.style.cursor = hit ? 'pointer' : 'default';
+          setHover(hit);
+        });
+        well.addEventListener('pointerleave', () => {
+          well.style.cursor = '';
+          setHover(0);
+        });
+        well.addEventListener('click', event => {
+          const hit = labelAtEvent(well, event);
+          if (hit) selectMask(hit);
+        });
+      }
+
       display();
-      picker.hidden = false;
     } catch {
-      // The original published mask and its measured mean remain visible offline.
+      // The default mask and measured mean remain visible offline.
     }
   }
 

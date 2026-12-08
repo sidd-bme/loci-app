@@ -95,16 +95,27 @@
         <div class="hero-intro">
           <p>Explore volumes, segment cells and measure the original image in one local study. Select a point in a plot to see the cell it came from.</p>
           <div class="hero-actions">
-            <a class="btn-primary" href="https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/Loci-0.2.0-beta.3-darwin-arm64.zip">
-              <span>Download for Mac</span>
-              <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" d="M8 2.5v9m0 0-3.25-3.25M8 11.5l3.25-3.25M3 13.75h10"/></svg>
+            <div class="hero-download-grid">
+              <div class="hero-download-option">
+                <a class="btn-primary" href="https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/Loci-0.2.0-beta.3-darwin-arm64.zip">
+                  <span>Download for Mac</span>
+                  <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" d="M8 2.5v9m0 0-3.25-3.25M8 11.5l3.25-3.25M3 13.75h10"/></svg>
+                </a>
+                <span class="hero-download-meta mono">Beta 3, Apple silicon (macOS 14+)</span>
+              </div>
+              <div class="hero-download-option">
+                <a class="btn-secondary" href="https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/Loci-0.2.0-beta.3-win32-x64-alpha-Setup.exe">
+                  <span>Download for Windows</span>
+                  <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" d="M8 2.5v9m0 0-3.25-3.25M8 11.5l3.25-3.25M3 13.75h10"/></svg>
+                </a>
+                <span class="hero-download-meta mono">Windows x64, unsigned alpha</span>
+              </div>
+            </div>
+            <a class="hero-explore-link" href="#workflows">
+              <span>Explore a measurement</span>
+              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" d="M8 3.25v9.5m0 0-3.25-3.25M8 12.75l3.25-3.25"/></svg>
             </a>
-            <a class="btn-secondary" href="https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/Loci-0.2.0-beta.3-win32-x64-alpha-Setup.exe">
-              <span>Windows x64 (alpha)</span>
-            </a>
-            <a class="btn-secondary" href="#workflows">Explore a measurement</a>
           </div>
-          <p class="release-note mono">Beta 3 for Apple silicon (macOS 14+) · Alpha for Windows x64 (unsigned)</p>
         </div>
       </div>
 
@@ -314,24 +325,32 @@
               <figcaption><span class="mono panel-tag">a</span> Membrane fluorescence</figcaption>
             </figure>
             <figure>
-              <div class="triptych-well"><img loading="lazy" width="256" height="256" src="media/measurement/labels.webp" alt="Six Cellpose instances shown in different colors on the membrane image"></div>
+              <div class="triptych-well labels-stack" id="measurement-labels-well">
+                <img class="labels-base" loading="lazy" width="256" height="256" src="media/measurement/labels.webp" alt="Six Cellpose instances shown in different colors on the membrane image">
+                <img id="labels-selected-mask" width="256" height="256" src="media/measurement/object-4.png" alt="" aria-hidden="true">
+                <img id="labels-hover-mask" width="256" height="256" src="media/measurement/object-4.png" alt="" aria-hidden="true">
+              </div>
               <figcaption><span class="mono panel-tag">b</span> Cellpose instances</figcaption>
             </figure>
             <figure class="measurement-inspector">
-              <div class="triptych-well measurement-stack">
+              <div class="triptych-well measurement-stack" id="measurement-actin-well">
                 <img loading="lazy" width="256" height="256" src="media/measurement/actin-raw.webp" alt="Grayscale beta-actin fluorescence on the same native grid">
-                <img id="measurement-mask" loading="lazy" width="256" height="256" src="media/measurement/object-6.png" alt="Object 6 overlaid on the measurement channel">
+                <img id="measurement-hover-mask" width="256" height="256" src="media/measurement/object-4.png" alt="" aria-hidden="true">
+                <img id="measurement-mask" loading="lazy" width="256" height="256" src="media/measurement/object-4.png" alt="Object 4 overlaid on the measurement channel">
               </div>
               <figcaption>
                 <span class="panel-legend"><span class="mono panel-tag">c</span> β-actin in the selected mask</span>
-                <div class="measurement-result">
-                  <label for="measurement-object" id="measurement-picker" hidden>Inspect mask
-                    <select id="measurement-object"></select>
-                  </label>
-                  <p id="measurement-readout" aria-live="polite"><strong>Object 6</strong> averages 827.16 raw counts across 1,298 pixels.</p>
-                </div>
               </figcaption>
             </figure>
+          </div>
+          <div class="measurement-bar">
+            <div class="measurement-controls">
+              <div class="mask-pills" id="measurement-pills" role="radiogroup" aria-label="Select a segmented object" hidden></div>
+            </div>
+            <div class="measurement-readout-wrap">
+              <p id="measurement-readout" aria-live="polite"><strong>Object 4</strong> averages 644.50 raw counts across 24,155 pixels. The mask touches the crop edge.</p>
+              <p class="measurement-hint">Click any cell in panel b or c, or select an object.</p>
+            </div>
           </div>
         </figure>
       </div>
@@ -394,19 +413,19 @@
       <div class="container">
         <div class="section-intro">
           <h2 id="assistant-heading">Connect an analysis agent</h2>
-          <p>Give your agent access to a study through the Model Context Protocol (MCP). Here it previews Cellpose on the membrane channel and requests your approval to measure β-actin.</p>
+          <p>Grant an AI host scoped access to a local study over the Model Context Protocol (MCP). Every request crosses a fail-closed policy gate, runs locally on immutable sources and requires your approval before saving.</p>
         </div>
         <loci-connection>
           <ol class="connection-fallback">
-            <li>Ask an assistant to find cells using the membrane channel.</li>
-            <li>Choose the image, region, model and measurement channel to share.</li>
-            <li>The worker verifies the installed checkpoint before running a local preview.</li>
-            <li>The workbench retains the exact preview for inspection.</li>
-            <li>Inspect the overlay and approve the exact prediction.</li>
-            <li>Save the mask with its raw per-cell actin measurements.</li>
+            <li>An external agent host sends typed MCP tool requests over local standard I/O.</li>
+            <li>The fail-closed policy gate pins the study policy hash and checks every request before execution.</li>
+            <li>The local MCP bridge exposes only granted operations, regions and metadata disclosures.</li>
+            <li>The frozen Python engine computes previews locally without modifying original source files.</li>
+            <li>Loci renders the exact content-addressed preview for human inspection and explicit approval.</li>
+            <li>Approved results commit atomically to the SQLite study with full provenance hashes.</li>
           </ol>
         </loci-connection>
-        <p class="agent-host-note">You can direct a connected agent remotely. Loci checks each request against your study permissions, which you can revoke at any time.</p>
+        <p class="agent-host-note">Editing or revoking the study policy invalidates the running MCP session immediately. Original acquisitions remain read-only on disk.</p>
         <details class="reveal">
           <summary>See setup and review screens in Loci</summary>
           <div class="tool-plates">
@@ -605,13 +624,16 @@ Rscript &quot;$OUT/read_report.R&quot; &quot;$OUT&quot;</code></pre>
           </div>
           <p>Download Loci for Apple silicon or Windows x64, open an image and save your first study. The <a href="guide.html">user guide</a> includes a first study you can try offline.</p>
           <div class="hero-actions">
-            <a class="btn-primary" href="https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/Loci-0.2.0-beta.3-darwin-arm64.zip">
-              <span>Download for Mac</span>
-              <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" d="M8 2.5v9m0 0-3.25-3.25M8 11.5l3.25-3.25M3 13.75h10"/></svg>
-            </a>
-            <a class="btn-secondary" href="https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/Loci-0.2.0-beta.3-win32-x64-alpha-Setup.exe">
-              <span>Download for Windows x64 (alpha)</span>
-            </a>
+            <div class="hero-download-row">
+              <a class="btn-primary" href="https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/Loci-0.2.0-beta.3-darwin-arm64.zip">
+                <span>Download for Mac</span>
+                <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" d="M8 2.5v9m0 0-3.25-3.25M8 11.5l3.25-3.25M3 13.75h10"/></svg>
+              </a>
+              <a class="btn-secondary" href="https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/Loci-0.2.0-beta.3-win32-x64-alpha-Setup.exe">
+                <span>Download for Windows</span>
+                <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" d="M8 2.5v9m0 0-3.25-3.25M8 11.5l3.25-3.25M3 13.75h10"/></svg>
+              </a>
+            </div>
           </div>
           <div class="checksum-box mono">
             <div class="checksum-row">
@@ -656,15 +678,55 @@ Rscript &quot;$OUT/read_report.R&quot; &quot;$OUT&quot;</code></pre>
   </main>
 
   <footer class="site-footer">
-    <div class="container footer-inner">
-      <a class="brand" href="./"><img src="media/loci-symbol.webp" alt="" width="24" height="24">Loci</a>
-      <nav aria-label="More about Loci">
-        <a href="guide.html">User guide</a>
-        <a href="updates.html">Updates</a>
-        <a id="specimen" href="examples.html#specimen">Sample explorer</a>
-        <a id="compare" href="compare.html">Tool comparison</a>
-        <a href="media/credits.html">Image credits</a>
-      </nav>
+    <div class="container">
+      <div class="footer-top">
+        <div class="footer-brand-col">
+          <a class="brand" href="./"><img src="media/loci-symbol.webp" alt="" width="24" height="24"><span>Loci</span></a>
+          <p class="footer-scope">Local-first desktop workbench for biomedical imaging. Originals stay immutable and every number traces back to its source.</p>
+          <div class="footer-social">
+            <a class="footer-icon-link" href="https://github.com/sidd-bme/loci-app" aria-label="Loci on GitHub">
+              <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8a8 8 0 0 0 5.47 7.59c.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
+            </a>
+            <a class="footer-icon-link" href="https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.3" aria-label="Loci releases">
+              <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5v7.5m0 0-3-3m3 3 3-3M2.75 13.25h10.5"/></svg>
+            </a>
+          </div>
+        </div>
+        <nav class="footer-col" aria-label="Workbench">
+          <p class="footer-col-title">Workbench</p>
+          <ul>
+            <li><a href="workbench.html">Inside Loci</a></li>
+            <li><a href="models.html">Model Zoo</a></li>
+            <li><a id="specimen" href="examples.html#specimen">Sample explorer</a></li>
+            <li><a id="compare" href="compare.html">Tool comparison</a></li>
+          </ul>
+        </nav>
+        <nav class="footer-col" aria-label="Documentation">
+          <p class="footer-col-title">Documentation</p>
+          <ul>
+            <li><a href="guide.html">User guide</a></li>
+            <li><a href="guide.html#install">Install Loci</a></li>
+            <li><a href="guide.html#windows-notes">Windows notes</a></li>
+            <li><a href="updates.html">Updates</a></li>
+          </ul>
+        </nav>
+        <nav class="footer-col" aria-label="Project">
+          <p class="footer-col-title">Project</p>
+          <ul>
+            <li><a href="#download">Downloads</a></li>
+            <li><a href="https://github.com/sidd-bme/loci-app">Source on GitHub</a></li>
+            <li><a href="https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.3">Release checksums</a></li>
+            <li><a href="media/credits.html">Image credits</a></li>
+          </ul>
+        </nav>
+      </div>
+      <div class="footer-bar mono">
+        <span>Apache-2.0 open-source core</span>
+        <span>Research software, not for clinical diagnosis</span>
+      </div>
+    </div>
+    <div class="footer-horizon" aria-hidden="true">
+      <img src="media/hero.webp" alt="" loading="lazy" decoding="async" width="1024" height="1024">
     </div>
   </footer>
 

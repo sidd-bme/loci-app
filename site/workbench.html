@@ -101,15 +101,55 @@
     </div>
   </main>
   <footer class="site-footer">
-    <div class="container footer-inner">
-      <a class="brand" href="./"><img src="media/loci-symbol.webp" alt="" width="24" height="24">Loci</a>
-      <nav aria-label="More about Loci">
-        <a href="guide.html">User guide</a>
-        <a href="updates.html">Updates</a>
-        <a href="examples.html#specimen">Sample explorer</a>
-        <a href="compare.html">Tool comparison</a>
-        <a href="media/credits.html">Image credits</a>
-      </nav>
+    <div class="container">
+      <div class="footer-top">
+        <div class="footer-brand-col">
+          <a class="brand" href="./"><img src="media/loci-symbol.webp" alt="" width="24" height="24"><span>Loci</span></a>
+          <p class="footer-scope">Local-first desktop workbench for biomedical imaging. Originals stay immutable and every number traces back to its source.</p>
+          <div class="footer-social">
+            <a class="footer-icon-link" href="https://github.com/sidd-bme/loci-app" aria-label="Loci on GitHub">
+              <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8a8 8 0 0 0 5.47 7.59c.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
+            </a>
+            <a class="footer-icon-link" href="https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.3" aria-label="Loci releases">
+              <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5v7.5m0 0-3-3m3 3 3-3M2.75 13.25h10.5"/></svg>
+            </a>
+          </div>
+        </div>
+        <nav class="footer-col" aria-label="Workbench">
+          <p class="footer-col-title">Workbench</p>
+          <ul>
+            <li><a href="workbench.html">Inside Loci</a></li>
+            <li><a href="models.html">Model Zoo</a></li>
+            <li><a href="examples.html#specimen">Sample explorer</a></li>
+            <li><a href="compare.html">Tool comparison</a></li>
+          </ul>
+        </nav>
+        <nav class="footer-col" aria-label="Documentation">
+          <p class="footer-col-title">Documentation</p>
+          <ul>
+            <li><a href="guide.html">User guide</a></li>
+            <li><a href="guide.html#install">Install Loci</a></li>
+            <li><a href="guide.html#windows-notes">Windows notes</a></li>
+            <li><a href="updates.html">Updates</a></li>
+          </ul>
+        </nav>
+        <nav class="footer-col" aria-label="Project">
+          <p class="footer-col-title">Project</p>
+          <ul>
+            <li><a href="./#download">Downloads</a></li>
+            <li><a href="https://github.com/sidd-bme/loci-app">Source on GitHub</a></li>
+            <li><a href="https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.3">Release checksums</a></li>
+            <li><a href="media/credits.html">Image credits</a></li>
+          </ul>
+        </nav>
+      </div>
+      <div class="footer-bar mono">
+        <span>Apache-2.0 open-source core</span>
+        <span>Research software, not for clinical diagnosis</span>
+      </div>
+    </div>
+    <div class="footer-horizon" aria-hidden="true">
+      <img src="media/hero.webp" alt="" loading="lazy" decoding="async" width="1024" height="1024">
     </div>
   </footer>
   <dialog id="image-dialog" aria-labelledby="dialog-title">

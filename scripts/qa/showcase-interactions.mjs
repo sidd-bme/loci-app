@@ -703,15 +703,15 @@ async function exerciseDiagram(page, reducedMotion) {
   await page.clock.install({ time: new Date(now) });
   await page.clock.pauseAt(new Date(now + 100));
   await steps.first().evaluate(button => { button.focus(); button.blur(); });
-  await page.clock.fastForward(4299);
+  await page.clock.fastForward(1799);
   assert.equal(await activeIndex(), 0, 'current step holds for the full reading interval');
   await page.clock.fastForward(1);
-  assert.equal(await activeIndex(), reducedMotion ? 0 : 1, 'in-view auto-step at 4.3 seconds');
+  assert.equal(await activeIndex(), reducedMotion ? 0 : 1, 'in-view auto-step at 1.8 seconds');
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
   assert.equal(await diagram.evaluate(node => node.getBoundingClientRect().top >= innerHeight), true);
   // Wait for the browser's asynchronous intersection update before advancing application time.
   await page.locator('loci-connection:not([data-running])').waitFor({ state: 'attached' });
-  await page.clock.fastForward(8600);
+  await page.clock.fastForward(3600);
   assert.equal(await activeIndex(), reducedMotion ? 0 : 1, 'off-screen diagram holds the last selected step');
 }
 
@@ -757,18 +757,22 @@ async function exerciseMeasurement(page, evidence) {
   const { observations } = await response.json();
   assert.deepEqual(observations.map(row => row.label), [1, 2, 3, 4, 5, 6]);
   await visit(page, '#workflows');
-  const select = page.locator('#measurement-object');
+  const pills = page.locator('#measurement-pills [role="radio"]');
   await page.locator('.quant-figure').scrollIntoViewIfNeeded();
-  await select.waitFor({ state: 'visible' });
+  await pills.first().waitFor({ state: 'visible' });
   const mask = page.locator('#measurement-mask');
-  assert.equal(await select.locator('option').count(), observations.length);
-  assert.equal(await select.inputValue(), '6');
+  assert.equal(await pills.count(), observations.length);
+  assert.equal(await page.locator('#measurement-pills [role="radio"][aria-checked="true"]').getAttribute('data-mask-id'), '4');
   for (const row of observations) {
     const id = String(row.label);
-    await select.selectOption(id);
+    const pill = page.locator(`#measurement-pills [role="radio"][data-mask-id="${id}"]`);
+    await pill.click();
+    assert.equal(await pill.getAttribute('aria-checked'), 'true');
     await page.waitForFunction(id => {
       const img = document.getElementById('measurement-mask');
-      return img.complete && img.naturalWidth === 256 && img.currentSrc.endsWith('/object-' + id + '.png');
+      const labelsImg = document.getElementById('labels-selected-mask');
+      return img.complete && img.naturalWidth === 256 && img.currentSrc.endsWith('/object-' + id + '.png')
+        && labelsImg && labelsImg.complete && labelsImg.naturalWidth === 256 && labelsImg.currentSrc.endsWith('/object-' + id + '.png');
     }, id);
     const text = (await page.locator('#measurement-readout').innerText()).replace(/[,\u00A0\u202F]/g, '');
     assert.match(text, new RegExp('\\b(?:object|mask)\\s*#?'+id+'\\b', 'i'));
@@ -783,12 +787,15 @@ async function exerciseMeasurement(page, evidence) {
       const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
       let visible = 0;
       for (let offset = 3; offset < pixels.length; offset += 4) if (pixels[offset]) visible++;
-      const box = img.getBoundingClientRect(), background = img.previousElementSibling.getBoundingClientRect();
+      const box = img.getBoundingClientRect(), background = img.parentElement.querySelector('img').getBoundingClientRect();
       return { width: canvas.width, height: canvas.height, visible, offsets: ['x', 'y', 'width', 'height'].map(key => box[key] - background[key]) };
     });
     assert.deepEqual(painted, { width: 256, height: 256, visible: row.pixels, offsets: [0, 0, 0, 0] });
     evidence.push({ id, text, painted });
   }
+  await page.locator('#measurement-pills [role="radio"][data-mask-id="6"]').focus();
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await page.locator('#measurement-pills [role="radio"][aria-checked="true"]').getAttribute('data-mask-id'), '1', 'radiogroup ArrowRight wraps to Object 1');
 }
 
 async function exerciseComparison(page, evidence) {
@@ -1062,7 +1069,8 @@ try {
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), slug + ' overflow');
     }
     await visit(page, 'models.html');
-    await page.getByLabel('Workflow', { exact: true }).selectOption('external');
+    await page.getByRole('combobox', { name: 'Workflow' }).click();
+    await page.locator('#model-route-menu [role="option"][data-value="external"]').click();
     await page.getByLabel('Find a model').fill('organoid');
     assert.equal(await page.locator('.model-entry:visible').count(), 1);
     await page.locator('.model-entry:visible summary').click();
@@ -1071,6 +1079,12 @@ try {
     await page.getByRole('button', { name: 'Clear filters' }).click();
     assert.ok(await page.locator('.model-entry:visible').count() >= 15);
     await visit(page, 'guide.html');
+    assert.ok(await page.locator('#windows-notes').isVisible(), 'Windows notes section is present');
+    const chatTrigger = page.locator('.docs-inline-actions [data-docs-chat-trigger]');
+    await chatTrigger.click();
+    const gptHref = await page.locator('.docs-inline-actions [data-open-in="chatgpt"]').getAttribute('href');
+    assert.match(gptHref, /^https:\/\/chatgpt\.com\/\?hints=search&prompt=Read%20https/, 'ChatGPT link enables web search');
+    await chatTrigger.press('Escape');
     const search = page.getByLabel('Search the guide');
     await search.fill('How do I add a scale bar?');
     await page.locator('#guide-results a[href="#calibration"]').click();
