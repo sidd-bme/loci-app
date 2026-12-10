@@ -4,15 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Compare imaging workbenches | Loci</title>
-  <meta name="description" content="Choose a workflow for microscopy, tissue slides and volume analysis with Loci, Fiji, QuPath, napari, CellProfiler and Imaris.">
+  <meta name="description" content="Architectural and workflow comparison of Loci against Fiji/ImageJ, QuPath, napari, CellProfiler and Imaris across memory isolation, provenance, modalities, AI governance and cost.">
   <meta name="color-scheme" content="dark light">
-  <meta name="theme-color" content="#0b0d0f" media="(prefers-color-scheme: dark)">
-  <meta name="theme-color" content="#f3f1ec" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0b0d0f">
   <link rel="alternate" type="text/plain" href="llms.txt" title="Loci interfaces and permissions">
   <link rel="canonical" href="https://sidd-bme.github.io/loci-app/compare.html">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Compare imaging workbenches | Loci">
-  <meta property="og:description" content="Choose a workflow for microscopy, tissue slides and volume analysis with Loci, Fiji, QuPath, napari, CellProfiler and Imaris.">
+  <meta property="og:description" content="Architectural and workflow comparison of Loci against Fiji/ImageJ, QuPath, napari, CellProfiler and Imaris across memory isolation, provenance, modalities, AI governance and cost.">
   <meta property="og:url" content="https://sidd-bme.github.io/loci-app/compare.html">
   <meta property="og:image" content="https://sidd-bme.github.io/loci-app/media/loci-workbench-share.jpg?v=2">
   <meta property="og:image:width" content="1200">
@@ -26,10 +25,10 @@
     (function () {
       try {
         var saved = localStorage.getItem('loci-theme');
-        if (saved === 'dark' || saved === 'light') {
-          document.documentElement.dataset.theme = saved;
-        }
-      } catch (e) {}
+        document.documentElement.dataset.theme = saved === 'light' ? 'light' : 'dark';
+      } catch (e) {
+        document.documentElement.dataset.theme = 'dark';
+      }
     })();
   </script>
   <link rel="stylesheet" href="style.css">
@@ -57,7 +56,7 @@
 
       <div class="header-actions">
         <a class="nav-download" href="./#download">Download</a>
-        <button type="button" id="theme-toggle" class="theme-toggle" role="switch" aria-label="Dark theme" aria-checked="false">
+        <button type="button" id="theme-toggle" class="theme-toggle" role="switch" aria-label="Dark theme" aria-checked="true">
           <svg viewBox="0 0 32 32" width="22" height="22" aria-hidden="true" focusable="false">
             <defs><mask id="eclipse-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="32">
               <rect width="32" height="32" fill="white"/>
@@ -72,29 +71,276 @@
         <details class="mobile-menu">
           <summary>Menu</summary>
           <nav aria-label="Site pages">
-        <a href="workbench.html">Workbench</a>
-        <a href="models.html">Model Zoo</a>
-        <a href="guide.html">User guide</a>
-        <a href="compare.html" aria-current="page">Compare</a>
-        <a href="updates.html">Updates</a>
-        <a href="./#download">Download</a>
+            <a href="workbench.html">Workbench</a>
+            <a href="models.html">Model Zoo</a>
+            <a href="guide.html">User guide</a>
+            <a href="compare.html" aria-current="page">Compare</a>
+            <a href="updates.html">Updates</a>
+            <a href="./#download">Download</a>
           </nav>
         </details>
       </div>
     </div>
   </header>
-  <main id="main" class="reader container">
-<header class="reader-head"><h1>Compare imaging workbenches</h1><p>What do you need to take away from the experiment? A reviewed cell table, a whole-slide classification and a curated lineage each call for a different set of tools.</p></header>
-    <div class="comparison-list">
-      <article><h2>Loci</h2><div><h3>Trace a measurement back to the image</h3><p>Use a local study when you need the raw channel, mask revision, review decision and exported value to stay connected. Inspect individual cells across fields, move between planes in a volume, or grant an assistant access to a defined part of the study.</p><p class="compare-route">Desktop workbench, CLI and scoped MCP connection. <a href="workbench.html">Tour the interface</a></p></div></article>
-      <article><h2>Fiji / ImageJ</h2><div><h3>Run an established imaging protocol</h3><p>Fiji brings ImageJ and a large collection of scientific plugins together. It is a natural choice when a published assay specifies a particular plugin or a lab already has a working ImageJ macro. Record the plugin versions and settings with the analysis.</p><p class="compare-route">ImageJ macros, scripts and community plugins. <a href="https://imagej.net/software/fiji/">Fiji documentation</a></p></div></article>
-      <article><h2>QuPath</h2><div><h3>Analyze a cohort of tissue slides</h3><p>QuPath organizes slides into projects and keeps tissue annotations and detections in an object hierarchy. It fits workflows that train a pixel or object classifier, inspect its behavior across slides, and export measurements for a pathology study.</p><p class="compare-route">Whole-slide projects, classifiers and Groovy scripts. <a href="https://qupath.readthedocs.io/en/stable/">QuPath documentation</a></p></div></article>
-      <article><h2>napari</h2><div><h3>Inspect a new algorithm while writing it</h3><p>Load an image array alongside labels, points, shapes or tracks in an interactive Python viewer. It suits teams developing their own method in a notebook and wanting to inspect intermediate arrays or add a custom interaction.</p><p class="compare-route">Multidimensional layers, Python and plugins. <a href="https://napari.org/stable/">napari documentation</a></p></div></article>
-      <article><h2>CellProfiler</h2><div><h3>Measure many fields with one pipeline</h3><p>Build a sequence of modules to identify objects and measure intensity, shape or texture across image sets. A saved pipeline is particularly helpful for a screen with consistent acquisition and a repeatable set of measurements.</p><p class="compare-route">Modular pipelines and per-object measurements. <a href="https://cellprofiler.org/">CellProfiler</a></p></div></article>
-      <article><h2>Imaris</h2><div><h3>Reconstruct structures and follow them through time</h3><p>Imaris combines interactive volume rendering with tools for surfaces, spots, filaments and tracks. For a 3D or 4D microscopy project, check which package includes the reconstruction, lineage or batch tools your experiment uses.</p><p class="compare-route">Commercial 3D and 4D analysis packages. <a href="https://imaris.oxinst.com/products/imaris-packages">Imaris package guide</a></p></div></article>
-    </div>
-    <section class="reading-note"><h2>Move a result between tools</h2><p>Keep the original image, pixel spacing, axes and time points with the result. For a label image, preserve integer object IDs and record the source plane or volume. A coloured overlay is a figure. Downstream measurements need the labels and the corresponding source intensities.</p><a href="guide.html#exports">Choose an export in Loci</a></section>
+
+  <main id="main" class="reader compare-page container">
+    <header class="reader-head">
+      <h1>Why researchers choose Loci</h1>
+      <p>Most bioimaging tools force a trade-off between interactive viewing, reproducible provenance, multi-modality support and software licensing. Below is how Loci’s architecture compares head to head against the established tools in the field.</p>
+    </header>
+
+    <!-- Engineering Pillars: Where Loci Leads -->
+    <section class="cmp-pillars" aria-labelledby="cmp-pillars-heading">
+      <h2 id="cmp-pillars-heading">Where Loci’s architecture pulls ahead</h2>
+      <dl class="cmp-pillar-list">
+        <div>
+          <dt>Verified provenance built into the file format</dt>
+          <dd>Every <code>.loci-study</code> stores source SHA-256 fingerprints, immutable channel/grid coordinates, child mask revisions, reviewer state and artifact digests in an atomic SQLite + array store. Exports fail closed if an artifact does not match its manifest—no fragile folder conventions or forgotten macro parameters.</dd>
+        </div>
+        <div>
+          <dt>Isolated worker process with explicit memory budgets</dt>
+          <dd>Instead of sharing one JVM heap or one Python Qt main thread with plugins, Loci separates its desktop UI from a local Python analysis worker with explicit per-segment (64 MiB) and per-request (512 MiB–8 GiB) decode budgets. Heavy inference never locks the viewport, and gigapixel or 16 GiB OME-Zarr volumes stay navigable on an 8 GB laptop.</dd>
+        </div>
+        <div>
+          <dt>Five modalities, one native desktop shell</dt>
+          <dd>Open fluorescence TIFF/OME-TIFF/OME-Zarr/Imaris <code>.ims</code>, whole-slide Aperio SVS &amp; Hamamatsu NDPI, medical NIfTI/NRRD/DICOM and 10x Visium CytAssist spatial sections directly—without one-way proprietary format conversion or juggling four separate apps.</dd>
+        </div>
+        <div>
+          <dt>First-class scoped AI governance (MCP + CLI)</dt>
+          <dd>Loci is built for human-supervised agent workflows from the ground up: grant an assistant access to one source, channel or ROI, inspect every proposed mask or action before adoption, revoke grants live and audit the exact revision trail—while keeping an Apache-2.0 open-source core with zero commercial seat fees.</dd>
+        </div>
+      </dl>
+    </section>
+
+    <!-- Architecture Matrix -->
+    <section class="cmp-matrix-section" id="matrix" aria-labelledby="cmp-matrix-heading">
+      <div class="cmp-section-head">
+        <h2 id="cmp-matrix-heading">Architecture &amp; capability matrix</h2>
+        <p>Grounded in documented runtimes, storage models and workflows. Scroll horizontally on narrow screens.</p>
+      </div>
+
+      <div class="cmp-table-wrap" role="region" aria-labelledby="cmp-matrix-heading" tabindex="0">
+        <table class="cmp-matrix">
+          <thead>
+            <tr>
+              <th scope="col">Architecture &amp; workflow</th>
+              <th scope="col" class="is-loci">Loci</th>
+              <th scope="col">Fiji / ImageJ</th>
+              <th scope="col">QuPath</th>
+              <th scope="col">napari</th>
+              <th scope="col">CellProfiler</th>
+              <th scope="col">Imaris</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">Runtime &amp; UI isolation</th>
+              <td class="is-loci"><strong>Process-isolated</strong> Electron renderer + local Python worker; explicit decode budgets</td>
+              <td>Single JVM with fixed <code>-Xmx</code> heap; large stacks risk OOM or GC stalls</td>
+              <td>Single JVM / JavaFX process; multithreaded 2D tile server</td>
+              <td>Single Python process; Qt main thread + GIL shared with plugins</td>
+              <td>wxPython GUI loop paired with Python / Java pipeline modules</td>
+              <td>Proprietary native C++ engine with GPU block streaming</td>
+            </tr>
+            <tr>
+              <th scope="row">Source immutability &amp; display separation</th>
+              <td class="is-loci"><strong>Enforced by design</strong>: originals SHA-256 verified in place; LUTs/gamma never alter raw pixels</td>
+              <td>Allows destructive pixel casts (8-bit, Apply LUT) and mutable active-window state</td>
+              <td>Non-destructive project references via Bio-Formats / OpenSlide</td>
+              <td>Non-destructive in-memory layers; source integrity left to user scripts</td>
+              <td>Read-only batch inputs; display windows separate from pipeline</td>
+              <td>Requires one-way conversion into proprietary <code>.ims</code> copies</td>
+            </tr>
+            <tr>
+              <th scope="row">Revision lineage &amp; human review</th>
+              <td class="is-loci"><strong>Built-in</strong>: SQLite study, child <code>uint32</code> mask revisions, review bound to exact hash</td>
+              <td>Macro recorder logs clicks; no native revision tree or review gate</td>
+              <td>Hierarchical detections + script history; no cryptographic review lock</td>
+              <td>Exports flat arrays or relies on third-party project plugins</td>
+              <td>Saved <code>.cppipe</code> pipelines; no interactive label proofreading</td>
+              <td>Scene objects saved inside <code>.ims</code>; no open revision audit</td>
+            </tr>
+            <tr>
+              <th scope="row">Modality breadth in one app</th>
+              <td class="is-loci"><strong>2D + 3D MPR/volume + WSI + Medical + Visium</strong> natively in one study</td>
+              <td>Broad via plugins; 3D rendering and WSI require separate plugin stacks</td>
+              <td>Dedicated 2D/2.5D pathology; limited volumetric 3D/4D rendering</td>
+              <td>General nD array canvas; domain assays assembled from plugins</td>
+              <td>2D/3D batch plate assays; basic orthogonal viewer, no GPU 3D</td>
+              <td>Strong 3D/4D fluorescence; not built for WSI pathology or spatial omics</td>
+            </tr>
+            <tr>
+              <th scope="row">AI models &amp; dependency hygiene</th>
+              <td class="is-loci"><strong>Pinned &amp; verified</strong>: SHA-256 Model Zoo, static ONNX &amp; Cellpose, offline study reopen</td>
+              <td>Update-site plugins; version drift across sites can break older macros</td>
+              <td>Java extensions + external Python bridges (Cellpose, StarDist, InstanSeg)</td>
+              <td>Shared Python/conda env; Qt/NumPy/Torch plugin conflicts common</td>
+              <td>Built-in classical modules; separate Python setup for deep learning</td>
+              <td>Commercial ML modules + MATLAB/Python XTensions</td>
+            </tr>
+            <tr>
+              <th scope="row">Multi-window workspace &amp; themes</th>
+              <td class="is-loci"><strong>Modular native windows</strong>: detach views, Display &amp; Agent + Follow/Pin + 8 darkroom-safe themes</td>
+              <td>Many uncoordinated floating windows; legacy single-mode chrome</td>
+              <td>Multi-viewer grid inside one JavaFX window</td>
+              <td>Single Qt window with docked/floating Qt widgets</td>
+              <td>Pipeline form window with separate figure pop-ups</td>
+              <td>Single workstation window layout</td>
+            </tr>
+            <tr>
+              <th scope="row">Scoped AI assistant (MCP + approvals)</th>
+              <td class="is-loci"><strong>Native</strong>: per-source, channel &amp; ROI grants, preview-before-adopt, live revocation</td>
+              <td>None built in</td>
+              <td>None built in</td>
+              <td>None built in</td>
+              <td>None built in</td>
+              <td>None built in</td>
+            </tr>
+            <tr>
+              <th scope="row">Licence &amp; portability</th>
+              <td class="is-loci"><strong>Apache-2.0</strong> core · $0 seats · CSV, NPY, OME-TIFF, NIfTI + Python/R readers</td>
+              <td>Open source (mixed GPL/BSD/public domain)</td>
+              <td>Open source (GPL v3)</td>
+              <td>Open source (BSD-3-Clause)</td>
+              <td>Open source (BSD-3-Clause)</td>
+              <td>Commercial proprietary · tiered modules &amp; annual maintenance</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Head-to-Head Breakdowns -->
+    <section class="cmp-h2h" id="head-to-head" aria-labelledby="cmp-h2h-heading">
+      <div class="cmp-h2h-head">
+        <div>
+          <h2 id="cmp-h2h-heading">Head-to-head engineering breakdowns</h2>
+          <p>Filter to the tool your lab uses today to see where Loci eliminates real bottlenecks—and where the other tool still earns its place.</p>
+        </div>
+        <div class="cmp-filter-bar js-only" role="tablist" aria-label="Filter competitor comparison">
+          <button type="button" class="cmp-filter-btn" role="tab" aria-selected="true" data-cmp-filter="all">All tools</button>
+          <button type="button" class="cmp-filter-btn" role="tab" aria-selected="false" data-cmp-filter="fiji">Fiji / ImageJ</button>
+          <button type="button" class="cmp-filter-btn" role="tab" aria-selected="false" data-cmp-filter="qupath">QuPath</button>
+          <button type="button" class="cmp-filter-btn" role="tab" aria-selected="false" data-cmp-filter="napari">napari</button>
+          <button type="button" class="cmp-filter-btn" role="tab" aria-selected="false" data-cmp-filter="cellprofiler">CellProfiler</button>
+          <button type="button" class="cmp-filter-btn" role="tab" aria-selected="false" data-cmp-filter="imaris">Imaris</button>
+        </div>
+      </div>
+
+      <div class="cmp-versus-list">
+        <article class="cmp-versus" data-cmp-tool="fiji" id="vs-fiji">
+          <div class="cmp-versus-title">
+            <h3>Loci vs. Fiji / ImageJ</h3>
+            <p class="cmp-versus-lead">Structured study provenance and bounded memory instead of global active-window state and fixed JVM heaps.</p>
+            <a class="cmp-ext-link" href="https://imagej.net/software/fiji/">Fiji documentation</a>
+          </div>
+          <div class="cmp-versus-body">
+            <div class="cmp-win-block">
+              <h4>Where Loci beats Fiji</h4>
+              <ul>
+                <li><strong>No silent pixel or state corruption:</strong> Fiji macros depend on implicit active windows and let users destructively convert 16-bit stacks to 8-bit or apply LUT changes. Loci isolates display windows from raw pixels and binds every measurement to an explicit source hash, channel, Z plane and ROI.</li>
+                <li><strong>No fixed <code>-Xmx</code> JVM heap ceiling:</strong> Opening multi-gigabyte OME-Zarr or volumetric stacks in Fiji routinely hits <code>OutOfMemoryError</code> unless converted to virtual stacks. Loci decodes bounded tiles and hyperslabs in an isolated worker with explicit memory caps.</li>
+                <li><strong>Built-in revision graph &amp; mask review:</strong> Correcting labels in Loci writes a new child revision with IoU/Dice disagreement stepping and review provenance—rather than tracking scattered ROI Manager ZIPs and CSVs by hand.</li>
+                <li><strong>Coordinated multi-window UI:</strong> Replace dozens of unanchored ImageJ windows with one dockable/detachable shell, synchronized target strip and <code>⌘K</code> command search.</li>
+              </ul>
+            </div>
+            <p class="cmp-fit-note"><strong>When Fiji still fits:</strong> Published lab assays that mandate a specific legacy ImageJ plugin or an existing validated macro library.</p>
+          </div>
+        </article>
+
+        <article class="cmp-versus" data-cmp-tool="qupath" id="vs-qupath">
+          <div class="cmp-versus-title">
+            <h3>Loci vs. QuPath</h3>
+            <p class="cmp-versus-lead">True 3D volumetric MPR, medical stacks and spatial expression alongside whole-slide inspection.</p>
+            <a class="cmp-ext-link" href="https://qupath.readthedocs.io/en/stable/">QuPath documentation</a>
+          </div>
+          <div class="cmp-versus-body">
+            <div class="cmp-win-block">
+              <h4>Where Loci beats QuPath</h4>
+              <ul>
+                <li><strong>First-class 3D/4D volumetric fluorescence &amp; medical imaging:</strong> QuPath was architected around 2D/2.5D pathology slides. Loci opens confocal Z-stacks, Imaris <code>.ims</code> pyramids, OME-Zarr and oblique NIfTI/NRRD/DICOM volumes with linked XY/XZ/YZ MPR and shaded 3D rendering in the same study as Aperio SVS and Hamamatsu NDPI slides.</li>
+                <li><strong>Native Visium CytAssist spatial workflows:</strong> Inspect Space Ranger 2 H&amp;E tissue images alongside filtered H5 UMI counts and per-10,000 normalization across registered sections without Groovy glue code.</li>
+                <li><strong>Zero-bridge local Python &amp; ONNX models:</strong> Run pinned Cellpose-SAM, PUMA tissue nnU-Net or BioImage.IO ONNX packages inside Loci’s isolated Python worker without configuring external Conda/Groovy bridges.</li>
+                <li><strong>Scoped AI assistant access:</strong> Connect external coding or research agents through local MCP with per-region grants and human approval gates.</li>
+              </ul>
+            </div>
+            <p class="cmp-fit-note"><strong>When QuPath still fits:</strong> Large multi-slide brightfield or multiplex pathology cohorts built around interactive Groovy scripts and QuPath’s pixel/object classifiers.</p>
+          </div>
+        </article>
+
+        <article class="cmp-versus" data-cmp-tool="napari" id="vs-napari">
+          <div class="cmp-versus-title">
+            <h3>Loci vs. napari</h3>
+            <p class="cmp-versus-lead">A verified, ready-to-run desktop study workbench instead of a shared-environment Python canvas you have to maintain.</p>
+            <a class="cmp-ext-link" href="https://napari.org/stable/">napari documentation</a>
+          </div>
+          <div class="cmp-versus-body">
+            <div class="cmp-win-block">
+              <h4>Where Loci beats napari</h4>
+              <ul>
+                <li><strong>No shared-environment plugin dependency breaks:</strong> napari runs the viewer, Qt bindings and every plugin in one Python environment, where conflicting NumPy, PyTorch or PyQt/PySide versions routinely break setups. Loci ships as a self-contained, SHA-256 verified desktop app with pinned, content-hashed runtimes.</li>
+                <li><strong>Process isolation away from the UI event loop:</strong> Long-running compute in napari plugins shares Python’s GIL and risks freezing Qt unless every plugin author engineers background workers cleanly. Loci runs compute in an isolated worker process with a cancellable local and remote (SSH/PBS/Slurm) job tray.</li>
+                <li><strong>Built-in study database, review &amp; statistics:</strong> Out of the box, Loci links histograms, scatter plots, population gates, replicate-aware cell tables and SHA-256 export manifests back to individual masks—no assembling five plugins or writing custom HDF5 project loaders.</li>
+                <li><strong>Multi-window detach &amp; assistant governance:</strong> Detach image views or inspectors across displays and supervise MCP assistants with granular permissions.</li>
+              </ul>
+            </div>
+            <p class="cmp-fit-note"><strong>When napari still fits:</strong> Method developers prototyping custom Python algorithms live inside Jupyter notebooks and inspecting intermediate NumPy/Dask arrays.</p>
+          </div>
+        </article>
+
+        <article class="cmp-versus" data-cmp-tool="cellprofiler" id="vs-cellprofiler">
+          <div class="cmp-versus-title">
+            <h3>Loci vs. CellProfiler</h3>
+            <p class="cmp-versus-lead">Interactive visual proofreading, linked 3D inspection and point-to-cell traceability instead of blind batch reruns.</p>
+            <a class="cmp-ext-link" href="https://cellprofiler.org/">CellProfiler</a>
+          </div>
+          <div class="cmp-versus-body">
+            <div class="cmp-win-block">
+              <h4>Where Loci beats CellProfiler</h4>
+              <ul>
+                <li><strong>In-place mask correction &amp; disagreement review:</strong> CellProfiler is a pipeline runner—when a segmentation splits or merges cells, you tweak parameters and re-run or round-trip masks to another editor. Loci lets you paint, erase, merge, split and record reviewed child revisions directly over raw channels.</li>
+                <li><strong>Interactive plot-to-cell inspection:</strong> Click any bar in an area distribution, point in a scatter plot or row in a cross-field Cells table and Loci navigates straight to that exact object on its original source image.</li>
+                <li><strong>Hardware-accelerated 3D volume &amp; MPR exploration:</strong> Rather than basic wxPython 2D orthogonal slicing, Loci renders linked 4-pane confocal and medical volumes with crosshair synchronization and native voxel readback.</li>
+                <li><strong>Curated deep-learning Model Zoo:</strong> Run modern generalist models (Cellpose-SAM, StarDist, BioImage.IO ONNX) with hash-checked provenance and reproducible export packages.</li>
+              </ul>
+            </div>
+            <p class="cmp-fit-note"><strong>When CellProfiler still fits:</strong> Unattended, high-throughput multi-well screening pipelines processing tens of thousands of uniform plate fields headlessly.</p>
+          </div>
+        </article>
+
+        <article class="cmp-versus" data-cmp-tool="imaris" id="vs-imaris">
+          <div class="cmp-versus-title">
+            <h3>Loci vs. Imaris</h3>
+            <p class="cmp-versus-lead">Apache-2.0 open source, direct native format reads and open provenance—without per-module commercial lock-in.</p>
+            <a class="cmp-ext-link" href="https://imaris.oxinst.com/products/imaris-packages">Imaris package guide</a>
+          </div>
+          <div class="cmp-versus-body">
+            <div class="cmp-win-block">
+              <h4>Where Loci beats Imaris</h4>
+              <ul>
+                <li><strong>Zero licence fees or modular paywalls:</strong> Imaris restricts cell analysis, tracking and linked statistical plots behind costly commercial seat licences, add-on packages (Cell, Track, Vantage) and annual maintenance. Loci’s core workbench, linked plots, 3D MPR/volume inspection and exports are Apache-2.0 open source on every lab member’s laptop.</li>
+                <li><strong>Read <code>.ims</code> and open formats directly—no forced duplication:</strong> Imaris workflows depend on one-way conversion through Imaris File Converter into duplicated <code>.ims</code> files. Loci reads modern Imaris <code>.ims</code> files natively alongside OME-TIFF, OME-Zarr, whole-slide SVS/NDPI and NIfTI/DICOM without rewriting or copying originals.</li>
+                <li><strong>Open, verifiable export &amp; study format:</strong> Reopen studies on any supported machine and inspect outputs directly in Python or R via documented CSV, NPY, OME-TIFF, NIfTI and JSON manifests—never trapped inside a proprietary project container.</li>
+                <li><strong>Runs comfortably on an 8 GB Apple-silicon laptop:</strong> Explicit memory budgets and bounded native crops let researchers inspect large pyramids locally instead of booking a dedicated core-facility workstation dongle.</li>
+              </ul>
+            </div>
+            <p class="cmp-fit-note"><strong>When Imaris still fits:</strong> Core facilities relying on commercial GPU filament tracing, complex 4D surface reconstruction or institutional Imaris pipelines.</p>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section class="reading-note">
+      <h2>Move a result cleanly between tools</h2>
+      <p>Loci never traps your data. Keep the original image, pixel spacing, axes and time points together: export reviewed integer label arrays (<code>uint32</code> NPY, OME-TIFF or NIfTI), CSV tables with independent Python and R readers, GeoJSON/ImageJ ROIs or portable <code>.loci-study</code> archives.</p>
+      <div class="cmp-bottom-links">
+        <a href="guide.html#exports">Choose an export in Loci</a>
+        <a href="workbench.html">Explore the modular workbench</a>
+        <a href="./#download">Download Loci</a>
+      </div>
+    </section>
   </main>
+
   <footer class="site-footer">
     <div class="container">
       <div class="footer-top">

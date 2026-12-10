@@ -1,6 +1,6 @@
 /* Loci Showcase Stylesheet
  * Self-contained, buildless, dual-theme ("Obsidian Optics & Archival Paper").
- * Respects prefers-color-scheme by default and persists explicit user choice via [data-theme].
+ * Opens in dark mode by default and persists explicit user choice via [data-theme].
  */
 
 @font-face {
@@ -85,43 +85,6 @@
 .paper-band-alt {
   --bg: #e4e1da;
   --surface: #f7f6f2;
-}
-
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]) {
-    color-scheme: light;
-    --bg: #f3f1ec;
-    --bg-subtle: #edebe6;
-    --surface: #ffffff;
-    --surface-raised: #d9d7d2;
-    --surface-hover: rgba(16, 22, 20, 0.045);
-    --header-bg: rgba(243, 241, 236, 0.94);
-    --ink: #252420;
-    --ink-secondary: #464640;
-    --ink-muted: #5b5c55;
-    --line: rgba(16, 22, 20, 0.11);
-    --line-strong: rgba(16, 22, 20, 0.22);
-    --accent: #126156;
-    --accent-hover: #0d4b42;
-    --accent-soft: rgba(18, 97, 86, 0.09);
-    --accent-border: rgba(18, 97, 86, 0.3);
-    --accent-ink: #ffffff;
-    --status-dev: #8e6318;
-    --code-bg: #101518;
-    --code-ink: #ecf0ee;
-    --img-outline: oklch(0 0 0 / 0.1);
-    --btn-shadow: 0 1px 2px rgba(16, 22, 20, 0.14), 0 4px 10px rgba(16, 22, 20, 0.08);
-  }
-
-  :root:not([data-theme="dark"]) .paper-band {
-    --bg: #edebe6;
-    --surface: #faf9f6;
-  }
-
-  :root:not([data-theme="dark"]) .paper-band-alt {
-    --bg: #f3f1ec;
-    --surface: #ffffff;
-  }
 }
 
 :root[data-theme="light"] {
@@ -2985,14 +2948,6 @@ h3 {
   position: absolute;
   inset: 0;
   background: radial-gradient(ellipse 85% 95% at 50% 105%, transparent 35%, var(--bg) 98%);
-}
-
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]) .footer-horizon img {
-    opacity: 0.56;
-    filter: invert(1) hue-rotate(180deg) saturate(0.8) contrast(0.95);
-    mix-blend-mode: multiply;
-  }
 }
 
 :root[data-theme="light"] .footer-horizon img {

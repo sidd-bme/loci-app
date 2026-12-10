@@ -6,8 +6,7 @@
   <title>Loci user guide | Loci</title>
   <meta name="description" content="Step-by-step instructions for installing Loci on Mac or Windows, opening biomedical images, measuring cells, reviewing results and exporting a study.">
   <meta name="color-scheme" content="dark light">
-  <meta name="theme-color" content="#0b0d0f" media="(prefers-color-scheme: dark)">
-  <meta name="theme-color" content="#f3f1ec" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0b0d0f">
   <link rel="alternate" type="text/plain" href="llms.txt" title="Loci interfaces and permissions">
   <link rel="canonical" href="https://sidd-bme.github.io/loci-app/guide.html">
   <meta property="og:type" content="website">
@@ -26,10 +25,10 @@
     (function () {
       try {
         var saved = localStorage.getItem('loci-theme');
-        if (saved === 'dark' || saved === 'light') {
-          document.documentElement.dataset.theme = saved;
-        }
-      } catch (e) {}
+        document.documentElement.dataset.theme = saved === 'light' ? 'light' : 'dark';
+      } catch (e) {
+        document.documentElement.dataset.theme = 'dark';
+      }
     })();
   </script>
   <link rel="stylesheet" href="style.css">
@@ -57,7 +56,7 @@
 
       <div class="header-actions">
         <a class="nav-download" href="./#download">Download</a>
-        <button type="button" id="theme-toggle" class="theme-toggle" role="switch" aria-label="Dark theme" aria-checked="false">
+        <button type="button" id="theme-toggle" class="theme-toggle" role="switch" aria-label="Dark theme" aria-checked="true">
           <svg viewBox="0 0 32 32" width="22" height="22" aria-hidden="true" focusable="false">
             <defs><mask id="eclipse-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="32">
               <rect width="32" height="32" fill="white"/>
@@ -121,9 +120,9 @@
               <span>Open in Claude</span>
               <svg class="chat-ext-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 11 11 5M6 5h5v5"/></svg>
             </a>
-            <a class="docs-chat-item" role="menuitem" data-open-in="t3" href="https://t3.chat/new?q=Read%20https%3A%2F%2Fsidd-bme.github.io%2Floci-app%2Fguide.html%20so%20I%20can%20ask%20you%20questions%20about%20this%20page." target="_blank" rel="noreferrer">
-              <svg class="chat-provider-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M9 6v12M15 11.5a2.5 2.5 0 0 1 0 5H13M15 6.5a2.5 2.5 0 0 1 0 5h-2"/></svg>
-              <span>Open in T3 Chat</span>
+            <a class="docs-chat-item" role="menuitem" data-open-in="gemini" href="https://gemini.google.com/app?q=Read%20https%3A%2F%2Fsidd-bme.github.io%2Floci-app%2Fguide.html%20so%20I%20can%20ask%20you%20questions%20about%20this%20page." target="_blank" rel="noreferrer">
+              <svg class="chat-provider-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5C12.85 7.45 16.55 11.15 21.5 12c-4.95.85-8.65 4.55-9.5 9.5-.85-4.95-4.55-8.65-9.5-9.5 4.95-.85 8.65-4.55 9.5-9.5Z"/></svg>
+              <span>Open in Gemini</span>
               <svg class="chat-ext-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 11 11 5M6 5h5v5"/></svg>
             </a>
             <a class="docs-chat-item" role="menuitem" data-open-in="scira" href="https://scira.ai/?q=Read%20https%3A%2F%2Fsidd-bme.github.io%2Floci-app%2Fguide.html%20so%20I%20can%20ask%20you%20questions%20about%20this%20page." target="_blank" rel="noreferrer">
@@ -330,9 +329,9 @@
                 <span>Open in Claude</span>
                 <svg class="chat-ext-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 11 11 5M6 5h5v5"/></svg>
               </a>
-              <a class="docs-chat-item" role="menuitem" data-open-in="t3" href="https://t3.chat/new?q=Read%20https%3A%2F%2Fsidd-bme.github.io%2Floci-app%2Fguide.html%20so%20I%20can%20ask%20you%20questions%20about%20this%20page." target="_blank" rel="noreferrer">
-                <svg class="chat-provider-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M9 6v12M15 11.5a2.5 2.5 0 0 1 0 5H13M15 6.5a2.5 2.5 0 0 1 0 5h-2"/></svg>
-                <span>Open in T3 Chat</span>
+              <a class="docs-chat-item" role="menuitem" data-open-in="gemini" href="https://gemini.google.com/app?q=Read%20https%3A%2F%2Fsidd-bme.github.io%2Floci-app%2Fguide.html%20so%20I%20can%20ask%20you%20questions%20about%20this%20page." target="_blank" rel="noreferrer">
+                <svg class="chat-provider-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5C12.85 7.45 16.55 11.15 21.5 12c-4.95.85-8.65 4.55-9.5 9.5-.85-4.95-4.55-8.65-9.5-9.5 4.95-.85 8.65-4.55 9.5-9.5Z"/></svg>
+                <span>Open in Gemini</span>
                 <svg class="chat-ext-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 11 11 5M6 5h5v5"/></svg>
               </a>
               <a class="docs-chat-item" role="menuitem" data-open-in="scira" href="https://scira.ai/?q=Read%20https%3A%2F%2Fsidd-bme.github.io%2Floci-app%2Fguide.html%20so%20I%20can%20ask%20you%20questions%20about%20this%20page." target="_blank" rel="noreferrer">

@@ -393,33 +393,36 @@ async function exerciseTheme(page) {
     const style = getComputedStyle(node);
     return [style.backgroundColor, style.color];
   });
-  const before = await colors();
+  const darkColors = await colors();
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark', 'dark theme is the default even under light system preference');
   await page.emulateMedia({ colorScheme: 'light' });
-  await page.waitForFunction(() => document.getElementById('theme-toggle').getAttribute('aria-checked') === 'false');
-  assert.notDeepEqual(await colors(), before, 'the system preference applies before an explicit choice');
-  await toggle.press('Space');
-  assert.equal(await toggle.getAttribute('aria-checked'), 'true');
   await twoFrames(page);
-  assert.deepEqual(await colors(), before, 'Space activates the dark palette');
+  assert.equal(await toggle.getAttribute('aria-checked'), 'true', 'system light preference does not override dark default');
+  assert.deepEqual(await colors(), darkColors, 'default dark palette holds under light system preference');
+  await toggle.press('Space');
+  assert.equal(await toggle.getAttribute('aria-checked'), 'false');
+  assert.equal(await toggle.getAttribute('title'), 'Switch to dark theme');
+  await twoFrames(page);
+  const lightColors = await colors();
+  assert.notDeepEqual(lightColors, darkColors, 'Space switches to the explicit light palette');
   assert.deepEqual(await toggle.boundingBox(), initialBox, 'the icon reserves the same space');
   assert.equal(await toggle.locator('.eclipse-shadow').evaluate(node => getComputedStyle(node).transitionDuration), '0s', 'reduced motion is immediate');
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.waitForFunction(() => document.getElementById('theme-toggle').getAttribute('aria-checked') === 'true');
-  assert.deepEqual(await colors(), before, 'the explicit choice survives reload');
+  await page.waitForFunction(() => document.getElementById('theme-toggle').getAttribute('aria-checked') === 'false');
+  assert.deepEqual(await colors(), lightColors, 'explicit light choice survives reload');
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await toggle.press('Enter');
-  assert.equal(await toggle.getAttribute('aria-checked'), 'false');
-  assert.equal(await toggle.getAttribute('title'), 'Switch to dark theme');
+  assert.equal(await toggle.getAttribute('aria-checked'), 'true');
+  assert.equal(await toggle.getAttribute('title'), 'Switch to light theme');
   const moving = toggle.locator('.eclipse-shadow');
   assert.ok(await moving.evaluate(node => parseFloat(getComputedStyle(node).transitionDuration)) > 0, 'motion-enabled switch animates');
-  await page.waitForFunction(() => getComputedStyle(document.querySelector('.sun-rays')).opacity === '1');
-  await page.emulateMedia({ colorScheme: 'dark' });
-  assert.equal(await toggle.getAttribute('aria-checked'), 'false', 'system changes respect the saved override');
+  await page.emulateMedia({ colorScheme: 'light' });
+  assert.equal(await toggle.getAttribute('aria-checked'), 'true', 'system changes respect the saved override');
   const peer = await page.context().newPage();
   try {
     await peer.goto(base.href, { waitUntil: 'domcontentloaded' });
     await peer.getByRole('switch', { name: 'Dark theme', exact: true }).click();
-    await page.waitForFunction(() => document.getElementById('theme-toggle').getAttribute('aria-checked') === 'true');
+    await page.waitForFunction(() => document.getElementById('theme-toggle').getAttribute('aria-checked') === 'false');
   } finally {
     await peer.close();
   }
@@ -1016,7 +1019,7 @@ try {
     await visit(page);
     await exerciseMobileMenu(page);
   });
-  await check('theme', { viewport: DESKTOP, colorScheme: 'dark', reducedMotion: 'reduce' }, async page => {
+  await check('theme', { viewport: DESKTOP, colorScheme: 'light', reducedMotion: 'reduce' }, async page => {
     await visit(page);
     await exerciseTheme(page);
   });
@@ -1084,6 +1087,9 @@ try {
     await chatTrigger.click();
     const gptHref = await page.locator('.docs-inline-actions [data-open-in="chatgpt"]').getAttribute('href');
     assert.match(gptHref, /^https:\/\/chatgpt\.com\/\?hints=search&prompt=Read%20https/, 'ChatGPT link enables web search');
+    const geminiHref = await page.locator('.docs-inline-actions [data-open-in="gemini"]').getAttribute('href');
+    assert.match(geminiHref, /^https:\/\/gemini\.google\.com\/app\?q=Read%20https/, 'Gemini link opens Gemini with page prompt');
+    assert.equal(await page.locator('[data-open-in="t3"]').count(), 0, 'T3 Chat entry removed');
     await chatTrigger.press('Escape');
     const search = page.getByLabel('Search the guide');
     await search.fill('How do I add a scale bar?');
@@ -1094,6 +1100,30 @@ try {
     assert.match(await page.locator('#guide-results [role="status"]').innerText(), /No matching topics/);
     await page.getByRole('button', { name: 'Clear', exact: true }).click();
     assert.ok(await page.locator('#first-study').isVisible());
+
+    await visit(page, 'workbench.html');
+    assert.equal(await page.locator('#wb-stage-deck').getAttribute('data-wb-mode'), 'docked');
+    await page.locator('[data-wb-mode-btn="detach-display"]').click();
+    assert.equal(await page.locator('#wb-stage-deck').getAttribute('data-wb-mode'), 'detach-display');
+    await page.locator('[data-wb-mode-btn="multi-window"]').click();
+    assert.equal(await page.locator('#wb-stage-deck').getAttribute('data-wb-mode'), 'multi-window');
+    await page.locator('[data-wb-view="view-2"]').click();
+    assert.equal((await page.locator('#wb-target-view-id').innerText()).trim(), 'View 2');
+    await page.locator('#wb-pin-toggle').click();
+    await page.locator('[data-wb-view="view-1"]').click();
+    assert.equal((await page.locator('#wb-target-view-id').innerText()).trim(), 'View 2', 'pinned target strip holds View 2');
+    await page.locator('[data-wb-theme-pick="paper"]').click();
+    assert.equal(await page.locator('#wb-stage-deck').getAttribute('data-wb-theme'), 'paper');
+    await page.locator('[data-wb-mode-btn="focus"]').click();
+    assert.equal(await page.locator('#wb-stage-deck').getAttribute('data-wb-mode'), 'focus');
+
+    await visit(page, 'compare.html');
+    assert.equal(await page.locator('.cmp-matrix thead th').count(), 7);
+    assert.equal(await page.locator('.cmp-versus:visible').count(), 5);
+    await page.locator('[data-cmp-filter="imaris"]').click();
+    assert.equal(await page.locator('.cmp-versus:visible').count(), 1);
+    await page.locator('[data-cmp-filter="all"]').click();
+    assert.equal(await page.locator('.cmp-versus:visible').count(), 5);
   });
   if (values.browser === 'chrome') {
     await check('touch swipes between workbench modes', { viewport: PHONE, hasTouch: true, reducedMotion: 'reduce' }, async page => {

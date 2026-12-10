@@ -9,12 +9,13 @@
     const toggle = document.getElementById('theme-toggle');
     if (!toggle) return;
     const root = document.documentElement;
-    const systemLight = window.matchMedia?.('(prefers-color-scheme: light)');
+    const themeColorMeta = document.querySelector('meta[name="theme-color"]');
 
     function sync() {
-      const dark = root.dataset.theme ? root.dataset.theme === 'dark' : !systemLight?.matches;
+      const dark = root.dataset.theme !== 'light';
       toggle.setAttribute('aria-checked', String(dark));
       toggle.title = dark ? 'Switch to light theme' : 'Switch to dark theme';
+      if (themeColorMeta) themeColorMeta.setAttribute('content', dark ? '#0b0d0f' : '#f3f1ec');
     }
     sync();
     toggle.dataset.ready = '';
@@ -29,12 +30,9 @@
         // The explicit choice still applies to this page when storage is unavailable.
       }
     });
-    if (systemLight?.addEventListener) systemLight.addEventListener('change', sync);
-    else systemLight?.addListener(sync);
     window.addEventListener('storage', event => {
       if (event.key !== THEME_STORAGE_KEY && event.key !== null) return;
-      if (event.newValue === 'light' || event.newValue === 'dark') root.dataset.theme = event.newValue;
-      else delete root.dataset.theme;
+      root.dataset.theme = event.newValue === 'light' ? 'light' : 'dark';
       sync();
     });
   }

@@ -6,8 +6,7 @@
   <title>Model Zoo | Loci</title>
   <meta name="description" content="Browse imaging models by specimen, scientific task and how to use their results in Loci.">
   <meta name="color-scheme" content="dark light">
-  <meta name="theme-color" content="#0b0d0f" media="(prefers-color-scheme: dark)">
-  <meta name="theme-color" content="#f3f1ec" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0b0d0f">
   <link rel="alternate" type="text/plain" href="llms.txt" title="Loci interfaces and permissions">
   <link rel="canonical" href="https://sidd-bme.github.io/loci-app/models.html">
   <meta property="og:type" content="website">
@@ -26,10 +25,10 @@
     (function () {
       try {
         var saved = localStorage.getItem('loci-theme');
-        if (saved === 'dark' || saved === 'light') {
-          document.documentElement.dataset.theme = saved;
-        }
-      } catch (e) {}
+        document.documentElement.dataset.theme = saved === 'light' ? 'light' : 'dark';
+      } catch (e) {
+        document.documentElement.dataset.theme = 'dark';
+      }
     })();
   </script>
   <link rel="stylesheet" href="style.css">
@@ -57,7 +56,7 @@
 
       <div class="header-actions">
         <a class="nav-download" href="./#download">Download</a>
-        <button type="button" id="theme-toggle" class="theme-toggle" role="switch" aria-label="Dark theme" aria-checked="false">
+        <button type="button" id="theme-toggle" class="theme-toggle" role="switch" aria-label="Dark theme" aria-checked="true">
           <svg viewBox="0 0 32 32" width="22" height="22" aria-hidden="true" focusable="false">
             <defs><mask id="eclipse-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="32">
               <rect width="32" height="32" fill="white"/>

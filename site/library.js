@@ -123,17 +123,46 @@
 
   function initDocsUtilities(body) {
     const canonical = document.querySelector('link[rel="canonical"]')?.href || 'https://sidd-bme.github.io/loci-app/guide.html';
-    const promptText = encodeURIComponent(`Read ${canonical} so I can ask you questions about this page.`);
+    const rawPrompt = `Read ${canonical} so I can ask you questions about this page.`;
+    const promptText = encodeURIComponent(rawPrompt);
     const providers = {
       chatgpt: `https://chatgpt.com/?hints=search&prompt=${promptText}`,
       claude: `https://claude.ai/new?q=${promptText}`,
-      t3: `https://t3.chat/new?q=${promptText}`,
+      gemini: `https://gemini.google.com/app?q=${promptText}`,
       scira: `https://scira.ai/?q=${promptText}`,
     };
 
+    const copyStatus = document.getElementById('docs-copy-status');
+    let geminiToastTimer;
+    function showGeminiPromptHint() {
+      if (copyStatus) copyStatus.textContent = 'Prompt copied for Gemini. Paste into Gemini if it does not pre-fill automatically.';
+      let toast = document.getElementById('docs-chat-toast');
+      if (!toast) {
+        toast = document.createElement('div');
+        toast.id = 'docs-chat-toast';
+        toast.className = 'docs-chat-toast';
+        toast.setAttribute('role', 'status');
+        document.body.appendChild(toast);
+      }
+      toast.textContent = 'Prompt copied for Gemini — press ⌘V / Ctrl+V if Gemini opens blank.';
+      toast.dataset.visible = 'true';
+      clearTimeout(geminiToastTimer);
+      geminiToastTimer = setTimeout(() => {
+        toast.dataset.visible = 'false';
+      }, 4200);
+    }
+
     document.querySelectorAll('[data-open-in]').forEach(link => {
-      const target = providers[link.dataset.openIn];
+      const provider = link.dataset.openIn;
+      const target = providers[provider];
       if (target) link.href = target;
+      if (provider === 'gemini') {
+        link.addEventListener('click', () => {
+          if (navigator.clipboard?.writeText) {
+            navigator.clipboard.writeText(rawPrompt).then(showGeminiPromptHint).catch(() => {});
+          }
+        });
+      }
     });
 
     document.querySelectorAll('[data-docs-scroll-top]').forEach(btn => {
@@ -143,7 +172,6 @@
       });
     });
 
-    const copyStatus = document.getElementById('docs-copy-status');
     document.querySelectorAll('[data-docs-copy-md]').forEach(btn => {
       const label = btn.querySelector('[data-copy-label]');
       const original = label?.textContent || 'Copy as Markdown';
@@ -370,6 +398,368 @@
     });
     search();
   }
+  function initWorkbenchStudio() {
+    const deck = document.getElementById('wb-stage-deck');
+    if (!deck) return;
+
+    const modeBtns = [...document.querySelectorAll('[data-wb-mode-btn]')];
+    const modeSummary = document.getElementById('wb-mode-summary');
+    const tourBtn = document.getElementById('wb-tour-toggle');
+    const tourLabel = tourBtn?.querySelector('[data-wb-tour-label]');
+    const statusRight = document.getElementById('wb-status-right');
+    const activeFileEl = document.getElementById('wb-active-file');
+    const stageImg = document.getElementById('wb-stage-img');
+    const stageDims = document.getElementById('wb-stage-dims');
+    const stageScale = document.getElementById('wb-stage-scale');
+    const tabView = document.getElementById('wb-tab-view');
+    const tabResults = document.getElementById('wb-tab-results');
+    const pinBtn = document.getElementById('wb-pin-toggle');
+    const targetViewId = document.getElementById('wb-target-view-id');
+    const targetName = document.getElementById('wb-target-name');
+    const detachedViews = [...deck.querySelectorAll('.wb-detached-view')];
+    const themeButtons = [...document.querySelectorAll('[data-wb-theme-pick]')];
+    const themeCaption = document.getElementById('wb-theme-caption');
+    const bodyGrid = document.getElementById('wb-body');
+
+    const MODES = ['docked', 'detach-display', 'multi-window', 'focus'];
+    const MODE_COPY = {
+      docked: 'Three coordinated zones—study navigator, specimen stage and View / Annotate / Analyze / Results inspector. Drag the dividers or click any detach handle.',
+      'detach-display': 'Display lifts into its own floating window while the specimen stage widens automatically. Channel LUTs and gamma update live without touching raw pixels.',
+      'multi-window': 'Image views detach into independent windows across monitors while the main shell becomes a compact Control Panel with a persistent Follow / Pin target strip. Click View 1 or View 2 to test focus.',
+      focus: 'Focus panel folds away the canvas so distributions, object tables or long analysis workflows take full width. Return to the specimen in one click.',
+    };
+
+    const SOURCES = {
+      ipsc: {
+        file: 'Human iPSC colony.ome.tif',
+        src: 'media/hero.webp',
+        alt: 'Fluorescent human stem-cell colony displayed on Loci’s dark specimen stage',
+        dims: '1,024 × 1,024 px',
+        scale: '5 µm',
+      },
+      mri: {
+        file: 'ICBM152 T1 0.5 mm.nii',
+        src: 'media/volume-tour/mri.jpg',
+        alt: 'Linked orthogonal slices and 3D view of the MNI ICBM152 anatomical MRI template',
+        dims: '394 × 466 × 378',
+        scale: '20 mm',
+      },
+      slide: {
+        file: 'CMU-1.svs',
+        src: 'media/whole-slide.webp',
+        alt: 'Aperio whole-slide histology tissue section rendered at bounded native resolution',
+        dims: '46,000 × 32,914 px',
+        scale: '50 µm',
+      },
+    };
+
+    let leftPct = 21;
+    let rightPct = 29;
+    let pinned = false;
+    let currentSource = 'ipsc';
+    let tourTimer = null;
+    let tourActive = false;
+    let userTookControl = false;
+
+    function updateStatusReadout() {
+      if (!statusRight) return;
+      const mode = deck.dataset.wbMode || 'docked';
+      const dims = SOURCES[currentSource]?.dims || '1,024 × 1,024 px';
+      if (mode === 'focus') {
+        statusRight.textContent = 'Focus panel · 38 objects · No active agent';
+      } else if (mode === 'multi-window') {
+        const activeId = targetViewId?.textContent || 'View 1';
+        statusRight.textContent = `2 detached views · ${pinned ? 'Pinned to' : 'Following'} ${activeId}`;
+      } else if (mode === 'detach-display') {
+        statusRight.textContent = `Stage 62% · Display floating · ${dims}`;
+      } else {
+        const stagePct = Math.round(100 - leftPct - rightPct);
+        statusRight.textContent = `Stage ${stagePct}% · ${dims} · No active agent`;
+      }
+    }
+
+    function applySplits() {
+      deck.style.setProperty('--wb-left-w', `${leftPct.toFixed(1)}%`);
+      deck.style.setProperty('--wb-right-w', `${rightPct.toFixed(1)}%`);
+      const leftSplit = deck.querySelector('[data-wb-splitter="left"]');
+      const rightSplit = deck.querySelector('[data-wb-splitter="right"]');
+      leftSplit?.setAttribute('aria-valuenow', String(Math.round(leftPct)));
+      rightSplit?.setAttribute('aria-valuenow', String(Math.round(rightPct)));
+      updateStatusReadout();
+    }
+
+    function stopTour(byUser = false) {
+      if (byUser) userTookControl = true;
+      tourActive = false;
+      clearInterval(tourTimer);
+      tourTimer = null;
+      if (tourBtn) tourBtn.setAttribute('aria-pressed', 'false');
+      if (tourLabel) tourLabel.textContent = 'Play tour';
+    }
+
+    function setMode(next, byUser = false) {
+      if (!MODES.includes(next)) return;
+      if (byUser) stopTour(true);
+      deck.dataset.wbMode = next;
+      modeBtns.forEach(btn => btn.setAttribute('aria-selected', String(btn.dataset.wbModeBtn === next)));
+      if (modeSummary && MODE_COPY[next]) modeSummary.textContent = MODE_COPY[next];
+      if (activeFileEl) {
+        activeFileEl.textContent = next === 'multi-window' ? 'Control panel' : (SOURCES[currentSource]?.file || 'Human iPSC colony.ome.tif');
+      }
+      if (tabView && tabResults) {
+        tabView.classList.toggle('is-active', next !== 'focus');
+        tabResults.classList.toggle('is-active', next === 'focus');
+      }
+      updateStatusReadout();
+    }
+
+    function startTour() {
+      const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+      if (reduced) return;
+      stopTour(false);
+      tourActive = true;
+      if (tourBtn) tourBtn.setAttribute('aria-pressed', 'true');
+      if (tourLabel) tourLabel.textContent = 'Pause tour';
+      tourTimer = setInterval(() => {
+        const idx = MODES.indexOf(deck.dataset.wbMode || 'docked');
+        setMode(MODES[(idx + 1) % MODES.length], false);
+      }, 3600);
+    }
+
+    modeBtns.forEach((btn, idx) => {
+      btn.addEventListener('click', () => setMode(btn.dataset.wbModeBtn, true));
+      btn.addEventListener('keydown', event => {
+        let nextIdx = idx;
+        if (event.key === 'ArrowRight') nextIdx = (idx + 1) % modeBtns.length;
+        else if (event.key === 'ArrowLeft') nextIdx = (idx - 1 + modeBtns.length) % modeBtns.length;
+        else if (event.key === 'Home') nextIdx = 0;
+        else if (event.key === 'End') nextIdx = modeBtns.length - 1;
+        else return;
+        event.preventDefault();
+        modeBtns[nextIdx].focus();
+        setMode(modeBtns[nextIdx].dataset.wbModeBtn, true);
+      });
+    });
+
+    deck.querySelectorAll('[data-wb-action]').forEach(btn => {
+      btn.addEventListener('click', () => setMode(btn.dataset.wbAction, true));
+    });
+
+    tourBtn?.addEventListener('click', () => {
+      if (tourActive) stopTour(true);
+      else {
+        userTookControl = false;
+        startTour();
+      }
+    });
+
+    // Source selection inside the left Images rail
+    const sourceBtns = [...deck.querySelectorAll('[data-wb-source]')];
+    sourceBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        stopTour(true);
+        const key = btn.dataset.wbSource;
+        const info = SOURCES[key];
+        if (!info) return;
+        currentSource = key;
+        sourceBtns.forEach(other => other.setAttribute('aria-current', String(other === btn)));
+        if (activeFileEl) activeFileEl.textContent = info.file;
+        if (stageImg) {
+          stageImg.src = info.src;
+          stageImg.alt = info.alt;
+        }
+        if (stageDims) stageDims.textContent = info.dims;
+        const scaleText = stageScale?.querySelector('span:last-child');
+        if (scaleText) scaleText.textContent = info.scale;
+        updateStatusReadout();
+      });
+    });
+
+    // Channel visibility visual feedback
+    const channelBoxes = [...deck.querySelectorAll('[data-wb-channel]')];
+    function syncChannelFilter() {
+      if (!stageImg || currentSource !== 'ipsc') return;
+      const checked = channelBoxes.filter(box => box.checked).length;
+      if (checked === 0) stageImg.style.filter = 'brightness(0.08)';
+      else if (checked === 1) stageImg.style.filter = 'saturate(0.75) brightness(0.88)';
+      else if (checked === 2) stageImg.style.filter = 'saturate(0.92)';
+      else stageImg.style.filter = '';
+    }
+    channelBoxes.forEach(box => {
+      box.addEventListener('change', () => {
+        stopTour(true);
+        syncChannelFilter();
+      });
+    });
+
+    // Multi-window Follow / Pin interaction
+    pinBtn?.addEventListener('click', () => {
+      stopTour(true);
+      pinned = !pinned;
+      pinBtn.setAttribute('aria-pressed', String(pinned));
+      pinBtn.textContent = pinned ? 'Pinned' : 'Following';
+      updateStatusReadout();
+    });
+
+    function focusDetachedView(card) {
+      stopTour(true);
+      detachedViews.forEach(view => {
+        const isActive = view === card;
+        view.classList.toggle('is-focused', isActive);
+        view.setAttribute('aria-pressed', String(isActive));
+        const dot = view.querySelector('.wb-focus-dot');
+        if (dot) dot.textContent = isActive ? 'Active' : 'Click to focus';
+      });
+      if (!pinned) {
+        if (targetViewId) targetViewId.textContent = card.dataset.wbViewLabel || 'View 1';
+        if (targetName) targetName.textContent = card.dataset.wbViewName || '';
+      }
+      updateStatusReadout();
+    }
+
+    detachedViews.forEach(card => {
+      card.addEventListener('click', () => focusDetachedView(card));
+      card.addEventListener('keydown', event => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          focusDetachedView(card);
+        }
+      });
+    });
+
+    // Draggable splitters (pointer + keyboard)
+    deck.querySelectorAll('[data-wb-splitter]').forEach(splitter => {
+      const side = splitter.dataset.wbSplitter;
+      splitter.addEventListener('pointerdown', event => {
+        if (!bodyGrid || deck.dataset.wbMode !== 'docked') return;
+        stopTour(true);
+        event.preventDefault();
+        splitter.setPointerCapture(event.pointerId);
+        splitter.dataset.active = 'true';
+        deck.dataset.wbDragging = 'true';
+        const rect = bodyGrid.getBoundingClientRect();
+
+        function onMove(moveEvent) {
+          const relX = ((moveEvent.clientX - rect.left) / rect.width) * 100;
+          if (side === 'left') leftPct = Math.max(15, Math.min(29, relX));
+          else rightPct = Math.max(22, Math.min(38, 100 - relX));
+          applySplits();
+        }
+        function onUp() {
+          delete splitter.dataset.active;
+          delete deck.dataset.wbDragging;
+          splitter.removeEventListener('pointermove', onMove);
+          splitter.removeEventListener('pointerup', onUp);
+          splitter.removeEventListener('pointercancel', onUp);
+        }
+        splitter.addEventListener('pointermove', onMove);
+        splitter.addEventListener('pointerup', onUp);
+        splitter.addEventListener('pointercancel', onUp);
+      });
+
+      splitter.addEventListener('keydown', event => {
+        if (deck.dataset.wbMode !== 'docked') return;
+        const delta = event.key === 'ArrowRight' ? 2 : event.key === 'ArrowLeft' ? -2 : 0;
+        if (!delta) return;
+        event.preventDefault();
+        stopTour(true);
+        if (side === 'left') leftPct = Math.max(15, Math.min(29, leftPct + delta));
+        else rightPct = Math.max(22, Math.min(38, rightPct - delta));
+        applySplits();
+      });
+    });
+
+    // Live 8-Theme Switcher
+    function setWbTheme(btn) {
+      const theme = btn.dataset.wbThemePick;
+      if (!theme) return;
+      deck.dataset.wbTheme = theme;
+      themeButtons.forEach(item => item.setAttribute('aria-checked', String(item === btn)));
+      if (themeCaption) {
+        const name = btn.querySelector('.wb-swatch-name')?.textContent || theme;
+        const note = btn.dataset.note || '';
+        themeCaption.innerHTML = '';
+        const strong = document.createElement('strong');
+        strong.textContent = name;
+        themeCaption.append(strong, ` — ${note}`);
+      }
+    }
+
+    themeButtons.forEach((btn, idx) => {
+      btn.addEventListener('click', () => setWbTheme(btn));
+      btn.addEventListener('keydown', event => {
+        let nextIdx = idx;
+        if (event.key === 'ArrowRight' || event.key === 'ArrowDown') nextIdx = (idx + 1) % themeButtons.length;
+        else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') nextIdx = (idx - 1 + themeButtons.length) % themeButtons.length;
+        else if (event.key === 'Home') nextIdx = 0;
+        else if (event.key === 'End') nextIdx = themeButtons.length - 1;
+        else return;
+        event.preventDefault();
+        themeButtons[nextIdx].focus();
+        setWbTheme(themeButtons[nextIdx]);
+      });
+    });
+
+    // Real 4-pane volume capture toggle (Confocal vs MRI)
+    const volPills = [...document.querySelectorAll('[data-wb-vol-src]')];
+    const volImg = document.getElementById('wb-vol-img');
+    const volLink = document.getElementById('wb-vol-link');
+    volPills.forEach(pill => {
+      pill.addEventListener('click', () => {
+        volPills.forEach(other => other.setAttribute('aria-pressed', String(other === pill)));
+        if (volImg) {
+          volImg.src = pill.dataset.wbVolSrc;
+          volImg.alt = pill.dataset.wbVolAlt || volImg.alt;
+        }
+        if (volLink) {
+          volLink.href = pill.dataset.wbVolSrc;
+          volLink.dataset.title = pill.dataset.wbVolTitle || volLink.dataset.title;
+        }
+      });
+    });
+
+    // Gentle auto-tour when scrolled into view (yields immediately to user or reduced motion)
+    applySplits();
+    if ('IntersectionObserver' in window && !window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) {
+      const observer = new IntersectionObserver(entries => {
+        const visible = entries.some(entry => entry.isIntersecting);
+        if (visible && !userTookControl && !tourActive) startTour();
+        else if (!visible && tourActive) stopTour(false);
+      }, { threshold: 0.35 });
+      observer.observe(deck);
+    }
+  }
+
+  function initCompareFilter() {
+    const buttons = [...document.querySelectorAll('[data-cmp-filter]')];
+    const items = [...document.querySelectorAll('[data-cmp-tool]')];
+    if (!buttons.length || !items.length) return;
+
+    function select(filter) {
+      buttons.forEach(btn => btn.setAttribute('aria-selected', String(btn.dataset.cmpFilter === filter)));
+      items.forEach(item => {
+        item.hidden = filter !== 'all' && item.dataset.cmpTool !== filter;
+      });
+    }
+
+    buttons.forEach((btn, idx) => {
+      btn.addEventListener('click', () => select(btn.dataset.cmpFilter));
+      btn.addEventListener('keydown', event => {
+        let nextIdx = idx;
+        if (event.key === 'ArrowRight') nextIdx = (idx + 1) % buttons.length;
+        else if (event.key === 'ArrowLeft') nextIdx = (idx - 1 + buttons.length) % buttons.length;
+        else if (event.key === 'Home') nextIdx = 0;
+        else if (event.key === 'End') nextIdx = buttons.length - 1;
+        else return;
+        event.preventDefault();
+        buttons[nextIdx].focus();
+        select(buttons[nextIdx].dataset.cmpFilter);
+      });
+    });
+  }
+
   initDirectory();
   initGuide();
+  initWorkbenchStudio();
+  initCompareFilter();
 })();
