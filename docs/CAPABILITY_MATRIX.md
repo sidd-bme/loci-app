@@ -1,10 +1,101 @@
 # Loci capability matrix
 
+<!-- BEGIN generated capability inventory -->
 ## Which application can I get?
+
+| Version | Availability |
+| --- | --- |
+| [**v0.2.0-beta.3 · build 96**](https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.3) | Apple silicon, macOS 14 or later. The Mac ZIP is ad-hoc signed and unnotarized. |
+| [**Windows x64 alpha**](https://github.com/sidd-bme/loci-app/blob/main/docs/RELEASE_STATUS.md) | An unsigned per-user installer on the same release page. Tested in hosted Windows Server 2025 CI. Physical laptop testing remains open. |
+| **Linux, Intel Mac and Windows ARM** | No installer in this release. Linux supports the engine and [prepared remote workers](REMOTE_WORKFLOW.md). |
+| **Development · build 99** | This source tree. Check the evidence for the exact app, platform and workflow before relying on a development build. |
+
+## Model workflows by version
+
+The Mac download runs **11 of 15 profiles** after setup.
+Development source runs **15 of 17**.
+**External result** means the model runs elsewhere and Loci opens its output.
+Each profile has its own runtime, checkpoint, licence and [platform limits](MODEL_LIBRARY.md).
+
+| Model Zoo profile | Mac build 96 | Source build 99 | Where to start in source |
+| --- | --- | --- | --- |
+| BioImage.IO 2D Nuclei Boundary ONNX | In Loci | In Loci | Analyze → Use a model |
+| CARE for low-light 3D planaria | External result | In Loci | Analyze → 3D restoration |
+| Cellpose-SAM v2 | In Loci | In Loci | Analyze → Segment & measure → Cellpose-SAM v2 |
+| DynaCell iPSC nuclear virtual stain | In Loci | In Loci | Analyze → Virtual nuclear stain |
+| InstanSeg for fluorescence | In Loci | In Loci | Analyze → Nuclei and cells |
+| LIVECell for phase contrast | Absent | In Loci | Analyze → Phase-contrast cells |
+| Mesmer for multiplex tissue | External result | External result | Analyze → Segment & measure → Import existing labels |
+| MindGrab | In Loci | In Loci | Analyze → Brain extraction |
+| Mouse Embryo Live 3D boundaries | Absent | In Loci | Analyze → Embryo boundaries |
+| Noise2Void 2 for SEM | External result | External result | File → Open images |
+| OrganoidTracker 2.0 | External result | In Loci | Analyze → Track over time |
+| PlantSeg for Arabidopsis ovules | In Loci | In Loci | Analyze → 3D plant cells |
+| PUMA tissue nnU-Net (fold 4) | In Loci | In Loci | Analyze → Epidermis model |
+| Spotiflow for live-cell fluorescence | In Loci | In Loci | Analyze → Detected points |
+| StarDist Versatile Fluorescence Nuclei | In Loci | In Loci | Analyze → 2D nuclei |
+| Tapenade StarDist 3D | In Loci | In Loci | Analyze → 3D nuclei |
+| μSAM Light Microscopy Generalist | In Loci | In Loci | Analyze → µSAM box prompt |
+
+## Which operations can an assistant use?
+
+The [CLI](CLI.md) lists **214 named operations** with `loci discover --json`.
+The shared action registry defines **47 reads** and **30 tasks**
+within that catalog.
+These counts describe source contracts. A connected assistant must check its
+available MCP tools and [current grants](AGENT_ACCESS.md) before acting.
+Opening a model profile grants no access to an image, weights or measurements.
+
+<details>
+<summary>Find named actions by workbench tool</summary>
+
+The [workbench guide](../engine/src/loci_engine/workbench_guide.json) links desktop
+tools to a subset of operations. Only links with an agent contract appear here.
+Dedicated MCP tools have separate rules. For example, counting supplied points
+and running a detector are different operations.
+
+| Desktop tool | Read contracts | Task contracts |
+| --- | --- | --- |
+| Analyze → Detected points | `spotiflow_object_counts` | — |
+| Analyze → Epidermis model | `tissue_model_profiles`, `tissue_model_status` | `tissue_model_preview`, `tissue_model_run` |
+| Analyze → Fluorescence & field assay | — | `puncta_run`, `colocalisation_run`, `associate_results`, `perinuclear_run`, `spatial_distance_run` |
+| Analyze → Nuclear & cell shape | — | `morphometrics_run` |
+| Analyze → Preprocess | — | `run_recipe` |
+| Analyze → Segment & measure | `cellpose_model_status`, `large_components_preflight` | `classical_run`, `cellpose_preview`, `cellpose_adopt`, `large_components_run` |
+| Analyze → Track over time | `organoidtracker_links`, `tracking_result` | `track_results`, `correct_tracks` |
+| Analyze → Use a model | `model_list` | `model_preview`, `model_run` |
+| Analyze → Workflow builder | — | `workflow_preview`, `workflow_run` |
+| Analyze → Wound closure | `wound_closure_preview`, `wound_closure_query` | `wound_closure_save` |
+| Annotate → Draw & measure | — | `roi_add` |
+| Annotate → Edit labels & ROIs | `correction_info` | `correct_result` |
+| Results → Review & export | `describe_result` | — |
+| Results → Spatial donor density | `spatial_density_preview`, `spatial_density_query` | `spatial_density_save` |
+| Results → Statistics & objects | `population_locate`, `population_query`, `population_gate_evaluate` | — |
+| Results → Study & batch | `study_summary`, `intensity_catalog`, `intensity_preview` | — |
+
+</details>
+<!-- END generated capability inventory -->
+
+## Recent development checks
+
+- **Build 97, Apple silicon.** CARE Planaria, LIVECell and Mouse Embryo Live 3D
+  each ran on a published microscopy example. The saved result reopened without
+  the test weights. A separate Cellpose-SAM v2 comparison reproduced the same
+  six masks and raw measurements on one BBBC034 crop across the desktop, CLI
+  and an explicitly authorized Codex connection.
+- **Build 98, Apple silicon.** On a crop of the [published organoid movie](https://doi.org/10.5281/zenodo.13982844),
+  the detector reproduced 15 nuclear centers and the original intensities at
+  those positions. The model detects positions. [Lineage links](ORGANOIDTRACKER.md)
+  come from a separate import.
+
+These checks apply to those examples and builds. A new specimen, operating
+system or runtime requires its own evaluation. Model accuracy, clinical use
+and reuse rights require separate evidence.
+
+## Earlier package evidence
 
 | Application | Availability and evidence |
 | --- | --- |
-| **Download: v0.2.0-beta.3, build 96** | Apple silicon, macOS 14 or later. The ad-hoc signed, unnotarized Mac app has 15 model profiles, including 11 in-app workflows with model-specific setup. [Beta 3 build and checks](RELEASE_STATUS.md#beta-3-for-apple-silicon) and [installation](INSTALLATION.md). |
 | **Previous download: v0.2.0-beta.2** | Published 19 October 2026 for Apple silicon on macOS 13 or later. The ZIP is ad-hoc signed and unnotarized. [Published build and checks](RELEASE_STATUS.md#build-and-checks) · [Installation](INSTALLATION.md) |
 | **Development · build 79** | The Apple silicon app built from public source `77eccbe` passed five packaged journeys. [Packaged evidence](https://github.com/sidd-bme/loci-app/pull/33) · [Workbench tour](media/tour/README.md) |
 | **Development · build 84** | The public-source Apple silicon package at `b8c5110` passed all five core journeys. It adds extended experimental design, plate and population navigation, and side-by-side spatial expression with raw and per-10,000 UMI display. [Packaged scope](RELEASE_STATUS.md#development-history-between-beta-2-and-beta-3) · [Spatial workflow](USING_LOCI.md#inspect-spatial-gene-expression) |
@@ -12,8 +103,6 @@
 | **Development · builds 86 and 87** | Build 86 adds polygon gates, explicit replicate pairing and a storage inventory. The build 87 Apple silicon app from public source `27343d39` passed all five core journeys. It reopened a saved PCA with 54 scores, verified five gallery crops against source images, and exported a paired comparison and calibrated 3D regions. [Build 86 scope](https://github.com/sidd-bme/loci-app/pull/42) · [Build 87 checks and fixtures](https://github.com/sidd-bme/loci-app/pull/43) |
 | **Builds 89 and 90** | Study Cells can combine fields with indexed measurements and return to any cell in its original image. On Apple silicon, build 90 at `1bb35ca` ran one protocol on two fields with different acquisition channel orders and recovered their original reporter measurements after restart. It also saved and reopened whole-object counts for boxes and calibrated spheres in a 34 MiB label volume. [Per-field channel mapping](WORKFLOWS.md) and [3D region measurements](VIEW08_REGIONS.md) |
 | **Build 91** | The Apple silicon package at `b4f3aed` has 14 illustrated model profiles, five with in-app inference and nine with result imports. It reopened 951 Tapenade 3D nuclei, independent nuclear and whole-cell InstanSeg results, and the original and restored SEM images. All five core packaged journeys passed. [Model workflows](MODEL_LIBRARY.md) and [scientific scope](design/MODEL_ZOO_SELECTION.md) |
-| **Windows x64** | Beta 3 has no tested Windows installer. Source builds have separate packaging and qualification checks. [Windows package and checks](BUILDING.md#local-windows-x64-qualification-package) |
-| **Linux / Intel Mac** | The beta has no installer for either platform. Linux supports the engine and prepared remote-worker routes. [Build guide](BUILDING.md) · [Remote workflow](REMOTE_WORKFLOW.md) |
 
 The study features below describe the current source. The beta and development
 checks above apply to their identified packages and fixtures.
@@ -67,8 +156,6 @@ checkpoints. These shared interfaces serve the supported life-science image and
 volume routes; fluorescence and histology are test examples, not platform limits.
 Existing bounded 3D operations remain available, while comprehensive Imaris/FIJI
 feature parity and additional 3D workflows are not claimed.
-
-This matrix covers the current source implementation.
 
 This matrix describes implemented subsets, not biological validation or public
 release clearance. The [release status](RELEASE_STATUS.md) records the published
@@ -222,7 +309,7 @@ equally within a declared biological replicate, and replicate means contribute
 equally within a condition. Unassigned fields remain separately accounted for.
 **Export cell table…** publishes the saved rows, hierarchy and provenance with
 independent Python and R readers. Portable studies retain the saved table and
-require exact source relinking for image navigation. The October beta predates
+require exact source relinking for image navigation. The October beta 2 predates
 these source routes.
 [Study guide](USING_LOCI.md#organize-studies-compare-intensity-and-export-batches) ·
 [Distribution](EXPERIMENT_INTENSITY.md#explore-a-saved-cell-distribution) ·
@@ -271,8 +358,8 @@ publication.
 
 The native-manifest and BioImage.IO descriptions share the same ONNX runtime
 route; they are two package-description paths, not two independent inference
-engines. The materially different learned runtime routes are managed ONNX and
-Cellpose. The unseen-package test exercises technical adapter generality. Historical
+engines. For other inference and import workflows, see the
+[Model Zoo comparison](#model-workflows-by-version). The unseen-package test exercises technical adapter generality. Historical
 package checks of public ONNX and Cellpose artifacts retain their identified
 build scope; current reruns belong in the qualification record. None establishes
 biological accuracy or supplies missing model/training-data rights.
@@ -331,3 +418,20 @@ model training/adaptation. See the format-specific documents for narrower
 refusals, the [release contract](RELEASE_CONTRACT.md) for the adopted method set,
 and [release status](RELEASE_STATUS.md) for published beta limitations and remaining
 release gates.
+
+## Keeping the matrix current
+
+Run `python3 scripts/capability_matrix.py --write` from the repository root
+after changing the development number, Model Zoo or action catalog. Review
+the resulting diff. The script updates only the marked inventory. Use
+`python3 scripts/capability_matrix.py --check` to check for drift.
+
+The download column uses a frozen projection of the published model guide.
+When preparing a new release, check the published artifacts, update the
+version, platform notes and profile snapshot in the script, then verify
+the snapshot from a checkout with the public tag.
+
+```sh
+git show v0.2.0-beta.3:engine/src/loci_engine/model_guide.json |
+  python3 scripts/capability_matrix.py --check --release-guide -
+```

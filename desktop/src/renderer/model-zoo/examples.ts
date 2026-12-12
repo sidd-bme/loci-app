@@ -1,12 +1,19 @@
 import {
   isModelLibraryId,
-  type ModelLibraryId,
+  type ModelLibrarySelectionId,
   type ModelLibraryTaskCategory,
 } from "../../shared/model-library";
 
+function isExampleId(id: string): id is ModelLibrarySelectionId {
+  return id === "cellpose-sam" || isModelLibraryId(id);
+}
+
 export type ModelZooExampleKind = "prediction" | "input-only";
 
-export function exampleResultLabel(task: ModelLibraryTaskCategory): string {
+export function exampleResultLabel(task: ModelLibraryTaskCategory, model?: ModelLibrarySelectionId): string {
+  if (model === "organoidtracker-2") return "Nuclear positions";
+  if (model === "mouse-embryo-live-3d") return "Boundary probability";
+  if (model === "dynacell-ipsc-nucleus") return "Predicted stain";
   if (task === "restore") return "Restored";
   if (task === "track") return "Tracks";
   if (task === "detect") return "Detections";
@@ -14,7 +21,7 @@ export function exampleResultLabel(task: ModelLibraryTaskCategory): string {
 }
 
 export interface ModelZooExampleCredit {
-  readonly modelId: ModelLibraryId;
+  readonly modelId: ModelLibrarySelectionId;
   readonly modelVersion: string;
   readonly kind: ModelZooExampleKind;
   readonly subject: string;
@@ -29,7 +36,7 @@ export interface ModelZooExampleCredit {
 
 export interface ModelZooPredictionExample {
   readonly kind: "prediction";
-  readonly modelId: ModelLibraryId;
+  readonly modelId: ModelLibrarySelectionId;
   readonly credit: Readonly<ModelZooExampleCredit>;
   readonly thumbnailUrl: string;
   readonly originalUrl: string;
@@ -38,7 +45,7 @@ export interface ModelZooPredictionExample {
 
 export interface ModelZooInputOnlyExample {
   readonly kind: "input-only";
-  readonly modelId: ModelLibraryId;
+  readonly modelId: ModelLibrarySelectionId;
   readonly credit: Readonly<ModelZooExampleCredit>;
   readonly thumbnailUrl: string;
   readonly originalUrl: string;
@@ -50,7 +57,7 @@ export type ModelZooResolvedExample =
   | ModelZooInputOnlyExample;
 
 export type ModelZooExampleRegistry = Readonly<
-  Partial<Record<ModelLibraryId, Readonly<ModelZooResolvedExample>>>
+  Partial<Record<ModelLibrarySelectionId, Readonly<ModelZooResolvedExample>>>
 >;
 
 const MANDATORY_CREDIT_KEYS = new Set([
@@ -97,13 +104,13 @@ export function isSafeLocalAssetUrl(value: unknown): value is string {
 
 export function parseModelZooExampleCredit(
   raw: unknown,
-  expectedModelId: ModelLibraryId,
+  expectedModelId: ModelLibrarySelectionId,
 ): Readonly<ModelZooExampleCredit> | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const record = raw as Record<string, unknown>;
 
   const modelId = readNonEmptyString(record, "modelId");
-  if (!modelId || !isModelLibraryId(modelId) || modelId !== expectedModelId) {
+  if (!modelId || !isExampleId(modelId) || modelId !== expectedModelId) {
     return null;
   }
 
@@ -179,7 +186,7 @@ export function buildModelZooExampleRegistry(
   mediaFiles: Readonly<Record<string, string>>,
 ): ModelZooExampleRegistry {
   const mediaByModel = new Map<
-    ModelLibraryId,
+    ModelLibrarySelectionId,
     Partial<Record<"thumbnail" | "original" | "overlay", string>>
   >();
 
@@ -187,20 +194,20 @@ export function buildModelZooExampleRegistry(
     const match = MEDIA_PATH_RE.exec(filePath.replace(/\\/g, "/"));
     if (!match) continue;
     const [, rawId, slot] = match;
-    if (!isModelLibraryId(rawId) || !isSafeLocalAssetUrl(url)) continue;
+    if (!isExampleId(rawId) || !isSafeLocalAssetUrl(url)) continue;
     const bucket = mediaByModel.get(rawId) ?? {};
     bucket[slot as "thumbnail" | "original" | "overlay"] = url;
     mediaByModel.set(rawId, bucket);
   }
 
-  const resolved: Partial<Record<ModelLibraryId, Readonly<ModelZooResolvedExample>>> =
+  const resolved: Partial<Record<ModelLibrarySelectionId, Readonly<ModelZooResolvedExample>>> =
     {};
 
   for (const [filePath, rawCredit] of Object.entries(creditFiles)) {
     const match = CREDIT_PATH_RE.exec(filePath.replace(/\\/g, "/"));
     if (!match) continue;
     const [, rawId] = match;
-    if (!isModelLibraryId(rawId)) continue;
+    if (!isExampleId(rawId)) continue;
 
     const credit = parseModelZooExampleCredit(rawCredit, rawId);
     if (!credit) continue;

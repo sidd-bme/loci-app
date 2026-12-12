@@ -1113,19 +1113,28 @@ def _validate_report(value: Any, *, allow_indexed=False) -> dict:
     """
     _exact(value, _REPORT_FIELDS, "experiment intensity report")
     _finite_tree(value)
+    report_hash_value = value["report_hash"]
+    valid_hash_shape = isinstance(report_hash_value, str) and bool(
+        SHA_PATTERN.fullmatch(report_hash_value)
+    )
+    payload = {key: item for key, item in value.items() if key != "report_hash"}
     try:
-        encoded = canonical_json(value).encode()
+        payload_bytes = canonical_json(payload).encode()
+        if valid_hash_shape:
+            # All 14 report fields exist so ,"report_hash":"<64 hex>" adds exactly 81 bytes.
+            encoded_len = len(payload_bytes) + len(',"report_hash":""') + 64
+        else:
+            encoded_len = len(canonical_json(value).encode())
     except (ValueError, TypeError, OverflowError) as exc:
         raise ValueError("Invalid intensity report JSON") from exc
-    if len(encoded) > MAX_REPORT_BYTES:
+    if encoded_len > MAX_REPORT_BYTES:
         raise ValueError("Intensity report exceeds 8 MiB")
     indexed = allow_indexed and value["schema"] == INDEXED_REPORT_SCHEMA
     if not indexed and value["schema"] != REPORT_SCHEMA:
         raise ValueError("Unsupported experiment intensity report schema")
     if (
-        not isinstance(value["report_hash"], str)
-        or not SHA_PATTERN.fullmatch(value["report_hash"])
-        or report_hash(value) != value["report_hash"]
+        not valid_hash_shape
+        or hashlib.sha256(payload_bytes).hexdigest() != report_hash_value
     ):
         raise ValueError("Experiment intensity report content hash mismatch")
     checked_text(value["created_at"], "Report timestamp", 64)
@@ -1303,7 +1312,7 @@ def _validate_report(value: Any, *, allow_indexed=False) -> dict:
     if not isinstance(observations, list) or len(observations) > MAX_OBJECTS:
         raise ValueError("Intensity report exceeds 50000 observations")
     counts = defaultdict(int)
-    seen = set()
+    seen = None if indexed else set()
     result_order = {rid: index for index, rid in enumerate(identities)}
     previous = (-1, 0)
     for row in observations:
@@ -1314,15 +1323,19 @@ def _validate_report(value: Any, *, allow_indexed=False) -> dict:
             or not 1 <= row["label"] <= 0xFFFFFFFF
         ):
             raise ValueError("Invalid intensity observation result/label binding")
-        key = (row["result_id"], row["label"])
-        if key in seen:
-            raise ValueError("Duplicate intensity object observation")
         if indexed:
             position = (result_order[row["result_id"]], row["label"])
-            if position <= previous:
+            if position == previous:
+                raise ValueError("Duplicate intensity object observation")
+            if position < previous:
                 raise ValueError("Indexed observations must retain exact result and label order")
             previous = position
-        seen.add(key)
+        else:
+            key = (row["result_id"], row["label"])
+            assert seen is not None
+            if key in seen:
+                raise ValueError("Duplicate intensity object observation")
+            seen.add(key)
         counts[row["result_id"]] += 1
         if row["status"] not in {"value", "null", "missing"}:
             raise ValueError("Invalid intensity observation status")
@@ -1346,7 +1359,22 @@ def _validate_report(value: Any, *, allow_indexed=False) -> dict:
     ):
         if canonical_json(value[name]) != canonical_json(expected):
             raise ValueError(f"Intensity report {name} contradict saved observations/bindings")
-    return copy.deepcopy(value)
+    return {
+        "schema": value["schema"],
+        "created_at": value["created_at"],
+        "software": copy.deepcopy(value["software"]),
+        "endpoint": copy.deepcopy(value["endpoint"]),
+        "declaration": copy.deepcopy(value["declaration"]),
+        "result_ids": list(identities),
+        "bindings": copy.deepcopy(bindings),
+        "observations": [dict(row) for row in observations],
+        "images": copy.deepcopy(value["images"]),
+        "replicates": copy.deepcopy(value["replicates"]),
+        "conditions": copy.deepcopy(value["conditions"]),
+        "audit": copy.deepcopy(value["audit"]),
+        "aggregation": copy.deepcopy(value["aggregation"]),
+        "report_hash": value["report_hash"],
+    }
 
 
 def current_status(project: Any, report: Any, check=None) -> dict:

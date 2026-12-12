@@ -1,4 +1,6 @@
+import { MODEL_WORKFLOW_COVERAGE } from "./model-workflow-coverage";
 import { MODEL_LIBRARY_ENTRIES } from "./model-library";
+import { modelSelection } from "./model-selection";
 
 /** Public catalog metadata shared with the offline CLI and assistant guide. */
 export function modelGuideProfiles() {
@@ -7,6 +9,7 @@ export function modelGuideProfiles() {
     name: entry.title,
     task: entry.taskCategory,
     execution: entry.filterGroup,
+    selection: modelSelection(entry),
     target: entry.target,
     input: entry.inputContract,
     output_summary: entry.outputSummary,
@@ -16,6 +19,7 @@ export function modelGuideProfiles() {
     version: entry.artifact.version,
     runtime_requirement: entry.artifact.runtimeRequirement,
     verification: entry.verificationDetail,
+    workflowCoverage: MODEL_WORKFLOW_COVERAGE[entry.id],
     code_license: entry.rights.codeLicense,
     weights_license: entry.rights.weightsLicense,
     training_data: entry.rights.trainingDataLineage,

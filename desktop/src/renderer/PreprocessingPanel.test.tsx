@@ -146,7 +146,7 @@ describe("PreprocessingScopeControl", () => {
     const region = screen.getByRole("button", { name: "Region" });
     expect(whole).toHaveAttribute("aria-pressed", "true");
     expect(region).toHaveAttribute("aria-pressed", "false");
-    expect(screen.getByText("64 × 64 px · 1 plane")).toBeInTheDocument();
+    expect(screen.getByText("64 × 64 px, 1 plane")).toBeInTheDocument();
     expect(screen.queryByText(/\bZ\b/)).not.toBeInTheDocument();
     expect(screen.queryByText(/\bT\b/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Redraw region" })).not.toBeInTheDocument();
@@ -164,8 +164,8 @@ describe("PreprocessingScopeControl", () => {
       />,
     );
 
-    expect(screen.getByText("64 × 64 px · 1 plane")).toBeInTheDocument();
-    expect(screen.getByText("Z 3/5 · T 2/4")).toBeInTheDocument();
+    expect(screen.getByText("64 × 64 px, 1 plane")).toBeInTheDocument();
+    expect(screen.getByText("Z 3/5, T 2/4")).toBeInTheDocument();
 
     rerender(
       <PreprocessingScopeControl
@@ -178,7 +178,7 @@ describe("PreprocessingScopeControl", () => {
       />,
     );
 
-    expect(screen.getByText("64 × 64 px · 3 planes")).toBeInTheDocument();
+    expect(screen.getByText("64 × 64 px, 3 planes")).toBeInTheDocument();
     expect(screen.getByText("Z 2–4/5")).toBeInTheDocument();
   });
 
@@ -238,7 +238,7 @@ describe("PreprocessingScopeControl", () => {
 
     expect(screen.getByRole("button", { name: "Whole image" })).toHaveAttribute("aria-pressed", "false");
     expect(screen.getByRole("button", { name: "Region" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByText("32 × 24 px · 1 plane · X 8, Y 12")).toBeInTheDocument();
+    expect(screen.getByText("32 × 24 px, 1 plane, X 8, Y 12")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Redraw region" }));
     expect(onStartDrawRegion).toHaveBeenCalledTimes(2);
@@ -563,7 +563,7 @@ describe("PreprocessingPanel", () => {
 
     // Collapse step 2 -> shows clip indicator on collapsed summary
     fireEvent.click(screen.getByRole("button", { name: /02 Background subtraction/i }));
-    expect(screen.getAllByRole("listitem")[1]).toHaveTextContent("σ 6 px · ≥0");
+    expect(screen.getAllByRole("listitem")[1]).toHaveTextContent("σ 6 px, ≥0");
 
     fireEvent.click(screen.getByRole("button", { name: "Preview selected crop" }));
     expect(onPreview.mock.calls[1][0].steps).toEqual([

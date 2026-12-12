@@ -63,11 +63,11 @@ export function RecipeResourcePanel({ api, source, selection, recipe, onBudget, 
     <label>Memory allowance
       <select aria-label="Recipe memory allowance" value={recipe.working_bytes} disabled={busy}
         onChange={(event) => onBudget(Number(event.target.value))}>
-        {options.map((bytes) => <option key={bytes} value={bytes}>{memorySize(bytes)}{bytes === resources?.recommended_working_bytes ? " · recommended" : ""}</option>)}
+        {options.map((bytes) => <option key={bytes} value={bytes}>{memorySize(bytes)}{bytes === resources?.recommended_working_bytes ? ", recommended" : ""}</option>)}
       </select>
     </label>
     {resources ? <div className="recipe-resources-recommendation">
-      <small>{memorySize(resources.total_memory_bytes)} installed · {memorySize(resources.recommended_working_bytes)} recommended</small>
+      <small>{memorySize(resources.total_memory_bytes)} installed, {memorySize(resources.recommended_working_bytes)} recommended</small>
       {recipe.working_bytes !== resources.recommended_working_bytes && <button disabled={busy}
         onClick={() => onBudget(resources.recommended_working_bytes)}>Use recommended</button>}
     </div> : <small>{capacityError || "Checking installed memory…"}</small>}

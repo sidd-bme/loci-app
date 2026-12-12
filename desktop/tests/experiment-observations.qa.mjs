@@ -422,7 +422,7 @@ async function showPageFor(table, field, label) {
   const size = 25;
   const index = table.rows.findIndex(row => row.source_id === field.source_id && row.label === label);
   assert.ok(index >= 0);
-  const pageLabel = offset => `Rows ${offset + 1}–${Math.min(offset + size, table.total)} of ${table.total} · Page ${offset / size + 1} of ${Math.ceil(table.total / size)}`;
+  const pageLabel = offset => `Rows ${offset + 1}–${Math.min(offset + size, table.total)} of ${table.total}, Page ${offset / size + 1} of ${Math.ceil(table.total / size)}`;
   await paging().getByRole("combobox", { name: "Cell table page size", exact: true }).selectOption(String(size));
   if (await button(paging(), "First").isEnabled()) await button(paging(), "First").click();
   await paging().getByText(pageLabel(0), { exact: true }).waitFor();

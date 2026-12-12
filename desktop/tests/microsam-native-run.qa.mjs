@@ -6,6 +6,7 @@
  * A packaged run needs LOCI_PACKAGED_APP, LOCI_QA_SOURCE_COMMIT and a fresh
  * LOCI_QA_OUTPUT_ROOT. --cancel-first additionally exercises a running job.
  */
+import { inspectNativePreview, compareNativePreview } from "./native-model-preview-qa.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -144,7 +145,7 @@ async function journey() {
     report.stage = "Open Model Zoo and install the official checkpoint";
     await openAtlasAction(page, model, "Segment with a box");
     const panel = page.getByRole("region", { name: "µSAM box prompt", exact: true });
-    await panel.getByText(/Channel 1.*Z 1 · T 1/).waitFor();
+    await panel.getByText(/Channel 1.*Z 1, T 1/).waitFor();
     const predict = panel.getByRole("button", { name: "Run box prompt", exact: true });
     assert.equal(await predict.isEnabled(), false);
     await panel.getByRole("button", { name: download ? "Download checkpoint (375 MB)" : "Choose checkpoint", exact: true }).click();
@@ -157,10 +158,11 @@ async function journey() {
       await panel.getByLabel(name, { exact: true }).fill(String(box[i]));
     }
     await panel.getByRole("button", { name: "Apply box", exact: true }).click();
-    await panel.getByText("XYXY [414, 820, 555, 995] · zero-based pixel centres", { exact: true }).waitFor();
+    await panel.getByText("XYXY [414, 820, 555, 995], zero-based pixel centres", { exact: true }).waitFor();
     await page.screenshot({ path: path.join(output, "01-box-on-source.png") });
     const taskRequest = { source_id: src.id, source_sha256: sourceSha, selection, box_xyxy: box };
     const request = { source_id: src.id, task_request: taskRequest };
+    report.preview = await inspectNativePreview(page,panel,"microsam",output);
     if (cancelFirst) {
       report.stage = "Cancel the first running box prompt";
       await predict.click();
@@ -195,6 +197,7 @@ async function journey() {
     const session = await page.evaluate(() => window.lociResearch.sessionState());
     await fileMenuAction(page, "Save study");
     await waitForSavedStudyCopy(page, saved, session);
+    report.preview.comparison = await compareNativePreview(python,"microsam",saved,output,report.preview);
     report.saved = (await readOracle(saved)).study;
     assert.equal(report.saved.id, result.id);
     assert.equal(report.saved.revision_hash, result.revision_hash);

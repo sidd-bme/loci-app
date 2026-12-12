@@ -22,6 +22,7 @@ from scipy import ndimage as ndi
 from skimage.draw import polygon2mask
 from skimage.segmentation import watershed
 
+from .geometry_2d import is_simple_polygon as _simple_polygon
 from .quantitative import DEFAULT_WORKING_BYTES, Geometry, validate_array
 
 MAX_OPERATIONS = 64
@@ -289,69 +290,6 @@ def _point_pair(value: object, index: int, name: str) -> tuple[float, float]:
         _finite(point["u"], f"{name}[{index}].u", -1e15, 1e15),
         _finite(point["v"], f"{name}[{index}].v", -1e15, 1e15),
     )
-
-
-def _orientation(
-    start: tuple[float, float], end: tuple[float, float], point: tuple[float, float]
-) -> float:
-    return (end[0] - start[0]) * (point[1] - start[1]) - (end[1] - start[1]) * (point[0] - start[0])
-
-
-def _on_segment(
-    start: tuple[float, float], point: tuple[float, float], end: tuple[float, float]
-) -> bool:
-    epsilon = 1e-9
-    return (
-        min(start[0], end[0]) - epsilon <= point[0] <= max(start[0], end[0]) + epsilon
-        and min(start[1], end[1]) - epsilon <= point[1] <= max(start[1], end[1]) + epsilon
-    )
-
-
-def _segments_intersect(
-    first_start: tuple[float, float],
-    first_end: tuple[float, float],
-    second_start: tuple[float, float],
-    second_end: tuple[float, float],
-) -> bool:
-    values = (
-        _orientation(first_start, first_end, second_start),
-        _orientation(first_start, first_end, second_end),
-        _orientation(second_start, second_end, first_start),
-        _orientation(second_start, second_end, first_end),
-    )
-    epsilon = 1e-9
-    if (
-        (values[0] > epsilon and values[1] < -epsilon)
-        or (values[0] < -epsilon and values[1] > epsilon)
-    ) and (
-        (values[2] > epsilon and values[3] < -epsilon)
-        or (values[2] < -epsilon and values[3] > epsilon)
-    ):
-        return True
-    return any(
-        abs(value) <= epsilon and _on_segment(start, point, end)
-        for value, start, point, end in (
-            (values[0], first_start, second_start, first_end),
-            (values[1], first_start, second_end, first_end),
-            (values[2], second_start, first_start, second_end),
-            (values[3], second_start, first_end, second_end),
-        )
-    )
-
-
-def _simple_polygon(points: tuple[tuple[float, float], ...]) -> bool:
-    count = len(points)
-    for first in range(count):
-        first_end = (first + 1) % count
-        for second in range(first + 1, count):
-            second_end = (second + 1) % count
-            if first == second or first_end == second or second_end == first:
-                continue
-            if _segments_intersect(
-                points[first], points[first_end], points[second], points[second_end]
-            ):
-                return False
-    return True
 
 
 def _points(

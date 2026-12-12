@@ -119,7 +119,7 @@ function TrajectoryPages({ api, result, summary, graph, busy, onOpenFrame }: {
   const trajectory = selected ? graph.trajectories.find((points) => points.length && JSON.stringify([points[0].frame_id, points[0].label]) === selected) : null;
   return <section className="trajectory-metrics" aria-label="Trajectory measurements">
     <h3>Migration measurements</h3>
-    <p>{summary.track_count} tracks · {summary.interval_count} observed intervals · {summary.observation_count} observations</p>
+    <p>{summary.track_count} tracks, {summary.interval_count} observed intervals, {summary.observation_count} observations</p>
     <p>Directionality is net displacement divided by observed path length. Mean speed uses elapsed time. Gaps are not interpolated; unresolved identities remain flagged.</p>
     {summary.units.position === "pixel" && <p role="note">Uncalibrated positions: distances use pixels and velocities use pixels per second.</p>}
     {summary.storage === "derived-from-legacy-graph" && <p>Calculated from the retained graph. The original saved result remains unchanged.</p>}
@@ -163,7 +163,7 @@ function TrajectoryPlot({ points, unit, busy, onOpenFrame }: { points: TrackingG
   const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
   const scale = Math.min(300 / (x1 - x0 || 1), 180 / (y1 - y0 || 1));
   const xy = points.map((p) => [190 + (p.centroid_world_xyz[0] - (x0 + (x1 - x0) / 2)) * scale, 115 - (p.centroid_world_xyz[1] - (y0 + (y1 - y0) / 2)) * scale]);
-  return <figure className="trajectory-plot"><figcaption>Selected track · world XY projection ({unit}), equal axis scale. Dashed segments span missing frames. Select an observation to open its source frame.</figcaption>
+  return <figure className="trajectory-plot"><figcaption>Selected track, world XY projection ({unit}), equal axis scale. Dashed segments span missing frames. Select an observation to open its source frame.</figcaption>
     <svg viewBox="0 0 380 230" role="group" aria-label="Selected trajectory in world XY coordinates">
       {xy.slice(1).map((p, index) => <line key={index} x1={xy[index][0]} y1={xy[index][1]} x2={p[0]} y2={p[1]} strokeDasharray={points[index + 1].gap_before ? "5 4" : undefined} />)}
       {xy.map((p, index) => <g key={index} className="trajectory-point" role="button" tabIndex={busy ? -1 : 0} aria-disabled={busy}
@@ -172,7 +172,7 @@ function TrajectoryPlot({ points, unit, busy, onOpenFrame }: { points: TrackingG
         <circle className="trajectory-hit" cx={p[0]} cy={p[1]} r={10} /><circle cx={p[0]} cy={p[1]} r={3} />
         <title>{`${points[index].time_s} s; XYZ ${points[index].centroid_world_xyz.join(", ")} ${unit}`}</title>
       </g>)}
-      <text x="8" y="220">X {format(x0)} to {format(x1)} · Y {format(y0)} to {format(y1)}</text>
+      <text x="8" y="220">X {format(x0)} to {format(x1)}, Y {format(y0)} to {format(y1)}</text>
     </svg>
   </figure>;
 }

@@ -1,49 +1,61 @@
 import { useEffect, useState } from "react";
-import { CELLPOSE_SAM_V2_SHA256 } from "../shared/model-registry";
+import { CELLPOSE_RUNTIME_VERSION } from "../shared/model-registry";
+import { CELLPOSE_ZOO_FAMILY, type CellposeZooVariant } from "../shared/cellpose-zoo-family";
 import type { ResearchSource } from "../shared/research-contracts";
 import { sourceChannelLabel } from "./research-scope-labels";
 
-type Availability = "checking" | "ready" | "unavailable";
+type Availability = "checking" | "ready" | "needs-checkpoint" | "unavailable";
 
-export function useInstalledAgentCellpose(check: boolean): Availability {
-  const [availability, setAvailability] = useState<Availability>("checking");
+export function useInstalledAgentCellpose(check: boolean, profile: CellposeZooVariant): Availability {
+  const [result, setResult] = useState<{ profile: CellposeZooVariant; status: Availability }>();
   const native = window.loci;
   useEffect(() => {
-    setAvailability("checking");
+    setResult(undefined);
     if (!check) return;
+    const setAvailability = (status: Availability) => setResult({ profile, status });
     if (!native?.getCellposeStatus) {
       setAvailability("unavailable");
       return;
     }
     let active = true;
-    void native.getCellposeStatus("cellpose-sam-v2").then(status => {
+    const expected = CELLPOSE_ZOO_FAMILY[profile];
+    void native.getCellposeStatus(profile).then(status => {
       if (!active) return;
-      const ready = status.profileId === "cellpose-sam-v2" && status.ready && status.package.exact &&
-        status.model.artifactId === "cpsam_v2" && status.model.present && status.model.verified &&
-        status.model.expectedSha256 === CELLPOSE_SAM_V2_SHA256;
-      setAvailability(ready ? "ready" : "unavailable");
+      const exact = status.profileId === profile && status.package.exact &&
+        status.package.installedVersion === CELLPOSE_RUNTIME_VERSION &&
+        status.model.artifactId === expected.checkpoint && status.model.expectedSha256 === expected.sha256;
+      if (exact && status.ready && status.model.present && status.model.verified) setAvailability("ready");
+      else if (exact && !status.model.verified) setAvailability("needs-checkpoint");
+      else setAvailability("unavailable");
     }).catch(() => { if (active) setAvailability("unavailable"); });
     return () => { active = false; };
-  }, [check, native]);
-  return check ? availability : "checking";
+  }, [check, native, profile]);
+  return check && result?.profile === profile ? result.status : "checking";
 }
 
-export function AgentCellposeGrant({ source, availability, selected, channels, unavailableReason, onSelect, onChannels, onChooseModel }: {
+export function AgentCellposeGrant({ source, profile, availability, selected, channels, unavailableReason, onSelect, onChannels, onChooseModel }: {
   source: ResearchSource;
+  profile: CellposeZooVariant;
   availability: Availability;
   selected: boolean;
   channels: number[];
   unavailableReason: string | null;
   onSelect: (enabled: boolean) => void;
   onChannels: (channels: number[]) => void;
-  onChooseModel?: () => void;
+  onChooseModel?: (profile: CellposeZooVariant) => void;
 }): React.JSX.Element | null {
   if (availability === "checking") return <small role="status">Checking Cellpose installation…</small>;
-  if (availability === "unavailable") return onChooseModel
-    ? <button type="button" onClick={onChooseModel}>Set up Cellpose in Model Zoo</button> : null;
+  if (availability !== "ready") return onChooseModel
+    ? <button type="button" onClick={() => onChooseModel(profile)}>Set up Cellpose in Model Zoo</button> : null;
+  const checkpoint = CELLPOSE_ZOO_FAMILY[profile];
   return <>
     <label className="research-check"><input type="checkbox" checked={selected}
-      onChange={event => onSelect(event.target.checked)} />Use installed Cellpose-SAM v2</label>
+      onChange={event => onSelect(event.target.checked)} />Use installed {checkpoint.title}</label>
+    {selected && <details>
+      <summary>Checkpoint and runtime</summary>
+      <p>{checkpoint.checkpoint}, Cellpose {CELLPOSE_RUNTIME_VERSION}, CPU</p>
+      <p>Checkpoint SHA-256 <code>{checkpoint.sha256}</code></p>
+    </details>}
     {selected && (unavailableReason ? <p role="alert">{unavailableReason}</p> : <details>
       <summary>Measure raw channels ({channels.length})</summary>
       {Array.from({ length: source.metadata.dimensions?.c ?? 1 }, (_, channel) =>

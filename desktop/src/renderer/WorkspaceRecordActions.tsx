@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { ResearchDesktopApi, ResearchSnapshot, ResearchSource, ResearchWorkspaceChange } from "../shared/research-contracts";
 
+import { resultSummary } from "./result-presentation";
 import { resultTitle } from "./result-title";
 
 /** Closing/clearing changes the working list; original files and history remain. */
@@ -45,9 +46,9 @@ export function WorkspaceRecordActions({ api, snapshot, source, busy, onBusy, on
       </div>}
       {hidden.length > 0 && <div className="workspace-restorable"><span>Cleared results for this image</span>
         {hidden.map((item, index) => <button key={item.id} disabled={disabled}
-          aria-label={`Restore ${source?.name ?? "image"} · ${resultTitle(item)} · ${item.object_count} objects · Run ${index + 1}`} onClick={() => void change({ expected_revision: workspace.revision,
-            sources: [], results: [{ id: item.id, revision_hash: item.revision_hash, visible: true }] }, "Result restored.")}>{resultTitle(item)}<small>{item.object_count} objects · Run {index + 1}</small></button>)}
-        <details><summary>Technical record</summary><div>{hidden.map((item, index) => <p key={item.id}>Run {index + 1} · {resultTitle(item)}<br />Result <code style={{ overflowWrap: "anywhere" }}>{item.id}</code><br />Revision <code style={{ overflowWrap: "anywhere" }}>{item.revision_hash}</code></p>)}</div></details>
+          aria-label={`Restore ${source?.name ?? "image"}, ${resultTitle(item)}, ${resultSummary(item, false)}, Run ${index + 1}`} onClick={() => void change({ expected_revision: workspace.revision,
+            sources: [], results: [{ id: item.id, revision_hash: item.revision_hash, visible: true }] }, "Result restored.")}>{resultTitle(item)}<small>{resultSummary(item)}, Run {index + 1}</small></button>)}
+        <details><summary>Technical record</summary><div>{hidden.map((item, index) => <p key={item.id}>Run {index + 1}, {resultTitle(item)}<br />Result <code style={{ overflowWrap: "anywhere" }}>{item.id}</code><br />Revision <code style={{ overflowWrap: "anywhere" }}>{item.revision_hash}</code></p>)}</div></details>
       </div>}
     </div></details>
     {undo && <div className="workspace-change-receipt" role="status"><span>{undo.message}</span>

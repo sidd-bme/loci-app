@@ -1,5 +1,6 @@
 /** Packaged tissue engineering QA. Existing public fixture/model only.
- * Required absolute env paths are listed in requiredPaths below. No downloads.
+ * Required absolute env paths are listed below. Use --download-publisher-archive
+ * to exercise the real registered 2.52 GB transfer and stop after verified setup.
  * Native pickers are explicitly simulated; their real main/preload/worker routing
  * remains intact. Reviews are automated QA, never human/scientific approval.
  */
@@ -10,13 +11,20 @@ import { createReadStream, promises as fs } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { _electron as electron } from 'playwright';
+import { openAtlasAction } from './model-atlas-qa-helpers.mjs';
 import { createEmptyStudy, fileMenuAction, selectWorkbenchTool, selectResultSection, setSelectionField } from './workbench-qa-helpers.mjs';
 
 const exec = promisify(execFile), repo = path.resolve(import.meta.dirname, '../..');
+const originalArchive = process.env.LOCI_QA_TISSUE_ORIGINAL_ARCHIVE;
+const downloadMode = process.argv.includes('--download-publisher-archive');
+const originalMode = Boolean(originalArchive) || downloadMode;
+const installButton = downloadMode ? 'Download original PUMA archive'
+  : originalMode ? 'Import original PUMA archive…' : 'Import weights & receipt…';
 const requiredPaths = ['LOCI_PACKAGED_APP', 'LOCI_QA_PYTHON', 'LOCI_QA_OUTPUT_ROOT',
-  'LOCI_QA_TISSUE_SOURCE', 'LOCI_QA_TISSUE_WEIGHTS', 'LOCI_QA_TISSUE_CONVERSION_RECEIPT',
+  'LOCI_QA_TISSUE_SOURCE',
   'LOCI_QA_TISSUE_REFERENCE_RECEIPT', 'LOCI_QA_TISSUE_REFERENCE_CLASSES', 'LOCI_QA_TISSUE_REFERENCE_PROBABILITIES',
-  'LOCI_QA_TISSUE_FREEZE', 'LOCI_QA_TISSUE_DESKTOP_PACKET'];
+  ...(downloadMode ? [] : originalMode ? ['LOCI_QA_TISSUE_ORIGINAL_ARCHIVE'] :
+    ['LOCI_QA_TISSUE_WEIGHTS', 'LOCI_QA_TISSUE_CONVERSION_RECEIPT', 'LOCI_QA_TISSUE_FREEZE', 'LOCI_QA_TISSUE_DESKTOP_PACKET'])];
 assert.equal(process.platform, 'darwin');
 assert.equal(process.versions.node.split('.')[0], '24', 'Run with supported Node 24');
 for (const name of requiredPaths) assert.ok(path.isAbsolute(process.env[name] ?? ''), `${name} must be an explicit absolute path`);
@@ -91,13 +99,23 @@ async function launch(session) {
   page = await app.firstWindow(); page.setDefaultTimeout(30000);
   page.on('pageerror', error => receipt.renderer_errors.push(error.message));
   page.on('request', request => { if (/^https?:/u.test(request.url())) receipt.network_requests.push(request.url()); });
-  await app.evaluate(({ BrowserWindow, dialog }, values) => {
-    BrowserWindow.getAllWindows()[0].setBounds({ width: 1440, height: 1000 });
+  await app.evaluate(({ BrowserWindow, dialog, screen }, values) => {
+    const win = BrowserWindow.getAllWindows()[0];
+    if (values.secondary) {
+      const current = screen.getDisplayMatching(win.getBounds());
+      if (current.id === screen.getPrimaryDisplay().id)
+        throw new Error('The tissue QA window must be on the designated secondary display.');
+      win.setFocusable(false);
+      win.blur();
+      if (win.isFocused()) throw new Error('The tissue QA window must remain inactive.');
+    } else {
+      win.setBounds({ width: 1440, height: 1000 });
+    }
     globalThis.__tissueQAPickerSimulation = [];
     dialog.showOpenDialog = async (...args) => {
       const title = args.at(-1)?.title;
       const selected = { 'Open research study': values.study, 'Add microscopy or medical images': values.source,
-        'Import exact PUMA network weights': values.weights, 'Select the exact PUMA conversion receipt': values.conversion }[title];
+        'Choose original PUMA checkpoints archive': values.archive, 'Import exact PUMA network weights': values.weights, 'Select the exact PUMA conversion receipt': values.conversion }[title];
       if (!selected) throw new Error('Unexpected harness-simulated native open picker: ' + title);
       globalThis.__tissueQAPickerSimulation.push({ title, simulation: true });
       return { canceled: false, filePaths: [selected] };
@@ -109,7 +127,7 @@ async function launch(session) {
       globalThis.__tissueQAPickerSimulation.push({ title, simulation: true });
       return { canceled: false, filePath };
     };
-  }, { study, source, exported, weights: env.LOCI_QA_TISSUE_WEIGHTS, conversion: env.LOCI_QA_TISSUE_CONVERSION_RECEIPT });
+  }, { study, source, exported, archive: downloadMode ? null : originalArchive, secondary: env.LOCI_QA_SECONDARY_DISPLAY, weights: env.LOCI_QA_TISSUE_WEIGHTS, conversion: env.LOCI_QA_TISSUE_CONVERSION_RECEIPT });
   await page.waitForFunction(() => Boolean(window.lociResearch));
 }
 async function close() {
@@ -264,14 +282,24 @@ print(json.dumps({'arrays':checks,'native_png_pixels_equal':True}))
   const verified = await exec(python, ['-I', '-c', verifier, config], { timeout: 30000, maxBuffer: 1024 * 1024 });
   return { record, numerical: JSON.parse(verified.stdout), views: views.map(({ view }) => ({ field: view.field, basis: view.basis, revision_hash: view.revision_hash })) };
 }
-try {
+journey: try {
   receipt.harness_sha256 = await sha(import.meta.filename); receipt.oracle_sha256 = await sha(oracle); assert.equal(receipt.oracle_sha256, ORACLE);
   receipt.build = await identity(); receipt.build_manifest = await json(path.join(bundle, 'Contents/Resources/loci-build-identity.json'));
   assert.equal(receipt.build_manifest.sourceRevision, sourceCommit); assert.equal(receipt.build_manifest.sourceDirty, false);
   receipt.git_head = (await exec('git', ['rev-parse', 'HEAD'], { cwd: repo, timeout: 5000 })).stdout.trim();
   assert.equal(receipt.git_head, sourceCommit, 'QA checkout and packaged source revision must agree');
   receipt.source_packets = [];
-  for (const filename of [env.LOCI_QA_TISSUE_FREEZE, env.LOCI_QA_TISSUE_DESKTOP_PACKET]) {
+  if (originalMode) {
+    const paths = ['engine/src/loci_engine/puma_archive.py', 'engine/src/loci_engine/puma-conversion-receipt.json',
+      'engine/src/loci_engine/research_tissue_integration.py', 'engine/src/loci_engine/puma_backend.py',
+      'engine/src/loci_engine/tissue_model_store.py', 'desktop/src/main/research-bridge.ts',
+      'desktop/src/preload.ts', 'desktop/src/renderer/TissueModelPanel.tsx', 'desktop/tests/tissue-model.qa.mjs'];
+    if (downloadMode) paths.push('desktop/src/shared/puma-archive.ts', 'desktop/src/main/model-download.ts', 'desktop/src/main/checkpoint-download.ts');
+    await exec('git', ['ls-files', '--error-unmatch', '--', ...paths], { cwd: repo });
+    await exec('git', ['diff', '--quiet', sourceCommit, '--', ...paths], { cwd: repo });
+    receipt.source_packets.push({ revision: sourceCommit, files: Object.fromEntries(await Promise.all(paths.map(async p => [p, await sha(path.join(repo, p))]))) });
+  }
+  for (const filename of originalMode ? [] : [env.LOCI_QA_TISSUE_FREEZE, env.LOCI_QA_TISSUE_DESKTOP_PACKET]) {
     const packet = await json(filename);
     for (const [relative, expected] of Object.entries(packet.files)) {
       assert.ok(!path.isAbsolute(relative) && !relative.split('/').includes('..'));
@@ -301,7 +329,8 @@ try {
   await page.locator(`button[data-source-id="${sourceRecord.id}"]`).click();
   await selectWorkbenchTool(page, 'Display');
   for (const [label, key] of [['Width', 'width'], ['Height', 'height'], ['X', 'x'], ['Y', 'y'], ['C', 'c']]) await setSelectionField(page, label, region[key]);
-  await tissueTool();
+  if (originalMode) await openAtlasAction(page, 'puma-tissue-cpu', 'Open Epidermis model');
+  else await tissueTool();
   let panel = page.getByRole('region', { name: 'Epidermis tissue model', exact: true });
   await panel.getByText('Exact model files not imported', { exact: true }).waitFor();
   const initial = await execute('tissue_model_profiles'); receipt.profiles_before_import = initial;
@@ -311,16 +340,60 @@ try {
   assert.equal(await panel.getByRole('button', { name: 'Preview candidate mask', exact: true }).isEnabled(), false);
   const profile = initial.profiles[0].profile;
   assert.equal(profile.contract_sha256, reference.profile.contract_sha256);
-  assert.equal(await sha(env.LOCI_QA_TISSUE_WEIGHTS), profile.model.sha256);
-  assert.equal(await sha(env.LOCI_QA_TISSUE_CONVERSION_RECEIPT), profile.model.conversion_receipt_sha256);
+  if (originalMode) {
+    if (!downloadMode) {
+      assert.equal((await fs.stat(originalArchive)).size, 2_515_424_261);
+      assert.equal(receipt.inputs.LOCI_QA_TISSUE_ORIGINAL_ARCHIVE.sha256, 'fc5646e77754f44c254aa45a1f2ac2aadc0355922a39b7eb6e90b6388aa88f53');
+    }
+    assert.equal(profile.model.sha256, 'f32a81e49ff3fc60e0831fcb4e6c1bce311586151ef2257c0f1ddcf7792804ad');
+    assert.equal(profile.model.conversion_receipt_sha256, '9383634f6840b382e343a9bdc8b73fa92e606ce05e251508ddb904aebe31c486');
+  } else {
+    assert.equal(await sha(env.LOCI_QA_TISSUE_WEIGHTS), profile.model.sha256);
+    assert.equal(await sha(env.LOCI_QA_TISSUE_CONVERSION_RECEIPT), profile.model.conversion_receipt_sha256);
+  }
   await shot('01-unavailable-explicit-preparation');
-  await panel.getByRole('button', { name: 'Import weights & receipt…', exact: true }).click();
-  await wait(() => execute('tissue_model_profiles'), value => value.profiles[0].store.provisioned, 'native exact two-file import');
+  await panel.getByRole('button', { name: installButton, exact: true }).click();
+  if (downloadMode) {
+    await panel.getByRole('button', { name: 'Cancel download', exact: true }).waitFor();
+    await shot('02-publisher-transfer');
+  }
+  await wait(() => execute('tissue_model_profiles'), value => value.profiles[0].store.provisioned,
+    'native exact model import', downloadMode ? 1_800_000 : undefined);
   await wait(() => panel.getByRole('button', { name: 'Import weights & receipt…', exact: true }).isEnabled(), Boolean, 'native import UI settled');
   const ready = await execute('tissue_model_profiles'); receipt.profiles_after_import = ready;
   assert.ok(['verified', 'provisioned-unverified'].includes(ready.profiles[0].store.state));
   assert.equal(ready.profiles[0].runtime.status, 'metadata-matches-unverified', 'Packaged exact optional runtime unavailable; inference must remain disabled');
-  await panel.getByText('Full native image · 1024 × 1024 pixels', { exact: true }).waitFor();
+  if (downloadMode) {
+    await shot('03-publisher-archive-imported');
+    receipt.dialogs.push(...await app.evaluate(() => globalThis.__tissueQAPickerSimulation));
+    assert.deepEqual(receipt.dialogs.filter(item => item.title.includes('PUMA')), []);
+    const store = path.join(output, 'profile-1', 'models', 'puma-tissue-store-v1');
+    const publication = await json(path.join(store, profile.model.sha256 + '.json'));
+    assert.match(publication.entry, /^entry-[0-9a-f]{32}$/u);
+    const installedDirectory = path.join(store, publication.entry);
+    const weightsSha = await sha(path.join(installedDirectory, 'network_weights.pth'));
+    const conversionSha = await sha(path.join(installedDirectory, 'conversion-receipt.json'));
+    assert.equal(weightsSha, profile.model.sha256);
+    assert.equal(conversionSha, profile.model.conversion_receipt_sha256);
+    assert.equal((await fs.readdir(path.join(output, 'profile-1'))).some(name => name.startsWith('.model-download-')), false);
+    const installedSnapshot = await snapshot();
+    assert.deepEqual(installedSnapshot.results, []);
+    assert.deepEqual(installedSnapshot.jobs, []);
+    assert.deepEqual(receipt.renderer_errors, []);
+    assert.deepEqual(receipt.network_requests, []);
+    assert.equal(await sha(env.LOCI_QA_TISSUE_SOURCE), SOURCE);
+    receipt.publisher_install = {
+      publisher: 'https://zenodo.org/records/14651631',
+      archive_bytes: 2_515_424_261,
+      archive_sha256: 'fc5646e77754f44c254aa45a1f2ac2aadc0355922a39b7eb6e90b6388aa88f53',
+      installed_weights_sha256: weightsSha,
+      installed_conversion_receipt_sha256: conversionSha,
+    };
+    receipt.checks.push('explicit-publisher-download-without-PUMA-picker', 'exact-installed-pair-and-archive-staging-cleanup');
+    receipt.status = 'passed-packaged-publisher-setup-only';
+    break journey;
+  }
+  await panel.getByText('Full native image, 1024 × 1024 pixels', { exact: true }).waitFor();
   await panel.getByText('64 × 64 pixels at x 960, y 0', { exact: true }).waitFor();
   assert.equal((await snapshot()).results.length, 0);
   await cancelActualPreview(panel);
@@ -345,7 +418,7 @@ try {
     await panel.getByRole('button', { name: 'Inspect saved field', exact: true }).click();
     await panel.getByRole('img', { name: title, exact: true }).waitFor(); await shot('03-field-' + mode);
   }
-  receipt.checks.push('native-source-import-and-exact-RGBA-fingerprint', 'empty-isolated-model-store-and-explicit-two-file-native-import',
+  receipt.checks.push('native-source-import-and-exact-RGBA-fingerprint', originalMode ? 'empty-isolated-model-store-and-original-publisher-archive-import' : 'empty-isolated-model-store-and-explicit-two-file-native-import',
     'declared-HE-and-full1024-context-exact64-output-ROI', 'disposable-preview-and-durable-adoption-native-jobs', 'bitwise-same-engine-arrays-and-independent-native-PNG-pixels', 'visible-retained-fields-and-exact-view-identity');
   await panel.getByRole('button', { name: 'Review & export', exact: true }).click();
   await selectWorkbenchTool(page, 'Info'); await selectResultSection(page, 'Review');
@@ -375,7 +448,7 @@ try {
   assert.deepEqual(await identity(), receipt.build); assert.equal(await sha(env.LOCI_QA_TISSUE_SOURCE), SOURCE);
   for (const [key, value] of Object.entries(receipt.inputs)) assert.equal(await sha(await fs.realpath(env[key])), value.sha256, `Input changed: ${key}`);
   assert.deepEqual(receipt.renderer_errors, []); assert.deepEqual(receipt.network_requests, []); assert.ok(!receipt.process_tracking_error);
-  assert.deepEqual(receipt.dialogs.filter(item => item.title.includes('PUMA')).map(item => item.title), ['Import exact PUMA network weights', 'Select the exact PUMA conversion receipt']);
+  assert.deepEqual(receipt.dialogs.filter(item => item.title.includes('PUMA')).map(item => item.title), originalMode ? ['Choose original PUMA checkpoints archive'] : ['Import exact PUMA network weights', 'Select the exact PUMA conversion receipt']);
   receipt.status = 'passed-packaged-engineering-qa-only';
 } catch (error) {
   failure = error; receipt.status = 'failed'; receipt.error = { message: error.message, stack: error.stack, stdout: error.stdout, stderr: error.stderr };

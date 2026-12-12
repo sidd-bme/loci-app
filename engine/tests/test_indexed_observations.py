@@ -511,3 +511,21 @@ def test_guarded_table_allows_final_verifier_to_read_with_small_sqlite_cache(fie
     table = workbench.execute(CREATE, spec)
     assert len(checks) == 2
     assert workbench.execute(GET, table)["total"] == 4
+
+
+def test_same_json_ignoring_preserves_json_type_and_signed_zero_semantics():
+    from loci_engine.indexed_observations import _same_json_ignoring
+
+    same = _same_json_ignoring
+    base = {
+        "label": 1,
+        "nearest_centroid_distance": 12.5,
+        "nested": {"nearest_centroid_distance": 1.0, "val": 0.0},
+        "items": [1, 2.0, True],
+    }
+    assert same(base, {**base, "nearest_centroid_distance": None}) is True
+    assert same(base, {k: v for k, v in base.items() if k != "nearest_centroid_distance"}) is True
+    assert same(base, {**base, "nested": {"nearest_centroid_distance": None, "val": 0.0}}) is False
+    assert same(base, {**base, "nested": {"nearest_centroid_distance": 1.0, "val": -0.0}}) is False
+    assert same(base, {**base, "items": [True, 2.0, 1]}) is False
+    assert same(base, {**base, "items": [1, 2, True]}) is False

@@ -19,15 +19,20 @@ import numpy as np
 from .cellpose_backend import (
     CELLPOSE_PACKAGE_VERSION,
     CELLPOSE_PROFILE_ID,
-    CELLPOSE_SAM_V2_SPEC,
     _import_runtime,
     get_cellpose_status,
+    resolve_cellpose_model_spec,
 )
 from .models import ENGINE_VERSION, CellposeSettings
 from .profiles import resolve_profile
 from .quantitative import MAX_WORKING_BYTES, Geometry, exact_keys, integer, measure_objects
 from .render import _display_bounds, png_data_url, render_overlay_rgb
-from .research_project import ResearchProject, canonical_json, checked_id
+from .research_project import (
+    ResearchProject,
+    canonical_json,
+    checked_id,
+    metadata_prefix_bounds,
+)
 from .segment import _cellpose_prepared_pixels
 from .workbench import result_summary, runtime_record
 
@@ -35,18 +40,20 @@ if TYPE_CHECKING:
     from .profiles import SegmentationProfile
     from .workbench import Workbench
 
+_APPROVAL_BOUNDS = metadata_prefix_bounds("agent-approval:")
+
 
 CELLPOSE_PREVIEW_SCHEMA = "loci.cellpose-preview/v1"
 CELLPOSE_MODEL_STATUS_SCHEMA = "loci.cellpose-model-status/v1"
 CELLPOSE_PREVIEW_DOC_KIND = "model_preview"
 CELLPOSE_PROVENANCE_PREVIEW_KEY = "cellpose_preview"
-CELLPOSE_AGENT_PROFILE_ID = CELLPOSE_PROFILE_ID
 CELLPOSE_DEFAULT_WORKING_BYTES = 2 * 1024**3
 CELLPOSE_MIN_POLICY_MEMORY_BYTES = 512 * 1024**2
 MAX_UNADOPTED_CELLPOSE_PREVIEWS = 64
 CELLPOSE_OPERATIONS = frozenset(
     {
         "cellpose_model_status",
+        "cellpose_preflight",
         "cellpose_preview",
         "cellpose_adopt",
         "cellpose_run",
@@ -252,6 +259,7 @@ def estimate_cellpose_memory_bytes(
     settings: CellposeSettings | dict[str, Any],
     *,
     sample_count: int = 1,
+    profile_id: str = CELLPOSE_PROFILE_ID,
 ) -> dict[str, int]:
     """Deterministically compute all local Cellpose working-memory bounds before decode."""
     checked_width = integer(width, "width", 1, 1_000_000)
@@ -270,7 +278,7 @@ def estimate_cellpose_memory_bytes(
     analysis_estimated = image_nbytes + selected_pixels * 32 + prepared_pixels * 96
     load_scalar_required = selected_pixels * 96
     accelerator_preflight = (
-        2 * CELLPOSE_SAM_V2_SPEC.size_bytes
+        2 * resolve_cellpose_model_spec(profile_id).size_bytes
         + parsed_settings.batch_size * 32 * 1024**2
         + prepared_pixels * 64
         + 256 * 1024**2
@@ -288,6 +296,73 @@ def estimate_cellpose_memory_bytes(
     }
 
 
+def _cellpose_preflight(workbench: Workbench, request: dict[str, Any]) -> dict[str, Any]:
+    """Estimate from registered metadata only. Execution still verifies the source and runtime."""
+    from .compute_resources import available_host_memory
+    from .native_image import NativeDimensions, NativeSelection, _validate_selection
+
+    required = (_REQUEST_KEYS - {"settings"}) | {"source_sha256"}
+    if set(request) not in (required, required | {"settings"}):
+        raise ValueError("Choose an exact Cellpose source, plane, profile and allowance")
+    source_id = checked_id(request["source_id"])
+    source = workbench.project.source(source_id)
+    if (
+        source["id"] != source_id
+        or not _digest(source["sha256"])
+        or request["source_sha256"] != source["sha256"]
+    ):
+        raise ValueError("The registered Cellpose source differs from the selected image")
+    selection = request["selection"]
+    if not isinstance(selection, dict) or set(selection) != _SELECTION_KEYS:
+        raise ValueError("Cellpose requires one fully resolved 2D source selection")
+    metadata = source["metadata"]
+    if source.get("source_kind") == "medical":
+        integer(selection["level"], "level", 0, 0)
+        shape = metadata["shape"]
+        dims = NativeDimensions(1, 1, shape[0] if len(shape) == 3 else 1, shape[-2], shape[-1])
+        dtype = metadata["dtype"]
+    else:
+        levels = metadata["levels"]
+        level = integer(selection["level"], "level", 0, len(levels) - 1)
+        dims = NativeDimensions(**levels[level]["dimensions"])
+        dtype = metadata["channel_dtypes"][integer(selection["c"], "c", 0, dims.c - 1)]
+    _validate_selection(NativeSelection(**selection), dims)
+    channels = _measurement_channels(request["measurement_channels"], dims.c)
+    if dims.s > 1 and (dims.s not in (3, 4) or selection["c"] != 0 or channels):
+        raise ValueError("RGB samples cannot be treated as raw measurement channels")
+    if not isinstance(dtype, str) or np.dtype(dtype).kind not in "buif":
+        raise ValueError("Unknown Cellpose source data type")
+    spec = resolve_cellpose_model_spec(request["profile_id"])
+    settings = _settings(request["settings"]) if "settings" in request else CellposeSettings()
+    budget = integer(request["working_bytes"], "working_bytes", 1024**2, MAX_WORKING_BYTES)
+    estimate = estimate_cellpose_memory_bytes(
+        selection["width"],
+        selection["height"],
+        np.dtype(dtype).itemsize,
+        len(channels),
+        settings,
+        sample_count=dims.s,
+        profile_id=spec.profile_id,
+    )
+    return {
+        "schema": "loci.cellpose-preflight/v1",
+        "source_id": source["id"],
+        "source_sha256": source["sha256"],
+        "selection": selection,
+        "profile_id": spec.profile_id,
+        "device": settings.device,
+        "batch_size": settings.batch_size,
+        "max_edge_px": settings.max_edge_px,
+        "measurement_channels": channels,
+        "working_bytes": budget,
+        "required_working_bytes": estimate["required_working_bytes"],
+        "within_budget": estimate["required_working_bytes"] <= budget,
+        "checkpoint_bytes": spec.size_bytes,
+        "accelerator_preflight_bytes": estimate["accelerator_preflight_bytes"],
+        "host_available_bytes": available_host_memory(),
+    }
+
+
 def _cellpose_cpu_runtime_contract(cellpose_version: str, torch_version: str) -> dict[str, Any]:
     return {
         "backend": "cellpose",
@@ -299,23 +374,27 @@ def _cellpose_cpu_runtime_contract(cellpose_version: str, torch_version: str) ->
     }
 
 
-def installed_cellpose_pins() -> tuple[dict[str, str], dict[str, str]]:
-    """Verify the installed local Cellpose-SAM v2 checkpoint and CPU runtime pins."""
-    status = get_cellpose_status(CELLPOSE_SAM_V2_SPEC, inspect_devices=True)
+def installed_cellpose_pins(
+    profile_id: str = CELLPOSE_PROFILE_ID,
+) -> tuple[dict[str, str], dict[str, str]]:
+    """Verify the selected local checkpoint and CPU runtime. Agent callers default to v2."""
+    spec = resolve_cellpose_model_spec(profile_id)
+    status = get_cellpose_status(spec, inspect_devices=True)
     if (
         not status.ready
+        or status.model_spec != spec
         or status.code != "ready"
         or status.installed_version != CELLPOSE_PACKAGE_VERSION
         or not status.model_present
         or not status.model_verified
         or status.devices.get("cpu") is not True
     ):
-        raise PermissionError("The verified local Cellpose-SAM v2 CPU runtime is unavailable")
+        raise PermissionError(f"The verified local {spec.artifact_id} CPU runtime is unavailable")
     try:
         _cellpose_models, torch = _import_runtime()
     except Exception as exc:
         raise PermissionError(
-            "The verified local Cellpose-SAM v2 CPU runtime could not be imported"
+            f"The verified local {spec.artifact_id} CPU runtime could not be imported"
         ) from exc
     torch_version = _safe_version_string(getattr(torch, "__version__", None), "PyTorch version")
     contract = _cellpose_cpu_runtime_contract(CELLPOSE_PACKAGE_VERSION, torch_version)
@@ -326,8 +405,8 @@ def installed_cellpose_pins() -> tuple[dict[str, str], dict[str, str]]:
         for key in _POLICY_RUNTIME_KEYS
     }
     model_pin = {
-        "id": CELLPOSE_SAM_V2_SPEC.artifact_id,
-        "sha256": CELLPOSE_SAM_V2_SPEC.sha256,
+        "id": spec.artifact_id,
+        "sha256": spec.sha256,
     }
     runtime_pin = {
         **host_pins,
@@ -337,19 +416,22 @@ def installed_cellpose_pins() -> tuple[dict[str, str], dict[str, str]]:
     return model_pin, runtime_pin
 
 
-def cellpose_runtime_identity_from_record(runtime: Any) -> dict[str, str]:
-    """Derive the policy runtime identity from a persisted Cellpose runtime record."""
+def cellpose_runtime_identity_from_record(
+    runtime: Any, profile_id: str = CELLPOSE_PROFILE_ID
+) -> dict[str, str]:
+    """Check the persisted runtime against the caller's expected model profile."""
+    spec = resolve_cellpose_model_spec(profile_id)
     if not isinstance(runtime, dict):
         raise PermissionError("The result Cellpose runtime identity is outside the pinned policy")
     cellpose_info = runtime.get("cellpose")
     if (
         not isinstance(cellpose_info, dict)
-        or cellpose_info.get("profile_id") != CELLPOSE_SAM_V2_SPEC.profile_id
+        or cellpose_info.get("profile_id") != spec.profile_id
         or cellpose_info.get("package") != {"name": "cellpose", "version": CELLPOSE_PACKAGE_VERSION}
         or cellpose_info.get("model")
         != {
-            "artifact_id": CELLPOSE_SAM_V2_SPEC.artifact_id,
-            "sha256": CELLPOSE_SAM_V2_SPEC.sha256,
+            "artifact_id": spec.artifact_id,
+            "sha256": spec.sha256,
         }
         or cellpose_info.get("requested_device") != "cpu"
         or cellpose_info.get("resolved_device") != "cpu"
@@ -379,7 +461,9 @@ def cellpose_runtime_identity_from_record(runtime: Any) -> dict[str, str]:
     }
 
 
-def cellpose_result_pins(record: Any) -> tuple[dict[str, str], dict[str, str]]:
+def cellpose_result_pins(
+    record: Any, profile_id: str = CELLPOSE_PROFILE_ID
+) -> tuple[dict[str, str], dict[str, str]]:
     """Extract and validate retained (model_pin, runtime_pin) for Cellpose results & children."""
     if not isinstance(record, dict) or not isinstance(record.get("provenance"), dict):
         raise PermissionError("Cellpose result provenance is invalid")
@@ -398,52 +482,64 @@ def cellpose_result_pins(record: Any) -> tuple[dict[str, str], dict[str, str]]:
     model = provenance.get("model")
     if not isinstance(model, dict) or not isinstance(model.get("profile"), dict):
         raise PermissionError("Cellpose result model provenance is invalid")
+    spec = resolve_cellpose_model_spec(profile_id)
     profile_record = model["profile"]
     expected_model_artifact = {
         "format": "cellpose-native",
-        "artifact_id": CELLPOSE_SAM_V2_SPEC.artifact_id,
-        "sha256": CELLPOSE_SAM_V2_SPEC.sha256,
+        "artifact_id": spec.artifact_id,
+        "sha256": spec.sha256,
     }
     if (
-        profile_record.get("id") != CELLPOSE_SAM_V2_SPEC.profile_id
+        profile_record.get("id") != spec.profile_id
         or profile_record.get("backend_kind") != "cellpose"
         or profile_record.get("version") != CELLPOSE_PACKAGE_VERSION
         or profile_record.get("model") != expected_model_artifact
     ):
         raise PermissionError(
-            "Only the verified local Cellpose-SAM v2 checkpoint is supported for agent access"
+            "Cellpose result differs from the selected checkpoint for agent access"
         )
     for key in ("id", "artifact_id"):
-        if key in model and model.get(key) != CELLPOSE_SAM_V2_SPEC.artifact_id:
+        if key in model and model.get(key) != spec.artifact_id:
             raise PermissionError("Cellpose result model identifier disagrees with profile")
     for key in ("sha256", "model_sha256", "package_sha256"):
-        if key in model and model.get(key) != CELLPOSE_SAM_V2_SPEC.sha256:
+        if key in model and model.get(key) != spec.sha256:
             raise PermissionError("Cellpose result model digest disagrees with profile")
-    runtime_pin = cellpose_runtime_identity_from_record(provenance.get("runtime"))
+    runtime_pin = cellpose_runtime_identity_from_record(provenance.get("runtime"), profile_id)
     model_pin = {
-        "id": CELLPOSE_SAM_V2_SPEC.artifact_id,
-        "sha256": CELLPOSE_SAM_V2_SPEC.sha256,
+        "id": spec.artifact_id,
+        "sha256": spec.sha256,
     }
     return model_pin, runtime_pin
 
 
-def inspect_cellpose_model_status() -> dict[str, Any]:
-    """Return path-free local Cellpose-SAM v2 checkpoint and CPU runtime readiness."""
-    status = get_cellpose_status(CELLPOSE_SAM_V2_SPEC, inspect_devices=True)
-    profile = resolve_profile(CELLPOSE_AGENT_PROFILE_ID, require_ready=False)
+def _checkpoint_name(profile_id: str) -> str:
+    return (
+        "Cellpose-SAM v2 checkpoint (cpsam_v2)"
+        if profile_id == CELLPOSE_PROFILE_ID
+        else "Original Cellpose-SAM checkpoint (cpsam)"
+    )
+
+
+def inspect_cellpose_model_status(profile_id: str = CELLPOSE_PROFILE_ID) -> dict[str, Any]:
+    """Return readiness for only the selected local checkpoint and CPU runtime."""
+    spec = resolve_cellpose_model_spec(profile_id)
+    status = get_cellpose_status(spec, inspect_devices=True)
+    if status.model_spec != spec:
+        raise PermissionError("Cellpose status belongs to another checkpoint")
+    profile = resolve_profile(profile_id, require_ready=False)
     runtime_pin: dict[str, str] | None = None
     ready = False
     code = status.code
     if status.ready:
         try:
-            _model_pin, runtime_pin = installed_cellpose_pins()
+            _model_pin, runtime_pin = installed_cellpose_pins(profile_id)
             ready = True
         except PermissionError:
             code = "runtime-import-failed"
             ready = False
     summary = _SAFE_STATUS_SUMMARIES.get(
         code,
-        "The local Cellpose-SAM v2 checkpoint or CPU runtime is unavailable.",
+        "The local Cellpose-SAM checkpoint or CPU runtime is unavailable.",
     )
     settings_contract = []
     for item in profile.settings_contract:
@@ -459,28 +555,28 @@ def inspect_cellpose_model_status() -> dict[str, Any]:
             installed_ver = None
     payload: dict[str, Any] = {
         "schema": CELLPOSE_MODEL_STATUS_SCHEMA,
-        "profile_id": CELLPOSE_AGENT_PROFILE_ID,
+        "profile_id": profile_id,
         "ready": ready,
         "availability": {
             "code": code,
             "summary": summary,
         },
         "package": {
-            "id": CELLPOSE_SAM_V2_SPEC.artifact_id,
-            "name": "Cellpose-SAM v2 checkpoint (cpsam_v2)",
-            "profile_id": CELLPOSE_AGENT_PROFILE_ID,
+            "id": spec.artifact_id,
+            "name": _checkpoint_name(profile_id),
+            "profile_id": profile_id,
             "format": "cellpose-native",
             "version": CELLPOSE_PACKAGE_VERSION,
-            "artifact_sha256": CELLPOSE_SAM_V2_SPEC.sha256,
-            "package_sha256": CELLPOSE_SAM_V2_SPEC.sha256,
-            "expected_size_bytes": CELLPOSE_SAM_V2_SPEC.size_bytes,
+            "artifact_sha256": spec.sha256,
+            "package_sha256": spec.sha256,
+            "expected_size_bytes": spec.size_bytes,
             "installed_version": installed_ver,
             "model_present": bool(status.model_present),
             "model_verified": bool(status.model_verified),
         },
         "model": {
-            "id": CELLPOSE_SAM_V2_SPEC.artifact_id,
-            "sha256": CELLPOSE_SAM_V2_SPEC.sha256,
+            "id": spec.artifact_id,
+            "sha256": spec.sha256,
         },
         "runtime": runtime_pin,
         "recommended_settings": CellposeSettings(device="cpu").to_dict(),
@@ -557,8 +653,15 @@ def _request_from_receipt(receipt: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(source, dict):
         raise ValueError("Stored Cellpose preview source record is invalid")
     profile_id = receipt.get("profile_id")
-    if profile_id != CELLPOSE_AGENT_PROFILE_ID:
-        raise ValueError("Stored Cellpose preview profile is unsupported")
+    spec = resolve_cellpose_model_spec(profile_id)
+    package = receipt.get("package")
+    if not isinstance(package, dict) or (
+        package.get("profile_id") != spec.profile_id
+        or package.get("id") != spec.artifact_id
+        or package.get("package_sha256") != spec.sha256
+        or package.get("artifact_sha256") != spec.sha256
+    ):
+        raise ValueError("Stored Cellpose preview checkpoint differs from its profile")
     settings = _settings(receipt.get("settings"))
     if settings.device != "cpu":
         raise ValueError("Cellpose preview adoption requires explicit CPU execution")
@@ -601,7 +704,9 @@ def cellpose_preview_request(
     return request
 
 
-def verify_cellpose_review_installation(workbench: Workbench, preview: dict[str, Any]) -> None:
+def verify_cellpose_review_installation(
+    workbench: Workbench, preview: dict[str, Any], profile_id: str = CELLPOSE_PROFILE_ID
+) -> None:
     """Verify retained preview receipt against persisted doc, source, channels, and CPU runtime."""
     if not isinstance(preview, dict):
         raise ValueError("The retained Cellpose preview is invalid")
@@ -618,15 +723,18 @@ def verify_cellpose_review_installation(workbench: Workbench, preview: dict[str,
     }
     if preview != expected_envelope:
         raise ValueError("The retained Cellpose preview no longer matches the persisted receipt")
-    model_pin, runtime_pin = installed_cellpose_pins()
+    if receipt.get("profile_id") != profile_id:
+        raise ValueError("Cellpose preview belongs to a different checkpoint")
+    model_pin, runtime_pin = installed_cellpose_pins(profile_id)
     package = receipt.get("package", {})
     if (
         not isinstance(package, dict)
+        or package.get("profile_id") != profile_id
         or package.get("id") != model_pin["id"]
         or package.get("package_sha256") != model_pin["sha256"]
         or package.get("artifact_sha256") != model_pin["sha256"]
         or package.get("version") != CELLPOSE_PACKAGE_VERSION
-        or cellpose_runtime_identity_from_record(receipt.get("runtime")) != runtime_pin
+        or cellpose_runtime_identity_from_record(receipt.get("runtime"), profile_id) != runtime_pin
     ):
         raise ValueError("The inspected Cellpose checkpoint or CPU runtime changed")
     source_rec = receipt["source"]
@@ -666,11 +774,11 @@ def _prune_unadopted_cellpose_previews(
             "AND json_extract(record, '$.operation')='cellpose_adopt' "
             "AND json_type(record, '$.request.task_request.preview_id')='text' UNION "
             "SELECT json_extract(value, '$.parameters_summary.preview_id') FROM metadata "
-            "WHERE key LIKE 'agent-approval:%' "
+            "WHERE key>=? AND key<? "
             "AND json_extract(value, '$.state') IN ('pending','approved') "
             "AND json_type(value, '$.parameters_summary.preview_id')='text') "
             "ORDER BY rowid DESC LIMIT -1 OFFSET ?)",
-            (CELLPOSE_PREVIEW_SCHEMA, CELLPOSE_PREVIEW_SCHEMA, max(1, limit)),
+            (CELLPOSE_PREVIEW_SCHEMA, CELLPOSE_PREVIEW_SCHEMA, *_APPROVAL_BOUNDS, max(1, limit)),
         )
 
 
@@ -678,33 +786,33 @@ def _run_cellpose_core(
     workbench: Workbench,
     request: dict[str, Any],
     *,
-    require_v2_cpu: bool,
+    preview_cpu: bool,
 ) -> dict[str, Any]:
     if not isinstance(request, dict) or set(request) != _REQUEST_KEYS:
         raise ValueError("Cellpose run requires one exact project-scoped request")
-    source_id = checked_id(request["source_id"]) if require_v2_cpu else request["source_id"]
+    source_id = checked_id(request["source_id"]) if preview_cpu else request["source_id"]
     selection_value = request["selection"]
     if not isinstance(selection_value, dict) or set(selection_value) != _SELECTION_KEYS:
         raise ValueError("Cellpose requires one fully resolved 2D source selection")
     working_bytes = integer(request["working_bytes"], "working_bytes", 1024**2, MAX_WORKING_BYTES)
     settings = _settings(request["settings"])
-    if require_v2_cpu:
-        if request["profile_id"] != CELLPOSE_AGENT_PROFILE_ID:
-            raise ValueError("Cellpose preview supports only the cellpose-sam-v2 profile")
+    if preview_cpu:
         if settings.device != "cpu":
             raise ValueError("Cellpose preview requires explicit CPU execution (device='cpu')")
-        model_pin, runtime_pin = installed_cellpose_pins()
+        model_pin, runtime_pin = installed_cellpose_pins(request["profile_id"])
     else:
         model_pin = None
         runtime_pin = None
 
     profile: SegmentationProfile = resolve_profile(request["profile_id"], require_ready=True)
-    if profile.backend_kind != "cellpose" or not isinstance(
-        profile.recommended_settings, CellposeSettings
+    if (
+        profile.id != request["profile_id"]
+        or profile.backend_kind != "cellpose"
+        or not isinstance(profile.recommended_settings, CellposeSettings)
     ):
         raise ValueError("The selected profile is not a supported Cellpose profile")
 
-    source = workbench.project.source(source_id, verify=True) if require_v2_cpu else None
+    source = workbench.project.source(source_id, verify=True) if preview_cpu else None
     if source is not None and source.get("source_kind", "native") not in _ALLOWED_SOURCE_KINDS:
         raise ValueError("Cellpose preview requires a supported registered microscopy source")
     declarations = workbench.channel_metadata(source_id)
@@ -723,7 +831,7 @@ def _run_cellpose_core(
         raise ValueError(
             "RGB samples are one interleaved image and cannot be treated as biological channels"
         )
-    if require_v2_cpu:
+    if preview_cpu:
         if geometry.axes != "YX":
             raise ValueError("Cellpose preview requires an explicit 2D YX source plane")
         if {key: selection.get(key) for key in _SELECTION_KEYS} != selection_value:
@@ -760,7 +868,7 @@ def _run_cellpose_core(
         or inference_runtime.get("requested_device") != settings.device
     ):
         raise ValueError("Cellpose runtime identity disagrees with the accepted request")
-    if require_v2_cpu and (
+    if preview_cpu and (
         inference_runtime.get("resolved_device") != "cpu"
         or inference_runtime.get("fallback_reason") is not None
     ):
@@ -772,7 +880,7 @@ def _run_cellpose_core(
         raw, raw_geometry, raw_selection = workbench.load_scalar(
             source_id,
             {**selection, "c": channel},
-            strict=require_v2_cpu,
+            strict=preview_cpu,
             working_bytes=working_bytes,
         )
         if raw.ndim != 2 or raw.shape != labels.shape or raw_geometry != geometry:
@@ -787,7 +895,7 @@ def _run_cellpose_core(
         working_bytes=working_bytes,
     )
 
-    if require_v2_cpu:
+    if preview_cpu:
         assert source is not None
         current_source = workbench.project.source(source_id, verify=True)
         if (
@@ -801,7 +909,7 @@ def _run_cellpose_core(
             raise ValueError("Source changed during Cellpose execution")
         if workbench.channel_metadata(source_id) != declarations:
             raise ValueError("Channel declarations changed during Cellpose execution")
-        if installed_cellpose_pins() != (model_pin, runtime_pin):
+        if installed_cellpose_pins(request["profile_id"]) != (model_pin, runtime_pin):
             raise ValueError("Installed Cellpose checkpoint or CPU runtime changed during run")
 
     input_mapping: dict[str, Any] = (
@@ -858,7 +966,7 @@ def _compute_preview_bundle(
     *,
     preview_job_id: str | None,
 ) -> dict[str, Any]:
-    computed = _run_cellpose_core(workbench, request, require_v2_cpu=True)
+    computed = _run_cellpose_core(workbench, request, preview_cpu=True)
     source = computed["source"]
     assert source is not None
     model_pin = computed["model_pin"]
@@ -886,7 +994,7 @@ def _compute_preview_bundle(
         "python_version": python_version,
         "cellpose": inference_runtime,
     }
-    if cellpose_runtime_identity_from_record(runtime_record_payload) != runtime_pin:
+    if cellpose_runtime_identity_from_record(runtime_record_payload, profile.id) != runtime_pin:
         raise ValueError("Cellpose runtime attestation failed internal consistency check")
 
     declarations = computed["declarations"]
@@ -904,7 +1012,7 @@ def _compute_preview_bundle(
         "profile_id": profile.id,
         "package": {
             "id": model_pin["id"],
-            "name": "Cellpose-SAM v2 checkpoint (cpsam_v2)",
+            "name": _checkpoint_name(profile.id),
             "profile_id": profile.id,
             "format": "cellpose-native",
             "version": CELLPOSE_PACKAGE_VERSION,
@@ -967,7 +1075,7 @@ def preview_cellpose(
     job_id: str | None = None,
     publication_guard: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
-    """Preview local 2D Cellpose-SAM v2 on CPU without publishing any scientific result."""
+    """Preview the selected local 2D Cellpose-SAM checkpoint on CPU."""
     if publication_guard is not None:
         publication_guard()
     checked_job_id = checked_id(job_id) if job_id is not None else None
@@ -1166,7 +1274,7 @@ def adopt_cellpose(
             raise ValueError("Cellpose preview changed before result publication")
         if workbench.channel_metadata(source_id) != declarations:
             raise ValueError("Channel declarations changed before Cellpose result publication")
-        if installed_cellpose_pins() != (model_pin, runtime_pin):
+        if installed_cellpose_pins(profile.id) != (model_pin, runtime_pin):
             raise ValueError(
                 "Installed Cellpose checkpoint or CPU runtime changed before result publication"
             )
@@ -1211,7 +1319,7 @@ def execute_cellpose(
 ) -> dict[str, Any]:
     """Run one explicitly selected 2D plane with an already provisioned profile."""
 
-    computed = _run_cellpose_core(workbench, request, require_v2_cpu=False)
+    computed = _run_cellpose_core(workbench, request, preview_cpu=False)
     profile: SegmentationProfile = computed["profile"]
     measurements = computed["measurements"]
     engine_runtime = runtime_record()
@@ -1290,6 +1398,8 @@ def execute_cellpose_operation(
     if operation == "cellpose_model_status":
         exact_keys(request, set(), "cellpose model status")
         return inspect_cellpose_model_status()
+    if operation == "cellpose_preflight":
+        return _cellpose_preflight(workbench, request)
     if operation == "cellpose_preview":
         return preview_cellpose(
             workbench, request, job_id=job_id, publication_guard=publication_guard

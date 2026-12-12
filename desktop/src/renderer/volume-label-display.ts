@@ -148,28 +148,124 @@ export function compositeLabelPlane(pixels: Uint8ClampedArray, labels: VerifiedV
 
 /** A nearest-sampled categorical boundary surface. All selection/measurement uses native labels. */
 export function labelBoundaryMesh(labels: VerifiedVolumeLabels, selected: number | null, selectedOnly: boolean, maxEdge = 96) {
-  const dims = labels.payload.dimensions_xyz;
-  const step = Math.max(1, Math.ceil(Math.max(...dims) / maxEdge));
-  const counts = dims.map(n => Math.ceil(n / step));
-  const points: number[] = [], polys: number[] = [], colors: number[] = [];
-  const value = (x: number, y: number, z: number) => x < 0 || y < 0 || z < 0 || x >= counts[0] || y >= counts[1] || z >= counts[2] ? 0 : labels.values[(Math.min(dims[2] - 1, z * step) * dims[1] + Math.min(dims[1] - 1, y * step)) * dims[0] + Math.min(dims[0] - 1, x * step)];
-  for (let z = 0; z < counts[2]; z++) for (let y = 0; y < counts[1]; y++) for (let x = 0; x < counts[0]; x++) {
-    const id = value(x, y, z); if (!id || selectedOnly && id !== selected) continue;
-    const cell = [x, y, z];
-    for (let axis = 0; axis < 3; axis++) for (const sign of [-1, 1]) {
-      const neighbor = [...cell]; neighbor[axis] += sign;
-      const other = value(neighbor[0], neighbor[1], neighbor[2]);
-      if (other === id || !selectedOnly && other > 0 && other < id) continue;
-      if (polys.length / 5 >= 180000) throw new Error("The 3D label surface is too dense. Select an object and enable Selected only; exact slice labels remain available.");
-      const offset = points.length / 3, u = (axis + 1) % 3, v = (axis + 2) % 3;
-      for (const [du, dv] of [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]]) {
-        const p = cell.map((n, i) => Math.min(dims[i] - 1, n * step));
-        p[axis] += sign * step / 2; p[u] += du * step; p[v] += dv * step;
-        for (let i = 0; i < 3; i++) p[i] = Math.max(-0.5, Math.min(dims[i] - 0.5, p[i]));
-        points.push(...indexToWorld(labelGeometry(labels.payload), p as Vec3));
+  const payload = labels.payload;
+  const values = labels.values;
+  const dims = payload.dimensions_xyz;
+  const dimX = dims[0];
+  const dimY = dims[1];
+  const dimZ = dims[2];
+  const sliceStride = dimY * dimX;
+  const maxX = dimX - 1;
+  const maxY = dimY - 1;
+  const maxZ = dimZ - 1;
+  const step = Math.max(1, Math.ceil(Math.max(dimX, dimY, dimZ) / maxEdge));
+  const halfStep = step / 2;
+  const countX = Math.ceil(dimX / step);
+  const countY = Math.ceil(dimY / step);
+  const countZ = Math.ceil(dimZ / step);
+
+  const ox = payload.origin_xyz[0];
+  const oy = payload.origin_xyz[1];
+  const oz = payload.origin_xyz[2];
+  const sx = payload.spacing_xyz[0];
+  const sy = payload.spacing_xyz[1];
+  const sz = payload.spacing_xyz[2];
+  const d = payload.direction_3x3;
+  const m00 = d[0] * sx; const m01 = d[3] * sy; const m02 = d[6] * sz;
+  const m10 = d[1] * sx; const m11 = d[4] * sy; const m12 = d[7] * sz;
+  const m20 = d[2] * sx; const m21 = d[5] * sy; const m22 = d[8] * sz;
+
+  const sampled = new Uint32Array(countX * countY * countZ);
+  const countXY = countX * countY;
+  for (let z = 0; z < countZ; z++) {
+    const zBase = (z * step < maxZ ? z * step : maxZ) * sliceStride;
+    const zDst = z * countXY;
+    for (let y = 0; y < countY; y++) {
+      const yBase = zBase + (y * step < maxY ? y * step : maxY) * dimX;
+      const yDst = zDst + y * countX;
+      for (let x = 0; x < countX; x++) {
+        sampled[yDst + x] = values[yBase + (x * step < maxX ? x * step : maxX)];
       }
-      polys.push(4, offset, offset + 1, offset + 2, offset + 3);
-      colors.push(...labelColor(id, id === selected));
+    }
+  }
+
+  const points: number[] = [];
+  const polys: number[] = [];
+  const colors: number[] = [];
+  let pointOffset = 0;
+  let quadCount = 0;
+
+  const emitQuad = (
+    id: number,
+    px: number, py: number, pz: number,
+    axis: number, sign: number,
+  ) => {
+    if (quadCount >= 180000) {
+      throw new Error("The 3D label surface is too dense. Select an object and enable Selected only; exact slice labels remain available.");
+    }
+    const u = (axis + 1) % 3;
+    const v = (axis + 2) % 3;
+    for (let corner = 0; corner < 4; corner++) {
+      const du = corner === 0 || corner === 3 ? -halfStep : halfStep;
+      const dv = corner < 2 ? -halfStep : halfStep;
+      let cx = px;
+      let cy = py;
+      let cz = pz;
+      if (axis === 0) cx += sign * halfStep;
+      else if (axis === 1) cy += sign * halfStep;
+      else cz += sign * halfStep;
+      if (u === 0) cx += du;
+      else if (u === 1) cy += du;
+      else cz += du;
+      if (v === 0) cx += dv;
+      else if (v === 1) cy += dv;
+      else cz += dv;
+      cx = Math.max(-0.5, Math.min(dimX - 0.5, cx));
+      cy = Math.max(-0.5, Math.min(dimY - 0.5, cy));
+      cz = Math.max(-0.5, Math.min(dimZ - 0.5, cz));
+      points.push(
+        ox + m00 * cx + m01 * cy + m02 * cz,
+        oy + m10 * cx + m11 * cy + m12 * cz,
+        oz + m20 * cx + m21 * cy + m22 * cz,
+      );
+    }
+    polys.push(4, pointOffset, pointOffset + 1, pointOffset + 2, pointOffset + 3);
+    pointOffset += 4;
+    quadCount += 1;
+    if (id === selected) {
+      colors.push(255, 238, 132);
+    } else {
+      colors.push((id * 67) % 223 + 32, (id * 97) % 223 + 32, (id * 137) % 223 + 32);
+    }
+  };
+
+  for (let z = 0; z < countZ; z++) {
+    const zSrc = z * countXY;
+    const pz = z * step < maxZ ? z * step : maxZ;
+    for (let y = 0; y < countY; y++) {
+      const rowIdx = zSrc + y * countX;
+      const py = y * step < maxY ? y * step : maxY;
+      for (let x = 0; x < countX; x++) {
+        const idx = rowIdx + x;
+        const id = sampled[idx];
+        if (!id || (selectedOnly && id !== selected)) continue;
+        const px = x * step < maxX ? x * step : maxX;
+
+        const xm = x > 0 ? sampled[idx - 1] : 0;
+        if (xm !== id && (selectedOnly || !(xm > 0 && xm < id))) emitQuad(id, px, py, pz, 0, -1);
+        const xp = x + 1 < countX ? sampled[idx + 1] : 0;
+        if (xp !== id && (selectedOnly || !(xp > 0 && xp < id))) emitQuad(id, px, py, pz, 0, 1);
+
+        const ym = y > 0 ? sampled[idx - countX] : 0;
+        if (ym !== id && (selectedOnly || !(ym > 0 && ym < id))) emitQuad(id, px, py, pz, 1, -1);
+        const yp = y + 1 < countY ? sampled[idx + countX] : 0;
+        if (yp !== id && (selectedOnly || !(yp > 0 && yp < id))) emitQuad(id, px, py, pz, 1, 1);
+
+        const zm = z > 0 ? sampled[idx - countXY] : 0;
+        if (zm !== id && (selectedOnly || !(zm > 0 && zm < id))) emitQuad(id, px, py, pz, 2, -1);
+        const zp = z + 1 < countZ ? sampled[idx + countXY] : 0;
+        if (zp !== id && (selectedOnly || !(zp > 0 && zp < id))) emitQuad(id, px, py, pz, 2, 1);
+      }
     }
   }
   return { points: new Float32Array(points), polys: new Uint32Array(polys), colors: new Uint8Array(colors), stride: step };

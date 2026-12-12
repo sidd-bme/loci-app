@@ -1010,7 +1010,7 @@ export function ResearchCorrectionPanel({
         </>
       )}
       {!viewReady && <p role="status">Loading selected plane…</p>}
-      <p>{!info.label_sha256 && "ROI measurements only; this result has no labels. · "}{points.length} drawn points</p>
+      <p>{!info.label_sha256 && "ROI measurements only; this result has no labels., "}{points.length} drawn points</p>
       <details><summary>Technical record</summary>
         <p>Result <code style={{ overflowWrap: "anywhere" }}>{result.id}</code></p>
         <p>Revision <code style={{ overflowWrap: "anywhere" }}>{result.revision_hash}</code></p>

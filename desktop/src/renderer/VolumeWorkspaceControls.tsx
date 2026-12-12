@@ -71,7 +71,7 @@ export function VolumeWorkspaceControls({
           disabled={busy} onClick={onClearSelection}><X aria-hidden="true" /></button>
       </div>}
     </div>
-    {(resultName || revisionShort) && <p className="volume-workspace-result">{resultName}{resultName && revisionShort ? " · " : ""}{revisionShort ? `rev ${revisionShort}` : ""}</p>}
+    {(resultName || revisionShort) && <p className="volume-workspace-result">{resultName}{resultName && revisionShort ? ", " : ""}{revisionShort ? `rev ${revisionShort}` : ""}</p>}
     {status && <p id={statusId} className={error ? "volume-workspace-message is-error" : "volume-workspace-message"}
       role={error ? "alert" : "status"}>{status}</p>}
     {!status && !selected && <p className="volume-workspace-message">Select a label in the image or object table.</p>}

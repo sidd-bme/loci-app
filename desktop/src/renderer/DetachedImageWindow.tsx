@@ -127,7 +127,7 @@ export function DetachedImageWindow({ api }: { api: ImageWindowApi }) {
   }, [api, loadAttempt]);
 
   const entry = entryForState(windowState);
-  const windowTitle = entry ? `Loci · ${entry.label} · ${entry.source.name}` : "Loci · Image";
+  const windowTitle = entry ? `Loci — ${entry.label}: ${entry.source.name}` : "Loci — Image";
   useEffect(() => { document.title = windowTitle; }, [windowTitle]);
   const target = entry?.target ?? null;
   const presentation = targetPresentation(presentationEvent, target);
@@ -324,7 +324,7 @@ export function DetachedImageWindow({ api }: { api: ImageWindowApi }) {
         <span>{entry.source.name}</span>
       </div>
       <div className="detached-image-window-actions">
-        <span className="detached-view-identity">{presentation.mode === "volume" ? "3D volume" : "Source plane"} · {entry.source.metadata.format ?? "image"}</span>
+        <span className="detached-view-identity">{presentation.mode === "volume" ? "3D volume" : "Source plane"}, {entry.source.metadata.format ?? "image"}</span>
         <button title="Show the control panel" aria-label="Show control panel"
           onClick={() => runWindowAction(() => api.focus(null), "Could not show the control panel.")}>
           <PanelsTopLeft aria-hidden="true" />

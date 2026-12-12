@@ -141,6 +141,26 @@ def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
         if method == "research_stardist2d_register":
             return stardist2d_backend.register_stardist2d_runtime(params["path"])
         return stardist2d_backend.install_stardist2d_model(params["path"])
+    if method in {"research_care_planaria_status", "research_care_planaria_install"}:
+        from . import care_planaria_setup
+
+        if method == "research_care_planaria_status":
+            exact_keys(params, set(), method)
+            return care_planaria_setup.status()
+        exact_keys(params, {"archive_path"}, method)
+        if not isinstance(params.get("archive_path"), str):
+            raise ValueError("Choose the local CARE Planaria model archive.")
+        return care_planaria_setup.install_model(params["archive_path"])
+    if method in {"research_embryo_status", "research_embryo_install"}:
+        from . import embryo_boundary
+
+        if method == "research_embryo_status":
+            exact_keys(params, set(), method)
+            return embryo_boundary.status()
+        exact_keys(params, {"checkpoint_path"}, method)
+        if not isinstance(params.get("checkpoint_path"), str):
+            raise ValueError("Choose the local mouse embryo checkpoint")
+        return embryo_boundary.install_checkpoint(params["checkpoint_path"])
     if method in {"research_microsam_status", "research_microsam_install"}:
         from . import microsam_setup
 
@@ -151,6 +171,16 @@ def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(params["checkpoint_path"], str):
             raise ValueError("Choose a local µSAM checkpoint file.")
         return microsam_setup.install_checkpoint(params["checkpoint_path"])
+    if method in {"research_livecell_status", "research_livecell_install"}:
+        from . import livecell_backend
+
+        if method == "research_livecell_status":
+            exact_keys(params, set(), method)
+            return livecell_backend.status()
+        exact_keys(params, {"path"}, method)
+        if not isinstance(params["path"], str):
+            raise ValueError("Choose a local LIVECell checkpoint")
+        return livecell_backend.install_model(params["path"])
     if method in {"research_instanseg_status", "research_instanseg_install"}:
         from . import instanseg_backend
 
@@ -163,6 +193,16 @@ def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
         ):
             return instanseg_backend.install_instanseg_model(params["path"])
         raise ValueError("Choose an exact InstanSeg setup operation")
+    if method == "research_volume_model_preview":
+        exact_keys(params, {"project", "job_id", "asset"}, method)
+        w = _open(params["project"])
+        job = w.project.job(params["job_id"])
+        if (
+            job["operation"] not in {"dynacell_preview", "mindgrab_preview"}
+            or job.get("owner") is not None
+        ):
+            raise PermissionError("Select a matching manual native volume preview")
+        return run_job(w, params["job_id"], preview_asset=params["asset"])
     if method == "research_mindgrab_extract":
         from .mindgrab import extract
 
@@ -455,6 +495,36 @@ def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
         if set(params) != required:
             raise ValueError("Spotiflow operation requires the exact project, binding and inputs")
         return fn(_open(params["project"]), params["binding"], **{k: params[k] for k in fields})
+    if method == "research_organoid_positions_status":
+        from .organoid_positions_backend import model_status
+
+        exact_keys(params, set(), method)
+        return model_status()
+    if method == "research_organoid_positions_install":
+        from .organoid_positions_backend import install_organoid_positions_model
+
+        exact_keys(params, {"path"}, method)
+        return install_organoid_positions_model(params["path"])
+    if method == "research_organoid_positions_adopt":
+        from .organoid_positions_workbench import adopt
+
+        exact_keys(params, {"project", "request", "preview_id", "preview_sha256"}, method)
+        return adopt(
+            _open(params["project"]),
+            params["request"],
+            params["preview_id"],
+            params["preview_sha256"],
+        )
+    if method == "research_organoid_positions_list":
+        from .organoid_positions_workbench import list_sets
+
+        exact_keys(params, {"project", "binding"}, method)
+        return list_sets(_open(params["project"]).project, params["binding"])
+    if method == "research_organoid_positions_load":
+        from .organoid_positions_workbench import load
+
+        exact_keys(params, {"project", "binding", "id"}, method)
+        return load(_open(params["project"]).project, params["binding"], params["id"])
     if method == "research_organoidtracker_import":
         from .organoidtracker import import_graph
 
@@ -679,6 +749,11 @@ def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
         exact_keys(params, {"path", "title"}, method)
         project = ResearchProject.create(params["path"], params["title"])
         return _open(str(project.root)).snapshot()
+    if method == "research_activity":
+        from .research_activity import activity_update
+
+        exact_keys(params, {"project", "project_id", "cursor"}, method)
+        return activity_update(_open(params["project"]), params["project_id"], params["cursor"])
     if method in {"research_snapshot", "research_navigation_snapshot"}:
         exact_keys(params, {"project"}, method)
         workbench = _open(params["project"])

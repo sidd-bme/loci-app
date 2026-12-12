@@ -41,14 +41,14 @@ const pageGroups: Array<{ label: string; pages: SettingsPage[] }> = [
 ];
 
 const themeOptions: Array<{ id: LociTheme; label: string; note: string }> = [
-  { id: "black", label: "Black", note: "True black · neutral controls" },
-  { id: "graphite", label: "Graphite", note: "Warm neutral · mineral teal" },
-  { id: "midnight", label: "Midnight", note: "Cool slate · spectral blue" },
-  { id: "paper", label: "Paper", note: "Soft light · deep teal" },
-  { id: "aurora", label: "Aurora", note: "Indigo · lilac" },
-  { id: "ember", label: "Ember", note: "Warm charcoal · apricot" },
-  { id: "lagoon", label: "Lagoon", note: "Cool porcelain · ocean blue" },
-  { id: "fiji", label: "FIJI", note: "Classic ImageJ · slate blue" },
+  { id: "black", label: "Black", note: "True black, neutral controls" },
+  { id: "graphite", label: "Graphite", note: "Warm neutral, mineral teal" },
+  { id: "midnight", label: "Midnight", note: "Cool slate, spectral blue" },
+  { id: "paper", label: "Paper", note: "Soft light, deep teal" },
+  { id: "aurora", label: "Aurora", note: "Indigo, lilac" },
+  { id: "ember", label: "Ember", note: "Warm charcoal, apricot" },
+  { id: "lagoon", label: "Lagoon", note: "Cool porcelain, ocean blue" },
+  { id: "fiji", label: "FIJI", note: "Classic ImageJ, slate blue" },
 ];
 
 const settingIndex: Array<{ page: SettingsPage; target: string; title: string; description: string; keywords?: string }> = [
@@ -386,7 +386,7 @@ export default function SettingsDialog({ preferences, onChange, onClose, onQuit,
               <PreferenceGroup title="Figure export">
                 <div className="settings-row settings-number-field" data-setting="dpi">
                   <label className="settings-row-copy" htmlFor={dpiHelpId + "-input"}>
-                    <strong>Rendered figure resolution</strong><small id={dpiHelpId}>PNG and TIFF metadata · 72–1200 DPI</small>
+                    <strong>Rendered figure resolution</strong><small id={dpiHelpId}>PNG and TIFF metadata, 72–1200 DPI</small>
                   </label>
                   <input className="interface-field" id={dpiHelpId + "-input"} aria-label="Default figure DPI" type="text"
                     inputMode="numeric" value={dpiDraft} aria-invalid={dpiError} aria-describedby={dpiError ? `${dpiHelpId} ${dpiErrorId}` : dpiHelpId}

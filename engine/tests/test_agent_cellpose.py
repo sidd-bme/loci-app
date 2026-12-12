@@ -22,7 +22,11 @@ from test_research_cellpose import _request
 from loci_engine.agent_actions import authorize_action, inspect_action
 from loci_engine.agent_cellpose import CELLPOSE_ACTIONS, require_retained_pins, require_scalar_plane
 from loci_engine.agent_policy import _RUNTIME_KEYS, load_policy, write_policy
-from loci_engine.cellpose_backend import CELLPOSE_MODEL_SHA256
+from loci_engine.cellpose_backend import (
+    CELLPOSE_MODEL_SHA256,
+    CELLPOSE_SAM_V2_SPEC,
+    CELLPOSE_SAM_WEBSITE_SPEC,
+)
 from loci_engine.research_action_registry import READ_ACTIONS, REQUESTS, TASK_ACTIONS
 from loci_engine.research_agent_setup import create_agent_access
 from loci_engine.research_mcp import PolicyAgent
@@ -49,7 +53,7 @@ def pins(monkeypatch):
     runtime = {key: runtime_record()[key] for key in _RUNTIME_KEYS}
     runtime.update(backend="cellpose-cpu:test", resolved_device="cpu")
     identities = ({"id": "cpsam_v2", "sha256": CELLPOSE_MODEL_SHA256}, runtime)
-    monkeypatch.setattr(native, "installed_cellpose_pins", lambda: identities)
+    monkeypatch.setattr(native, "installed_cellpose_pins", lambda profile: identities)
     return identities
 
 
@@ -122,12 +126,58 @@ def test_cellpose_setup_requires_boolean_and_explicit_grant(tmp_path):
     assert not policy.model_packages
     for update in (
         {"allow_cellpose_model": 1},
+        {"cellpose_profile_id": "cellpose-sam"},
         {"cellpose_measurement_channels": [1]},
         *({"actions": [action]} for action in sorted(CELLPOSE_ACTIONS)),
     ):
         with pytest.raises(ValueError, match="Cellpose"):
             create_agent_access(wb, {**default, **update}, tmp_path / "denied")
         assert not (tmp_path / "denied").exists()
+
+
+def test_profile_selection_never_widens_an_existing_grant(tmp_path, pins):
+    wb, _, recipe = make_study(tmp_path)
+    bundle = tmp_path / "bundle"
+    receipt = create_agent_access(wb, grant_request(recipe), bundle)
+    assert "profile_id" not in receipt["cellpose_scope"]
+    document = json.loads((bundle / "agent-policy.json").read_text())
+    del document["schema"], document["project"]
+    original = {"id": "cpsam", "sha256": CELLPOSE_SAM_WEBSITE_SPEC.sha256}
+    for packages in ([original], [pins[0], original], [{**pins[0], "sha256": original["sha256"]}]):
+        with pytest.raises(ValueError, match="selected checkpoint"):
+            write_policy(
+                tmp_path / "invalid.json", wb.project, {**document, "model_packages": packages}
+            )
+        assert not (tmp_path / "invalid.json").exists()
+    for update in (
+        {"cellpose_profile_id": None},
+        {"cellpose_profile_id": "custom"},
+        {"cellpose_profile_id": "cellpose-sam", "allow_cellpose_setup_request": True},
+        # The simulated store only returned a v2 pin for the original request.
+        {"cellpose_profile_id": "cellpose-sam"},
+    ):
+        with pytest.raises(ValueError, match="Cellpose"):
+            create_agent_access(wb, grant_request(recipe, **update), tmp_path / "denied")
+        assert not (tmp_path / "denied").exists()
+    assert not wb.project.list_jobs()
+
+
+def test_model_grant_defaults_to_geometry_only_even_when_recipe_measures_raw_values(tmp_path, pins):
+    wb, source, recipe = make_study(tmp_path)
+    request = grant_request(recipe)
+    del request["cellpose_measurement_channels"]
+    bundle = tmp_path / "geometry-only"
+    receipt = create_agent_access(wb, request, bundle)
+    policy = load_policy(bundle / "agent-policy.json")
+    assert policy.sources[source["id"]].measurement_channels == (0,)
+    assert receipt["cellpose_scope"] == policy.cellpose_scope
+    assert policy.cellpose_scope["measurement_channels"] == []
+    agent = PolicyAgent(policy)
+    preview = {**_request(source["id"]), "measurement_channels": [], "working_bytes": 4 * 1024**3}
+    assert authorize_action(agent, wb, "cellpose_preview", preview, mode="task") == preview
+    with pytest.raises(PermissionError, match="measurement channels"):
+        authorize_action(agent, wb, "cellpose_preview", {**preview, "measurement_channels": [0]})
+    assert wb.project.list_jobs() == []
 
 
 def test_model_plane_requires_level_zero_and_scalar_samples(tmp_path):
@@ -152,7 +202,7 @@ def test_cellpose_setup_rechecks_runtime_at_publication(tmp_path, pins, monkeypa
     first, changed = pins, copy.deepcopy(pins)
     changed[1]["backend"] = "other-runtime"
     snapshots = iter((first, changed))
-    monkeypatch.setattr(native, "installed_cellpose_pins", lambda: next(snapshots))
+    monkeypatch.setattr(native, "installed_cellpose_pins", lambda profile: next(snapshots))
     with pytest.raises(ValueError, match="runtime changed"):
         create_agent_access(wb, grant_request(recipe), tmp_path / "bundle")
     assert not (tmp_path / "bundle").exists()
@@ -170,7 +220,9 @@ def test_installed_identities_must_continue_to_match_the_grant(tmp_path, pins, m
         ({**pins[0], "sha256": "0" * 64}, pins[1]),
         (pins[0], {**pins[1], "backend": "other-runtime"}),
     ):
-        monkeypatch.setattr(native, "installed_cellpose_pins", lambda snapshot=changed: snapshot)
+        monkeypatch.setattr(
+            native, "installed_cellpose_pins", lambda profile, snapshot=changed: snapshot
+        )
         with pytest.raises(PermissionError, match="outside the pinned policy"):
             agent.validate_action("cellpose_preview", req)
     assert not wb.project.list_jobs()
@@ -234,18 +286,23 @@ def test_owned_darwin_worker_stops_before_publication_on_memory_breach(tmp_path,
     assert not agent.supervisor.owned_worker_active(job["id"])
 
 
+@pytest.mark.parametrize("checkpoint", [CELLPOSE_SAM_V2_SPEC, CELLPOSE_SAM_WEBSITE_SPEC])
 def test_generated_mcp_server_discloses_unavailable_profile_and_refuses_execution(
-    tmp_path, monkeypatch, pins
+    tmp_path, monkeypatch, pins, checkpoint
 ):
+    pins[0].update(id=checkpoint.artifact_id, sha256=checkpoint.sha256)
     wb, source, recipe = make_study(tmp_path)
     model_home = tmp_path / "absent-model-store"
     monkeypatch.setenv("LOCI_MODEL_HOME", str(model_home))
     bundle = tmp_path / "bundle"
-    receipt = create_agent_access(wb, grant_request(recipe, client="codex"), bundle)
+    receipt = create_agent_access(
+        wb, grant_request(recipe, client="codex", cellpose_profile_id=checkpoint.profile_id), bundle
+    )
     config = tomllib.loads((bundle / receipt["codex_config_filename"]).read_text())
     (server,) = config["mcp_servers"].values()
     parameters = StdioServerParameters(**server)
     req = {**_request(source["id"]), "working_bytes": 4 * 1024**3}
+    req["profile_id"] = checkpoint.profile_id
 
     async def exercise(errlog):
         async with (
@@ -265,6 +322,8 @@ def test_generated_mcp_server_discloses_unavailable_profile_and_refuses_executio
                 "inspect_action", {"operation": "cellpose_model_status", "request": {}}
             )
             assert not status.is_error, status.content
+            assert status.structured_content["profile_id"] == checkpoint.profile_id
+            assert status.structured_content["model"] == pins[0]
             assert status.structured_content["ready"] is False
             assert status.structured_content["runtime"] is None
             assert str(tmp_path) not in str(status.content)
@@ -292,11 +351,15 @@ def test_workspace_pins_trusted_model_home_and_hashes_config_bytes(
     assert str(model_home) not in json.dumps(receipt)
     workspace = (bundle / receipt[f"{client}_config_filename"]).read_bytes()
     assert hashlib.sha256(workspace).hexdigest() == receipt["workspace_config_sha256"]
-    manual = json.loads((bundle / "mcp-config.json").read_text())["mcpServers"]["loci-research"]
-    plugin = json.loads((bundle / "plugin/mcp.json").read_text())["mcpServers"]["loci-research"]
-    codex = tomllib.loads((bundle / "codex-config.toml").read_text())["mcp_servers"][
+    manual = json.loads((bundle / "mcp-config.json").read_text(encoding="utf-8"))["mcpServers"][
         "loci-research"
     ]
+    plugin = json.loads((bundle / "plugin/mcp.json").read_text(encoding="utf-8"))["mcpServers"][
+        "loci-research"
+    ]
+    codex = tomllib.loads((bundle / "codex-config.toml").read_text(encoding="utf-8"))[
+        "mcp_servers"
+    ]["loci-research"]
     config = (
         tomllib.loads(workspace.decode())["mcp_servers"]
         if client == "codex"
@@ -304,8 +367,10 @@ def test_workspace_pins_trusted_model_home_and_hashes_config_bytes(
     )
     for server in (manual, plugin, codex, *config.values()):
         assert server["env"]["LOCI_MODEL_HOME"] == str(model_home)
-    assert "cellpose_adopt" in (bundle / "README.txt").read_text()
-    assert "cellpose_model_status" in (bundle / "plugin/skills/loci-analysis/SKILL.md").read_text()
+    assert "cellpose_adopt" in (bundle / "README.txt").read_text(encoding="utf-8")
+    assert "cellpose_model_status" in (bundle / "plugin/skills/loci-analysis/SKILL.md").read_text(
+        encoding="utf-8"
+    )
     with pytest.raises(ValueError):
         create_agent_access(
             wb, grant_request(recipe, LOCI_MODEL_HOME="/injected"), tmp_path / "bad"
@@ -334,7 +399,10 @@ def test_whole_source_grant_keeps_cellpose_bound_to_selected_plane_and_list(tmp_
             agent.validate_action("cellpose_preview", {**request, **changes})
 
 
-def test_adoption_binds_native_inspection_to_preview_session_and_submission(tmp_path, monkeypatch):
+@pytest.mark.parametrize("checkpoint", [CELLPOSE_SAM_V2_SPEC, CELLPOSE_SAM_WEBSITE_SPEC])
+def test_adoption_binds_native_inspection_to_preview_session_and_submission(
+    tmp_path, monkeypatch, checkpoint
+):
     """Run native preview/adopt/correction on deterministic fixture inference."""
     from test_agent_nuclei_model import _inprocess_popen
     from test_research_cellpose import _inference
@@ -365,8 +433,13 @@ def test_adoption_binds_native_inspection_to_preview_session_and_submission(tmp_
         )
 
     def infer(image, settings, model, **kwargs):
+        assert backend.resolve_cellpose_model_spec(model) == checkpoint
         inference = _inference(image)
-        inference.runtime["model"] = {"artifact_id": "cpsam_v2", "sha256": CELLPOSE_MODEL_SHA256}
+        inference.runtime["profile_id"] = checkpoint.profile_id
+        inference.runtime["model"] = {
+            "artifact_id": checkpoint.artifact_id,
+            "sha256": checkpoint.sha256,
+        }
         return inference
 
     monkeypatch.setattr(backend, "get_cellpose_status", fixture_status)
@@ -378,7 +451,10 @@ def test_adoption_binds_native_inspection_to_preview_session_and_submission(tmp_
     wb, source, recipe = make_study(tmp_path)
     bundle = tmp_path / "bundle"
     grant = grant_request(
-        recipe, actions=["correct_result", "correction_info"], cellpose_measurement_channels=[1]
+        recipe,
+        actions=["correct_result", "correction_info"],
+        cellpose_measurement_channels=[1],
+        cellpose_profile_id=checkpoint.profile_id,
     )
     create_agent_access(wb, grant, bundle)
     policy = load_policy(bundle / "agent-policy.json")
@@ -387,6 +463,19 @@ def test_adoption_binds_native_inspection_to_preview_session_and_submission(tmp_
     agent = PolicyAgent(policy, supervisor, session_id=session, approval_wait_seconds=0)
     req = _request(source["id"], measurement_channels=[1])
     req["working_bytes"] = 4 * 1024**3
+    req["profile_id"] = checkpoint.profile_id
+    status = inspect_action(agent, wb, "cellpose_model_status", {})
+    assert status["ready"] and status["profile_id"] == checkpoint.profile_id
+    assert status["model"] == {"id": checkpoint.artifact_id, "sha256": checkpoint.sha256}
+    assert status["package"]["expected_size_bytes"] == checkpoint.size_bytes
+    assert status["runtime"] in policy.runtimes
+    guide = agent.action_guide("cellpose_preview")["actions"][0]
+    assert guide["request_schema"]["properties"]["profile_id"] == {"const": checkpoint.profile_id}
+    other = (
+        CELLPOSE_SAM_WEBSITE_SPEC if checkpoint == CELLPOSE_SAM_V2_SPEC else CELLPOSE_SAM_V2_SPEC
+    )
+    with pytest.raises(PermissionError, match="granted Cellpose-SAM checkpoint"):
+        agent.validate_action("cellpose_preview", {**req, "profile_id": other.profile_id})
     preview_job = agent.submit_action("cellpose_preview", req, "preview-1")["job"]
     jid = preview_job["id"]
     retained = inspect_action(agent, wb, "task_preview_get", {"job_id": jid})["preview"]
@@ -413,7 +502,8 @@ def test_adoption_binds_native_inspection_to_preview_session_and_submission(tmp_
         a for a in agent_sessions_snapshot(wb.project)["approvals"] if a["state"] == "pending"
     )
     assert approval["parameters_summary"]["preview_job_id"] == jid
-    assert approval["parameters_summary"]["package_sha256"] == CELLPOSE_MODEL_SHA256
+    assert approval["parameters_summary"]["package_sha256"] == checkpoint.sha256
+    assert approval["parameters_summary"]["profile_id"] == checkpoint.profile_id
     decide = {"action": "approve_request", "approval_id": approval["id"]}
     with pytest.raises(ValueError, match="inspected_preview"):
         control_agent_session(wb, decide)
@@ -509,3 +599,12 @@ def test_adoption_binds_native_inspection_to_preview_session_and_submission(tmp_
     for identity in (adopted_id, child_id):
         with pytest.raises(PermissionError, match="measurement channels"):
             limited.result(identity)
+    alternate = tmp_path / "alternate"
+    other_spec = (
+        CELLPOSE_SAM_WEBSITE_SPEC if checkpoint == CELLPOSE_SAM_V2_SPEC else CELLPOSE_SAM_V2_SPEC
+    )
+    create_agent_access(wb, {**grant, "cellpose_profile_id": other_spec.profile_id}, alternate)
+    reader = PolicyAgent(load_policy(alternate / "agent-policy.json"))
+    for identity in (adopted_id, child_id):
+        with pytest.raises(PermissionError, match="checkpoint"):
+            reader.result(identity)

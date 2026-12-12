@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
   ResearchDesktopApi,
@@ -289,8 +289,8 @@ describe("ResearchRemotePanel", () => {
     });
     renderPanel(execute);
 
-    expect(await screen.findByText("Saved requested resources: 2 CPU · 4096 MiB · 0 GPU · 30 min")).toBeVisible();
-    expect(screen.getByText("Run requested resources: 1 CPU · 4096 MiB · 0 GPU · 5 min")).toBeVisible();
+    expect(await screen.findByText("Saved requested resources: 2 CPU, 4096 MiB, 0 GPU, 30 min")).toBeVisible();
+    expect(screen.getByText("Run requested resources: 1 CPU, 4096 MiB, 0 GPU, 5 min")).toBeVisible();
     const runtime = await screen.findByLabelText("Attached result runtime");
     expect(runtime).toHaveTextContent("Requested deviceauto");
     expect(runtime).toHaveTextContent("Resolved devicecpu");
@@ -359,7 +359,8 @@ describe("ResearchRemotePanel", () => {
       },
     } } });
     const runtime = await screen.findByLabelText("Attached result runtime");
-    expect(runtime).toHaveTextContent("Backendcellpose 4.2.1.1 · PyTorch 2.10.0+cu128");
+    const backend = within(runtime).getByText("Backend", { selector: "dt" }).nextElementSibling;
+    expect(backend?.textContent).toBe("cellpose 4.2.1.1, PyTorch 2.10.0+cu128");
     expect(runtime).toHaveTextContent("Requested devicecuda");
     expect(runtime).toHaveTextContent("Resolved devicecuda");
     expect(runtime).toHaveTextContent("Fallbacknone");

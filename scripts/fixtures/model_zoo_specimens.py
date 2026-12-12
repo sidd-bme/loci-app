@@ -95,50 +95,27 @@ def mindgrab(directory):
 
 
 def organoid(directory):
-    sequence = tifffile.memmap(directory / "publisher.tif")
-    assert (
-        sequence.shape == (51, 30, 512, 512)
-        and sequence.dtype.newbyteorder("=") == np.uint16
-    )
-    field = sequence[31, 5:17, 125:395, 105:405].max(axis=0)
-    # A short axial projection reduces fluorescence lost between adjacent nuclear sections.
-    image = tint(window(field, 0, 4095), (243, 211, 178))
-    graph = json.loads((directory / "Marginalized positions.aut").read_text())
-    assert graph["version"] == "v1" and graph["image_offsets"] == []
+    movie = directory / "organoid-roi.ome.tif"
+    oracle = json.loads((directory / "organoid-roi-reference.json").read_text())
+    with tifffile.TiffFile(movie) as image_file:
+        series = image_file.series[0]
+        assert series.axes == "TZYX" and series.shape == (2, 30, 64, 96)
+        assert series.dtype == np.uint16
+        target = series.asarray()[0]
+    points = np.asarray(oracle["points_zyx"])
+    assert points.dtype.kind in "iu" and points.ndim == 2 and points.shape[1] == 3
+    assert np.all((points >= 0) & (points < target.shape))
+    assert len(np.unique(points, axis=0)) == len(points)
+    np.testing.assert_array_equal(target[tuple(points.T)], oracle["raw_at_points"])
+
+    # Project the exact input frame on the common native XY grid.
+    field = target.max(axis=0)
+    low, high = np.quantile(field, (0.01, 0.997))
+    image = tint(window(field, low, high), (243, 211, 178))
     overlay = image.copy()
     draw = ImageDraw.Draw(overlay)
-
-    def in_view(point):
-        return (
-            5 <= point["z"] < 17 and 105 <= point["x"] < 405 and 125 <= point["y"] < 395
-        )
-
-    def xy(point):
-        return point["x"] - 105, point["y"] - 125
-
-    # Only trace ancestors of a displayed t31 detection. Links stop on leaving the slab.
-    visible = {
-        xy(node["id"]) + (node["id"]["z"],)
-        for node in graph["links"]["nodes"]
-        if node["id"]["_time_point_number"] == 31 and in_view(node["id"])
-    }
-    current = visible
-    for time in range(30, 27, -1):
-        parents = set()
-        for link in graph["links"]["links"]:
-            source, target = link["source"], link["target"]
-            if (
-                source["_time_point_number"] != time
-                or target["_time_point_number"] != time + 1
-            ):
-                continue
-            if not in_view(source) or xy(target) + (target["z"],) not in current:
-                continue
-            draw.line([xy(source), xy(target)], fill=(86, 197, 175), width=2)
-            parents.add(xy(source) + (source["z"],))
-        current = parents
-    for x, y, _ in visible:
-        draw.ellipse((x - 3, y - 3, x + 3, y + 3), outline=(111, 253, 220), width=1)
+    for _, y, x in points.tolist():
+        draw.ellipse((x - 2, y - 2, x + 2, y + 2), outline=(111, 253, 220))
     return image, overlay
 
 

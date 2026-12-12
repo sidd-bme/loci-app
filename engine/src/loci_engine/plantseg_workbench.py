@@ -141,9 +141,9 @@ def resolve(w, request, *, verify=True, check=None):
     return _native_context(source, request), w.channel_metadata(source["id"])
 
 
-def _active_job(job, request):
+def _active_job(job, request, *, preview=False):
     if (
-        job["operation"] != OPERATION
+        job["operation"] != ("plantseg_preview" if preview else OPERATION)
         or job.get("owner") is not None
         or job["request"] != {"source_id": request["source_id"], "task_request": request}
     ):
@@ -179,8 +179,9 @@ def _predict(raw, spacing, check):
     )
 
 
-def run(w, request, job_id, publication_guard=None):
+def run(w, request, job_id, publication_guard=None, *, preview=False):
     from .plantseg_decoder_runtime import run_plantseg_decoder
+    from .segmentation_preview import label_preview
     from .workbench import result_summary, runtime_record
 
     if not job_id:
@@ -194,7 +195,7 @@ def run(w, request, job_id, publication_guard=None):
             last_poll = now
             if publication_guard:
                 publication_guard()
-            _active_job(w.project.job(checked_id(job_id)), request)
+            _active_job(w.project.job(checked_id(job_id)), request, preview=preview)
 
     check(force=True)
     plan, channels = resolve(w, request, check=check)
@@ -260,6 +261,10 @@ def run(w, request, job_id, publication_guard=None):
             "decoder": cells.receipt,
         },
     }
+    if preview:
+        if resolve(w, request, verify=True, check=check) != (plan, channels):
+            raise ValueError("PlantSeg native context changed during preview")
+        return label_preview(request, plan.geometry, p["plantseg"], image, {"Cells": cells.labels})
     rows = _measure(cells.labels, image, p, CPU_BUDGET)
     channel = _name(p)
     _check_measurements(

@@ -11,7 +11,7 @@ import re
 import shutil
 import tempfile
 from collections.abc import Callable, Iterator
-from contextlib import suppress
+from contextlib import nullcontext, suppress
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -23,6 +23,7 @@ from PIL import __version__ as PILLOW_VERSION
 
 from .export import _fsync_directory, _NamedBinaryStream, _rename_noreplace, _sync_stream
 from .figure_fonts import verified_figure_font
+from .file_fingerprint import sha256_rewound_stream as _sha256_stream
 from .models import ENGINE_VERSION
 from .native_image import (
     DEFAULT_NATIVE_READ_BUDGET_BYTES,
@@ -824,6 +825,7 @@ def _rgb_tiff_tile(
     selection: NativeSelection,
     embedded_icc: bytes | None,
     display: Any,
+    read_region: Callable[..., Any] | None = None,
 ) -> tuple[np.ndarray, str]:
     dtype = np.dtype(metadata.channel_dtypes[selection.c])
     policy = metadata.rgb_color_policy
@@ -839,6 +841,7 @@ def _rgb_tiff_tile(
             embedded_icc=embedded_icc,
             display=None if dtype == np.uint8 and neutral else display,
             cancellation_check=None,
+            read_region=read_region,
         )
         if displayed.dtype == np.uint16:
             return np.array(displayed, copy=True, order="C"), (
@@ -863,80 +866,77 @@ def _tiff_tiles(
     x_start, y_start = selection["x"], selection["y"]
     output_height = selection["height"] + (0 if footer is None else int(footer.shape[0]))
     channels = 4 if metadata.sample_semantics == "RGBA" else 3
-    for y_offset in range(0, output_height, TIFF_TILE_EDGE):
-        height = min(TIFF_TILE_EDGE, output_height - y_offset)
-        for x_offset in range(0, selection["width"], TIFF_TILE_EDGE):
-            width = min(TIFF_TILE_EDGE, selection["width"] - x_offset)
-            tile = np.full((height, width, channels), 65_535, dtype=np.uint16)
-            source_height = max(0, min(height, selection["height"] - y_offset))
-            if source_height:
-                if metadata.sample_semantics == "none":
-                    arrays = {
-                        display.channel: _read_plane_or_projection(
+    region_reader = getattr(session, "region_reader", None)
+    transaction = (
+        region_reader() if region_reader is not None else nullcontext(session.read_region)
+    )
+    with transaction as read_region:
+        for y_offset in range(0, output_height, TIFF_TILE_EDGE):
+            height = min(TIFF_TILE_EDGE, output_height - y_offset)
+            for x_offset in range(0, selection["width"], TIFF_TILE_EDGE):
+                width = min(TIFF_TILE_EDGE, selection["width"] - x_offset)
+                tile = np.full((height, width, channels), 65_535, dtype=np.uint16)
+                source_height = max(0, min(height, selection["height"] - y_offset))
+                if source_height:
+                    if metadata.sample_semantics == "none":
+                        arrays = {
+                            display.channel: _read_plane_or_projection(
+                                session,
+                                metadata,
+                                x=x_start + x_offset,
+                                y=y_start + y_offset,
+                                width=width,
+                                height=source_height,
+                                t=selection["t"],
+                                channel=display.channel,
+                                level=0,
+                                z_start=selection["z"],
+                                z_stop=selection.get("z_stop", selection["z"] + 1),
+                                projection=projection,
+                                cancellation_check=None,
+                                read_region=read_region,
+                            )
+                            for display in settings
+                        }
+                        pixels = render_channel_composite(arrays, settings, bit_depth=16)
+                        tile_precision = "direct-float64-composite-to-uint16"
+                    else:
+                        pixels, tile_precision = _rgb_tiff_tile(
                             session,
                             metadata,
-                            x=x_start + x_offset,
-                            y=y_start + y_offset,
-                            width=width,
-                            height=source_height,
-                            t=selection["t"],
-                            channel=display.channel,
-                            level=0,
-                            z_start=selection["z"],
-                            z_stop=selection.get("z_stop", selection["z"] + 1),
-                            projection=projection,
-                            cancellation_check=None,
+                            NativeSelection(
+                                x=x_start + x_offset,
+                                y=y_start + y_offset,
+                                width=width,
+                                height=source_height,
+                                t=selection["t"],
+                                c=selection["c"],
+                                z=selection["z"],
+                                level=0,
+                                series=metadata.selected_series,
+                                expected_sha256=metadata.sha256,
+                            ),
+                            embedded_icc,
+                            settings[0],
+                            read_region=read_region,
                         )
-                        for display in settings
-                    }
-                    pixels = render_channel_composite(arrays, settings, bit_depth=16)
-                    tile_precision = "direct-float64-composite-to-uint16"
-                else:
-                    pixels, tile_precision = _rgb_tiff_tile(
-                        session,
-                        metadata,
-                        NativeSelection(
-                            x=x_start + x_offset,
-                            y=y_start + y_offset,
-                            width=width,
-                            height=source_height,
-                            t=selection["t"],
-                            c=selection["c"],
-                            z=selection["z"],
-                            level=0,
-                            series=metadata.selected_series,
-                            expected_sha256=metadata.sha256,
-                        ),
-                        embedded_icc,
-                        settings[0],
-                    )
-                if precision and precision[0] != tile_precision:
-                    raise ValueError("Rendered TIFF precision policy changed between tiles")
-                if not precision:
-                    precision.append(tile_precision)
-                expected = (source_height, width, channels)
-                if pixels.shape != expected or pixels.dtype != np.uint16:
-                    raise ValueError("Rendered TIFF tile has an inconsistent shape or dtype")
-                tile[:source_height] = pixels
-            if footer is not None and y_offset + height > selection["height"]:
-                footer_start = max(0, y_offset - selection["height"])
-                tile_start = max(0, selection["height"] - y_offset)
-                footer_rows = height - tile_start
-                tile[tile_start:] = footer[
-                    footer_start : footer_start + footer_rows,
-                    x_offset : x_offset + width,
-                ]
-            yield np.ascontiguousarray(tile)
-
-
-def _sha256_stream(stream: Any) -> str:
-    stream.flush()
-    stream.seek(0)
-    digest = hashlib.sha256()
-    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-        digest.update(chunk)
-    stream.seek(0, os.SEEK_END)
-    return digest.hexdigest()
+                    if precision and precision[0] != tile_precision:
+                        raise ValueError("Rendered TIFF precision policy changed between tiles")
+                    if not precision:
+                        precision.append(tile_precision)
+                    expected = (source_height, width, channels)
+                    if pixels.shape != expected or pixels.dtype != np.uint16:
+                        raise ValueError("Rendered TIFF tile has an inconsistent shape or dtype")
+                    tile[:source_height] = pixels
+                if footer is not None and y_offset + height > selection["height"]:
+                    footer_start = max(0, y_offset - selection["height"])
+                    tile_start = max(0, selection["height"] - y_offset)
+                    footer_rows = height - tile_start
+                    tile[tile_start:] = footer[
+                        footer_start : footer_start + footer_rows,
+                        x_offset : x_offset + width,
+                    ]
+                yield np.ascontiguousarray(tile)
 
 
 def _atomic_rendered_write(
@@ -993,77 +993,59 @@ def _split_tiff_tiles(
     output_width = plan.content_width
     output_height = plan.content_height + (0 if footer is None else int(footer.shape[0]))
     border_code = 34 * 257
+    region_reader = getattr(session, "region_reader", None)
+    transaction = (
+        region_reader() if region_reader is not None else nullcontext(session.read_region)
+    )
 
-    for y_offset in range(0, output_height, TIFF_TILE_EDGE):
-        tile_h = min(TIFF_TILE_EDGE, output_height - y_offset)
-        for x_offset in range(0, output_width, TIFF_TILE_EDGE):
-            tile_w = min(TIFF_TILE_EDGE, output_width - x_offset)
-            tile = np.full((tile_h, tile_w, 3), 65_535, dtype=np.uint16)
+    with transaction as read_region:
+        for y_offset in range(0, output_height, TIFF_TILE_EDGE):
+            tile_h = min(TIFF_TILE_EDGE, output_height - y_offset)
+            for x_offset in range(0, output_width, TIFF_TILE_EDGE):
+                tile_w = min(TIFF_TILE_EDGE, output_width - x_offset)
+                tile = np.full((tile_h, tile_w, 3), 65_535, dtype=np.uint16)
 
-            if plan.border > 0:
-                for panel in plan.panels:
-                    if panel.kind != "grayscale":
+                if plan.border > 0:
+                    for panel in plan.panels:
+                        if panel.kind != "grayscale":
+                            continue
+                        for bx, by, bw, bh in _split_border_boxes(panel.raster_xywh):
+                            ix0 = max(x_offset, bx)
+                            iy0 = max(y_offset, by)
+                            ix1 = min(x_offset + tile_w, bx + bw)
+                            iy1 = min(y_offset + tile_h, by + bh)
+                            if ix0 < ix1 and iy0 < iy1:
+                                tile[
+                                    iy0 - y_offset : iy1 - y_offset,
+                                    ix0 - x_offset : ix1 - x_offset,
+                                ] = border_code
+
+                for panel, header in zip(plan.panels, headers, strict=True):
+                    hx, hy, hw, hh = panel.header_xywh
+                    ix0 = max(x_offset, hx)
+                    iy0 = max(y_offset, hy)
+                    ix1 = min(x_offset + tile_w, hx + hw)
+                    iy1 = min(y_offset + tile_h, hy + hh)
+                    if ix0 < ix1 and iy0 < iy1:
+                        tile[
+                            iy0 - y_offset : iy1 - y_offset,
+                            ix0 - x_offset : ix1 - x_offset,
+                        ] = header[iy0 - hy : iy1 - hy, ix0 - hx : ix1 - hx]
+
+                    px, py, pw, ph = panel.raster_xywh
+                    ix0 = max(x_offset, px)
+                    iy0 = max(y_offset, py)
+                    ix1 = min(x_offset + tile_w, px + pw)
+                    iy1 = min(y_offset + tile_h, py + ph)
+                    if ix0 >= ix1 or iy0 >= iy1:
                         continue
-                    for bx, by, bw, bh in _split_border_boxes(panel.raster_xywh):
-                        ix0 = max(x_offset, bx)
-                        iy0 = max(y_offset, by)
-                        ix1 = min(x_offset + tile_w, bx + bw)
-                        iy1 = min(y_offset + tile_h, by + bh)
-                        if ix0 < ix1 and iy0 < iy1:
-                            tile[
-                                iy0 - y_offset : iy1 - y_offset,
-                                ix0 - x_offset : ix1 - x_offset,
-                            ] = border_code
-
-            for panel, header in zip(plan.panels, headers, strict=True):
-                hx, hy, hw, hh = panel.header_xywh
-                ix0 = max(x_offset, hx)
-                iy0 = max(y_offset, hy)
-                ix1 = min(x_offset + tile_w, hx + hw)
-                iy1 = min(y_offset + tile_h, hy + hh)
-                if ix0 < ix1 and iy0 < iy1:
-                    tile[
-                        iy0 - y_offset : iy1 - y_offset,
-                        ix0 - x_offset : ix1 - x_offset,
-                    ] = header[iy0 - hy : iy1 - hy, ix0 - hx : ix1 - hx]
-
-                px, py, pw, ph = panel.raster_xywh
-                ix0 = max(x_offset, px)
-                iy0 = max(y_offset, py)
-                ix1 = min(x_offset + tile_w, px + pw)
-                iy1 = min(y_offset + tile_h, py + ph)
-                if ix0 >= ix1 or iy0 >= iy1:
-                    continue
-                sw = ix1 - ix0
-                sh = iy1 - iy0
-                sx = x_start + (ix0 - px)
-                sy = y_start + (iy0 - py)
-                if panel.kind == "grayscale":
-                    assert panel.setting is not None
-                    array = _read_plane_or_projection(
-                        session,
-                        metadata,
-                        x=sx,
-                        y=sy,
-                        width=sw,
-                        height=sh,
-                        t=selection["t"],
-                        channel=panel.setting.channel,
-                        level=0,
-                        z_start=selection["z"],
-                        z_stop=selection.get("z_stop", selection["z"] + 1),
-                        projection=projection,
-                        cancellation_check=None,
-                    )
-                    pixels = _render_grayscale_panel(
-                        array,
-                        panel.setting,
-                        bit_depth=16,
-                        invert=figure.invert_grayscale,
-                    )
-                else:
-                    arrays = {
-                        display.channel: _read_plane_or_projection(
+                    sw = ix1 - ix0
+                    sh = iy1 - iy0
+                    sx = x_start + (ix0 - px)
+                    sy = y_start + (iy0 - py)
+                    if panel.kind == "grayscale":
+                        assert panel.setting is not None
+                        array = _read_plane_or_projection(
                             session,
                             metadata,
                             x=sx,
@@ -1071,39 +1053,64 @@ def _split_tiff_tiles(
                             width=sw,
                             height=sh,
                             t=selection["t"],
-                            channel=display.channel,
+                            channel=panel.setting.channel,
                             level=0,
                             z_start=selection["z"],
                             z_stop=selection.get("z_stop", selection["z"] + 1),
                             projection=projection,
                             cancellation_check=None,
+                            read_region=read_region,
                         )
-                        for display in settings
-                    }
-                    pixels = render_channel_composite(arrays, settings, bit_depth=16)
-                tile_precision = "direct-float64-composite-to-uint16"
-                if precision and precision[0] != tile_precision:
-                    raise ValueError("Rendered TIFF precision policy changed between tiles")
-                if not precision:
-                    precision.append(tile_precision)
-                expected = (sh, sw, 3)
-                if pixels.shape != expected or pixels.dtype != np.uint16:
-                    raise ValueError("Rendered TIFF tile has an inconsistent shape or dtype")
-                tile[
-                    iy0 - y_offset : iy1 - y_offset,
-                    ix0 - x_offset : ix1 - x_offset,
-                ] = pixels
+                        pixels = _render_grayscale_panel(
+                            array,
+                            panel.setting,
+                            bit_depth=16,
+                            invert=figure.invert_grayscale,
+                        )
+                    else:
+                        arrays = {
+                            display.channel: _read_plane_or_projection(
+                                session,
+                                metadata,
+                                x=sx,
+                                y=sy,
+                                width=sw,
+                                height=sh,
+                                t=selection["t"],
+                                channel=display.channel,
+                                level=0,
+                                z_start=selection["z"],
+                                z_stop=selection.get("z_stop", selection["z"] + 1),
+                                projection=projection,
+                                cancellation_check=None,
+                                read_region=read_region,
+                            )
+                            for display in settings
+                        }
+                        pixels = render_channel_composite(arrays, settings, bit_depth=16)
+                    tile_precision = "direct-float64-composite-to-uint16"
+                    if precision and precision[0] != tile_precision:
+                        raise ValueError("Rendered TIFF precision policy changed between tiles")
+                    if not precision:
+                        precision.append(tile_precision)
+                    expected = (sh, sw, 3)
+                    if pixels.shape != expected or pixels.dtype != np.uint16:
+                        raise ValueError("Rendered TIFF tile has an inconsistent shape or dtype")
+                    tile[
+                        iy0 - y_offset : iy1 - y_offset,
+                        ix0 - x_offset : ix1 - x_offset,
+                    ] = pixels
 
-            if footer is not None and y_offset + tile_h > plan.content_height:
-                iy0 = max(y_offset, plan.content_height)
-                iy1 = min(y_offset + tile_h, output_height)
-                footer_start = iy0 - plan.content_height
-                footer_end = iy1 - plan.content_height
-                tile[iy0 - y_offset : iy1 - y_offset] = footer[
-                    footer_start:footer_end,
-                    x_offset : x_offset + tile_w,
-                ]
-            yield np.ascontiguousarray(tile)
+                if footer is not None and y_offset + tile_h > plan.content_height:
+                    iy0 = max(y_offset, plan.content_height)
+                    iy1 = min(y_offset + tile_h, output_height)
+                    footer_start = iy0 - plan.content_height
+                    footer_end = iy1 - plan.content_height
+                    tile[iy0 - y_offset : iy1 - y_offset] = footer[
+                        footer_start:footer_end,
+                        x_offset : x_offset + tile_w,
+                    ]
+                yield np.ascontiguousarray(tile)
 
 
 def _export_tiff(

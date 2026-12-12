@@ -147,7 +147,7 @@ describe("ResearchAdaptivePanel", () => {
       fireEvent.change(input, { target: { value } });
       expect(input).toHaveValue("1");
     }
-    expect(screen.getByText("Raw source channel · T 2 · Z 3")).toBeVisible();
+    expect(screen.getByText("Raw source channel, T 2, Z 3")).toBeVisible();
     await waitFor(() => expect(screen.getByRole("button", { name: "Segment image" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "Segment image" }));
     await waitFor(() => expect(execute).toHaveBeenCalledWith("classical_run", expect.objectContaining({ selection, measurement_channels: [1] })));
@@ -335,7 +335,7 @@ describe("ResearchAdaptivePanel", () => {
     const onBatchConfiguration = vi.fn();
     renderPanel({ api, onBatchConfiguration });
 
-    expect(await screen.findByText(/16 GiB installed · 2 GiB recommended/i)).toBeVisible();
+    expect(await screen.findByText(/16 GiB installed, 2 GiB recommended/i)).toBeVisible();
     const select = screen.getByLabelText("Adaptive memory allowance");
 
     // Select 4 GiB

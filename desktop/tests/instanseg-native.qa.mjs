@@ -6,6 +6,7 @@
  * --fixture-preflight verifies only local input files, without launching Loci.
  * Packaged runs require LOCI_PACKAGED_APP, LOCI_QA_SOURCE_COMMIT and a new LOCI_QA_OUTPUT_ROOT.
  */
+import { inspectNativePreview, compareNativePreview } from "./native-model-preview-qa.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -205,10 +206,11 @@ async function journey() {
     assert.equal(await predict.isEnabled(), false);
     await panel.getByRole("button", { name: download ? "Download model" : "Choose model ZIP…", exact: true }).click();
     await panel.getByText("CPU runtime ready. InstanSeg model verified.", { exact: true }).waitFor({ timeout: 180_000 });
-    const secondChannel = panel.getByRole("checkbox", { name: /^Channel 2(?: · .+)?$/ });
+    const secondChannel = panel.getByRole("checkbox", { name: /^Channel 2(?:, .+)?$/ });
     assert.equal(await secondChannel.isChecked(), false);
     await secondChannel.check();
 
+    report.preview = await inspectNativePreview(page,panel,"instanseg",output);
     report.stage = "Run paired native segmentation";
     if (cancelFirst) {
       await predict.click();
@@ -270,6 +272,7 @@ async function journey() {
     assert.deepEqual(await readOracle(artifacts), oracle);
     assert.deepEqual((await dialogCalls(app)).map(({ title }) => title),
       [imageChooser, ...(archive ? [modelChooser] : []), "Save research study as"]);
+    report.preview.comparison = await compareNativePreview(python,"instanseg",saved,output,report.preview);
     await close(app);
     app = undefined;
 

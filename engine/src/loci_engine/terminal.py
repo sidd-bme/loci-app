@@ -597,16 +597,42 @@ def render(
             ],
         )
         sections.extend(textwrap.wrap(safe_text(output["scope"]), width) or [""])
+    elif output.get("schema") == "loci.workbench-guide/v1":
+        if not output["tools"]:
+            sections.append("No matching tools. Run loci guide tools to list all tasks.")
+        for tool in output["tools"]:
+            sections.extend(textwrap.wrap(f"{tool['group']} → {tool['label']}", width))
+            sections.extend(textwrap.wrap(tool["description"], width))
+            if tool["models"]:
+                sections.extend(textwrap.wrap("Model Zoo · " + ", ".join(tool["models"]), width))
+            if tool["operations"]:
+                names = ", ".join(item["name"] for item in tool["operations"])
+                sections.extend(textwrap.wrap("Engine · " + names, width))
+            sections.append("")
+        sections.extend(textwrap.wrap(output["guidance"], width))
     elif output.get("schema") == "loci.model-guide/v1":
+        def artifact_size(model):
+            size = model["selection"]["artifact_bytes"]
+            return "—" if size is None else f"{size / 1024**2:.1f} MiB"
+
         section(
             "Model Zoo",
-            ["Profile ID", "Task", "Execution"],
-            [[m["id"], m["task"], m["execution"]] for m in output["models"]],
+            ["Profile ID", "Task", "Execution", "File"],
+            [[m["id"], m["task"], m["execution"], artifact_size(m)] for m in output["models"]],
         )
+        sections.extend(textwrap.wrap("File sizes exclude runtime and working memory.", width))
         sections.append("loci guide models PROFILE_ID shows the inputs, output and workflow.")
     elif output.get("schema") == "loci.model-guide-profile/v1":
         model = output["model"]
         sections.extend(_lines(safe_text(model["name"]), width))
+        selection = model["selection"]
+        if selection["artifact_bytes"] is not None:
+            sections.extend(_lines(f"Artifact size: {selection['artifact_bytes']:,} bytes", width))
+        for variant in selection["variants"]:
+            sections.extend(_lines(
+                f"{variant['name']} · {variant['checkpoint']} · "
+                f"{variant['architecture']} · {variant['artifact_bytes']:,} bytes", width
+            ))
         for field in (
             "execution", "version", "runtime_requirement", "input", "output_summary",
             "workspace", "action", "verification", "code_license", "weights_license",
@@ -615,6 +641,14 @@ def render(
         ):
             title = "Output" if field == "output_summary" else field.replace("_", " ").capitalize()
             sections.extend(_lines(f"{title}: {safe_text(model[field])}", width))
+        coverage = model.get("workflowCoverage", {})
+        for key, title in (
+            ("macosArm64", "Apple silicon Mac"), ("windowsX64", "Windows x64"),
+            ("linux", "Linux"), ("testedUse", "Tested use"),
+            ("currentQualification", "Current build"),
+        ):
+            if key in coverage:
+                sections.extend(_lines(f"{title}: {safe_text(coverage[key])}", width))
         for limit in model["limitations"]:
             sections.extend(_lines(f"- {safe_text(limit)}", width))
     elif command == "guide":

@@ -321,8 +321,8 @@ function PopulationExplorer({ api, result, selectedLabel, onSelect, onLocate, on
   });
   return <section className="research-panel population-explorer" aria-label="Object population explorer" aria-busy={loading || selectionPending}>
     <header className="population-heading"><div><h2>Statistics &amp; objects</h2>
-      <p className="population-scope">{result.selection ? `T ${result.selection.t + 1} · Z ${result.selection.z + 1}${result.selection.z_stop === undefined ? "" : `–${result.selection.z_stop}`}` : "Source plane scope unavailable"} · {result.arrays?.labels?.shape?.length === 3 || result.arrays?.image?.shape?.length === 3 ? "3D objects" : "2D objects"}</p>
-      <p className="population-binding">{resultTitle(result)} · {result.object_count.toLocaleString()} {result.object_count === 1 ? "object" : "objects"} · {reviewLabel(result.review)}</p></div>
+      <p className="population-scope">{result.selection ? `T ${result.selection.t + 1}, Z ${result.selection.z + 1}${result.selection.z_stop === undefined ? "" : `–${result.selection.z_stop}`}` : "Source plane scope unavailable"}, {result.arrays?.labels?.shape?.length === 3 || result.arrays?.image?.shape?.length === 3 ? "3D objects" : "2D objects"}</p>
+      <p className="population-binding">{resultTitle(result)}, {result.object_count.toLocaleString()} {result.object_count === 1 ? "object" : "objects"}, {reviewLabel(result.review)}</p></div>
       <div className="population-heading-actions">
         {onOpenReviewExport && <button type="button" onClick={onOpenReviewExport}>Review &amp; export result</button>}
         {onToggleFocus && <button type="button" onClick={onToggleFocus} aria-pressed={focused}
@@ -335,9 +335,9 @@ function PopulationExplorer({ api, result, selectedLabel, onSelect, onLocate, on
       <button type="button" onClick={onMeasureCompartments}>Connect nucleus &amp; cell results</button>
     </details>}
     <div className="population-metrics">
-      <label>X · Measurement<select aria-label="Population X metric" value={xMetric?.id ?? ""} disabled={!metrics.length || loading}
+      <label>X, Measurement<select aria-label="Population X metric" value={xMetric?.id ?? ""} disabled={!metrics.length || loading}
         onChange={(event) => update({ x_metric: event.target.value })}>{!metrics.length && <option value="">No numeric metrics</option>}{metrics.map((metric) => <option key={metric.id} value={metric.id}>{metricName(metric)}</option>)}</select></label>
-      <label>Y · Compare with<select aria-label="Population Y metric" value={yMetric?.id ?? ""} disabled={!metrics.length || loading}
+      <label>Y, Compare with<select aria-label="Population Y metric" value={yMetric?.id ?? ""} disabled={!metrics.length || loading}
         onChange={(event) => update({ y_metric: event.target.value })}>{!metrics.length && <option value="">No numeric metrics</option>}{metrics.map((metric) => <option key={metric.id} value={metric.id}>{metricName(metric)}</option>)}</select></label>
     </div>
     <div className="population-filter-heading">
@@ -370,7 +370,7 @@ function PopulationExplorer({ api, result, selectedLabel, onSelect, onLocate, on
     {selectionPending && <p role="status">Reading the selected object…</p>}
     {error && <p role="alert">{error} <button type="button" onClick={() => setRetry((value) => value + 1)}>Retry population</button></p>}
     {data && <div hidden={!ready}>
-      <p role="status" className="population-counts">{number(data.filtered_count)} of {number(data.total_count)} objects match{query.filters.length ? ` · ${number(data.accounting.filter_excluded_count)} excluded by ranges · ${number(data.accounting.filter_missing_count)} missing filter values` : ""}.</p>
+      <p role="status" className="population-counts">{number(data.filtered_count)} of {number(data.total_count)} objects match{query.filters.length ? `, ${number(data.accounting.filter_excluded_count)} excluded by ranges, ${number(data.accounting.filter_missing_count)} missing filter values` : ""}.</p>
       <p className="population-note population-unit-note">{xMetric?.unit.startsWith("pixel") ? "Pixel units: this size measurement is uncalibrated." : xMetric?.kind === "area" || xMetric?.kind === "volume" ? `Size uses recorded calibration (${populationDisplayUnit(xMetric.unit)}).` : "Units follow the recorded measurement basis."}</p>
       {data.summaries.x.count > 0 && <dl className="population-summary" aria-label={`${xMetric?.label ?? "Measurement"} summary`}>
         <div><dt>Mean</dt><dd>{number(data.summaries.x.mean!)}</dd></div>
@@ -384,7 +384,7 @@ function PopulationExplorer({ api, result, selectedLabel, onSelect, onLocate, on
         {selected.filtered_index !== null && Math.floor(selected.filtered_index / PAGE_SIZE) * PAGE_SIZE !== query.offset && <button type="button" disabled={selectionPending}
           onClick={() => update({ offset: Math.floor(selected.filtered_index! / PAGE_SIZE) * PAGE_SIZE })}>Show selected object's page</button>}
         <p className="population-note">{xMetric && selected.row.values[xMetric.id] != null ? `${xMetric.label}: ${number(selected.row.values[xMetric.id]!)} ${populationDisplayUnit(xMetric.unit)}` : "Measurement missing"}
-          {yMetric && yMetric.id !== xMetric?.id && selected.row.values[yMetric.id] != null ? ` · ${yMetric.label}: ${number(selected.row.values[yMetric.id]!)} ${populationDisplayUnit(yMetric.unit)}` : ""}</p>
+          {yMetric && yMetric.id !== xMetric?.id && selected.row.values[yMetric.id] != null ? `, ${yMetric.label}: ${number(selected.row.values[yMetric.id]!)} ${populationDisplayUnit(yMetric.unit)}` : ""}</p>
       </div>}
       {selectedLabel !== null && !selected && <p role="status">Object #{selectedLabel} is absent from this exact result revision.</p>}
       {!data.total_count ? <div className="population-empty"><h3>No measured objects</h3><p>This result contains no measured objects. Select a segmentation result with objects to explore.</p></div> : <>
@@ -431,13 +431,13 @@ function PopulationExplorer({ api, result, selectedLabel, onSelect, onLocate, on
       </>}
       <details className="population-receipt"><summary>Source &amp; query details</summary>
         <p>Objects are descriptive observations, not biological replicate counts.</p>
-        <p>Revision {result.revision_hash} · Source {result.source_id}</p>
-        {selected && <p>Selected centroid ({selected.row.index_axes.split("").join(", ")}) · {selected.row.centroid_index.map(number).join(", ")}</p>}
+        <p>Revision {result.revision_hash}, Source {result.source_id}</p>
+        {selected && <p>Selected centroid ({selected.row.index_axes.split("").join(", ")}), {selected.row.centroid_index.map(number).join(", ")}</p>}
         <button type="button" onClick={downloadReceipt}>Download query receipt</button>
         <dl><dt>Membership SHA-256</dt><dd>{data.membership_sha256}</dd><dt>Query SHA-256</dt><dd>{data.query_sha256}</dd></dl>
       </details>
     </div>}
-    {enlarged && data && <PopulationChartDialog title={enlarged === "histogram" ? "Distribution · enlarged chart" : "Relationship · enlarged chart"} onClose={() => setEnlarged(null)}>
+    {enlarged && data && <PopulationChartDialog title={enlarged === "histogram" ? "Distribution, enlarged chart" : "Relationship, enlarged chart"} onClose={() => setEnlarged(null)}>
       <PopulationChart {...chartProps(enlarged)} expanded />
       {selected && <div className="population-dialog-selection"><span>Selected object #{selected.row.label}</span>
         <button type="button" disabled={!ready || selectionPending} onClick={() => { setEnlarged(null); onLocate(selected.row); }}>Locate selected object</button></div>}

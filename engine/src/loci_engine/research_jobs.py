@@ -113,7 +113,29 @@ def submit_job(
 ) -> dict[str, Any]:
     if operation not in TASK_OPERATIONS:
         raise ValueError("Unknown local task operation")
-    if operation in {"spotiflow_preview", "tapenade_segment"}:
+    if operation in {"mindgrab_preview", "dynacell_preview"}:
+        from .native_volume_preview import implementation
+
+        if owner is not None:
+            raise PermissionError("Native volume preview requires manual selection of the model")
+        implementation(operation).preview_source(workbench.project, request)
+        return public_job(
+            workbench.project.submit(
+                operation, {"source_id": request["source_id"], "task_request": request}, key
+            )
+        )
+    if operation == "organoid_positions_preview":
+        from .organoid_positions_workbench import preflight
+
+        if owner is not None:
+            raise PermissionError("OrganoidTracker inference requires manual model selection")
+        preflight(workbench, request)
+        return public_job(
+            workbench.project.submit(
+                operation, {"source_id": request["source_id"], "task_request": request}, key
+            )
+        )
+    if operation in {"spotiflow_preview", "tapenade_segment", "tapenade_preview"}:
         if operation == "spotiflow_preview":
             from .spotiflow_inference_workbench import preflight
 
@@ -125,6 +147,9 @@ def submit_job(
         else:
             from .tapenade_workbench import resolve
 
+            if operation == "tapenade_preview" and owner is not None:
+                raise PermissionError("Tapenade preview requires manual model selection")
+
             resolve(workbench, request)
         return public_job(
             workbench.project.submit(
@@ -134,7 +159,18 @@ def submit_job(
                 owner=owner,
             )
         )
-    if operation == "microsam_segment":
+    if operation in {"embryo_boundary_preview", "embryo_boundary_predict"}:
+        from .embryo_workbench import resolve
+
+        if owner is not None:
+            raise PermissionError("Embryo prediction requires manual source confirmation")
+        resolve(workbench, request)
+        return public_job(
+            workbench.project.submit(
+                operation, {"source_id": request["source_id"], "task_request": request}, key
+            )
+        )
+    if operation in {"microsam_segment", "microsam_preview"}:
         from .microsam_workbench import resolve
 
         if owner is not None:
@@ -145,7 +181,18 @@ def submit_job(
                 operation, {"source_id": request["source_id"], "task_request": request}, key
             )
         )
-    if operation == "instanseg_segment":
+    if operation in {"livecell_preview", "livecell_segment"}:
+        from .livecell_workbench import resolve
+
+        if owner is not None:
+            raise PermissionError("LIVECell requires manual model selection in the study")
+        resolve(workbench, request)
+        return public_job(
+            workbench.project.submit(
+                operation, {"source_id": request["source_id"], "task_request": request}, key
+            )
+        )
+    if operation in {"instanseg_segment", "instanseg_preview"}:
         from .instanseg_workbench import resolve
 
         if owner is not None:
@@ -168,7 +215,18 @@ def submit_job(
                 owner=owner,
             )
         )
-    if operation == "plantseg_segment":
+    if operation in {"care_planaria_preview", "care_planaria_restore"}:
+        from .care_planaria_workbench import resolve
+
+        if owner is not None:
+            raise PermissionError("CARE requires manual confirmation in the native study")
+        resolve(workbench, request)
+        return public_job(
+            workbench.project.submit(
+                operation, {"source_id": request["source_id"], "task_request": request}, key
+            )
+        )
+    if operation in {"plantseg_segment", "plantseg_preview"}:
         from .plantseg_workbench import resolve
 
         if owner is not None:
@@ -385,6 +443,7 @@ def run_job(
     *,
     publication_guard: Callable[[], None] | None = None,
     max_concurrency: int | None = None,
+    preview_asset: str | None = None,
 ) -> dict[str, Any]:
     project = workbench.project
     job = project.job(job_id)
@@ -457,6 +516,10 @@ def run_job(
             output = workbench.run_recipe(
                 job["request"], job_id=job_id, preview=preview, publication_guard=publication_guard
             )
+        elif job["operation"] in {"mindgrab_preview", "dynacell_preview"}:
+            from .native_volume_preview import run
+
+            output = run(workbench, job, preview_asset, publication_guard)
         else:
             output = workbench.execute(
                 job["operation"],

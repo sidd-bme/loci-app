@@ -17,7 +17,7 @@ const reasonLabel: Record<string, string> = { missing_sample_metadata: "Missing 
 type View = { summary: SpatialDensityViewSummary; preview: { preview_id: string; preview_hash: string } | null; savedId: string | null; signature: string; status: SpatialDensityStatus | null };
 function resultName(snapshot: ResearchSnapshot, result: Pick<ResearchResult, "id" | "source_id">) {
   const index = snapshot.results.filter((r) => r.source_id === result.source_id && r.kind === "spatial-distance-bands").findIndex((r) => r.id === result.id);
-  return (snapshot.sources.find((s) => s.id === result.source_id)?.name ?? "Bound source") + " · distance bands" + (index >= 0 ? " " + (index + 1) : "");
+  return (snapshot.sources.find((s) => s.id === result.source_id)?.name ?? "Bound source") + ", distance bands" + (index >= 0 ? " " + (index + 1) : "");
 }
 function fieldGroups(result: ResearchResult, groups: SpatialDensityGroup[]) {
   const objects = (result.spatial as { inputs?: { objects?: { result_id: string; revision_hash: string } } } | undefined)?.inputs?.objects;
@@ -146,8 +146,8 @@ function ReportTables({ api, view, snapshot, onInspect, disabled, active }: {
   };
   const shared = { api, target, summary, disabled, enabled: active };
   return <>
-    <p>{a.phenotype_name ?? "All eligible objects"} · Time {a.stratum.t + 1}, plane {a.stratum.z + 1}</p>
-    <p>{summary.totals.selected_fields} selected fields · {summary.totals.excluded_fields} excluded from donor pools.</p>
+    <p>{a.phenotype_name ?? "All eligible objects"}, Time {a.stratum.t + 1}, plane {a.stratum.z + 1}</p>
+    <p>{summary.totals.selected_fields} selected fields, {summary.totals.excluded_fields} excluded from donor pools.</p>
     <p>Counts and sampled band areas are pooled within each declared donor. Condition summaries weight donors equally; SD requires at least two defined donor densities.</p>
     <Details title="Plot donor comparisons"><ReportPlot api={api} view={view} snapshot={snapshot} onInspect={onInspect} disabled={disabled} active={active} /></Details>
     {inputError && <p role="alert">{inputError} <button type="button" disabled={disabled} onClick={() => setInputRetry((n) => n + 1)}>Retry exact field bindings</button></p>}
@@ -186,7 +186,7 @@ function ReportTables({ api, view, snapshot, onInspect, disabled, active }: {
           Object.entries(r.object_exclusions).map(([reason, n]) => reasonLabel[reason] + ": " + n).join("; ") || "None"]} />
     </Details>
     <Details title="Exact report identity and rules" onOpen={() => setNeedInputs(true)}>
-      <p>Created {summary.created_at} · engine {summary.software.engine}</p><code className="density-hash">{summary.report_hash}</code>
+      <p>Created {summary.created_at}, engine {summary.software.engine}</p><code className="density-hash">{summary.report_hash}</code>
       <pre tabIndex={0} aria-label="Density report rules and identities">{JSON.stringify({ contract: a.contract, rules: a.rules, request_sha256: summary.request_sha256,
         inputs: inputs?.map((f) => ({ result_id: f.result.id, revision_hash: f.result.revision_hash, source_id: f.result.source_id, source_sha256: f.result.source_sha256,
           record_sha256: f.result.record_sha256, sample_revision: f.sample?.revision ?? null, phenotype_id: f.phenotype?.id ?? null, phenotype_record_sha256: f.phenotype?.record_sha256 ?? null })) ?? "Reading exact field bindings…" }, null, 2)}</pre>
@@ -354,9 +354,9 @@ export function SpatialDensityPanel({ api, snapshot, active = true, busy = false
         const key = exactKey(r), checked = selectedKeys.includes(key), sample = snapshot.samples.find((s) => s.id === r.source_id)?.data;
         return <div className="density-field-choice" key={key} data-density-result-id={r.id} data-revision-hash={r.revision_hash}>
           <label><input type="checkbox" aria-label={`Density field: ${resultName(snapshot, r)}`} checked={checked} onChange={(e) => setSelectedKeys((old) => e.target.checked ? [...old, key] : old.filter((value) => value !== key))} />
-            <span>{resultName(snapshot, r)}<small>{sample ? `${sample.study} · ${sample.condition} · ${sample.biological_replicate ?? "Donor not declared"}` : "Missing sample metadata"}</small></span></label>
+            <span>{resultName(snapshot, r)}<small>{sample ? `${sample.study}, ${sample.condition}, ${sample.biological_replicate ?? "Donor not declared"}` : "Missing sample metadata"}</small></span></label>
           {checked && phenotype && <label>Saved phenotype group<select aria-label={`Phenotype group for ${resultName(snapshot, r)}`} value={groupIds[key] ?? ""} onChange={(e) => setGroupIds((old) => ({ ...old, [key]: e.target.value }))}>
-            <option value="">Choose an exact saved group…</option>{fieldGroups(r, groups).map((g) => <option key={g.id} value={`${g.id}:${g.record_sha256}`}>{g.name} · {g.included_count} members</option>)}
+            <option value="">Choose an exact saved group…</option>{fieldGroups(r, groups).map((g) => <option key={g.id} value={`${g.id}:${g.record_sha256}`}>{g.name}, {g.included_count} members</option>)}
           </select></label>}
           <details className="density-details"><summary>Exact field identity</summary><code className="density-hash">{r.id}<br />{r.revision_hash}</code></details>
         </div>;
@@ -384,14 +384,14 @@ export function SpatialDensityPanel({ api, snapshot, active = true, busy = false
     </div>
     {!view?.savedId && <p>Save a current preview before exporting.</p>}
     {view?.savedId && (!api.planSpatialDensityExport || !api.exportSpatialDensityReport || !api.cancelDataExport) && <p>Native density export is unavailable in this app connection.</p>}
-    {pending && <p role="status">{pending}{job ? ` · ${job.state}` : ""}…</p>}
+    {pending && <p role="status">{pending}{job ? `, ${job.state}` : ""}…</p>}
     {job && Number.isFinite(job.progress) && job.progress >= 0 && job.progress <= 1 && <progress aria-label="Density export progress" max={1} value={job.progress} />}
     {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
     <details className="density-details"><summary>Saved density reports ({reports.length})</summary>
       <button type="button" disabled={locked || catalogLoading} onClick={() => setCatalogTick((n) => n + 1)}>Refresh saved reports and groups</button>
       {catalogLoading && <p role="status">Reading saved reports and phenotype groups…</p>}{catalogError && <p role="alert">{catalogError}</p>}
       {!catalogLoading && !catalogError && !reports.length && <p>No density reports have been saved in this study.</p>}
-      <ul className="density-report-list">{reports.map((r) => <li key={r.id}><span>{r.phenotype_name ?? "All eligible objects"} · Time {r.stratum.t + 1}, plane {r.stratum.z + 1}<small>{r.created_at}{!r.status.current && " · Sample metadata changed"}</small></span>
+      <ul className="density-report-list">{reports.map((r) => <li key={r.id}><span>{r.phenotype_name ?? "All eligible objects"}, Time {r.stratum.t + 1}, plane {r.stratum.z + 1}<small>{r.created_at}{!r.status.current && ", Sample metadata changed"}</small></span>
         <button type="button" disabled={locked} aria-label={`Open density report ${r.id}`} onClick={() => void open(r.id)}>Open saved report</button></li>)}</ul>
     </details>
     {view && !stale && <section aria-label={view.savedId ? "Saved density report" : "Density preview"}>
@@ -401,7 +401,7 @@ export function SpatialDensityPanel({ api, snapshot, active = true, busy = false
       {view.savedId && <div className="density-current-status" role="status"><p>{checkingStatus ? "Checking current sample metadata…" : !view.status ? "Current metadata could not be verified. Saved values remain unchanged." : view.status.current ? "Current sample metadata matches this saved report." : "Sample metadata has changed. Historical report values remain unchanged."}</p>
         {!checkingStatus && view.status && !view.status.current && <ul>{view.status.changes.map((r, i) => {
           const bound = view.summary.aggregation.input_snapshots.find((f) => f.result.id === r.result_id)?.result ?? snapshot.results.find((f) => f.id === r.result_id);
-          return <li key={i}>{bound ? resultName(snapshot, bound) : r.result_id} · sample metadata changed</li>;
+          return <li key={i}>{bound ? resultName(snapshot, bound) : r.result_id}, sample metadata changed</li>;
         })}</ul>}</div>}
       <ReportTables key={JSON.stringify(viewTarget(view))} api={api} view={view} snapshot={snapshot} onInspect={onInspect} disabled={locked} active={active} />
     </section>}

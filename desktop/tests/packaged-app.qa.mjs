@@ -7,7 +7,7 @@ import os from "node:os";
 import { promisify } from "node:util";
 import { _electron as electron } from "playwright";
 import { researchSourceButtonSelector, reopenStudyFromEmptyState } from "./public-hardening-qa-helpers.mjs";
-import { selectResultSection, fileMenuAction, selectWorkbenchTool, setSelectionField } from "./workbench-qa-helpers.mjs";
+import { savedStudyLabel, selectResultSection, fileMenuAction, selectWorkbenchTool, setSelectionField } from "./workbench-qa-helpers.mjs";
 import { verifyResearchBatchExports } from "./research-batch-qa-helpers.mjs";
 
 // Core image-first regression. The learned model has its own pinned full-array
@@ -334,7 +334,7 @@ print(json.dumps({'shape':list(a.shape),'dtype':str(a.dtype),'neutral_equals_sou
   await displayPanel.locator('.source-channel-heading').getByRole("button", { name: "Reset display", exact: true }).click();
   await fileMenuAction(page, "Save as study…");
   await until(() => fs.stat(project).catch(() => null), (s) => s?.isDirectory(), "save managed source as study");
-  await until(() => page.locator('.session-save-state').textContent(), (text) => text === 'Saved locally', 'completed Save as');
+  await until(() => page.locator('.session-save-state').textContent(), (text) => text === savedStudyLabel, 'completed Save as');
   await selectWorkbenchTool(page, "Display");
   for (const [label, value] of Object.entries({ X: 0, Y: 0, Width: 1536, Height: 1536 })) await setSelectionField(page, label, value);
   await selectWorkbenchTool(page, "Analyze");

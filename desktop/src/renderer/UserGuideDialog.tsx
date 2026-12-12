@@ -636,7 +636,7 @@ export default function UserGuideDialog({
                 </div>
               ))}
             </nav>
-            <p className="manual-offline">Available offline · F1</p>
+            <p className="manual-offline">Available offline with F1</p>
           </aside>
 
           <article

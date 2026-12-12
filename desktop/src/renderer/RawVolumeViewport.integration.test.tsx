@@ -356,7 +356,7 @@ describe("RawVolumeViewport lifecycle", () => {
     fireEvent.pointerDown(pane);
     fireEvent.pointerUp(pane);
     expect(disclosure.open).toBe(false);
-    expect(screen.getByText(/Clip Z ·/)).toBeTruthy();
+    expect(screen.getByText(/Clip Z,/)).toBeTruthy();
     expect(vtk.resetCamera).toHaveBeenCalledOnce();
   });
 
@@ -391,9 +391,9 @@ describe("RawVolumeViewport lifecycle", () => {
     const summary = screen.getByText("Controls & sampling", { exact: true });
     expect(summary.closest("details")!.open).toBe(false);
     expect(within(screen.getByLabelText("Interactive three-dimensional volume")).queryByText(/Left-drag/)).toBeNull();
-    expect(screen.getByLabelText("3D display sampling").textContent).toContain("Rotating source XYZ axes · image frame");
+    expect(screen.getByLabelText("3D display sampling").textContent).toContain("Rotating source XYZ axes, image frame");
     for (const plane of ["XY plane", "XZ plane", "YZ plane"]) {
-      expect(screen.getByLabelText(`${plane} sampling`).textContent).toBe("Raw: linear · L0");
+      expect(screen.getByLabelText(`${plane} sampling`).textContent).toBe("Raw: linear, L0");
     }
     fireEvent.click(summary);
     expect(summary.closest("details")!.open).toBe(true);
@@ -1404,7 +1404,7 @@ describe("RawVolumeViewport lifecycle", () => {
     });
     expect(JSON.stringify(request.manifest)).not.toContain("data_base64");
     expect(JSON.stringify(request.manifest)).not.toContain("AAECAw==");
-    expect((await screen.findByText("Saved 4 × 3 · Figure.loci-figure")).classList)
+    expect((await screen.findByText("Saved 4 × 3, Figure.loci-figure")).classList)
       .toContain("raw-volume-export-status");
   });
 

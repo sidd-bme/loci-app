@@ -240,21 +240,21 @@ export function ResearchWorkflowGraphPanel({ api, snapshot, sourceId, selection,
     data-agent-workflow-sha256={workflow?.data.definition_sha256}>
     <p>Run saved workflows with multiple inputs and exact result revisions.</p>
     <label>Saved composed workflow<select aria-label="Saved composed workflow" value={selectedId} disabled={blocked} onChange={(event) => { setSelectedId(event.target.value); setChoices({}); setPlan(null); setRun(null); requestKey.current = null; setError(""); setNotice(""); }}>
-      <option value="">Choose a saved workflow</option>{library.map((row) => <option key={row.id} value={row.id}>{row.data.definition.name} · revision {row.revision}</option>)}
+      <option value="">Choose a saved workflow</option>{library.map((row) => <option key={row.id} value={row.id}>{row.data.definition.name}, revision {row.revision}</option>)}
     </select></label>
     <div className="composed-actions"><button type="button" disabled={blocked} onClick={() => void refreshLibrary()}><RefreshCw size={14} />Refresh composed workflows</button></div>
     {!library.length && <p>No composed workflows are saved in this study. Save one through an authorized agent connection to inspect and run it here.</p>}
     {workflow && <>
-      <p className="composed-identity">Saved revision {workflow.revision} · <code title={workflow.data.definition_sha256}>{workflow.data.definition_sha256.slice(0, 12)}</code> · {Math.round(workflow.data.definition.working_bytes / 1024 ** 2)} MiB</p>
+      <p className="composed-identity">Saved revision {workflow.revision}, <code title={workflow.data.definition_sha256}>{workflow.data.definition_sha256.slice(0, 12)}</code>, {Math.round(workflow.data.definition.working_bytes / 1024 ** 2)} MiB</p>
       <div className="composed-input-heading"><h4>Inputs for a new run</h4>{run && <p>These choices do not change the saved run below.</p>}</div>
       <div className="composed-inputs">{Object.entries(workflow.data.definition.inputs).map(([name, kind]) => <label key={name}>{name} <span>{kind === "source-selection" ? "Source region" : kind === "tissue-preview" ? "Prepared tissue preview" : "Label result revision"}</span>
         <select aria-label={`Workflow input ${name}`} disabled={blocked || (kind === "tissue-preview" && previewLoading)} value={choices[name] ?? ""} onChange={(event) => { setChoices((old) => ({ ...old, [name]: event.target.value })); setPlan(null); setNotice(""); }}><option value="">Choose an input</option>
-          {kind === "source-selection" ? snapshot.sources.filter((row) => row.locator_state !== "relink-required").map((source) => <option key={source.id} value={source.id}>{source.name} · {source.id === sourceId ? "current region" : "whole plane T0 Z0 C0"}</option>)
+          {kind === "source-selection" ? snapshot.sources.filter((row) => row.locator_state !== "relink-required").map((source) => <option key={source.id} value={source.id}>{source.name}, {source.id === sourceId ? "current region" : "whole plane T0 Z0 C0"}</option>)
             : kind === "tissue-preview" ? currentPreviews.map(preview => <option key={preview.preview_id} value={`${preview.preview_id}:${preview.preview_hash}`}>{previewLabel(preview)}</option>)
-            : snapshot.results.filter((row) => row.schema !== "loci.research-result/v2" && row.kind !== "annotation-agreement" && row.arrays?.labels).map((result) => <option key={`${result.id}:${result.revision_hash}`} value={`${result.id}:${result.revision_hash}`}>{snapshot.sources.find((source) => source.id === result.source_id)?.name ?? "Source"} · {result.method_label ?? result.kind} · {result.revision_hash.slice(0, 8)}</option>)}
+            : snapshot.results.filter((row) => row.schema !== "loci.research-result/v2" && row.kind !== "annotation-agreement" && row.arrays?.labels).map((result) => <option key={`${result.id}:${result.revision_hash}`} value={`${result.id}:${result.revision_hash}`}>{snapshot.sources.find((source) => source.id === result.source_id)?.name ?? "Source"}, {result.method_label ?? result.kind}, {result.revision_hash.slice(0, 8)}</option>)}
         </select>{bindings[name] && <small>{bindingText(bindings[name])}</small>}
       </label>)}</div>
-      <details><summary>Saved steps and settings ({workflow.data.definition.nodes.length})</summary><ol className="composed-definition">{workflow.data.definition.nodes.map((node) => <li key={node.id}><strong>{node.id}</strong> · {labels[node.operation]}<p>{Object.entries(node.inputs).map(([port, ref]) => `${port} ← ${"input" in ref ? ref.input : ref.node}`).join("; ")}</p><pre>{JSON.stringify(node.settings, null, 2)}</pre></li>)}</ol></details>
+      <details><summary>Saved steps and settings ({workflow.data.definition.nodes.length})</summary><ol className="composed-definition">{workflow.data.definition.nodes.map((node) => <li key={node.id}><strong>{node.id}</strong>, {labels[node.operation]}<p>{Object.entries(node.inputs).map(([port, ref]) => `${port} ← ${"input" in ref ? ref.input : ref.node}`).join("; ")}</p><pre>{JSON.stringify(node.settings, null, 2)}</pre></li>)}</ol></details>
       <div className="composed-actions"><button type="button" disabled={blocked || missing} onClick={() => void preflight()}><Check size={14} />Check inputs</button><button type="button" className="primary" disabled={blocked || !currentPlan || Boolean(run && !ended(run))} onClick={() => void start()}><Play size={14} />Run composed workflow</button></div>
       {plan && !currentPlan && <p role="status">Inputs or the selected region changed. Check inputs again before running.</p>}
     </>}
@@ -264,7 +264,7 @@ export function ResearchWorkflowGraphPanel({ api, snapshot, sourceId, selection,
       {previewError && <p role="alert">{previewError}</p>}
       <button type="button" disabled={blocked || previewLoading || !previewSource} onClick={() => setPreviewRefresh(value => value + 1)}><RefreshCw size={14} aria-hidden="true" />Refresh prepared previews</button>
     </div>}
-    {savedRuns.length > 0 && <label>Saved run<select aria-label="Saved composed run" value={run?.id ?? ""} disabled={blocked} onChange={(event) => { const chosen = savedRuns.find((row) => row.id === event.target.value); setRun(chosen ?? null); setError(""); setNotice(chosen ? "Showing saved state. Refresh to reconcile native jobs." : ""); }}><option value="">Choose a saved run</option>{savedRuns.map((row) => <option key={row.id} value={row.id}>{row.id.slice(0, 8)} · {row.data.state}{row.data.owner ? " · agent-owned" : ""}</option>)}</select></label>}
+    {savedRuns.length > 0 && <label>Saved run<select aria-label="Saved composed run" value={run?.id ?? ""} disabled={blocked} onChange={(event) => { const chosen = savedRuns.find((row) => row.id === event.target.value); setRun(chosen ?? null); setError(""); setNotice(chosen ? "Showing saved state. Refresh to reconcile native jobs." : ""); }}><option value="">Choose a saved run</option>{savedRuns.map((row) => <option key={row.id} value={row.id}>{row.id.slice(0, 8)}, {row.data.state}{row.data.owner ? ", agent-owned" : ""}</option>)}</select></label>}
     {run && <section className="composed-current-run" aria-label="Current composed workflow run">
       <div className="composed-run-heading"><strong>{run.data.state === "succeeded" ? "Run complete" : `Run ${run.data.state}`}</strong><code title={run.id}>{run.id.slice(0, 8)}</code></div>
       {run.data.owner ? <p>Agent-owned saved run. Continue or cancel it through its authorized agent session.</p> : <p>Each step keeps its own native job and result. Advance starts the next ready step or reconciles an interrupted submission.</p>}
@@ -280,7 +280,7 @@ export function ResearchWorkflowGraphPanel({ api, snapshot, sourceId, selection,
         <p>Keep completed results and prepare a separate run for the remaining steps.</p>
         <button type="button" disabled={blocked} onClick={() => void inspectContinuation()}>Inspect continuation</button>
         {exactContinuation && <>
-          <p>{exactContinuation.completed_nodes.length} completed {exactContinuation.completed_nodes.length === 1 ? "step retained" : "steps retained"} · {exactContinuation.uncompleted_nodes.length} remaining</p>
+          <p>{exactContinuation.completed_nodes.length} completed {exactContinuation.completed_nodes.length === 1 ? "step retained" : "steps retained"}, {exactContinuation.uncompleted_nodes.length} remaining</p>
           {exactContinuation.unavailable_reason && <p role="note">{exactContinuation.unavailable_reason}</p>}
           {exactContinuation.required_fresh_previews.map(name => <label key={name}>Fresh preview for {name}<select aria-label={`Continuation preview ${name}`} value={previewChoices[name] ?? ""} disabled={blocked || previewLoading}
             onChange={event => setPreviewChoices(old => ({ ...old, [name]: event.target.value }))}><option value="">Choose a fresh prepared preview</option>
@@ -299,11 +299,11 @@ export function ResearchWorkflowGraphPanel({ api, snapshot, sourceId, selection,
     {pending && <p role="status">{pending}…</p>}{notice && <p role="status">{notice}</p>}{error && <p role="alert">{error}</p>}
   </section>;
 }
-function regionText(selection: ResearchSelection) { return `X${selection.x} Y${selection.y} · ${selection.width} × ${selection.height} px · T${selection.t} Z${selection.z}${selection.z_stop === undefined ? "" : `–${selection.z_stop} exclusive`} C${selection.c} · level ${selection.level}`; }
+function regionText(selection: ResearchSelection) { return `X${selection.x} Y${selection.y}, ${selection.width} × ${selection.height} px, T${selection.t} Z${selection.z}${selection.z_stop === undefined ? "" : `–${selection.z_stop} exclusive`} C${selection.c}, level ${selection.level}`; }
 
-function previewLabel(preview: GraphPreparedPreviewBinding): string { return `${regionText(preview.receipt.request.output_selection)} · preview ${preview.preview_id.slice(0, 8)}`; }
+function previewLabel(preview: GraphPreparedPreviewBinding): string { return `${regionText(preview.receipt.request.output_selection)}, preview ${preview.preview_id.slice(0, 8)}`; }
 function bindingText(binding: GraphBindings[string]): string {
   if ("source_id" in binding) return regionText(binding.selection);
-  if ("preview_id" in binding) return `Exact prepared preview ${binding.preview_id.slice(0, 8)} · ${regionText(binding.receipt.request.output_selection)}`;
-  return `Exact result ${binding.result_id.slice(0, 8)} · revision ${binding.revision_hash.slice(0, 12)}`;
+  if ("preview_id" in binding) return `Exact prepared preview ${binding.preview_id.slice(0, 8)}, ${regionText(binding.receipt.request.output_selection)}`;
+  return `Exact result ${binding.result_id.slice(0, 8)}, revision ${binding.revision_hash.slice(0, 12)}`;
 }

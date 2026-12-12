@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type {
   ResearchDesktopApi,
   ResearchResult,
@@ -55,7 +55,7 @@ export function StarDist2DPanel({
   const [pending, setPending] = useState<"" | "runtime" | "weights" | "download" | "preview" | "run" | "open" | "edit">("");
   const [cancelling, setCancelling] = useState(false);
   const [error, setError] = useState("");
-  const [confirmed, setConfirmed] = useState(false);
+  const inputDescriptionId = useId();
   const [probText, setProbText] = useState(String(STARDIST2D_DEFAULT_PROB_THRESH));
   const [nmsText, setNmsText] = useState(String(STARDIST2D_DEFAULT_NMS_THRESH));
   const [pilotOnly, setPilotOnly] = useState(
@@ -166,21 +166,18 @@ export function StarDist2DPanel({
       } else if (part === "edit") {
         if (saved) await onEdit(saved);
       } else if (part === "preview") {
-        if (typeof previewTarget === "string" || !confirmed || !setup?.ready) return;
+        if (typeof previewTarget === "string" || !setup?.ready) return;
         setPreview(null);
         const key = `stardist2d-preview:${crypto.randomUUID()}`;
         activeTask.current = { operation: "stardist2d_preview", key };
         const output = await onPreview(previewTarget, key);
         if (alive.current && output) setPreview(output);
       } else if (part === "run") {
-        if (typeof fullTarget === "string" || !confirmed || !setup?.ready) return;
+        if (typeof fullTarget === "string" || !setup?.ready) return;
         const key = `stardist2d-run:${crypto.randomUUID()}`;
         activeTask.current = { operation: "stardist2d_segment", key };
         const output = await onRun(fullTarget, key);
-        if (alive.current && output) {
-          setResult(output);
-          setConfirmed(false);
-        }
+        if (alive.current && output) setResult(output);
       } else {
         const status = await api.setupStarDist2D?.(part);
         if (alive.current && status) applySetup(checkedStarDist2DStatus(status));
@@ -315,8 +312,8 @@ export function StarDist2DPanel({
         setupDescription={
           <>
             Reuses the pinned StarDist CPU environment and the publisher’s{" "}
-            <code>{STARDIST2D_ARCHIVE}</code> (5.1 MiB ·{" "}
-            <code>github.com/stardist/stardist-models</code> · BSD-3-Clause weights; DSB 2018
+            <code>{STARDIST2D_ARCHIVE}</code> (5.1 MiB,{" "}
+            <code>github.com/stardist/stardist-models</code>, BSD-3-Clause weights; DSB 2018
             training data requires separate review before commercial use). Loci verifies exact
             digests before use.
           </>
@@ -378,19 +375,12 @@ export function StarDist2DPanel({
             </label>
           )}
           {typeof fullTarget === "string" && <p role="status">{fullTarget}</p>}
-          <label>
-            <input
-              type="checkbox"
-              checked={confirmed}
-              disabled={locked || !setup?.ready}
-              onChange={(e) => setConfirmed(e.target.checked)}
-            />{" "}
-            I confirm this channel contains 2D nuclear fluorescence.
-          </label>
+          <p id={inputDescriptionId}>Use a plane from the nuclear fluorescence channel.</p>
           <div className="research-actions">
             <button
               type="button"
-              disabled={locked || !confirmed || !setup?.ready || typeof previewTarget === "string"}
+              aria-describedby={inputDescriptionId}
+              disabled={locked || !setup?.ready || typeof previewTarget === "string"}
               onClick={() => void perform("preview")}
             >
               {pending === "preview"
@@ -402,7 +392,8 @@ export function StarDist2DPanel({
             <button
               type="button"
               className="research-primary"
-              disabled={locked || !confirmed || !setup?.ready || typeof fullTarget === "string"}
+              aria-describedby={inputDescriptionId}
+              disabled={locked || !setup?.ready || typeof fullTarget === "string"}
               onClick={() => void perform("run")}
             >
               {pending === "run" ? "Segmenting on CPU…" : "Run and save nuclear labels"}
@@ -443,9 +434,9 @@ export function StarDist2DPanel({
       {saved && (
         <section aria-label="Saved StarDist 2D result">
           <p>
-            {saved.object_count.toLocaleString()} nuclear instances · revision{" "}
+            {saved.object_count.toLocaleString()} nuclear instances, revision{" "}
             {saved.revision_hash.slice(0, 8)}
-            {saved.review ? ` · ${saved.review.disposition}` : " · unreviewed"}
+            {saved.review ? `, ${saved.review.disposition}` : ", unreviewed"}
           </p>
           <div className="research-actions">
             <button type="button" disabled={locked} onClick={() => void perform("open")}>

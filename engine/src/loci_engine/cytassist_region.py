@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import platform
 import sqlite3
 import sys
@@ -136,10 +135,6 @@ REGION_FIELDS: dict[str, set[str]] = {
         "destination",
     },
 }
-
-
-def digest_bytes(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
 
 
 def _software_identity() -> dict[str, str]:

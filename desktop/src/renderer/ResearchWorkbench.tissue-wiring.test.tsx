@@ -478,7 +478,7 @@ describe("ResearchWorkbench tissue operation lifecycle", () => {
     // 2. Adopt preview into a durable result; onPublished refreshes snapshot and loads the result
     fireEvent.click(createBtn);
     expect(await screen.findByRole("heading", { name: "Saved epidermis candidate" })).toBeInTheDocument();
-    expect(screen.getByText(/2 tissue regions · revision aaaaaaaa/)).toBeInTheDocument();
+    expect(screen.getByText(/2 tissue regions, revision aaaaaaaa/)).toBeInTheDocument();
     expect(execute).toHaveBeenCalledWith("tissue_model_run", {
       preview_id: previewId,
       preview_hash: hash,

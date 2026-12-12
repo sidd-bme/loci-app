@@ -14,7 +14,7 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { _electron as electron } from "playwright";
-import { selectResultSection, fileMenuAction, selectWorkbenchTool } from "./workbench-qa-helpers.mjs";
+import { savedStudyLabel, selectResultSection, fileMenuAction, selectWorkbenchTool } from "./workbench-qa-helpers.mjs";
 
 const run = promisify(execFile);
 const root = path.resolve(import.meta.dirname, "../..");
@@ -259,7 +259,7 @@ try {
   await shot("01-synthetic-study");
   await fileMenuAction(page, "Save as study…");
   await until(() => fs.stat(path.join(saved, "study.sqlite3")).catch(error => { if (error.code === "ENOENT") return null; throw error; }), value => value?.isFile(), "internal SaveAs published");
-  await until(() => page.locator(".session-save-state").textContent(), text => text === "Saved locally", "SaveAs completed");
+  await until(() => page.locator(".session-save-state").textContent(), text => text === savedStudyLabel, "SaveAs completed");
   const afterSave = await snapshot();
   assert.deepEqual(resultRecords(afterSave), resultRecords(before));
   assert.deepEqual(await reviewHistories(ids), histories);

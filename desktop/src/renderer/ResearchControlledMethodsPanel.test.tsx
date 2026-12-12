@@ -28,7 +28,7 @@ function setup(initialList?: Promise<unknown>) {
   return { ...render(<ResearchControlledMethodsPanel {...props} />), props, api, execute };
 }
 async function choose() {
-  await screen.findByRole("option", { name: "fixture-intensity · 1.0.0" });
+  await screen.findByRole("option", { name: "fixture-intensity, 1.0.0" });
   fireEvent.change(screen.getByLabelText("Registered method"), { target: { value: method.method_id } });
   fireEvent.change(screen.getByLabelText("Input label result"), { target: { value: `${parent.id}:${parent.revision_hash}` } });
 }
@@ -37,34 +37,34 @@ async function external() { await checked(); fireEvent.click(screen.getByRole("b
 
 describe("Controlled method researcher workflow", () => {
   it("lists existing methods and imports data through the native picker without executing", async () => {
-    const v = setup(); await screen.findByRole("option", { name: "fixture-intensity · 1.0.0" });
+    const v = setup(); await screen.findByRole("option", { name: "fixture-intensity, 1.0.0" });
     let finish!: (m: ControlledMethodInfo) => void;
     vi.mocked(v.api.importControlledMethod!).mockImplementationOnce(() => new Promise(resolve => { finish = resolve as typeof finish; }));
     fireEvent.click(screen.getByRole("button", { name: "Import method package" })); v.rerender(<ResearchControlledMethodsPanel {...v.props} busy />);
     await act(async () => { finish({ ...method, manifest: { ...method.manifest, version: "1.1.0" } }); });
-    expect(screen.getByLabelText("Registered method")).toHaveValue(method.method_id); expect(screen.getByRole("option", { name: "fixture-intensity · 1.1.0" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Registered method")).toHaveValue(method.method_id); expect(screen.getByRole("option", { name: "fixture-intensity, 1.1.0" })).toBeInTheDocument();
     expect(v.execute.mock.calls.map(call => call[0])).toEqual(["method_list"]); expect(v.props.onBusyChange.mock.calls).toEqual([[true], [false]]);
   });
   it("preserves a just-imported method when an older listing completes late", async () => {
     let finish!: (value: unknown) => void;
     const v = setup(new Promise(resolve => { finish = resolve; }));
     vi.mocked(v.api.importControlledMethod!).mockResolvedValueOnce(method);
-    fireEvent.click(screen.getByRole("button", { name: "Import method package" })); await screen.findByRole("option", { name: "fixture-intensity · 1.0.0" });
+    fireEvent.click(screen.getByRole("button", { name: "Import method package" })); await screen.findByRole("option", { name: "fixture-intensity, 1.0.0" });
     await act(async () => { finish({ methods: [], next_offset: null }); });
-    expect(screen.getByLabelText("Registered method")).toHaveValue(method.method_id); expect(screen.getByRole("option", { name: "fixture-intensity · 1.0.0" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Registered method")).toHaveValue(method.method_id); expect(screen.getByRole("option", { name: "fixture-intensity, 1.0.0" })).toBeInTheDocument();
   });
   it("loads the next bounded method page without changing the selected method and refuses a skipping cursor", async () => {
     const make = (n: number): ControlledMethodInfo => ({ ...method, method_id: n.toString(16).padStart(32, "0"), manifest_sha256: n.toString(16).padStart(64, "0"), manifest: { ...method.manifest, id: `fixture-${n}` } });
     const first = Array.from({ length: 50 }, (_, index) => make(index + 100));
     const v = setup(Promise.resolve({ methods: first, next_offset: 50 }));
-    await screen.findByRole("option", { name: "fixture-100 · 1.0.0" }); fireEvent.change(screen.getByLabelText("Registered method"), { target: { value: first[0].method_id } });
+    await screen.findByRole("option", { name: "fixture-100, 1.0.0" }); fireEvent.change(screen.getByLabelText("Registered method"), { target: { value: first[0].method_id } });
     v.execute.mockResolvedValueOnce({ methods: Array.from({ length: 50 }, (_, index) => make(index + 150)), next_offset: 100 });
-    fireEvent.click(screen.getByRole("button", { name: "Load more methods" })); await screen.findByRole("option", { name: "fixture-199 · 1.0.0" });
+    fireEvent.click(screen.getByRole("button", { name: "Load more methods" })); await screen.findByRole("option", { name: "fixture-199, 1.0.0" });
     expect(v.execute).toHaveBeenLastCalledWith("method_list", { offset: 50, limit: 50 }); expect(screen.getByLabelText("Registered method")).toHaveValue(first[0].method_id);
     expect(screen.getAllByRole("option").filter(option => option.parentElement === screen.getByLabelText("Registered method"))).toHaveLength(101);
     v.execute.mockResolvedValueOnce({ methods: [make(200)], next_offset: 200 }); fireEvent.click(screen.getByRole("button", { name: "Load more methods" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("registered method page is inconsistent"); expect(screen.queryByRole("option", { name: "fixture-200 · 1.0.0" })).not.toBeInTheDocument(); expect(screen.getByLabelText("Registered method")).toHaveValue(first[0].method_id);
-    v.execute.mockResolvedValueOnce({ methods: [make(200)], next_offset: null }); fireEvent.click(screen.getByRole("button", { name: "Load more methods" })); await screen.findByRole("option", { name: "fixture-200 · 1.0.0" });
+    expect(await screen.findByRole("alert")).toHaveTextContent("registered method page is inconsistent"); expect(screen.queryByRole("option", { name: "fixture-200, 1.0.0" })).not.toBeInTheDocument(); expect(screen.getByLabelText("Registered method")).toHaveValue(first[0].method_id);
+    v.execute.mockResolvedValueOnce({ methods: [make(200)], next_offset: null }); fireEvent.click(screen.getByRole("button", { name: "Load more methods" })); await screen.findByRole("option", { name: "fixture-200, 1.0.0" });
     expect(v.execute).toHaveBeenLastCalledWith("method_list", { offset: 100, limit: 50 }); expect(screen.queryByRole("button", { name: "Load more methods" })).not.toBeInTheDocument();
   });
   it("preflights exact parent revision and selected raw-channel order, then invalidates on channel changes", async () => {
@@ -110,7 +110,7 @@ describe("Retained controlled-method values", () => {
   it("preserves precise values and explicit measurement/prediction units", async () => {
     const result = saved(), execute = vi.fn().mockResolvedValue({ result_id: result.id, revision_hash: result.revision_hash, total_rows: 2, next_offset: null, rows: [{ label_id: 7, values: [0.1234567890123456, -2] }, { label_id: 42, values: [1, 0.25] }] });
     render(<ControlledMethodSummary api={{ execute } as unknown as ResearchDesktopApi} result={result} />); fireEvent.click(screen.getByText("Inspect method values"));
-    expect(await screen.findByText("0.1234567890123456")).toBeVisible(); expect(screen.getByText("measurement · raw-count")).toBeVisible(); expect(screen.getByText("prediction · dimensionless")).toBeVisible();
+    expect(await screen.findByText("0.1234567890123456")).toBeVisible(); expect(screen.getByText("measurement, raw-count")).toBeVisible(); expect(screen.getByText("prediction, dimensionless")).toBeVisible();
     expect(execute).toHaveBeenCalledExactlyOnceWith("method_query", { result_id: result.id, revision_hash: result.revision_hash, offset: 0, limit: 25 }); expect(screen.getByRole("button", { name: "Next values" })).toBeDisabled();
   });
   it("rejects a page cursor that would skip retained values", async () => {

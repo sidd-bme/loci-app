@@ -7,6 +7,10 @@
  * BBBC039 plane, supply LOCI_QA_BBBC039_SHA256 and LOCI_QA_THRESHOLD.
  * Set LOCI_QA_ONNX_PACKAGE to the pinned local package to run two-method QA.
  * For the CPU Cellpose journey, set LOCI_QA_BBBC034_SOURCE and LOCI_QA_CELLPOSE_CHECKPOINT.
+ * For real Codex model turns in the Cellpose journey, select codex and set LOCI_QA_CODEX_HOST.
+ * Pass --manual-preview to compare a separate native Cellpose preview and save with the agent result.
+ * Pass --request-cellpose-setup to begin with no checkpoint and exercise connected setup consent.
+ * Use --download-cellpose-setup for a separate publisher-download qualification that ends at verified setup.
  * Run with --preflight and without the display preload for headless validation.
  */
 import assert from "node:assert/strict";
@@ -20,7 +24,9 @@ import { setTimeout as delay } from "node:timers/promises";
 import { _electron as electron } from "playwright";
 
 import { cellposePreflight, runAgentCellpose } from "./live-assistant-cellpose.qa.mjs";
-import { close, executableFile, noUiError, plainFile, projectRoot, requiredPath, run, sha256 } from "./research-model-workbench.qa.mjs";
+import { startCodexHost } from "./live-assistant-codex-host.qa.mjs";
+import { cellposePickerTitle, runAssistantModelSetup } from "./live-assistant-model-setup.qa.mjs";
+import { close, executableFile, noUiError, plainFile, projectRoot, requiredPath, run, sha256, waitFor } from "./research-model-workbench.qa.mjs";
 import { selectResultSection, selectWorkbenchTool, setSelectionField, sourceRowByName, waitForSnapshot } from "./workbench-qa-helpers.mjs";
 import {
   assertPolicyRefusal, compareSavedMethods, comparisonPreflight, comparisonRequest, importComparisonModel, inspectSavedDifferences, modelPickerTitle,
@@ -106,7 +112,18 @@ async function preflight() {
   const expectedHash = cellpose?.sourceHash ?? process.env.LOCI_QA_BBBC039_SHA256 ?? fixtureHash;
   const sourceCommit = process.env.LOCI_QA_SOURCE_COMMIT;
   const assistant = process.env.LOCI_QA_ASSISTANT ?? "antigravity";
+  const manualCellpose = process.argv.includes("--manual-preview");
+  assert.ok(!manualCellpose || cellpose, "Manual preview uses the pinned Cellpose fixture");
+  const codexHost = process.env.LOCI_QA_CODEX_HOST ? requiredPath("LOCI_QA_CODEX_HOST") : null;
   assert.ok(["antigravity", "codex"].includes(assistant));
+  if (codexHost) {
+    assert.ok(cellpose && assistant === "codex", "The Codex host is scoped to the Cellpose journey");
+    await executableFile(codexHost, "Codex app-server");
+  }
+  const downloadCellposeSetup = process.argv.includes("--download-cellpose-setup");
+  const requestCellposeSetup = downloadCellposeSetup || process.argv.includes("--request-cellpose-setup");
+  assert.ok(!requestCellposeSetup || codexHost, "Cellpose setup consent requires a real Codex host");
+  assert.ok(!downloadCellposeSetup || !manualCellpose, "Publisher-download qualification ends at setup");
   assert.match(sourceCommit ?? "", /^[a-f0-9]{40}$/, "Use the exact packaged commit");
   assert.match(expectedHash, /^[a-f0-9]{64}$/, "Pin the public fixture bytes");
   const threshold = Number(process.env.LOCI_QA_THRESHOLD ?? 520);
@@ -129,13 +146,16 @@ async function preflight() {
   const [{ stdout }, actualHash, ...hashes] = await Promise.all([
     run(python, ["-c", "from importlib.metadata import version; from mcp.client.stdio import stdio_client; print(version('mcp'))"], { timeout: 15_000 }),
     sha256(fixture), ...[executable, asar, worker, identityFile, helper, loader, import.meta.filename,
-      path.join(import.meta.dirname, "live-assistant-comparison.qa.mjs"), ...(cellpose ? [path.join(import.meta.dirname, "live-assistant-cellpose.qa.mjs"), cellpose.verifier] : [])].map(sha256),
+      path.join(import.meta.dirname, "live-assistant-comparison.qa.mjs"), ...(cellpose ? [path.join(import.meta.dirname, "live-assistant-cellpose.qa.mjs"), cellpose.verifier] : []),
+      ...(codexHost ? [codexHost, path.join(import.meta.dirname, "live-assistant-codex-host.qa.mjs")] : []),
+      ...(requestCellposeSetup ? [path.join(import.meta.dirname, "live-assistant-model-setup.qa.mjs")] : [])].map(sha256),
   ]);
   assert.equal(actualHash, expectedHash, "Public fixture differs from the pin");
-  const build = Object.fromEntries(["executable", "asar", "worker", "identity", "sdk_helper", "display_loader", "journey", "comparison_driver", ...(cellpose ? ["cellpose_driver", "numerical_verifier"] : [])]
+  const build = Object.fromEntries(["executable", "asar", "worker", "identity", "sdk_helper", "display_loader", "journey", "comparison_driver", ...(cellpose ? ["cellpose_driver", "numerical_verifier"] : []),
+    ...(codexHost ? ["codex_cli", "codex_host_driver"] : []), ...(requestCellposeSetup ? ["cellpose_setup_driver"] : [])]
     .map((name, index) => [`${name}_sha256`, hashes[index]]));
   return { python, worker, executable, helper, loader, fixture, fixtureName: path.basename(fixture),
-    expectedHash, threshold, assistant, sourceCommit, sdkVersion: stdout.trim(), build, comparison, cellpose };
+    expectedHash, threshold, assistant, sourceCommit, sdkVersion: stdout.trim(), build, comparison, cellpose, codexHost, manualCellpose, requestCellposeSetup, downloadCellposeSetup };
 }
 
 // Explicitly serialize portable portions of actual snapshots. The private study,
@@ -229,7 +249,8 @@ async function journey(config) {
       name: config.fixtureName, sha256: config.expectedHash },
     scope: { controls: "Playwright on packaged macOS with profile-scoped picker substitution",
       execution_approval: "Actual native Loci approval clicked by the harness",
-      mcp_client: clientId, branded_host_execution: "Separate qualification",
+      mcp_client: config.codexHost ? "Codex app-server and MCP SDK for the separate disabled-grant check" : clientId,
+      branded_host_execution: config.codexHost ? "Codex model submits Cellpose preview and adoption over local MCP" : "Separate qualification",
       scientific_review: "Pending researcher review",
       verified_onnx_comparison: config.comparison ? "This journey" : "Separate qualification" },
     checkpoints: [],
@@ -274,6 +295,8 @@ async function journey(config) {
       dialog.showOpenDialog = async (...args) => {
         if (targets.modelPackage && args.at(-1)?.title === targets.modelPickerTitle)
           return { canceled: false, filePaths: [targets.modelPackage] };
+        if (targets.cellposeCheckpoint && args.at(-1)?.title === targets.cellposePickerTitle)
+          return { canceled: false, filePaths: [targets.cellposeCheckpoint] };
         verify(args, targets.openTitle);
         return { canceled: false, filePaths: [targets.study] };
       };
@@ -289,7 +312,8 @@ async function journey(config) {
         return { canceled: false, filePath };
       };
       for (const name of ["showOpenDialogSync", "showSaveDialogSync", "showMessageBox", "showMessageBoxSync", "showErrorBox"]) dialog[name] = unexpected;
-    }, { profile, study, access, ungrantedAccess, exportDir: config.cellpose && exportDir, openTitle, setupTitle, modelPickerTitle, modelPackage: config.comparison?.directory });
+    }, { profile, study, access, ungrantedAccess, exportDir: config.cellpose && exportDir, openTitle, setupTitle, modelPickerTitle, modelPackage: config.comparison?.directory, cellposePickerTitle,
+      cellposeCheckpoint: config.requestCellposeSetup && !config.downloadCellposeSetup ? config.cellpose.weights : null });
   }
 
   try {
@@ -306,7 +330,7 @@ async function journey(config) {
     const sourceTarget = { kind: "source", id: source.id, sha256: source.sha256 };
 
     stage = "researcher-grant";
-    if (config.cellpose) {
+    if (config.cellpose && !config.requestCellposeSetup) {
       const modelDir = path.join(profile, "models/cellpose/4.2.1.1");
       await fs.mkdir(modelDir, { recursive: true });
       await fs.copyFile(config.cellpose.weights, path.join(modelDir, "cpsam_v2"));
@@ -343,38 +367,75 @@ async function journey(config) {
     if (installedModel || config.cellpose) {
       const modelLabel = config.cellpose ? "Use installed Cellpose-SAM v2" : "Use installed nuclei ONNX model";
       const grantModel = panel.getByRole("checkbox", { name: modelLabel, exact: true });
-      await grantModel.waitFor();
-      assert.equal(await grantModel.isChecked(), false, "Analyze must require a separate model opt-in");
+      const setupRequest = panel.getByRole("checkbox", { name: "Let this assistant request Cellpose-SAM v2 setup", exact: true });
+      const initialOptIn = config.requestCellposeSetup ? setupRequest : grantModel;
+      await initialOptIn.waitFor();
+      assert.equal(await initialOptIn.isChecked(), false, "Analyze must require a separate model opt-in");
+      if (config.requestCellposeSetup) {
+        await panel.getByLabel("Assistant access level", { exact: true }).selectOption("custom");
+        await setupRequest.check();
+      }
       await checkpoint("model-03-ungranted-by-default");
       await grant.click();
       await setup.getByRole("status").filter({ hasText: /^Waiting for your assistant$/ }).waitFor();
       const ungrantedPolicy = path.join(ungrantedAccess, "agent-policy.json");
       const ungranted = await json(path.join(ungrantedAccess, "approved-request.json"));
-      sdk = startSdk(config.python, config.helper, config.worker, ungrantedPolicy, `${clientId} without model grant`);
-      assert.equal((await sdk.read()).initialized, false);
-      assert.equal((await sdk.request({ action: "initialize" })).initialized, true);
-      const refusal = config.cellpose ? await sdk.callResponse("inspect_action", { operation: "cellpose_model_status", request: {} }, true)
-        : await sdk.callResponse("submit_action", {
-        operation: "model_preview", request: comparisonRequest(source.id, ungranted.selection, installedModel),
-        request_key: "onnx-without-native-grant",
-      }, true);
-      assertPolicyRefusal(refusal);
-      const denied = await snapshot();
-      assert.deepEqual(denied.jobs, []);
-      assert.deepEqual(denied.agent_sessions.approvals, []);
-      receipt.model_prerequisite = {
-        without_model_opt_in: "Model operation denied before approval or job creation",
-        policy_sha256: await sha256(ungrantedPolicy),
-      };
-      await sdk.close();
-      sdk = null;
-      await panel.getByText("Create another grant", { exact: true }).click();
+      if (config.requestCellposeSetup) {
+        stage = "connected-model-setup";
+        const setupRecord = config.downloadCellposeSetup ? "codex-cellpose-setup-download.json" : "codex-cellpose-setup-offline.json";
+        receipt.model_setup = await record(setupRecord, await runAssistantModelSetup({
+          page, config, source, profile, access: ungrantedAccess, local, checkpoint,
+        }));
+        if (config.downloadCellposeSetup) {
+          assert.equal(rendererErrorCount, 0, "Renderer errors during publisher setup");
+          assert.equal(await sha256(input), config.expectedHash);
+          assert.equal(await sha256(config.fixture), config.expectedHash);
+          receipt.status = "passed";
+          return;
+        }
+        await selectWorkbenchTool(page, "Analyze");
+        await page.getByLabel("Segmentation model", { exact: true }).selectOption("classical");
+        await selectWorkbenchTool(page, "Agent");
+        const anotherGrant = panel.getByText("Create another grant", { exact: true });
+        const accessLevel = panel.getByLabel("Assistant access level", { exact: true });
+        if (await anotherGrant.isVisible() && !(await accessLevel.isVisible())) await anotherGrant.click();
+        await panel.getByLabel("Assistant client", { exact: true }).selectOption(config.assistant);
+        await panel.getByLabel("Assistant access level", { exact: true }).selectOption("analyze");
+        await panel.getByLabel("Session permission mode", { exact: true }).selectOption("ask_approval");
+        await grantModel.waitFor();
+        assert.equal(await grantModel.isChecked(), false, "Setup did not grant Cellpose inference");
+      } else {
+        sdk = startSdk(config.python, config.helper, config.worker, ungrantedPolicy, `${clientId} without model grant`);
+        assert.equal((await sdk.read()).initialized, false);
+        assert.equal((await sdk.request({ action: "initialize" })).initialized, true);
+        const refusal = config.cellpose ? await sdk.callResponse("inspect_action", { operation: "cellpose_model_status", request: {} }, true)
+          : await sdk.callResponse("submit_action", {
+          operation: "model_preview", request: comparisonRequest(source.id, ungranted.selection, installedModel),
+          request_key: "onnx-without-native-grant",
+        }, true);
+        assertPolicyRefusal(refusal);
+        const denied = await snapshot();
+        assert.deepEqual(denied.jobs, []);
+        assert.deepEqual(denied.agent_sessions.approvals, []);
+        receipt.model_prerequisite = {
+          without_model_opt_in: "Model operation denied before approval or job creation",
+          policy_sha256: await sha256(ungrantedPolicy),
+        };
+        await sdk.close();
+        sdk = null;
+        await panel.getByText("Create another grant", { exact: true }).click();
+      }
+      await panel.getByLabel("Assistant access level", { exact: true }).selectOption("custom");
       await grantModel.check();
       if (config.cellpose) {
-        await panel.getByText(/^Measure raw channels \(\d+\)$/).click();
-        await panel.getByLabel("Grant Cellpose measurement channel 1", { exact: true }).uncheck();
+        await panel.getByText("Checkpoint and runtime", { exact: true }).click();
+        await panel.getByText("cpsam_v2, Cellpose 4.2.1.1, CPU", { exact: true }).waitFor();
+        await panel.getByText(config.cellpose.weightsHash, { exact: true }).waitFor();
+        await panel.getByText("Measure raw channels (0)", { exact: true }).click();
+        for (const channel of [1, 2, 3]) {
+          assert.equal(await panel.getByLabel(`Grant Cellpose measurement channel ${channel}`, { exact: true }).isChecked(), false);
+        }
         await panel.getByLabel("Grant Cellpose measurement channel 2", { exact: true }).check();
-        assert.equal(await panel.getByLabel("Grant Cellpose measurement channel 3", { exact: true }).isChecked(), false);
       }
     }
     await panel.getByLabel("Exact recipe validation", { exact: true }).waitFor();
@@ -432,21 +493,27 @@ async function journey(config) {
     if (!ungrantedAccess) {
       assert.equal(ready.agent_sessions.status, "configuration_ready");
       await page.getByRole("button", { name: "Agent session status", exact: true })
-        .getByText("Agent bundle ready · Not connected", { exact: true }).waitFor();
+        .getByText("Agent bundle ready (not connected)", { exact: true }).waitFor();
     }
     await checkpoint("01-configuration-ready", ready);
 
     stage = "mcp-initialize";
-    sdk = startSdk(config.python, config.helper, server.command, server.args[3], clientId, server.env?.LOCI_MODEL_HOME);
-    const transport = await sdk.read();
-    assert.equal(transport.initialized, false);
-    assert.equal(transport.mcp_sdk, config.sdkVersion);
-    assert.equal((await snapshot()).agent_sessions.connected_count, 0, "STDIO ping alone created a live session");
-    const handshake = await sdk.request({ action: "initialize" });
-    assert.equal(handshake.initialized, true);
-    assert.ok(handshake.server?.protocolVersion);
-    receipt.mcp = { sdk_version: transport.mcp_sdk, protocol_version: handshake.server.protocolVersion,
-      server: handshake.server.serverInfo?.name, client: clientId };
+    if (config.codexHost) {
+      sdk = await startCodexHost({ executable: config.codexHost, workspace: path.dirname(path.dirname(configFile)),
+        serverId, server, transcript: path.join(local, "codex-host-events.jsonl") });
+      receipt.mcp = { ...sdk.info, server: serverId, client: "Codex app-server" };
+    } else {
+      sdk = startSdk(config.python, config.helper, server.command, server.args[3], clientId, server.env?.LOCI_MODEL_HOME);
+      const transport = await sdk.read();
+      assert.equal(transport.initialized, false);
+      assert.equal(transport.mcp_sdk, config.sdkVersion);
+      assert.equal((await snapshot()).agent_sessions.connected_count, 0, "STDIO ping alone created a live session");
+      const handshake = await sdk.request({ action: "initialize" });
+      assert.equal(handshake.initialized, true);
+      assert.ok(handshake.server?.protocolVersion);
+      receipt.mcp = { sdk_version: transport.mcp_sdk, protocol_version: handshake.server.protocolVersion,
+        server: handshake.server.serverInfo?.name, client: clientId };
+    }
     assert.equal((await sdk.call("inspect_source", { source_id: source.id })).verified, true);
     const sessionButton = page.getByRole("button", { name: "Agent session status", exact: true });
     const drawer = page.getByRole("region", { name: "Agent session and approvals", exact: true });
@@ -455,25 +522,54 @@ async function journey(config) {
       await drawer.waitFor();
     };
     const closeDrawer = () => drawer.getByRole("button", { name: "Close agent session drawer", exact: true }).click();
-    await setup.getByRole("status").filter({ hasText: /^Assistant connected$/ }).waitFor();
-    const connected = await waitForSnapshot(page, (s) => s?.agent_sessions?.sessions.some((row) =>
-      row.policy_sha256 === policySha && row.client_id === clientId && row.state === "connected_idle"), "initialized SDK client");
-    const session = connected.agent_sessions.sessions.find((row) => row.client_id === clientId);
+    await setup.getByRole("status").filter({ hasText: config.codexHost ? /^Codex connected$/ : /^Assistant connected$/ }).waitFor();
+    const connectedSession = (row) => row.policy_sha256 === policySha &&
+      (config.codexHost ? /codex/i.test(row.client_id) : row.client_id === clientId) && row.state === "connected_idle";
+    const connected = await waitForSnapshot(page, (s) => s?.agent_sessions?.sessions.some(connectedSession), "initialized MCP client");
+    const session = connected.agent_sessions.sessions.find(connectedSession);
     assert.equal(connected.agent_sessions.connected_count, 1);
     await openDrawer();
-    await drawer.getByText(clientId, { exact: true }).first().waitFor();
+    if (!config.codexHost) await drawer.getByText(clientId, { exact: true }).first().waitFor();
     await drawer.getByRole("switch", { name: "Follow agent", exact: true }).check();
-    await checkpoint("02-live-sdk-session");
+    await checkpoint(config.codexHost ? "02-live-codex-session" : "02-live-sdk-session");
     await closeDrawer();
 
     async function submitAction(operation, request, requestKey, beforeApproval) {
-      const response = sdk.call("submit_action", { operation, request, request_key: requestKey });
-      response.catch(() => {});
+      const args = { operation, request, request_key: requestKey };
+      const fromModel = config.codexHost && ["cellpose_preview", "cellpose_adopt"].includes(operation);
+      const pendingMessage = "request is pending in the Agent Session panel";
+      const invoke = async (retry = false) => {
+        if (!config.codexHost) return sdk.request({ action: "call", name: "submit_action", arguments: args });
+        if (!fromModel) {
+          return sdk.callResponse("submit_action", args);
+        }
+        const turns = await sdk.turn(
+          `For the public BBBC034 QA study, ${retry ? "retry the now-approved" : "submit one"} Loci ${operation} request. ` +
+          `Call submit_action with these exact JSON arguments: ${JSON.stringify(args)}. ` +
+          "Use no other tools. Stop after its response, including if Loci says human approval is pending.",
+        );
+        assert.equal(turns.length, 1);
+        const call = turns[0];
+        assert.equal(call.tool, "submit_action");
+        assert.deepEqual(call.arguments, args);
+        await record(`codex-${operation}${retry ? "-retry" : ""}.json`, {
+          arguments: call.arguments, status: call.status, server: call.server, session_id: session.session_id,
+          job_id: call.result?.structuredContent?.job?.id ?? null,
+        });
+        return { is_error: call.status === "failed", structured_content: call.result?.structuredContent,
+          content: call.result?.content ?? [] };
+      };
+      const response = invoke();
+      const waiting = reply => reply.is_error && reply.content.some(part => part.type === "text" && part.text.includes(pendingMessage));
       const isApproval = (item) => item.operation === "submit_action" && item.action_name === operation &&
         item.session_id === session.session_id && item.state === "pending";
+      const pendingApproval = waitForSnapshot(page, (s) => s?.agent_sessions?.approvals.some(isApproval), `${operation} execution approval`, config.codexHost ? 120_000 : 30_000);
       const state = await Promise.race([
-        waitForSnapshot(page, (s) => s?.agent_sessions?.approvals.some(isApproval), `${operation} execution approval`),
-        response.then(() => { throw new Error(`${operation} returned before researcher approval`); }),
+        pendingApproval,
+        response.then(reply => {
+          assert.ok(waiting(reply), `${operation} returned before researcher approval`);
+          return pendingApproval;
+        }),
       ]);
       const pending = state.agent_sessions.approvals.find(isApproval);
       assert.equal(pending.policy_sha256, policySha);
@@ -488,7 +584,10 @@ async function journey(config) {
       await approve.scrollIntoViewIfNeeded();
       await checkpoint(`model-approval-${operation}`);
       await approve.click();
-      const { job } = await response;
+      const initial = await response;
+      const reply = waiting(initial) ? await invoke(true) : initial;
+      assert.equal(reply.is_error, false, JSON.stringify(reply.content).slice(0, 1500));
+      const { job } = reply.structured_content;
       if (await drawer.isVisible()) await closeDrawer();
       const completed = await pollJob(sdk, job.id, ["cellpose_preview", "cellpose_adopt"].includes(operation) ? 420_000 : 90_000);
       const actual = await snapshot();
@@ -518,6 +617,26 @@ async function journey(config) {
       stage = "cellpose-preview-adoption-export";
       receipt.cellpose = await runAgentCellpose({ page, source, sdk, submitAction, snapshot, checkpoint,
         record, hashText, config, selection: request.selection, exportDir, policy });
+      stage = "cellpose-revoke";
+      await openDrawer();
+      await drawer.getByText("Connection and permissions", { exact: true }).click();
+      const accessCard = drawer.getByLabel(`Agent policy ${path.basename(access)}`, { exact: true });
+      await accessCard.getByText("Connection details", { exact: true }).click();
+      await accessCard.getByText(policySha, { exact: true }).waitFor();
+      await accessCard.getByRole("button", { name: "Revoke access", exact: true }).click();
+      const revoked = await waitForSnapshot(page, s => s?.agent_sessions?.policies.some(
+        row => row.policy_sha256 === policySha && row.revoked), "revoked Cellpose grant");
+      assert.equal(revoked.agent_sessions.connected_count, 0);
+      const revokedReply = await sdk.callResponse("inspect_action", { operation: "cellpose_model_status", request: {} }, true);
+      assert.ok(revokedReply.content.some(part => part.type === "text" &&
+        /policy (file is no longer available|was revoked by the user in Loci)\.$/.test(part.text)));
+      assert.equal(revokedReply.structured_content, null);
+      const afterRefusal = await snapshot();
+      assert.deepEqual(afterRefusal.jobs, revoked.jobs);
+      assert.deepEqual(afterRefusal.agent_sessions.approvals, revoked.agent_sessions.approvals);
+      receipt.cellpose.revocation = { policy_sha256: policySha, session_id: session.session_id,
+        model_status_refused: true, no_jobs_or_approvals_created: true };
+      await checkpoint("cellpose-revoked", afterRefusal);
       await sdk.close();
       sdk = null;
       stage = "cellpose-cold-reopen";
@@ -543,6 +662,71 @@ async function journey(config) {
         await page.locator(`.image-viewport[data-viewer-source="${source.id}"][data-result-overlay="${revision.id}:${revision.revision_hash}"][data-prepared="true"]`).waitFor();
       }
       await checkpoint("cellpose-cold-reopen", reopened);
+      if (config.manualCellpose) {
+        stage = "cellpose-manual-preview";
+        await (await sourceRowByName(page, source.name)).click();
+        await selectWorkbenchTool(page, "Display");
+        for (const [label, value] of [["Width", region.width], ["Height", region.height], ["X", region.x], ["Y", region.y]])
+          await setSelectionField(page, label, value);
+        await selectWorkbenchTool(page, "Analyze");
+        await page.getByLabel("Segmentation model", { exact: true }).selectOption("cellpose-sam-v2");
+        const cellpose = page.locator(".cellpose-panel");
+        await cellpose.getByText("Ready locally", { exact: true }).waitFor();
+        await cellpose.getByLabel("Cellpose measurement channel", { exact: true }).selectOption("1");
+        await cellpose.getByLabel("Cellpose memory allowance", { exact: true }).selectOption(String(2 * 1024 ** 3));
+        await cellpose.getByText("Advanced settings", { exact: true }).click();
+        const batch = cellpose.getByLabel("Tile batch size", { exact: true });
+        await batch.fill("1");
+        await batch.press("Tab");
+        await cellpose.getByRole("button", { name: "Preview on CPU", exact: true }).click();
+        const inspection = cellpose.getByRole("region", { name: "Cellpose inspection", exact: true });
+        const painted = inspection.getByRole("img", { name: "Source with predicted model labels", exact: true });
+        await painted.waitFor({ timeout: 420_000 });
+        const jobId = await painted.getAttribute("data-preview-job");
+        const beforeSave = await snapshot();
+        const previewJob = beforeSave.jobs.find(job => job.id === jobId);
+        assert.equal(previewJob.operation, "cellpose_preview");
+        assert.equal(previewJob.state, "succeeded");
+        assert.equal(previewJob.owner ?? null, null);
+        assert.deepEqual(previewJob.result_ids, []);
+        assert.deepEqual(beforeSave.results, reopened.results);
+        const { preview: retained } = await cli("execute", "--project", study, "task_preview_get", "--request", JSON.stringify({ job_id: jobId }));
+        assert.equal(retained.request_sha256, previewJob.request_hash);
+        const exact = retained.output.preview;
+        assert.equal(exact.source.sha256, source.sha256);
+        assert.deepEqual(exact.source.selection, request.selection);
+        assert.deepEqual(exact.source.measurement_channels, [1]);
+        assert.equal(exact.output.labels_sha256, receipt.cellpose.numerical.labels_sha256);
+        assert.equal(exact.output.object_count, receipt.cellpose.numerical.objects);
+        assert.equal(exact.source.input_sha256, receipt.cellpose.numerical.input_sha256);
+        assert.equal(exact.source.raw_channel_sha256s.source_channel_1, receipt.cellpose.numerical.raw_channel_1_sha256);
+        await waitFor(page, async () => {
+          const url = await painted.evaluate(img => img.complete && img.naturalWidth > 0 ? img.src : null);
+          return url?.startsWith("data:image/png;base64,") && hashText(Buffer.from(url.split(",", 2)[1], "base64"));
+        }, digest => digest === exact.source.display.png_sha256, "exact native Cellpose overlay in the workbench", 15_000);
+        const savePrediction = inspection.getByRole("button", { name: "Save inspected prediction", exact: true });
+        await checkpoint("manual-cellpose-preview", beforeSave);
+        await savePrediction.click();
+        const saved = await waitForSnapshot(page, state => state?.results.length === beforeSave.results.length + 1, "native Cellpose preview saved", 420_000);
+        const manual = saved.results.find(row => !beforeSave.results.some(prior => prior.id === row.id));
+        const durable = saved.jobs.find(job => job.result_ids.includes(manual.id));
+        assert.equal(durable.operation, "cellpose_adopt");
+        assert.equal(durable.owner ?? null, null);
+        assert.equal(manual.review, null);
+        const recordResult = id => cli("execute", "--project", study, "result", "--request", JSON.stringify({ result_id: id }));
+        const [manualRecord, agentRecord] = await Promise.all([recordResult(manual.id), recordResult(receipt.cellpose.result.id)]);
+        assert.deepEqual(manualRecord.measurements, agentRecord.measurements);
+        assert.deepEqual(manualRecord.result.arrays.labels, agentRecord.result.arrays.labels);
+        assert.equal(manualRecord.provenance.cellpose_preview.id, exact.id);
+        assert.equal(manualRecord.provenance.cellpose_preview.sha256, exact.preview_sha256);
+        receipt.cellpose.manual = await record("manual-cellpose-parity.json", {
+          preview_job_id: jobId, adoption_job_id: durable.id, preview_sha256: exact.preview_sha256,
+          model_sha256: exact.package.package_sha256, result_id: manual.id, revision_hash: manual.revision_hash,
+          agent_result_id: receipt.cellpose.result.id, source_sha256: manual.source_sha256,
+          labels_sha256: exact.output.labels_sha256, count: manual.object_count, exact_raw_measurement_parity: true,
+        });
+        await checkpoint("manual-cellpose-saved", saved);
+      }
       assert.equal(rendererErrorCount, 0);
       assert.equal(await sha256(input), source.sha256);
       assert.equal(await sha256(config.fixture), source.sha256);

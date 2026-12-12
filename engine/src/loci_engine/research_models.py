@@ -40,8 +40,15 @@ from .quantitative import (
     segment_scalar,
 )
 from .render import render_overlay
-from .research_project import ResearchProject, canonical_json, checked_id
+from .research_project import (
+    ResearchProject,
+    canonical_json,
+    checked_id,
+    metadata_prefix_bounds,
+)
 from .workbench import Workbench, display_scalar, result_summary, runtime_record
+
+_APPROVAL_BOUNDS = metadata_prefix_bounds("agent-approval:")
 
 MODEL_SCHEMA = "loci.managed-model/v1"
 PREVIEW_SCHEMA = "loci.model-preview/v1"
@@ -1001,11 +1008,11 @@ def _prune_unadopted_model_previews(
             "AND json_extract(record, '$.operation')='model_run' "
             "AND json_type(record, '$.request.task_request.preview_id')='text' UNION "
             "SELECT json_extract(value, '$.parameters_summary.preview_id') FROM metadata "
-            "WHERE key LIKE 'agent-approval:%' "
+            "WHERE key>=? AND key<? "
             "AND json_extract(value, '$.state') IN ('pending','approved') "
             "AND json_type(value, '$.parameters_summary.preview_id')='text') "
             "ORDER BY rowid DESC LIMIT -1 OFFSET ?)",
-            (PREVIEW_SCHEMA, PREVIEW_SCHEMA, max(1, limit)),
+            (PREVIEW_SCHEMA, PREVIEW_SCHEMA, *_APPROVAL_BOUNDS, max(1, limit)),
         )
 
 

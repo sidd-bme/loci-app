@@ -560,7 +560,7 @@ function ViewController({ api, researchApi, entry, active, interaction, cameraIn
     fluorescence: "Channel colours are display choices, not marker or fluorophore declarations.",
     volume: "Three-dimensional rendering uses the recorded scalar depth and source calibration.",
     medical: entry.source.metadata.geometry?.frame
-      ? `${entry.source.metadata.geometry.frame} · recorded source coordinate frame. Research display only.`
+      ? `${entry.source.metadata.geometry.frame}, recorded source coordinate frame. Research display only.`
       : "No patient coordinate frame is recorded; research display uses the source grid.",
   };
 
@@ -603,10 +603,10 @@ function ViewController({ api, researchApi, entry, active, interaction, cameraIn
           <dl>
             <div><dt>Grid</dt><dd>{sourceDimensions.x.toLocaleString()} × {sourceDimensions.y.toLocaleString()}
               {sourceDimensions.z > 1 ? ` × ${sourceDimensions.z.toLocaleString()} Z` : ""}
-              {sourceDimensions.t > 1 ? ` · ${sourceDimensions.t.toLocaleString()} T` : ""}</dd></div>
+              {sourceDimensions.t > 1 ? `, ${sourceDimensions.t.toLocaleString()} T` : ""}</dd></div>
             <div><dt>Axes</dt><dd>{axes}</dd></div>
             <div><dt>Samples</dt><dd>{rgb
-              ? `${entry.source.metadata.sample_semantics} · one tone curve`
+              ? `${entry.source.metadata.sample_semantics}, one tone curve`
               : `${sourceDimensions.c} scalar ${sourceDimensions.c === 1 ? "channel" : "channels"}`}</dd></div>
             <div><dt>{geometrySpacing ? "Spacing (XYZ)" : "Calibration"}</dt><dd>{calibration?.spacing?.length
               ? `${calibration.spacing.map((value) => value.toLocaleString(undefined, { maximumSignificantDigits: 6 })).join(" × ")} ${calibration.unit ?? ""}`.trim()
@@ -927,7 +927,7 @@ export function DetachedControlPanel({ api, researchApi, preferences, onReturn }
           {windowState?.pinned ? "Pinned target" : "Following focus"}
         </span>
         <strong>{activeEntry?.label ?? "No image window selected"}</strong>
-        <span>{activeEntry ? `${activeEntry.source.name} · ${activeEntry.source.metadata.format ?? "image"}` : "Open or focus a view to show its controls."}</span>
+        <span>{activeEntry ? `${activeEntry.source.name}, ${activeEntry.source.metadata.format ?? "image"}` : "Open or focus a view to show its controls."}</span>
       </div>
       <button disabled={busy || !windowState?.target} onClick={() => void run(
         () => windowState?.pinned ? api.pin(null) : api.pin(windowState!.target),

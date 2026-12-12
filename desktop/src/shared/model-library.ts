@@ -1,4 +1,7 @@
+import { ORGANOID_POSITIONS_ARCHIVE, ORGANOID_POSITIONS_CHECKPOINT_SHA256, ORGANOID_POSITIONS_MODEL_ID } from "./organoid-positions";
+import { nativeZooModels } from "./native-zoo";
 import { MICROSAM_WEIGHTS } from "./microsam";
+import { CARE_PLANARIA_DEMO } from "./care-planaria";
 import { MINDGRAB_ARCHIVE } from "./mindgrab";
 import {
   CELLPOSE_MODEL_REVISION,
@@ -12,6 +15,8 @@ import { NUCLEI_MODEL_INSTALL } from "./nuclei-model-install";
 import { DYNACELL_NUCLEUS } from "./dynacell";
 
 export type ModelLibraryId =
+  | "livecell-phase-contrast"
+  | "mouse-embryo-live-3d"
   | "spotiflow-fluo-live"
   | "instanseg-fluorescence"
   | "stardist-tapenade-3d"
@@ -28,6 +33,8 @@ export type ModelLibraryId =
   | "bioimageio-nuclei-boundary-onnx"
   | "puma-tissue-cpu";
 
+export type ModelLibrarySelectionId = ModelLibraryId | "cellpose-sam";
+
 export type ModelLibraryTaskCategory =
   | "detect"
   | "segment"
@@ -38,6 +45,14 @@ export type ModelLibraryTaskCategory =
 export type ModelLibraryTaskFilter = "all" | ModelLibraryTaskCategory;
 
 export type ModelLibraryLinkId =
+  | "livecell-release"
+  | "evican-data"
+  | "evican-paper"
+  | "embryo-record-doi"
+  | "image-mit-terms"
+  | "livecell-data-paper"
+  | "embryo-live-release"
+  | "embryo-live-paper"
   | "spotiflow-release"
   | "spotiflow-paper"
   | "spotiflow-data"
@@ -139,6 +154,9 @@ export type ModelLibraryVerificationKind =
   | "unvalidated-candidate-files-verified";
 
 export type ModelLibraryWorkbenchRouteKind =
+  | "livecell-segment"
+  | "embryo-boundary"
+  | "care-planaria-restore"
   | "microsam-segment"
   | "plantseg-segment"
   | "tapenade-segment"
@@ -148,13 +166,15 @@ export type ModelLibraryWorkbenchRouteKind =
   | "mindgrab-extract"
   | "virtual-stain"
   | "segment-cellpose-v2"
+  | "segment-cellpose-original"
   | "labels-usam-handoff"
   | "labels-import-volume"
   | "labels-import"
   | "onnx-model-package"
   | "tissue-epidermis"
   | "open-restored-volume"
-  | "temporal-tracking";
+  | "temporal-tracking"
+  | "organoid-positions";
 
 export type ModelLibraryPublicationStatus =
   | "arXiv preprint"
@@ -257,7 +277,7 @@ export interface ModelLibraryEntry {
 export interface ModelLibraryNativeBaseline {
   readonly id: "loci-classical" | "classical-threshold-watershed";
   readonly name: string;
-  readonly executionBadge: "Native built-in · always offline";
+  readonly executionBadge: "Built in and always offline";
   readonly verificationBadge: string;
   readonly summary: string;
   readonly license: "Apache-2.0";
@@ -323,6 +343,14 @@ export const MODEL_LIBRARY_TASK_LABELS: Readonly<Record<ModelLibraryTaskCategory
 
 export const MODEL_LIBRARY_OFFICIAL_LINKS: Readonly<Record<ModelLibraryLinkId, string>> =
   deepFreeze({
+    "livecell-release": "https://zenodo.org/records/6647688",
+    "evican-data": "https://doi.org/10.17617/3.AJBV1S",
+    "evican-paper": "https://doi.org/10.1093/bioinformatics/btaa225",
+    "embryo-record-doi": "https://doi.org/10.5281/zenodo.7774490",
+    "image-mit-terms": "https://opensource.org/license/mit/",
+    "livecell-data-paper": "https://doi.org/10.1038/s41592-021-01249-6",
+    "embryo-live-release": "https://zenodo.org/records/7774490",
+    "embryo-live-paper": "https://doi.org/10.15252/embj.2022113280",
     "spotiflow-release": "https://github.com/weigertlab/spotiflow-models/releases/tag/0.6.0",
     "spotiflow-paper": "https://doi.org/10.1038/s41592-025-02662-x",
     "spotiflow-data": "https://doi.org/10.5281/zenodo.14914082",
@@ -427,7 +455,7 @@ export const MODEL_LIBRARY_NATIVE_BASELINES: readonly Readonly<ModelLibraryNativ
     {
       id: "classical-threshold-watershed",
       name: "Classical threshold & watershed",
-      executionBadge: "Native built-in · always offline",
+      executionBadge: "Built in and always offline",
       verificationBadge: "Deterministic numerical baseline",
       summary:
         "Explicit scalar threshold, connected components or watershed splitting, and raw selected-channel measurements over 2D planes or 3D Z ranges without learned weights.",
@@ -437,8 +465,8 @@ export const MODEL_LIBRARY_NATIVE_BASELINES: readonly Readonly<ModelLibraryNativ
     {
       id: "loci-classical",
       name: "Loci Adaptive Watershed",
-      executionBadge: "Native built-in · always offline",
-      verificationBadge: "Experimental technical QA · no checkpoint",
+      executionBadge: "Built in and always offline",
+      verificationBadge: "Experimental technical QA without a checkpoint",
       summary:
         "Built-in 2D percentile normalization, smoothing, and touching-object watershed baseline for routine brightfield or fluorescence planes.",
       license: "Apache-2.0",
@@ -450,14 +478,14 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
   {
     id: "cellpose-sam-v2",
     title: "Cellpose-SAM v2",
-    subtitle: `Generalist 2D cellular instance segmentation · cpsam_v2 (rev ${CELLPOSE_MODEL_REVISION.slice(0, 12)})`,
+    subtitle: `Generalist 2D cellular instance segmentation, cpsam_v2 (rev ${CELLPOSE_MODEL_REVISION.slice(0, 12)})`,
     taskCategory: "segment",
     filterGroup: "local",
     executionMode: "optional-local-profile",
     executionBadge: "Optional local profile",
-    executionShortLabel: "Local · on-demand",
+    executionShortLabel: "Runs locally on demand",
     verificationKind: "unvalidated-checkpoint-hash-verified",
-    verificationBadge: "Unvalidated · Exact SHA-256 verified on import",
+    verificationBadge: "Unvalidated. Exact SHA-256 verified on import",
     verificationDetail:
       "Loci cryptographically verifies the 1,233,586,851-byte cpsam_v2 checkpoint before atomic adoption. This v2 checkpoint is unvalidated in Loci and is not promoted as default; the companion original cpsam profile (1,233,587,898 bytes) carries one-image experimental technical parity with the audited public Cellpose Space.",
     outputSummary: "One integer label per cell and measurements from the selected raw image channels.",
@@ -472,11 +500,11 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     summary:
       "Generalist 2D gradient-flow segmentation for whole cells across brightfield, phase-contrast, and fluorescence microscopy.",
     cardSummary:
-      "Generalist 2D gradient-flow segmentation for whole cells across brightfield, phase-contrast, and fluorescence.",
-    publisherBadge: "Hugging Face · cpsam_v2",
+      "Outline individual cells in a 2D brightfield, phase-contrast or fluorescence image.",
+    publisherBadge: "Hugging Face, cpsam_v2",
     searchTerms: [
       "cellpose",
-      "cpsam",
+      "cpsam", "original Cellpose-SAM", "SAM ViT-L",
       "cpsam_v2",
       "sam",
       "brightfield",
@@ -501,7 +529,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     artifact: {
       artifactId: "cpsam_v2",
       fileName: "cpsam_v2",
-      version: `cellpose ${CELLPOSE_RUNTIME_VERSION} · Hugging Face rev ${CELLPOSE_MODEL_REVISION.slice(0, 12)}`,
+      version: `cellpose ${CELLPOSE_RUNTIME_VERSION}, Hugging Face rev ${CELLPOSE_MODEL_REVISION.slice(0, 12)}`,
       sha256: CELLPOSE_SAM_V2_SHA256,
       digestBasis: "loci-verified",
       digestBasisLabel: "Verified by Loci before atomic checkpoint adoption",
@@ -516,7 +544,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
         "MouseLand declares the Hugging Face checkpoint repository BSD-3-Clause while noting official Cellpose models were trained on CC-BY-NC datasets.",
       redistribution: "Loci includes a rendered BBBC034 field (CC BY 4.0) and its Cellpose outlines. The checkpoint is obtained separately. Its redistribution remains under review.",
       commercialUse:
-        "Restricted · on hold pending written rights-holder clarification on training-data lineage",
+        "Restricted pending written rights-holder clarification on training-data lineage",
     },
     limitations: [
       "Morphology alone never establishes cell viability, phenotype, or live/dead status.",
@@ -577,7 +605,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     modalityTags: ["2D light microscopy", "Box prompt"],
     summary: "Draw a box around an object and save the predicted mask on the original source plane.",
     cardSummary: "Outline one object using a box drawn on a light microscopy image.",
-    publisherBadge: "BioImage.IO · diplomatic-bug",
+    publisherBadge: "BioImage.IO, diplomatic-bug",
     searchTerms: ["usam", "micro-sam", "microsam", "vit_b_lm", "diplomatic-bug", "box prompt", "2d", "tiff handoff", "bioimage.io"],
     taskSummary: "Review the predicted boundary on the source image. Each prompt saves a separate result.",
     inputContract: "One complete level-0 native scalar uint8, uint16 or float32 plane, from 2 to 4,096 pixels per side and at most 4,194,304 pixels. A prompt is an ordered XYXY box in zero-based pixel-centre coordinates.",
@@ -595,7 +623,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     artifact: {
       artifactId: "vit_b_lm",
       fileName: "vit_b.pt",
-      version: "SAM1 vit_b_lm · BioImage.IO diplomatic-bug 1.2 (v3)",
+      version: "SAM1 vit_b_lm, BioImage.IO diplomatic-bug 1.2 (v3)",
       sha256: MICROSAM_WEIGHTS.sha256,
       sizeBytes: MICROSAM_WEIGHTS.sizeBytes,
       digestBasis: "loci-verified",
@@ -652,11 +680,11 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
   {
     id: "stardist-2d-versatile-fluo",
     title: "StarDist Versatile Fluorescence Nuclei",
-    subtitle: "Star-convex polygon nuclear instance detection · python_2D_versatile_fluo.zip (v0.1)",
+    subtitle: "Star-convex polygon nuclear instance detection, python_2D_versatile_fluo.zip (v0.1)",
     taskCategory: "segment",
     filterGroup: "local",
     executionMode: "optional-local-profile",
-    executionBadge: "Local StarDist2D · CPU",
+    executionBadge: "StarDist2D on local CPU",
     executionShortLabel: "Runs in Loci",
     verificationKind: "unvalidated-checkpoint-hash-verified",
     verificationBadge: "Checkpoint verified",
@@ -675,7 +703,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
       "Star-convex polygon detection for separating crowded, touching 2D fluorescence nuclei on the native plane, with pilot preview, human review and raw intensity measurements.",
     cardSummary:
       "Separate and measure crowded 2D fluorescence nuclei with star-convex polygons.",
-    publisherBadge: "GitHub · v0.1 ZIP",
+    publisherBadge: "GitHub v0.1 ZIP",
     searchTerms: [
       "stardist",
       "2d_versatile_fluo",
@@ -708,7 +736,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     artifact: {
       artifactId: "2D_versatile_fluo",
       fileName: "python_2D_versatile_fluo.zip",
-      version: "stardist-models v0.1 release · python_2D_versatile_fluo.zip",
+      version: "stardist-models v0.1 release, python_2D_versatile_fluo.zip",
       sha256: STARDIST_2D_VERSATILE_FLUO_PUBLISHER_SHA256,
       digestBasis: "loci-verified",
       digestBasisLabel:
@@ -766,14 +794,14 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
   {
     id: "bioimageio-nuclei-boundary-onnx",
     title: "BioImage.IO 2D Nuclei Boundary ONNX",
-    subtitle: "Local CPU ONNX package · adapted from Zenodo 6647674 weights.onnx",
+    subtitle: "Local CPU ONNX package adapted from Zenodo 6647674 weights.onnx",
     taskCategory: "segment",
     filterGroup: "local",
     executionMode: "optional-local-onnx",
     executionBadge: "Optional local ONNX package",
-    executionShortLabel: "Local · ONNX package",
+    executionShortLabel: "Local ONNX package",
     verificationKind: "reference-tensor-verified-unvalidated",
-    verificationBadge: "Reference tensor verified · Unvalidated biology",
+    verificationBadge: "Reference tensor verified. Biology unvalidated",
     verificationDetail:
       "Loci validates the ONNX operator subset, proves static graph memory bounds (2 GiB budget), and reproduces the embedded [1, 2, 224, 224] float32 reference tensors on CPUExecutionProvider (0 mismatches, max absolute error 3.45e-5 at rtol=1e-3, atol=1e-3) before import and before every run. Reference parity proves runtime compatibility only, not biological accuracy.",
     outputSummary: "A foreground probability preview, then an instance mask and raw measurements after adoption.",
@@ -788,8 +816,8 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     summary:
       "Find nuclei in a single fluorescence channel. Preview the outlines, correct touching objects and measure each nucleus against the original image.",
     cardSummary:
-      "Maps nuclear interiors and boundaries in fluorescence images with a 2D U-Net.",
-    publisherBadge: "Zenodo 6647674 · 0.4.4",
+      "Find nuclei and their boundaries in a single fluorescence channel.",
+    publisherBadge: "Zenodo 6647674, 0.4.4",
     searchTerms: [
       "bioimageio",
       "bioimage.io",
@@ -816,7 +844,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     catalogInstall: {
       packageVersion: "0.1.0-publication-20261015-r2",
       originLabel:
-        "BioImage.IO affable-shark v0 (hypha.aicell.io · original Zenodo 6647674)",
+        "BioImage.IO affable-shark v0 (hypha.aicell.io, originally Zenodo 6647674)",
       downloadBytes: NUCLEI_MODEL_INSTALL.downloadBytes,
       packageSha256: NUCLEI_MODEL_INSTALL.packageSha256,
       workingBytes: NUCLEI_MODEL_INSTALL.workingBytes,
@@ -825,7 +853,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
       artifactId: "nuclei-segmentation-boundary-model",
       fileName: "weights.onnx (Zenodo 6647674 BioImage.IO 0.4.4) → Loci ONNX-only package",
       version:
-        "Upstream Zenodo 6647674 (BioImage.IO 0.4.4, v0.1.0) · catalog adapter 0.1.0-publication-20261015-r2",
+        "Upstream Zenodo 6647674 (BioImage.IO 0.4.4, v0.1.0), catalog adapter 0.1.0-publication-20261015-r2",
       sha256: BIOIMAGEIO_NUCLEI_BOUNDARY_WEIGHTS_ONNX_SHA256,
       digestBasis: "loci-verified",
       digestBasisLabel:
@@ -833,11 +861,11 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
       sizeBytes: null,
       companionNote: `Raw Zenodo record 6647674 is a BioImage.IO 0.4.4 multi-format archive (weights.onnx, weights.pt, weights-torchscript.pt) and requires Loci-compatible ONNX-only packaging (loci.model-package/1 loci-model.json or single-weight BioImage.IO 0.5 rdf.yaml; see docs/MODEL_PACKAGE_FORMAT.md). Explicit user-click installation downloads the three pinned upstream files from the version-pinned BioImage.IO affable-shark v0 artifact (hypha.aicell.io; original Zenodo 6647674), verifies exact hashes, and installs the audited 0.1.0-publication-20261015-r2 adapted ONNX-only package wrapper (package SHA-256 ${NUCLEI_MODEL_INSTALL.packageSha256}) into the current study. Local directory import and recovery also remain available offline, including the legacy 0.1.0-zenodo-v7 adapted ONNX-only package wrapper (package SHA-256 ${BIOIMAGEIO_NUCLEI_BOUNDARY_ADAPTED_PACKAGE_SHA256}, metadata SHA-256 dfde9bd3902187e5…, reference input SHA-256 c29bd6e16e3f7856…, reference output SHA-256 510181f38930e59e…).`,
       runtimeRequirement:
-        "Local engine optional ONNX extra (uv sync --extra onnx · onnxruntime CPUExecutionProvider, 2 GiB working budget)",
+        "Local engine optional ONNX extra (uv sync --extra onnx, onnxruntime CPUExecutionProvider, 2 GiB working budget)",
     },
     rights: {
       codeLicense: "Apache-2.0 (Loci bounded ONNX package adapter)",
-      weightsLicense: "CC-BY-4.0 supplier declaration (Constantin Pape · Zenodo 10.5281/zenodo.6647674)",
+      weightsLicense: "CC-BY-4.0 supplier declaration (Constantin Pape, Zenodo 10.5281/zenodo.6647674)",
       trainingDataLineage:
         "Supplier-declared fluorescence nuclei training set in BioImage.IO 0.4.4 RDF metadata (DSB 2018 subset); Loci records redistribution and commercial conclusions as requiring independent review.",
       redistribution: "Loci includes a display of the CC BY 4.0 package example and its predicted boundaries. The original BBBC038 pixels are CC0. Model-package redistribution requires separate review.",
@@ -884,16 +912,16 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
   },
   {
     id: "puma-tissue-cpu",
-    title: "PUMA tissue nnU-Net · fold 4",
+    title: "PUMA tissue nnU-Net (fold 4)",
     subtitle:
-      "Six-class PlainConvUNet histopathology candidate (fold 4 · class 4 epidermis) · converted network_weights.pth + conversion-receipt.json (0.1.0)",
+      "Six-class PlainConvUNet histopathology candidate (fold 4, class 4 epidermis) with converted network_weights.pth + conversion-receipt.json (0.1.0)",
     taskCategory: "segment",
     filterGroup: "local",
     executionMode: "optional-local-tissue",
     executionBadge: "Optional local tissue profile",
-    executionShortLabel: "Local · tissue profile",
+    executionShortLabel: "Local tissue profile",
     verificationKind: "unvalidated-candidate-files-verified",
-    verificationBadge: "Unvalidated research candidate · Exact converted pair verified",
+    verificationBadge: "Unvalidated research candidate. Exact converted pair verified",
     verificationDetail:
       "Code-owned loci.tissue-model-profile/v1 contract pins exact converted fold-4 PlainConvUNet network_weights.pth (185,432,060 bytes) and conversion-receipt.json SHA-256 digests (distinct from the original fold-4 checkpoint inside Zenodo 14651631 checkpoints.zip; the paper's published multi-fold ensemble differs). Catalogue discovery inspects Python 3.12 / Torch 2.13.0 / NumPy 2.4.6 / SciPy 1.18.1 metadata without importing Torch; execution re-verifies both file identities in a disposable CPU worker.",
     outputSummary: "Epidermis regions and the original six-class tissue prediction on the H&E image.",
@@ -906,10 +934,10 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
       "Class 4 epidermis extraction",
     ],
     summary:
-      "Six-class PlainConvUNet (fold 4) for melanoma H&E tissue compartments on local CPU, highlighting class-4 epidermis (the paper's ensemble differs). Needs pre-converted network_weights.pth + conversion-receipt.json (no published Loci bundle; Zenodo 14651631 holds original ~2.5 GB checkpoints.zip).",
+      "Six-class PlainConvUNet (fold 4) for melanoma H&E tissue compartments on local CPU, highlighting class-4 epidermis (the paper's ensemble differs). Choose the original checkpoints.zip (2.5 GB) or the converted network_weights.pth + conversion-receipt.json pair in Loci.",
     cardSummary:
-      "Labels tissue compartments in melanoma H&E. The fold-4 nnU-Net highlights predicted epidermis.",
-    publisherBadge: "Zenodo 14651631 · checkpoints",
+      "Map tissue compartments in melanoma H&E and highlight predicted epidermis with the fold-4 nnU-Net.",
+    publisherBadge: "Zenodo 14651631, checkpoints",
     searchTerms: [
       "puma",
       "nnunet",
@@ -933,27 +961,27 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     inputContract:
       "Complete native level-0 uint8 RGB or RGBA plane (YXRGB, maximum edge 1,024 px; RGBA discards alpha without compositing via puma-first-three-samples). Requires explicit user declaration of Hematoxylin & eosin (H&E) preparation from acquisition records.",
     lociPathway:
-      "When you already have the exact pre-converted local network_weights.pth and conversion-receipt.json pair (no pre-converted Loci bundle is published externally; Zenodo 14651631 checkpoints.zip is not directly importable), open Analyze → Epidermis model, import both files, declare H&E preparation, preview the candidate mask, and inspect or correct compartment regions separately from original predictions.",
+      "In Analyze → Epidermis model, choose the original publisher archive or import its verified weights and conversion receipt. Confirm the H&E preparation, preview the tissue classes and save the candidate mask. You can review and correct the epidermis regions.",
     workbenchRoute: {
       kind: "tissue-epidermis",
-      actionLabel: "Open Epidermis model (needs converted pair)",
+      actionLabel: "Open Epidermis model",
       inspectorLocation: "Analyze → Epidermis model",
     },
     artifact: {
       artifactId: "puma-fold4-network-weights",
       fileName: "network_weights.pth + conversion-receipt.json (converted from checkpoints.zip)",
-      version: "puma-tissue-cpu 0.1.0 · nnU-Net PlainConvUNet fold 4 (puma-engine312-cpu-fp32-network-fp16-stitch/v1)",
+      version: "puma-tissue-cpu 0.1.0, nnU-Net PlainConvUNet fold 4 (puma-engine312-cpu-fp32-network-fp16-stitch/v1)",
       sha256: PUMA_CONVERTED_WEIGHTS_SHA256,
       digestBasis: "loci-verified",
       digestBasisLabel:
         "Exact converted network_weights.pth SHA-256 verified by Loci together with conversion-receipt.json before atomic import and CPU execution",
       sizeBytes: 185_432_060,
-      companionNote: `Loci's Epidermis importer requires two exact pre-converted local files: network_weights.pth (185,432,060 bytes, SHA-256 ${PUMA_CONVERTED_WEIGHTS_SHA256}) and conversion-receipt.json (SHA-256 ${PUMA_CONVERSION_RECEIPT_SHA256}). No pre-converted Loci bundle is published externally; Zenodo record 14651631 distributes only the original ~2.5 GB checkpoints.zip archive (2,515,424,261 bytes), and ${PUMA_ORIGINAL_FOLD4_CHECKPOINT_SHA256} identifies the original fold-4 nnU-Net checkpoint file inside that archive, not the zip archive itself.`,
+      companionNote: `Select the original checkpoints.zip from Zenodo 14651631 (2,515,424,261 bytes). The original fold-4 checkpoint inside it has SHA-256 ${PUMA_ORIGINAL_FOLD4_CHECKPOINT_SHA256}. Loci verifies the extracted network_weights.pth (${PUMA_CONVERTED_WEIGHTS_SHA256}) and conversion-receipt.json (${PUMA_CONVERSION_RECEIPT_SHA256}). Researchers with a verified converted pair can import those two files directly.`,
       runtimeRequirement:
         "Optional local CPU runtime: Python 3.12, torch==2.13.0, numpy==2.4.6, scipy==1.18.1 (2–8 GiB working budget)",
     },
     rights: {
-      codeLicense: "MIT (upstream PUMA) · Apache-2.0 (architecture reference)",
+      codeLicense: "MIT (upstream PUMA), Apache-2.0 (architecture reference)",
       weightsLicense: "MIT declared on Zenodo record 10.5281/zenodo.14651631",
       trainingDataLineage:
         "PUMA melanoma histopathology dataset declares CC0 on Zenodo record 10.5281/zenodo.15050523; independent derivative distribution review not completed.",
@@ -963,7 +991,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     },
     limitations: [
       "Single fold-4 six-class PlainConvUNet checkpoint; the PUMA paper's published multi-fold ensemble differs and outputs are not equivalent to ensemble benchmarks.",
-      "No publicly published pre-converted Loci bundle exists; the ~2.5 GB upstream Zenodo checkpoints.zip cannot be imported directly without the exact converted network_weights.pth and conversion-receipt.json pair.",
+      "The original archive is approximately 2.5 GB. Local setup reads its fold-4 network weights. Other folds and training state are outside this model profile.",
       "Produces tissue regions, not cell counts; class-4 epidermis does not identify the basal boundary, define the dermis, or establish a tissue-thickness measurement (use Annotate → Epidermal thickness for manual transects).",
       "Retained epidermis scores are uncalibrated softmax values, not validated confidence estimates.",
       "Trained on melanoma histopathology ROIs; independent accuracy across skin sites, scanners, or staining labs is not established.",
@@ -1001,13 +1029,71 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     ],
   },
   {
+    id: "livecell-phase-contrast", title: "LIVECell for phase contrast", subtitle: "Label-free 2D cell instances",
+    taskCategory: "segment", filterGroup: "local", executionMode: "optional-local-profile",
+    executionBadge: "Local CPU inference", executionShortLabel: "Runs in Loci",
+    verificationKind: "reference-tensor-verified-unvalidated", verificationBadge: "Publisher reference checked",
+    verificationDetail: "On the deposited 512 × 512 phase-contrast field, the two probability maps reproduced the publisher's tensors to within 0.000002. The same decoder produced 139 instances with identical label pixels.",
+    target: "Whole cells in phase contrast", outputSummary: "Cell labels, foreground and boundary probabilities, and raw per-cell measurements.",
+    modalitySummary: "2D phase-contrast microscopy", taskLabel: "2D cell instances", modalityTags: ["Phase contrast", "Live cells", "2D"],
+    summary: "Segment label-free cells using the boundary model trained on LIVECell. Inspect cell outlines over the acquired image before counting.",
+    cardSummary: "Segment individual cells on a phase-contrast field and measure their original intensities.", publisherBadge: "BioImage.IO, hiding-tiger",
+    searchTerms: ["LIVECell", "phase contrast", "label-free", "hiding-tiger", "watershed"],
+    taskSummary: "Predict foreground and boundaries, then separate instances with the verified watershed decoder.",
+    inputContract: "Choose one native uint8 phase-contrast channel and a region between 32 and 512 pixels on each side.",
+    lociPathway: "Choose a checkpoint or download it from Zenodo, preview the selected region, then save labels and measurements to the study.",
+    workbenchRoute: {kind: "livecell-segment", actionLabel: "Run LIVECell on this plane", inspectorLocation: "Analyze → Phase-contrast cells"},
+    artifact: {artifactId: "hiding-tiger", fileName: nativeZooModels.livecell.artifact.id, version: "Zenodo 6647688",
+      sha256: nativeZooModels.livecell.artifact.sha256, sizeBytes: nativeZooModels.livecell.artifact.sizeBytes, digestBasis: "loci-verified",
+      digestBasisLabel: "Loci verifies the publisher's exact TorchScript checkpoint.", runtimeRequirement: "Loci CPU PyTorch with BioImage.CPP watershed"},
+    rights: {codeLicense: "See the BioImage.IO model record and decoder notices.", weightsLicense: "CC BY 4.0 (Constantin Pape)",
+      trainingDataLineage: "LIVECell phase-contrast collection (Edlund et al.). The training images have separate noncommercial terms.",
+      redistribution: "Loci downloads the checkpoint on request. The illustrated independent field is from EVICAN under CC BY 4.0.",
+      commercialUse: "Review the checkpoint and underlying data terms for the intended use."},
+    limitations: ["On one held-out A172 field, 43 of 97 annotated cells in the central crop matched a prediction at IoU ≥ 0.5. In a higher-magnification EVICAN crop, no predicted instance matched any of eight annotated cells at that threshold.",
+      "Object measurements are clipped to the analysis region. Predictions need review on each new acquisition."],
+    citation: {authors: "Edlund, C. et al.", year: 2021, title: "LIVECell—A large-scale dataset for label-free live cell segmentation",
+      venue: "Nature Methods", publicationStatus: "Peer-reviewed journal article", doi: "10.1038/s41592-021-01249-6", linkId: "livecell-data-paper"},
+    primaryLink: linkDescriptor("livecell-release","BioImage.IO model and reference tensors","catalog","zenodo.org"),
+    secondaryLinks: [linkDescriptor("livecell-data-paper","LIVECell dataset and evaluation","paper","doi.org")],
+  },
+  {
+    id: "mouse-embryo-live-3d", title: "Mouse Embryo Live 3D boundaries", subtitle: "Membrane-labelled light-sheet volumes",
+    taskCategory: "segment", filterGroup: "local", executionMode: "optional-local-profile",
+    executionBadge: "Local CPU inference", executionShortLabel: "Runs in Loci",
+    verificationKind: "reference-tensor-verified-unvalidated", verificationBadge: "Publisher reference checked",
+    verificationDetail: "On the publisher's 32 × 128 × 128 specimen, all 524,288 boundary probabilities were compared with the reference output. Maximum absolute difference was below 0.00005.",
+    target: "Cell membranes in live mouse embryos", outputSummary: "A native 3D boundary probability volume alongside the measured source intensities.",
+    modalitySummary: "3D light-sheet fluorescence", taskLabel: "3D boundary prediction", modalityTags: ["Light sheet", "Membranes", "3D", "Mouse embryo"],
+    summary: "Inspect likely cell boundaries across depth in a registered membrane-labelled light-sheet acquisition.",
+    cardSummary: "Predict membrane boundaries through a living mouse embryo volume.", publisherBadge: "BioImage.IO, powerful-fish",
+    searchTerms: ["mouse embryo", "membrane", "light sheet", "3D U-Net", "powerful-fish", "boundary probability"],
+    taskSummary: "Run the authors' 3D U-Net on a 32 × 128 × 128 native voxel block and inspect probability by depth.",
+    inputContract: "A scalar uint8, uint16 or float32 ZYX block. The authors report 1 × 0.2 × 0.2 µm nominal ZYX spacing. Unknown acquisition spacing stays unknown.",
+    lociPathway: "Install the verified weights, choose the channel and crop, compare a pilot plane, then save the full probability and original volume for offline inspection.",
+    workbenchRoute: {kind: "embryo-boundary", actionLabel: "Predict boundaries in this volume", inspectorLocation: "Analyze → Embryo boundaries"},
+    artifact: {artifactId: "powerful-fish", fileName: nativeZooModels.embryo.artifact.id, version: "Zenodo 7774490",
+      sha256: nativeZooModels.embryo.artifact.sha256, sizeBytes: nativeZooModels.embryo.artifact.sizeBytes, digestBasis: "loci-verified",
+      digestBasisLabel: "Loci checks the publisher's state dictionary.", runtimeRequirement: "Loci CPU PyTorch and the reviewed 3D U-Net architecture"},
+    rights: {codeLicense: "MIT (BioImage.IO release)", weightsLicense: "MIT (Zenodo 7774490)",
+      trainingDataLineage: "Membrane-labelled developing mouse embryos under light-sheet microscopy, documented by the model authors.",
+      redistribution: "The model record supplies the illustrated reference volume. Loci downloads the separate checkpoint on request.",
+      commercialUse: "The MIT model terms require preserving the copyright and permission notice."},
+    limitations: ["Output values describe boundaries. Counting or measuring individual cells requires an independently reviewed instance segmentation.",
+      "Changing voxel spacing or the crop around a membrane can change its prediction. Check boundary continuity in multiple planes."],
+    citation: {authors: "Wolny, A. and Bondarenko, V.", year: 2022, title: "3D UNet Mouse Embryo Live",
+      venue: "Zenodo and BioImage.IO", publicationStatus: "Zenodo model package record", doi: "10.5281/zenodo.7774490", linkId: "embryo-live-release"},
+    primaryLink: linkDescriptor("embryo-live-release","Model, source architecture and reference tensors","catalog","zenodo.org"),
+    secondaryLinks: [linkDescriptor("embryo-live-paper","Live embryo imaging and analysis","paper","doi.org")],
+  },
+  {
     id: "plantseg-ovules-ds1x",
-    title: "PlantSeg · Arabidopsis ovules",
+    title: "PlantSeg for Arabidopsis ovules",
     subtitle: "Confocal cell-wall boundaries and 3D cell instances",
     taskCategory: "segment",
     filterGroup: "local",
     executionMode: "optional-local-profile",
-    executionBadge: "Local PlantSeg · CPU",
+    executionBadge: "PlantSeg on local CPU",
     executionShortLabel: "Runs in Loci",
     verificationKind: "unvalidated-checkpoint-hash-verified",
     verificationBadge: "Checkpoint verified",
@@ -1019,7 +1105,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     modalityTags: ["plant tissue", "confocal", "cell wall", "ZYX"],
     summary: "The ds1x network predicts cell walls in an ovule stack. Watershed and Multicut partition these boundaries into individual cell labels.",
     cardSummary: "Separate individual plant cells in a confocal cell-wall volume.",
-    publisherBadge: "Zenodo · 7772553",
+    publisherBadge: "Zenodo 7772553",
     searchTerms: ["plantseg", "arabidopsis", "ovule", "3D U-Net", "Multicut", "GASP", "watershed"],
     taskSummary: "Partition a 3D boundary probability volume into labeled cells.",
     inputContract: "One original scalar confocal Z stack at one T/C. Z spacing must be 0.235 µm and both XY axes 0.075 or 0.15 µm. The selected crop and up to eight source voxels per side must fit 32–64 Z and 128–224 Y and X on the model grid.",
@@ -1033,7 +1119,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     artifact: {
       artifactId: "confocal_3D_unet_ovules_ds1x",
       fileName: "unet3d-arabidopsis-ovules-confocal-ds1x.pytorch",
-      version: "Zenodo v2 · record 7772553 · ds1x",
+      version: "Zenodo v2, record 7772553, ds1x",
       sha256: "9fd5bdb05f01b6eb284c2aac278570a5563dab5c2356d044a95e4c2df179d308",
       digestBasis: "loci-verified",
       digestBasisLabel: "Loci verified the checkpoint SHA-256 and Zenodo MD5 1f63b96697b968f5e8085ca454b5498c in a held-out ovule run.",
@@ -1065,7 +1151,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
   },
   {
     id: "instanseg-fluorescence",
-    title: "InstanSeg · fluorescence",
+    title: "InstanSeg for fluorescence",
     subtitle: "Nuclear and whole-cell instances from a variable number of channels",
     taskCategory: "segment",
     filterGroup: "local",
@@ -1082,7 +1168,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     modalityTags: ["Multiplex fluorescence", "Nuclei", "Whole cells"],
     summary: "ChannelNet combines registered fluorescence channels for InstanSeg to predict a nuclear instance plane and a whole-cell instance plane.",
     cardSummary: "Outline nuclei and whole cells with variable fluorescence marker panels.",
-    publisherBadge: "University of Edinburgh · InstanSeg",
+    publisherBadge: "University of Edinburgh, InstanSeg",
     searchTerms: ["InstanSeg", "ChannelNet", "QuPath", "CPDMI", "multiplex", "immunofluorescence"],
     taskSummary: "Review each compartment independently. Each result records area, centroid and fluorescence measurements on the original image.",
     inputContract: "Choose co-registered scalar fluorescence channels at one time point and Z slice. Regions can be 32 to 1,024 pixels per side. Known acquisition spacing sets the model scale. Images with unknown spacing stay on their native grid.",
@@ -1100,7 +1186,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     artifact: {
       artifactId: "fluorescence_nuclei_and_cells",
       fileName: "fluorescence_nuclei_and_cells.zip",
-      version: "InstanSeg model 0.1.1 · 1827669",
+      version: "InstanSeg model 0.1.1, 1827669",
       sha256: "d5289ce1c74bc33e72b60551782210a3842d23c820dee86103c9a4fae5f0526e",
       sizeBytes: 19173946,
       digestBasis: "loci-verified",
@@ -1133,15 +1219,15 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
   },
   {
     id: "mesmer-multiplex-tissue",
-    title: "Mesmer · multiplex tissue",
+    title: "Mesmer for multiplex tissue",
     subtitle: "Whole-cell or nuclear instance labels from two aligned markers",
     taskCategory: "segment",
     filterGroup: "external",
     executionMode: "external-label-return",
-    executionBadge: "External · YX label TIFF",
-    executionShortLabel: "External · plane labels",
+    executionBadge: "External YX label TIFF",
+    executionShortLabel: "External plane labels",
     verificationKind: "external-unverified-grid-checked",
-    verificationBadge: "External prediction · grid checked on import",
+    verificationBadge: "External prediction with grid checks on import",
     verificationDetail: "Loci checks the returned native plane. External segmentation settings and accuracy require review.",
     outputSummary: "A nuclear or whole-cell instance mask for the selected tissue plane.",
     target: "Whole cells or nuclei in tissue sections",
@@ -1150,7 +1236,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     modalityTags: ["multiplex immunofluorescence", "nuclear marker", "membrane marker"],
     summary: "Mesmer uses two aligned markers to estimate cell or nuclear boundaries in tissue sections. Choose a single compartment for each return.",
     cardSummary: "Outline whole cells or nuclei in multiplex tissue sections.",
-    publisherBadge: "DeepCell · model 9",
+    publisherBadge: "DeepCell model 9",
     searchTerms: ["Mesmer", "TissueNet", "PanopticNet", "DAPI", "membrane", "cytoplasm"],
     taskSummary: "Predict cell interiors and centers, then use watershed to assign instance IDs.",
     inputContract: "Use one full native plane with two registered scalar channels in nuclear then membrane/cytoplasmic order. Supply the acquisition’s isotropic XY microns per pixel (training used 0.5 µm/pixel).",
@@ -1163,7 +1249,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     artifact: {
       artifactId: "models/MultiplexSegmentation-9.tar.gz",
       fileName: "MultiplexSegmentation-9.tar.gz",
-      version: "Model 9 · deepcell-tf 0.12.10",
+      version: "Model 9, deepcell-tf 0.12.10",
       sha256: null,
       digestBasis: "publisher-reported",
       digestBasisLabel: "DeepCell 0.12.10 pins archive MD5 a1dfbce2594f927b9112f23a0a1739e0. External weights were not checked by Loci.",
@@ -1171,9 +1257,9 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
       runtimeRequirement: "External DeepCell/TensorFlow. Initial weight acquisition requires DeepCell access in that environment.",
     },
     rights: {
-      codeLicense: "Modified Apache 2.0 · non-commercial academic use",
-      weightsLicense: "DeepCell modified Apache licence · non-commercial academic use",
-      trainingDataLineage: "TissueNet · modified Apache licence for non-commercial academic use",
+      codeLicense: "Modified Apache 2.0 for non-commercial academic use",
+      weightsLicense: "DeepCell modified Apache licence for non-commercial academic use",
+      trainingDataLineage: "TissueNet under a modified Apache licence for non-commercial academic use",
       redistribution: "Loci includes a CC0 mouse kidney section from the SCIFIO sample collection. Mesmer weights and TissueNet training images are distributed separately under DeepCell’s academic terms.",
       commercialUse: "Separate permission from the rights holder required.",
     },
@@ -1195,15 +1281,15 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
   },
   {
     id: "dynacell-ipsc-nucleus",
-    title: "DynaCell · iPSC nuclear virtual stain",
+    title: "DynaCell iPSC nuclear virtual stain",
     subtitle: "Reconstructed Phase3D to normalized predicted nuclear signal",
     taskCategory: "virtual-stain",
     filterGroup: "local",
     executionMode: "optional-local-virtual-stain",
-    executionBadge: "Optional local · CPU",
-    executionShortLabel: "Local · virtual stain",
+    executionBadge: "Optional local CPU runtime",
+    executionShortLabel: "Local virtual stain",
     verificationKind: "unvalidated-checkpoint-hash-verified",
-    verificationBadge: "Pinned checkpoint · research prediction",
+    verificationBadge: "Research prediction with a pinned checkpoint",
     verificationDetail: "Checkpoint identity is pinned. Acquisition-specific fidelity requires comparison with measured fluorescence.",
     outputSummary: "A two-channel volume with the predicted nuclear signal and the original reconstructed phase.",
     target: "Nuclei in unperturbed healthy human WTC-11 iPSCs",
@@ -1212,7 +1298,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     modalityTags: ["label-free microscopy", "Phase3D", "WTC-11"],
     summary: "Predict a normalized nuclear signal from reconstructed Phase3D in unperturbed healthy human WTC-11 iPSCs. Compare the derived volume with measured nuclear fluorescence where available.",
     cardSummary: "Predict normalized nuclear signal from a WTC-11 iPSC phase volume.",
-    publisherBadge: "DynaCell · v1",
+    publisherBadge: "DynaCell v1",
     searchTerms: ["virtual staining", "Phase3D", "nuclei", "label-free", "UNeXt2"],
     taskSummary: "Predict a continuous nuclear signal on a 3D voxel grid.",
     inputContract: "A scalar float32 OME-TIFF of reconstructed Phase3D from unperturbed WTC-11 iPSCs. Select one time point, 15–40 Z sections of 512 × 512 pixels, sampled at 0.290 µm in Z and 0.108 µm in X and Y.",
@@ -1225,7 +1311,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     artifact: {
       artifactId: "ipsc/nucleus/unext2",
       fileName: "epoch=80-step=25272.ckpt",
-      version: "DynaCell v1 · iPSC nucleus UNeXt2 · epoch 80, step 25272",
+      version: "DynaCell v1, iPSC nucleus UNeXt2, epoch 80, step 25272",
       sha256: DYNACELL_NUCLEUS.sha256,
       digestBasis: "loci-verified",
       digestBasisLabel: "SHA-256 pinned in the Loci install profile for the upstream checkpoint.",
@@ -1258,48 +1344,53 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
   },
   {
     id: "care-planaria-3d",
-    title: "CARE · low-light 3D planaria",
+    title: "CARE for low-light 3D planaria",
     subtitle: "CSBDeep demonstration model for low-SNR 3D fluorescence",
     taskCategory: "restore",
-    filterGroup: "external",
-    executionMode: "external-restored-volume",
-    executionBadge: "External · Open restored volume",
-    executionShortLabel: "External · restored stack",
-    verificationKind: "external-unverified-derived-signal",
-    verificationBadge: "Derived intensity",
+    filterGroup: "local",
+    executionMode: "optional-local-profile",
+    executionBadge: "Local CARE on CPU",
+    executionShortLabel: "Local CPU",
+    verificationKind: "reference-tensor-verified-unvalidated",
+    verificationBadge: "Reference output checked",
     verificationDetail:
-      "Loci opens the output as a separate image using the native file picker. Keep the original acquisition and record the input, CARE model and settings with the output. Opening a file establishes neither model provenance nor registration to the raw image.",
-    outputSummary: "A restored fluorescence volume on the input grid.",
+      "Both predicted volumes matched an independent TensorFlow replay voxel for voxel on a 16 × 72 × 104 region of the published specimen.",
+    outputSummary: "Restored intensity, Laplace scale and the original detector values on the same ZYX grid.",
     target: "Schmidtea mediterranea (planaria) nuclei",
     modalitySummary: "3D spinning-disk confocal fluorescence",
     taskLabel: "3D low-light denoising",
     modalityTags: ["3D fluorescence", "Low-SNR denoising", "Restoration"],
     summary:
-      "Restore a low-light planaria stack in Fiji with the CSBDeep demo. Open the saved result as a separate image in Loci to inspect the derived signal.",
-    cardSummary: "Denoise low-SNR planaria fluorescence externally and inspect the derived stack in Loci.",
-    publisherBadge: "CSBDeep · planaria demo",
+      "Restore a region of low-light planarian nuclear fluorescence. Step through the estimated intensity alongside the original acquisition at the same coordinates.",
+    cardSummary: "Recover nuclear structure from a low-light planarian stack.",
+    publisherBadge: "CSBDeep, planaria demo",
     searchTerms: ["CARE", "CSBDeep", "restoration", "denoise", "planarian", "flatworm", "low light", "low SNR", "Fiji", "KNIME"],
     taskSummary:
-      "The demo predicts the location (μ) and scale (b) of a Laplace distribution per voxel. Fiji displays the location as the restored result. The scale describes model uncertainty in the restored intensity.",
+      "CARE estimates two values per voxel. The Laplace location gives the restored signal. The scale describes the model's predicted spread in normalized units.",
     inputContract:
-      "Use a scalar 3D fluorescence Z-stack. Export the result as a separate calibrated TIFF or OME-TIFF. Check axis order, spacing and spatial correspondence before comparing it with the acquisition.",
+      "Choose a native uint16 nuclear fluorescence channel in a planarian Z-stack. Each region dimension must be 8 to 128 voxels in steps of eight, up to 221,184 voxels total.",
     lociPathway:
-      "Save the Fiji result under a new filename and choose Open restored volume… to select it. Adjust the view in Image & channels. Use Register & resample if an explicit transform is needed.",
+      "Install the shared CPU environment and download the CSBDeep demo checkpoint in Loci. Preview the selected region, then save the restoration with the original detector values.",
     workbenchRoute: {
+      kind: "care-planaria-restore",
+      actionLabel: "Restore a 3D region",
+      inspectorLocation: "Analyze → 3D restoration",
+    },
+    importRoute: {
       kind: "open-restored-volume",
       actionLabel: "Open restored volume…",
       inspectorLocation: "the native image picker",
     },
     artifact: {
       artifactId: "csbdeep-demo-3d-denoising-planaria",
-      fileName: "model-planaria.zip",
+      fileName: CARE_PLANARIA_DEMO.id,
       version: "CSBDeep Fiji Planaria demo",
-      sha256: null,
-      digestBasis: "external-unverified",
-      digestBasisLabel: "The publisher demo page gives no checkpoint digest. Loci has no verified checkpoint for this entry.",
-      sizeBytes: null,
-      companionNote: "The Fiji demo downloads the model when run. Loci reads the user-selected output TIFF.",
-      runtimeRequirement: "External Fiji with the CSBDeep plugin",
+      sha256: CARE_PLANARIA_DEMO.sha256,
+      digestBasis: "loci-verified",
+      digestBasisLabel: "Loci verifies the complete publisher ZIP and its model contents before use.",
+      sizeBytes: CARE_PLANARIA_DEMO.sizeBytes,
+      companionNote: "Download the demonstration checkpoint directly from CSBDeep or choose a verified local copy.",
+      runtimeRequirement: "Apple silicon macOS with the verified shared StarDist and TensorFlow CPU environment",
     },
     rights: {
       codeLicense: "BSD-2-Clause for the Fiji plugin. BSD-3-Clause for the CSBDeep Python toolbox.",
@@ -1337,58 +1428,64 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
   {
     id: "organoidtracker-2",
     title: "OrganoidTracker 2.0",
-    subtitle: "3D time-lapse nuclear tracking and lineage reconstruction",
+    subtitle: "Nuclear position detection in 3D movies",
     taskCategory: "track",
-    filterGroup: "external",
-    executionMode: "external-tracking-graph",
-    executionBadge: "External · Import .aut v1 graph",
-    executionShortLabel: "External · lineage graph",
-    verificationKind: "external-unverified-tracking-graph",
-    verificationBadge: "Publisher model · Imported scores",
+    filterGroup: "local",
+    executionMode: "optional-local-profile",
+    executionBadge: "Local nuclear position detection",
+    executionShortLabel: "Local CPU",
+    verificationKind: "unvalidated-checkpoint-hash-verified",
+    verificationBadge: "Pinned detector checkpoint",
     verificationDetail:
-      "Loci reads the exported graph and preserves link probability and marginal probability as separate optional values. Missing values stay missing. Loci's timed-label tracker runs independently of the imported graph.",
-    outputSummary: "Nuclear positions, links and divisions across frames, with link uncertainty when supplied.",
-    target: "Dividing nuclei in mouse intestinal organoids",
-    modalitySummary: "3D time-lapse confocal nuclear fluorescence (H2B-mCherry)",
-    taskLabel: "Cell lineages and divisions",
-    modalityTags: ["3D+t fluorescence", "Organoid lineages", ".aut v1 graph"],
+      "Loci verifies the publisher’s archive and the v3 Keras position checkpoint. All 15 detected centers matched the reference on one organoid crop.",
+    outputSummary: "XYZ nuclear centers and original signal values for one time point. Import a separate lineage graph to review links, divisions and reported confidence.",
+    target: "Nuclei in mouse intestinal organoids labelled with H2B-mCherry",
+    modalitySummary: "Calibrated 3D time-lapse confocal nuclear fluorescence",
+    taskLabel: "Nuclear positions over time",
+    modalityTags: ["3D+t fluorescence", "Nuclear centers", ".aut v1 graph import"],
     summary:
-      "Track nuclear positions and divisions in OrganoidTracker. Import the exported lineage graph into Loci to inspect tracks and reported link probabilities.",
-    cardSummary: "Track 3D time-lapse nuclei externally and review lineages and link uncertainty in Loci.",
-    publisherBadge: "OrganoidTracker · official repository",
-    searchTerms: ["organoidtracker", "tracking", "time lapse", "time-lapse", "division", "uncertainty", "confidence", "marginal probability", "D3 node-link"],
+      "Preview and save nuclear centers for one time point in an original fluorescence movie. Inspect an external .aut lineage graph in the same workbench.",
+    cardSummary: "Detect nuclear centers in one time point of a calibrated 3D fluorescence movie.",
+    publisherBadge: "Official OrganoidTracker v3 checkpoint",
+    searchTerms: ["organoidtracker", "nuclear center", "positions", "tracking", "time lapse", "time-lapse", "division", "uncertainty", "confidence", "marginal probability", "D3 node-link"],
     taskSummary:
-      "The external pipeline predicts nuclear centers, links and divisions, then selects tracks by min-cost flow. Marginalization estimates link probability using nearby alternative tracking solutions.",
+      "The native position model uses a selected nuclear channel at the chosen and following time points. The external pipeline also offers link and division detection and min-cost flow tracking.",
     inputContract:
-      "Select the corresponding calibrated native 3D OME-TIFF time series with uniform timing. Import a plain .aut v1 JSON file containing D3 nodes and links, with matching XYZ spacing and time interval and without image offsets.",
+      "Select an original scalar 3D nuclear fluorescence movie with uniform timing and 2 × 0.32 × 0.32 µm ZYX pitch. Preview 32–256 pixels across X and Y and 2–32 Z sections.",
     lociPathway:
-      "In Analyze → Track over time, set the upstream time point for the first image frame and the graph origin. Confirm the native grid and frame mapping, then use Choose .aut graph… to select the local file.",
+      "In Analyze → Track over time, install the checkpoint, choose a native region and preview positions. Select any position to see its raw section and save the set to the study. For a separate lineage, use Choose .aut graph… with the corresponding calibrated OME-TIFF series and its matching frame numbering.",
     workbenchRoute: {
-      kind: "temporal-tracking",
-      actionLabel: "Open Track over time",
+      kind: "organoid-positions",
+      actionLabel: "Detect nuclear positions",
       inspectorLocation: "Analyze → Track over time",
     },
+    importRoute: {
+      kind: "temporal-tracking",
+      actionLabel: "Open Track over time",
+      inspectorLocation: "Analyze → Track over time → OrganoidTracker lineage",
+    },
     artifact: {
-      artifactId: "organoidtracker2-intestinal-organoid-models",
-      fileName: "models_all.zip",
-      version: "Intestinal organoid weights v3 · Zenodo 18479952",
-      sha256: null,
-      digestBasis: "publisher-reported",
-      digestBasisLabel: "Zenodo reports MD5 c46ab6daae057209c20b844e2ab0c21b for the v3 archive. Loci has no verified checkpoint for this entry.",
-      sizeBytes: null,
-      companionNote: "The v3 archive provides TensorFlow and Keras/PyTorch variants for cell, link and division detection.",
-      runtimeRequirement: "External OrganoidTracker environment",
+      artifactId: ORGANOID_POSITIONS_MODEL_ID,
+      fileName: ORGANOID_POSITIONS_ARCHIVE.id,
+      version: "Intestinal organoid position weights v3, Zenodo 18479952",
+      sha256: ORGANOID_POSITIONS_ARCHIVE.sha256,
+      digestBasis: "loci-verified",
+      digestBasisLabel: "Loci verifies the exact publisher archive and the Keras nuclear-position model inside.",
+      sizeBytes: ORGANOID_POSITIONS_ARCHIVE.sizeBytes,
+      companionNote: `Loci uses the v3 model_positions/model.keras member (SHA-256 ${ORGANOID_POSITIONS_CHECKPOINT_SHA256}).`,
+      runtimeRequirement: "Local Keras/PyTorch CPU runtime on Apple silicon macOS.",
     },
     rights: {
       codeLicense: "GPL-2.0 for the application. The repository identifies some neural network code under MIT.",
-      weightsLicense: "CC-BY-4.0 for Zenodo 18479952.",
-      trainingDataLineage: "Mouse intestinal organoid H2B-mCherry data, acquired at 0.32 × 0.32 × 2 µm XYZ spacing. The separate Zenodo example (13982844) declares CC-BY-4.0.",
-      redistribution: "Loci includes a rendered frame and tracks from the authors’ CC BY 4.0 example movie and automated tracking graph. The full movie, graph, software and weights are obtained separately.",
+      weightsLicense: "CC BY 4.0 for Zenodo 18479952.",
+      trainingDataLineage: "Mouse intestinal organoid H2B-mCherry data, acquired at 0.32 × 0.32 × 2 µm XYZ spacing. The separate Zenodo example (13982844) declares CC BY 4.0.",
+      redistribution: "The full source movie, lineage graph, software and checkpoint archive are obtained separately.",
       commercialUse: "Follow the applicable software and attribution terms. Confirm access and reuse terms for separately requested training data.",
     },
     limitations: [
-      "Scores come from OrganoidTracker. Their calibration can change with imaging conditions and specimen.",
-      "The importer requires consecutive links with at most one parent and two daughters per detection. The image and graph must refer to the same native grid and time series.",
+      "Inspect detected centers against the original nuclear channel on your specimen.",
+      "The separate .aut v1 importer requires D3 nodes and consecutive links, with at most one parent and two daughters per detection. The image and graph must refer to the same native grid and time series.",
+      "An imported lineage preserves link probability and marginal probability as separate optional values.",
     ],
     citation: {
       authors: "Betjes, M. A., Kok, R. N. U., Tans, S. J. & van Zon, J. S.",
@@ -1435,7 +1532,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     searchTerms: ["mindgrab", "skull stripping", "neuroimaging", "brain segmentation"],
     taskSummary: "Review the predicted brain boundary on the source grid.",
     inputContract: "One registered scalar 3D NIfTI volume of an uncropped structural head MRI on a calibrated orthogonal grid.",
-    lociPathway: "Choose the official Apple silicon archive and a new folder for the mask, stripped image and provenance.",
+    lociPathway: "Download BrainChop in Loci or choose its original Apple silicon archive. Preview the mask, then save the mask and stripped MRI to a new folder.",
     workbenchRoute: { kind: "mindgrab-extract", actionLabel: "Open brain extraction", inspectorLocation: "Analyze → Brain extraction" },
     artifact: {
       artifactId: "brainchop-core-macos-arm64", fileName: MINDGRAB_ARCHIVE.name, version: "1.1.3",
@@ -1467,18 +1564,18 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
   },
   {
     id: "stardist-tapenade-3d",
-    title: "StarDist 3D · Tapenade",
+    title: "Tapenade StarDist 3D",
     subtitle: "Nuclear instances in whole-mount gastruloids",
     taskCategory: "segment", filterGroup: "local", executionMode: "optional-local-profile",
-    executionBadge: "Local StarDist3D · CPU", executionShortLabel: "Runs in Loci",
+    executionBadge: "StarDist3D on local CPU", executionShortLabel: "Runs in Loci",
     verificationKind: "unvalidated-checkpoint-hash-verified", verificationBadge: "Checkpoint verified",
     verificationDetail: "Loci verifies the selected runtime and checkpoint, runs StarDist3D on the native source grid and records the saved label fingerprint. Review predictions on your specimen.",
     outputSummary: "A nuclear label volume with voxel counts and raw intensity measurements per nucleus.",
-    target: "Gastruloid nuclei", modalitySummary: "3D nuclear fluorescence · whole-mount two-photon microscopy",
+    target: "Gastruloid nuclei", modalitySummary: "3D nuclear fluorescence from whole-mount two-photon microscopy",
     taskLabel: "3D nuclear instances", modalityTags: ["Gastruloids", "Two-photon fluorescence", "3D nuclei"],
     summary: "Separates densely packed nuclei in a nuclear fluorescence volume using star-convex polyhedra.",
     cardSummary: "Separate and count nuclei through the depth of a whole-mount gastruloid.",
-    publisherBadge: "Gros et al. · Tapenade", searchTerms: ["StarDist3D", "organoid", "mouse", "Hoechst", "volumetric", "gastruloid"],
+    publisherBadge: "Tapenade by Gros et al.", searchTerms: ["StarDist3D", "organoid", "mouse", "Hoechst", "volumetric", "gastruloid"],
     taskSummary: "Each predicted nucleus has one instance ID across Z. Loci measures its voxels and raw source intensity.",
     inputContract: "One native scalar fluorescence channel at one time point, with 0.7 µm isotropic voxels. Select 16–64 planes and 32–512 pixels per XY axis, up to 6,500,000 voxels. The model expects nuclei about 15 pixels across.",
     lociPathway: "Choose the nuclear fluorescence volume, verify the CPU environment and checkpoint once, then run and inspect the saved nuclear instances in 3D.",
@@ -1502,9 +1599,9 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     secondaryLinks: [linkDescriptor("tapenade-code", "Tapenade analysis code", "repository", "github.com"), linkDescriptor("tapenade-paper", "Methods and nuclear segmentation results", "paper", "doi.org")],
   },
   {
-    id: "n2v2-sem", title: "Noise2Void 2 · SEM", subtitle: "Blind-spot denoising of scanning electron micrographs",
+    id: "n2v2-sem", title: "Noise2Void 2 for SEM", subtitle: "Blind-spot denoising of scanning electron micrographs",
     taskCategory: "restore", filterGroup: "external", executionMode: "external-restored-plane",
-    executionBadge: "External N2V2 · image import", executionShortLabel: "External · restored image",
+    executionBadge: "Import external N2V2 output", executionShortLabel: "External restored image",
     verificationKind: "external-unverified-derived-signal", verificationBadge: "Publisher reference pair",
     verificationDetail: "The gallery uses the deposited test input and model output. Loci can open an externally restored scalar TIFF as a separate image. The file picker cannot verify its processing history.",
     outputSummary: "A separate denoised image with one continuous intensity estimate per source pixel.",
@@ -1512,13 +1609,13 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     modalityTags: ["Electron microscopy", "2D", "Denoising"],
     summary: "Predicts the intensity of a noisy pixel from its surroundings. N2V2 changes the U-Net and pixel replacement rule to reduce checkerboard artifacts.",
     cardSummary: "Inspect the effect of blind-spot denoising on fine structure in a scanning electron micrograph.",
-    publisherBadge: "Human Technopole · N2V2", searchTerms: ["N2V", "Noise2Void", "SEM", "electron microscopy", "self-supervised", "restoration", "ultrastructure"],
+    publisherBadge: "Human Technopole, N2V2", searchTerms: ["N2V", "Noise2Void", "SEM", "electron microscopy", "self-supervised", "restoration", "ultrastructure"],
     taskSummary: "Estimates a continuous single-channel intensity image on the input grid. The reference package uses the median replacement strategy and BlurPool.",
     inputContract: "One scalar SEM image. The published BioImage.IO test tensors use float32 BYXC with shape 1 × 256 × 256 × 1. Save the external estimate as a scalar TIFF with the intended source geometry.",
     lociPathway: "Run the released model in a compatible external N2V2 environment. Save the estimate as a separate scalar TIFF and open it beside the acquisition for inspection. Keep the acquired image for intensity measurement.",
     workbenchRoute: { kind: "open-restored-volume", actionLabel: "Open denoised image…", inspectorLocation: "File → Open images" },
     artifact: {
-      artifactId: "n2v2-sem-demo", fileName: "weights_best.h5", version: "BioImage.IO 0.1.1 · Zenodo 7386107", sizeBytes: 1403272,
+      artifactId: "n2v2-sem-demo", fileName: "weights_best.h5", version: "BioImage.IO 0.1.1, Zenodo 7386107", sizeBytes: 1403272,
       sha256: "9982979ea1ffe1b7878213468faa53a98cf0a0fc59f431eec4e3fefed581962f", digestBasis: "loci-verified",
       digestBasisLabel: "The HDF5 file matched the publisher's SHA-256 during catalog preparation. External inference is user-managed.",
       runtimeRequirement: "External N2V2-compatible runtime. The model descriptor lists Keras HDF5 and TensorFlow 2.10.0.",
@@ -1532,11 +1629,11 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     limitations: ["Blind-spot prediction depends on spatially predictable signal and suitable noise statistics. Correlated noise and fine structures can survive or disappear together.", "The publisher's reference prediction is an estimate. It provides no clean intensity target or evidence of denoising accuracy for a new specimen."],
     citation: { authors: "Höck, E., Buchholz, T.-O., Brachmann, A., Jug, F. & Freytag, A.", year: 2022, title: "N2V2 — Fixing Noise2Void Checkerboard Artifacts with Modified Sampling Strategies and a Tweaked Network Architecture", venue: "arXiv:2211.08512", publicationStatus: "arXiv preprint", doi: "10.48550/arXiv.2211.08512", linkId: "n2v2-paper" },
     primaryLink: linkDescriptor("n2v2-record", "Model, configuration and test pair", "catalog", "doi.org"),
-    secondaryLinks: [linkDescriptor("n2v2-plugin", "napari-n2v plugin", "repository", "github.com"), linkDescriptor("n2v2-paper", "N2V2 architecture and sampling", "paper", "doi.org"), linkDescriptor("n2v-paper", "Noise2Void · CVPR 2019", "paper", "doi.org"), linkDescriptor("n2v2-data", "SEM example data", "catalog", "doi.org")],
+    secondaryLinks: [linkDescriptor("n2v2-plugin", "napari-n2v plugin", "repository", "github.com"), linkDescriptor("n2v2-paper", "N2V2 architecture and sampling", "paper", "doi.org"), linkDescriptor("n2v-paper", "Noise2Void at CVPR 2019", "paper", "doi.org"), linkDescriptor("n2v2-data", "SEM example data", "catalog", "doi.org")],
   },
   {
     id: "spotiflow-fluo-live",
-    title: "Spotiflow · live-cell fluorescence",
+    title: "Spotiflow for live-cell fluorescence",
     subtitle: "Subpixel spot detection in a fluorescence plane",
     taskCategory: "detect",
     filterGroup: "local",
@@ -1553,7 +1650,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     modalityTags: ["Fluorescence", "Live cells", "Telomeres"],
     summary: "Spotiflow finds spot peaks and refines their positions with a learned displacement field. The fluo_live model was trained on fluorescent telomere and TERRA datasets.",
     cardSummary: "Locate fluorescent puncta and inspect each detection on the acquired image.",
-    publisherBadge: "Weigert Lab · Spotiflow",
+    publisherBadge: "Weigert Lab, Spotiflow",
     searchTerms: ["Spotiflow", "telomere", "TERRA", "puncta", "spots", "subpixel", "HeLa", "fluo_live"],
     taskSummary: "Inspect spot centres, detection probabilities and interpolated intensities. Save the detections to revisit individual pixels or count spots inside a reviewed mask.",
     inputContract: "Choose a full native fluorescence plane with 64 to 1,024 pixels along each axis and a uint8, uint16 or float32 channel. Coordinates are zero-based Y and X in source pixels.",
@@ -1564,7 +1661,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
       inspectorLocation: "Analyze → Detected points",
     },
     artifact: {
-      artifactId: "fluo_live", fileName: "fluo_live.zip", version: "Model release 0.6.0 · best.pt",
+      artifactId: "fluo_live", fileName: "fluo_live.zip", version: "Model release 0.6.0, best.pt",
       sizeBytes: 87866897, sha256: "4d29f6874bc6ecbcacf760e2fb34d3547c0ec899ad449415fcbfd8637f32e729",
       digestBasis: "loci-verified", digestBasisLabel: "The archive matched the publisher’s SHA-256. The checkpoint, model configuration and detector threshold were individually verified.",
       companionNote: "best.pt SHA-256 9ffe622630950c888514a173990cb76dad8a578946481b112d7a701ce5d16278",

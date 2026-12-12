@@ -70,9 +70,9 @@ function smoothSource(mode: DisplaySamplingMode, nativeZoom: number) {
 
 function samplingReadout(nativeZoom: number, smoothed: boolean, withAnalysisPreview: boolean) {
   const method = smoothed ? "smoothed" : "nearest pixel";
-  if (withAnalysisPreview) return `Source · ${method}`;
-  if (nativeZoom < 1) return `Reduced · ${method}`;
-  if (nativeZoom > 1.01) return `Beyond native · ${method}`;
+  if (withAnalysisPreview) return `Source, ${method}`;
+  if (nativeZoom < 1) return `Reduced, ${method}`;
+  if (nativeZoom > 1.01) return `Beyond native, ${method}`;
   return smoothed ? "Smoothed" : "Nearest pixel";
 }
 
@@ -87,7 +87,7 @@ function loadedImage(uri: string): Promise<HTMLImageElement> {
 }
 
 export function ImageViewport({ api, source, selection, channels, projection = "plane",
-  onError, onPoint, annotations = [], draft = [], drawingMode = "navigate", onDraftChange,
+  onError, onPoint, annotations = [], draft = [], drawingMode = "navigate", onDraftChange, onClearAnnotationDraft,
   showRegion = false, nativeRegion = null, nativeRegionLabel, overrideImage = null,
   resultOverlay = null, onResultPoint, resultDrawing = null, resultCentroid = null, resultGroupCentroids = [],
   spotOverlay = null, onSpotClick, detectedPoints = null,
@@ -102,6 +102,7 @@ export function ImageViewport({ api, source, selection, channels, projection = "
   annotations?: ImageAnnotation[]; draft?: ImagePoint[]; showRegion?: boolean;
   nativeRegion?: Pick<ResearchSelection, "x" | "y" | "width" | "height"> | null; nativeRegionLabel?: string;
   drawingMode?: AnnotationTool; onDraftChange?: (points: ImagePoint[]) => void;
+  onClearAnnotationDraft?: () => void;
   overrideImage?: string | null;
   resultOverlay?: ResolvedResultPlaneOverlay | null;
   onResultPoint?: (point: { u: number; v: number }) => void;
@@ -452,7 +453,8 @@ export function ImageViewport({ api, source, selection, channels, projection = "
             state.draft[1], { x: state.draft[0].x, y: state.draft[1].y }]
           : state.draft;
         outline(draftPoints, "#ffd36a", (state.drawingMode === "rectangle" && draftPoints.length === 4) ||
-          (state.draftClosed && (state.drawingMode === "polygon" || state.drawingMode === "freehand")));
+          (state.drawingMode === "polygon" && state.draftClosed) ||
+          (state.drawingMode === "freehand" && draftPoints.length >= 3 && !drag.current?.annotation));
         if (state.drawingMode === "polygon" && state.draft.length && !state.draftClosed) {
           const start = point(state.draft[0]);
           context.beginPath(); context.arc(start.x, start.y, 5, 0, Math.PI * 2); context.stroke();
@@ -569,6 +571,9 @@ export function ImageViewport({ api, source, selection, channels, projection = "
           }
           let selectedSpot: ViewportSpotItem | null = null;
           const hasRegionFilter = Boolean(spots.regionAnnotationId);
+          const excludedVisible: Array<{ x: number; y: number; alpha: number; strokeColor: string }> = [];
+          const regionHaloSpots: Array<{ x: number; y: number }> = [];
+          const canMoveTo = typeof context.moveTo === "function";
           for (const spot of spots.spots) {
             if (spots.selectedBarcode && spot.barcode === spots.selectedBarcode) {
               selectedSpot = spot;
@@ -583,36 +588,93 @@ export function ImageViewport({ api, source, selection, channels, projection = "
               continue;
             }
             const spotAlpha = hasRegionFilter && !spot.inRegion ? spots.opacity * 0.28 : spots.opacity;
-            context.beginPath();
-            context.ellipse(center.x, center.y, rx, ry, 0, 0, Math.PI * 2);
             if (spot.state === "excluded") {
-              context.globalAlpha = spotAlpha;
-              context.setLineDash([2, 2]);
-              context.strokeStyle = spot.strokeColor;
-              context.lineWidth = 1;
-              context.stroke();
-              context.setLineDash([]);
+              excludedVisible.push({
+                x: center.x,
+                y: center.y,
+                alpha: spotAlpha,
+                strokeColor: spot.strokeColor,
+              });
             } else {
               context.globalAlpha = spotAlpha;
               context.fillStyle = spot.fillColor;
-              context.fill();
               context.strokeStyle = spot.strokeColor;
               context.lineWidth = spot.umi === 0 ? 1.15 : 0.75;
+              context.beginPath();
+              context.ellipse(center.x, center.y, rx, ry, 0, 0, Math.PI * 2);
+              context.fill();
               context.stroke();
             }
             if (hasRegionFilter && spot.inRegion) {
-              context.globalAlpha = 1;
-              context.setLineDash([]);
+              regionHaloSpots.push(center);
+            }
+          }
+          if (excludedVisible.length) {
+            context.setLineDash([2, 2]);
+            context.lineWidth = 1;
+            const firstExcluded = excludedVisible[0];
+            if (
+              canMoveTo &&
+              excludedVisible.every(
+                (item) =>
+                  item.alpha === firstExcluded.alpha &&
+                  item.strokeColor === firstExcluded.strokeColor,
+              )
+            ) {
+              context.globalAlpha = firstExcluded.alpha;
+              context.strokeStyle = firstExcluded.strokeColor;
               context.beginPath();
-              context.ellipse(center.x, center.y, rx + 1.4, ry + 1.4, 0, 0, Math.PI * 2);
+              for (const item of excludedVisible) {
+                context.moveTo(item.x + rx, item.y);
+                context.ellipse(item.x, item.y, rx, ry, 0, 0, Math.PI * 2);
+              }
+              context.stroke();
+            } else {
+              for (const item of excludedVisible) {
+                context.globalAlpha = item.alpha;
+                context.strokeStyle = item.strokeColor;
+                context.beginPath();
+                context.ellipse(item.x, item.y, rx, ry, 0, 0, Math.PI * 2);
+                context.stroke();
+              }
+            }
+            context.setLineDash([]);
+          }
+          if (regionHaloSpots.length) {
+            context.globalAlpha = 1;
+            context.setLineDash([]);
+            const haloRx = rx + 1.4;
+            const haloRy = ry + 1.4;
+            if (canMoveTo) {
               context.strokeStyle = "#151515";
               context.lineWidth = 2.6;
-              context.stroke();
               context.beginPath();
-              context.ellipse(center.x, center.y, rx + 1.4, ry + 1.4, 0, 0, Math.PI * 2);
+              for (const center of regionHaloSpots) {
+                context.moveTo(center.x + haloRx, center.y);
+                context.ellipse(center.x, center.y, haloRx, haloRy, 0, 0, Math.PI * 2);
+              }
+              context.stroke();
               context.strokeStyle = "#38bdf8";
               context.lineWidth = 1.5;
+              context.beginPath();
+              for (const center of regionHaloSpots) {
+                context.moveTo(center.x + haloRx, center.y);
+                context.ellipse(center.x, center.y, haloRx, haloRy, 0, 0, Math.PI * 2);
+              }
               context.stroke();
+            } else {
+              for (const center of regionHaloSpots) {
+                context.beginPath();
+                context.ellipse(center.x, center.y, haloRx, haloRy, 0, 0, Math.PI * 2);
+                context.strokeStyle = "#151515";
+                context.lineWidth = 2.6;
+                context.stroke();
+                context.beginPath();
+                context.ellipse(center.x, center.y, haloRx, haloRy, 0, 0, Math.PI * 2);
+                context.strokeStyle = "#38bdf8";
+                context.lineWidth = 1.5;
+                context.stroke();
+              }
             }
           }
           if (selectedSpot) {
@@ -1059,7 +1121,7 @@ export function ImageViewport({ api, source, selection, channels, projection = "
   );
   const stoppedStatus = viewStopped && isStale && displayedPlane?.z != null
     ? `Showing Z ${displayedPlane.z + 1}${(source.metadata.dimensions?.t ?? 1) > 1 && displayedPlane.t != null
-      ? `, T ${displayedPlane.t + 1}` : ""} · ${viewStopped}`
+      ? `, T ${displayedPlane.t + 1}` : ""}, ${viewStopped}`
     : viewStopped;
   const isPlaneMode = projection === "plane";
   const isRefining = (loading || !settled) && prepared;
@@ -1272,13 +1334,15 @@ export function ImageViewport({ api, source, selection, channels, projection = "
     }}
     onKeyDown={(event) => {
       if (event.target !== event.currentTarget) return;
-      if (event.key === "Escape" && draft.length) {
+      if (event.key === "Escape" && (draft.length || onClearAnnotationDraft)) {
         event.preventDefault(); event.stopPropagation();
         const activePointer = drag.current?.pointerId;
         drag.current = null; setRegionDraft([]);
         if (activePointer !== undefined && event.currentTarget.hasPointerCapture?.(activePointer))
           event.currentTarget.releasePointerCapture?.(activePointer);
-        onDraftChange?.([]); setDraftClosed(false);
+        if (onClearAnnotationDraft) onClearAnnotationDraft();
+        else onDraftChange?.([]);
+        setDraftClosed(false);
         setDraftLimitReached(false); return;
       }
       if (isCurrentPlaneReady && event.key === "Enter" && drawingMode === "polygon" && draft.length >= 3) {
@@ -1353,7 +1417,7 @@ export function ImageViewport({ api, source, selection, channels, projection = "
       </div>}
     </div>
     {(viewStopped || statusText || cacheLimited) && <div className="image-view-loading" role="status">
-      {stoppedStatus ?? statusText ?? "Overview retained · visible detail exceeds the view cache. Zoom in to refine."}
+      {stoppedStatus ?? statusText ?? "Overview retained because detail exceeds the view cache. Zoom in to refine."}
       {viewStopped ? <button onClick={() => {
         stoppedRef.current = false; setViewStopped(null);
         request.current = { scope, queue: plan.tiles, overview: !cache.current.tiles.has(OVERVIEW_KEY),
@@ -1377,9 +1441,9 @@ export function ImageViewport({ api, source, selection, channels, projection = "
       {dockedControls ? <span className="image-source-sampling-readout"
         data-alternate-sampling={samplingReadout(nativeZoom, !sourceSmoothed, previewDrawn)}>
         <span>{samplingReadout(nativeZoom, sourceSmoothed, previewDrawn)}</span>
-      </span> : nativeZoom > 1.01 && <span>Beyond native · nearest pixel</span>}
-      {dockedControls && previewDrawn && <span>Preview · {nativeZoom < 1 ? "smoothed" : "nearest pixel"}</span>}
-      {dockedControls && displayedPlane?.labelsDrawn && <span>Labels · nearest pixel</span>}
+      </span> : nativeZoom > 1.01 && <span>Beyond native, nearest pixel</span>}
+      {dockedControls && previewDrawn && <span>Preview, {nativeZoom < 1 ? "smoothed" : "nearest pixel"}</span>}
+      {dockedControls && displayedPlane?.labelsDrawn && <span>Labels, nearest pixel</span>}
       {showScaleBar && niceScale && spacingX && spacingUnit && spacingUnit !== "pixel" && <span className="image-scale-bar"><i style={{ width: niceScale / spacingX * camera.scale }} />{niceScale.toLocaleString(undefined, { maximumSignificantDigits: 3 })} {spacingUnit}</span>}
     </div>
     {hasNavigator && prepared && (

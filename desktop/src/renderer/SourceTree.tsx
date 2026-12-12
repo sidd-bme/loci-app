@@ -84,7 +84,7 @@ function FlatSources({ sources, allSources, activeSourceId, selectedSourceIds, o
       const channelLabel = samples ? "C groups" : "Channels";
       const channelCount = showChannels ? (samples ? `${c} C groups` : `${c}C`) : null;
       const depth = z === undefined ? null : `${z}Z`;
-      const compactSummary = [samples?.compact, channelCount, depth].filter(Boolean).join(" · ");
+      const compactSummary = [samples?.compact, channelCount, depth].filter(Boolean).join(", ");
       const description = [
         samples?.description,
         showChannels ? `${channelLabel} ${c}` : null,
@@ -212,7 +212,7 @@ export function SourceTree(props: Props) {
         aria-owns={folder && open ? groupId : undefined}
         aria-selected={folder ? undefined : selectedSourceIds.includes(node.source.id)}
         aria-current={!folder && activeSourceId === node.source.id ? "true" : undefined}
-        tabIndex={node.id === focusId ? 0 : -1} title={folder && node.id.startsWith("root:") && !node.id.includes("/") ? `${node.path} · Separate folder import` : node.path}
+        tabIndex={node.id === focusId ? 0 : -1} title={folder && node.id.startsWith("root:") && !node.id.includes("/") ? `${node.path}, Separate folder import` : node.path}
         style={{ paddingInlineStart: 6 + Math.min(level - 1, 6) * 14 }}
         onFocus={() => setFocused(node.id)} onKeyDown={event => keyDown(node, event)}
         onClick={event => { setFocused(node.id); if (folder) toggle(node.id); else onActivate(node.source, event, visibleIds); }}>

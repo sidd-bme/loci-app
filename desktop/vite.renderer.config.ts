@@ -5,7 +5,8 @@ import { searchForWorkspaceRoot } from "vite";
 
 export default defineConfig({
   plugins: [react()],
-  server: { fs: { allow: [searchForWorkspaceRoot(process.cwd()), fileURLToPath(new URL("../docs", import.meta.url))] } },
+  server: { fs: { allow: [searchForWorkspaceRoot(process.cwd()), fileURLToPath(new URL("../docs", import.meta.url)),
+    fileURLToPath(new URL("../engine/src/loci_engine/workbench_guide.json", import.meta.url))] } },
   build: {
     sourcemap: true,
   },

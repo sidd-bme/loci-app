@@ -2,8 +2,9 @@
 import { useState } from "react";
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { ResearchAgentSessionsSnapshot, ResearchResult, ResearchSnapshot } from "../shared/research-contracts";
+import type { ResearchActivity, ResearchAgentSessionsSnapshot, ResearchDesktopApi, ResearchResult, ResearchSnapshot } from "../shared/research-contracts";
 import { AgentResultTracker, useWorkspaceSnapshotPolling } from "./agent-session-refresh";
+import { AgentSnapshotFence } from "./agent-workspace-host";
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => { cleanup(); vi.useRealTimers(); });
@@ -19,17 +20,125 @@ function deferred<T>() {
   const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
   return { promise, resolve, reject };
 }
-function setup(getSnapshot: () => Promise<ResearchSnapshot | null>, initial = study()) {
+function setup(getSnapshot: () => Promise<ResearchSnapshot | null>, initial = study(), getActivity?: ResearchDesktopApi["getActivity"]) {
   const onError = vi.fn();
   const hook = renderHook(({ scope, suspended }) => {
     const [snapshot, setSnapshot] = useState<ResearchSnapshot | null>(initial);
     useWorkspaceSnapshotPolling({ snapshot, setSnapshot, scope, suspended, enabled: true,
-      interval: 1000, getSnapshot, onError });
+      interval: 1000, getSnapshot, getActivity, onError });
     return { snapshot, setSnapshot };
   }, { initialProps: { scope: "study:1", suspended: false } });
   return { ...hook, onError };
 }
 const tick = (ms = 1000) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+
+const project_id = "a".repeat(32), cursor = "b".repeat(32);
+function running(): ResearchSnapshot {
+  const time = "2026-12-01T12:00:00Z";
+  return { ...study(), jobs: [{ id: "c".repeat(32), operation: "run_recipe", request: {},
+    request_hash: "d".repeat(64), request_key: "one", state: "running", created_at: time, updated_at: time,
+    progress: 0, result_ids: [], cancel_requested: false, error: null }] };
+}
+
+it("suppresses idle publications and applies only bound running progress between full snapshots", async () => {
+  const snapshot = running();
+  const change = { id: snapshot.jobs[0].id, request_hash: snapshot.jobs[0].request_hash,
+    progress: 0.5, updated_at: "2026-12-01T12:00:01Z", cancel_requested: true, state: "succeeded" };
+  const getSnapshot = vi.fn();
+  const getActivity = vi.fn()
+    .mockResolvedValueOnce({ kind: "snapshot", project_id, cursor, snapshot })
+    .mockResolvedValue({ kind: "idle", project_id, cursor });
+  const hook = setup(getSnapshot, study(), getActivity);
+  await tick(250);
+  expect(getActivity).toHaveBeenCalledWith(project_id, null);
+  expect(hook.result.current.snapshot).toBe(snapshot);
+  await tick(2000);
+  expect(getActivity).toHaveBeenCalledTimes(9);
+  expect(getActivity).toHaveBeenLastCalledWith(project_id, cursor);
+  expect(hook.onError).toHaveBeenCalledTimes(1);
+  expect(hook.result.current.snapshot).toBe(snapshot);
+  const newCursor = "f".repeat(32);
+  getActivity.mockResolvedValueOnce({ kind: "progress", project_id, cursor: newCursor, changes: [change] });
+  await tick(250);
+  expect(hook.result.current.snapshot!.jobs[0]).toEqual({ ...snapshot.jobs[0], progress: 0.5, updated_at: change.updated_at });
+  expect(hook.result.current.snapshot!.results).toBe(snapshot.results);
+  const completed = study();
+  getActivity.mockResolvedValueOnce({ kind: "snapshot", project_id, cursor, snapshot: completed });
+  await tick(250);
+  expect(getActivity).toHaveBeenLastCalledWith(project_id, newCursor);
+  expect(hook.result.current.snapshot).toBe(completed);
+  expect(getSnapshot).not.toHaveBeenCalled();
+});
+
+it("discards an activity reply across a human control and rebinds to the command state", async () => {
+  const fence = new AgentSnapshotFence();
+  const getSnapshot = vi.fn();
+  const pending = deferred<ResearchActivity>(), control = deferred<void>();
+  const initial = running(), command = study();
+  const getActivity = vi.fn().mockResolvedValueOnce({ kind: "snapshot", project_id, cursor, snapshot: initial })
+    .mockReturnValueOnce(pending.promise).mockResolvedValue(null);
+  const hook = setup(getSnapshot, study(), (id, token) => fence.read(() => getActivity(id, token)));
+  await tick(250);
+  await tick(1000);
+  expect(getActivity).toHaveBeenCalledTimes(2);
+  const decision = fence.control(() => control.promise);
+  await act(async () => pending.resolve({ kind: "snapshot", project_id, cursor, snapshot: study() }));
+  await tick(1000);
+  expect(hook.result.current.snapshot).toBe(initial);
+  expect(getActivity).toHaveBeenCalledTimes(2);
+  act(() => hook.result.current.setSnapshot(command));
+  control.resolve(); await decision;
+  await tick(250);
+  expect(getActivity).toHaveBeenLastCalledWith(project_id, null);
+  expect(hook.result.current.snapshot).toBe(command);
+  expect(getSnapshot).not.toHaveBeenCalled();
+});
+
+it("starts fresh on resume and never lets a late former study overwrite the reopened study", async () => {
+  const pending = deferred<ResearchActivity>(), reopened = study();
+  const getActivity = vi.fn().mockReturnValueOnce(pending.promise)
+    .mockResolvedValue({ kind: "snapshot", project_id, cursor, snapshot: reopened });
+  const hook = setup(vi.fn(), study(), getActivity);
+  await tick(250);
+  hook.rerender({ scope: "study:1", suspended: true });
+  await tick(1000);
+  expect(getActivity).toHaveBeenCalledTimes(1);
+  hook.rerender({ scope: "study:2", suspended: false });
+  await tick(250);
+  expect(getActivity).toHaveBeenLastCalledWith(project_id, null);
+  await act(async () => pending.resolve({ kind: "snapshot", project_id, cursor, snapshot: running() }));
+  expect(hook.result.current.snapshot).toBe(reopened);
+});
+
+it.each(["lost worker", "unknown job", "stale cursor", "wrong study"])("reconciles %s and retries from a fresh cursor", async reason => {
+  const snapshot = running(), fallback = study(), recovered = study();
+  const getSnapshot = vi.fn().mockResolvedValue(fallback);
+  const getActivity = vi.fn().mockResolvedValueOnce({ kind: "snapshot", project_id, cursor, snapshot });
+  if (reason === "lost worker") getActivity.mockRejectedValueOnce(new Error("worker closed"));
+  else if (reason === "unknown job") getActivity.mockResolvedValueOnce({
+    kind: "progress", project_id, cursor: "f".repeat(32), changes: [{ ...snapshot.jobs[0], id: "9".repeat(32) }],
+  });
+  else if (reason === "stale cursor") getActivity.mockResolvedValueOnce({ kind: "idle", project_id, cursor: "f".repeat(32) });
+  else getActivity.mockResolvedValueOnce({ kind: "snapshot", project_id, cursor, snapshot: study("9".repeat(32)) });
+  const hook = setup(getSnapshot, study(), getActivity);
+  await tick(250);
+  await tick(250);
+  expect(hook.result.current.snapshot).toBe(fallback);
+  await tick(9999);
+  expect(getSnapshot).toHaveBeenCalledTimes(10);
+  expect(getActivity).toHaveBeenCalledTimes(2);
+  getActivity.mockResolvedValueOnce({ kind: "snapshot", project_id, cursor, snapshot: recovered });
+  await tick(1);
+  expect(getActivity).toHaveBeenLastCalledWith(project_id, null);
+  expect(hook.result.current.snapshot).toBe(recovered);
+});
+
+it("keeps the snapshot cadence for queues too large for a checkpoint", async () => {
+  const getActivity = vi.fn(async () => ({ kind: "snapshot" as const, project_id, cursor: null, snapshot: study() }));
+  setup(vi.fn(), study(), getActivity);
+  await tick(3000);
+  expect(getActivity).toHaveBeenCalledTimes(3);
+});
 
 it("keeps a single request in flight and preserves a newer command snapshot", async () => {
   const pending = deferred<ResearchSnapshot>();

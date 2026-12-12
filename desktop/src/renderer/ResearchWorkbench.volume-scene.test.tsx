@@ -754,7 +754,7 @@ describe("Workbench volume scene lifecycle barriers", () => {
     expect(renderers.get(first.id)!.appliedStates).toEqual([target]);
     expect(screen.getByRole("button", { name: /External correction/ })).toHaveAttribute("aria-pressed", "true");
     expect(screen.queryByText("No active agent")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Agent session status" })).toHaveTextContent("MCP connected · Idle");
+    expect(screen.getByRole("button", { name: "Agent session status" })).toHaveTextContent("MCP connected and idle");
   });
 
   it.each(["absent", "revision", "source", "fingerprint", "source-record", "project"] as const)("refuses a hydrated child with %s mismatch after the scene CAS", async (invalid) => {

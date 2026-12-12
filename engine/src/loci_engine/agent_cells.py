@@ -1,6 +1,6 @@
 """Project a single human-selected immutable Cells table onto its granted columns."""
 
-from .agent_study import authorize_result
+from .agent_study import authorize_result, verify_table_parent
 from .experiment_observations import query_page, stored_report
 from .research_intensity_reports import references
 
@@ -8,14 +8,20 @@ from .research_intensity_reports import references
 def authorized_report(policy, workbench):
     """Authorize every parent before opening retained arrays for this snapshot."""
     digest = policy.saved_table_sha256
-    if not digest or (policy.delegation or {}).get("result_scope") != "granted-sources":
+    scope = "saved-table" if policy.table_only else "granted-sources"
+    if not digest or (policy.delegation or {}).get("result_scope") != scope:
         raise PermissionError("Choose an exact saved Cells table in the workbench")
+    policy.require_disclosure("measurements")
+    policy.recheck()
     try:
         report = stored_report(workbench.project, digest[:32])
         if report["report_hash"] != digest:
             raise ValueError
         for binding in report["bindings"]:
             policy.recheck()
+            if policy.table_only:
+                verify_table_parent(policy, workbench, binding)
+                continue
             parent = authorize_result(
                 policy, workbench, binding["result_id"], verify_scientific_arrays=False
             )

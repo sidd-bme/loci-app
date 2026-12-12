@@ -55,7 +55,7 @@ export default function ModelZooComparison({
   }, [entry.id, example.originalUrl, example.overlayUrl]);
 
   const isPrediction = example.kind === "prediction";
-  const resultLabel = exampleResultLabel(entry.taskCategory);
+  const resultLabel = exampleResultLabel(entry.taskCategory, entry.id);
   const resultName = resultLabel.toLowerCase();
   const geometryMismatch =
     isPrediction &&
@@ -71,10 +71,7 @@ export default function ModelZooComparison({
   const frameStyle: React.CSSProperties | undefined = activeDims
     ? {
         aspectRatio: `${activeDims.width} / ${activeDims.height}`,
-        width:
-          activeDims.width >= 240
-            ? `min(100%, ${activeDims.width}px, calc(var(--zoo-stage-max-h, 460px) * ${activeDims.width / activeDims.height}))`
-            : `min(100%, calc(var(--zoo-stage-max-h, 460px) * ${activeDims.width / activeDims.height}))`,
+        width: `min(100%, calc(var(--zoo-stage-max-h, 480px) * ${activeDims.width / activeDims.height}))`,
       }
     : undefined;
 
@@ -226,7 +223,9 @@ export default function ModelZooComparison({
               />
             )}
 
-            {canCompare && viewMode === "compare" && (
+            {canCompare && viewMode === "compare" && <>
+              {split > 13 && <span className="model-zoo-frame-label model-zoo-frame-label--original" aria-hidden="true">Original</span>}
+              {split < 87 && <span className="model-zoo-frame-label model-zoo-frame-label--prediction" aria-hidden="true">{resultLabel}</span>}
               <div
                 className="model-zoo-compare__divider"
                 style={{ left: `${split}%` }}
@@ -234,7 +233,7 @@ export default function ModelZooComparison({
               >
                 <span className="model-zoo-compare__handle" />
               </div>
-            )}
+            </>}
           </div>
         )}
       </div>
@@ -297,9 +296,11 @@ export default function ModelZooComparison({
                 value={split}
                 className="model-zoo-compare__slider"
                 aria-label={`Original and ${resultName} comparison split`}
+                aria-describedby={sliderId + "-help"}
                 aria-valuetext={`${split}% original, ${100 - split}% ${resultName}`}
                 onChange={(event) => setSplit(clampSplit(Number(event.target.value)))}
               />
+              <small id={sliderId + "-help"} className="model-zoo-compare__help">Drag the divider or use the slider’s arrow keys.</small>
             </div>
           )}
         </div>
@@ -316,7 +317,11 @@ export default function ModelZooComparison({
             </span>
           )}
         </div>
-        <p className="model-zoo-detail-stage__subject">{example.credit.subject}</p>
+        <p className="model-zoo-detail-stage__subject">
+          {example.credit.subject}
+          {!isPrediction && entry.id === "dynacell-ipsc-nucleus" && ". The model needs a reconstructed 3D Phase3D volume."}
+          {!isPrediction && entry.id === "plantseg-ovules-ds1x" && ". This specimen has approximately 0.168 µm isotropic voxels, outside the supported acquisition spacing."}
+        </p>
         <details className="model-zoo-detail-stage__transform">
           <summary>Example display settings</summary>
           <p>{example.credit.displayTransform}</p>

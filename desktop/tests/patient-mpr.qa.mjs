@@ -162,7 +162,7 @@ try {
   await waitFor(async () => (await viewport.locator(".raw-volume-status").textContent())?.includes("display"),
     "rendering the patient-frame volume");
   await page.getByText("Patient-frame planes · radiological orientation · linked crosshair · resliced display samples, not native measurements", { exact: true }).waitFor();
-  await page.getByText(/Rotating source XYZ axes · LPS frame/).waitFor();
+  await page.getByText(/Rotating source XYZ axes, LPS frame/).waitFor();
   const geometry = await page.evaluate(async (sourceId) => {
     const result = await window.lociResearch.execute("viewer_volume", {
       source_id: sourceId, t: 0, channel_indices: [0], target_long_axis: 128,

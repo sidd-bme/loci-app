@@ -130,7 +130,7 @@ async function woundJourney() {
     await panel.getByLabel(label, { exact: true }).fill(fixture.wound_request[key]);
   await panel.getByLabel('Selected labels represent filled wound area', { exact: true }).check();
   for (let index = 2; index < 5; index++) await panel.getByRole('button', { name: 'Add frame slot', exact: true }).click();
-  const frame = index => panel.getByRole('group', { name: `Frame slot ${index + 1}${index === 0 ? ' · baseline' : ''}`, exact: true });
+  const frame = index => panel.getByRole('group', { name: `Frame slot ${index + 1}${index === 0 ? ', baseline' : ''}`, exact: true });
   for (const [index, slot] of fixture.wound_request.frames.entries()) {
     await frame(index).getByLabel('Frame identity', { exact: true }).fill(slot.frame_id);
     await frame(index).getByLabel('Actual time (s)', { exact: true }).fill(String(fixture.wound_request.time_s[index]));

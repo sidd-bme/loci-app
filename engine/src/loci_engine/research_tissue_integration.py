@@ -46,6 +46,13 @@ def profiles():
 
 
 def native_import(request):
+    if type(request) is dict and set(request) == {"profile_id", "archive_path"}:
+        from .puma_archive import install_original
+
+        if request["profile_id"] != PUMA_PROFILE_ID:
+            raise ValueError("Unknown tissue model profile")
+        install_original(request["archive_path"], cache_root=model_root(), check=lambda: None)
+        return profiles()
     if type(request) is not dict or set(request) != {"profile_id", "weights_path", "receipt_path"}:
         raise ValueError("Native tissue import requires the exact selected files")
     if request["profile_id"] != PUMA_PROFILE_ID:

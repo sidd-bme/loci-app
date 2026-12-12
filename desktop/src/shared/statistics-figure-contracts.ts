@@ -22,8 +22,7 @@ export type StatisticsFigureExportReceipt = {
   query_sha256: string; membership_sha256: string;
   artifacts: Record<"figure.svg" | "figure.png" | "manifest.json", StatisticsFigureArtifact>;
 };
-export const STATISTICS_FIGURE_DPI = 600;
-export const STATISTICS_FIGURE_MAX_EDGE = 8192;
+const STATISTICS_FIGURE_MAX_EDGE = 8192;
 export const STATISTICS_FIGURE_MAX_PIXELS = 16_000_000;
 const HASH = /^[a-f0-9]{64}$/u;
 const ID = /^[a-f0-9]{32}$/u;

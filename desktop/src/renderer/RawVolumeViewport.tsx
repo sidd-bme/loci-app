@@ -1004,7 +1004,7 @@ export function RawVolumeViewport({
       // when the canvas does not resize after widget creation.
       orientationWidget.updateViewport();
       sceneRef.current = { generic, renderer, renderWindow, apiWindow, canvas, imageRecords: [], sliceRecords: [],
-        transferObjects: [], clippingPlanes: [], binding: null, activeCamera: null,
+        transferObjects: [], appliedTransferKey: null, clippingPlanes: [], binding: null, activeCamera: null,
         contextHistogram: null, stateEpoch: 0, renderStateSignature: null, contextLost: false,
         axesActor, orientationWidget, interactorStyle, mouseManipulators, resize };
     } catch (caught) {
@@ -1194,8 +1194,12 @@ export function RawVolumeViewport({
     const activePayloadIndex = detailView === "focus" && volume.focus ? 1 : 0;
     const sourceCrosshair = slices.map((index, axis) =>
       volume.context.sampling.level_zero_indices_xyz[axis][index]) as [number, number, number];
-    scene.transferObjects.forEach((item: any) => item.delete());
-    scene.transferObjects = [];
+    const transferKey = `${sceneRevision}:${JSON.stringify(transfers)}`;
+    const transfersChanged = scene.appliedTransferKey !== transferKey;
+    if (transfersChanged) {
+      scene.transferObjects.forEach((item: any) => item.delete());
+      scene.transferObjects = [];
+    }
     scene.clippingPlanes.forEach((item: any) => item.delete());
     scene.clippingPlanes = [];
     const activeModeDetails = RENDER_MODE_DETAILS[renderMode] ?? RENDER_MODE_DETAILS.blend;
@@ -1224,40 +1228,43 @@ export function RawVolumeViewport({
         property.setSpecular(0.25);
         property.setSpecularPower(20.0);
       }
-      configureVolumeChannelColorMix(record.mapper, property);
-      transfers.forEach((component, index) => {
-        // Composite volume color carries channel identity. Scalar intensity is
-        // encoded by opacity, with optional explicitly recorded Phong lighting.
-        const { color, opacity } = createRawVolumeTransferFunctions(component, "constant");
-        scene.transferObjects.push(color, opacity);
-        property.setRGBTransferFunction(index, color);
-        property.setScalarOpacity(index, opacity);
-        property.setComponentWeight(index, component.visible ? 1 : 0);
-        if (typeof property.setUseGradientOpacity === "function") {
-          property.setUseGradientOpacity(index, false);
-        }
+      if (transfersChanged) {
+        configureVolumeChannelColorMix(record.mapper, property);
         const physicalDiagonal = Math.hypot(...record.payload.dimensions_xyz.map(
           (length: number, axis: number) => (length - 1) * record.payload.spacing_xyz[axis],
         ));
-        property.setScalarOpacityUnitDistance(
-          index,
-          physicalDiagonal / Math.max(...record.payload.dimensions_xyz),
-        );
-      });
+        const unitDistance = physicalDiagonal / Math.max(...record.payload.dimensions_xyz);
+        transfers.forEach((component, index) => {
+          // Composite volume color carries channel identity. Scalar intensity is
+          // encoded by opacity, with optional explicitly recorded Phong lighting.
+          const { color, opacity } = createRawVolumeTransferFunctions(component, "constant");
+          scene.transferObjects.push(color, opacity);
+          property.setRGBTransferFunction(index, color);
+          property.setScalarOpacity(index, opacity);
+          property.setComponentWeight(index, component.visible ? 1 : 0);
+          if (typeof property.setUseGradientOpacity === "function") {
+            property.setUseGradientOpacity(index, false);
+          }
+          property.setScalarOpacityUnitDistance(index, unitDistance);
+        });
+      }
     }
     scene.sliceRecords.forEach((record: any) => {
       record.actor.setVisibility(mode === "mpr" && record.payloadIndex === activePayloadIndex);
       const payload = scene.imageRecords[record.payloadIndex].payload as RawVolumePayload;
       record.mapper.setSlice(nearestIndex(payload.sampling.level_zero_indices_xyz[record.axis], sourceCrosshair[record.axis]));
-      const property = record.actor.getProperty();
-      transfers.forEach((component, index) => {
-        const { color, opacity } = createRawVolumeTransferFunctions(component, "intensity");
-        scene.transferObjects.push(color, opacity);
-        property.setRGBTransferFunction(index, color);
-        property.setPiecewiseFunction(index, opacity);
-        property.setComponentWeight(index, component.visible ? component.opacity : 0);
-      });
+      if (transfersChanged) {
+        const property = record.actor.getProperty();
+        transfers.forEach((component, index) => {
+          const { color, opacity } = createRawVolumeTransferFunctions(component, "intensity");
+          scene.transferObjects.push(color, opacity);
+          property.setRGBTransferFunction(index, color);
+          property.setPiecewiseFunction(index, opacity);
+          property.setComponentWeight(index, component.visible ? component.opacity : 0);
+        });
+      }
     });
+    scene.appliedTransferKey = transferKey;
     scene.imageRecords.forEach((record: any) => record.mapper.removeAllClippingPlanes());
     if (clipEnabled) {
       const { origin, normal } = contextClippingPlane(volume.context, clipAxis, clipPosition);
@@ -1362,35 +1369,72 @@ export function RawVolumeViewport({
 
   // A sampled categorical surface shares the raw volume's world coordinates.
   // Labels are never linearly interpolated; picking uses the verified native grid.
+  const labelSurfaceObjectRef = useRef<{
+    scene: any;
+    actor: any;
+    mapper: any;
+    poly: any;
+    colors: any;
+    clip: any;
+    labels: VerifiedVolumeLabels;
+    stride: number;
+  } | null>(null);
+  const labelSurfaceActive = Boolean(verifiedLabels && labelStyle.visible && labelStyle.opacity > 0);
   useEffect(() => {
     const scene = sceneRef.current;
+    labelSurfaceObjectRef.current = null;
     if (!scene || scene.contextLost) return;
     setMeshError(null);
-    let actor: any = null, mapper: any = null, poly: any = null, colors: any = null, clip: any = null;
+    let actor: any = null, mapper: any = null, poly: any = null, colors: any = null;
     scene.labelSurface = null;
-    if (verifiedLabels && labelStyle.visible && labelStyle.opacity > 0) {
+    if (labelSurfaceActive && verifiedLabels) {
       try {
         const mesh = labelBoundaryMesh(verifiedLabels, selectedLabel, labelStyle.selected_only);
         poly = vtkPolyData.newInstance(); poly.getPoints().setData(mesh.points, 3); poly.getPolys().setData(mesh.polys);
         colors = vtkDataArray.newInstance({ name: "Exact label identity colors", numberOfComponents: 3, values: mesh.colors });
         poly.getCellData().setScalars(colors);
         mapper = vtkMapper.newInstance(); mapper.setInputData(poly); mapper.setScalarModeToUseCellData(); mapper.setColorModeToDirectScalars();
-        actor = vtkActor.newInstance(); actor.setMapper(mapper); actor.getProperty().setOpacity(labelStyle.opacity);
+        actor = vtkActor.newInstance(); actor.setMapper(mapper);
         actor.getProperty().setAmbient(0.55); actor.getProperty().setDiffuse(0.45);
-        if (clipEnabled && volume) {
-          clip = vtkPlane.newInstance(contextClippingPlane(volume.context, clipAxis, clipPosition)); mapper.addClippingPlane(clip);
-        }
         scene.renderer.addActor(actor);
-        scene.labelSurface = { labels: verifiedLabels, stride: mesh.stride, signature: sceneKey([verifiedLabels.payload.data_sha256, labelStyle, selectedLabel]) };
-      } catch (caught) { setMeshError(caught instanceof Error ? caught.message : "Could not render the label surface."); }
+        labelSurfaceObjectRef.current = { scene, actor, mapper, poly, colors, clip: null, labels: verifiedLabels, stride: mesh.stride };
+      } catch (caught) {
+        setMeshError(caught instanceof Error ? caught.message : "Could not render the label surface.");
+      }
+    }
+    return () => {
+      const current = labelSurfaceObjectRef.current;
+      labelSurfaceObjectRef.current = null;
+      current?.clip?.delete();
+      if (actor) { scene.renderer.removeActor(actor); actor.delete(); }
+      mapper?.delete(); colors?.delete(); poly?.delete(); scene.labelSurface = null;
+    };
+  }, [verifiedLabels, labelStyle.visible, labelSurfaceActive, labelStyle.selected_only, selectedLabel, rendererGeneration, sceneRevision]);
+
+  useEffect(() => {
+    const scene = sceneRef.current;
+    if (!scene || scene.contextLost) return;
+    const obj = labelSurfaceObjectRef.current;
+    if (obj && obj.scene === scene) {
+      obj.actor.getProperty().setOpacity(labelStyle.opacity);
+      obj.clip?.delete();
+      obj.clip = null;
+      obj.mapper.removeAllClippingPlanes();
+      if (clipEnabled && volume) {
+        obj.clip = vtkPlane.newInstance(contextClippingPlane(volume.context, clipAxis, clipPosition));
+        obj.mapper.addClippingPlane(obj.clip);
+      }
+      scene.labelSurface = {
+        labels: obj.labels,
+        stride: obj.stride,
+        signature: sceneKey([obj.labels.payload.data_sha256, labelStyle, selectedLabel]),
+      };
+    } else {
+      scene.labelSurface = null;
     }
     scene.stateEpoch += 1;
     try { scene.renderWindow.render(); } catch { /* renderer error is reported by its owning effect */ }
-    return () => {
-      if (actor) { scene.renderer.removeActor(actor); actor.delete(); }
-      mapper?.delete(); colors?.delete(); poly?.delete(); clip?.delete(); scene.labelSurface = null;
-    };
-  }, [verifiedLabels, labelStyle, selectedLabel, clipEnabled, clipAxis, clipPosition, rendererGeneration, sceneRevision]);
+  }, [verifiedLabels, labelStyle, selectedLabel, clipEnabled, clipAxis, clipPosition, volume, rendererGeneration, sceneRevision]);
 
   useEffect(() => {
     const scene = sceneRef.current, stage = containerRef.current;
@@ -1420,7 +1464,7 @@ export function RawVolumeViewport({
   const caption = useMemo(() => {
     if (!volume) return null;
     const payload = volume.context;
-    return `${payload.native_level_dimensions_xyz.join(" × ")} source voxels · ${payload.dimensions_xyz.join(" × ")} display · ${payload.unit} · ${payload.frame}`;
+    return `${payload.native_level_dimensions_xyz.join(" × ")} source voxels, ${payload.dimensions_xyz.join(" × ")} display, ${payload.unit}, ${payload.frame}`;
   }, [volume]);
 
   const activePayload = detailView === "focus" && volume?.focus ? volume.focus : volume?.context ?? null;
@@ -1688,7 +1732,7 @@ export function RawVolumeViewport({
         },
       };
       const receipt = await onExportFigure(request);
-      if (receipt) setExportStatus(`Saved ${receipt.width} × ${receipt.height} · ${receipt.basename}`);
+      if (receipt) setExportStatus(`Saved ${receipt.width} × ${receipt.height}, ${receipt.basename}`);
     } catch (caught) {
       setExportError(caught instanceof Error ? caught.message : "Could not export this volume figure.");
     } finally {
@@ -2033,7 +2077,7 @@ export function RawVolumeViewport({
             }
           }}>
           <summary aria-label="Rendering & detail" title="Rendering & detail"><SlidersHorizontal aria-hidden="true" /><span>Rendering &amp; detail</span>
-            {clipEnabled && <small className="raw-volume-active-setting">Clip {(["X", "Y", "Z"] as const)[clipAxis]} · {clipPosition}%</small>}
+            {clipEnabled && <small className="raw-volume-active-setting">Clip {(["X", "Y", "Z"] as const)[clipAxis]}, {clipPosition}%</small>}
           </summary>
           <div className="raw-volume-settings-panel">
             {volume && crosshair && <fieldset>
@@ -2175,9 +2219,9 @@ export function RawVolumeViewport({
               event.currentTarget.focus({ preventScroll: true }); invalidateFigureCapture();
             }} onContextMenu={(event) => event.preventDefault()} />
           <footer className="mpr-pane-footer" aria-label="3D display sampling">
-            <span>{activePayload ? `${mode === "mpr" ? "MPR" : "Volume"} · L${activePayload.level}` : "3D display unavailable"}</span>
-            <span title={`Rotating source XYZ axes · ${activePayload?.frame ?? "image"} frame`}>
-              <span className="raw-volume-axis-detail">Rotating source XYZ axes · </span>{activePayload?.frame ?? "image"}<span className="raw-volume-axis-detail"> frame</span>
+            <span>{activePayload ? `${mode === "mpr" ? "MPR" : "Volume"}, L${activePayload.level}` : "3D display unavailable"}</span>
+            <span title={`Rotating source XYZ axes, ${activePayload?.frame ?? "image"} frame`}>
+              <span className="raw-volume-axis-detail">Rotating source XYZ axes, </span>{activePayload?.frame ?? "image"}<span className="raw-volume-axis-detail"> frame</span>
             </span>
             {verifiedLabels && labelStyle.visible && <span title="Bounded voxel surface for display, not native measurement geometry">Labels: bounded surface</span>}
           </footer>
@@ -2218,7 +2262,7 @@ export function RawVolumeViewport({
           </>
         )}
       </div>
-      {verifiedLabels?.payload.region && <p role="status">Native label region · XYZ bounds (inclusive) {verifiedLabels.payload.region.source_extent_xyzxyz.join(", ")} · Objects may extend beyond these bounds.</p>}
+      {verifiedLabels?.payload.region && <p role="status">Native label region with inclusive XYZ bounds {verifiedLabels.payload.region.source_extent_xyzxyz.join(", ")}, Objects may extend beyond these bounds.</p>}
       {meshError ? <p className="raw-volume-export-status" role="status">{meshError}</p> : null}
       {exportError ? <p className="raw-volume-export-status raw-volume-export-error" role="alert">{exportError}</p> : null}
       {exportStatus ? <p className="raw-volume-export-status" role="status">{exportStatus}</p> : null}
@@ -2263,7 +2307,7 @@ export function RawVolumeViewport({
               <HistogramPlot records={[asHistogramRecord(histogram)]} low={component.window.low} high={component.window.high}
                 colors={[rgbHex(component.color_rgb)]} label={`${component.name} whole-context display volume`}
                 onRange={(low, high) => updateTransfer(component.channel_index, (value) => ({ ...value, window: { ...value.window, low, high } }))} />
-              <small>Whole-context display sample · level {histogram.basis.level} · T {histogram.basis.t} · {histogram.sample_count.toLocaleString()} values · {histogram.basis.seed.replaceAll("-", " ")}</small>
+              <small>Whole-context display sample, level {histogram.basis.level}, T {histogram.basis.t}, {histogram.sample_count.toLocaleString()} values, {histogram.basis.seed.replaceAll("-", " ")}</small>
             </div> : null}
           </div>
         </details>;
@@ -2276,8 +2320,8 @@ export function RawVolumeViewport({
             onClick={() => { invalidateFigureCapture(); setDetailView("focus"); }}>Focus</button>
         </div> : null}
         <span>{error ?? renderError ?? (loading ? "Loading bounded whole-volume detail…" : (contextState === "ready" ? caption : contextState === "lost" ? "Graphics context lost. Waiting for restoration…" : "Restoring volume renderer…") ?? "Choose a 3D scalar source.")}</span>
-        {volume ? <small>Whole context · nearest whole extent · level {volume.context.level} · {volume.context.byte_length.toLocaleString()} bytes
-          {volume.focus ? ` · Focus ${volume.focus.source_extent_xyzxyz.join(", ")} shown separately (${volume.focus.byte_length.toLocaleString()} bytes; ${focusUsesNativeSteps ? "native source steps" : "sampled source steps"})` : ""}</small> : null}
+        {volume ? <small>Whole context, nearest whole extent, level {volume.context.level}, {volume.context.byte_length.toLocaleString()} bytes
+          {volume.focus ? `, Focus ${volume.focus.source_extent_xyzxyz.join(", ")} shown separately (${volume.focus.byte_length.toLocaleString()} bytes; ${focusUsesNativeSteps ? "native source steps" : "sampled source steps"})` : ""}</small> : null}
       </footer>
     </section>
   );

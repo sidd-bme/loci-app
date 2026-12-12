@@ -156,7 +156,7 @@ describe("docked source navigation", () => {
     expect(onViewportSize).toHaveBeenCalledWith({ width, height: fieldHeight });
     const scale = Math.min(width / 400, fieldHeight / 300) * 0.96;
     expect(JSON.parse(viewer.dataset.camera!)).toEqual({ x: 200, y: 75, scale });
-    expect(screen.getByText("Reduced · smoothed")).toBeVisible();
+    expect(screen.getByText("Reduced, smoothed")).toBeVisible();
     expect(context.imageSmoothingEnabled).toBe(true);
     const x = stageLeft + width / 2 + 24 * scale, y = fieldTop + fieldHeight / 2 + 14 * 2 * scale;
     click(canvas, 1, x, y);
@@ -166,7 +166,7 @@ describe("docked source navigation", () => {
     click(canvas, 2, x, y);
     expect(onPoint.mock.lastCall?.[0].x).toBeCloseTo(224);
     expect(onPoint.mock.lastCall?.[0].y).toBeCloseTo(89);
-    expect(screen.getByText("Beyond native · nearest pixel")).toBeVisible();
+    expect(screen.getByText("Beyond native, nearest pixel")).toBeVisible();
     expect(context.imageSmoothingEnabled).toBe(false);
     const toolbar = screen.getByLabelText("Image navigation");
     const before = viewer.dataset.camera;
@@ -207,7 +207,7 @@ describe("docked source navigation", () => {
     expect(autoBtn).toHaveAttribute("aria-pressed", "true");
     expect(nearestBtn).toHaveAttribute("aria-pressed", "false");
     expect(smoothBtn).toHaveAttribute("aria-pressed", "false");
-    expect(within(readout).getByText("Reduced · smoothed")).toBeVisible();
+    expect(within(readout).getByText("Reduced, smoothed")).toBeVisible();
     expect(drawSamples.at(-1)?.smooth).toBe(true);
 
     const tilesAfterInit = execute.mock.calls.length;
@@ -217,14 +217,14 @@ describe("docked source navigation", () => {
     expect(nearestBtn).toHaveAttribute("aria-pressed", "true");
     expect(drawSamples.length).toBeGreaterThan(drawsBeforeNearest);
     expect(drawSamples.at(-1)?.smooth).toBe(false);
-    expect(within(readout).getByText("Reduced · nearest pixel")).toBeVisible();
+    expect(within(readout).getByText("Reduced, nearest pixel")).toBeVisible();
     expect(viewer.dataset.camera).toBe(cameraAtReduced);
     expect(execute).toHaveBeenCalledTimes(tilesAfterInit);
 
     // Return to Auto and step across the exact 1:1 physical-pixel threshold (scale * dpr === 1 at scale 0.5).
     fireEvent.click(autoBtn);
     expect(drawSamples.at(-1)?.smooth).toBe(true);
-    expect(within(readout).getByText("Reduced · smoothed")).toBeVisible();
+    expect(within(readout).getByText("Reduced, smoothed")).toBeVisible();
 
     fireEvent.click(screen.getByRole("button", { name: "1:1" }));
     expect(JSON.parse(viewer.dataset.camera!)).toEqual({ x: 200, y: 75, scale: 0.5 });
@@ -242,13 +242,13 @@ describe("docked source navigation", () => {
     // Zoom beyond native (scale = 0.625, scale * dpr = 1.25 > 1.01) under Smooth, then switch back to Auto.
     fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
     expect(drawSamples.at(-1)?.smooth).toBe(true);
-    expect(within(readout).getByText("Beyond native · smoothed")).toBeVisible();
+    expect(within(readout).getByText("Beyond native, smoothed")).toBeVisible();
 
     const tilesAboveNative = execute.mock.calls.length;
     const cameraAboveNative = viewer.dataset.camera;
     fireEvent.click(autoBtn);
     expect(drawSamples.at(-1)?.smooth).toBe(false);
-    expect(within(readout).getByText("Beyond native · nearest pixel")).toBeVisible();
+    expect(within(readout).getByText("Beyond native, nearest pixel")).toBeVisible();
     expect(viewer.dataset.camera).toBe(cameraAboveNative);
     expect(execute).toHaveBeenCalledTimes(tilesAboveNative);
   });
@@ -352,6 +352,16 @@ describe("ImageViewport annotation labels", () => {
 });
 
 describe("ImageViewport annotation drawing", () => {
+  it("dispatches Escape for an unfinished annotation with fields and no points", () => {
+    const onClearAnnotationDraft = vi.fn();
+    const onDraftChange = vi.fn();
+    render(<ImageViewport api={api(source)} source={source} selection={selection} channels={channels}
+      drawingMode="point" onClearAnnotationDraft={onClearAnnotationDraft} onDraftChange={onDraftChange} onError={vi.fn()} />);
+    fireEvent.keyDown(screen.getByLabelText("Image viewer: Anisotropic source"), { key: "Escape" });
+    expect(onClearAnnotationDraft).toHaveBeenCalledOnce();
+    expect(onDraftChange).not.toHaveBeenCalled();
+  });
+
   it("draws a dragged rectangle as a closed live shape in level-zero anisotropic coordinates", async () => {
     render(<Harness mode="rectangle" />);
     const canvas = await preparedCanvas();

@@ -250,3 +250,37 @@ def test_preserves_nifti_reference_spaces_without_copying_identifying_header(
                 np.testing.assert_array_equal(
                     decoded.array, np.where(base.array % 5 == 0, base.array, 0)
                 )
+
+
+def test_manual_preview_releases_scratch_and_leaves_study_unchanged(registered, monkeypatch):
+    from loci_engine.research_jobs import submit_job
+    from loci_engine.workbench import Workbench
+
+    project, _, p = registered
+    _simulate(monkeypatch)
+    original_predict = mindgrab._predict
+
+    def preview_predict(executable, scratch, image, *, check):
+        check()
+        return original_predict(executable, scratch, image)
+
+    monkeypatch.setattr(mindgrab, "_predict", preview_predict)
+    w = Workbench(project)
+    r = {
+        "project_id": project.meta["project_id"],
+        "source_id": p["source_id"],
+        "source_sha256": p["source_sha256"],
+        "confirmed_structural_head_mri": True,
+    }
+    with pytest.raises(PermissionError):
+        submit_job(w, r, "agent", "mindgrab_preview", owner={"policy_sha256": "a" * 64})
+    j = submit_job(w, r, "preview", "mindgrab_preview")
+    out = dispatch_research(
+        "research_volume_model_preview",
+        {"project": str(project.root), "job_id": j["id"], "asset": p["runtime_archive"]},
+    )
+    assert out["job"]["state"] == "succeeded" and out["job"]["result_ids"] == []
+    assert out["request"] == r and out["receipt"]["shape_zyx"] == [4, 4, 6] and out["source_z"] == 2
+    assert out["raw"] != out["predicted"] and out["predicted"].startswith("data:image/png;base64,")
+    assert p["runtime_archive"] not in str(out["job"]) and not Path(p["destination"]).exists()
+    assert len(project.list_sources()) == 1 and not project.list_results()

@@ -7,6 +7,7 @@ import math
 import os
 import platform
 import re
+from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
 from xml.etree import ElementTree as ET
@@ -308,18 +309,24 @@ def _read_phase(session, request):
     return phase
 
 
-def _predict(phase, checkpoint, mean, std):
+def _predict(phase, checkpoint, mean, std, *, check=None):
     import torch
 
     from .dynacell import CHECKPOINT_BYTES, CHECKPOINT_SHA256, predict_virtual_nuclei
 
     if (CHECKPOINT_SHA256, CHECKPOINT_BYTES) != (WEIGHTS_SHA256, WEIGHTS_BYTES):
         raise ValueError("Installed kernel and publication profile disagree on checkpoint identity")
-    prediction = predict_virtual_nuclei(phase, checkpoint, mean=mean, std=std)
+    prediction = predict_virtual_nuclei(
+        phase,
+        checkpoint,
+        mean=mean,
+        std=std,
+        progress=(lambda _completed, _total: check()) if check is not None else None,
+    )
     return prediction, str(torch.__version__)
 
 
-def _infer(session, request, checkpoint):
+def _infer(session, request, checkpoint, *, check=None):
     phase = _read_phase(session, request)
     mean = float(phase.mean(dtype=np.float64))
     std = float(phase.std(dtype=np.float64))
@@ -329,7 +336,15 @@ def _infer(session, request, checkpoint):
     kernel_mean, kernel_std = float(np.float32(mean)), float(np.float32(std))
     if kernel_std <= 0:
         raise ValueError("Phase3D population standard deviation underflows float32")
-    prediction, torch_version = _predict(phase, checkpoint, kernel_mean, kernel_std)
+    if check is not None:
+        check()
+    prediction, torch_version = _predict(
+        phase,
+        checkpoint,
+        kernel_mean,
+        kernel_std,
+        **({"check": check} if check is not None else {}),
+    )
     if (
         not isinstance(prediction, np.ndarray)
         or prediction.shape != phase.shape
@@ -404,14 +419,11 @@ def _write(bundle, phase, prediction, record):
     return {"schema": SCHEMA, "record": record, "provenance_sha256": digest}, files
 
 
-def run(workbench, request, destination, checkpoint):
+def preview_source(project, request):
     _fields(request, REQUEST_FIELDS)
     _hash(request["source_sha256"])
     if request["phase_confirmed"] is not True:
         raise ValueError("Confirm reconstructed Phase3D from healthy unperturbed iPSC")
-    project = workbench.project
-    target = Path(destination)
-    weights = Path(checkpoint)
     # The kernel verifies the digest of the same bytes it deserializes.
     source = project.source(request["source_id"])
     if (
@@ -421,27 +433,62 @@ def run(workbench, request, destination, checkpoint):
         or source["metadata"].get("format") != "OME-TIFF"
     ):
         raise ValueError("Select a registered native OME-TIFF matching this source fingerprint")
+    return source
+
+
+@contextmanager
+def _source_session(source, weights):
     path = Path(source["private_path"])
+    if (
+        not weights.is_absolute()
+        or weights.resolve(strict=True) != weights
+        or not weights.is_file()
+        or weights.stat().st_size != WEIGHTS_BYTES
+    ):
+        raise ValueError("Select the fixed DynaCell checkpoint")
+    if path.resolve(strict=True) != path:
+        raise ValueError("Phase source location became linked")
+    series = source["metadata"]["selected_series"]
+    if _sha256_file_stable(path, reject_symlink=True) != (
+        source["sha256"],
+        source["size_bytes"],
+    ):
+        raise ValueError("Registered Phase3D source bytes changed")
+    _check_geometry(path, series)
+    with NativeImageSession(path, series=series, expected_sha256=source["sha256"]) as session:
+        if canonical_json(asdict(session.metadata)) != canonical_json(source["metadata"]):
+            raise ValueError("Registered native metadata differs from current Phase3D data")
+        yield session
+
+
+def preview(workbench, request, checkpoint, check):
+    from .render import _display_float, png_data_url
+
+    source = preview_source(workbench.project, request)
+    with _source_session(source, Path(checkpoint)) as session:
+        phase, prediction, receipt = _infer(session, request, Path(checkpoint), check=check)
+        session.verify_strict()
+        check()
+        z = phase.shape[0] // 2
+
+        def section(data):
+            return png_data_url(np.rint(255 * _display_float(data[z])).astype(np.uint8))
+
+        return {
+            "request": request,
+            "source_z": z,
+            "receipt": receipt,
+            "raw": section(phase),
+            "predicted": section(prediction),
+        }
+
+
+def run(workbench, request, destination, checkpoint):
+    project = workbench.project
+    source = preview_source(project, request)
+    path, weights, target = Path(source["private_path"]), Path(checkpoint), Path(destination)
     with publication(project, target, (path, weights)) as bundle:
-        if (
-            not weights.is_absolute()
-            or weights.resolve(strict=True) != weights
-            or not weights.is_file()
-            or weights.stat().st_size != WEIGHTS_BYTES
-        ):
-            raise ValueError("Select the fixed DynaCell checkpoint")
-        if path.resolve(strict=True) != path:
-            raise ValueError("Phase source location became linked")
-        series = source["metadata"]["selected_series"]
-        if _sha256_file_stable(path, reject_symlink=True) != (
-            source["sha256"],
-            source["size_bytes"],
-        ):
-            raise ValueError("Registered Phase3D source bytes changed")
-        _check_geometry(path, series)
-        with NativeImageSession(path, series=series, expected_sha256=source["sha256"]) as session:
-            if canonical_json(asdict(session.metadata)) != canonical_json(source["metadata"]):
-                raise ValueError("Registered native metadata differs from current Phase3D data")
+        with _source_session(source, weights) as session:
             phase, prediction, record = _infer(session, request, weights)
             bundle.start()
             derivation, files = _write(bundle, phase, prediction, record)

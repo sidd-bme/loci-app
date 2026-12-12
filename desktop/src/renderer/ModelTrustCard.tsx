@@ -61,7 +61,7 @@ function roleForModel(model: Readonly<ModelManifest>): ModelRolePresentation {
   }
   if (model.modelId === "cellpose-sam-v2") {
     return {
-      label: "Separate checkpoint · not the default",
+      label: "Separate checkpoint",
       description:
         "This exact v2 checkpoint remains a separate, unvalidated option. Select it only intentionally and review every result.",
     };
@@ -139,7 +139,7 @@ export default function ModelTrustCard({
           <span className="model-trust-card__role">{role.label}</span>
           <ModelTrustBadge evidenceStatus={model.evidenceStatus} />
         </div>
-        <h3 id={titleId}>{model.name}</h3>
+        <h3 id={titleId}>{model.name.replace(" · Website compatible", " (website compatible)")}</h3>
         <p className="model-trust-card__role-description">{role.description}</p>
       </header>
 

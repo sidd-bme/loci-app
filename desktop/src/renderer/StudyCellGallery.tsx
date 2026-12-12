@@ -38,7 +38,7 @@ function GalleryTiles({ api, snapshot, plot, disabled, selected, onLocate }: Pro
   }, [api, snapshot, plot]);
   const tiles = loaded?.snapshot === snapshot && loaded.plot === plot ? loaded.tiles : [];
   return <>
-    <p>{points.length} distinct objects from {new Set(points.map(p => p.source_id)).size} fields · {plot.denominators.valid_objects} numeric
+    <p>{points.length} distinct objects from {new Set(points.map(p => p.source_id)).size} fields, {plot.denominators.valid_objects} numeric
       observations of {plot.denominators.total_objects} total. Five observed ranks use saved row order to break ties.
       {points.length < 5 && " The saved table provides fewer than five distinct rank selections."}</p>
     {points.length > 0 && <p>Ring marks a label-owned pixel. Each 64 × 64 crop shifts inside the measured region at edges
@@ -50,7 +50,7 @@ function GalleryTiles({ api, snapshot, plot, disabled, selected, onLocate }: Pro
       const crop = tile && "crop" in tile ? tile.crop : null;
       return <article className="cell-gallery-card" key={key} data-selected={key === selected}
         data-gallery-result={point.result_id} data-gallery-label={point.label}>
-        <strong>{point.roles.join(" / ")} · #{point.label}</strong>
+        <strong>{point.roles.join(" / ")}, #{point.label}</strong>
         <span>{binding.source_name}</span>
         {crop ? <>
           <div className="cell-gallery-image" style={{ width: crop.selection.width * 2 }}>
@@ -61,7 +61,7 @@ function GalleryTiles({ api, snapshot, plot, disabled, selected, onLocate }: Pro
               top: (crop.v + 0.5) / crop.selection.height * 100 + "%",
             }} />
           </div>
-          <small>C{crop.selection.c + 1} · Z{crop.selection.z + 1} · T{crop.selection.t + 1} · L{crop.selection.level}</small>
+          <small>C{crop.selection.c + 1}, Z{crop.selection.z + 1}, T{crop.selection.t + 1}, L{crop.selection.level}</small>
           <small>Display range {crop.low}–{crop.high}</small>
         </> : <small role="status">{tile && "error" in tile ? `Crop unavailable. ${tile.error}` : "Reading source crop…"}</small>}
         <div>{feature.channel_name} {feature.statistic} <ScientificNumber value={point.value} /></div>

@@ -1,5 +1,19 @@
 # Loci development beta
 
+**Recommended** identifies the published beta used in the installation guide. The
+[capability matrix](CAPABILITY_MATRIX.md) separates its features from changes in
+the current source. For a study in progress, record the version, build, operating
+system and model checkpoint before updating.
+
+**Preview** is an optional, versioned Mac prerelease for trying newer workflows
+on a copy of a study. A preview requires its own public source revision, package
+checks, dependency notices and checksums. It can use an ad-hoc Mac signature
+with explicit disclosure and maintainer approval. That signature provides no
+Apple notarization or independent publisher verification. The
+[trusted release checks](RELEASE_EVIDENCE.md#fail-closed-public-gate) remain
+separate. Only listed downloads are available. A source update does not replace
+an installer.
+
 ## Beta 3 for Apple silicon & Windows x64 alpha
 
 **v0.2.0-beta.3 (build 96)** runs on macOS 14 or later on Apple silicon (ad-hoc signed, unnotarized). An opt-in **Windows x64 alpha** per-user installer is also published on the same release tag; it is unsigned (Windows may show an unknown-publisher warning) and was verified in hosted Windows Server 2025 CI without physical Windows laptop QA. The release includes no Linux, Windows ARM or Intel Mac installer. [Install Loci](INSTALLATION.md)

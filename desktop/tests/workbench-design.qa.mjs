@@ -35,11 +35,28 @@ const artifacts = {
 };
 const themes = ["graphite", "midnight", "black", "paper", "aurora", "ember", "lagoon", "fiji"];
 const sizes = [{ width: 1280, height: 800 }, { width: 1440, height: 900 }, { width: 1920, height: 1080 }];
-const categories = ["Appearance", "Viewing & help", "Saving & export", "Capabilities", "User guide"];
+const textSizes = ["standard", "large"];
+const compactSize = { width: 1100, height: 720 };
+const categories = ["Appearance", "Viewing & help", "Saving & export", "External agents", "Compute", "Capabilities", "User guide"];
+// Independent of the renderer catalog. A missing tool, a duplicate or a move
+// between groups must be reviewed, even if the total number still matches.
+const expectedTools = {
+  View: ["Image & channels", "Convert image format"],
+  Annotate: ["Draw & measure", "Epidermal thickness", "Edit labels & ROIs"],
+  Analyze: [
+    "Segment & measure", "Preprocess", "Workflow builder", "Use a model", "Brain extraction",
+    "Virtual nuclear stain", "Epidermis model", "2D nuclei", "Nuclei and cells", "µSAM box prompt",
+    "3D plant cells", "Phase-contrast cells", "Embryo boundaries", "3D restoration", "3D nuclei",
+    "Detected points", "Spatial expression", "Fluorescence & field assay", "Nuclear & cell shape",
+    "Track over time", "Wound closure", "Register & resample", "Connect an assistant", "Remote compute",
+  ],
+  Results: ["Review & export", "Spatial donor density", "Statistics & objects", "Study & batch", "Import & share results"],
+};
 const startedAt = new Date().toISOString();
 const captures = {};
 const steps = [];
 const geometry = [];
+const horizontalOverflows = [];
 const toolCoverage = [];
 const tokenContrast = {};
 const detachedCoverage = [];
@@ -55,10 +72,18 @@ async function sha256(file) {
   return hash.digest("hex");
 }
 async function identifyBuild() {
-  return Object.fromEntries(await Promise.all(Object.entries(artifacts).map(async ([key, file]) =>
-    [key, { path: file, sha256: await sha256(file) }])));
+  const identity = JSON.parse(await fs.readFile(path.join(appPath, "Contents/Resources/loci-build-identity.json"), "utf8"));
+  if (process.env.LOCI_QA_SOURCE_COMMIT) {
+    assert.match(process.env.LOCI_QA_SOURCE_COMMIT, /^[0-9a-f]{40}$/);
+    assert.equal(identity.sourceRevision, process.env.LOCI_QA_SOURCE_COMMIT);
+    assert.equal(identity.sourceDirty, false, "A pinned build must come from a clean source tree");
+  }
+  const files = await Promise.all(Object.entries(artifacts).map(async ([key, file]) =>
+    [key, { path: file, sha256: await sha256(file) }]));
+  return { identity, ...Object.fromEntries(files) };
 }
 async function capture(name, waitForReady = true, target = page) {
+  assert.ok(!Object.hasOwn(captures, name), `Refusing to overwrite screenshot: ${name}`);
   // A tab selection may remount the viewer before its next paint. Bind captures
   // to the real viewer readiness marker, then allow layout and paint to settle.
   const viewer = target.locator(".image-viewport").filter({ visible: true }).first();
@@ -98,13 +123,20 @@ async function audit(name, target = page) {
     const visible = (element) => element.getClientRects().length > 0 &&
       getComputedStyle(element).visibility !== "hidden";
     const inspector = document.querySelector(".research-inspector");
+    const image = [...document.querySelectorAll(".image-viewport")].find(visible);
     let scrolling = null;
     if (inspector) {
       const prior = inspector.scrollTop;
       inspector.scrollTop = inspector.scrollHeight;
       const reached = inspector.scrollTop;
       inspector.scrollTop = prior;
-      scrolling = { ...rect(inspector), client_height: inspector.clientHeight,
+      const bounds = rect(inspector);
+      const overflowing = inspector.scrollWidth > inspector.clientWidth + 1
+        ? [...inspector.querySelectorAll("*")].filter(visible)
+          .filter((element) => rect(element).right > bounds.right + 1)
+          .map((element) => ({ tag: element.tagName, classes: [...element.classList], ...rect(element) }))
+        : [];
+      scrolling = { ...bounds, client_height: inspector.clientHeight, overflowing,
         scroll_height: inspector.scrollHeight, scroll_width: inspector.scrollWidth,
         client_width: inspector.clientWidth, overflow_y: getComputedStyle(inspector).overflowY,
         reached_scroll_top: reached };
@@ -113,9 +145,11 @@ async function audit(name, target = page) {
       viewport: { width: innerWidth, height: innerHeight, device_pixel_ratio: devicePixelRatio },
       theme: document.documentElement.dataset.theme,
       text_size: document.documentElement.dataset.textSize,
+      density: document.documentElement.dataset.density,
       root_width: document.documentElement.clientWidth,
       root_scroll_width: document.documentElement.scrollWidth,
       body_scroll_width: document.body.scrollWidth,
+      image: image ? rect(image) : null,
       inspector: scrolling,
       overlays: [...document.querySelectorAll('dialog[open], [role="dialog"], [role="listbox"], details.workbench-file-menu[open] > div, details.source-information[open] > .source-information-content, .context-tooltip')]
         .filter(visible).map((element) => ({ role: element.getAttribute("role") ?? (element.matches("dialog") ? "dialog" : "popover"),
@@ -127,6 +161,12 @@ async function audit(name, target = page) {
   geometry.push({ name, ...result });
   assert.ok(result.root_scroll_width <= result.viewport.width + 1, `${name}: horizontal root overflow`);
   assert.ok(result.body_scroll_width <= result.viewport.width + 1, `${name}: horizontal body overflow`);
+  if (name.startsWith("matrix-")) {
+    const { image, inspector, viewport } = result;
+    assert.ok(image && inspector && image.width > 0 && image.height > 0 && image.x >= -1 && image.y >= -1 &&
+      image.right <= inspector.x + 1 && image.bottom <= viewport.height + 1,
+    `${name}: image viewport must fit beside the inspector`);
+  }
   for (const overlay of result.overlays) {
     assert.ok(overlay.width > 0 && overlay.height > 0 && overlay.x >= -1 && overlay.y >= -1 &&
       overlay.right <= result.viewport.width + 1 && overlay.bottom <= result.viewport.height + 1,
@@ -138,7 +178,11 @@ async function audit(name, target = page) {
   if (result.inspector) {
     const region = result.inspector;
     assert.ok(region.width > 0 && region.height > 0, `${name}: inspector has no usable area`);
-    assert.ok(region.scroll_width <= region.client_width + 1, `${name}: horizontal inspector overflow`);
+    // Keep exercising other tools after a geometry defect, but fail both the
+    // affected step and the overall journey with the complete list.
+    if (region.scroll_width > region.client_width + 1) {
+      horizontalOverflows.push({ name, excess_px: region.scroll_width - region.client_width });
+    }
     if (region.scroll_height > region.client_height + 1) {
       assert.ok(["auto", "scroll"].includes(region.overflow_y) && region.reached_scroll_top > 0,
         `${name}: overflowing inspector cannot scroll`);
@@ -198,18 +242,22 @@ async function auditTokenContrast() {
 
 async function step(name, action) {
   activeStep = name;
+  const overflowCount = horizontalOverflows.length;
   const entry = { name, started_at: new Date().toISOString(), status: "running", evidence: [] };
   steps.push(entry);
   try {
     await action();
-    await assertNoUiError(name);
-    await audit(name);
     // Deliberate open/error/focus evidence is the primary step artifact. The
     // post-cleanup view is separately named and never overwrites that evidence.
     const deliberate = [...entry.evidence];
     entry.settled_screenshot = await capture(`${name}-settled`);
+    // Measure the painted panel. Taking measurements before capture can see
+    // the loading placeholder instead of the model filename shown in the PNG.
+    await assertNoUiError(name);
+    await audit(name);
     entry.screenshot = deliberate.at(-1)?.screenshot ?? entry.settled_screenshot;
-    entry.status = "passed";
+    entry.status = horizontalOverflows.length === overflowCount ? "passed" : "failed";
+    if (entry.status === "failed") entry.error = "Horizontal inspector overflow";
     entry.completed_at = new Date().toISOString();
   } catch (error) {
     entry.status = "failed";
@@ -282,12 +330,14 @@ async function resize({ width, height }) {
     mode: constrained ? "simulated-larger-monitor-renderer-viewport" : "native-content-resize",
     emulation: constrained ? "CDP Emulation.setDeviceMetricsOverride; deviceScaleFactor=1; mobile=false" : null });
 }
-async function appearance(theme, textSize) {
+async function appearance(theme, textSize, density = "compact") {
   const surface = await openSettings(app, page);
   await surface.dialog.getByRole("combobox", { name: "Application theme", exact: true }).selectOption(theme);
+  await surface.dialog.getByRole("radio", { name: density === "compact" ? "Compact" : "Comfortable", exact: true }).click();
   await surface.dialog.getByRole("radio", { name: textSize === "large" ? "Large" : "Standard", exact: true }).click();
   await page.waitForFunction((value) => document.documentElement.dataset.theme === value.theme &&
-    document.documentElement.dataset.textSize === value.textSize, { theme, textSize });
+    document.documentElement.dataset.textSize === value.textSize && document.documentElement.dataset.density === value.density,
+  { theme, textSize, density });
   const geometry = await surface.dialog.evaluate((element) => {
     const { x, y, right, bottom } = element.getBoundingClientRect();
     const pane = element.querySelector(".settings-pane");
@@ -303,6 +353,8 @@ async function selectTool(group, label) {
   await page.getByRole("combobox", { name: `${group} tool`, exact: true }).click();
   await page.getByRole("listbox", { name: `${group} tool`, exact: true }).getByRole("option", { name: label, exact: true }).click();
   await page.getByRole("combobox", { name: `${group} tool`, exact: true }).filter({ hasText: label }).waitFor();
+  await page.locator(".research-inspector").getByText(/^Checking (local setup|local model files|the local checkpoint)…$/)
+    .waitFor({ state: "hidden" });
 }
 async function imageWindowState() {
   return page.evaluate(() => window.lociImageWindows.state());
@@ -335,7 +387,11 @@ async function detachFixture(label) {
   await image.locator('.image-viewport[data-prepared="true"]').waitFor({ timeout: 60_000 });
   await audit(`${label}-image-window`, image);
   await capture(`${label}-image-window`, true, image);
-  await capture(`${label}-control-panel`);
+  // The original workbench stays mounted but hidden while its image lives
+  // in a child. Only the child can satisfy a visible-canvas readiness check.
+  await page.locator("main.detached-control-panel").waitFor();
+  await page.locator("main.research-workbench").waitFor({ state: "hidden" });
+  await capture(`${label}-control-panel`, false);
   return { image, entry };
 }
 async function assertReturnedImage(sourceId) {
@@ -392,8 +448,12 @@ tifffile.imwrite(output, image, ome=True, metadata={"axes": "TCYX",
   const git = async (...args) => (await run("git", args, { cwd: projectRoot })).stdout.trim();
   sourceIdentity = { head: await git("rev-parse", "HEAD"), head_tree: await git("rev-parse", "HEAD^{tree}"),
     status: await git("status", "--porcelain"), harness_sha256: await sha256(import.meta.filename) };
-  app = await electron.launch({ executablePath: artifacts.executable,
+  const env = { ...process.env };
+  for (const key of ["ELECTRON_RUN_AS_NODE", "LOCI_ENGINE_RESOURCE", "PYTHONPATH", "VIRTUAL_ENV"]) delete env[key];
+  app = await electron.launch({ executablePath: artifacts.executable, env,
     args: [`--user-data-dir=${userDataPath}`], cwd: desktopRoot, timeout: 120_000 });
+  const profile = await app.evaluate(({ app: runtime }) => runtime.getPath("userData"));
+  assert.equal(await fs.realpath(profile), await fs.realpath(userDataPath), "Packaged QA must use its isolated profile");
   page = await app.firstWindow();
   page.setDefaultTimeout(15_000);
   const watched = new WeakSet();
@@ -500,10 +560,7 @@ tifffile.imwrite(output, image, ome=True, metadata={"axes": "TCYX",
   });
   await step("scalar-channel-disclosure", async () => {
     const channel = page.locator("details.source-channel").first();
-    if (!await channel.count()) {
-      disclosureCoverage.push({ name: "scalar-channel", status: "skipped", reason: "The current source has no scalar channel disclosure." });
-      return;
-    }
+    assert.equal(await page.locator("details.source-channel").count(), 2, "Both synthetic scalar channels need display controls");
     const visibleBefore = await channel.getByRole("checkbox", { name: "Channel 1 visible", exact: true }).isChecked();
     if (!await channel.evaluate((element) => element.open)) await channel.locator(":scope > summary").click();
     await channel.getByLabel("Channel 1 low", { exact: true }).waitFor({ state: "visible" });
@@ -513,23 +570,16 @@ tifffile.imwrite(output, image, ome=True, metadata={"axes": "TCYX",
   });
   await step("scalar-native-histogram", async () => {
     const histogram = page.locator("details.source-channel").first().locator("details.source-histogram-disclosure");
-    if (!await histogram.count()) {
-      disclosureCoverage.push({ name: "native-histogram", status: "skipped", reason: "No native histogram disclosure is offered for this source." });
-      return;
-    }
+    await histogram.waitFor();
     if (!await histogram.evaluate((element) => element.open)) await histogram.locator(":scope > summary").click();
     await page.waitForFunction(() => {
       const node = document.querySelector("details.source-channel details.source-histogram-disclosure .source-histogram-basis");
       return node && !node.textContent.includes("Reading a stable image sample");
     }, undefined, { timeout: 30_000 });
     const basis = await histogram.locator(".source-histogram-basis").textContent();
-    if (basis.includes("unavailable") || basis.includes("Pause playback")) {
-      disclosureCoverage.push({ name: "native-histogram", status: "skipped", reason: basis });
-    } else {
-      await histogram.getByRole("img", { name: "Channel 1 histogram", exact: true }).waitFor({ state: "visible" });
-      assert.ok(basis.includes("Native scalar values") && basis.includes("samples per component"));
-      disclosureCoverage.push({ name: "native-histogram", status: "passed", basis });
-    }
+    assert.ok(basis.includes("Native scalar values") && basis.includes("samples per component"), basis);
+    await histogram.getByRole("img", { name: "Channel 1 histogram", exact: true }).waitFor({ state: "visible" });
+    disclosureCoverage.push({ name: "native-histogram", status: "passed", basis });
     await histogram.scrollIntoViewIfNeeded(); await capture("scalar-histogram-open");
     await histogram.locator(":scope > summary").click();
     await page.locator("details.source-channel").first().locator(":scope > summary").click();
@@ -618,7 +668,7 @@ tifffile.imwrite(output, image, ome=True, metadata={"axes": "TCYX",
 
   for (const size of sizes) {
     await resize(size);
-    for (const theme of themes) for (const textSize of ["standard", "large"]) {
+    for (const theme of themes) for (const textSize of textSizes) {
       await step(`matrix-${size.width}x${size.height}-${theme}-${textSize}`, async () => {
         await appearance(theme, textSize);
         if (!tokenContrast[theme]) tokenContrast[theme] = await auditTokenContrast();
@@ -648,7 +698,7 @@ tifffile.imwrite(output, image, ome=True, metadata={"axes": "TCYX",
     await closeSettings(surface);
   });
 
-  for (const group of ["View", "Annotate", "Analyze", "Results"]) {
+  for (const [group, labels] of Object.entries(expectedTools)) {
     await page.getByRole("navigation", { name: "Task groups" }).getByRole("button", { name: group, exact: true }).click();
     const trigger = page.getByRole("combobox", { name: `${group} tool`, exact: true });
     await trigger.click();
@@ -658,14 +708,15 @@ tifffile.imwrite(output, image, ome=True, metadata={"axes": "TCYX",
         reason: item.getAttribute("title") || item.getAttribute("data-loci-help") })));
     await audit(`tools-${group}-popover`); await capture(`tools-${group}-popover`);
     await page.keyboard.press("Escape");
+    assert.deepEqual(options.map((option) => option.label).sort(), [...labels].sort(), `${group}: unexpected tool inventory`);
     for (const option of options) {
       assert.ok(option.label?.trim(), `${group}: option has no visible label`);
       toolCoverage.push({ group, ...option });
       if (option.disabled) { assert.ok(option.reason?.trim(), `${option.label}: disabled tool has no prerequisite reason`); continue; }
-      await step(`tool-${option.label.toLowerCase().replaceAll(/[^a-z]+/g, "-")}`, () => selectTool(group, option.label));
+      await step(`tool-${option.label.toLowerCase().replaceAll(/[^a-z0-9]+/g, "-")}`, () => selectTool(group, option.label));
     }
   }
-  assert.equal(toolCoverage.length, 16, "Every current primary and advanced tool must remain discoverable");
+  assert.equal(toolCoverage.length, Object.values(expectedTools).flat().length, "Every primary and advanced tool must remain discoverable");
   for (const advanced of ["Connect an assistant", "Remote compute", "Import & share results", "Convert image format"])
     assert.ok(toolCoverage.some((item) => item.label === advanced && !item.disabled), `Missing advanced tool: ${advanced}`);
 
@@ -685,19 +736,40 @@ tifffile.imwrite(output, image, ome=True, metadata={"axes": "TCYX",
     await page.getByRole("combobox", { name: "Search all tools", exact: true }).press("Escape");
     assert.equal(await page.getByRole("button", { name: "Search all tools", exact: true }).evaluate((element) => element === document.activeElement), true);
   });
-  await resize({ width: 1100, height: 720 });
-  await step("compact-large-text-dense-inspector", async () => {
+  await step("search-command-k", async () => {
+    const before = await page.evaluate(() => window.lociResearch.getSnapshot());
+    await page.keyboard.press("Meta+k");
+    const input = page.getByRole("combobox", { name: "Search all tools", exact: true });
+    await input.waitFor();
+    assert.equal(await input.evaluate((element) => element === document.activeElement), true);
+    const list = page.getByRole("listbox", { name: "All tools", exact: true });
+    for (const label of Object.values(expectedTools).flat()) {
+      assert.equal(await list.getByRole("option", { name: label, exact: true }).count(), 1, `Search must expose ${label} exactly once`);
+    }
+    await input.fill("scratch");
+    const match = list.getByRole("option", { name: "Wound closure", exact: true });
+    await match.waitFor();
+    await input.press("Home");
+    assert.equal(await input.getAttribute("aria-activedescendant"), await match.getAttribute("id"));
+    await audit("search-command-k-active"); await capture("search-command-k-active");
+    await input.press("Enter");
+    await page.getByRole("combobox", { name: "Analyze tool", exact: true }).filter({ hasText: "Wound closure" }).waitFor();
+    assertFixtureBindings(await page.evaluate(() => window.lociResearch.getSnapshot()), sourceBindings(before));
+  });
+  await resize(compactSize);
+  for (const density of ["compact", "comfortable"]) await step(`compact-large-text-dense-inspector-${density}`, async () => {
+    await appearance("graphite", "large", density);
     await selectTool("Analyze", "Fluorescence & field assay");
     await page.getByRole("heading", { name: "Channel identities", exact: true }).waitFor();
     await page.waitForFunction(() => {
       const inspector = document.querySelector(".research-inspector");
       return inspector && inspector.scrollHeight > inspector.clientHeight;
     });
-    const region = await audit("dense-inspector-scroll");
+    const region = await audit(`dense-inspector-scroll-${density}`);
     assert.ok(region.inspector?.scroll_height > region.inspector?.client_height,
       "Dense-control case must exercise a genuinely scrolling inspector");
     await page.locator(".research-inspector").evaluate((element) => { element.scrollTop = element.scrollHeight; });
-    await capture("dense-inspector-bottom");
+    await capture(`dense-inspector-bottom-${density}`);
     await page.locator(".research-inspector").evaluate((element) => { element.scrollTop = 0; });
   });
   await step("compact-settings-and-guide", async () => {
@@ -817,10 +889,14 @@ tifffile.imwrite(output, image, ome=True, metadata={"axes": "TCYX",
   assert.deepEqual(nativeFileCoverage.map((item) => item.command).sort(),
     ["File/Open folder", "File/Open images", "File/Open study", "File/Save study"].sort(), "Cover every native research File command");
   const nativeDialogs = await app.evaluate(() => globalThis.__lociDesignQaDialogs);
+  activeStep = "verify-inspector-geometry";
+  assert.deepEqual(horizontalOverflows, [], "Horizontal inspector overflow");
+  const matrixSteps = steps.filter((entry) => entry.name.startsWith("matrix-") && entry.status === "passed");
+  assert.equal(matrixSteps.length, sizes.length * themes.length * textSizes.length);
   const receipt = { schema: "loci.workbench-design-packaged-qa/v1", status: "passed", started_at: startedAt,
     completed_at: new Date().toISOString(), source: sourceIdentity, build: buildIdentity, fixture: fixtureIdentity,
-    matrix: { sizes, resize_observations: resizeCoverage, themes, text_sizes: ["standard", "large"], cases: 42, compact_size: { width: 1100, height: 720 },
-      dense_case: "Fluorescence & field assay inspector; no density setting exists" },
+    matrix: { sizes, resize_observations: resizeCoverage, themes, text_sizes: textSizes, cases: matrixSteps.length,
+      density: "compact", compact_size: compactSize, dense_case: "Fluorescence & field assay inspector" },
     steps, disclosure_coverage: disclosureCoverage, tool_coverage: toolCoverage, native_file_commands: nativeFileCoverage,
     detached_native_commands: detachedCoverage, token_contrast: tokenContrast, geometry, screenshots: captures, renderer, native_dialogs: nativeDialogs,
     limitations: ["Presentation and interaction regression only; no biological or clinical validation.",
@@ -841,7 +917,8 @@ tifffile.imwrite(output, image, ome=True, metadata={"axes": "TCYX",
     failed_at: new Date().toISOString(), step: activeStep, error: error instanceof Error ? error.message : String(error),
     stack: error instanceof Error ? error.stack : undefined, close_error: closeError, source: sourceIdentity,
     build: buildIdentity, fixture: fixtureIdentity, token_contrast: tokenContrast, native_file_commands: nativeFileCoverage,
-    detached_native_commands: detachedCoverage, disclosure_coverage: disclosureCoverage, resize_observations: resizeCoverage, steps, geometry, screenshots: captures,
+    detached_native_commands: detachedCoverage, disclosure_coverage: disclosureCoverage, tool_coverage: toolCoverage,
+    resize_observations: resizeCoverage, steps, geometry, horizontal_overflows: horizontalOverflows, screenshots: captures,
     failure_screenshot: failureScreenshot, renderer,
   }, null, 2) + "\n");
   throw error;

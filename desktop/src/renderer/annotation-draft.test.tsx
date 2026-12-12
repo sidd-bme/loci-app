@@ -99,6 +99,21 @@ describe("source-bound annotation drafts", () => {
     expect(view.result.current.points).toEqual([]);
   });
 
+  it("clears field-only drafts and never reuses a submitted version after a clear", () => {
+    const view = setup();
+    act(() => view.result.current.setTool("line"));
+    act(() => view.result.current.control.updateFields({ label: "First attempt" }));
+    expect(view.result.current.control.draft?.points).toEqual([]);
+    const finishOriginal = view.result.current.control.captureCommit();
+    act(view.result.current.control.clear);
+    expect(view.result.current.control.draft).toBeNull();
+    act(() => view.result.current.control.updateFields({ label: "Replacement" }));
+    act(finishOriginal);
+    expect(view.result.current.control.fields.label).toBe("Replacement");
+    act(() => view.result.current.control.updateFields({ label: "" }));
+    expect(view.result.current.control.draft).toBeNull();
+  });
+
   it("bounds retained drafts visibly without evicting existing work", () => {
     const view = setup();
     act(() => view.result.current.setTool("point"));

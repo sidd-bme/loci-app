@@ -30,7 +30,7 @@ export function MorphometricsSummary({ result, onExplore, onReview }: {
     const record = checkedRecord(result.morphometrics, result);
     return <section className="morphometrics-summary" aria-label="Saved object shape measurements">
       <h3>Saved shape measurements</h3>
-      <p>{record.object_count} {record.object_count === 1 ? "object" : "objects"} · {record.index_axes === "YX" ? "2D pixel geometry" : "3D voxel geometry"}</p>
+      <p>{record.object_count} {record.object_count === 1 ? "object" : "objects"}, {record.index_axes === "YX" ? "2D pixel geometry" : "3D voxel geometry"}</p>
       {record.calibration_status === "uncalibrated-pixel-geometry" && <p role="note">Uncalibrated: lengths and areas use pixels. Physical comparisons require verified source calibration.</p>}
       <p>{record.index_axes === "YX" ? "Area, exposed-edge perimeter, circularity, eccentricity and elongation." : "Volume, exposed-face surface area and sphericity."} Undefined ratios remain missing with their recorded reasons. Objects touching the crop border remain flagged.</p>
       <div className="morphometrics-actions"><button onClick={() => onExplore(result)}>Plot and inspect objects</button><button onClick={() => onReview(result)}>Review & export</button></div>
@@ -81,10 +81,10 @@ export function ResearchMorphometricsPanel({ api, snapshot, source, selectedResu
     <h2>Nuclear & cell shape</h2>
     <p>Add shape measurements to a saved 2D or 3D label mask. Original labels and raw intensity measurements are retained.</p>
     <label>Label result<select aria-label="Shape label result" value={parent ? chosen : ""} disabled={busy || pending || !active} onChange={(e) => { setChosen(e.target.value); setError(""); }}>
-      <option value="">Choose a saved label mask…</option>{candidates.map((r, i) => <option key={r.id} value={`${r.id}:${r.revision_hash}`}>{resultTitle(r)} · Run {i + 1} · {r.geometry?.axes === "ZYX" ? "3D" : "2D"} · {r.revision_hash.slice(0, 8)}</option>)}
+      <option value="">Choose a saved label mask…</option>{candidates.map((r, i) => <option key={r.id} value={`${r.id}:${r.revision_hash}`}>{resultTitle(r)}, Run {i + 1}, {r.geometry?.axes === "ZYX" ? "3D" : "2D"}, {r.revision_hash.slice(0, 8)}</option>)}
     </select></label>
     {!candidates.length && <p>Create or import an object-label result on this image first. Correct its masks before measuring shape.</p>}
-    {parent && <p>{parent.object_count} {parent.object_count === 1 ? "object" : "objects"} · {parent.geometry?.unit === "pixel" ? "uncalibrated pixels" : `declared calibration in ${parent.geometry?.unit}`}</p>}
+    {parent && <p>{parent.object_count} {parent.object_count === 1 ? "object" : "objects"}, {parent.geometry?.unit === "pixel" ? "uncalibrated pixels" : `declared calibration in ${parent.geometry?.unit}`}</p>}
     <p>Boundaries follow the full pixel or voxel edges, including holes. These are digital shape descriptors; smooth-contour estimates can differ.</p>
     <button className="primary" disabled={!parent || busy || pending || !active} onClick={() => void run()}>{pending ? "Measuring shape…" : "Measure object shape"}</button>
     {error && <p role="alert">{error}</p>}

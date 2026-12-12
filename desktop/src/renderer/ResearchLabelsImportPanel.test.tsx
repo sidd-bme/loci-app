@@ -141,8 +141,8 @@ describe("exact native volume label import", () => {
     render(<ResearchLabelsImportPanel {...props} />);
     fireEvent.click(screen.getByText("Import labels"));
     expect(await screen.findByAltText(/middle XY plane, source Z 4/)).toBeVisible();
-    expect(screen.getByText("Preview: middle XY plane only · source Z 4 · plane 3 of 5.")).toBeVisible();
-    expect(screen.getByText("uint32 · 5 × 4 × 8 ZYX")).toBeVisible();
+    expect(screen.getByText("Preview: middle XY plane only, source Z 4, plane 3 of 5.")).toBeVisible();
+    expect(screen.getByText("uint32, 5 × 4 × 8 ZYX")).toBeVisible();
     expect(picker).toHaveBeenCalledWith(expect.objectContaining({ selection: volumeSelection }));
     fireEvent.click(screen.getByRole("button", { name: "Import on this volume" }));
     await waitFor(() => expect(props.onResult).toHaveBeenCalledWith(volumeResult, [], expect.any(Function)));

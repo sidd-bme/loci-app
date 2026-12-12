@@ -18,7 +18,7 @@ export function SegmentationInputControl({ channelCount, channelNames, selection
         {index + 1}: {channelNames?.[index]?.trim() || `Channel ${index + 1}`}
       </option>)}
     </select>
-    <small id={scopeId}>Raw source channel · T {selection.t + 1} · {selection.z_stop === undefined
+    <small id={scopeId}>Raw source channel, T {selection.t + 1}, {selection.z_stop === undefined
       ? `Z ${selection.z + 1}` : `Z ${selection.z + 1}–${selection.z_stop}`}</small></label>
   </div>;
 }

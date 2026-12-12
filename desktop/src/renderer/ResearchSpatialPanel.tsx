@@ -156,7 +156,7 @@ export function ResearchSpatialPanel({ api, snapshot, source, busy, active, work
     {!candidates.length && <p>Import or create calibrated 2D masks before measuring tissue distances.</p>}
     {([ ["Objects", objects, setObjects], ["Compartment", compartment, setCompartment], ["Boundary", boundary, setBoundary] ] as const).map(([label, value, setter]) =>
       <label key={label}>{label}<select aria-label={`Spatial ${label.toLowerCase()}`} value={value} disabled={busy || pending} onChange={(e) => setter(e.target.value)}>
-        <option value="">Choose a saved mask…</option>{candidates.map((r, index) => <option key={r.id} value={`${r.id}:${r.revision_hash}`}>{resultTitle(r)} · Run {index + 1} · {r.revision_hash.slice(0, 8)}</option>)}
+        <option value="">Choose a saved mask…</option>{candidates.map((r, index) => <option key={r.id} value={`${r.id}:${r.revision_hash}`}>{resultTitle(r)}, Run {index + 1}, {r.revision_hash.slice(0, 8)}</option>)}
       </select></label>)}
     <label>Band edges ({selected[0]?.geometry?.unit ?? "physical units"})<input aria-label="Spatial band edges" value={edges} disabled={busy || pending} placeholder="0, 100, 300" onChange={(e) => setEdges(e.target.value)} /></label>
     {edges && !valid && <p role="alert">Enter increasing, nonnegative numbers separated by commas.</p>}

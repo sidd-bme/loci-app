@@ -7,7 +7,7 @@ import re
 from typing import Any
 
 from .agent_cellpose import CELLPOSE_ACTIONS, authorize_cellpose
-from .agent_policy import DISCLOSURES, AgentPolicy
+from .agent_policy import DISCLOSURES, TABLE_ACTION, AgentPolicy
 from .quantitative import DEFAULT_WORKING_BYTES, exact_keys, integer
 from .research_action_registry import READ_ACTIONS, REQUESTS, TASK_ACTIONS
 from .research_project import canonical_json, parse_json
@@ -138,8 +138,13 @@ def authorize_action(
         and operation not in TASK_ACTIONS
     ):
         raise ValueError("Choose the inspection or durable-task tool declared by the action guide")
-    for disclosure in DISCLOSURES:
-        policy.require_disclosure(disclosure)
+    if policy.table_only:
+        if operation != TABLE_ACTION:
+            raise PermissionError("Only the selected saved Cells table is available")
+        policy.require_disclosure("measurements")
+    else:
+        for disclosure in DISCLOSURES:
+            policy.require_disclosure(disclosure)
     encoded = canonical_json(request)
     if len(encoded.encode()) > MAX_REQUEST_BYTES:
         raise ValueError("Action request exceeds its bounded payload")
@@ -150,7 +155,7 @@ def authorize_action(
         raise ValueError("Action request is missing required fields from its schema")
     from .agent_shared_workflows import SHARED_ACTIONS, authorize_shared_action
 
-    if operation == "experiment_observations_get":
+    if operation == TABLE_ACTION:
         _schema_check(request, contract)
         if not policy.saved_table_sha256 or request["table_id"] != policy.saved_table_sha256[:32]:
             raise PermissionError("Cells table is outside the grant")
@@ -461,10 +466,16 @@ def authorize_action(
 def inspect_action(agent, workbench, operation, request):
     """Run only in the disposable read worker, after independent authorization."""
     request = authorize_action(agent, workbench, operation, request, mode="read")
-    if operation == "experiment_observations_get":
+    if operation == TABLE_ACTION:
         from .agent_cells import read_page
 
         output = read_page(agent.policy, workbench, request)
+    elif operation == "cellpose_model_status":
+        from .agent_cellpose import granted_checkpoint
+        from .research_cellpose import inspect_cellpose_model_status
+
+        spec = granted_checkpoint(agent.policy.cellpose_scope)
+        output = inspect_cellpose_model_status(spec.profile_id)
     elif operation == "model_list":
         from .research_models import inspect_agent_models
 
@@ -493,7 +504,7 @@ def inspect_action(agent, workbench, operation, request):
     if operation == "task_preview_get" and output["preview"]["operation"] == "cellpose_preview":
         from .agent_cellpose import verify_task_preview
 
-        verify_task_preview(workbench, request["job_id"], output["preview"])
+        verify_task_preview(workbench, request["job_id"], output["preview"], agent.policy)
     if operation == "cellpose_model_status" and output["ready"]:
         # The native read can inform a previously granted host that installation is
         # unavailable. An available runtime must match the originally verified pin.

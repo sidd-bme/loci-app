@@ -20,85 +20,22 @@ import BrandMark from "./BrandMark";
 import { sanitizeRendererError } from "./ContextHelp";
 import "./WorkbenchChrome.css";
 
-export type WorkbenchTab = "Display" | "Annotate" | "Epidermis" | "Process" | "Analyze" | "Workflow" | "Quantify" | "Density" | "Population" | "Correction" |
-  "Temporal" | "Wound" | "Morphology" | "Tissue model" | "Brain extraction" | "Virtual stain" | "2D nuclei" | "Nuclei and cells" | "3D nuclei" | "3D plant cells" | "µSAM box prompt" | "Detected points" | "Spatial expression" | "Registration" | "Agent" | "Remote" | "Model" | "Study" | "Portability" | "Vendor import" | "Info";
-const GROUPS = ["View", "Annotate", "Analyze", "Results"] as const;
-type Group = typeof GROUPS[number];
+import {
+  ANALYSIS_SECTIONS, GROUPS, TOOLS, findDestinations, panelIssue, toolHelp,
+  type DiscoveryActions, type Group, type WorkbenchTab,
+} from "./workbench-discovery";
+import "./WorkbenchDiscovery.css";
+
+export type { WorkbenchTab } from "./workbench-discovery";
+
 const GROUP_HELP: Record<Group, string> = {
   View: "Image channels, display and import", Annotate: "Drawing, measurements and label correction",
   Analyze: "Segmentation, preprocessing, models and workflows", Results: "Review, compare and export results",
 };
-const tabId = (tab: WorkbenchTab) => tab.replaceAll(" ", "-");
+const tabId = (tab: string) => tab.replaceAll(" ", "-");
 const ADVANCED_LABELS: Partial<Record<Group, string>> = {
   View: "Import & conversion", Analyze: "Connections", Results: "Portable results",
 };
-const TOOLS: Array<{ tab: WorkbenchTab; label: string; group: Group; advanced?: boolean; keywords?: string }> = [
-  { tab: "Display", label: "Image & channels", group: "View" },
-  { tab: "Annotate", label: "Draw & measure", group: "Annotate" },
-  { tab: "Epidermis", label: "Epidermal thickness", group: "Annotate", keywords: "histology skin rete ridge transect" },
-  { tab: "Correction", label: "Edit labels & ROIs", group: "Annotate" },
-  { tab: "Analyze", label: "Segment & measure", group: "Analyze" },
-  { tab: "Process", label: "Preprocess", group: "Analyze" },
-  { tab: "Workflow", label: "Workflow builder", group: "Analyze", keywords: "pipeline automation nodes batch recipe" },
-  { tab: "Model", label: "Use a model", group: "Analyze" },
-  { tab: "Brain extraction", label: "Brain extraction", group: "Analyze", keywords: "MindGrab MRI NIfTI skull stripping brain mask" },
-  { tab: "Virtual stain", label: "Virtual nuclear stain", group: "Analyze", keywords: "DynaCell iPSC reconstructed phase 3D prediction" },
-  { tab: "Tissue model", label: "Epidermis model", group: "Analyze", keywords: "PUMA tissue histology H&E hematoxylin eosin epidermis compartment mask" },
-  { tab: "2D nuclei", label: "2D nuclei", group: "Analyze", keywords: "StarDist 2D nuclear segmentation fluorescence nuclei versatile" },
-  { tab: "Nuclei and cells", label: "Nuclei and cells", group: "Analyze", keywords: "InstanSeg fluorescence multiplex compartment segmentation" },
-  { tab: "µSAM box prompt", label: "µSAM box prompt", group: "Analyze", keywords: "microsam segment anything prompt rectangle mask" },
-  { tab: "3D plant cells", label: "3D plant cells", group: "Analyze", keywords: "PlantSeg Arabidopsis ovule cell wall confocal volume" },
-  { tab: "3D nuclei", label: "3D nuclei", group: "Analyze", keywords: "Tapenade StarDist nuclear segmentation fluorescence volume" },
-  { tab: "Detected points", label: "Detected points", group: "Analyze", keywords: "Spotiflow detections subpixel puncta spots CSV" },
-  { tab: "Spatial expression", label: "Spatial expression", group: "Analyze", keywords: "10x CytAssist FFPE Visium Space Ranger gene UMI spot H&E transcriptomics" },
-  { tab: "Quantify", label: "Fluorescence & field assay", group: "Analyze", keywords: "fluorescence signal nuclei background intensity puncta association perinuclear nuclear ring enrichment" },
-  { tab: "Morphology", label: "Nuclear & cell shape", group: "Analyze", keywords: "morphology morphometrics circularity eccentricity elongation surface perimeter sphericity organoid" },
-  { tab: "Temporal", label: "Track over time", group: "Analyze" },
-  { tab: "Wound", label: "Wound closure", group: "Analyze", keywords: "scratch assay time sequence open area closure curve healing" },
-  { tab: "Registration", label: "Register & resample", group: "Analyze" },
-  { tab: "Info", label: "Review & export", group: "Results" },
-  { tab: "Density", label: "Spatial donor density", group: "Results", keywords: "tissue bands density donor biological replicate phenotype paired conditions compartment area" },
-  { tab: "Population", label: "Statistics & objects", group: "Results", keywords: "explore objects population scatter histogram filter area intensity measurements" },
-  { tab: "Study", label: "Study & batch", group: "Results" },
-  { tab: "Portability", label: "Import & share results", group: "Results", advanced: true },
-  { tab: "Agent", label: "Connect an assistant", group: "Analyze", advanced: true },
-  { tab: "Remote", label: "Remote compute", group: "Analyze", advanced: true },
-  { tab: "Vendor import", label: "Convert image format", group: "View", advanced: true },
-];
-const TOOL_HELP: Record<WorkbenchTab, string> = {
-  Workflow: "Build, preview and run a saved analysis workflow with exact review checkpoints.",
-  Display: "Adjust display ranges, colour and channel visibility without changing source values.",
-  Annotate: "Draw points, lines and regions on the source image; calibrated lengths use recorded geometry.",
-  Epidermis: "Measure manual histology transects with explicit boundaries, calibration and reviewer records.",
-  Correction: "Correct labels in the selected segmentation result, then review the new revision.",
-  Analyze: "Choose a method, preview its settings, and create objects with measurements.",
-  Process: "Build an ordered preprocessing recipe and preview its effect on a declared region.",
-  Model: "Run an explicitly provisioned model with its recorded runtime, settings and validation limits.",
-  "Brain extraction": "Estimate a brain mask and export a stripped structural MRI on the source grid.",
-  "Virtual stain": "Predict nuclear structure from a reconstructed phase stack of healthy human iPS cells.",
-  "Tissue model": "Import exact PUMA files, declare H&E preparation, preview epidermis and inspect original predictions separately from compartment edits.",
-  "2D nuclei": "Run the StarDist 2D versatile model on a native nuclear fluorescence plane.",
-  "Nuclei and cells": "Segment nuclei and whole cells together from registered fluorescence channels.",
-  "µSAM box prompt": "Draw a box around an object and save its mask on the native plane.",
-  "3D plant cells": "Segment ovule cell walls in a calibrated confocal volume.",
-  "3D nuclei": "Run the Tapenade StarDist model on a calibrated nuclear fluorescence volume.",
-  "Detected points": "Inspect subpixel spot detections on their registered image plane and count them inside reviewed objects.",
-  "Spatial expression": "Register and inspect 10x CytAssist FFPE Space Ranger 2 spot expression on a native hires H&E PNG without altering source pixels.",
-  Quantify: "Measure regional fluorescence, puncta and channel association in declared scalar channels.",
-  Morphology: "Add digital shape measurements to exact saved 2D or 3D object masks, then inspect linked objects and distributions.",
-  Temporal: "Associate reviewed objects across time and inspect ambiguous links before export.",
-  Wound: "Measure open wound area from declared masks and actual timepoints, preserving missing frames and input reviews.",
-  Registration: "Estimate a transform or resample onto a declared grid while preserving source geometry.",
-  Density: "Pool exact tissue-distance fields within donors and compare conditions with retained counts, areas and exclusions.",
-  Population: "Explore all objects in one exact result with linked measurements, distributions and image selection.",
-  Info: "Inspect provenance, record a review decision and export the selected result revision.",
-  Study: "Organise sources and replicate metadata, reuse recipes and run recoverable batches.",
-  Portability: "Import or export portable result bundles with source and revision bindings.",
-  Agent: "Prepare explicitly granted local analysis tools for an assistant connection.",
-  Remote: "Connect a configured compute host and review data-transfer consent before submitting work.",
-  "Vendor import": "Convert a study image to an open microscopy format or import a supported vendor file.",
-};
-
 export const workbenchModifier = () => /Mac/i.test(navigator.platform) ? "⌘" : "Ctrl+";
 
 export function workbenchShortcutAvailable(event: globalThis.KeyboardEvent) {
@@ -108,61 +45,63 @@ export function workbenchShortcutAvailable(event: globalThis.KeyboardEvent) {
     !document.querySelector("main.research-workbench[inert]");
 }
 
-export function WorkbenchTools({ tab, onTab, source, hasResult, hasStudyResults = hasResult, layoutControl, onReveal }: {
+export function WorkbenchTools({ tab, onTab, source, hasResult, hasStudyResults = hasResult, layoutControl, onReveal, ...actions }: DiscoveryActions & {
   tab: WorkbenchTab; onTab: (tab: WorkbenchTab) => void; source: ResearchSource | null; hasResult: boolean; hasStudyResults?: boolean;
   layoutControl?: ReactNode; onReveal?: () => void;
 }) {
   const [search, setSearch] = useState<string | null>(null);
-  const [activeSearchTab, setActiveSearchTab] = useState<WorkbenchTab | null>(null);
+  const [activeSearchTab, setActiveSearchTab] = useState<string | null>(null);
   const searchToggleRef = useRef<HTMLButtonElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchId = useId();
   const lastTools = useRef<Partial<Record<Group, WorkbenchTab>>>({});
+  const recentTools = useRef<WorkbenchTab[]>([]);
   const group = TOOLS.find((tool) => tool.tab === tab)?.group ?? "View";
-  useEffect(() => { lastTools.current[group] = tab; }, [group, tab]);
-  const reason = (target: WorkbenchTab) => {
-    if (target === "Vendor import" || target === "Portability" || target === "Remote") return null;
-    if (!source) return "Open an image first";
-    if (target === "Temporal" && !hasStudyResults && (source.metadata.dimensions?.t ?? 1) < 2) return "Tracking needs a time series or timed result set";
-    return null;
-  };
-  const visible = TOOLS.filter((tool) => `${tool.label} ${tool.tab} ${tool.keywords ?? ""}`.toLowerCase().includes((search ?? "").trim().toLowerCase()));
-  const enabledSearchTools = visible.filter((tool) => !reason(tool.tab));
-  const activeSearchTool = enabledSearchTools.find((tool) => tool.tab === activeSearchTab);
+  useEffect(() => {
+    lastTools.current[group] = tab;
+    recentTools.current = [tab, ...recentTools.current.filter(item => item !== tab)].slice(0, 5);
+  }, [group, tab]);
+  const reason = (target: WorkbenchTab) => panelIssue(target, Boolean(source), hasStudyResults, source?.metadata.dimensions?.t ?? 1);
+  const visible = search === null ? [] : findDestinations(search, reason, selectTool, actions,
+    recentTools.current.filter(item => item !== tab));
+  const enabledSearchTools = visible.filter((tool) => !tool.issue);
+  const activeSearchTool = enabledSearchTools.find((tool) => tool.id === activeSearchTab) ??
+    (search?.trim() ? enabledSearchTools[0] : undefined);
   const groupTools = TOOLS.filter((tool) => tool.group === group);
   useEffect(() => {
-    if (search !== null && activeSearchTool) document.getElementById(`${searchId}-${tabId(activeSearchTool.tab)}`)?.scrollIntoView?.({ block: "nearest" });
-  }, [search, searchId, activeSearchTool]);
+    if (search !== null && activeSearchTool) document.getElementById(`${searchId}-${tabId(activeSearchTool.id)}`)?.scrollIntoView?.({ block: "nearest" });
+  }, [search, searchId, activeSearchTool?.id]);
   const closeSearch = () => {
     setSearch(null);
     setActiveSearchTab(null);
     searchToggleRef.current?.focus();
   };
-  const selectTool = (next: WorkbenchTab) => {
+  function selectTool(next: WorkbenchTab) {
     if (reason(next)) return;
     const selectedGroup = TOOLS.find((tool) => tool.tab === next)!.group;
     lastTools.current[selectedGroup] = next;
     onTab(next);
-  };
+  }
   const onSearchKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.nativeEvent.isComposing) return;
     if (event.key === "Escape") {
       event.preventDefault();
       closeSearch();
     } else if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
       event.preventDefault();
       if (!enabledSearchTools.length) return;
-      const current = enabledSearchTools.findIndex((tool) => tool.tab === activeSearchTool?.tab);
+      const current = enabledSearchTools.findIndex((tool) => tool.id === activeSearchTool?.id);
       const next = event.key === "Home" ? 0 : event.key === "End" ? enabledSearchTools.length - 1
         : current < 0 ? (event.key === "ArrowDown" ? 0 : enabledSearchTools.length - 1)
         : (current + (event.key === "ArrowDown" ? 1 : -1) + enabledSearchTools.length) % enabledSearchTools.length;
-      setActiveSearchTab(enabledSearchTools[next].tab);
+      setActiveSearchTab(enabledSearchTools[next].id);
       searchInputRef.current?.focus();
     } else if (event.key === "Enter") {
       const selected = activeSearchTool ?? enabledSearchTools[0];
       if (!selected) return;
       event.preventDefault();
-      selectTool(selected.tab);
       closeSearch();
+      selected.open();
     }
   };
   function openGroup(item: Group) {
@@ -198,12 +137,13 @@ export function WorkbenchTools({ tab, onTab, source, hasResult, hasStudyResults 
         label={`${group} tool`}
         value={tab}
         tools={groupTools.map((tool) => ({ ...tool, reason: reason(tool.tab) }))}
+        grouped={group === "Analyze"}
         secondaryLabel={ADVANCED_LABELS[group]}
         onChange={selectTool}
       /> : <input ref={searchInputRef} autoFocus role="combobox" aria-label="Search all tools" aria-autocomplete="list"
         aria-expanded="true" aria-controls={searchId}
-        aria-activedescendant={activeSearchTool ? `${searchId}-${tabId(activeSearchTool.tab)}` : undefined}
-        placeholder="Find a tool…" value={search}
+        aria-activedescendant={activeSearchTool ? `${searchId}-${tabId(activeSearchTool.id)}` : undefined}
+        placeholder="Tools, models, results…" maxLength={128} value={search}
         onChange={(event) => { setSearch(event.target.value); setActiveSearchTab(null); }}
         onKeyDown={onSearchKeyDown}
       />}
@@ -214,13 +154,14 @@ export function WorkbenchTools({ tab, onTab, source, hasResult, hasStudyResults 
     </div>
     {search !== null && <>
       <div id={searchId} className="tool-search-results" data-help-group="side" role="listbox" aria-label="All tools" onKeyDown={onSearchKeyDown}>
-        {visible.map((tool) => <button key={tool.tab} id={`${searchId}-${tabId(tool.tab)}`} type="button" role="option" tabIndex={-1} aria-label={tool.label}
-          aria-selected={tool.tab === tab} aria-disabled={Boolean(reason(tool.tab))} disabled={Boolean(reason(tool.tab))}
-          className={tool.tab === activeSearchTool?.tab ? "is-active" : ""}
-          title={reason(tool.tab) ?? TOOL_HELP[tool.tab]} onMouseDown={(event) => event.preventDefault()}
-          onMouseEnter={() => !reason(tool.tab) && setActiveSearchTab(tool.tab)}
-          onClick={() => { selectTool(tool.tab); closeSearch(); }}>
-          <span>{tool.label}</span><small>{reason(tool.tab) ?? tool.group}</small>
+        {visible.map((tool) => <button key={tool.id} id={`${searchId}-${tabId(tool.id)}`} type="button" role="option" tabIndex={-1}
+          aria-label={tool.label} aria-description={tool.issue ?? tool.detail}
+          aria-selected={tool.id === activeSearchTool?.id} aria-disabled={Boolean(tool.issue)} disabled={Boolean(tool.issue)}
+          className={tool.id === activeSearchTool?.id ? "is-active" : ""}
+          title={tool.issue ?? tool.description} onMouseDown={(event) => event.preventDefault()}
+          onMouseMove={() => !tool.issue && tool.id !== activeSearchTab && setActiveSearchTab(tool.id)}
+          onClick={() => { closeSearch(); tool.open(); }}>
+          <span>{tool.label}</span><small>{tool.issue ?? tool.detail}</small>
         </button>)}
       </div>
       {!visible.length && <div className="tool-search-empty" role="status">
@@ -234,8 +175,8 @@ export function WorkbenchTools({ tab, onTab, source, hasResult, hasStudyResults 
 type ToolSelectItem = { tab: WorkbenchTab; label: string; reason: string | null; advanced?: boolean };
 type PopupPosition = { left: number; top: number; width: number; maxHeight: number; placement: "above" | "below" };
 
-function ToolSelect({ label, value, tools, secondaryLabel, onChange }: {
-  label: string; value: WorkbenchTab; tools: ToolSelectItem[]; secondaryLabel?: string; onChange: (tab: WorkbenchTab) => void;
+function ToolSelect({ label, value, tools, grouped, secondaryLabel, onChange }: {
+  label: string; value: WorkbenchTab; tools: ToolSelectItem[]; grouped: boolean; secondaryLabel?: string; onChange: (tab: WorkbenchTab) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [activeTab, setActiveTab] = useState(value);
@@ -244,7 +185,11 @@ function ToolSelect({ label, value, tools, secondaryLabel, onChange }: {
   const popupRef = useRef<HTMLDivElement>(null);
   const selectId = useId();
   const selected = tools.find((tool) => tool.tab === value) ?? tools[0];
-  const enabledTools = tools.filter((tool) => !tool.reason);
+  const sections = grouped ? ANALYSIS_SECTIONS.map(({ title, tabs }) => ({
+    title, items: tabs.map(tab => tools.find(tool => tool.tab === tab)!),
+  })) : [];
+  const enabledTools = (grouped ? sections.flatMap(section => section.items) : tools).filter(tool => !tool.reason);
+
 
   useEffect(() => { setActiveTab(value); setOpen(false); }, [value]);
   useEffect(() => {
@@ -273,9 +218,9 @@ function ToolSelect({ label, value, tools, secondaryLabel, onChange }: {
       const placement = below >= 152 || below >= above ? "below" : "above";
       const available = Math.max(0, placement === "below" ? below : above);
       const maxWidth = Math.max(120, viewportWidth - 2 * gutter);
-      const width = Math.min(maxWidth, Math.min(320, Math.max(rect.width, 176)));
-      const left = Math.max(gutter, Math.min(rect.left, viewportWidth - width - gutter));
-      const maxHeight = Math.min(280, Math.max(60, available));
+      const width = Math.min(maxWidth, grouped ? 738 : Math.min(320, Math.max(rect.width, 176)));
+      const left = Math.max(gutter, Math.min(grouped ? rect.right - width : rect.left, viewportWidth - width - gutter));
+      const maxHeight = Math.min(grouped ? 584 : 280, Math.max(60, available - 4));
       setPosition({
         left: Math.round(left),
         top: Math.round(placement === "below" ? rect.bottom + 4 : rect.top - 4),
@@ -295,7 +240,7 @@ function ToolSelect({ label, value, tools, secondaryLabel, onChange }: {
       window.visualViewport?.removeEventListener("resize", place);
       window.visualViewport?.removeEventListener("scroll", place);
     };
-  }, [open]);
+  }, [open, grouped]);
 
   const select = (next: WorkbenchTab) => {
     const item = tools.find((tool) => tool.tab === next);
@@ -317,6 +262,19 @@ function ToolSelect({ label, value, tools, secondaryLabel, onChange }: {
       event.preventDefault();
       setOpen(false);
       triggerRef.current?.focus();
+      return;
+    }
+    if (open && grouped && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+      event.preventDefault();
+      const current = sections.findIndex(s => s.items.some(t => t.tab === activeTab));
+      const row = sections[current]?.items.findIndex(t => t.tab === activeTab) ?? 0;
+      const step = event.key === "ArrowRight" ? 1 : -1;
+      for (let i = 1; i <= sections.length; i++) {
+        const section = sections[(current + step * i + sections.length) % sections.length];
+        const next = section.items[Math.min(row, section.items.length - 1)];
+        const enabled = next.reason ? section.items.find(t => !t.reason) : next;
+        if (enabled) { setActiveTab(enabled.tab); break; }
+      }
       return;
     }
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -341,7 +299,9 @@ function ToolSelect({ label, value, tools, secondaryLabel, onChange }: {
     key={tool.tab} id={`${selectId}-${tabId(tool.tab)}`} type="button" role="option" tabIndex={-1}
     aria-selected={tool.tab === value} aria-disabled={Boolean(tool.reason)}
     className={tool.tab === activeTab ? "is-active" : ""} disabled={Boolean(tool.reason)}
-    title={tool.reason ?? TOOL_HELP[tool.tab]} onMouseDown={(event) => event.preventDefault()}
+    title={grouped ? undefined : tool.reason ?? toolHelp(tool.tab)}
+    aria-description={grouped && !tool.reason ? toolHelp(tool.tab) : undefined}
+    onMouseDown={(event) => event.preventDefault()}
     onMouseEnter={() => !tool.reason && setActiveTab(tool.tab)} onClick={() => select(tool.tab)}
   ><span>{tool.label}</span>{tool.reason && <small>{tool.reason}</small>}</button>;
   return <div className="workbench-tool-select">
@@ -360,12 +320,12 @@ function ToolSelect({ label, value, tools, secondaryLabel, onChange }: {
       onBlur={(event) => {
         if (!popupRef.current?.contains(event.relatedTarget as Node | null)) setOpen(false);
       }}
-    ><span>{selected?.label}</span><ChevronDown aria-hidden="true" /></button>
+    >{grouped && <Boxes aria-hidden="true" className="toolbox-symbol" />}<span>{selected?.label}</span><ChevronDown aria-hidden="true" /></button>
     {open && position && <div
       ref={popupRef}
       id={selectId}
-      data-help-group="side"
-      className={`workbench-tool-select__popup is-${position.placement}`}
+      data-help-group={grouped ? undefined : "side"}
+      className={`workbench-tool-select__popup is-${position.placement}${grouped ? " analysis-toolbox" : ""}`}
       role="listbox"
       aria-label={label}
       style={{ left: position.left, top: position.top, width: position.width, maxHeight: position.maxHeight }}
@@ -376,8 +336,14 @@ function ToolSelect({ label, value, tools, secondaryLabel, onChange }: {
           triggerRef.current?.focus();
         }
       }}
-    >{tools.filter((tool) => !tool.advanced).map(renderOption)}
-      {tools.some((tool) => tool.advanced) && <div role="group" aria-label={secondaryLabel ?? "More tools"}>
+    >{grouped ? sections.map(({ title, items }) => <div key={title} role="group" aria-label={title}>
+        <div className="workbench-tool-select__section" aria-hidden="true">{title}</div>
+        {items.map(renderOption)}
+      </div>) : tools.filter((tool) => !tool.advanced).map(renderOption)}
+      {grouped && <div className="analysis-toolbox__description" aria-hidden="true">
+        {toolHelp(activeTab)}
+      </div>}
+      {!grouped && tools.some((tool) => tool.advanced) && <div role="group" aria-label={secondaryLabel ?? "More tools"}>
         <div className="workbench-tool-select__section" aria-hidden="true">{secondaryLabel ?? "More tools"}</div>
         {tools.filter((tool) => tool.advanced).map(renderOption)}
       </div>}
@@ -524,7 +490,7 @@ export function ImageWelcome({ api, onOpen, onOpenVolumeImage, onStudy, onLegacy
           </div>
           : recent.entries.length === 0 ? <div className="recent-empty">No recent work yet</div>
           : <div className="recent-list" data-help-group="side">{visibleRecent.map((item) => <div key={item.sessionId}>
-            <button aria-label={item.title} title={[item.title, updatedLabel(item.updatedAt)].filter(Boolean).join(" · ")} disabled={busy || item.status !== "ready"} onClick={() => void keep(item.sessionId)}><span>{item.title}</span><small>{item.storage === "managed" ? "Autosaved session" : "Saved study"}{item.status === "recoverable" ? " · unavailable" : ""}</small></button>
+            <button aria-label={item.title} title={[item.title, updatedLabel(item.updatedAt)].filter(Boolean).join(", ")} disabled={busy || item.status !== "ready"} onClick={() => void keep(item.sessionId)}><span>{item.title}</span><small>{item.storage === "managed" ? "Autosaved session" : "Saved study"}{item.status === "recoverable" ? ", unavailable" : ""}</small></button>
             {updatedLabel(item.updatedAt) && <time dateTime={item.updatedAt}>{updatedLabel(item.updatedAt)}</time>}
             {item.canDiscard && <button className="recent-discard" disabled={busy} aria-label={`Discard ${item.title}`} title="Move this managed session aside; undo is available" onClick={() => {
               void api.recoveryDiscard?.(item.sessionId).then((receipt) => setUndo(receipt.undoToken)).catch((error) => onError(error.message));

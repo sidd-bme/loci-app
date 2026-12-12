@@ -7,6 +7,7 @@ import type { UserPreferences } from "./preferences";
 
 export type WorkspaceSettingsHandle = {
   open(page?: SettingsPage): void;
+  openGuide(sectionId?: string): void;
   isOpen(): boolean;
 };
 
@@ -29,7 +30,7 @@ export default function WorkspaceSettings({ ref, api, computeApi, preferences, o
     });
   }, []);
   const openGuide = useCallback((sectionId?: string) => setGuide({ sectionId }), []);
-  useImperativeHandle(ref, () => ({ open, isOpen: () => route !== null || guide !== null }), [open, route, guide]);
+  useImperativeHandle(ref, () => ({ open, openGuide, isOpen: () => route !== null || guide !== null }), [open, openGuide, route, guide]);
 
   useEffect(() => api?.onSettingsRequested(open), [api, open]);
   useEffect(() => api?.onGuideRequested?.(() => openGuide()), [api, openGuide]);

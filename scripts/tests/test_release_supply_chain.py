@@ -3,7 +3,9 @@ from __future__ import annotations
 import hashlib
 import json
 import plistlib
+import re
 import zipfile
+from email.message import Message
 from pathlib import Path
 
 import pytest
@@ -335,10 +337,22 @@ def test_python_inventory_rejects_unlocked_root_and_embedded_bootloader(
         release_python_inventory.build_inventory(tmp_path / "engine.lock")
 
 
+def test_python_inventory_tracks_the_macos_freeze_profile() -> None:
+    script = Path(__file__).parents[1] / "build-engine.sh"
+    commands = script.read_text(encoding="utf-8").replace("\\\n", " ").splitlines()
+    for prefix in ("uv sync ", "uv_run=(uv run "):
+        command = next(line for line in commands if line.startswith(prefix))
+        extras = set(re.findall(r"--extra(?:=|\s+)([\w.-]+)", command))
+        assert extras - {"dev", "bundle"} == set(
+            release_python_inventory.RUNTIME_EXTRAS
+        )
+
+
 def test_python_inventory_includes_each_frozen_runtime_extra() -> None:
     class FakeDistribution:
         def __init__(self, name: str, requires: list[str]) -> None:
-            self.metadata = {"Name": name}
+            self.metadata = Message()
+            self.metadata["Name"] = name
             self.version = "1.0"
             self.requires = requires
 
@@ -350,19 +364,43 @@ def test_python_inventory_includes_each_frozen_runtime_extra() -> None:
                 "plain==1.0",
                 "cellpose==1.0; extra == 'cellpose'",
                 "onnx==1.0; extra == 'onnx'",
+                "bioimage-cpp==1.0; extra == 'livecell'",
+                "torch==1.0; extra == 'livecell'",
                 "dev-only==1.0; extra == 'dev'",
+                "build-only==1.0; extra == 'bundle'",
             ],
         ),
         "plain": FakeDistribution("plain", []),
-        "cellpose": FakeDistribution("cellpose", []),
+        "cellpose": FakeDistribution("cellpose", ["torch==1.0"]),
         "onnx": FakeDistribution("onnx", []),
+        "bioimage-cpp": FakeDistribution("bioimage-cpp", ["numpy==1.0"]),
+        "torch": FakeDistribution("torch", []),
+        "numpy": FakeDistribution("numpy", []),
         "dev-only": FakeDistribution("dev-only", []),
+        "build-only": FakeDistribution("build-only", []),
     }
+    root = distributions[root_name]
+    for extra in ("cellpose", "onnx", "dev", "bundle"):
+        root.metadata["Provides-Extra"] = extra
+    with pytest.raises(
+        release_python_inventory.InventoryError, match="extras: livecell"
+    ):
+        release_python_inventory._runtime_closure(distributions)
+    root.metadata["Provides-Extra"] = "livecell"
 
     selected, edges = release_python_inventory._runtime_closure(distributions)
 
-    assert set(selected) == {"plain", "cellpose", "onnx"}
-    assert edges[root_name] == {"plain", "cellpose", "onnx"}
+    direct = {"plain", "cellpose", "onnx", "bioimage-cpp", "torch"}
+    assert set(selected) == direct | {"numpy"}
+    assert edges[root_name] == direct
+    assert edges["bioimage-cpp"] == {"numpy"}
+    assert edges["cellpose"] == {"torch"}
+
+    del distributions["bioimage-cpp"]
+    with pytest.raises(
+        release_python_inventory.InventoryError, match="not installed: bioimage-cpp"
+    ):
+        release_python_inventory._runtime_closure(distributions)
 
 
 def test_electron_version_must_match_lock(tmp_path: Path) -> None:
@@ -419,6 +457,48 @@ def test_release_tool_versions_are_explicitly_pinned() -> None:
         release_supply_chain.ROOT / "scripts" / "release-tools" / "pyproject.toml"
     ).read_text()
     assert '"cyclonedx-bom==7.3.1"' in tools
+
+
+def test_node_bundled_licences_and_attribution_are_collected_as_text(tmp_path):
+    keep = ["LICENSE", "Copyright.txt", "dist/wslink.js.LICENSE.txt"]
+    for name in [*keep, "icons/copyright.mjs", "node_modules/nested/LICENSE"]:
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(name)
+    files = release_supply_chain._node_licence_files(tmp_path)
+    assert {path.relative_to(tmp_path).as_posix() for path in files} == set(keep)
+    assert not release_supply_chain.LICENCE_BASENAME.match("dist.js.LICENSE.txt")
+
+
+def test_vendor_notices_supplement_but_never_replace_primary_licence(tmp_path):
+    notices = [
+        "example-1.dist-info/licenses/vendor/dragon4_LICENSE.txt",
+        "example-1.dist-info/licenses/hdf5.txt",
+        "example-1.dist-info/licenses/README.ijg",
+        "example/licenses/PATENTS-rav1e",
+        "example/ThirdPartyNotices.txt",
+    ]
+
+    class Distribution:
+        def __init__(self):
+            self.files = [*notices, "example/licenses/_spdx.py"]
+            self.metadata = {"Name": "example"}
+            self.version = "1"
+
+        def locate_file(self, path):
+            return tmp_path / path
+
+    distribution = Distribution()
+    for name in distribution.files:
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(name)
+    with pytest.raises(release_python_inventory.InventoryError, match="no licence"):
+        release_python_inventory._licence_files(distribution)
+    distribution.files.append("LICENSE")
+    (tmp_path / "LICENSE").write_text("primary")
+    evidence = release_python_inventory._licence_files(distribution)
+    assert {entry["source_relative"] for entry in evidence} == {*notices, "LICENSE"}
 
 
 def test_missing_wheel_licence_requires_exact_pinned_upstream_evidence(

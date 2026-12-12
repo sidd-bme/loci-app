@@ -1331,7 +1331,7 @@ describe("Loci renderer", () => {
     const provenance = await screen.findByLabelText("Result provenance");
 
     expect(within(provenance).getByText("Displayed result")).toBeVisible();
-    expect(within(provenance).getByText("Cellpose-SAM · v4.2.1.1")).toBeVisible();
+    expect(within(provenance).getByText("Cellpose-SAM v4.2.1.1")).toBeVisible();
     expect(within(provenance).getByText("Next run")).toBeVisible();
     expect(within(provenance).getByText("Loci Adaptive Watershed")).toBeVisible();
     expect(within(provenance).getByText(/run again uses the current model and settings/i))
@@ -1852,10 +1852,10 @@ describe("Loci renderer", () => {
     expect(screen.getByRole("button", { name: "Export view" })).toBeDisabled();
     expect(screen.getByRole("slider", { name: "Brightness" })).toBeEnabled();
     expect(screen.queryByRole("heading", { name: "RGB components" })).not.toBeInTheDocument();
-    expect(screen.getByText(/Overview only · pyramid level 2 of 2, central Z 2 of 2/i)).toBeVisible();
-    expect(screen.getByText("2 source channels · composite")).toBeVisible();
+    expect(screen.getByText(/Overview at pyramid level 2 of 2, central Z 2 of 2/i)).toBeVisible();
+    expect(screen.getByText("2 source channels, composite")).toBeVisible();
     expect(screen.getByText("Loci overview composite")).toBeVisible();
-    expect(screen.getByText("Declared base colours · stored histogram ranges")).toBeVisible();
+    expect(screen.getByText("Declared base colours, stored histogram ranges")).toBeVisible();
     expect(screen.getByText("Signal A, Signal B")).toBeVisible();
     expect(screen.queryByText(/Single intensity plane/i)).not.toBeInTheDocument();
     expect(screen.getByRole("slider", { name: /Black point.*display units/i })).toBeEnabled();
@@ -1878,7 +1878,7 @@ describe("Loci renderer", () => {
     expect(screen.getByText("Single intensity")).toBeVisible();
     expect(screen.getByText(/Single intensity plane/i)).toBeVisible();
     expect(screen.getByText("Single stored channel")).toBeVisible();
-    expect(screen.queryByText(/source channels · composite/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/source channels, composite/i)).not.toBeInTheDocument();
     expect(screen.getByRole("slider", { name: /Black point.*DN/i })).toBeEnabled();
   });
 
@@ -1893,8 +1893,8 @@ describe("Loci renderer", () => {
     expect(screen.getByRole("tab", { name: "Analyze" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Export view" })).toBeDisabled();
     expect(screen.getByText(/pyramid level 3 of 3, 512 × 384 px from a 8,192 × 6,144 px source/i)).toBeVisible();
-    expect(screen.getByText("3 levels · showing 3")).toBeVisible();
-    expect(screen.getByText("Tiled pyramid · tiled overview")).toBeVisible();
+    expect(screen.getByText("3 levels, showing 3")).toBeVisible();
+    expect(screen.getByText("Tiled pyramid, tiled overview")).toBeVisible();
     expect(screen.getByRole("heading", { name: "RGB components" })).toBeVisible();
     expect(api.segment).not.toHaveBeenCalled();
     expect(api.exportView).not.toHaveBeenCalled();
@@ -2141,10 +2141,10 @@ describe("Loci renderer", () => {
     const selector = await screen.findByLabelText("Segmentation model");
     await waitFor(() => expect(selector).toHaveValue("cellpose-sam"));
     expect(within(selector).getByRole("option", {
-      name: "Cellpose-SAM · Website-compatible default",
+      name: "Cellpose-SAM (website-compatible default)",
     })).toBeInTheDocument();
     const trustCard = screen.getByRole("article", {
-      name: "Cellpose-SAM · Website compatible",
+      name: "Cellpose-SAM (website compatible)",
     });
     expect(within(trustCard).getByText("Website-compatible default")).toBeVisible();
     expect(within(trustCard).getByLabelText(/^Evidence state: Experimental\./)).toBeVisible();
@@ -2191,7 +2191,7 @@ describe("Loci renderer", () => {
     const selector = await screen.findByLabelText("Segmentation model");
     fireEvent.change(selector, { target: { value: "cellpose-sam-v2" } });
     const trustCard = await screen.findByRole("article", { name: "Cellpose-SAM v2" });
-    expect(within(trustCard).getByText("Separate checkpoint · not the default")).toBeVisible();
+    expect(within(trustCard).getByText("Separate checkpoint")).toBeVisible();
     expect(within(trustCard).getByLabelText(/^Evidence state: Unvalidated\./)).toBeVisible();
     expect(within(trustCard).queryByText(/^Recommended(?: model)?$/i)).not.toBeInTheDocument();
     expect(await screen.findByText("Setup required")).toBeVisible();
@@ -2587,7 +2587,8 @@ describe("Loci renderer", () => {
     expect(viewport).not.toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Split segmented cell" }));
-    expect(screen.getByText(/Split instance/)).toBeVisible();
+    const correctionHint = within(screen.getByRole("region", { name: "Active correction tool" }));
+    expect(correctionHint.getByText("Draw a cut through one cell to split it")).toBeVisible();
     fireEvent.pointerDown(viewport!, { button: 0, pointerId: 8, clientX: 200, clientY: 150 });
     fireEvent.pointerMove(viewport!, { pointerId: 8, clientX: 260, clientY: 180 });
     fireEvent.pointerUp(viewport!, { pointerId: 8, clientX: 260, clientY: 180 });
@@ -2791,7 +2792,7 @@ describe("Loci renderer", () => {
     expect(api.finishBatchExport).not.toHaveBeenCalled();
     expect(await screen.findByText("Batch ready for review")).toBeVisible();
     expect(screen.getByRole("heading", { name: "Check results before export" })).toBeVisible();
-    expect(screen.getByText("0 reviewed · 2 unreviewed · 0 excluded")).toBeVisible();
+    expect(screen.getByText("0 reviewed, 2 unreviewed, 0 excluded")).toBeVisible();
 
     fireEvent.click(screen.getByRole("button", { name: "Export batch" }));
     await waitFor(() => expect(api.exportBatchResult).toHaveBeenCalledTimes(2));
@@ -3097,7 +3098,7 @@ describe("Loci renderer", () => {
     fireEvent.click(screen.getByRole("button", { name: "Process all 9" }));
 
     await waitFor(() => expect(api.segment).toHaveBeenCalledTimes(9));
-    expect(await screen.findByText("0 reviewed · 9 unreviewed · 0 excluded")).toBeVisible();
+    expect(await screen.findByText("0 reviewed, 9 unreviewed, 0 excluded")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Export batch" }));
     await waitFor(() => expect(api.exportBatchResult).toHaveBeenCalledTimes(9));
     expect(api.exportBatchResult).toHaveBeenCalledWith("export-nine", "source-1", "result-1");
@@ -3143,7 +3144,7 @@ describe("Loci renderer", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Exclude selected result" }));
     expect(await screen.findByText("Result excluded")).toBeVisible();
-    expect(screen.getByText("0 reviewed · 1 unreviewed · 1 excluded")).toBeVisible();
+    expect(screen.getByText("0 reviewed, 1 unreviewed, 1 excluded")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Export batch" }));
 
     await waitFor(() => expect(api.exportBatchResult).toHaveBeenCalledOnce());
@@ -3523,5 +3524,41 @@ describe("Loci renderer", () => {
     expect(screen.getByText("42")).toBeVisible();
     expect(screen.getByRole("button", { name: "Export result" })).toBeEnabled();
     expect(screen.getByText(/restored from their exact working copies/i)).toBeVisible();
+  });
+
+  it("defers legacy workspace IPC polling when the research workbench is active", async () => {
+    const legacyApi = mockApi();
+    window.loci = legacyApi;
+    window.lociResearch = {
+      getSnapshot: vi.fn().mockResolvedValue(null),
+      openImages: vi.fn(),
+      openFolder: vi.fn(),
+      openStudy: vi.fn(),
+      createManagedStudy: vi.fn(),
+      openRecentStudy: vi.fn(),
+      closeStudy: vi.fn(),
+      saveStudy: vi.fn(),
+      exportResult: vi.fn(),
+      execute: vi.fn(),
+      onAgentActivityChanged: vi.fn(() => () => undefined),
+      onSessionInvalidated: vi.fn(() => () => undefined),
+    } as unknown as ResearchDesktopApi;
+
+    render(<App />);
+    expect(await screen.findByRole("button", { name: "Legacy workspace" })).toBeVisible();
+    expect(legacyApi.listProfiles).not.toHaveBeenCalled();
+    expect(legacyApi.listRecoverableBatchRuns).not.toHaveBeenCalled();
+    expect(legacyApi.listRecentProjects).not.toHaveBeenCalled();
+    expect(legacyApi.listJobs).not.toHaveBeenCalled();
+    expect(legacyApi.updateSessionState).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Legacy workspace" }));
+    await waitFor(() => {
+      expect(legacyApi.listProfiles).toHaveBeenCalledTimes(1);
+      expect(legacyApi.listRecoverableBatchRuns).toHaveBeenCalledTimes(1);
+      expect(legacyApi.listRecentProjects).toHaveBeenCalledTimes(1);
+      expect(legacyApi.listJobs).toHaveBeenCalledTimes(1);
+      expect(legacyApi.updateSessionState).toHaveBeenCalled();
+    });
   });
 });

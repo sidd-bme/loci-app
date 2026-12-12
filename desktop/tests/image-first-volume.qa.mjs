@@ -765,7 +765,7 @@ try {
     "synthetic-ring whole-context display volume histogram",
   ]);
   histogramBeforeNavigation.forEach((item) => {
-    assert.match(item.text, /Whole-context display sample · level 0 · T 0 · 131,072 values · inclusive linear index v1/);
+    assert.match(item.text, /Whole-context display sample, level 0, T 0, 131,072 values, inclusive linear index v1/);
     assert.match(item.title, /131,072 sampled values/);
     assert.equal((item.path.match(/[ML]/g) ?? []).length, 256,
       "A native volume histogram did not expose all 256 bounded bins.");
@@ -862,7 +862,7 @@ try {
     canvasDimensions: wholeCanvasDimensions,
   });
   assert.equal(await wholeSaved.textContent(),
-    `Saved ${wholeFigure.manifest.figure.width_px} × ${wholeFigure.manifest.figure.height_px} · whole-volume.loci-figure`);
+    `Saved ${wholeFigure.manifest.figure.width_px} × ${wholeFigure.manifest.figure.height_px}, whole-volume.loci-figure`);
 
   await mprMode.click();
   await focusExtentButton.click();
@@ -887,7 +887,7 @@ try {
   });
   const mprSaved = page.locator(".raw-volume-export-status[role=status]");
   await waitFor(async () => (await mprSaved.textContent()) ===
-    `Saved ${mprFocusFigure.manifest.figure.width_px} × ${mprFocusFigure.manifest.figure.height_px} · mpr-focus.loci-figure`,
+    `Saved ${mprFocusFigure.manifest.figure.width_px} × ${mprFocusFigure.manifest.figure.height_px}, mpr-focus.loci-figure`,
   "focused-MPR export receipt");
 
   const wholeBeforeCollision = await bundleFingerprint(wholeFigurePath);

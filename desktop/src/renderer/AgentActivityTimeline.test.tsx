@@ -41,7 +41,7 @@ describe("Agent activity targets", () => {
     expect(screen.getByRole("button", { name: "Open job job-1" })).toBeEnabled();
     rerender(<AgentTargetLinks targets={[{ ...jobTarget, sha256: "f".repeat(64) }]} snapshot={snapshot} navigation={{ onOpenJob }} />);
     expect(screen.getByRole("button", { name: "Open job job-1" })).toBeDisabled();
-    expect(screen.getByText(/Stale ·/)).toBeVisible();
+    expect(screen.getByText(/^Stale because the recorded identity differs/)).toBeVisible();
   });
   it("opens exact source, result revision and job references without substituting current selections", () => {
     const onOpenSource = vi.fn();
@@ -73,8 +73,8 @@ describe("Agent activity targets", () => {
       { kind: "workflow", id: "historical-workflow", revision: 3 },
     ]} />);
     for (const button of screen.getAllByRole("button")) expect(button).toBeDisabled();
-    expect(screen.getAllByText(/Stale ·/)).toHaveLength(2);
-    expect(screen.getAllByText(/Unavailable ·/)).toHaveLength(2);
+    expect(screen.getAllByText(/^Stale because the recorded identity differs/)).toHaveLength(2);
+    expect(screen.getAllByText(/^Unavailable because the recorded target cannot be verified/)).toHaveLength(2);
     expect(callback).not.toHaveBeenCalled();
   });
 
@@ -130,13 +130,13 @@ describe("AgentActivityTimeline", () => {
     fireEvent.click(screen.getByText("Recorded activity"));
     expect(screen.getByText("No target recorded.")).toBeVisible();
     expect(screen.getAllByText("Time unavailable")[0]).toBeVisible();
-    expect(screen.getByText("Request details unavailable · removed-request")).toBeVisible();
+    expect(screen.getByText("Request details unavailable, removed-request")).toBeVisible();
   });
 
   it.each(["denied", "expired"] as const)("inspects %s requests with their exact identity and decision", (state) => {
     const approval = { ...wire.approvals[0], state, decision_reason: "The selected revision changed", decided_by: "human" };
     render(<AgentActivityTimeline events={[event({ approval_id: approval.id })]} approvals={[approval]} snapshot={snapshot} />);
-    fireEvent.click(screen.getByText(`Inspect request · ${state}`));
+    fireEvent.click(screen.getByText(`Inspect request, ${state}`));
     fireEvent.click(screen.getByText("Exact request and provenance"));
     expect(screen.getByText("The selected revision changed")).toBeVisible();
     fireEvent.click(screen.getByText("Request identity and parameters"));
@@ -171,7 +171,7 @@ describe("AgentActivityTimeline", () => {
     expect(within(rows[0]).getByText("submit_recipe").tagName).toBe("CODE");
     expect(within(rows[1]).getByText("Analysis")).toBeVisible();
     expect(within(rows[1]).getByText("Submitted")).toBeVisible();
-    expect(within(rows[2]).getByText("Approved once · awaiting execution")).toBeVisible();
+    expect(within(rows[2]).getByText("Approved once, awaiting execution")).toBeVisible();
     expect(within(rows[3]).getByText("Result review")).toBeVisible();
     expect(within(rows[3]).getByText("Completed call")).toBeVisible();
     expect(within(rows[3]).queryByText(/^Completed$/)).not.toBeInTheDocument();
@@ -188,7 +188,7 @@ describe("AgentActivityTimeline", () => {
       navigation={{ onOpenResult: vi.fn(), onOpenSource: vi.fn() }} />);
     expect(screen.getByRole("button", { name: `Open result ${resultId}` })).toBeVisible();
     expect(screen.getByRole("button", { name: `Open source ${sourceId}` })).not.toBeVisible();
-    expect(screen.getByText(`Source · result ${resultId.slice(0, 8)} · rev ${revision.slice(0, 8)}`)).toBeVisible();
+    expect(screen.getByText(`Source, result ${resultId.slice(0, 8)}, rev ${revision.slice(0, 8)}`)).toBeVisible();
     fireEvent.click(screen.getByText(/Recorded activity/));
     expect(screen.getByRole("button", { name: `Open source ${sourceId}` })).toBeVisible();
   });
@@ -210,7 +210,7 @@ describe("AgentActivityTimeline", () => {
     expect(screen.getByRole("button", { name: `Open result ${input.id}` })).not.toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: `Open result ${outputId}` }));
     expect(onOpenResult).toHaveBeenCalledWith(output);
-    expect(screen.getByText(`Source · result ${outputId.slice(0, 8)} · rev ${outputRevision.slice(0, 8)}`)).toBeVisible();
+    expect(screen.getByText(`Source, result ${outputId.slice(0, 8)}, rev ${outputRevision.slice(0, 8)}`)).toBeVisible();
     fireEvent.click(screen.getByText(/Recorded activity/));
     expect(screen.getByText(completed.summary)).toBeVisible();
     expect(screen.getByRole("button", { name: `Open result ${input.id}` })).toBeVisible();

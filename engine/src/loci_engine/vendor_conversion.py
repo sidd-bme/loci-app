@@ -1291,12 +1291,12 @@ def convert_vendor(
         provenance_sha256 = _stable_sha256(provenance)
         _fsync_file(output)
         _fsync_file(provenance)
-        _fsync_directory(stage)
+        _fsync_directory(stage, strict=True)
         if _identity(parent) != parent_identity:
             raise VendorConversionError("The destination parent changed during conversion.")
         _rename_no_replace(stage, destination_path)
         published = True
-        _fsync_directory(parent)
+        _fsync_directory(parent, strict=True)
         return {
             "schema_version": f"loci.vendor-conversion-receipt/{version}",
             "source_sha256": source_sha256,

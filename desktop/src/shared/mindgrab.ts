@@ -5,6 +5,13 @@ export const MINDGRAB_ARCHIVE = {
   bytes: 2_812_019,
   sha256: "8eaa48ae5db22215dd26fd5a75ede993a5b5f678ee7fa48b07cbf48f3a79a69d",
 } as const;
+export const MINDGRAB_DOWNLOAD = {
+  id: MINDGRAB_ARCHIVE.name,
+  sizeBytes: MINDGRAB_ARCHIVE.bytes,
+  sha256: MINDGRAB_ARCHIVE.sha256,
+  url: "https://github.com/neuroneural/brainchop-core/releases/download/v1.1.3/" + MINDGRAB_ARCHIVE.name,
+  redirectOrigins: ["https://release-assets.githubusercontent.com", "https://objects.githubusercontent.com"],
+} as const;
 
 export interface MindGrabSelection {
   project_id: string;

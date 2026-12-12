@@ -34,7 +34,7 @@ export function PerinuclearResultSummary({ result, rows = [], api }: { result: R
     const checkedRows = checkedPerinuclearRows(rows, record.signal_channel);
     if (rows.length > result.object_count) throw new Error("Perinuclear row count exceeds the saved nucleus count.");
     return <div className="perinuclear-result">
-      <p>Raw signal channel {record.signal_channel + 1} · ring radius {record.radius_px} px</p>
+      <p>Raw signal channel {record.signal_channel + 1}, ring radius {record.radius_px} px</p>
       <PerinuclearSummary summary={record.summary} />
       {api && <PerinuclearQC key={perinuclearRevisionKey(result)} api={api} result={result} />}
       {checkedRows.length > 0 && <PerinuclearRows key={perinuclearRevisionKey(result)} rows={checkedRows} total={result.object_count} signalChannel={record.signal_channel} />}
@@ -94,9 +94,9 @@ export function ResearchPerinuclearPanel({ api, snapshot, source, channels, work
     <p>Nuclear mean ÷ surrounding ring mean, measured in the same raw signal channel.</p>
     {!supported ? <p role="status">Choose a native scalar image for perinuclear enrichment.</p> : !available ? <p role="status">This worker does not provide perinuclear enrichment.</p> : nuclei.length === 0 && <p role="status">Create nucleus labels on a full image plane at native resolution first.</p>}
     <label>Nucleus labels<select aria-label="Perinuclear nucleus result" value={nucleus ? revision : ""} disabled={locked} onChange={(event) => setRevision(event.target.value)}>
-      <option value="">Choose a saved nucleus revision…</option>{nuclei.map((result, index) => <option key={perinuclearRevisionKey(result)} value={perinuclearRevisionKey(result)}>{resultTitle(result)} · Run {index + 1} · rev {result.revision_hash.slice(0, 8)}</option>)}
+      <option value="">Choose a saved nucleus revision…</option>{nuclei.map((result, index) => <option key={perinuclearRevisionKey(result)} value={perinuclearRevisionKey(result)}>{resultTitle(result)}, Run {index + 1}, rev {result.revision_hash.slice(0, 8)}</option>)}
     </select></label>
-    {nucleus && <p className="quantification-guidance">Full image · T {nucleus.selection!.t + 1} · Z {nucleus.selection!.z + 1} · {nucleus.object_count.toLocaleString()} nuclei</p>}
+    {nucleus && <p className="quantification-guidance">Full image, T {nucleus.selection!.t + 1}, Z {nucleus.selection!.z + 1}, {nucleus.object_count.toLocaleString()} nuclei</p>}
     <label>Raw signal channel<select aria-label="Perinuclear raw signal channel" value={signalChannel === undefined ? "" : signal} disabled={locked} onChange={(event) => setSignal(event.target.value)}>
       <option value="">Choose a declared signal channel…</option>{channels.map((channel) => <option key={channel.index} value={channel.index}>{channel.index + 1}: {channel.name || `Channel ${channel.index + 1}`}</option>)}
     </select></label>

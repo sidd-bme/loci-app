@@ -181,13 +181,13 @@ export function ResearchComputeControl({ compute, sources, learned, supported = 
     <div className="research-compute__choice"><label>Run on<select aria-label="Run on" disabled={busy || !supported}
       value={supported ? compute.alias : ""} onFocus={() => void compute.refresh()} onChange={event => compute.setAlias(event.target.value)}>
       <option value="">This Mac</option>
-      {compute.alias && !compute.selected && <option value={compute.alias} disabled>{compute.alias} · unavailable</option>}
+      {compute.alias && !compute.selected && <option value={compute.alias} disabled>{compute.alias}, unavailable</option>}
       {compute.profiles.map(profile => <option key={profile.alias} value={profile.alias}
-        disabled={!learned && profile.resources.gpus > 0}>{profile.alias} · {profile.resources.gpus ? `${profile.resources.gpus} GPU` : `${profile.resources.cpus} CPU`}</option>)}
+        disabled={!learned && profile.resources.gpus > 0}>{profile.alias}, {profile.resources.gpus ? `${profile.resources.gpus} GPU` : `${profile.resources.cpus} CPU`}</option>)}
     </select></label><button onClick={onSetup} disabled={busy}>Compute setup</button></div>
     {supported && compute.selected && <div className="research-compute__scope">
       <p>Run sends {sources.length === 1 ? sources[0].name : `${sources.length} source files`} in full{allSizes ? ` (${(total / 1024 ** 2).toLocaleString(undefined, { maximumFractionDigits: 1 })} MiB)` : ""} to {compute.alias}, then retrieves and attaches the results. The analysis uses the selected region.</p>
-      <p>{compute.selected.resources.memory_mb.toLocaleString()} MiB host RAM · {compute.selected.resources.wall_minutes} min limit{learned ? ` · ${compute.target?.device === "cuda" ? "CUDA required" : "CPU"}` : ""}</p>
+      <p>{compute.selected.resources.memory_mb.toLocaleString()} MiB host RAM, {compute.selected.resources.wall_minutes} min limit{learned ? `, ${compute.target?.device === "cuda" ? "CUDA required" : "CPU"}` : ""}</p>
       {learned && <label>Model use<select aria-label="Remote model rights basis" value={compute.rights} disabled={busy} onChange={event => compute.setRights(event.target.value)}>
         <option value="noncommercial-research">Noncommercial research</option><option value="written-commercial-clearance">Written commercial clearance</option>
       </select></label>}
@@ -203,13 +203,13 @@ export function ResearchComputeJobs({ compute, onResult, onError }: {
   return <ul className="workbench-jobs__list" aria-label="Remote analysis jobs">
     {compute.preparation && <li className="workbench-jobs__row workbench-jobs__row--remote">
       <div className="workbench-jobs__body"><div className="workbench-jobs__heading">
-        <strong>{compute.preparation.alias} · {compute.preparation.taskCount} analysis {compute.preparation.taskCount === 1 ? "task" : "tasks"}</strong>
+        <strong>{compute.preparation.alias}, {compute.preparation.taskCount} analysis {compute.preparation.taskCount === 1 ? "task" : "tasks"}</strong>
         <span className="workbench-jobs__state" role="status">Preparing remote run</span>
       </div></div>
     </li>}
     {[...compute.runs].sort((a, b) => b.updated_at.localeCompare(a.updated_at)).map(run =>
       <li key={run.request_key} className="workbench-jobs__row workbench-jobs__row--remote">
-        <div className="workbench-jobs__body"><div className="workbench-jobs__heading"><strong>{run.alias} · {run.task_ids.length} analysis {run.task_ids.length === 1 ? "task" : "tasks"}</strong>
+        <div className="workbench-jobs__body"><div className="workbench-jobs__heading"><strong>{run.alias}, {run.task_ids.length} analysis {run.task_ids.length === 1 ? "task" : "tasks"}</strong>
           <span className="workbench-jobs__state">{compute.errors[run.request_key] ? "Reconnect" : computeState(run)}</span></div>
           {compute.errors[run.request_key] && <p className="workbench-jobs__error">{compute.errors[run.request_key]} Progress remains saved; reconnection retries automatically.</p>}
           {run.state === "failed" && run.status_detail && <div className="recoverable-error">

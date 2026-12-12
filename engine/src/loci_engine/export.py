@@ -219,16 +219,21 @@ def _fsync_file(path: Path) -> None:
         os.fsync(stream.fileno())
 
 
-def _fsync_directory(directory: Path) -> None:
+def _fsync_directory(directory: Path, *, strict: bool = False) -> None:
     """Best-effort directory sync; opening directory handles is unsupported on Windows."""
 
     try:
         descriptor = os.open(directory, os.O_RDONLY)
     except OSError:
+        if strict and os.name != "nt":
+            raise
         return
     try:
-        with suppress(OSError):
+        if strict and os.name != "nt":
             os.fsync(descriptor)
+        else:
+            with suppress(OSError):
+                os.fsync(descriptor)
     finally:
         os.close(descriptor)
 

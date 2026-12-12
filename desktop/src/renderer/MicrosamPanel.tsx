@@ -1,3 +1,4 @@
+import { SegmentationPreview, type SegmentationPreviewJobs } from "./SegmentationPreview";
 import { useEffect, useRef, useState } from "react";
 import {
   checkedMicrosamResult, microsamPlane, validMicrosamBox,
@@ -16,6 +17,7 @@ interface Props {
   cancelDownload: () => Promise<boolean>;
   onBox: (box: MicrosamBox) => void;
   onDraw: () => void;
+  previewJobs?: SegmentationPreviewJobs;
   onRun: (request: MicrosamRequest, key: string) => Promise<ResearchResult | null>;
   onCancel: (key: string) => Promise<void>;
   onOpen: (result: ResearchResult, request: MicrosamRequest) => Promise<void>;
@@ -25,7 +27,7 @@ interface Props {
 const boxFields = ["X start", "Y start", "X end", "Y end"] as const;
 
 export function MicrosamPanel({
-  source, selection, box, drawing, busy, getStatus, setup, cancelDownload,
+  previewJobs, source, selection, box, drawing, busy, getStatus, setup, cancelDownload,
   onBox, onDraw, onRun, onCancel, onOpen, onHandoff,
 }: Props) {
   const [status, setStatus] = useState<MicrosamStatus | null>(null);
@@ -104,8 +106,8 @@ export function MicrosamPanel({
   return <section className="research-panel" aria-label="µSAM box prompt">
     <h2>µSAM box prompt</h2>
     <p>Draw around one object on a native microscopy plane.</p>
-    <p>{source.name} · Channel {selection.c + 1}{source.metadata.channel_names?.[selection.c] ? ` · ${source.metadata.channel_names[selection.c]}` : ""}
-      {" · "}Z {selection.z + 1} · T {selection.t + 1}</p>
+    <p>{source.name}, Channel {selection.c + 1}{source.metadata.channel_names?.[selection.c] ? `, ${source.metadata.channel_names[selection.c]}` : ""}
+      {", "}Z {selection.z + 1}, T {selection.t + 1}</p>
 
     {typeof plane === "string" ? <p role="status">{plane}</p> : <>
       <div className="research-actions">
@@ -113,7 +115,7 @@ export function MicrosamPanel({
           {drawing ? "Cancel drawing" : "Draw box"}
         </button>
       </div>
-      <p>{box ? `XYXY [${box.join(", ")}] · zero-based pixel centres`
+      <p>{box ? `XYXY [${box.join(", ")}], zero-based pixel centres`
         : "Use the image or enter zero-based XYXY pixel-centre bounds."}</p>
       {drawing && <p role="status">Drag a rectangle around the object. Press Escape to cancel.</p>}
       <details><summary>Enter box coordinates</summary>
@@ -161,6 +163,7 @@ export function MicrosamPanel({
           </button>}
         </div>
       </>}
+      {previewJobs && request && <SegmentationPreview jobs={previewJobs} model="microsam" request={request} disabled={locked || drawing || !status?.ready}/>}
       <div className="research-actions">
         <button type="button" className="research-primary" disabled={locked || drawing || !request || !status?.ready}
           onClick={() => void perform("run")}>{pending === "run" ? "Running box prompt…" : "Run box prompt"}</button>

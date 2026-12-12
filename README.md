@@ -80,6 +80,8 @@ This figure shows plasma membrane and β-actin from the same native section. In 
 
 Choose a task in **File → Model Zoo…** to inspect the required inputs, example, weights, licence and evidence for each method. In the Mac beta 3 download, **11 of 15 profiles** run locally after setup. Four support results produced in other software.
 
+The [current source](docs/CAPABILITY_MATRIX.md) offers **15 local workflows in 17 profiles** on supported systems. In **List view**, sort by model file size and compare inputs. Open a profile for its example, tested platforms and memory guidance. For local Cellpose, check the estimated workspace for your selected region before running.
+
 [![Model Zoo showing task and execution filters above credited microscopy examples](site/media/model-zoo.webp)](https://sidd-bme.github.io/loci-app/models.html)
 
 - **Segment or detect.** Draw a µSAM box around an object, segment nuclei with StarDist 2D, produce paired masks with InstanSeg or locate spots with Spotiflow.

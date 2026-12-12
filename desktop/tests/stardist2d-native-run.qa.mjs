@@ -200,8 +200,6 @@ async function journey() {
       report.stage = "Review and install shared StarDist CPU environment and 2D checkpoint";
       const approve = panel.getByRole("button", { name: "Download and install", exact: true });
       const failure = panel.getByRole("alert");
-      assert.equal(await approve.count(), 0);
-      await panel.getByRole("button", { name: "Install StarDist setup", exact: true }).click();
       await approve.or(failure).first().waitFor();
       assert.deepEqual(await failure.allTextContents(), []);
       const planText = await panel.getByText(/download \(.+shared CPU environment \+ .+checkpoint\)/u).innerText();
@@ -228,9 +226,7 @@ async function journey() {
       await panel.getByRole("button", { name: "Choose checkpoint ZIP…", exact: true }).click();
       await panel.getByText("StarDist CPU environment registered. Checkpoint verified.", { exact: true }).waitFor();
     }
-    assert.equal(await predict.isEnabled(), false);
-
-    await panel.getByRole("checkbox", { name: /contains 2D nuclear fluorescence/ }).check();
+    await predict.and(panel.locator("button:enabled")).waitFor();
     report.stage = "Run bounded pilot preview";
     await panel.getByRole("button", { name: "Preview pilot crop", exact: true }).click();
     await panel.getByRole("region", { name: "StarDist 2D preview", exact: true }).waitFor({ timeout: 120_000 });

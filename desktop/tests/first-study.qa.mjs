@@ -5,7 +5,7 @@ import { createReadStream, promises as fs } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { _electron as electron } from "playwright";
-import { selectResultSection, fileMenuAction, selectWorkbenchTool, setSelectionField } from "./workbench-qa-helpers.mjs";
+import { savedStudyLabel, selectResultSection, fileMenuAction, selectWorkbenchTool, setSelectionField } from "./workbench-qa-helpers.mjs";
 
 // Mutations use real visible controls and native picker interception only.
 // Read-only APIs and an independent rectangle oracle verify their consequences.
@@ -224,14 +224,14 @@ corrected=np.zeros((256,256),np.uint32); corrected[80:104,128:160]=2; corrected[
 np.testing.assert_array_equal(labels,corrected)
 print(json.dumps({'raw_exact':True,'corrected_labels_exact':True,'shape':[256,256]}))`, sourcePath, path.join(exported, "labels.npy")])).stdout);
   await fileMenuAction(page, "Save as study…");
-  await until(() => page.locator(".session-save-state").textContent(), (text) => text === "Saved locally", "Save As completion");
+  await until(() => page.locator(".session-save-state").textContent(), (text) => text === savedStudyLabel, "Save As completion");
   const beforeClose = await snapshot();
   if (process.env.LOCI_QA_CHECK_STORAGE === "1") {
     await selectWorkbenchTool(page, "Study", "Storage");
     const storagePanel = page.getByRole("tabpanel", { name: "Storage", exact: true });
     await storagePanel.getByRole("heading", { name: "Study folder", exact: true }).waitFor();
     await storagePanel.getByText("Largest saved result references", { exact: true }).click();
-    await storagePanel.getByText(new RegExp(`Result ${corrected.id} ·`)).waitFor();
+    await storagePanel.getByText(new RegExp(`Result ${corrected.id},`)).waitFor();
     const storage = await page.evaluate(projectId => window.lociResearch.getStudyStorage(projectId),
       beforeClose.project.project_id);
     const arrays = await fs.readdir(path.join(saved, "artifacts"));

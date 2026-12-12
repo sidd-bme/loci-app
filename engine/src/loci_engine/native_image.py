@@ -21,17 +21,23 @@ from collections.abc import Callable, Iterator
 from contextlib import ExitStack, closing, contextmanager, nullcontext
 from dataclasses import dataclass, replace
 from datetime import datetime
-from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
-import h5py
 import numpy as np
 import tifffile
 from PIL import Image, ImageCms, UnidentifiedImageError
 
 if TYPE_CHECKING:
+    import h5py
+
     from .quantitative import Geometry
+
+
+def _h5py():
+    import h5py
+
+    return h5py
 
 DEFAULT_NATIVE_READ_BUDGET_BYTES = 64 * 1024 * 1024
 MAX_NATIVE_READ_BUDGET_BYTES = 512 * 1024 * 1024
@@ -624,6 +630,7 @@ def _native_dtype_bounds(dtype: np.dtype[Any]) -> tuple[float, float] | None:
 def _ims_acquisition_display(
     root: h5py.File, channel_dtypes: tuple[str, ...]
 ) -> tuple[NativeChannelDisplay, ...]:
+    h5py = _h5py()
     from .ims import _color_from_table, _fluorophore_color_from_name
 
     info = _local_hdf5_child(root, "DataSetInfo")
@@ -932,6 +939,7 @@ def _tiff_icc_profile(tif: tifffile.TiffFile, series_index: int) -> Any:
 
 
 def _local_hdf5_child(group: h5py.Group, name: str) -> h5py.Group | h5py.Dataset | None:
+    h5py = _h5py()
     link = group.get(name, getlink=True)
     if isinstance(link, h5py.ExternalLink):
         raise NativeImageError(
@@ -945,6 +953,7 @@ def _local_hdf5_child(group: h5py.Group, name: str) -> h5py.Group | h5py.Dataset
 
 
 def _numbered_hdf5_groups(group: h5py.Group, label: str) -> list[h5py.Group]:
+    h5py = _h5py()
     found: list[tuple[int, h5py.Group]] = []
     for name in group:
         match = _IMS_GROUP.fullmatch(name)
@@ -971,6 +980,7 @@ def _ims_declared_size(channel: h5py.Group, axis: str, fallback: int) -> int:
 
 
 def _ims_dataset(channel: h5py.Group) -> h5py.Dataset:
+    h5py = _h5py()
     dataset = _local_hdf5_child(channel, "Data")
     if not isinstance(dataset, h5py.Dataset):
         raise NativeImageError("An IMS channel is missing its Data dataset.")
@@ -1003,6 +1013,7 @@ def _ims_channel_geometry(channel: h5py.Group) -> tuple[int, int, int]:
 def _ims_calibration(
     root: h5py.File, dimensions: NativeDimensions
 ) -> tuple[PhysicalCalibration | None, tuple[float, float, float] | None]:
+    h5py = _h5py()
     info = _local_hdf5_child(root, "DataSetInfo")
     image = _local_hdf5_child(info, "Image") if isinstance(info, h5py.Group) else None
     if not isinstance(image, h5py.Group):
@@ -1051,6 +1062,7 @@ def _ims_calibration(
 
 
 def _ims_time_calibration(root: h5py.File, timepoint_count: int) -> NativeTimeCalibration | None:
+    h5py = _h5py()
     info = _local_hdf5_child(root, "DataSetInfo")
     time_info = _local_hdf5_child(info, "TimeInfo") if isinstance(info, h5py.Group) else None
     if not isinstance(time_info, h5py.Group):
@@ -1114,6 +1126,7 @@ def _ims_time_calibration(root: h5py.File, timepoint_count: int) -> NativeTimeCa
 
 
 def _ims_channel_names(root: h5py.File, count: int) -> tuple[str, ...]:
+    h5py = _h5py()
     info = _local_hdf5_child(root, "DataSetInfo")
     names: list[str] = []
     for index in range(count):
@@ -1134,6 +1147,7 @@ def _ims_channel_names(root: h5py.File, count: int) -> tuple[str, ...]:
 
 
 def _inspect_ims(path: Path, sha256: str) -> NativeImageMetadata:
+    h5py = _h5py()
     try:
         with h5py.File(path, "r", rdcc_nbytes=0) as root:
             if _text(root.attrs.get("ImarisDataSet", "")) != "ImarisDataSet":
@@ -1785,6 +1799,7 @@ def _inspect_source(path: Path, *, series: int, sha256: str) -> _Inspection:
         raise NativeImageError("series must be a non-negative integer.")
     if not path.is_file():
         raise NativeImageError("The selected native image is not a regular file.")
+    h5py = _h5py()
     if h5py.is_hdf5(path):
         if series != 0:
             raise NativeImageError("IMS exposes one image series; series must be zero.")
@@ -1882,6 +1897,83 @@ def _read_tiff_memmap(
     return selected, f"tiff-memmap:{axes}", output_bytes
 
 
+def _tiff_candidate_indices(
+    page: Any, samples: int, x0: int, y0: int, x1: int, y1: int, total: int
+) -> Any:
+    if (
+        total == 0
+        or getattr(page, "imagedepth", 1) != 1
+        or getattr(page, "planarconfig", None) not in (1, 2)
+    ):
+        return range(total)
+    chunks = getattr(page, "chunks", ())
+    chunked = getattr(page, "chunked", ())
+    if len(chunks) < 2 or len(chunked) < 2:
+        return range(total)
+    tile_h, tile_w = int(chunks[0]), int(chunks[1])
+    if tile_h < 1 or tile_w < 1:
+        return range(total)
+    if page.planarconfig == 1:
+        if len(chunks) not in (2, 3) or len(chunked) not in (2, 3):
+            return range(total)
+        if len(chunked) == 3 and int(chunked[2]) != 1:
+            return range(total)
+        ny_tiles, nx_tiles = int(chunked[0]), int(chunked[1])
+        if (
+            ny_tiles * nx_tiles != total
+            or ny_tiles * tile_h < int(page.imagelength)
+            or nx_tiles * tile_w < int(page.imagewidth)
+        ):
+            return range(total)
+        ty0, ty1 = y0 // tile_h, min(ny_tiles - 1, (y1 - 1) // tile_h)
+        tx0, tx1 = x0 // tile_w, min(nx_tiles - 1, (x1 - 1) // tile_w)
+        return [
+            ty * nx_tiles + tx
+            for ty in range(ty0, ty1 + 1)
+            for tx in range(tx0, tx1 + 1)
+        ]
+    if (
+        len(chunks) != 2
+        or len(chunked) != 3
+        or int(chunked[0]) != int(page.samplesperpixel)
+    ):
+        return range(total)
+    n_sep, ny_tiles, nx_tiles = int(chunked[0]), int(chunked[1]), int(chunked[2])
+    if (
+        n_sep * ny_tiles * nx_tiles != total
+        or ny_tiles * tile_h < int(page.imagelength)
+        or nx_tiles * tile_w < int(page.imagewidth)
+    ):
+        return range(total)
+    ty0, ty1 = y0 // tile_h, min(ny_tiles - 1, (y1 - 1) // tile_h)
+    tx0, tx1 = x0 // tile_w, min(nx_tiles - 1, (x1 - 1) // tile_w)
+    stride = ny_tiles * nx_tiles
+    return [
+        sep * stride + ty * nx_tiles + tx
+        for sep in range(min(samples, n_sep))
+        for ty in range(ty0, ty1 + 1)
+        for tx in range(tx0, tx1 + 1)
+    ]
+
+
+def _validate_tiff_segment_bounds(offsets: Any, bytecounts: Any, file_size: int) -> None:
+    if len(offsets) != len(bytecounts):
+        raise NativeImageError(
+            "A TIFF segment byte range extends outside the selected TIFF file."
+        )
+    for offset, bytecount in zip(offsets, bytecounts, strict=True):
+        offset_i, count_i = int(offset), int(bytecount)
+        if (
+            offset_i < 0
+            or count_i < 0
+            or offset_i > file_size
+            or count_i > file_size - offset_i
+        ):
+            raise NativeImageError(
+                "A TIFF segment byte range extends outside the selected TIFF file."
+            )
+
+
 def _read_tiff_segments(
     tif: tifffile.TiffFile,
     metadata: NativeImageMetadata,
@@ -1914,14 +2006,11 @@ def _read_tiff_segments(
     file_size = int(tif.filehandle.size)
     x0, x1 = selection.x, selection.x + selection.width
     y0, y1 = selection.y, selection.y + selection.height
-    for index, (offset, bytecount) in enumerate(
-        zip(page.dataoffsets, page.databytecounts, strict=True)
-    ):
-        offset, bytecount = int(offset), int(bytecount)
-        if offset < 0 or bytecount < 0 or offset > file_size or bytecount > file_size - offset:
-            raise NativeImageError(
-                "A TIFF segment byte range extends outside the selected TIFF file."
-            )
+    offsets = page.dataoffsets
+    bytecounts = page.databytecounts
+    _validate_tiff_segment_bounds(offsets, bytecounts, file_size)
+    for index in _tiff_candidate_indices(page, samples, x0, y0, x1, y1, len(offsets)):
+        bytecount = int(bytecounts[index])
         _empty, position, segment_shape = page.decode(None, index)
         separate_sample, _depth, segment_y, segment_x, _contig_sample = position
         _segment_depth, segment_height, segment_width, segment_samples = segment_shape
@@ -1939,8 +2028,8 @@ def _read_tiff_segments(
                 raise NativeImageError(
                     "A TIFF decoded tile or strip exceeds the 64 MiB segment guard."
                 )
-            largest_working = max(largest_working, decoded + int(bytecount))
-            needed.append((index, int(bytecount)))
+            largest_working = max(largest_working, decoded + bytecount)
+            needed.append((index, bytecount))
     if not needed:
         raise NativeImageError("No TIFF segments cover the requested rectangle.")
     coverage_bytes = math.prod(output_shape)
@@ -2028,6 +2117,7 @@ def _read_tiff(
 
 
 def _ims_region_dataset(root: h5py.File, level: int, t: int, c: int) -> h5py.Dataset:
+    h5py = _h5py()
     dataset_root = _local_hdf5_child(root, "DataSet")
     assert isinstance(dataset_root, h5py.Group)
     resolution = _numbered_hdf5_groups(dataset_root, "ResolutionLevel")[level]
@@ -2082,6 +2172,7 @@ def _read_ims(
     selection: NativeSelection,
     dataset_for: Callable[[NativeSelection], tuple[h5py.Dataset, int]] | None = None,
 ) -> tuple[np.ndarray, str, int]:
+    h5py = _h5py()
     try:
         if dataset_for is not None:
             dataset, cache_bytes = dataset_for(selection)
@@ -2339,6 +2430,11 @@ class NativeImageSession:
 
         return self._read_region(selection)
 
+    def _read_region_is_overridden(self) -> bool:
+        return type(self).read_region is not _ORIGINAL_NATIVE_READ_REGION or (
+            hasattr(self, "__dict__") and "read_region" in self.__dict__
+        )
+
     @contextmanager
     def region_reader(self) -> Iterator[Callable[[NativeSelection], NativeRegion]]:
         """Reuse an opened TIFF or IMS for a batch of independently checked regions."""
@@ -2359,11 +2455,20 @@ class NativeImageSession:
         with tif:
             if _identity_from_stat(os.fstat(tif.filehandle.fileno())) != self._identity:
                 raise NativeSourceChangedError("The opened TIFF differs from the inspected source.")
-            yield partial(self._read_region, tiff=tif)
+
+            def read_scoped(selection: NativeSelection) -> NativeRegion:
+                if tif.filehandle.closed:
+                    raise NativeImageError("This scoped TIFF region reader is closed.")
+                if self._read_region_is_overridden():
+                    return self.read_region(selection)
+                return self._read_region(selection, tiff=tif)
+
+            yield read_scoped
             self._validate_identity()
 
     @contextmanager
     def _ims_region_reader(self) -> Iterator[Callable[[NativeSelection], NativeRegion]]:
+        h5py = _h5py()
         with ExitStack() as stack:
             try:
                 # Bind HDF5 to the checked descriptor and close it before its stream.
@@ -2410,7 +2515,14 @@ class NativeImageSession:
                     active_cache_bytes = cache_bytes
                 return active_dataset, active_cache_bytes
 
-            yield partial(self._read_region, ims_dataset=dataset_for)
+            def read_scoped(selection: NativeSelection) -> NativeRegion:
+                if not root.id.valid:
+                    raise NativeImageError("This scoped IMS region reader is closed.")
+                if self._read_region_is_overridden():
+                    return self.read_region(selection)
+                return self._read_region(selection, ims_dataset=dataset_for)
+
+            yield read_scoped
             self._validate_identity()
 
     def _read_region(
@@ -2508,3 +2620,6 @@ class NativeImageSession:
 
     def __exit__(self, _exc_type: object, _exc: object, _traceback: object) -> None:
         self.close()
+
+
+_ORIGINAL_NATIVE_READ_REGION = NativeImageSession.read_region

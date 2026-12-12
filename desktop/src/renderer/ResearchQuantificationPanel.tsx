@@ -181,7 +181,7 @@ function compatible(first: ResearchResult, second: ResearchResult): boolean {
 function resultLabel(result: ResearchResult, snapshot: ResearchSnapshot): string {
   const source = snapshot.sources.find((item) => item.id === result.source_id);
   const ordinal = snapshot.results.findIndex((item) => item.id === result.id) + 1;
-  return `${source?.name ?? "Image unavailable"} · ${resultTitle(result)} · ${result.object_count} objects · Run ${ordinal}`;
+  return `${source?.name ?? "Image unavailable"}, ${resultTitle(result)}, ${result.object_count} objects, Run ${ordinal}`;
 }
 
 function punctaLineage(result: ResearchResult, snapshot: ResearchSnapshot): "initial" | "corrected" | null {
@@ -242,7 +242,7 @@ function TechnicalValues({ values }: { values: Record<string, unknown> }): React
 
 function sourceLabel(item: ResearchSource, sources: ResearchSource[]): string {
   const duplicates = sources.filter((source) => source.name === item.name);
-  return duplicates.length > 1 ? `${item.name} · Image ${duplicates.findIndex((source) => source.id === item.id) + 1}` : item.name;
+  return duplicates.length > 1 ? `${item.name}, Image ${duplicates.findIndex((source) => source.id === item.id) + 1}` : item.name;
 }
 
 function annotationLabel(item: SourceAnnotation, peers: SourceAnnotation[], all: SourceAnnotation[]): string {
@@ -250,7 +250,7 @@ function annotationLabel(item: SourceAnnotation, peers: SourceAnnotation[], all:
   const duplicates = peers.filter((peer) => peer.label.trim() === label);
   const ordinal = all.findIndex((annotation) => annotation.id === item.id) + 1;
   return !label ? `${item.kind === "point" ? "Count marks" : "Region"} ${ordinal}`
-    : duplicates.length > 1 ? `${label} · ${item.kind === "point" ? "Marks" : "ROI"} ${ordinal}` : label;
+    : duplicates.length > 1 ? `${label}, ${item.kind === "point" ? "Marks" : "ROI"} ${ordinal}` : label;
 }
 
 const metricLabels: Record<string, string> = {
@@ -274,7 +274,7 @@ function CompactTable({ rows, kind, note }: { rows: Array<Record<string, unknown
         <td><MeasurementValue value={row.overlap_fraction} /></td><td>{row.ambiguous ? "Ambiguous" : row.cell_label == null ? "Unassigned" : "Assigned"}</td>
       </>}</tr>)}</tbody></table></div>
     <details className="quantification-technical"><summary>Technical record</summary>{note && <p>{note}</p>}<div className="research-result-table"><table>
-      <caption>Full precision · {shown.length} {kind === "peaks" ? "peaks" : "assignments"}{rows.length > shown.length ? ` of ${rows.length}` : ""}</caption>
+      <caption>Full precision, {shown.length} {kind === "peaks" ? "peaks" : "assignments"}{rows.length > shown.length ? ` of ${rows.length}` : ""}</caption>
       <thead><tr>{technicalColumns.map((column) => <th key={column}>{column.replaceAll("_", " ")}</th>)}</tr></thead>
       <tbody>{shown.map((row, index) => <tr key={index}>{technicalColumns.map((column) => <td key={column}>{exactValue(row[column])}</td>)}</tr>)}</tbody>
     </table></div></details>
@@ -1066,7 +1066,7 @@ export function ResearchQuantificationPanel({
         <p>Name each channel and record its marker and fluorophore.</p>
         {isRgb ? <p role="alert">RGB samples are colour components and cannot be declared as independent biological channels.</p> : channelError ? <p role="alert">{channelError}</p> : !metadata ? <p role="status">Loading exact channel metadata…</p> : <>
           {channelDraft.map((channel, index) => <fieldset key={channel.index}>
-            <legend>Acquisition channel {index + 1} · original: {metadata.original_names[index]}</legend>
+            <legend>Acquisition channel {index + 1}, original: {metadata.original_names[index]}</legend>
             {(["name", "marker", "fluorophore", "declaration"] as const).map((field) => <label key={field}>{{ name: "Channel name", marker: "Marker", fluorophore: "Fluorophore", declaration: "Identity basis" }[field]}
               <input aria-label={`Channel ${index + 1} ${field}`} value={channel[field]} onChange={(event) => setChannelDraft((old) => old.map((item) => item.index === channel.index ? { ...item, [field]: event.target.value } : item))} />
             </label>)}
@@ -1152,7 +1152,7 @@ export function ResearchQuantificationPanel({
         <button className="research-primary" disabled={locked || !nucleus || !cellsId || nucleusRole.trim() === cellRole.trim()} onClick={() => void runAssociation()}>{compartmentChannels.length ? "Measure compartments" : "Associate exact revisions"}</button>
         {compartmentMeasurements.length > 0 && <CompartmentTable rows={compartmentMeasurements} total={compartmentTotal ?? 0} />}
         {compartmentTotal === 0 && <p>No measured cells in this result.</p>}
-        {associationTotal > 0 && <details><summary>{associationTotal} nucleus assignments{associationCounts ? ` · ${associationCounts.ambiguous_count} ambiguous · ${associationCounts.unassigned_count} unassigned` : ""}</summary><p className="research-summary">Association results cannot be edited directly. Correct a parent label result and rerun.</p><CompactTable rows={associations as Array<Record<string, unknown>>} kind="associations" /></details>}
+        {associationTotal > 0 && <details><summary>{associationTotal} nucleus assignments{associationCounts ? `, ${associationCounts.ambiguous_count} ambiguous, ${associationCounts.unassigned_count} unassigned` : ""}</summary><p className="research-summary">Association results cannot be edited directly. Correct a parent label result and rerun.</p><CompactTable rows={associations as Array<Record<string, unknown>>} kind="associations" /></details>}
       </>}
 
       {mode === "spatial" && <ResearchSpatialPanel key={`${source.id}:${source.sha256}`} api={api} snapshot={snapshot} source={source} busy={locked} active={active} workingBytes={recipe.working_bytes} onBusyChange={onBusyChange} onPublished={onPublished} />}
@@ -1195,7 +1195,7 @@ export function ResearchQuantificationPanel({
             }}>
               <option value="">Select focus ROI…</option>
               {planeRegionAnnotations.map((a) => (
-                <option key={a.id} value={a.id}>ROI: {annotationLabel(a, planeRegionAnnotations, sourceAnnotations)} · T {a.t + 1}, Z {a.z + 1}</option>
+                <option key={a.id} value={a.id}>ROI: {annotationLabel(a, planeRegionAnnotations, sourceAnnotations)}, T {a.t + 1}, Z {a.z + 1}</option>
               ))}
               <option value="all">Measure whole field (exploratory only)</option>
             </select></label>
@@ -1223,7 +1223,7 @@ export function ResearchQuantificationPanel({
               <label>Background ROI<select aria-label="Background annotation selection" value={fieldAssayBackgroundAnnotationId} onChange={(event) => setFieldAssayBackgroundAnnotationId(event.target.value)}>
                 <option value="">Select background ROI…</option>
                 {planeRegionAnnotations.map((a) => (
-                  <option key={a.id} value={a.id}>ROI: {annotationLabel(a, planeRegionAnnotations, sourceAnnotations)} · T {a.t + 1}, Z {a.z + 1}</option>
+                  <option key={a.id} value={a.id}>ROI: {annotationLabel(a, planeRegionAnnotations, sourceAnnotations)}, T {a.t + 1}, Z {a.z + 1}</option>
                 ))}
               </select></label>
             )}

@@ -186,7 +186,7 @@ it("exports the selected v2 revision and group union from Review & export indepe
   const panel = await screen.findByRole("region", { name: "Export scientific data" });
   expect(screen.getAllByRole("region", { name: "Export scientific data" })).toHaveLength(1);
   fireEvent.change(within(panel).getByRole("combobox", { name: "Data export object scope" }), { target: { value: "groups" } });
-  const group = await within(panel).findByRole("checkbox", { name: "Selected population · 2 objects" });
+  const group = await within(panel).findByRole("checkbox", { name: "Selected population, 2 objects" });
   expect(state.execute).toHaveBeenCalledWith("population_group_list", {
     result_id: selected.id, revision_hash: selected.revision_hash,
   });

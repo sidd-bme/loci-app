@@ -20,11 +20,9 @@
  *   - Safe operations: no dependency installs, asset downloads, app promotions, or study mutations
  */
 
-import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream, promises as fs } from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -184,6 +182,63 @@ export function verifyBuildIdentities(receiptIdentities, expectedIdentities) {
   return { valid: true };
 }
 
+export function verifyReceiptStatus(checkId, receiptData) {
+  if (!receiptData || typeof receiptData !== "object" || Array.isArray(receiptData)) {
+    return { valid: false, reason: "Receipt payload must be a JSON object" };
+  }
+  if (receiptData.error || receiptData.failed_at) {
+    return {
+      valid: false,
+      reason: `Receipt explicitly recorded failure: status=${receiptData.status}`,
+    };
+  }
+  if (
+    receiptData.assertions &&
+    typeof receiptData.assertions === "object" &&
+    Object.values(receiptData.assertions).some((v) => v === false)
+  ) {
+    return {
+      valid: false,
+      reason: `Receipt explicitly recorded failure: status=${receiptData.status}`,
+    };
+  }
+  if (checkId === "journey-3-field-assay") {
+    if (receiptData.status !== undefined && receiptData.status !== "passed") {
+      return {
+        valid: false,
+        reason: `Receipt explicitly recorded failure: status=${receiptData.status}`,
+      };
+    }
+    if (receiptData.status === "passed") {
+      return { valid: true };
+    }
+    const assertions = receiptData.assertions;
+    if (
+      !assertions ||
+      typeof assertions !== "object" ||
+      Array.isArray(assertions) ||
+      assertions.immutable_result_second_read_equal !== true ||
+      assertions.source_and_build_bytes_unchanged !== true ||
+      assertions.no_visible_analysis_or_source_view_error !== true ||
+      !assertions.reviewed_adoption?.result_id ||
+      !assertions.reviewed_adoption?.revision_hash
+    ) {
+      return {
+        valid: false,
+        reason: "Field-assay receipt omitted status and lacked required passing assertion evidence",
+      };
+    }
+    return { valid: true };
+  }
+  if (receiptData.status !== "passed") {
+    return {
+      valid: false,
+      reason: `Receipt explicitly recorded failure: status=${receiptData.status}`,
+    };
+  }
+  return { valid: true };
+}
+
 export async function findReceipt(searchDir, filename) {
   try {
     const entries = await fs.readdir(searchDir, { withFileTypes: true });
@@ -191,7 +246,14 @@ export async function findReceipt(searchDir, filename) {
       const fullPath = path.join(searchDir, entry.name);
       if (entry.isFile() && entry.name === filename) {
         const content = await fs.readFile(fullPath, "utf8");
-        return { path: fullPath, data: JSON.parse(content) };
+        try {
+          return { path: fullPath, data: JSON.parse(content) };
+        } catch (error) {
+          return {
+            path: fullPath,
+            parseError: error instanceof Error ? error.message : String(error),
+          };
+        }
       }
       if (entry.isDirectory()) {
         const found = await findReceipt(fullPath, filename);
@@ -503,7 +565,7 @@ export async function runCoreRegressions(options, dependencies = {}) {
             await dependencies.generateFixtures(fixtureDir);
           } else {
             console.log(`Generating deterministic synthetic fixtures in ${fixtureDir}...`);
-            const pythonExe = path.join(projectRoot, "engine", ".venv", "bin", "python");
+            const pythonExe = process.env.LOCI_QA_PYTHON || path.join(projectRoot, "engine", ".venv", "bin", "python");
             const genRes = await executor(pythonExe, [
               path.join(projectRoot, "scripts", "create_research_qa_fixtures.py"),
               "--root",
@@ -554,16 +616,26 @@ export async function runCoreRegressions(options, dependencies = {}) {
           report.summary.failed++;
           console.error(`✖ [FAIL] ${check.name}: ${checkResult.error}`);
           if (!options.continueOnError) shouldHalt = true;
+        } else if (foundReceipt.parseError) {
+          checkResult.status = "failed";
+          checkResult.receipt_path = foundReceipt.path;
+          checkResult.error = `Malformed JSON in receipt ${check.receiptFilename}: ${foundReceipt.parseError}`;
+          report.summary.failed++;
+          console.error(`✖ [FAIL] ${check.name}: ${checkResult.error}`);
+          if (!options.continueOnError) shouldHalt = true;
         } else {
           checkResult.receipt_path = foundReceipt.path;
           const receiptData = foundReceipt.data;
 
           // Verify receipt timestamp
-          const receiptStarted = new Date(receiptData.started_at || receiptData.timing?.started_at || 0).getTime();
+          const rawStartedAt = receiptData.started_at ?? receiptData.timing?.started_at;
+          const receiptStarted = typeof rawStartedAt === "string" || typeof rawStartedAt === "number"
+            ? new Date(rawStartedAt).getTime()
+            : Number.NaN;
           const invocationStart = startTime - 5000;
-          if (receiptStarted < invocationStart) {
+          if (!Number.isFinite(receiptStarted) || receiptStarted < invocationStart) {
             checkResult.status = "failed";
-            checkResult.error = `Stale receipt detected: receipt started_at (${receiptData.started_at}) predates invocation start (${startedAt})`;
+            checkResult.error = `Stale or invalid receipt timestamp: started_at (${receiptData.started_at}) must not precede invocation start (${startedAt})`;
             report.summary.failed++;
             console.error(`✖ [FAIL] ${check.name}: ${checkResult.error}`);
             if (!options.continueOnError) shouldHalt = true;
@@ -578,12 +650,10 @@ export async function runCoreRegressions(options, dependencies = {}) {
               console.error(`✖ [FAIL] ${check.name}: ${checkResult.error}`);
               if (!options.continueOnError) shouldHalt = true;
             } else {
-              // Verify receipt assertion status
-              const hasFailure = receiptData.status === "failed" ||
-                (receiptData.assertions && Object.values(receiptData.assertions).some((v) => v === false));
-              if (hasFailure) {
+              const statusCheck = verifyReceiptStatus(check.id, receiptData);
+              if (!statusCheck.valid) {
                 checkResult.status = "failed";
-                checkResult.error = `Receipt explicitly recorded failure: status=${receiptData.status}`;
+                checkResult.error = statusCheck.reason;
                 report.summary.failed++;
                 console.error(`✖ [FAIL] ${check.name}: ${checkResult.error}`);
                 if (!options.continueOnError) shouldHalt = true;

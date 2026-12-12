@@ -78,7 +78,13 @@ const requestHttps: ModelDownloadTransport = (url, signal) => new Promise((resol
     signal,
     agent: false,
     rejectUnauthorized: true,
-    headers: { Accept: "application/octet-stream", "Accept-Encoding": "identity" },
+    // Repositories negotiate different media types for the same pinned file.
+    // The byte count and digest below establish the identity of the payload.
+    headers: {
+      Accept: "*/*",
+      "Accept-Encoding": "identity",
+      "User-Agent": "LociWorkbench/0.2 (+https://github.com/sidd-bme/loci-app)",
+    },
   }, (response) => resolve({ statusCode: response.statusCode ?? 0, headers: response.headers, body: response }));
   request.setTimeout(60_000, () => request.destroy(new DownloadError("Model download connection timed out.")));
   request.on("error", reject);

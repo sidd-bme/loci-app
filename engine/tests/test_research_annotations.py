@@ -743,3 +743,15 @@ def test_hashes_bind_dtype_shape_values_and_geometry_without_paths() -> None:
             )
         )
     )
+
+
+def test_geometry_2d_orientation_segments_and_simple_polygon() -> None:
+    from loci_engine.geometry_2d import is_simple_polygon, orientation, segments_intersect
+
+    assert orientation((0.0, 0.0), (1.0, 0.0), (1.0, 1.0)) > 0
+    assert orientation((0.0, 0.0), (1.0, 0.0), (2.0, 0.0)) == 0.0
+    assert segments_intersect((0.0, 0.0), (2.0, 2.0), (0.0, 2.0), (2.0, 0.0)) is True
+    assert segments_intersect((0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)) is False
+    assert is_simple_polygon([(0.0, 0.0), (2.0, 0.0), (2.0, 2.0), (0.0, 2.0)]) is True
+    # Bowtie self-intersection is rejected.
+    assert is_simple_polygon([(0.0, 0.0), (2.0, 2.0), (2.0, 0.0), (0.0, 2.0)]) is False

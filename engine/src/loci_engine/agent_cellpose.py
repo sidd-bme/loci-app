@@ -1,4 +1,4 @@
-"""Study authorization for the installed scalar-plane Cellpose-SAM v2 workflow."""
+"""Study authorization for one installed scalar-plane Cellpose-SAM checkpoint."""
 
 from __future__ import annotations
 
@@ -7,11 +7,25 @@ import hashlib
 import numpy as np
 
 from .agent_policy import SourceGrant
+from .cellpose_backend import CELLPOSE_SAM_V2_SPEC, CELLPOSE_SAM_WEBSITE_SPEC
 from .profiles import CELLPOSE_PROFILE_ID
 from .quantitative import exact_keys, integer
 from .research_cellpose import _measurement_channels, _settings
 
 CELLPOSE_ACTIONS = frozenset({"cellpose_model_status", "cellpose_preview", "cellpose_adopt"})
+AGENT_CHECKPOINTS = (CELLPOSE_SAM_V2_SPEC, CELLPOSE_SAM_WEBSITE_SPEC)
+
+
+def granted_checkpoint(scope):
+    # Older policies could only grant v2. Never infer a profile from the
+    # installed files, the incoming prediction request or an arbitrary pin.
+    if not isinstance(scope, dict):
+        raise PermissionError("Cellpose requires a checkpoint grant")
+    profile = scope.get("profile_id", CELLPOSE_PROFILE_ID)
+    for spec in AGENT_CHECKPOINTS:
+        if profile == spec.profile_id:
+            return spec
+    raise ValueError("Choose one registered Cellpose-SAM checkpoint")
 
 
 def require_scalar_plane(source, selection):
@@ -31,11 +45,19 @@ def require_scalar_plane(source, selection):
         raise ValueError("Cellpose model access requires one level-zero scalar source plane")
 
 
-def validate_model_scope(project, scope, sources):
+def validate_model_scope(project, scope, sources, packages):
     from .agent_actions import _schema_check
     from .research_action_registry import REQUESTS
 
-    exact_keys(scope, {"source_id", "selection", "measurement_channels"}, "Cellpose source scope")
+    exact_keys(
+        scope,
+        {"source_id", "selection", "measurement_channels", "profile_id"},
+        "Cellpose source scope",
+    )
+    spec = granted_checkpoint(scope)
+    artifacts = {item.artifact_id for item in AGENT_CHECKPOINTS}
+    if [item for item in packages if item[0] in artifacts] != [(spec.artifact_id, spec.sha256)]:
+        raise ValueError("Cellpose scope requires exactly the selected checkpoint and digest")
     source_id = scope.get("source_id")
     if not isinstance(source_id, str) or source_id not in sources:
         raise ValueError("Cellpose scope must bind a granted study source")
@@ -82,7 +104,7 @@ def require_model_scope(policy, source_id, selection, channels):
 def require_installed_pins(policy):
     from .research_cellpose import installed_cellpose_pins
 
-    package, runtime = installed_cellpose_pins()
+    package, runtime = installed_cellpose_pins(granted_checkpoint(policy.cellpose_scope).profile_id)
     policy.require_model(package)
     policy.require_runtime(runtime)
     return package, runtime
@@ -98,13 +120,9 @@ def authorize_cellpose(agent, workbench, operation, request):
         or (policy.delegation or {}).get("result_scope") != "granted-sources"
     ):
         raise PermissionError("Cellpose actions require delegated study source access")
+    spec = granted_checkpoint(policy.cellpose_scope)
     if operation == "cellpose_model_status":
-        from .cellpose_backend import CELLPOSE_SAM_V2_SPEC
-
-        policy.require_model(
-            {"id": CELLPOSE_SAM_V2_SPEC.artifact_id, "sha256": CELLPOSE_SAM_V2_SPEC.sha256}
-        )
-
+        policy.require_model({"id": spec.artifact_id, "sha256": spec.sha256})
         return
     if operation == "cellpose_adopt":
         from .research_cellpose import cellpose_preview_request
@@ -128,8 +146,8 @@ def authorize_cellpose(agent, workbench, operation, request):
             raise PermissionError("Cellpose preview receipt differs from the owned job request")
     _schema_check(request, REQUESTS["cellpose_preview"])
     settings = _settings(request["settings"])
-    if request["profile_id"] != CELLPOSE_PROFILE_ID or settings.device != "cpu":
-        raise PermissionError("Choose the pinned Cellpose-SAM v2 CPU profile")
+    if request["profile_id"] != spec.profile_id or settings.device != "cpu":
+        raise PermissionError("Choose the granted Cellpose-SAM checkpoint and CPU profile")
     source_id, selection = request["source_id"], request["selection"]
     require_model_scope(policy, source_id, selection, request["measurement_channels"])
     source_scope(policy, workbench, source_id, selection, [])
@@ -166,7 +184,8 @@ def require_retained_pins(policy, record):
 
     if (policy.delegation or {}).get("result_scope") != "granted-sources":
         raise PermissionError("Cellpose results require delegated study source access")
-    package, runtime = cellpose_result_pins(record)
+    spec = granted_checkpoint(policy.cellpose_scope)
+    package, runtime = cellpose_result_pins(record, spec.profile_id)
     policy.require_model(package)
     policy.require_runtime(runtime)
     provenance = record["provenance"]
@@ -178,7 +197,7 @@ def require_retained_pins(policy, record):
     if (
         not isinstance(accepted, dict)
         or accepted.get("source_id") != source_id
-        or accepted.get("profile_id") != CELLPOSE_PROFILE_ID
+        or accepted.get("profile_id") != spec.profile_id
         or accepted.get("selection") != selection
         or accepted.get("measurement_channels") != channels
         or accepted.get("input_mapping") != {"mode": "source-channel", "channel": selection["c"]}
@@ -201,7 +220,7 @@ def require_retained_pins(policy, record):
             )
 
 
-def verify_task_preview(workbench, job_id, retained):
+def verify_task_preview(workbench, job_id, retained, policy):
     from .agent_vision import validate_png
     from .research_cellpose import verify_cellpose_review_installation
 
@@ -214,7 +233,8 @@ def verify_task_preview(workbench, job_id, retained):
         or source.get("sha256") != retained.get("source_sha256")
     ):
         raise ValueError("Retained Cellpose preview differs from the selected job or source")
-    verify_cellpose_review_installation(workbench, document)
+    spec = granted_checkpoint(policy.cellpose_scope)
+    verify_cellpose_review_installation(workbench, document, spec.profile_id)
     png_bytes = validate_png(retained["output"]["overlay_png"])
     if hashlib.sha256(png_bytes).hexdigest() != source["display"]["png_sha256"]:
         raise ValueError("Retained Cellpose overlay differs from the inspected preview receipt")

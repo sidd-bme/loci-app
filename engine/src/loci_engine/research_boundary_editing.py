@@ -10,6 +10,7 @@ from scipy import ndimage as ndi
 from skimage import measure
 from skimage.draw import polygon2mask
 
+from .geometry_2d import is_simple_polygon as _simple_polygon
 from .quantitative import DEFAULT_WORKING_BYTES, Geometry, validate_array
 from .research_annotations import AnnotationError, geometry_sha256, label_array_sha256
 
@@ -174,58 +175,6 @@ def _points(
     if twice_area <= 1e-9:
         raise AnnotationError(f"{name} must enclose non-zero area.")
     return output
-
-
-def _orientation(
-    start: tuple[float, float], end: tuple[float, float], point: tuple[float, float]
-) -> float:
-    return (end[0] - start[0]) * (point[1] - start[1]) - (end[1] - start[1]) * (point[0] - start[0])
-
-
-def _on_segment(
-    start: tuple[float, float], point: tuple[float, float], end: tuple[float, float]
-) -> bool:
-    epsilon = 1e-9
-    return (
-        min(start[0], end[0]) - epsilon <= point[0] <= max(start[0], end[0]) + epsilon
-        and min(start[1], end[1]) - epsilon <= point[1] <= max(start[1], end[1]) + epsilon
-    )
-
-
-def _simple_polygon(points: list[tuple[float, float]]) -> bool:
-    count = len(points)
-    for first in range(count):
-        first_end = (first + 1) % count
-        for second in range(first + 1, count):
-            second_end = (second + 1) % count
-            if first == second or first_end == second or second_end == first:
-                continue
-            values = (
-                _orientation(points[first], points[first_end], points[second]),
-                _orientation(points[first], points[first_end], points[second_end]),
-                _orientation(points[second], points[second_end], points[first]),
-                _orientation(points[second], points[second_end], points[first_end]),
-            )
-            epsilon = 1e-9
-            crosses = (
-                (values[0] > epsilon and values[1] < -epsilon)
-                or (values[0] < -epsilon and values[1] > epsilon)
-            ) and (
-                (values[2] > epsilon and values[3] < -epsilon)
-                or (values[2] < -epsilon and values[3] > epsilon)
-            )
-            touches = any(
-                abs(value) <= epsilon and _on_segment(start, point, end)
-                for value, start, point, end in (
-                    (values[0], points[first], points[second], points[first_end]),
-                    (values[1], points[first], points[second_end], points[first_end]),
-                    (values[2], points[second], points[first], points[second_end]),
-                    (values[3], points[second], points[first_end], points[second_end]),
-                )
-            )
-            if crosses or touches:
-                return False
-    return True
 
 
 def _polygon_mask(points: list[tuple[float, float]], shape: tuple[int, int]) -> np.ndarray:

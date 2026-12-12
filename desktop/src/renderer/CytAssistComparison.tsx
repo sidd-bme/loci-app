@@ -194,10 +194,10 @@ function SectionPane({
         data-normalized-value={spot && color_transform === "per_10000" ? perTenThousand(spot) ?? undefined : undefined}>
         {requestedBarcode && <strong>{requestedBarcode}</strong>}
         {spot ? <>
-          <span>{spot.state === "excluded" ? "Excluded · no UMI" : `${spot.umi?.toLocaleString()} UMI`}</span>
+          <span>{spot.state === "excluded" ? "Excluded (no UMI)" : `${spot.umi?.toLocaleString()} UMI`}</span>
           {color_transform === "per_10000" && spot.state === "measured" && <span>{normalizedReadout(spot)}</span>}
           <span title={`Full-res column ${spot.fullres_col}, row ${spot.fullres_row}`}>
-            Hires x {spot.x.toFixed(2)}, y {spot.y.toFixed(2)} px{outside ? " · center outside image" : ""}
+            Hires x {spot.x.toFixed(2)}, y {spot.y.toFixed(2)} px{outside ? ", center outside image" : ""}
           </span>
         </> : requestedBarcode ? <span>Barcode absent from this section.</span>
           : summary && <span>Click a spot or enter its barcode.</span>}
@@ -205,9 +205,9 @@ function SectionPane({
       <details className="cytassist-comparison-binding">
         <summary>Image and assay binding</summary>
         <dl>
-          <div><dt>Image</dt><dd>{source?.name ?? "Registered hires PNG"} · {section.width} × {section.height} px</dd></div>
+          <div><dt>Image</dt><dd>{source?.name ?? "Registered hires PNG"}, {section.width} × {section.height} px</dd></div>
           <div><dt>Sample</dt><dd>{section.sample_id}</dd></div>
-          <div><dt>Geometry</dt><dd>Hires scale {section.hires_scale} · Spot diameter {section.spot_diameter_hires_px.toFixed(2)} px</dd></div>
+          <div><dt>Geometry</dt><dd>Hires scale {section.hires_scale}, Spot diameter {section.spot_diameter_hires_px.toFixed(2)} px</dd></div>
           <div><dt>H&amp;E SHA-256</dt><dd><code>{section.source_sha256}</code></dd></div>
           {hashes && <>
             <div><dt>Matrix SHA-256</dt><dd><code>{hashes.matrix}</code></dd></div>
@@ -268,7 +268,7 @@ export function CytAssistComparison({
     <header className="cytassist-comparison-heading">
       <div>
         <h2 id={heading}>Compare spatial expression</h2>
-        <p>{symbol && <>{symbol} · </>}<code>{featureId}</code></p>
+        <p>{symbol && <>{symbol}, </>}<code>{featureId}</code></p>
       </div>
       <button ref={close} type="button" onClick={onClose}><X size={16} /> Close comparison</button>
     </header>
@@ -311,7 +311,7 @@ export function CytAssistComparison({
         {display.show_excluded && <span className="cytassist-swatch">
           <i className="cytassist-swatch-dot cytassist-swatch-excluded" aria-hidden="true" /> Excluded position
         </span>}
-        {display.color_transform === "per_10000" ? <span>{NORMALIZATION_NOTE} Magenta outline: undefined ratio.</span> : <span>Scale labels and readouts use raw UMI{display.color_transform === "log1p" && " · color uses ln(1 + UMI)"}.</span>}
+        {display.color_transform === "per_10000" ? <span>{NORMALIZATION_NOTE} Magenta outline: undefined ratio.</span> : <span>Scale labels and readouts use raw UMI{display.color_transform === "log1p" && ", color uses ln(1 + UMI)"}.</span>}
       </div>}
       <p className="cytassist-hint">Each section uses its own image coordinates. This comparison is descriptive.</p>
     </div>

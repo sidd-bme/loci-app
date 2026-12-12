@@ -217,21 +217,116 @@ function makeWorkbenchApi(
   };
 }
 
+function browseImports() { fireEvent.click(screen.getByRole("radio", {name: /^Import results/i})); }
+function browseLocal() { fireEvent.click(screen.getByRole("radio", {name: /^Runs in Loci/i})); }
+function openWorkflowDetails() { fireEvent.click(screen.getByText("Setup & workflow", {selector:"summary span"})); }
+
 describe("Model Zoo dialog", () => {
   afterEach(() => {
     cleanup();
+    localStorage.removeItem("loci.model-zoo-layout.v1");
     delete document.documentElement.dataset.motion;
+  });
+
+  it("compares local and import profiles in compact rows with the actual thumbnail, task, input and file size", () => {
+    render(<ModelLibraryDialog onClose={vi.fn()} />);
+    const tiles = screen.getByRole("radio", { name: "Tile view" });
+    const list = screen.getByRole("radio", { name: "List view" });
+    expect(tiles).toBeChecked();
+    expect(list.tabIndex).toBe(-1);
+    tiles.focus();
+    fireEvent.keyDown(tiles, { key: "ArrowRight" });
+    expect(list).toHaveFocus();
+    expect(list).toBeChecked();
+    expect(screen.getByRole("radio", { name: /^Runs in Loci/ })).toBeChecked();
+    for (const group of ["local", "external"]) {
+      if (group === "external") browseImports();
+      const entries = MODEL_LIBRARY_ENTRIES.filter(e => e.filterGroup === group);
+      const rows = screen.getAllByRole("article");
+      expect(rows.map(row => row.dataset.modelId)).toEqual(entries.map(entry => entry.id));
+      rows.forEach((row, i) => {
+        const entry = entries[i];
+        const example = BUNDLED_MODEL_ZOO_EXAMPLES[entry.id]!;
+        expect(within(row).getByRole("img")).toHaveAttribute("src", example.thumbnailUrl);
+        expect(row).toHaveTextContent(entry.modalitySummary);
+        expect(row).toHaveTextContent(entry.taskLabel);
+        expect(within(row).getByRole("button")).toHaveAccessibleDescription(/File size/);
+        if (entry.artifact.sizeBytes === null && !entry.catalogInstall) expect(row).toHaveTextContent("Unspecified");
+        if (entry.id === "cellpose-sam-v2") expect(row).toHaveTextContent("1.15 GiB each");
+        if (entry.id === "stardist-2d-versatile-fluo") expect(row).toHaveTextContent("5.1 MiB");
+      });
+    }
+  });
+
+  it("sorts exact file and archive bytes with unspecified sizes last, without changing the tile catalog", () => {
+    render(<ModelLibraryDialog onClose={vi.fn()} />);
+    const order = () => screen.getAllByRole("article").map(row => row.dataset.modelId);
+    const initial = order();
+    fireEvent.click(screen.getByRole("radio", { name: "List view" }));
+    const sort = screen.getByRole("button", { name: /^File size/ });
+    const bySize = (group: "local" | "external") => MODEL_LIBRARY_ENTRIES
+      .filter(entry => entry.filterGroup === group)
+      .map(entry => ({ id: entry.id, size: entry.catalogInstall?.downloadBytes ?? entry.artifact.sizeBytes }));
+    const local = bySize("local");
+    fireEvent.click(sort);
+    expect(order()).toEqual(local.toSorted((a, b) => (a.size ?? Infinity) - (b.size ?? Infinity)).map(e => e.id));
+    fireEvent.click(sort);
+    expect(order()).toEqual(local.toSorted((a, b) => (b.size ?? -1) - (a.size ?? -1)).map(e => e.id));
+    browseImports();
+    expect(order().at(-1)).toBe(bySize("external").find(e => e.size === null)?.id);
+    fireEvent.click(sort);
+    expect(order()).toEqual(bySize("external").map(e => e.id));
+    fireEvent.click(sort);
+    expect(order().at(-1)).toBe(bySize("external").find(e => e.size === null)?.id);
+    browseLocal();
+    fireEvent.click(screen.getByRole("radio", { name: "Tile view" }));
+    expect(order()).toEqual(initial);
+  });
+
+  it("keeps list navigation, search, scroll and focus when returning from a model, and saves only the layout", () => {
+    const { unmount } = render(<ModelLibraryDialog onClose={vi.fn()} />);
+    fireEvent.click(screen.getByRole("radio", { name: "List view" }));
+    const search = screen.getByRole("searchbox");
+    fireEvent.change(search, { target: { value: "fluorescence" } });
+    const rows = screen.getAllByRole("article").map(row => within(row).getByRole("button"));
+    expect(rows.length).toBeGreaterThan(1);
+    rows[0].focus();
+    fireEvent.keyDown(rows[0], { key: "ArrowDown" });
+    expect(rows[1]).toHaveFocus();
+    fireEvent.keyDown(rows[1], { key: "End" });
+    const last = rows.at(-1)!;
+    expect(last).toHaveFocus();
+    const name = last.textContent!;
+    const body = screen.getByRole("region", { name: "Model Zoo catalog" });
+    body.scrollTop = 180;
+    fireEvent.click(last);
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.getByRole("button", { name })).toHaveFocus();
+    expect(body.scrollTop).toBe(180);
+    expect(screen.getByRole("searchbox")).toHaveValue("fluorescence");
+    expect(screen.getByRole("radio", { name: "List view" })).toBeChecked();
+    unmount();
+
+    render(<ModelLibraryDialog onClose={vi.fn()} />);
+    expect(screen.getByRole("radio", { name: "List view" })).toBeChecked();
+    expect(screen.getByRole("searchbox")).toHaveValue("");
+    fireEvent.click(screen.getByRole("radio", { name: "Tile view" }));
+    expect(screen.getByRole("radio", { name: "Tile view" })).toBeChecked();
+    expect(screen.getByRole("button", { name: /Show original input for Cellpose/ })).toBeVisible();
   });
 
   it.each([
     ["care-planaria-3d", "Restored"],
     ["n2v2-sem", "Restored"],
-    ["organoidtracker-2", "Tracks"],
+    ["organoidtracker-2", "Nuclear positions"],
     ["spotiflow-fluo-live", "Detections"],
   ])("names the actual image returned by %s", (id, resultName) => {
     render(<ModelLibraryDialog onClose={vi.fn()} onOpenLink={vi.fn()} />);
+    const external = MODEL_LIBRARY_ENTRIES.find(entry => entry.id === id)?.filterGroup === "external";
+    if (external) browseImports();
     const card = document.querySelector<HTMLElement>(`article[data-model-id="${id}"]`)!;
-    expect(within(card).getByText(resultName)).toBeInTheDocument();
+    if (external) expect(card.closest(".model-library-import-list")).not.toBeNull();
+    else expect(within(card).getByText(resultName)).toBeInTheDocument();
     fireEvent.click(card.querySelector(".model-zoo-card__select")!);
     const figure = screen.getByRole("figure");
     for (const img of figure.querySelectorAll("img")) {
@@ -248,7 +343,8 @@ describe("Model Zoo dialog", () => {
     const credit = BUNDLED_MODEL_ZOO_EXAMPLES[entry.id]!.credit;
     const onOpenLink = vi.fn();
     render(<ModelLibraryDialog onClose={vi.fn()} onOpenLink={onOpenLink} />);
-    fireEvent.click(screen.getByRole("button", { name: entry.title }));
+    if (entry.filterGroup === "external") browseImports();
+    fireEvent.click(screen.getByRole("button", { name: entry.id === "cellpose-sam-v2" ? "Cellpose-SAM" : entry.title }));
     const disclosure = screen.getByText("Rights, reference & provenance").closest("details")!;
     expect(disclosure).not.toHaveAttribute("open");
     fireEvent.click(disclosure.querySelector("summary")!);
@@ -258,6 +354,11 @@ describe("Model Zoo dialog", () => {
     expect(disclosure).toHaveTextContent(entry.rights.redistribution);
     const notices = readFileSync("../THIRD_PARTY_NOTICES.md", "utf8");
     expect(notices).toContain(credit.sourceUrl);
+    if (entry.id === "mouse-embryo-live-3d") {
+      const notice = String(credit.extraMetadata.licenseNotice);
+      expect(notice).toContain("Permission is hereby granted");
+      expect(within(section).getByText("Image licence notice").nextElementSibling?.textContent).toBe(notice);
+    }
     if (credit.extraMetadata.licenseUrl === "https://creativecommons.org/licenses/by/4.0/") {
       expect(section).toHaveTextContent("Credit the creators, link the licence and indicate changes");
     }
@@ -313,7 +414,7 @@ describe("Model Zoo dialog", () => {
     expect(dialog.querySelectorAll("button button")).toHaveLength(0);
 
     // Existing gallery models keep their titles
-    expect(screen.getByRole("heading", { name: "Cellpose-SAM v2" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Cellpose-SAM" })).toBeInTheDocument();
     expect(
       screen.getByRole("heading", { name: "μSAM Light Microscopy Generalist" }),
     ).toBeInTheDocument();
@@ -324,7 +425,7 @@ describe("Model Zoo dialog", () => {
       screen.getByRole("heading", { name: "BioImage.IO 2D Nuclei Boundary ONNX" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { name: "PUMA tissue nnU-Net · fold 4" }),
+      screen.getByRole("heading", { name: "PUMA tissue nnU-Net (fold 4)" }),
     ).toBeInTheDocument();
 
     // Quiet native baselines live in a collapsed bottom <details> disclosure
@@ -391,16 +492,6 @@ describe("Model Zoo dialog", () => {
     expect(within(usamCard).getByRole("img")).toHaveAttribute("src", syntheticOriginal);
     fireEvent.click(within(usamCard).getByRole("button", { name: /show original input/i }));
 
-    const mesmerCard = document.querySelector<HTMLElement>(
-      '[data-model-id="mesmer-multiplex-tissue"]',
-    )!;
-    expect(mesmerCard).toHaveAttribute("data-example-kind", "input-only");
-    expect(mesmerCard).toHaveAttribute("data-preview-layer", "original");
-    expect(within(mesmerCard).getByRole("img")).toHaveAttribute("src", syntheticOriginal);
-    expect(mesmerCard.querySelector(".model-zoo-card__layer-toggle")).toBeNull();
-    expect(within(mesmerCard).getByText("Specimen example")).toBeVisible();
-    expect(within(mesmerCard).getByText(/light microscopy input field/i)).toBeVisible();
-
     // Unbundled models remain discoverable without taking up specimen image space.
     const stardistCard = document.querySelector<HTMLElement>(
       '[data-model-id="stardist-2d-versatile-fluo"]',
@@ -410,12 +501,7 @@ describe("Model Zoo dialog", () => {
     const textResults = screen.getByRole("region", { name: "Models without bundled examples" });
     expect(textResults).toContainElement(stardistCard);
     expect(stardistCard.querySelector(".model-zoo-card__media")).toBeNull();
-    expect(within(stardistCard).getByText("Runs in Loci")).toBeVisible();
-    expect(within(cellposeCard).getByText("Runs in Loci")).toBeVisible();
-    const plantsegCard = document.querySelector<HTMLElement>(
-      '[data-model-id="plantseg-ovules-ds1x"]',
-    )!;
-    expect(within(plantsegCard).getByText("Runs in Loci")).toBeVisible();
+    expect(screen.getByRole("radio", {name: /^Runs in Loci/})).toBeChecked();
     expect(
       stardistCard.querySelector(".model-zoo-card__layer-toggle"),
     ).toBeNull();
@@ -426,19 +512,32 @@ describe("Model Zoo dialog", () => {
     expect(
       within(usamCard).getByText(/example image could not be decoded/i),
     ).toBeInTheDocument();
+    browseImports();
+    const mesmerCard = document.querySelector<HTMLElement>(
+      '[data-model-id="mesmer-multiplex-tissue"]',
+    )!;
+    expect(mesmerCard).toHaveAttribute("data-example-kind", "input-only");
+    expect(mesmerCard).toHaveAttribute("data-preview-layer", "original");
+    expect(within(mesmerCard).getByRole("img")).toHaveAttribute("src", syntheticOriginal);
+    expect(mesmerCard.querySelector(".model-zoo-card__layer-toggle")).toBeNull();
+    expect(within(mesmerCard).getByText("Specimen image only")).toBeVisible();
+
   });
 
   it.each([
     ["box prompt", "μSAM Light Microscopy Generalist", "Segment with a box", "microsam-segment", "micro-sam-vit-b-lm"],
-    ["ovule confocal", "PlantSeg · Arabidopsis ovules", "Segment 3D plant cells", "plantseg-segment", "plantseg-ovules-ds1x"],
-    ["multiplex tissue", "Mesmer · multiplex tissue", "Open plane label importer", "labels-import", "mesmer-multiplex-tissue"],
-    ["Phase3D", "DynaCell · iPSC nuclear virtual stain", "Open virtual stain control", "virtual-stain", "dynacell-ipsc-nucleus"],
-    ["planarian low light fluorescence", "CARE · low-light 3D planaria", "Open restored volume…", "open-restored-volume", "care-planaria-3d"],
-    ["time lapse marginal probability", "OrganoidTracker 2.0", "Open Track over time", "temporal-tracking", "organoidtracker-2"],
+    ["ovule confocal", "PlantSeg for Arabidopsis ovules", "Segment 3D plant cells", "plantseg-segment", "plantseg-ovules-ds1x"],
+    ["multiplex tissue", "Mesmer for multiplex tissue", "Open plane label importer", "labels-import", "mesmer-multiplex-tissue"],
+    ["Phase3D", "DynaCell iPSC nuclear virtual stain", "Open virtual stain control", "virtual-stain", "dynacell-ipsc-nucleus"],
+    ["planarian low light fluorescence", "CARE for low-light 3D planaria", "Restore a 3D region", "care-planaria-restore", "care-planaria-3d"],
+    ["hiding-tiger", "LIVECell for phase contrast", "Run LIVECell on this plane", "livecell-segment", "livecell-phase-contrast"],
+    ["powerful-fish", "Mouse Embryo Live 3D boundaries", "Predict boundaries in this volume", "embryo-boundary", "mouse-embryo-live-3d"],
+    ["time lapse marginal probability", "OrganoidTracker 2.0", "Detect nuclear positions", "organoid-positions", "organoidtracker-2"],
   ])("opens the published workflow for %s from a text-only card", (query, title, action, route, modelId) => {
     const selectRoute = vi.fn();
     const openLink = vi.fn();
     render(<ModelLibraryDialog onClose={vi.fn()} onOpenLink={openLink} onSelectWorkbenchRoute={selectRoute} examples={{}} />);
+    if (MODEL_LIBRARY_ENTRIES.find(entry => entry.id === modelId)?.filterGroup === "external") browseImports();
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: query } });
     fireEvent.click(screen.getByRole("button", { name: title }));
     expect(screen.queryByRole("slider")).toBeNull();
@@ -448,7 +547,7 @@ describe("Model Zoo dialog", () => {
     expect(openLink).not.toHaveBeenCalled();
   });
 
-  it("supports search, empty-state feedback, Escape-to-clear search, and All/Local/External keyboard filtering", () => {
+  it("supports search, empty-state feedback, Escape-to-clear search, and keyboard navigation between runnable models and separate import profiles", () => {
     render(
       <ModelLibraryDialog
         onClose={vi.fn()}
@@ -464,12 +563,12 @@ describe("Model Zoo dialog", () => {
     // Search for PUMA by architecture token
     fireEvent.change(search, { target: { value: "PlainConvUNet" } });
     expect(
-      screen.getByRole("heading", { name: "PUMA tissue nnU-Net · fold 4" }),
+      screen.getByRole("heading", { name: "PUMA tissue nnU-Net (fold 4)" }),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole("heading", { name: "Cellpose-SAM v2" }),
+      screen.queryByRole("heading", { name: "Cellpose-SAM" }),
     ).not.toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent(`Showing 1 of ${MODEL_LIBRARY_ENTRIES.length} models.`);
+    expect(screen.getByRole("status")).toHaveTextContent("Showing 1 runnable model.");
 
     // Non-matching search shows explicit empty state with reset action
     fireEvent.change(search, { target: { value: "unmatched-modality-777" } });
@@ -484,19 +583,18 @@ describe("Model Zoo dialog", () => {
     expect(screen.getByRole("dialog", { name: /^Model Zoo$/i })).toBeInTheDocument();
 
     // Filter radiogroup switches via keyboard ArrowRight
-    const allRadio = within(filterGroup).getByRole("radio", { name: /^All/i });
     const localRadio = within(filterGroup).getByRole("radio", { name: /^Runs in Loci/i });
     const externalRadio = within(filterGroup).getByRole("radio", { name: /^Import results/i });
 
-    allRadio.focus();
-    fireEvent.keyDown(filterGroup, { key: "ArrowRight" });
+    expect(document.querySelector('article[data-model-id="organoidtracker-2"]')).not.toBeNull();
+    localRadio.focus();
     expect(localRadio).toHaveAttribute("aria-checked", "true");
-    expect(screen.getByRole("heading", { name: "Cellpose-SAM v2" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Cellpose-SAM" })).toBeInTheDocument();
     expect(
       screen.getByRole("heading", { name: "BioImage.IO 2D Nuclei Boundary ONNX" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { name: "PUMA tissue nnU-Net · fold 4" }),
+      screen.getByRole("heading", { name: "PUMA tissue nnU-Net (fold 4)" }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("heading", { name: "StarDist Versatile Fluorescence Nuclei" }),
@@ -506,7 +604,7 @@ describe("Model Zoo dialog", () => {
     ).toBeInTheDocument();
 
     expect(
-      screen.getByRole("heading", { name: "PlantSeg · Arabidopsis ovules" }),
+      screen.getByRole("heading", { name: "PlantSeg for Arabidopsis ovules" }),
     ).toBeInTheDocument();
     fireEvent.keyDown(filterGroup, { key: "ArrowRight" });
     expect(externalRadio).toHaveAttribute("aria-checked", "true");
@@ -515,8 +613,62 @@ describe("Model Zoo dialog", () => {
     ).not.toBeInTheDocument();
 
     expect(
-      screen.queryByRole("heading", { name: "Cellpose-SAM v2" }),
+      screen.queryByRole("heading", { name: "Cellpose-SAM" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("discovers matching offline import profiles through search and restores the compact import row on Back", () => {
+    render(<ModelLibraryDialog onClose={vi.fn()} />);
+    const search = screen.getByRole("searchbox");
+    fireEvent.change(search, {target: {value: "Mesmer"}});
+    expect(screen.queryByRole("button", {name: "Mesmer for multiplex tissue"})).toBeNull();
+    fireEvent.click(screen.getByRole("button", {name: /View matching import profiles/}));
+    const row = screen.getByRole("button", {name: "Mesmer for multiplex tissue"});
+    expect(row.closest(".model-library-import-list")).not.toBeNull();
+    fireEvent.click(row);
+    expect(screen.getByRole("heading", {name:"Mesmer for multiplex tissue"})).toBeVisible();
+    fireEvent.keyDown(window, {key: "Escape"});
+    expect(document.activeElement).toBe(screen.getByRole("button", {name: "Mesmer for multiplex tissue"}));
+    expect(screen.getByRole("searchbox")).toHaveValue("Mesmer");
+  });
+
+  it("binds both selectable Cellpose checkpoints to their own native routes, identifiers and official source links", () => {
+    const run = vi.fn(), link = vi.fn();
+    render(<ModelLibraryDialog initialModelId="cellpose-sam" onClose={vi.fn()} onSelectWorkbenchRoute={run} onOpenLink={link} />);
+    fireEvent.click(screen.getByRole("button", {name:"Cellpose-SAM"}));
+    const selector = screen.getByRole("combobox", {name:"Cellpose checkpoint"});
+    expect(selector).toHaveValue("cellpose-sam");
+    expect(screen.getByRole("heading", {name:"Cellpose-SAM original"})).toBeVisible();
+    fireEvent.click(screen.getByRole("button", {name:"Open original Cellpose-SAM in Analyze"}));
+    expect(run).toHaveBeenLastCalledWith("segment-cellpose-original", "cellpose-sam-v2");
+    fireEvent.click(screen.getByRole("button", {name:/Original cpsam file card/}));
+    expect(link).toHaveBeenLastCalledWith("cellpose-sam-v1-checkpoint");
+    fireEvent.change(selector, {target:{value:"cellpose-sam-v2"}});
+    fireEvent.click(screen.getByRole("button", {name:"Open Cellpose-SAM v2 in Analyze"}));
+    expect(run).toHaveBeenLastCalledWith("segment-cellpose-v2", "cellpose-sam-v2");
+    expect(screen.getByRole("heading", {name:"Cellpose-SAM v2"})).toBeVisible();
+  });
+
+  it("keeps the original pixels aligned while switching between checkpoint-specific predictions", () => {
+    const examples = makeSyntheticExamples();
+    const v2 = examples["cellpose-sam-v2"];
+    if (v2?.kind !== "prediction") throw new Error("The test requires a v2 prediction.");
+    const original = { ...v2, modelId: "cellpose-sam", overlayUrl: syntheticThumbOverlay,
+      credit: { ...v2.credit, modelId: "cellpose-sam" } } as const;
+    render(<ModelLibraryDialog onClose={vi.fn()} examples={{...examples, "cellpose-sam": original}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Cellpose-SAM" }));
+    const checkpoint = screen.getByRole("combobox", { name: "Cellpose checkpoint" });
+    for (const [id, result] of [["cellpose-sam-v2", v2.overlayUrl], ["cellpose-sam", original.overlayUrl]]) {
+      fireEvent.change(checkpoint, { target: { value: id } });
+      const figure = screen.getByRole("figure");
+      const images = Array.from(figure.querySelectorAll("img"));
+      expect(images.map(image => image.getAttribute("src"))).toEqual([syntheticOriginal, result]);
+      for (const image of images) {
+        setNaturalDimensions(image, 924, 624);
+        fireEvent.load(image);
+      }
+      expect(within(figure).getByRole("slider")).toHaveValue("50");
+    }
   });
 
   it("combines task, execution, and modality filters and resets them together", () => {
@@ -527,19 +679,19 @@ describe("Model Zoo dialog", () => {
     fireEvent.change(task, { target: { value: "restore" } });
     fireEvent.change(search, { target: { value: "confocal fluorescence" } });
 
-    expect(screen.getByRole("button", { name: "CARE · low-light 3D planaria" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "CARE for low-light 3D planaria" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "OrganoidTracker 2.0" })).toBeNull();
-    expect(within(execution).getByRole("radio", { name: "Import results (1)" })).toBeInTheDocument();
-    fireEvent.click(within(execution).getByRole("radio", { name: "Runs in Loci (0)" }));
+    expect(within(execution).getByRole("radio", { name: "Runs in Loci (1)" })).toBeInTheDocument();
+    fireEvent.click(within(execution).getByRole("radio", { name: "Import results (0)" }));
     expect(screen.getByRole("status")).toHaveTextContent(/no models match/i);
 
     fireEvent.click(screen.getByRole("button", { name: "Reset search & filter" }));
     expect(task).toHaveValue("all");
     expect(search).toHaveValue("");
-    expect(within(execution).getByRole("radio", { name: `All (${MODEL_LIBRARY_ENTRIES.length})` })).toHaveAttribute("aria-checked", "true");
+    expect(within(execution).getByRole("radio", { name: /^Runs in Loci/ })).toBeChecked();
     fireEvent.change(task, { target: { value: "track" } });
     expect(screen.getByRole("button", { name: "OrganoidTracker 2.0" })).toBeVisible();
-    expect(screen.queryByRole("button", { name: "CARE · low-light 3D planaria" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "CARE for low-light 3D planaria" })).toBeNull();
   });
 
   it("leaves the restored image picker available when tracking needs a time series", () => {
@@ -556,6 +708,8 @@ describe("Model Zoo dialog", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: "OrganoidTracker 2.0" }));
+    expect(screen.getByRole("button", { name: "Detect nuclear positions" })).toBeDisabled();
+    openWorkflowDetails();
     const track = screen.getByRole("button", { name: "Open Track over time" });
     expect(track).toBeDisabled();
     expect(track).toHaveAccessibleDescription("Open a calibrated 3D time series first.");
@@ -563,7 +717,9 @@ describe("Model Zoo dialog", () => {
     expect(selectRoute).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: "Model Zoo" }));
-    fireEvent.click(screen.getByRole("button", { name: "CARE · low-light 3D planaria" }));
+    browseLocal();
+    fireEvent.click(screen.getByRole("button", { name: "CARE for low-light 3D planaria" }));
+    openWorkflowDetails();
     const restore = screen.getByRole("button", { name: "Open restored volume…" });
     expect(restore).toBeEnabled();
     fireEvent.click(restore);
@@ -586,14 +742,14 @@ describe("Model Zoo dialog", () => {
 
     // Select PUMA from the gallery
     const pumaSelectBtn = screen.getByRole("button", {
-      name: "PUMA tissue nnU-Net · fold 4",
+      name: "PUMA tissue nnU-Net (fold 4)",
     });
     fireEvent.click(pumaSelectBtn);
 
     // Still a single modal dialog (no nested dialogs)
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
     expect(
-      screen.getByRole("heading", { name: "PUMA tissue nnU-Net · fold 4" }),
+      screen.getByRole("heading", { name: "PUMA tissue nnU-Net (fold 4)" }),
     ).toBeInTheDocument();
 
     expect(screen.getByText("2D H&E melanoma histopathology (uint8 RGB, ≤1024 px)")).toBeVisible();
@@ -681,7 +837,7 @@ describe("Model Zoo dialog", () => {
     // Launch action routes cleanly
     fireEvent.click(
       screen.getByRole("button", {
-        name: /open epidermis model \(needs converted pair\)/i,
+        name: /^open epidermis model$/i,
       }),
     );
     expect(onSelectWorkbenchRoute).toHaveBeenCalledExactlyOnceWith(
@@ -696,7 +852,7 @@ describe("Model Zoo dialog", () => {
       screen.getByRole("dialog", { name: /^Model Zoo$/i }),
     ).toHaveAttribute("data-view", "grid");
     expect(document.activeElement).toBe(
-      screen.getByRole("button", { name: "PUMA tissue nnU-Net · fold 4" }),
+      screen.getByRole("button", { name: "PUMA tissue nnU-Net (fold 4)" }),
     );
 
     fireEvent.click(screen.getByRole("button", { name: "μSAM Light Microscopy Generalist" }));
@@ -711,7 +867,8 @@ describe("Model Zoo dialog", () => {
     expect(screen.getByRole("radiogroup", { name: /example view mode/i })).toBeInTheDocument();
     fireEvent.keyDown(window, { key: "Escape" });
 
-    fireEvent.click(screen.getByRole("button", { name: "Mesmer · multiplex tissue" }));
+    browseImports();
+    fireEvent.click(screen.getByRole("button", { name: "Mesmer for multiplex tissue" }));
     expect(screen.queryByRole("slider")).toBeNull();
     expect(screen.queryByRole("radiogroup", { name: /example view mode/i })).toBeNull();
     expect(screen.getByText("Specimen example")).toBeInTheDocument();
@@ -729,7 +886,7 @@ describe("Model Zoo dialog", () => {
     const dialog = screen.getByRole("dialog", { name: /^Model Zoo$/i });
     expect(dialog).toHaveAttribute("data-reduced-motion", "true");
 
-    fireEvent.click(screen.getByRole("button", { name: "Cellpose-SAM v2" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cellpose-SAM" }));
     const originalImg = document.querySelector<HTMLImageElement>(
       'img[data-layer="original"]',
     )!;
@@ -760,7 +917,7 @@ describe("Model Zoo dialog", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Cellpose-SAM v2" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cellpose-SAM" }));
     fireEvent.click(screen.getByText("Rights, reference & provenance"));
     fireEvent.click(
       screen.getByRole("button", { name: /MouseLand\/cellpose repository/i }),
@@ -873,7 +1030,6 @@ describe("ResearchWorkbench Model Zoo integration on a loaded study", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "MindGrab" }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Open brain extraction" }));
     const panel = await screen.findByTestId("mindgrab-panel");
-    fireEvent.click(within(panel).getByRole("checkbox"));
     fireEvent.click(within(panel).getByRole("button", { name: /choose runtime/i }));
     expect(await screen.findByTestId("mindgrab-receipt")).toHaveTextContent("500 voxels");
     expect(api.extractBrain).toHaveBeenCalledExactlyOnceWith({ project_id: snapshot.project.project_id,
@@ -881,7 +1037,7 @@ describe("ResearchWorkbench Model Zoo integration on a loaded study", () => {
     expect(api.addSources).not.toHaveBeenCalled();
   });
 
-  it("opens Model Zoo from Analyze and File menu in a loaded study, restores focus on Escape, and routes into workbench tools", async () => {
+  it("opens the Model Zoo from Analyze and restores focus to the card and launcher on Escape", async () => {
     const openModelLibraryLink = vi.fn(async () => undefined);
     const api = makeWorkbenchApi(openModelLibraryLink);
     render(<ResearchWorkbench api={api} onBack={vi.fn()} />);
@@ -921,8 +1077,14 @@ describe("ResearchWorkbench Model Zoo integration on a loaded study", () => {
     ).not.toBeInTheDocument();
     expect(document.activeElement).toBe(analyzeLauncher);
 
-    // Reopen from Analyze, select μSAM detail, and launch μSAM handoff route
-    fireEvent.click(analyzeLauncher);
+  });
+
+  it("opens the alternate μSAM handoff from Analyze and the native ONNX workflow from File", async () => {
+    const api = makeWorkbenchApi(vi.fn(async () => undefined));
+    render(<ResearchWorkbench api={api} onBack={vi.fn()} />);
+    await screen.findByRole("button", { name: /Fluorescence Nuclei\.tif/i });
+    fireEvent.click(screen.getByRole("button", { name: "Analyze" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Browse Model Zoo…" }));
     const reopenedDialog = await screen.findByRole("dialog", {
       name: /^Model Zoo$/i,
     });
@@ -931,6 +1093,7 @@ describe("ResearchWorkbench Model Zoo integration on a loaded study", () => {
         name: "μSAM Light Microscopy Generalist",
       }),
     );
+    openWorkflowDetails();
     fireEvent.click(
       within(reopenedDialog).getByRole("button", {
         name: /open μsam handoff in analyze/i,

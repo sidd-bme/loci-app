@@ -343,6 +343,7 @@ def _native_block(
     target: int,
     budget: int,
     explicit_channel_selection: bool,
+    derive_display: bool = True,
 ) -> dict[str, Any]:
     metadata = session.metadata
     full = metadata.levels[0].dimensions
@@ -448,17 +449,29 @@ def _native_block(
                     output_plane[output_y, output_x] = converted
 
     # Acquisition settings and dtype fallbacks are stable across LOD/focus requests.
-    resolved = tuple(
-        _bounded_context_display(display, values[..., component])
-        for component, display in enumerate(
-            _selected_displays(
-                metadata,
-                channels,
-                explicit_channel_selection=explicit_channel_selection,
+    if derive_display:
+        resolved = tuple(
+            _bounded_context_display(display, values[..., component])
+            for component, display in enumerate(
+                _selected_displays(
+                    metadata,
+                    channels,
+                    explicit_channel_selection=explicit_channel_selection,
+                )
             )
         )
-    )
-    resolved_by_channel = {display.channel: display for display in resolved}
+        resolved_by_channel = {display.channel: display for display in resolved}
+        components_payload = [
+            _component_record(
+                resolved_by_channel[channel],
+                metadata.channel_names[channel]
+                if channel < len(metadata.channel_names)
+                else f"Channel {channel + 1}",
+            )
+            for channel in channels
+        ]
+    else:
+        components_payload = []
     encoded_bytes = memoryview(values).cast("B")
     digest = hashlib.sha256(encoded_bytes).hexdigest()
     sampling: dict[str, Any] = {"method": "nearest-whole-extent"}
@@ -500,15 +513,7 @@ def _native_block(
         "source_dtypes": [metadata.channel_dtypes[channel] for channel in channels],
         "encoding_basis": encoding_basis,
         "interleave": "voxel-major",
-        "components": [
-            _component_record(
-                resolved_by_channel[channel],
-                metadata.channel_names[channel]
-                if channel < len(metadata.channel_names)
-                else f"Channel {channel + 1}",
-            )
-            for channel in channels
-        ],
+        "components": components_payload,
         "data_base64": base64.b64encode(encoded_bytes).decode("ascii"),
         "data_sha256": digest,
         "byte_length": len(encoded_bytes),
@@ -602,6 +607,7 @@ def build_volume_payload(
                 target=target,
                 budget=focus_budget,
                 explicit_channel_selection=channel_indices is not None,
+                derive_display=False,
             )
             # Focus is a separate spatial payload but belongs to the context's
             # display session, so it uses the context-derived transfer defaults.

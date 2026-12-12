@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { close, dialogCalls, fileIdentity, inside, launch, plainFile, projectRoot, waitForSavedStudyCopy, requiredPath, sha256, waitFor } from "./research-model-workbench.qa.mjs";
-import { fileMenuAction, selectWorkbenchTool, setSelectionField, sourceRowByName, waitForSnapshot } from "./workbench-qa-helpers.mjs";
+import { savedStudyLabel, fileMenuAction, selectWorkbenchTool, setSelectionField, sourceRowByName, waitForSnapshot } from "./workbench-qa-helpers.mjs";
 import { openAtlasAction, installAtlasPickers } from "./model-atlas-qa-helpers.mjs";
 import { readSemReference, sampleSemCanvas } from "./model-atlas-sem-probes.mjs";
 import { checkInstanSegReturn, verifySavedInstanSegReturns } from "./instanseg-atlas-return.mjs";
@@ -130,6 +130,7 @@ async function journey() {
     await fileMenuAction(page, "Model Zoo…");
     const zoo = page.getByRole("dialog", { name: "Model Zoo", exact: true });
     await zoo.locator('article[data-model-id="plantseg-ovules-ds1x"] .model-zoo-card__select').click();
+    await zoo.getByText("Setup & workflow", {exact:true}).click();
     const plantseg = zoo.getByRole("button", { name: "Open volume label importer", exact: true });
     assert.ok(await plantseg.isDisabled());
     await zoo.getByText("Open a scalar Z stack with at least two planes.", { exact: true }).waitFor();
@@ -173,9 +174,9 @@ async function journey() {
     await overlay.waitFor();
     await overlay.evaluate(img => img.decode());
     assert.ok(await overlay.evaluate(img => img.naturalWidth > 0));
-    await panel.getByText("uint16 · 40 × 384 × 416 ZYX", { exact: true }).waitFor();
+    await panel.getByText("uint16, 40 × 384 × 416 ZYX", { exact: true }).waitFor();
     await panel.getByText("951", { exact: true }).waitFor();
-    await panel.getByText(/native level 0 · T 0 \/ C 0 \/ Z 0–39 inclusive/).waitFor();
+    await panel.getByText(/native level 0, T 0 \/ C 0 \/ Z 0–39 inclusive/).waitFor();
     await panel.getByLabel("Producer name (optional)").fill("StarDist");
     await panel.locator("summary").filter({ hasText: "External model details" }).click();
     await panel.getByLabel("Model (optional)", { exact: true }).fill("Tapenade");
@@ -218,7 +219,7 @@ async function journey() {
     await waitFor(cold, () => cold.evaluate(() => window.lociResearch.sessionState()),
       value => value?.status === "ready" && value.storage === "saved" && value.updatedAt !== priorSave.updatedAt,
       "saved the study copy containing both compartment results", 60_000);
-    await cold.getByText("Saved locally", { exact: true }).waitFor();
+    await cold.getByText(savedStudyLabel, { exact: true }).waitFor();
     await plainFile(path.join(finalStudy, "study.sqlite3"), "Saved study with both InstanSeg returns");
     assert.deepEqual(await dialogCalls(activeApp), [{ title: SAVE, kind: "save" }]);
     await close(activeApp);

@@ -163,13 +163,26 @@ def test_model_guide_round_trips_local_and_external_profiles_without_a_study():
     assert catalog["schema"] == "loci.model-guide/v1"
     by_id = {model["id"]: model for model in catalog["models"]}
     assert len(by_id) == len(catalog["models"])
+    choices = by_id["cellpose-sam-v2"]["selection"]
+    assert {item["checkpoint"] for item in choices["variants"]} == {"cpsam", "cpsam_v2"}
+    assert all(
+        item["artifact_bytes"] > 0 and len(item["sha256"]) == 64 for item in choices["variants"]
+    )
+    assert by_id["mesmer-multiplex-tissue"]["selection"]["local_baseline"] is None
+    assert by_id["mesmer-multiplex-tissue"]["selection"]["artifact_bytes"] is None
+    assert by_id["bioimageio-nuclei-boundary-onnx"]["selection"]["artifact_bytes"] == 116_626_012
+    assert "working memory" in catalog["guidance"]
     points = receipt("guide", "models", "spotiflow-fluo-live")["model"]
     assert (points["task"], points["execution"], points["action"]) == (
         "detect",
         "local",
         "Detect spots",
     )
-    for model_id, execution in (("mindgrab", "local"), ("organoidtracker-2", "external")):
+    for model_id, execution in (
+        ("mindgrab", "local"),
+        ("organoidtracker-2", "local"),
+        ("n2v2-sem", "external"),
+    ):
         assert by_id[model_id]["execution"] == execution
         detail = receipt("guide", "models", model_id)["model"]
         assert {field: detail[field] for field in by_id[model_id]} == by_id[model_id]
@@ -202,6 +215,9 @@ def test_no_args_pipes_structured_help_and_conflicting_format_flags():
     conflicting = invoke("--json", "--plain", check=False)
     assert conflicting.returncode == 2 and conflicting.stdout == ""
     assert json.loads(conflicting.stderr)["error"]["type"] == "ArgumentError"
+    unknown = invoke("not-a-command", check=False)
+    assert unknown.returncode == 2
+    assert "invalid choice" in json.loads(unknown.stderr)["error"]["message"]
 
 
 def test_guide_and_authored_examples_do_not_read_a_project():
@@ -518,8 +534,10 @@ def test_real_pty_session_pause_resize_and_bad_command_recover():
         resize=(18, 46),
         session_script=[
             (b"loci> ", 0.1, b"\x10"),
-            (b"motion paused", 0.2, b"not-a-command\r"),
-            (b"Exit 2", 0.1, b"\x1b[5~"),  # Read the start of the wrapped error.
+            # Use a short diagnostic so catalog growth cannot change the tested pages.
+            (b"motion paused", 0.2, b"guide missing-topic\r"),
+            (b"Exit 2", 0.1, b"\x1b[5~"),
+            (b"PgUp/PgDn: output.", 0.1, b"\x1b[6~"),
             (b"invalid choice", 0.1, b"exit\r"),
         ],
     )
@@ -572,3 +590,12 @@ def test_redirected_logo_has_no_animation_delay_even_with_long_requested_duratio
     )
     assert process.returncode == 0 and "\x1b" not in process.stdout + process.stderr
     assert json.loads(process.stdout)["schema"] == "loci.cli-logo/v1"
+
+
+def test_find_workbench_tasks_offline():
+    from loci_engine.workbench_guide import workbench_guide
+
+    assert receipt("guide", "tools", "count cells") == workbench_guide("count cells")
+    plain = invoke("guide", "tools", "MCP", "--plain").stdout
+    assert "Connect an assistant" in plain and "action_guide" in plain
+    assert "No matching tools" in invoke("guide", "tools", "missingxyz", "--plain").stdout

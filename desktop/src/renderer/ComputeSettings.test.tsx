@@ -38,14 +38,14 @@ it("refreshes a rejected study row without retrying the same alias in the next s
   });
   renderSettings(service);
   const firstButton = await screen.findByRole("button", { name: "Save for all studies" });
-  expect(screen.getByText("PBSPRO · 2 CPU · 4 GiB · 30 min")).toBeVisible();
+  expect(screen.getByText("PBSPRO, 2 CPU, 4 GiB, 30 min")).toBeVisible();
   current = "study-b";
   fireEvent.click(firstButton);
   expect(await screen.findByRole("alert")).toHaveTextContent("The study changed");
   const nextButton = await screen.findByRole("button", { name: "Save for all studies" });
   expect(firstButton).not.toBeInTheDocument();
   expect(nextButton).toBeEnabled();
-  expect(screen.getByText("PBSPRO · 6 CPU · 4 GiB · 30 min")).toBeVisible();
+  expect(screen.getByText("PBSPRO, 6 CPU, 4 GiB, 30 min")).toBeVisible();
   expect(saved).toBe(false);
   fireEvent.click(nextButton);
   await screen.findByText("fixture is now available in every study.");
@@ -84,7 +84,7 @@ it("refreshes the bound study row after a notification without moving window foc
   expect(old).toBeDisabled();
   await act(async () => finish({ targets: [], study_profiles: [replacement], study_binding: "study-b" }));
   expect(old).not.toBeInTheDocument();
-  expect(screen.getByText("PBSPRO · 6 CPU · 4 GiB · 30 min")).toBeVisible();
+  expect(screen.getByText("PBSPRO, 6 CPU, 4 GiB, 30 min")).toBeVisible();
 });
 
 it("refreshes a reopened pane when an earlier save finishes", async () => {

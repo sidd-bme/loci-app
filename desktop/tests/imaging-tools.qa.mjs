@@ -357,20 +357,12 @@ async function auditModelLibrary() {
 
   const cards = zoo.locator("article.model-zoo-card");
   const catalogIds = await cards.evaluateAll(articles => articles.map(card => card.dataset.modelId));
-  for (const modelId of ["cellpose-sam-v2", "micro-sam-vit-b-lm", "stardist-2d-versatile-fluo",
-    "bioimageio-nuclei-boundary-onnx", "puma-tissue-cpu", "plantseg-ovules-ds1x", "mesmer-multiplex-tissue",
-    "dynacell-ipsc-nucleus", "care-planaria-3d", "organoidtracker-2", "mindgrab",
-    "stardist-tapenade-3d", "n2v2-sem", "instanseg-fluorescence", "spotiflow-fluo-live"]) {
-    assert.ok(catalogIds.includes(modelId), `Model Zoo is missing ${modelId}`);
-  }
-  assert.equal(new Set(catalogIds).size, catalogIds.length, "Model Zoo cards must have unique catalog IDs");
-  const executionCounts = await cards.evaluateAll(articles => articles.reduce((counts, card) => {
-    const execution = card.querySelector(".model-zoo-execution");
-    if (!execution) throw new Error(`Missing execution label for ${card.dataset.modelId}`);
-    const group = execution.dataset.local === "true" ? "local" : "external";
-    counts[group]++;
-    return counts;
-  }, { local: 0, external: 0 }));
+  const localIds = ["cellpose-sam-v2", "micro-sam-vit-b-lm", "stardist-2d-versatile-fluo",
+    "bioimageio-nuclei-boundary-onnx", "puma-tissue-cpu", "plantseg-ovules-ds1x", "livecell-phase-contrast",
+    "dynacell-ipsc-nucleus", "care-planaria-3d", "mouse-embryo-live-3d", "mindgrab", "organoidtracker-2",
+    "stardist-tapenade-3d", "instanseg-fluorescence", "spotiflow-fluo-live"];
+  const importIds = ["mesmer-multiplex-tissue", "n2v2-sem"];
+  assert.deepEqual([...catalogIds].sort(), [...localIds].sort(), "Primary gallery comprises in-app model workflows");
 
   // Verify equal-height rows, image-first media proportion, and true decoding of every bundled specimen image
   const layoutSummary = await zoo.evaluate((root) => {
@@ -416,15 +408,29 @@ async function auditModelLibrary() {
   await capture("07a-model-zoo-atlas");
   report.model_zoo_layouts = await checkZooLayouts(app, page, zoo, capture);
 
+  await zoo.getByRole("radio", { name: /^Import results/ }).click();
+  assert.deepEqual((await cards.evaluateAll(items => items.map(item => item.dataset.modelId))).sort(), [...importIds].sort());
+  const importImages = [];
+  for (const id of importIds) {
+    const info = await sampleDecodedImage(zoo.locator(`article[data-model-id="${id}"] img.model-zoo-card__img`));
+    assert.ok(info.complete && info.natural_width > 0 && info.natural_height > 0, `Import image failed to decode for ${id}`);
+    assert.ok(info.alt.trim().length > 0 && !/^https?:$/u.test(info.src_protocol));
+    importImages.push({ model_id: id, ...info });
+  }
+  await capture("07b-model-zoo-imports");
+  await zoo.getByRole("radio", { name: /^Runs in Loci/ }).click();
+
   // Input-only cards must never expose prediction toggle controls
   const inputOnlyCards = zoo.locator('article.model-zoo-card[data-example-kind="input-only"]');
   for (let index = 0; index < await inputOnlyCards.count(); index++) {
     assert.equal(await inputOnlyCards.nth(index).locator(".model-zoo-card__layer-toggle").count(), 0,
       "Input-only card must not render Original/Overlay prediction controls");
   }
-  for (const [modelId, resultName] of [["care-planaria-3d", "Restored"], ["n2v2-sem", "Restored"], ["organoidtracker-2", "Tracks"], ["spotiflow-fluo-live", "Detections"]]) {
+  for (const [modelId, resultName] of [["care-planaria-3d", "Restored"], ["n2v2-sem", "Restored"], ["organoidtracker-2", "Nuclear positions"], ["spotiflow-fluo-live", "Detections"]]) {
+    const external = importIds.includes(modelId);
+    await zoo.getByRole("radio", {name: external ? /^Import results/ : /^Runs in Loci/}).click();
     const card = zoo.locator(`article[data-model-id="${modelId}"]`);
-    await card.locator(".model-zoo-card__layer-toggle").getByText(resultName, { exact: true }).waitFor({ state: "attached" });
+    if (!external) await card.locator(".model-zoo-card__layer-toggle").getByText(resultName, { exact: true }).waitFor({ state: "attached" });
     await card.locator(".model-zoo-card__select").click();
     await zoo.getByRole("radio", { name: resultName, exact: true }).click();
     await zoo.locator('.model-zoo-detail-stage[data-view-mode="overlay"]').waitFor();
@@ -463,7 +469,7 @@ async function auditModelLibrary() {
   await layerToggle.click();
   await pairedCard.and(zoo.locator('[data-preview-layer="overlay"]')).waitFor();
 
-  // Verify search, empty-state feedback, Escape-to-clear search, and All/Local/External keyboard filtering
+  // Verify search, empty-state feedback, Escape-to-clear search, and keyboard navigation between runnable models and import profiles
   const search = zoo.getByRole("searchbox", { name: "Search Model Zoo", exact: true });
   await search.fill("qa-no-matching-model-4908");
   await zoo.getByRole("status").filter({ hasText: "No models match" }).waitFor();
@@ -472,16 +478,12 @@ async function auditModelLibrary() {
   assert.equal(await zoo.isVisible(), true);
 
   const filterGroup = zoo.getByRole("radiogroup", { name: "Filter models by execution route", exact: true });
-  const allFilter = filterGroup.getByRole("radio", { name: /^All/u });
-  await allFilter.focus();
+  const localFilter = filterGroup.getByRole("radio", { name: /^Runs in Loci/u });
+  await localFilter.focus();
   await page.keyboard.press("ArrowRight");
-  assert.equal(await cards.count(), executionCounts.local, "Runs in Loci must show the local entries");
-  assert.equal(await cards.locator('.model-zoo-execution[data-local="false"]').count(), 0);
-  await page.keyboard.press("ArrowRight");
-  assert.equal(await cards.count(), executionCounts.external, "Import results must show the external entries");
-  assert.equal(await cards.locator('.model-zoo-execution[data-local="true"]').count(), 0);
+  assert.deepEqual((await cards.evaluateAll(articles => articles.map(card => card.dataset.modelId))).sort(), [...importIds].sort());
   await page.keyboard.press("Home");
-  assert.equal(await cards.count(), catalogIds.length, "Home key must return to All models");
+  assert.equal(await cards.count(), localIds.length, "Home key must return to runnable models");
 
   // Select the paired model to verify contextual detail, aligned pixel space, and keyboard comparison slider
   const pairedTrigger = pairedCard.locator("button.model-zoo-card__select");
@@ -573,6 +575,7 @@ async function auditModelLibrary() {
     name: "model-zoo-decoded-pair-search-comparison-motion-and-explicit-publisher-link",
     paired_model_id: pairedModelId,
     decoded_card_images: decodedCards.length,
+    decoded_import_images: importImages.length,
     card_overlay_sha256: cardOverlaySample.sample_sha256,
     card_original_sha256: cardOriginalSample.sample_sha256,
     detail_geometry: [detailOriginal.natural_width, detailOriginal.natural_height],
@@ -739,6 +742,7 @@ try {
     await page.locator('html[data-theme="paper"]').waitFor();
     await fileMenuAction(page, "Model Zoo…");
     const gallery = dialog("Model Zoo");
+    await gallery.getByRole("radio", {name:/^Import results/}).click();
     const sem = gallery.locator('article[data-model-id="n2v2-sem"] .model-zoo-card__select');
     await sem.scrollIntoViewIfNeeded();
     await gallery.evaluate(async panel => {

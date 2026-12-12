@@ -48,6 +48,29 @@ wheels = [
 ]
 
 [[package]]
+name = "bioimage-cpp"
+version = "0.10.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/2e/99/c320754380e7130a01d584dbc27cb074275e008472644a2bae7e16275a3e/bioimage_cpp-0.10.0.tar.gz", hash = "sha256:a709d972d1fb5f65c780fc4b19678ba3fd229037a06ddb906b0ea6655ce32973", size = 763911, upload-time = "2026-11-05T09:15:54.176Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/e2/b2/dc5b7ea62a95e8af9f82fbb56cefcad3e1d13e99b713ad01c3c58aa3fadb/bioimage_cpp-0.10.0-cp311-cp311-macosx_10_13_x86_64.whl", hash = "sha256:72b34578cac35d1d35952cbca98e613cf3d5a04c977a21a01c3a877539c8eb73", size = 1778790, upload-time = "2026-11-05T09:15:28.527Z" },
+    { url = "https://files.pythonhosted.org/packages/c9/77/e5510c5f23751436488f890ad64c8970d8162c918c2b12c519f5927ca7dc/bioimage_cpp-0.10.0-cp311-cp311-macosx_11_0_arm64.whl", hash = "sha256:5e34c81c6ce0f474923362bb6965bca8d6578c9c5d4d85854544c9d40b3430ed", size = 1407188, upload-time = "2026-11-05T09:15:30.518Z" },
+    { url = "https://files.pythonhosted.org/packages/56/cf/bbdd346af695e2d92d295a61abcc700acd448bc78a9f5c154beca217e507/bioimage_cpp-0.10.0-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:699ffee09f53f05cb0a6814266862d27aa0b59a9745ccf2fbc83f399ecc440fe", size = 2305150, upload-time = "2026-11-05T09:15:31.945Z" },
+    { url = "https://files.pythonhosted.org/packages/b6/4c/a1ddab72fdbf353168bc7a5a28b38391534ea5ec3fa7aec9cb7a0c783ebe/bioimage_cpp-0.10.0-cp311-cp311-win_amd64.whl", hash = "sha256:bb09ad116e6c88bfa508968f7a66e9c948bde41acfa284fb5a494180d7b3dc43", size = 875423, upload-time = "2026-11-05T09:15:33.619Z" },
+    { url = "https://files.pythonhosted.org/packages/d4/a2/eebded41330153d019845282beb78deffcdcf5884e09c196c60553c0c41a/bioimage_cpp-0.10.0-cp312-cp312-macosx_10_13_x86_64.whl", hash = "sha256:71d915a06ba61cadd402893c481b6f854fabe2fa08f337862b9427df7b3628ae", size = 1779032, upload-time = "2026-11-05T09:15:35.656Z" },
+    { url = "https://files.pythonhosted.org/packages/ca/5a/643bcdafcc89e8d7ae3465197560b6691c8ea6077995867cc96140698456/bioimage_cpp-0.10.0-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:6e8fe96eb3da191f5d525e5d3386ab45eff19905e6401cc3cd6fe7fa7edfe33c", size = 1405994, upload-time = "2026-11-05T09:15:37.153Z" },
+    { url = "https://files.pythonhosted.org/packages/62/5f/00d8559324b6b76cfb470f7d8c651cd6bb1a374507ca1600fc611d2abc34/bioimage_cpp-0.10.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:b7aad4097047f15a56cd9233e81ea1481ecac44a449f0d8c500f807d53134aa3", size = 2304456, upload-time = "2026-11-05T09:15:39.067Z" },
+    { url = "https://files.pythonhosted.org/packages/09/ac/6779f592f5dc998406dc8fa0efade2599a477dbf45f0628d22d396638e2d/bioimage_cpp-0.10.0-cp312-cp312-win_amd64.whl", hash = "sha256:89bc54fe7fb0ebdb72be9c43ebff3f0d758b153e40d74a6cc7559cfbff0d589f", size = 875202, upload-time = "2026-11-05T09:15:40.857Z" },
+    { url = "https://files.pythonhosted.org/packages/3e/0a/5fec6b1d9c508f59af90c4ab538ba7fd7de70a4d34884c2fc305b4c1fd9e/bioimage_cpp-0.10.0-cp313-cp313-macosx_10_13_x86_64.whl", hash = "sha256:9cbb62c15439e47567e00ae54aba8ab9cafe4a9ecd1ea3f3cfdc8d1fe5a157ad", size = 1779145, upload-time = "2026-11-05T09:15:42.339Z" },
+    { url = "https://files.pythonhosted.org/packages/aa/2a/553ba0d90d657f28ee673c6d377c1fba29802fd44d6a8a5eae0ab1033c86/bioimage_cpp-0.10.0-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:a39a011fb00548b13515f6b8684c9948445d1d9e4ed47c8dc55273991c7eb0bd", size = 1406028, upload-time = "2026-11-05T09:15:43.794Z" },
+    { url = "https://files.pythonhosted.org/packages/cb/71/3a006c27591a51ed2f85bb44bd7d5e237cde837dfa36b13d7b081343cab4/bioimage_cpp-0.10.0-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:7cd3bf1922fc6c2b0da963789a6a11bf461e72db7035e9451ca35b515beb7958", size = 2304380, upload-time = "2026-11-05T09:15:45.386Z" },
+    { url = "https://files.pythonhosted.org/packages/67/ed/bcc4bc8ff78a53dd02057da0cda73b4ec9e3ec67e04213cc061f87b6d10d/bioimage_cpp-0.10.0-cp313-cp313-win_amd64.whl", hash = "sha256:b8071607caf3a9f530a85e39029c01d2ad9fe1e26040b6448d27897b19626b48", size = 875188, upload-time = "2026-11-05T09:15:46.902Z" },
+]
+
+[[package]]
 name = "cellpose"
 version = "4.2.1.1"
 source = { registry = "https://pypi.org/simple" }
@@ -686,6 +709,10 @@ dev = [
     { name = "pytest-cov" },
     { name = "ruff" },
 ]
+livecell = [
+    { name = "bioimage-cpp" },
+    { name = "torch" },
+]
 onnx = [
     { name = "onnx" },
     { name = "onnxruntime" },
@@ -694,6 +721,7 @@ onnx = [
 
 [package.metadata]
 requires-dist = [
+    { name = "bioimage-cpp", marker = "extra == 'livecell'", specifier = "==0.10.0" },
     { name = "cellpose", marker = "extra == 'cellpose'", specifier = "==4.2.1.1" },
     { name = "h5py", specifier = ">=3.12,<4" },
     { name = "imagecodecs", specifier = ">=2024.9.22,<2027" },
@@ -715,9 +743,10 @@ requires-dist = [
     { name = "scipy", specifier = ">=1.14,<2" },
     { name = "simpleitk", specifier = ">=2.5.5,<3" },
     { name = "tifffile", specifier = ">=2024.9.20" },
+    { name = "torch", marker = "extra == 'livecell'", specifier = "==2.13.0" },
     { name = "zarr", specifier = "==3.1.6" },
 ]
-provides-extras = ["dev", "bundle", "cellpose", "onnx"]
+provides-extras = ["dev", "bundle", "cellpose", "livecell", "onnx"]
 
 [[package]]
 name = "macholib"

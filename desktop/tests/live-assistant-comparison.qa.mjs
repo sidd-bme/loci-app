@@ -101,22 +101,17 @@ export function inspectBeforeAdoption({ page, preview, previewJob, image, channe
     }, (sha) => sha === image.sha256, "exact retained preview in the image stage", 15_000);
     assert.equal(displayedSha, image.sha256);
     const region = preview.source.selection;
-    await displayedPreview.getByText(`${region.width} × ${region.height} px at (${region.x}, ${region.y}) · Input C ${channel} · Z ${region.z} · T ${region.t} (zero-based)`, { exact: true }).waitFor();
+    await displayedPreview.getByText(`${region.width} × ${region.height} px at (${region.x}, ${region.y}), Input C ${channel + 1}, Z ${region.z + 1}, T ${region.t + 1} (one-based)`, { exact: true }).waitFor();
     const cellpose = preview.schema === "loci.cellpose-preview/v1";
     const legend = cellpose ? "teal boundaries" : "green outlines";
-    await displayedPreview.getByText(`${preview.output.object_count} predicted objects · ${legend}`, { exact: true }).waitFor();
+    await displayedPreview.getByText(`${preview.output.object_count} predicted objects, ${legend}`, { exact: true }).waitFor();
     if (cellpose) {
       const channels = preview.source.measurement_channels;
-      const measured = channels.length ? channels.map(c => `C ${c}`).join(", ") + " (zero-based)" : "No intensity channels";
-      await displayedPreview.getByText(`Raw measurements · ${measured}`, { exact: true }).waitFor();
+      const measured = channels.length ? channels.map(c => `C ${c + 1}`).join(", ") + " (one-based)" : "No intensity channels";
+      await displayedPreview.getByText(`Raw measurements: ${measured}`, { exact: true }).waitFor();
     }
     await checkpoint("model-04-exact-preview-rendered");
-    const confirm = displayedPreview.getByRole("checkbox", { name: "I inspected this model preview", exact: true });
-    const approve = displayedPreview.getByRole("button", { name: "Approve submit_action", exact: true });
-    assert.equal(await confirm.isChecked(), false);
-    assert.equal(await approve.isDisabled(), true, "Adoption allowed before visual attestation");
-    await confirm.check();
-    return approve;
+    return displayedPreview.getByRole("button", { name: "Approve this prediction once", exact: true });
   };
 }
 

@@ -108,7 +108,7 @@ describe("plane-navigation policy helper", () => {
       isPreview: false,
       isRefining: false,
       isLoading: true,
-    })).toBe("Showing Z 5 · loading Z 10");
+    })).toBe("Showing Z 5, loading Z 10");
 
     // Stale with T dimension
     expect(formatPlaneNavigationStatus({
@@ -121,7 +121,7 @@ describe("plane-navigation policy helper", () => {
       isPreview: false,
       isRefining: false,
       isLoading: true,
-    })).toBe("Showing Z 5, T 1 · loading Z 10, T 2");
+    })).toBe("Showing Z 5, T 1, loading Z 10, T 2");
 
     // Preview refining
     expect(formatPlaneNavigationStatus({
@@ -130,7 +130,7 @@ describe("plane-navigation policy helper", () => {
       isPreview: true,
       isRefining: true,
       isLoading: true,
-    })).toBe("Preview · refining");
+    })).toBe("Refining preview");
 
     // Settled refining
     expect(formatPlaneNavigationStatus({

@@ -67,6 +67,7 @@ export function AgentSessionIndicator({ api, onSnapshot, detached = false, onFoc
       <AgentWorkspaceSurface {...surface} presentation={currentPresentation}
         onInspectPreview={(target, approvalId) => { if (approvalId) setOpen(false); surface.onInspectPreview?.(target, approvalId); }}
         onConfigureAccess={surface.onConfigureAccess && (() => { setOpen(false); surface.onConfigureAccess?.(); })}
+        onOpenCellposeSetup={surface.onOpenCellposeSetup && (() => { setOpen(false); surface.onOpenCellposeSetup?.(); })}
         onPresentationChange={next => { if (!presentation) setLocalPresentation(next); onPresentationChange?.(next); }}
         onControl={api.controlAgentSession ? async request => {
           const next = await api.controlAgentSession!(request);

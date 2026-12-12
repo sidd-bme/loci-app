@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ResearchDesktopApi } from "../shared/research-contracts";
 import type { ObservationBinding, ObservationFeature, ObservationTablePage } from "../shared/observation-contracts";
+import { observationRowKey } from "../shared/observation-contracts";
 import { StudyCellPca } from "./StudyCellPca";
 import { StudyCellScatter } from "./StudyCellScatter";
 
@@ -55,6 +56,35 @@ const tables = [xTable, yTable].map((table_id) => ({
 }));
 
 describe("paired raw feature scatter", () => {
+  it("uses one tab stop and moves focus by arrows, Home and End without locating an object", async () => {
+    const execute = vi.fn().mockResolvedValue(scatter);
+    const onLocate = vi.fn();
+    const api = { execute } as unknown as ResearchDesktopApi;
+    const view = render(<StudyCellScatter api={api} tables={tables} page={page} disabled={false}
+      selectedRowKey={observationRowKey(targets[0])} onLocate={onLocate} />);
+    fireEvent.change(screen.getByLabelText("Y feature table"), { target: { value: yTable } });
+    const plot = within(await screen.findByRole("group", { name: "Raw feature scatter plot" }));
+    const [first, second] = plot.getAllByRole("button");
+    expect(first).toHaveAttribute("tabindex", "-1");
+    expect(second).toHaveAttribute("tabindex", "0");
+    fireEvent.keyDown(second, { key: "Home" });
+    expect(first).toHaveFocus();
+    expect(first).toHaveAttribute("tabindex", "0");
+    fireEvent.keyDown(first, { key: "ArrowRight" });
+    expect(second).toHaveFocus();
+    fireEvent.keyDown(second, { key: "ArrowLeft" });
+    fireEvent.keyDown(first, { key: "End" });
+    expect(second).toHaveFocus();
+    expect(onLocate).not.toHaveBeenCalled();
+    fireEvent.keyDown(second, { key: " " });
+    expect(onLocate).toHaveBeenCalledExactlyOnceWith(targets[0]);
+    view.rerender(<StudyCellScatter api={api} tables={tables} page={page} disabled onLocate={onLocate} />);
+    expect(first).toHaveAttribute("tabindex", "-1");
+    expect(second).toHaveAttribute("tabindex", "-1");
+    fireEvent.keyDown(second, { key: "Enter" });
+    expect(onLocate).toHaveBeenCalledTimes(1);
+  });
+
   it("locates exact reused labels from both a plotted zero and an accessible numeric row", async () => {
     const execute = vi.fn().mockResolvedValue(scatter);
     const onLocate = vi.fn();
@@ -198,10 +228,10 @@ describe("exploratory cell PCA", () => {
     await screen.findByRole("button",{name:"Remove feature 2"});
     fireEvent.change(screen.getByLabelText("PCA name"),{target:{value:"Signals"}});
     fireEvent.click(screen.getByRole("button",{name:"Fit and save PCA"}));
-    expect(await screen.findByText(/3 of 5 objects scored · 2 incomplete/)).toBeVisible();
+    expect(await screen.findByText(/3 of 5 objects scored, 2 incomplete/)).toBeVisible();
     expect(execute).toHaveBeenCalledWith("experiment_observations_pca_save",{inputs:inputRefs,name:"Signals",scaling:"none"});
     fireEvent.click(screen.getByText("Feature loadings and preprocessing"));
-    expect(screen.getByRole("table",{name:"PCA feature loadings"})).toHaveTextContent("C2 · Signal · object · mean · source-intensity");
+    expect(screen.getByRole("table",{name:"PCA feature loadings"})).toHaveTextContent("C2, Signal, object, mean, source-intensity");
     const plot=within(screen.getByRole("group",{name:"PCA score plot"}));
     fireEvent.keyDown(plot.getByRole("button",{name:/PC1 0, PC2 -2/}),{key:"Enter"});
     expect(onLocate).toHaveBeenLastCalledWith(targets[0]);

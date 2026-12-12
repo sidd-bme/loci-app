@@ -8,7 +8,7 @@ import { promisify } from "node:util";
 
 import { _electron as electron } from "playwright";
 import { closeSettings, openSettings } from "./settings-qa-helpers.mjs";
-import { fileMenuAction, selectResultSection, selectWorkbenchTool, waitForSnapshot } from "./workbench-qa-helpers.mjs";
+import { savedStudyLabel, fileMenuAction, selectResultSection, selectWorkbenchTool, waitForSnapshot } from "./workbench-qa-helpers.mjs";
 
 const run = promisify(execFile);
 const desktopRoot = path.resolve(import.meta.dirname, "..");
@@ -228,8 +228,13 @@ try {
       "--verify-export", exported])).stdout);
   }
   stage = "save study";
+  const saveState = page.locator(".session-save-state");
+  await saveState.getByText("Study records autosaved", { exact: true }).waitFor();
   await fileMenuAction(page, "Save as study…");
-  await page.locator(".session-save-state").filter({ hasText: /^Saved locally$/ }).waitFor();
+  await saveState.getByText(savedStudyLabel, { exact: true }).waitFor();
+  const session = await page.evaluate(() => window.lociResearch.sessionState());
+  assert.equal(session.status, "ready");
+  assert.equal(session.storage, "saved");
   await fs.access(path.join(studyPath, "study.sqlite3"));
   stage = "manual and settings";
   await page.keyboard.press("F1");

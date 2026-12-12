@@ -23,9 +23,12 @@ export function MprSlicePane({ payload, values, plane, crosshair, transfers, exp
   region, regionPayload, labels, labelStyle, selectedLabel = null, onSelectLabel }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
+  const imageDataRef = useRef<{ width: number; height: number; frame: ImageData } | null>(null);
+  const renderFailedRef = useRef(false);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [error, setError] = useState<string | null>(null);
-  const grid = useMemo(() => planeGrid(payload, plane, crosshair), [payload, plane, crosshair]);
+  const normalPosition = dot(crosshair, plane.normal);
+  const grid = useMemo(() => planeGrid(payload, plane, crosshair), [payload, plane, normalPosition]);
   useEffect(() => {
     const stage = stageRef.current;
     if (!stage) return;
@@ -39,14 +42,32 @@ export function MprSlicePane({ payload, values, plane, crosshair, transfers, exp
     try {
       const ctx = canvas.getContext("2d");
       if (!ctx) throw new Error("The slice canvas is unavailable.");
-      const pixels = renderMpr(payload, values, plane, grid, transfers);
+      const requiredBytes = grid.width * grid.height * 4;
+      let cached = imageDataRef.current;
+      if (!cached || cached.width !== grid.width || cached.height !== grid.height || cached.frame.data.length !== requiredBytes) {
+        cached = { width: grid.width, height: grid.height, frame: ctx.createImageData(grid.width, grid.height) };
+        imageDataRef.current = cached;
+      }
+      const { frame } = cached;
+      const pixels = renderMpr(payload, values, plane, grid, transfers, frame.data);
       if (labels && labelStyle) compositeLabelPlane(pixels, labels, plane, grid, labelStyle, selectedLabel);
-      canvas.width = grid.width; canvas.height = grid.height;
-      const frame = ctx.createImageData(grid.width, grid.height);
-      frame.data.set(pixels); ctx.putImageData(frame, 0, 0); setError(null);
+      if (canvas.width !== grid.width) canvas.width = grid.width;
+      if (canvas.height !== grid.height) canvas.height = grid.height;
+      if (pixels !== frame.data) frame.data.set(pixels);
+      ctx.putImageData(frame, 0, 0);
+      renderFailedRef.current = false;
+      setError(null);
       canvas.dataset.renderBinding = mprCanvasSignature(payload, plane, crosshair, transfers, labels, labelStyle, selectedLabel);
-    } catch (caught) { setError(caught instanceof Error ? caught.message : "Could not render this slice."); }
+    } catch (caught) {
+      renderFailedRef.current = true;
+      setError(caught instanceof Error ? caught.message : "Could not render this slice.");
+    }
   }, [grid, payload, plane, transfers, values, visible, labels, labelStyle, selectedLabel]);
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !visible || renderFailedRef.current) return;
+    canvas.dataset.renderBinding = mprCanvasSignature(payload, plane, crosshair, transfers, labels, labelStyle, selectedLabel);
+  }, [payload, plane, crosshair, transfers, labels, labelStyle, selectedLabel, visible]);
   const clipId = useId();
   const regionGrid = regionPayload ?? labels?.payload ?? null;
   const sphere = regionGrid && region && "center_source_xyz" in region ? sphereSection(region, regionGrid, plane, grid) : null;
@@ -126,7 +147,7 @@ export function MprSlicePane({ payload, values, plane, crosshair, transfers, exp
       {error ? <p className="mpr-slice-error" role="alert">{error}</p> : null}
     </div>
     <footer className="mpr-pane-footer" aria-label={`${plane.label} sampling`}>
-      <span title={`Raw data uses linear interpolation at display level ${payload.level}`}>Raw: linear · L{payload.level}</span>
+      <span title={`Raw data uses linear interpolation at display level ${payload.level}`}>Raw: linear, L{payload.level}</span>
       {labels && <span title="Label IDs use nearest native sampling">Labels: native</span>}
     </footer>
   </section>;

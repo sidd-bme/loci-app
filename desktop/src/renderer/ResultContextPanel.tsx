@@ -68,7 +68,7 @@ function Fields({ fields }: { fields: ResearchResultContextField[] }) {
   if (!fields.length) return null;
   return <dl className="result-context-fields">{fields.map((field, index) => {
     const step = /(?:processing|steps)\[(\d+)\]/u.exec(field.source);
-    return <div key={`${field.source}:${index}`}><dt title={field.source}>{step ? `Step ${Number(step[1]) + 1} · ` : ""}{label(field.name)}</dt>
+    return <div key={`${field.source}:${index}`}><dt title={field.source}>{step ? `Step ${Number(step[1]) + 1}, ` : ""}{label(field.name)}</dt>
       <dd>{valueText(field.value)}</dd></div>;
   })}</dl>;
 }
@@ -188,7 +188,7 @@ export function ResultContextPanel({ api, result }: { api: ResearchDesktopApi; r
           {context.channels.measurement && <div><dt>Measurement channels</dt><dd>{context.channels.measurement.map(channelName).join(", ")}</dd></div>}
           {context.measurement_basis && <div><dt>Measurements</dt><dd>{context.measurement_basis.replaceAll("-", " ")}</dd></div>}
           {context.selection && <div><dt>Region</dt><dd>{context.selection.width} × {context.selection.height}{context.selection.z_stop !== undefined ? ` × ${context.selection.z_stop - context.selection.z}` : ""}; X {context.selection.x}, Y {context.selection.y}; T {context.selection.t + 1}, Z {context.selection.z + 1}</dd></div>}
-          {context.calibration && <div><dt>Coordinates</dt><dd>{context.calibration.axes} · {context.calibration.unit} · {context.calibration.frame}</dd></div>}
+          {context.calibration && <div><dt>Coordinates</dt><dd>{context.calibration.axes}, {context.calibration.unit}, {context.calibration.frame}</dd></div>}
         </dl>
         {context.settings.length > 0 && <section><h3>Recorded settings</h3><Fields fields={context.settings.filter((field) => !technical(field))} /></section>}
         {context.correction.length > 0 && <section><h3>Correction</h3><Fields fields={context.correction.filter((field) => !technical(field))} /></section>}

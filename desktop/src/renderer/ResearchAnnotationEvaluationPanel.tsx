@@ -230,7 +230,7 @@ function ExactLink({ role, target, resolved, missing, onInspect }: {
   role: string; target: Binding; resolved?: ResearchResult | null; missing?: boolean; onInspect?: Inspect;
 }) {
   return <div className="annotation-agreement-binding">
-    <span>{role}{resolved ? ` · ${resultTitle(resolved)}` : ""} · {target.result_id.slice(0, 8)} · rev {target.revision_hash.slice(0, 8)}{missing ? " · missing exact revision" : ""}</span>
+    <span>{role}{resolved ? `, ${resultTitle(resolved)}` : ""}, {target.result_id.slice(0, 8)}, rev {target.revision_hash.slice(0, 8)}{missing ? ", missing exact revision" : ""}</span>
     {onInspect && <button type="button" disabled={missing} onClick={() => onInspect(target.result_id, target.revision_hash)} aria-label={`Inspect ${role.toLowerCase()} revision`}><ArrowUpRight size={14} aria-hidden="true" /> Inspect</button>}
   </div>;
 }
@@ -504,7 +504,7 @@ function DifferenceStepper({ api, result, record, snapshot, parents, activeDiffe
     <p className="annotation-agreement-note annotation-difference-tally">
       {totalUnmatched === 0
         ? `No unmatched differences at IoU ≥ ${score.iou_threshold} (${score.matches_count} matched).`
-        : `+${score.unmatched_prediction_count} only in ${predictionRoleLabel.toLowerCase()} · −${score.unmatched_reference_count} only in ${referenceRoleLabel.toLowerCase()} (IoU ≥ ${score.iou_threshold})`}
+        : `+${score.unmatched_prediction_count} only in ${predictionRoleLabel.toLowerCase()}, −${score.unmatched_reference_count} only in ${referenceRoleLabel.toLowerCase()} (IoU ≥ ${score.iou_threshold})`}
     </p>
     {open && <div className="annotation-difference-body">
       {scores.length > 1 && (
@@ -581,18 +581,18 @@ function DifferenceStepper({ api, result, record, snapshot, parents, activeDiffe
               {boundActive.table === "unmatched_prediction" ? `Only in ${predictionRoleLabel.toLowerCase()}`
                 : boundActive.table === "unmatched_reference" ? `Only in ${referenceRoleLabel.toLowerCase()}`
                   : "Matched pair"}
-              {" · "}Label {boundActive.label}
+              {", "}Label {boundActive.label}
             </strong>
             {boundActive.pairedLabel !== undefined && boundActive.pairedRole && (
-              <> · paired with {roleLabel(boundActive.pairedRole)} {boundActive.pairedLabel}{boundActive.iou !== undefined && <> (IoU <ScientificNumber value={boundActive.iou} />)</>}</>
+              <>, paired with {roleLabel(boundActive.pairedRole)} {boundActive.pairedLabel}{boundActive.iou !== undefined && <> (IoU <ScientificNumber value={boundActive.iou} />)</>}</>
             )}
           </p>
           <p className="annotation-agreement-note">
-            Parent overlay: {roleLabel(boundActive.role)}{activeOverlayParent ? ` · ${resultTitle(activeOverlayParent)}` : ""} · {boundActive.targetResultId.slice(0, 8)} · rev {boundActive.targetRevisionHash.slice(0, 8)}
+            Parent overlay: {roleLabel(boundActive.role)}{activeOverlayParent ? `, ${resultTitle(activeOverlayParent)}` : ""}, {boundActive.targetResultId.slice(0, 8)}, rev {boundActive.targetRevisionHash.slice(0, 8)}
           </p>
           <dl className="annotation-difference-coords">
             <div><dt>Native (x, y)</dt><dd>({boundActive.sourcePointXy[0]}, {boundActive.sourcePointXy[1]}) px</dd></div>
-            <div><dt>Crop local (u, v)</dt><dd>({boundActive.pointIndex[1]}, {boundActive.pointIndex[0]}) px{(cropOriginX !== 0 || cropOriginY !== 0) ? ` · origin (${cropOriginX}, ${cropOriginY})` : ""}</dd></div>
+            <div><dt>Crop local (u, v)</dt><dd>({boundActive.pointIndex[1]}, {boundActive.pointIndex[0]}) px{(cropOriginX !== 0 || cropOriginY !== 0) ? `, origin (${cropOriginX}, ${cropOriginY})` : ""}</dd></div>
             <div><dt>Area</dt><dd>{boundActive.pixelCount.toLocaleString()} px</dd></div>
             {boundActive.distanceUnit && boundActive.distanceUnit !== "pixel" && boundActive.worldPointXyz.length >= 2 && (
               <div><dt>Calibrated ({displayUnit(boundActive.distanceUnit)})</dt><dd>
@@ -652,10 +652,10 @@ export function AnnotationAgreementSummary({
     const referenceRoleLabel = parents.predictionPair ? "Prediction B" : "Reference";
     return <section className="annotation-agreement-summary" aria-label="Saved annotation agreement">
       <h3>{parents.predictionPair ? "Saved prediction disagreement" : "Saved annotation agreement"}</h3>
-      <p>{r.semantics === "instances" ? "Declared object instances" : "Foreground region"} · {parents.predictionPair ? "prediction disagreement (neither mask is ground truth)" : "exact saved comparison"}</p>
+      <p>{r.semantics === "instances" ? "Declared object instances" : "Foreground region"}, {parents.predictionPair ? "prediction disagreement (neither mask is ground truth)" : "exact saved comparison"}</p>
       {showingParentRole && (
         <p className="annotation-difference-context-banner" role="status">
-          Viewing {showingParentRole === "prediction" ? predictionRoleLabel.toLowerCase() : referenceRoleLabel.toLowerCase()} overlay for agreement {result.id.slice(0, 8)} · rev {result.revision_hash.slice(0, 8)}.
+          Viewing {showingParentRole === "prediction" ? predictionRoleLabel.toLowerCase() : referenceRoleLabel.toLowerCase()} overlay for agreement {result.id.slice(0, 8)}, rev {result.revision_hash.slice(0, 8)}.
         </p>
       )}
       <ExactLink role={predictionRoleLabel} target={r.inputs.prediction} resolved={parents.prediction} missing={Boolean(snapshot && !parents.prediction)} onInspect={onInspect} />
@@ -676,12 +676,12 @@ export function AnnotationAgreementSummary({
             onReturnToAgreement={onReturnToAgreement}
           />
         : <p className="annotation-agreement-note">Object difference stepping is available for object-instance agreements only; foreground-region comparisons discard individual object IDs.</p>)}
-      <h4>Foreground overlap</h4><p>{region.prediction_pixels.toLocaleString()} {predictionRoleLabel.toLowerCase()} pixels · {region.reference_pixels.toLocaleString()} {referenceRoleLabel.toLowerCase()} pixels · {region.intersection_pixels.toLocaleString()} shared</p>
+      <h4>Foreground overlap</h4><p>{region.prediction_pixels.toLocaleString()} {predictionRoleLabel.toLowerCase()} pixels, {region.reference_pixels.toLocaleString()} {referenceRoleLabel.toLowerCase()} pixels, {region.intersection_pixels.toLocaleString()} shared</p>
       <dl className="annotation-agreement-metrics"><MetricValue label="IoU" value={region.iou} reasons={region.undefined_reasons} name="iou" /><MetricValue label="Dice" value={region.dice} reasons={region.undefined_reasons} name="dice" /></dl>
-      {instances && <><h4>{parents.predictionPair ? "Instance disagreement" : "Instance agreement"}</h4><p>{instances.prediction_count.toLocaleString()} {parents.predictionPair ? "prediction A" : "predicted"} · {instances.reference_count.toLocaleString()} {referenceRoleLabel.toLowerCase()} · count difference {instances.count_error_signed > 0 ? "+" : ""}{instances.count_error_signed}</p>
-        {instances.scores.map((s) => <div className="annotation-agreement-score" key={s.iou_threshold}><p>IoU ≥ {s.iou_threshold} · {s.true_positive} matched · {s.false_positive} unmatched {predictionRoleLabel.toLowerCase()} · {s.false_negative} unmatched {referenceRoleLabel.toLowerCase()}</p>
+      {instances && <><h4>{parents.predictionPair ? "Instance disagreement" : "Instance agreement"}</h4><p>{instances.prediction_count.toLocaleString()} {parents.predictionPair ? "prediction A" : "predicted"}, {instances.reference_count.toLocaleString()} {referenceRoleLabel.toLowerCase()}, count difference {instances.count_error_signed > 0 ? "+" : ""}{instances.count_error_signed}</p>
+        {instances.scores.map((s) => <div className="annotation-agreement-score" key={s.iou_threshold}><p>IoU ≥ {s.iou_threshold}, {s.true_positive} matched, {s.false_positive} unmatched {predictionRoleLabel.toLowerCase()}, {s.false_negative} unmatched {referenceRoleLabel.toLowerCase()}</p>
           <dl className="annotation-agreement-metrics"><MetricValue label="Precision" value={s.precision} reasons={s.undefined_reasons} name="precision" /><MetricValue label="Recall" value={s.recall} reasons={s.undefined_reasons} name="recall" /><MetricValue label="F1" value={s.f1} reasons={s.undefined_reasons} name="f1" /><MetricValue label="Mean matched IoU" value={s.mean_matched_iou} reasons={s.undefined_reasons} name="mean_matched_iou" /></dl></div>)}
-        <p>{instances.split_reference_any_overlap} {referenceRoleLabel.toLowerCase()} IDs overlap multiple {parents.predictionPair ? "prediction A objects" : "predictions"} · {instances.merge_prediction_any_overlap} {predictionRoleLabel.toLowerCase()} IDs overlap multiple {parents.predictionPair ? "prediction B objects" : "references"}.</p>
+        <p>{instances.split_reference_any_overlap} {referenceRoleLabel.toLowerCase()} IDs overlap multiple {parents.predictionPair ? "prediction A objects" : "predictions"}, {instances.merge_prediction_any_overlap} {predictionRoleLabel.toLowerCase()} IDs overlap multiple {parents.predictionPair ? "prediction B objects" : "references"}.</p>
         {api && <details onToggle={(e) => setShowRows(e.currentTarget.open)}><summary>Inspect matched and unmatched labels</summary>{showRows && <AgreementTable key={key(result)} api={api} result={result} record={r} predictionLabel={predictionRoleLabel} referenceLabel={referenceRoleLabel} busy={busy} onLocateDifference={onLocateDifference} />}</details>}</>}
       <p className="annotation-agreement-note">Agreement describes these declared annotations on the comparison crop. It does not establish biological ground truth or accuracy.</p>
     </section>;
@@ -776,7 +776,7 @@ export function ResearchAnnotationEvaluationPanel({
     : boundAgreement?.kind === "annotation-agreement" && boundAgreement.source_id === source.id && boundAgreement.source_sha256 === source.sha256
       ? boundAgreement
       : null;
-  const options = candidates.map((r) => <option key={key(r)} value={key(r)}>{resultTitle(r)} · {r.id.slice(0, 8)} · rev {r.revision_hash.slice(0, 8)}</option>);
+  const options = candidates.map((r) => <option key={key(r)} value={key(r)}>{resultTitle(r)}, {r.id.slice(0, 8)}, rev {r.revision_hash.slice(0, 8)}</option>);
   return <section className="research-panel research-annotation-evaluation" aria-label="Annotation agreement">
     <h2>Annotation agreement</h2><p>Compare two saved masks on the same source, crop and plane. Choose what the labels mean and declare the reference coverage.</p>
     <label>Prediction mask<select aria-label="Prediction mask" value={prediction ? predictionKey : ""} disabled={disabled} onChange={(e) => { setPrediction(e.target.value); setDiscovery(null); setAnnotationIds([]); setError(""); }}><option value="">Choose a saved prediction…</option>{options}</select></label>
@@ -795,7 +795,7 @@ export function ResearchAnnotationEvaluationPanel({
       <button type="button" disabled={disabled || !prediction} onClick={() => void perform("annotation_reference_candidates")}>Find eligible source annotations</button>
       {discoveryValid && discovery && <><p>Source annotation revision {discovery.source_annotations_revision}</p>
         {!discovery.total && <p>No closed annotations are available on this comparison grid. Draw and save a polygon or rectangle within its crop, then refresh this list.</p>}
-        <fieldset disabled={disabled}><legend>Annotations to freeze</legend>{discovery.candidates.map((a) => <label key={a.id}><input type="checkbox" checked={annotationIds.includes(a.id)}  onChange={(e) => setAnnotationIds((ids) => e.target.checked ? [...ids, a.id] : ids.filter((id) => id !== a.id))} />{a.kind} · {a.id.slice(0, 8)}</label>)}</fieldset>
+        <fieldset disabled={disabled}><legend>Annotations to freeze</legend>{discovery.candidates.map((a) => <label key={a.id}><input type="checkbox" checked={annotationIds.includes(a.id)}  onChange={(e) => setAnnotationIds((ids) => e.target.checked ? [...ids, a.id] : ids.filter((id) => id !== a.id))} />{a.kind}, {a.id.slice(0, 8)}</label>)}</fieldset>
         {discovery.total > 100 && <div className="annotation-agreement-actions"><button type="button" disabled={disabled || discovery.offset === 0} onClick={() => void perform("annotation_reference_candidates", Math.max(0, discovery.offset - 100))}>Previous annotations</button><span>{discovery.offset + 1}–{discovery.offset + discovery.candidates.length} of {discovery.total}</span><button type="button" disabled={disabled || discovery.offset + discovery.candidates.length >= discovery.total} onClick={() => void perform("annotation_reference_candidates", discovery.offset + 100)}>Next annotations</button></div>}
         <p>{annotationIds.length} selected across annotation pages.</p>
         <label>Frozen reference coverage<textarea maxLength={2048} value={coverage} onChange={(e) => setCoverage(e.target.value)} disabled={disabled} placeholder="Describe the selected annotations and the coverage they establish within this crop." /></label>

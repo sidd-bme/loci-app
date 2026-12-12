@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
   ResearchAgentAccessReceipt,
@@ -12,7 +12,7 @@ import type {
 } from "../shared/research-contracts";
 import { ResearchAgentPanel } from "./ResearchAgentPanel";
 import { AgentConnectionReceipt } from "./AgentConnectionReceipt";
-import { CELLPOSE_SAM_V2_SHA256 } from "../shared/model-registry";
+import { CELLPOSE_SAM_SHA256, CELLPOSE_SAM_V2_SHA256 } from "../shared/model-registry";
 import sessionFixture from "./__fixtures__/agent-sessions-snapshot.json";
 
 afterEach(cleanup);
@@ -86,7 +86,7 @@ function renderPanel(
 describe("ResearchAgentPanel", () => {
   it("keeps Cellpose separate from Analyze and issues the exact measurement list on the selected plane", async () => {
     const getCellposeStatus = vi.fn().mockResolvedValue({
-      profileId: "cellpose-sam-v2", ready: true, package: { exact: true },
+      profileId: "cellpose-sam-v2", ready: true, package: { exact: true, installedVersion: "4.2.1.1" },
       model: { artifactId: "cpsam_v2", present: true, verified: true, expectedSha256: CELLPOSE_SAM_V2_SHA256 },
     });
     vi.stubGlobal("loci", { getCellposeStatus });
@@ -114,17 +114,46 @@ describe("ResearchAgentPanel", () => {
       await waitFor(() => expect(create).toHaveBeenCalledOnce());
       expect(create.mock.calls[0][0].actions).toEqual(["classical_run"]);
       expect(create.mock.calls[0][0]).not.toHaveProperty("cellpose_measurement_channels");
+      fireEvent.change(access, { target: { value: "custom" } });
       fireEvent.click(optIn);
-      fireEvent.click(screen.getByText("Measure raw channels (1)"));
-      fireEvent.click(screen.getByLabelText("Grant Cellpose measurement channel 1"));
+      fireEvent.click(screen.getByText("Checkpoint and runtime"));
+      expect(screen.getByText("cpsam_v2, Cellpose 4.2.1.1, CPU")).toBeVisible();
+      expect(screen.getByText(CELLPOSE_SAM_V2_SHA256)).toBeVisible();
+      fireEvent.click(screen.getByText("Measure raw channels (0)"));
+      expect(screen.getByLabelText("Grant Cellpose measurement channel 1")).not.toBeChecked();
       fireEvent.click(screen.getByLabelText("Grant Cellpose measurement channel 2"));
+      expect(create).toHaveBeenCalledOnce();
       await waitFor(() => expect(grant).toBeEnabled());
       fireEvent.click(grant);
       await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
       expect(create.mock.calls[1][0]).toMatchObject({
-        allow_cellpose_model: true, cellpose_measurement_channels: [1], actions: Object.keys(operations).sort(), selection: plane,
+        allow_cellpose_model: true, cellpose_profile_id: "cellpose-sam-v2", cellpose_measurement_channels: [1], actions: Object.keys(operations).sort(), selection: plane,
       });
       expect(create.mock.calls[1][0]).not.toHaveProperty("allow_nuclei_model");
+      fireEvent.click(optIn);
+      fireEvent.click(optIn);
+      expect(screen.getByText("Measure raw channels (0)")).toBeVisible();
+      fireEvent.click(screen.getByLabelText("Grant Cellpose measurement channel 1"));
+      getCellposeStatus.mockResolvedValueOnce({ profileId: "cellpose-sam", ready: true,
+        package: { exact: true, installedVersion: "4.2.1.1" },
+        model: { artifactId: "cpsam", present: true, verified: true, expectedSha256: CELLPOSE_SAM_SHA256 } });
+      const checkpoint = screen.getByRole("combobox", { name: "Cellpose checkpoint" });
+      fireEvent.change(checkpoint, { target: { value: "cellpose-sam" } });
+      const original = await screen.findByLabelText("Use installed Cellpose-SAM original");
+      expect(original).not.toBeChecked();
+      expect(getCellposeStatus).toHaveBeenLastCalledWith("cellpose-sam");
+      fireEvent.click(original);
+      expect(screen.getByText("Measure raw channels (0)")).toBeVisible();
+      fireEvent.click(screen.getByText("Checkpoint and runtime"));
+      expect(screen.getByText(CELLPOSE_SAM_SHA256)).toBeVisible();
+      fireEvent.click(grant);
+      await waitFor(() => expect(create).toHaveBeenCalledTimes(3));
+      expect(create.mock.calls[2][0]).toMatchObject({
+        allow_cellpose_model: true, cellpose_profile_id: "cellpose-sam", cellpose_measurement_channels: [],
+      });
+      expect(create.mock.calls[2][0]).not.toHaveProperty("allow_cellpose_setup_request");
+      fireEvent.change(checkpoint, { target: { value: "cellpose-sam-v2" } });
+      expect(await screen.findByLabelText("Use installed Cellpose-SAM v2")).not.toBeChecked();
       fireEvent.change(access, { target: { value: "full" } });
       expect(screen.getByLabelText("Use installed Cellpose-SAM v2")).not.toBeChecked();
       getCellposeStatus.mockResolvedValue({ profileId: "cellpose-sam", ready: true, package: { exact: true },
@@ -135,6 +164,73 @@ describe("ResearchAgentPanel", () => {
       fireEvent.click(await screen.findByText("Set up Cellpose in Model Zoo"));
       expect(choose).toHaveBeenCalledOnce();
       expect(screen.queryByLabelText("Use installed Cellpose-SAM v2")).toBeNull();
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it("accepts the exact setup receipt and clears the setup opt-in after Model Zoo opens", async () => {
+    const status = {
+      profileId: "cellpose-sam-v2", ready: false, package: { exact: true, installedVersion: "4.2.1.1" },
+      model: { artifactId: "cpsam_v2", present: false, verified: false, expectedSha256: CELLPOSE_SAM_V2_SHA256 },
+    };
+    const getCellposeStatus = vi.fn().mockResolvedValue(status);
+    vi.stubGlobal("loci", { getCellposeStatus });
+    try {
+      const plane = { ...selection };
+      delete plane.z_stop;
+      const analyzeReceipt: ResearchAgentAccessReceipt = {
+        ...receipt, schema: "loci.agent-policy/v5", permission_mode: "ask_approval",
+        selection: plane, plugin_filename: "plugin/plugin.json",
+        disclosures: ["geometry", "source_names", "previews", "measurements", "provenance", "agent_metadata"],
+        operations: [
+          "agent_task_read", "agent_task_write", "analysis_context", "cancel_job", "inspect_source",
+          "job_status", "preview_recipe", "result", "result_view", "review_history", "set_source_display",
+          "source_display", "source_image", "study_results", "submit_action", "submit_recipe",
+          "validate_action", "validate_recipe",
+        ],
+        actions: ["classical_run"], sources: [{ id: source.id, sha256: source.sha256 }], export_scope: "listed",
+        delegation: { id: "f".repeat(32), client_id: "codex", expires_at: null, result_scope: "granted-sources" },
+      };
+      const create = vi.fn()
+        .mockResolvedValueOnce({ ...analyzeReceipt, operations: [...analyzeReceipt.operations, "request_model_setup"] })
+        .mockResolvedValueOnce({ ...analyzeReceipt, policy_sha256: "1".repeat(64) });
+      const operations: ResearchSnapshot["operations"] = {
+        classical_run: { summary: "Classical", mutates: true, agent_execution: "task" },
+        cellpose_model_status: { summary: "Installed Cellpose", mutates: false, agent_execution: "read" },
+        cellpose_preview: { summary: "Cellpose preview", mutates: false, agent_execution: "task" },
+        cellpose_adopt: { summary: "Adopt inspected preview", mutates: true, agent_execution: "task" },
+      };
+      const { props, rerender } = renderPanel(bridge(vi.fn().mockResolvedValue({ ...validation, selection: plane }), create),
+        source, plane, { ...recipe, measurement_channels: [0] });
+      rerender(<ResearchAgentPanel {...props} operations={operations} />);
+      fireEvent.change(screen.getByLabelText("Assistant client"), { target: { value: "codex" } });
+      fireEvent.change(screen.getByLabelText("Assistant access level"), { target: { value: "analyze" } });
+      fireEvent.change(screen.getByLabelText("Session permission mode"), { target: { value: "ask_approval" } });
+      const optIn = await screen.findByLabelText("Let this assistant request Cellpose-SAM v2 setup");
+      expect(optIn).not.toBeChecked();
+      expect(screen.queryByLabelText("Use installed Cellpose-SAM v2")).toBeNull();
+      fireEvent.click(optIn);
+      const submit = () => fireEvent.click(screen.getByRole("button", { name: /Grant selected access/ }));
+      await waitFor(() => expect(screen.getByRole("button", { name: /Grant selected access/ })).toBeEnabled());
+      submit();
+      const firstReceipt = await screen.findByLabelText("Created agent access receipt");
+      expect(within(firstReceipt).getByRole("status")).toHaveTextContent("Waiting for your assistant");
+      const request = create.mock.calls[0][0];
+      expect(request).toMatchObject({ allow_cellpose_setup_request: true, actions: ["classical_run"] });
+      expect(request).not.toHaveProperty("allow_cellpose_model");
+      expect(request).not.toHaveProperty("cellpose_measurement_channels");
+
+      rerender(<ResearchAgentPanel {...props} operations={operations} modelLibraryOpen />);
+      getCellposeStatus.mockResolvedValue({ ...status, ready: true, model: { ...status.model, present: true, verified: true } });
+      rerender(<ResearchAgentPanel {...props} operations={operations} />);
+      expect(await screen.findByLabelText("Use installed Cellpose-SAM v2")).not.toBeChecked();
+      expect(screen.queryByLabelText("Let this assistant request Cellpose-SAM v2 setup")).not.toBeInTheDocument();
+      await waitFor(() => expect(screen.getByRole("button", { name: /Grant selected access/ })).toBeEnabled());
+      submit();
+      const secondReceipt = await screen.findByLabelText("Created agent access receipt");
+      expect(within(secondReceipt).getByRole("status")).toHaveTextContent("Waiting for your assistant");
+      expect(create).toHaveBeenCalledTimes(2);
+      expect(create.mock.calls[1][0]).not.toHaveProperty("allow_cellpose_setup_request");
+      expect(create.mock.calls[1][0]).not.toHaveProperty("allow_cellpose_model");
     } finally { vi.unstubAllGlobals(); }
   });
 
@@ -224,7 +320,7 @@ describe("ResearchAgentPanel", () => {
     rerender(<ResearchAgentPanel {...props} source={{ ...source, id: "e".repeat(32) }} />);
     expect(screen.getByLabelText("Compose reusable workflows from granted actions")).not.toBeChecked();
   });
-  it("refuses automatic/manual validation and access creation while numeric configuration is unfinished", async () => {
+  it("refuses scope checks and access creation while numeric configuration is unfinished", async () => {
     const execute = vi.fn().mockResolvedValue(validation);
     const createAgentAccess = vi.fn();
     const props = { api: bridge(execute, createAgentAccess), source, selection, recipe,
@@ -232,9 +328,6 @@ describe("ResearchAgentPanel", () => {
     const { rerender } = render(<ResearchAgentPanel {...props} configurationValid={false} />);
     fireEvent.change(screen.getByLabelText("Assistant access level"), { target: { value: "inspect" } });
     fireEvent.click(screen.getByText("Customize permissions"));
-    const validate = screen.getByText("Validate exact scope and recipe");
-    expect(validate).toBeDisabled();
-    fireEvent.click(validate);
     expect(screen.getByRole("button", { name: /Grant selected access/ })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: /Grant selected access/ }));
     expect(execute).not.toHaveBeenCalled();
@@ -244,7 +337,7 @@ describe("ResearchAgentPanel", () => {
     expect(screen.getByLabelText("Assistant access level")).toHaveValue("inspect");
     await waitFor(() => expect(screen.getByRole("button", { name: /Grant selected access/ })).toBeEnabled());
     rerender(<ResearchAgentPanel {...props} configurationValid={false} />);
-    expect(screen.getByText("Validate exact scope and recipe")).toBeDisabled();
+    expect(screen.queryByLabelText("Exact recipe validation")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Grant selected access/ })).toBeDisabled();
     expect(execute).toHaveBeenCalledTimes(1);
   });
@@ -361,7 +454,6 @@ describe("ResearchAgentPanel", () => {
     })) as NonNullable<ResearchDesktopApi["createAgentAccess"]>;
     renderPanel(bridge(vi.fn().mockResolvedValue(validation), createAgentAccess));
     fireEvent.click(screen.getByLabelText("Allow the assistant to approve or exclude result revisions"));
-    fireEvent.click(screen.getByText("Validate exact scope and recipe"));
     await screen.findByLabelText("Exact recipe validation");
     expect(screen.getByRole("button", { name: /Grant selected access/ })).toBeDisabled();
     fireEvent.click(screen.getByLabelText("Disclose agent_metadata"));
@@ -396,7 +488,6 @@ describe("ResearchAgentPanel", () => {
     expect(screen.queryByText(/static\).*analysis_context/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByLabelText("Disclose agent_metadata"));
     expect(screen.getByText(/static\).*analysis_context/)).toBeVisible();
-    fireEvent.click(screen.getByText("Validate exact scope and recipe"));
     await screen.findByLabelText("Exact recipe validation");
     fireEvent.click(screen.getByRole("button", { name: /Grant selected access/ }));
     expect(await screen.findByLabelText("Created agent access receipt"))
@@ -413,7 +504,6 @@ describe("ResearchAgentPanel", () => {
     const execute = vi.fn().mockResolvedValue(validation);
     const createAgentAccess = vi.fn().mockResolvedValue(receipt);
     renderPanel(bridge(execute, createAgentAccess));
-    fireEvent.click(screen.getByText("Validate exact scope and recipe"));
     const validationCard = await screen.findByLabelText("Exact recipe validation");
     expect(validationCard).toHaveTextContent("Scope and settings checked");
     expect(within(validationCard).getByText(validation.recipe_sha256)).not.toBeVisible();
@@ -450,7 +540,6 @@ describe("ResearchAgentPanel", () => {
   it("rejects invalid limits and unsupported reference-bound recipes", async () => {
     const execute = vi.fn().mockResolvedValue(validation);
     const { rerender, props } = renderPanel(bridge(execute));
-    fireEvent.click(screen.getByText("Validate exact scope and recipe"));
     await screen.findByLabelText("Exact recipe validation");
     fireEvent.change(screen.getByLabelText("Agent memory MiB"), { target: { value: "63" } });
     expect(screen.getByRole("button", { name: /Grant selected access/ })).toBeDisabled();
@@ -462,7 +551,8 @@ describe("ResearchAgentPanel", () => {
     };
     rerender(<ResearchAgentPanel {...props} recipe={referenceRecipe} />);
     expect(screen.getByText(/currently reject flat-field and dark-field references/)).toBeVisible();
-    expect(screen.getByText("Validate exact scope and recipe")).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Grant selected access/ })).toBeDisabled();
+    expect(execute).toHaveBeenCalledOnce();
   });
 
   it("requires every export disclosure and an exact safe directory name", async () => {
@@ -477,7 +567,6 @@ describe("ResearchAgentPanel", () => {
     };
     const createAgentAccess = vi.fn().mockResolvedValue(exportReceipt);
     renderPanel(bridge(execute, createAgentAccess));
-    fireEvent.click(screen.getByText("Validate exact scope and recipe"));
     await screen.findByLabelText("Exact recipe validation");
     fireEvent.click(screen.getByLabelText("Allow durable recipe runs and result reads"));
     fireEvent.click(screen.getByLabelText("Allow exact reviewed-result export"));
@@ -500,7 +589,6 @@ describe("ResearchAgentPanel", () => {
   it("clears validation and all proposed grants when the exact source changes", async () => {
     const execute = vi.fn().mockResolvedValue(validation);
     const { rerender, props } = renderPanel(bridge(execute));
-    fireEvent.click(screen.getByText("Validate exact scope and recipe"));
     await screen.findByLabelText("Exact recipe validation");
     fireEvent.click(screen.getByLabelText("Allow durable recipe runs and result reads"));
     fireEvent.click(screen.getByLabelText("Disclose provenance"));
@@ -518,7 +606,6 @@ describe("ResearchAgentPanel", () => {
     const execute = vi.fn().mockResolvedValue(validation);
     const createAgentAccess = vi.fn().mockResolvedValue(null);
     const { rerender, props } = renderPanel(bridge(execute, createAgentAccess));
-    fireEvent.click(screen.getByText("Validate exact scope and recipe"));
     await screen.findByLabelText("Exact recipe validation");
     fireEvent.click(screen.getByRole("button", { name: /Grant selected access/ }));
     await waitFor(() => expect(createAgentAccess).toHaveBeenCalledTimes(1));
@@ -528,7 +615,6 @@ describe("ResearchAgentPanel", () => {
     rerender(<ResearchAgentPanel {...props} selection={nextSelection} />);
     expect(screen.getByRole("button", { name: /Grant selected access/ })).toBeDisabled();
     expect(createAgentAccess).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByText("Validate exact scope and recipe"));
     await screen.findByLabelText("Exact recipe validation");
     expect(createAgentAccess).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: /Grant selected access/ }));
@@ -536,11 +622,34 @@ describe("ResearchAgentPanel", () => {
     expect(createAgentAccess).toHaveBeenLastCalledWith(expect.objectContaining({ selection: nextSelection }));
   });
 
+  it("discards an earlier scope check and retries a failed check before enabling the grant", async () => {
+    let finishOldCheck!: (value: typeof validation) => void;
+    const nextSelection = { ...selection, x: 4 };
+    const updatedValidation = { ...validation, selection: nextSelection };
+    const execute = vi.fn()
+      .mockImplementationOnce(() => new Promise<typeof validation>(resolve => { finishOldCheck = resolve; }))
+      .mockRejectedValueOnce(new Error("Scope check unavailable."))
+      .mockResolvedValueOnce(updatedValidation);
+    const create = vi.fn().mockResolvedValue(null);
+    const { props, rerender } = renderPanel(bridge(execute, create));
+    rerender(<ResearchAgentPanel {...props} selection={nextSelection} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Scope check unavailable.");
+    await act(async () => finishOldCheck(validation));
+    const grant = screen.getByRole("button", { name: /Grant selected access/ });
+    expect(grant).toBeDisabled();
+    expect(screen.queryByLabelText("Exact recipe validation")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Retry scope check" }));
+    await waitFor(() => expect(grant).toBeEnabled());
+    expect(execute).toHaveBeenLastCalledWith("validate_recipe", { source_id: source.id, selection: nextSelection, recipe });
+    expect(create).not.toHaveBeenCalled();
+    fireEvent.click(grant);
+    expect(create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ selection: nextSelection }));
+  });
+
   it("does not present an earlier access receipt as the changed policy", async () => {
     let finishGrant!: (value: ResearchAgentAccessReceipt) => void;
     const createAgentAccess = vi.fn(() => new Promise<ResearchAgentAccessReceipt>((resolve) => { finishGrant = resolve; }));
     renderPanel(bridge(vi.fn().mockResolvedValue(validation), createAgentAccess));
-    fireEvent.click(screen.getByText("Validate exact scope and recipe"));
     await screen.findByLabelText("Exact recipe validation");
     fireEvent.click(screen.getByLabelText("Allow display-only recipe previews"));
     fireEvent.click(screen.getByLabelText("Allow durable recipe runs and result reads"));
@@ -560,7 +669,6 @@ describe("ResearchAgentPanel", () => {
         "source_image", "source_display", "set_source_display", "export_vision_handoff"] };
     const createAgentAccess = vi.fn().mockResolvedValue(v3Receipt);
     renderPanel(bridge(vi.fn().mockResolvedValue(validation), createAgentAccess));
-    fireEvent.click(screen.getByText("Validate exact scope and recipe"));
     await screen.findByLabelText("Exact recipe validation");
     fireEvent.click(screen.getByLabelText("Allow source images for vision analysis"));
     fireEvent.click(screen.getByLabelText("Allow reversible channel display changes"));
@@ -604,7 +712,6 @@ describe("ResearchAgentPanel", () => {
       }} />);
     fireEvent.change(screen.getByLabelText("Session permission mode"), { target: { value: "ask_approval" } });
     fireEvent.click(screen.getByText("Customize permissions"));
-    fireEvent.click(screen.getByText("Validate exact scope and recipe"));
     await screen.findByLabelText("Exact recipe validation");
     fireEvent.click(screen.getByLabelText("Allow display-only recipe previews"));
     fireEvent.click(screen.getByLabelText("Allow durable recipe runs and result reads"));
@@ -640,7 +747,6 @@ describe("ResearchAgentPanel", () => {
       target: { value: "ask_approval" },
     });
     fireEvent.click(screen.getByText("Customize permissions"));
-    fireEvent.click(screen.getByText("Validate exact scope and recipe"));
     await screen.findByLabelText("Exact recipe validation");
     fireEvent.click(screen.getByLabelText("Allow display-only recipe previews"));
     fireEvent.click(screen.getByLabelText("Allow durable recipe runs and result reads"));
@@ -698,7 +804,7 @@ describe("explicit shared 3D grants", () => {
   it("blocks a cropped or partial Z scope rather than expanding it implicitly", async () => {
     const createAgentAccess = vi.fn();
     renderPanel(bridge(vi.fn().mockResolvedValue(validation), createAgentAccess));
-    fireEvent.click(screen.getByText("Validate exact scope and recipe")); await screen.findByLabelText("Exact recipe validation");
+    await screen.findByLabelText("Exact recipe validation");
     fireEvent.click(screen.getByLabelText("Allow shared 3D scene inspection")); discloseScene();
     expect(screen.getByText(/Select the full native XY and Z volume/)).toBeVisible();
     expect(screen.getByRole("button", { name: /Grant selected access/ })).toBeDisabled();
@@ -708,7 +814,7 @@ describe("explicit shared 3D grants", () => {
   it("creates an inspect-only scene grant without image, write or scientific execution authority", async () => {
     const createAgentAccess = vi.fn().mockResolvedValue(sceneReceipt);
     renderPanel(bridge(vi.fn().mockResolvedValue(fullValidation), createAgentAccess), source, fullSelection);
-    fireEvent.click(screen.getByText("Validate exact scope and recipe")); await screen.findByLabelText("Exact recipe validation");
+    await screen.findByLabelText("Exact recipe validation");
     fireEvent.click(screen.getByLabelText("Allow shared 3D scene inspection")); discloseScene();
     fireEvent.click(screen.getByRole("button", { name: /Grant selected access/ }));
     expect(await screen.findByLabelText("Created agent access receipt")).toHaveTextContent("Waiting for your assistant");
@@ -726,7 +832,7 @@ describe("explicit shared 3D grants", () => {
     };
     const createAgentAccess = vi.fn().mockResolvedValue(combined);
     renderPanel(bridge(vi.fn().mockResolvedValue(fullValidation), createAgentAccess), source, fullSelection);
-    fireEvent.click(screen.getByText("Validate exact scope and recipe")); await screen.findByLabelText("Exact recipe validation");
+    await screen.findByLabelText("Exact recipe validation");
     fireEvent.click(screen.getByLabelText("Allow shared 3D scene inspection")); discloseScene();
     fireEvent.click(screen.getByLabelText("Allow changes to selected 3D view settings"));
     const grant = screen.getByRole("button", { name: /Grant selected access/ });
@@ -763,7 +869,7 @@ describe("explicit shared 3D grants", () => {
     rerender(<ResearchAgentPanel {...props} report={async <T,>(work: () => Promise<T>) => {
       try { return await work(); } catch (error) { errors.push((error as Error).message); return undefined; }
     }} />);
-    fireEvent.click(screen.getByText("Validate exact scope and recipe")); await screen.findByLabelText("Exact recipe validation");
+    await screen.findByLabelText("Exact recipe validation");
     fireEvent.click(screen.getByLabelText("Allow shared 3D scene inspection")); discloseScene();
     fireEvent.click(screen.getByRole("button", { name: /Grant selected access/ }));
     await waitFor(() => expect(errors).toEqual([expect.stringContaining("receipt did not match")]));
@@ -773,7 +879,7 @@ describe("explicit shared 3D grants", () => {
     let finish!: (value: ResearchAgentAccessReceipt) => void;
     const createAgentAccess = vi.fn(() => new Promise<ResearchAgentAccessReceipt>((resolve) => { finish = resolve; }));
     const { props } = renderPanel(bridge(vi.fn().mockResolvedValue(fullValidation), createAgentAccess), source, fullSelection);
-    fireEvent.click(screen.getByText("Validate exact scope and recipe")); await screen.findByLabelText("Exact recipe validation");
+    await screen.findByLabelText("Exact recipe validation");
     fireEvent.click(screen.getByLabelText("Allow shared 3D scene inspection")); discloseScene();
     fireEvent.click(screen.getByRole("button", { name: /Grant selected access/ }));
     fireEvent.click(screen.getByLabelText("Allow images from the live 3D workspace"));
@@ -803,7 +909,6 @@ it("grants the selected Antigravity workspace without changing its permission se
   const create = vi.fn().mockResolvedValue(minimal);
   const { props, rerender } = renderPanel(bridge(vi.fn().mockResolvedValue(validation), create));
   fireEvent.change(screen.getByLabelText("Assistant client"), { target: { value: "antigravity" } });
-  fireEvent.click(screen.getByRole("button", { name: "Validate exact scope and recipe" }));
   await screen.findByLabelText("Exact recipe validation");
   fireEvent.click(screen.getByRole("button", { name: /Grant selected access/ }));
   const connection = await screen.findByLabelText("Created agent access receipt");
@@ -876,4 +981,97 @@ it("adds only the chosen immutable Cells table to the grant and clears it on a p
   fireEvent.click(grant);
   await waitFor(() => expect(create).toHaveBeenCalledTimes(3));
   expect(create.mock.calls[2][0]).not.toHaveProperty("saved_table_sha256");
+});
+
+describe("Saved Cells table only", () => {
+  const digest = "a".repeat(32) + "b".repeat(32);
+  const tableId = digest.slice(0, 32);
+  const policyHash = "d".repeat(64);
+  const operations: ResearchSnapshot["operations"] = {
+    experiment_observations_get: { summary: "Cells", mutates: false, agent_execution: "read" },
+    correction_info: { summary: "Correction", mutates: false, agent_execution: "read" },
+    classical_run: { summary: "Run", mutates: true, agent_execution: "task" },
+  };
+  const tableReceipt = {
+    schema: "loci.agent-policy/v10", policy_sha256: policyHash, project_id: "e".repeat(32),
+    delegation: { id: "f".repeat(32), client_id: "codex", result_scope: "saved-table", expires_at: null },
+    saved_table_sha256: digest, permission_mode: "inspect_only", disclosures: ["measurements"],
+    operations: ["inspect_action", "validate_action"], actions: ["experiment_observations_get"],
+    policy_filename: "agent-policy.json", config_filename: "mcp-config.json", plugin_filename: "plugin/plugin.json",
+    codex_workspace: "codex-workspace", codex_config_filename: "codex-workspace/.codex/config.toml",
+    verification_prompt: `Verify ${policyHash} and ${digest} then call validate_action for experiment_observations_get.`,
+  };
+
+  function setup(changes = {}) {
+    const execute = vi.fn().mockResolvedValue({ offset: 0, limit: 50, total: 1,
+      tables: [{ table_id: tableId, report_hash: digest, total: 205, created_at: "2026-11-28" }] });
+    const create = vi.fn().mockResolvedValue({ ...tableReceipt, ...changes });
+    const onCreated = vi.fn();
+    const error = vi.fn();
+    const report = async <T,>(work: () => Promise<T>) => {
+      try { return await work(); } catch (reason) { error(reason); }
+    };
+    render(<ResearchAgentPanel api={bridge(execute, create)} source={source} recipe={recipe} selection={selection}
+      report={report} busy={false} configurationValid={false} onBusyChange={vi.fn()} onCreated={onCreated}
+      operations={operations} imageTools={() => <span>Image tools</span>} />);
+    const preset = screen.getByLabelText("Assistant access level");
+    fireEvent.change(preset, { target: { value: "full" } });
+    fireEvent.change(preset, { target: { value: "saved-table-only" } });
+    return { execute, create, error, onCreated, preset };
+  }
+
+  it("grants only the chosen table without a valid image recipe or any prior full-study choices", async () => {
+    const { execute, create, onCreated, preset } = setup();
+    const grant = screen.getByRole("button", { name: "Grant selected access to saved Cells table" });
+    expect(grant).toBeDisabled();
+    expect(screen.queryByLabelText("Session permission mode")).toBeNull();
+    expect(screen.queryByText("Image tools")).toBeNull();
+    expect(screen.queryByText(source.name)).toBeNull();
+    expect(screen.queryByText("Customize permissions")).toBeNull();
+    expect(screen.getByText(/No images, names, geometry/)).toBeVisible();
+    await screen.findByRole("option", { name: new RegExp(tableId) });
+    expect(execute).toHaveBeenCalledExactlyOnceWith("experiment_observations_list", { offset: 0, limit: 50 });
+    const choose = () => fireEvent.change(screen.getByLabelText("Saved Cells table"), { target: { value: tableId } });
+    choose();
+    expect(grant).toBeEnabled();
+    fireEvent.change(screen.getByLabelText("Assistant client"), { target: { value: "claude" } });
+    expect(grant).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Assistant client"), { target: { value: "codex" } });
+    await screen.findByRole("option", { name: new RegExp(tableId) });
+    choose();
+    fireEvent.click(grant);
+    await waitFor(() => expect(onCreated).toHaveBeenCalledOnce());
+    expect(create).toHaveBeenCalledExactlyOnceWith({
+      preset: "saved-table-only", client: "codex", saved_table_sha256: digest, expires_at: null,
+      limits: { cpu_seconds: 300, memory_bytes: 4096 * 1024 ** 2, concurrency: 1 },
+    });
+    expect(screen.getByLabelText("First prompt")).toHaveValue(tableReceipt.verification_prompt);
+    expect(screen.getByText(tableId)).toBeVisible();
+    expect(screen.getByText("Table SHA-256")).toBeInTheDocument();
+    expect(screen.queryByText("Recipe SHA-256")).toBeNull();
+    expect(preset).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Create another grant" }));
+    expect(screen.getByRole("button", { name: /Grant selected access/ })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Assistant access level"), { target: { value: "custom" } });
+    expect(screen.getByLabelText("Disclose source_names")).not.toBeChecked();
+    expect(screen.getByLabelText("Agent source access")).toHaveValue("selected");
+  });
+
+  it.each([
+    { saved_table_sha256: tableId + "0".repeat(32) },
+    { operations: [...tableReceipt.operations, "study_results"] },
+    { disclosures: ["measurements", "source_names"] },
+    { source_id: source.id },
+    { actions: ["experiment_observations_get", "model_list"] },
+  ])("discards a stale or broader receipt %o", async changes => {
+    const { error, onCreated } = setup(changes);
+    await screen.findByRole("option", { name: new RegExp(tableId) });
+    fireEvent.change(screen.getByLabelText("Saved Cells table"), { target: { value: tableId } });
+    fireEvent.click(screen.getByRole("button", { name: /Grant selected access/ }));
+    await waitFor(() => expect(error).toHaveBeenCalledWith(expect.objectContaining({
+      message: "The grant did not match the selected read-only Cells table.",
+    })));
+    expect(onCreated).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText("First prompt")).toBeNull();
+  });
 });

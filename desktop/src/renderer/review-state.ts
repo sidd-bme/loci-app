@@ -4,8 +4,7 @@ import type {
   ProjectReviewRecord,
 } from "../shared/foundation-contracts";
 
-export const COUNT_OUTLIER_POLICY_VERSION = "loci.count-outlier/mad-v1" as const;
-export const MIN_OUTLIER_GROUP_SIZE = 8;
+const MIN_OUTLIER_GROUP_SIZE = 8;
 export const MODIFIED_Z_THRESHOLD = 3.5;
 
 export type CurrentReviewStatus = "unreviewed" | ProjectReviewDisposition;

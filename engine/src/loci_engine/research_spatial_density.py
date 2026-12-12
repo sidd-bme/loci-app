@@ -31,6 +31,7 @@ from .research_project import (
     canonical_json,
     checked_id,
     checked_text,
+    metadata_prefix_bounds,
     parse_json,
     timestamp,
 )
@@ -1590,7 +1591,8 @@ def _cache_preview(project, report, *, check=None):
             (PREVIEW_PREFIX + record["preview_id"], encoded),
         )
         rows = connection.execute(
-            "SELECT key,value FROM metadata WHERE key LIKE ?", (PREVIEW_PREFIX + "%",)
+            "SELECT key,value FROM metadata WHERE key>=? AND key<?",
+            metadata_prefix_bounds(PREVIEW_PREFIX),
         ).fetchall()
         rows.sort(
             key=lambda row: (

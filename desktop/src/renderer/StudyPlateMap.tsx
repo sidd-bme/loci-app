@@ -80,7 +80,7 @@ function WellTable({ plate, selected, onChoose }: {
   }
   return <div className="plate-wells-scroll" role="region" aria-label="Plate well locations" tabIndex={0}>
     <table className="plate-wells">
-      <caption>Images per well · {plate.name}</caption>
+      <caption>Images per well, {plate.name}</caption>
       <thead><tr><td />{columns.map(col => <th key={col} scope="col">{col}</th>)}</tr></thead>
       <tbody>{rows.map(row => <tr key={row}><th scope="row">{rowName(row)}</th>{columns.map(col => {
         const address = `${rowName(row)}${col}`;
@@ -113,7 +113,7 @@ export function StudyPlateMap({ locations, filter, onFilter }: {
       {plate ? <>
         <label>Plate<select aria-label="Study and plate" value={plate.key}
           onChange={event => { setPlateKey(event.target.value); onFilter(null); }}>
-          {[...plates.values()].map(p => <option key={p.key} value={p.key}>{p.study} · {p.name}</option>)}
+          {[...plates.values()].map(p => <option key={p.key} value={p.key}>{p.study}, {p.name}</option>)}
         </select></label>
         <p>Select a well to filter the image table. The map extends to the last assigned row and column.</p>
         <WellTable key={plate.key} plate={plate} selected={selected?.well}

@@ -282,7 +282,6 @@ try {
   await panel.getByLabel('Allow display-only recipe previews', { exact: true }).check();
   await panel.getByLabel('Agent result scope', { exact: true }).selectOption('granted-sources');
   for (const disclosure of ['geometry', 'source_names', 'previews', 'measurements', 'provenance', 'agent_metadata']) await panel.getByLabel('Disclose ' + disclosure, { exact: true }).check();
-  await panel.getByRole('button', { name: 'Validate exact scope and recipe', exact: true }).click();
   await panel.getByLabel('Exact recipe validation', { exact: true }).waitFor();
   await panel.getByRole('button', { name: `Grant selected access to ${source.name}`, exact: true }).click();
   await panel.getByLabel('Created agent access receipt', { exact: true }).waitFor();

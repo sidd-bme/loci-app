@@ -286,7 +286,7 @@ try {
   await page.locator(".exploration-contact-sheet article").first().waitFor({ timeout: 30000 });
   await page.getByText("3 objects in draft preview.", { exact: false }).waitFor({ timeout: 10000 });
   assert.match(await page.locator(".exploration-contact-sheet article").first().innerText(),
-    /3 objects · mean 0\.75 um\^2/, "Calibrated repeated-area mean must remain 0.75 um^2");
+    /3 objects, mean 0\.75 um\^2/, "Calibrated repeated-area mean must remain 0.75 um^2");
   await shot("07-calibrated-repeated-areas-preview");
   assertions.calibrated_repeated_areas_preview_succeeded = true;
   // Exercise Finding 2: two-source study with unavailable unrelated source

@@ -2532,18 +2532,15 @@ async function pickFolder(): Promise<ImportedImage[]> {
 }
 
 async function confirmProjectReplacement(): Promise<boolean> {
-  if (sourceGrants.size === 0) return true;
   if (rendererSessionState.isRunning || batchSessions.size > 0) {
     throw new Error("Wait for the current analysis or export to finish before opening a project.");
   }
+  if (activeProject || !resultSources.size) return true;
   const options = {
-    type: "question" as const,
-    title: "Open another project?",
-    message: "Replace the current Loci session?",
-    detail:
-      `${sourceGrants.size.toLocaleString()} open image${sourceGrants.size === 1 ? "" : "s"} will be removed from this session. ` +
-      "Source files remain unchanged.",
-    buttons: ["Open Project", "Cancel"],
+    type: "warning" as const,
+    title: "Unsaved analysis results",
+    message: "Opening this project will discard the current session’s unsaved results.",
+    buttons: ["Discard and open", "Keep working"],
     defaultId: 1,
     cancelId: 1,
     noLink: true,
@@ -4239,25 +4236,18 @@ function installContentSecurityPolicy(): void {
 }
 
 async function confirmWindowClose(window: BrowserWindow): Promise<boolean> {
-  const sourceCount = sourceGrants.size;
-  if (sourceCount === 0 && !rendererSessionState.isRunning && !rendererSessionState.projectDirty) return true;
-  const sourceDetail = sourceCount === 1
-    ? "1 image is open in this session."
-    : `${sourceCount.toLocaleString()} images are open in this session.`;
-  const runningDetail = rendererSessionState.isRunning
-    ? "The active analysis will be stopped. "
-    : "";
-  const projectDetail = rendererSessionState.projectDirty
-    ? "Loci will save the latest project changes before quitting. "
-    : "";
+  const running = rendererSessionState.isRunning || batchSessions.size > 0;
+  const unsavedResults = !activeProject && resultSources.size > 0;
+  if (!running && !unsavedResults) return true;
   const result = await dialog.showMessageBox(window, {
-    type: rendererSessionState.isRunning ? "warning" : "question",
+    type: "warning",
     title: "Quit Loci?",
-    message: rendererSessionState.isRunning
-      ? "An analysis is still running."
-      : "Close this Loci session?",
-    detail: `${runningDetail}${projectDetail}${sourceDetail} Source images remain unchanged.`,
-    buttons: ["Quit Loci", "Cancel"],
+    message: running ? "An analysis is still running." : "This session has unsaved analysis results.",
+    detail: [
+      running ? "Quitting stops the active work." : "",
+      unsavedResults ? "Unsaved results will be discarded." : "",
+    ].filter(Boolean).join(" "),
+    buttons: ["Quit Loci", "Keep working"],
     defaultId: 1,
     cancelId: 1,
     noLink: true,
@@ -4380,7 +4370,7 @@ async function promptForStalledShutdown(): Promise<"keep-waiting" | "force-quit"
 function createImageWindow(): { window: BrowserWindow; load: () => Promise<void> } {
   const window = new BrowserWindow({
     width: 1080, height: 780, minWidth: 720, minHeight: 480, show: false,
-    title: "Loci · Image", backgroundColor: "#111614",
+    title: "Loci — Image", backgroundColor: "#111614",
     webPreferences: { preload: path.join(__dirname, "preload.cjs"), contextIsolation: true,
       nodeIntegration: false, sandbox: true, webSecurity: true },
   });
@@ -4396,7 +4386,7 @@ function createImageWindow(): { window: BrowserWindow; load: () => Promise<void>
 function createAgentWorkspaceWindow(): { window: BrowserWindow; load: () => Promise<void> } {
   const window = new BrowserWindow({
     width: 960, height: 760, minWidth: 520, minHeight: 480, show: false,
-    title: "Loci · Agent workspace", backgroundColor: "#111614",
+    title: "Loci — Agent workspace", backgroundColor: "#111614",
     webPreferences: { preload: path.join(__dirname, "agent-preload.cjs"), contextIsolation: true,
       nodeIntegration: false, sandbox: true, webSecurity: true },
   });
@@ -4418,7 +4408,7 @@ function createDisplayInspectorWindow(owner: BrowserWindow, kind: "preprocess" |
     x: Math.min(bounds.x + bounds.width + 12, workArea.x + workArea.width - width),
     y: Math.min(Math.max(workArea.y, bounds.y + 24), workArea.y + workArea.height - height),
     width, height, minWidth: 280, minHeight: 320, show: false,
-    title: kind === "preprocess" ? "Loci · Preprocess" : "Loci · Display", backgroundColor: "#121411",
+    title: kind === "preprocess" ? "Loci — Preprocess" : "Loci — Display", backgroundColor: "#121411",
     webPreferences: { preload: path.join(__dirname, "display-inspector-preload.cjs"), contextIsolation: true,
       nodeIntegration: false, sandbox: true, webSecurity: true },
   });
@@ -4440,7 +4430,7 @@ function createStudyNavigatorWindow(owner: BrowserWindow): { window: BrowserWind
     x: Math.max(workArea.x, Math.min(bounds.x - width - 12, workArea.x + workArea.width - width)),
     y: Math.min(Math.max(workArea.y, bounds.y + 24), workArea.y + workArea.height - height),
     width, height, minWidth: 280, minHeight: 320, show: false,
-    title: "Loci · Images", backgroundColor: "#121411",
+    title: "Loci — Images", backgroundColor: "#121411",
     webPreferences: { preload: path.join(__dirname, "study-navigator-preload.cjs"), contextIsolation: true,
       nodeIntegration: false, sandbox: true, webSecurity: true },
   });

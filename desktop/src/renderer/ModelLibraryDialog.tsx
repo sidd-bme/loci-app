@@ -1,17 +1,21 @@
 import {
+  ArrowDown,
+  ArrowDownUp,
   ArrowLeft,
+  ArrowUp,
   ArrowUpRight,
   Boxes,
   ChevronDown,
   ChevronRight,
-  CirclePlay,
   Compass,
   ExternalLink,
-  Download,
+  LayoutGrid,
+  List,
   Search,
   X,
 } from "lucide-react";
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
+import ModelCapacity from "./model-zoo/ModelCapacity";
 import {
   MODEL_LIBRARY_ENTRIES,
   MODEL_LIBRARY_NATIVE_BASELINES,
@@ -21,6 +25,7 @@ import {
   type ModelLibraryEntry,
   type ModelLibraryFilterGroup,
   type ModelLibraryId,
+  type ModelLibrarySelectionId,
   type ModelLibraryLinkId,
   type ModelLibraryTaskFilter,
   type ModelLibraryWorkbenchRouteKind,
@@ -31,6 +36,9 @@ import {
   type ModelZooResolvedExample,
   exampleResultLabel,
 } from "./model-zoo/examples";
+import { CELLPOSE_ZOO_FAMILY, cellposeZooEntry, type CellposeZooVariant } from "../shared/cellpose-zoo-family";
+import { MODEL_WORKFLOW_COVERAGE } from "../shared/model-workflow-coverage";
+import { modelAssetBytes } from "../shared/model-selection";
 import instansegLicence from "./model-zoo/examples/instanseg-fluorescence/LICENSE.txt?raw";
 import ModelZooComparison from "./model-zoo/ModelZooComparison";
 import {
@@ -57,7 +65,8 @@ export interface ModelLibraryDialogProps {
     modelId: ModelLibraryId,
   ) => string | null;
   nucleiInstall?: NucleiModelInstallController | null;
-  initialModelId?: ModelLibraryId;
+  initialModelId?: ModelLibrarySelectionId;
+  initialView?: "catalog" | "details";
   reducedMotion?: boolean;
   /** Optional synthetic or custom example registry for unit testing. */
   examples?: ModelZooExampleRegistry;
@@ -114,7 +123,7 @@ function ImageReuseTerms({ example, onOpenLink }: {
 }): React.JSX.Element {
   const { credit } = example;
   const {
-    licenseUrl, licenseText, modelLicense, modelPackageLicense, modelPackageLicenseUrl,
+    licenseUrl, licenseText, licenseNotice, modelLicense, modelPackageLicense, modelPackageLicenseUrl,
     packageNotice, packageLicenseTerms,
   } = credit.extraMetadata;
   const licence = typeof licenseUrl === "string" ? findModelLibraryLinkIdByUrl(licenseUrl) : null;
@@ -157,6 +166,9 @@ function ImageReuseTerms({ example, onOpenLink }: {
       {typeof licenseText === "string" && (
         <div><dt>Template notice</dt><dd>{licenseText}</dd></div>
       )}
+      {typeof licenseNotice === "string" && (
+        <div><dt>Image licence notice</dt><dd className="model-zoo-licence-text">{licenseNotice}</dd></div>
+      )}
       {licence === "instanseg-license" && (
         <div>
           <dt>Image reuse</dt>
@@ -174,43 +186,63 @@ function ImageReuseTerms({ example, onOpenLink }: {
   );
 }
 
-function ExecutionLabel({ group }: {
-  group: ModelLibraryEntry["filterGroup"];
-}): React.JSX.Element {
-  const isLocal = group === "local";
-  const Icon = isLocal ? CirclePlay : Download;
-  return (
-    <span className="model-zoo-execution" data-local={isLocal}>
-      <Icon size={13} aria-hidden="true" />
-      {isLocal ? "Runs in Loci" : "Imports a saved result"}
-    </span>
-  );
+const LAYOUT_KEY = "loci.model-zoo-layout.v1";
+const LAYOUTS = [
+  { id: "grid", label: "Tile view", Icon: LayoutGrid },
+  { id: "list", label: "List view", Icon: List },
+] as const;
+type CatalogLayout = typeof LAYOUTS[number]["id"];
+const FILE_ORDERS = {
+  catalog: { Icon: ArrowDownUp, next: "smallest", hint: "Sort smallest first" },
+  smallest: { Icon: ArrowUp, next: "largest", hint: "Smallest first. Sort largest first" },
+  largest: { Icon: ArrowDown, next: "catalog", hint: "Largest first. Restore catalog order" },
+} as const;
+
+function savedLayout(): CatalogLayout {
+  try { return localStorage.getItem(LAYOUT_KEY) === "list" ? "list" : "grid"; }
+  catch { return "grid"; }
+}
+
+/** File sizes describe individual artifacts, excluding runtime and working memory. */
+function artifactSize(entry: Readonly<ModelLibraryEntry>): string {
+  const format = (bytes: number) => bytes >= 1024 ** 3
+    ? `${(bytes / 1024 ** 3).toFixed(2)} GiB`
+    : `${(bytes / 1024 ** 2).toFixed(1)} MiB`;
+  if (entry.id === "cellpose-sam-v2") {
+    const sizes = new Set(Object.values(CELLPOSE_ZOO_FAMILY).map(item => format(item.bytes)));
+    return sizes.size === 1 ? `${[...sizes][0]} each` : [...sizes].join(" / ");
+  }
+  const bytes = modelAssetBytes(entry);
+  return bytes === null ? "Unspecified" : format(bytes);
 }
 
 function ModelZooCard({
   entry,
   example,
+  list,
   onSelect,
   selectButtonRef,
 }: {
   entry: Readonly<ModelLibraryEntry>;
   example: Readonly<ModelZooResolvedExample> | null;
+  list: boolean;
   onSelect: (modelId: ModelLibraryId) => void;
   selectButtonRef?: React.Ref<HTMLButtonElement>;
 }): React.JSX.Element {
   const titleId = useId();
-  const [showingOriginal, setShowingOriginal] = useState(false);
+  const [originalSelected, setOriginalSelected] = useState(false);
+  const showingOriginal = !list && originalSelected;
   const [thumbFallback, setThumbFallback] = useState(false);
   const [mediaError, setMediaError] = useState(false);
 
   useEffect(() => {
-    setShowingOriginal(false);
+    setOriginalSelected(false);
     setThumbFallback(false);
     setMediaError(false);
   }, [entry.id, example?.thumbnailUrl, example?.originalUrl, example?.overlayUrl]);
 
   const isPaired = example?.kind === "prediction";
-  const resultLabel = exampleResultLabel(entry.taskCategory);
+  const resultLabel = exampleResultLabel(entry.taskCategory, entry.id);
 
   const activeImageSrc = example
     ? isPaired && showingOriginal
@@ -222,12 +254,13 @@ function ModelZooCard({
         : example.thumbnailUrl
     : null;
 
+  const specimenDescription = example?.credit.subject.replaceAll(" · ", ", ");
   const activeImageAlt = example
     ? isPaired
       ? showingOriginal
-        ? `Original reference input for ${entry.title}: ${example.credit.subject}`
-        : `${resultLabel === "Overlay" ? "Prediction overlay" : resultLabel} example for ${entry.title}. ${example.credit.subject}`
-      : `Specimen example for ${entry.title}. ${example.credit.subject}`
+        ? `Original reference input for ${entry.title}: ${specimenDescription}`
+        : `${resultLabel === "Overlay" ? "Prediction overlay" : resultLabel} example for ${entry.title}. ${specimenDescription}`
+      : `Specimen example for ${entry.title}. ${specimenDescription}`
     : "";
 
   const previewLayerAttr = example
@@ -240,7 +273,7 @@ function ModelZooCard({
 
   return (
     <article
-      className="model-zoo-card"
+      className={entry.filterGroup === "external" ? "model-zoo-card model-zoo-card--import" : "model-zoo-card"}
       aria-labelledby={titleId}
       data-model-id={entry.id}
       data-execution-mode={entry.executionMode}
@@ -267,17 +300,17 @@ function ModelZooCard({
             />
           ) : (
             <p className="model-zoo-card__media-empty">
-              Example image could not be decoded
+              {list ? "No preview" : "Example image could not be decoded"}
             </p>
           )}
 
-          {isPaired && !mediaError && (
+          {!list && isPaired && entry.filterGroup === "local" && !mediaError && (
             <button
               type="button"
               className="model-zoo-card__layer-toggle"
               aria-pressed={showingOriginal}
               aria-label={`Show original input for ${entry.title}`}
-              onClick={() => setShowingOriginal((current) => !current)}
+              onClick={() => setOriginalSelected((current) => !current)}
             >
               <span data-active={!showingOriginal}>{resultLabel}</span>
               <span data-active={showingOriginal}>Original</span>
@@ -292,25 +325,28 @@ function ModelZooCard({
             ref={selectButtonRef}
             type="button"
             className="model-zoo-card__select"
+            aria-describedby={list ? `${titleId}-task ${titleId}-input ${titleId}-size` : undefined}
             onClick={() => onSelect(entry.id)}
           >
-            <span>{entry.title}</span>
-            <ChevronRight size={16} aria-hidden="true" />
+            <span>{entry.id === "cellpose-sam-v2" ? "Cellpose-SAM" : entry.title}</span>
+            {!list && <ChevronRight size={16} aria-hidden="true" />}
           </button>
         </h3>
 
-        <div className="model-zoo-card__meta">
-          <span className="model-zoo-card__task">{entry.taskLabel}</span>
-          <ExecutionLabel group={entry.filterGroup} />
+        <div id={`${titleId}-task`} className="model-zoo-card__meta">
+          <span className="model-zoo-card__task">{entry.taskLabel}{entry.id === "cellpose-sam-v2" && `, ${Object.keys(CELLPOSE_ZOO_FAMILY).length} checkpoints`}</span>
         </div>
 
-        <p className="model-zoo-card__summary">{entry.cardSummary}</p>
-        {example?.kind === "input-only" && !mediaError && (
-          <p className="model-zoo-card__specimen">
-            <strong>Specimen example</strong> {example.credit.subject}
-          </p>
-        )}
+        {!list && <p className="model-zoo-card__summary">{entry.cardSummary}</p>}
+        {example?.kind === "input-only" && !mediaError && <p className="model-zoo-card__specimen">Specimen image only</p>}
       </div>
+      {list && <>
+        <span className="model-zoo-list__input" id={`${titleId}-input`}>{entry.modalitySummary}</span>
+        <span className="model-zoo-list__size" id={`${titleId}-size`}>
+          <span className="model-zoo-status--sr-only">File size </span>{artifactSize(entry)}
+        </span>
+        <ChevronRight className="model-zoo-list__arrow" size={16} aria-hidden="true" />
+      </>}
     </article>
   );
 }
@@ -319,6 +355,7 @@ function ModelZooDetail({
   entry,
   example,
   isReducedMotion,
+  variant, onVariant,
   onOpenLink,
   onSelectWorkbenchRoute,
   workbenchRouteUnavailableReason,
@@ -328,6 +365,8 @@ function ModelZooDetail({
   entry: Readonly<ModelLibraryEntry>;
   example: Readonly<ModelZooResolvedExample> | null;
   isReducedMotion: boolean;
+  variant?: CellposeZooVariant;
+  onVariant: (variant: CellposeZooVariant) => void;
   onOpenLink: (linkId: ModelLibraryLinkId) => void;
   onSelectWorkbenchRoute?: (
     route: ModelLibraryWorkbenchRouteKind,
@@ -337,6 +376,12 @@ function ModelZooDetail({
   importRouteUnavailableReason?: string | null;
   nucleiInstall?: NucleiModelInstallController | null;
 }): React.JSX.Element {
+  const coverage = variant === "cellpose-sam" ? {
+    macosArm64: "The original checkpoint has a dedicated native CPU workflow.",
+    windowsX64: "A packaged Windows run with this checkpoint is unverified.",
+    linux: "Requires the pinned local runtime. A packaged Linux run is unverified.",
+    testedUse: "The audited uint8 field checks similarity to the publisher’s website output. Its masks provide a technical reference.",
+  } : MODEL_WORKFLOW_COVERAGE[entry.id];
   const routeDisabled = Boolean(workbenchRouteUnavailableReason);
   const unavailableReasonId = useId();
   const importReasonId = useId();
@@ -346,40 +391,18 @@ function ModelZooDetail({
       className={example ? "model-zoo-detail" : "model-zoo-detail model-zoo-detail--text"}
       data-model-id={entry.id}
       data-execution-mode={entry.executionMode}
+      data-variant={variant}
     >
-      {example && (
-        <div className="model-zoo-detail__media-col">
-          <ModelZooComparison
-            entry={entry}
-            example={example}
-            reducedMotion={isReducedMotion}
-          />
-        </div>
-      )}
-
-      <div className="model-zoo-detail__info-col">
-        <div className="model-zoo-detail__overview">
-          <ExecutionLabel group={entry.filterGroup} />
-          <p>{entry.cardSummary}</p>
-        </div>
-
-        <dl className="model-zoo-workflow">
-          <div>
-            <dt>Input</dt>
-            <dd>
-              <strong>{entry.modalitySummary}</strong>
-            </dd>
-          </div>
-          <div>
-            <dt>Output</dt>
-            <dd>{entry.outputSummary}</dd>
-          </div>
-          <div>
-            <dt>In Loci</dt>
-            <dd>{entry.lociPathway}</dd>
-          </div>
-        </dl>
-
+      <div className="model-zoo-detail__intro">
+        <p className="model-zoo-detail__purpose">{entry.cardSummary}</p>
+        {variant && <label className="model-zoo-variant">Checkpoint
+          <select aria-label="Cellpose checkpoint" value={variant} onChange={event => {
+            const id = event.currentTarget.value;
+            if (id === "cellpose-sam" || id === "cellpose-sam-v2") onVariant(id);
+          }}>
+            {Object.entries(CELLPOSE_ZOO_FAMILY).map(([id, item]) => <option key={id} value={id}>{item.option}</option>)}
+          </select>
+        </label>}
         {entry.catalogInstall && nucleiInstall?.supported && (
           <NucleiModelInstallControl
             surface="model-zoo"
@@ -406,10 +429,6 @@ function ModelZooDetail({
               <span>{entry.workbenchRoute.actionLabel}</span>
             </button>
           )}
-          {entry.importRoute && onSelectWorkbenchRoute && <button type="button" className="model-library-action-btn"
-            disabled={Boolean(importRouteUnavailableReason)} aria-describedby={importRouteUnavailableReason ? importReasonId : undefined}
-            onClick={() => onSelectWorkbenchRoute(entry.importRoute!.kind, entry.id)}>{entry.importRoute.actionLabel}</button>}
-          {importRouteUnavailableReason && <p id={importReasonId} className="model-zoo-detail__unavailable-note">{importRouteUnavailableReason}</p>}
           {workbenchRouteUnavailableReason && (
             <p id={unavailableReasonId} className="model-zoo-detail__unavailable-note">
               {workbenchRouteUnavailableReason}
@@ -427,6 +446,58 @@ function ModelZooDetail({
           <ExternalLink size={12} aria-hidden="true" />
         </button>
 
+      </div>
+      {example && (
+        <div className="model-zoo-detail__media-col">
+          <ModelZooComparison
+            key={example.modelId}
+            entry={entry}
+            example={example}
+            reducedMotion={isReducedMotion}
+          />
+        </div>
+      )}
+
+      <div className="model-zoo-detail__info-col">
+        <dl className="model-zoo-workflow">
+          <div>
+            <dt>Input</dt>
+            <dd>
+              <strong>{entry.modalitySummary}</strong>
+            </dd>
+          </div>
+          <div>
+            <dt>Output</dt>
+            <dd>{entry.outputSummary}</dd>
+          </div>
+        </dl>
+
+        <ModelCapacity entry={entry} />
+        <details className="model-library-details">
+          <summary><span>Setup &amp; workflow</span><ChevronDown className="model-library-details__chevron" size={14} aria-hidden="true" /></summary>
+          <div className="model-library-details__body"><p>{entry.lociPathway}</p>
+          {entry.importRoute && onSelectWorkbenchRoute && <button type="button" className="model-library-action-btn"
+            disabled={Boolean(importRouteUnavailableReason)} aria-describedby={importRouteUnavailableReason ? importReasonId : undefined}
+            onClick={() => onSelectWorkbenchRoute(entry.importRoute!.kind, entry.id)}>{entry.importRoute.actionLabel}</button>}
+          {importRouteUnavailableReason && <p id={importReasonId} className="model-zoo-detail__unavailable-note">{importRouteUnavailableReason}</p>}
+          </div>
+        </details>
+        <details className="model-library-details">
+          <summary>
+            <span>Platform support and tested use</span>
+            <ChevronDown className="model-library-details__chevron" size={14} aria-hidden="true" />
+          </summary>
+          <div className="model-library-details__body">
+            <dl className="model-library-details__kv">
+              <div><dt>Apple silicon Mac</dt><dd>{coverage.macosArm64}</dd></div>
+              <div><dt>Windows x64</dt><dd>{coverage.windowsX64}</dd></div>
+              <div><dt>Linux</dt><dd>{coverage.linux}</dd></div>
+            </dl>
+            <p>{coverage.testedUse}</p>
+            {coverage.currentQualification && <p>{coverage.currentQualification}</p>}
+          </div>
+        </details>
+
         <details className="model-library-details">
           <summary>
             <span>Model, runtime &amp; limitations</span>
@@ -443,6 +514,10 @@ function ModelZooDetail({
                 <dt>Biological target</dt>
                 <dd>{entry.target}</dd>
               </div>
+              {variant && <div>
+                <dt>Architecture</dt>
+                <dd>{CELLPOSE_ZOO_FAMILY[variant].architecture}</dd>
+              </div>}
               <div>
                 <dt>Runtime</dt>
                 <dd>{entry.artifact.runtimeRequirement}</dd>
@@ -556,7 +631,7 @@ function ModelZooDetail({
                 <div>
                   <dt>Weights &amp; commercial</dt>
                   <dd>
-                    {entry.rights.weightsLicense} · Commercial use:{" "}
+                    {entry.rights.weightsLicense}. Commercial use:{" "}
                     {entry.rights.commercialUse}
                   </dd>
                 </div>
@@ -587,7 +662,7 @@ function ModelZooDetail({
                 <dl className="model-library-details__kv">
                   <div>
                     <dt>Example version</dt>
-                    <dd>{example.credit.modelVersion}</dd>
+                    <dd>{example.credit.modelVersion.replaceAll(" · ", ", ")}</dd>
                   </div>
                   <div>
                     <dt>Attribution</dt>
@@ -648,7 +723,6 @@ const FILTER_LABELS: ReadonlyArray<{
   readonly id: ModelLibraryFilterGroup;
   readonly label: string;
 }> = [
-  { id: "all", label: "All" },
   { id: "local", label: "Runs in Loci" },
   { id: "external", label: "Import results" },
 ];
@@ -661,15 +735,22 @@ export default function ModelLibraryDialog({
   getWorkbenchRouteUnavailableReason,
   nucleiInstall = null,
   initialModelId,
+  initialView = "catalog",
   reducedMotion,
   examples = BUNDLED_MODEL_ZOO_EXAMPLES,
 }: ModelLibraryDialogProps): React.JSX.Element {
   const statusId = useId();
-  const [filter, setFilter] = useState<ModelLibraryFilterGroup>("all");
+  const initialFamily = initialModelId === "cellpose-sam" ? "cellpose-sam-v2" : initialModelId;
+  const [filter, setFilter] = useState<ModelLibraryFilterGroup>(() =>
+    MODEL_LIBRARY_ENTRIES.find(entry => entry.id === initialFamily)?.filterGroup ?? "local");
+  const [cellposeVariant, setCellposeVariant] = useState<CellposeZooVariant>(initialModelId === "cellpose-sam" ? "cellpose-sam" : "cellpose-sam-v2");
   const [taskFilter, setTaskFilter] = useState<ModelLibraryTaskFilter>("all");
+  const [layout, setLayout] = useState<CatalogLayout>(savedLayout);
+  const [fileOrder, setFileOrder] = useState<keyof typeof FILE_ORDERS>("catalog");
+  const { Icon: OrderIcon, next: nextOrder, hint: orderHint } = FILE_ORDERS[fileOrder];
   const [query, setQuery] = useState("");
   const [selectedModelId, setSelectedModelId] = useState<ModelLibraryId | null>(
-    null,
+    initialView === "details" ? initialFamily ?? null : null,
   );
   const [linkError, setLinkError] = useState<string | null>(null);
   const [isReducedMotion, setIsReducedMotion] = useState(() =>
@@ -721,8 +802,8 @@ export default function ModelLibraryDialog({
         ? document.activeElement
         : null;
 
-    if (initialModelId && cardSelectRefs.current[initialModelId]) {
-      const target = cardSelectRefs.current[initialModelId]!;
+    if (initialFamily && cardSelectRefs.current[initialFamily]) {
+      const target = cardSelectRefs.current[initialFamily]!;
       target.scrollIntoView?.({ block: "nearest" });
       target.focus();
     } else if (searchInputRef.current) {
@@ -782,7 +863,7 @@ export default function ModelLibraryDialog({
       window.removeEventListener("keydown", onKeyDown);
       if (prior?.isConnected) prior.focus();
     };
-  }, [initialModelId]);
+  }, [initialFamily]);
 
   useEffect(() => {
     const body = bodyRef.current;
@@ -806,10 +887,17 @@ export default function ModelLibraryDialog({
 
   useEffect(() => {
     if (bodyRef.current) bodyRef.current.scrollTop = 0;
-  }, [filter, query, taskFilter]);
+  }, [filter, query, taskFilter, layout]);
+
+  const changeLayout = (next: CatalogLayout) => {
+    setLayout(next);
+    try { localStorage.setItem(LAYOUT_KEY, next); } catch { /* Optional display preference. */ }
+  };
 
   const handleSelectModel = (id: ModelLibraryId) => {
     galleryScrollRef.current = bodyRef.current?.scrollTop ?? 0;
+    if (id === "cellpose-sam-v2" && /(?:\boriginal\b|^cpsam$|^cellpose-sam$)/iu.test(query.trim())) setCellposeVariant("cellpose-sam");
+    else if (id === "cellpose-sam-v2" && /v2/iu.test(query)) setCellposeVariant("cellpose-sam-v2");
     setSelectedModelId(id);
   };
 
@@ -841,7 +929,7 @@ export default function ModelLibraryDialog({
     }
   };
 
-  const onFilterKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+  const onRadioKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (
       ![
         "ArrowRight",
@@ -882,32 +970,52 @@ export default function ModelLibraryDialog({
     [query, examples, taskFilter],
   );
 
-  const visibleEntries = useMemo(
-    () => filterModelZooEntries(MODEL_LIBRARY_ENTRIES, filter, query, examples, taskFilter),
-    [filter, query, examples, taskFilter],
-  );
+  const visibleEntries = useMemo(() => {
+    const matches = filterModelZooEntries(MODEL_LIBRARY_ENTRIES, filter, query, examples, taskFilter);
+    if (layout !== "list" || fileOrder === "catalog") return matches;
+    return matches.toSorted((left, right) => {
+      const a = modelAssetBytes(left), b = modelAssetBytes(right);
+      if (a === null || b === null) return Number(a === null) - Number(b === null);
+      return fileOrder === "smallest" ? a - b : b - a;
+    });
+  }, [filter, query, examples, taskFilter, fileOrder, layout]);
 
-  const selectedEntry = useMemo(
-    () =>
-      selectedModelId
-        ? MODEL_LIBRARY_ENTRIES.find((entry) => entry.id === selectedModelId) ??
-          null
-        : null,
-    [selectedModelId],
-  );
+  const familyEntry = MODEL_LIBRARY_ENTRIES.find(entry => entry.id === selectedModelId);
+  const selectedEntry = familyEntry?.id === "cellpose-sam-v2" ? cellposeZooEntry(familyEntry, cellposeVariant) : familyEntry;
 
   const trimmedQuery = query.trim();
+  const matchingImports = filter === "local" && counts.external > 0 && (trimmedQuery.length > 0 || taskFilter !== "all");
   const routeUnavailableReason = selectedEntry && getWorkbenchRouteUnavailableReason
     ? getWorkbenchRouteUnavailableReason(selectedEntry.workbenchRoute.kind, selectedEntry.id)
     : workbenchRouteUnavailableReason;
-  const isFiltered = Boolean(trimmedQuery) || filter !== "all" || taskFilter !== "all";
+  const isFiltered = Boolean(trimmedQuery) || taskFilter !== "all";
   const illustratedEntries = visibleEntries.filter((entry) => examples[entry.id]);
   const textEntries = visibleEntries.filter((entry) => !examples[entry.id]);
+
+  const onListKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.defaultPrevented) return;
+    const index = visibleEntries.findIndex(entry => cardSelectRefs.current[entry.id] === event.target);
+    if (index < 0) return;
+    const last = visibleEntries.length - 1;
+    let next: number;
+    switch (event.key) {
+      case "ArrowDown": next = Math.min(index + 1, last); break;
+      case "ArrowUp": next = Math.max(index - 1, 0); break;
+      case "Home": next = 0; break;
+      case "End": next = last; break;
+      default: return;
+    }
+    event.preventDefault();
+    const button = cardSelectRefs.current[visibleEntries[next].id];
+    button?.focus({ preventScroll: true });
+    button?.closest("article")?.scrollIntoView?.({ block: "nearest" });
+  };
 
   const renderCard = (entry: Readonly<ModelLibraryEntry>) => (
     <ModelZooCard
       key={entry.id}
       entry={entry}
+      list={layout === "list"}
       example={examples[entry.id] ?? null}
       onSelect={handleSelectModel}
       selectButtonRef={(node) => {
@@ -916,14 +1024,16 @@ export default function ModelLibraryDialog({
     />
   );
 
+  const countNoun = filter === "external" ? "import profile" : "runnable model";
+  const countText = `${visibleEntries.length} ${countNoun}${visibleEntries.length === 1 ? "" : "s"}`;
   const statusText =
     visibleEntries.length === 0
       ? trimmedQuery
         ? `No models match “${trimmedQuery}” with the current filters.`
         : "No models match the current filters."
       : isFiltered
-        ? `Showing ${visibleEntries.length} of ${MODEL_LIBRARY_ENTRIES.length} models.`
-        : `${MODEL_LIBRARY_ENTRIES.length} models.`;
+        ? `Showing ${countText}.`
+        : `${countText}.`;
 
   return (
     <div
@@ -939,7 +1049,7 @@ export default function ModelLibraryDialog({
         aria-label="Model Zoo"
         className="model-library-dialog"
         data-reduced-motion={isReducedMotion ? "true" : "false"}
-        data-view={selectedEntry ? "detail" : "grid"}
+        data-view={selectedEntry ? "detail" : layout}
       >
         <header className="model-library-header">
           {selectedEntry ? (
@@ -1021,7 +1131,7 @@ export default function ModelLibraryDialog({
                 className="model-library-filters"
                 role="radiogroup"
                 aria-label="Filter models by execution route"
-                onKeyDown={onFilterKeyDown}
+                onKeyDown={onRadioKeyDown}
               >
                 {FILTER_LABELS.map((option) => {
                   const checked = filter === option.id;
@@ -1043,6 +1153,20 @@ export default function ModelLibraryDialog({
                     </button>
                   );
                 })}
+              </div>
+              <div
+                className="model-library-filters model-zoo-layout"
+                role="radiogroup"
+                aria-label="Catalog layout"
+                onKeyDown={onRadioKeyDown}
+              >
+                {LAYOUTS.map(({ id, label, Icon }) => (
+                  <button key={id} type="button" role="radio" className="model-library-filter-btn"
+                    aria-label={label} title={label} aria-checked={layout === id}
+                    tabIndex={layout === id ? 0 : -1} onClick={() => changeLayout(id)}>
+                    <Icon size={16} aria-hidden="true" />
+                  </button>
+                ))}
               </div>
             </div>
           )}
@@ -1084,7 +1208,9 @@ export default function ModelLibraryDialog({
           {selectedEntry ? (
             <ModelZooDetail
               entry={selectedEntry}
-              example={examples[selectedEntry.id] ?? null}
+              variant={selectedEntry.id === "cellpose-sam-v2" ? cellposeVariant : undefined}
+              onVariant={setCellposeVariant}
+              example={examples[selectedEntry.id === "cellpose-sam-v2" ? cellposeVariant : selectedEntry.id] ?? null}
               isReducedMotion={isReducedMotion}
               onOpenLink={handleOpenLink}
               onSelectWorkbenchRoute={onSelectWorkbenchRoute}
@@ -1108,15 +1234,21 @@ export default function ModelLibraryDialog({
                 {statusText}
               </p>
 
+              {visibleEntries.length > 0 && matchingImports && <button type="button" className="model-zoo-inline-link" onClick={() => setFilter("external")}>
+                View matching import profiles ({counts.external})
+              </button>}
               {visibleEntries.length === 0 ? (
                 <div className="model-zoo-empty">
                   <p aria-hidden="true">{statusText}</p>
+                  {matchingImports && <button type="button" className="model-library-action-btn" onClick={() => setFilter("external")}>
+                    View matching import profiles ({counts.external})
+                  </button>}
                   <button
                     type="button"
                     className="model-library-action-btn model-zoo-empty__reset"
                     onClick={() => {
                       setQuery("");
-                      setFilter("all");
+                      setFilter("local");
                       setTaskFilter("all");
                       searchInputRef.current?.focus();
                     }}
@@ -1124,10 +1256,22 @@ export default function ModelLibraryDialog({
                     Reset search &amp; filter
                   </button>
                 </div>
+              ) : layout === "list" ? (
+                <div className="model-zoo-list" onKeyDown={onListKeyDown}>
+                  <div className="model-zoo-list__head">
+                    <span>Model and task</span>
+                    <span>Input</span>
+                    <button type="button" className="model-zoo-list__sort" aria-label={`File size. ${orderHint}`}
+                      title={orderHint} onClick={() => setFileOrder(nextOrder)}>
+                      File size <OrderIcon aria-hidden="true" size={14} />
+                    </button>
+                  </div>
+                  {visibleEntries.map(renderCard)}
+                </div>
               ) : (
                 <>
                   {illustratedEntries.length > 0 && (
-                    <div className="model-library-grid">
+                    <div className={filter === "external" ? "model-library-import-list" : "model-library-grid"}>
                       {illustratedEntries.map(renderCard)}
                     </div>
                   )}
@@ -1142,10 +1286,10 @@ export default function ModelLibraryDialog({
                 </>
               )}
 
-              <details className="model-library-baselines">
+              {filter === "local" && <details className="model-library-baselines">
                 <summary>
                   <span>
-                    Built-in deterministic baselines (Apache-2.0 · always offline)
+                    Deterministic offline baselines
                   </span>
                   <ChevronDown
                     className="model-library-details__chevron"
@@ -1163,17 +1307,17 @@ export default function ModelLibraryDialog({
                       <div className="model-library-baseline-item__top">
                         <strong>{baseline.name}</strong>
                         <span className="model-library-badge model-library-badge--execution-local">
-                          {baseline.executionBadge} · {baseline.license}
+                          {baseline.license}
                         </span>
                       </div>
                       <p>{baseline.summary}</p>
                       <small>
-                        {baseline.verificationBadge} · {baseline.inspectorLocation}
+                        {baseline.verificationBadge}, {baseline.inspectorLocation}
                       </small>
                     </div>
                   ))}
                 </div>
-              </details>
+              </details>}
             </>
           )}
         </div>

@@ -1,38 +1,61 @@
 # Policy-bound agent access
 
+This guide follows the current source. The [beta 3 downloads](RELEASE_STATUS.md) have a narrower set of grants. In beta 3, assistant access to Cellpose uses v2, and sharing a saved Cells table requires a source-based grant.
+
 ## Compare two segmentation methods with your assistant
 
 1. Open a study and select one native Z plane of a scalar fluorescence image. In **Model Zoo**, install the **BioImage.IO 2D Nuclei Boundary ONNX** model for that study. Select the channel and region you want to compare.
 2. In **Connect an assistant**, choose **Codex** or **Antigravity**, select **Analyze**, and enable **Use installed nuclei ONNX model**. Grant access and open the generated workspace in the chosen assistant. Copy **First prompt** into a new chat. **Check connection** shows which client connected to this study.
 3. Give the assistant a research question. For example, “On this region, compare classical connected components with the installed nuclei model. Show me the masks, list the objects found by only one method, and save the comparison so I can inspect them.”
-4. Watch the plan and jobs in **Agent workspace**. When the model asks to save a result, choose **Inspect model preview**. Examine the outlines on the source image. You can approve the displayed prediction or deny it.
+4. Watch the plan and jobs in **Agent workspace**. When the model asks to save a result, choose **Inspect model preview**. Examine the outlines on the source image, then choose **Approve this prediction once** or **Deny**.
 5. Open the saved comparison from the plan and choose **Show me the differences**. Step through objects found by either method, or switch between the two overlays for a matched pair. Both predictions remain available. A manual reference is needed to assess which prediction is correct.
 
 The chat runs in your chosen assistant. Loci executes the granted operations in the study and records their inputs, outputs and review state. [Host setup](CLI.md#vision-assistants-and-local-mcp-access)
 
 ## Find cells in one channel and measure another
 
-1. Open a multichannel image. Select a native plane, the region to inspect, and the channel that defines the cell boundaries. Set up **Cellpose-SAM v2** through **Model Zoo** if you have not installed the checkpoint.
-2. In **Connect an assistant**, choose **Analyze** and turn on **Use installed Cellpose-SAM v2**. Expand **Measure raw channels** and select the acquisition channels whose intensities you want per object. The Cellpose permission records the source, region, inference channel, Z plane, timepoint and measurement channels.
+1. Open a multichannel image. Select a native plane, the region to inspect and the channel that defines the cell boundaries. Install the checkpoint you intend to use through **Model Zoo**.
+2. In **Connect an assistant**, choose **Analyze**. **Cellpose checkpoint** offers **Cellpose-SAM original** (`cpsam`) and **Cellpose-SAM v2** (`cpsam_v2`). Turn on **Use installed** for one checkpoint. **Checkpoint and runtime** shows its SHA-256 and Cellpose version. Raw measurement channels start empty. Expand **Measure raw channels** and choose the acquisition channels to measure per object. Leave the list empty for geometry alone. Changing the checkpoint clears both the permission and the channel selection.
 3. Grant access. On macOS, **Open in Codex** opens the generated study workspace in the installed app when available. In Antigravity, choose **Copy workspace path** and add that folder to a new project. Run **First prompt** in the host to confirm the connection.
-4. Ask, for example, “Find the cells in this region with Cellpose. Show me the mask, then calculate the mean intensity of my measurement channel for each cell.” In Loci, open **Inspect model preview**. Review the boundaries and use **Approve once** to save the inspected prediction.
+4. Ask, for example, “Find the cells in this region with Cellpose. Show me the mask, then calculate the mean intensity of my measurement channel for each cell.” In Loci, open **Inspect model preview**. Review the boundaries and choose **Approve this prediction once** to let the assistant save that prediction.
 5. Open the saved result to inspect individual cells and their measurements. Correcting a label creates a revision. Review and export the revision you intend to use.
 
 This workflow runs 2D Cellpose on CPU. Object intensities come from the selected raw acquisition planes. The predicted boundaries determine which pixels contribute to each measurement.
 
-The generated v8 policy exposes three Cellpose actions. `inspect_action("cellpose_model_status")` returns the installed checkpoint identity and CPU settings. `submit_action("cellpose_preview")` produces an overlay and a receipt for its exact source, inference settings, measurement channels and labels. `submit_action("cellpose_adopt")` takes the receipt ID and hash. Loci binds approval to the preview shown in the workbench and verifies the recomputed result before saving it.
+Policies with a Cellpose grant expose three model actions. `inspect_action("cellpose_model_status")` returns the installed checkpoint identity and CPU settings. `submit_action("cellpose_preview")` produces an overlay and a receipt for its exact source, inference settings, measurement channels and labels. `submit_action("cellpose_adopt")` takes the receipt ID and hash. Loci binds approval to the preview shown in the workbench and verifies the recomputed result before saving it. If the submission returns while approval is pending, the assistant can retry in the same session with the same request key after you approve it.
 
-Read `analysis_context.cellpose_scope` for the granted selection and channels. Coordinates and channel indices in the protocol are zero-based. A whole-study grant for other methods still binds Cellpose to the chosen source and plane. [Installed model and publisher information](MODEL_LIBRARY.md#cellpose-sam-v2)
+Read `analysis_context.cellpose_scope` for the granted selection and channels. Coordinates and channel indices in the protocol are zero-based. A whole-study grant for other methods still binds Cellpose to the chosen source, region, inference channel, Z plane and time point. The assistant must use the `profile_id` returned by `cellpose_model_status`. The preview action guide also specifies that exact ID. The original checkpoint requires an explicit `cellpose-sam` grant. A Cellpose scope without a profile ID retains the earlier v2-only behavior.
+
+Each grant permits one checkpoint. To compare both, issue a separate grant and inspect each preview in its own session. The source measurements, saved result and subsequent corrections remain bound to the original selection and model. Approval to save a prediction is separate from scientific review. [Checkpoint versions and publisher information](MODEL_LIBRARY.md#cellpose-sam-versions)
+
+To end the grant, open **Agent workspace → Connection and permissions**, find the access bundle, and select **Revoke access**.
 
 ## Read a saved Cells table with an assistant
 
-This grant is available in beta 3. The [release record](RELEASE_STATUS.md) lists the workflows verified in the packaged app.
+For a table-only connection, use the v10 preset in the current source. For beta 3, follow [Add a table to a source-based grant](#add-a-table-to-a-source-based-grant).
 
-In **Connect an assistant**, choose a desktop host and an access level that covers the table's source regions, inference channels and raw measurement channels. Click **Choose saved Cells table**, select the immutable snapshot by its ID, date and object count, then click **Grant selected access**. The default selection is **None** at every access level. Choosing a multi-field table requires existing rights to every field and its producing results.
+1. In **Connect an assistant**, choose a desktop client and **Saved Cells table only**. Select a saved snapshot by its ID, date and object count. The picker starts at **None**. You can share a multi-field table without sharing any of its images or configuring a recipe.
+2. Choose an expiry and click **Grant selected access**. The connected provider may receive all rows and identifiers in this table. Other access bundles remain active independently. Revoke any broader grant you no longer want in **Agent workspace → Connection and permissions**.
+3. Open the generated workspace or configure the local MCP connection. Use **View first prompt** to check the policy and table hashes and validate the table without returning measurements. Then ask, for example, “For each field, count measured zeros, nulls and missing values separately. Report how many rows you checked.”
 
-The generated host skill identifies the selected table. Use `inspect_action` with operation `experiment_observations_get` and a request containing `table_id`, zero-based `offset` and `limit` (1–200, default 50). For a single object, replace the paging fields with `find` containing `source_id`, `result_id`, `revision_hash` and `label`. Label numbers can recur across fields. Each read verifies the full report hash, parent revisions, source fingerprints, scope, retained measurements and review bindings.
+The read-only `loci.agent-policy/v10` bundle exposes just `catalog`, `validate_action` and `inspect_action`. The catalog gives the policy SHA-256, the full `saved_table_sha256`, the permitted operation and its request schema. Both action tools accept only `experiment_observations_get`. Use the first 32 characters of the saved table hash as `table_id`. For example, substitute that ID below and call `inspect_action`.
 
-The response includes the table ID and hash, total count, page offset and limit, source/result/feature IDs, revision hashes, labels, numeric raw means and their status. Feature definitions give the zero-based channel index, compartment, statistic and unit. Keep `value: 0`, `status: "null"` and `status: "missing"` distinct. The table action excludes source and channel names, paths, sample and group assignments, review details, geometry, pixels and plots. Independently granted tools retain their own disclosure contracts.
+```json
+{
+  "operation": "experiment_observations_get",
+  "request": {"table_id": "0123456789abcdef0123456789abcdef", "offset": 0, "limit": 50}
+}
+```
+
+Page using zero-based `offset` and `limit` (1–200, default 50). For one object, replace both paging fields with `find` containing `source_id`, `result_id`, `revision_hash` and `label`. Labels can recur across fields. Each validation and read checks the full report hash, every field’s live source fingerprint, parent revisions, retained measurements and review bindings. A change to an off-page input can block the whole read. The policy never follows a correction or switches to another table. Grant a new snapshot explicitly to change it.
+
+The response includes the table ID and hash, total count, page offset and limit, source/result/feature IDs, revision hashes, labels, numeric raw means and their status. Feature definitions give the zero-based channel index, compartment, statistic and unit. Keep `value: 0`, `status: "null"` and `status: "missing"` distinct. The table action excludes source and channel names, paths, sample and group assignments, review details, geometry, pixels and plots.
+
+The v10 policy has no source, recipe, model, result, review, job or export grants. Loci checks the producing inputs locally. If a parent requires separate model authority or native inspection, setup refuses that table. The session mode stays read-only. Pause or revoke the bundle in **Agent workspace**. Revocation prevents future reads through this connection. A provider may retain data already delivered.
+
+### Add a table to a source-based grant
+
+In beta 3 and in the current source, this option uses the v9 policy. In **Connect an assistant**, choose a desktop host and a source-based access level. Click **Choose saved Cells table**, select the snapshot by ID, date and object count, then click **Grant selected access**. The default selection is **None**. That grant must already cover every field, inference channel, measurement channel and producing result. Other tools keep their existing permissions. Selecting a table here does not restrict those tools.
 
 The v9 policy's `saved_table_sha256` pins one report including its source and result revisions. Creating another table, correcting a result or reopening the study preserves this selection. Grant the new table explicitly to switch snapshots. Use **Agent workspace** to revoke the policy. If the policy file is removed during an active session, a further read is refused with a policy-file availability error.
 
@@ -253,8 +276,21 @@ approved local model backend (for example `onnxruntime-cpu:<contract_sha256>`
 or `puma:<contract_sha256>`). Standard workbench recipes do not load model
 packages; `model_packages` pins exact `{id, sha256}` model package or weights
 identities for supported model actions and grants no download, installation,
-or arbitrary file-loading right by itself. Humans install and administer models
-in Loci; there is no MCP model or runtime provisioning tool.
+or arbitrary file-loading right by itself.
+
+Setup requests apply only to v2. Asking for setup does not install weights
+or authorize inference. In Analyze access, the researcher can separately opt in to **Let this
+assistant request Cellpose-SAM v2 setup** for the selected source. The
+assistant reads the version, exact file size, publisher source and SHA-256
+with `model_setup_offer`, then calls `request_model_setup` with the source
+ID, model ID and checkpoint hash. The Agent workspace requires one human
+approval for that request, including in Full access mode. The researcher can
+deny it or approve it and open the exact Model Zoo card. The existing Loci
+installer handles the researcher's local import or publisher download and
+verifies the checkpoint. After installation, issue a fresh grant for
+Cellpose-SAM v2 inference and select the raw measurement channels separately.
+Other profiles are discoverable under `loci://guides/models` and use their
+documented setup paths.
 
 For an export grant, use an existing absolute plain `root` and a non-empty list
 of exact single-component `filenames`. Export writes one new directory and
@@ -269,8 +305,9 @@ never overwrites an existing path:
 
 ## Disclosure categories
 
-Every sensitive response category is denied unless separately named in
-`disclosures`:
+Source-based policies name each permitted category in `disclosures`.
+The table-only preset uses `measurements` with the fixed identifiers and
+verification hashes in its [table contract](#read-a-saved-cells-table-with-an-assistant).
 
 | Category | Data it permits |
 | --- | --- |
@@ -281,9 +318,11 @@ Every sensitive response category is denied unless separately named in
 | `provenance` | recipe, processing, runtime, and execution provenance |
 | `agent_metadata` | policy hash, project ID, granted-operation summary, source handles/fingerprints, recipe grants, resource limits, and extra record metadata |
 
-The `catalog` response lists static tool names and descriptions. It does not
-enumerate study content; its policy and project identity summary appears only
-with `agent_metadata`. Listing does not grant access to policy-restricted tools.
+For source-based grants, `catalog` lists static tool names and descriptions.
+Its policy and project identity summary requires `agent_metadata`. The
+[table-only catalog](#read-a-saved-cells-table-with-an-assistant) returns the
+policy and table hashes for verification, without a project ID or study listing.
+Listing a tool grants no permission to use it.
 
 `preview_recipe` and `result_view` require `previews`. Measurement and
 provenance fields in a preview or result are independently omitted unless their
@@ -293,6 +332,9 @@ data, source metadata, geometry, measurements, and methods provenance, so
 and `provenance` as well as its destination grant.
 
 ## Tools
+
+The following tools describe source-based policies. A table-only connection
+registers just the three tools in the [saved Cells table workflow](#read-a-saved-cells-table-with-an-assistant).
 
 | Tool | Boundary |
 | --- | --- |
@@ -401,16 +443,17 @@ no-replace rename to the authorized filename.
 
 ## V4: study actions and delegated review
 
-The desktop offers **Inspect**, **Analyze**, and **Full study** presets alongside
-custom permissions. Selecting a preset proposes and validates access; only
-**Grant selected access** creates a bundle after the native folder selection.
+The source-based presets are **Inspect**, **Analyze**, and **Full study**.
+Loci checks the displayed source, region and recipe for these presets and
+custom grants. For one table, use [Saved Cells table only](#read-a-saved-cells-table-with-an-assistant). **Grant selected access** creates a
+bundle after the native folder selection.
 Inspect permits image, table and review-history reads in the displayed region.
 Analyze additionally permits the currently registered native analysis/correction
 actions in that region. Full study pins all current source IDs and fingerprints,
 all their C/Z/T indices, and their full spatial bounds; later imports are excluded.
 Whole-source grants currently support at most 4096 indices per C/Z/T axis.
 Full study also delegates result review and exports to new names in the chosen
-folder. Every preset explicitly includes disclosure of image content and records
+folder. These three presets include disclosure of image content and records
 to the connected provider. Loci cannot revoke copies already delivered to a
 provider or constrain other tools available in the client's host.
 
@@ -449,8 +492,8 @@ The registry covers recipes, the built-in adaptive watershed (`classical_run`),
 result context, label/ROI correction,
 puncta, cell/nucleus association, colocalisation, tracking, population inspection,
 and bounded large-result inspection/deletion. The desktop operation catalogue
-marks each supported action as read or task. Named actions require all six
-response disclosures and a source-scoped delegation. They use the same native
+marks each supported action as read or task. In source-based policies, named
+actions require all six response disclosures and a source-scoped delegation. They use the same native
 executors as the GUI and CLI. Read and task workers retain CPU, memory and shared
 concurrency limits, policy/source checks, and publication guards. There is no
 generic operation, shell or model-install escape hatch.
@@ -577,6 +620,13 @@ operation does not infer epidermis or establish tissue thickness.
 
 For offline method selection, read `loci://guides/models` and then `loci://guides/models/{model_id}`. These resources describe the same inputs, outputs, execution route and weight terms shown in the Model Zoo. The CLI equivalent is `loci guide models [PROFILE_ID] --json`. A connected assistant still needs permission for the particular study operation, source and channels. Use the study's inspection tools to check runtime availability.
 
+Each catalog entry has a `selection` block. Match the modality, dimensions and
+expected output first. Compare `artifact_bytes` only when planning storage.
+A null size is unknown. Read the profile’s platform evidence and runtime
+requirements, then use its exact checkpoint ID. Cellpose-SAM v2 and the original
+checkpoint are independent choices. The guide does not expose live host memory,
+install a model or grant execution.
+
 The verified installed BioImage.IO nuclei ONNX path
 (`nuclei-segmentation-boundary-model`, version `0.1.0-publication-20261015-r2`,
 `loci.model-package/1`) exposes path-free `model_list`, bounded `model_preview`,
@@ -607,11 +657,12 @@ and receipt-bound `model_run`:
 - **Researcher-approved adoption (`model_run`)**: Binds `{preview_id,
   preview_sha256}` and **always** requires a single-use human approval in Loci
   (`explicit_approval_required: true`, `decided_by: "human"`), even when the
-  session is in `full_access` mode. Approving a `model_run` request via
-  `research_agent_session_control` requires `inspected_preview: {preview_id,
-  preview_sha256, preview_job_id}`, verifying the retained task preview and
-  overlay `png_sha256` before marking the request approved. Switching session
-  mode to `full_access` or recording an agent `review_result` never satisfies or
+  session is in `full_access` mode. **Approve this prediction once** becomes
+  available when the matching overlay is visible in the main workbench.
+  That action supplies `inspected_preview: {preview_id, preview_sha256,
+  preview_job_id}` to `research_agent_session_control`, which verifies the
+  retained task preview and overlay `png_sha256` before approving the request.
+  Switching session mode to `full_access` or recording an agent `review_result` never satisfies or
   substitutes for human visual review of the preview. Stale sources, modified
   channel declarations, or changed model revisions invalidate pending or approved
   requests before execution, and the disposable `run` worker independently

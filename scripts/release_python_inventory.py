@@ -14,6 +14,7 @@ import json
 import os
 import platform
 import sys
+from collections import deque
 from importlib import metadata
 from pathlib import Path
 
@@ -23,10 +24,12 @@ from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
 ROOT_DISTRIBUTION = "loci-engine"
-RUNTIME_EXTRAS = ("cellpose", "onnx")
+# Runtime extras frozen by build-engine.sh. The Windows builder has its own
+# profile. Test tools and the PyInstaller bootloader are accounted for separately.
+RUNTIME_EXTRAS = ("cellpose", "onnx", "livecell")
 EMBEDDED_BUILD_DISTRIBUTIONS = ("pyinstaller",)
 LICENCE_PREFIXES = ("license", "licence", "copying", "notice")
-SUPPLEMENTAL_PREFIXES = ("authors",)
+SUPPLEMENTAL_PREFIXES = ("authors", "patents", "thirdpartynotices")
 # This exact wheel omits upstream's licence payload. Keep the version and
 # upstream bytes pinned: a new version must supply or requalify its evidence.
 UPSTREAM_LICENCES = {
@@ -109,7 +112,20 @@ def _runtime_closure(
             f"{ROOT_DISTRIBUTION} is not installed in this Python environment"
         )
 
-    queued: list[Requirement] = []
+    # Editable environments can retain older metadata with the same engine
+    # version. A missing marker would silently omit a shipped dependency.
+    declared = {
+        canonicalize_name(extra)
+        for extra in root.metadata.get_all("Provides-Extra") or ()
+    }
+    missing = set(RUNTIME_EXTRAS) - declared
+    if missing:
+        raise InventoryError(
+            f"{ROOT_DISTRIBUTION} metadata lacks frozen runtime extras: "
+            + ", ".join(sorted(missing))
+        )
+
+    queued: deque[Requirement] = deque()
     for raw_requirement in root.requires or []:
         requirement = Requirement(raw_requirement)
         if _applies(requirement) or any(
@@ -120,7 +136,7 @@ def _runtime_closure(
     selected: dict[str, metadata.Distribution] = {}
     edges: dict[str, set[str]] = {root_name: set()}
     while queued:
-        requirement = queued.pop(0)
+        requirement = queued.popleft()
         name = canonicalize_name(requirement.name)
         distribution = distributions.get(name)
         if distribution is None:
@@ -156,9 +172,17 @@ def _licence_files(distribution: metadata.Distribution) -> list[dict[str, object
     evidence: list[dict[str, object]] = []
     has_primary = False
     for package_path in sorted(distribution.files or [], key=os.fspath):
-        basename = Path(os.fspath(package_path)).name.lower()
+        relative = Path(os.fspath(package_path))
+        basename = relative.name.lower()
         primary = basename.startswith(LICENCE_PREFIXES)
-        supplemental = basename.startswith(SUPPLEMENTAL_PREFIXES)
+        # Wheel licence directories can contain vendor-named texts such as
+        # hdf5.txt and README.ijg. A Python package named "licenses" is code.
+        wheel_licence = (
+            len(relative.parts) >= 3
+            and relative.parts[0].endswith(".dist-info")
+            and relative.parts[1] == "licenses"
+        )
+        supplemental = wheel_licence or basename.startswith(SUPPLEMENTAL_PREFIXES)
         if not primary and not supplemental:
             continue
         located = Path(distribution.locate_file(package_path))

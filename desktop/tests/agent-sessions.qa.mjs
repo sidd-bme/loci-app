@@ -258,7 +258,6 @@ try {
   const panel = page.locator('.research-agent');
   await panel.getByLabel('Assistant access level', { exact: true }).selectOption('full');
   await panel.getByLabel('Session permission mode', { exact: true }).selectOption('ask_approval');
-  await panel.getByRole('button', { name: 'Validate exact scope and recipe', exact: true }).click();
   await panel.getByLabel('Exact recipe validation', { exact: true }).waitFor();
   await app.evaluate(({ dialog }, targets) => {
     dialog.showOpenDialog = async options => {
@@ -285,7 +284,7 @@ try {
   receipt.mcp_config_sha256 = await hash(path.join(access, 'mcp-config.json'));
   const bundleReady = await waitSession(state => state.status === 'configuration_ready' && state.connected_count === 0, 'bundle ready without connection');
   assert.equal(sessions(bundleReady).sessions.length, 0);
-  await page.getByRole('button', { name: 'Agent session status' }).getByText('Agent bundle ready · Not connected', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Agent session status' }).getByText('Agent bundle ready (not connected)', { exact: true }).waitFor();
   await checkpoint('bundle-ready-not-connected');
   client = sdkClient(policyPath, 'Loci packaged session QA 1');
   assert.equal((await client.ready).initialized, false);

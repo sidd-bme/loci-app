@@ -67,6 +67,7 @@ async function openCare(page, welcome = false) {
   else await fileMenuAction(page, "Model Zoo…");
   const zoo = page.getByRole("dialog", { name: "Model Zoo", exact: true });
   await zoo.locator('article[data-model-id="care-planaria-3d"] .model-zoo-card__select').click();
+  await zoo.getByText("Setup & workflow", {exact:true}).click();
   await zoo.getByRole("button", { name: "Open restored volume…", exact: true }).click();
   await zoo.waitFor({ state: "hidden" });
 }

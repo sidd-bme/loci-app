@@ -134,7 +134,7 @@ export function SampleSheetPanel({ api, snapshot, busy = false, onSnapshot, onIn
         onChange={(event) => { setCsv(event.target.value); setImportedName(""); setError(""); setNotice(""); }} /></label>
       <button type="button" disabled={blocked || !snapshot.sources.length} onClick={() => void loadTemplate()}>Use template text</button>
     </details>
-    <p className="intensity-hint">UTF-8 CSV · up to 1,000 rows · 1 MiB</p>
+    <p className="intensity-hint">UTF-8 CSV, up to 1,000 rows, 1 MiB</p>
     {reason && <p className="intensity-hint">{reason}</p>}
     {stale && <p className="intensity-caution">CSV or study metadata changed. Preview the sample sheet again before applying.</p>}
     <div className="research-actions"><button type="button" disabled={blocked || Boolean(reason)} onClick={() => void prepare()}>Preview sample sheet</button>
@@ -144,13 +144,13 @@ export function SampleSheetPanel({ api, snapshot, busy = false, onSnapshot, onIn
     {error && <p role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     {currentPreview && <>
-      <p>{currentPreview.rows.filter((row) => row.match === "matched").length} matched rows · {currentPreview.rows.filter((row) => row.match !== "matched").length} unmatched rows</p>
+      <p>{currentPreview.rows.filter((row) => row.match === "matched").length} matched rows, {currentPreview.rows.filter((row) => row.match !== "matched").length} unmatched rows</p>
       {currentPreview.errors.length > 0 && <ul role="alert">{currentPreview.errors.map((issue, index) => <li key={index}>{issue}</li>)}</ul>}
       {!currentPreview.can_apply && <p className="intensity-caution">Resolve every issue and preview again. No metadata has been applied.</p>}
       <div className="intensity-table" role="region" aria-label="Sample sheet before and after" tabIndex={0}><table>
-        <caption>Every CSV row · exact source matches and proposed metadata</caption>
+        <caption>Every CSV row, exact source matches and proposed metadata</caption>
         <thead><tr><th scope="col">CSV row / source</th><th scope="col">Match</th><th scope="col">Before</th><th scope="col">After</th><th scope="col">Issues</th></tr></thead>
-        <tbody>{currentPreview.rows.map((row) => <tr key={row.row_number}><th scope="row">{row.row_number} · {snapshot.sources.find((source) => source.id === row.source_id)?.name ?? "Unknown source"}<code>{row.source_id}</code></th>
+        <tbody>{currentPreview.rows.map((row) => <tr key={row.row_number}><th scope="row">{row.row_number}, {snapshot.sources.find((source) => source.id === row.source_id)?.name ?? "Unknown source"}<code>{row.source_id}</code></th>
           <td>{row.match}</td><td><SampleValues value={row.before} /><StudyDesignValues value={row.design_before} /></td><td><SampleValues value={row.after} /><StudyDesignValues value={row.design_after} /></td>
           <td>{row.issues.length ? row.issues.map((issue, index) => <p key={index}>{issue}</p>) : "No issues"}</td></tr>)}</tbody>
       </table></div>

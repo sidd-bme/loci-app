@@ -118,6 +118,29 @@ def methods_text(result: dict[str, Any]) -> str:
                     if "plantseg" in provenance
                     else {}
                 ),
+                **(
+                    {
+                        "care_planaria": provenance["care_planaria"],
+                        "series": provenance["series"],
+                        "planaria_nuclear_confirmed": provenance["planaria_nuclear_confirmed"],
+                        "intensity_layers": provenance["intensity_layers"],
+                    }
+                    if "care_planaria" in provenance
+                    else {}
+                ),
+                **(
+                    {
+                        key: provenance[key]
+                        for key in (
+                            "embryo_boundary",
+                            "series",
+                            "embryo_membrane_confirmed",
+                            "intensity_layers",
+                        )
+                    }
+                    if "embryo_boundary" in provenance
+                    else {}
+                ),
                 "host_runtime": provenance.get("host_runtime"),
                 "references": provenance.get("references"),
                 "model": provenance.get("model"),
@@ -189,6 +212,19 @@ def methods_text(result: dict[str, Any]) -> str:
                     "",
                 ]
             )
+    if "care_planaria" in provenance:
+        lines.extend(
+            [
+                "## CARE Planaria intensity layers",
+                "",
+                "`image` is the predicted Laplace location and `scale` is its predicted scale. "
+                "Both use dimensionless normalized model intensity. The scale does not define "
+                "a calibrated uncertainty interval.",
+                "`raw` retains the detector values from the exact registered crop. "
+                "The original acquisition remains the source for quantitative intensity analysis.",
+                "",
+            ]
+        )
     if "plantseg" in provenance:
         lines.extend(
             [
@@ -461,7 +497,13 @@ def export_research_result(
         validate_arrays(result, arrays)
     image = arrays.get("image")
     labels = arrays.get("labels")
-    geometry = geometry_from_dict(result["provenance"]["geometry"])
+    provenance = result["provenance"]
+    intensity_layers = (
+        provenance["intensity_layers"]
+        if "care_planaria" in provenance or "embryo_boundary" in provenance
+        else {}
+    )
+    geometry = geometry_from_dict(provenance["geometry"])
     if image is None or image.ndim != len(geometry.axes):
         raise ValueError("Exported image and geometry disagree")
     if labels is not None and (labels.shape != image.shape or labels.dtype.kind not in "ui"):
@@ -495,6 +537,7 @@ def export_research_result(
             for name, array in arrays.items():
                 if (
                     name not in {"image", "labels", "probabilities"}
+                    and name not in intensity_layers
                     and not ("tissue_model" in result["provenance"] and name == "class_labels")
                     and not (
                         "perinuclear" in result["provenance"]
@@ -503,6 +546,22 @@ def export_research_result(
                 ):
                     continue
                 array_metadata = dict(metadata)
+                if name in intensity_layers:
+                    layer = intensity_layers[name]
+                    array_metadata["Name"] = layer["role"]
+                    array_metadata["Description"] = canonical_json(
+                        {
+                            "field": name,
+                            **layer,
+                            "source_id": result["source_id"],
+                            "source_sha256": result["source_sha256"],
+                            "result_id": result_id,
+                            "revision_hash": revision_hash,
+                            "series": provenance["series"],
+                            "selection": provenance["selection"],
+                            "geometry": provenance["geometry"],
+                        }
+                    )
                 if name == "probabilities":
                     if array.ndim != image.ndim + 1 or array.shape[1:] != image.shape:
                         raise ValueError("Probability channels must share the exact image grid")
@@ -573,6 +632,7 @@ def export_research_result(
             "geometry_authority": "result.provenance.geometry voxel-center XYZ-to-world affine",
             "raw_source_included": False,
             "artifact_files": artifact_files,
+            **({"intensity_layers": intensity_layers} if intensity_layers else {}),
             "annotation_and_temporal_exports": extended_records,
         }
         (stage / "result.json").write_text(canonical_json(receipt) + "\n", encoding="utf-8")

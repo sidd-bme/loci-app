@@ -12,7 +12,17 @@ import {
 describe("main-process fixed-ID model library link dispatcher", () => {
   it("opens each registered fixed-ID link with its exact pinned HTTPS URL", async () => {
     const keys = Object.keys(MODEL_LIBRARY_OFFICIAL_LINKS) as ModelLibraryLinkId[];
-    expect(keys).toHaveLength(76);
+    expect(keys).toHaveLength(84);
+    expect(MODEL_LIBRARY_OFFICIAL_LINKS).toMatchObject({
+      "livecell-release": "https://zenodo.org/records/6647688",
+      "livecell-data-paper": "https://doi.org/10.1038/s41592-021-01249-6",
+      "evican-data": "https://doi.org/10.17617/3.AJBV1S",
+      "evican-paper": "https://doi.org/10.1093/bioinformatics/btaa225",
+      "embryo-live-release": "https://zenodo.org/records/7774490",
+      "embryo-record-doi": "https://doi.org/10.5281/zenodo.7774490",
+      "embryo-live-paper": "https://doi.org/10.15252/embj.2022113280",
+      "image-mit-terms": "https://opensource.org/license/mit/",
+    });
     expect(MODEL_LIBRARY_OFFICIAL_LINKS["spotiflow-release"]).toBe("https://github.com/weigertlab/spotiflow-models/releases/tag/0.6.0");
     expect(MODEL_LIBRARY_OFFICIAL_LINKS["spotiflow-data"]).toBe("https://doi.org/10.5281/zenodo.14914082");
     expect(MODEL_LIBRARY_OFFICIAL_LINKS["instanseg-release"]).toBe("https://github.com/instanseg/instanseg/releases/tag/instanseg_models_v0.1.1");

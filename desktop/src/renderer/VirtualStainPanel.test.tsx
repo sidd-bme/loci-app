@@ -27,16 +27,16 @@ it("requires explicit installation and an eligible declared phase channel before
   await screen.findByText("Verified checkpoint available offline");
   expect(run).not.toHaveBeenCalled();
   const predict = screen.getByRole("button", { name: "Predict nuclear stain…" });
-  expect(predict).toBeDisabled();
+  expect(predict).toBeEnabled();
+  expect(predict).toHaveAccessibleDescription(/Phase3D from unperturbed WTC-11 iPSCs/);
   const channel = screen.getByLabelText("Reconstructed phase channel");
   expect(channel).toHaveValue("1");
-  fireEvent.click(screen.getByRole("checkbox"));
   fireEvent.change(channel, { target: { value: "0" } });
   expect(screen.getByText(/recorded as Phase3D/)).toBeVisible();
   expect(predict).toBeDisabled();
   fireEvent.change(channel, { target: { value: "1" } });
-  expect(predict).toBeDisabled();
-  fireEvent.click(screen.getByRole("checkbox"));
+  expect(predict).toBeEnabled();
+  expect(run).not.toHaveBeenCalled();
   fireEvent.click(predict);
   await waitFor(() => expect(run).toHaveBeenCalledWith({
     source_id: source.id, source_sha256: source.sha256, channel: 1, timepoint: 1, phase_confirmed: true,

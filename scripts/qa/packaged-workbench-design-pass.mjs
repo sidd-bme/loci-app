@@ -395,8 +395,8 @@ async function auditComputeStudyBinding() {
   const computeTab = dialog.getByRole('tab', { name: 'Compute', exact: true });
   const studyTargets = dialog.locator('.compute-settings__study');
   const saveTarget = button('Save for all studies', studyTargets);
-  const firstSummary = studyTargets.getByText('PBSPRO · 2 CPU · 2 GiB · 10 min', { exact: true });
-  const secondSummary = studyTargets.getByText('PBSPRO · 4 CPU · 4 GiB · 10 min', { exact: true });
+  const firstSummary = studyTargets.getByText('PBSPRO, 2 CPU, 2 GiB, 10 min', { exact: true });
+  const secondSummary = studyTargets.getByText('PBSPRO, 4 CPU, 4 GiB, 10 min', { exact: true });
   const list = () => page.evaluate(() => window.lociResearch.computeTargets('list', {}));
   const pinDirectory = path.join(output, 'profile/compute-targets-v1.loci-study/ssh-hosts');
   const pinnedHosts = () => fs.readdir(pinDirectory).catch(error => {

@@ -32,7 +32,13 @@ from .native_image import (
     native_geometry,
 )
 from .quantitative import Geometry, integer, measure_objects
-from .research_project import canonical_json, checked_id, parse_json, timestamp
+from .research_project import (
+    canonical_json,
+    checked_id,
+    metadata_prefix_bounds,
+    parse_json,
+    timestamp,
+)
 from .tissue_model_profiles import (
     PUMA_CLASS_NAMES,
     PUMA_EPIDERMIS_CLASS,
@@ -823,7 +829,8 @@ def _cache_preview(project, receipt, check):
             "INSERT INTO metadata VALUES(?,?)", (PREVIEW_PREFIX + record["preview_id"], encoded)
         )
         cached = connection.execute(
-            "SELECT key,value FROM metadata WHERE key LIKE ?", (PREVIEW_PREFIX + "%",)
+            "SELECT key,value FROM metadata WHERE key>=? AND key<?",
+            metadata_prefix_bounds(PREVIEW_PREFIX),
         ).fetchall()
         # New record wins ties; never inspect another preview's source or arrays.
         cached.sort(

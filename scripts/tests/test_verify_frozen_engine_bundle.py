@@ -4,6 +4,7 @@ import importlib.util
 import json
 import os
 import struct
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -195,7 +196,32 @@ MODEL_RESOURCES = (
     "stardist-macos-arm64.txt",
     "plantseg-macos-arm64.txt",
     "plantseg_decoder_worker.py",
+    "puma-conversion-receipt.json",
 )
+
+
+def test_windows_git_checkout_preserves_frozen_resource_hashes(tmp_path):
+    # Recreate a CRLF checkout using only the distribution's attributes and
+    # pinned resources. This also works from a source archive without .git.
+    root = SCRIPT.parents[1]
+    source = Path("engine/src/loci_engine")
+
+    def git(*args):
+        subprocess.run(
+            ["git", "-c", "core.autocrlf=true", *args],
+            cwd=tmp_path,
+            check=True,
+            capture_output=True,
+        )
+
+    git("init", "--quiet")
+    (tmp_path / source).mkdir(parents=True)
+    paths = [Path(".gitattributes"), *(source / name for name in MODEL_RESOURCES)]
+    for path in paths:
+        (tmp_path / path).write_bytes((root / path).read_bytes())
+    git("add", "--", *(path.as_posix() for path in paths))
+    git("checkout-index", "--all", "--prefix=checkout/")
+    verify_frozen_engine_bundle._verify_runtime_locks(tmp_path / "checkout/engine/src")
 
 
 @pytest.mark.parametrize("filename", MODEL_RESOURCES)

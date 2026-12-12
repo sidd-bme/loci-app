@@ -238,7 +238,7 @@ async function inspectTable(tableId, fields, selection) {
 async function showPage(table, rowOffset) {
   const size = 25;
   const offset = Math.floor(rowOffset / size) * size;
-  const label = start => `Rows ${start + 1}–${Math.min(start + size, table.total)} of ${table.total} · Page ${start / size + 1} of ${Math.ceil(table.total / size)}`;
+  const label = start => `Rows ${start + 1}–${Math.min(start + size, table.total)} of ${table.total}, Page ${start / size + 1} of ${Math.ceil(table.total / size)}`;
   const pageSize = select(paging(), "Cell table page size");
   if (await pageSize.inputValue() !== String(size)) await pageSize.selectOption(String(size));
   if (await button(paging(), "First").isEnabled()) await button(paging(), "First").click();

@@ -169,8 +169,8 @@ try {
   await workflow.getByLabel('Workflow name', { exact: true }).fill('Shared synthetic components'); await workflow.getByRole('button', { name: 'Save workflow', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('.workflow-save-state')?.textContent === 'Saved revision 1');
   const saved = (await operation('workflow_list', {})).workflows.find(item => item.data.definition.name === 'Shared synthetic components'); assert.ok(saved);
-  await workflow.getByRole('button', { name: 'Select Measure raw pixels', exact: true }).click(); await workflow.getByRole('button', { name: 'Preview through this step', exact: true }).click(); await workflow.getByText(/Preview through Measure raw pixels · 3 objects/).waitFor();
-  await workflow.getByRole('button', { name: 'Run workflow', exact: true }).click(); await workflow.getByText(/objects · review required/).waitFor({ timeout: 120000 });
+  await workflow.getByRole('button', { name: 'Select Measure raw pixels', exact: true }).click(); await workflow.getByRole('button', { name: 'Preview through this step', exact: true }).click(); await workflow.getByText(/Preview through Measure raw pixels, 3 objects/).waitFor();
+  await workflow.getByRole('button', { name: 'Run workflow', exact: true }).click(); await workflow.getByText(/objects, review required/).waitFor({ timeout: 120000 });
   const guiState = await page.evaluate(() => window.lociResearch.getSnapshot()); const guiJob = [...guiState.jobs].reverse().find(item => item.operation === 'workflow_run' && item.request.task_request.workflow_id === saved.id); assert.equal(guiJob.state, 'succeeded');
   const guiResult = (await operation('workflow_status', { run_id: guiJob.id })).run.data; await oracle(guiResult.result_id, 0);
   const binding = source => ({ workflow_id: saved.id, workflow_revision: saved.revision, definition_sha256: saved.data.definition_sha256, source_id: source.id, source_sha256: source.sha256, selection: fixture.selection });
@@ -192,7 +192,7 @@ try {
   await selectWorkbenchTool(page, 'Agent'); const panel = page.locator('.research-agent'); await panel.getByLabel('Assistant access level', { exact: true }).selectOption('full'); await panel.getByLabel('Session permission mode', { exact: true }).selectOption('ask_approval');
   const custom = panel.locator('details.research-agent-custom'); if (!(await custom.evaluate(element => element.open))) await custom.locator(':scope > summary').click();
   await panel.getByLabel('Agent memory MiB', { exact: true }).fill('1024'); await panel.getByLabel('Agent CPU seconds', { exact: true }).fill('120');
-  await panel.getByRole('button', { name: 'Validate exact scope and recipe', exact: true }).click(); await panel.getByLabel('Exact recipe validation', { exact: true }).waitFor(); await fs.mkdir(exports);
+  await panel.getByLabel('Exact recipe validation', { exact: true }).waitFor(); await fs.mkdir(exports);
   await app.evaluate(({ dialog }, targets) => { dialog.showOpenDialog = async options => { if (options.title !== 'Choose the permitted agent export folder') throw new Error('Unexpected picker'); return { canceled: false, filePaths: [targets.exports] }; }; dialog.showSaveDialog = async options => { if (options.title !== 'Create private MCP access bundle') throw new Error('Unexpected picker'); return { canceled: false, filePath: targets.access }; }; }, { exports, access });
   await panel.getByRole('button', { name: `Grant selected access to ${sources[0].name}`, exact: true }).click(); await panel.getByLabel('Created agent access receipt', { exact: true }).waitFor();
   const policyPath = path.join(access, 'agent-policy.json'); const policy = await json(policyPath); assert.equal(policy.schema, 'loci.agent-policy/v5'); assert.equal(policy.sources.length, 2); receipt.policy_sha256 = await hash(policyPath);

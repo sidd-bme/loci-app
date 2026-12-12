@@ -16,13 +16,63 @@ from .workbench import Workbench
 def authorize_result(
     policy: AgentPolicy, workbench: Workbench, result_id: str, *, verify_scientific_arrays=True
 ) -> dict[str, Any]:
+    if policy.table_only:
+        raise PermissionError("A Cells table grant cannot authorize a result")
+    return _check_result_graph(policy, workbench, result_id, verify_scientific_arrays)
+
+
+def verify_table_parent(policy: AgentPolicy, workbench: Workbench, binding: dict) -> None:
+    """Check a pinned report input privately. Never issue a source or result grant."""
+    if not policy.table_only:
+        raise PermissionError("Source-scoped grants require result authorization")
+    _check_result_graph(policy, workbench, binding["result_id"], False, table_binding=binding)
+
+
+def _check_result_graph(
+    policy, workbench, result_id, verify_scientific_arrays, *, table_binding=None
+):
     from .research_interchange import _validate_result_crossrefs
 
     results: dict[str, dict[str, Any]] = {}
     sources: dict[str, dict[str, Any]] = {}
     visiting: set[str] = set()
+    pinned_sources: dict[str, str] = {}
+    pinned_results: dict[str, tuple[str, str]] = {}
+
+    def pin_source(item):
+        digest = item["source_sha256"]
+        if pinned_sources.setdefault(item["source_id"], digest) != digest:
+            raise PermissionError("Conflicting saved table source fingerprints")
+
+    if table_binding is not None:
+        for item in (table_binding, *table_binding["references"]):
+            if "source_id" in item:
+                pin_source(item)
+            if "result_id" in item:
+                dependency = (item["revision_hash"], item["source_sha256"])
+                if pinned_results.setdefault(item["result_id"], dependency) != dependency:
+                    raise PermissionError("Conflicting saved table revisions")
 
     def source_scope(source_id, selection, channels):
+        if table_binding is not None:
+            # Only the pinned report may supply these inputs. Check live bytes and
+            # native bounds without making any source available to other actions.
+            policy.recheck()
+            if source_id not in pinned_sources:
+                raise PermissionError("Saved table source is not pinned")
+            source = workbench.project.source(source_id, verify=True, check=policy.recheck)
+            count = source["metadata"].get("dimensions", {}).get("c", 1)
+            if (
+                source["sha256"] != pinned_sources[source_id]
+                or source["id"] != source_id
+                or not isinstance(selection, dict)
+                or workbench.selection(source_id, selection) != selection
+                or not isinstance(channels, list)
+                or any(type(c) is not int or not 0 <= c < count for c in channels)
+            ):
+                raise PermissionError("Saved table input does not match its source")
+            sources[source_id] = source
+            return source["sha256"], range(count)
         grant = policy.source_grant(workbench.project, source_id)
         if (
             not isinstance(selection, dict)
@@ -34,7 +84,7 @@ def authorize_result(
                 "Result source selection or measurement channels exceed the grant"
             )
         sources[source_id] = workbench.project.source(source_id)
-        return grant
+        return grant.sha256, grant.c
 
     def visit(identity: str):
         checked_id(identity)
@@ -46,7 +96,22 @@ def authorize_result(
             raise PermissionError("Result dependencies exceed the bounded study grant")
         visiting.add(identity)
         record = workbench.project.result(identity, verify_scientific_arrays=False)
+        if identity in pinned_results:
+            # Parent references may carry only a result ID, revision and source hash.
+            # Bind the source ID from that exact verified revision before checking it.
+            if (record["revision_hash"], record["source_sha256"]) != pinned_results[identity]:
+                raise PermissionError("Saved table result revision changed")
+            if identity == result_id and record["source_id"] != table_binding["source_id"]:
+                raise PermissionError("Saved table source changed")
+            pin_source(record)
         provenance = record["provenance"]
+        if (
+            record.get("kind") == "embryo-boundary-probability-3d"
+            or "embryo_boundary" in provenance
+        ):
+            raise PermissionError("Embryo probabilities require native study inspection")
+        if record.get("kind") == "care-planaria-restoration-3d" or "care_planaria" in provenance:
+            raise PermissionError("CARE restoration requires native study inspection")
         if record.get("kind") == "microsam-box-2d" or "microsam" in provenance:
             raise PermissionError("µSAM predictions require native study inspection")
         if record.get("kind") == "plantseg-cells-3d" or "plantseg" in provenance:
@@ -116,12 +181,13 @@ def authorize_result(
             grant = source_scope(
                 record["source_id"], selection, [] if "cellpose_preview" in provenance else channels
             )
-        if record["source_sha256"] != grant.sha256:
+        fingerprint, input_channels = grant
+        if record["source_sha256"] != fingerprint:
             raise PermissionError("Result source fingerprint exceeds the grant")
         if "paired_selection" in provenance:
             source_scope(record["source_id"], provenance["paired_selection"], [])
         for mapping in provenance.get("channel_mapping", []):
-            if not isinstance(mapping, dict) or mapping.get("source_channel") not in grant.c:
+            if not isinstance(mapping, dict) or mapping.get("source_channel") not in input_channels:
                 raise PermissionError("A model input channel is outside the source grant")
         bindings = [*provenance.get("temporal_inputs", [])]
         bindings.extend(provenance.get("association_inputs", {}).values())
@@ -168,6 +234,8 @@ def authorize_result(
         return record
 
     selected = visit(result_id)
+    if pinned_results.keys() - results.keys():
+        raise PermissionError("Saved table parent revision is absent")
     # Resolve every dependency/source grant before reading any retained pixels.
     # Validate these exact records, without a second record lookup that could
     # replace the already-authorized source/revision between the two phases.

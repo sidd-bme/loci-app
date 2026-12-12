@@ -33,22 +33,29 @@ export async function checkZooDestinations(page) {
   const opened = [];
   const destinations = [
     ["cellpose-sam-v2", "Open Cellpose-SAM v2 in Analyze"],
+    ["cellpose-sam", "Open original Cellpose-SAM in Analyze"],
     ["micro-sam-vit-b-lm", "Open μSAM handoff in Analyze"],
     ["stardist-2d-versatile-fluo", "Run on this plane"],
     ["bioimageio-nuclei-boundary-onnx", "Open Use a model in Analyze"],
-    ["puma-tissue-cpu", "Open Epidermis model (needs converted pair)"],
+    ["puma-tissue-cpu", "Open Epidermis model"],
   ];
   for (const [modelId, label] of destinations) {
     const file = page.locator("details.workbench-file-menu");
     await file.locator(":scope > summary").click();
     await file.getByRole("button", { name: "Model Zoo…", exact: true }).click();
     const zoo = page.getByRole("dialog", { name: "Model Zoo", exact: true });
-    await zoo.locator('article[data-model-id="' + modelId + '"] .model-zoo-card__select').click();
+    const cardId = modelId === "cellpose-sam" ? "cellpose-sam-v2" : modelId;
+    await zoo.locator('article[data-model-id="' + cardId + '"] .model-zoo-card__select').click();
+    if (modelId === "cellpose-sam") {
+      await zoo.getByRole("combobox", { name: "Cellpose checkpoint" }).selectOption(modelId);
+      await zoo.getByRole("slider", { name: "Original and overlay comparison split" }).waitFor();
+    }
+    if (modelId === "micro-sam-vit-b-lm") await zoo.getByText("Setup & workflow", {exact:true}).click();
     const launch = zoo.getByRole("button", { name: label, exact: true });
     await launch.click();
     await zoo.waitFor({ state: "hidden" });
-    if (modelId === "cellpose-sam-v2") {
-      assert.equal(await page.getByRole("combobox", { name: "Segmentation model", exact: true }).inputValue(), "cellpose-sam-v2");
+    if (modelId === "cellpose-sam-v2" || modelId === "cellpose-sam") {
+      assert.equal(await page.getByRole("combobox", { name: "Segmentation model", exact: true }).inputValue(), modelId);
     } else if (modelId === "micro-sam-vit-b-lm") {
       await page.getByRole("button", { name: "Export native TIFF for μSAM", exact: true }).waitFor();
     } else if (modelId === "stardist-2d-versatile-fluo") {

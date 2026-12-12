@@ -21,6 +21,15 @@ def _sha256_stream(stream: Any, check: Callable[[], None] | None = None) -> tupl
     return digest.hexdigest(), size
 
 
+def sha256_rewound_stream(stream: Any) -> str:
+    """Flush, hash a seekable binary stream from offset 0, and restore EOF position."""
+    stream.flush()
+    stream.seek(0)
+    digest, _ = _sha256_stream(stream)
+    stream.seek(0, os.SEEK_END)
+    return digest
+
+
 def _sha256_file_stable(
     path: Path, *, reject_symlink: bool, check: Callable[[], None] | None = None
 ) -> tuple[str, int]:

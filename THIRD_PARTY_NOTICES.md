@@ -31,6 +31,7 @@ artifact identity, upstream source and qualification scope.
 | Pillow | MIT-CMU |
 | SciPy | BSD-3-Clause plus licences and exceptions for bundled numerical runtimes |
 | scikit-image | BSD-3-Clause plus licences for bundled/vendored components |
+| bioimage-cpp 0.10.0 | MIT, with a BSD-3-Clause notice for scikit-image Marching Cubes tables. The macOS worker built from this source includes the LIVECell watershed decoder and both notices in the distribution’s `licenses/LICENSE`. |
 | vtk.js 36.12.0 | BSD-3-Clause; hardware rendering of raw volume and orthogonal display copies |
 | tifffile | BSD-3-Clause |
 | h5py | BSD-3-Clause |
@@ -49,7 +50,7 @@ artifact identity, upstream source and qualification scope.
 | Segment Anything 1.0 | Apache-2.0. The frozen worker includes Meta’s distribution licence and the source used for box prompting. |
 | OpenCV Python headless | Apache-2.0 |
 | fastremap | LGPL-3.0 |
-| imagecodecs and roifile 2026.2.10 | BSD-3-Clause; imagecodecs also carries its codec-specific licence inventory |
+| imagecodecs 2026.8.16 and roifile 2026.2.10 | BSD-3-Clause; imagecodecs also carries its codec-specific licence inventory |
 | natsort | MIT |
 | tqdm | MPL-2.0 and MIT |
 | PyInstaller bootloader | GPL-2.0-or-later with the PyInstaller exception permitting distribution of non-free programs |
@@ -176,7 +177,11 @@ SOFTWARE.
 
 Each profile includes offline image attribution, source, licence conditions and the display changes under **Rights, reference & provenance → Example image credit**. The credits apply to the identified source materials. The profile records model-weight terms separately.
 
-The three-channel stem-cell field is BBBC034v1, Thirstrup et al. (2018), from the AICS Microscopy & Image Analysis Team at the Allen Institute for Cell Science, via the Broad Bioimage Benchmark Collection. Loci windowed three channels from one optical section and added contours from its Cellpose-SAM v2 inference. [BBBC034 and image terms](https://bbbc.broadinstitute.org/BBBC034) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) · [Cellpose image credit](desktop/src/renderer/model-zoo/examples/cellpose-sam-v2/credit.json)
+Sapun Parekh and Mischa Schwendy provided the EVICAN CHO-K1 phase-contrast field under CC BY 4.0. Loci cropped the image, windowed its grayscale intensities and drew the cell outlines predicted by Constantin Pape’s LIVECell model. This example shows oversegmentation. [EVICAN dataset](https://doi.org/10.17617/3.AJBV1S) · [Publication](https://doi.org/10.1093/bioinformatics/btaa225) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) · [LIVECell image credit](desktop/src/renderer/model-zoo/examples/livecell-phase-contrast/credit.json)
+
+Adrian Wolny and Vladyslav Bondarenko released the Mouse Embryo Live 3D model and its paired light-sheet example. Loci displays the middle section of the acquired volume alongside the corresponding section of the authors’ boundary-probability reference. The packaged credit includes the MIT notice. [Source record](https://doi.org/10.5281/zenodo.7774490) · [Associated study](https://doi.org/10.15252/embj.2022113280) · [MIT terms](https://opensource.org/license/mit/) · [Light-sheet image credit](desktop/src/renderer/model-zoo/examples/mouse-embryo-live-3d/credit.json)
+
+The three-channel stem-cell field is BBBC034v1, Thirstrup et al. (2018), from the AICS Microscopy & Image Analysis Team at the Allen Institute for Cell Science, via the Broad Bioimage Benchmark Collection. Loci windowed three channels from one optical section and drew separate contours for the original Cellpose-SAM and Cellpose-SAM v2 predictions. [BBBC034 and image terms](https://bbbc.broadinstitute.org/BBBC034) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) · [Cellpose-SAM v2 credit](desktop/src/renderer/model-zoo/examples/cellpose-sam-v2/credit.json) · [Original Cellpose-SAM credit](desktop/src/renderer/model-zoo/examples/cellpose-sam/credit.json)
 
 The μSAM example is a cropped DAPI optical section from the dataset by Mariusz Marzec, Adam Piórkowski and Arkadiusz Gertych. Loci extracted the section from the upstream sample volume, windowed its intensities for display and resized the thumbnail. [Dataset](https://doi.org/10.5281/zenodo.4462097) · [Publication](https://doi.org/10.1186/s12859-022-04737-4) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) · [μSAM image credit](desktop/src/renderer/model-zoo/examples/micro-sam-vit-b-lm/credit.json)
 
@@ -190,7 +195,7 @@ The DynaCell specimen is a grayscale crop from Figure 6a of S. R. Burlingham et 
 
 The CARE example shows a section of a low-light planarian stack from AI4Life-MDC25-Planaria (Weigert et al., 2025) alongside its CARE restoration. Loci processed the input with the authors’ demonstration checkpoint and rendered the two planes with a common display scale. The input image is CC BY 4.0. CSBDeep supplies the checkpoint separately for demonstration. [Image data](https://doi.org/10.5281/zenodo.15615592) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) · [Checkpoint terms](https://csbdeep.bioimagecomputing.com/scenarios/denoisingplanaria/)
 
-The OrganoidTracker example displays a projection from the mouse intestinal organoid movie with tracks rendered from the accompanying automated graph. Max Betjes deposited the example data. [Movie and tracking data](https://doi.org/10.5281/zenodo.13982844) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+The OrganoidTracker example shows a maximum-intensity projection of 30 optical sections from Max Betjes’s mouse intestinal organoid movie at time index 30. Rings mark the 15 nuclear centers predicted by the v3 detector from Max Betjes and Rutger Kok. [Movie](https://doi.org/10.5281/zenodo.13982844) · [Detector](https://doi.org/10.5281/zenodo.18479952) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) · [OrganoidTracker image credit](desktop/src/renderer/model-zoo/examples/organoidtracker-2/credit.json)
 
 The Tapenade StarDist example shows a gastruloid optical section from Jules Vanaret, Alice Gros, Valentin Dunsing, Agathe Rostan, Léo Guignard and Sham Leïlah Tlili. Loci contributors cropped a subvolume, applied the authors’ weights and rendered the contours. [Gastruloid data and model](https://doi.org/10.5281/zenodo.14748083) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 

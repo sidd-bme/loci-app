@@ -365,7 +365,7 @@ try {
   const stopped = await wait(() => graphById(original.id), item => item.data.state === 'cancelled', 'deliberate partial graph stop');
   const jobIdsBefore = (await snapshot()).jobs.map(item => item.id);
   await panel.getByRole('button', { name: 'Inspect continuation', exact: true }).click();
-  await panel.getByText('1 completed step retained · 1 remaining', { exact: true }).waitFor();
+  await panel.getByText('1 completed step retained, 1 remaining', { exact: true }).waitFor();
   const proof = (await execute('workflow_graph_continuation', { run_id: stopped.id })).continuation;
   assert.equal(proof.can_start_fresh, true); assert.deepEqual(proof.uncompleted_nodes, ['b_agreement']);
   assert.deepEqual(proof.proposal.bindings.reused_0, stopped.data.nodes.a_segment.output);

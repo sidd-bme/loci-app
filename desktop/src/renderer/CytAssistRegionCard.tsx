@@ -164,7 +164,7 @@ export function CytAssistRegionCard({
           <option value="">Whole section</option>
           {regions.map((region) => (
             <option key={region.annotation_id} value={region.annotation_id}>
-              {regionName(region)} · {region.kind}
+              {regionName(region)}, {region.kind}
             </option>
           ))}
         </select>
@@ -186,7 +186,7 @@ export function CytAssistRegionCard({
       {result && summary && <div data-cytassist-region-summary="true"
         data-cytassist-region-total-umi={summary.total_umi}>
         <p className="cytassist-hint">
-          {section.section_id} · {result.feature_id} · {regionName(result.region)} rev {result.region.annotation_revision}.
+          {section.section_id}, {result.feature_id}, {regionName(result.region)} rev {result.region.annotation_revision}.
           Spot centres on the boundary are included.
         </p>
         {summary.selected_position_count === 0 && <p role="status">No spot centres in this region.</p>}

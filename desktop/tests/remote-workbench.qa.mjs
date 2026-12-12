@@ -103,9 +103,9 @@ try {
 
   const profileReceipt = page.getByLabel("Saved remote profile receipt");
   await profileReceipt.waitFor({ state: "visible" });
-  await page.getByText("Saved requested resources: 1 CPU · 4096 MiB · 0 GPU · 5 min", { exact: true })
+  await page.getByText("Saved requested resources: 1 CPU, 4096 MiB, 0 GPU, 5 min", { exact: true })
     .waitFor({ state: "visible" });
-  await page.getByText("Run requested resources: 1 CPU · 4096 MiB · 0 GPU · 5 min", { exact: true })
+  await page.getByText("Run requested resources: 1 CPU, 4096 MiB, 0 GPU, 5 min", { exact: true })
     .waitFor({ state: "visible" });
   const runtime = page.getByLabel("Attached result runtime");
   await runtime.waitFor({ state: "visible", timeout: 60_000 });

@@ -1,3 +1,4 @@
+import { SegmentationPreview, type SegmentationPreviewJobs } from "./SegmentationPreview";
 import { useEffect, useRef, useState } from "react";
 import type { ResearchResult, ResearchSelection, ResearchSource } from "../shared/research-contracts";
 import {
@@ -15,6 +16,7 @@ export interface InstanSegPanelProps {
   getStatus: () => Promise<InstanSegStatus>;
   setup: (mode: "download" | "weights") => Promise<InstanSegStatus | null>;
   cancelDownload: () => Promise<unknown>;
+  previewJobs?: SegmentationPreviewJobs;
   onRun: (request: InstanSegRequest, key: string) => Promise<InstanSegPair | null>;
   onCancel: (key: string) => Promise<unknown>;
   onOpen: (result: ResearchResult) => Promise<unknown>;
@@ -35,7 +37,7 @@ function acquisitionScale(source: ResearchSource): string {
 }
 
 export function InstanSegPanel({
-  source, selection, busy, getStatus, setup, cancelDownload, onRun, onCancel, onOpen,
+  previewJobs, source, selection, busy, getStatus, setup, cancelDownload, onRun, onCancel, onOpen,
 }: InstanSegPanelProps) {
   const [status, setStatus] = useState<InstanSegStatus | null>(null);
   const [statusAttempt, setStatusAttempt] = useState(0);
@@ -60,7 +62,7 @@ export function InstanSegPanel({
 
   const channelName = (channel: number) => {
     const name = source.metadata.channel_names?.[channel];
-    return name ? `Channel ${channel + 1} · ${name}` : `Channel ${channel + 1}`;
+    return name ? `Channel ${channel + 1}, ${name}` : `Channel ${channel + 1}`;
   };
   const channels = [selection.c, ...extraChannels.filter((channel) => channel !== selection.c)];
   const target = instanSegTarget(source, selection, channels);
@@ -155,9 +157,9 @@ export function InstanSegPanel({
       )}
 
       <h3>Region and channels</h3>
-      <p>{source.name} · Series {(source.metadata.selected_series ?? 0) + 1} · T {selection.t + 1} · Z {selection.z + 1}</p>
+      <p>{source.name}, Series {(source.metadata.selected_series ?? 0) + 1}, T {selection.t + 1}, Z {selection.z + 1}</p>
       <p>
-        {selection.width} × {selection.height} px · X {selection.x + 1}–{selection.x + selection.width} ·
+        {selection.width} × {selection.height} px, X {selection.x + 1}–{selection.x + selection.width},
         {" "}Y {selection.y + 1}–{selection.y + selection.height}
       </p>
       <p>{acquisitionScale(source)}</p>
@@ -180,10 +182,11 @@ export function InstanSegPanel({
             <span>{channelName(channel)}</span>
           </label>
         ))}
-      {channels.length > 1 && <p>Input order · {channels.map((channel) => channel + 1).join(", ")}</p>}
+      {channels.length > 1 && <p>Input order, {channels.map((channel) => channel + 1).join(", ")}</p>}
       <p>Both results measure the selected channels from this slice in their original intensity units.</p>
       {typeof target === "string" && <p role="status">{target}</p>}
 
+      {previewJobs && typeof target !== "string" && <SegmentationPreview jobs={previewJobs} model="instanseg" request={target} disabled={locked || !status?.ready}/>}
       <div className="research-actions">
         <button
           type="button"
@@ -220,13 +223,13 @@ export function InstanSegPanel({
         {parameters && (
           <>
             <p>
-              Inference grid · {parameters.working_shape_yx[1]} × {parameters.working_shape_yx[0]} px
+              Inference grid, {parameters.working_shape_yx[1]} × {parameters.working_shape_yx[0]} px
               {" "}({parameters.resampled_for_inference ? "resampled" : "native"}).
             </p>
             <p>Per-channel normalization windows (0.1–99.9th percentiles)</p>
             <ul>
               {parameters.channel_percentile_windows.map(([low, high], index) => (
-                <li key={channels[index]}>{channelName(channels[index])} · {low}–{high}</li>
+                <li key={channels[index]}>{channelName(channels[index])}, {low}–{high}</li>
               ))}
             </ul>
           </>

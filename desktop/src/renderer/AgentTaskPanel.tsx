@@ -94,8 +94,8 @@ function TaskView({ task, snapshot, navigation, unavailable, busy, canControl, o
   });
   return <article className="agent-task" aria-label={`Agent task: ${task.goal}`}>
     <div className="agent-task-heading"><h3>Task plan</h3><span className="agent-session-badge">{taskState[task.state]}</span></div>
-    <p className="agent-task-note">Agent-reported plan · {task.client_id}{task.updated_by === "human" ? " · Updated by you" : ""}</p>
-    {retained && <p className="agent-task-note">Retained plan · {session ? session.state.replaceAll("_", " ") : "session unavailable"}. Continuing requires an explicit resume from the external agent.</p>}
+    <p className="agent-task-note">Agent-reported plan, {task.client_id}{task.updated_by === "human" ? ", Updated by you" : ""}</p>
+    {retained && <p className="agent-task-note">Retained plan, {session ? session.state.replaceAll("_", " ") : "session unavailable"}. Continuing requires an explicit resume from the external agent.</p>}
     {task.stale && <p className="agent-task-warning" role="note">A recorded source or result has changed. Inspect the exact evidence before continuing.</p>}
     {draft ? <form className="agent-task-editor" aria-label="Edit agent plan" onSubmit={event => { event.preventDefault(); void save(); }}>
       <div className="agent-task-editor-header">
@@ -139,7 +139,7 @@ function TaskView({ task, snapshot, navigation, unavailable, busy, canControl, o
     </>}
     {runningJobs.length > 0 && <section className="agent-task-jobs" aria-label="Confirmed task jobs">
       <h4>Running jobs</h4>{runningJobs.map(job => <div className="agent-task-job" key={job.id}>
-        <span><code>{job.operation}</code> · {job.state} · <code>{job.id.slice(0, 8)}</code></span>
+        <span><code>{job.operation}</code>, {job.state}, <code>{job.id.slice(0, 8)}</code></span>
         <button type="button" disabled={busy || unavailable || !canControl || job.cancel_requested}
           aria-label={`Stop job ${job.id}`} onClick={() => void onControl({ action: "stop_job", job_id: job.id, session_id: task.session_id })}>
           {job.cancel_requested ? "Stop requested" : "Stop job"}</button>
@@ -178,7 +178,7 @@ export function AgentTaskPanel({ tasks, sessionId, snapshot, navigation = {}, un
   return <section className="agent-task-panel" aria-label="External agent plans and assessments">
     {ordered.length > 1 && <label className="agent-task-selector">Task<select value={task.id} disabled={Boolean(current.draft) || busy}
       onChange={event => change({ ...current, selectedTaskId: event.target.value })}>
-      {ordered.map(item => <option key={item.id} value={item.id}>{item.client_id} · {item.goal}</option>)}
+      {ordered.map(item => <option key={item.id} value={item.id}>{item.client_id}, {item.goal}</option>)}
     </select></label>}
     <TaskView key={task.id} task={task} snapshot={snapshot} navigation={navigation} unavailable={unavailable} busy={busy} canControl={canControl}
       onControl={onControl} draft={current.draft}

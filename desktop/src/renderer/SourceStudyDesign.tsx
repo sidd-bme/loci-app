@@ -42,7 +42,7 @@ function DesignReadout({ api, studyId, source }: Omit<Props, "refreshVersion">) 
   if (!saved) return <p role="status">Reading saved design…</p>;
   if (!saved.design) return <p>No extended study design has been saved for this image.</p>;
   return <div data-study-design-revision={saved.revision}>
-    <p>Saved design · revision {saved.revision}</p>
+    <p>Saved design, revision {saved.revision}</p>
     <StudyDesignValues value={saved.design} />
   </div>;
 }

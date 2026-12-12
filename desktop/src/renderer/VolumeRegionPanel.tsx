@@ -94,11 +94,11 @@ export function VolumeRegionPanel({payload, execute, onBox, onLocate}: Props) {
       setOpen(!open);
     }}>3D region</button>
     {open && <div>
-      <p>{shape === "box" ? "Level-zero source voxel centres · XYZ start inclusive, stop exclusive" :
-        "Centre at an absolute level-zero XYZ voxel. Includes stored voxel centres at or within the physical radius, clipped to the result grid"} · T {payload.t}.{payload.region
+      <p>{shape === "box" ? "Level-zero source voxel centres, XYZ start inclusive, stop exclusive" :
+        "Centre at an absolute level-zero XYZ voxel. Includes stored voxel centres at or within the physical radius, clipped to the result grid"}, T {payload.t}.{payload.region
         ? " Counts and bounds cover the complete retained result, not the displayed detail crop."
         : " Counts use all voxels of each stored label in this result."}</p>
-      <p>Result origin ({payload.origin_xyz.join(", ")}) · XYZ spacing ({payload.spacing_xyz.join(", ")}) {payload.unit} · {payload.frame} frame.</p>
+      <p>Result origin ({payload.origin_xyz.join(", ")}), XYZ spacing ({payload.spacing_xyz.join(", ")}) {payload.unit}, {payload.frame} frame.</p>
       <details><summary>Source and result identity</summary><dl>
         <dt>Raw source ID / SHA-256</dt><dd>{payload.source_id} / {payload.source_sha256}</dd>
         <dt>Result ID / revision</dt><dd>{payload.result.result_id} / {payload.result.revision_hash}</dd>
@@ -138,7 +138,7 @@ export function VolumeRegionPanel({payload, execute, onBox, onLocate}: Props) {
         <button type="button" disabled={busy} onClick={() => void exportRegion()}>Export membership JSON…</button>}
       {error && <p role="alert">{error}</p>}
       {worldCenter && <p>Sphere centre in {payload.frame} XYZ ({worldCenter.map(v => Number(v.toPrecision(10))).join(", ")}) {payload.unit}</p>}
-      {rows && <><button type="button" onClick={() => onLocate(draft())}>Show {shape} centre in four panes</button><p role="status">{rows.filter(r => r.included).length} included · {full} fully enclosed · {partial} partial · {rows.length - full - partial} outside</p>
+      {rows && <><button type="button" onClick={() => onLocate(draft())}>Show {shape} centre in four panes</button><p role="status">{rows.filter(r => r.included).length} included, {full} fully enclosed, {partial} partial, {rows.length - full - partial} outside</p>
         <table aria-label={shape === "box" ? "Box membership" : "Sphere membership"}><thead><tr>{["Raw label","Inside voxels","Result voxels","Included"].map(t => <th key={t}>{t}</th>)}</tr></thead>
         <tbody>{rows.slice(page*50,page*50+50).map(r => <tr key={r.label}><td>{r.label}</td><td>{r.inside}</td><td>{r.total}</td><td>{r.included ? "Yes" : "No"}</td></tr>)}</tbody></table>
         {rows.length > 50 && <><button disabled={page === 0} onClick={() => setPage(page-1)}>Previous objects</button><button disabled={(page+1)*50 >= rows.length} onClick={() => setPage(page+1)}>Next objects</button></>}

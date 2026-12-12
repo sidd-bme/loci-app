@@ -3,6 +3,8 @@ import "@testing-library/jest-dom/vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useLayoutEffect, useState } from "react";
+import { createHash, webcrypto } from "node:crypto";
+import { CELLPOSE_SAM_SHA256, CELLPOSE_SAM_V2_SHA256 } from "../shared/model-registry";
 import type {
   CellposeProfileId,
   CellposeSettings,
@@ -179,8 +181,21 @@ function researchApi(execute = vi.fn().mockResolvedValue({ result })): ResearchD
   };
 }
 
+function estimateFor(request: Record<string, unknown>, bytes: number, available: number | null) {
+  const settings = request.settings as CellposeSettings;
+  return {
+    schema: "loci.cellpose-preflight/v1", source_id: request.source_id, source_sha256: request.source_sha256,
+    profile_id: request.profile_id, selection: request.selection, measurement_channels: request.measurement_channels,
+    device: settings.device, batch_size: settings.batch_size, max_edge_px: settings.max_edge_px,
+    working_bytes: request.working_bytes, required_working_bytes: bytes, host_available_bytes: available,
+    within_budget: bytes <= Number(request.working_bytes), checkpoint_bytes: 1_233_586_851,
+    accelerator_preflight_bytes: 3 * 1024 ** 3,
+  };
+}
+
 function renderPanel({
   api = researchApi(),
+  profileId = "cellpose-sam-v2",
   activeSource = source,
   activeSelection = selection,
   onBusy = vi.fn(),
@@ -189,6 +204,7 @@ function renderPanel({
   onBatchConfiguration = vi.fn(),
 }: {
   api?: ResearchDesktopApi;
+  profileId?: CellposeProfileId;
   activeSource?: ResearchSource;
   activeSelection?: ResearchSelection;
   onBusy?: (value: string | null) => void;
@@ -197,12 +213,148 @@ function renderPanel({
   onBatchConfiguration?: Parameters<typeof ResearchCellposePanel>[0]["onBatchConfiguration"];
 } = {}) {
   render(<ResearchCellposePanel api={api} source={activeSource} selection={activeSelection}
-    profileId="cellpose-sam-v2" busy={false} onBusy={onBusy} onError={onError} onResult={onResult}
+    profileId={profileId} busy={false} onBusy={onBusy} onError={onError} onResult={onResult}
     onBatchConfiguration={onBatchConfiguration} />);
   return { api, onBusy, onError, onResult, onBatchConfiguration };
 }
 
 describe("ResearchCellposePanel", () => {
+  it("separates the selected image allowance from changing host RAM and accelerator requirements", async () => {
+    installNative();
+    const gib = 1024 ** 3;
+    const execute = vi.fn(async (_op, request) => estimateFor(request, 1.5 * gib, gib));
+    const api = researchApi(execute);
+    api.recipeResources = vi.fn().mockResolvedValue({
+      total_memory_bytes: 4 * gib, recommended_working_bytes: gib, maximum_working_bytes: 8 * gib,
+      recommendation_basis: "quarter-installed-memory/v1",
+    });
+    renderPanel({ api });
+    const increase = await screen.findByRole("button", { name: "Use 2 GiB" });
+    expect(execute).toHaveBeenCalledWith("cellpose_preflight", {
+      source_id: source.id, source_sha256: source.sha256, selection, profile_id: profile.id,
+      measurement_channels: [1], settings: recommended, working_bytes: gib / 2,
+    });
+    expect(screen.queryByRole("button", { name: "Use recommended" })).toBeNull();
+    expect(screen.getByLabelText("Cellpose memory allowance")).toHaveValue(String(gib / 2));
+    fireEvent.click(screen.getByText("Estimated workspace"));
+    expect(screen.getByText(/1 GiB RAM available at last check/)).toBeVisible();
+    expect(screen.getByText(/Estimated GPU requirement 3 GiB/)).toBeVisible();
+    fireEvent.click(increase);
+    expect(screen.getByLabelText("Cellpose memory allowance")).toHaveValue(String(2 * gib));
+    expect(await screen.findByText(/exceeds available RAM/)).toBeVisible();
+    expect(screen.queryByText(/Increase the allowance/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Segment image" })).toBeEnabled();
+    expect(execute.mock.calls.every(([op]) => op === "cellpose_preflight")).toBe(true);
+  });
+
+  it("keeps a CPU estimate advisory when RAM is low and skips local estimates for a remote run", async () => {
+    installNative({ listProfiles: vi.fn().mockResolvedValue([
+      { ...profile, recommendedSettings: { ...recommended, device: "cpu" } },
+    ]) });
+    const execute = vi.fn(async (_op, request) => estimateFor(request, 1024 ** 2, 32 * 1024 ** 2));
+    const api = researchApi(execute);
+    const props = { api, source, selection, profileId: "cellpose-sam-v2" as const, busy: false,
+      onBusy: vi.fn(), onError: vi.fn(), onResult: vi.fn() };
+    const view = render(<ResearchCellposePanel {...props} />);
+    expect(await screen.findByText(/smaller than the model file/)).toBeVisible();
+    fireEvent.click(screen.getByText("Estimated workspace"));
+    expect(screen.queryByText(/Estimated GPU requirement/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Segment image" })).toBeEnabled();
+    view.rerender(<ResearchCellposePanel {...props}
+      remoteTarget={{ alias: "cluster", device: "cuda", start: vi.fn() }} />);
+    expect(screen.queryByText(/smaller than the model file|Estimated workspace|Estimating workspace/)).toBeNull();
+    expect(screen.getByLabelText("Cellpose memory allowance")).toBeEnabled();
+    expect(execute).toHaveBeenCalledOnce();
+  });
+
+  it("ignores late or mismatched estimates and keeps manual controls available without a RAM reading", async () => {
+    installNative();
+    const prior = deferred<ReturnType<typeof estimateFor>>();
+    const execute = vi.fn(async (_op, request) => estimateFor(request, 1024 ** 2, null))
+      .mockReturnValueOnce(prior.promise)
+      .mockImplementationOnce(async (_op, request) => ({
+        ...estimateFor(request, 1024 ** 2, null), source_sha256: "f".repeat(64),
+      }));
+    const { onError } = renderPanel({ api: researchApi(execute) });
+    await waitFor(() => expect(execute).toHaveBeenCalledOnce());
+    fireEvent.change(screen.getByLabelText("Cellpose measurement channel"), { target: { value: "0" } });
+    const retry = await screen.findByRole("button", { name: "Retry estimate" });
+    await act(async () => prior.resolve(estimateFor(execute.mock.calls[0][1], 9 * 1024 ** 3, 0)));
+    expect(screen.queryByText(/exceeds the 8 GiB/)).toBeNull();
+    expect(screen.getByLabelText("Cellpose memory allowance")).toBeEnabled();
+    fireEvent.click(retry);
+    fireEvent.click(await screen.findByText("Estimated workspace"));
+    expect(screen.getByText(/Available RAM unknown/)).toBeVisible();
+    expect(execute).toHaveBeenLastCalledWith("cellpose_preflight", expect.objectContaining({ measurement_channels: [0] }));
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it.each(["cellpose-sam", "cellpose-sam-v2"] as const)("keeps the %s CPU preview unpublished and saves only the inspected receipt", async profileId => {
+    const original = profileId === "cellpose-sam";
+    const artifactId = original ? "cpsam" : "cpsam_v2";
+    const digest = original ? CELLPOSE_SAM_SHA256 : CELLPOSE_SAM_V2_SHA256;
+    const ready = status(true);
+    installNative({
+      listProfiles: vi.fn().mockResolvedValue([{ ...profile, id: profileId, model: { ...profile.model, artifactId } }]),
+      getCellposeStatus: vi.fn().mockResolvedValue({ ...ready, profileId, model: { ...ready.model, artifactId, expectedSha256: digest } }),
+    });
+    vi.stubGlobal("crypto", webcrypto);
+    try {
+      const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aO1sAAAAASUVORK5CYII=";
+      const pngHash = createHash("sha256").update(Buffer.from(png.split(",")[1], "base64")).digest("hex");
+      const binding = { preview_id: "c".repeat(32), preview_sha256: "d".repeat(64) };
+      const job = { id: binding.preview_id, operation: "cellpose_preview", request_hash: "e".repeat(64),
+        state: "succeeded", result_ids: [] };
+      const preview = { schema: "loci.task-preview/v1", adopted: false, operation: job.operation, job_id: job.id,
+        request_sha256: job.request_hash, output_sha256: "f".repeat(64), source_id: source.id, source_sha256: source.sha256,
+        output: { adopted: false, overlay_png: png, preview: {
+          schema: "loci.cellpose-preview/v1", id: binding.preview_id, preview_sha256: binding.preview_sha256,
+          profile_id: profileId, preview_job_id: job.id, package: { package_sha256: digest }, output: { object_count: 6 },
+          source: { id: source.id, sha256: source.sha256, selection, display: { png_sha256: pngHash },
+            input_mapping: { mode: "source-channel", channel: selection.c }, measurement_channels: [selection.c] },
+        } } };
+      const execute = vi.fn()
+        .mockResolvedValueOnce({ job })
+        .mockResolvedValueOnce({ preview })
+        .mockResolvedValueOnce({ result: { ...result, source_sha256: source.sha256 } });
+      const { onResult } = renderPanel({ api: researchApi(execute), profileId });
+
+      fireEvent.click(await screen.findByRole("button", { name: "Preview on CPU" }));
+      const image = await screen.findByRole("img", { name: "Source with predicted model labels" });
+      expect(execute).toHaveBeenNthCalledWith(1, "cellpose_preview", {
+        source_id: source.id, selection, profile_id: profileId, settings: { ...recommended, device: "cpu" },
+        measurement_channels: [selection.c], working_bytes: 512 * 1024 ** 2,
+      });
+      expect(execute).toHaveBeenNthCalledWith(2, "task_preview_get", { job_id: job.id });
+      expect(onResult).not.toHaveBeenCalled();
+      const save = screen.getByRole("button", { name: "Save inspected prediction" });
+      expect(save).toBeDisabled();
+      Object.defineProperties(image, { complete: { value: true }, naturalWidth: { value: 1 }, naturalHeight: { value: 1 } });
+      vi.spyOn(image, "getBoundingClientRect").mockReturnValue({ width: 48, height: 48 } as DOMRect);
+      fireEvent.load(image);
+      await waitFor(() => expect(save).toBeEnabled());
+      fireEvent.click(save);
+      await waitFor(() => expect(onResult).toHaveBeenCalledOnce());
+      expect(execute).toHaveBeenNthCalledWith(3, "cellpose_adopt", binding);
+      expect(screen.queryByRole("region", { name: "Cellpose inspection" })).not.toBeInTheDocument();
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it("discards a pending preview after a raw measurement channel change", async () => {
+    installNative();
+    const pending = deferred<{ job: { id: string; operation: string; state: string; result_ids: string[] } }>();
+    const execute = vi.fn().mockReturnValue(pending.promise);
+    const { onResult } = renderPanel({ api: researchApi(execute) });
+    fireEvent.click(await screen.findByRole("button", { name: "Preview on CPU" }));
+    fireEvent.change(screen.getByLabelText("Cellpose measurement channel"), { target: { value: "0" } });
+    await act(async () => pending.resolve({
+      job: { id: "d".repeat(32), operation: "cellpose_preview", state: "succeeded", result_ids: [] },
+    }));
+    expect(execute).toHaveBeenCalledOnce();
+    expect(onResult).not.toHaveBeenCalled();
+    expect(screen.queryByRole("region", { name: "Cellpose inspection" })).not.toBeInTheDocument();
+  });
+
   it("labels an in-progress remote start as preparation rather than running inference", async () => {
     installNative();
     let finish!: () => void;
@@ -572,7 +724,7 @@ describe("ResearchCellposePanel", () => {
     const onBatchConfiguration = vi.fn();
     renderPanel({ api, onBatchConfiguration });
 
-    expect(await screen.findByText(/16 GiB installed · 2 GiB recommended/i)).toBeVisible();
+    expect(await screen.findByText(/16 GiB installed, 2 GiB recommended/i)).toBeVisible();
     const select = screen.getByLabelText("Cellpose memory allowance");
 
     // Select 4 GiB

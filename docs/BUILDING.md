@@ -2,8 +2,12 @@
 
 ## Build identity and verification
 
-See [release status](RELEASE_STATUS.md) for the published beta artifacts and
-limitations. A source build can differ from that beta. Record the source
+The [published downloads](RELEASE_STATUS.md) for `v0.2.0-beta.3` (build 96)
+are an ad-hoc signed, unnotarized Mac app for Apple silicon on macOS 14 or later
+and an unsigned Windows x64 alpha installer. A build from the current source
+can include features beyond those downloads.
+
+Record the source
 commit/tree, working-tree changes, Node/Python versions, lockfile identities,
 selected extras, platform, architecture and signing mode for each build.
 
@@ -63,9 +67,10 @@ npm start
 ```
 
 These minimal development profiles can remove other optional extras from a shared
-virtual environment. For the full worker build profile, consistently use
-`uv sync --frozen --extra dev --extra bundle --extra cellpose --extra onnx` and
-retain the same extras on subsequent `uv run` commands. On memory-constrained
+virtual environment. For the full Apple silicon macOS worker, run
+`uv sync --python 3.12 --frozen --extra dev --extra bundle --extra cellpose --extra onnx --extra livecell`
+from `engine/`. Windows uses the separate profile in [build-engine.ps1](../scripts/build-engine.ps1).
+For each platform, retain the same extras on subsequent `uv run` commands. On memory-constrained
 hosts, use `npx vitest run --maxWorkers=1` for desktop tests and keep heavy suites
 and packaged QA sequential.
 
@@ -203,9 +208,12 @@ codesign -d --entitlements :- \
 
 This is not a distributable trust signature: it has no Apple Developer team,
 trusted timestamp, notarization ticket, or Gatekeeper assurance on another
-Mac. Public distribution requires a separate release configuration with an
+Mac. Trusted public distribution requires a separate release configuration with an
 Apple Developer ID, hardened runtime, secure timestamping, notarization,
 stapling, installer QA, and an explicit product licence.
+
+An explicitly approved, ad-hoc [Mac Preview](RELEASE_STATUS.md) must be labelled
+as unnotarized. Never present it as passing the trusted distribution gate.
 
 The packaged app contains Loci's Apache-2.0 `LICENSE` and `NOTICE`, the
 third-party notice summary, and Electron and Chromium licence texts under
@@ -361,7 +369,7 @@ node desktop/tests/volume-entry.qa.mjs --app "$APP" --out "$QA_OUTPUT" \
   --source "$IMAGE" --sha256 "$IMAGE_SHA256" --dimensions "$IMAGE_XYZ" --route both
 ```
 
-Run the detached Display inspector packaged journey against a signed Apple-silicon candidate with the pinned public CC0 kidney stack (`83f9df040b58d0d4ee175730e3087216bb313cb4d450c59ac5d612525c6c9564`). The script verifies `codesign`, clean build identity, isolated profiles, main-canvas mount/usability during detachment into `Loci · Display`, displayed Z `12 / 16` (source index 11), channel opacity and visibility edits, distinct main-frame pixels, narrow/wide layout bounds, docking via `Dock Display` and native close with focus return, independent `study.sqlite3` `source_view` verification, cold study reopen, and unchanged raw source files:
+Run the detached Display inspector packaged journey against a signed Apple-silicon candidate with the pinned public CC0 kidney stack (`83f9df040b58d0d4ee175730e3087216bb313cb4d450c59ac5d612525c6c9564`). The script verifies `codesign`, clean build identity, isolated profiles, main-canvas mount/usability during detachment into `Loci — Display`, displayed Z `12 / 16` (source index 11), channel opacity and visibility edits, distinct main-frame pixels, narrow/wide layout bounds, docking via `Dock Display` and native close with focus return, independent `study.sqlite3` `source_view` verification, cold study reopen, and unchanged raw source files:
 
 ```bash
 node desktop/tests/detached-display-inspector.qa.mjs \

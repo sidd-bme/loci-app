@@ -31,7 +31,7 @@ it("uses shared Display controls, sends only field intents and discards a reject
   act(() => receive({ ...state, sequence: 1, snapshot: { ...state.snapshot, selection: { ...state.snapshot.selection, z: 1 } } }));
   await act(async () => read(state));
   expect(screen.getByRole("heading", { name: "Display" })).toBeVisible();
-  expect(document.title).toBe("Loci · Display");
+  expect(document.title).toBe("Loci — Display");
   expect(screen.getByText("Kidney volume.tif")).toBeVisible();
   expect(screen.getByRole("button", { name: "Dock Display" })).toHaveFocus();
   expect(screen.getByLabelText("Z plane")).toHaveValue("1");
@@ -91,12 +91,12 @@ it("shows the source Preprocess panel and keeps an unacknowledged number visible
   };
   render(<DetachedDisplayInspector api={api} />);
   expect(await screen.findByRole("heading", { name: "Preprocess" })).toBeVisible();
-  expect(document.title).toBe("Loci · Preprocess");
+  expect(document.title).toBe("Loci — Preprocess");
   const dock = screen.getByRole("button", { name: "Dock Preprocess" });
   expect(dock).toHaveFocus();
   expect(screen.getByText("Kidney volume.tif")).toBeVisible();
   expect(screen.getByRole("button", { name: /^Region$/ })).toHaveAttribute("aria-pressed", "true");
-  expect(screen.getByText("12 × 14 px · 1 plane · X 2, Y 4")).toBeVisible();
+  expect(screen.getByText("12 × 14 px, 1 plane, X 2, Y 4")).toBeVisible();
   expect(screen.getByText("µm")).toBeVisible();
   expect(screen.queryByLabelText("Z plane")).toBeNull();
   const input = screen.getByLabelText("Step 1 sigma");

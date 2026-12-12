@@ -373,8 +373,8 @@ export function ResearchNativeViewport({
       onSelection(next);
   };
 
-  const scopeLabel = `Level ${resolved.level} · X [${resolved.x}, ${resolved.x + resolved.width}) · Y [${resolved.y}, ${resolved.y + resolved.height})`;
-  const scaleLabel = `${Math.round(scale * 100)}% CSS scale · ${typeof window === "undefined" ? 1 : window.devicePixelRatio || 1}× display`;
+  const scopeLabel = `Level ${resolved.level}, X [${resolved.x}, ${resolved.x + resolved.width}), Y [${resolved.y}, ${resolved.y + resolved.height})`;
+  const scaleLabel = `${Math.round(scale * 100)}% CSS scale, ${typeof window === "undefined" ? 1 : window.devicePixelRatio || 1}× display`;
 
   return (
     <div className="research-native-viewport">
@@ -393,7 +393,7 @@ export function ResearchNativeViewport({
           >
             {levels.map((candidate) => (
               <option key={candidate.index} value={candidate.index}>
-                Level {candidate.index} · {candidate.dimensions.x} × {candidate.dimensions.y}
+                Level {candidate.index}, {candidate.dimensions.x} × {candidate.dimensions.y}
               </option>
             ))}
           </select>
@@ -504,7 +504,7 @@ export function ResearchNativeViewport({
         )}
       </div>
       <p id={keyboardHelpId} className="research-native-help">
-        Drag to pan · Arrows: 10% of crop · Shift + arrow: one native pixel · + / − or wheel to zoom
+        Drag to pan, Arrows: 10% of crop, Shift + arrow: one native pixel, + / − or wheel to zoom
       </p>
     </div>
   );

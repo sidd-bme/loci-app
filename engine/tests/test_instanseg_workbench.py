@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 import tifffile
+from test_agent_policy import source_result_policy
 
 from loci_engine import instanseg_backend as backend
 from loci_engine import instanseg_spec as spec
@@ -118,6 +119,7 @@ def test_both_layers_reopen_select_correct_review_and_portable(monkeypatch, scen
     assert run_job(w, job["id"])["job"]["result_ids"] == list(pair.values())
     reopened = Workbench(ResearchProject(w.project.root))
     try:
+        policy = source_result_policy(tmp_path, reopened.project, req["source_id"])
         for index, (layer, identity) in enumerate(pair.items()):
             record = reopened.project.result(identity)
             p = record["provenance"]
@@ -154,7 +156,7 @@ def test_both_layers_reopen_select_correct_review_and_portable(monkeypatch, scen
                     key = f"{channel + 1}: {p['channel_metadata']['channels'][channel]['name']}"
                     assert row["intensity"][key]["sum"] == float(plane[selected].sum())
             with pytest.raises(PermissionError, match="native study inspection"):
-                authorize_result(None, reopened, identity)
+                authorize_result(policy, reopened, identity)
             reopened.project.review(
                 identity, record["revision_hash"], "reviewed", reason="Inspected layer"
             )
@@ -179,7 +181,7 @@ def test_both_layers_reopen_select_correct_review_and_portable(monkeypatch, scen
             )
             assert len(child["provenance"]["measurements"]) == 1
             with pytest.raises(PermissionError, match="native study inspection"):
-                authorize_result(None, reopened, child["id"])
+                authorize_result(policy, reopened, child["id"])
             assert reopened.project.result(identity) == record
         archive = tmp_path / "results.zip"
         export_project(reopened.project, archive)
@@ -250,7 +252,7 @@ def test_failure_in_second_insert_rolls_back_pair_and_job(monkeypatch, scene):
     assert w.project.job(job["id"])["state"] == "failed"
 
 
-def test_result_pair_and_raw_array_tampering(monkeypatch, scene):
+def test_result_pair_and_raw_array_tampering(monkeypatch, scene, tmp_path):
     w, req, _ = scene
     monkeypatch.setattr(backend, "run_instanseg", synthetic_inference)
     out = run_job(w, submit_job(w, req, "bound", "instanseg_segment")["id"])
@@ -265,9 +267,9 @@ def test_result_pair_and_raw_array_tampering(monkeypatch, scene):
             "parent_result": {"result_id": a["id"], "revision_hash": a["revision_hash"]},
         },
     )
-    grant = SimpleNamespace(sha256=req["source_sha256"], allows=lambda *args: True)
+    policy = source_result_policy(tmp_path, w.project, req["source_id"])
     with pytest.raises(PermissionError, match="native study inspection"):
-        authorize_result(SimpleNamespace(source_grant=lambda *args: grant), w, dependent["id"])
+        authorize_result(policy, w, dependent["id"])
     with pytest.raises(ValueError, match="absent"):
         iw.validate_parents(a, {})
     sibling = copy.deepcopy(b)
@@ -293,3 +295,20 @@ def test_setup_requires_exact_native_path_and_offline_status(monkeypatch, tmp_pa
     ]:
         with pytest.raises(ValueError):
             dispatch_research(method, params)
+
+
+def test_preview_runs_on_native_selection_without_storing_results(monkeypatch, scene):
+    w, req, _ = scene
+    monkeypatch.setattr(backend, "run_instanseg", synthetic_inference)
+    operation = "instanseg_preview"
+    with pytest.raises(PermissionError):
+        submit_job(w, req, "assistant-preview", operation, owner={"policy_sha256": "a" * 64})
+    def reject_storage(*args, **kwargs):
+        raise AssertionError("Preview attempted to create a result artifact")
+    monkeypatch.setattr(w.project, "store_array", reject_storage)
+    output = run_job(w, submit_job(w, req, "manual-preview", operation)["id"])
+    assert output["job"]["state"] == "succeeded" and output["job"]["result_ids"] == []
+    assert output["request"] == req and output["receipt"]
+    assert len(output["layers"]) == 2
+    assert all(layer["overlay"].startswith("data:image/png;base64,") for layer in output["layers"])
+    assert not w.project.list_results()

@@ -1,6 +1,7 @@
 // Packaged Apple silicon journey using the licensed, public TemplateFlow MNI152NLin2009cAsym 2 mm
 // population template and BrainChop Core 1.1.3. Set LOCI_PACKAGED_APP, LOCI_QA_SOURCE_COMMIT,
 // LOCI_QA_OUTPUT_ROOT (fresh), LOCI_QA_MINDGRAB_INPUTS (directory) and LOCI_QA_PYTHON (SimpleITK, NumPy).
+import { inspectNativePreview, compareNativePreview } from "./native-model-preview-qa.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
@@ -60,13 +61,18 @@ async function setPickers(app, open, save) {
 }
 async function cleanLaunch(profile) {
   const isolated = await launch(path.join(root, profile), [], { executablePath: executable });
-  const displays = await isolated.app.evaluate(({ BrowserWindow, screen, session }) => {
+  const displays = await isolated.app.evaluate(({ BrowserWindow, screen, session }, inactiveSidecar) => {
     session.defaultSession.enableNetworkEmulation({ offline: true });
-    return BrowserWindow.getAllWindows().map(w => ({
-      display: screen.getDisplayMatching(w.getBounds()).id, primary: screen.getPrimaryDisplay().id,
-      focused: w.isFocused(), visible: w.isVisible(),
-    }));
-  });
+    return BrowserWindow.getAllWindows().map(w => {
+      const display = screen.getDisplayMatching(w.getBounds()).id;
+      const primary = screen.getPrimaryDisplay().id;
+      if (inactiveSidecar && display !== primary) {
+        w.setFocusable(false);
+        w.blur();
+      }
+      return { display, primary, focused: w.isFocused(), visible: w.isVisible() };
+    });
+  }, Boolean(process.env.LOCI_QA_SECONDARY_DISPLAY));
   report.displays.push(displays);
   if (process.env.LOCI_QA_SECONDARY_DISPLAY) {
     assert.ok(displays.length && displays.every(d => d.visible && d.display !== d.primary && !d.focused),
@@ -187,9 +193,7 @@ try {
   const panel = page.getByTestId("mindgrab-panel");
   await visible(page, panel, "MindGrab controls");
   const runButton = panel.getByTestId("mindgrab-extract");
-  assert.equal(await runButton.isDisabled(), true);
-  await panel.getByRole("checkbox").check();
-  assert.equal(await runButton.isEnabled(), true);
+  await runButton.and(panel.locator("button:enabled")).waitFor();
 
   report.stage = "modified-archive";
   const damagedDirectory = path.join(root, "damaged-archive");
@@ -221,14 +225,25 @@ try {
   assert.deepEqual(await fs.readdir(occupied), ["marker.txt"]);
   assert.equal(await fs.readFile(path.join(occupied, "marker.txt"), "utf8"), "existing work");
 
+  const downloadRuntime = process.argv.includes("--download");
+  if (downloadRuntime) {
+    report.stage = "install publisher runtime in Loci";
+    await panel.getByRole("button", { name: "Download BrainChop (2.8 MB)" }).click();
+    await panel.getByText("BrainChop Core 1.1.3 installed.").waitFor({timeout:90_000});
+  }
+  report.runtime_setup = downloadRuntime ? "verified publisher download" : "offline archive";
+  const runtimePicker = downloadRuntime ? {} : { [names.archive]: [runtime] };
+  await setPickers(app, runtimePicker, {});
+  report.preview = await inspectNativePreview(page,panel,"mindgrab",root);
   report.stage = "extract";
-  await setPickers(app, { [names.archive]: [runtime] }, { [names.destination]: exported });
+  await setPickers(app, runtimePicker, { [names.destination]: exported });
   await runButton.click();
   const receipt = panel.getByTestId("mindgrab-receipt");
   await visible(page, receipt, "committed brain extraction", 240_000);
   assert.match(await receipt.innerText(), /253[,.\s]?784/);
   await panel.screenshot({ path: path.join(root, "mindgrab-receipt.png") });
   const science = JSON.parse((await run(python, ["-c", verifyVolumes, source, reference, ...exportedFiles])).stdout);
+  report.preview.comparison = await compareNativePreview(python,"mindgrab",exportedFiles[0],root,report.preview);
   report.science = science;
   const provenance = await readJson(path.join(exported, "provenance.json"));
   const maskHash = await sha256(exportedFiles[0]), strippedHash = await sha256(exportedFiles[1]);
@@ -293,7 +308,8 @@ try {
   report.dialogs.push(...await app.evaluate(() => globalThis.mindgrabQaDialogs));
   const pickerSequence = [
     ["save", names.create], ["open", names.add],
-    ...Array.from({ length: 4 }, () => [["open", names.archive], ["save", names.destination]]).flat(),
+    ...Array.from({ length: 3 }, () => [["open", names.archive], ["save", names.destination]]).flat(),
+    ...(downloadRuntime ? [] : [["open",names.archive], ["open",names.archive]]), ["save",names.destination],
     ["open", names.add], ["save", names.save], ["open", names.reopen],
   ];
   assert.deepEqual(report.dialogs.map(d => [d.kind, d.title]), pickerSequence);

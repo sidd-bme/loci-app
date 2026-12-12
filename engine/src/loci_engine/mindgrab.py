@@ -14,6 +14,7 @@ import struct
 import subprocess
 import tarfile
 import tempfile
+import time
 import uuid
 from contextlib import ExitStack, suppress
 from pathlib import Path
@@ -193,33 +194,49 @@ def _export_native(path, values, volume, spatial_fields, *, labels=False):
         raise ValueError("MindGrab export did not preserve the native NIfTI spatial reference")
 
 
-def _predict(executable: Path, scratch: Path, image: Path) -> Path:
+def _predict(executable: Path, scratch: Path, image: Path, *, check=None) -> Path:
     output = scratch / "prediction.nii.gz"
+    command = [
+        str(executable),
+        "-cpu",
+        "2",
+        "--no-turbo",
+        "--mask",
+        str(output),
+        "-o",
+        str(scratch / "upstream-stripped.nii.gz"),
+        str(image),
+    ]
+    deadline = time.monotonic() + 600
     try:
-        subprocess.run(
-            [
-                str(executable),
-                "-cpu",
-                "2",
-                "--no-turbo",
-                "--mask",
-                str(output),
-                "-o",
-                str(scratch / "upstream-stripped.nii.gz"),
-                str(image),
-            ],
+        process = subprocess.Popen(
+            command,
             cwd=scratch,
             env={"PATH": "/usr/bin:/bin", "LC_ALL": "C", "TMPDIR": str(scratch)},
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
-            timeout=600,
-            check=True,
         )
-    except subprocess.TimeoutExpired:
-        raise ValueError("MindGrab exceeded its ten-minute CPU limit") from None
-    except (OSError, subprocess.CalledProcessError):
-        raise ValueError("The verified MindGrab process could not complete inference") from None
+    except OSError:
+        raise ValueError("The verified MindGrab process could not start") from None
+    try:
+        while True:
+            if check is not None:
+                check()
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise ValueError("MindGrab exceeded its ten-minute CPU limit")
+            try:
+                code = process.wait(timeout=min(0.25, remaining))
+                break
+            except subprocess.TimeoutExpired:
+                continue
+        if code != 0:
+            raise ValueError("The verified MindGrab process could not complete inference")
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
     return output
 
 
@@ -282,6 +299,61 @@ def _publish(target, parent_fd, outputs, records, verify_source):
         os.close(stage_fd)
 
 
+def _predict_native(source, runtime_archive, scratch, *, check=None):
+    executable = _runtime(Path(runtime_archive), scratch)
+    volume, raw_sha256, spatial_fields = _snapshot(source, scratch)
+    # A newly written, canonical header supplies only verified image geometry to the runtime.
+    input_image = scratch / "input.nii"
+    export_medical(input_image, volume.array, volume.geometry, max_decoded_bytes=MAX_BYTES)
+    if check is not None:
+        check()
+    output = _predict(executable, scratch, input_image, **({"check": check} if check else {}))
+    mask = _mask(output, volume)
+    return volume, mask, raw_sha256, spatial_fields
+
+
+def preview_source(project, request):
+    if (
+        set(request)
+        != {"project_id", "source_id", "source_sha256", "confirmed_structural_head_mri"}
+        or request["confirmed_structural_head_mri"] is not True
+        or project.meta["project_id"] != request["project_id"]
+    ):
+        raise ValueError("Confirm the structural MRI in this study")
+    _host()
+    return _source(project, request["source_id"], request["source_sha256"])
+
+
+def preview(workbench, request, archive, check):
+    from .render import _display_float, _preview_rgb, png_data_url, render_overlay_rgb
+
+    source = preview_source(workbench.project, request)
+    with tempfile.TemporaryDirectory(prefix="loci-mindgrab-preview-") as scratch:
+        volume, mask, raw_hash, _ = _predict_native(source, archive, Path(scratch), check=check)
+        preview_source(workbench.project, request)
+        check()
+        z = mask.shape[0] // 2
+        raw = _display_float(volume.array[z])
+        binary = mask[z].astype(np.uint32)
+        return {
+            "request": request,
+            "source_z": z,
+            "geometry": volume.geometry.to_dict(),
+            "receipt": {
+                "model": "MindGrab",
+                "version": VERSION,
+                "archive_sha256": ARCHIVE_SHA256,
+                "executable_sha256": BINARY_SHA256,
+                "raw_sha256": raw_hash,
+                "mask_pixels_sha256": hashlib.sha256(np.ascontiguousarray(mask)).hexdigest(),
+                "shape_zyx": list(mask.shape),
+                "brain_voxels": int(np.count_nonzero(mask)),
+            },
+            "raw": png_data_url(_preview_rgb(raw, max_edge=512)),
+            "predicted": png_data_url(render_overlay_rgb(raw, binary, max_edge=512)),
+        }
+
+
 def _extract(project, source_id, source_sha256, runtime_archive, destination):
     _host()
     _capability()
@@ -293,12 +365,7 @@ def _extract(project, source_id, source_sha256, runtime_archive, destination):
         parent_fd = _open_directory_beneath(root_fd, target.parent.parts[1:])
         stack.callback(os.close, parent_fd)
         scratch = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="loci-mindgrab-")))
-        executable = _runtime(Path(runtime_archive), scratch)
-        volume, raw_sha256, spatial_fields = _snapshot(source, scratch)
-        # A newly written, canonical header supplies only verified image geometry to the runtime.
-        input_image = scratch / "input.nii"
-        export_medical(input_image, volume.array, volume.geometry, max_decoded_bytes=MAX_BYTES)
-        mask = _mask(_predict(executable, scratch, input_image), volume)
+        volume, mask, raw_sha256, spatial_fields = _predict_native(source, runtime_archive, scratch)
         _export_native(scratch / MASK_NAME, mask, volume, spatial_fields, labels=True)
         # Use the original native samples. Backend resampling is only used for the predicted mask.
         stripped = np.where(mask, volume.array, np.zeros((), dtype=volume.array.dtype))

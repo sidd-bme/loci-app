@@ -26,7 +26,7 @@ export function DetachedDisplayInspector({ api }: { api: DisplayInspectorApi }) 
     return () => { mounted = false; unsubscribe(); };
   }, [api]);
   const binding = state?.binding;
-  const windowTitle = binding && (binding.kind === "preprocess" ? "Loci · Preprocess" : "Loci · Display");
+  const windowTitle = binding && (binding.kind === "preprocess" ? "Loci — Preprocess" : "Loci — Display");
   useLayoutEffect(() => {
     if (windowTitle) document.title = windowTitle;
   }, [windowTitle]);

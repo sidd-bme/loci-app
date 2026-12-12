@@ -2,7 +2,7 @@ import React from "react";
 import { NUCLEI_MODEL_INSTALL } from "../shared/nuclei-model-install";
 
 export const NUCLEI_INSTALL_ORIGIN =
-  "BioImage.IO affable-shark v0 (hypha.aicell.io · original Zenodo 6647674)";
+  "BioImage.IO affable-shark v0 (hypha.aicell.io, original Zenodo 6647674)";
 
 export const NUCLEI_INSTALL_DOWNLOADING_STATUS =
   "Downloading from BioImage.IO (affable-shark v0) and verifying SHA-256 and CPU reference tensors…";
@@ -129,7 +129,7 @@ export function NucleiModelInstallControl({
       data-nuclei-install-state={stateAttr}
     >
       <p>
-        {surface === "model-panel" && <strong>BioImage.IO 2D Nuclei Boundary ONNX · </strong>}
+        {surface === "model-panel" && <strong>BioImage.IO 2D Nuclei Boundary ONNX, </strong>}
         {downloadSize} download. Runs locally with a {memoryBudget} working-memory budget.
       </p>
 

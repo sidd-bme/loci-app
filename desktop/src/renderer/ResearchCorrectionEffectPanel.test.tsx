@@ -58,7 +58,7 @@ describe("paired correction effect Study panel", () => {
     const { props } = setup(receipt); render(<ResearchCorrectionEffectPanel {...props} />); calculate();
     const table = await screen.findByRole("table", { name: "Condition experiment effect" });
     expect(within(table).getAllByRole("cell").map(cell => cell.textContent)).toEqual(["8.58333", "8.91667", "+0.333333"]);
-    expect(within(table).getByRole("rowgroup", { name: label })).toHaveTextContent("Biological n: 2 · Image pairs: 5 · Omitted: 1");
+    expect(within(table).getByRole("rowgroup", { name: label })).toHaveTextContent("Biological n: 2, Image pairs: 5, Omitted: 1");
     fireEvent.click(screen.getByText("Full precision condition values", { exact: true }));
     const precision = screen.getByLabelText(`Full precision for condition ${label}`);
     expect(precision).toBeVisible(); expect(precision).toHaveTextContent("8.583333333333332");
@@ -67,9 +67,9 @@ describe("paired correction effect Study panel", () => {
     fireEvent.click(screen.getByText("Biological replicate contributions", { exact: true }));
     const replicates = screen.getByRole("table", { name: "Biological replicate experiment effect" });
     expect(within(replicates).getAllByRole("cell").map(cell => cell.textContent)).toEqual(["10.6667", "11.3333", "+0.666667"]);
-    expect(replicates).toHaveTextContent("Image pairs: 3 · Omitted: 1");
+    expect(replicates).toHaveTextContent("Image pairs: 3, Omitted: 1");
     fireEvent.click(screen.getByText("Full precision biological replicate values", { exact: true }));
-    expect(screen.getByLabelText(`Full precision for replicate A long declared biological replicate name · ${label}`)).toHaveTextContent("11.333333333333334");
+    expect(screen.getByLabelText(`Full precision for replicate A long declared biological replicate name, ${label}`)).toHaveTextContent("11.333333333333334");
     expect(receipt.conditions[0].before_mean).toBe(8.583333333333332);
     expect(receipt.conditions[0].mean_difference).toBe(1 / 3);
   });
@@ -90,7 +90,7 @@ describe("paired correction effect Study panel", () => {
       : row.id === peer.id ? { ...row, created_at: "2026-10-10T01:48:39.777150+00:00", review: { disposition: "excluded" } } : row);
     render(<ResearchCorrectionEffectPanel {...props} />);
     const after = screen.getByRole("combobox", { name: "After correction revision" });
-    expect(within(after).getByRole("option", { name: "Field one.tif · Corrected segmentation · 1 object · Run 2" })).toBeInTheDocument();
+    expect(within(after).getByRole("option", { name: "Field one.tif, Corrected segmentation, 1 object, Run 2" })).toBeInTheDocument();
     expect(screen.getByLabelText("Selected correction revision details")).toHaveTextContent("pending review");
     const rawCreated = "2026-10-10T01:48:47.240478+00:00";
     const localized = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(rawCreated));
@@ -161,7 +161,7 @@ describe("paired correction effect Study panel", () => {
     const { props } = setup(receipt); render(<ResearchCorrectionEffectPanel {...props} />); calculate();
     const table = await screen.findByRole("table", { name: "Condition experiment effect" });
     expect(within(table).getAllByText("—")).toHaveLength(3);
-    expect(screen.getByText(/replicate unassigned · omitted: empty-before/)).toBeInTheDocument();
+    expect(screen.getByText(/replicate unassigned, omitted: empty-before/)).toBeInTheDocument();
   });
   it("blocks calculation for missing sample metadata and unavailable parents", () => {
     const { props, execute } = setup(); props.snapshot.samples = []; const view = render(<ResearchCorrectionEffectPanel {...props} />);

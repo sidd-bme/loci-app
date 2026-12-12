@@ -8,9 +8,10 @@ if (workerOverride !== undefined && (!/^[1-9][0-9]*$/.test(workerOverride) || !N
 }
 
 // The offline guide uses the canonical repository manual. Vite checks both
-// the path and its ?raw query; grant only the repository documentation directory.
+// the path and its ?raw query; restrict access to the manual and the shared task registry.
 export default defineConfig({
-  server: { fs: { allow: [searchForWorkspaceRoot(process.cwd()), fileURLToPath(new URL("../docs", import.meta.url))] } },
+  server: { fs: { allow: [searchForWorkspaceRoot(process.cwd()), fileURLToPath(new URL("../docs", import.meta.url)),
+    fileURLToPath(new URL("../engine/src/loci_engine/workbench_guide.json", import.meta.url))] } },
   test: {
     // Keep memory-intensive renderer journeys within their existing per-test
     // budgets on hosted macOS by running test files serially.

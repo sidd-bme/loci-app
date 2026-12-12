@@ -16,15 +16,17 @@ import re
 import sqlite3
 import stat
 import tempfile
+import tokenize
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextlib import closing, contextmanager, suppress
 from dataclasses import asdict
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
+from numpy.lib import format as np_format
 
 from .export import _fsync_directory, _rename_noreplace
 from .file_fingerprint import _sha256_file_stable
@@ -50,27 +52,49 @@ def timestamp() -> str:
 
 def canonical_json(value: Any) -> str:
     encoded = json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
-    if len(encoded.encode()) > MAX_JSON_BYTES:
+    if len(encoded) > MAX_JSON_BYTES // 4 and len(encoded.encode()) > MAX_JSON_BYTES:
         raise ValueError("Record exceeds the bounded JSON size; use an artifact for dense results")
     return encoded
 
 
+def _reject_duplicate_pairs(items: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, item in items:
+        if key in result:
+            raise ValueError("Duplicate record keys are invalid")
+        result[key] = item
+    return result
+
+
+def _reject_json_constant(_value: str) -> None:
+    raise ValueError("Non-finite JSON values are invalid")
+
+
 def parse_json(value: str) -> Any:
-    if len(value.encode()) > MAX_JSON_BYTES:
+    if len(value) > MAX_JSON_BYTES // 4 and len(value.encode()) > MAX_JSON_BYTES:
         raise ValueError("Stored record exceeds the permitted size")
+    return json.loads(
+        value,
+        object_pairs_hook=_reject_duplicate_pairs,
+        parse_constant=_reject_json_constant,
+    )
 
-    def pairs(items: list[tuple[str, Any]]) -> dict[str, Any]:
-        result = {}
-        for key, item in items:
-            if key in result:
-                raise ValueError("Duplicate record keys are invalid")
-            result[key] = item
-        return result
 
-    def invalid_constant(_value: str) -> None:
-        raise ValueError("Non-finite JSON values are invalid")
+def is_absolute_path_text(value: str) -> bool:
+    """Return whether ``value`` is a POSIX or Windows absolute path without eager Path allocs."""
+    if "/" not in value and "\\" not in value:
+        return False
+    return Path(value).is_absolute() or PureWindowsPath(value).is_absolute()
 
-    return json.loads(value, object_pairs_hook=pairs, parse_constant=invalid_constant)
+
+def metadata_prefix_bounds(prefix: str) -> tuple[str, str]:
+    """Return exact half-open ``[low, high)`` bounds for a BINARY SQLite TEXT prefix search."""
+    if not prefix:
+        raise ValueError("Metadata key prefix must be non-empty")
+    last = ord(prefix[-1])
+    if last >= 0x10FFFF:
+        raise ValueError("Metadata key prefix ends at maximum Unicode code point")
+    return prefix, prefix[:-1] + chr(last + 1)
 
 
 def checked_id(value: Any) -> str:
@@ -749,6 +773,7 @@ class ResearchProject:
             "annotations",
             "spotiflow_points",
             "organoidtracker_graph",
+            "organoidtracker_positions",
             "tracks",
             "selection",
             "policy",
@@ -788,6 +813,12 @@ class ResearchProject:
 
             if type(expected_revision) is not int or expected_revision != 0:
                 raise ValueError("Imported Spotiflow tables are immutable")
+            validate(record, self.source(record["source_id"]), document_id)
+        if kind == "organoidtracker_positions":
+            from .organoid_positions_workbench import validate
+
+            if type(expected_revision) is not int or expected_revision != 0:
+                raise ValueError("Saved OrganoidTracker position sets are immutable")
             validate(record, self.source(record["source_id"]), document_id)
         if kind == "organoidtracker_graph":
             from .organoidtracker import validate
@@ -858,7 +889,10 @@ class ResearchProject:
         ):
             raise ValueError("Expected document revision must be a non-negative integer")
         with self.connection() as connection:
-            if kind in {"observation_table", "spotiflow_points"} and publication_guard is not None:
+            if (
+                kind in {"observation_table", "spotiflow_points", "organoidtracker_positions"}
+                and publication_guard is not None
+            ):
                 # Keep bounded table pages until commit so
                 # the final guard can verify the previous state on its read connections.
                 connection.execute("PRAGMA cache_spill=OFF")
@@ -898,6 +932,19 @@ class ResearchProject:
                 for row in connection.execute(query + " ORDER BY rowid", parameters)
             ]
 
+    def documents_by_kinds(self, kinds: Sequence[str]) -> dict[str, list[dict[str, Any]]]:
+        grouped: dict[str, list[dict[str, Any]]] = {kind: [] for kind in kinds}
+        if not grouped:
+            return grouped
+        placeholders = ",".join("?" for _ in grouped)
+        with self.connection() as connection:
+            for kind, raw in connection.execute(
+                f"SELECT kind, record FROM documents WHERE kind IN ({placeholders}) ORDER BY rowid",
+                tuple(grouped),
+            ):
+                grouped[kind].append(parse_json(raw))
+        return grouped
+
     def artifact_bytes_used(self) -> int:
         """Count each regular filename, including unreferenced artifacts, at its observed size."""
         self._check_layout()
@@ -913,11 +960,9 @@ class ResearchProject:
 
     def store_array(self, array: np.ndarray) -> dict[str, Any]:
         array = np.asarray(array)
-        if (
-            array.dtype.kind not in "buif"
-            or not 1 <= array.ndim <= 5
-            or not np.isfinite(array).all()
-        ):
+        if array.dtype.kind not in "buif" or not 1 <= array.ndim <= 5:
+            raise ValueError("Artifacts require bounded real finite numeric arrays")
+        if array.dtype.kind == "f" and not np.isfinite(array).all():
             raise ValueError("Artifacts require bounded real finite numeric arrays")
         if array.nbytes > MAX_ARTIFACT_BYTES:
             raise ValueError("Array exceeds the per-artifact byte budget")
@@ -1008,7 +1053,9 @@ class ResearchProject:
         return file, digest, size, array
 
     @staticmethod
-    def _array_is_finite_bounded(array: np.memmap) -> bool:
+    def _array_is_finite_bounded(array: np.ndarray) -> bool:
+        if array.dtype.kind in "bui":
+            return True
         elements = max(1, ARRAY_VERIFY_CHUNK_BYTES // max(1, array.dtype.itemsize))
         iterator = np.nditer(
             array,
@@ -1193,14 +1240,171 @@ class ResearchProject:
             guard()
         return label_hash.hexdigest()
 
-    def load_array(self, artifact: dict[str, Any]) -> np.ndarray:
+    @staticmethod
+    def _drain_stream_sha256_bounded(
+        stream: Any, file_hash: hashlib._Hash, remaining_budget: int
+    ) -> bool:
+        """Hash remaining bytes up to ``remaining_budget``; return False if stream exceeds it."""
+        left = remaining_budget
+        while left > 0:
+            chunk = stream.read(min(1024 * 1024, left))
+            if not chunk:
+                return True
+            file_hash.update(chunk)
+            left -= len(chunk)
+        return not stream.read(1)
+
+    @staticmethod
+    def _parse_npy_header(
+        stream: Any,
+        file_hash: hashlib._Hash,
+        expected_size: int,
+        artifact: dict[str, Any],
+    ) -> tuple[tuple[int, ...], bool, np.dtype, int]:
+        magic = stream.read(8)
+        file_hash.update(magic)
+        if len(magic) != 8 or magic[:6] != np_format.MAGIC_PREFIX:
+            raise ValueError("Array artifact header exceeds its dtype or memory contract")
+        version = (magic[6], magic[7])
+        if version == (1, 0):
+            read_header = np_format.read_array_header_1_0
+            expected_len_size = 2
+        elif version in ((2, 0), (3, 0)):
+            read_header = np_format.read_array_header_2_0
+            expected_len_size = 4
+        else:
+            raise ValueError("Array artifact header exceeds its dtype or memory contract")
+        len_bytes = stream.read(expected_len_size)
+        file_hash.update(len_bytes)
+        if len(len_bytes) != expected_len_size:
+            raise ValueError("Array artifact header exceeds its dtype or memory contract")
+        header_len = int.from_bytes(len_bytes, "little")
+        if header_len > 16384:
+            raise ValueError("Header length exceeds max_header_size (16384)")
+        if 8 + expected_len_size + header_len > expected_size:
+            raise ValueError("Array artifact header exceeds its dtype or memory contract")
+        header_body = stream.read(header_len)
+        file_hash.update(header_body)
+        if len(header_body) != header_len:
+            raise ValueError("Array artifact hash/size verification failed")
+        actual_shape, fortran, dtype = read_header(
+            io.BytesIO(len_bytes + header_body), max_header_size=16384
+        )
+        if (
+            not 1 <= len(actual_shape) <= 5
+            or any(dim < 0 for dim in actual_shape)
+            or dtype.hasobject
+            or dtype.subdtype is not None
+            or dtype.fields is not None
+            or dtype.kind not in "buif"
+        ):
+            raise ValueError("Array artifact header exceeds its dtype or memory contract")
+        nbytes = math.prod(actual_shape) * dtype.itemsize
+        if (
+            nbytes > MAX_ARTIFACT_BYTES
+            or 8 + expected_len_size + header_len + nbytes != expected_size
+        ):
+            raise ValueError("Array artifact header exceeds its dtype or memory contract")
+        if list(actual_shape) != artifact["shape"] or str(dtype) != artifact["dtype"]:
+            raise ValueError("Array artifact geometry/dtype disagrees with its manifest")
+        return actual_shape, fortran, dtype, nbytes
+
+    def _load_array_via_open_artifact(self, artifact: dict[str, Any]) -> np.ndarray:
         file, digest, size, array = self._open_array_artifact(artifact)
         output = np.array(array)
         after, after_size = _sha256_file_stable(file, reject_symlink=True)
-        if after != digest or after_size != size or not np.isfinite(output).all():
+        finite = output.dtype.kind != "f" or bool(np.isfinite(output).all())
+        if after != digest or after_size != size or not finite:
             raise ValueError("Array artifact changed or contains invalid numerical values")
         output.flags.writeable = False
         return output
+
+    def load_array(self, artifact: dict[str, Any]) -> np.ndarray:
+        if (
+            "_open_array_artifact" in self.__dict__
+            or type(self)._open_array_artifact is not _ORIGINAL_OPEN_ARRAY_ARTIFACT
+        ):
+            return self._load_array_via_open_artifact(artifact)
+        file = self._array_artifact_path(artifact)
+        digest = artifact["sha256"]
+        expected_size = artifact["bytes"]
+        before = file.lstat()
+        if stat.S_ISLNK(before.st_mode):
+            raise ValueError(f"'{file.name}' must be a regular file, not a symbolic link")
+        if not stat.S_ISREG(before.st_mode):
+            raise ValueError(f"'{file.name}' must be a regular file")
+        if before.st_size != expected_size:
+            raise ValueError("Array artifact hash/size verification failed")
+        before_identity = (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns)
+        flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
+        descriptor = os.open(file, flags)
+        file_hash = hashlib.sha256()
+        try:
+            opened = os.fstat(descriptor)
+            if (
+                not stat.S_ISREG(opened.st_mode)
+                or (opened.st_dev, opened.st_ino, opened.st_size, opened.st_mtime_ns)
+                != before_identity
+            ):
+                raise RuntimeError("Array artifact changed before it could be verified")
+            with os.fdopen(descriptor, "rb", closefd=False) as stream:
+                try:
+                    actual_shape, fortran, dtype, nbytes = self._parse_npy_header(
+                        stream, file_hash, expected_size, artifact
+                    )
+                except (ValueError, SyntaxError, tokenize.TokenError) as exc:
+                    remaining = max(0, expected_size - stream.tell())
+                    within_budget = self._drain_stream_sha256_bounded(stream, file_hash, remaining)
+                    if not within_budget or file_hash.hexdigest() != digest:
+                        raise ValueError("Array artifact hash/size verification failed") from None
+                    if isinstance(exc, ValueError):
+                        raise
+                    raise ValueError(
+                        "Array artifact header exceeds its dtype or memory contract"
+                    ) from None
+                raw = np.empty(
+                    actual_shape[::-1] if fortran else actual_shape, dtype=dtype, order="C"
+                )
+                if nbytes > 0:
+                    mv = memoryview(raw).cast("B")
+                    try:
+                        offset = 0
+                        while offset < nbytes:
+                            want = min(1024 * 1024, nbytes - offset)
+                            got = stream.readinto(mv[offset : offset + want])
+                            if not got:
+                                raise ValueError("Array artifact hash/size verification failed")
+                            file_hash.update(mv[offset : offset + got])
+                            offset += got
+                    finally:
+                        mv.release()
+                if stream.read(1):
+                    raise ValueError("Array artifact hash/size verification failed")
+            opened_after = os.fstat(descriptor)
+            if (
+                opened_after.st_dev,
+                opened_after.st_ino,
+                opened_after.st_size,
+                opened_after.st_mtime_ns,
+            ) != before_identity:
+                raise RuntimeError("Array artifact changed while it was being verified")
+        finally:
+            os.close(descriptor)
+        after = file.lstat()
+        if (
+            stat.S_ISLNK(after.st_mode)
+            or (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns) != before_identity
+        ):
+            raise RuntimeError("Array artifact changed while it was being verified")
+        if file_hash.hexdigest() != digest:
+            raise ValueError("Array artifact hash/size verification failed")
+        post_digest, post_size = _sha256_file_stable(file, reject_symlink=True)
+        if post_digest != digest or post_size != expected_size:
+            raise ValueError("Array artifact changed or contains invalid numerical values")
+        if raw.dtype.kind == "f" and not np.isfinite(raw).all():
+            raise ValueError("Array artifact changed or contains invalid numerical values")
+        raw.flags.writeable = False
+        return raw.T if fortran else raw
 
     def save_result(
         self,
@@ -1807,11 +2011,12 @@ class ResearchProject:
     def _review_events(connection: Any, result_id: str) -> list[dict[str, Any]]:
         from .research_review import MAX_REVIEW_EVENTS
 
+        low, high = metadata_prefix_bounds("review-event:" + checked_id(result_id) + ":")
         return [
             parse_json(row[0])
             for row in connection.execute(
-                "SELECT value FROM metadata WHERE key LIKE ? ORDER BY rowid LIMIT ?",
-                ("review-event:" + checked_id(result_id) + ":%", MAX_REVIEW_EVENTS + 1),
+                "SELECT value FROM metadata WHERE key>=? AND key<? ORDER BY rowid LIMIT ?",
+                (low, high, MAX_REVIEW_EVENTS + 1),
             )
         ]
 
@@ -2025,3 +2230,6 @@ class ResearchProject:
                 "UPDATE jobs SET record=? WHERE id=?", (canonical_json(record), job_id)
             )
         return record
+
+
+_ORIGINAL_OPEN_ARRAY_ARTIFACT = ResearchProject._open_array_artifact

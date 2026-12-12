@@ -1,7 +1,21 @@
+import {
+  checkedOrganoidPositionsBinding, checkedOrganoidPositionsList, checkedOrganoidPositionsPreview,
+  checkedOrganoidPositionsRequest, checkedOrganoidPositionsSet, checkedOrganoidPositionsStatus,
+  isOrganoidPositionsDigest, isOrganoidPositionsId, matchesOrganoidPositionsRequest,
+  ORGANOID_POSITIONS_OPERATION, ORGANOID_POSITIONS_TASK_PREFIX, ORGANOID_POSITIONS_ARCHIVE,
+  organoidPositionsTarget,
+  type OrganoidPositionsBinding, type OrganoidPositionsPreview,
+} from "../shared/organoid-positions";
+import { checkedVolumePreview } from "../shared/volume-model-preview";
+import { nativeZooModels, checkedNativeZooStatus, assertNativeZooRequest, type NativeZooModel } from "../shared/native-zoo";
 import { assertMicrosamRequest, checkedMicrosamStatus, MICROSAM_WEIGHTS } from "../shared/microsam";
+import { CARE_PLANARIA_DEMO, assertCarePlanariaRequest, checkedCarePlanariaStatus } from "../shared/care-planaria";
 import { assertInstanSegRequest, checkedInstanSegStatus, INSTANSEG_ARCHIVE, INSTANSEG_ARCHIVE_BYTES,
   INSTANSEG_ARCHIVE_SHA256, INSTANSEG_ARCHIVE_URL } from "../shared/instanseg";
 import { CheckpointDownload } from "./checkpoint-download";
+import { AnnotationDraftStore } from "./annotation-draft-store";
+import { annotationDraftDimensions, isAnnotationDraftRequest, isDraftIndex } from "../shared/annotation-drafts";
+import { PUMA_PUBLISHER_ARCHIVE } from "../shared/puma-archive";
 import { assertTapenadeRequest, checkedTapenadeStatus } from "../shared/tapenade";
 import { checkedSavedDetections, checkedSpotiflowPreview, checkedSpotiflowStatus, checkedSpotPlane, SPOT_MODEL_NAME } from "../shared/spotiflow";
 import { SpotiflowInstaller } from "./spotiflow-install";
@@ -10,7 +24,7 @@ import { assertPlantSegRequest, checkedPlantSegStatus, PLANTSEG_ID, PLANTSEG_FIL
 import { StarDistInstaller } from "./stardist-install";
 import { assertStarDist2DRequest, checkedStarDist2DStatus } from "../shared/stardist2d";
 import { StarDist2DDownloads } from "./stardist2d-downloads";
-import { checkedMindGrabReceipt, isMindGrabSelection, mindGrabUnavailable } from "../shared/mindgrab";
+import { MINDGRAB_DOWNLOAD, checkedMindGrabReceipt, isMindGrabSelection, mindGrabUnavailable } from "../shared/mindgrab";
 import { checkContrastExportBinding, checkContrastExportReceipt, checkContrastRequest, contrastPrefix } from "../shared/paired-replicate-contracts";
 import { isDeepStrictEqual } from "node:util";
 import { checkedImageConversion, checkedImageConversionReceipt } from "../shared/image-conversion";
@@ -62,12 +76,12 @@ import { bindAgentSetup, checkAgentSetup, type AgentSetupBinding, type Published
 import { openModelLibraryLink } from "./model-library-links";
 import { NUCLEI_MODEL_INSTALL } from "../shared/nuclei-model-install";
 import { withNucleiModelPackage } from "./nuclei-model-download";
-import { DynacellCheckpoint } from "./dynacell-checkpoint";
-import { isVirtualStainRequest } from "../shared/dynacell";
-import { randomUUID } from "node:crypto";
+import { ManagedCheckpointFile } from "./managed-checkpoint-file";
+import { DYNACELL_NUCLEUS, isVirtualStainRequest } from "../shared/dynacell";
+import { createHash, randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { release, totalmem } from "node:os";
+import { freemem, release, totalmem } from "node:os";
 import { checkedVisionRequest, checkedVisionReceipt } from "../shared/vision-handoff";
 import {
   checkedLabelsBinding,
@@ -117,6 +131,7 @@ import {
   type VolumeOpeningPreviewPayload,
 } from "../shared/volume-opening-preview";
 import type {
+  ResearchActivity,
   ResearchBatchReceipt,
   ResearchImageImportReceipt,
   ResearchJob,
@@ -147,9 +162,20 @@ const KEYED_TASK_PREFIXES = new Map<string, string>([
   ["exploration_run", "exploration"],
   ["stardist2d_preview", "stardist2d-preview"],
   ["stardist2d_segment", "stardist2d-run"],
+  ["tapenade_preview", "tapenade-preview"],
+  ["instanseg_preview", "instanseg-preview"],
+  ["plantseg_preview", "plantseg-preview"],
+  ["microsam_preview", "microsam-preview"],
   ["instanseg_segment", "instanseg-run"],
   ["plantseg_segment", "plantseg-run"],
   ["microsam_segment", "microsam-run"],
+  [nativeZooModels.livecell.preview, nativeZooModels.livecell.previewKey],
+  [nativeZooModels.livecell.run, nativeZooModels.livecell.runKey],
+  [nativeZooModels.embryo.preview, nativeZooModels.embryo.previewKey],
+  [nativeZooModels.embryo.run, nativeZooModels.embryo.runKey],
+  ["care_planaria_preview", "care-planaria-preview"],
+  [ORGANOID_POSITIONS_OPERATION, ORGANOID_POSITIONS_TASK_PREFIX],
+  ["care_planaria_restore", "care-planaria-run"],
 ]);
 const TASK_UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u;
 const VOLUME_PREVIEW_CHANNEL = "loci-research:volume-opening-preview";
@@ -157,6 +183,14 @@ const VOLUME_PREVIEW_DELAY_MS = 250;
 const VOLUME_PREVIEW_HEAD_START_MS = 1_500;
 const dynacellPlatformSupported = process.platform === "darwin" || process.platform === "linux" ||
   (process.platform === "win32" && process.arch === "x64");
+function requireMindGrabPlatform(): void {
+  // macOS Ventura 13.2 uses Darwin 22.3, the earliest release supported by this archive.
+  const [major, minor] = release().split(".").map(Number);
+  if (process.platform !== "darwin" || process.arch !== "arm64" || !(major > 22 || (major === 22 && minor >= 3)))
+    throw new Error("MindGrab requires macOS 13.2 or later on Apple silicon.");
+}
+const checkOrganoidPositionsSetup = (value: unknown) =>
+  checkedOrganoidPositionsStatus(value, process.platform === "darwin" && process.arch === "arm64");
 const VOLUME_PREVIEW_PRIORITY_MIN_BYTES = 1024 ** 3;
 const VOLUME_PREVIEW_TIMEOUT_MS = 15_000;
 const VOLUME_PREVIEW_RESPONSE_BYTES = 4 * Math.ceil(VOLUME_OPENING_PREVIEW_MAX_BYTES / 3) + 64 * 1024;
@@ -241,6 +275,7 @@ interface TissueSetupOperation {
   epoch: number;
   phase: Exclude<ResearchTissueImportPhase["phase"], "idle">;
   cancelled: boolean;
+  cancelDownload?: () => boolean;
   finished: Promise<void>;
   finish: () => void;
 }
@@ -403,6 +438,7 @@ export class ResearchBridge {
     new Set(["cytassist-read"]),
   );
   private readonly sessions = new ManagedResearchSessionStore(app.getPath("userData"));
+  private readonly annotationDrafts = new AnnotationDraftStore(app.getPath("userData"));
   private project: string | null = null;
   private sessionId: string | null = null;
   private agentSetup: AgentSetupBinding | null = null;
@@ -418,7 +454,11 @@ export class ResearchBridge {
   private prioritizedVolumePreviewPath: string | null = null;
   private tissueSetup: TissueSetupOperation | null = null;
   private nucleiInstall: { controller: AbortController; qualifying: boolean; finished: Promise<unknown> } | null = null;
-  private readonly dynacell = new DynacellCheckpoint(() => app.getPath("userData"));
+  private readonly dynacell = new ManagedCheckpointFile(() => app.getPath("userData"),
+    DYNACELL_NUCLEUS, "dynacell-ipsc-nucleus", "nucleus.ckpt");
+  private readonly mindgrab = new ManagedCheckpointFile(() => app.getPath("userData"),
+    MINDGRAB_DOWNLOAD, "mindgrab-core-1.1.3-macos-arm64", MINDGRAB_DOWNLOAD.id);
+  private mindgrabInstall: Promise<void> | null = null;
   private dynacellInstall: Promise<boolean> | null = null;
   private readonly stardist2dDownloads = new StarDist2DDownloads(
     async () => {
@@ -432,6 +472,24 @@ export class ResearchBridge {
         .then(checkedStarDist2DStatus),
   );
   private stardist2dInstall: Promise<unknown> | null = null;
+  private nativeZooDownload(model: NativeZooModel, pathField: string) {
+    const profile = nativeZooModels[model];
+    return new CheckpointDownload(profile.name, profile.artifact, () => fs.realpath(app.getPath("userData")),
+      async file => checkedNativeZooStatus(model, await this.control.request(`research_${model}_install`, { [pathField]: file }, 0)));
+  }
+  private readonly livecellDownload = this.nativeZooDownload("livecell", "path");
+  private readonly embryoDownload = this.nativeZooDownload("embryo", "checkpoint_path");
+  private readonly organoidPositionsDownload = new CheckpointDownload(
+    "OrganoidTracker", ORGANOID_POSITIONS_ARCHIVE, () => fs.realpath(app.getPath("userData")),
+    async filename => checkOrganoidPositionsSetup(await this.control.request("research_organoid_positions_install", { path: filename }, 0)),
+  );
+  private organoidPositionsPreview: {
+    key: string; project: string; epoch: number; preview: OrganoidPositionsPreview | null;
+  } | null = null;
+  private readonly careDownload = new CheckpointDownload(
+    "CARE", CARE_PLANARIA_DEMO, () => fs.realpath(app.getPath("userData")),
+    async file => checkedCarePlanariaStatus(await this.control.request("research_care_planaria_install", { archive_path: file }, 0)),
+  );
   private readonly instansegDownloads = new CheckpointDownload(
     "InstanSeg",
     { id: INSTANSEG_ARCHIVE, url: INSTANSEG_ARCHIVE_URL, sha256: INSTANSEG_ARCHIVE_SHA256,
@@ -547,6 +605,7 @@ export class ResearchBridge {
     // document replacement revokes the bound opening immediately.
     if (this.volumePreview && this.volumePreview.epoch !== null) this.volumePreview.stop();
     this.cancelNucleiModelInstall();
+    this.organoidPositionsPreview = null;
     this.project = project;
     this.sessionId = sessionId;
     this.agentSetup = null;
@@ -1028,6 +1087,7 @@ export class ResearchBridge {
     const profileId = requireTissueProfile(profileValue), active = this.tissueSetup;
     if (!active || active.profileId !== profileId) return { cancelled: false, phase: "idle" };
     if (active.phase === "importing") return { cancelled: false, phase: "importing" };
+    if (active.cancelDownload && !active.cancelDownload()) return { cancelled: active.cancelled, phase: active.phase };
     active.cancelled = true;
     return { cancelled: true, phase: active.phase };
   }
@@ -1075,40 +1135,40 @@ export class ResearchBridge {
     }
   }
 
-  private async importTissueModel(profileValue: unknown): Promise<ResearchTissueProfiles | null> {
+  private async mindGrabArchive(): Promise<string | null> {
+    if (await this.mindgrab.status() === "ready") return this.mindgrab.pathForRun();
+    const picked = await dialog.showOpenDialog({
+      title: "Choose the BrainChop Core 1.1.3 Apple silicon archive",
+      properties: ["openFile"], filters: [{ name: "Gzip archive (.tar.gz)", extensions: ["gz"] }],
+    });
+    if (picked.canceled) return null;
+    if (picked.filePaths.length !== 1 || !path.isAbsolute(picked.filePaths[0]))
+      throw new Error("Choose one local MindGrab runtime archive.");
+    return picked.filePaths[0];
+  }
+
+  private async importTissueModel(profileValue: unknown, mode: "pair" | "archive" | "download" = "pair"): Promise<ResearchTissueProfiles | null> {
     const profileId = requireTissueProfile(profileValue);
-    if (this.tissueSetup || this.running || this.switching)
+    if (this.tissueSetup || this.running || this.switching || this.closing)
       throw new Error("Finish the active study operation or model setup first.");
     const project = this.requireProject(), epoch = this.viewDocumentEpoch;
     let finish!: () => void;
     const finished = new Promise<void>((resolve) => { finish = resolve; });
     const active: TissueSetupOperation = { id: randomUUID(), profileId, project, epoch,
-      phase: "choosing-weights", cancelled: false, finished, finish };
+      phase: mode === "download" ? "downloading" : "choosing-weights", cancelled: false, finished, finish };
     this.tissueSetup = active;
     let reservation: { id: string; project: string } | null = null;
     const current = () => this.tissueSetup === active && this.project === project && this.viewDocumentEpoch === epoch;
-    try {
-      const weights = await dialog.showOpenDialog({ title: "Import exact PUMA network weights",
-        properties: ["openFile"], filters: [{ name: "Converted PUMA network weights", extensions: ["pth"] }] });
-      if (active.cancelled || weights.canceled || !weights.filePaths[0]) return null;
-      if (!current()) throw new Error("The study changed while choosing tissue-model files. Start import again.");
-      if (weights.filePaths.length !== 1 || !path.isAbsolute(weights.filePaths[0]))
-        throw new Error("Choose one exact local network-weights file.");
-      active.phase = "choosing-receipt";
-      const receipt = await dialog.showOpenDialog({ title: "Select the exact PUMA conversion receipt",
-        properties: ["openFile"], filters: [{ name: "PUMA conversion receipt", extensions: ["json"] }] });
-      if (active.cancelled || receipt.canceled || !receipt.filePaths[0]) return null;
-      if (!current()) throw new Error("The study changed while choosing tissue-model files. Start import again.");
-      if (receipt.filePaths.length !== 1 || !path.isAbsolute(receipt.filePaths[0]))
-        throw new Error("Choose one exact local conversion receipt.");
-      if (this.running || this.switching) throw new Error("Finish the active study operation before importing the model.");
+    const adopt = async (request: { archive_path: string } | { weights_path: string; receipt_path: string }) => {
+      if (!current()) throw new Error("The study changed before the tissue-model import. Start setup again.");
+      if (active.cancelled || this.running || this.switching || this.closing)
+        throw new Error("Finish the active study operation before importing the model.");
       reservation = { id: "tissue-model-import", project };
       this.running = reservation;
       active.phase = "importing";
-      // This is an explicit local import, not an interruptible HTTP download.
-      // Drain it on ordinary shutdown; never kill the worker and claim rollback.
+      // Once extraction starts the exact local import drains on ordinary shutdown.
       await this.worker.request("research_execute", { project, operation: "tissue_model_import",
-        request: { profile_id: profileId, weights_path: weights.filePaths[0], receipt_path: receipt.filePaths[0] } }, 0);
+        request: { profile_id: profileId, ...request } }, 0);
       const output = await this.control.request<ResearchTissueProfiles>("research_execute", {
         project, operation: "tissue_model_profiles", request: {},
       });
@@ -1118,6 +1178,38 @@ export class ResearchBridge {
           !output.profiles[0].store.provisioned)
         throw new Error("Tissue-model import did not return its exact managed profile. Refresh model status.");
       return output;
+    };
+    try {
+      if (mode === "download") {
+        const download = new CheckpointDownload("PUMA", PUMA_PUBLISHER_ARCHIVE,
+          () => fs.realpath(app.getPath("userData")),
+          async filename => ({ model_ready: true, profiles: await adopt({ archive_path: filename }) }));
+        active.cancelDownload = () => download.cancel();
+        try {
+          return (await download.install()).profiles;
+        } catch (error) {
+          if (active.cancelled) return null;
+          throw error;
+        }
+      }
+      const selection = await dialog.showOpenDialog(mode === "archive" ? {
+        title: "Choose original PUMA checkpoints archive", properties: ["openFile"],
+        filters: [{ name: "PUMA checkpoints archive", extensions: ["zip"] }],
+      } : { title: "Import exact PUMA network weights", properties: ["openFile"],
+        filters: [{ name: "Converted PUMA network weights", extensions: ["pth"] }] });
+      if (active.cancelled || selection.canceled || !selection.filePaths[0]) return null;
+      if (!current()) throw new Error("The study changed while choosing tissue-model files. Start import again.");
+      if (selection.filePaths.length !== 1 || !path.isAbsolute(selection.filePaths[0]))
+        throw new Error("Choose one exact local model file.");
+      if (mode === "archive") return await adopt({ archive_path: selection.filePaths[0] });
+      active.phase = "choosing-receipt";
+      const receipt = await dialog.showOpenDialog({ title: "Select the exact PUMA conversion receipt",
+        properties: ["openFile"], filters: [{ name: "PUMA conversion receipt", extensions: ["json"] }] });
+      if (active.cancelled || receipt.canceled || !receipt.filePaths[0]) return null;
+      if (!current()) throw new Error("The study changed while choosing tissue-model files. Start import again.");
+      if (receipt.filePaths.length !== 1 || !path.isAbsolute(receipt.filePaths[0]))
+        throw new Error("Choose one exact local conversion receipt.");
+      return await adopt({ weights_path: selection.filePaths[0], receipt_path: receipt.filePaths[0] });
     } finally {
       if (this.tissueSetup === active) this.tissueSetup = null;
       if (reservation && this.running === reservation) this.running = null;
@@ -1363,13 +1455,22 @@ export class ResearchBridge {
       "model_preview",
       "classical_run",
       "cellpose_run",
+      "plantseg_preview",
       "plantseg_segment",
+      "tapenade_preview",
       "tapenade_segment",
       "spotiflow_preview",
+      ORGANOID_POSITIONS_OPERATION,
       "stardist2d_preview",
       "stardist2d_segment",
+      "instanseg_preview",
       "instanseg_segment",
+      "microsam_preview",
       "microsam_segment",
+      nativeZooModels.livecell.preview, nativeZooModels.livecell.run,
+      nativeZooModels.embryo.preview, nativeZooModels.embryo.run,
+      "care_planaria_preview",
+      "care_planaria_restore",
       "cellpose_preview",
       "cellpose_adopt",
       "correct_result",
@@ -1396,11 +1497,16 @@ export class ResearchBridge {
       "associate_results",
       "colocalisation_run",
     ]);
-    if (operation === "plantseg_segment") assertPlantSegRequest(request);
-    if (operation === "tapenade_segment") assertTapenadeRequest(request as Record<string, unknown>);
-    if (operation === "instanseg_segment") assertInstanSegRequest(request);
-    if (operation === "microsam_segment") assertMicrosamRequest(request);
+    if (operation === nativeZooModels.livecell.preview || operation === nativeZooModels.livecell.run) assertNativeZooRequest("livecell", request);
+    if (operation === nativeZooModels.embryo.preview || operation === nativeZooModels.embryo.run) assertNativeZooRequest("embryo", request);
+    if (operation === "plantseg_segment" || operation === "plantseg_preview") assertPlantSegRequest(request);
+    if (operation === "tapenade_segment" || operation === "tapenade_preview") assertTapenadeRequest(request as Record<string, unknown>);
+    if (operation === "instanseg_segment" || operation === "instanseg_preview") assertInstanSegRequest(request);
+    if (operation === "microsam_segment" || operation === "microsam_preview") assertMicrosamRequest(request);
+    if (operation === "care_planaria_restore" || operation === "care_planaria_preview") assertCarePlanariaRequest(request);
     const spotPlane = operation === "spotiflow_preview" ? checkedSpotPlane(request) : null;
+    const positionsRequest = operation === ORGANOID_POSITIONS_OPERATION ? checkedOrganoidPositionsRequest(request) : null;
+    if (positionsRequest && !taskKey) throw new Error("Start an explicit OrganoidTracker preview.");
     if (operation === "stardist2d_preview" || operation === "stardist2d_segment") {
       assertStarDist2DRequest(request as Record<string, unknown>);
     }
@@ -1414,7 +1520,20 @@ export class ResearchBridge {
     if (this.running) throw new Error("A local study job is already running.");
     // Reserve before awaiting submission so two renderer calls cannot share the worker.
     this.running = { id: "submitting", project };
+    const positionsScope = positionsRequest && taskKey
+      ? { project, epoch: this.viewDocumentEpoch, key: taskKey, preview: null as OrganoidPositionsPreview | null } : null;
+    if (positionsScope) this.organoidPositionsPreview = positionsScope;
     try {
+      if (positionsRequest && positionsScope) {
+        const source = await this.requireOrganoidSource(project, positionsScope.epoch, positionsRequest);
+        const s = positionsRequest.selection;
+        const target = organoidPositionsTarget(source, s);
+        const d = source.metadata.dimensions!;
+        if (typeof target === "string") throw new Error(target);
+        if (this.organoidPositionsPreview !== positionsScope || target.series !== positionsRequest.series ||
+            s.x + s.width > d.x || s.y + s.height > d.y || s.z_stop > d.z)
+          throw new Error("The OrganoidTracker region or source changed before preview.");
+      }
       const job = await this.control.request<{ id: string }>(
         "research_submit",
         {
@@ -1430,6 +1549,19 @@ export class ResearchBridge {
         { project, job_id: job.id },
         0,
       );
+      if (positionsScope && positionsRequest) {
+        const preview = checkedOrganoidPositionsPreview(result, positionsRequest, job.id, positionsScope.key);
+        if (!preview || this.organoidPositionsPreview !== positionsScope) return null;
+        const source = await this.requireOrganoidSource(project, positionsScope.epoch, positionsRequest);
+        const d = source.metadata.dimensions!;
+        if (preview.context_frames[1] !== Math.min(positionsRequest.selection.t + 1, d.t - 1) ||
+            preview.interval_s !== source.metadata.timing?.uniform_interval ||
+            !preview.spacing_zyx_um.every((n, i) => n === source.metadata.physical_calibration?.spacing?.[i]))
+          throw new Error("The OrganoidTracker preview does not match the source calibration and timing.");
+        if (this.organoidPositionsPreview !== positionsScope) return null;
+        positionsScope.preview = preview;
+        return preview;
+      }
       if (spotPlane) {
         if ((result as { job?: { state?: string } })?.job?.state === "cancelled") throw new Error("Spot detection was cancelled.");
         return checkedSpotiflowPreview(result, spotPlane, job.id);
@@ -1438,6 +1570,14 @@ export class ResearchBridge {
     } finally {
       this.running = null;
     }
+  }
+
+  private async requireOrganoidSource(project: string, epoch: number, binding: OrganoidPositionsBinding) {
+    const snapshot = await this.engineSnapshot(project);
+    const source = snapshot.sources.find(item => item.id === binding.source_id && item.sha256 === binding.source_sha256);
+    if (this.closing || this.project !== project || this.viewDocumentEpoch !== epoch || !source || source.locator_state)
+      throw new Error("The selected OrganoidTracker source is no longer open and linked in this study.");
+    return source;
   }
 
   private async engineSnapshot(project: string): Promise<ResearchSnapshot> {
@@ -2048,7 +2188,7 @@ export class ResearchBridge {
     };
     const handle = (name: string, operation: (...args: unknown[]) => Promise<unknown>) =>
       handleFromFrame(name, (_event, ...args) => operation(...args));
-    handle("recipe-resources", async () => recipeResources(totalmem()));
+    handle("recipe-resources", async () => recipeResources(totalmem(), freemem()));
     for (const step of ["plan", "runtime", "weights", "progress", "cancel"] as const) {
       handle("spotiflow-install-" + step, async (...args) => {
         this.requireProject();
@@ -2146,6 +2286,58 @@ export class ResearchBridge {
         const output = await this.control.request("research_spotiflow_" + action, request, 0);
         current();
         return output;
+      });
+    }
+    handle("organoid-positions-revoke", async (key, ...extra) => {
+      if (extra.length || typeof key !== "string" || !key.startsWith(ORGANOID_POSITIONS_TASK_PREFIX + ":") ||
+          !TASK_UUID.test(key.slice(ORGANOID_POSITIONS_TASK_PREFIX.length + 1)))
+        throw new Error("Choose an exact OrganoidTracker preview key.");
+      if (this.organoidPositionsPreview?.key === key) this.organoidPositionsPreview = null;
+    });
+    handle("organoid-positions-adopt", async (target, id, sha256, ...extra) => {
+      const request = checkedOrganoidPositionsRequest(target);
+      if (extra.length || !isOrganoidPositionsId(id) || !isOrganoidPositionsDigest(sha256))
+        throw new Error("Choose an exact OrganoidTracker preview.");
+      const project = this.requireProject();
+      const epoch = this.viewDocumentEpoch;
+      const scope = this.organoidPositionsPreview;
+      const preview = scope?.preview;
+      if (!preview || scope.project !== project || scope.epoch !== epoch ||
+          preview.preview_id !== id || preview.preview_sha256 !== sha256 || !matchesOrganoidPositionsRequest(preview, request))
+        throw new Error("Preview positions on the current source region before saving.");
+      if (this.running || this.switching || this.closing) throw new Error("Finish the active study operation first.");
+      this.switching = true;
+      try {
+        await this.requireOrganoidSource(project, epoch, request);
+        if (this.organoidPositionsPreview !== scope) throw new Error("The OrganoidTracker preview was cleared.");
+        const output = await this.control.request("research_organoid_positions_adopt", {
+          project, request, preview_id: id, preview_sha256: sha256,
+        }, 0);
+        await this.requireOrganoidSource(project, epoch, request);
+        const saved = checkedOrganoidPositionsSet(output, request);
+        if (!matchesOrganoidPositionsRequest(saved, preview) || saved.model_id !== preview.model_id ||
+            saved.checkpoint_sha256 !== preview.checkpoint_sha256 || saved.interval_s !== preview.interval_s ||
+            !isDeepStrictEqual(saved.spacing_zyx_um, preview.spacing_zyx_um) ||
+            !isDeepStrictEqual(saved.context_frames, preview.context_frames) || !isDeepStrictEqual(saved.points, preview.points))
+          throw new Error("The saved positions differ from the reviewed native preview.");
+        if (this.organoidPositionsPreview === scope) this.organoidPositionsPreview = null;
+        return saved;
+      } finally { this.switching = false; }
+    });
+    for (const action of ["list", "load"] as const) {
+      handle("organoid-positions-" + action, async (value, ...args) => {
+        const binding = checkedOrganoidPositionsBinding(value);
+        const project = this.requireProject();
+        const epoch = this.viewDocumentEpoch;
+        const [id] = args;
+        if (action === "list" ? args.length !== 0 : args.length !== 1 || !isOrganoidPositionsId(id))
+          throw new Error("Choose an exact saved OrganoidTracker set.");
+        if (this.switching || this.closing) throw new Error("Wait for the active study.");
+        await this.requireOrganoidSource(project, epoch, binding);
+        const result = await this.control.request("research_organoid_positions_" + action,
+          action === "list" ? { project, binding } : { project, binding, id }, 0);
+        await this.requireOrganoidSource(project, epoch, binding);
+        return action === "list" ? checkedOrganoidPositionsList(result) : checkedOrganoidPositionsSet(result, binding, id as string);
       });
     }
     for (const op of ["list", "load", "import"] as const) {
@@ -2508,12 +2700,28 @@ export class ResearchBridge {
       if (args.length) throw new Error("Choose the registered DynaCell model.");
       return this.dynacell.cancel();
     });
+    handle("mindgrab-runtime-status", async (...args) => {
+      if (args.length) throw new Error("Choose the registered MindGrab runtime.");
+      requireMindGrabPlatform();
+      this.requireProject();
+      return this.mindgrabInstall ? "installing" : this.mindgrab.status();
+    });
+    handle("mindgrab-install-runtime", async (...args) => {
+      if (args.length) throw new Error("Choose the registered MindGrab runtime.");
+      requireMindGrabPlatform();
+      this.requireProject();
+      if (this.closing || this.mindgrabInstall) throw new Error("Finish the current installation first.");
+      this.mindgrabInstall = this.mindgrab.install();
+      try { return await this.mindgrabInstall; }
+      finally { this.mindgrabInstall = null; }
+    });
+    handle("mindgrab-cancel-download", async (...args) => {
+      if (args.length) throw new Error("Choose the registered MindGrab runtime.");
+      return this.mindgrab.cancel();
+    });
     handle("mindgrab-extract", async (selection, ...extra) => {
       if (extra.length || !isMindGrabSelection(selection)) throw new Error("Confirm a registered structural head MRI.");
-      // macOS Ventura 13.2 uses Darwin 22.3, the earliest release supported by this archive.
-      const [major, minor] = release().split(".").map(Number);
-      if (process.platform !== "darwin" || process.arch !== "arm64" || !(major > 22 || (major === 22 && minor >= 3)))
-        throw new Error("MindGrab requires macOS 13.2 or later on Apple silicon.");
+      requireMindGrabPlatform();
       if (this.running || this.switching || this.closing) throw new Error("Finish the active study operation first.");
       const project = this.requireProject();
       const epoch = this.viewDocumentEpoch;
@@ -2526,13 +2734,8 @@ export class ResearchBridge {
           throw new Error("Select the MRI again in the current study.");
         const unavailable = mindGrabUnavailable(source);
         if (unavailable) throw new Error(unavailable);
-        const archive = await dialog.showOpenDialog({
-          title: "Choose the BrainChop Core 1.1.3 Apple silicon archive",
-          properties: ["openFile"], filters: [{ name: "Gzip archive (.tar.gz)", extensions: ["gz"] }],
-        });
-        if (archive.canceled || !current()) return null;
-        if (archive.filePaths.length !== 1 || !path.isAbsolute(archive.filePaths[0]))
-          throw new Error("Choose one local MindGrab runtime archive.");
+        const archive = await this.mindGrabArchive();
+        if (!archive || !current()) return null;
         const output = await dialog.showSaveDialog({
           title: "Choose a new folder for the brain mask and stripped MRI",
           defaultPath: "MindGrab extraction", buttonLabel: "Run extraction",
@@ -2541,13 +2744,59 @@ export class ResearchBridge {
         if (!output.filePath || !path.isAbsolute(output.filePath)) throw new Error("Choose a new export folder.");
         const result = await this.worker.request("research_mindgrab_extract", {
           project, source_id: source.id, source_sha256: source.sha256,
-          runtime_archive: archive.filePaths[0], destination: output.filePath,
+          runtime_archive: archive, destination: output.filePath,
         }, 0);
         return current() ? checkedMindGrabReceipt(result, source) : null;
       };
       this.mindGrabRun = run();
       try { return await this.mindGrabRun; }
       finally { this.mindGrabRun = null; this.running = null; }
+    });
+    handle("volume-model-preview", async (model, request, key, ...extra) => {
+      const selection = model === "dynacell" && isVirtualStainRequest(request) ? request :
+        model === "mindgrab" && isMindGrabSelection(request) ? request : null;
+      const prefix = model + "-preview:";
+      if (!selection || extra.length || typeof key !== "string" || (model !== "dynacell" && model !== "mindgrab") ||
+          !key.startsWith(prefix) || !TASK_UUID.test(key.slice(prefix.length)))
+        throw new Error("Confirm the original source and model for this preview.");
+      if (model === "mindgrab") requireMindGrabPlatform();
+      if (model === "dynacell" && !dynacellPlatformSupported)
+        throw new Error("This platform does not support the verified DynaCell runtime.");
+
+      const project = this.requireProject(), epoch = this.viewDocumentEpoch;
+      const current = () => this.project === project && this.viewDocumentEpoch === epoch && !this.closing;
+      if (this.running || this.switching || !current()) throw new Error("Finish the current study operation first.");
+      this.running = { id: "submitting", project };
+      let jobId: string | null = null;
+      try {
+        if ("project_id" in selection) {
+          const snapshot = await this.engineSnapshot(project);
+          const source = snapshot.sources.find(s => s.id === selection.source_id && s.sha256 === selection.source_sha256);
+          if (!current() || snapshot.project.project_id !== selection.project_id || !source || mindGrabUnavailable(source))
+            throw new Error("Select the uncropped structural MRI in this study.");
+        }
+        const job = await this.control.request<ResearchJob>("research_submit", {
+          project, operation: model + "_preview", request: selection, request_key: key,
+        });
+        jobId = requireResearchJobId(job.id);
+        this.running = { id: jobId, project };
+        let asset: string;
+        if (model === "dynacell") {
+          asset = await this.dynacell.pathForRun();
+        } else {
+          const archive = await this.mindGrabArchive();
+          if (!archive) { await this.cancel(jobId); return null; }
+          asset = archive;
+        }
+        if (!current()) { await this.cancel(jobId); return null; }
+        const output = await this.worker.request("research_volume_model_preview", { project, job_id: jobId, asset }, 0);
+        return current() ? checkedVolumePreview(model, selection, key, jobId, output) : null;
+      } catch (error) {
+        if (jobId && this.project === project) await this.cancel(jobId).catch(() => undefined);
+        throw error;
+      } finally {
+        this.running = null;
+      }
     });
     handle("virtual-stain", async (request, ...extra) => {
       if (extra.length || !isVirtualStainRequest(request)) throw new Error("Confirm the reconstructed phase channel and source time point.");
@@ -2576,6 +2825,21 @@ export class ResearchBridge {
     handle("create", () => this.choose(true));
     handle("open", () => this.choose(false));
     handle("snapshot", () => this.snapshot());
+    handle("activity", async (projectId, cursor, ...extra) => {
+      const validId = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9]{32}$/.test(value);
+      if (extra.length || !validId(projectId) || (cursor !== null && !validId(cursor)))
+        throw new Error("Choose the active study and an exact activity cursor.");
+      if (this.switching || this.closing) return null;
+      const project = this.requireProject(), epoch = this.viewDocumentEpoch;
+      const update = await this.control.request<ResearchActivity>("research_activity", {
+        project, project_id: projectId, cursor,
+      });
+      if (this.switching || this.closing || this.project !== project || this.viewDocumentEpoch !== epoch) return null;
+      if (update.project_id !== projectId ||
+          (update.kind === "snapshot" && update.snapshot.project.project_id !== projectId))
+        throw new Error("The activity response belongs to a different study.");
+      return update;
+    });
     handle("study-storage", async (projectId, ...extra) => {
       if (extra.length || typeof projectId !== "string" || !/^[a-f0-9]{32}$/.test(projectId))
         throw new Error("Choose the active study to inspect its storage.");
@@ -2597,6 +2861,9 @@ export class ResearchBridge {
       this.switching = true;
       try {
         const snapshot = await this.control.request<ResearchSnapshot>("research_workspace_visibility", { project, request });
+        const pendingPositions = this.organoidPositionsPreview?.preview;
+        if (pendingPositions && !snapshot.sources.some(item => item.id === pendingPositions.source_id && item.sha256 === pendingPositions.source_sha256))
+          this.organoidPositionsPreview = null;
         const source = this.directVolumeSource;
         if (source && !snapshot.sources.some(item => item.id === source.id && item.sha256 === source.sha256))
           this.directVolumeSource = null;
@@ -2980,6 +3247,30 @@ export class ResearchBridge {
       } finally { this.switching = false; }
     });
     handle("export-volume-figure", (value) => this.exportVolumeFigure(value));
+    handle("annotation-drafts", async (value) => {
+      if (!isAnnotationDraftRequest(value)) throw new Error("Invalid annotation draft request.");
+      const project = this.requireProject(), owner = this.computeStudyBinding;
+      if (!owner || (value.action !== "list" && value.owner !== owner))
+        throw new Error("The active study changed. Reopen the annotation panel.");
+      const assertCurrent = () => {
+        if (this.closing || this.switching || this.project !== project || this.computeStudyBinding !== owner)
+          throw new Error("The active study changed. Reopen the annotation panel.");
+      };
+      assertCurrent();
+      const snapshot = await this.engineSnapshot(project);
+      const source = snapshot.sources.find((item) => item.id === value.sourceId && item.sha256 === value.sourceSha256);
+      assertCurrent();
+      if (snapshot.project.project_id !== value.projectId || !source || source.locator_state || !annotationDraftDimensions(source))
+        throw new Error("The draft image is no longer open and linked in this study.");
+      const receipt = await this.directSourceRead(project, "source_annotations", { source_id: source.id }) as {
+        source_id: string; source_sha256: string; revision: number;
+      };
+      assertCurrent();
+      if (receipt?.source_id !== source.id || receipt.source_sha256 !== source.sha256 || !isDraftIndex(receipt.revision))
+        throw new Error("Current source annotations could not be verified for draft recovery.");
+      const study = createHash("sha256").update(JSON.stringify([project, value.projectId])).digest("hex");
+      return this.annotationDrafts.access(value, study, owner, source, receipt.revision, assertCurrent);
+    });
     handle("export-source-annotations", async (value) => {
       const project = this.requireProject();
       const binding = requireSourceAnnotationBinding(value);
@@ -3249,6 +3540,14 @@ export class ResearchBridge {
       if (extra.length) throw new Error("Tissue model setup accepts only a registered profile.");
       return this.importTissueModel(profileId);
     });
+    handle("import-original-tissue-model", async (profileId, ...extra) => {
+      if (extra.length) throw new Error("Tissue model setup accepts only a registered profile.");
+      return this.importTissueModel(profileId, "archive");
+    });
+    handle("download-original-tissue-model", async (profileId, ...extra) => {
+      if (extra.length) throw new Error("Tissue model setup accepts only a registered profile.");
+      return this.importTissueModel(profileId, "download");
+    });
     handle("tissue-model-import-status", async (profileId, ...extra) => {
       if (extra.length) throw new Error("Tissue model setup accepts only a registered profile.");
       return this.tissueImportPhase(profileId);
@@ -3402,15 +3701,24 @@ export class ResearchBridge {
       }
     });
     for (const [id, name, downloads, checkStatus, fileTitle, extension, pathField, cancelChannel] of [
+      ["care-planaria", "CARE", this.careDownload, checkedCarePlanariaStatus,
+        "Choose CARE Planaria checkpoint", "zip", "archive_path", "care-planaria-cancel-download"],
+      ["organoid-positions", "OrganoidTracker", this.organoidPositionsDownload, checkOrganoidPositionsSetup,
+        "Choose the OrganoidTracker v3 archive or checkpoint", ["zip", "keras"], "path", "organoid-positions-cancel-download"],
+      ["livecell", "LIVECell", this.livecellDownload, (value: unknown) => checkedNativeZooStatus("livecell", value),
+        "Choose LIVECell checkpoint", "pt", "path", "livecell-cancel-download"],
+      ["embryo", "Mouse embryo", this.embryoDownload, (value: unknown) => checkedNativeZooStatus("embryo", value),
+        "Choose mouse embryo checkpoint", "pytorch", "checkpoint_path", "embryo-cancel-download"],
       ["instanseg", "InstanSeg", this.instansegDownloads, checkedInstanSegStatus,
         "Choose InstanSeg fluorescence model archive", "zip", "path", "instanseg-download-cancel"],
       ["microsam", "µSAM", this.microsamDownloads, checkedMicrosamStatus,
         "Choose µSAM checkpoint", "pt", "checkpoint_path", "microsam-cancel-download"],
     ] as const) {
+      const rpcId = id.replaceAll("-", "_");
       handle(`${id}-status`, async (...args) => {
         if (args.length) throw new Error("Invalid model setup query.");
         this.requireProject();
-        return checkStatus(await this.control.request(`research_${id}_status`, {}, 0));
+        return checkStatus(await this.control.request(`research_${rpcId}_status`, {}, 0));
       });
       handle(cancelChannel, async (...args) => {
         if (args.length) throw new Error("Invalid model download cancellation.");
@@ -3438,11 +3746,11 @@ export class ResearchBridge {
         try {
           const choice = await dialog.showOpenDialog({
             title: fileTitle, properties: ["openFile"],
-            filters: [{ name: `${name} checkpoint`, extensions: [extension] }],
+            filters: [{ name: `${name} checkpoint`, extensions: typeof extension === "string" ? [extension] : [...extension] }],
           });
           if (choice.canceled || !choice.filePaths[0]) return null;
           checkStudy();
-          const result = await this.control.request(`research_${id}_install`, { [pathField]: choice.filePaths[0] }, 0);
+          const result = await this.control.request(`research_${rpcId}_install`, { [pathField]: choice.filePaths[0] }, 0);
           checkStudy();
           return checkStatus(result);
         } finally { this.switching = false; }
@@ -3770,6 +4078,10 @@ export class ResearchBridge {
       this.checkpointSetup.cancel();
       await this.checkpointSetup.finished.catch(() => undefined);
     }
+    if (this.mindgrabInstall) {
+      this.mindgrab.cancel();
+      await this.mindgrabInstall.catch(() => undefined);
+    }
     if (this.mindGrabRun) await this.mindGrabRun.catch(() => undefined);
     if (this.virtualStainRun) await this.virtualStainRun.catch(() => undefined);
     // The import may have been posted behind a read. Drain it explicitly rather
@@ -3781,7 +4093,7 @@ export class ResearchBridge {
     }
     const setup = this.tissueSetup;
     if (setup) {
-      if (setup.phase !== "importing") setup.cancelled = true;
+      if (setup.phase !== "importing") this.cancelTissueImport(setup.profileId);
       await setup.finished;
     }
     const active = this.dataExportActive;
@@ -3794,11 +4106,13 @@ export class ResearchBridge {
       await this.cancel(this.running.id);
     }
     await Promise.all([spotiflowShutdown, stardistShutdown, plantsegShutdown]);
+    await this.annotationDrafts.drain();
     await Promise.all([this.worker.dispose(), this.control.dispose(), this.viewer.dispose(), this.compute.dispose()]);
   }
 
   forceDispose(): void {
     this.closing = true;
+    this.mindgrab.cancel();
     this.spotiflowInstaller.forceDispose();
     this.stardistInstaller.forceDispose();
     this.plantsegInstaller.forceDispose();
@@ -3808,6 +4122,8 @@ export class ResearchBridge {
     this.stardist2dDownloads.cancel();
     this.checkpointSetup?.cancel();
     this.cancelNucleiModelInstall();
+    this.organoidPositionsPreview = null;
+    if (this.tissueSetup) this.cancelTissueImport(this.tissueSetup.profileId);
     this.volumePreview?.stop();
     this.viewerQueue.cancelPending(new Error("Loci is closing."));
     this.worker.forceDispose();

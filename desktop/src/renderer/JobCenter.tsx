@@ -467,7 +467,7 @@ export default function JobCenter({
             <span className="loci-job-drawer__eyebrow"><Activity size={13} aria-hidden="true" />Jobs</span>
             <h2>Job Center</h2>
             <p>
-              {groups.current.length.toLocaleString()} current · {groups.recent.length.toLocaleString()} recent
+              {groups.current.length.toLocaleString()} current, {groups.recent.length.toLocaleString()} recent
             </p>
           </div>
           <button

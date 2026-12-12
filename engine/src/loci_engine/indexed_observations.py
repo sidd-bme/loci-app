@@ -1,11 +1,11 @@
 """Study Cells support for native CPU components and immutable whole-object deletions."""
 
 import hashlib
+import math
 from contextlib import closing
 
 from . import indexed_portability
 from .research_data_tables import _hash_row, _metric_value, _metrics, _raw_rows
-from .research_project import canonical_json
 from .research_tiled_store import iter_object_rows
 
 
@@ -30,6 +30,38 @@ def verified_parent(result, source, get_result, check=None):
         child = parent
 
 
+def _same_json_value(left, right):
+    if type(left) is not type(right):
+        return False
+    if type(left) is float:
+        if not (math.isfinite(left) and math.isfinite(right)):
+            raise ValueError("Non-finite JSON values are invalid")
+        return left == right and math.copysign(1.0, left) == math.copysign(1.0, right)
+    if isinstance(left, dict):
+        return len(left) == len(right) and all(
+            key in right and _same_json_value(value, right[key]) for key, value in left.items()
+        )
+    if isinstance(left, list):
+        return len(left) == len(right) and all(
+            _same_json_value(a, b) for a, b in zip(left, right, strict=True)
+        )
+    return left == right
+
+
+def _same_json_ignoring(left, right, *, ignore_key="nearest_centroid_distance"):
+    if type(left) is not type(right):
+        return False
+    if not isinstance(left, dict):
+        return _same_json_value(left, right)
+    if len(left) - (ignore_key in left) != len(right) - (ignore_key in right):
+        return False
+    return all(
+        key in right and _same_json_value(value, right[key])
+        for key, value in left.items()
+        if key != ignore_key
+    )
+
+
 def _retained_rows(project, result, parent, check):
     with closing(_raw_rows(project, {"result": result}, check)) as rows:
         if parent is None:
@@ -44,9 +76,9 @@ def _retained_rows(project, result, parent, check):
                     continue
                 row = next(rows, None)
                 # Only the distance to a nearest neighbour can change after deletion.
-                if row is None or canonical_json(
-                    original | {"nearest_centroid_distance": None}
-                ) != canonical_json(row | {"nearest_centroid_distance": None}):
+                if row is None or not _same_json_ignoring(
+                    original, row, ignore_key="nearest_centroid_distance"
+                ):
                     raise ValueError("Indexed deletion changed a surviving label or measurement")
                 yield row
         if not found or next(rows, None) is not None:

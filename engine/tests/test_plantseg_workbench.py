@@ -8,6 +8,7 @@ import json
 import numpy as np
 import pytest
 import tifffile
+from test_agent_policy import source_result_policy
 
 from loci_engine import plantseg_decoder_runtime as decoder
 from loci_engine import plantseg_ovules as boundary
@@ -135,8 +136,9 @@ def test_native_plantseg_retains_roi_and_replays_exact_cells(scene, monkeypatch,
     assert public["model_id"] == decoder.MODEL_ID
     assert public["series"] == 0
     assert "agent_execution" not in operation_catalog()[plantseg.OPERATION]
+    policy = source_result_policy(tmp_path, w.project, req["source_id"])
     with pytest.raises(PermissionError, match="native study"):
-        authorize_result(None, w, result_id)
+        authorize_result(policy, w, result_id)
     record = w.project.result(result_id)
     p = record["provenance"]
     receipt = p["plantseg"]["decoder"]
@@ -270,3 +272,21 @@ def test_preflight_checks_stage_positions_in_the_context_outside_the_roi(scene):
     ]
     with pytest.raises(ValueError, match="OME plane positions disagree"):
         plantseg._native_context(source, req)
+
+
+def test_preview_runs_on_native_selection_without_storing_results(monkeypatch, scene):
+    w, req, _, _ = scene
+    monkeypatch.setattr(plantseg, "_predict", predict)
+    monkeypatch.setattr(decoder, "run_plantseg_decoder", decode)
+    operation = "plantseg_preview"
+    with pytest.raises(PermissionError):
+        submit_job(w, req, "assistant-preview", operation, owner={"policy_sha256": "a" * 64})
+    def reject_storage(*args, **kwargs):
+        raise AssertionError("Preview attempted to create a result artifact")
+    monkeypatch.setattr(w.project, "store_array", reject_storage)
+    output = run_job(w, submit_job(w, req, "manual-preview", operation)["id"])
+    assert output["job"]["state"] == "succeeded" and output["job"]["result_ids"] == []
+    assert output["request"] == req and output["receipt"]
+    assert len(output["layers"]) == 1
+    assert all(layer["overlay"].startswith("data:image/png;base64,") for layer in output["layers"])
+    assert not w.project.list_results()

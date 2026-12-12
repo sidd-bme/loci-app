@@ -34,7 +34,28 @@ def validator(record):
     microsam = record.get("kind") == "microsam-box-2d" or (
         "microsam" in provenance and not edited_child
     )
-    if sum((annotation, method, tapenade, stardist2d, instanseg, plantseg, microsam)) > 1:
+    care = record.get("kind") == "care-planaria-restoration-3d" or "care_planaria" in provenance
+    livecell = record.get("kind") == "livecell-cells-2d" or "livecell" in provenance
+    embryo = (
+        record.get("kind") == "embryo-boundary-probability-3d" or "embryo_boundary" in provenance
+    )
+    if (
+        sum(
+            (
+                embryo,
+                livecell,
+                annotation,
+                method,
+                tapenade,
+                stardist2d,
+                instanseg,
+                plantseg,
+                microsam,
+                care,
+            )
+        )
+        > 1
+    ):
         raise ValueError("A result cannot combine incompatible derived scientific contracts")
     if tapenade:
         from . import tapenade_workbench
@@ -44,10 +65,22 @@ def validator(record):
         from . import microsam_workbench
 
         return microsam_workbench
+    if embryo:
+        from . import embryo_workbench
+
+        return embryo_workbench
+    if care:
+        from . import care_planaria_workbench
+
+        return care_planaria_workbench
     if plantseg:
         from . import plantseg_workbench
 
         return plantseg_workbench
+    if livecell:
+        from . import livecell_workbench
+
+        return livecell_workbench
     if instanseg:
         from . import instanseg_workbench
 
@@ -106,6 +139,8 @@ def refuse_edit(record):
             "instanseg-cells-2d",
         }:
             return
+        if record["kind"] == "care-planaria-restoration-3d":
+            raise ValueError("The CARE restoration and its detector input are immutable.")
         if record["kind"] == "plantseg-cells-3d":
             raise ValueError("The PlantSeg prediction and raw crop measurements are immutable.")
         if record["kind"] == "tapenade-nuclei-3d":

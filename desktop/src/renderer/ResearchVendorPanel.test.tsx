@@ -174,7 +174,7 @@ describe("ResearchVendorPanel", () => {
     renderPanel(bridge(vi.fn().mockResolvedValue(grant), convertVendor));
     fireEvent.click(screen.getByText("Choose vendor image…"));
     const preview = await screen.findByLabelText("Vendor output preview");
-    expect(preview).toHaveTextContent("TCZYX · 4 × 2 × 3 × 80 × 100 · uint16 · 24 planes · 375.0 KiB");
+    expect(preview).toHaveTextContent("TCZYX, 4 × 2 × 3 × 80 × 100, uint16, 24 planes, 375.0 KiB");
     expect(screen.getByLabelText("Vendor heap MiB")).not.toBeVisible();
     fireEvent.change(screen.getByLabelText("Vendor scope"), { target: { value: "range" } });
     fireEvent.change(screen.getByLabelText("Vendor T index"), { target: { value: "1" } });

@@ -455,7 +455,7 @@ try {
   const connected = await wait(snapshot, s => s.agent_sessions?.connected_count > 0, 'actual connected MCP session');
   receipt.agent_drawer_snapshot = connected.agent_sessions;
   const drawer = page.getByLabel('Agent session and approvals', { exact: true });
-  await drawer.getByText('Completed · annotation agreement', { exact: true }).waitFor();
+  await drawer.getByText('Completed, annotation agreement', { exact: true }).waitFor();
   await drawer.getByRole('button', { name: `Open result ${receipt.mcp.result.result_id}`, exact: true }).first().click();
   await page.locator(`button[data-result-id="${receipt.mcp.result.result_id}"][aria-pressed="true"]`).waitFor();
   receipt.checks.push('completed-agent-job-opens-exact-published-output');

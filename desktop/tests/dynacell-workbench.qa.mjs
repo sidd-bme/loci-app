@@ -9,6 +9,7 @@
  * to pin the clean embedded revision and LOCI_QA_SCREENSHOTS=1 for local captures.
  */
 import assert from "node:assert/strict";
+import { inspectNativePreview, compareNativePreview } from "./native-model-preview-qa.mjs";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import {
@@ -228,13 +229,11 @@ try {
   const install = checkpoint ? installLocal : installPublisher;
   const missing = panel.getByText(/download from Biohub/u);
   const channel = panel.getByRole("combobox", { name: /^Reconstructed phase channel\b/u });
-  const confirm = panel.getByRole("checkbox", { name: /This channel is reconstructed Phase3D/u });
+  const inputRequirement = panel.getByText(/reconstructed Phase3D from unperturbed WTC-11 iPSCs/u);
   const predict = panel.getByRole("button", { name: "Predict nuclear stain…", exact: true });
   await visible(page, missing, "missing checkpoint in the fresh profile");
   await channel.selectOption({ label: "Phase3D" });
-  await confirm.check();
-  assert.equal(await predict.isDisabled(), true, "Confirmed phase still requires verified weights");
-  await confirm.uncheck();
+  assert.equal(await predict.isDisabled(), true, "Phase prediction requires verified weights");
   assert.equal(await (checkpoint ? installPublisher : installLocal).isEnabled(), true);
   await install.click();
   const ready = panel.getByText("Verified checkpoint available offline", { exact: true });
@@ -246,12 +245,10 @@ try {
   report.stage = "input-gates";
   await channel.selectOption({ label: "Nuclei" });
   await visible(page, panel.getByRole("status").filter({ hasText: /recorded as Phase3D/u }), "undeclared phase input");
-  assert.equal(await confirm.count(), 0);
   assert.equal(await predict.isDisabled(), true, "Measured nuclear channel must not enable phase prediction");
   await channel.selectOption({ label: "Phase3D" });
-  await visible(page, confirm, "phase confirmation gate");
-  assert.equal(await confirm.isChecked(), false);
-  assert.equal(await predict.isDisabled(), true, "Valid phase metadata alone must not enable prediction");
+  await visible(page, inputRequirement, "phase input requirement");
+  await predict.and(panel.locator("button:enabled")).waitFor();
   const afterInstall = await snapshot(page);
   assert.deepEqual(afterInstall.sources.map(sourceIdentity), [sourceIdentity(parent)]);
   assert.deepEqual(afterInstall.results, imported.results);
@@ -259,11 +256,10 @@ try {
   const installDialogs = [picker("save", PICKER_CREATE), picker("open", PICKER_SOURCE)];
   if (checkpoint) installDialogs.push(picker("open", PICKER_CHECKPOINT));
   assert.deepEqual(await dialogCalls(app), installDialogs, "Checkpoint provisioning must not prompt for output");
-  await shot(panel, "01-ready-awaiting-phase-confirmation");
-  await confirm.check();
-  assert.equal(await predict.isEnabled(), true);
-  report.input_gates = { checkpoint_required: true, undeclared_channel_rejected: true, confirmation_required: true, install_without_inference: true };
+  await shot(panel, "01-ready-to-predict");
+  report.input_gates = { checkpoint_required: true, undeclared_channel_rejected: true, phase_declaration_on_action: true, install_without_inference: true };
 
+  report.preview = await inspectNativePreview(page,panel,"dynacell",output);
   report.stage = "predict";
   await predict.click();
   const failed = page.locator(".research-alert[role=alert]").filter({ visible: true }).first();
@@ -285,6 +281,7 @@ try {
   report.stage = "independent-readback";
   await plainDirectory(destination, "Published artifact directory");
   const science = await verify("--bundle", destination);
+  report.preview.comparison = await compareNativePreview(python,"dynacell",path.join(destination,"image.ome.tif"),output,report.preview);
   const record = await readJson(path.join(destination, "provenance.json"));
   assertPublicPayload(record);
   assert.equal(record.source_id, parent.id);

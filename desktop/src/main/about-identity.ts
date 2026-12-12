@@ -17,7 +17,7 @@ export function nativeAboutIdentity(options: {
 }): AboutPanelOptionsOptions | undefined {
   if (!options.isPackaged) return {
     applicationName: "Loci",
-    applicationVersion: `${options.compatibilityVersion} · Unpackaged development`,
+    applicationVersion: `${options.compatibilityVersion}, Unpackaged development`,
     version: "Source identity not recorded",
   };
   const packaged = readBoundedJson(path.join(options.appPath, "package.json")) as Record<string, unknown>;
@@ -34,8 +34,8 @@ export function nativeAboutIdentity(options: {
   }
   return {
     applicationName: "Loci",
-    applicationVersion: `${identity.compatibilityVersion} · Development build ${identity.buildNumber} · Unreleased`,
-    version: `Source ${identity.sourceRevision.slice(0, 12)}${identity.sourceDirty ? " · modified source" : ""}`,
+    applicationVersion: `${identity.compatibilityVersion}, Development build ${identity.buildNumber}, Unreleased`,
+    version: `Source ${identity.sourceRevision.slice(0, 12)}${identity.sourceDirty ? ", modified source" : ""}`,
     credits: `Source revision: ${identity.sourceRevision}\nCommit tree: ${identity.sourceTree}\n` +
       `Working tree: ${identity.sourceDirty ? "modified" : "clean"}\nBundle build: ${identity.bundleVersion}`,
   };

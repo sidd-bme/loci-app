@@ -88,24 +88,37 @@ function draw(
   const width = Math.max(100, Math.round(bounds.width || 640));
   const height = Math.max(100, Math.round(bounds.height || 440));
   const ratio = Math.min(3, window.devicePixelRatio || 1);
-  canvas.width = Math.round(width * ratio);
-  canvas.height = Math.round(height * ratio);
+  const pixelWidth = Math.round(width * ratio);
+  const pixelHeight = Math.round(height * ratio);
+  if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
+  if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
   const context = canvas.getContext("2d");
   if (!context) return;
   context.setTransform(ratio, 0, 0, ratio, 0, 0);
   context.fillStyle = "#090e12";
   context.fillRect(0, 0, width, height);
-  const center = mesh.world_bounds[0].map(
-    (value, i) => (value + mesh.world_bounds[1][i]) / 2,
-  ) as Vec3;
-  const diagonal = Math.hypot(
-    ...mesh.world_bounds[1].map((value, i) => value - mesh.world_bounds[0][i]),
-  );
+  const b0 = mesh.world_bounds[0];
+  const b1 = mesh.world_bounds[1];
+  const cx = (b0[0] + b1[0]) / 2;
+  const cy = (b0[1] + b1[1]) / 2;
+  const cz = (b0[2] + b1[2]) / 2;
+  const diagonal = Math.hypot(b1[0] - b0[0], b1[1] - b0[1], b1[2] - b0[2]);
   const scale =
     (Math.min(width, height) * 0.84 * zoom) / Math.max(diagonal, 1e-12);
-  const rotated = mesh.vertices_world_xyz.map((point) =>
-    rotateWorld(point.map((v, i) => v - center[i]) as Vec3, yaw, pitch),
-  );
+  const cosY = Math.cos(yaw);
+  const sinY = Math.sin(yaw);
+  const cosP = Math.cos(pitch);
+  const sinP = Math.sin(pitch);
+  const rotated: Vec3[] = new Array(mesh.vertices_world_xyz.length);
+  for (let i = 0; i < mesh.vertices_world_xyz.length; i++) {
+    const pt = mesh.vertices_world_xyz[i];
+    const px = pt[0] - cx;
+    const py = pt[1] - cy;
+    const pz = pt[2] - cz;
+    const rx = cosY * px + sinY * pz;
+    const rz = -sinY * px + cosY * pz;
+    rotated[i] = [rx, cosP * py - sinP * rz, sinP * py + cosP * rz];
+  }
   const depthOrder = mesh.faces
     .map((face) => ({
       face,
@@ -165,7 +178,7 @@ function draw(
   }
   context.fillStyle = "#bed0d8";
   context.fillText(
-    `World ${mesh.geometry.frame} · ${mesh.geometry.unit}`,
+    `World ${mesh.geometry.frame}, ${mesh.geometry.unit}`,
     12,
     20,
   );
@@ -223,12 +236,15 @@ export function ResearchSurfaceView({
       generation.current += 1;
     };
   }, [bindingKey]);
+  const cameraRef = useRef(camera);
+  cameraRef.current = camera;
   useEffect(() => {
     const element = canvas.current;
     if (!element || !mesh) return;
-    const redraw = () =>
-      draw(element, mesh, camera.yaw, camera.pitch, camera.zoom);
-    redraw();
+    const redraw = () => {
+      const current = cameraRef.current;
+      draw(element, mesh, current.yaw, current.pitch, current.zoom);
+    };
     const observer =
       typeof ResizeObserver === "undefined" ? null : new ResizeObserver(redraw);
     observer?.observe(element);
@@ -237,6 +253,11 @@ export function ResearchSurfaceView({
       observer?.disconnect();
       window.removeEventListener("resize", redraw);
     };
+  }, [mesh]);
+  useEffect(() => {
+    const element = canvas.current;
+    if (!element || !mesh) return;
+    draw(element, mesh, camera.yaw, camera.pitch, camera.zoom);
   }, [mesh, camera]);
   const build = async () => {
     if (busy || !canBuild) return;
@@ -490,9 +511,9 @@ export function ResearchSurfaceView({
             }}
           />
           <p className="research-surface-caption">
-            Display only · {mesh.faces.length.toLocaleString()} faces · sampled
-            Z,Y,X {mesh.display_shape.join(" × ")} · source strides{" "}
-            {mesh.strides_zyx.join(", ")} · surface step {mesh.marching_step}.
+            Display only. {mesh.faces.length.toLocaleString()} faces, sampled
+            Z,Y,X {mesh.display_shape.join(" × ")}, source strides{" "}
+            {mesh.strides_zyx.join(", ")}, surface step {mesh.marching_step}.
             Measurements use their recorded analysis grid. Positive world axes
             are shown; drag or use arrow keys to orbit.
           </p>

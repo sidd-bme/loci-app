@@ -58,6 +58,25 @@ function formatChannel(feature: ObservationFeature | undefined): string {
   return `${prefix}${feature.channel_name || "Unnamed channel"}`;
 }
 
+function describePlotPoint(
+  point: ObservationPlotPoint,
+  bindingByResultId: Map<string, ObservationBinding>,
+  featureById: Map<string, ObservationFeature>,
+  condValidByName: Map<string, number>,
+  totalValidCount: number,
+) {
+  const binding = bindingByResultId.get(point.result_id);
+  const feature = featureById.get(point.feature_id);
+  const sourceName = binding?.source_name ?? point.source_id;
+  const channelText = formatChannel(feature);
+  const repText = point.biological_replicate ?? "Unassigned replicate";
+  const pct = (point.ecdf_fraction * 100).toFixed(1);
+  const condPct = (point.condition_ecdf_fraction * 100).toFixed(1);
+  const condValid = condValidByName.get(point.condition) ?? totalValidCount;
+  const { exact } = scientificNumber(point.value);
+  return { sourceName, channelText, repText, pct, condPct, condValid, exact };
+}
+
 function stepPath(
   steps: Array<[number, number]>,
   xPos: (value: number) => number,
@@ -181,6 +200,76 @@ export function StudyCellsPlot({
     return map;
   }, [plot]);
 
+  const height = 212;
+  const box = { left: 56, top: 14, right: Math.max(120, width - 18), bottom: height - 48 };
+  const plotWidth = Math.max(60, box.right - box.left);
+  const plotHeight = Math.max(60, box.bottom - box.top);
+  const domainMin = plot?.distribution.quantiles ? plot.distribution.quantiles.min : 0;
+  const domainMax = plot?.distribution.quantiles ? plot.distribution.quantiles.max : 0;
+  const multiConditionLayout = Boolean(plot && plot.conditions.length > 1);
+  const totalValidCount = plot?.distribution.total_valid_count ?? 0;
+
+  const computedCurves = useMemo(() => {
+    const xPos = (value: number) => box.left + domainFraction(value, [domainMin, domainMax]) * plotWidth;
+    const yPos = (fraction: number) => box.bottom - fraction * plotHeight;
+    return visibleCurves.map((curve) => {
+      const style = multiConditionLayout
+        ? (conditionColorMap.get(curve.condition) ?? CONDITION_STYLES[0])
+        : CONDITION_STYLES[0];
+      return {
+        condition: curve.condition,
+        stepCount: curve.steps.length,
+        d: stepPath(curve.steps, xPos, yPos, box.left, box.right, box.bottom),
+        color: style.color,
+        dash: style.dash,
+      };
+    });
+  }, [visibleCurves, multiConditionLayout, conditionColorMap, box.left, box.right, box.bottom, plotWidth, plotHeight, domainMin, domainMax]);
+
+  const computedPoints = useMemo(() => {
+    const xPos = (value: number) => box.left + domainFraction(value, [domainMin, domainMax]) * plotWidth;
+    const yPos = (fraction: number) => box.bottom - fraction * plotHeight;
+    return visiblePoints.map((point) => {
+      const key = observationRowKey(point);
+      const info = describePlotPoint(point, bindingByResultId, featureById, condValidByName, totalValidCount);
+      const style = conditionColorMap.get(point.condition) ?? CONDITION_STYLES[0];
+      const cx = xPos(point.value);
+      const cy = yPos(multiConditionLayout ? point.condition_ecdf_fraction : point.ecdf_fraction);
+      const ecdfDescription = multiConditionLayout
+        ? `Condition ECDF F(x) ${info.condPct}% (ordinal ${point.condition_rank} of ${info.condValid}), Overall ECDF F(x) ${info.pct}% (ordinal ${point.rank} of ${totalValidCount})`
+        : `ECDF F(x) ${info.pct}% (ordinal ${point.rank} of ${totalValidCount})`;
+      return {
+        key,
+        point,
+        cx,
+        cy,
+        color: style.color,
+        titleText: `Object #${point.label}, ${info.sourceName}, ${info.channelText}: ${info.exact}, ${ecdfDescription}`,
+        ariaLabel: `Object #${point.label} in ${info.sourceName} (${point.condition}, ${info.repText}): ${info.channelText} ${info.exact}, ${ecdfDescription}. Activate to locate in table and image`,
+      };
+    });
+  }, [
+    visiblePoints,
+    bindingByResultId,
+    featureById,
+    condValidByName,
+    conditionColorMap,
+    multiConditionLayout,
+    totalValidCount,
+    box.left,
+    box.bottom,
+    plotWidth,
+    plotHeight,
+    domainMin,
+    domainMax,
+  ]);
+
+  const activePointKeySet = useMemo(() => {
+    const set = new Set<string>();
+    for (const item of computedPoints) set.add(item.key);
+    return set;
+  }, [computedPoints]);
+
   if (loading && !plot) {
     return (
       <section className="cells-plot-section" aria-label="Cell distribution and condition summary" aria-busy="true">
@@ -210,41 +299,25 @@ export function StudyCellsPlot({
     ? [distribution.quantiles.min, distribution.quantiles.max]
     : [0, 0];
 
-  const height = 212;
-  const box = { left: 56, top: 14, right: Math.max(120, width - 18), bottom: height - 48 };
-  const plotWidth = Math.max(60, box.right - box.left);
-  const plotHeight = Math.max(60, box.bottom - box.top);
-  const xPos = (value: number) => box.left + domainFraction(value, domain) * plotWidth;
   const yPos = (fraction: number) => box.bottom - fraction * plotHeight;
   const xTicks = distribution.quantiles
     ? chartTicks(domain, [0, 1], width < 420 ? 2 : 4)
     : [];
 
-  const activePointKeys = visiblePoints.map((pt) => observationRowKey(pt));
   const rovingKey =
-    focusedKey && activePointKeys.includes(focusedKey)
+    focusedKey && activePointKeySet.has(focusedKey)
       ? focusedKey
-      : selectedRowKey && activePointKeys.includes(selectedRowKey)
+      : selectedRowKey && activePointKeySet.has(selectedRowKey)
         ? selectedRowKey
-        : activePointKeys[0] ?? null;
+        : computedPoints[0]?.key ?? null;
 
   const activeReadout =
     readoutPoint ??
     visiblePoints.find((pt) => observationRowKey(pt) === selectedRowKey) ??
     null;
 
-  const describePoint = (point: ObservationPlotPoint) => {
-    const binding = bindingByResultId.get(point.result_id);
-    const feature = featureById.get(point.feature_id);
-    const sourceName = binding?.source_name ?? point.source_id;
-    const channelText = formatChannel(feature);
-    const repText = point.biological_replicate ?? "Unassigned replicate";
-    const pct = (point.ecdf_fraction * 100).toFixed(1);
-    const condPct = (point.condition_ecdf_fraction * 100).toFixed(1);
-    const condValid = condValidByName.get(point.condition) ?? distribution.total_valid_count;
-    const { exact } = scientificNumber(point.value);
-    return { sourceName, channelText, repText, pct, condPct, condValid, exact };
-  };
+  const describePoint = (point: ObservationPlotPoint) =>
+    describePlotPoint(point, bindingByResultId, featureById, condValidByName, distribution.total_valid_count);
 
   // Replicate dot-and-mean strip domain (only declared valid replicate & condition means)
   const stripValues = [
@@ -280,7 +353,7 @@ export function StudyCellsPlot({
         <div>
           <h4>Raw-channel distribution &amp; hierarchy</h4>
           <p className="cells-hint">
-            {COMPARTMENT_LABELS[endpoint.compartment]} raw-channel mean ({endpoint.unit}) · all{" "}
+            {COMPARTMENT_LABELS[endpoint.compartment]} raw-channel mean ({endpoint.unit}), all{" "}
             {denominators.total_objects.toLocaleString()}{" "}
             {denominators.total_objects === 1 ? "saved row" : "saved rows"} across all pages.
           </p>
@@ -450,35 +523,20 @@ export function StudyCellsPlot({
               })}
 
               <g clipPath={`url(#${clipId})`}>
-                {visibleCurves.map((curve) => {
-                  const style = multiCondition
-                    ? (conditionColorMap.get(curve.condition) ?? CONDITION_STYLES[0])
-                    : CONDITION_STYLES[0];
-                  return (
-                    <path
-                      key={curve.condition}
-                      className="cells-ecdf-curve"
-                      data-curve-condition={curve.condition}
-                      data-curve-steps={String(curve.steps.length)}
-                      d={stepPath(curve.steps, xPos, yPos, box.left, box.right, box.bottom)}
-                      stroke={style.color}
-                      strokeDasharray={style.dash}
-                    />
-                  );
-                })}
+                {computedCurves.map((curve) => (
+                  <path
+                    key={curve.condition}
+                    className="cells-ecdf-curve"
+                    data-curve-condition={curve.condition}
+                    data-curve-steps={String(curve.stepCount)}
+                    d={curve.d}
+                    stroke={curve.color}
+                    strokeDasharray={curve.dash}
+                  />
+                ))}
 
-                {visiblePoints.map((point, index) => {
-                  const key = observationRowKey(point);
+                {computedPoints.map(({ key, point, cx, cy, color, titleText, ariaLabel }, index) => {
                   const isSelected = selectedRowKey === key;
-                  const info = describePoint(point);
-                  const style = conditionColorMap.get(point.condition) ?? CONDITION_STYLES[0];
-                  const cx = xPos(point.value);
-                  const cy = yPos(
-                    multiCondition ? point.condition_ecdf_fraction : point.ecdf_fraction,
-                  );
-                  const ecdfDescription = multiCondition
-                    ? `Condition ECDF F(x) ${info.condPct}% (ordinal ${point.condition_rank} of ${info.condValid}), Overall ECDF F(x) ${info.pct}% (ordinal ${point.rank} of ${distribution.total_valid_count})`
-                    : `ECDF F(x) ${info.pct}% (ordinal ${point.rank} of ${distribution.total_valid_count})`;
 
                   return (
                     <circle
@@ -489,7 +547,7 @@ export function StudyCellsPlot({
                       cx={cx}
                       cy={cy}
                       r={isSelected ? 5 : 3.5}
-                      style={!isSelected ? { fill: style.color } : undefined}
+                      style={!isSelected ? { fill: color } : undefined}
                       data-plot-point-key={key}
                       data-source-id={point.source_id}
                       data-result-id={point.result_id}
@@ -500,7 +558,7 @@ export function StudyCellsPlot({
                       data-selected={isSelected ? "true" : "false"}
                       aria-pressed={isSelected}
                       aria-disabled={disabled}
-                      aria-label={`Object #${point.label} in ${info.sourceName} (${point.condition}, ${info.repText}): ${info.channelText} ${info.exact}, ${ecdfDescription}. Activate to locate in table and image`}
+                      aria-label={ariaLabel}
                       onPointerEnter={() => setReadoutPoint(point)}
                       onFocus={() => {
                         setFocusedKey(key);
@@ -531,11 +589,11 @@ export function StudyCellsPlot({
                             event.key === "Home"
                               ? 0
                               : event.key === "End"
-                                ? visiblePoints.length - 1
+                                ? computedPoints.length - 1
                                 : event.key === "ArrowRight"
-                                  ? Math.min(visiblePoints.length - 1, index + 1)
+                                  ? Math.min(computedPoints.length - 1, index + 1)
                                   : Math.max(0, index - 1);
-                          const nextKey = observationRowKey(visiblePoints[nextIndex]);
+                          const nextKey = computedPoints[nextIndex].key;
                           setFocusedKey(nextKey);
                           const nodes = svgRef.current?.querySelectorAll<SVGCircleElement>(
                             "circle[data-plot-point-key]",
@@ -544,9 +602,7 @@ export function StudyCellsPlot({
                         }
                       }}
                     >
-                      <title>
-                        {`Object #${point.label} · ${info.sourceName} · ${info.channelText}: ${info.exact} · ${ecdfDescription}`}
-                      </title>
+                      <title>{titleText}</title>
                     </circle>
                   );
                 })}
@@ -574,8 +630,8 @@ export function StudyCellsPlot({
                 ? (() => {
                     const info = describePoint(activeReadout);
                     return multiCondition
-                      ? `Observed cell: ${info.sourceName} · Object #${activeReadout.label} · ${activeReadout.condition} · ${info.repText} · ${info.channelText} = ${info.exact} · Condition ECDF F(x) = ${info.condPct}% (ordinal ${activeReadout.condition_rank}/${info.condValid}) · Overall F(x) = ${info.pct}% (ordinal ${activeReadout.rank}/${distribution.total_valid_count})`
-                      : `Observed cell: ${info.sourceName} · Object #${activeReadout.label} · ${activeReadout.condition} · ${info.repText} · ${info.channelText} = ${info.exact} · ECDF F(x) = ${info.pct}% (ordinal ${activeReadout.rank}/${distribution.total_valid_count})`;
+                      ? `Observed cell: ${info.sourceName}, Object #${activeReadout.label}, ${activeReadout.condition}, ${info.repText}, ${info.channelText} = ${info.exact}, Condition ECDF F(x) = ${info.condPct}% (ordinal ${activeReadout.condition_rank}/${info.condValid}), Overall F(x) = ${info.pct}% (ordinal ${activeReadout.rank}/${distribution.total_valid_count})`
+                      : `Observed cell: ${info.sourceName}, Object #${activeReadout.label}, ${activeReadout.condition}, ${info.repText}, ${info.channelText} = ${info.exact}, ECDF F(x) = ${info.pct}% (ordinal ${activeReadout.rank}/${distribution.total_valid_count})`;
                   })()
                 : visiblePoints.length === 0 && activeConditionCurve
                   ? `Per-condition ECDF curve shown (${activeConditionCurve.valid_objects.toLocaleString()} valid objects); no individual observed points from "${activeConditionCurve.condition}" fall within the current ${distribution.max_points}-point display cap.`
@@ -623,7 +679,7 @@ export function StudyCellsPlot({
                     <th scope="col">Condition &amp; replicate</th>
                     <th scope="col">Raw channel</th>
                     <th scope="col">Value</th>
-                    <th scope="col">ECDF F(x) · ordinal</th>
+                    <th scope="col">ECDF F(x), ordinal</th>
                     <th scope="col">Locate</th>
                   </tr>
                 </thead>
@@ -715,7 +771,7 @@ export function StudyCellsPlot({
                           left: `${stripPercent(rep.mean!)}%`,
                           top: `${18 + ((idx % 5) - 2) * 4}px`,
                         }}
-                        title={`${cond.condition} · ${rep.biological_replicate}: ${scientificNumber(rep.mean).exact}`}
+                        title={`${cond.condition}, ${rep.biological_replicate}: ${scientificNumber(rep.mean).exact}`}
                       />
                     ))}
                     {cond.mean !== null && (
@@ -797,7 +853,7 @@ export function StudyCellsPlot({
         <details className="cells-details">
           <summary>
             Contributing replicates &amp; fields ({replicates.length}{" "}
-            {replicates.length === 1 ? "replicate" : "replicates"} · {images.length}{" "}
+            {replicates.length === 1 ? "replicate" : "replicates"}, {images.length}{" "}
             {images.length === 1 ? "field" : "fields"})
           </summary>
 
@@ -857,7 +913,7 @@ export function StudyCellsPlot({
               <thead>
                 <tr>
                   <th scope="col">Field</th>
-                  <th scope="col">Sample · condition · replicate</th>
+                  <th scope="col">Sample, condition, replicate</th>
                   <th scope="col">Field mean</th>
                   <th scope="col">Objects (valid / null / missing)</th>
                   <th scope="col">Status</th>
@@ -880,11 +936,11 @@ export function StudyCellsPlot({
                       </th>
                       <td>
                         <span className="cells-cell-primary">
-                          {row.sample} · {row.condition}
+                          {row.sample}, {row.condition}
                         </span>
                         <span className="cells-cell-secondary">
                           {row.biological_replicate ?? "Unassigned replicate"}
-                          {row.well ? ` · Well ${row.well}` : ""}
+                          {row.well ? `, Well ${row.well}` : ""}
                         </span>
                       </td>
                       <td><ScientificNumber value={row.mean} /></td>

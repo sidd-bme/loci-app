@@ -106,18 +106,18 @@ describe("Visual workflow interaction and bindings", () => {
   it("requires exact displayed result for manual review and invalidates previous executions on edit", async () => {
     const { props, rerender, desktopApi } = setup(); await save();
     fireEvent.click(screen.getByRole("button", { name: "Run workflow" }));
-    await screen.findByText("12 objects · review required");
+    await screen.findByText("12 objects, review required");
     expect(desktopApi.reviewResult).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Mark reviewed" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Export reviewed result" })).toBeDisabled();
     rerender(<ResearchWorkflowPanel {...props} displayedResult={result} />);
     fireEvent.click(screen.getByRole("button", { name: "Mark reviewed" }));
     await waitFor(() => expect(desktopApi.reviewResult).toHaveBeenCalledWith(result.id, result.revision_hash, "reviewed"));
-    await screen.findByText("12 objects · reviewed");
+    await screen.findByText("12 objects, reviewed");
     fireEvent.click(screen.getByRole("button", { name: "Export reviewed result" }));
     await waitFor(() => expect(props.onExport).toHaveBeenCalledWith(result, runId));
     fireEvent.change(screen.getByLabelText("Workflow name"), { target: { value: "Changed chain" } });
-    expect(screen.getByText(/Outdated execution/)).toBeInTheDocument();
+    expect(screen.getByText(/Parameters or image scope changed since execution/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Mark reviewed" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Export reviewed result" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Run workflow" })).toBeDisabled();
@@ -180,7 +180,7 @@ describe("Visual workflow interaction and bindings", () => {
     const job: ResearchJob = { id: runId, operation: "workflow_run", request: { source_id: source.id, task_request: { source_id: source.id, source_sha256: source.sha256, selection, workflow_id: record.id, workflow_revision: record.revision, definition_sha256: hash }, workflow_context: receipt().data },
       request_key: "loci-batch:" + "d".repeat(32) + ":initial:" + "e".repeat(8), request_hash: hash, state: "succeeded", created_at: "", updated_at: "", progress: 1, cancel_requested: false, result_ids: [result.id], error: null };
     rerender(<ResearchWorkflowPanel {...props} jobs={[job]} />);
-    await screen.findByText("12 objects · review required");
+    await screen.findByText("12 objects, review required");
     expect(screen.getByRole("button", { name: "Mark reviewed" })).toBeDisabled();
   });
   it("accepts fractional calibrated minimum area without integer coercion", async () => {
@@ -238,7 +238,7 @@ describe("Visual workflow interaction and bindings", () => {
     rerender(<ResearchWorkflowPanel {...props} />);
     await save();
     fireEvent.click(screen.getByRole("button", { name: "Check and run batch" }));
-    await screen.findByText("12 objects · review required");
+    await screen.findByText("12 objects, review required");
     expect(desktopApi.runBatchJob).toHaveBeenCalledWith(batchId, runId);
     expect(desktopApi.submitBatch).toHaveBeenCalledWith([{ operation: "workflow_run", source: { id: source.id, sha256: source.sha256 }, request: { workflow_id: getRecord()!.id, workflow_revision: 1, definition_sha256: hash, source_id: source.id, source_sha256: source.sha256, selection } }]);
     expect(desktopApi.reviewResult).not.toHaveBeenCalled();
@@ -388,7 +388,7 @@ it("opens and executes an independent saved workflow despite invalid host recipe
   const independent: WorkflowRecord = { id: "6".repeat(32), revision: 1, data: { definition: workflowFromRecipe(recipe), definition_sha256: hash } };
   const { execute, setRecord } = setup({ configurationValid: false }, (operation, _request, normal) => operation === "workflow_list" ? { workflows: [independent] } : normal());
   setRecord(independent);
-  await screen.findByRole("option", { name: independent.data.definition.name + " · v1" });
+  await screen.findByRole("option", { name: independent.data.definition.name + ", v1" });
   expect(screen.getByRole("button", { name: "Save workflow" })).toBeDisabled();
   fireEvent.change(screen.getByLabelText("Saved workflow"), { target: { value: independent.id } });
   expect(screen.getByRole("button", { name: "Open" })).toBeEnabled();
@@ -402,7 +402,7 @@ it("opens and executes an independent saved workflow despite invalid host recipe
 it("keeps exact-result actions in the footer and switches to rerun controls without adding simultaneous actions", async () => {
   const { props, rerender, container, desktopApi } = setup(); await save();
   fireEvent.click(screen.getByRole("button", { name: "Run workflow" }));
-  await screen.findByText("12 objects · review required");
+  await screen.findByText("12 objects, review required");
   const footer = screen.getByRole("group", { name: "Workflow actions and status" });
   for (const name of ["Inspect exact result", "Mark reviewed", "Export reviewed result"]) {
     const action = within(footer).getByRole("button", { name });
@@ -501,7 +501,7 @@ describe("exact native agent workflow navigation", () => {
   });
 });
 
-it("previews all selected role assignments, invalidates edits and submits only confirmed native requests", async () => {
+it("checks every field and submits its current channel assignments in one action", async () => {
   const makeField = (id: string, name: string, names: string[]): ResearchSource => ({
     ...source, id, name, source_kind: "native", metadata: { ...source.metadata, sample_semantics: "none",
       dimensions: { ...source.metadata.dimensions!, c: 3 }, channel_names: names },
@@ -518,24 +518,19 @@ it("previews all selected role assignments, invalidates edits and submits only c
   desktopApi.runBatchJob = vi.fn();
   await save();
   fireEvent.click(screen.getByLabelText("Map channels per field"));
-  const preview = screen.getByRole("button", { name: "Preview channel mapping" });
   const submit = screen.getByRole("button", { name: "Run mapped batch" });
   const assign = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
   assign("Segmentation input for Field A", "0");
   assign("Raw measurement for Field A", "1");
   assign("Segmentation input for Field B", "1");
-  expect(preview).toBeDisabled();
   expect(submit).toBeDisabled();
   assign("Raw measurement for Field B", "2");
-  fireEvent.click(preview);
-  await screen.findByText("Verified assignments for 2 selected fields.");
+  expect(submit).toBeEnabled();
   expect(desktopApi.submitBatch).not.toHaveBeenCalled();
   assign("Segmentation input for Field B", "");
   expect(submit).toBeDisabled();
   assign("Segmentation input for Field B", "1");
-  expect(submit).toBeDisabled();
-  fireEvent.click(preview);
-  await screen.findByText("Verified assignments for 2 selected fields.");
+  expect(submit).toBeEnabled();
   fireEvent.click(submit);
   await waitFor(() => expect(desktopApi.submitBatch).toHaveBeenCalledOnce());
   const tasks = vi.mocked(desktopApi.submitBatch).mock.calls[0][0];

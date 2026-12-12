@@ -71,7 +71,7 @@ export function LargeAnalysisPanel({ api, source, selection, busy, onBusy, onErr
   };
   return <section className="research-panel large-analysis" aria-label="Large image analysis">
     <h3>Threshold segmentation</h3>
-    <p>Native channel {selection.c + 1} · Z {selection.z + 1} · T {selection.t + 1}. Four-connected objects across the entire selected region.</p>
+    <p>Native channel {selection.c + 1}, Z {selection.z + 1}, T {selection.t + 1}. Four-connected objects across the entire selected region.</p>
     <label>Threshold in raw source values<input aria-label="Large image threshold" type="number" value={threshold} disabled={busy} onChange={(event) => setThreshold(event.target.value)} /></label>
     <div className="research-grid">
       <label>Foreground<select aria-label="Large foreground" value={polarity} disabled={busy} onChange={(event) => setPolarity(event.target.value)}><option value="bright">Above threshold</option><option value="dark">Below threshold</option></select></label>
@@ -187,7 +187,7 @@ export function LargeResultViewport({ api, result, focus, locatedCell, onPickSta
       <button onClick={() => setRegion({ x: 0, y: 0, width, height })}>Fit result</button>
       <button aria-label="Zoom into large result" onClick={() => zoom(.5)}><Plus size={16} aria-hidden="true" /></button><button aria-label="Zoom out of large result" onClick={() => zoom(2)}><Minus size={16} aria-hidden="true" /></button>
       <label className="large-check"><input type="checkbox" checked={labels} onChange={(event) => setLabels(event.target.checked)} />Objects</label>
-      <span role="status">{error ? "View unavailable" : !ready ? "Loading exact revision…" : view.step === 1 ? "Native pixels" : `Sampled overview · 1:${view.step} · display only`}</span>
+      <span role="status">{error ? "View unavailable" : !ready ? "Loading exact revision…" : view.step === 1 ? "Native pixels" : `Sampled overview, 1:${view.step}, display only`}</span>
     </div>
     <div ref={stage} className="large-result-stage" tabIndex={0} aria-label="Result navigation: drag to pan, arrows to move, plus or minus to zoom" onKeyDown={(event) => {
       const moves: Record<string, [number, number]> = { ArrowLeft: [-.25, 0], ArrowRight: [.25, 0], ArrowUp: [0, -.25], ArrowDown: [0, .25] };
@@ -236,10 +236,10 @@ export function LargeResultViewport({ api, result, focus, locatedCell, onPickSta
       data-located-label={cell.label} data-located-point-index={cell.pointIndex.join(",")}
       data-located-source-point-index={[result.selection.y + cell.pointIndex[0], result.selection.x + cell.pointIndex[1]].join(",")}
       data-located-channel={cell.channel} data-located-z={cell.z} data-located-t={cell.t}>
-      Object #{cell.label} · Source pixel X {result.selection.x + cell.pointIndex[1]}, Y {result.selection.y + cell.pointIndex[0]}
-      {" · "}C{cell.channel + 1} · Z {cell.z + 1} · T {cell.t + 1}
+      Object #{cell.label}, Source pixel X {result.selection.x + cell.pointIndex[1]}, Y {result.selection.y + cell.pointIndex[0]}
+      {", "}C{cell.channel + 1}, Z {cell.z + 1}, T {cell.t + 1}
     </div>}
-    <div className="large-result-caption">Result coordinates · X {region.x}–{region.x + region.width - 1}, Y {region.y}–{region.y + region.height - 1} · {result.object_count.toLocaleString()} objects</div>
+    <div className="large-result-caption">Result coordinates, X {region.x}–{region.x + region.width - 1}, Y {region.y}–{region.y + region.height - 1}, {result.object_count.toLocaleString()} objects</div>
   </section>;
 }
 
@@ -275,13 +275,13 @@ export function LargeResultInspector({ api, result, selected, onSelect, onLocate
     setRows([]); setLoading(true); setPageError(null); setOffset(next);
   };
   return <section className="research-panel large-object-inspector" aria-label="Large result objects">
-    <h2>Objects & measurements</h2><p>{resultTitle(result)} · {result.object_count.toLocaleString()} objects</p>
+    <h2>Objects & measurements</h2><p>{resultTitle(result)}, {result.object_count.toLocaleString()} objects</p>
     <p className="large-method-note">Select an object on the image or in the list.</p>
     <div className="large-object-page"><button disabled={loading || offset === 0} onClick={() => movePage(Math.max(0, offset - 200))}>Previous</button><span role="status">{loading ? "Loading objects…" : result.object_count ? `${offset + 1}–${Math.min(offset + rows.length, result.object_count)}` : "No objects"}</span><button disabled={loading || offset + 200 >= result.object_count} onClick={() => movePage(offset + 200)}>Next</button></div>
     {pageError && <p role="alert">{pageError} <button onClick={() => { pageGeneration.current++; setRows([]); setLoading(true); setPageError(null); setPageRetry((value) => value + 1); }}>Retry objects</button></p>}
     <div className="large-object-list"><table><thead><tr><th>Object</th><th>Area ({result.geometry?.unit}²)</th><th>Pixels</th></tr></thead><tbody>{rows.map((row) => <tr key={String(row.label)} aria-selected={row.label === selected?.label}><td><button onClick={() => onSelect(row)}>#{String(row.label)}</button></td><td>{Number(row.measure).toLocaleString(undefined, { maximumFractionDigits: 6 })}</td><td>{Number(row.voxel_count).toLocaleString()}</td></tr>)}</tbody></table></div>
     {selected && <section aria-label="Selected quantitative object"><h3>Object #{String(selected.label)}</h3><dl className="large-facts"><dt>Area</dt><dd>{String(selected.measure)} {String(selected.measure_unit)}</dd><dt>Centroid (Y, X)</dt><dd>{(selected.centroid_index as number[]).map((v) => v.toFixed(3)).join(", ")}</dd><dt>Nearest centroid</dt><dd>{selected.nearest_centroid_distance === null ? "No other object" : `${Number(selected.nearest_centroid_distance).toFixed(3)} ${selected.distance_unit}`}</dd></dl>
-      {Object.entries(selected.intensity as Record<string, Record<string, number>>).map(([name, values]) => <p key={name}>{name} · raw mean {values.mean.toFixed(4)} · sum {values.sum.toLocaleString()}</p>)}
+      {Object.entries(selected.intensity as Record<string, Record<string, number>>).map(([name, values]) => <p key={name}>{name}, raw mean {values.mean.toFixed(4)}, sum {values.sum.toLocaleString()}</p>)}
       <button disabled={busy} onClick={() => void onLocate(selected)}>Inspect object pixels</button>
       <button disabled={busy} onClick={() => { const intent = onActionStart(); void action("Removing object", async () => {
         const output = await api.execute("large_result_delete", { result_id: result.id, revision_hash: result.revision_hash, label: selected.label }) as { result: ResearchResult };

@@ -421,7 +421,7 @@ describe("workbench tool selector", () => {
     expect(input).toHaveValue("");
     expect(input).toHaveFocus();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
-    expect(screen.getAllByRole("option")).toHaveLength(31);
+    expect(screen.getAllByRole("option")).toHaveLength(34);
     expect(screen.getByRole("option", { name: "µSAM box prompt" })).toBeVisible();
     expect(screen.getByRole("option", { name: /3D plant cells/ })).toBeVisible();
     expect(screen.getByRole("option", { name: /2D nuclei/ })).toBeVisible();
@@ -455,5 +455,86 @@ describe("workbench tool selector", () => {
     expect(correction).toBeEnabled();
     fireEvent.click(correction);
     expect(onTab).toHaveBeenLastCalledWith("Correction");
+  });
+});
+
+describe("scientific toolbox", () => {
+  const source = { id: "source-1", metadata: { dimensions: { t: 1 } } } as unknown as ResearchSource;
+  it("shows every analysis destination once and moves between sections without moving focus", () => {
+    const onTab = vi.fn();
+    render(<WorkbenchTools tab="Analyze" onTab={onTab} source={source} hasResult={false} />);
+    const trigger = screen.getByRole("combobox", { name: "Analyze tool" });
+    fireEvent.click(trigger);
+    const options = screen.getAllByRole("option");
+    expect(new Set(options.map(option => option.id)).size).toBe(24);
+    expect(options).toHaveLength(24);
+    expect(screen.getAllByRole("group")).toHaveLength(6);
+    fireEvent.keyDown(trigger, { key: "ArrowRight" });
+    expect(trigger).toHaveAttribute("aria-activedescendant", screen.getByRole("option", { name: "2D nuclei" }).id);
+    const nuclei = screen.getByRole("option", { name: "2D nuclei" });
+    expect(nuclei).not.toHaveAttribute("title");
+    expect(nuclei).toHaveAttribute("aria-description", expect.stringContaining("StarDist"));
+    expect(screen.getByRole("listbox").querySelector(".analysis-toolbox__description"))
+      .toHaveTextContent(nuclei.getAttribute("aria-description")!);
+    fireEvent.keyDown(trigger, { key: "ArrowRight" });
+    fireEvent.keyDown(trigger, { key: "Enter" });
+    expect(onTab).toHaveBeenCalledWith("3D nuclei");
+    expect(trigger).toHaveFocus();
+  });
+
+  it.each([["MCP", "Agent"], ["Zeiss CZI", "Vendor import"], ["μsam", "µSAM box prompt"], ["nuclei count 2d", "2D nuclei"]])(
+    "finds %s by task, synonym or file extension", (query, expected) => {
+      const onTab = vi.fn();
+      render(<WorkbenchTools tab="Display" onTab={onTab} source={source} hasResult={false} />);
+      fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+      const input = screen.getByRole("combobox", { name: "Search all tools" });
+      fireEvent.change(input, { target: { value: query } });
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(onTab).toHaveBeenCalledWith(expected);
+    },
+  );
+
+  it("offers recently visited panels once, ahead of the complete list", () => {
+    const onTab = vi.fn();
+    const view = render(<WorkbenchTools tab="Model" onTab={onTab} source={source} hasResult />);
+    view.rerender(<WorkbenchTools tab="Wound" onTab={onTab} source={source} hasResult />);
+    view.rerender(<WorkbenchTools tab="Display" onTab={onTab} source={source} hasResult />);
+    fireEvent.click(screen.getByRole("button", { name: "Search all tools" }));
+    const options = screen.getAllByRole("option");
+    expect(options).toHaveLength(34);
+    expect(options[0]).toHaveTextContent("Wound closureRecent · Analyze");
+    expect(options[1]).toHaveTextContent("Use a modelRecent · Analyze");
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Search all tools" }), { key: "Enter" });
+    expect(onTab).toHaveBeenCalledWith("Wound");
+  });
+
+  it("offers exact, read-only checkpoints, unavailable model explanations and other destinations", () => {
+    const onTab = vi.fn(), onModel = vi.fn(), onSettings = vi.fn(), onGuide = vi.fn(), open = vi.fn();
+    const results = vi.fn(() => [{ id: "result-1", label: "Test measurement", detail: "Reviewed · 6 cells", issue: null, open }]);
+    render(<WorkbenchTools tab="Display" onTab={onTab} source={source} hasResult={false}
+      onModel={onModel} onSettings={onSettings} onGuide={onGuide} modelIssue={() => "Open a compatible image."} results={results} />);
+    function search(query: string) {
+      fireEvent.click(screen.getByRole("button", { name: "Search all tools" }));
+      const input = screen.getByRole("combobox", { name: "Search all tools" });
+      fireEvent.change(input, { target: { value: query } });
+      return input;
+    }
+    expect(results).not.toHaveBeenCalled();
+    search("cellpose");
+    const original = screen.getByRole("option", { name: "Cellpose-SAM original" });
+    expect(original).toHaveTextContent("Open a compatible image.");
+    fireEvent.click(original);
+    expect(onModel).toHaveBeenCalledWith("cellpose-sam");
+    fireEvent.keyDown(search("Cellpose-SAM v2"), { key: "Enter" });
+    expect(onModel).toHaveBeenLastCalledWith("cellpose-sam-v2");
+    fireEvent.keyDown(search("model zoo"), { key: "Enter" });
+    expect(onModel).toHaveBeenLastCalledWith();
+    fireEvent.keyDown(search("theme"), { key: "Enter" });
+    fireEvent.keyDown(search("user guide"), { key: "Enter" });
+    fireEvent.keyDown(search("measurement reviewed"), { key: "Enter" });
+    expect(onSettings).toHaveBeenCalledOnce();
+    expect(onGuide).toHaveBeenCalledOnce();
+    expect(open).toHaveBeenCalledOnce();
+    expect(onTab).not.toHaveBeenCalled();
   });
 });

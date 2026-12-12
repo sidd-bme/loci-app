@@ -361,7 +361,7 @@ it("uses source and method choices with distinct run ordinals while submitting o
   const select = screen.getByLabelText("Registration fixed result") as HTMLSelectElement;
   const choices = Array.from(select.options).filter((option) => option.value);
   expect(choices.map((option) => option.value)).toEqual([...results.map((result) => result.id), extra.id]);
-  expect(choices[0].text).toBe("Source 1 · Segmentation · 1 object · Run 1");
-  expect(choices[2].text).toBe("Source 1 · Analysis result · 1 object · Run 3");
+  expect(choices[0].text).toBe("Source 1, Segmentation, 1 object, Run 1");
+  expect(choices[2].text).toBe("Source 1, Analysis result, 1 object, Run 3");
   expect(choices.map((option) => option.text).join(" ")).not.toMatch(/unknown_internal_kind|11111111|eeeeeeee/);
 });

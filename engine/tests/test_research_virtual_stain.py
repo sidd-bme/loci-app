@@ -454,3 +454,31 @@ def test_windows_volume_refusal_before_staging(setup, monkeypatch, unsupported):
     with pytest.raises(ValueError, match="local NTFS"), publication(wb.project, target, ()):
         pytest.fail("accepted an unsupported volume")
     assert not list(target.parent.glob(".loci-virtual-stain-*"))
+
+
+def test_preview_uses_source_grid_and_no_export_or_registration(setup, monkeypatch):
+    from loci_engine.research_jobs import submit_job
+
+    wb, req, destination, weights = setup
+
+    def predict(phase, path, mean, std, *, check):
+        check()
+        assert phase.shape == (15, 512, 512) and path == weights
+        return phase / np.float32(16), "2.13.0"
+
+    monkeypatch.setattr(stain, "_predict", predict)
+    with pytest.raises(PermissionError):
+        submit_job(wb, req, "agent", "dynacell_preview", owner={"policy_sha256": "a" * 64})
+    job = submit_job(wb, req, "preview", "dynacell_preview")
+    out = dispatch_research(
+        "research_volume_model_preview",
+        {"project": str(wb.project.root), "job_id": job["id"], "asset": str(weights)},
+    )
+    assert out["job"]["state"] == "succeeded" and out["job"]["result_ids"] == []
+    assert out["request"] == req and out["source_z"] == 7
+    assert out["raw"].startswith("data:image/png;base64,") and out["predicted"].startswith(
+        "data:image/png;base64,"
+    )
+    assert out["receipt"]["phase_pixels_sha256"] != out["receipt"]["prediction_pixels_sha256"]
+    assert str(weights) not in str(out["job"]) and not destination.exists()
+    assert len(wb.project.list_sources()) == 1 and not wb.project.list_results()

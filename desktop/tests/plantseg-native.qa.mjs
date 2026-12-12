@@ -7,6 +7,7 @@
  * LOCI_QA_OUTPUT_ROOT. It exercises the OS pickers, active cancellation, retry, 3D inspection,
  * save and cold reopen. Public image files and prediction outputs stay outside the repo.
  */
+import { inspectNativePreview, compareNativePreview } from "./native-model-preview-qa.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -284,11 +285,9 @@ async function journey() {
     assert.equal(await predict.isEnabled(), false);
     const ready = panel.getByText("CPU decoder and ovule checkpoint ready.", { exact: true });
     if (managedInstall) {
-      report.stage = "Review and install the PlantSeg decoder and weights";
+      report.stage = "Install the PlantSeg decoder and weights";
       const approve = panel.getByRole("button", { name: "Download and install", exact: true });
       const failure = panel.getByRole("alert");
-      assert.equal(await approve.count(), 0);
-      await panel.getByRole("button", { name: "Install PlantSeg setup", exact: true }).click();
       await approve.or(failure).first().waitFor();
       assert.deepEqual(await failure.allTextContents(), []);
       const bytes = 171_476_687 + 16_345_313;
@@ -310,12 +309,7 @@ async function journey() {
     await ready.waitFor();
     assert.deepEqual(await page.evaluate(() => window.lociResearch.plantsegStatus()),
       { ...missing, runtime_ready: true, model_ready: true, ready: true });
-    assert.equal(await predict.isEnabled(), false);
-    const confirm = panel.getByRole("checkbox", {
-      name: "I confirm this channel shows ovule cell walls.",
-      exact: true,
-    });
-    await confirm.check();
+    await predict.and(panel.locator("button:enabled")).waitFor();
     report.stage = "cancel an active native job";
     await predict.click();
     const first = await running(page, null, request);
@@ -327,7 +321,7 @@ async function journey() {
     assert.deepEqual(stopped.snapshot.results, []);
     report.cancelled_job = stopped.job;
     report.stage = "retry and inspect native labels";
-    await confirm.check();
+    report.preview = await inspectNativePreview(page,panel,"plantseg",output);
     await predict.click();
     const next = await running(page, first.id, request);
     const done = await terminal(page, next.id, "succeeded");
@@ -361,6 +355,7 @@ async function journey() {
       (await dialogCalls(app)).map((c) => c.title),
       managedInstall ? [add, "Save research study as"] : [add, chooseRuntime, chooseWeights, "Save research study as"],
     );
+    report.preview.comparison = await compareNativePreview(python,"plantseg",saved,output,report.preview);
     await close(app);
     app = undefined;
     report.independent_saved = (await readOracle(saved)).saved;

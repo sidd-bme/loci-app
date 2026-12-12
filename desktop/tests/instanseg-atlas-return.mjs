@@ -48,7 +48,7 @@ export async function checkInstanSegReturn(app, page, runRoot) {
     await page.getByAltText("Checked label overlay on the selected source plane", { exact: true }).waitFor();
     const panel = page.getByLabel("Import external labels", { exact: true });
     await panel.getByText(reference.name + "-labels.tif", { exact: true }).waitFor();
-    await panel.getByText("uint16 · 256 × 256 YX", { exact: true }).waitFor();
+    await panel.getByText("uint16, 256 × 256 YX", { exact: true }).waitFor();
     await panel.getByLabel("Producer name (optional)").fill("InstanSeg");
     await panel.getByLabel("Producer version (optional)").fill("0.1.1");
     const details = panel.locator("details").filter({ hasText: "External model details (optional, user-declared)" });

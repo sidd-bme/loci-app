@@ -95,7 +95,7 @@ function mount({ saved = false, response, snapshot: currentSnapshot = snapshot }
   return { ...render(<SpatialDensityPanel {...props} />), props, execute, planSpatialDensityExport, exportSpatialDensityReport, cancelDataExport };
 }
 function selectFields(n = 2) {
-  for (let i = 1; i <= n; i++) fireEvent.click(screen.getByRole("checkbox", { name: `Density field: Field ${i}.tif · distance bands 1` }));
+  for (let i = 1; i <= n; i++) fireEvent.click(screen.getByRole("checkbox", { name: `Density field: Field ${i}.tif, distance bands 1` }));
   fireEvent.change(screen.getByRole("combobox", { name: "Density time and plane" }), { target: { value: "0:0" } });
 }
 async function preview() { fireEvent.click(screen.getByRole("button", { name: "Preview donor density" })); await screen.findByRole("region", { name: "Density preview" }); }
@@ -179,12 +179,12 @@ describe("Spatial donor density", () => {
     await waitFor(() => expect(screen.getByText("Saved density reports (0)")).toBeInTheDocument());
     fireEvent.click(screen.getByRole("checkbox", { name: "Count a saved phenotype" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Density phenotype name" }), { target: { value: "T cells" } });
-    await screen.findByRole("option", { name: "CD3 positive · 2 members" });
+    await screen.findByRole("option", { name: "CD3 positive, 2 members" });
     fireEvent.change(screen.getByRole("combobox", { name: /Phenotype group for Field 1/ }), { target: { value: `${groupId}:${groupHash}` } });
     await preview();
     expect(app.execute).toHaveBeenCalledWith("spatial_density_preview", { fields: [{ ...request.fields[0], phenotype_group_id: groupId, phenotype_record_sha256: groupHash }], stratum: { t: 0, z: 0 }, phenotype_name: "T cells" });
     fireEvent.click(screen.getByRole("checkbox", { name: "Count a saved phenotype" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: "Density field: Field 2.tif · distance bands 1" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Density field: Field 2.tif, distance bands 1" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Compare paired conditions" }));
     fireEvent.change(screen.getByRole("combobox", { name: "Density left condition" }), { target: { value: "Baseline" } });
     fireEvent.change(screen.getByRole("combobox", { name: "Density right condition" }), { target: { value: "Treated" } });
@@ -236,7 +236,7 @@ describe("Spatial donor density", () => {
     mount({ saved: true, response: (op, args) => op === "spatial_density_get" ? savedFor(report) : op === "spatial_density_query" ? pageFor(report, args) : undefined });
     await openSaved();
     await waitFor(() => expect(screen.getByRole("region", { name: "Density exclusion audit" })).toHaveTextContent("Donor not declared"));
-    expect(screen.getByText("2 selected fields · 1 excluded from donor pools.")).toBeVisible();
+    expect(screen.getByText("2 selected fields, 1 excluded from donor pools.")).toBeVisible();
   });
 
   it("uses a fresh native export plan, handles picker cancellation, and requests cooperative cancellation", async () => {

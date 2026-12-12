@@ -158,7 +158,7 @@ export async function qualifyExtendedWorkflows({
   assert.equal(await display.getAttribute("aria-expanded"),"true");
   await measurement.selectOption("0");
   assert.equal(await segmentation.inputValue(),"1");
-  await page.getByText("Raw source channel · T 2 · Z 3",{exact:true}).waitFor();
+  await page.getByText("Raw source channel, T 2, Z 3",{exact:true}).waitFor();
   await page.getByLabel("Threshold",{exact:true}).fill("50");
   await screenshot(page,"extended-segmentation-input-independent");
   const segmentationProbe=await newResult(()=>tab("Run recipe"));
@@ -205,7 +205,7 @@ export async function qualifyExtendedWorkflows({
     const ordinal = temporalState.results.findIndex(item => item.id === frame.id) + 1;
     assert.ok(ordinal > 0);
     const candidate = page.locator(".research-temporal .research-compact-list > div")
-      .filter({ has: page.locator("span").filter({ hasText: new RegExp(` · Run ${ordinal}$`) }) });
+      .filter({ has: page.locator("span").filter({ hasText: new RegExp(`, Run ${ordinal}$`) }) });
     await candidate.getByRole("button", { name: "Add frame" }).click();
   }
   for (let index = 0; index < frames.length; index++)
@@ -374,7 +374,6 @@ export async function qualifyExtendedWorkflows({
   // Native bundle creation is exercised with all disclosure categories denied.
   await tab("Show source");
   await tab("Agent");
-  await tab("Validate exact scope and recipe");
   await wait(() => page.getByLabel("Exact recipe validation").isVisible(),
     Boolean, "exact agent recipe validation", 30_000);
   for (const input of await page.locator('input[aria-label^="Disclose "]').all())

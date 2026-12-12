@@ -47,29 +47,34 @@ it("pages rows without changing the overlay, locates fractional centres and reta
   fireEvent.click(screen.getByRole("button", { name: "Next" }));
   fireEvent.click(screen.getByRole("button", { name: "Select point 26" }));
   const row = within(screen.getByRole("region", { name: "Point 26 measurements" }));
-  expect(row.getByText(/Detector probability unreported · Upstream intensity 9.75/)).toBeVisible();
+  expect(row.getByText(/Detector probability unreported, Upstream intensity 9.75/)).toBeVisible();
   expect(row.getByText("Raw source value 0 at Y 1, X 25")).toBeVisible();
   fireEvent.click(row.getByRole("button", { name: "Locate point" }));
   expect(props.onLocate).toHaveBeenCalledWith(rows[25]);
   expect(props.onOverlay).toHaveBeenLastCalledWith({ table, rows, selected: 26 });
   fireEvent.change(screen.getByLabelText("Reviewed mask"), { target: { value: mask.id } });
-  expect(await screen.findByText("Background: 24 · Assigned: 2")).toBeVisible();
-  expect(screen.getByText("Detection C 2 · Mask C 1")).toBeVisible();
+  expect(await screen.findByText("Background: 24, Assigned: 2")).toBeVisible();
+  expect(screen.getByText("Detection C 2, Mask C 1")).toBeVisible();
   expect(screen.getByRole("table", { name: "Points per reviewed object" }).lastElementChild?.lastElementChild).toHaveTextContent("1990");
   expect(props.api.spotiflowCounts).toHaveBeenCalledWith(binding, table.id, mask.id, mask.revision_hash, 0, 25);
 });
 
-it("requires registration confirmation, human control and a valid import response", async () => {
+it("imports the selected plane in one action and requires a valid producer and human control", async () => {
   const { props, rerender } = setup({ listSpotiflow: async () => ({ tables: [] }) });
   const button = screen.getByRole("button", { name: "Import Spotiflow CSV…" });
+  const model = screen.getByLabelText("Spotiflow model");
+  expect(button).toHaveAccessibleDescription(/native pixel coordinates refer to the full source plane/);
+  fireEvent.change(model, { target: { value: "" } });
   expect(button).toBeDisabled();
-  fireEvent.click(screen.getByRole("checkbox"));
+  fireEvent.change(model, { target: { value: "fluo_live" } });
   rerender(<SpotiflowPanel {...props} busy />);
   expect(button).toBeDisabled();
   rerender(<SpotiflowPanel {...props} />);
+  expect(button).toBeEnabled();
+  expect(props.api.importSpotiflow).not.toHaveBeenCalled();
   fireEvent.click(button);
   await screen.findByRole("button", { name: "Select point 1" });
-  expect(props.api.importSpotiflow).toHaveBeenCalledWith(binding, "unspecified");
+  expect(props.api.importSpotiflow).toHaveBeenCalledExactlyOnceWith(binding, "fluo_live");
 });
 
 it("discards a delayed point read after changing to another plane", async () => {
@@ -111,12 +116,10 @@ function managedApi() {
 it("reviews the managed download before installing the runtime and released model", async () => {
   const native = managedApi();
   setup({}, native);
-  const plan = await screen.findByRole("button", { name: "Install detector" });
-  expect(native.planInstall).not.toHaveBeenCalled();
+  await waitFor(() => expect(native.planInstall).toHaveBeenCalledOnce());
   expect(native.installRuntime).not.toHaveBeenCalled();
   expect(native.installModel).not.toHaveBeenCalled();
   expect(screen.getByText("Use local files")).toBeVisible();
-  fireEvent.click(plan);
   expect(await screen.findByText(/download.*CPU.*BSD-3-Clause/)).toHaveTextContent(`${(376.9).toLocaleString()} MB download`);
   expect(screen.getByText("CPU runtime needs 600 MB free. 800 MB available.")).toBeVisible();
   expect(native.installRuntime).not.toHaveBeenCalled();
@@ -133,12 +136,11 @@ it("blocks an install without enough runtime space and permits a fresh plan", as
   const native = managedApi();
   native.planInstall.mockResolvedValueOnce({ download_bytes: 289_000_000, required_free_bytes: 600_000_000, available_bytes: 100_000_000, platform_supported: true });
   setup({}, native);
-  fireEvent.click(await screen.findByRole("button", { name: "Install detector" }));
   const install = await screen.findByRole("button", { name: "Download and install" });
   expect(install).toBeDisabled();
   expect(screen.getByText("Free up space for the CPU runtime and check again.")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Check again" }));
-  await waitFor(() => expect(install).toBeEnabled());
+  expect(await screen.findByRole("button", { name: "Download and install" })).toBeEnabled();
   expect(native.planInstall).toHaveBeenCalledTimes(2);
   expect(native.installRuntime).not.toHaveBeenCalled();
 });
@@ -149,7 +151,6 @@ it("shows installation progress and stops before starting the next download afte
   let finish!: (state: SpotiflowStatus) => void;
   native.installRuntime.mockReturnValueOnce(new Promise<SpotiflowStatus>(resolve => { finish = resolve; }));
   setup({}, native);
-  fireEvent.click(await screen.findByRole("button", { name: "Install detector" }));
   fireEvent.click(await screen.findByRole("button", { name: "Download and install" }));
   expect(await screen.findByText("50 MB of 289 MB")).toBeVisible();
   expect(screen.getByRole("progressbar", { name: "Spotiflow installation" })).toHaveAttribute("value", "50000000");
@@ -160,7 +161,6 @@ it("shows installation progress and stops before starting the next download afte
   await act(async () => finish({ ...needsSetup, runtime_ready: true }));
   expect(screen.getByText("Installation stopped. You can resume setup at any time.")).toBeVisible();
   expect(native.installModel).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "Install detector" }));
   expect(await screen.findByText(/MB download/)).toHaveTextContent(`${(87.9).toLocaleString()} MB download`);
   expect(screen.queryByText(/CPU runtime needs/)).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Download and install" }));
@@ -174,12 +174,11 @@ it("does not start another transfer when an install response belongs to a previo
   let finish!: (state: SpotiflowStatus) => void;
   native.installRuntime.mockReturnValueOnce(new Promise<SpotiflowStatus>(resolve => { finish = resolve; }));
   const { props, rerender } = setup({}, native);
-  fireEvent.click(await screen.findByRole("button", { name: "Install detector" }));
   fireEvent.click(await screen.findByRole("button", { name: "Download and install" }));
   rerender(<SpotiflowPanel {...props} binding={{ ...binding, c: 0 }} api={{ ...props.api, listSpotiflow: async () => ({ tables: [] }) }} />);
   await act(async () => finish({ ...needsSetup, runtime_ready: true }));
   expect(native.installModel).not.toHaveBeenCalled();
-  expect(screen.getByRole("button", { name: "Install detector" })).toBeEnabled();
+  expect(await screen.findByRole("button", { name: "Download and install" })).toBeEnabled();
   expect(screen.queryByRole("button", { name: "Preview detections" })).toBeNull();
 });
 
@@ -264,7 +263,6 @@ it("clears a completed preview on plane change and keeps CSV import available on
   expect(screen.getByText("Choose a supported fluorescence channel.")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Save detections to study" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Preview detections" })).toBeNull();
-  fireEvent.click(screen.getByRole("checkbox"));
   expect(screen.getByRole("button", { name: "Import Spotiflow CSV…" })).toBeEnabled();
 });
 

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import os
 import secrets
 import tempfile
@@ -23,6 +22,7 @@ from .export import (
     _sync_stream,
     _validated_root_identity,
 )
+from .file_fingerprint import sha256_rewound_stream as _sha256_stream
 from .models import SourceMetadata, ViewerDisplaySettings, ViewerExportFormat
 from .render import (
     DISPLAY_NORMALIZATION_SCRATCH_BYTES,
@@ -222,16 +222,6 @@ def _write_rendered_stream(
             kwargs["extrasamples"] = "unassalpha"
         tifffile.imwrite(_NamedBinaryStream(stream, filename), pixels, **kwargs)
     _sync_stream(stream)
-
-
-def _sha256_stream(stream: Any) -> str:
-    stream.flush()
-    stream.seek(0)
-    digest = hashlib.sha256()
-    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-        digest.update(chunk)
-    stream.seek(0, os.SEEK_END)
-    return digest.hexdigest()
 
 
 def _receipt(

@@ -138,7 +138,7 @@ function ChannelControls({ source, channels, onChannels, disabled = false, onOpe
                 <Visibility size={14} aria-hidden="true" />
               </label>}
               <button type="button" className="compact-channel-adjust" aria-label={`Adjust ${name} display`}
-                aria-expanded={open} aria-controls={editorId} title={`${name} · display range, gamma${rgb ? "" : " and LUT colour"}`}
+                aria-expanded={open} aria-controls={editorId} title={`${name}, display range, gamma${rgb ? "" : " and LUT colour"}`}
                 onClick={(event) => {
                   opener.current = event.currentTarget;
                   setSelected(channel.channel);

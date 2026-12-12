@@ -225,7 +225,7 @@ describe("Reproducible gate and named group controls", () => {
       result_id: result.id, revision_hash: result.revision_hash, group_ids: [left.id, right.id], name: generated.data.name, mode,
     }));
     const checkbox = await screen.findByLabelText(`Combine group ${generated.data.name}`);
-    expect(checkbox.closest("li")).toHaveTextContent(`${generated.data.name} · ${labels.length}`);
+    expect(checkbox.closest("li")).toHaveTextContent(`${generated.data.name}, ${labels.length}`);
     fireEvent.click(editor().getByRole("button", { name: `Highlight ${generated.data.name}` })); await highlighted(labels.length);
     expect(onHighlight.mock.calls.at(-1)![0].labels).toEqual(labels);
   });
@@ -266,7 +266,7 @@ describe("Reproducible gate and named group controls", () => {
     expect(screen.getByLabelText("Combine group Left")).toBeEnabled();
     expect(editor().getByRole("button", { name: "Highlight Left" })).toBeEnabled();
 
-    expect(screen.getByText(/Unavailable Own · 1 \(source unavailable\)/)).toBeInTheDocument();
+    expect(screen.getByText(/Unavailable Own, 1 \(source unavailable\)/)).toBeInTheDocument();
     expect(screen.getByLabelText("Combine group Unavailable Own")).toBeDisabled();
     expect(editor().getByRole("button", { name: "Highlight Unavailable Own" })).toBeDisabled();
 

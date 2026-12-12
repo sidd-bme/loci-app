@@ -284,9 +284,9 @@ def public_summary(record):
     }
 
 
-def _active_job(job, request):
+def _active_job(job, request, *, preview=False):
     if (
-        job["operation"] != "instanseg_segment"
+        job["operation"] != ("instanseg_preview" if preview else "instanseg_segment")
         or job.get("owner") is not None
         or job["request"] != {"source_id": request["source_id"], "task_request": request}
     ):
@@ -295,13 +295,14 @@ def _active_job(job, request):
         raise InterruptedError("InstanSeg job stopped before pair publication")
 
 
-def run(w, request, job_id, publication_guard=None):
+def run(w, request, job_id, publication_guard=None, *, preview=False):
+    from .segmentation_preview import label_preview
     from .workbench import result_summary, runtime_record
 
     def check():
         if publication_guard:
             publication_guard()
-        _active_job(w.project.job(checked_id(job_id)), request)
+        _active_job(w.project.job(checked_id(job_id)), request, preview=preview)
 
     check()
     bound = resolve(w, request, verify=True, check=check)
@@ -312,6 +313,16 @@ def run(w, request, job_id, publication_guard=None):
     )
     check()
     labels = {name: getattr(inference, name).labels for name in KINDS}
+    if preview:
+        if resolve(w, request, verify=True, check=check) != bound:
+            raise ValueError("InstanSeg native inputs changed during preview")
+        return label_preview(
+            request,
+            geometry,
+            dict(inference.receipt),
+            planes[0],
+            {"Nuclei": labels["nuclei"], "Cells": labels["cells"]},
+        )
     pair = {name: uuid.uuid4().hex for name in KINDS}
     common = {
         "series": request["series"],

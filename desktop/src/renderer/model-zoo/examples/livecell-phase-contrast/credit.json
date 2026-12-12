@@ -1,0 +1,69 @@
+{
+  "modelId": "livecell-phase-contrast",
+  "modelVersion": "LiveCellSegmentationBoundaryModel 0.1.0",
+  "kind": "prediction",
+  "subject": "CHO-K1 cells in phase contrast. The model split this field into too many objects.",
+  "attribution": "EVICAN dataset by Sapun Parekh and Mischa Schwendy. Loci cropped the published field and outlined predictions from Constantin Pape’s LIVECell model.",
+  "imageLicense": "CC-BY-4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "sourceUrl": "https://doi.org/10.17617/3.AJBV1S",
+  "sourceAssetUrl": "https://edmond.mpg.de/api/access/datafile/102912",
+  "publicationUrl": "https://doi.org/10.1093/bioinformatics/btaa225",
+  "modelSource": "https://doi.org/10.5281/zenodo.6647688",
+  "predictionOrigin": "Native-scale LIVECell predictions on EVICAN. The crop contained eight annotated cells and 160 predictions. None matched a reference cell at IoU ≥ 0.5.",
+  "displayTransform": "Same 1st–99.5th percentile linear grayscale window for both views. Mint lines show predicted cell boundaries.",
+  "cropXYXYHalfOpen": [
+    128,
+    476,
+    640,
+    988
+  ],
+  "displayWindow": [
+    23.0,
+    238.0
+  ],
+  "sourceFiles": {
+    "20_CHO.jpg": "b70f8aa94b2b802b4b33ea38cacc1e015972cca5b75183ad35d7e75be37c6395",
+    "EVICAN_eval2019.zip": "c185c6684f67aa61a96a8c7ae5765cf0070e6fadacb48a348a285da6ffd77368",
+    "instances_eval2019_easy_EVICAN2.json": "cd033731025cd37d8a2d9df16f48a866c98c526f67a674ff521ee4bd9426b9ae"
+  },
+  "weightsSha256": "4453051c9604d68390b1a61b24a8d947f5af380e4f90c6065d8430b89150ef5c",
+  "nativeArraySha256": {
+    "image": "2937174003fa2ecc2b30798ad71554c03eaeb39a4ff1fcd5554c47983b7f81f3",
+    "labels": "e9b3b3722320f626872809b6991bb0d5e06f4b0b33090b9f349e125dc568bdca",
+    "foreground": "32a5b475bae45adb5376dec6044e0dcbe6ffc22072806bf556643fa239bf885e",
+    "boundary": "82045270e63d86d26483f1cf609f7d26a6ce6ba707b635ad705d99185223efcb"
+  },
+  "objectCount": 160,
+  "foregroundPixels": 65842,
+  "files": {
+    "original.webp": {
+      "sha256": "7a57a79cb835e5b1ff3e1601a480485a47b1ca5be69b91d3c18499f3329cb9ea",
+      "dimensionsXY": [
+        512,
+        512
+      ]
+    },
+    "overlay.webp": {
+      "sha256": "b7ef558065dc0d2f7282479df3f863f9c7222ebf3caa80d78e16f45eed35fb91",
+      "dimensionsXY": [
+        512,
+        512
+      ]
+    },
+    "thumbnail.webp": {
+      "sha256": "c1cafab7de05fadbcb6e6cc8f084c6f6d9f83f49b69a2c170b231dc5e5a9b520",
+      "dimensionsXY": [
+        256,
+        256
+      ]
+    }
+  },
+  "externalComparison": {
+    "sample": "One fully annotated evaluation field, crop x 128–639, y 476–987; all intersecting cell polygons retained.",
+    "groundTruthInstances": 8,
+    "predictedInstances": 160,
+    "matchesAtIoU50": 0,
+    "foregroundIoU": 0.3865255928925295
+  }
+}

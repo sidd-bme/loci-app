@@ -64,10 +64,13 @@ vi.mock("./agent-host-handoff", () => ({
 }));
 
 import type { StatisticsFigureExportRequest } from "../shared/statistics-figure-contracts";
+import { DEFAULT_ANNOTATION_DRAFT_FIELDS, type AnnotationDraftList } from "../shared/annotation-drafts";
 import { ResearchBridge } from "./research-bridge";
 import { EngineWorkerInterruptedError } from "./worker-client";
 import { ManagedResearchSessionStore } from "./managed-research-session";
 import { NUCLEI_MODEL_INSTALL } from "../shared/nuclei-model-install";
+import { PUMA_PUBLISHER_ARCHIVE } from "../shared/puma-archive";
+import * as modelDownloads from "./model-download";
 import { DYNACELL_NUCLEUS } from "../shared/dynacell";
 import type {
   ResearchJob,
@@ -75,6 +78,9 @@ import type {
   VolumeFigureExportRequest,
 } from "../shared/research-contracts";
 import type { VolumeOpeningPreviewPayload } from "../shared/volume-opening-preview";
+import {
+  ORGANOID_POSITIONS_CHECKPOINT_SHA256, ORGANOID_POSITIONS_MODEL_ID, ORGANOID_POSITIONS_OPERATION,
+} from "../shared/organoid-positions";
 
 const call = (name: string, ...args: unknown[]) =>
   mocks.handlers.get(`loci-research:${name}`)!({}, ...args);
@@ -373,6 +379,35 @@ describe("native research bridge", () => {
   afterEach(async () => {
     delete process.env.LOCI_RESEARCH_BRIDGE_TEST_ROOT;
     await fs.rm(root, { recursive: true, force: true });
+  });
+
+  it("binds annotation draft IPC to the active study and rejects a previous document owner", async () => {
+    const projectId = "1".repeat(32);
+    const sourceId = "2".repeat(32), sourceSha256 = "3".repeat(64);
+    const firstFolder = path.join(root, "First.loci-study");
+    const secondFolder = path.join(root, "Second.loci-study");
+    mocks.request.mockImplementation(async (method: string, params: Record<string, unknown>) => {
+      if (method === "research_create") await createEngineStudy(params.path as string);
+      if (method === "research_navigation_snapshot") return { project: { project_id: projectId },
+        sources: [{ id: sourceId, sha256: sourceSha256, metadata: { dimensions: { x: 16, y: 24, z: 3, t: 2 } } }] };
+      if (method === "research_execute" && params.operation === "source_annotations")
+        return { source_id: sourceId, source_sha256: sourceSha256, revision: 2 };
+      return {};
+    });
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: firstFolder });
+    await call("create");
+    const binding = { projectId, sourceId, sourceSha256 };
+    const listed = await call("annotation-drafts", { ...binding, action: "list" }) as AnnotationDraftList;
+    const keep = { ...binding, action: "keep", owner: listed.owner, revision: 2, replaces: null,
+      draft: { sourceId, sourceSha256, mode: "general", tool: "point", z: 2, t: 1, points: [],
+        fields: { ...DEFAULT_ANNOTATION_DRAFT_FIELDS, label: "Local draft" } } };
+    expect(await call("annotation-drafts", keep)).toMatchObject({ drafts: [{ draft: keep.draft }] });
+    expect(mocks.request.mock.calls.some(([, params]) => params.operation === "annotate_source")).toBe(false);
+
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: secondFolder });
+    await call("create");
+    await expect(call("annotation-drafts", keep)).rejects.toThrow(/active study changed/);
+    expect(await call("annotation-drafts", { ...binding, action: "list" })).toMatchObject({ drafts: [] });
   });
 
   it("publishes saved volume membership only to the native picker destination", async () => {
@@ -761,6 +796,81 @@ describe("native research bridge", () => {
     await call("spotiflow-counts", binding, "c".repeat(32), "d".repeat(32), sha, 25, 25);
     expect(mocks.request).toHaveBeenLastCalledWith("research_spotiflow_counts", { project, binding, id: "c".repeat(32),
       result_id: "d".repeat(32), revision_hash: sha, offset: 25, limit: 25 }, 0);
+  });
+
+  it("runs a manual OrganoidTracker preview and adopts only the current exact source and crop", async () => {
+    const project = path.join(root, "Positions.loci-study");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+    await call("create");
+    const binding = { source_id: "a".repeat(32), source_sha256: sha };
+    const selection = { z: 2, z_stop: 12, y: 10, x: 5, height: 40, width: 60, t: 1, c: 0, level: 0 };
+    const request = { ...binding, series: 0, selection };
+    const source = { id: binding.source_id, sha256: sha, source_kind: "native", metadata: {
+      format: "OME-TIFF", axes: "TZYX", selected_series: 0, sample_semantics: "none", channel_dtypes: ["uint16"],
+      dimensions: { t: 2, c: 1, z: 16, y: 80, x: 90, s: 1 },
+      physical_calibration: { axes: "ZYX", unit: "µm", spacing: [2, 0.32, 0.32] },
+      timing: { source: "ome-time-increment", interval_unit: "s", uniform_interval: 60 },
+    }};
+    const id = "c".repeat(32), content = "d".repeat(64), resultSha = "e".repeat(64);
+    const key = "organoid-positions-preview:12345678-1234-1234-1234-123456789abc";
+    const data = { ...request, model_id: ORGANOID_POSITIONS_MODEL_ID, checkpoint_sha256: ORGANOID_POSITIONS_CHECKPOINT_SHA256,
+      interval_s: 60, spacing_zyx_um: [2, 0.32, 0.32], context_frames: [1, 1], points: [{ x: 6, y: 11, z: 3, raw_value: 0 }] };
+    const good = { ...data, image: "data:image/png;base64," + figurePng(60, 40).toString("base64"),
+      index: 3, adopted: false, preview_id: id, preview_sha256: content,
+      job: { id, operation: ORGANOID_POSITIONS_OPERATION, request_key: key, request: { ...binding, task_request: request },
+        owner: null, state: "succeeded", result_ids: [] } };
+    const receipt = { ...data, id: resultSha.slice(0, 32), positions_sha256: resultSha };
+    mocks.request.mockImplementation(async method => {
+      if (method === "research_navigation_snapshot") return { sources: [source] };
+      if (method === "research_submit") return { id };
+      if (method === "research_run") return good;
+      if (method === "research_organoid_positions_adopt" || method === "research_organoid_positions_load") return { positions: receipt };
+      if (method === "research_organoid_positions_list") return { sets: [
+        { id: receipt.id, positions_sha256: receipt.positions_sha256, selection, point_count: 1 },
+      ] };
+      return {};
+    });
+    const run = () => call("execute", ORGANOID_POSITIONS_OPERATION, request, { request_key: key });
+    const adopt = (target = request) => call("organoid-positions-adopt", target, id, content);
+    await expect(call("execute", ORGANOID_POSITIONS_OPERATION, request)).rejects.toThrow(/explicit/);
+    await expect(call("execute", ORGANOID_POSITIONS_OPERATION, { ...request, path: "/untrusted" }, { request_key: key }))
+      .rejects.toThrow(/exact OrganoidTracker request/);
+    await expect(adopt()).rejects.toThrow(/before saving/);
+    await expect(run()).resolves.toMatchObject({ preview_id: id, preview_sha256: content, points: data.points });
+    expect(mocks.request).toHaveBeenCalledWith("research_submit", { project, request, operation: ORGANOID_POSITIONS_OPERATION, request_key: key });
+    await expect(adopt({ ...request, selection: { ...selection, z: 3 } })).rejects.toThrow(/before saving/);
+    await call("organoid-positions-revoke", key);
+    await expect(adopt()).rejects.toThrow(/before saving/);
+    await run();
+    await expect(adopt()).resolves.toEqual(receipt);
+    expect(mocks.request).toHaveBeenCalledWith("research_organoid_positions_adopt", {
+      project, request, preview_id: id, preview_sha256: content,
+    }, 0);
+    await expect(adopt()).rejects.toThrow(/before saving/);
+    await expect(call("organoid-positions-list", { ...binding, path: "/untrusted" })).rejects.toThrow(/exact/);
+    await expect(call("organoid-positions-list", binding)).resolves.toMatchObject([{ id: receipt.id, point_count: 1 }]);
+    await expect(call("organoid-positions-load", binding, receipt.id)).resolves.toEqual(receipt);
+  });
+
+  it("uses a native file picker for an offline OrganoidTracker install and strips private setup fields", async () => {
+    const project = path.join(root, "Positions setup.loci-study");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+    await call("create");
+    const archive = path.join(root, "models_all.zip");
+    const result = { code: "ready", ready: true, summary: "Verified",
+      model: { artifact_id: ORGANOID_POSITIONS_MODEL_ID, expected_sha256: ORGANOID_POSITIONS_CHECKPOINT_SHA256,
+        expected_size_bytes: 96_113_303, present: true, verified: true, managed_path: "/private/no-renderer" },
+      runtime: { ready: true, required_version: "2.13.0", installed_version: "2.13.0" } };
+    mocks.request.mockResolvedValue(result);
+    await expect(call("organoid-positions-setup", "weights", "/invented")).rejects.toThrow(/setup method/);
+    expect(mocks.open).not.toHaveBeenCalled();
+    mocks.open.mockResolvedValueOnce({ canceled: false, filePaths: [archive] });
+    await expect(call("organoid-positions-setup", "weights")).resolves.toMatchObject({ model_ready: true, runtime_ready: true });
+    expect(mocks.request).toHaveBeenLastCalledWith("research_organoid_positions_install", { path: archive }, 0);
+    const status = await call("organoid-positions-status");
+    expect(mocks.request).toHaveBeenLastCalledWith("research_organoid_positions_status", {}, 0);
+    expect(JSON.stringify(status)).not.toContain("/private/");
+    expect(mocks.message).not.toHaveBeenCalled();
   });
 
   it("imports OrganoidTracker data only through the native picker for the selected study", async () => {
@@ -1226,6 +1336,74 @@ describe("native research bridge", () => {
     await expect(call("import-tissue-model", "puma-tissue-cpu", receipt)).rejects.toThrow("only a registered profile");
     await expect(call("execute", "tissue_model_import", { profile_id: "puma-tissue-cpu", weights_path: weights, receipt_path: receipt })).rejects.toThrow("native file pickers");
     await expect(call("execute", "tissue_model_profiles", { path: weights })).rejects.toThrow("do not accept paths");
+  });
+
+  it("imports the original PUMA archive from one native picker with no renderer-supplied path", async () => {
+    const project = path.join(root, "Tissue.loci-study");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project }); await call("create");
+    const archive = path.join(root, "checkpoints.zip");
+    await expect(call("import-original-tissue-model", "puma-tissue-cpu", archive)).rejects.toThrow("only a registered profile");
+    await expect(call("execute", "tissue_model_import", { profile_id: "puma-tissue-cpu", archive_path: archive })).rejects.toThrow("native file pickers");
+    mocks.open.mockResolvedValueOnce({ canceled: false, filePaths: [archive] });
+    const catalogue = { profiles: [{ profile: { id: "puma-tissue-cpu" }, store: { profile_id: "puma-tissue-cpu", provisioned: true } }] };
+    mocks.request.mockImplementation(async (_method, params) => params.operation === "tissue_model_profiles" ? catalogue : {});
+    expect(await call("import-original-tissue-model", "puma-tissue-cpu")).toEqual(catalogue);
+    expect(mocks.open).toHaveBeenCalledWith(expect.objectContaining({ title: "Choose original PUMA checkpoints archive" }));
+    expect(mocks.clients[0].request).toHaveBeenCalledWith("research_execute", { project, operation: "tissue_model_import",
+      request: { profile_id: "puma-tissue-cpu", archive_path: archive } }, 0);
+  });
+
+  it("downloads the pinned PUMA archive from the publisher or cancels before extraction", async () => {
+    const project = path.join(root, "Tissue.loci-study");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+    await call("create");
+    const catalogue = { profiles: [{ profile: { id: "puma-tissue-cpu" },
+      store: { profile_id: "puma-tissue-cpu", provisioned: true } }] };
+    let finishImport!: () => void;
+    mocks.request.mockImplementation(async (_method, params) => {
+      if (params.operation === "tissue_model_import") await new Promise<void>(resolve => { finishImport = resolve; });
+      return params.operation === "tissue_model_profiles" ? catalogue : {};
+    });
+    let cancelSignal: AbortSignal | undefined;
+    let file: string | undefined;
+    const transfer = vi.spyOn(modelDownloads, "downloadModelArtifact")
+      .mockImplementationOnce(async (_id, _registry, _file, options) => {
+        cancelSignal = options?.signal;
+        await new Promise<void>(resolve => cancelSignal?.addEventListener("abort", () => resolve(), { once: true }));
+        throw new Error("transfer aborted");
+      })
+      .mockImplementationOnce(async (id, _registry, target) => {
+        file = target;
+        await fs.writeFile(target, "transport fixture", { mode: 0o600 });
+        return { artifactId: id, path: target, sha256: PUMA_PUBLISHER_ARCHIVE.sha256, sizeBytes: PUMA_PUBLISHER_ARCHIVE.sizeBytes };
+      });
+    try {
+      await expect(call("download-original-tissue-model", "puma-tissue-cpu", "https://example.test")).rejects.toThrow("only a registered profile");
+      await expect(call("download-original-tissue-model", "other-model")).rejects.toThrow("registered PUMA");
+      const cancelled = call("download-original-tissue-model", "puma-tissue-cpu");
+      await vi.waitFor(() => expect(cancelSignal).toBeDefined());
+      expect(await call("tissue-model-import-status", "puma-tissue-cpu")).toMatchObject({ phase: "downloading" });
+      await expect(call("import-original-tissue-model", "puma-tissue-cpu")).rejects.toThrow("Finish the active");
+      expect(await call("cancel-tissue-model-import", "puma-tissue-cpu")).toEqual({ cancelled: true, phase: "downloading" });
+      expect(cancelSignal?.aborted).toBe(true);
+      expect(await cancelled).toBeNull();
+      expect(mocks.request.mock.calls.some(([, params]) => params.operation === "tissue_model_import")).toBe(false);
+
+      const pending = call("download-original-tissue-model", "puma-tissue-cpu");
+      await vi.waitFor(() => expect(finishImport).toBeDefined());
+      expect(transfer).toHaveBeenLastCalledWith("checkpoints.zip", [PUMA_PUBLISHER_ARCHIVE],
+        expect.stringMatching(/\.model-download-[^/]+\/checkpoints\.zip$/u), { signal: expect.any(AbortSignal) });
+      expect(mocks.open).not.toHaveBeenCalled();
+      expect(mocks.clients[0].request).toHaveBeenCalledWith("research_execute", { project, operation: "tissue_model_import",
+        request: { profile_id: "puma-tissue-cpu", archive_path: file } }, 0);
+      expect(await call("cancel-tissue-model-import", "puma-tissue-cpu")).toEqual({ cancelled: false, phase: "importing" });
+      expect((await fs.lstat(path.dirname(file!))).mode & 0o777).toBe(0o700);
+      finishImport();
+      expect(await pending).toEqual(catalogue);
+      expect((await fs.readdir(root)).filter(name => name.startsWith(".model-download-"))).toEqual([]);
+    } finally {
+      transfer.mockRestore();
+    }
   });
 
   it.each(["weights", "receipt"])("cancels tissue selection at the %s picker without importing", async (stage) => {
@@ -3318,6 +3496,33 @@ describe("native research bridge", () => {
     await expect(call("snapshot")).resolves.toEqual(refreshed);
     expect(mocks.request).toHaveBeenCalledTimes(2);
     expect(mocks.request).toHaveBeenLastCalledWith("research_navigation_snapshot", { project });
+  });
+
+  it("binds activity to the native study and drops replies across a same-path reopen", async () => {
+    const project = path.join(root, "Live history.loci-study");
+    await createEngineStudy(project);
+    const project_id = "a".repeat(32), cursor = "b".repeat(32);
+    const snapshot = { project: { project_id }, results: [], jobs: [] };
+    mocks.open.mockResolvedValue({ canceled: false, filePaths: [project] });
+    mocks.request.mockResolvedValue(snapshot);
+    await call("open");
+    mocks.request.mockClear();
+    await expect(call("activity", project, null)).rejects.toThrow("activity cursor");
+    await expect(call("activity", project_id, "x".repeat(33))).rejects.toThrow("activity cursor");
+    await expect(call("activity", project_id, cursor, "extra")).rejects.toThrow("activity cursor");
+    expect(mocks.request).not.toHaveBeenCalled();
+    const update = { kind: "idle", project_id, cursor };
+    mocks.request.mockResolvedValueOnce(update);
+    await expect(call("activity", project_id, cursor)).resolves.toEqual(update);
+    expect(mocks.request).toHaveBeenCalledExactlyOnceWith("research_activity", { project, project_id, cursor });
+    mocks.request.mockResolvedValueOnce({ ...update, project_id: "f".repeat(32) });
+    await expect(call("activity", project_id, cursor)).rejects.toThrow("different study");
+    let resolve!: (value: unknown) => void;
+    mocks.request.mockReturnValueOnce(new Promise(yes => { resolve = yes; }));
+    const previous = call("activity", project_id, cursor);
+    await call("open");
+    resolve(update);
+    await expect(previous).resolves.toBeNull();
   });
 
   it("reopens a ready recent saved study from its saved location", async () => {

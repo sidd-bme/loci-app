@@ -20,6 +20,7 @@ index, producing grid and whole-object deletion lineage.
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 from bisect import bisect_right
 from collections import defaultdict
@@ -27,7 +28,7 @@ from collections import defaultdict
 from . import experiment_intensity as intensity
 from .quantitative import exact_keys, integer
 from .research_intensity_reports import _native_references
-from .research_project import SHA_PATTERN, canonical_json, checked_id
+from .research_project import MAX_JSON_BYTES, SHA_PATTERN, canonical_json, checked_id, parse_json
 
 KIND = "observation_table"
 SCHEMA = "loci.experiment-observations/v1"
@@ -90,23 +91,44 @@ def stored_report(project, table_id):
 def load(project, table_id, check=None, *, verify_sources=False, native_page=False):
     if check:
         check()
-    doc = _stored_document(project, table_id)
-    indexed = isinstance(doc.get("data"), dict) and doc["data"].get("schema") == INDEXED_SCHEMA
-    # Keep only bounded hashes, never row data or file handles. Recompute the digest
-    # from the current database document on every page. This also binds JSON types.
-    digest = hashlib.sha256(canonical_json(doc).encode()).digest() if indexed else None
+    checked = checked_id(table_id)
+    with project.connection() as connection:
+        rows = connection.execute(
+            "SELECT record FROM documents WHERE kind=? AND id=? ORDER BY rowid",
+            (KIND, checked),
+        ).fetchall()
+    if len(rows) != 1:
+        raise ValueError("Choose an exact saved observation table")
+    raw_record = rows[0][0]
+    if not isinstance(raw_record, str) or (
+        len(raw_record) > MAX_JSON_BYTES // 4 and len(raw_record.encode()) > MAX_JSON_BYTES
+    ):
+        raise ValueError("Stored record exceeds the permitted size")
+    # Bind the SHA-256 digest of the canonical raw document text before parsing.
+    # Cache entries are added only once cold validation proves canonical JSON equality.
+    raw_digest = hashlib.sha256(raw_record.encode()).digest()
+    cache_key = (checked, raw_digest)
     proven = getattr(project, "_verified_indexed_cell_documents", ())
-    reuse = native_page and not verify_sources and indexed and digest in proven
-    report = (
-        doc["data"]["report"]
-        if reuse
-        else validate_document(doc["data"], table_id, doc["revision"])
-    )
+    reuse = native_page and not verify_sources and cache_key in proven
+    if reuse:
+        doc = json.loads(raw_record)
+        if doc["kind"] != KIND or doc["id"] != table_id:
+            raise ValueError("Observation table identity mismatch")
+        report = doc["data"]["report"]
+        indexed = True
+    else:
+        doc = parse_json(raw_record)
+        if doc["kind"] != KIND or doc["id"] != table_id:
+            raise ValueError("Observation table identity mismatch")
+        indexed = (
+            isinstance(doc.get("data"), dict) and doc["data"].get("schema") == INDEXED_SCHEMA
+        )
+        report = validate_document(doc["data"], table_id, doc["revision"])
     report = _native_references(
         project, report, check=check, verify_sources=verify_sources, reuse_indexed_rows=reuse
     )
-    if indexed and not reuse and digest not in proven:
-        project._verified_indexed_cell_documents = (*proven[-15:], digest)
+    if indexed and not reuse and cache_key not in proven and raw_record == canonical_json(doc):
+        project._verified_indexed_cell_documents = (*proven[-15:], cache_key)
     return report
 
 

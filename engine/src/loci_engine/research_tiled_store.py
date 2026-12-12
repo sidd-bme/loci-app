@@ -39,6 +39,27 @@ _ARRAY_DTYPES = {"uint8", "uint16", "uint32"}
 _GRID_KEYS = {"schema", "shape", "dtype", "tile_size", "tiles"}
 _ARTIFACT_KEYS = {"sha256", "bytes", "shape", "dtype"}
 _TABLE_KEYS = {"schema", "sha256", "bytes", "count"}
+_REQUIRED_ROW_KEYS = frozenset(
+    {
+        "label",
+        "voxel_count",
+        "measure",
+        "measure_kind",
+        "measure_unit",
+        "centroid_index",
+        "index_axes",
+        "centroid_world_xyz",
+        "world_frame",
+        "distance_unit",
+        "bbox_start",
+        "bbox_stop_exclusive",
+        "principal_rms_radii",
+        "touches_crop_border",
+        "intensity",
+        "nearest_centroid_distance",
+    }
+)
+_INTENSITY_STAT_KEYS = frozenset({"mean", "sum", "min", "max", "std_population"})
 
 
 def _positive(value: Any, name: str) -> int:
@@ -288,6 +309,12 @@ def label_value_hash(project: ResearchProject, descriptor: dict[str, Any], check
     return digest.hexdigest()
 
 
+def _row_within_budget(record: Any) -> bool:
+    return isinstance(record, str) and (
+        len(record) <= MAX_OBJECT_ROW_BYTES // 4 or len(record.encode()) <= MAX_OBJECT_ROW_BYTES
+    )
+
+
 def _checked_row(row: Any) -> tuple[int, str]:
     if (
         not isinstance(row, dict)
@@ -295,25 +322,7 @@ def _checked_row(row: Any) -> tuple[int, str]:
         or not 1 <= row["label"] <= 0xFFFFFFFF
     ):
         raise ValueError("Object row requires a nonzero uint32 label")
-    required = {
-        "label",
-        "voxel_count",
-        "measure",
-        "measure_kind",
-        "measure_unit",
-        "centroid_index",
-        "index_axes",
-        "centroid_world_xyz",
-        "world_frame",
-        "distance_unit",
-        "bbox_start",
-        "bbox_stop_exclusive",
-        "principal_rms_radii",
-        "touches_crop_border",
-        "intensity",
-        "nearest_centroid_distance",
-    }
-    if set(row) != required:
+    if set(row) != _REQUIRED_ROW_KEYS:
         raise ValueError("Object row is missing canonical measurement fields")
     if type(row["voxel_count"]) is not int or row["voxel_count"] < 1:
         raise ValueError("Object voxel count is invalid")
@@ -369,7 +378,7 @@ def _checked_row(row: Any) -> tuple[int, str]:
             not isinstance(channel, str)
             or not channel
             or not isinstance(values, dict)
-            or set(values) != {"mean", "sum", "min", "max", "std_population"}
+            or set(values) != _INTENSITY_STAT_KEYS
         ):
             raise ValueError("Object intensity record is invalid")
         if any(
@@ -377,7 +386,10 @@ def _checked_row(row: Any) -> tuple[int, str]:
         ):
             raise ValueError("Object intensity is non-finite")
     encoded = canonical_json(row)
-    if len(encoded.encode()) > MAX_OBJECT_ROW_BYTES:
+    if (
+        len(encoded) > MAX_OBJECT_ROW_BYTES // 4
+        and len(encoded.encode()) > MAX_OBJECT_ROW_BYTES
+    ):
         raise ValueError("Object measurement row exceeds 16384 bytes")
     return row["label"], encoded
 
@@ -423,9 +435,14 @@ def _table_path(project: ResearchProject, descriptor: dict[str, Any], check=None
 
 
 def _open_table(
-    project: ResearchProject, descriptor: dict[str, Any], check=None
+    project: ResearchProject,
+    descriptor: dict[str, Any],
+    check=None,
+    *,
+    path: Path | None = None,
 ) -> sqlite3.Connection:
-    path = _table_path(project, descriptor, check=check)
+    if path is None:
+        path = _table_path(project, descriptor, check=check)
     connection = sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)
     try:
         if check is not None:
@@ -590,19 +607,19 @@ def validate_object_table(
 ) -> None:
     # Cache semantic validation only after fresh byte identity verification. A
     # changed file still fails its hash; no rows or database handles are cached.
-    _table_path(project, descriptor, check=check)
+    path = _table_path(project, descriptor, check=check)
     key = (descriptor["sha256"], descriptor["bytes"], descriptor["count"])
     verified = getattr(project, "_validated_object_tables", set())
     if key in verified:
         return
-    with closing(_open_table(project, descriptor, check=check)) as connection:
+    with closing(_open_table(project, descriptor, check=check, path=path)) as connection:
         if connection.execute("PRAGMA integrity_check(1)").fetchone() != ("ok",):
             raise ValueError("Object table failed SQLite integrity verification")
         count = 0
         for label, record in connection.execute("SELECT label,record FROM objects ORDER BY label"):
             if check is not None and count % 200 == 0:
                 check()
-            if not isinstance(record, str) or len(record.encode()) > MAX_OBJECT_ROW_BYTES:
+            if not _row_within_budget(record):
                 raise ValueError("Object row is oversized or invalid")
             row = parse_json(record)
             checked, encoded = _checked_row(row)
@@ -637,7 +654,7 @@ def object_rows(
     _table_path(project, descriptor)
     output = []
     for label, record in rows:
-        if not isinstance(record, str) or len(record.encode()) > MAX_OBJECT_ROW_BYTES:
+        if not _row_within_budget(record):
             raise ValueError("Object row is oversized or invalid")
         value = parse_json(record)
         checked, encoded = _checked_row(value)
@@ -676,7 +693,7 @@ def iter_object_rows(
             if check is not None:
                 check()
             for label, record in page:
-                if not isinstance(record, str) or len(record.encode()) > MAX_OBJECT_ROW_BYTES:
+                if not _row_within_budget(record):
                     raise ValueError("Object row is oversized or invalid")
                 value = parse_json(record)
                 checked, encoded = _checked_row(value)

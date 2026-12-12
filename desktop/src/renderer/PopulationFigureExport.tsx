@@ -73,13 +73,13 @@ export default function PopulationFigureExport({ api, data, histogramView, scatt
           const next = event.target.value; setSize(next); setError(null);
           if (next === "single") { setWidth("85"); setHeight("65"); }
           if (next === "double") { setWidth("180"); setHeight("110"); }
-        }}><option value="single">Single column · 85 × 65 mm</option><option value="double">Double column · 180 × 110 mm</option><option value="custom">Custom size</option></select></label>
+        }}><option value="single">Single column, 85 × 65 mm</option><option value="double">Double column, 180 × 110 mm</option><option value="custom">Custom size</option></select></label>
         <label>Width (mm)<input aria-label="Figure width in millimetres" inputMode="decimal" value={width} disabled={busy}
           onChange={(event) => { setWidth(event.target.value); setSize("custom"); setError(null); }} /></label>
         <label>Height (mm)<input aria-label="Figure height in millimetres" inputMode="decimal" value={height} disabled={busy}
           onChange={(event) => { setHeight(event.target.value); setSize("custom"); setError(null); }} /></label>
       </div>
-      <p className="population-note">{pixels ? `${pixels[0].toLocaleString()} × ${pixels[1].toLocaleString()} px · No title or caption` : dimensionError}</p>
+      <p className="population-note">{pixels ? `${pixels[0].toLocaleString()} × ${pixels[1].toLocaleString()} px, No title or caption` : dimensionError}</p>
       {domainMode === "current" && <p className="population-note">Uses the visible axes without changing filters or recomputing histogram bins. The full query remains in the provenance.</p>}
       {chart === "scatter" && data.scatter.sampled && <p className="population-note">Exports the same {data.scatter.displayed_count.toLocaleString()}-point display sample; full counts are recorded in the provenance.</p>}
       {!hasValues && <p className="population-note">There are no finite values to export for this chart. Change the metrics or ranges.</p>}
@@ -89,7 +89,7 @@ export default function PopulationFigureExport({ api, data, histogramView, scatt
       {busy && <p role="status">Verifying the query and preparing your figure…</p>}
       {cancelled && <p role="status">Export cancelled.</p>}
       {error && <p role="alert">{error}</p>}
-      {receipt && <p role="status">Saved {receipt.basename} · SVG, {receipt.width_px.toLocaleString()} × {receipt.height_px.toLocaleString()} PNG and provenance.</p>}
+      {receipt && <p role="status">Saved {receipt.basename}, SVG, {receipt.width_px.toLocaleString()} × {receipt.height_px.toLocaleString()} PNG and provenance.</p>}
     </form>
   </details>;
 }

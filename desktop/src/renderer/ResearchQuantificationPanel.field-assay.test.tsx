@@ -123,8 +123,8 @@ describe("ResearchQuantificationPanel - Field Assay Tab", () => {
       expect(screen.getByRole("group", { name: `Regions on ${display}` })).toBeVisible();
       const focus = screen.getByLabelText("Focus region selection");
       const background = screen.getByLabelText("Background annotation selection");
-      expect(within(focus).getByRole("option", { name: `ROI: focus · ${display}` })).toHaveValue("ann-focus-1");
-      expect(within(background).getByRole("option", { name: `ROI: background · ${display}` })).toHaveValue("ann-bg-1");
+      expect(within(focus).getByRole("option", { name: `ROI: focus, ${display}` })).toHaveValue("ann-focus-1");
+      expect(within(background).getByRole("option", { name: `ROI: background, ${display}` })).toHaveValue("ann-bg-1");
       expect(within(focus).queryByRole("option", { name: /wrong plane/ })).not.toBeInTheDocument();
       expect(focus).toHaveValue("ann-focus-1");
       expect(background).toHaveValue("ann-bg-1");
@@ -170,9 +170,9 @@ describe("ResearchQuantificationPanel - Field Assay Tab", () => {
     await screen.findByText(/original: Channel 1/);
     fireEvent.click(screen.getByText("Field assay", { exact: true }));
     const focus = screen.getByLabelText("Focus region selection");
-    expect(within(focus).getByRole("option", { name: "ROI: focus · ROI 1 · T 1, Z 1" })).toHaveValue(annotations[0].id);
-    expect(within(focus).getByRole("option", { name: "ROI: focus · ROI 2 · T 1, Z 1" })).toHaveValue(annotations[1].id);
-    expect(within(focus).getByRole("option", { name: "ROI: Region 3 · T 1, Z 1" })).toHaveValue(annotations[2].id);
+    expect(within(focus).getByRole("option", { name: "ROI: focus, ROI 1, T 1, Z 1" })).toHaveValue(annotations[0].id);
+    expect(within(focus).getByRole("option", { name: "ROI: focus, ROI 2, T 1, Z 1" })).toHaveValue(annotations[1].id);
+    expect(within(focus).getByRole("option", { name: "ROI: Region 3, T 1, Z 1" })).toHaveValue(annotations[2].id);
     expect(focus).not.toHaveTextContent(annotations[2].id.slice(0, 8));
     fireEvent.change(focus, { target: { value: annotations[2].id } });
     fireEvent.change(screen.getByLabelText("Background mode selection"), { target: { value: "value" } });

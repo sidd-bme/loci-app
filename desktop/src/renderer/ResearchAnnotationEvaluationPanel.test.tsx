@@ -69,7 +69,7 @@ describe("Exact saved annotation comparison", () => {
   });
   it.each(["exact", "wrong source", "tampered nested request", "flat request", "missing source", "extra envelope key"])("validates the %s job envelope when freezing explicit source annotations", async (change) => {
     const v = setup(); choose(); fireEvent.click(screen.getByText("Freeze source annotations as a reference")); v.execute.mockResolvedValueOnce(discovery()); fireEvent.click(screen.getByRole("button", { name: "Find eligible source annotations" }));
-    fireEvent.click(await screen.findByRole("checkbox", { name: "polygon · 88888888" })); fireEvent.change(screen.getByLabelText("Frozen reference coverage"), { target: { value: declaration } });
+    fireEvent.click(await screen.findByRole("checkbox", { name: "polygon, 88888888" })); fireEvent.change(screen.getByLabelText("Frozen reference coverage"), { target: { value: declaration } });
     const req = { result_id: parent.id, revision_hash: parent.revision_hash, source_annotations_revision: 3, annotation_ids: ["8".repeat(32)], semantics: "instances", coverage_declaration: declaration, working_bytes: 16 * 1024 ** 2 };
     const record = { schema: "loci.annotation-reference/v1", semantics: "instances", source_annotations_revision: 3, coverage_declaration: declaration, labels_sha256: "9".repeat(64), snapshot_sha256: "0".repeat(64), annotation_count: 1 };
     const result = { ...parent, id: "0".repeat(32), revision_hash: "1".repeat(64), parent_id: parent.id, kind: "annotation-reference", arrays: { ...parent.arrays, labels: { ...parent.arrays!.labels, sha256: record.labels_sha256 } }, annotation_reference: record };
@@ -104,7 +104,7 @@ describe("Exact saved annotation comparison", () => {
     v.execute.mockResolvedValueOnce({ ...discovery(), total: 101, candidates }); fireEvent.click(screen.getByRole("button", { name: "Find eligible source annotations" }));
     fireEvent.click((await screen.findAllByRole("checkbox"))[0]);
     v.execute.mockResolvedValueOnce({ ...discovery(), offset: 100, total: 101 }); fireEvent.click(screen.getByRole("button", { name: "Next annotations" }));
-    fireEvent.click(await screen.findByRole("checkbox", { name: "polygon · 88888888" })); expect(screen.getByText("2 selected across annotation pages.")).toBeVisible();
+    fireEvent.click(await screen.findByRole("checkbox", { name: "polygon, 88888888" })); expect(screen.getByText("2 selected across annotation pages.")).toBeVisible();
     expect(v.execute).toHaveBeenLastCalledWith("annotation_reference_candidates", { result_id: parent.id, revision_hash: parent.revision_hash, offset: 100, limit: 100 });
   });
 
@@ -265,7 +265,7 @@ describe("Saved agreement inspection", () => {
     expect(screen.getByText("Saved prediction disagreement")).toBeVisible();
     expect(screen.getByText(/prediction disagreement \(neither mask is ground truth\)/)).toBeVisible();
     expect(screen.getByText(/does not establish biological ground truth or accuracy/)).toBeVisible();
-    expect(screen.getByText(/\+1 only in prediction a · −1 only in prediction b/)).toBeVisible();
+    expect(screen.getByText(/\+1 only in prediction a, −1 only in prediction b/)).toBeVisible();
     view.unmount();
 
     // Missing/mismatched parent revision: refuses locate and never jumps on coincident IDs

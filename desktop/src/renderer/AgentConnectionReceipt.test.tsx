@@ -54,6 +54,18 @@ it("offers manual handoff when Codex disappears between discovery and dispatch",
   await screen.findByRole("button", { name: "Workspace path copied" });
 });
 
+it("identifies an expired grant and offers no launch or prompt", () => {
+  const scope = sessionFixture as unknown as ResearchAgentSessionsSnapshot;
+  const probe = vi.fn();
+  render(<AgentConnectionReceipt receipt={codex} client="codex" onCanOpenHost={probe} onOpenHost={vi.fn()}
+    sessions={{ ...scope, policies: [{ ...scope.policies[0], project_id: codex.project_id,
+      policy_sha256: codex.policy_sha256, revoked: true, revoke_reason: "Access expired" }] }} />);
+  expect(screen.getByRole("heading")).toHaveTextContent("Access expired");
+  expect(screen.getByText("Create a new grant to reconnect.")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Copy prompt" })).toBeNull();
+  expect(probe).not.toHaveBeenCalled();
+});
+
 it("guides Antigravity through its project picker and hides handoff actions after revocation", () => {
   const receipt: ResearchAgentAccessReceipt = { ...codex, codex_workspace: undefined, codex_config_filename: undefined,
     antigravity_workspace: "antigravity-workspace", antigravity_config_filename: "antigravity-workspace/.agents/mcp_config.json" };

@@ -170,7 +170,6 @@ try {
   const pre = panel.getByText('Displayed recipe settings', { exact: true }); await pre.click();
   const displayedRecipe = JSON.parse(await panel.locator('pre').innerText());
   assert.equal(displayedRecipe.segmentation.threshold, 50); assert.equal(displayedRecipe.segmentation.min_size, 1);
-  await panel.getByRole('button', { name: 'Validate exact scope and recipe', exact: true }).click();
   await panel.getByLabel('Exact recipe validation', { exact: true }).waitFor();
   const configureScope = async (checkContextGate = false) => {
     const custom = panel.locator('details.research-agent-custom');

@@ -71,7 +71,7 @@ def test_explicit_continuation_requires_single_use_human_approval_even_in_full_a
     assert not workbench.project.list_jobs()
 
 
-def session_fixture(tmp_path, *, permission_mode="full_access"):
+def session_fixture(tmp_path, *, permission_mode="full_access", expires_at=None):
     _, workbench, result, path, request, spec, root = actions_agent(tmp_path)
     spec["operations"] = sorted(
         set(spec["operations"])
@@ -83,6 +83,7 @@ def session_fixture(tmp_path, *, permission_mode="full_access"):
         }
     )
     spec["permission_mode"] = permission_mode
+    spec["delegation"]["expires_at"] = expires_at
     write_policy(path, workbench.project, spec)
     policy = load_policy(path)
     register_policy(workbench.project, policy, bundle_name="session-test-bundle")
@@ -137,11 +138,18 @@ def test_configuration_ready_does_not_claim_connected_client(tmp_path):
 
 @pytest.mark.parametrize("modern", [False, True])
 def test_real_mcp_stdio_session_presence_heartbeat_and_clean_disconnect(tmp_path, modern):
+    from loci_engine.research_activity import activity_update
+
     policy, workbench, _, path, request, _, _ = session_fixture(
         tmp_path, permission_mode="full_access"
     )
     assert policy.schema == SESSION_POLICY_SCHEMA
     assert workbench.snapshot()["agent_sessions"]["status"] == "configuration_ready"
+
+    def activity(cursor):
+        return activity_update(workbench, policy.project_id, cursor)
+
+    waiting = activity(None)
 
     async def exercise(errlog):
         async with (
@@ -165,6 +173,8 @@ def test_real_mcp_stdio_session_presence_heartbeat_and_clean_disconnect(tmp_path
             assert active_session["policy_sha256"] == policy.content_sha256
             assert active_session["identity_assurance"] == "declared"
             assert "private_pid" not in active_session
+            connected = activity(waiting["cursor"])
+            assert connected["snapshot"]["agent_sessions"]["connected_count"] == 1
 
             inspected = await session.call_tool(
                 "inspect_source", {"source_id": request["source_id"]}
@@ -174,14 +184,19 @@ def test_real_mcp_stdio_session_presence_heartbeat_and_clean_disconnect(tmp_path
             assert after_call["tool_calls_count"] >= 1
             assert after_call["last_operation"] == "inspect_source"
             assert after_call["state"] == "connected_idle"
+            inspected_activity = activity(connected["cursor"])
+            observed = inspected_activity["snapshot"]["agent_sessions"]["sessions"][0]
+            assert observed["last_operation"] == "inspect_source"
+            return inspected_activity["cursor"]
 
     with tempfile.TemporaryFile(mode="w+") as errlog:
-        asyncio.run(exercise(errlog))
+        connected_cursor = asyncio.run(exercise(errlog))
 
     after_close = workbench.snapshot()["agent_sessions"]
     assert after_close["status"] == "disconnected"
     assert after_close["connected_count"] == 0
     assert after_close["sessions"][0]["state"] == "disconnected"
+    assert activity(connected_cursor)["snapshot"]["agent_sessions"]["status"] == "disconnected"
 
 
 def test_modern_stdio_calls_own_jobs_and_reconnect_keeps_exact_ownership(tmp_path):
@@ -468,6 +483,68 @@ def test_ask_approval_single_use_consumption_denial_stale_and_live_wait(tmp_path
     # Attempting a second export without a new approval fails (single-use consumption).
     with pytest.raises(AgentSessionApprovalError, match="requires human approval"):
         agent.export_result(result["id"], result["revision_hash"], "second-export")
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_grant_expiry_reconciles_live_clients_and_unconsumed_approvals(
+    tmp_path, monkeypatch, legacy
+):
+    from datetime import UTC, datetime, timedelta
+
+    from loci_engine import agent_policy, agent_sessions
+    from loci_engine.research_activity import activity_update
+    from loci_engine.research_project import canonical_json
+
+    deadline = datetime.now(UTC) + timedelta(minutes=5)
+    policy, wb, result, path, _, _, _ = session_fixture(
+        tmp_path, permission_mode="ask_approval", expires_at=deadline.isoformat()
+    )
+    if legacy:
+        key = agent_sessions._policy_key(policy.content_sha256)
+        with wb.project.connection() as db:
+            raw = db.execute("SELECT value FROM metadata WHERE key=?", (key,)).fetchone()[0]
+            registration = json.loads(raw)
+            del registration["private_expires_at"]
+            db.execute(
+                "UPDATE metadata SET value=? WHERE key=?", (canonical_json(registration), key)
+            )
+    sid = start_session(wb.project, policy)["session_id"]
+    agent = PolicyAgent(policy, session_id=sid, approval_wait_seconds=0)
+    with pytest.raises(AgentSessionApprovalError, match="requires human approval"):
+        agent.review_result(decision(result))
+    approval = wb.snapshot()["agent_sessions"]["approvals"][0]
+    if legacy:
+        control_agent_session(wb, {"action": "approve_request", "approval_id": approval["id"]})
+    else:
+        control_agent_session(
+            wb, {"action": "pause_session", "policy_sha256": policy.content_sha256}
+        )
+    before = activity_update(wb, policy.project_id, None)
+    assert before["snapshot"]["agent_sessions"]["connected_count"] == 1
+    assert "private_expires_at" not in before["snapshot"]["agent_sessions"]["policies"][0]
+
+    class AtDeadline(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return deadline
+
+    monkeypatch.setattr(agent_policy, "datetime", AtDeadline)
+    monkeypatch.setattr(agent_sessions, "datetime", AtDeadline)
+    monkeypatch.setattr(agent_sessions, "timestamp", deadline.isoformat)
+    agent_sessions.heartbeat_session(wb.project, sid)
+    wb.activity_cursor.check_presence_at = 0
+    after = activity_update(wb, policy.project_id, before["cursor"])["snapshot"]["agent_sessions"]
+    assert after["connected_count"] == after["pending_approval_count"] == 0
+    assert after["status"] == after["sessions"][0]["state"] == "disconnected"
+    assert after["policies"][0]["revoked"] and not after["policies"][0]["paused"]
+    assert after["policies"][0]["revoke_reason"] == "Access expired"
+    assert after["approvals"][0]["state"] == "expired"
+    assert after["approvals"][0]["decision_reason"] == "Access expired"
+    with pytest.raises(PermissionError, match="expired"):
+        agent.review_result(decision(result))
+    assert wb.project.review_state(result["id"]) is None and path.is_file()
+    events = wb.snapshot()["agent_sessions"]["events"]
+    assert sum(event["kind"] == "policy_expired" for event in events) == 1
 
 
 def test_session_pause_resume_and_policy_revocation(tmp_path):
@@ -1046,3 +1123,97 @@ def test_capability_map_distinguishes_unexposed_workbench_contracts():
             if name in {"exploration_list", "exploration_get", "task_preview_get"}
             else "submit_action"
         )
+
+
+def test_activity_observes_mcp_writes_but_suppresses_idle_heartbeats(tmp_path):
+    from loci_engine.agent_sessions import heartbeat_session
+    from loci_engine.research_activity import activity_update
+    from loci_engine.research_project import ResearchProject
+
+    policy, wb, result, _, _, _, _ = session_fixture(tmp_path, permission_mode="ask_approval")
+    writer = ResearchProject(wb.project.root)
+
+    def poll(previous=None):
+        return activity_update(wb, writer.meta["project_id"], previous and previous["cursor"])
+
+    initial = poll()
+    session = start_session(writer, policy)["session_id"]
+    connected = poll(initial)
+    assert connected["snapshot"]["agent_sessions"]["status"] == "connected_idle"
+    heartbeat_session(writer, session)
+    assert poll(connected)["kind"] == "idle"
+    heartbeat_session(writer, session, state="executing", current_operation="inspect_source")
+    executing = poll(connected)
+    assert executing["snapshot"]["agent_sessions"]["status"] == "executing"
+    agent = PolicyAgent(policy, session_id=session, approval_wait_seconds=0)
+    with pytest.raises(AgentSessionApprovalError, match="requires human approval"):
+        agent.review_result(decision(result))
+    waiting = poll(executing)
+    agents = waiting["snapshot"]["agent_sessions"]
+    assert agents["pending_approval_count"] == 1
+    assert agents["status"] == "awaiting_approval"
+    assert writer.review_state(result["id"]) is None
+    approval = agents["approvals"][0]
+    with pytest.raises(AgentSessionApprovalError, match="requires human approval"):
+        agent.review_result(decision(result))
+    control_agent_session(wb, {"action": "approve_request", "approval_id": approval["id"]})
+    agent.review_result(decision(result))
+    reviewed = poll(waiting)
+    assert reviewed["snapshot"]["agent_sessions"]["approvals"][0]["state"] == "consumed"
+    assert reviewed["snapshot"]["results"][0]["review"]["actor"] == "agent"
+    assert "private_pid" not in json.dumps(reviewed)
+    assert str(tmp_path) not in json.dumps(reviewed)
+    policy.path.unlink()
+    wb.activity_cursor.check_presence_at = 0
+    revoked = poll(reviewed)
+    assert revoked["snapshot"]["agent_sessions"]["status"] == "disconnected"
+    with pytest.raises((PermissionError, ValueError, OSError)):
+        agent.review_result(decision(result))
+
+
+def test_interrupted_history_does_not_mask_waiting_or_live_grant(tmp_path):
+    policy, wb, _, _, _, spec, _ = session_fixture(tmp_path)
+    old = start_session(wb.project, policy, pid=999_999_991)
+    assert wb.snapshot()["agent_sessions"]["status"] == "interrupted"
+    second = tmp_path / "new-policy.json"
+    spec["delegation"] = {**spec["delegation"], "client_id": "other-agent"}
+    write_policy(second, wb.project, spec)
+    new_policy = load_policy(second)
+    register_policy(wb.project, new_policy)
+    current = wb.snapshot()["agent_sessions"]
+    assert current["status"] == "configuration_ready"
+    assert current["connected_count"] == 0
+    assert current["sessions"][0]["session_id"] == old["session_id"]
+    assert current["sessions"][0]["state"] == "interrupted"
+    start_session(wb.project, new_policy)
+    assert wb.snapshot()["agent_sessions"]["status"] == "connected_idle"
+
+
+def test_reconciliation_does_not_overwrite_fresh_heartbeat_or_approval(tmp_path, monkeypatch):
+    from loci_engine import agent_sessions
+    from loci_engine.research_project import ResearchProject
+
+    policy, wb, result, _, _, _, _ = session_fixture(tmp_path, permission_mode="ask_approval")
+    session = start_session(wb.project, policy)["session_id"]
+    agent = PolicyAgent(policy, session_id=session, approval_wait_seconds=0)
+    with pytest.raises(AgentSessionApprovalError, match="requires human approval"):
+        agent.review_result(decision(result))
+    approval = _approval_records(wb.project)[0]
+    other = Workbench(ResearchProject(wb.project.root))
+
+    def race(*args, **kwargs):
+        # Interleave the actual human decision and heartbeat before the stale
+        # reader takes its write lock. Neither can be undone by this read.
+        race_patch.undo()
+        control_agent_session(other, {"action": "approve_request", "approval_id": approval["id"]})
+        agent_sessions.heartbeat_session(other.project, session, increment_calls=True)
+        return True
+
+    with monkeypatch.context() as race_patch:
+        race_patch.setattr(agent_sessions, "process_alive", lambda pid: False)
+        race_patch.setattr(agent_sessions, "_target_is_stale", race)
+        reconcile_agent_sessions(wb.project)
+    current = wb.snapshot()["agent_sessions"]
+    assert current["connected_count"] == 1
+    assert current["approvals"][0]["state"] == "approved"
+    assert not any(event["kind"] == "session_interrupted" for event in current["events"])

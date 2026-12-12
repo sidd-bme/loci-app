@@ -156,9 +156,10 @@ it("supports shared runtime detection, explicit checkpoint download, pilot previ
   fireEvent.click(screen.getByRole("button", { name: "Download checkpoint (5.1 MiB)" }));
   await screen.findByText("Shared StarDist CPU environment registered. Checkpoint verified.");
   expect(api.setupStarDist2D).toHaveBeenCalledWith("download");
-  expect(runBtn).toBeDisabled();
+  expect(runBtn).toBeEnabled();
+  expect(runBtn).toHaveAccessibleDescription(/plane from the nuclear fluorescence channel/);
+  expect(onRun).not.toHaveBeenCalled();
 
-  fireEvent.click(screen.getByRole("checkbox", { name: /contains 2D nuclear fluorescence/i }));
   fireEvent.click(screen.getByRole("button", { name: "Preview pilot crop" }));
   await screen.findByText(/14 candidate nuclei/);
   expect(onPreview).toHaveBeenCalledWith(pilotTarget, expect.stringMatching(/^stardist2d-preview:/));
@@ -231,7 +232,6 @@ it("cancels an active StarDist 2D inference job through cancelJob", async () => 
   );
 
   await screen.findByText("StarDist CPU environment registered. Checkpoint verified.");
-  fireEvent.click(screen.getByRole("checkbox", { name: /contains 2D nuclear fluorescence/i }));
   fireEvent.click(screen.getByRole("button", { name: "Run and save nuclear labels" }));
   fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
   await waitFor(() => expect(api.cancelJob).toHaveBeenCalledExactlyOnceWith("job-2d"));
@@ -300,14 +300,12 @@ it("installs the shared StarDist CPU environment from 2D, refreshes 2D status, t
     />,
   );
 
-  const start = await screen.findByRole("button", { name: "Install StarDist setup" });
-  expect(api.stardistInstallPlan).not.toHaveBeenCalled();
+  await waitFor(() => expect(api.stardistInstallPlan).toHaveBeenCalledOnce());
   expect(api.installStarDistRuntime).not.toHaveBeenCalled();
   expect(api.installStarDist2DModel).not.toHaveBeenCalled();
   expect(screen.getByRole("button", { name: "Choose CPU environment…" })).toBeVisible();
   expect(screen.getByRole("button", { name: "Choose checkpoint ZIP…" })).toBeVisible();
 
-  fireEvent.click(start);
   expect(await screen.findByText(/437\.5 MB download.*432\.2 MB shared CPU environment \+ 5\.3 MB checkpoint/)).toBeVisible();
   expect(screen.getByText(/CPU runtime needs 4\.29 GB free\. 20 GB available\./)).toBeVisible();
   expect(screen.getByText(/4ad678d0758e…c3dd/)).toBeVisible();
@@ -345,7 +343,6 @@ it("recovers from cancellation and handles unmount and reattachment from 3D in S
       onEdit={vi.fn()}
     />,
   );
-  fireEvent.click(await screen.findByRole("button", { name: "Install StarDist setup" }));
   fireEvent.click(await screen.findByRole("button", { name: "Download and install" }));
   fireEvent.click(await screen.findByRole("button", { name: "Cancel installation" }));
   expect(api.cancelStarDistInstall).toHaveBeenCalledTimes(1);

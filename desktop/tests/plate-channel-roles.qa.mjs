@@ -60,12 +60,10 @@ try {
   await choose("segmentation", a);
   await choose("measurement", a);
   await choose("segmentation", b);
-  assert.equal(await panel.getByRole("button", { name: "Preview channel mapping" }).isDisabled(), true);
   assert.equal(await panel.getByRole("button", { name: "Run mapped batch" }).isDisabled(), true);
   assert.equal((await snapshot()).jobs.length, 0);
   await choose("measurement", b);
-  await panel.getByRole("button", { name: "Preview channel mapping" }).click();
-  await panel.getByText("Verified assignments for 2 selected fields.").waitFor();
+  assert.equal(await panel.getByRole("button", { name: "Run mapped batch" }).isEnabled(), true);
   assert.equal((await snapshot()).jobs.length, 0);
   await panel.locator(".workflow-role-fields").screenshot({ path: path.join(output, "channel-assignments.png") });
   await panel.getByRole("button", { name: "Run mapped batch" }).click();
@@ -134,7 +132,7 @@ try {
     await details.getByRole("button", { name: "Inspect mapped result", exact: true }).click();
     await reopenedPanel.getByRole("button", { name: "Mark reviewed", exact: true }).click();
     await reopenedPanel.getByRole("button", { name: "Export reviewed result", exact: true }).click();
-    await reopenedPanel.getByText("2 objects · exported", { exact: true }).waitFor({ timeout: 120000 });
+    await reopenedPanel.getByText("2 objects, exported", { exact: true }).waitFor({ timeout: 120000 });
     const exported = JSON.parse(await fs.readFile(path.join(destination, "workflow.json"), "utf8"));
     assert.deepEqual(exported.workflow.channel_roles, context.channel_roles);
     assert.equal(exported.revision_hash, context.revision_hash);

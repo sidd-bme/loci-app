@@ -233,6 +233,12 @@ def test_indexed_cells_grant_binds_corrected_table_channel_and_crop(fields, tmp_
         if item["table_id"] == table["table_id"]
     )
     assert [row["value"] for row in native["rows"]] == [0, 9, 12.5]
+    limited_bundle = tmp_path / "indexed-table-only"
+    limited_receipt = create_agent_access(wb, table_access(digest), limited_bundle)
+    table_policy = load_policy(limited_bundle / limited_receipt["policy_filename"])
+    assert read_page(table_policy, wb, table)["rows"] == native["rows"]
+    with pytest.raises(PermissionError, match="outside"):
+        read_page(table_policy, wb, original)
     request = access_request(
         {
             "source_id": parent["source_id"],
@@ -311,3 +317,332 @@ def test_indexed_cells_grant_binds_corrected_table_channel_and_crop(fields, tmp_
             )
 
     asyncio.run(inspect())
+
+
+def table_access(digest, client="codex"):
+    return {
+        "preset": "saved-table-only",
+        "client": client,
+        "saved_table_sha256": digest,
+        "expires_at": None,
+        "limits": {"cpu_seconds": 60, "memory_bytes": 4 * 1024**3, "concurrency": 1},
+    }
+
+
+def test_table_only_generated_host_and_stdio(study, tmp_path):
+    import tomllib
+
+    from loci_engine.agent_policy import load_policy
+
+    project, add, created = study
+
+    def missing(provenance):
+        del provenance["measurements"][3]["intensity"][CHANNEL]["mean"]
+
+    first = add([0, -8, None, 9], condition="hidden condition", mutator=missing)
+    second = add([12])
+    wb = Workbench(project)
+    try:
+        table = wb.execute(CREATE, creation([first, second]))
+        native = wb.execute(GET, table)
+        digest = wb.execute(LIST, {})["tables"][0]["report_hash"]
+        for client in ("antigravity", "claude", "codex"):
+            bundle = tmp_path / client
+            receipt = create_agent_access(wb, table_access(digest, client), bundle)
+            path = bundle / receipt["policy_filename"]
+            policy = load_policy(path)
+            assert receipt["schema"] == "loci.agent-policy/v10"
+            assert receipt["saved_table_sha256"] == digest
+            assert receipt["permission_mode"] == "inspect_only"
+            assert receipt["delegation"]["result_scope"] == "saved-table"
+            assert receipt["actions"] == [GET]
+            assert receipt["operations"] == ["inspect_action", "validate_action"]
+            assert receipt["disclosures"] == ["measurements"]
+            assert not {"sources", "selection", "source_id", "recipe_sha256"} & receipt.keys()
+            assert not policy.sources and not policy.recipes and not policy.model_packages
+            assert not policy.runtimes and not policy.export_root
+            with pytest.raises(PermissionError):
+                policy.source_grant(project, first["source_id"])
+            assert not (bundle / "approved-request.json").exists()
+            prompt = receipt["verification_prompt"]
+            assert GET in prompt and "validate_action" in prompt
+            assert digest in prompt and receipt["policy_sha256"] in prompt
+            for file in bundle.rglob("*"):
+                if file.is_file():
+                    contents = file.read_text()
+                    assert not any(
+                        private in contents
+                        for private in (
+                            first["source_id"],
+                            "image-0.ome.tif",
+                            "hidden condition",
+                            "inspect_source",
+                            "analysis_context",
+                            "recipe_guide",
+                            "source_image",
+                        )
+                    )
+                    if file.name in ("SKILL.md", "AGENTS.md", "README.txt"):
+                        assert digest in contents and "inspect_action" in contents
+                        assert receipt["policy_sha256"] in contents
+            if client == "antigravity":
+                plugin = json.loads((bundle / receipt["antigravity_plugin_filename"]).read_text())
+                assert plugin["suggestedPrompts"] == [prompt]
+
+        other = wb.execute(CREATE, creation([second]))
+        host = tomllib.loads((bundle / receipt["codex_config_filename"]).read_text())
+        ((name, config),) = host["mcp_servers"].items()
+        assert name in prompt
+
+        async def inspect():
+            async with (
+                stdio_client(StdioServerParameters(**config)) as streams,
+                ClientSession(*streams) as session,
+            ):
+                await session.initialize()
+                names = {"catalog", "validate_action", "inspect_action"}
+                assert {item.name for item in (await session.list_tools()).tools} == names
+                assert not (await session.list_resources()).resources
+                catalog = (await session.call_tool("catalog", {})).structured_content
+                assert {tool["name"] for tool in catalog["tools"]} == names
+                assert catalog["policy"] == {
+                    "sha256": receipt["policy_sha256"],
+                    "saved_table_sha256": digest,
+                    "disclosures": ["measurements"],
+                    "operations": ["inspect_action", "validate_action"],
+                }
+                assert first["source_id"] not in json.dumps(catalog)
+                args = {"operation": GET, "request": table | {"limit": 1}}
+                valid = await session.call_tool("validate_action", args)
+                assert valid.structured_content["authorized"]
+                assert "rows" not in valid.structured_content
+                result = await session.call_tool("inspect_action", args)
+                assert not result.is_error, result.content
+                page = result.structured_content
+                assert set(page) == {
+                    "table_id",
+                    "report_hash",
+                    "total",
+                    "offset",
+                    "limit",
+                    "rows",
+                    "features",
+                }
+                assert page["report_hash"] == digest and page["total"] == 5
+                assert page["rows"] == native["rows"][:1]
+                assert all(
+                    set(feature)
+                    == {
+                        "source_id",
+                        "id",
+                        "channel_index",
+                        "compartment",
+                        "statistic",
+                        "unit",
+                    }
+                    for feature in page["features"]
+                )
+                tail = await session.call_tool(
+                    "inspect_action", args | {"request": table | {"offset": 1}}
+                )
+                assert tail.structured_content["rows"] == native["rows"][1:]
+                assert [r["status"] for r in native["rows"]] == [
+                    "value",
+                    "value",
+                    "null",
+                    "missing",
+                    "value",
+                ]
+                assert native["rows"][0]["value"] == 0
+                last = key(native["rows"][-1])
+                found = await session.call_tool(
+                    "inspect_action", args | {"request": table | {"find": last}}
+                )
+                assert found.structured_content["rows"] == native["rows"][-1:]
+                for tool in ["validate_action", "inspect_action"]:
+                    for attack in (
+                        args | {"request": other},
+                        args
+                        | {"request": table | {"find": last | {"source_id": first["source_id"]}}},
+                        args | {"request": table | {"limit": 201}},
+                        args | {"request": table | {"include_geometry": True}},
+                        args | {"operation": "model_list", "request": {}},
+                        args
+                        | {"operation": "correction_info", "request": {"result_id": first["id"]}},
+                        args | {"operation": LIST, "request": {}},
+                    ):
+                        denied = await session.call_tool(tool, attack)
+                        assert denied.is_error and denied.structured_content is None
+                        assert str(tmp_path) not in str(denied.content)
+                for tool in (
+                    "inspect_source",
+                    "source_image",
+                    "result",
+                    "study_results",
+                    "analysis_context",
+                    "review_history",
+                    "submit_action",
+                    "export_result",
+                    "model_setup_offer",
+                ):
+                    denied = await session.call_tool(tool, {"source_id": first["source_id"]})
+                    assert denied.is_error and denied.structured_content is None
+                policy_key = {"policy_sha256": receipt["policy_sha256"]}
+                control_agent_session(wb, {"action": "pause_session", **policy_key})
+                paused = await session.call_tool("inspect_action", args)
+                assert paused.is_error and paused.structured_content is None
+                control_agent_session(wb, {"action": "resume_session", **policy_key})
+                assert not (await session.call_tool("catalog", {})).is_error
+                # A changed off-page field must deny both validation and the first page.
+                created[-1][1].write_bytes(b"changed")
+                for tool in ["validate_action", "inspect_action"]:
+                    denied = await session.call_tool(tool, args)
+                    assert denied.is_error and denied.structured_content is None
+                    assert "image-1.ome.tif" not in str(denied.content)
+                control_agent_session(
+                    wb, {"action": "revoke_policy", "policy_sha256": receipt["policy_sha256"]}
+                )
+                for tool, payload in (("catalog", {}), ("inspect_action", args)):
+                    revoked = await session.call_tool(tool, payload)
+                    assert revoked.is_error and revoked.structured_content is None
+                    assert "no longer available" in revoked.content[0].text
+
+        asyncio.run(inspect())
+    finally:
+        wb.close()
+
+
+def test_table_only_fails_closed_at_setup_policy_and_session(study, tmp_path):
+    from loci_engine.agent_policy import load_policy
+    from loci_engine.agent_sessions import agent_sessions_snapshot
+    from loci_engine.agent_study import authorize_result
+    from loci_engine.research_mcp import PolicyAgent
+
+    project, add, _ = study
+    first = add([0, 3])
+    wb = Workbench(project)
+    try:
+        wb.execute(CREATE, creation([first]))
+        digest = wb.execute(LIST, {})["tables"][0]["report_hash"]
+        request = table_access(digest)
+        target = tmp_path / "invalid"
+        for changes in (
+            {"saved_table_sha256": None},
+            {"saved_table_sha256": digest[:32]},
+            {"saved_table_sha256": digest[:32] + ("0" if digest[32] != "0" else "1") + digest[33:]},
+            {"expires_at": "2000-01-01T00:00:00+00:00"},
+            {"limits": request["limits"] | {"concurrency": True}},
+            {"source_id": first["source_id"]},
+            {"allow_run": True},
+            {"allow_export": True},
+            {"allow_cellpose_model": True},
+            {"permission_mode": "full_access"},
+            {"disclosures": ["measurements", "geometry"]},
+            {"actions": [GET, "model_list"]},
+            {"source_scope": {"mode": "study-sources"}},
+        ):
+            with pytest.raises((ValueError, PermissionError)):
+                create_agent_access(wb, request | changes, target)
+            assert not target.exists()
+        with pytest.raises(ValueError):
+            create_agent_access(wb, request, target, export_root=tmp_path)
+        assert not agent_sessions_snapshot(project)["policies"]
+
+        bundle = tmp_path / "valid"
+        receipt = create_agent_access(wb, request, bundle)
+        path = bundle / receipt["policy_filename"]
+        policy = load_policy(path)
+        (registration,) = agent_sessions_snapshot(project)["policies"]
+        assert registration["saved_table_sha256"] == digest
+        assert not registration["source_ids"]
+        agent = PolicyAgent(policy)
+        for attempt in (
+            lambda: agent.analysis_context(),
+            lambda: agent.action_guide("model_list"),
+            lambda: agent.model_setup_offer("cellpose-sam-v2"),
+            lambda: agent.inspect_source(first["source_id"]),
+            lambda: agent.result(first["id"]),
+            lambda: authorize_result(policy, wb, first["id"]),
+            lambda: agent.study_results(),
+        ):
+            with pytest.raises(PermissionError):
+                attempt()
+        for mode in ("ask_approval", "full_access"):
+            with pytest.raises(ValueError, match="read-only"):
+                control_agent_session(
+                    wb,
+                    {
+                        "action": "set_permission_mode",
+                        "policy_sha256": policy.content_sha256,
+                        "permission_mode": mode,
+                    },
+                )
+
+        original = json.loads(path.read_text())
+        for changes in (
+            {"schema": "loci.agent-policy/v9"},
+            {"delegation": original["delegation"] | {"result_scope": "granted-sources"}},
+            {"permission_mode": "full_access"},
+            {"operations": original["operations"] + ["study_results"]},
+            {"actions": [GET, "correction_info"]},
+            {"disclosures": sorted(DISCLOSURES)},
+            {"disclosures": []},
+            {"sources": [{"id": first["source_id"]}]},
+            {"recipes": [{"preview": True}]},
+            {"model_packages": [{"id": "other"}]},
+            {"runtimes": [{}]},
+            {"remote_grants": [{}]},
+            {"experimental_recipes": [{}]},
+            {"volume_views": {}},
+            {"cellpose_scope": {}},
+            {"export": {"root": str(tmp_path)}},
+        ):
+            path.write_text(json.dumps(original | changes))
+            with pytest.raises(ValueError):
+                load_policy(path)
+            with pytest.raises(PermissionError, match="changed or replaced"):
+                policy.recheck()
+    finally:
+        wb.close()
+
+
+def test_table_only_checks_compartment_parents_and_reviews(tmp_path):
+    import hashlib
+
+    from test_experiment_intensity import actual_compartment_scene
+
+    from loci_engine.agent_cells import read_page
+    from loci_engine.agent_policy import load_policy
+    from loci_engine.research_project import canonical_json
+
+    wb, child, parents, _ = actual_compartment_scene(tmp_path)
+    try:
+        table = wb.execute(CREATE, creation([child], compartment="nuclear"))
+        digest = wb.execute(LIST, {})["tables"][0]["report_hash"]
+        bundle = tmp_path / "private"
+        receipt = create_agent_access(wb, table_access(digest), bundle)
+        policy = load_policy(bundle / receipt["policy_filename"])
+        assert read_page(policy, wb, table)["rows"] == wb.execute(GET, table)["rows"]
+        # Replace only a producer, preserving the measured result and saved table.
+        parent = parents["nuclei"]
+        changed = {k: v for k, v in parent.items() if k != "revision_hash"}
+        changed["engine_version"] = "another-version"
+        changed["revision_hash"] = hashlib.sha256(canonical_json(changed).encode()).hexdigest()
+        with wb.project.connection() as connection:
+            connection.execute(
+                "UPDATE results SET record=? WHERE id=?",
+                (canonical_json(changed), parent["id"]),
+            )
+        with pytest.raises(PermissionError, match="inputs exceed"):
+            read_page(policy, wb, table | {"offset": 100})
+        with wb.project.connection() as connection:
+            connection.execute(
+                "UPDATE results SET record=? WHERE id=?", (canonical_json(parent), parent["id"])
+            )
+        assert read_page(policy, wb, table)["total"] == 3
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(wb.project, "review_history", lambda *args, **kwargs: [])
+            with pytest.raises(PermissionError, match="inputs exceed"):
+                read_page(policy, wb, table)
+    finally:
+        wb.close()

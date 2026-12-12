@@ -1,7 +1,8 @@
 import { researcherScopeLabel, sourceChannelLabel } from "./research-scope-labels";
 import type { ReactNode } from "react";
 import { NUCLEI_MODEL_INSTALL } from "../shared/nuclei-model-install";
-import { CELLPOSE_SAM_V2_SHA256 } from "../shared/model-registry";
+import { CELLPOSE_ZOO_FAMILY, type CellposeZooVariant } from "../shared/cellpose-zoo-family";
+import { isCellposeProfileId } from "../shared/contracts";
 import { AgentCellposeGrant, useInstalledAgentCellpose } from "./AgentCellposeGrant";
 import { AgentSavedTableGrant } from "./AgentSavedTableGrant";
 import { AgentConnectionReceipt } from "./AgentConnectionReceipt";
@@ -9,6 +10,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type {
   ResearchAgentAccessReceipt,
   ResearchAgentAccessRequest,
+  ResearchTableAccessRequest,
+  ResearchTableAccessReceipt,
   ResearchAgentInteractiveAccess,
   ResearchAgentDisclosure,
   ResearchAgentPermissionMode,
@@ -40,6 +43,8 @@ type RecipeValidation = {
   resolved_device: string;
   scientific_validation: string;
 };
+type ScopeCheck = { fingerprint: string; execute: ResearchDesktopApi["execute"] } &
+  ({ validation: RecipeValidation; error?: never } | { error: string; validation?: never });
 
 const MIB = 1024 ** 2;
 const GIB = 1024 ** 3;
@@ -152,11 +157,37 @@ function exactReceipt(
   return receipt;
 }
 
+function exactTableReceipt(
+  receipt: ResearchAgentAccessReceipt | ResearchTableAccessReceipt,
+  request: ResearchTableAccessRequest,
+): ResearchTableAccessReceipt {
+  const { client, saved_table_sha256, expires_at } = request;
+  const host = client === "codex" ? {
+    codex_workspace: "codex-workspace", codex_config_filename: "codex-workspace/.codex/config.toml",
+  } : client === "antigravity" ? {
+    antigravity_workspace: "antigravity-workspace", antigravity_config_filename: "antigravity-workspace/.agents/mcp_config.json",
+    antigravity_plugin_filename: `antigravity-workspace/.agents/plugins/loci-study-${receipt.policy_sha256.slice(0, 12)}/plugin.json`,
+  } : {};
+  if (receipt.schema !== "loci.agent-policy/v10" || !/^[a-f0-9]{64}$/.test(receipt.policy_sha256) ||
+    !/^[a-f0-9]{32}$/.test(receipt.project_id) || !/^[a-f0-9]{32}$/.test(receipt.delegation?.id) ||
+    typeof receipt.verification_prompt !== "string" || !receipt.verification_prompt.includes(saved_table_sha256) ||
+    !receipt.verification_prompt.includes(receipt.policy_sha256) || !same(receipt, {
+      ...host, schema: "loci.agent-policy/v10", permission_mode: "inspect_only",
+      policy_sha256: receipt.policy_sha256, project_id: receipt.project_id, saved_table_sha256,
+      policy_filename: "agent-policy.json", config_filename: "mcp-config.json", plugin_filename: "plugin/plugin.json",
+      verification_prompt: receipt.verification_prompt,
+      delegation: { id: receipt.delegation.id, client_id: client, result_scope: "saved-table", expires_at },
+      disclosures: ["measurements"], operations: ["inspect_action", "validate_action"],
+      actions: ["experiment_observations_get"],
+    })) throw new Error("The grant did not match the selected read-only Cells table.");
+  return receipt;
+}
+
 function scopeSummary(selection: ResearchSelection): string {
   const z = selection.z_stop === undefined
     ? `Z ${selection.z}`
     : `Z [${selection.z}, ${selection.z_stop})`;
-  return `X [${selection.x}, ${selection.x + selection.width}) · Y [${selection.y}, ${selection.y + selection.height}) · ${z} · T ${selection.t} · C ${selection.c} · level ${selection.level}`;
+  return `X [${selection.x}, ${selection.x + selection.width}), Y [${selection.y}, ${selection.y + selection.height}), ${z}, T ${selection.t}, C ${selection.c}, level ${selection.level}`;
 }
 
 export function ResearchAgentPanel({
@@ -196,7 +227,7 @@ export function ResearchAgentPanel({
   onOpenWorkspace?: () => void;
   nucleiModelReady?: boolean;
   onChooseNucleiModel?: () => void;
-  onChooseCellposeModel?: () => void;
+  onChooseCellposeModel?: (profile: CellposeZooVariant) => void;
   modelLibraryOpen?: boolean;
   imageTools?: (fileOnly: boolean) => ReactNode;
 }): React.JSX.Element {
@@ -212,7 +243,9 @@ export function ResearchAgentPanel({
   const [allowNucleiModel, setAllowNucleiModel] = useState(false);
   const [selectedDigest, setSelectedDigest] = useState("");
   const [allowCellpose, setAllowCellpose] = useState(false);
-  const [chosenCellposeChannels, setChosenCellposeChannels] = useState<number[] | null>(null);
+  const [cellposeProfile, setCellposeProfile] = useState<CellposeZooVariant>("cellpose-sam-v2");
+  const [allowCellposeSetup, setAllowCellposeSetup] = useState(false);
+  const [cellposeChannels, setCellposeChannels] = useState<number[]>([]);
   const [allowTaskRecords, setAllowTaskRecords] = useState(false);
   const [allowExport, setAllowExport] = useState(false);
   const [allowReview, setAllowReview] = useState(false);
@@ -235,12 +268,14 @@ export function ResearchAgentPanel({
   const [cpuSeconds, setCpuSeconds] = useState("300");
   const [memoryMiB, setMemoryMiB] = useState("4096");
   const [concurrency, setConcurrency] = useState("1");
-  const [validation, setValidation] = useState<RecipeValidation | null>(null);
-  const [receipt, setReceipt] = useState<ResearchAgentAccessReceipt | null>(null);
+  const [scopeCheck, setScopeCheck] = useState<ScopeCheck | null>(null);
+  const [scopeCheckAttempt, setScopeCheckAttempt] = useState(0);
+  const [receipt, setReceipt] = useState<ResearchAgentAccessReceipt | ResearchTableAccessReceipt | null>(null);
   const [localBusy, setLocalBusy] = useState(false);
   const [client, setClient] = useState("codex");
+  const tableOnly = preset === "saved-table-only";
   const scopedSources = [...new Map((studySources ?? [source]).map(item => [item.id, item])).values()];
-  const sourcePolicies = agentSessions?.policies.filter(policy => !policy.revoked && policy.source_ids?.includes(source.id)) ?? [];
+  const sourcePolicies = agentSessions?.policies.filter(policy => !policy.revoked && (policy.source_ids?.includes(source.id) || policy.schema === "loci.agent-policy/v10")) ?? [];
   const connectedHere = agentSessions?.sessions.some(session =>
     ["connected_idle", "executing", "awaiting_approval", "paused"].includes(session.state) &&
     sourcePolicies.some(policy => policy.project_id === session.project_id && policy.policy_sha256 === session.policy_sha256));
@@ -251,11 +286,14 @@ export function ResearchAgentPanel({
   const canOfferCellpose = client !== "web" && actionMode === "analyze" &&
     operations?.cellpose_model_status?.agent_execution === "read" &&
     operations?.cellpose_preview?.agent_execution === "task" && operations?.cellpose_adopt?.agent_execution === "task";
-  const cellposeStatus = useInstalledAgentCellpose(canOfferCellpose && !modelLibraryOpen);
+  const cellposeStatus = useInstalledAgentCellpose(canOfferCellpose && !modelLibraryOpen, cellposeProfile);
   const grantCellpose = canOfferCellpose && cellposeStatus === "ready" && allowCellpose;
-  const cellposeChannels = chosenCellposeChannels ?? [...new Set(recipe.measurement_channels)].sort((a, b) => a - b);
+  const canRequestCellposeSetup = canOfferCellpose && cellposeProfile === "cellpose-sam-v2" && resultScope === "granted-sources" &&
+    permissionMode !== "inspect_only" && cellposeStatus === "needs-checkpoint";
+  const grantCellposeSetup = canRequestCellposeSetup && allowCellposeSetup;
   const tableAction = "experiment_observations_get";
-  const canChooseTable = client !== "web" && actionMode !== "none" && resultScope === "granted-sources" && operations?.[tableAction]?.agent_execution === "read";
+  const tableAvailable = client !== "web" && operations?.[tableAction]?.agent_execution === "read";
+  const canChooseTable = tableAvailable && (tableOnly || (actionMode !== "none" && resultScope === "granted-sources"));
   const tableDigest = canChooseTable ? selectedDigest : "";
   const modelActions = ["model_list", "model_preview", "model_run"];
   const cellposeActions = ["cellpose_model_status", "cellpose_preview", "cellpose_adopt"];
@@ -263,8 +301,6 @@ export function ResearchAgentPanel({
     (actionMode === "analyze" || item.agent_execution === "read") && (grantModel || !modelActions.includes(name)) &&
     (grantCellpose || !cellposeActions.includes(name)) && (name !== tableAction || Boolean(tableDigest)))
     .map(([name]) => name).sort();
-  const [validatedScope, setValidatedScope] = useState<string | null>(null);
-  const validationGeneration = useRef(0);
   const creationGeneration = useRef(0);
 
   const agentRecipe = useMemo(() => {
@@ -274,9 +310,13 @@ export function ResearchAgentPanel({
   }, [recipe]);
   const hasReferences = Boolean(agentRecipe.references && Object.keys(agentRecipe.references).length);
   const validationFingerprint = JSON.stringify([source.id, source.sha256, selection, agentRecipe]);
+  const canCheckScope = !tableOnly && configurationValid && client !== "web" && !hasReferences && Boolean(api.createAgentAccess);
+  const currentCheck = canCheckScope && scopeCheck?.fingerprint === validationFingerprint && scopeCheck.execute === api.execute
+    ? scopeCheck : null;
+  const validation = currentCheck?.validation;
   const grantFingerprint = JSON.stringify([
-    validationFingerprint, allowPreview, allowRun, allowWorkflowGraph, allowTaskRecords, grantModel, allowExport, disclosures,
-    grantCellpose ? cellposeChannels : null, tableDigest,
+    tableOnly, validationFingerprint, allowPreview, allowRun, allowWorkflowGraph, allowTaskRecords, grantModel, allowExport, disclosures,
+    grantCellpose ? [cellposeProfile, cellposeChannels] : null, grantCellposeSetup, tableDigest,
     exportNameText, cpuSeconds, memoryMiB, concurrency, allowImage, allowDisplay, allowHandoff,
     displayChannels, handoffNameText, experiment, thresholdRange, sizeRange,
     allowReview, resultScope, expiryHours, client, permissionMode,
@@ -287,25 +327,20 @@ export function ResearchAgentPanel({
   currentGrant.current = grantFingerprint;
 
   useEffect(() => {
-    validationGeneration.current += 1;
-    creationGeneration.current += 1;
-    setValidation(null);
-    setValidatedScope(null);
-    setReceipt(null);
-  }, [validationFingerprint]);
-  useEffect(() => {
     creationGeneration.current += 1;
     setReceipt(null);
   }, [grantFingerprint]);
-  useEffect(() => { setSelectedDigest(""); }, [validationFingerprint, client, actionMode, resultScope, sourceMode]);
+  useEffect(() => { setSelectedDigest(""); }, [validationFingerprint, client, actionMode, resultScope, sourceMode, tableAvailable]);
   useEffect(() => { setAllowNucleiModel(false); }, [source.id, source.sha256, nucleiModelReady, actionMode]);
   useEffect(() => {
     setAllowCellpose(false);
-    setChosenCellposeChannels(null);
+    setAllowCellposeSetup(false);
+    setCellposeChannels([]);
   }, [source.id, source.sha256, actionMode, client, modelLibraryOpen]);
   useEffect(() => {
     setAllowPreview(false);
-    setPreset("custom"); setPermissionMode("default"); setSourceMode("selected"); setActionMode("none"); setExportMode("listed");
+    setPreset(old => old === "saved-table-only" ? old : "custom");
+    setPermissionMode("default"); setSourceMode("selected"); setActionMode("none"); setExportMode("listed");
     setAllowRun(false);
     setAllowWorkflowGraph(false);
     setAllowTaskRecords(false);
@@ -317,7 +352,6 @@ export function ResearchAgentPanel({
     setThresholdRange(["", ""]); setSizeRange(["", ""]);
     setDisclosures([]);
     setExportNameText("");
-    setValidation(null);
     setReceipt(null);
   }, [source.id, source.sha256]);
 
@@ -326,7 +360,7 @@ export function ResearchAgentPanel({
   const workers = validInteger(concurrency, 1, 64);
   const names = exportNames(exportNameText);
   const hasExportDisclosures = EXPORT_DISCLOSURES.every((item) => disclosures.includes(item));
-  const limitsValid = cpu !== null && memory !== null && memory * MIB >= agentRecipe.working_bytes && workers !== null;
+  const limitsValid = cpu !== null && memory !== null && (tableOnly || memory * MIB >= agentRecipe.working_bytes) && workers !== null;
   const delegated = allowWorkflowGraph || allowTaskRecords || allowReview || resultScope === "granted-sources" || actionMode !== "none" || sourceMode === "study";
   const exportValid = !allowExport || ((allowRun || delegated) && (exportMode === "directory" || names !== null) && hasExportDisclosures);
   const delegationValid = (!delegated || disclosures.includes("agent_metadata")) &&
@@ -373,8 +407,10 @@ export function ResearchAgentPanel({
     : selection.z_stop !== undefined || selection.level !== 0 ||
       ["RGB", "RGBA"].includes(source.metadata.sample_semantics?.toUpperCase() ?? "") || (source.metadata.dimensions?.s ?? 1) !== 1
       ? "Select one native plane and an acquisition channel for Cellpose." : null;
-  const canCreate = Boolean(
-    configurationValid && api.createAgentAccess && validation && validatedScope === validationFingerprint &&
+  const canCreate = tableOnly ? Boolean(
+    tableDigest && api.createAgentAccess && limitsValid && !busy && !localBusy,
+  ) : Boolean(
+    validation &&
     limitsValid && exportValid && operationValid && interactiveValid && delegationValid && volumeValid &&
     (!grantModel || !modelUnavailable) && (!allowCellpose || (grantCellpose && !cellposeUnavailable)) && !busy && !localBusy,
   );
@@ -387,6 +423,7 @@ export function ResearchAgentPanel({
     ...(allowRun ? ["submit_recipe", "job_status", "cancel_job", "result"] : []),
     ...(allowWorkflowGraph ? ["workflow_graph_inspect", ...(allowRun ? ["workflow_graph_control"] : [])] : []),
     ...(allowTaskRecords ? ["agent_task_read", "agent_task_write"] : []),
+    ...(grantCellposeSetup ? ["request_model_setup"] : []),
     ...(allowRun && disclosures.includes("previews") ? ["result_view"] : []),
     ...(allowExport ? ["export_result"] : []),
     ...(allowImage ? ["source_image"] : []),
@@ -401,105 +438,106 @@ export function ResearchAgentPanel({
       ...(actions.some(name => operations?.[name].agent_execution === "task") ? ["submit_action", "job_status", "cancel_job"] : [])] : []),
   ])];
 
-  const validate = async () => {
-    if (!configurationValid) return;
-    const generation = ++validationGeneration.current;
-    setLocalBusy(true);
-    onBusyChange(true);
-    try {
-      const output = await report(
-        async () => exactValidation(
-          await api.execute("validate_recipe", {
-            source_id: source.id,
-            selection,
-            recipe: agentRecipe,
-          }),
-          source.id,
-          selection,
-        ),
-        "Could not validate this exact agent recipe scope.",
-      );
-      if (output && generation === validationGeneration.current) {
-        setValidation(output);
-        setValidatedScope(validationFingerprint);
-      }
-    } finally {
-      setLocalBusy(false);
-      onBusyChange(false);
-    }
-  };
-
   useEffect(() => {
-    if (configurationValid && client !== "web" && preset !== "custom" && !hasReferences) void validate();
-  }, [preset, validationFingerprint, configurationValid, client]);
+    setScopeCheck(null);
+    if (!canCheckScope) return;
+    let active = true;
+    const check = { fingerprint: validationFingerprint, execute: api.execute };
+    const validate = async () => {
+      try {
+        const output = await api.execute("validate_recipe", { source_id: source.id, selection, recipe: agentRecipe });
+        if (active) setScopeCheck({ ...check, validation: exactValidation(output, source.id, selection) });
+      } catch (error) {
+        if (active) setScopeCheck({ ...check, error: error instanceof Error && error.message ? error.message : "Could not check this source and recipe." });
+      }
+    };
+    void validate();
+    return () => { active = false; };
+  }, [api.execute, canCheckScope, scopeCheckAttempt, validationFingerprint]);
 
   const applyPreset = (value: string) => {
     setSelectedDigest("");
     setPreset(value);
     setAdvanced(value === "custom");
     if (value === "custom") return;
-    const analyze = value !== "inspect", full = value === "full";
+    const onlyTable = value === "saved-table-only";
+    const analyze = !onlyTable && value !== "inspect", full = value === "full";
+    if (onlyTable) setPermissionMode("default");
     setSourceMode(full ? "study" : "selected");
-    setResultScope("granted-sources");
-    setActionMode(analyze ? "analyze" : actionChoices.length ? "inspect" : "none");
+    setResultScope(onlyTable ? "pinned-recipes" : "granted-sources");
+    setActionMode(onlyTable ? "none" : analyze ? "analyze" : actionChoices.length ? "inspect" : "none");
     setAllowPreview(analyze); setAllowRun(analyze); setAllowReview(full); setAllowExport(full);
     setAllowNucleiModel(false);
-    setAllowCellpose(false); setChosenCellposeChannels(null);
+    setAllowCellpose(false); setAllowCellposeSetup(false); setCellposeChannels([]);
     setAllowTaskRecords(analyze); setAllowWorkflowGraph(false);
     setExportMode(full ? "directory" : "listed");
-    setAllowImage(true); setAllowDisplay(analyze); setAllowHandoff(false); setExperiment(false);
+    setAllowImage(!onlyTable); setAllowDisplay(analyze); setAllowHandoff(false); setExperiment(false);
     setAllowVolumeRead(false); setAllowVolumeWrite(false); setAllowVolumeImage(false); setVolumeFields([]);
-    setDisplayChannels(Array.from({ length: Math.min(channelCount, 16) }, (_, index) => index));
-    setDisclosures(DISCLOSURES.map(item => item.id));
+    setDisplayChannels(onlyTable ? [] : Array.from({ length: Math.min(channelCount, 16) }, (_, index) => index));
+    setDisclosures(onlyTable ? [] : DISCLOSURES.map(item => item.id));
   };
 
   const create = async () => {
-    if (!canCreate || !validation || !api.createAgentAccess || cpu === null || memory === null || workers === null) return;
+    if (!canCreate || !api.createAgentAccess || cpu === null || memory === null || workers === null) return;
     const generation = ++creationGeneration.current;
     // The deliberate grant click authorizes this displayed policy, not later edits.
     const authorizedGrant = grantFingerprint;
-    const resolvedPermissionMode = permissionMode === "default" ? undefined : permissionMode;
-    const request: ResearchAgentAccessRequest = {
-      ...(client === "antigravity" || client === "codex" ? { client } : {}),
-      ...(tableDigest ? { saved_table_sha256: tableDigest } : {}),
-      ...(grantModel ? { allow_nuclei_model: true } : {}),
-      ...(grantCellpose ? { allow_cellpose_model: true, cellpose_measurement_channels: cellposeChannels } : {}),
-      source_id: source.id,
-      selection,
-      recipe: agentRecipe,
-      ...(resolvedPermissionMode ? { permission_mode: resolvedPermissionMode } : {}),
-      ...(volumeViews ? { volume_views: volumeViews } : {}),
-      allow_preview: allowPreview,
-      allow_run: allowRun,
-      ...(allowWorkflowGraph ? { allow_workflow_graph: true } : {}),
-      ...(allowTaskRecords ? { allow_task_records: true } : {}),
-      allow_export: allowExport,
-      export_names: allowExport && exportMode === "listed" ? names! : [],
-      disclosures,
-      limits: { cpu_seconds: cpu, memory_bytes: memory * MIB, concurrency: workers },
-      ...(delegated ? { delegation: {
-        client_id: client,
-        expires_at: expiryHours === "0" ? null : new Date(Date.now() + Number(expiryHours) * 3_600_000).toISOString(),
-        result_scope: resultScope,
-        allow_review: allowReview,
-      } } : {}),
-      ...(delegated ? { actions, export_scope: exportMode } : {}),
-      ...(sourceMode === "study" ? { source_scope: { mode: "study-sources", sources: scopedSources.map(item => ({ id: item.id, sha256: item.sha256 })) } } : {}),
-      ...(interactive ? { interactive: {
-        allow_image: allowImage, allow_display: allowDisplay, allow_handoff: allowHandoff,
-        channels: imageScope ? [...displayChannels].sort((a, b) => a - b) : [],
-        handoff_names: allowHandoff ? handoffNames! : [], parameters: experiment ? parameters : {},
-      } } : {}),
-    };
+    const limits = { cpu_seconds: cpu, memory_bytes: memory * MIB, concurrency: workers };
+    const expiresAt = expiryHours === "0" ? null : new Date(Date.now() + Number(expiryHours) * 3_600_000).toISOString();
     setLocalBusy(true);
     onBusyChange(true);
     try {
       const output = await report(async () => {
+        if (tableOnly) {
+          if (!tableDigest || (client !== "codex" && client !== "antigravity" && client !== "claude")) return null;
+          const request: ResearchTableAccessRequest = {
+            preset: "saved-table-only", client, saved_table_sha256: tableDigest, expires_at: expiresAt, limits,
+          };
+          const value = await api.createAgentAccess!(request);
+          return value === null ? null : exactTableReceipt(value, request);
+        }
+        if (!validation) return null;
+        const resolvedPermissionMode = permissionMode === "default" ? undefined : permissionMode;
+        const request: ResearchAgentAccessRequest = {
+          ...(client === "antigravity" || client === "codex" ? { client } : {}),
+          ...(tableDigest ? { saved_table_sha256: tableDigest } : {}),
+          ...(grantModel ? { allow_nuclei_model: true } : {}),
+          ...(grantCellpose ? { allow_cellpose_model: true, cellpose_profile_id: cellposeProfile, cellpose_measurement_channels: cellposeChannels } : {}),
+          ...(grantCellposeSetup ? { allow_cellpose_setup_request: true } : {}),
+          source_id: source.id,
+          selection,
+          recipe: agentRecipe,
+          ...(resolvedPermissionMode ? { permission_mode: resolvedPermissionMode } : {}),
+          ...(volumeViews ? { volume_views: volumeViews } : {}),
+          allow_preview: allowPreview,
+          allow_run: allowRun,
+          ...(allowWorkflowGraph ? { allow_workflow_graph: true } : {}),
+          ...(allowTaskRecords ? { allow_task_records: true } : {}),
+          allow_export: allowExport,
+          export_names: allowExport && exportMode === "listed" ? names! : [],
+          disclosures,
+          limits,
+          ...(delegated ? { delegation: {
+            client_id: client,
+            expires_at: expiresAt,
+            result_scope: resultScope,
+            allow_review: allowReview,
+          } } : {}),
+          ...(delegated ? { actions, export_scope: exportMode } : {}),
+          ...(sourceMode === "study" ? { source_scope: { mode: "study-sources", sources: scopedSources.map(item => ({ id: item.id, sha256: item.sha256 })) } } : {}),
+          ...(interactive ? { interactive: {
+            allow_image: allowImage, allow_display: allowDisplay, allow_handoff: allowHandoff,
+            channels: imageScope ? [...displayChannels].sort((a, b) => a - b) : [],
+            handoff_names: allowHandoff ? handoffNames! : [], parameters: experiment ? parameters : {},
+          } } : {}),
+        };
         const value = await api.createAgentAccess!(request);
+        if (value?.schema === "loci.agent-policy/v10") throw new Error("The grant did not match the source scope.");
         if (value !== null && value.nuclei_model_sha256 !== (grantModel ? NUCLEI_MODEL_INSTALL.packageSha256 : undefined))
           throw new Error("The model identity in the new grant did not match the selected package.");
-        if (value !== null && (value.cellpose_model_sha256 !== (grantCellpose ? CELLPOSE_SAM_V2_SHA256 : undefined) ||
-            !same(value.cellpose_scope, grantCellpose ? { source_id: source.id, selection, measurement_channels: cellposeChannels } : undefined)))
+        if (value !== null && (value.cellpose_model_sha256 !== (grantCellpose ? CELLPOSE_ZOO_FAMILY[cellposeProfile].sha256 : undefined) ||
+            !same(value.cellpose_scope, grantCellpose ? { source_id: source.id, selection, measurement_channels: cellposeChannels,
+              ...(cellposeProfile === "cellpose-sam" ? { profile_id: cellposeProfile } : {}) } : undefined)))
           throw new Error("The Cellpose grant did not match the selected model, plane, or measurement channels.");
         if (client === "antigravity" && value !== null && (
           value.antigravity_workspace !== "antigravity-workspace" ||
@@ -533,6 +571,22 @@ export function ResearchAgentPanel({
     }
   };
 
+  const resourceLimits = (
+    <section className="research-agent-card" aria-label="Agent resource limits">
+      <h3>Resource limits</h3>
+      <div className="research-grid">
+        <label>CPU seconds<input aria-label="Agent CPU seconds" type="number" min="1" max="86400" step="1" value={cpuSeconds} onChange={(event) => setCpuSeconds(event.target.value)} /></label>
+        <label>Memory MiB<input aria-label="Agent memory MiB" type="number" min="64" max="8192" step="1" value={memoryMiB} onChange={(event) => setMemoryMiB(event.target.value)} /></label>
+        <label>Concurrency<input aria-label="Agent concurrency" type="number" min="1" max="64" step="1" value={concurrency} onChange={(event) => setConcurrency(event.target.value)} /></label>
+      </div>
+      {!limitsValid && <p role="alert">Use integer limits: 1–86,400 CPU seconds, 64–8,192 MiB, and concurrency 1–64.</p>}
+    </section>
+  );
+  const expiryControl = (
+    <label>Access expires<select aria-label="Agent access expiry" value={expiryHours} onChange={(event) => setExpiryHours(event.target.value)}>
+      <option value="0">When revoked</option><option value="24">After 24 hours</option><option value="168">After 7 days</option>
+    </select></label>
+  );
   const GrantSettings = receipt ? "details" : "div";
   return (
     <div className="research-panel research-agent">
@@ -552,12 +606,22 @@ export function ResearchAgentPanel({
         client={client} onCheck={onCheckConnection} onReveal={api.revealAgentSetup} onCopyLaunch={api.copyAgentLaunch}
         onCanOpenHost={api.canOpenAgentHost} onOpenHost={api.openAgentHost} onCopyWorkspacePath={api.copyAgentWorkspacePath}
         onOpenWorkspace={onOpenWorkspace} />}
+      {tableOnly && receipt ? <button onClick={() => setSelectedDigest("")}>Create another grant</button> :
       <GrantSettings key={receipt ? `settings-${receipt.policy_sha256}` : "new-grant"} className="research-agent-grant-settings">
       {receipt && <summary>Create another grant</summary>}
       <label>Access level<select aria-label="Assistant access level" value={preset} onChange={(event) => applyPreset(event.target.value)}>
-        <option value="custom">Custom permissions</option><option value="inspect">Inspect</option>
+        <option value="custom">Custom permissions</option>
+        {(tableAvailable || tableOnly) && <option value="saved-table-only" disabled={!tableAvailable}>Saved Cells table only</option>}
+        <option value="inspect">Inspect</option>
         <option value="analyze" disabled={!actionChoices.length}>Analyze</option><option value="full" disabled={!actionChoices.length}>Full study</option>
       </select></label>
+      {tableOnly ? <>
+        <p className="research-agent-preset-summary">Share one saved table, read only. Your assistant provider may receive the measurements, identifiers and verification hashes. No images, names, geometry, models, other results, edits or exports are included.</p>
+        {tableAvailable ? <AgentSavedTableGrant key={client} api={api} digest={tableDigest} onSelect={setSelectedDigest} required />
+          : <p role="alert">Saved table access is unavailable.</p>}
+        {expiryControl}
+        <details className="research-agent-custom"><summary>Resource limits{!limitsValid && " (check values)"}</summary>{resourceLimits}</details>
+      </> : <>
       <label>Session permission mode<select aria-label="Session permission mode" value={permissionMode} onChange={(event) => setPermissionMode(event.target.value as "default" | ResearchAgentPermissionMode)}>
         <option value="default">Automatic</option>
         <option value="ask_approval">Confirm changes in Loci</option>
@@ -572,9 +636,25 @@ export function ResearchAgentPanel({
           Use installed nuclei ONNX model</label>
         {grantModel && (modelUnavailable ? <p role="alert">{modelUnavailable}</p> : <p>Inspect the predicted outlines in Loci before accepting a result.</p>)}
       </> : onChooseNucleiModel && <button onClick={onChooseNucleiModel}>Choose a nuclei model in Model Zoo</button>)}
-      {canOfferCellpose && <AgentCellposeGrant source={source} availability={cellposeStatus} selected={allowCellpose}
-        channels={cellposeChannels} unavailableReason={cellposeUnavailable} onSelect={setAllowCellpose}
-        onChannels={setChosenCellposeChannels} onChooseModel={onChooseCellposeModel} />}
+      {canOfferCellpose && <label>Cellpose checkpoint
+        <select value={cellposeProfile} disabled={busy || localBusy} onChange={event => {
+          if (!isCellposeProfileId(event.target.value)) return;
+          setAllowCellpose(false); setAllowCellposeSetup(false); setCellposeChannels([]);
+          setCellposeProfile(event.target.value);
+        }}>
+          {Object.entries(CELLPOSE_ZOO_FAMILY).map(([id, item]) =>
+            <option key={id} value={id}>{item.title} ({item.checkpoint})</option>)}
+        </select>
+      </label>}
+      {canOfferCellpose && <AgentCellposeGrant source={source} profile={cellposeProfile} availability={cellposeStatus} selected={allowCellpose}
+        channels={cellposeChannels} unavailableReason={cellposeUnavailable} onSelect={enabled => {
+          setAllowCellpose(enabled);
+          if (!enabled) setCellposeChannels([]);
+        }} onChannels={setCellposeChannels} onChooseModel={onChooseCellposeModel} />}
+      {canRequestCellposeSetup && <label className="research-check" title="Each request requires your approval. Install the checkpoint in Model Zoo, then grant inference separately.">
+        <input type="checkbox" checked={allowCellposeSetup} onChange={event => setAllowCellposeSetup(event.target.checked)} />
+        Let this assistant request Cellpose-SAM v2 setup
+      </label>}
       {grantCellpose && !cellposeUnavailable && <p>Cellpose uses {sourceChannelLabel(source, selection.c)} on Z {selection.z + 1}, T {selection.t + 1} of {source.name}. Inspect the outlines before saving.</p>}
       <section className="research-agent-card" aria-label="Exact agent source and scope">
         <h3>Source and scope</h3>
@@ -593,12 +673,15 @@ export function ResearchAgentPanel({
         </dl></details>
         <details><summary>Displayed recipe settings</summary><pre>{JSON.stringify(agentRecipe, null, 2)}</pre></details>
         {hasReferences && <p role="alert">Agent recipes currently reject flat-field and dark-field references. Remove those bindings from this recipe before validation.</p>}
-        <button disabled={busy || localBusy || hasReferences || !configurationValid} onClick={() => void validate()}>
-          Validate exact scope and recipe
-        </button>
+        {canCheckScope && !currentCheck && <p role="status">Checking source and recipe…</p>}
+        {currentCheck?.error && <div>
+          <p role="alert">{currentCheck.error}</p>
+          <button type="button" disabled={busy || localBusy}
+            onClick={() => setScopeCheckAttempt(attempt => attempt + 1)}>Retry scope check</button>
+        </div>}
         {validation && <div className="research-summary" aria-label="Exact recipe validation">
           <strong>Scope and settings checked</strong><br />
-          {validation.estimated_working_bytes.toLocaleString()} estimated bytes · {validation.resolved_device}
+          {validation.estimated_working_bytes.toLocaleString()} estimated bytes, {validation.resolved_device}
           <details><summary>Technical record</summary><p>Recipe SHA-256 <code>{validation.recipe_sha256}</code></p>
             <p>Method validation: {validation.scientific_validation}</p></details>
         </div>}
@@ -643,9 +726,7 @@ export function ResearchAgentPanel({
         <label className="research-check"><input type="checkbox" checked={allowReview} onChange={(event) => setAllowReview(event.target.checked)} /> Allow the assistant to approve or exclude result revisions</label>
         {allowReview && <p>Decisions are labelled Reviewed by agent. The assistant records its reason and coverage; your later decision keeps the earlier history.</p>}
         {delegated && <>
-          <label>Access expires<select aria-label="Agent access expiry" value={expiryHours} onChange={(event) => setExpiryHours(event.target.value)}>
-            <option value="0">When revoked</option><option value="24">After 24 hours</option><option value="168">After 7 days</option>
-          </select></label>
+          {expiryControl}
           <p>Client identity is declared as {client}; Loci does not authenticate the model behind the connection.</p>
           {!delegationValid && <p role="alert">Shared research actions require access to any method in the granted sources, all response disclosures, and run permission for analysis or corrections. Review access requires analysis context disclosure.</p>}
         </>}
@@ -753,28 +834,21 @@ export function ResearchAgentPanel({
         {!hasExportDisclosures && <p role="alert">Full research export requires geometry, source names, previews, measurements, and provenance disclosures.</p>}
       </section>}
 
-      <section className="research-agent-card" aria-label="Agent resource limits">
-        <h3>Resource limits</h3>
-        <div className="research-grid">
-          <label>CPU seconds<input aria-label="Agent CPU seconds" type="number" min="1" max="86400" step="1" value={cpuSeconds} onChange={(event) => setCpuSeconds(event.target.value)} /></label>
-          <label>Memory MiB<input aria-label="Agent memory MiB" type="number" min="64" max="8192" step="1" value={memoryMiB} onChange={(event) => setMemoryMiB(event.target.value)} /></label>
-          <label>Concurrency<input aria-label="Agent concurrency" type="number" min="1" max="64" step="1" value={concurrency} onChange={(event) => setConcurrency(event.target.value)} /></label>
-        </div>
-        {!limitsValid && <p role="alert">Use integer limits: 1–86,400 CPU seconds, 64–8,192 MiB, and concurrency 1–64.</p>}
-      </section>
+      {resourceLimits}
       </details>
-
-      <button className="research-primary" aria-label={`Grant selected access to ${source.name}`}
+      </>}
+      <button className="research-primary" aria-label={tableOnly ? "Grant selected access to saved Cells table" : `Grant selected access to ${source.name}`}
         disabled={!canCreate} onClick={() => void create()}>
         Grant selected access
       </button>
       {preset === "custom" && disclosures.length > 0 && <p>Your assistant provider may receive the selected disclosures.</p>}
       {!api.createAgentAccess && <p role="alert">This desktop build does not provide the native policy-bundle creator.</p>}
       <details><summary>Access and review</summary><p>Choose a new access-bundle folder in the next dialog.
-        Exports require review of the exact result revision. {allowReview ? "This grant permits agent review." : "Review stays with the researcher."} The built-in recipe runs locally on CPU.</p></details>
-      </GrantSettings>
+        {tableOnly ? " Revoke access in Agent workspace. Existing grants stay active until revoked or expired." :
+          <> Exports require review of the exact result revision. {allowReview ? "This grant permits agent review." : "Review stays with the researcher."} The built-in recipe runs locally on CPU.</>}</p></details>
+      </GrantSettings>}
 
-      {imageTools?.(false)}
+      {!tableOnly && imageTools?.(false)}
       </>}
     </div>
   );

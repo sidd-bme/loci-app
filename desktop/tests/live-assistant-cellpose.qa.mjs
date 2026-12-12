@@ -9,6 +9,7 @@ import { selectResultSection, selectWorkbenchTool, waitForSnapshot } from "./wor
 
 const sourceHash = "70655f858882e85928f8e10472bc72e2424485beb70dc9667ccf2d50b15345a1";
 const weightsHash = "0f1cc3f7ecdd8a037a57c6c48d9d8921391be4cbce3fa9f13c3e3a2e1253c667";
+const expectedLabelDigest = "7793c5a295cbb104197d31ba87eb66319fd16f608dacb782adb0d39a17fb940a";
 const profileId = "cellpose-sam-v2";
 const region = { x: 320, y: 192, width: 256, height: 256 };
 
@@ -64,7 +65,8 @@ export async function runAgentCellpose({ page, source, sdk, submitAction, snapsh
   assert.equal(preview.source.sha256, source.sha256);
   assert.deepEqual(preview.source.selection, selection);
   assert.deepEqual(preview.source.measurement_channels, [1]);
-  assert.ok(preview.output.object_count > 0, "Pinned crop must have nonempty labels");
+  assert.equal(preview.output.object_count, 6, "Match the pinned CPU replay for this crop");
+  assert.equal(preview.output.labels_sha256, expectedLabelDigest);
   const image = reply.structured_content.image_transport.images.find(part => part.json_pointer === "/preview/output/overlay_png");
   assert.ok(image);
   assert.equal(reply.content[image.content_index].type, "image");

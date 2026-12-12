@@ -824,7 +824,7 @@ try {
   };
   assert.match(informationObservation.text, /8,998 × 10,121/u);
   assert.match(informationObservation.text, /3 scalar channels/u);
-  assert.match(informationObservation.text, /1 Z · 1 T/u);
+  assert.match(informationObservation.text, /1 Z, 1 T/u);
   captures.owner_information = await capture("05-owner-image-information", page.locator(".research-inspector"));
   await page.getByRole("button", { name: "Close image information", exact: true }).click();
   assert.equal(await information.getAttribute("open"), null);

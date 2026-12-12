@@ -15,6 +15,7 @@ from scipy import ndimage as ndi
 from skimage import measure
 from skimage.draw import line, polygon2mask
 
+from .geometry_2d import is_simple_polygon as _is_simple_polygon
 from .models import ENGINE_VERSION, AnalysisSettings, SourceMetadata
 from .profiles import CLASSICAL_PROFILE, SegmentationProfile
 from .segment import SegmentationOutput, rebuild_output_from_labels
@@ -129,82 +130,6 @@ class CorrectionEvent:
         if self.discarded_redo_count:
             record["discarded_redo_count"] = self.discarded_redo_count
         return record
-
-
-def _orientation(
-    first: tuple[float, float],
-    second: tuple[float, float],
-    third: tuple[float, float],
-) -> float:
-    return (second[0] - first[0]) * (third[1] - first[1]) - (second[1] - first[1]) * (
-        third[0] - first[0]
-    )
-
-
-def _on_segment(
-    first: tuple[float, float],
-    point: tuple[float, float],
-    second: tuple[float, float],
-) -> bool:
-    epsilon = 1e-9
-    return (
-        min(first[0], second[0]) - epsilon <= point[0] <= max(first[0], second[0]) + epsilon
-        and min(first[1], second[1]) - epsilon <= point[1] <= max(first[1], second[1]) + epsilon
-    )
-
-
-def _segments_intersect(
-    first_start: tuple[float, float],
-    first_end: tuple[float, float],
-    second_start: tuple[float, float],
-    second_end: tuple[float, float],
-) -> bool:
-    values = (
-        _orientation(first_start, first_end, second_start),
-        _orientation(first_start, first_end, second_end),
-        _orientation(second_start, second_end, first_start),
-        _orientation(second_start, second_end, first_end),
-    )
-    epsilon = 1e-9
-    if (
-        (values[0] > epsilon and values[1] < -epsilon)
-        or (values[0] < -epsilon and values[1] > epsilon)
-    ) and (
-        (values[2] > epsilon and values[3] < -epsilon)
-        or (values[2] < -epsilon and values[3] > epsilon)
-    ):
-        return True
-    return any(
-        abs(value) <= epsilon and _on_segment(start, point, end)
-        for value, start, point, end in (
-            (values[0], first_start, second_start, first_end),
-            (values[1], first_start, second_end, first_end),
-            (values[2], second_start, first_start, second_end),
-            (values[3], second_start, first_end, second_end),
-        )
-    )
-
-
-def _is_simple_polygon(points: tuple[tuple[float, float], ...]) -> bool:
-    count = len(points)
-    for first_index in range(count):
-        first_end_index = (first_index + 1) % count
-        for second_index in range(first_index + 1, count):
-            second_end_index = (second_index + 1) % count
-            if (
-                first_index == second_index
-                or first_end_index == second_index
-                or second_end_index == first_index
-            ):
-                continue
-            if _segments_intersect(
-                points[first_index],
-                points[first_end_index],
-                points[second_index],
-                points[second_end_index],
-            ):
-                return False
-    return True
 
 
 def assess_quality(output: SegmentationOutput) -> dict[str, object]:

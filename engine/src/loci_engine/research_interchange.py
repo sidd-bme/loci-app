@@ -21,7 +21,7 @@ import tempfile
 import zipfile
 from contextlib import suppress
 from dataclasses import asdict
-from pathlib import Path, PurePosixPath, PureWindowsPath
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -39,10 +39,13 @@ from .research_project import (
     canonical_json,
     checked_id,
     checked_text,
+    is_absolute_path_text,
+    metadata_prefix_bounds,
     parse_json,
     timestamp,
 )
 from .research_review import (
+    MAX_REVIEW_EVENTS,
     REVIEW_SCHEMA,
     event_key,
     validate_review,
@@ -69,6 +72,7 @@ _RECORD_KINDS = frozenset(
         "annotations",
         "spotiflow_points",
         "organoidtracker_graph",
+        "organoidtracker_positions",
         "tracks",
         "selection",
         "policy",
@@ -109,13 +113,9 @@ def _sha256_bytes(value: bytes) -> str:
     return hashlib.sha256(value).hexdigest()
 
 
-def _is_absolute_text(value: str) -> bool:
-    return Path(value).is_absolute() or PureWindowsPath(value).is_absolute()
-
-
 def _reject_absolute_strings(value: Any, location: str) -> None:
     if isinstance(value, str):
-        if _is_absolute_text(value):
+        if is_absolute_path_text(value):
             raise ValueError(f"{location} contains an absolute path that cannot be interchanged")
     elif isinstance(value, list):
         for index, item in enumerate(value):
@@ -530,27 +530,34 @@ def _database_snapshot(project: ResearchProject, include_cytassist=False) -> dic
         jobs = [
             parse_json(row[0]) for row in connection.execute("SELECT record FROM jobs ORDER BY id")
         ]
+        rev_low, rev_high = metadata_prefix_bounds("review:")
         reviews = [
             parse_json(row[0])
             for row in connection.execute(
-                "SELECT value FROM metadata WHERE key LIKE 'review:%' ORDER BY key"
+                "SELECT value FROM metadata WHERE key>=? AND key<? ORDER BY key",
+                (rev_low, rev_high),
             )
         ]
+        ev_low, ev_high = metadata_prefix_bounds("review-event:")
+        events_by_result: dict[str, list[dict[str, Any]]] = {}
+        for ev_key, ev_raw in connection.execute(
+            "SELECT key, value FROM metadata WHERE key>=? AND key<? ORDER BY rowid",
+            (ev_low, ev_high),
+        ):
+            if len(ev_key) <= 45 or ev_key[45] != ":":
+                raise ValueError("Review history has no current review binding")
+            bucket = events_by_result.setdefault(ev_key[13:45], [])
+            if len(bucket) <= MAX_REVIEW_EVENTS:
+                bucket.append(parse_json(ev_raw))
         histories = {}
-        history_result_ids = {
-            row[0]
-            for row in connection.execute(
-                "SELECT DISTINCT substr(key, 14, 32) FROM metadata WHERE key LIKE 'review-event:%'"
-            )
-        }
-        if not history_result_ids <= {review["result_id"] for review in reviews}:
+        if not set(events_by_result) <= {review["result_id"] for review in reviews}:
             raise ValueError("Review history has no current review binding")
         result_by_id = {result["id"]: result for result in results}
         for review in reviews:
             result = result_by_id.get(review["result_id"])
             if result is None:
                 raise ValueError("Review refers to a missing result")
-            history = project._review_events(connection, result["id"])
+            history = events_by_result.get(result["id"], [])
             if not history and "schema" not in review:
                 history = [review]
             validate_review_history(
@@ -624,6 +631,13 @@ def _archive_records(project: ResearchProject, snapshot: dict[str, Any]) -> dict
             validate(
                 envelope["data"], project.source(envelope["data"]["source_id"]), envelope["id"]
             )
+        if envelope["kind"] == "organoidtracker_positions":
+            from .organoid_positions_workbench import validate
+
+            data = envelope["data"]
+            if envelope["revision"] != 1:
+                raise ValueError("Invalid OrganoidTracker position set revision")
+            validate(data, project.source(data["source_id"]), envelope["id"])
         if envelope["kind"] == "organoidtracker_graph":
             from .organoidtracker import validate
 
@@ -1371,6 +1385,12 @@ def _validate_document_crossrefs(
 
         if document["revision"] != 1 or data.get("source_id") not in sources:
             raise ValueError("Portable Spotiflow binding is invalid")
+        validate(data, sources[data["source_id"]], document["id"])
+    if kind == "organoidtracker_positions":
+        from .organoid_positions_workbench import validate
+
+        if document["revision"] != 1 or data.get("source_id") not in sources:
+            raise ValueError("Portable OrganoidTracker position set binding is invalid")
         validate(data, sources[data["source_id"]], document["id"])
     if kind == "organoidtracker_graph":
         from .organoidtracker import validate

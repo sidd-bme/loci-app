@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 import tifffile
 
-from loci_engine.agent_policy import load_policy, write_policy
+from loci_engine.agent_policy import DISCLOSURES, load_policy, write_policy
 from loci_engine.research_project import ResearchProject, canonical_json
 from loci_engine.workbench import Workbench, runtime_record
 
@@ -43,6 +43,46 @@ def make_study(tmp_path):
         },
     }
     return workbench, source, request
+
+
+def source_result_policy(tmp_path, project, source_id):
+    """Allow result inspection for one synthetic source, without model or export grants."""
+    source = project.source(source_id)
+    dims = source["metadata"]["dimensions"]
+    grant = {
+        "id": source_id,
+        "sha256": source["sha256"],
+        "crop": {"x": 0, "y": 0, "width": dims["x"], "height": dims["y"]},
+        "t": list(range(dims["t"])),
+        "c": list(range(dims["c"])),
+        "z": list(range(dims["z"])),
+        "level": [0],
+        "measurement_channels": list(range(dims["c"])),
+    }
+    path = tmp_path / "source-result-policy.json"
+    write_policy(
+        path,
+        project,
+        {
+            "sources": [grant],
+            "operations": ["result"],
+            "disclosures": sorted(DISCLOSURES),
+            "recipes": [],
+            "experimental_recipes": [],
+            "model_packages": [],
+            "runtimes": [],
+            "remote_grants": [],
+            "export": None,
+            "limits": {"cpu_seconds": 60, "memory_bytes": 512 * 1024**2, "concurrency": 1},
+            "delegation": {
+                "id": "a" * 32,
+                "client_id": "source-result-test",
+                "expires_at": None,
+                "result_scope": "granted-sources",
+            },
+        },
+    )
+    return load_policy(path)
 
 
 def specification(workbench, source, request, export_root, *, disclosures=None, recipes=True):

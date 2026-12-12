@@ -1,0 +1,500 @@
+{
+  "schema": "loci.workbench-guide/v1",
+  "tools": {
+    "Display": {
+      "label": "Image & channels",
+      "group": "View",
+      "description": "Adjust display ranges, colour and channel visibility without changing source values.",
+      "keywords": "brightness contrast histogram levels color colour channel LUT gamma min max zoom scale bar pixels metadata calibration dimensions axes voxel size Z stack 3D volume projection slice tiff ome tiff ome zarr nifti nii svs ndpi",
+      "requires": "image",
+      "operations": [
+        "inspect",
+        "view",
+        "display",
+        "channels",
+        "channel_metadata",
+        "sample",
+        "volume_view",
+        "save_volume_view",
+        "surface_view",
+        "batch_channel_colors"
+      ],
+      "models": []
+    },
+    "Annotate": {
+      "label": "Draw & measure",
+      "group": "Annotate",
+      "description": "Draw points, lines and regions on the source image. Calibrated lengths use recorded geometry.",
+      "keywords": "annotation polygon length line rectangle region of interest roi distance ruler angle point area freehand sphere 3D",
+      "requires": "image",
+      "operations": [
+        "roi_add",
+        "roi_import",
+        "volume_sphere_inspect",
+        "volume_sphere_save",
+        "volume_region_inspect",
+        "volume_region_save"
+      ],
+      "models": []
+    },
+    "Epidermis": {
+      "label": "Epidermal thickness",
+      "group": "Annotate",
+      "description": "Measure manual histology transects with explicit boundaries, calibration and reviewer records.",
+      "keywords": "histology skin rete ridge transect",
+      "requires": "image",
+      "operations": [],
+      "models": []
+    },
+    "Correction": {
+      "label": "Edit labels & ROIs",
+      "group": "Annotate",
+      "description": "Correct labels in the selected segmentation result, then review the new revision.",
+      "keywords": "edit mask split merge object brush segmentation watershed fix undo redo",
+      "requires": "image",
+      "operations": [
+        "correction_info",
+        "correct_result"
+      ],
+      "models": []
+    },
+    "Analyze": {
+      "label": "Segment & measure",
+      "group": "Analyze",
+      "description": "Choose a method, preview its settings, and create objects with measurements.",
+      "keywords": "count cells count nuclei segment cells segmentation labels import mask threshold watershed objects Cellpose SAM cpsam cpsam_v2 Mesmer",
+      "requires": "image",
+      "operations": [
+        "classical_run",
+        "cellpose_model_status",
+        "cellpose_preview",
+        "cellpose_adopt",
+        "cellpose_run",
+        "labels_import",
+        "large_components_preflight",
+        "large_components_run",
+        "tissue_preview",
+        "tissue_run",
+        "histology_preview",
+        "histology_run"
+      ],
+      "models": [
+        "cellpose-sam-v2",
+        "mesmer-multiplex-tissue"
+      ]
+    },
+    "Process": {
+      "label": "Preprocess",
+      "group": "Analyze",
+      "description": "Build an ordered preprocessing recipe and preview its effect on a declared region.",
+      "keywords": "filter denoise smooth gaussian subtract background normalize arithmetic image processing recipe",
+      "requires": "image",
+      "operations": [
+        "recipe_preflight",
+        "validate_recipe",
+        "preview_recipe",
+        "run_recipe",
+        "recipe"
+      ],
+      "models": []
+    },
+    "Workflow": {
+      "label": "Workflow builder",
+      "group": "Analyze",
+      "description": "Build, preview and run a saved analysis workflow with exact review checkpoints.",
+      "keywords": "pipeline automation nodes batch recipe",
+      "requires": "image",
+      "operations": [
+        "workflow_graph_validate",
+        "workflow_graph_preflight",
+        "workflow_graph_save",
+        "workflow_graph_start",
+        "workflow_graph_status",
+        "workflow_graph_continue",
+        "workflow_preview",
+        "workflow_run"
+      ],
+      "models": []
+    },
+    "Model": {
+      "label": "Use a model",
+      "group": "Analyze",
+      "description": "Run an explicitly provisioned model with its recorded runtime, settings and validation limits.",
+      "keywords": "BioImage.IO ONNX package nuclei boundary network model weights",
+      "requires": "image",
+      "operations": [
+        "model_list",
+        "model_preview",
+        "model_run"
+      ],
+      "models": [
+        "bioimageio-nuclei-boundary-onnx"
+      ]
+    },
+    "Brain extraction": {
+      "label": "Brain extraction",
+      "group": "Analyze",
+      "description": "Estimate a brain mask and export a stripped structural MRI on the source grid.",
+      "keywords": "MindGrab MRI NIfTI skull stripping brain mask",
+      "requires": "image",
+      "operations": [
+        "mindgrab_preview"
+      ],
+      "models": [
+        "mindgrab"
+      ]
+    },
+    "Virtual stain": {
+      "label": "Virtual nuclear stain",
+      "group": "Analyze",
+      "description": "Predict nuclear structure from a reconstructed phase stack of healthy human iPS cells.",
+      "keywords": "DynaCell iPSC reconstructed phase 3D prediction",
+      "requires": "image",
+      "operations": [
+        "dynacell_preview"
+      ],
+      "models": [
+        "dynacell-ipsc-nucleus"
+      ]
+    },
+    "Tissue model": {
+      "label": "Epidermis model",
+      "group": "Analyze",
+      "description": "Import exact PUMA files, declare H&E preparation, preview epidermis and inspect original predictions separately from compartment edits.",
+      "keywords": "PUMA tissue histology H&E hematoxylin eosin epidermis compartment mask",
+      "requires": "image",
+      "operations": [
+        "tissue_model_profiles",
+        "tissue_model_status",
+        "tissue_model_preview",
+        "tissue_model_run"
+      ],
+      "models": [
+        "puma-tissue-cpu"
+      ]
+    },
+    "2D nuclei": {
+      "label": "2D nuclei",
+      "group": "Analyze",
+      "description": "Run the StarDist 2D versatile model on a native nuclear fluorescence plane.",
+      "keywords": "StarDist 2D nuclear segmentation fluorescence nuclei versatile count nuclei segment nuclei 2D",
+      "requires": "image",
+      "operations": [
+        "stardist2d_preview",
+        "stardist2d_segment"
+      ],
+      "models": [
+        "stardist-2d-versatile-fluo"
+      ]
+    },
+    "Nuclei and cells": {
+      "label": "Nuclei and cells",
+      "group": "Analyze",
+      "description": "Segment nuclei and whole cells together from registered fluorescence channels.",
+      "keywords": "InstanSeg fluorescence multiplex compartment segmentation count cells count nuclei cell segmentation",
+      "requires": "image",
+      "operations": [
+        "instanseg_preview",
+        "instanseg_segment"
+      ],
+      "models": [
+        "instanseg-fluorescence"
+      ]
+    },
+    "µSAM box prompt": {
+      "label": "µSAM box prompt",
+      "group": "Analyze",
+      "description": "Draw a box around an object and save its mask on the native plane.",
+      "keywords": "microsam segment anything prompt rectangle mask micro sam usam prompts",
+      "requires": "image",
+      "operations": [
+        "microsam_preview",
+        "microsam_segment"
+      ],
+      "models": [
+        "micro-sam-vit-b-lm"
+      ]
+    },
+    "3D plant cells": {
+      "label": "3D plant cells",
+      "group": "Analyze",
+      "description": "Segment ovule cell walls in a calibrated confocal volume.",
+      "keywords": "PlantSeg Arabidopsis ovule cell wall confocal volume",
+      "requires": "image",
+      "operations": [
+        "plantseg_preview",
+        "plantseg_segment"
+      ],
+      "models": [
+        "plantseg-ovules-ds1x"
+      ]
+    },
+    "Phase-contrast cells": {
+      "label": "Phase-contrast cells",
+      "group": "Analyze",
+      "description": "Segment and measure cells on the acquired phase-contrast image.",
+      "keywords": "LIVECell label-free cell outlines count cells segment cells phase contrast",
+      "requires": "image",
+      "operations": [
+        "livecell_preview",
+        "livecell_segment"
+      ],
+      "models": [
+        "livecell-phase-contrast"
+      ]
+    },
+    "Embryo boundaries": {
+      "label": "Embryo boundaries",
+      "group": "Analyze",
+      "description": "Compare membrane-boundary probabilities with a native 3D light-sheet volume.",
+      "keywords": "mouse embryo 3D light sheet membrane",
+      "requires": "image",
+      "operations": [
+        "embryo_boundary_preview",
+        "embryo_boundary_predict"
+      ],
+      "models": [
+        "mouse-embryo-live-3d"
+      ]
+    },
+    "3D restoration": {
+      "label": "3D restoration",
+      "group": "Analyze",
+      "description": "Compare a restored planarian fluorescence volume with the original detector values.",
+      "keywords": "CARE planaria low light fluorescence denoise volume CSBDeep",
+      "requires": "image",
+      "operations": [
+        "care_planaria_preview",
+        "care_planaria_restore"
+      ],
+      "models": [
+        "care-planaria-3d"
+      ]
+    },
+    "3D nuclei": {
+      "label": "3D nuclei",
+      "group": "Analyze",
+      "description": "Run the Tapenade StarDist model on a calibrated nuclear fluorescence volume.",
+      "keywords": "Tapenade StarDist nuclear segmentation fluorescence volume count nuclei segment nuclei 3D",
+      "requires": "image",
+      "operations": [
+        "tapenade_preview",
+        "tapenade_segment"
+      ],
+      "models": [
+        "stardist-tapenade-3d"
+      ]
+    },
+    "Detected points": {
+      "label": "Detected points",
+      "group": "Analyze",
+      "description": "Inspect subpixel spot detections on their registered image plane and count them inside reviewed objects.",
+      "keywords": "Spotiflow detections subpixel puncta spots CSV count spots detect foci localize",
+      "requires": "image",
+      "operations": [
+        "spotiflow_preview",
+        "spotiflow_object_counts"
+      ],
+      "models": [
+        "spotiflow-fluo-live"
+      ]
+    },
+    "Spatial expression": {
+      "label": "Spatial expression",
+      "group": "Analyze",
+      "description": "Register and inspect 10x CytAssist FFPE Space Ranger 2 spot expression on a native hires H&E PNG without altering source pixels.",
+      "keywords": "10x CytAssist FFPE Visium Space Ranger gene UMI spot H&E transcriptomics RNA gene expression",
+      "requires": "image",
+      "operations": [],
+      "models": []
+    },
+    "Quantify": {
+      "label": "Fluorescence & field assay",
+      "group": "Analyze",
+      "description": "Measure regional fluorescence, puncta and channel association in declared scalar channels.",
+      "keywords": "fluorescence signal nuclei background intensity puncta association perinuclear nuclear ring enrichment measure intensity colocalization colocalisation manders pearson fluorescence assay",
+      "requires": "image",
+      "operations": [
+        "puncta_preview",
+        "puncta_run",
+        "field_assay_preview",
+        "field_assay_run",
+        "colocalisation_run",
+        "associate_results",
+        "perinuclear_run",
+        "spatial_distance_run"
+      ],
+      "models": []
+    },
+    "Morphology": {
+      "label": "Nuclear & cell shape",
+      "group": "Analyze",
+      "description": "Add digital shape measurements to exact saved 2D or 3D object masks, then inspect linked objects and distributions.",
+      "keywords": "morphology morphometrics circularity eccentricity elongation surface perimeter sphericity organoid",
+      "requires": "image",
+      "operations": [
+        "morphometrics_run"
+      ],
+      "models": []
+    },
+    "Temporal": {
+      "label": "Track over time",
+      "group": "Analyze",
+      "description": "Detect nuclear positions, link reviewed objects across time and inspect lineage graphs.",
+      "keywords": "OrganoidTracker nuclear centers positions lineage tracking time lapse series movie timepoints",
+      "requires": "time-series-or-results",
+      "operations": [
+        "organoid_positions_preview",
+        "organoidtracker_links",
+        "track_results",
+        "tracking_result",
+        "correct_tracks"
+      ],
+      "models": [
+        "organoidtracker-2"
+      ]
+    },
+    "Wound": {
+      "label": "Wound closure",
+      "group": "Analyze",
+      "description": "Measure open wound area from declared masks and actual timepoints, preserving missing frames and input reviews.",
+      "keywords": "scratch assay time sequence open area closure curve healing",
+      "requires": "image",
+      "operations": [
+        "wound_closure_preview",
+        "wound_closure_save",
+        "wound_closure_query",
+        "wound_closure_export"
+      ],
+      "models": []
+    },
+    "Registration": {
+      "label": "Register & resample",
+      "group": "Analyze",
+      "description": "Estimate a transform or resample onto a declared grid while preserving source geometry.",
+      "keywords": "registration align transform translation overlay rigid affine grid",
+      "requires": "image",
+      "operations": [
+        "registration_preview",
+        "registration_run",
+        "resample_grid"
+      ],
+      "models": []
+    },
+    "Info": {
+      "label": "Review & export",
+      "group": "Results",
+      "description": "Inspect provenance, record a review decision and export the selected result revision.",
+      "keywords": "save figure image png tiff csv table methods history provenance review export results",
+      "requires": "image",
+      "operations": [
+        "describe_result",
+        "review_history",
+        "result",
+        "result_view",
+        "scientific_data_export"
+      ],
+      "models": []
+    },
+    "Density": {
+      "label": "Spatial donor density",
+      "group": "Results",
+      "description": "Pool exact tissue-distance fields within donors and compare conditions with retained counts, areas and exclusions.",
+      "keywords": "tissue bands density donor biological replicate phenotype paired conditions compartment area",
+      "requires": "image",
+      "operations": [
+        "spatial_density_preview",
+        "spatial_density_save",
+        "spatial_density_query",
+        "spatial_density_export"
+      ],
+      "models": []
+    },
+    "Population": {
+      "label": "Statistics & objects",
+      "group": "Results",
+      "description": "Explore all objects in one exact result with linked measurements, distributions and image selection.",
+      "keywords": "explore objects population scatter histogram filter area intensity measurements plot chart gate distribution statistics histogram objects",
+      "requires": "image",
+      "operations": [
+        "population_locate",
+        "population_query",
+        "population_gate_evaluate",
+        "population_group_save",
+        "population_gate_export",
+        "population_group_export"
+      ],
+      "models": []
+    },
+    "Study": {
+      "label": "Study & batch",
+      "group": "Results",
+      "description": "Organise sources and replicate metadata, reuse recipes and run recoverable batches.",
+      "keywords": "samples study batch plate observations replicates compare conditions tables pca intensity analysis",
+      "requires": "image",
+      "operations": [
+        "study_summary",
+        "study_compare",
+        "study_correction_effect",
+        "sample_sheet_preview",
+        "sample_sheet_apply",
+        "experiment_observations_create",
+        "experiment_observations_plot",
+        "intensity_catalog",
+        "intensity_preview",
+        "intensity_save",
+        "intensity_export"
+      ],
+      "models": []
+    },
+    "Portability": {
+      "label": "Import & share results",
+      "group": "Results",
+      "advanced": true,
+      "description": "Import or export portable result bundles with source and revision bindings.",
+      "keywords": "portable study share archive bundle",
+      "requires": "none",
+      "operations": [],
+      "models": []
+    },
+    "Agent": {
+      "label": "Connect an assistant",
+      "group": "Analyze",
+      "advanced": true,
+      "description": "Prepare explicitly granted local analysis tools for an assistant connection.",
+      "keywords": "MCP assistant agent codex claude gemini connect permissions access live",
+      "requires": "image",
+      "operations": [
+        "action_guide"
+      ],
+      "models": []
+    },
+    "Remote": {
+      "label": "Remote compute",
+      "group": "Analyze",
+      "advanced": true,
+      "description": "Connect a configured compute host and review data-transfer consent before submitting work.",
+      "keywords": "cluster slurm hpc ssh jobs compute",
+      "requires": "none",
+      "operations": [
+        "remote_readiness",
+        "remote_analysis_plan",
+        "remote_analysis_start",
+        "remote_status",
+        "remote_cancel",
+        "remote_retrieve"
+      ],
+      "models": []
+    },
+    "Vendor import": {
+      "label": "Convert image format",
+      "group": "View",
+      "advanced": true,
+      "description": "Convert a study image to an open microscopy format or import a supported vendor file.",
+      "keywords": "import convert file format CZI Zeiss LIF Leica ND2 Nikon bio formats ome tiff",
+      "requires": "none",
+      "operations": [],
+      "models": []
+    }
+  }
+}

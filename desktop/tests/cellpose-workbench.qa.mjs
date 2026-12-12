@@ -5,7 +5,7 @@ import { createReadStream, promises as fs } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { _electron as electron } from "playwright";
-import { selectResultSection, fileMenuAction, selectWorkbenchTool } from "./workbench-qa-helpers.mjs";
+import { savedStudyLabel, selectResultSection, fileMenuAction, selectWorkbenchTool } from "./workbench-qa-helpers.mjs";
 
 // A bounded learned-model journey uses the source receipt's explicit device.
 // Each device has its own pinned label reference; this is not CPU/MPS equality.
@@ -218,7 +218,7 @@ try {
   await fileMenuAction(page, "Save as study…");
   await waitFor(() => fs.stat(project).catch(() => null), (value) => value?.isDirectory(), "save managed session as a study");
   await page.locator('main.image-first-workbench:not([inert]):not([aria-busy="true"])')
-    .getByText("Saved locally", { exact: true }).waitFor();
+    .getByText(savedStudyLabel, { exact: true }).waitFor();
   await waitFor(() => page.evaluate(() => window.lociResearch.sessionState()),
     session => session.status === "ready" && session.storage === "saved", "saved study active");
   const saved = await snapshot();

@@ -62,11 +62,20 @@ def _digest(array):
     return hashlib.sha256(memoryview(np.ascontiguousarray(array)).cast("B")).hexdigest()
 
 
-def run(w, request, job_id, publication_guard=None):
+def run(w, request, job_id, publication_guard=None, *, preview=False):
+    from .segmentation_preview import label_preview
     from .workbench import result_summary, runtime_record
 
     if not job_id:
         raise ValueError("Start a durable native Tapenade job")
+    if preview:
+        job = w.project.job(job_id)
+        if (
+            job["operation"] != "tapenade_preview"
+            or job.get("owner") is not None
+            or job["request"] != {"source_id": request["source_id"], "task_request": request}
+        ):
+            raise PermissionError("Start a matching manual Tapenade preview")
     geometry, channels = resolve(w, request)
     source_id = request["source_id"]
     last_poll = 0.0
@@ -123,6 +132,8 @@ def run(w, request, job_id, publication_guard=None):
         raise ValueError("Tapenade label bytes differ from the executed model receipt")
     if _digest(image) != receipt["input_voxel_sha256"]:
         raise ValueError("Tapenade model input differs from the raw measurement volume")
+    if preview:
+        return label_preview(request, geometry, receipt, image, {"Nuclei": labels})
     rows = measure_objects(labels, geometry, {_name(p): image}, working_bytes=BUDGET)
     p["measurements"] = rows
     guard()

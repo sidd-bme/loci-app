@@ -88,7 +88,7 @@ tooling, never application runtime behavior. The generator uses:
 - `cyclonedx-bom` 7.3.1 and `cyclonedx-python-lib` 11.12.0 from
   `scripts/release-tools/uv.lock`;
 - the exact macOS/Python 3.12 runtime closure installed for `loci-engine`, with
-  the `cellpose` extra, while excluding tests, Linux CUDA, Windows, and
+  the `cellpose`, `onnx` and `livecell` extras, excluding tests, Linux CUDA, Windows and
   non-embedded PyInstaller build-only dependencies;
 - the locked PyInstaller version and full upstream copying text for the
   bootloader embedded in the frozen worker;

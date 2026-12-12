@@ -29,6 +29,8 @@ TISSUE_POLICY_SCHEMA = "loci.agent-policy/v6"
 VOLUME_POLICY_SCHEMA = "loci.agent-policy/v7"
 CELLPOSE_POLICY_SCHEMA = "loci.agent-policy/v8"
 TABLE_POLICY_SCHEMA = "loci.agent-policy/v9"
+TABLE_ONLY_SCHEMA = "loci.agent-policy/v10"
+TABLE_ACTION = "experiment_observations_get"
 STUDY_POLICY_SCHEMAS = frozenset(
     {
         STUDY_POLICY_SCHEMA,
@@ -95,6 +97,7 @@ STUDY_OPERATIONS = frozenset(
         "workflow_graph_control",
         "agent_task_read",
         "agent_task_write",
+        "request_model_setup",
     }
 )
 _TOP_LEVEL_KEYS = {
@@ -149,11 +152,31 @@ def _text(value: Any, label: str, maximum: int = 256) -> str:
     return value
 
 
-def _validate_delegation(value: Any) -> dict[str, Any]:
+def table_only_grants() -> dict[str, Any]:
+    """The complete authority of a v10 policy, independent of study presets."""
+    return {
+        "permission_mode": "inspect_only",
+        "operations": ["inspect_action", "validate_action"],
+        "actions": [TABLE_ACTION],
+        "disclosures": ["measurements"],
+        "sources": [],
+        "recipes": [],
+        "model_packages": [],
+        "runtimes": [],
+        "export": None,
+        "remote_grants": [],
+        "experimental_recipes": [],
+    }
+
+
+def _validate_delegation(value: Any, *, table_only=False) -> dict[str, Any]:
     grant = _exact_keys(value, {"id", "client_id", "expires_at", "result_scope"}, "delegation")
     checked_id(grant["id"])
     _text(grant["client_id"], "declared client identity")
-    if grant["result_scope"] not in ("pinned-recipes", "granted-sources"):
+    if table_only:
+        if grant["result_scope"] != "saved-table":
+            raise ValueError("Table-only access must be scoped to one saved table")
+    elif grant["result_scope"] not in ("pinned-recipes", "granted-sources"):
         raise ValueError("Choose pinned-recipes or granted-sources for result access")
     expires = grant["expires_at"]
     if expires is not None:
@@ -322,9 +345,13 @@ class AgentPolicy:
     saved_table_sha256: str | None = None
     cellpose_scope: dict[str, Any] | None = None
 
+    @property
+    def table_only(self) -> bool:
+        return self.schema == TABLE_ONLY_SCHEMA
+
     def recheck(self) -> None:
         if self.delegation is not None:
-            _validate_delegation(self.delegation)
+            _validate_delegation(self.delegation, table_only=self.table_only)
         encoded, identity = _read_plain_policy(self.path)
         if (
             identity != self.file_identity
@@ -458,6 +485,7 @@ def _validated_document(
     tuple[int, int] | None,
     frozenset[str],
 ]:
+    v10 = isinstance(document, dict) and document.get("schema") == TABLE_ONLY_SCHEMA
     v9 = isinstance(document, dict) and document.get("schema") == TABLE_POLICY_SCHEMA
     v8 = isinstance(document, dict) and (
         document.get("schema") == CELLPOSE_POLICY_SCHEMA or (v9 and "cellpose_scope" in document)
@@ -501,10 +529,17 @@ def _validated_document(
         | ({"cellpose_scope"} if v8 else set())
         | ({"saved_table_sha256"} if v9 else set())
     )
+    if v10:
+        grants = table_only_grants()
+        extra = set(grants) | {"delegation", "saved_table_sha256"}
     root = _exact_keys(document, _TOP_LEVEL_KEYS | extra, "policy")
-    if root["schema"] not in {POLICY_SCHEMA, REMOTE_POLICY_SCHEMA, *VISION_POLICY_SCHEMAS}:
+    if v10:
+        if any(root[key] != expected for key, expected in grants.items()):
+            raise ValueError("Table-only policy cannot grant additional access")
+        _validate_delegation(root["delegation"], table_only=True)
+    elif root["schema"] not in {POLICY_SCHEMA, REMOTE_POLICY_SCHEMA, *VISION_POLICY_SCHEMAS}:
         raise ValueError("Unsupported policy schema")
-    if v9:
+    if v9 or v10:
         _sha256(root["saved_table_sha256"], "saved table hash")
     if v9 and not v4:
         raise ValueError("Cells access requires delegated source access")
@@ -536,7 +571,7 @@ def _validated_document(
     if project.meta["project_id"] != project_id:
         raise ValueError("Policy project identity does not match the selected study")
 
-    if not isinstance(root["sources"], list) or not root["sources"]:
+    if not isinstance(root["sources"], list) or (not root["sources"] and not v10):
         raise ValueError("Policy requires at least one explicit source grant")
     sources: dict[str, SourceGrant] = {}
     for item in root["sources"]:
@@ -588,7 +623,11 @@ def _validated_document(
         raise ValueError("Policy operations must be a unique list")
     operations = frozenset(root["operations"])
     supported_operations = (
-        (OPERATIONS | STUDY_OPERATIONS) if v4 else OPERATIONS if v3 or v7 else LEGACY_OPERATIONS
+        (OPERATIONS | STUDY_OPERATIONS)
+        if v4 or v10
+        else OPERATIONS
+        if v3 or v7
+        else LEGACY_OPERATIONS
     )
     if v7:
         supported_operations |= VOLUME_OPERATIONS
@@ -666,7 +705,7 @@ def _validated_document(
             or not set(actions) <= ACTION_NAMES
         ):
             raise ValueError("Study action grants must name unique supported actions")
-        if v9 != ("experiment_observations_get" in actions):
+        if v9 != (TABLE_ACTION in actions):
             raise ValueError("Cells access requires one explicit saved table grant")
         if actions and (
             root["delegation"]["result_scope"] != "granted-sources"
@@ -690,7 +729,7 @@ def _validated_document(
 
         if not v4 or root["delegation"]["result_scope"] != "granted-sources":
             raise ValueError("Cellpose scope requires delegated study sources")
-        validate_model_scope(project, root["cellpose_scope"], sources)
+        validate_model_scope(project, root["cellpose_scope"], sources, packages)
     if v6:
         _validate_tissue_outputs(root, project, sources)
     return (
@@ -770,6 +809,11 @@ def write_policy(
     """Atomically write a human-supplied policy specification as a private file."""
     study = project if isinstance(project, ResearchProject) else ResearchProject(project)
     v9 = isinstance(specification, dict) and "saved_table_sha256" in specification
+    v10 = (
+        v9
+        and isinstance(specification.get("delegation"), dict)
+        and specification["delegation"].get("result_scope") == "saved-table"
+    )
     v8 = isinstance(specification, dict) and "cellpose_scope" in specification
     v7 = isinstance(specification, dict) and "volume_views" in specification
     v6 = isinstance(specification, dict) and "tissue_outputs" in specification
@@ -791,7 +835,9 @@ def write_policy(
     )
     _exact_keys(specification, expected, "policy specification")
     document = {
-        "schema": TABLE_POLICY_SCHEMA
+        "schema": TABLE_ONLY_SCHEMA
+        if v10
+        else TABLE_POLICY_SCHEMA
         if v9
         else CELLPOSE_POLICY_SCHEMA
         if v8
@@ -811,11 +857,11 @@ def write_policy(
         "project": {"path": str(study.root), "id": study.meta["project_id"]},
         **specification,
     }
-    if v4:
+    if v4 and not v10:
         document.setdefault("actions", [])
         if document["export"] is not None:
             document["export"] = {"filename_mode": "listed", **document["export"]}
-    if v3:
+    if v3 and not v10:
         from .agent_experiments import normalize_templates
 
         document["experimental_recipes"] = normalize_templates(

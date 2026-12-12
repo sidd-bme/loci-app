@@ -441,7 +441,7 @@ try {
   const jobLabel = await page.getByRole('list', { name: 'Remote analysis jobs' }).locator('strong').evaluate(element => ({
     text: element.textContent, width: element.clientWidth, fullWidth: element.scrollWidth,
   }));
-  assert.equal(jobLabel.text, `${profile.alias} · 1 analysis task`);
+  assert.equal(jobLabel.text, `${profile.alias}, 1 analysis task`);
   assert.ok(jobLabel.width > 0 && jobLabel.fullWidth <= jobLabel.width, 'The remote job label must be readable without clipping');
   if (kind === 'cancel') {
     assert.ok(!['attached', 'cleaned', 'finished', 'retrieved'].includes(run.state), 'Cancellation fixture finished before cancellation could be exercised');
@@ -572,7 +572,7 @@ try {
       assert.deepEqual(await oracle(parentId), receipt.parent_oracle);
       receipt.checks.push('Changing the saved target to Single GPU leaves the completed CPU job, bound target revision and numerical result unchanged');
       await page.getByLabel('Run on', { exact: true }).focus();
-      const gpuOption = page.getByRole('option', { name: `${profile.alias} · 1 GPU`, exact: true });
+      const gpuOption = page.getByRole('option', { name: `${profile.alias}, 1 GPU`, exact: true });
       // Playwright's isDisabled follows this option's enclosing label to the
       // enabled select. Inspect the actual native option instead.
       receipt.classical_gpu_option = await wait(() => gpuOption.evaluate(option => ({

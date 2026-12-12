@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { SegmentationPreview, type SegmentationPreviewJobs } from "./SegmentationPreview";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { ResearchDesktopApi, ResearchResult, ResearchSelection, ResearchSource } from "../shared/research-contracts";
 import {
   TAPENADE_ARCHIVE,
@@ -11,7 +12,8 @@ import {
 } from "../shared/tapenade";
 import { ManagedModelSetupControl } from "./ManagedModelSetupControl";
 
-export function TapenadePanel({ api, source, selection, busy, selected, onChannel, onTime, onRun, onInspect }: {
+export function TapenadePanel({ previewJobs, api, source, selection, busy, selected, onChannel, onTime, onRun, onInspect }: {
+  previewJobs?: SegmentationPreviewJobs;
   api: ResearchDesktopApi; source: ResearchSource; selection: ResearchSelection; busy: boolean; selected: ResearchResult | null;
   onChannel: (c: number) => void; onTime: (t: number) => void;
   onRun: (request: TapenadeRequest) => Promise<ResearchResult | null>; onInspect: (result: ResearchResult) => Promise<void>;
@@ -21,7 +23,7 @@ export function TapenadePanel({ api, source, selection, busy, selected, onChanne
   const [setupBusy, setSetupBusy] = useState(false);
   const [pending, setPending] = useState<"" | "runtime" | "weights" | "run" | "open">("");
   const [error, setError] = useState("");
-  const [confirmed, setConfirmed] = useState(false);
+  const inputDescriptionId = useId();
   const [result, setResult] = useState<ResearchResult | null>(null);
   const alive = useRef(false), operation = useRef(false), setupGeneration = useRef(0);
   const dimensions = source.metadata.dimensions;
@@ -59,9 +61,9 @@ export function TapenadePanel({ api, source, selection, busy, selected, onChanne
     try {
       if (part === "open") { if (saved) await onInspect(saved); }
       else if (part === "run") {
-        if (typeof target === "string" || !confirmed || !setup?.ready) return;
+        if (typeof target === "string" || !setup?.ready) return;
         const output = await onRun(target);
-        if (alive.current && output) { setResult(output); setConfirmed(false); }
+        if (alive.current && output) setResult(output);
       } else {
         const status = await api.setupTapenade?.(part);
         if (alive.current && status) applySetup(checkedTapenadeStatus(status));
@@ -100,20 +102,22 @@ export function TapenadePanel({ api, source, selection, busy, selected, onChanne
       archiveSource="Zenodo 14748083"
       termsSummary="Runs on local CPU. Tapenade weights are CC BY 4.0 (Gros, Vanaret et al., Zenodo 14748083); Tapenade code is MIT and StarDist is BSD-3-Clause. Loci verifies exact digests before use."
       unsupportedMessage="This CPU profile requires an Apple silicon Mac."
-      readyMessage={() => "CPU environment registered · checkpoint verified."}
+      readyMessage={() => "CPU environment registered and checkpoint verified."}
       runtimeReadyBadge={() => "CPU environment verified"}
-      setupDescription={<>Choose or install the shared StarDist CPU environment and the publisher’s <code>{TAPENADE_ARCHIVE}</code> (12.6 MB · Zenodo 14748083 · CC BY 4.0). Loci verifies exact digests before use.</>}
+      setupDescription={<>Choose or install the shared StarDist CPU environment and the publisher’s <code>{TAPENADE_ARCHIVE}</code> (12.6 MB, Zenodo 14748083, CC BY 4.0). Loci verifies exact digests before use.</>}
     />
     {error && <p role="alert">{error}</p>}
     {typeof target === "string" ? <p role="status">{target}</p> : <>
       <h3>Source volume</h3>
-      <p>{source.name} · series {target.series+1}, T {selection.t+1}, C {selection.c+1} · 0.7 µm isotropic</p>
+      <p>{source.name}, series {target.series+1}, T {selection.t+1}, C {selection.c+1}, 0.7 µm isotropic</p>
       <p>X {target.selection.x + 1}–{target.selection.x + target.selection.width}, Y {target.selection.y + 1}–{target.selection.y + target.selection.height}, Z {target.selection.z + 1}–{target.selection.z_stop} (1-based)</p>
-      <label><input type="checkbox" checked={confirmed} disabled={locked || !setup?.ready} onChange={e => setConfirmed(e.target.checked)} /> I confirm this channel contains nuclear fluorescence.</label>
-      <button className="research-primary" disabled={locked || !confirmed || !setup?.ready} onClick={() => void perform("run")}>
+      <p id={inputDescriptionId}>Use the nuclear fluorescence channel from a whole-mount stack.</p>
+      {previewJobs && <SegmentationPreview jobs={previewJobs} model="tapenade" request={target}
+        descriptionId={inputDescriptionId} disabled={locked || !setup?.ready}/>}
+      <button className="research-primary" aria-describedby={inputDescriptionId} disabled={locked || !setup?.ready} onClick={() => void perform("run")}>
         {pending === "run" ? "Segmenting on CPU…" : "Run and save nuclear labels"}</button>
     </>}
-    {saved && <section aria-label="Saved Tapenade result"><p>{saved.object_count.toLocaleString()} nuclear instances · revision {saved.revision_hash.slice(0,8)}</p>
+    {saved && <section aria-label="Saved Tapenade result"><p>{saved.object_count.toLocaleString()} nuclear instances, revision {saved.revision_hash.slice(0,8)}</p>
       <button disabled={locked} onClick={() => void perform("open")}>Open 3D labels</button></section>}
   </section>;
 }

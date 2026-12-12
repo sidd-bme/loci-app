@@ -10,7 +10,12 @@ from __future__ import annotations
 import copy
 from typing import Any
 
-from .profiles import CELLPOSE_PROFILE_ID, CELLPOSE_SETTINGS_CONTRACT, DEFAULT_PROFILE_ID
+from .profiles import (
+    CELLPOSE_PROFILE_ID,
+    CELLPOSE_SETTINGS_CONTRACT,
+    CELLPOSE_WEBSITE_PROFILE_ID,
+    DEFAULT_PROFILE_ID,
+)
 from .research_operations import OPERATION_CATALOG
 from .research_recipe_guide import recipe_guide
 
@@ -154,7 +159,7 @@ REQUESTS = {
                     "height": {"type": "integer", "minimum": 1},
                 }
             ),
-            "profile_id": {"const": CELLPOSE_PROFILE_ID},
+            "profile_id": {"enum": [CELLPOSE_PROFILE_ID, CELLPOSE_WEBSITE_PROFILE_ID]},
             "settings": _object(
                 {
                     setting.key: {"const": "cpu"}
@@ -1017,7 +1022,7 @@ def action_guide(operation: str | None = None) -> dict[str, Any]:
                         else []
                     ),
                     *(
-                        ["pinned-cellpose-sam-v2-checkpoint-and-cpu-runtime"]
+                        ["pinned-cellpose-sam-checkpoint-and-cpu-runtime"]
                         if name in {"cellpose_preview", "cellpose_adopt", "cellpose_model_status"}
                         else []
                     ),

@@ -384,7 +384,7 @@ describe("StudyCellsPlot", () => {
     const firstCircle = screen.getByRole("region", { name: "Saved raw-channel ECDF" })
       .querySelector(`circle[data-source-id="${src1}"][data-label="1"]`) as SVGCircleElement;
     fireEvent.focus(firstCircle);
-    expect(screen.getByText(/Condition ECDF F\(x\) = 100\.0% \(ordinal 1\/2\) · Overall F\(x\) = 83\.3% \(ordinal 1\/6\)/)).toBeVisible();
+    expect(screen.getByText(/Condition ECDF F\(x\) = 100\.0% \(ordinal 1\/2\), Overall F\(x\) = 83\.3% \(ordinal 1\/6\)/)).toBeVisible();
 
     // Filter to unrepresented Condition B: SVG curve still renders (1 true step at x=10 -> 1.0) with truthful readout
     fireEvent.change(screen.getByRole("combobox", { name: "Filter cell distribution by condition" }), { target: { value: "B" } });
