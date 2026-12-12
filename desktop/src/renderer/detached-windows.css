@@ -125,12 +125,18 @@ html.detached-window-root #root {
 }
 
 .detached-image-header strong {
+  flex: none;
   color: var(--ink);
   font-size: var(--type-lg);
 }
 
 .detached-image-header span {
   color: var(--ink-muted);
+}
+
+.detached-time-point {
+  flex: none;
+  font-variant-numeric: tabular-nums;
 }
 
 .detached-view-identity {
@@ -245,6 +251,7 @@ html.detached-window-root #root {
   display: flex;
   flex: 0 0 auto;
   gap: 8px;
+  -webkit-app-region: no-drag;
 }
 
 .detached-header-actions .is-primary {
@@ -370,6 +377,12 @@ html.detached-window-root #root {
   display: grid;
   gap: 8px;
   padding: 10px;
+}
+
+.detached-control-panel button:focus-visible,
+.detached-image-window button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 .detached-view-list article {
@@ -674,8 +687,15 @@ html.detached-window-root #root {
   display: flex;
   align-items: center;
   gap: 6px;
+  white-space: nowrap;
   color: var(--ink-secondary);
   font-variant-numeric: tabular-nums;
+}
+
+.detached-axis-grid label > span > input {
+  min-width: 0;
+  max-width: 12ch;
+  flex: 1 1 auto;
 }
 
 .detached-volume-display {

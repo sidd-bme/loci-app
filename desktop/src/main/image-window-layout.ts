@@ -1,10 +1,43 @@
 import { createHash, randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import type { ImageWindowPresentation } from "../shared/image-window-api";
+import type { ImageWindowPresentation, ImageWindowState } from "../shared/image-window-api";
 import { HEX_32_PATTERN, HEX_64_PATTERN } from "../shared/image-view-contracts";
 
 export interface ImageWindowBounds { x: number; y: number; width: number; height: number }
+export const IMAGE_MINIMUM = { minWidth: 720, minHeight: 480 };
+type DisplayArea = { id: number; workArea: ImageWindowBounds };
+type Arrangement = { layout: NonNullable<ImageWindowState["otherDisplayLayout"]>; bounds: ImageWindowBounds[] };
+
+/** Electron reports work areas in DIP. Keep the menu bar, dock and taskbar outside the views. */
+export function otherDisplayArrangement(home: DisplayArea, displays: DisplayArea[], count: number): Arrangement | null {
+  const { minWidth, minHeight } = IMAGE_MINIMUM;
+  const gap = 8;
+  const candidates = displays.filter(({ id, workArea: area }) => id !== home.id &&
+    (area.x !== home.workArea.x || area.y !== home.workArea.y) &&
+    area.width >= minWidth && area.height >= minHeight);
+  candidates.sort((a, b) => b.workArea.width * b.workArea.height - a.workArea.width * a.workArea.height);
+  for (const { workArea: area } of candidates) {
+    if (count === 1) return { layout: "single", bounds: [{ ...area }] };
+    if (count !== 2) continue;
+    // Prefer side by side on wide displays. A portrait display can fit two rows instead.
+    const columns = area.width >= minWidth * 2 + gap;
+    const rows = area.height >= minHeight * 2 + gap;
+    if (columns && (!rows || area.width >= area.height)) {
+      const width = Math.floor((area.width - gap) / 2);
+      return { layout: "columns", bounds: [
+        { ...area, width }, { ...area, x: area.x + width + gap, width: area.width - width - gap },
+      ] };
+    }
+    if (rows) {
+      const height = Math.floor((area.height - gap) / 2);
+      return { layout: "rows", bounds: [
+        { ...area, height }, { ...area, y: area.y + height + gap, height: area.height - height - gap },
+      ] };
+    }
+  }
+  return null;
+}
 export interface ImageLayoutView {
   sourceId: string;
   sourceSha256: string;
@@ -18,11 +51,47 @@ export function imageLayoutKey(documentIdentity: string): string {
   return createHash("sha256").update(documentIdentity).digest("hex");
 }
 export function visibleImageBounds(bounds: ImageWindowBounds, displays: ImageWindowBounds[]): ImageWindowBounds {
-  const display = displays.find((area) => Math.min(bounds.x + bounds.width, area.x + area.width) - Math.max(bounds.x, area.x) >= 160 &&
-    Math.min(bounds.y + bounds.height, area.y + area.height) - Math.max(bounds.y, area.y) >= 120) ?? displays[0];
+  return fitWindow(bounds, displays, IMAGE_MINIMUM);
+}
+
+/** Keep a deliberate span if the whole window is usable. Check each horizontal
+ * strip separately so mirrored areas cannot hide a gap in the desktop. */
+export function recoverDisplayBounds(
+  bounds: ImageWindowBounds, areas: ImageWindowBounds[], minimum: typeof IMAGE_MINIMUM,
+): ImageWindowBounds {
+  const right = bounds.x + bounds.width;
+  const bottom = bounds.y + bounds.height;
+  const edges = [bounds.y, ...areas.flatMap(a => [a.y, a.y + a.height])
+    .filter(y => y > bounds.y && y < bottom)];
+  const ordered = [...areas].sort((a, b) => a.x - b.x);
+  const covered = edges.every(y => {
+    let x = bounds.x;
+    for (const area of ordered) {
+      if (area.x > x) break;
+      if (area.y <= y && area.y + area.height > y) x = Math.max(x, area.x + area.width);
+      if (x >= right) return true;
+    }
+    return false;
+  });
+  if (covered && bounds.width >= minimum.minWidth && bounds.height >= minimum.minHeight) return bounds;
+  return fitWindow(bounds, areas, minimum);
+}
+
+function fitWindow(bounds: ImageWindowBounds, displays: ImageWindowBounds[], minimum: typeof IMAGE_MINIMUM): ImageWindowBounds {
+  const eligible = displays.filter(area => area.width >= minimum.minWidth && area.height >= minimum.minHeight);
+  if (eligible.length) displays = eligible;
+  let display = displays[0], bestOverlap = 0;
+  for (const area of displays) {
+    const width = Math.min(bounds.x + bounds.width, area.x + area.width) - Math.max(bounds.x, area.x);
+    const height = Math.min(bounds.y + bounds.height, area.y + area.height) - Math.max(bounds.y, area.y);
+    if (width > 0 && height > 0 && width * height > bestOverlap) {
+      display = area;
+      bestOverlap = width * height;
+    }
+  }
   if (!display) throw new Error("No display is available for an image window.");
-  const width = Math.min(Math.max(720, bounds.width), display.width);
-  const height = Math.min(Math.max(480, bounds.height), display.height);
+  const width = Math.min(Math.max(minimum.minWidth, bounds.width), display.width);
+  const height = Math.min(Math.max(minimum.minHeight, bounds.height), display.height);
   return { width, height, x: Math.max(display.x, Math.min(bounds.x, display.x + display.width - width)),
     y: Math.max(display.y, Math.min(bounds.y, display.y + display.height - height)) };
 }

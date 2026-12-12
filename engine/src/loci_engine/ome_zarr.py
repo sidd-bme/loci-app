@@ -352,9 +352,10 @@ def _inventory_digest(entries: dict[str, _EntryIdentity]) -> str:
     return digest.hexdigest()
 
 
-def _open_verified_file(
+@contextmanager
+def _verified_descriptor(
     root: Path, relative: str, entries: dict[str, _EntryIdentity], *, maximum: int
-) -> bytes:
+) -> Iterator[tuple[int, int]]:
     expected = entries.get(relative)
     if expected is None or expected.kind != "file":
         raise OMEZarrSourceChangedError(f"Required OME-Zarr file '{relative}' is missing.")
@@ -374,26 +375,12 @@ def _open_verified_file(
                 raise OMEZarrSourceChangedError(
                     f"OME-Zarr file '{relative}' changed before it was read."
                 )
-            chunks: list[bytes] = []
-            remaining = expected.size
-            while remaining:
-                chunk = os.read(descriptor, min(remaining, 1024 * 1024))
-                if not chunk:
-                    raise OMEZarrSourceChangedError(
-                        f"OME-Zarr file '{relative}' was truncated while it was read."
-                    )
-                chunks.append(chunk)
-                remaining -= len(chunk)
-            if os.read(descriptor, 1):
-                raise OMEZarrSourceChangedError(
-                    f"OME-Zarr file '{relative}' grew while it was read."
-                )
+            yield descriptor, expected.size
             after = os.fstat(descriptor)
             if _entry_identity(after, "file") != expected:
                 raise OMEZarrSourceChangedError(
                     f"OME-Zarr file '{relative}' changed while it was read."
                 )
-            return b"".join(chunks)
         finally:
             os.close(descriptor)
     except OMEZarrError:
@@ -402,6 +389,24 @@ def _open_verified_file(
         raise OMEZarrSourceChangedError(
             f"OME-Zarr file '{relative}' changed or became unreadable."
         ) from exc
+
+
+def _open_verified_file(
+    root: Path, relative: str, entries: dict[str, _EntryIdentity], *, maximum: int
+) -> bytes:
+    with _verified_descriptor(root, relative, entries, maximum=maximum) as (descriptor, remaining):
+        chunks: list[bytes] = []
+        while remaining:
+            chunk = os.read(descriptor, min(remaining, 1024 * 1024))
+            if not chunk:
+                raise OMEZarrSourceChangedError(
+                    f"OME-Zarr file '{relative}' was truncated while it was read."
+                )
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        if os.read(descriptor, 1):
+            raise OMEZarrSourceChangedError(f"OME-Zarr file '{relative}' grew while it was read.")
+    return b"".join(chunks)
 
 
 def _json_file(root: Path, relative: str, entries: dict[str, _EntryIdentity]) -> dict[str, Any]:
@@ -854,6 +859,23 @@ def _bounded_zlib_decode(encoded: bytes, expected_bytes: int, *, gzip: bool) -> 
     return decoded
 
 
+class _ZSlab:
+    """Keep a bounded subset of one Z slab during a single verified transaction."""
+
+    def __init__(self) -> None:
+        self.key: tuple[int, ...] = ()
+        self.chunks: dict[tuple[int, ...], np.ndarray] = {}
+        self.capacity = 0
+
+    def prepare(self, key: tuple[int, ...], chunk_bytes: int, spare_bytes: int) -> None:
+        # Keep a stable subset if an entire XY slab cannot fit. An LRU there
+        # would evict every chunk just before it is reused by the next slice.
+        self.capacity = min(256, min(spare_bytes, 8 * 1024**2) // chunk_bytes)
+        if self.key != key or len(self.chunks) > self.capacity:
+            self.chunks.clear()
+            self.key = key
+
+
 class _LocalZarrReader:
     """Decode metadata and chunks against one captured local inventory."""
 
@@ -1108,18 +1130,21 @@ class _LocalZarrReader:
         except (TypeError, ValueError) as exc:
             raise OMEZarrError("A decoded Zarr chunk has an invalid numeric layout.") from exc
 
-    def plane_reader(self) -> AbstractContextManager[Callable[[OMEZarrPlaneRequest], OMEZarrPlane]]:
+    def plane_reader(
+        self, *, reuse_z_chunks: bool = False
+    ) -> AbstractContextManager[Callable[[OMEZarrPlaneRequest], OMEZarrPlane]]:
         """Bind store inventory at both ends of a batch of per-chunk verified plane reads."""
-        return self._plane_reader(verify_before=True)
+        return self._plane_reader(verify_before=True, reuse_z_chunks=reuse_z_chunks)
 
     @contextmanager
     def _plane_reader(
-        self, *, verify_before: bool
+        self, *, verify_before: bool, reuse_z_chunks: bool = False
     ) -> Iterator[Callable[[OMEZarrPlaneRequest], OMEZarrPlane]]:
         if verify_before:
             self._verify_inventory()
         active = True
         source_changed = False
+        slab = _ZSlab() if reuse_z_chunks else None
 
         def read_verified(request: OMEZarrPlaneRequest) -> OMEZarrPlane:
             nonlocal source_changed
@@ -1130,7 +1155,7 @@ class _LocalZarrReader:
                     "The OME-Zarr store changed during this transaction."
                 )
             try:
-                return self._read_plane(request, check_inventory=False)
+                return self._read_plane(request, check_inventory=False, slab=slab)
             except OMEZarrSourceChangedError:
                 source_changed = True
                 raise
@@ -1139,6 +1164,8 @@ class _LocalZarrReader:
             yield read_verified
         finally:
             active = False
+            if slab is not None:
+                slab.chunks.clear()
         if source_changed:
             raise OMEZarrSourceChangedError("The OME-Zarr store changed during this transaction.")
         self._verify_inventory()
@@ -1156,7 +1183,9 @@ class _LocalZarrReader:
     def read_plane(self, request: OMEZarrPlaneRequest) -> OMEZarrPlane:
         return self._read_plane(request, check_inventory=True)
 
-    def _read_plane(self, request: OMEZarrPlaneRequest, *, check_inventory: bool) -> OMEZarrPlane:
+    def _read_plane(
+        self, request: OMEZarrPlaneRequest, *, check_inventory: bool, slab: _ZSlab | None = None
+    ) -> OMEZarrPlane:
         """Read one bounded scalar YX rectangle at explicit T, C, and Z indices."""
 
         if not isinstance(request, OMEZarrPlaneRequest):
@@ -1234,11 +1263,35 @@ class _LocalZarrReader:
         if estimated_peak > budget:
             raise OMEZarrBudgetError(estimated_peak, budget)
 
+        if slab is not None:
+            # Reserve the entire normal miss path, including the output plane and
+            # codec scratch, even if every requested brick is already resident.
+            slab.prepare(
+                (request.level, *fixed_chunk_coordinates.values()),
+                spec.decoded_chunk_bytes,
+                budget - estimated_peak if level.canonical_chunks_tczyx[2] > 1 else 0,
+            )
         if check_inventory:
             self._verify_inventory()
         output = np.empty((height, width), dtype=spec.dtype)
         for coordinate in coordinates:
-            decoded = self._decode_chunk(spec, coordinate)
+            if slab is not None and coordinate in slab.chunks:
+                # Check the open descriptor even on a hit. No decoded bytes or
+                # trust carry across transactions, levels or file changes.
+                relative = self._chunk_relative(spec, coordinate)
+                with _verified_descriptor(
+                    self._root, relative, self._entries, maximum=MAX_ENCODED_FILE_BYTES
+                ):
+                    decoded = slab.chunks[coordinate]
+            else:
+                decoded = self._decode_chunk(spec, coordinate)
+                if (
+                    slab is not None
+                    and len(slab.chunks) < slab.capacity
+                    and self._chunk_relative(spec, coordinate) in self._entries
+                ):
+                    decoded.setflags(write=False)
+                    slab.chunks[coordinate] = decoded
             chunk_origin_y = coordinate[y_axis] * spec.chunks[y_axis]
             chunk_origin_x = coordinate[x_axis] * spec.chunks[x_axis]
             global_y0 = max(request.y, chunk_origin_y)
@@ -1258,6 +1311,8 @@ class _LocalZarrReader:
                 global_y0 - request.y : global_y1 - request.y,
                 global_x0 - request.x : global_x1 - request.x,
             ] = block
+        if slab is not None:
+            estimated_peak += len(slab.chunks) * spec.decoded_chunk_bytes
         if check_inventory:
             self._verify_inventory()
         if output.dtype.kind == "f" and not np.isfinite(output).all():

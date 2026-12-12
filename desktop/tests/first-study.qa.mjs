@@ -229,6 +229,8 @@ print(json.dumps({'raw_exact':True,'corrected_labels_exact':True,'shape':[256,25
   if (process.env.LOCI_QA_CHECK_STORAGE === "1") {
     await selectWorkbenchTool(page, "Study", "Storage");
     const storagePanel = page.getByRole("tabpanel", { name: "Storage", exact: true });
+    await storagePanel.getByRole("heading", { name: "Saved result files", exact: true }).waitFor();
+    await storagePanel.getByText("Matching names and sizes", { exact: true }).waitFor();
     await storagePanel.getByRole("heading", { name: "Study folder", exact: true }).waitFor();
     await storagePanel.getByText("Largest saved result references", { exact: true }).click();
     await storagePanel.getByText(new RegExp(`Result ${corrected.id},`)).waitFor();
@@ -238,11 +240,20 @@ print(json.dumps({'raw_exact':True,'corrected_labels_exact':True,'shape':[256,25
     const sizes = await Promise.all(arrays.map(name => fs.stat(path.join(saved, "artifacts", name))));
     assert.equal(storage.scan_incomplete, false);
     assert.equal(storage.categories.arrays, sizes.reduce((sum, info) => sum + info.size, 0));
+    const comparison = storage.artifact_reconciliation;
+    assert.equal(comparison.status, "compared");
+    assert(comparison.shared_files > 0, "Original and correction should share the retained source");
+    assert.deepEqual(comparison.matched, { files: arrays.length, bytes: storage.categories.arrays });
+    assert.deepEqual(comparison.declared, comparison.matched);
+    assert.equal(comparison.outside_results.files, 0);
+    assert.equal(comparison.missing.files, 0);
+    assert.equal(comparison.size_mismatch.files, 0);
     assert.equal(storage.linked_inputs.known_bytes, bytes.length);
     assert.equal(storage.linked_inputs.registrations, 1);
     assert.equal(storage.study_bytes, Object.values(storage.categories).reduce((sum, size) => sum + size, 0));
     assert.ok(!JSON.stringify(storage).includes(output), "Storage response contains a machine path");
     report.checks.study_storage = {
+      comparison,
       project_id: storage.project_id, arrays_bytes: storage.categories.arrays,
       external_bytes: storage.linked_inputs.known_bytes,
     };

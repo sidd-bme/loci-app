@@ -3,6 +3,7 @@
 import { EventEmitter } from "node:events";
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { screen } from "electron";
 import type { BrowserWindow, IpcMainInvokeEvent, WebContents } from "electron";
 
 import type { ImageViewTargetSnapshot } from "../shared/image-view-contracts";
@@ -13,20 +14,22 @@ import type {
 import type { ResearchSnapshot, ResearchSource } from "../shared/research-contracts";
 
 const electronMocks = vi.hoisted(() => ({
+  displays: [] as { id: number; workArea: { x: number; y: number; width: number; height: number } }[],
   handlers: new Map<string, (event: IpcMainInvokeEvent, ...args: unknown[]) => Promise<unknown>>(),
 }));
 
-vi.mock("electron", () => ({
+vi.mock("electron", async () => ({
   app: { getPath: () => "/private/test-user-data" },
   ipcMain: {
     handle: (channel: string, handler: (event: IpcMainInvokeEvent, ...args: unknown[]) => Promise<unknown>) =>
       electronMocks.handlers.set(channel, handler),
   },
-  screen: {
-    getAllDisplays: () => [{ workArea: { x: 0, y: 0, width: 1920, height: 1080 } }],
+  screen: Object.assign(new (await import("node:events")).EventEmitter(), {
+    getAllDisplays: () => electronMocks.displays,
+    getDisplayMatching: ({ x }: { x: number }) => electronMocks.displays.find(d => d.workArea.x === x) ?? electronMocks.displays[0],
     getCursorScreenPoint: () => ({ x: -800, y: 150 }),
     getDisplayNearestPoint: () => ({ workArea: { x: -1440, y: -90, width: 1440, height: 900 } }),
-  },
+  }),
 }));
 
 vi.mock("./worker-client", () => ({
@@ -94,6 +97,7 @@ class FakeWindow extends EventEmitter {
   getBounds() { return { ...this.bounds }; }
   getNormalBounds() { return { ...this.bounds }; }
   isMaximized(): boolean { return false; }
+  isMinimized(): boolean { return false; }
   isFullScreen(): boolean { return this.fullscreen; }
   isDestroyed(): boolean { return this.destroyed; }
   destroy(): void {
@@ -229,9 +233,97 @@ function presentation(): ImageWindowPresentation {
   };
 }
 
-beforeEach(() => electronMocks.handlers.clear());
+const primary = { id: 1, workArea: { x: 0, y: 0, width: 1920, height: 1080 } };
+const sidecar = { id: 2, workArea: { x: -1366, y: -100, width: 1366, height: 997 } };
+beforeEach(() => {
+  electronMocks.handlers.clear();
+  electronMocks.displays = [primary];
+  screen.removeAllListeners();
+});
 
 describe("native image window coordinator authority", () => {
+  it("offers a second screen only to controls and recovers a live, pinned viewer without replacing it", async () => {
+    const { bridge, control, imageWindows, loads } = harness();
+    const owner = control.webContents;
+    expect((await state(owner)).otherDisplayLayout).toBeUndefined();
+    await expect(invoke("open", owner, SOURCE_A, undefined, "other-display")).rejects.toThrow("no longer available");
+    electronMocks.displays.push(sidecar);
+    screen.emit("display-added");
+    expect(owner.send).toHaveBeenLastCalledWith("loci-image:state-changed", expect.objectContaining({ otherDisplayLayout: "single" }));
+    const opened = await invoke("open", owner, SOURCE_A, undefined, "other-display") as ImageWindowState;
+    const viewer = imageWindows.at(-1)!;
+    expect(viewer.setBounds).toHaveBeenCalledTimes(1);
+    expect(viewer.setBounds.mock.invocationCallOrder[0]).toBeLessThan(loads.at(-1)!.mock.invocationCallOrder[0]);
+    expect(viewer.bounds).toEqual(sidecar.workArea);
+    expect((await state(viewer.webContents)).otherDisplayLayout).toBeUndefined();
+    await invoke("pin", owner, opened.target);
+    const saved = presentation();
+    saved.draft = [{ x: 5, y: 6 }];
+    saved.tool = "polygon";
+    await invoke("publish", owner, opened.target, saved);
+    electronMocks.displays = [primary];
+    screen.emit("display-removed");
+    expect(viewer.bounds).toEqual({ ...sidecar.workArea, x: 0, y: 0 });
+    expect(viewer.destroyed).toBe(false);
+    expect(await state(owner)).toMatchObject({ pinned: true, target: opened.target });
+    expect(await invoke("presentation", viewer.webContents)).toMatchObject({ presentation: saved });
+    expect(bridge.cancelImageView).not.toHaveBeenCalled();
+    control.destroy();
+    for (const key of ["display-added", "display-removed", "display-metrics-changed"]) expect(screen.listenerCount(key)).toBe(0);
+  });
+  it("defers recovery until full screen ends and preserves a viewer straddling connected displays", async () => {
+    electronMocks.displays.push(sidecar);
+    const { control, imageWindows } = harness();
+    await open(control.webContents, SOURCE_A);
+    const viewer = imageWindows[0];
+    viewer.bounds = { x: -670, y: 120, width: 900, height: 660 };
+    screen.emit("display-metrics-changed");
+    expect(viewer.setBounds).not.toHaveBeenCalled();
+    viewer.setFullScreen(true);
+    electronMocks.displays = [primary];
+    screen.emit("display-removed");
+    expect(viewer.setBounds).not.toHaveBeenCalled();
+    viewer.setFullScreen(false);
+    expect(viewer.bounds).toEqual({ x: 0, y: 120, width: 900, height: 660 });
+  });
+  it("rejects a stale display choice if the destination vanishes during load", async () => {
+    electronMocks.displays.push(sidecar);
+    const { control, imageWindows } = harness(async () => {
+      electronMocks.displays = [primary];
+      screen.emit("display-removed");
+    });
+    await expect(invoke("open", control.webContents, SOURCE_A, undefined, "other-display")).rejects.toThrow("no longer available");
+    expect(imageWindows[0].destroyed).toBe(true);
+    expect(imageWindows[0].show).not.toHaveBeenCalled();
+    expect((await state(control.webContents)).views).toHaveLength(0);
+  });
+  it("tiles the exact live pair only on a request from its controller, leaving focus and pin alone", async () => {
+    electronMocks.displays.push(sidecar);
+    const { control, imageWindows } = harness();
+    const owner = control.webContents;
+    await open(owner, SOURCE_A);
+    const pair = await open(owner, SOURCE_B);
+    const targets = pair.views.map(entry => entry.target);
+    await invoke("pin", owner, targets[1]);
+    expect(pair.otherDisplayLayout).toBe("rows");
+    await expect(invoke("arrange", imageWindows[0].webContents, targets)).rejects.toThrow("capability");
+    await expect(invoke("arrange", owner, targets.slice(1))).rejects.toThrow("changed");
+    await expect(invoke("arrange", owner, [...targets].reverse())).rejects.toThrow("changed");
+    imageWindows[1].fullscreen = true;
+    await expect(invoke("arrange", owner, targets)).rejects.toThrow("full screen");
+    expect(imageWindows[0].setBounds).not.toHaveBeenCalled();
+    imageWindows[1].fullscreen = false;
+    await invoke("arrange", owner, targets);
+    expect(imageWindows[0].bounds).toEqual({ ...sidecar.workArea, height: 494 });
+    expect(imageWindows[1].bounds).toEqual({ ...sidecar.workArea, y: 402, height: 495 });
+    expect(await state(owner)).toMatchObject({ target: targets[1], pinned: true });
+    control.bounds = sidecar.workArea;
+    control.emit("move");
+    expect((await state(owner)).otherDisplayLayout).toBe("columns");
+    await invoke("arrange", owner, targets);
+    expect(imageWindows[0].bounds).toEqual({ ...primary.workArea, width: 956 });
+    expect(imageWindows[1].bounds).toEqual({ ...primary.workArea, width: 956, x: 964 });
+  });
   it("positions the bound image from its release before showing it", async () => {
     const { control, imageWindows, loads } = harness();
     const seed = { sourceSha256: HASH_A, presentation: presentation() };

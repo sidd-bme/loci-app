@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { ResearchDesktopApi, ResearchResult, ResearchSnapshot } from "../shared/research-contracts";
 import type { ScientificExportPreview, ScientificExportRequest } from "../shared/scientific-export-contracts";
+import { ResultChoicePage, resultKey, useResultChoices } from "./ResultChoicePage";
 import "./ScientificDataExportPanel.css";
 
 type Group = {
@@ -9,7 +10,6 @@ type Group = {
 };
 type GroupState = { identity: string; groups: Group[]; status: "loading" | "ready" | "error"; error?: string };
 type ActiveRequest = { key: string; scope: string; phase: "planning" | "exporting"; generation: number };
-const resultKey = (result: ResearchResult) => JSON.stringify([result.id, result.revision_hash]);
 const reviewStatus = (result: ResearchResult) => result.review?.disposition ?? "pending";
 function TechnicalIdentity({ result, sourceFingerprint }: { result: Pick<ResearchResult, "id" | "revision_hash" | "source_id"> & { created_at?: string }; sourceFingerprint?: string }) {
   return <dl className="scientific-data-export__technical-fields"><div><dt>Result ID</dt><dd>{result.id}</dd></div>
@@ -103,10 +103,14 @@ export function ScientificDataExportPanel({ api, snapshot, result, busy = false,
   const generation = useRef(0), groupGeneration = useRef(0), mounted = useRef(true);
   const active = useRef<ActiveRequest | null>(null);
   const onSnapshotRef = useRef(onSnapshot); onSnapshotRef.current = onSnapshot;
-  const selectedKeys = scope === "current" ? (result ? [resultKey(result)] : []) : chosenResults;
-  const selected = selectedKeys.map((key) => snapshot.results.find((entry) => resultKey(entry) === key));
+  const choices = useResultChoices(snapshot);
+  const { resultLabel } = choices;
+  const currentKey = result && resultKey(result);
+  const selectedKeys = scope === "current" ? (currentKey ? [currentKey] : []) : chosenResults;
+  const checkedKeys = new Set(selectedKeys);
+  const selected = selectedKeys.map((key) => choices.byKey.get(key)?.result);
   const exactResults = selected.filter((entry): entry is ResearchResult => Boolean(entry));
-  const boundSources = exactResults.map((entry) => snapshot.sources.find((source) => source.id === entry.source_id));
+  const boundSources = exactResults.map((entry) => choices.sourceById.get(entry.source_id));
   const bindingIdentity = JSON.stringify(exactResults.map((entry, index) => [
     entry.id, entry.revision_hash, entry.source_id, entry.source_sha256, boundSources[index]?.sha256, boundSources[index]?.locator_state,
   ]));
@@ -263,11 +267,6 @@ export function ScientificDataExportPanel({ api, snapshot, result, busy = false,
     } catch (caught) { if (mounted.current) { setNotice(""); setError(`Could not confirm cancellation: ${errorMessage(caught)}`); } }
     finally { if (mounted.current) setCancelling(false); }
   };
-  const resultLabel = (entry: ResearchResult) => {
-    const describe = (row: ResearchResult) => `${snapshot.sources.find((source) => source.id === row.source_id)?.name ?? "Unavailable source"}, ${row.method_label ?? row.kind}`;
-    const matching = snapshot.results.filter((row) => describe(row) === describe(entry));
-    return `${describe(entry)}${matching.length > 1 ? `, result ${matching.findIndex((row) => resultKey(row) === resultKey(entry)) + 1}` : ""}`;
-  };
   const resultObjectLabel = (entry: ResearchResult) => `${entry.object_count.toLocaleString()} ${entry.object_count === 1 ? "object" : "objects"}`;
   const toggle = (items: string[], key: string, checked: boolean) => checked ? [...items, key] : items.filter((item) => item !== key);
   const unreviewedResults = exactResults.filter((entry) => reviewStatus(entry) !== "reviewed");
@@ -283,19 +282,23 @@ export function ScientificDataExportPanel({ api, snapshot, result, busy = false,
       <p>{resultLabel(result)}, {resultObjectLabel(result)}, {reviewStatus(result)}</p>
       <details className="scientific-data-export__technical"><summary>Technical identity</summary><TechnicalIdentity result={result} sourceFingerprint={result.source_sha256} /></details>
     </div> : <p>Select a result to export its scientific data.</p>)}
-    {scope === "study" && <fieldset className="scientific-data-export__choices"><legend>Exact result revisions</legend>
+    {scope === "study" && <fieldset><legend>Exact result revisions</legend>
       {snapshot.results.length === 0 && <p>This study has no results. Run an analysis first.</p>}
-      {snapshot.results.map((entry) => <div className="scientific-data-export__choice-row" key={resultKey(entry)} data-export-result-id={entry.id} data-revision-hash={entry.revision_hash}>
-        <label className="scientific-data-export__choice">
-          <input type="checkbox" checked={chosenResults.includes(resultKey(entry))}
-            onChange={(event) => setChosenResults((old) => toggle(old, resultKey(entry), event.target.checked))} />
-          <span>{resultLabel(entry)}, {resultObjectLabel(entry)}, {reviewStatus(entry)}</span>
-        </label>
-        <details className="scientific-data-export__technical scientific-data-export__choice-identity"><summary aria-label={`Technical identity for ${resultLabel(entry)}`}>Technical identity</summary>
-          <TechnicalIdentity result={entry} sourceFingerprint={entry.source_sha256} /></details>
-        {onSelectResult && entry.id !== result?.id && <button type="button" className="scientific-data-export__inspect-btn"
-          aria-label={`Inspect result: ${resultLabel(entry)}`} disabled={busy || Boolean(pending) || cancelling} onClick={() => onSelectResult(entry)}>Inspect result</button>}
-      </div>)}
+      <ResultChoicePage key={currentKey} choices={choices} anchor={result} label="Data export result pages"
+        className="scientific-data-export__choices" renderResult={(entry, key, description) =>
+          <div className="scientific-data-export__choice-row" key={key} data-export-result-id={entry.id} data-revision-hash={entry.revision_hash}>
+            <label className="scientific-data-export__choice">
+              <input type="checkbox" checked={checkedKeys.has(key)}
+                onChange={(event) => setChosenResults((old) => toggle(old, key, event.target.checked))} />
+              <span>{description}, {resultObjectLabel(entry)}, {reviewStatus(entry)}</span>
+            </label>
+            <details className="scientific-data-export__technical scientific-data-export__choice-identity"><summary aria-label={`Technical identity for ${description}`}>Technical identity</summary>
+              <TechnicalIdentity result={entry} sourceFingerprint={entry.source_sha256} /></details>
+            {onSelectResult && key !== currentKey && <button type="button" className="scientific-data-export__inspect-btn"
+              aria-label={`Inspect result: ${description}`} disabled={busy || Boolean(pending) || cancelling} onClick={() => onSelectResult(entry)}>Inspect result</button>}
+          </div>} />
+      {selected.length !== exactResults.length && <button type="button"
+        onClick={() => setChosenResults((old) => old.filter((key) => choices.byKey.has(key)))}>Clear unavailable revisions</button>}
     </fieldset>}
     <label>Purpose<select aria-label="Data export purpose" value={purpose} onChange={(event) => setPurpose(event.target.value as typeof purpose)}>
       <option value="reviewed">Reviewed data</option><option value="provisional">Provisional data for review</option>
@@ -315,7 +318,7 @@ export function ScientificDataExportPanel({ api, snapshot, result, busy = false,
             <p>No named groups for this revision. Save a group or choose All objects.</p>
             <div className="scientific-data-export__recovery">
               <button type="button" disabled={busy || Boolean(pending) || cancelling} onClick={() => setSubset("all")}>Use All objects</button>
-              {onOpenPopulation && entry.id === result?.id && <button type="button" disabled={busy || Boolean(pending) || cancelling}
+              {onOpenPopulation && resultKey(entry) === currentKey && <button type="button" disabled={busy || Boolean(pending) || cancelling}
                 onClick={onOpenPopulation}>Create group in Statistics &amp; objects</button>}
             </div>
           </>}
@@ -343,7 +346,7 @@ export function ScientificDataExportPanel({ api, snapshot, result, busy = false,
     {error && <p role="alert">{error}</p>}
     {error && purpose === "reviewed" && unreviewedResults.length > 0 && <div className="scientific-data-export__recovery">
       <button type="button" disabled={busy || Boolean(pending) || cancelling} onClick={() => setPurpose("provisional")}>Use Provisional data for review</button>
-      {onSelectResult && unreviewedResults[0] && unreviewedResults[0].id !== result?.id && <button type="button"
+      {onSelectResult && unreviewedResults[0] && resultKey(unreviewedResults[0]) !== currentKey && <button type="button"
         aria-label={`Inspect unreviewed result: ${resultLabel(unreviewedResults[0])}`} disabled={busy || Boolean(pending) || cancelling} onClick={() => onSelectResult(unreviewedResults[0])}>Inspect unreviewed result</button>}
     </div>}
     {notice && <p role="status" className="scientific-data-export__notice">{notice}</p>}
@@ -364,9 +367,10 @@ export function ScientificDataExportPanel({ api, snapshot, result, busy = false,
         <dl className="scientific-data-export__technical-fields"><div><dt>Plan fingerprint</dt><dd>{currentPlan.plan.plan_sha256}</dd></div></dl>
         <pre tabIndex={0} aria-label="Exact prepared export bindings">{JSON.stringify(currentPlan.plan.request, null, 2)}</pre>
       </details>
-      {currentPlan.plan.results.map((entry) => {
-        const exact = exactResults.find((row) => row.id === entry.result_id && row.revision_hash === entry.revision_hash && row.source_id === entry.source_id);
-        const binding = currentPlan.plan.request.bindings.find((row) => row.result_id === entry.result_id && row.revision_hash === entry.revision_hash);
+      {currentPlan.plan.results.map((entry, index) => {
+        // checkedPreview verifies both arrays against the requested order.
+        const exact = exactResults[index];
+        const binding = currentPlan.plan.request.bindings[index];
         return <div key={JSON.stringify([entry.result_id, entry.revision_hash])} data-export-result-id={entry.result_id} data-revision-hash={entry.revision_hash}>
         <h4>{entry.name}, {entry.review_status}</h4>
         {exact && <p className="scientific-data-export__method">{exact.method_label ?? exact.kind}</p>}

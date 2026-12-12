@@ -172,6 +172,18 @@ const sceneKey = (value: unknown): string => JSON.stringify(value, (_key, v) =>
   v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(k => [k, v[k]])) : v);
 const nextFrame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
 
+function verifiedOverviewKey(payload: RawVolumePayload): string {
+  // Snapshot the verified digest and all sampling, binding, geometry and
+  // display metadata. The refinement hint does not change the VTK inputs.
+  return sceneKey({ ...payload, data_base64: undefined, refinement: undefined });
+}
+
+function displayMemory(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 ** 2) return `${Math.round(bytes / 1024)} KiB`;
+  return `${Number((bytes / 1024 ** 2).toFixed(1))} MiB`;
+}
+
 type Props = {
   regionExecute?: RegionExecute;
   externalDisplay?: VolumeDisplayControls;
@@ -464,14 +476,17 @@ function decodeScalars(payload: RawVolumePayload) {
 }
 
 function histogramBinding(payload: RawVolumePayload): string {
-  return [
+  return JSON.stringify([
     payload.source_id,
     payload.source_sha256,
     payload.data_sha256,
     payload.role,
+    payload.t,
     payload.level,
-    payload.dimensions_xyz.join("x"),
-  ].join(":");
+    payload.dimensions_xyz,
+    payload.scalar_type,
+    payload.components.map(({ channel_index, name }) => [channel_index, name]),
+  ]);
 }
 
 function asHistogramRecord(record: RawVolumeHistogramRecord): HistogramRecord {
@@ -746,7 +761,7 @@ export function RawVolumeViewport({
     };
   }, []);
   const [targetLongAxis, setTargetLongAxis] = useState(128);
-  const focusRequestGeneration = useRef(0);
+  const lastOverviewRequest = useRef<number | "explicit" | null>(null);
   const snapshotRef = useRef<() => VolumeSceneSnapshot | null>(() => null);
   const snapshotKeyRef = useRef<string | null>(null);
   const pendingApply = useRef<{ state: VolumeViewState; resolve: () => void; reject: (e: Error) => void; timer: number } | null>(null);
@@ -805,6 +820,7 @@ export function RawVolumeViewport({
   const [sceneRevision, setSceneRevision] = useState(0);
   const [rendererGeneration, setRendererGeneration] = useState(0);
   const [exporting, setExporting] = useState(false);
+  const capturingFigure = useRef(false);
   const [exportStatus, setExportStatus] = useState("");
   const [exportError, setExportError] = useState("");
   const previousContextRef = useRef<RawVolumePayload | null>(null);
@@ -891,25 +907,43 @@ export function RawVolumeViewport({
     })) onDisplayChange({ channels: effective, renderMode, quality });
   }, [transfers, verifiedPlanes, volume, externalDisplayKey]);
 
+  // Track the request inputs, not the returned grid, pyramid level, callback
+  // identity or VTK generation. Focus and context share a single request budget.
+  const overviewSelection = volume && JSON.stringify([
+    sourceBinding, volume.context.components.map(item => item.channel_index),
+    volume.context.sampling.aggregate_budget_bytes + (volume.focus?.sampling.aggregate_budget_bytes ?? 0),
+  ]);
   useEffect(() => {
-    if (loading || error || onOpeningVolumeRender || !volume?.context.refinement?.available || volume.focus || !onRequestRefinement) return;
-    // Do not replace the coarse context until its verified bytes have been
-    // bound to VTK. This preserves a genuinely visible progressive first pass
-    // instead of starting refinement while the renderer is still decoding it.
-    if (sceneRef.current?.imageRecords?.[0]?.payload !== volume.context) return;
+    lastOverviewRequest.current = null;
+    if (!volume?.focus) setTargetLongAxis(128);
+  }, [overviewSelection]);
+
+  useEffect(() => {
+    if (loading || error || renderError || sceneLocked || contextState !== "ready" || onOpeningVolumeRender ||
+        !volume?.context.refinement?.available || volume.focus || !onRequestRefinement) return;
+    // Preserve the first verified render before starting any further work.
+    const scene = sceneRef.current;
+    if (verifiedPlanes?.volume !== volume || scene?.imageRecords[0]?.payload !== volume.context) return;
     const current = Math.max(...volume.context.dimensions_xyz);
     const maximum = volume.context.refinement.maximum_target_long_axis;
-    if (current >= maximum) return;
-    const focusGenerationAtSchedule = focusRequestGeneration.current;
+    if (!Number.isInteger(maximum) || maximum < 16 || maximum > 256 || current >= maximum) return;
+    const previous = lastOverviewRequest.current;
+    // Older workers can keep advertising refinement at the budget ceiling.
+    // Only advance once a verified grid has actually reached the last target.
+    if (previous === "explicit" || (previous !== null && current < previous)) return;
+    const target = Math.min(maximum, Math.max(128, current * 2));
     const timer = window.setTimeout(() => {
-      // A detail click supersedes this scheduled overview, even before React
-      // commits the loading state and cleans up the timer.
-      if (sceneLockedRef.current || focusRequestGeneration.current !== focusGenerationAtSchedule) return;
-      const target = Math.min(maximum, Math.max(128, current * 2)); setTargetLongAxis(target);
+      // Spend only at dispatch. Explicit detail/scene requests can supersede
+      // this timer before React commits loading or cleans up the effect.
+      if (sceneLockedRef.current || lastOverviewRequest.current !== previous ||
+          sceneRef.current !== scene || scene.contextLost || scene.imageRecords[0]?.payload !== volume.context) return;
+      lastOverviewRequest.current = target;
+      setTargetLongAxis(target);
       onRequestRefinement({ target_long_axis: target });
     }, 450);
     return () => window.clearTimeout(timer);
-  }, [error, loading, onOpeningVolumeRender, onRequestRefinement, sceneRevision, volume]);
+  }, [contextState, error, loading, onOpeningVolumeRender, onRequestRefinement, renderError,
+    sceneLocked, sceneRevision, verifiedPlanes, volume]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -1088,6 +1122,15 @@ export function RawVolumeViewport({
           throw new Error("Raw-volume bytes failed their SHA-256 integrity check.");
         }
         if (cancelled || sceneRef.current !== scene || scene.contextLost) return;
+        const overviewKey = volume.focus ? null : verifiedOverviewKey(volume.context);
+        const previous = scene.imageRecords[0];
+        if (overviewKey !== null && previous?.overviewKey === overviewKey) {
+          // An unchanged reply still owns the new scene receipt. Share VTK's
+          // verified scalars with the slice panes and keep the existing actors.
+          previous.payload = volume.context;
+          setVerifiedPlanes({ volume, values: [previous.image.getPointData().getScalars().getData()] });
+          return;
+        }
         setVerifiedPlanes({ volume, values: decoded.map((item) => item.values) });
         const contextHistogramKey = histogramBinding(volume.context);
         const contextHistogram = scene.contextHistogram?.binding === contextHistogramKey
@@ -1119,7 +1162,7 @@ export function RawVolumeViewport({
           actor.getProperty().setInterpolationTypeToLinear();
           actor.getProperty().setShade(false);
           configureVolumeChannelColorMix(mapper, actor.getProperty());
-          return { payload, image, mapper, actor };
+          return { payload, image, mapper, actor, overviewKey };
         });
         const nextSliceRecords = nextImageRecords.flatMap((imageRecord, payloadIndex) =>
           ([SlicingMode.I, SlicingMode.J, SlicingMode.K] as const).map((slicingMode, axis) => {
@@ -1188,7 +1231,7 @@ export function RawVolumeViewport({
 
   useEffect(() => {
     const scene = sceneRef.current;
-    if (!scene || scene.contextLost || !volume || transfers.length === 0 ||
+    if (!scene || scene.contextLost || !volume || verifiedPlanes?.volume !== volume || transfers.length === 0 ||
         scene.imageRecords[0]?.payload !== volume.context ||
         (volume.focus && scene.imageRecords[1]?.payload !== volume.focus)) return;
     const activePayloadIndex = detailView === "focus" && volume.focus ? 1 : 0;
@@ -1314,7 +1357,7 @@ export function RawVolumeViewport({
       if (onOpeningVolumeRender && activePayloadIndex === 0) setOpeningRenderCandidate(volume);
     }
     catch (caught) { setRenderError(caught instanceof Error ? caught.message : "Could not render the volume."); }
-  }, [clipAxis, clipEnabled, clipPosition, detailView, mode, quality, renderMode, sceneRevision, slices, transfers, volume, onOpeningVolumeRender]);
+  }, [clipAxis, clipEnabled, clipPosition, detailView, mode, quality, renderMode, sceneRevision, slices, transfers, verifiedPlanes, volume, onOpeningVolumeRender]);
 
   useEffect(() => {
     if (!onOpeningVolumeRender) {
@@ -1461,13 +1504,13 @@ export function RawVolumeViewport({
     return () => { stage.removeEventListener("pointerdown", start); stage.removeEventListener("pointerup", end); };
   }, [rendererGeneration, layout]);
 
-  const caption = useMemo(() => {
-    if (!volume) return null;
-    const payload = volume.context;
-    return `${payload.native_level_dimensions_xyz.join(" × ")} source voxels, ${payload.dimensions_xyz.join(" × ")} display, ${payload.unit}, ${payload.frame}`;
-  }, [volume]);
-
   const activePayload = detailView === "focus" && volume?.focus ? volume.focus : volume?.context ?? null;
+  const caption = useMemo(() => {
+    if (!activePayload) return null;
+    const extent = activePayload.role === "whole-volume-context" ? "" : "focus ";
+    return `${activePayload.source_dimensions_xyz.join(" × ")} source voxels, ${activePayload.dimensions_xyz.join(" × ")} ${extent}display, ${activePayload.unit}, ${activePayload.frame}`;
+  }, [activePayload]);
+
   const crosshair = useMemo(() => {
     if (!context || !sourcePoint) return null;
     const { origin, spacing } = volumeLevelZeroGeometry(context);
@@ -1491,7 +1534,9 @@ export function RawVolumeViewport({
     const binding = `${focus.source_id}:${focus.source_sha256}:${focus.data_sha256}:${focus.source_extent_xyzxyz.join(",")}`;
     if (selectedFocusRef.current !== binding) {
       selectedFocusRef.current = binding;
-      setDetailView(focusContainsCrosshair ? "focus" : "context");
+      // A saved scene can retain the focus brick while showing the whole volume.
+      const extent = pendingApply.current?.state.representation.extent ?? "focus";
+      setDetailView(focusContainsCrosshair ? extent : "context");
     } else if (!focusContainsCrosshair) {
       // Keep the user's source location and fall back to the whole context.
       setDetailView("context");
@@ -1559,14 +1604,15 @@ export function RawVolumeViewport({
     const extent: [number, number, number, number, number, number] = [
       bounds[0][0], bounds[0][1], bounds[1][0], bounds[1][1], bounds[2][0], bounds[2][1],
     ];
-    focusRequestGeneration.current++;
+    lastOverviewRequest.current = "explicit";
     setTargetLongAxis(256);
     onRequestRefinement({ target_long_axis: 256, focus_region_xyzxyz: extent });
   };
 
   const exportFigure = async () => {
     const scene = sceneRef.current;
-    if (!onExportFigure || !volume || !scene || exporting) return;
+    if (!onExportFigure || !volume || !scene || exporting || capturingFigure.current) return;
+    capturingFigure.current = true;
     setExporting(true); setExportStatus(""); setExportError("");
     try {
       validateRawVolumeResponse(volume);
@@ -1577,7 +1623,7 @@ export function RawVolumeViewport({
         activeModeDetails.shade, renderMode, quality,
       );
       if (scene.contextLost || contextState !== "ready" || scene.binding !== expectedBinding ||
-          wheelTimer.current !== null ||
+          wheelTimer.current !== null || gestureRef.current || isDraggingSplit || sceneLockedRef.current ||
           scene.renderStateSignature !== expectedRenderState ||
           scene.imageRecords[0]?.payload !== volume.context ||
           (volume.focus && scene.imageRecords[1]?.payload !== volume.focus))
@@ -1731,11 +1777,15 @@ export function RawVolumeViewport({
           },
         },
       };
+      // The PNG and its provenance are now fixed. The native dialog must be
+      // able to flush this idle scene, while repeat exports stay disabled.
+      capturingFigure.current = false;
       const receipt = await onExportFigure(request);
       if (receipt) setExportStatus(`Saved ${receipt.width} × ${receipt.height}, ${receipt.basename}`);
     } catch (caught) {
       setExportError(caught instanceof Error ? caught.message : "Could not export this volume figure.");
     } finally {
+      capturingFigure.current = false;
       setExporting(false);
     }
   };
@@ -1914,7 +1964,7 @@ export function RawVolumeViewport({
     const available = !boundLabels?.payload.region && rawReady && labelsReady && panesReady && !loading && !labelsLoading && !error && !renderError && !labelError && !labelsError && !meshError &&
       contextState === "ready" && verifiedPlanes?.volume === volume && (!labelResult || Boolean(boundLabels)) &&
       scene.imageRecords[0]?.payload === volume.context && (!volume.focus || scene.imageRecords[1]?.payload === volume.focus);
-    return { state, liveEpoch: liveEpochRef.current, rendererGeneration, busy: gestureRef.current || wheelTimer.current !== null || isDraggingSplit || exporting, available };
+    return { state, liveEpoch: liveEpochRef.current, rendererGeneration, busy: gestureRef.current || wheelTimer.current !== null || isDraggingSplit || capturingFigure.current, available };
   };
 
   useEffect(() => {
@@ -1951,6 +2001,7 @@ export function RawVolumeViewport({
           state.result?.result_id !== (verifiedLabels?.payload.result.result_id) || state.result?.revision_hash !== (verifiedLabels?.payload.result.revision_hash))
         throw new Error("Load the exact source, channels and labels before applying this scene.");
       if (pendingApply.current) throw new Error("A shared scene is already being applied.");
+      lastOverviewRequest.current = "explicit";
       setMode(state.representation.mode); setRenderMode(state.representation.render_mode); setQuality(state.representation.quality);
       setLayout(state.layout.mode); setExpandedPane(state.layout.expanded_pane); setPaneOrder(state.layout.pane_order); setColSplit(state.layout.col_split); setRowSplit(state.layout.row_split);
       setClipEnabled(state.clipping.enabled); setClipAxis(["x", "y", "z"].indexOf(state.clipping.axis) as 0 | 1 | 2); setClipPosition(state.clipping.position_percent);
@@ -2127,6 +2178,10 @@ export function RawVolumeViewport({
                   </select></label>
                   <button type="button" onClick={requestFocus}>Detail at crosshair</button>
                 </> : null}
+                {activePayload && verifiedPlanes?.volume === volume && <span className="raw-volume-world">
+                  {activePayload.role === "whole-volume-context" ? "Whole volume" : "Focus"} · {activePayload.dimensions_xyz.join(" × ")} (XYZ) · level {activePayload.level}
+                  <br />Estimated memory {displayMemory(activePayload.sampling.estimated_aggregate_bytes)} of {displayMemory(activePayload.sampling.aggregate_budget_bytes)} budget
+                </span>}
               </div>
             </fieldset>
             <details className="raw-volume-controls-guide">

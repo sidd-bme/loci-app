@@ -602,8 +602,8 @@ def test_zarr_auto_defaults_reject_mutation_after_the_last_sample(tmp_path, monk
         original_read = session.store._read_plane
         read_channels = []
 
-        def read_and_mutate(request, *, check_inventory):
-            plane = original_read(request, check_inventory=check_inventory)
+        def read_and_mutate(request, *, check_inventory, slab=None):
+            plane = original_read(request, check_inventory=check_inventory, slab=slab)
             read_channels.append((request.level, request.c))
             if request.c == 1:
                 # Change an unsampled chunk after the second channel is decoded.

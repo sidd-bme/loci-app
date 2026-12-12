@@ -1,6 +1,6 @@
 import { screen, ipcMain, type BrowserWindow, type IpcMainInvokeEvent, type WebContents } from "electron";
 import type { ResearchBridge } from "./research-bridge";
-import { ImageWindowLayoutStore, displayForLayout, visibleImageBounds, type ImageLayout, type ImageLayoutView } from "./image-window-layout";
+import { IMAGE_MINIMUM, ImageWindowLayoutStore, displayForLayout, otherDisplayArrangement, recoverDisplayBounds, visibleImageBounds, type ImageLayout, type ImageLayoutView } from "./image-window-layout";
 import { sanitizedWorkerErrorMessage } from "./worker-client";
 import { ImageViewRegistry } from "./image-view-registry";
 import { HEX_32_PATTERN, type ImageViewTargetSnapshot } from "../shared/image-view-contracts";
@@ -10,6 +10,7 @@ import { imageViewDimensions, validateImagePresentation, validateImageInteractio
 import { preparePanelDrop } from "./panel-drop-position";
 
 interface Entry extends ImageWindowEntry {
+  loading: boolean;
   window: BrowserWindow;
   sender: WebContents;
   load: () => Promise<void>;
@@ -29,6 +30,7 @@ export class ImageWindowCoordinator {
   private layoutError: string | undefined;
   private layoutTimer: NodeJS.Timeout | null = null;
   private pendingLayout: { document: string; layout: ImageLayout } | null = null;
+  private advertisedLayout: ImageWindowState["otherDisplayLayout"];
 
   constructor(private readonly bridge: ResearchBridge, private readonly factory: WindowFactory, private readonly layouts?: ImageWindowLayoutStore) {
     bridge.onViewDocumentChanged(() => this.revokeDocument());
@@ -38,12 +40,61 @@ export class ImageWindowCoordinator {
     this.registry.registerControl(window.webContents);
     this.control = window;
     const sender = window.webContents;
+    // Native screen events are only available after app readiness.
+    screen.on("display-added", this.refreshLayoutChoice);
+    screen.on("display-removed", this.recoverDisplays);
+    screen.on("display-metrics-changed", this.recoverDisplays);
+    window.on("move", this.refreshLayoutChoice);
     window.on("closed", () => {
+      screen.removeListener("display-added", this.refreshLayoutChoice);
+      screen.removeListener("display-removed", this.recoverDisplays);
+      screen.removeListener("display-metrics-changed", this.recoverDisplays);
+      window.removeListener("move", this.refreshLayoutChoice);
       this.control = null;
       this.revokeDocument();
       this.registry.unregister(sender);
     });
   }
+
+  private arrangement(count = Math.max(1, this.entries.size)) {
+    if (!this.control || this.control.isDestroyed()) return null;
+    const home = screen.getDisplayMatching(this.control.getBounds());
+    return otherDisplayArrangement(home, screen.getAllDisplays(), count);
+  }
+
+  private readonly refreshLayoutChoice = () => {
+    if (!this.control || this.opening || this.restoring) return;
+    if (this.arrangement()?.layout !== this.advertisedLayout) this.notify();
+  };
+
+  private recoverWindow(window: BrowserWindow): void {
+    if (window.isDestroyed() || window.isFullScreen()) return;
+    const areas = screen.getAllDisplays().map(display => display.workArea);
+    if (!areas.length) return;
+    const before = window.getNormalBounds();
+    const next = recoverDisplayBounds(before, areas, IMAGE_MINIMUM);
+    if (next !== before) {
+      try { window.setBounds(next); }
+      catch {
+        this.layoutError = "Could not move an image window onto this display. Use Focus to locate the view.";
+        this.notify();
+      }
+    }
+  }
+
+  private readonly recoverDisplays = () => {
+    // Move the existing native shell. Reopening it would drop unsaved drawing state.
+    for (const entry of this.entries.values()) this.recoverWindow(entry.window);
+    this.refreshLayoutChoice();
+  };
+
+  private readonly placeOnOtherDisplay = (window: BrowserWindow) => {
+    const destination = this.arrangement(1)?.bounds[0];
+    if (!destination) throw new Error("Another display is no longer available. Reconnect it or use Detach image.");
+    const current = window.getBounds();
+    if (current.x !== destination.x || current.y !== destination.y ||
+      current.width !== destination.width || current.height !== destination.height) window.setBounds(destination);
+  };
 
   private sender(event: IpcMainInvokeEvent, controlOnly = false): WebContents {
     const sender = event.sender;
@@ -65,8 +116,10 @@ export class ImageWindowCoordinator {
   private state(sender: WebContents): ImageWindowState {
     const control = this.registry.isControlSender(sender);
     const own = this.registry.getImageViewTarget(sender);
+    if (control) this.advertisedLayout = this.arrangement()?.layout;
     return {
       role: control ? "control" : "image",
+      ...(control && this.advertisedLayout ? { otherDisplayLayout: this.advertisedLayout } : {}),
       views: [...this.entries.values()].filter((entry) => control || entry.target.viewId === own?.viewId)
         .map(({ target, source, label, status, initialPresentation, window }) => ({ target, source, label, status, initialPresentation, fullscreen: window.isFullScreen() })),
       target: control ? this.registry.getControlTarget() : own,
@@ -87,7 +140,7 @@ export class ImageWindowCoordinator {
     if (!this.layouts || !document || this.restoring) return;
     const entries = [...this.entries.values()];
     // Empty/returned layouts retain the last arrangement for explicit restoration.
-    if (!entries.length) return;
+    if (!entries.length || entries.some(entry => entry.loading)) return;
     const pin = this.registry.getPinnedViewId();
     this.pendingLayout = { document, layout: {
       schema: "loci.image-layout/v1",
@@ -167,11 +220,11 @@ export class ImageWindowCoordinator {
         target = this.registry.registerImageView(window.webContents, { sourceId: source.id, sourceSha256: source.sha256 });
       } catch (error) { window.destroy(); throw error; }
       const usedLabels = new Set([...this.entries.values()].map((entry) => entry.label));
-      const entry: Entry = { target, source, label: usedLabels.has("A") ? "B" : "A", status: "ready", window, sender: window.webContents, load, presentation: initialPresentation ?? null, initialPresentation, requestGeneration: 0 };
+      const entry: Entry = { target, source, label: usedLabels.has("A") ? "B" : "A", status: "ready", window, sender: window.webContents, load, loading: true, presentation: initialPresentation ?? null, initialPresentation, requestGeneration: 0 };
       this.entries.set(target.viewId, entry);
       window.setTitle(`Loci — ${entry.label}: ${source.name}`);
       window.on("enter-full-screen", () => this.notify());
-      window.on("leave-full-screen", () => this.notify());
+      window.on("leave-full-screen", () => { this.recoverWindow(window); this.notify(); });
       window.on("move", () => this.queueLayout());
       window.on("resize", () => this.queueLayout());
       window.on("focus", () => {
@@ -193,7 +246,11 @@ export class ImageWindowCoordinator {
         entry.status = "crashed";
         this.notify();
       });
-      try { await load(); }
+      try {
+        await load();
+        // A display can disappear or change its work area while Chromium starts.
+        if (this.ownsEntry(entry) && place === this.placeOnOtherDisplay) place(window);
+      }
       catch (error) {
         // The native load rejects when Return to workspace destroys its shell.
         if (!this.ownsEntry(entry)) return false;
@@ -201,11 +258,12 @@ export class ImageWindowCoordinator {
         throw error;
       }
       if (!this.ownsEntry(entry)) return false;
+      entry.loading = false;
       window.show();
       this.queueLayout();
       this.notify();
       return true;
-    } finally { this.opening = false; }
+    } finally { this.opening = false; this.refreshLayoutChoice(); }
   }
 
   registerIpc(): void {
@@ -220,8 +278,25 @@ export class ImageWindowCoordinator {
     handle("state", false, (event) => this.state(event.sender));
     handle("open", true, async (event, sourceId, seed, options) => {
       if (this.restoring) throw new Error("Wait for the saved layout to finish opening.");
-      const place = preparePanelDrop(options);
+      if (options === "other-display" && this.entries.size) throw new Error("Arrange the open image windows from Image controls.");
+      const place = options === "other-display" ? this.placeOnOtherDisplay : preparePanelDrop(options);
       await this.open(sourceId, undefined, seed, place); return this.state(event.sender);
+    });
+    handle("arrange", true, (event, targets) => {
+      const entries = [...this.entries.values()];
+      if (this.opening || this.restoring || !entries.length || !Array.isArray(targets) || targets.length !== entries.length ||
+          entries.some((entry, index) => this.target(event, targets[index], true) !== entry))
+        throw new Error("The open image windows changed. Check the views and try again.");
+      if (entries.some(entry => entry.window.isFullScreen()))
+        throw new Error("Exit full screen before arranging the image windows.");
+      const layout = this.arrangement();
+      if (!layout) throw new Error("Another display with room for these image windows is no longer available.");
+      entries.forEach(({ window }, index) => {
+        if (window.isMinimized()) window.restore();
+        if (window.isMaximized()) window.unmaximize();
+        window.setBounds(layout.bounds[index]);
+      });
+      this.queueLayout();
     });
     handle("restore", true, async (event) => {
       if (this.entries.size || this.opening || this.restoring) throw new Error("Return the current image windows before restoring a layout.");
@@ -247,7 +322,7 @@ export class ImageWindowCoordinator {
         if (!current()) return this.state(event.sender);
         if (openingLayout) this.revokeDocument();
         throw error;
-      } finally { this.restoring = false; }
+      } finally { this.restoring = false; this.refreshLayoutChoice(); }
       return this.state(event.sender);
     });
     handle("close", false, (event, target) => this.closeEntry(this.target(event, target)));

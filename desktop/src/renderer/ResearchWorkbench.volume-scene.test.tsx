@@ -8,6 +8,7 @@ import { isVolumeOpeningPreviewRequestId, type VolumeOpeningPreviewEvent, type V
 import type { VolumeOpeningDesktopApi } from "./useVolumeOpeningPreview";
 import type { ResearchAgentSessionsSnapshot, ResearchDesktopApi, ResearchResult, ResearchSnapshot, ResearchSource, ResearchWorkspaceChange } from "../shared/research-contracts";
 import type { RawVolumeOpeningRenderStatus, RawVolumeRefinementRequest, RawVolumeResponse } from "./RawVolumeViewport";
+import type { VolumeDisplayControls } from "./raw-volume-display";
 import type { SavedSourceView } from "./source-view-store";
 import type { VolumeSceneAdapter, VolumeSceneSnapshot, VolumeViewDocument, VolumeViewState } from "./volume-scene-types";
 import ResearchWorkbench from "./ResearchWorkbench";
@@ -29,8 +30,8 @@ const volumeRequests = vi.hoisted(() => ({
 // replaces GPU rendering with an explicit adapter, never the lifecycle under test.
 vi.mock("./RawVolumeViewport", async () => {
   const React = await import("react");
-  return { RawVolumeViewport: ({ volume, loading, error, sceneHandleRef, onSceneChange, labelResult, labelPayload, onOpeningVolumeRender, externalDisplay, onRequestRefinement }: {
-    externalDisplay?: { renderMode: string };
+  return { RawVolumeViewport: ({ volume, loading, error, sceneHandleRef, onSceneChange, labelResult, labelPayload, onOpeningVolumeRender, externalDisplay, onDisplayChange, onRequestRefinement }: {
+    externalDisplay: VolumeDisplayControls; onDisplayChange: (display: VolumeDisplayControls) => void;
     volume: RawVolumeResponse | null; loading: boolean;
     onRequestRefinement: (request: RawVolumeRefinementRequest) => void;
     onOpeningVolumeRender?: (status: RawVolumeOpeningRenderStatus) => void;
@@ -73,6 +74,9 @@ vi.mock("./RawVolumeViewport", async () => {
       return () => { if (sceneHandleRef.current === adapter) sceneHandleRef.current = null; entry.changed = null; };
     }, [entry, volume, sceneHandleRef, onSceneChange, labelResult?.result_id, labelResult?.revision_hash, labelPayload]);
     return error ? <p role="status">{error}</p> : entry ? <div aria-label="Mock volume renderer ready" data-render-mode={externalDisplay?.renderMode}>
+      <button type="button" onClick={() => onDisplayChange({ ...externalDisplay,
+        channels: externalDisplay.channels.map(channel => channel.channel === 1 ? { ...channel, visible: false } : channel),
+      })}>Hide mock Reference</button>
       <button type="button" onClick={() => {
         if (entry.locked) throw new Error("A human edit reached the locked mock renderer.");
         entry.snapshot.liveEpoch++;
@@ -733,6 +737,43 @@ async function holdOlderAutosave(f: ReturnType<typeof fixture>) {
 }
 
 describe("Workbench volume scene lifecycle barriers", () => {
+  it("keeps the channel re-enabled in 2D while restoring the rest of the saved 3D scene", async () => {
+    const f = fixture();
+    render(<ResearchWorkbench api={f.api} onBack={vi.fn()} />);
+    await screen.findByLabelText(`Image viewer: ${first.name}`);
+    fireEvent.click(screen.getByLabelText("Channel 2 visible"));
+    fireEvent.click(screen.getByRole("button", { name: "3D volume" }));
+    await waitFor(() => expect(f.state().state?.channels).toEqual([0, 1]));
+    fireEvent.click(screen.getByRole("button", { name: "Hide mock Reference" }));
+    await waitFor(() => expect(f.state().state?.channels).toEqual([0]));
+    fireEvent.click(screen.getByRole("button", { name: "Move mock crosshair" }));
+    fireEvent.click(screen.getByRole("button", { name: "2D image" }));
+    const reference = await screen.findByLabelText("Channel 2 visible");
+    expect(reference).not.toBeChecked();
+    const saved = f.state();
+    expect(saved.state?.crosshair_source_xyz).toEqual([11, 3, 1]);
+    renderers.get(first.id)!.snapshot.state = scene(); // Newly mounted renderer starts at the fitted pose.
+    fireEvent.click(reference);
+    expect(reference).toBeChecked();
+    const priorCalls = f.execute.mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "3D volume" }));
+    await waitFor(() => expect(f.state().revision).toBeGreaterThan(saved.revision));
+    const expected = { ...saved.state, channels: [0, 1] };
+    expect(f.state().state).toEqual(expected);
+    expect(renderers.get(first.id)!.snapshot.state).toEqual(expected);
+    expect(f.execute.mock.calls.slice(priorCalls).filter(([op]) => op === "viewer_volume")
+      .map(([, request]) => request.channel_indices)).toEqual([[0, 1]]);
+  });
+
+  it("restores exact saved scene channels on cold open without a new visibility edit", async () => {
+    const f = fixture();
+    const saved = { ...scene(), channels: [1], t: 1 };
+    await f.execute("save_volume_view", { source_id: first.id, expected_revision: 0, expected_display_revision: 0, state: saved });
+    await openVolume(f);
+    expect(renderers.get(first.id)!.appliedStates).toEqual([saved]);
+    expect(f.state().state).toEqual(saved);
+  });
+
   it("hydrates a newly published exact child once before acknowledging its rendered scene without reloading raw input", async () => {
     const f = fixture(); await openVolume(f);
     const initialReads = vi.mocked(f.api.getSnapshot).mock.calls.length;

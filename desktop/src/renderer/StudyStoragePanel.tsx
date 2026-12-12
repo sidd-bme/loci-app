@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { ResearchDesktopApi } from "../shared/research-contracts";
-import { storageCategories, type StudyStorageInventory } from "../shared/study-storage";
+import { comparedResultFiles, storageCategories, type StudyStorageInventory } from "../shared/study-storage";
 import "./StudyStoragePanel.css";
 
 const roleLabels: Record<string, string> = {
@@ -15,6 +15,59 @@ function formatBytes(bytes: number): string {
 
 function Bytes({ value }: { value: number }) {
   return <span className="study-storage-bytes" title={`${value.toLocaleString()} bytes`}>{formatBytes(value)}</span>;
+}
+
+function fileCount(count: number) {
+  return `${count.toLocaleString()} ${count === 1 ? "file" : "files"}`;
+}
+
+function exactBytes(count: number) {
+  return `${count.toLocaleString()} ${count === 1 ? "byte" : "bytes"}`;
+}
+
+function SavedResultFiles({ inventory }: { inventory: StudyStorageInventory }) {
+  const comparison = comparedResultFiles(inventory);
+  if (!comparison) {
+    const report = inventory.artifact_reconciliation;
+    const reason = report?.status === "unavailable" ? report.reason : null;
+    return <p role="status">Saved result file comparison unavailable. {
+      reason === "conflicting_sizes" ? "Saved results disagree about a file’s size."
+        : reason === "invalid_metadata" ? "Some study records are invalid."
+          : reason === "metadata_limit" ? "The metadata scan reached its limit."
+            : "Refresh storage after study changes finish."
+    }</p>;
+  }
+  const { declared, matched, missing, size_mismatch: different, outside_results: outside } = comparison;
+  const shared = comparison.shared_files;
+  return <>
+    {declared.files === 0 && <p>No saved results declare arrays, tiles or object indexes.</p>}
+    {(declared.files > 0 || outside.files > 0) && <dl className="study-storage-totals study-storage-comparison">
+      {declared.files > 0 && <div>
+        <dt>Matching names and sizes</dt>
+        <dd>{matched.files.toLocaleString()} of {fileCount(declared.files)}</dd>
+      </div>}
+      {missing.files > 0 && <div>
+        <dt className="study-storage-issue">Missing · {fileCount(missing.files)}</dt>
+        <dd><Bytes value={missing.bytes} /> declared</dd>
+      </div>}
+      {different.files > 0 && <div>
+        <dt className="study-storage-issue">Size differs · {fileCount(different.files)}</dt>
+        <dd>{exactBytes(different.declared_bytes)} declared<br />
+          {exactBytes(different.observed_bytes)} observed</dd>
+      </div>}
+      {outside.files > 0 && <div>
+        <dt>Outside saved results · {fileCount(outside.files)}</dt>
+        <dd><Bytes value={outside.bytes} /> observed</dd>
+      </div>}
+    </dl>}
+    {declared.files > 0 && <p>
+      Saved results declare <Bytes value={declared.bytes} /> in arrays, tiles and object indexes.
+      {shared > 0 && ` This total counts ${fileCount(shared)} shared across results once.`}
+      {" "}File contents were not checked.
+    </p>}
+    {outside.files > 0 && <p>Other study records or active jobs may use files outside saved results.
+      Keep these files in place.</p>}
+  </>;
 }
 
 export function StudyStoragePanel({ api, projectId, active }: {
@@ -57,8 +110,10 @@ function StorageDetails({ inventory }: { inventory: StudyStorageInventory }) {
       or overlapped with a change. {inventory.skipped_entries > 0 && `${inventory.skipped_entries} entries or subtrees skipped.`}
     </p>}
     {inventory.metadata_incomplete && <p role="status">
-      The metadata scan reached its limits. External input totals and largest references are partial.
+      Study metadata is incomplete. External input totals and largest references may be partial.
     </p>}
+    <h3>Saved result files</h3>
+    <SavedResultFiles inventory={inventory} />
     <h3>Study folder</h3>
     <dl className="study-storage-totals">
       <div className="study-storage-total"><dt>{inventory.scan_incomplete ? "Observed total" : "Total"}</dt>

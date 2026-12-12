@@ -107,6 +107,81 @@ describe("ExperimentIntensityPanel", () => {
     expect(second.closest("label")).not.toHaveTextContent(duplicate.created_at);
     expect(second.closest("label")).not.toHaveTextContent("Eligible reviewed revision");
   });
+  it("keeps exact selections and source exclusions across pages and previews only the remaining evidence after clearing a stale revision", async () => {
+    const secondSource = { ...source, id: "1".repeat(32), sha256: "2".repeat(64) };
+    const first = { ...result, id: "3".repeat(32), source_id: secondSource.id, source_sha256: secondSource.sha256 };
+    const middle = Array.from({ length: 99 }, (_, index) => ({ ...result, id: index.toString(16).padStart(32, "0") }));
+    const history = { ...snapshot, sources: [source, secondSource], results: [first, ...middle, result] };
+    const setup = fixture({ execute: async (operation, payload) => operation === "intensity_catalog" &&
+      (payload.result_ids as string[]).length === 2 ? {
+        schema: "loci.experiment-intensity-catalog/v1", results: [result, first].map((entry) => ({
+          result_id: entry.id, source_id: entry.source_id, revision_hash: entry.revision_hash,
+          name: source.name, descriptors: [descriptor], review_status: "reviewed", binding: {},
+        })),
+      } : undefined });
+    const view = mount(setup, history);
+    const pages = within(screen.getByRole("group", { name: "Intensity result pages" }));
+    const previous = pages.getByRole("button", { name: "Previous" });
+    const next = pages.getByRole("button", { name: "Next" });
+    expect(pages.getByRole("status")).toHaveTextContent("Results 101–101 of 101");
+    expect(next).toBeDisabled();
+    expect(screen.getByRole("checkbox")).toHaveAccessibleName("Intensity result: Image A, segmentation, result 101, Reviewed");
+    await configure();
+    previous.focus(); expect(previous).toHaveFocus(); fireEvent.click(previous);
+    const secondPage = screen.getAllByRole("checkbox");
+    expect(secondPage).toHaveLength(50);
+    expect(secondPage[0]).toHaveAccessibleName("Intensity result: Image A, segmentation, result 51, Reviewed");
+    expect(secondPage[0]).toBeDisabled();
+    fireEvent.click(previous);
+    expect(previous).toBeDisabled();
+    const firstChoice = resultCheckbox(first.id);
+    expect(firstChoice).toHaveAccessibleName("Intensity result: Image A, segmentation, result 1, Reviewed");
+    fireEvent.click(firstChoice);
+    await screen.findByRole("combobox", { name: "Intensity channel for Image A, segmentation, result 1" });
+    expect(view.execute).toHaveBeenCalledWith("intensity_catalog", { result_ids: [result.id, first.id] });
+    fireEvent.click(next); fireEvent.click(next);
+    expect(resultCheckbox(result.id)).toBeChecked();
+    expect(screen.getByRole("combobox", { name: "Intensity channel for Image A, segmentation, result 101" })).toHaveValue(descriptor.id);
+
+    const replacement = { ...first, revision_hash: "4".repeat(64) };
+    const updated = { ...history, results: [replacement, ...middle, result] };
+    view.rerender(<ExperimentIntensityPanel {...view.props} snapshot={updated} />);
+    expect(screen.getByRole("button", { name: "Preview intensity comparison" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Clear unavailable revisions" }));
+    fireEvent.click(previous); fireEvent.click(previous);
+    expect(resultCheckbox(first.id)).not.toBeChecked();
+    await screen.findByRole("option", { name: "Object mean" });
+    await prepare();
+    expect(view.execute).toHaveBeenCalledWith("intensity_preview", request);
+    expect(screen.getByRole("button", { name: "Save intensity report" })).toBeEnabled();
+    view.rerender(<ExperimentIntensityPanel {...view.props} snapshot={updated} seed={{ serial: 1, result }} />);
+    expect(screen.getByRole("checkbox")).toBeChecked();
+    expect(screen.getByRole("button", { name: "Save intensity report" })).toBeDisabled();
+  });
+
+  it("requires an explicit channel choice for a replacement revision with the same result ID", async () => {
+    const replacement = { ...result, revision_hash: "9".repeat(64) };
+    let current = result;
+    const setup = fixture({ execute: async (operation) => operation === "intensity_catalog" ? {
+      schema: "loci.experiment-intensity-catalog/v1", results: [{
+        result_id: current.id, source_id: current.source_id, revision_hash: current.revision_hash,
+        name: source.name, descriptors: [descriptor], review_status: "reviewed", binding: {},
+      }],
+    } : undefined });
+    const view = mount(setup);
+    await configure(); await prepare();
+    current = replacement;
+    view.rerender(<ExperimentIntensityPanel {...view.props} snapshot={{ ...snapshot, results: [replacement] }} />);
+    expect(screen.getByRole("button", { name: "Save intensity report" })).toBeDisabled();
+    expect(resultCheckbox(result.id)).not.toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: "Clear unavailable revisions" }));
+    fireEvent.click(resultCheckbox(result.id));
+    expect(await screen.findByRole("combobox", { name: channelName })).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Preview intensity comparison" })).toBeDisabled();
+    choose(channelName, descriptor.id);
+    expect(screen.getByRole("button", { name: "Preview intensity comparison" })).toBeEnabled();
+  });
+
   it("describes stale saved evidence from its binding rather than relabeling a result ID as a revision or reading live labels", async () => {
     const status = { current: false, changes: [{ result_id: result.id, reason: "changed: sample_document" }] };
     mount(fixture({ status: () => status }), { ...snapshot, sources: [{ ...source, name: "Later source label" }],

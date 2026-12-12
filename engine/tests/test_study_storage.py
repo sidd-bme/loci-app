@@ -11,7 +11,7 @@ import pytest
 
 from loci_engine import study_storage
 from loci_engine.cli import main
-from loci_engine.research_project import ResearchProject
+from loci_engine.research_project import ResearchProject, canonical_json
 from loci_engine.research_rpc import dispatch_research
 
 pytestmark = pytest.mark.skipif(
@@ -73,6 +73,10 @@ def test_native_storage_counts_owned_paths_and_offline_registrations(tmp_path, m
     }
     assert report["study_bytes"] == sum(report["categories"].values())
     assert report["scan_incomplete"] and report["skipped_entries"] == 1
+    assert report["artifact_reconciliation"] == {
+        "status": "unavailable",
+        "reason": "scan_incomplete",
+    }
     assert report["job_records"] == 1
     assert project.job(job["id"])["state"] == "running"
     assert report["linked_inputs"] == {
@@ -93,7 +97,251 @@ def test_native_storage_counts_owned_paths_and_offline_registrations(tmp_path, m
     assert main(["storage", "--project", str(project.root), "--plain"]) == 0
     human = capsys.readouterr().out
     assert "logical file bytes" in human
+    assert "Saved result file comparison unavailable" in human
+    assert "Matching length" not in human
     assert str(tmp_path) not in human
+
+
+@pytest.fixture
+def revisions(tmp_path):
+    project = ResearchProject.create(tmp_path / "revisions.loci-study", "Revisions")
+    source_path = tmp_path / "synthetic.tif"
+    source_path.write_bytes(b"generated")
+    source = project.register_source(source_path, hashlib.sha256(b"generated").hexdigest(), {})
+    first = np.arange(6, dtype=np.uint8)
+    original = project.save_result(
+        source_id=source["id"],
+        kind="test",
+        provenance={},
+        arrays={"first": first, "repeated": first, "second": first[:3]},
+    )
+    revised = project.save_result(
+        source_id=source["id"],
+        kind="test",
+        provenance={},
+        parent_id=original["id"],
+        arrays={"first": first, "third": first[:4]},
+    )
+    return project, original, revised
+
+
+def test_all_saved_results_contribute_beyond_the_display_limit(tmp_path):
+    project = ResearchProject.create(tmp_path / "smaller.loci-study", "Older", schema_version=1)
+    path = tmp_path / "input.tif"
+    path.write_bytes(b"generated")
+    source = project.register_source(path, hashlib.sha256(b"generated").hexdigest(), {})
+    for n in range(study_storage.TOP + 2):
+        project.save_result(
+            source_id=source["id"],
+            kind="test",
+            provenance={},
+            arrays={"image": np.arange(n + 1, dtype=np.uint16)},
+        )
+    report = study_storage.inventory(project.root)
+    comparison = report["artifact_reconciliation"]
+    assert len(report["largest_results"]) == study_storage.TOP
+    assert (
+        comparison["declared"]
+        == comparison["matched"]
+        == {
+            "files": study_storage.TOP + 2,
+            "bytes": sum(item.stat().st_size for item in project.arrays.iterdir()),
+        }
+    )
+    assert comparison["outside_results"] == {"files": 0, "bytes": 0}
+
+
+def test_compares_unique_files_across_revisions_and_distinguishes_other_uses(
+    revisions, capsys, monkeypatch
+):
+    project, original, revised = revisions
+    first, second, third = (
+        project.arrays / (item["sha256"] + ".npy")
+        for item in (
+            original["arrays"]["first"],
+            original["arrays"]["second"],
+            revised["arrays"]["third"],
+        )
+    )
+    a, b, c = (item.stat().st_size for item in (first, second, third))
+    compared = study_storage.inventory(project.root)["artifact_reconciliation"]
+    assert compared == {
+        "status": "compared",
+        "declared": {"files": 3, "bytes": a + b + c},
+        "shared_files": 1,
+        "matched": {"files": 3, "bytes": a + b + c},
+        "missing": {"files": 0, "bytes": 0},
+        "size_mismatch": {"files": 0, "declared_bytes": 0, "observed_bytes": 0},
+        "outside_results": {"files": 0, "bytes": 0},
+    }
+
+    # Losing a shared file counts once. A present zero-length file is different.
+    first.rename(project.root.parent / "unavailable.npy")
+    second.write_bytes(b"")
+    # A staged array can exist before publication. An index name with the same
+    # digest as the missing array cannot satisfy that array's declaration.
+    staged = project.store_array(np.ones(7, dtype=np.uint32))
+    first.with_suffix(".sqlite3").write_bytes(b"index")
+    (project.arrays / "notes.npy").write_bytes(b"unrelated")
+    for directory in ("models", ".remote-results", ".array-pending", "artifacts/nested"):
+        dest = project.root / directory
+        dest.mkdir()
+        (dest / first.name).write_bytes(b"different scope")
+    before = {p: p.read_bytes() for p in project.root.rglob("*") if p.is_file()}
+    monkeypatch.setattr(ResearchProject, "load_array", lambda *_: pytest.fail("Read a payload"))
+    report = dispatch_research(
+        "research_study_storage",
+        {
+            "project": str(project.root),
+            "project_id": project.meta["project_id"],
+        },
+    )
+    assert report["artifact_reconciliation"] == {
+        **compared,
+        "matched": {"files": 1, "bytes": c},
+        "missing": {"files": 1, "bytes": a},
+        "size_mismatch": {"files": 1, "declared_bytes": b, "observed_bytes": 0},
+        "outside_results": {"files": 2, "bytes": staged["bytes"] + 5},
+    }
+    assert report["categories"]["arrays"] == c + staged["bytes"]
+    assert report["categories"]["result_indices"] == 5
+    assert report["categories"]["other"] == len(b"unrelateddifferent scope")
+    assert report["study_bytes"] == sum(map(len, before.values()))
+    assert {row["bytes"] for row in report["largest_results"]} == {a + b, a + c}
+    assert main(["storage", "--project", str(project.root), "--json"]) == 0
+    output = capsys.readouterr().out
+    assert json.loads(output) == report
+    assert main(["storage", "--project", str(project.root), "--plain"]) == 0
+    plain = capsys.readouterr().out
+    assert "Matching length" in plain and "Size differs" in plain and "Missing" in plain
+    assert "Outside saved results" in plain and "Keep these files in place" in plain
+    assert "File contents were not checked" in plain
+    for value in (str(project.root), first.stem, staged["sha256"], "notes.npy", "orphan"):
+        assert value not in output + plain
+    assert before == {p: p.read_bytes() for p in project.root.rglob("*") if p.is_file()}
+
+
+@pytest.mark.parametrize(
+    "limit",
+    [
+        "MAX_METADATA_BYTES",
+        "MAX_METADATA_ROWS",
+        "MAX_ARTIFACT_REFERENCES",
+        "MAX_ENTRIES",
+        "FILE_SCAN_SECONDS",
+    ],
+)
+def test_partial_scans_never_report_files_missing_or_outside_results(revisions, monkeypatch, limit):
+    project, *_ = revisions
+    monkeypatch.setattr(study_storage, limit, 0 if limit == "FILE_SCAN_SECONDS" else 1)
+    report = study_storage.inventory(project.root)
+    metadata = limit in {"MAX_METADATA_BYTES", "MAX_METADATA_ROWS", "MAX_ARTIFACT_REFERENCES"}
+    assert report["metadata_incomplete"] is metadata
+    assert report["scan_incomplete"] is not metadata
+    assert report["artifact_reconciliation"] == {
+        "status": "unavailable",
+        "reason": "metadata_limit" if metadata else "scan_incomplete",
+    }
+
+
+def _replace_result(project, record):
+    record.pop("revision_hash")
+    record["revision_hash"] = hashlib.sha256(canonical_json(record).encode()).hexdigest()
+    with project.connection() as db:
+        db.execute("UPDATE results SET record=? WHERE id=?", (canonical_json(record), record["id"]))
+
+
+@pytest.mark.parametrize("within_result", [True, False])
+def test_inconsistent_declarations_are_not_observed_size_mismatches(
+    revisions, within_result, capsys
+):
+    project, original, revised = revisions
+    record = original if within_result else revised
+    record["arrays"]["first"]["bytes"] += 1
+    _replace_result(project, record)
+    report = study_storage.inventory(project.root)
+    assert report["metadata_incomplete"]
+    assert report["artifact_reconciliation"] == {
+        "status": "unavailable",
+        "reason": "conflicting_sizes",
+    }
+    assert main(["storage", "--project", str(project.root), "--plain"]) == 0
+    plain = capsys.readouterr().out
+    assert "Saved results disagree" in plain and "Size differs" not in plain
+
+
+@pytest.mark.parametrize(
+    "problem",
+    [
+        "zero",
+        "boolean",
+        "bad_digest",
+        "bad_shape",
+        "unsupported",
+        "stale_hash",
+        "corrupt_json",
+    ],
+)
+def test_invalid_result_is_not_silently_omitted(revisions, problem):
+    project, _, record = revisions
+    item = record["arrays"]["third"]
+    if problem in {"stale_hash", "corrupt_json"}:
+        record["revision_hash"] = "e" * 64
+        raw = canonical_json(record) if problem == "stale_hash" else '{"private":"/private/hidden"'
+        with project.connection() as db:
+            db.execute("UPDATE results SET record=? WHERE id=?", (raw, record["id"]))
+    else:
+        if problem == "unsupported":
+            record["schema"] = "loci.research-result/v99"
+        else:
+            item.update(
+                {
+                    "zero": {"bytes": 0},
+                    "boolean": {"bytes": True},
+                    "bad_digest": {"sha256": "/private/hidden"},
+                    "bad_shape": {"shape": [False]},
+                }[problem]
+            )
+        _replace_result(project, record)
+    report = study_storage.inventory(project.root)
+    assert report["metadata_incomplete"] and not report["scan_incomplete"]
+    assert report["artifact_reconciliation"] == {
+        "status": "unavailable",
+        "reason": "invalid_metadata",
+    }
+    assert "/private" not in json.dumps(report)
+
+
+@pytest.mark.parametrize("change", ["truncate", "swap_directory", "replace_link", "new_file"])
+def test_recheck_detects_artifact_changes_after_listing(revisions, monkeypatch, change):
+    project, *_ = revisions
+    scan = study_storage._scan
+    file = next(project.arrays.glob("*.npy"))
+    outside = project.root.parent / "outside"
+    outside.write_bytes(b"outside")
+
+    def race(root, managed):
+        observed = scan(root, managed)
+        if change == "truncate":
+            file.write_bytes(b"")
+        elif change == "swap_directory":
+            project.arrays.rename(project.root.parent / "previous")
+            project.arrays.mkdir()
+        elif change == "replace_link":
+            file.rename(project.root.parent / "previous")
+            file.symlink_to(outside)
+        else:
+            (project.arrays / ("e" * 64 + ".npy")).write_bytes(b"x")
+        return observed
+
+    monkeypatch.setattr(study_storage, "_scan", race)
+    report = study_storage.inventory(project.root)
+    assert report["scan_incomplete"]
+    assert report["artifact_reconciliation"] == {
+        "status": "unavailable",
+        "reason": "scan_incomplete",
+    }
+    assert outside.read_bytes() == b"outside"
 
 
 def test_inventory_bounds_and_rejects_linked_database_or_wrong_study(tmp_path, monkeypatch):
@@ -121,6 +369,9 @@ def test_inventory_rejects_database_commit_during_file_walk(tmp_path, monkeypatc
         assert writer.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal"
         writer.execute("UPDATE metadata SET value=value || ' ' WHERE key='project'")
         writer.commit()
+        assert (
+            study_storage.inventory(project.root)["artifact_reconciliation"]["status"] == "compared"
+        )
         scan = study_storage._scan
 
         def publish(root_fd, managed):
@@ -131,3 +382,21 @@ def test_inventory_rejects_database_commit_during_file_walk(tmp_path, monkeypatc
         monkeypatch.setattr(study_storage, "_scan", publish)
         with pytest.raises(ValueError, match="changed during inspection"):
             study_storage.inventory(project.root)
+
+
+def test_idle_wal_study_never_gains_journal_files(tmp_path):
+    project = ResearchProject.create(tmp_path / "idle.loci-study", "Idle")
+    with closing(sqlite3.connect(project.database)) as writer:
+        assert writer.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal"
+    before = set(project.root.iterdir())
+    assert before == {project.arrays, project.database}
+    original = project.database.read_bytes()
+    # SQLite may deny the private WAL lock on a read-only connection.
+    try:
+        report = study_storage.inventory(project.root)
+    except ValueError as error:
+        assert "could not be read safely" in str(error)
+    else:
+        assert report["artifact_reconciliation"]["declared"]["files"] == 0
+    assert set(project.root.iterdir()) == before
+    assert project.database.read_bytes() == original

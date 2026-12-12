@@ -2,6 +2,8 @@
 
 This guide covers the [Mac Preview (build 99)](INSTALLATION.md#mac-preview-build-99) and current source. The [recommended Mac beta and Windows alpha](INSTALLATION.md) predate recent-tool search, local annotation drafts and the expanded Model Zoo. Check the [release record](RELEASE_STATUS.md) for your build.
 
+**Source builds only.** The Other display, Fit and Tile controls, paging in the Intensity and scientific export result lists, 3D sampling estimates and saved-file comparison are newer than the downloadable builds.
+
 Loci is a local-first workbench for inspecting scientific images and creating traceable derived results. Original image files stay untouched on disk; display settings, annotations, analysis results, reviews, and exports are stored as separate derived records. Loci does not identify stains or fluorophores from visual appearance, diagnose a sample, or establish biological or clinical validity.
 
 > **Core boundaries:** Panning or zooming never crops an analysis. Adjusting display ranges, colour maps, or projections never alters raw pixels or completed measurements. Every derived result stays bound to its exact source fingerprint, geometry, settings, and review state.
@@ -286,6 +288,23 @@ Selecting a different image or entering **Compare A/B** closes the Display windo
 
 Select a source and choose **Detach image** on the image toolbar to open an independent viewer window. When the image stage is hidden, the same action appears beside **Layers & results**. The main window becomes **Image controls**. You can open up to two viewers, including two views of the same source. To open a second viewer, pick an image under **Open source in a new view** and click **Open selected source**.
 
+With an extended desktop, choose **Other display** (the monitor icon beside
+**Detach image**) to fill the other screen with the source image. The controls
+stay on this screen. This works with a Mac and an iPad in extended Sidecar
+mode. With several eligible screens Loci uses the largest other work area.
+You can still drag a viewer to a particular screen.
+
+For a stack, focus the 3D viewer and choose **Pin this target** in
+**Image controls**. Open the same source in a second viewer and choose
+**Tile on other display**. The views sit side by
+side or in two rows, depending on available space. With one viewer, use
+**Fit on other display**. Exit full screen first. The controls appear when
+the destination can fit the views. To swap screens, move **Image controls**
+to the other screen and use Fit or Tile again. These commands reposition the
+live viewers, preserving their pins and unsaved drawings. Detaching from the
+workbench starts a new source view. Result overlays, 3D camera orientation
+and focus crops stay in the workspace.
+
 - **What carries over.** The first viewer opens in navigation mode with the current channel colours, ranges, gamma, visibility, opacity (0 transparent to 1 opaque), selected plane or projection, 2D camera and supported 3D mode, quality and transfer settings. Finish or discard an active label correction draft and resolve any display-save error before detaching.
 - **Which viewer receives edits.** Check the view letter and image name next to **Following focus** or **Pinned target**. **Image controls** follows the last focused viewer. Use **Pin this target** to keep controlling A while inspecting B, and **Follow focused view** to resume switching with focus. Display and Z/T edits apply to that view, and supported 3D controls stay in sync with it. You can move each viewer across monitors by its title bar or use native full screen (`Escape` exits).
 - **Return to editing.** Click **Return to workspace** in **Image controls** or use **Window → Return to workspace** to close both viewers. Closing the last viewer also returns you to the workspace. Loci refreshes saved annotations and results and reselects the last control target’s source if it is still available. To resume a workspace drawing draft on A after returning to B, select A and go back to its original Z/T plane and drawing tool. Returning with the same source selected also keeps unfinished numeric edits in **Analyze → Preprocess**. Use the workspace for segmentation, label correction and full analysis.
@@ -321,6 +340,13 @@ visible scalar channels and compatible orthogonal geometry. A source that suppor
 only 2D opens with a reason.
 
 ### Layout, rendering modes, and focus detail
+
+**Rendering & detail** shows the active grid in X, Y, Z order, the pyramid
+level and the estimated memory for that block against its display budget.
+Loci first renders a verified overview, then requests more detail if a
+finer grid fits. A sampled view can reach its limit before native resolution.
+Use **Detail at crosshair** to inspect a smaller region. The estimate excludes
+other windows and total process or GPU memory.
 
 - **Four panes** (default) shows three linked orthogonal slice views beside the 3D pane. Patient-frame sources display **axial**, **coronal**, and **sagittal** views in radiological orientation (including reslicing oblique acquisitions); generic microscopy sources display **XY**, **XZ**, and **YZ**. Drag the crosshair to synchronize all panes, scroll or press `↑`/`↓` in a slice pane to step through slices, and use each pane's **Expand** / **Restore** button. Choose **3D view** for a single large 3D canvas.
 - **Volume and MPR.** In **Volume**, choose **Blend** for opacity compositing or **Normal Shading** to light the volume. **MIP**, **Average** and **MinIP** project the brightest, mean and darkest sampled intensities along each ray, respectively. **MPR** shows intersecting source-grid planes. X, Y and Z follow the acquisition axes, including for oblique data.
@@ -533,6 +559,12 @@ table to compare it with the saved observations.
 - **Provisional review package** (**Batch**): Select exact revisions, name the package, and choose **Export review package**. Supported whole native `uint8` RGB planes up to 16 megapixels write `counts.csv`, a provenance manifest, and native-resolution boundary-outline PNGs preserving relative paths (source pixels outside recoloured boundaries stay untouched). Pending results may be included without marking them reviewed. Choose a filesystem supporting atomic no-replace publication (such as APFS; exFAT on macOS is unsupported).
 - **Reviewed batch & portable exports** (**Batch**): After every intended result is reviewed, export reviewed bundles, reviewed bundles plus a summary CSV, or **Summary CSV only** (count CSV and manifest without image/label bundles). Loci validates exact revisions and destination names before writing. Portable study export (**Results → Import & share results**) retains derived records while omitting private source paths; source-dependent work after import requires exact local relinking.
 
+In **Intensity** and **Export scientific data → Choose study results**, large
+lists show 50 revisions per page. Selections persist across pages. Duplicate
+names are numbered across the entire list. If an exact revision becomes
+unavailable, restore it or choose **Clear unavailable revisions** and check
+your selection before continuing.
+
 ### Inspect study storage
 
 Open **Results → Study & batch → Storage** in a native study. **Study folder** shows the sum of the lengths of regular files under the active study. It includes portable CytAssist originals, derived arrays and tiles, separate result object indexes, the study database and its journals, model packages stored in the study, remote retrieval files, known staging namespaces, and other files. The database contains the CytAssist sparse index and job records. **Shared app models**, app-wide recovery storage, sibling files and exports outside the study folder are outside this inventory.
@@ -540,6 +572,14 @@ Open **Results → Study & batch → Storage** in a native study. **Study folder
 Use **Registered external inputs** to see the recorded sizes of linked inputs, including offline registrations. Each registration contributes its recorded size. An external image registered more than once may contribute more than once. Legacy linked CytAssist studies can lack recorded sizes for the count matrix, tissue positions and scale factors. An applied exact CytAssist relink records those sizes for future inventories. For a medical series split across locations inside and outside the study, the external share is unknown.
 
 Expand the largest items to see source or section labels and exact IDs. **Largest saved result references** sums the declared encoded sizes of unique arrays, tiles and object indexes within each result. Multiple revisions can reference the same stored file, and these declared sizes can include unavailable artifacts. The observed study total counts each directory entry once. Separate hard-linked names each contribute their file length, so this number cannot tell you how much disk space a deletion would recover.
+
+**Saved result files** counts each array, tile or object index once across
+all saved results. It compares recorded filenames and byte lengths with the
+folder. A match does not verify file contents. Missing files and size
+differences appear separately. Leave files outside saved results in place,
+as a job or another study record may still use them. If a scan is incomplete
+or records conflict, Loci withholds the comparison. Finish any active writes
+and refresh before investigating further.
 
 Choose **Refresh storage** after a job or file operation. The report reflects a bounded live scan. It skips linked, inaccessible and off-device entries and labels partial scans. The inventory reads file metadata and the study's database. It leaves original images, arrays, remote retrieval, and recovery files intact.
 

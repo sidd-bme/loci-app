@@ -11,7 +11,7 @@ import started from "electron-squirrel-startup";
 import { createHash, randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { ImageWindowLayoutStore } from "./main/image-window-layout";
+import { IMAGE_MINIMUM, ImageWindowLayoutStore } from "./main/image-window-layout";
 import { ImageWindowCoordinator } from "./main/image-window-coordinator";
 import { DisplayInspectorCoordinator } from "./main/display-inspector-coordinator";
 import { StudyNavigatorCoordinator } from "./main/study-navigator-coordinator";
@@ -106,7 +106,7 @@ import {
   validatedQuitProjectSaveRequestId,
   type QuitProjectSaveOutcome,
 } from "./main/quit-project-save";
-import { readWindowState, trackWindowState } from "./main/window-state";
+import { readWindowState, trackWindowState, WORKBENCH_MINIMUM } from "./main/window-state";
 import {
   assertCellposeStatusMatches,
   CELLPOSE_MODELS,
@@ -4369,7 +4369,7 @@ async function promptForStalledShutdown(): Promise<"keep-waiting" | "force-quit"
 
 function createImageWindow(): { window: BrowserWindow; load: () => Promise<void> } {
   const window = new BrowserWindow({
-    width: 1080, height: 780, minWidth: 720, minHeight: 480, show: false,
+    width: 1080, height: 780, ...IMAGE_MINIMUM, show: false,
     title: "Loci — Image", backgroundColor: "#111614",
     webPreferences: { preload: path.join(__dirname, "preload.cjs"), contextIsolation: true,
       nodeIntegration: false, sandbox: true, webSecurity: true },
@@ -4448,8 +4448,7 @@ async function createWindow(): Promise<void> {
   const { fullscreen, maximized, ...bounds } = state;
   const window = new BrowserWindow({
     ...bounds,
-    minWidth: 1024,
-    minHeight: 720,
+    ...WORKBENCH_MINIMUM,
     show: false,
     title: "Loci",
     backgroundColor: "#111614",

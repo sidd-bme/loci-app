@@ -113,6 +113,25 @@ def _fit_shape(
     return candidate
 
 
+def _native_block_plan(
+    shape_xyz: tuple[int, int, int], target: int, components: int, itemsize: int, budget: int
+) -> tuple[tuple[int, int, int], int]:
+    """Fit the level-zero extent before choosing a pyramid level for the reads."""
+    tile_budget = min(MAX_PLANE_READ_BYTES, max(64 * 1024, budget // 8))
+    grid = _fit_shape(shape_xyz, target, components, itemsize, budget - tile_budget)
+    return grid, tile_budget
+
+
+def _native_focus_budget(
+    shape_xyz: tuple[int, int, int], target: int, components: int, itemsize: int, budget: int
+) -> int:
+    # Reserve room for native focus samples and decoder scratch while keeping at
+    # least a quarter of the request for orientation in the whole specimen.
+    scalar_budget = _aggregate_bytes(_scaled_shape(shape_xyz, target), components, itemsize)
+    scratch = min(MAX_PLANE_READ_BYTES, max(64 * 1024, math.ceil(scalar_budget / 7)))
+    return min(budget * 3 // 4, max(budget // 2, scalar_budget + scratch))
+
+
 def _indices(length: int, output: int) -> np.ndarray:
     if output == length:
         return np.arange(length, dtype=np.int64)
@@ -355,9 +374,8 @@ def _native_block(
     dtype, scalar_type, encoding_basis = _output_dtype(
         [metadata.channel_dtypes[channel] for channel in channels]
     )
-    tile_budget = min(MAX_PLANE_READ_BYTES, max(64 * 1024, budget // 8))
-    output_shape_xyz = _fit_shape(
-        requested_extent_shape, target, len(channels), dtype.itemsize, budget - tile_budget
+    output_shape_xyz, tile_budget = _native_block_plan(
+        requested_extent_shape, target, len(channels), dtype.itemsize, budget
     )
     level = _select_level(metadata, output_shape_xyz) if focus_extent is None else 0
     role = "level-zero-focus" if focus_extent is not None else "whole-volume-context"
@@ -447,6 +465,9 @@ def _native_block(
                         )
                     output_plane = values[output_z, :, :, component]
                     output_plane[output_y, output_x] = converted
+                    # The next decode can use the full plane budget, including
+                    # retained Z chunks. Release every alias of this tile first.
+                    del converted, sampled, tile, region
 
     # Acquisition settings and dtype fallbacks are stable across LOD/focus requests.
     if derive_display:
@@ -553,8 +574,10 @@ def build_volume_payload(
     budget = _integer(max_decoded_bytes, "max_decoded_bytes", 1024 * 1024, MAX_VOLUME_BUDGET_BYTES)
     selected_channels = _channels(channel_indices, metadata.dimensions.c)
     selected_t = _integer(t, "t", 0, metadata.dimensions.t - 1)
-    context_budget = budget
-    focus_budget = 0
+    full = metadata.levels[0].dimensions
+    dtype, _, _ = _output_dtype([metadata.channel_dtypes[c] for c in selected_channels])
+    components = len(selected_channels)
+    focus_budget = max_target_focus_budget = 0
     focus_extent = None
     if focus_region_xyzxyz is not None:
         if not isinstance(focus_region_xyzxyz, Sequence) or len(focus_region_xyzxyz) != 6:
@@ -562,19 +585,17 @@ def build_volume_payload(
         focus_extent = tuple(focus_region_xyzxyz)
         if any(isinstance(value, bool) or not isinstance(value, int) for value in focus_extent):
             raise ViewerVolumeError("Focus-region indices must be integers.")
-        full = metadata.levels[0].dimensions
         x0, x1, y0, y1, z0, z1 = focus_extent
         if not (0 <= x0 <= x1 < full.x and 0 <= y0 <= y1 < full.y and 0 <= z0 < z1 < full.z):
             raise ViewerVolumeError("The focus region must be a nonempty level-zero 3D extent.")
-        # Reserve enough room for native focus samples and the decoder's plane scratch.
-        # Keep at least a quarter of the request for orientation in the whole specimen.
-        focus_shape = _scaled_shape((x1 - x0 + 1, y1 - y0 + 1, z1 - z0 + 1), target)
-        dtype, _, _ = _output_dtype([metadata.channel_dtypes[c] for c in selected_channels])
-        scalar_budget = _aggregate_bytes(focus_shape, len(selected_channels), dtype.itemsize)
-        scratch = min(MAX_PLANE_READ_BYTES, max(64 * 1024, math.ceil(scalar_budget / 7)))
-        focus_budget = min(budget * 3 // 4, max(budget // 2, scalar_budget + scratch))
-        context_budget = budget - focus_budget
-    region_reader = getattr(session, "region_reader", None)
+        focus_shape = (x1 - x0 + 1, y1 - y0 + 1, z1 - z0 + 1)
+        focus_budget = _native_focus_budget(focus_shape, target, components, dtype.itemsize, budget)
+        max_target_focus_budget = _native_focus_budget(
+            focus_shape, MAX_VOLUME_TARGET, components, dtype.itemsize, budget
+        )
+    region_reader = getattr(session, "volume_region_reader", None) or getattr(
+        session, "region_reader", None
+    )
     reader = region_reader() if region_reader is not None else nullcontext(session.read_region)
     with reader as read_region:
         context = _native_block(
@@ -585,14 +606,32 @@ def build_volume_payload(
             channels=selected_channels,
             focus_extent=None,
             target=target,
-            budget=context_budget,
+            budget=budget - focus_budget,
             explicit_channel_selection=channel_indices is not None,
         )
+        # A reduced pyramid level or a sampled extent need not admit finer
+        # display. Plan the maximum request without opening another source plane.
+        try:
+            maximum_grid, _ = _native_block_plan(
+                (full.x, full.y, full.z),
+                MAX_VOLUME_TARGET,
+                components,
+                dtype.itemsize,
+                budget - max_target_focus_budget,
+            )
+        except ViewerVolumeError:
+            # A larger focus can leave too little space even for the minimum
+            # overview. The requested, smaller context is still valid.
+            available = False
+        else:
+            available = any(
+                reachable > current
+                for reachable, current in zip(maximum_grid, context["dimensions_xyz"], strict=True)
+            )
         context["refinement"] = {
-            "available": context["level"] > 0
-            or context["dimensions_xyz"] != context["source_dimensions_xyz"],
+            "available": available,
             "maximum_target_long_axis": MAX_VOLUME_TARGET,
-            "focus_supported": metadata.levels[0].dimensions.z >= 2,
+            "focus_supported": full.z >= 2,
         }
 
         focus = None

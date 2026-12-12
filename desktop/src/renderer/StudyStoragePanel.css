@@ -56,3 +56,20 @@
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
+
+.study-storage-comparison > div {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+.study-storage-comparison dd {
+  margin-inline-start: auto;
+  text-align: end;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.study-storage-issue {
+  color: var(--warning);
+  font-weight: 600;
+}

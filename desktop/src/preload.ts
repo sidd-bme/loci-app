@@ -490,6 +490,7 @@ const imageWindows: ImageWindowApi = {
   open: (sourceId, seed, options) => options === undefined
     ? ipcRenderer.invoke("loci-image:open", sourceId, seed)
     : ipcRenderer.invoke("loci-image:open", sourceId, seed, options),
+  arrange: (targets) => ipcRenderer.invoke("loci-image:arrange", targets),
   restore: () => ipcRenderer.invoke("loci-image:restore"),
   close: (target) => ipcRenderer.invoke("loci-image:close", target),
   closeAll: () => ipcRenderer.invoke("loci-image:close-all"),
