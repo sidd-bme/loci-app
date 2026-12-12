@@ -112,20 +112,20 @@ function FrameTables({ view, masks, disabled, onInspect }: { view: View; masks: 
     <button type="button" disabled={disabled || (current + 1) * size >= total} onClick={() => change(current + 1)}>Next</button>
   </div>;
   return <><ClosurePlot rows={rows} />
-    <div className="wound-table" role="region" aria-label="Wound frame endpoints" tabIndex={0}><table><caption>Scheduled frames · area in {area} · closure is a fraction</caption>
+    <div className="wound-table" role="region" aria-label="Wound frame endpoints" tabIndex={0}><table><caption>Scheduled frames, area in {area}, closure is a fraction</caption>
       <thead><tr><th scope="col">Frame / seconds</th><th scope="col">Selected area ({area})</th><th scope="col">Area / baseline</th><th scope="col">Closure fraction</th><th scope="col">State / exact mask</th></tr></thead>
       <tbody>{rows.frames.slice(page * size, (page + 1) * size).map((r, i) => <tr key={r.frame_id}><th scope="row">{r.frame_id}<br />{" "}{number(r.time_s)} s</th>
         <td>{r.status === "missing" ? "Missing" : number(r.area)}</td><td>{r.status === "missing" ? "—" : number(r.area_fraction)}</td><td>{r.status === "missing" ? "—" : number(r.closure_fraction)}</td>
         <td>{r.status === "missing" ? <>Missing — {r.missing_reason}</> : <>{r.area === 0 ? "Observed zero area" : "Observed"}<br />{inspect(rows.inputs[page * size + i])}</>}</td></tr>)}</tbody></table></div>
     {pages("Frame", page, rows.frames.length, setPage)}
-    <div className="wound-table" role="region" aria-label="Adjacent wound intervals" tabIndex={0}><table><caption>Adjacent scheduled intervals · no estimate across a missing frame</caption>
+    <div className="wound-table" role="region" aria-label="Adjacent wound intervals" tabIndex={0}><table><caption>Adjacent scheduled intervals, no estimate across a missing frame</caption>
       <thead><tr><th scope="col">From → to</th><th scope="col">Elapsed (s)</th><th scope="col">Area change ({area}/s)</th><th scope="col">Closure change (1/s)</th></tr></thead>
       <tbody>{rows.intervals.slice(intervalPage * size, (intervalPage + 1) * size).map((r) => <tr key={r.from_frame_id}><th scope="row">{r.from_frame_id} → {r.to_frame_id}</th><td>{number(r.delta_time_s)}</td>
         <td>{r.status === "missing_endpoint" ? "Undefined: missing endpoint" : number(r.area_change_rate)}</td><td>{r.status === "missing_endpoint" ? "Undefined: missing endpoint" : number(r.closure_change_rate)}</td></tr>)}</tbody></table></div>
     {pages("Interval", intervalPage, rows.intervals.length, setIntervalPage)}
     <details className="wound-details"><summary>Exact masks, source identities and captured samples</summary>
-      {rows.inputs.slice(page * size, (page + 1) * size).map((input) => <div key={input.frame_id}><h4>{input.frame_id} · {input.time_s} s</h4>
-        {input.result_id ? <><code>{input.result_id}<br />{input.revision_hash}</code><p>Selected labels: {input.selected_label_count} · label union SHA-256 <code>{input.selected_labels_sha256}</code></p>
+      {rows.inputs.slice(page * size, (page + 1) * size).map((input) => <div key={input.frame_id}><h4>{input.frame_id}, {input.time_s} s</h4>
+        {input.result_id ? <><code>{input.result_id}<br />{input.revision_hash}</code><p>Selected labels: {input.selected_label_count}, label union SHA-256 <code>{input.selected_labels_sha256}</code></p>
           <pre tabIndex={0}>{JSON.stringify({ source_id: input.source_id, source_sha256: input.source_sha256, result_record_sha256: input.result_record_sha256,
             labels: input.labels, geometry: input.geometry, selection: input.selection, sample: input.sample }, null, 2)}</pre>{inspect(input)}</> : <p>Missing: {input.missing_reason}</p>}</div>)}
       <p>Identities follow the current frame page. Original sources and masks remain immutable.</p>
@@ -203,13 +203,13 @@ export function WoundClosurePanel(props: WoundClosurePanelProps) {
       <p>Boundary-only and skeleton masks cannot supply wound area. Masks are not filled or modified here.</p>
       <label>Shared field of view and calibration<textarea value={draft.gridDeclaration} maxLength={2048} placeholder="How this sequence retains one field of view, plane, grid and calibration" onChange={(e) => edit((d) => ({ ...d, gridDeclaration: e.target.value }))} /></label>
       <h3>Scheduled frames</h3><p>Enter actual seconds for every slot. The first frame must have positive observed area. Mark an unavailable acquisition as missing.</p>
-      {draft.frames.map((frame, i) => <fieldset key={i} className="wound-frame"><legend>Frame slot {i + 1}{!i ? " · baseline" : ""}</legend>
+      {draft.frames.map((frame, i) => <fieldset key={i} className="wound-frame"><legend>Frame slot {i + 1}{!i ? ", baseline" : ""}</legend>
         <div className="wound-fields"><label>Frame identity<input value={frame.id} maxLength={128} onChange={(e) => patch(i, { id: e.target.value })} /></label>
           <label>Actual time (s)<input type="text" inputMode="decimal" value={frame.time} onChange={(e) => patch(i, { time: e.target.value })} /></label></div>
         {i > 0 && <label className="wound-check"><input type="checkbox" checked={frame.missing} onChange={(e) => patch(i, { missing: e.target.checked })} />Missing acquisition</label>}
         {frame.missing ? <label>Missing frame reason<input value={frame.reason} maxLength={512} onChange={(e) => patch(i, { reason: e.target.value })} /></label> : <>
           <label>Exact filled-area mask<select value={frame.result} onChange={(e) => patch(i, { result: e.target.value, labels: "", zero: false })}><option value="">Choose a mask revision</option>
-            {masks.map((mask) => <option key={key(mask)} value={key(mask)} disabled={mask.mask_semantics === "boundary-only" || mask.mask_semantics === "skeleton"}>{mask.name} · {mask.revision_hash.slice(0, 10)}{mask.mask_semantics === "boundary-only" || mask.mask_semantics === "skeleton" ? " · boundary/skeleton" : ""}</option>)}</select></label>
+            {masks.map((mask) => <option key={key(mask)} value={key(mask)} disabled={mask.mask_semantics === "boundary-only" || mask.mask_semantics === "skeleton"}>{mask.name}, {mask.revision_hash.slice(0, 10)}{mask.mask_semantics === "boundary-only" || mask.mask_semantics === "skeleton" ? ", boundary/skeleton" : ""}</option>)}</select></label>
           {!frame.zero && <label>Filled-region label IDs<input value={frame.labels} placeholder="Positive label IDs, separated by commas" onChange={(e) => patch(i, { labels: e.target.value })} /></label>}
           <div className="wound-actions"><button type="button" disabled={!frame.result || frame.zero} onClick={() => patch(i, { labels: masks.find((m) => key(m) === frame.result)!.label_ids.join(", ") })}>Use all available labels</button>
             {i > 0 && <label className="wound-check"><input type="checkbox" checked={frame.zero} onChange={(e) => patch(i, { zero: e.target.checked })} />Observed zero area (no selected labels)</label>}</div>
@@ -228,20 +228,20 @@ export function WoundClosurePanel(props: WoundClosurePanelProps) {
     {error && <p role="alert">{error}</p>}
     {view && <div className="wound-report" key={view.summary.report_hash}>
       <h3>{view.reportId ? "Saved wound report" : "Verified preview"}</h3>
-      <p>{view.summary.measurement.specimen_id} · {view.summary.measurement.sequence_id}<br />{view.summary.totals.observed_frames} observed · {view.summary.totals.missing_frames} missing · baseline {number(view.summary.measurement.baseline_area)} {unit(view.summary.measurement.area_unit)}</p>
+      <p>{view.summary.measurement.specimen_id}, {view.summary.measurement.sequence_id}<br />{view.summary.totals.observed_frames} observed, {view.summary.totals.missing_frames} missing, baseline {number(view.summary.measurement.baseline_area)} {unit(view.summary.measurement.area_unit)}</p>
       <p>{view.summary.measurement.calibration_status === "uncalibrated-pixel-area" ? "Uncalibrated pixel area; physical area was not inferred." : "Area uses the retained physical calibration."}</p>
       {view.reportId && view.status === null && <p role="status">Refresh current sample metadata to check changes against this saved report. <button type="button" disabled={locked} onClick={() => openReport(view.reportId!)}>Refresh saved report</button></p>}
       {view.status && !view.status.current && <p className="wound-stale" role="status">Current sample metadata has changed for {view.status.changes.length} source(s). These saved values and captured samples remain unchanged.</p>}
       <FrameTables view={view} masks={props.inspectionBindings ?? masks} disabled={locked} onInspect={props.onInspect} />
-      <details className="wound-details"><summary>Report identity and measurement definitions</summary><p>Created {view.summary.created_at} · engine {view.summary.software.engine}</p><code>{view.summary.report_hash}</code>
+      <details className="wound-details"><summary>Report identity and measurement definitions</summary><p>Created {view.summary.created_at}, engine {view.summary.software.engine}</p><code>{view.summary.report_hash}</code>
         <dl><dt>Acquisition time basis</dt><dd>{view.timeDeclaration}</dd><dt>Filled-area definition</dt><dd>{view.summary.measurement.area_declaration}</dd><dt>Shared grid</dt><dd>{view.summary.measurement.grid_declaration}</dd></dl>
-        <p>Study: {view.summary.sample_identity.study ?? "Not assigned"} · biological replicate: {view.summary.sample_identity.biological_replicate ?? "Not assigned"}</p>
+        <p>Study: {view.summary.sample_identity.study ?? "Not assigned"}, biological replicate: {view.summary.sample_identity.biological_replicate ?? "Not assigned"}</p>
         <p>{view.summary.sample_identity.missing_sample_frames} observed frames lack sample metadata; {view.summary.sample_identity.unassigned_biological_replicate_frames} lack a declared biological replicate.</p>
         <pre tabIndex={0}>{JSON.stringify({ request_sha256: view.summary.request_sha256, rules: view.summary.measurement.rules }, null, 2)}</pre>
       </details>
       {view.reportId && <div className="wound-actions"><button type="button" disabled={locked} onClick={() => { void perform("Reading input reviews", async () => props.onInspectReviews({ report_id: view.reportId!, report_hash: view.summary.report_hash })); }}>Inspect input reviews</button>
         <button type="button" disabled={locked || props.exportAvailable === false} onClick={() => { void perform("Export", async () => props.onExport({ report_id: view.reportId!, report_hash: view.summary.report_hash })); }}>Export wound report…</button></div>}
     </div>}
-    {reports.length > 0 && <details className="wound-details"><summary>Saved wound reports ({reports.length})</summary><ul className="wound-saved-list">{reports.map((report) => <li key={report.id}><span>{report.specimen_id} · {report.sequence_id}<small>{report.created_at}{report.status.current ? "" : " · sample metadata changed"}</small></span><button type="button" disabled={locked} onClick={() => openReport(report.id)}>Open saved report</button></li>)}</ul></details>}
+    {reports.length > 0 && <details className="wound-details"><summary>Saved wound reports ({reports.length})</summary><ul className="wound-saved-list">{reports.map((report) => <li key={report.id}><span>{report.specimen_id}, {report.sequence_id}<small>{report.created_at}{report.status.current ? "" : ", sample metadata changed"}</small></span><button type="button" disabled={locked} onClick={() => openReport(report.id)}>Open saved report</button></li>)}</ul></details>}
   </section>;
 }

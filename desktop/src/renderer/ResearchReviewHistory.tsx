@@ -56,7 +56,7 @@ export function ResearchReviewHistory({ api, result }: { api: ResearchDesktopApi
     {page && <ol>{page.events.map((event, index) => <li key={event.event_id ?? `legacy-${index}`}>
       <strong>{reviewLabel(event)}</strong>
       <p>{event.reviewed_at ? new Date(event.reviewed_at).toLocaleString() : "Time unavailable"}
-        {event.actor_id ? ` · ${event.actor_id} (declared)` : " · Legacy actor declaration"}</p>
+        {event.actor_id ? `, ${event.actor_id} (declared)` : ", Legacy actor declaration"}</p>
       {event.reason && <p>{event.reason}</p>}
       {event.coverage && <p>Coverage: {event.coverage}</p>}
       {event.authority && <details><summary>Delegation record</summary>

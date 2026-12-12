@@ -196,7 +196,7 @@ describe("ResearchNativeViewport", () => {
       selection: expect.objectContaining({ width: 1448, height: 1448 }),
     }));
     expect(screen.getByLabelText("Native viewport scope")).toHaveTextContent(
-      "X [1000, 2448) · Y [800, 2248)",
+      "X [1000, 2448), Y [800, 2248)",
     );
   });
 
@@ -218,7 +218,7 @@ describe("ResearchNativeViewport", () => {
     expect(image).toHaveStyle({ transform: "translate3d(40px, -20px, 0)" });
     fireEvent.pointerUp(viewport, { pointerId: 7, clientX: 240, clientY: 80 });
     expect(await screen.findByLabelText("Native viewport scope")).toHaveTextContent(
-      "X [60, 460) · Y [70, 270)",
+      "X [60, 460), Y [70, 270)",
     );
     expect(viewport.setPointerCapture).toHaveBeenCalledWith(7);
   });
@@ -232,12 +232,12 @@ describe("ResearchNativeViewport", () => {
     const viewport = screen.getByLabelText("Native source viewport");
     fireEvent.wheel(viewport, { deltaY: -1, clientX: 110, clientY: 170 });
     expect(await screen.findByLabelText("Native viewport scope")).toHaveTextContent(
-      "Level 0 · X [120, 440) · Y [80, 240)",
+      "Level 0, X [120, 440), Y [80, 240)",
     );
     await screen.findByAltText("Bounded native image region");
     fireEvent.keyDown(viewport, { key: "+" });
     expect(await screen.findByLabelText("Native viewport scope")).toHaveTextContent(
-      "Level 0 · X [152, 408) · Y [96, 224)",
+      "Level 0, X [152, 408), Y [96, 224)",
     );
     fireEvent.keyDown(viewport, { key: "ArrowRight", shiftKey: true });
     expect(await screen.findByLabelText("Native viewport scope")).toHaveTextContent("X [153, 409)");

@@ -482,7 +482,7 @@ try {
   assert.equal(pendingRevisions.length, 3, "All three authored Pending revisions remain visible to sample navigation");
   assert.ok(pendingRevisions.every(result => result.review == null));
   observations.sample_navigation_pending_revisions = pendingRevisions.map(result => [result.id, result.revision_hash]);
-  await sourceRows().getByText("3 to review · 0 reviewed · 0 excluded", { exact: true }).waitFor();
+  await sourceRows().getByText("3 to review, 0 reviewed, 0 excluded", { exact: true }).waitFor();
   await navigator.getByLabel("Sample status", { exact: true }).selectOption("all");
   await navigator.getByLabel("Find images or samples", { exact: true }).fill("A30");
   const a30Row = navigator.locator(`tr[data-source-id="${fixture.records.A30.source_id}"]`);

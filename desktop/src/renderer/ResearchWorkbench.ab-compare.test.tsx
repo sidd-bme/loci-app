@@ -747,7 +747,7 @@ describe("Milestone 5B: A/B Image Viewing in ResearchWorkbench", () => {
     const mainSampling = within(mainViewer).getByRole("group", { name: "Display sampling" });
     const mainReadout = within(mainViewer).getByLabelText("Image dimensions and display sampling");
     expect(within(mainSampling).getByRole("button", { name: "Auto" })).toHaveAttribute("aria-pressed", "true");
-    expect(within(mainReadout).getByText("Reduced · smoothed")).toBeVisible();
+    expect(within(mainReadout).getByText("Reduced, smoothed")).toBeVisible();
     expect(mainCtx.drawCalls.at(-1)?.smooth).toBe(true);
 
     const tileRequestsBeforeManual = execute.mock.calls.filter(([op]) => op === "viewer_tile").length;
@@ -755,7 +755,7 @@ describe("Milestone 5B: A/B Image Viewing in ResearchWorkbench", () => {
     const mainDrawsBefore = mainCtx.drawCalls.length;
     fireEvent.click(within(mainSampling).getByRole("button", { name: "Nearest pixel" }));
     expect(within(mainSampling).getByRole("button", { name: "Nearest pixel" })).toHaveAttribute("aria-pressed", "true");
-    expect(within(mainReadout).getByText("Reduced · nearest pixel")).toBeVisible();
+    expect(within(mainReadout).getByText("Reduced, nearest pixel")).toBeVisible();
     await nextFrame();
     expect(mainCtx.drawCalls.length).toBeGreaterThan(mainDrawsBefore);
     expect(mainCtx.drawCalls.at(-1)?.smooth).toBe(false);
@@ -774,7 +774,7 @@ describe("Milestone 5B: A/B Image Viewing in ResearchWorkbench", () => {
       const activeViewer = screen.getByLabelText(viewerLabel);
       const activeCtx = preparedContext(activeViewer);
       expect(within(activeViewer).getByRole("button", { name: "Nearest pixel" })).toHaveAttribute("aria-pressed", "true");
-      expect(within(activeViewer).getByText("Reduced · nearest pixel")).toBeVisible();
+      expect(within(activeViewer).getByText("Reduced, nearest pixel")).toBeVisible();
       expect(activeCtx.drawCalls.at(-1)?.smooth).toBe(false);
       expect(activeViewer.getAttribute("data-camera")).toBe(mainCameraBefore);
     }
@@ -818,8 +818,8 @@ describe("Milestone 5B: A/B Image Viewing in ResearchWorkbench", () => {
     expect(ctxA.drawCalls.at(-1)?.smooth).toBe(false);
     expect(ctxB.drawCalls.length).toBe(drawsBBefore);
     expect(ctxB.drawCalls.at(-1)?.smooth).toBe(true);
-    expect(within(paneA).getByText("Reduced · nearest pixel")).toBeVisible();
-    expect(within(paneB).getByText("Reduced · smoothed")).toBeVisible();
+    expect(within(paneA).getByText("Reduced, nearest pixel")).toBeVisible();
+    expect(within(paneB).getByText("Reduced, smoothed")).toBeVisible();
     expect(execute.mock.calls.filter(([op]) => op === "viewer_tile")).toHaveLength(abTilesBefore);
 
     // Linked 1:1 updates both cameras; Pane B (Auto) uses nearest pixel at 1:1, then override Pane B to Smooth.
@@ -856,8 +856,8 @@ describe("Milestone 5B: A/B Image Viewing in ResearchWorkbench", () => {
     expect(ctxB.drawCalls.length).toBeGreaterThan(drawsBeforeZoom[1]);
     expect(ctxA.drawCalls.at(-1)?.smooth).toBe(false);
     expect(ctxB.drawCalls.at(-1)?.smooth).toBe(true);
-    expect(within(paneA).getByText("Beyond native · nearest pixel")).toBeVisible();
-    expect(within(paneB).getByText("Beyond native · smoothed")).toBeVisible();
+    expect(within(paneA).getByText("Beyond native, nearest pixel")).toBeVisible();
+    expect(within(paneB).getByText("Beyond native, smoothed")).toBeVisible();
 
     // Exit A/B and verify main workbench pane retains its Nearest pixel choice.
     fireEvent.click(toolbar.getByRole("button", { name: "Exit A/B" }));
@@ -865,7 +865,7 @@ describe("Milestone 5B: A/B Image Viewing in ResearchWorkbench", () => {
     const restoredMain = screen.getByLabelText(viewerLabel);
     const restoredCtx = preparedContext(restoredMain);
     expect(within(restoredMain).getByRole("button", { name: "Nearest pixel" })).toHaveAttribute("aria-pressed", "true");
-    expect(within(restoredMain).getByText("Reduced · nearest pixel")).toBeVisible();
+    expect(within(restoredMain).getByText("Reduced, nearest pixel")).toBeVisible();
     expect(restoredCtx.drawCalls.at(-1)?.smooth).toBe(false);
   });
 });

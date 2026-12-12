@@ -8,8 +8,8 @@ engine_root="$project_root/engine"
 cd "$engine_root"
 # Keep the developer verification tools available after a local bundle build.
 # PyInstaller traces only runtime imports, so these tools do not enter the app.
-uv sync --python 3.12 --frozen --extra dev --extra bundle --extra cellpose --extra onnx
-uv_run=(uv run --frozen --extra dev --extra bundle --extra cellpose --extra onnx)
+uv sync --python 3.12 --frozen --extra dev --extra bundle --extra cellpose --extra onnx --extra livecell
+uv_run=(uv run --frozen --extra dev --extra bundle --extra cellpose --extra onnx --extra livecell)
 "${uv_run[@]}" python -c 'import sys; assert sys.version_info[:2] == (3, 12), sys.version'
 "${uv_run[@]}" python -c 'import SimpleITK, mcp, numcodecs, onnx, onnxruntime, openslide, roifile, yaml, zarr'
 onnxruntime_root="$("${uv_run[@]}" python -c 'from importlib.util import find_spec; spec = find_spec("onnxruntime"); assert spec and spec.submodule_search_locations; print(next(iter(spec.submodule_search_locations)))')"
@@ -32,11 +32,15 @@ onnxruntime_root="$("${uv_run[@]}" python -c 'from importlib.util import find_sp
   --workpath "$engine_root/build/pyinstaller" \
   --specpath "$engine_root/build/pyinstaller" \
   --additional-hooks-dir "$script_dir/pyinstaller_hooks" \
+  --collect-all bioimage_cpp \
+  --copy-metadata bioimage-cpp \
   --collect-all imagecodecs \
   --collect-all SimpleITK \
   --collect-all openslide \
   --collect-all openslide_bin \
   --add-data "$engine_root/src/loci_engine/model_guide.json:loci_engine" \
+  --add-data "$engine_root/src/loci_engine/workbench_guide.json:loci_engine" \
+  --add-data "$engine_root/src/loci_engine/puma-conversion-receipt.json:loci_engine" \
   --add-data "$engine_root/src/loci_engine/spotiflow-macos-arm64.txt:loci_engine" \
   --add-data "$engine_root/src/loci_engine/stardist-macos-arm64.txt:loci_engine" \
   --add-data "$engine_root/src/loci_engine/plantseg-macos-arm64.txt:loci_engine" \
@@ -54,6 +58,7 @@ onnxruntime_root="$("${uv_run[@]}" python -c 'from importlib.util import find_sp
   --copy-metadata torchvision \
   --copy-metadata torch \
   --copy-metadata scipy \
+  --copy-metadata scikit-image \
   --copy-metadata h5py \
   --copy-metadata SimpleITK \
   --copy-metadata openslide-python \

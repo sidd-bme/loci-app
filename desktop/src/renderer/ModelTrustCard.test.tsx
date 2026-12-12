@@ -44,7 +44,7 @@ describe("ModelTrustCard", () => {
   it("describes original cpsam as the website-compatible default, not an accuracy claim", () => {
     const model = canonicalModel("cellpose-sam");
     render(<ModelTrustCard model={model} />);
-    const card = screen.getByRole("article", { name: model.name });
+    const card = screen.getByRole("article", { name: "Cellpose-SAM (website compatible)" });
 
     expect(within(card).getByText("Website-compatible default")).toBeVisible();
     expect(within(card).getByLabelText(/^Evidence state: Experimental\./)).toBeVisible();
@@ -58,7 +58,7 @@ describe("ModelTrustCard", () => {
     render(<ModelTrustCard model={model} />);
     const card = screen.getByRole("article", { name: model.name });
 
-    expect(within(card).getByText("Separate checkpoint · not the default")).toBeVisible();
+    expect(within(card).getByText("Separate checkpoint")).toBeVisible();
     expect(within(card).getByLabelText(/^Evidence state: Unvalidated\./)).toBeVisible();
     expect(within(card).queryByText(/^Recommended(?: model)?$/i)).not.toBeInTheDocument();
     expect(within(card).queryByText(/recommended default/i)).not.toBeInTheDocument();
@@ -68,7 +68,7 @@ describe("ModelTrustCard", () => {
   it("uses a native accessible disclosure for limitations and exact provenance", () => {
     const model = canonicalModel("cellpose-sam");
     render(<ModelTrustCard model={model} />);
-    const card = screen.getByRole("article", { name: model.name });
+    const card = screen.getByRole("article", { name: "Cellpose-SAM (website compatible)" });
     const summary = within(card).getByText("Validation details and limitations").closest("summary");
     const details = summary?.closest("details");
 

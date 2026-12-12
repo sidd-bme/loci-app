@@ -129,10 +129,10 @@ try {
     BrowserWindow.getAllWindows()[0].setBounds({ width: 1440, height: 900 });
     dialog.showOpenDialog = async (...args) => { assertTitle(args.at(-1)?.title, 'Open research study'); return { canceled: false, filePaths: [values.study] }; };
     dialog.showSaveDialog = async (...args) => { assertTitle(args.at(-1)?.title, 'Export reviewed result bundle'); return { canceled: false, filePath: values.exported }; };
-    dialog.showMessageBox = async (...args) => { assertTitle(args.at(-1)?.title, 'Quit Loci?'); return { response: 0, checkboxChecked: false }; };
+    dialog.showMessageBox = async (...args) => { throw new Error('Unexpected dialog in saved study: ' + args.at(-1)?.title); };
     function assertTitle(actual, expected) { if (actual !== expected) throw new Error(`Unexpected QA picker: ${actual}; expected ${expected}`); }
   }, { study, exported });
-  receipt.picker_substitutions.push({ title: 'Open research study', path: study }, { title: 'Export reviewed result bundle', path: exported }, { title: 'Quit Loci?', response: 'Quit Loci; no save-failure bypass' });
+  receipt.picker_substitutions.push({ title: 'Open research study', path: study }, { title: 'Export reviewed result bundle', path: exported });
   await page.getByRole('button', { name: 'Open study', exact: true }).click();
   await page.getByRole('main', { name: 'Research workspace', exact: true }).waitFor();
   await waitForSnapshot(page, value => value?.sources.some(item => item.id === source.id), 'isolated authored source');
@@ -198,7 +198,7 @@ try {
   // The independent saved workflow remains executable while the host gate draft is invalid.
   await selectWorkbenchTool(page, 'Quantify'); await page.getByLabel('Gate 1 threshold', { exact: true }).fill('');
   await selectWorkbenchTool(page, 'Workflow'); await footer().getByRole('button', { name: 'Run workflow', exact: true }).click();
-  await workflow().getByText(/3 objects · review required/u).waitFor({ timeout: 120000 });
+  await workflow().getByText(/3 objects, review required/u).waitFor({ timeout: 120000 });
   const afterRun = await snapshot(), job = [...afterRun.jobs].reverse().find(item => item.operation === 'workflow_run' && item.request.task_request?.workflow_id === saved.id);
   assert.equal(job?.state, 'succeeded'); const status = await inspect('workflow_status', { run_id: job.id });
   assert.equal(status.run.data.definition_sha256, saved.data.definition_sha256); assert.equal(status.run.data.source_sha256, source.sha256); assert.equal(status.run.data.source_id, source.id); assert.deepEqual(status.run.data.selection, receipt.fixture.selection); assert.equal(status.run.data.workflow_revision, saved.revision);
@@ -206,8 +206,8 @@ try {
   assert.equal(await footer().getByRole('button', { name: 'Export reviewed result', exact: true }).isEnabled(), false);
   await footer().getByRole('button', { name: 'Inspect exact result', exact: true }).click();
   await wait(() => footer().getByRole('button', { name: 'Mark reviewed', exact: true }).isEnabled(), Boolean, 'exact displayed result before review');
-  await footer().getByRole('button', { name: 'Mark reviewed', exact: true }).click(); await workflow().getByText(/3 objects · reviewed/u).waitFor();
-  await footer().getByRole('button', { name: 'Export reviewed result', exact: true }).click(); await workflow().getByText(/3 objects · exported/u).waitFor({ timeout: 120000 });
+  await footer().getByRole('button', { name: 'Mark reviewed', exact: true }).click(); await workflow().getByText(/3 objects, reviewed/u).waitFor();
+  await footer().getByRole('button', { name: 'Export reviewed result', exact: true }).click(); await workflow().getByText(/3 objects, exported/u).waitFor({ timeout: 120000 });
   const exportJson = await json(path.join(exported, 'result.json')), manifest = await json(path.join(exported, 'manifest.json'));
   assert.equal(exportJson.result.id, result.id); assert.equal(exportJson.result.revision_hash, result.revision_hash); assert.equal(exportJson.review.disposition, 'reviewed'); assert.equal(exportJson.source.sha256, source.sha256);
   assert.ok(manifest.files.some(item => item.name === 'workflow.json'));

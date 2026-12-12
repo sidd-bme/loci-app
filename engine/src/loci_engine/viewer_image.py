@@ -18,7 +18,7 @@ import os
 import stat
 import tempfile
 from collections.abc import Callable, Mapping, Sequence
-from contextlib import nullcontext, suppress
+from contextlib import nullcontext
 from dataclasses import asdict, dataclass, replace
 from functools import partial
 from pathlib import Path
@@ -27,6 +27,7 @@ from typing import Any
 import numpy as np
 from PIL import Image
 
+from .export import _fsync_directory
 from .native_image import (
     DEFAULT_NATIVE_READ_BUDGET_BYTES,
     NativeImageMetadata,
@@ -215,6 +216,18 @@ def _projection(value: Any, z_stop: int | None) -> str | None:
     return value
 
 
+def _session_reader(
+    session: Any,
+    cancellation_check: Callable[[], None] | None = None,
+    *,
+    use_transaction: bool = True,
+):
+    reader = getattr(session, "region_reader", None) if use_transaction else None
+    if reader is not None and cancellation_check is not None:
+        cancellation_check()
+    return reader() if reader is not None else nullcontext(session.read_region)
+
+
 def _read_plane_or_projection(
     session: Any,
     metadata: NativeImageMetadata,
@@ -248,9 +261,9 @@ def _read_plane_or_projection(
         if projection == "max":
             if aggregate is None:
                 aggregate = np.array(plane, copy=True)
-            elif isinstance(session, MedicalViewerSession):
-                # Block dtype is checked against the inspected medical dtype;
-                # retain just one accumulator, matching its memory reservation.
+            elif isinstance(session, MedicalViewerSession) or plane.dtype == aggregate.dtype:
+                # Block dtype matches or aggregate is already a fresh writable copy;
+                # retain one accumulator in-place.
                 np.maximum(aggregate, plane, out=aggregate)
             else:
                 aggregate = np.maximum(aggregate, plane)
@@ -423,6 +436,7 @@ def _read_rgb_display(
     embedded_icc: bytes | None,
     display: ResolvedChannelDisplay | None = None,
     cancellation_check: Callable[[], None] | None,
+    read_region: Callable[[NativeSelection], NativeRegion] | None = None,
 ) -> np.ndarray:
     if cancellation_check is not None:
         cancellation_check()
@@ -438,7 +452,8 @@ def _read_rgb_display(
     if callable(raw_region):
         raw = np.asarray(getattr(raw_region(selection), "analysis_rgb", None))
     else:
-        raw = np.asarray(session.read_region(selection).pixels)
+        read = session.read_region if read_region is None else read_region
+        raw = np.asarray(read(selection).pixels)
     return _render_rgb(raw, metadata, embedded_icc=embedded_icc, display=display)
 
 
@@ -462,39 +477,44 @@ def _sample_rgb_plane(
     samples = 4 if metadata.sample_semantics == "RGBA" else 3
     result = np.empty((output_height, output_width, samples), dtype=np.uint8)
     wrote = False
-    for y0 in range(0, source.y, SOURCE_TILE_EDGE):
-        height = min(SOURCE_TILE_EDGE, source.y - y0)
-        output_y = np.flatnonzero((y_indices >= y0) & (y_indices < y0 + height))
-        if output_y.size == 0:
-            continue
-        for x0 in range(0, source.x, SOURCE_TILE_EDGE):
-            width = min(SOURCE_TILE_EDGE, source.x - x0)
-            output_x = np.flatnonzero((x_indices >= x0) & (x_indices < x0 + width))
-            if output_x.size == 0:
+    use_transaction = not callable(getattr(session, "raw_region", None))
+    with _session_reader(
+        session, cancellation_check, use_transaction=use_transaction
+    ) as read_region:
+        for y0 in range(0, source.y, SOURCE_TILE_EDGE):
+            height = min(SOURCE_TILE_EDGE, source.y - y0)
+            output_y = np.flatnonzero((y_indices >= y0) & (y_indices < y0 + height))
+            if output_y.size == 0:
                 continue
-            tile = _read_rgb_display(
-                session,
-                metadata,
-                NativeSelection(
-                    x=x0,
-                    y=y0,
-                    width=width,
-                    height=height,
-                    t=t,
-                    c=c,
-                    z=z,
-                    level=0,
-                    series=metadata.selected_series,
-                    expected_sha256=metadata.sha256,
-                ),
-                embedded_icc=embedded_icc,
-                display=display,
-                cancellation_check=cancellation_check,
-            )
-            result[np.ix_(output_y, output_x)] = _canvas_rgb(tile)[
-                np.ix_(y_indices[output_y] - y0, x_indices[output_x] - x0)
-            ]
-            wrote = True
+            for x0 in range(0, source.x, SOURCE_TILE_EDGE):
+                width = min(SOURCE_TILE_EDGE, source.x - x0)
+                output_x = np.flatnonzero((x_indices >= x0) & (x_indices < x0 + width))
+                if output_x.size == 0:
+                    continue
+                tile = _read_rgb_display(
+                    session,
+                    metadata,
+                    NativeSelection(
+                        x=x0,
+                        y=y0,
+                        width=width,
+                        height=height,
+                        t=t,
+                        c=c,
+                        z=z,
+                        level=0,
+                        series=metadata.selected_series,
+                        expected_sha256=metadata.sha256,
+                    ),
+                    embedded_icc=embedded_icc,
+                    display=display,
+                    cancellation_check=cancellation_check,
+                    read_region=read_region,
+                )
+                result[np.ix_(output_y, output_x)] = _canvas_rgb(tile)[
+                    np.ix_(y_indices[output_y] - y0, x_indices[output_x] - x0)
+                ]
+                wrote = True
     if not wrote:
         raise ViewerImageError("The deterministic RGB overview sample is empty.")
     return result
@@ -803,6 +823,7 @@ def _read_stored_rgb(
     selection: NativeSelection,
     *,
     cancellation_check: Callable[[], None] | None,
+    read_region: Callable[[NativeSelection], NativeRegion] | None = None,
 ) -> np.ndarray:
     """Read stored RGB(A), deliberately before the separate display ICC step."""
 
@@ -812,7 +833,8 @@ def _read_stored_rgb(
     if callable(raw_region):
         pixels = np.asarray(getattr(raw_region(selection), "analysis_rgb", None))
     else:
-        pixels = np.asarray(session.read_region(selection).pixels)
+        read = session.read_region if read_region is None else read_region
+        pixels = np.asarray(read(selection).pixels)
     if (
         pixels.ndim != 3
         or pixels.shape[-1] not in {3, 4}
@@ -834,6 +856,7 @@ def _sample_stored_rgb_plane(
     output_width: int,
     output_height: int,
     cancellation_check: Callable[[], None] | None,
+    read_region: Callable[[NativeSelection], NativeRegion] | None = None,
 ) -> np.ndarray:
     """Return a deterministic nearest whole-source stored-RGB sample."""
 
@@ -841,38 +864,48 @@ def _sample_stored_rgb_plane(
     x_indices = _indices(source.x, output_width)
     y_indices = _indices(source.y, output_height)
     result: np.ndarray | None = None
-    for y0 in range(0, source.y, SOURCE_TILE_EDGE):
-        height = min(SOURCE_TILE_EDGE, source.y - y0)
-        output_y = np.flatnonzero((y_indices >= y0) & (y_indices < y0 + height))
-        if output_y.size == 0:
-            continue
-        for x0 in range(0, source.x, SOURCE_TILE_EDGE):
-            width = min(SOURCE_TILE_EDGE, source.x - x0)
-            output_x = np.flatnonzero((x_indices >= x0) & (x_indices < x0 + width))
-            if output_x.size == 0:
+    use_transaction = read_region is None and not callable(getattr(session, "raw_region", None))
+    tx = (
+        nullcontext(read_region)
+        if read_region is not None
+        else _session_reader(session, cancellation_check, use_transaction=use_transaction)
+    )
+    with tx as active_read:
+        for y0 in range(0, source.y, SOURCE_TILE_EDGE):
+            height = min(SOURCE_TILE_EDGE, source.y - y0)
+            output_y = np.flatnonzero((y_indices >= y0) & (y_indices < y0 + height))
+            if output_y.size == 0:
                 continue
-            tile = _read_stored_rgb(
-                session,
-                metadata,
-                NativeSelection(
-                    x=x0,
-                    y=y0,
-                    width=width,
-                    height=height,
-                    t=t,
-                    c=c,
-                    z=z,
-                    level=0,
-                    series=metadata.selected_series,
-                    expected_sha256=metadata.sha256,
-                ),
-                cancellation_check=cancellation_check,
-            )
-            if result is None:
-                result = np.empty((output_height, output_width, tile.shape[-1]), dtype=tile.dtype)
-            result[np.ix_(output_y, output_x)] = tile[
-                np.ix_(y_indices[output_y] - y0, x_indices[output_x] - x0)
-            ]
+            for x0 in range(0, source.x, SOURCE_TILE_EDGE):
+                width = min(SOURCE_TILE_EDGE, source.x - x0)
+                output_x = np.flatnonzero((x_indices >= x0) & (x_indices < x0 + width))
+                if output_x.size == 0:
+                    continue
+                tile = _read_stored_rgb(
+                    session,
+                    metadata,
+                    NativeSelection(
+                        x=x0,
+                        y=y0,
+                        width=width,
+                        height=height,
+                        t=t,
+                        c=c,
+                        z=z,
+                        level=0,
+                        series=metadata.selected_series,
+                        expected_sha256=metadata.sha256,
+                    ),
+                    cancellation_check=cancellation_check,
+                    read_region=active_read,
+                )
+                if result is None:
+                    result = np.empty(
+                        (output_height, output_width, tile.shape[-1]), dtype=tile.dtype
+                    )
+                result[np.ix_(output_y, output_x)] = tile[
+                    np.ix_(y_indices[output_y] - y0, x_indices[output_x] - x0)
+                ]
     if result is None:
         raise ViewerImageError("The deterministic stored RGB histogram sample is empty.")
     return result
@@ -996,90 +1029,104 @@ def viewer_histogram(
     sample_height = sampled_dimensions.y if sampled_dimensions is not None else height
     sample_width = sampled_dimensions.x if sampled_dimensions is not None else width
     records: list[dict[str, Any]] = []
-    if metadata.sample_semantics == "none":
-        for channel in range(metadata.dimensions.c):
+    use_transaction = (
+        not (metadata.sample_semantics != "none" and callable(getattr(session, "raw_region", None)))
+        and (
+            metadata.dimensions.c > 1
+            or not native_level
+        )
+    )
+    with _session_reader(
+        session, cancellation_check, use_transaction=use_transaction
+    ) as read_region:
+        if metadata.sample_semantics == "none":
+            for channel in range(metadata.dimensions.c):
+                if native_level:
+                    assert level is not None
+                    sample = _native_overview_scalar(
+                        session,
+                        metadata,
+                        channel=channel,
+                        level=level,
+                        t=t,
+                        z=z,
+                        z_stop=None,
+                        projection=None,
+                        cancellation_check=cancellation_check,
+                        read_region=read_region,
+                    )
+                else:
+                    sample = _sample_scalar_plane(
+                        session,
+                        metadata,
+                        channel=channel,
+                        t=t,
+                        z=z,
+                        z_stop=None,
+                        projection=None,
+                        output_width=width,
+                        output_height=height,
+                        cancellation_check=cancellation_check,
+                        read_region=read_region,
+                    )
+                records.append(
+                    _histogram_record(
+                        sample,
+                        component=channel,
+                        label=metadata.channel_names[channel],
+                        units="native scalar sample values",
+                        bins=bins,
+                    )
+                )
+        else:
             if native_level:
                 assert level is not None
-                sample = _native_overview_scalar(
+                dimensions = metadata.levels[level].dimensions
+                sample = _read_stored_rgb(
                     session,
                     metadata,
-                    channel=channel,
-                    level=level,
-                    t=t,
-                    z=z,
-                    z_stop=None,
-                    projection=None,
+                    NativeSelection(
+                        x=0,
+                        y=0,
+                        width=dimensions.x,
+                        height=dimensions.y,
+                        t=t,
+                        c=c,
+                        z=_mapped_z(z, metadata.dimensions.z, dimensions.z),
+                        level=level,
+                        series=metadata.selected_series,
+                        expected_sha256=metadata.sha256,
+                    ),
                     cancellation_check=cancellation_check,
+                    read_region=read_region,
                 )
             else:
-                sample = _sample_scalar_plane(
+                sample = _sample_stored_rgb_plane(
                     session,
                     metadata,
-                    channel=channel,
                     t=t,
+                    c=c,
                     z=z,
-                    z_stop=None,
-                    projection=None,
                     output_width=width,
                     output_height=height,
                     cancellation_check=cancellation_check,
+                    read_region=read_region,
                 )
-            records.append(
-                _histogram_record(
-                    sample,
-                    component=channel,
-                    label=metadata.channel_names[channel],
-                    units="native scalar sample values",
-                    bins=bins,
+            labels = ("stored RGB red", "stored RGB green", "stored RGB blue", "stored alpha")
+            for component in range(sample.shape[-1]):
+                records.append(
+                    _histogram_record(
+                        sample[..., component],
+                        component=component,
+                        label=labels[component],
+                        units=(
+                            "palette lookup RGB component values"
+                            if metadata.palette is not None
+                            else "stored source-device component values"
+                        ),
+                        bins=bins,
+                    )
                 )
-            )
-    else:
-        if native_level:
-            assert level is not None
-            dimensions = metadata.levels[level].dimensions
-            sample = _read_stored_rgb(
-                session,
-                metadata,
-                NativeSelection(
-                    x=0,
-                    y=0,
-                    width=dimensions.x,
-                    height=dimensions.y,
-                    t=t,
-                    c=c,
-                    z=_mapped_z(z, metadata.dimensions.z, dimensions.z),
-                    level=level,
-                    series=metadata.selected_series,
-                    expected_sha256=metadata.sha256,
-                ),
-                cancellation_check=cancellation_check,
-            )
-        else:
-            sample = _sample_stored_rgb_plane(
-                session,
-                metadata,
-                t=t,
-                c=c,
-                z=z,
-                output_width=width,
-                output_height=height,
-                cancellation_check=cancellation_check,
-            )
-        labels = ("stored RGB red", "stored RGB green", "stored RGB blue", "stored alpha")
-        for component in range(sample.shape[-1]):
-            records.append(
-                _histogram_record(
-                    sample[..., component],
-                    component=component,
-                    label=labels[component],
-                    units=(
-                        "palette lookup RGB component values"
-                        if metadata.palette is not None
-                        else "stored source-device component values"
-                    ),
-                    bins=bins,
-                )
-            )
     _validate_cached_source(session)
     sample_basis = {
         "kind": "deterministic-native-pyramid-level"
@@ -1288,24 +1335,30 @@ def _read_scalar_selection_arrays(
     cancellation_check: Callable[[], None] | None,
 ) -> dict[int, np.ndarray]:
     z = selection["z"]
-    return {
-        display.channel: _read_plane_or_projection(
-            session,
-            metadata,
-            x=selection["x"],
-            y=selection["y"],
-            width=selection["width"],
-            height=selection["height"],
-            t=selection["t"],
-            channel=display.channel,
-            level=selection["level"],
-            z_start=z,
-            z_stop=selection.get("z_stop", z + 1),
-            projection=projection,
-            cancellation_check=cancellation_check,
-        )
-        for display in settings
-    }
+    z_stop = selection.get("z_stop", z + 1)
+    use_transaction = len(settings) > 1 or (z_stop - z) > 1
+    with _session_reader(
+        session, cancellation_check, use_transaction=use_transaction
+    ) as read_region:
+        return {
+            display.channel: _read_plane_or_projection(
+                session,
+                metadata,
+                x=selection["x"],
+                y=selection["y"],
+                width=selection["width"],
+                height=selection["height"],
+                t=selection["t"],
+                channel=display.channel,
+                level=selection["level"],
+                z_start=z,
+                z_stop=z_stop,
+                projection=projection,
+                cancellation_check=cancellation_check,
+                read_region=read_region,
+            )
+            for display in settings
+        }
 
 
 def _normal_tile(
@@ -1523,21 +1576,7 @@ def _publish_cached_png(root: str | Path | None, key: str, encoded: bytes) -> No
         os.chmod(temporary, 0o600)
         os.replace(temporary, target)
         _enforce_cache_bound(directory, target)
-        try:
-            descriptor = os.open(directory, os.O_RDONLY)
-        except OSError:
-            if os.name == "nt":
-                # Windows does not expose directory handles as CRT descriptors.
-                return
-            raise
-        try:
-            if os.name == "nt":
-                with suppress(OSError):
-                    os.fsync(descriptor)
-            else:
-                os.fsync(descriptor)
-        finally:
-            os.close(descriptor)
+        _fsync_directory(directory, strict=True)
     finally:
         if temporary.exists():
             temporary.unlink()
@@ -1626,38 +1665,49 @@ def _read_scalar_overview_arrays(
     *,
     cancellation_check: Callable[[], None] | None,
 ) -> dict[int, np.ndarray]:
-    if plan["preparation"] == "derived-cache":
+    z = plan["z"]
+    z_stop = plan["z_stop"]
+    depth = (z_stop - z) if z_stop is not None else 1
+    use_transaction = (
+        plan["preparation"] == "derived-cache" or len(settings) > 1 or depth > 1
+    )
+    with _session_reader(
+        session, cancellation_check, use_transaction=use_transaction
+    ) as read_region:
+        if plan["preparation"] == "derived-cache":
+            return {
+                setting.channel: _sample_scalar_plane(
+                    session,
+                    metadata,
+                    channel=setting.channel,
+                    t=plan["t"],
+                    z=z,
+                    z_stop=z_stop,
+                    projection=plan["projection"],
+                    output_width=plan["width"],
+                    output_height=plan["height"],
+                    cancellation_check=cancellation_check,
+                    read_region=read_region,
+                )
+                for setting in settings
+            }
+        level = plan["level"]
+        assert level is not None
         return {
-            setting.channel: _sample_scalar_plane(
+            setting.channel: _native_overview_scalar(
                 session,
                 metadata,
                 channel=setting.channel,
+                level=level,
                 t=plan["t"],
-                z=plan["z"],
-                z_stop=plan["z_stop"],
+                z=z,
+                z_stop=z_stop,
                 projection=plan["projection"],
-                output_width=plan["width"],
-                output_height=plan["height"],
                 cancellation_check=cancellation_check,
+                read_region=read_region,
             )
             for setting in settings
         }
-    level = plan["level"]
-    assert level is not None
-    return {
-        setting.channel: _native_overview_scalar(
-            session,
-            metadata,
-            channel=setting.channel,
-            level=level,
-            t=plan["t"],
-            z=plan["z"],
-            z_stop=plan["z_stop"],
-            projection=plan["projection"],
-            cancellation_check=cancellation_check,
-        )
-        for setting in settings
-    }
 
 
 def _overview_tile(

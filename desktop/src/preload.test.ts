@@ -109,6 +109,11 @@ describe("preload Cellpose bridge", () => {
     expect(electronMocks.invoke).toHaveBeenCalledWith("loci-research:recipe-resources");
   });
 
+  it("forwards only a study identity and the activity cursor", async () => {
+    await researchApi.getActivity!("a".repeat(32), null);
+    expect(electronMocks.invoke).toHaveBeenCalledExactlyOnceWith("loci-research:activity", "a".repeat(32), null);
+  });
+
   it("forwards bounded compute settings through its dedicated main-process channel", async () => {
     await researchApi.computeTargets?.("use", { id: "a".repeat(32), revision: 3 });
     expect(electronMocks.invoke).toHaveBeenCalledWith("loci-research:compute-targets", "use", { id: "a".repeat(32), revision: 3 });

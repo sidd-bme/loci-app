@@ -529,8 +529,11 @@ describe("ResearchWorkbench Cells bidirectional navigation", () => {
     } };
     render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />);
     const table = await openCellsTab();
-    fireEvent.click(within(table).getByRole("button", { name: `Locate object 1 in ${sourceB.name}` }));
-    const canvas = await screen.findByRole("region", { name: "Large quantitative result" });
+    const locate = within(table).getByRole("button", { name: `Locate object 1 in ${sourceB.name}` });
+    await waitFor(() => expect(locate).toBeEnabled());
+    await act(async () => { fireEvent.click(locate); });
+    const stage = document.getElementById("research-image-stage")!;
+    const canvas = await within(stage).findByRole("region", { name: "Large quantitative result" });
     const image = await within(canvas).findByRole("img");
     fireEvent.load(image);
     fireEvent.click(screen.getByRole("combobox", { name: "Results tool" }));

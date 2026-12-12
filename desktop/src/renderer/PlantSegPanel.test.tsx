@@ -59,13 +59,11 @@ it("clips eight real voxels per side before applying the registered acquisition 
   expect(() => checkedPlantSegStatus({...ready,platform_supported:false})).toThrow();
 });
 
-it("reviews both installations once and binds the confirmed crop to the opened revision", async () => {
+it("reviews both installations once and binds the selected crop to the opened revision", async () => {
   const bridge = api(), onRun = vi.fn().mockResolvedValue(result), onInspect = vi.fn();
   render(<PlantSegPanel api={bridge as unknown as ResearchDesktopApi} source={source} selection={selection}
     selected={null} busy={false} onSelect={vi.fn()} onRun={onRun} onCancel={vi.fn()} onInspect={onInspect}/>);
-  const install = await screen.findByRole("button",{name:"Install PlantSeg setup"});
-  expect(bridge.plantsegInstallPlan).not.toHaveBeenCalled();
-  fireEvent.click(install);
+  await waitFor(() => expect(bridge.plantsegInstallPlan).toHaveBeenCalledOnce());
   const confirm = await screen.findByRole("button",{name:"Download and install"});
   expect(screen.getByText(/Source: Zenodo 7772553/)).toBeVisible();
   expect(bridge.installPlantSegRuntime).not.toHaveBeenCalled();
@@ -74,10 +72,11 @@ it("reviews both installations once and binds the confirmed crop to the opened r
   await screen.findByText("CPU decoder and ovule checkpoint ready.");
   expect(bridge.installPlantSegRuntime).toHaveBeenCalledBefore(bridge.installPlantSegModel);
   const run = screen.getByRole("button",{name:"Run and save cell labels"});
-  expect(run).toBeDisabled();
-  fireEvent.click(screen.getByRole("checkbox"));
+  await waitFor(() => expect(run).toBeEnabled());
+  expect(run).toHaveAccessibleDescription(/Arabidopsis ovule cell-wall channel/);
+  expect(onRun).not.toHaveBeenCalled();
   fireEvent.click(run);
-  await screen.findByText("38 cells · 11 touch the crop border");
+  await screen.findByText("38 cells, 11 touch the crop border");
   expect(onRun).toHaveBeenCalledExactlyOnceWith(request, expect.stringMatching(/^plantseg-run:[a-f0-9-]{36}$/));
   fireEvent.click(screen.getByRole("button",{name:"Open 3D labels"}));
   expect(onInspect).toHaveBeenCalledExactlyOnceWith(result);

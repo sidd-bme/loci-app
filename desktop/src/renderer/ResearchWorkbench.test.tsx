@@ -14,6 +14,7 @@ import { ViewerRequestQueue } from "../main/viewer-request-queue";
 import ResearchWorkbench from "./ResearchWorkbench";
 import { dispatchWorkbenchCommand } from "./workbench-commands";
 import { FIRST_STUDY_SOURCE_SHA256 } from "./first-study-display";
+import { DEFAULT_ANNOTATION_DRAFT_FIELDS, type AnnotationDraftList } from "../shared/annotation-drafts";
 import type { DisplayInspectorBinding, DisplayInspectorOwnerApi } from "../shared/display-inspector-api";
 import type { PreprocessInspectorEdit } from "../shared/preprocess-inspector-api";
 import { dropPanelOutside, installPanelPointerCapture, panelDropPoint, panelPointer } from "./panel-pointer.test-utils";
@@ -496,8 +497,8 @@ describe("ResearchWorkbench", () => {
     await waitFor(() => expect(viewer.querySelector("canvas")).not.toHaveAttribute("data-detected-table"));
     const nextPanel = within(screen.getByLabelText("Detected points", { selector: "section" }));
     expect(nextPanel.queryByRole("button", { name: "Locate point" })).toBeNull();
-    fireEvent.click(nextPanel.getByRole("checkbox", { name: /confirm the CSV/ }));
     const choose = nextPanel.getByRole("button", { name: "Import Spotiflow CSV…" });
+    expect(choose).toHaveAccessibleDescription(/native pixel coordinates refer to the full source plane/);
     expect(choose).toBeDisabled();
     await act(async () => { release(); });
     await waitFor(() => expect(choose).toBeEnabled());
@@ -543,10 +544,10 @@ describe("ResearchWorkbench", () => {
     changing = true;
     fireEvent.change(panel.getByLabelText("Nuclear channel"), { target: { value: "1" } });
     await waitFor(() => expect(pendingChannelRead).toBe(true));
-    expect(screen.getByRole("checkbox", { name: /contains 2D nuclear fluorescence/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Run and save nuclear labels" })).toBeDisabled();
     await act(async () => { finish(); });
     const current = within(await screen.findByRole("region", { name: "StarDist 2D nuclei" }));
-    await waitFor(() => expect(current.getByRole("checkbox", { name: /contains 2D nuclear fluorescence/ })).toBeEnabled());
+    await waitFor(() => expect(current.getByRole("button", { name: "Run and save nuclear labels" })).toBeEnabled());
     expect(current.getByLabelText("Nuclear channel")).toHaveValue("1");
     expect(viewer).not.toHaveAttribute("data-result-overlay");
   });
@@ -593,9 +594,8 @@ describe("ResearchWorkbench", () => {
     await waitFor(() => expect(action).toBeEnabled());
     fireEvent.click(action);
     const panel = within(await screen.findByRole("region", { name: "StarDist 3D nuclei" }));
-    await panel.findByText("CPU environment registered · checkpoint verified.");
-    await waitFor(() => expect(panel.getByRole("checkbox", { name: /contains nuclear fluorescence/ })).toBeEnabled());
-    fireEvent.click(panel.getByRole("checkbox", { name: /contains nuclear fluorescence/ }));
+    await panel.findByText("CPU environment registered and checkpoint verified.");
+    await waitFor(() => expect(panel.getByRole("button", { name: "Run and save nuclear labels" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "Jobs" }));
     const jobs = within(screen.getByRole("region", { name: "Job center" }));
     expect(jobs.getByText("Completed and running jobs appear here.")).toBeVisible();
@@ -763,11 +763,10 @@ describe("ResearchWorkbench", () => {
     canvasContext.fillText.mockClear();
     fireEvent.click(center);
     await waitFor(() => expect(canvasContext.fillText).toHaveBeenCalledWith("Analysis region", expect.any(Number), expect.any(Number)));
-    const check = await panel().findByRole("checkbox",{name:/ovule cell walls/i});
-    await waitFor(() => expect(check).toBeEnabled());
+    const segment = await panel().findByRole("button",{name:"Run and save cell labels"});
+    await waitFor(() => expect(segment).toBeEnabled());
     expect(panel().getByText(/Native context 64 × 112 × 112/)).toBeVisible();
-    fireEvent.click(check);
-    fireEvent.click(panel().getByRole("button",{name:"Run and save cell labels"}));
+    fireEvent.click(segment);
     expect(bridge.execute).toHaveBeenCalledWith("plantseg_segment", {
       source_id:source.id, source_sha256:source.sha256, series:1,
       selection:{level:0,t:0,c:0,z:16,z_stop:64,x:48,y:48,width:96,height:96},
@@ -1137,7 +1136,7 @@ describe("ResearchWorkbench", () => {
       `.scientific-data-export__choice-row[data-export-result-id="${result.id}"][data-revision-hash="${result.revision_hash}"]`,
     )!;
     const revisionChoice = (result: RevisionIdentity) => within(revisionRow(result)).getByRole("checkbox");
-    const groupChoice = (letter: string) => panel().getByLabelText(`Group ${letter} · 1 objects`, { selector: 'input[type="checkbox"]' });
+    const groupChoice = (letter: string) => panel().getByLabelText(`Group ${letter}, 1 objects`, { selector: 'input[type="checkbox"]' });
     const exportButton = () => panel().getByText("Export data package…", { selector: "button" });
     const choice = (name: string, value: string) => fireEvent.change(panel().getByLabelText(name, { selector: "select" }), { target: { value } });
     const section = (name: "Review" | "Export") => within(container.querySelector<HTMLElement>(".research-result-sections")!).getByRole("button", { name });
@@ -1288,13 +1287,13 @@ describe("ResearchWorkbench", () => {
     fireEvent.click(exportPanel().getByRole("button", { name: "Use Provisional data for review" }));
     fireEvent.click(exportPanel().getByRole("button", { name: "Preview data" }));
     await waitFor(() => expect(exportPanel().getByRole("button", { name: "Export data package…" })).toBeEnabled());
-    expect(exportPanel().getByRole("heading", { name: "Result B · excluded" })).toBeVisible();
+    expect(exportPanel().getByRole("heading", { name: "Result B, excluded" })).toBeVisible();
     expect(bridge.planDataExport).toHaveBeenLastCalledWith(expect.objectContaining({ purpose: "provisional" }), expect.any(String));
     expect(bridge.reviewResult).not.toHaveBeenCalled();
     fireEvent.click(within(screen.getByRole("group", { name: "Exact result revisions" }).querySelector<HTMLElement>(`[data-export-result-id="${resultB.id}"][data-revision-hash="${resultB.revision_hash}"]`)!).getByRole("button", { name: /^Inspect result:/ }));
     await waitFor(() => expect(document.querySelector(`[data-result-id="${resultB.id}"]`)).toHaveAttribute("aria-pressed", "true"));
     exportChoice("Data export object scope", "groups");
-    fireEvent.click(await exportPanel().findByRole("checkbox", { name: "Group A · 1 objects" }));
+    fireEvent.click(await exportPanel().findByRole("checkbox", { name: "Group A, 1 objects" }));
     fireEvent.click(await exportPanel().findByRole("button", { name: "Create group in Statistics & objects" }));
     await screen.findByRole("table", { name: "Population object table" });
     fireEvent.click(screen.getByRole("button", { name: "Review & export result" }));
@@ -1302,7 +1301,7 @@ describe("ResearchWorkbench", () => {
     expect(screen.getByRole("combobox", { name: "Data export purpose" })).toHaveValue("provisional");
     expect(screen.getByRole("combobox", { name: "Data export object scope" })).toHaveValue("groups");
     for (const input of exactExportChoices().getAllByRole("checkbox")) expect(input).toBeChecked();
-    expect(await exportPanel().findByRole("checkbox", { name: "Group A · 1 objects" })).toBeChecked();
+    expect(await exportPanel().findByRole("checkbox", { name: "Group A, 1 objects" })).toBeChecked();
     expect(await exportPanel().findByRole("button", { name: "Create group in Statistics & objects" })).toBeEnabled();
     expect(study.results[1].review?.disposition).toBe("excluded");
     expect(bridge.reviewResult).not.toHaveBeenCalled();
@@ -1565,7 +1564,7 @@ describe("ResearchWorkbench", () => {
     await openTool("Results", "Study", "intensity", toolScope);
     expect(intensity.getByRole("region", { name: "Saved intensity report" })).toBe(saved);
     await reportQueries.findByText("Current inputs differ. Saved values remain unchanged.");
-    const table = reportQueries.getByRole("table", { name: "Condition means · source-intensity units" });
+    const table = reportQueries.getByRole("table", { name: "Condition means, source-intensity units" });
     const exactValue = within(table).getByLabelText("Exact value");
     exactValue.closest("details")!.open = true;
     expect(exactValue).toHaveTextContent(String(mean));
@@ -1643,6 +1642,30 @@ describe("ResearchWorkbench", () => {
         expect.objectContaining({ x: expect.any(Number), y: expect.any(Number) }),
       ]) }),
     })));
+  });
+  it("restores a kept annotation draft to its exact Z and T without creating an annotation", async () => {
+    const projectId = "a".repeat(32);
+    const original = snapshot.sources[0];
+    const dimensions = { ...original.metadata.dimensions!, t: 2 };
+    const source = { ...original, metadata: { ...original.metadata, dimensions, levels: [{ index: 0, dimensions }] } };
+    const kept: AnnotationDraftList = { owner: "owner", revision: 0, staleCount: 0, drafts: [{
+      id: "kept-draft", revision: 0, draft: { sourceId: source.id, sourceSha256: source.sha256,
+        mode: "general", tool: "line", z: 2, t: 1, points: [{ x: 3, y: 4 }, { x: 5, y: 6 }],
+        fields: { ...DEFAULT_ANNOTATION_DRAFT_FIELDS, label: "Kept distance" } },
+    }] };
+    const annotationDrafts = vi.fn().mockResolvedValue(kept);
+    const bridge = api({ annotationDrafts, getSnapshot: vi.fn().mockResolvedValue({
+      ...snapshot, project: { ...snapshot.project, project_id: projectId }, sources: [source],
+    }) });
+    render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />);
+    await openTool("Annotate", "Annotate");
+    fireEvent.click(await screen.findByText("Kept drafts for this image (1)"));
+    fireEvent.click(screen.getByRole("button", { name: "Restore Distance, Z 3, T 2" }));
+    expect(await screen.findByText(/Unfinished draft, Z 3, T 2. Kept locally/)).toBeVisible();
+    expect(screen.getByLabelText("Annotation label")).toHaveValue("Kept distance");
+    expect(screen.getByRole("button", { name: "Save annotation" })).toBeEnabled();
+    expect(annotationDrafts).toHaveBeenCalledWith({ action: "list", projectId, sourceId: source.id, sourceSha256: source.sha256 });
+    expect(vi.mocked(bridge.execute).mock.calls.some(([operation]) => operation === "annotate_source")).toBe(false);
   });
 
   it("recovers plane drafts without applying their points to another plane or replacement document", async () => {
@@ -1735,13 +1758,13 @@ describe("ResearchWorkbench", () => {
     render(<ResearchWorkbench api={api({ getSnapshot: vi.fn().mockResolvedValue(active) })} onBack={vi.fn()} />);
     const first = await screen.findByRole("button", { name: /reviewed review$/ });
     expect(first).toHaveAttribute("data-review-state", "reviewed");
-    expect(first).toHaveTextContent("1 object · Reviewed");
+    expect(first).toHaveTextContent("1 object, Reviewed");
     expect(first).toHaveAttribute("data-result-id", active.results[0].id);
     expect(first).not.toHaveTextContent(active.results[0].revision_hash);
     expect(first.title).not.toContain(active.results[0].id);
     const second = screen.getByRole("button", { name: /pending review$/ });
     expect(second).toHaveAttribute("data-review-state", "pending");
-    expect(second).toHaveTextContent("1 object · To review");
+    expect(second).toHaveTextContent("1 object, To review");
     expect(second).not.toHaveTextContent("Reviewed");
   });
 
@@ -1767,7 +1790,7 @@ describe("ResearchWorkbench", () => {
     }) });
     const { container } = render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />);
     const row = await screen.findByRole("button", { name: `${title}, ${summary}, pending review` });
-    expect(row).toHaveTextContent(`${summary} · To review`);
+    expect(row).toHaveTextContent(`${summary}, To review`);
     expect(row).toHaveTextContent("Derived from Segmentation (1 object)");
     expect(row).not.toHaveTextContent("0 objects");
     expect(row).not.toHaveTextContent("Edited from");
@@ -1802,7 +1825,7 @@ describe("ResearchWorkbench", () => {
     expect(secondRow).toHaveTextContent("Result 2");
     expect(laterRow).toHaveTextContent("Created ");
     expect(correctedRow).not.toHaveTextContent("Created ");
-    expect(correctedRow).toHaveTextContent("Edited from Segmentation · Result 2");
+    expect(correctedRow).toHaveTextContent("Edited from Segmentation, Result 2");
     expect(new Set([firstRow, secondRow, laterRow].map((row) => row.getAttribute("aria-label"))).size).toBe(3);
     for (const [index, row] of [firstRow, secondRow, laterRow].entries()) {
       const discriminator = row.querySelector(".research-result-meta")!.textContent!;
@@ -2187,7 +2210,6 @@ describe("ResearchWorkbench", () => {
     const panel = within(screen.getByRole("region", { name: "OrganoidTracker lineage" }));
     fireEvent.change(panel.getByLabelText(/time point at the first image frame/), { target: { value: "0" } });
     fireEvent.change(panel.getByLabelText("Graph origin"), { target: { value: "model-output" } });
-    fireEvent.click(panel.getByRole("checkbox"));
     fireEvent.click(panel.getByRole("button", { name: "Choose .aut graph…" }));
     expect(main).toHaveAttribute("inert");
     expect(importOrganoidGraph).not.toHaveBeenCalled();
@@ -2199,7 +2221,7 @@ describe("ResearchWorkbench", () => {
     expect(duringImport).toEqual([]);
     await act(async () => { finishImport(graph); });
     expect(main).not.toHaveAttribute("inert");
-    expect(panel.getByText("2 positions · 1 links · 0 branch parents")).toBeVisible();
+    expect(panel.getByText("2 positions, 1 links, 0 branch parents")).toBeVisible();
     expect(panel.getByRole("button", { name: "View later source plane" })).toBeEnabled();
     expect(screen.getByLabelText("Image viewer: Specimen")).toBe(viewer);
   });
@@ -2721,7 +2743,7 @@ describe("ResearchWorkbench", () => {
       Number(previousCacheBytes),
     );
     expect(viewer).toHaveAttribute("data-camera", previousCamera);
-    expect(screen.queryByRole("button", { name: /^Specimen · Segmentation/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Specimen, Segmentation/i })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(updateWorkspace).toHaveBeenCalledTimes(2));
@@ -3179,7 +3201,7 @@ describe("ResearchWorkbench", () => {
     await screen.findByLabelText("Image viewer: Public RGB slide");
     await openTool("Analyze", "Analyze");
     expect(screen.getByText("Whole image", { selector: "strong" })).toBeVisible();
-    expect(screen.getByText("5,000 × 4,000 · one plane")).toBeVisible();
+    expect(screen.getByText("5,000 × 4,000, one plane")).toBeVisible();
     await openTool("View", "Display");
     fireEvent.change(screen.getByLabelText("Width"), { target: { value: "2048" } });
     fireEvent.blur(screen.getByLabelText("Width"));
@@ -3189,7 +3211,7 @@ describe("ResearchWorkbench", () => {
     expect(screen.getByLabelText("Height")).toHaveValue("2048");
     await openTool("Analyze", "Analyze");
     expect(screen.getByText("Selected region")).toBeVisible();
-    expect(screen.getByText("2,048 × 2,048 · one plane")).toBeVisible();
+    expect(screen.getByText("2,048 × 2,048, one plane")).toBeVisible();
     for (const request of execute.mock.calls.filter(([operation]) => operation === "view").map(([, value]) => value))
       expect(request.selection).not.toMatchObject({ width: 2048, height: 2048 });
     fireEvent.change(screen.getByLabelText("Segmentation model"), { target: { value: "stain" } });
@@ -3306,7 +3328,7 @@ describe("ResearchWorkbench", () => {
     render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />);
     await openTool("Analyze", "Model");
     expect(screen.getByRole("heading", { name: "No model packages in this study." })).toBeVisible();
-    fireEvent.click(screen.getByText(/Resources ·/));
+    fireEvent.click(screen.getByText(/Resources,/));
     fireEvent.change(screen.getByLabelText("Model working memory"), {
       target: { value: String(2 * 1024 ** 3) },
     });
@@ -3331,7 +3353,7 @@ describe("ResearchWorkbench", () => {
     expect(bridge.tryExample).toHaveBeenCalledWith();
     expect(bridge.execute).not.toHaveBeenCalledWith("run_recipe", expect.anything());
     expect(bridge.reviewResult).not.toHaveBeenCalled();
-    expect(screen.queryByText(/segmentation ·/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/segmentation,/)).not.toBeInTheDocument();
   });
 
   it("defers pixel-dependent annotation setup during portable import and restores it after exact relinking", async () => {
@@ -3641,7 +3663,7 @@ describe("ResearchWorkbench", () => {
     const { bridge } = markerGateBridge();
     const input = await openUnfinishedMarkerGate(bridge);
     await openAdvancedTool("Connect an assistant");
-    expect(screen.getByText("Validate exact scope and recipe")).toBeDisabled();
+    expect(screen.queryByLabelText("Exact recipe validation")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Grant selected access/ })).toBeDisabled();
     expect(vi.mocked(bridge.execute).mock.calls.filter(([operation]) => ["preview_recipe", "run_recipe", "recipe", "validate_recipe"].includes(operation))).toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: "Review marker gates" }));
@@ -3786,7 +3808,7 @@ describe("ResearchWorkbench", () => {
     // 1. Scope shows actual dimensions + Z for multi-Z source, and contextual drawing/cancel preserves scope
     const scopeRegion = inspector.getByRole("region", { name: "Analysis scope" });
     expect(within(scopeRegion).getByRole("button", { name: "Whole image" })).toHaveAttribute("aria-pressed", "true");
-    expect(within(scopeRegion).getByText("64 × 48 px · 1 plane")).toBeInTheDocument();
+    expect(within(scopeRegion).getByText("64 × 48 px, 1 plane")).toBeInTheDocument();
     expect(within(scopeRegion).getByText("Z 2/3")).toBeInTheDocument();
 
     fireEvent.click(within(scopeRegion).getByRole("button", { name: "Region" }));
@@ -3800,7 +3822,7 @@ describe("ResearchWorkbench", () => {
     expect(within(scopeRegion).getByRole("button", { name: "Cancel drawing" })).toBeInTheDocument();
     fireEvent.click(container.querySelector<HTMLButtonElement>(`button[data-source-id="${secondSource.id}"]`)!);
     const updatedScope = inspector.getByRole("region", { name: "Analysis scope" });
-    expect(await within(updatedScope).findByText("128 × 96 px · 1 plane")).toBeInTheDocument();
+    expect(await within(updatedScope).findByText("128 × 96 px, 1 plane")).toBeInTheDocument();
     expect(within(updatedScope).queryByRole("button", { name: "Cancel drawing" })).not.toBeInTheDocument();
     expect(within(updatedScope).queryByText(/^Z \d/)).not.toBeInTheDocument();
 
@@ -3971,10 +3993,10 @@ describe("ResearchWorkbench", () => {
     send({ kind: "add", op: "subtract_constant" });
     send({ kind: "add", op: "gaussian" });
     const preview = () => send({ kind: "preview", revision: read().revision });
-    const expectSource = () => waitFor(() => expect(image.queryByText(/^Preview ·/)).toBeNull(), { container: viewport });
+    const expectSource = () => waitFor(() => expect(image.queryByText(/^Preview,/)).toBeNull(), { container: viewport });
     preview();
     await finish("data:image/png;base64,first");
-    await image.findByText(/^Preview ·/);
+    await image.findByText(/^Preview,/);
     send({ kind: "move", id: read().editor.rows[1].id, delta: -1 });
     await expectSource();
 
@@ -3985,7 +4007,7 @@ describe("ResearchWorkbench", () => {
 
     preview();
     await finish("data:image/png;base64,second");
-    await image.findByText(/^Preview ·/);
+    await image.findByText(/^Preview,/);
     const sigma = read().editor.rows[0].id;
     send({ kind: "draft", id: sigma, text: "1e-" });
     expect(read().previewDisabled).toBe(true);
@@ -3995,19 +4017,19 @@ describe("ResearchWorkbench", () => {
 
     preview();
     await finish("data:image/png;base64,third");
-    await image.findByText(/^Preview ·/);
+    await image.findByText(/^Preview,/);
     fireEvent.click(stage.getByLabelText("Show source", { selector: "button" }));
     await expectSource();
     preview();
     await finish("data:image/png;base64,beforeDisplay");
-    await image.findByText(/^Preview ·/);
+    await image.findByText(/^Preview,/);
     fireEvent.click(header.getByLabelText("Show tools panel", { selector: "button" }));
     chooseTool(tools, "View", "Display");
     await expectSource();
 
     preview();
     await finish("data:image/png;base64,beforeAnnotate");
-    await image.findByText(/^Preview ·/);
+    await image.findByText(/^Preview,/);
     preview();
     chooseTool(tools, "Annotate", "Annotate");
     await finish("data:image/png;base64,lateTool");
@@ -4112,7 +4134,7 @@ describe("ResearchWorkbench", () => {
     const { source, bridge, viewport, canvas, send, read, dock, finish } = await detachedPreprocessWorkbench();
     const beforeDraw = read();
     send({ kind: "draw", revision: beforeDraw.revision });
-    expect(screen.getByText("Drag a rectangle on the image · Esc to cancel")).toBeVisible();
+    expect(screen.getByText("Draw a rectangle on the image. Press Esc to cancel")).toBeVisible();
     fireEvent.pointerDown(canvas, { button: 0, clientX: 130, clientY: 140 });
     fireEvent.pointerMove(canvas, { button: 0, clientX: 310, clientY: 290 });
     fireEvent.pointerUp(canvas, { button: 0, clientX: 310, clientY: 290 });
@@ -4127,10 +4149,10 @@ describe("ResearchWorkbench", () => {
       source_id: source.id, selection: crop.selection,
     }));
     await finish("data:image/png;base64,previewA");
-    await within(viewport).findByText(/^Preview ·/);
+    await within(viewport).findByText(/^Preview,/);
     expect(JSON.stringify(read())).not.toContain("previewA");
     dock();
-    expect(within(viewport).getByText(/^Preview ·/)).toBeVisible();
+    expect(within(viewport).getByText(/^Preview,/)).toBeVisible();
   });
 
   it.each([undefined, "unavailable"] as const)("retires detached Preprocess and drops late work after a source change (%s)", async (closeReason) => {
@@ -4148,7 +4170,7 @@ describe("ResearchWorkbench", () => {
     await finish("data:image/png;base64,lateA");
     const secondViewport = screen.getByLabelText(`Image viewer: ${otherSource.name}`);
     await waitFor(() => expect(secondViewport).toHaveAttribute("data-prepared", "true"));
-    expect(within(secondViewport).queryByText(/^Preview ·/)).toBeNull();
+    expect(within(secondViewport).queryByText(/^Preview,/)).toBeNull();
     expect(screen.getByLabelText("Step 1 value")).toHaveValue("12");
     expect(screen.queryByText(/Preprocess was interrupted/)).toBeNull();
     expect(screen.getByRole("button", { name: "Preview selected crop" })).toBeEnabled();
@@ -4466,7 +4488,7 @@ describe("ResearchWorkbench", () => {
     await waitFor(() => expect(segmentation).toBeEnabled());
     expect(within(segmentation).getAllByRole("option").map((option) => ({ text: option.textContent?.trim(), value: (option as HTMLOptionElement).value })))
       .toEqual([{ text: "1: Recorded structural", value: "0" }, { text: "2: Recorded signal", value: "1" }, { text: "3: Channel 3", value: "2" }]);
-    const scopeDescription = range ? "Raw source channel · T 2 · Z 3–5" : "Raw source channel · T 2 · Z 3";
+    const scopeDescription = range ? "Raw source channel, T 2, Z 3–5" : "Raw source channel, T 2, Z 3";
     expect(analysis.getByText(scopeDescription)).toBeVisible();
     expect(segmentation).toHaveAccessibleDescription(scopeDescription);
     fireEvent.change(segmentation, { target: { value: "1" } });
@@ -5552,7 +5574,7 @@ describe("ResearchWorkbench", () => {
     await waitFor(() => expect(execute).toHaveBeenCalledWith("view",
       expect.objectContaining({ projection: "max",
         selection: expect.objectContaining({ z: 0, z_stop: 3 }) })));
-    expect(screen.getByText("Z 1–3 · display projection")).toBeVisible();
+    expect(screen.getByText("Z 1–3, display projection")).toBeVisible();
     fireEvent.change(screen.getByLabelText("Display scope"), {
       target: { value: "plane" },
     });
@@ -5886,7 +5908,7 @@ describe("ResearchWorkbench", () => {
     await waitFor(() => expect(viewer).toHaveAttribute("data-result-overlay", `${result.id}:${result.revision_hash}`));
     expect(viewer).toHaveAttribute("data-camera", camera);
     expect(screen.queryByAltText("Exact selected result revision")).toBeNull();
-    expect(screen.getByText("Result on source · Z 1, T 1")).toBeVisible();
+    expect(screen.getByText("Result on source, Z 1, T 1")).toBeVisible();
     await waitFor(() => expect(canvasContext.drawImage).toHaveBeenCalledWith(
       expect.objectContaining({ src: "data:image/png;base64,result#viewer-12x8" }),
       expect.any(Number), expect.any(Number), expect.any(Number), expect.any(Number)));

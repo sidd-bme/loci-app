@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { CELLPOSE_ZOO_FAMILY } from "../../shared/cellpose-zoo-family";
 import { BUNDLED_MODEL_ZOO_EXAMPLES } from "./examples";
 
 const specimens = [
@@ -9,6 +10,7 @@ const specimens = [
   ["dynacell-ipsc-nucleus", "input-only"],
   ["mesmer-multiplex-tissue", "input-only"],
   ["mindgrab", "prediction"],
+  ["mouse-embryo-live-3d", "prediction"],
   ["organoidtracker-2", "prediction"],
   ["plantseg-ovules-ds1x", "input-only"],
   ["spotiflow-fluo-live", "prediction"],
@@ -92,4 +94,30 @@ it("pairs the native µSAM DAPI field with its verified single-box prediction", 
       expect(bytes[25]).toBe(0);
     }
   }
+});
+
+it("registers both Cellpose outputs on the same source with checkpoint-specific labels and contours", () => {
+  const credits = (["cellpose-sam", "cellpose-sam-v2"] as const).map(id => {
+    const example = BUNDLED_MODEL_ZOO_EXAMPLES[id];
+    expect(example).toMatchObject({ kind: "prediction", modelId: id });
+    const root = resolve("src/renderer/model-zoo/examples", id);
+    const credit = JSON.parse(readFileSync(resolve(root, "credit.json"), "utf8"));
+    expect(credit.modelCheckpointSha256).toBe(CELLPOSE_ZOO_FAMILY[id].sha256);
+    for (const name of ["original.webp", "overlay.webp", "thumbnail.webp", "prediction.png"]) {
+      const bytes = readFileSync(resolve(root, name));
+      expect(createHash("sha256").update(bytes).digest("hex")).toBe(credit.files[name].sha256);
+      if (name.endsWith(".webp")) expect(dimensions(bytes)).toEqual(credit.files[name].dimensionsXY);
+      else expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20), bytes[24]]).toEqual([924, 624, 16]);
+    }
+    expect(credit.files["overlay.webp"].dimensionsXY).toEqual([924, 624]);
+    return credit;
+  });
+  const [original, v2] = credits;
+  expect(original.sourceChannels).toEqual(v2.sourceChannels);
+  expect(original.zeroBasedZ).toBe(v2.zeroBasedZ);
+  expect(original.files["original.webp"].sha256).toBe(v2.files["original.webp"].sha256);
+  expect(original.files["original.webp"].dimensionsXY).toEqual(v2.files["original.webp"].dimensionsXY);
+  expect(original.files["overlay.webp"].sha256).not.toBe(v2.files["overlay.webp"].sha256);
+  expect(original.predictedLabelArraySha256).not.toBe(v2.predictedLabelArraySha256);
+  expect([original.predictedInstanceCount, v2.predictedInstanceCount]).toEqual([35, 38]);
 });

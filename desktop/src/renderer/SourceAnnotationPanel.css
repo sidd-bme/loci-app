@@ -33,3 +33,10 @@
 .annotation-coordinate-pages { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
 .source-annotations .annotation-coordinate-pages button { min-height: 32px; border: 1px solid var(--line); padding: 4px 8px; }
 .annotation-measurements > summary:focus-visible, .annotation-coordinate-table:focus-visible { outline: 2px solid var(--processing); outline-offset: 2px; }
+
+.annotation-coordinate-entry, .annotation-kept-drafts { margin-block: 8px; font-size: var(--type-sm); }
+.annotation-coordinate-entry > summary, .annotation-kept-drafts > summary { min-height: 32px; align-content: center; cursor: pointer; }
+.annotation-coordinate-inputs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.annotation-coordinate-inputs input { width: 100%; }
+.annotation-kept-drafts ul { padding-inline-start: 16px; }
+.annotation-kept-drafts li + li { margin-top: 8px; }

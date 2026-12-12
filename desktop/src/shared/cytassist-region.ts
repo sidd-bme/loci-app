@@ -5,13 +5,20 @@
  * Canonical filesystem paths never cross the main/renderer IPC boundary.
  */
 import {
+  CYTASSIST_CONTROL_CHARACTER as CONTROL_CHARACTER,
   CYTASSIST_MAX_ABS_COORDINATE,
   CYTASSIST_MAX_SPOTS_PER_SECTION,
+  exactKeys,
+  isPlainRecord,
+  requireBoundedCoordinate,
+  requireHex32,
+  requireHex64,
+  requireNonNegativeInt,
+  requirePositiveFinite,
+  requirePositiveInt,
+  requireSafeToken,
+  requireSafeSectionId as requireSectionId,
 } from "./cytassist";
-
-const CONTROL_CHARACTER = /[\u0000-\u001f\u007f]/u;
-const HEX32 = /^[a-f0-9]{32}$/u;
-const HEX64 = /^[a-f0-9]{64}$/u;
 
 export const CYTASSIST_MAX_REGION_VERTICES = 2048;
 export const CYTASSIST_MAX_REGIONS_PER_SOURCE = 1000;
@@ -132,58 +139,6 @@ export interface CytAssistRegionExportReceipt {
   total_umi: number;
 }
 
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value && typeof value === "object" && !Array.isArray(value));
-}
-
-function exactKeys(value: Record<string, unknown>, sortedKeys: string): boolean {
-  return Object.keys(value).sort().join(",") === sortedKeys;
-}
-
-function requireSectionId(value: unknown): string {
-  if (typeof value !== "string") {
-    throw new Error("Choose a valid CytAssist section identifier.");
-  }
-  const trimmed = value.trim();
-  if (
-    !trimmed ||
-    trimmed !== value ||
-    trimmed.length > 128 ||
-    CONTROL_CHARACTER.test(trimmed) ||
-    trimmed.includes("/") ||
-    trimmed.includes("\\") ||
-    trimmed.includes("..")
-  ) {
-    throw new Error("Choose a valid CytAssist section identifier.");
-  }
-  return trimmed;
-}
-
-function requireHex32(value: unknown, label: string): string {
-  if (typeof value !== "string" || !HEX32.test(value)) {
-    throw new Error(`Choose a valid ${label}.`);
-  }
-  return value;
-}
-
-function requireHex64(value: unknown, label: string): string {
-  if (typeof value !== "string" || !HEX64.test(value)) {
-    throw new Error(`Invalid ${label}.`);
-  }
-  return value;
-}
-
-function requireSafeToken(value: unknown, label: string, maxLength = 128): string {
-  if (typeof value !== "string") {
-    throw new Error(`Enter a valid ${label}.`);
-  }
-  const trimmed = value.trim();
-  if (!trimmed || trimmed.length > maxLength || CONTROL_CHARACTER.test(trimmed)) {
-    throw new Error(`Enter a valid ${label}.`);
-  }
-  return trimmed;
-}
-
 function requireSafeBasename(value: unknown): string {
   if (
     typeof value !== "string" ||
@@ -196,38 +151,6 @@ function requireSafeBasename(value: unknown): string {
     !value.toLowerCase().endsWith(".json")
   ) {
     throw new Error("The engine returned an invalid export filename.");
-  }
-  return value;
-}
-
-function requireNonNegativeInt(value: unknown, message: string): number {
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
-    throw new Error(message);
-  }
-  return value;
-}
-
-function requirePositiveInt(value: unknown, message: string): number {
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0) {
-    throw new Error(message);
-  }
-  return value;
-}
-
-function requirePositiveFinite(value: unknown, message: string): number {
-  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
-    throw new Error(message);
-  }
-  return value;
-}
-
-function requireBoundedCoordinate(value: unknown, message: string): number {
-  if (
-    typeof value !== "number" ||
-    !Number.isFinite(value) ||
-    Math.abs(value) > CYTASSIST_MAX_ABS_COORDINATE
-  ) {
-    throw new Error(message);
   }
   return value;
 }

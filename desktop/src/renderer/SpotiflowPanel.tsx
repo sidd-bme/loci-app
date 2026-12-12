@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useRuntimeInstallPlan } from "./use-runtime-install-plan";
+import { useEffect, useId, useRef, useState } from "react";
 import type { ResearchDesktopApi, ResearchResult } from "../shared/research-contracts";
 import { SPOT_MODEL_NAME, compatibleSpotMask, sameSpotPlane, type SpotCounts, type SpotPage, type SpotPlane, type SpotPointOverlay, type SpotRow, type SpotTable, type SpotiflowInstallPlan, type SpotiflowInstallProgress, type SpotiflowPreview, type SpotiflowStatus } from "../shared/spotiflow";
 
@@ -25,7 +26,7 @@ function Pager({ page, total, size, label, onChange }: { page: number; total: nu
 
 type SetupPart = "runtime" | "weights";
 type NativeAction = SetupPart | "preview" | "save";
-type SpotiflowAction = NativeAction | "import" | "plan" | "install";
+type SpotiflowAction = NativeAction | "import" | "install";
 
 const installPhaseLabel: Record<SpotiflowInstallProgress["phase"], string> = {
   pending: "Preparing",
@@ -63,13 +64,12 @@ function SpotiflowPlanePanel({ api, binding, name, results, busy, onOverlay, onL
   const [tables, setTables] = useState<SpotTable[]>([]);
   const [id, setId] = useState("");
   const [model, setModel] = useState("unspecified");
-  const [confirmed, setConfirmed] = useState(false);
+  const csvDescriptionId = useId();
   const [action, setAction] = useState<SpotiflowAction | null>(null);
   const [error, setError] = useState("");
   const [nativeError, setNativeError] = useState("");
   const [status, setStatus] = useState<SpotiflowStatus | null>(null);
   const [statusRetry, setStatusRetry] = useState(0);
-  const [plan, setPlan] = useState<SpotiflowInstallPlan | null>(null);
   const [installPart, setInstallPart] = useState<SetupPart | null>(null);
   const [installProgress, setInstallProgress] = useState<SpotiflowInstallProgress | null>(null);
   const [installNotice, setInstallNotice] = useState("");
@@ -96,6 +96,9 @@ function SpotiflowPlanePanel({ api, binding, name, results, busy, onOverlay, onL
   const readInstallProgress = native?.installProgress;
   const canPlanInstall = Boolean(status && native?.planInstall && (status.runtime_ready || native.installRuntime) &&
     (status.model_ready || native.installModel));
+  const { plan, error: planError, retry: retryPlan } = useRuntimeInstallPlan(
+    status?.platform_supported && !status.ready && canPlanInstall && !unavailable ? native?.planInstall : undefined,
+  );
   const planFits = Boolean(plan?.platform_supported && (status?.runtime_ready || plan.available_bytes >= plan.required_free_bytes));
   const activeDraft = draft && native && !unavailable && status?.ready && sameSpotPlane(draft.binding, binding) ? draft : null;
   useEffect(() => {
@@ -181,13 +184,13 @@ function SpotiflowPlanePanel({ api, binding, name, results, busy, onOverlay, onL
   };
   const locked = busy || action !== null;
   const choose = async () => {
-    if (!confirmed || activeDraft || locked || activeOperation.current || !api.importSpotiflow || !SPOT_MODEL_NAME.test(model.trim())) return;
+    if (activeDraft || locked || activeOperation.current || !api.importSpotiflow || !SPOT_MODEL_NAME.test(model.trim())) return;
     activeOperation.current = true; setAction("import"); setError("");
     try {
       const receipt = await api.importSpotiflow(binding, model.trim());
       if (!alive.current || !receipt) return;
       if (!sameSpotPlane(receipt, binding)) throw new Error("The imported point table belongs to a different plane.");
-      showTable(receipt); setConfirmed(false);
+      showTable(receipt);
     } catch (e) { if (alive.current) setError(shortError(e)); }
     finally { activeOperation.current = false; if (alive.current) setAction(null); }
   };
@@ -198,7 +201,7 @@ function SpotiflowPlanePanel({ api, binding, name, results, busy, onOverlay, onL
     try {
       if (part === "runtime" || part === "weights") {
         const checked = await native.setup(part);
-        if (alive.current && checked) { setStatus(checked); setPlan(null); setInstallNotice(""); }
+        if (alive.current && checked) { setStatus(checked); setInstallNotice(""); }
       } else if (part === "preview") {
         setDraft(null); setPreviewPage(0);
         const preview = await native.preview(binding);
@@ -215,21 +218,12 @@ function SpotiflowPlanePanel({ api, binding, name, results, busy, onOverlay, onL
     } catch (e) { if (alive.current) setNativeError(shortError(e)); }
     finally { activeOperation.current = false; if (alive.current) setAction(null); }
   };
-  const planInstall = async () => {
-    if (!canPlanInstall || unavailable || locked || activeOperation.current || !native?.planInstall) return;
-    activeOperation.current = true; setAction("plan"); setNativeError(""); setInstallNotice("");
-    try {
-      const next = await native.planInstall();
-      if (alive.current) setPlan(next);
-    } catch (e) { if (alive.current) setNativeError(shortError(e)); }
-    finally { activeOperation.current = false; if (alive.current) setAction(null); }
-  };
   const install = async () => {
     if (!canPlanInstall || !planFits || !native || !status || unavailable || locked || activeOperation.current) return;
     activeOperation.current = true;
     const control = { stopAfterPart: false, cancelPending: false };
     installControl.current = control;
-    setAction("install"); setPlan(null); setNativeError(""); setInstallNotice("");
+    setAction("install"); setNativeError(""); setInstallNotice("");
     let installed = status;
     try {
       if (!installed.runtime_ready && native.installRuntime) {
@@ -291,7 +285,7 @@ function SpotiflowPlanePanel({ api, binding, name, results, busy, onOverlay, onL
   const downloadProgress = installProgress?.phase === "download" && installProgress.total_bytes > 0 ? installProgress : null;
   return <section className="research-panel spotiflow-panel" aria-label="Detected points">
     <h2>Detected points</h2>
-    <p>{name} · {binding.width} × {binding.height} px · series {binding.series + 1}, T {binding.t + 1}, C {binding.c + 1}, Z {binding.z + 1}</p>
+    <p>{name}, {binding.width} × {binding.height} px, series {binding.series + 1}, T {binding.t + 1}, C {binding.c + 1}, Z {binding.z + 1}</p>
     {native && <section aria-label="Spotiflow detection">
       <h3>Detect with Spotiflow</h3>
       <p>Use the fluo_live model to find fluorescent spots in this plane.</p>
@@ -317,13 +311,10 @@ function SpotiflowPlanePanel({ api, binding, name, results, busy, onOverlay, onL
             {plan.platform_supported && !planFits && <p role="status">Free up space for the CPU runtime and check again.</p>}
             <div className="research-actions">
               <button className="research-primary" disabled={locked || !planFits} onClick={() => void install()}>{downloadTotal > 0 ? "Download and install" : "Install from cache"}</button>
-              <button disabled={locked} onClick={() => { if (planFits) setPlan(null); else void planInstall(); }}>
-                {action === "plan" ? "Checking installation…" : planFits ? "Back" : "Check again"}
-              </button>
+              {!planFits && <button disabled={locked} onClick={retryPlan}>Check again</button>}
             </div>
-          </> : <button className="research-primary" disabled={locked} onClick={() => void planInstall()}>
-            {action === "plan" ? "Checking installation…" : "Install detector"}
-          </button>}
+          </> : planError ? <><p role="alert">{planError}</p><button disabled={locked} onClick={retryPlan}>Check again</button></>
+            : <p role="status">Checking disk space…</p>}
           {installNotice && <p role="status">{installNotice}</p>}
         </>}
         {canPlanInstall ? <details><summary>Use local files</summary>{localSetup}</details> : localSetup}
@@ -360,15 +351,16 @@ function SpotiflowPlanePanel({ api, binding, name, results, busy, onOverlay, onL
     </section>}
     {!activeDraft && <details open={!tables.length && (!native || Boolean(unavailable) || status?.platform_supported === false) || undefined}><summary>Import Spotiflow CLI table</summary>
       <label>Model reported by producer <input aria-label="Spotiflow model" value={model} maxLength={80} onChange={e => setModel(e.target.value)} /></label>
-      <label><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} /> I confirm the CSV coordinates refer to this full source plane.</label>
-      <button disabled={!confirmed || locked || !api.importSpotiflow || !SPOT_MODEL_NAME.test(model.trim())} onClick={() => void choose()}>Import Spotiflow CSV…</button>
+      <p id={csvDescriptionId}>Import a CSV whose native pixel coordinates refer to the full source plane shown above.</p>
+      <button aria-describedby={csvDescriptionId} disabled={locked || !api.importSpotiflow || !SPOT_MODEL_NAME.test(model.trim())}
+        onClick={() => void choose()}>Import Spotiflow CSV…</button>
     </details>}
     {error && <p role="alert">{error}</p>}
-    {!activeDraft && tables.length > 1 && <label>Point table <select value={id} onChange={e => chooseTable(e.target.value)}>{tables.map(t => <option key={t.id} value={t.id}>{t.model} · {t.point_count} points · {t.file_sha256.slice(0, 8)} · {t.id.slice(0, 8)}</option>)}</select></label>}
+    {!activeDraft && tables.length > 1 && <label>Point table <select value={id} onChange={e => chooseTable(e.target.value)}>{tables.map(t => <option key={t.id} value={t.id}>{t.model}, {t.point_count} points, {t.file_sha256.slice(0, 8)}, {t.id.slice(0, 8)}</option>)}</select></label>}
     {!activeDraft && table && <><h3>{table.point_count.toLocaleString()} detected points</h3>
-      <p>{table.model} · CSV SHA-256 {table.file_sha256.slice(0, 12)}</p>
+      <p>{table.model}, CSV SHA-256 {table.file_sha256.slice(0, 12)}</p>
       {row && <section aria-label={`Point ${row.point_id} measurements`}><h3>Point {row.point_id}</h3>
-        <p>Detector probability {row.detector_probability ?? "unreported"} · {table.preview_id ? "Interpolated intensity" : "Upstream intensity"} {row.upstream_intensity ?? "unreported"}</p>
+        <p>Detector probability {row.detector_probability ?? "unreported"}, {table.preview_id ? "Interpolated intensity" : "Upstream intensity"} {row.upstream_intensity ?? "unreported"}</p>
         <p>Raw source value {row.raw_value ?? "unavailable"} at Y {row.pixel_y}, X {row.pixel_x}</p>
         <button disabled={busy} onClick={() => onLocate(row)}>Locate point</button></section>}
       {activeBatch && <><p>Y and X are zero-based pixel centres.</p>{table.point_count > OVERLAY_PAGE && <p>Overlay shows points {block + 1}–{block + activeBatch.rows.length}.</p>}
@@ -380,9 +372,9 @@ function SpotiflowPlanePanel({ api, binding, name, results, busy, onOverlay, onL
       </>}
       <h3>Counts per object</h3>
       {masks.length ? <label>Reviewed mask <select aria-label="Reviewed mask" value={mask?.id ?? ""} disabled={busy} onChange={e => { setError(""); setMaskId(e.target.value); setObjectPage(0); }}>
-        <option value="">Choose a mask revision</option>{masks.map(r => <option key={r.id} value={r.id}>{r.kind} · C {(r.selection?.c ?? 0) + 1} · {r.object_count} objects · {r.revision_hash.slice(0, 8)}</option>)}</select></label> :
+        <option value="">Choose a mask revision</option>{masks.map(r => <option key={r.id} value={r.id}>{r.kind}, C {(r.selection?.c ?? 0) + 1}, {r.object_count} objects, {r.revision_hash.slice(0, 8)}</option>)}</select></label> :
         <p>Review a segmentation mask on this exact plane to count detections per object.</p>}
-      {currentCounts && <><p>Detection C {currentCounts.point_channel + 1} · Mask C {currentCounts.label_channel + 1}</p><p>Background: {currentCounts.background_count} · Assigned: {currentCounts.point_count - currentCounts.background_count}</p>
+      {currentCounts && <><p>Detection C {currentCounts.point_channel + 1}, Mask C {currentCounts.label_channel + 1}</p><p>Background: {currentCounts.background_count}, Assigned: {currentCounts.point_count - currentCounts.background_count}</p>
         <table aria-label="Points per reviewed object"><thead><tr><th>Object</th><th>Points</th></tr></thead>
         <tbody>{currentCounts.rows.map(r => <tr key={r.object_id}><td>{r.object_id}</td><td>{r.spot_count}</td></tr>)}</tbody></table>
         <Pager label="Reviewed objects" total={currentCounts.total} size={TABLE_PAGE} page={objectPage} onChange={setObjectPage} /></>}

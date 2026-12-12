@@ -90,8 +90,8 @@ export default function ReviewInspector({
         <select id="review-sort" value={sort} onChange={(event) => onSortChange(event.target.value as ReviewSort)}>
           <option value="source">Source order</option>
           <option value="flagged">Flagged first</option>
-          <option value="count-ascending">Cell count · low to high</option>
-          <option value="count-descending">Cell count · high to low</option>
+          <option value="count-ascending">Cell count (low to high)</option>
+          <option value="count-descending">Cell count (high to low)</option>
         </select>
         <p className="field-help">
           Count outliers are descriptive triage within acquisition folders, not a biological or accuracy judgment.

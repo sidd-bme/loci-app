@@ -86,7 +86,33 @@ operation catalogue, source scope, runtime identities and disclosure choices.
 """
 
 
-def plugin_documents(stdio: dict[str, Any], policy_sha256: str) -> dict[str, str]:
+TABLE_SKILL = """---
+name: loci-analysis
+description: Read the one saved Cells table shared through Loci MCP.
+---
+
+Use only this Loci MCP connection. Verify the policy and table hashes in catalog
+before reading. If either differs, or a call is denied, stop and tell the user.
+Never work around a denial using files, shell, UI or another connection.
+Keep each object's source, result, revision and label together. Channel indices
+are zero-based. Report missing and null values separately from measured zeros.
+Individual objects are not independent biological replicates.
+"""
+
+
+def table_verification_prompt(server_id: str, policy_sha256: str, digest: str) -> str:
+    return (
+        f"Use only the {server_id} Loci MCP connection. Call catalog and confirm "
+        f"policy.sha256 is {policy_sha256} and policy.saved_table_sha256 is {digest}. "
+        "Stop on a mismatch or denial. Call validate_action with operation "
+        f'experiment_observations_get and request {{"table_id":"{digest[:32]}","limit":1}}. '
+        "Report whether the saved Cells table is available. Do not read local files."
+    )
+
+
+def plugin_documents(
+    stdio: dict[str, Any], policy_sha256: str, *, table_only=False
+) -> dict[str, str]:
     """Generate one policy-specific local marketplace without installing it."""
     server = {"type": "stdio", **stdio}
     # Portable MCP cwd must stay inside the installed plugin. Source workers
@@ -109,6 +135,11 @@ def plugin_documents(stdio: dict[str, Any], policy_sha256: str) -> dict[str, str
             }
         },
     }
+    if table_only:
+        manifest["description"] = "Read one shared saved Cells table through Loci MCP."
+        manifest["extensions"]["com.openai"]["interface"]["shortDescription"] = manifest[
+            "description"
+        ]
     mcp = {
         "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
         "mcpServers": {"loci-research": server},
@@ -134,7 +165,7 @@ def plugin_documents(stdio: dict[str, Any], policy_sha256: str) -> dict[str, str
                 (".agents/plugins/marketplace.json", marketplace),
             )
         },
-        "plugin/skills/loci-analysis/SKILL.md": ANALYSIS_SKILL,
+        "plugin/skills/loci-analysis/SKILL.md": TABLE_SKILL if table_only else ANALYSIS_SKILL,
     }
 
 
@@ -145,8 +176,17 @@ CODEX_CONFIG = f"{CODEX_WORKSPACE}/.codex/config.toml"
 
 
 def _verification_prompt(
-    server_id: str, policy_sha256: str, source_id: str, *, disclose_metadata: bool
+    server_id: str,
+    policy_sha256: str,
+    source_id: str | None,
+    *,
+    disclose_metadata: bool,
+    table_digest: str | None = None,
 ) -> str:
+    if table_digest:
+        return table_verification_prompt(server_id, policy_sha256, table_digest)
+    if not source_id:
+        raise ValueError("Source verification requires a selected source")
     return (
         f"Use only the {server_id} Loci MCP connection. "
         + (
@@ -183,7 +223,12 @@ def codex_config(stdio: dict[str, Any], server_id: str = "loci-research") -> str
 
 
 def codex_documents(
-    stdio: dict[str, Any], policy_sha256: str, source_id: str, *, disclose_metadata: bool
+    stdio: dict[str, Any],
+    policy_sha256: str,
+    source_id: str | None,
+    *,
+    disclose_metadata: bool,
+    table_digest: str | None = None,
 ) -> tuple[dict[str, str], dict[str, str]]:
     server_id = f"loci-research-{policy_sha256[:12]}"
     return {
@@ -201,13 +246,22 @@ def codex_documents(
         "codex_workspace": CODEX_WORKSPACE,
         "codex_config_filename": CODEX_CONFIG,
         "verification_prompt": _verification_prompt(
-            server_id, policy_sha256, source_id, disclose_metadata=disclose_metadata
+            server_id,
+            policy_sha256,
+            source_id,
+            disclose_metadata=disclose_metadata,
+            table_digest=table_digest,
         ),
     }
 
 
 def antigravity_documents(
-    stdio: dict[str, Any], policy_sha256: str, source_id: str, *, disclose_metadata: bool
+    stdio: dict[str, Any],
+    policy_sha256: str,
+    source_id: str | None,
+    *,
+    disclose_metadata: bool,
+    table_digest: str | None = None,
 ) -> tuple[dict[str, str], dict[str, str]]:
     """Describe one workspace-local connection and its optional workflow skill."""
     server_id = f"loci-research-{policy_sha256[:12]}"
@@ -215,14 +269,20 @@ def antigravity_documents(
     plugin_root = f"{ANTIGRAVITY_WORKSPACE}/.agents/plugins/{plugin_name}"
     plugin_filename = f"{plugin_root}/plugin.json"
     prompt = _verification_prompt(
-        server_id, policy_sha256, source_id, disclose_metadata=disclose_metadata
+        server_id,
+        policy_sha256,
+        source_id,
+        disclose_metadata=disclose_metadata,
+        table_digest=table_digest,
     )
     manifest = {
         "$schema": "https://antigravity.google/schemas/v1/plugin.json",
         "name": plugin_name,
         "displayName": "Loci study",
         "version": "0.2.0",
-        "description": "Inspect and analyze explicitly granted study data through local Loci MCP.",
+        "description": "Read one shared saved Cells table through Loci MCP."
+        if table_digest
+        else "Inspect and analyze explicitly granted study data through local Loci MCP.",
         "license": "Apache-2.0",
         "suggestedPrompts": [prompt],
     }
@@ -232,7 +292,9 @@ def antigravity_documents(
         )
         + "\n",
         plugin_filename: json.dumps(manifest, indent=2, allow_nan=False) + "\n",
-        f"{plugin_root}/skills/loci-analysis/SKILL.md": ANALYSIS_SKILL,
+        f"{plugin_root}/skills/loci-analysis/SKILL.md": TABLE_SKILL
+        if table_digest
+        else ANALYSIS_SKILL,
     }, {
         "antigravity_workspace": ANTIGRAVITY_WORKSPACE,
         "antigravity_config_filename": ANTIGRAVITY_CONFIG,

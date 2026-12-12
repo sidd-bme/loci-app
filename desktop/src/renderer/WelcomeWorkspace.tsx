@@ -77,7 +77,7 @@ export default function WelcomeWorkspace({
       </div>
       <div className="format-note">
         <ShieldCheck size={12} />
-        TIFF, PNG, JPEG, IMS · Sources stay read-only
+        TIFF, PNG, JPEG and IMS open read-only
       </div>
       {recentProjects.length > 0 && (
         <section className="recent-projects" aria-labelledby="recent-projects-heading">

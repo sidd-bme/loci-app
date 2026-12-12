@@ -5,7 +5,8 @@
  * Canonical filesystem paths never cross the main/renderer IPC boundary.
  */
 
-const CONTROL_CHARACTER = /[\u0000-\u001f\u007f]/u;
+export const CYTASSIST_CONTROL_CHARACTER = /[\u0000-\u001f\u007f]/u;
+const CONTROL_CHARACTER = CYTASSIST_CONTROL_CHARACTER;
 const HEX32 = /^[a-f0-9]{32}$/u;
 const HEX64 = /^[a-f0-9]{64}$/u;
 const SPACE_RANGER_2_VERSION = /^2\.\d+(?:\.\d+)?$/u;
@@ -142,12 +143,26 @@ export interface CytAssistLookupRequest {
   barcode: string;
 }
 
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
+export function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));
 }
 
-function exactKeys(value: Record<string, unknown>, sortedKeys: string): boolean {
+export function exactKeys(value: Record<string, unknown>, sortedKeys: string): boolean {
   return Object.keys(value).sort().join(",") === sortedKeys;
+}
+
+export function requireHex32(value: unknown, label: string): string {
+  if (typeof value !== "string" || !HEX32.test(value)) {
+    throw new Error(`Choose a valid ${label}.`);
+  }
+  return value;
+}
+
+export function requireHex64(value: unknown, label: string): string {
+  if (typeof value !== "string" || !HEX64.test(value)) {
+    throw new Error(`Invalid ${label}.`);
+  }
+  return value;
 }
 
 function viewBinding(value: unknown): CytAssistViewBinding {
@@ -225,7 +240,7 @@ function requireSafeLabel(value: unknown, fieldLabel: string, maxLength = 128): 
   return trimmed;
 }
 
-function requireSafeSectionId(value: unknown): string {
+export function requireSafeSectionId(value: unknown): string {
   if (typeof value !== "string") {
     throw new Error("Choose a valid CytAssist section identifier.");
   }
@@ -244,7 +259,7 @@ function requireSafeSectionId(value: unknown): string {
   return trimmed;
 }
 
-function requireSafeToken(value: unknown, fieldLabel: string, maxLength = 128): string {
+export function requireSafeToken(value: unknown, fieldLabel: string, maxLength = 128): string {
   if (typeof value !== "string") {
     throw new Error(`Enter a valid ${fieldLabel}.`);
   }
@@ -255,28 +270,28 @@ function requireSafeToken(value: unknown, fieldLabel: string, maxLength = 128): 
   return trimmed;
 }
 
-function requireNonNegativeInt(value: unknown, message: string): number {
+export function requireNonNegativeInt(value: unknown, message: string): number {
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
     throw new Error(message);
   }
   return value;
 }
 
-function requirePositiveInt(value: unknown, message: string): number {
+export function requirePositiveInt(value: unknown, message: string): number {
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0) {
     throw new Error(message);
   }
   return value;
 }
 
-function requirePositiveFinite(value: unknown, message: string): number {
+export function requirePositiveFinite(value: unknown, message: string): number {
   if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
     throw new Error(message);
   }
   return value;
 }
 
-function requireBoundedCoordinate(value: unknown, message: string): number {
+export function requireBoundedCoordinate(value: unknown, message: string): number {
   if (
     typeof value !== "number" ||
     !Number.isFinite(value) ||

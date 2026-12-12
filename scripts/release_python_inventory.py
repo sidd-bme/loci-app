@@ -14,6 +14,7 @@ import json
 import os
 import platform
 import sys
+from collections import deque
 from importlib import metadata
 from pathlib import Path
 
@@ -23,7 +24,9 @@ from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
 ROOT_DISTRIBUTION = "loci-engine"
-RUNTIME_EXTRAS = ("cellpose", "onnx")
+# Runtime extras frozen by build-engine.sh. The Windows builder has its own
+# profile. Test tools and the PyInstaller bootloader are accounted for separately.
+RUNTIME_EXTRAS = ("cellpose", "onnx", "livecell")
 EMBEDDED_BUILD_DISTRIBUTIONS = ("pyinstaller",)
 LICENCE_PREFIXES = ("license", "licence", "copying", "notice")
 SUPPLEMENTAL_PREFIXES = ("authors",)
@@ -109,7 +112,20 @@ def _runtime_closure(
             f"{ROOT_DISTRIBUTION} is not installed in this Python environment"
         )
 
-    queued: list[Requirement] = []
+    # Editable environments can retain older metadata with the same engine
+    # version. A missing marker would silently omit a shipped dependency.
+    declared = {
+        canonicalize_name(extra)
+        for extra in root.metadata.get_all("Provides-Extra") or ()
+    }
+    missing = set(RUNTIME_EXTRAS) - declared
+    if missing:
+        raise InventoryError(
+            f"{ROOT_DISTRIBUTION} metadata lacks frozen runtime extras: "
+            + ", ".join(sorted(missing))
+        )
+
+    queued: deque[Requirement] = deque()
     for raw_requirement in root.requires or []:
         requirement = Requirement(raw_requirement)
         if _applies(requirement) or any(
@@ -120,7 +136,7 @@ def _runtime_closure(
     selected: dict[str, metadata.Distribution] = {}
     edges: dict[str, set[str]] = {root_name: set()}
     while queued:
-        requirement = queued.pop(0)
+        requirement = queued.popleft()
         name = canonicalize_name(requirement.name)
         distribution = distributions.get(name)
         if distribution is None:

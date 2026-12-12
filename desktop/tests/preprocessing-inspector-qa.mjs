@@ -76,7 +76,7 @@ export async function auditPreprocessingInspector(page, sourceId, capture) {
   await capture("14-preprocessing-ordered");
 
   await preview.click();
-  await viewport.locator(".image-view-readout").getByText(/^Preview · /u).waitFor({ timeout: 30000 });
+  await viewport.locator(".image-view-readout").getByText(/^Preview, /u).waitFor({ timeout: 30000 });
   await capture("15-preprocessing-preview");
   const after = await page.evaluate(() => window.lociResearch.getSnapshot());
   const revisions = state => state.results.map(row => [row.id, row.revision_hash]);
@@ -90,7 +90,7 @@ export async function auditPreprocessingInspector(page, sourceId, capture) {
 /** Read the scope shown to the researcher before asking the engine what ran. */
 async function readCrop(scope) {
   const text = await scope.innerText();
-  const match = /(\d+)\s*×\s*(\d+)\s*px\s*·\s*1 plane\s*·\s*X (\d+),\s*Y (\d+)/u.exec(text);
+  const match = /(\d+)\s*×\s*(\d+)\s*px,\s*1 plane,\s*X (\d+),\s*Y (\d+)/u.exec(text);
   assert.ok(match, `Expected a bounded single-plane Analysis scope: ${text}`);
   const [width, height, x, y] = match.slice(1).map(Number);
   assert.match(text, /Z 9\/16/u);
@@ -163,7 +163,7 @@ export async function auditDetachedPreprocessing({ app, page, entry, capture, ev
   const scope = root => root.getByRole("region", { name: "Analysis scope", exact: true });
   const pipeline = root => root.getByRole("region", { name: "Processing pipeline", exact: true });
   const viewer = page.locator(`.image-viewport[data-viewer-source="${entry.id}"][data-prepared="true"]`);
-  const previewReadout = viewer.locator(".image-view-readout").getByText(/^Preview · /u);
+  const previewReadout = viewer.locator(".image-view-readout").getByText(/^Preview, /u);
   const before = await snapshot();
   const knownJobs = new Set(before.jobs.map(job => job.id));
 
@@ -178,10 +178,10 @@ export async function auditDetachedPreprocessing({ app, page, entry, capture, ev
   assert.deepEqual(app.windows().filter(window => !window.isClosed()), [page, child]);
   const native = await app.browserWindow(child);
   evidence.document_title = await child.title();
-  assert.equal(evidence.document_title, "Loci · Preprocess");
+  assert.equal(evidence.document_title, "Loci — Preprocess");
   try {
     evidence.window_title = await native.evaluate(win => win.getTitle());
-    assert.equal(evidence.window_title, "Loci · Preprocess");
+    assert.equal(evidence.window_title, "Loci — Preprocess");
   } finally {
     await native.dispose();
   }
@@ -189,7 +189,7 @@ export async function auditDetachedPreprocessing({ app, page, entry, capture, ev
   await button(page, "Fit image").click();
   await button(scope(child), "Region").click();
   await button(scope(child), "Cancel drawing").waitFor();
-  await page.getByText("Drag a rectangle on the image · Esc to cancel", { exact: true }).waitFor();
+  await page.getByText("Draw a rectangle on the image. Press Esc to cancel", { exact: true }).waitFor();
   const canvas = viewer.locator(":scope > canvas");
   const { x: centerX, y: centerY, scale } = JSON.parse(await viewer.getAttribute("data-camera"));
   const box = await canvas.boundingBox();

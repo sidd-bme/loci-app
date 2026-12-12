@@ -107,7 +107,8 @@ def _predict(raw, box, check):
     )
 
 
-def run(w, request, job_id, publication_guard=None):
+def run(w, request, job_id, publication_guard=None, *, preview=False):
+    from .segmentation_preview import label_preview
     from .workbench import result_summary, runtime_record
 
     identity = checked_id(job_id)
@@ -118,7 +119,7 @@ def run(w, request, job_id, publication_guard=None):
             publication_guard()
         job = w.project.job(identity)
         if (
-            job["operation"] != OPERATION
+            job["operation"] != ("microsam_preview" if preview else OPERATION)
             or job.get("owner") is not None
             or canonical_json(job["request"]) != task_json
         ):
@@ -170,7 +171,6 @@ def run(w, request, job_id, publication_guard=None):
         or _digest(output.mask_yx) != output.receipt["mask_sha256"]
     ):
         raise ValueError("µSAM execution receipt differs from the source or returned mask")
-    p["measurements"] = _measure(raw, labels, p, BUDGET)
 
     def guard():
         check()
@@ -178,6 +178,10 @@ def run(w, request, job_id, publication_guard=None):
             raise ValueError("µSAM source geometry, channels or prompt changed before publication")
 
     guard()
+    if preview:
+        resolve(w, request, verify=True, check=check)
+        return label_preview(request, geometry, output.receipt, raw, {"Box mask": labels})
+    p["measurements"] = _measure(raw, labels, p, BUDGET)
     record = w.project.save_result(
         source_id=request["source_id"],
         kind=KIND,

@@ -16,7 +16,7 @@ export function mappingChannels(source: ResearchSource, declarations: ResearchSn
   }));
 }
 
-export const channelLabel = (channel: RoleChannel) => `Ch ${channel.index + 1} · ${channel.name}${channel.name === channel.acquisition_name ? "" : " (" + channel.acquisition_name + ")"}`;
+export const channelLabel = (channel: RoleChannel) => `Ch ${channel.index + 1}, ${channel.name}${channel.name === channel.acquisition_name ? "" : " (" + channel.acquisition_name + ")"}`;
 
 export function mappingSupport(definition: WorkflowDefinition) {
   const measure = definition.nodes.find(node => node.type === "measure")?.settings;

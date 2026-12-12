@@ -23,9 +23,11 @@ from mcp.server import MCPServer
 from mcp.types import CallToolResult, ImageContent, TextContent, ToolAnnotations
 from mcp_types.version import MODERN_PROTOCOL_VERSIONS
 
+from .agent_errors import AT_CAPACITY, POLICY_DENIAL, VALIDATION_FAILURE, recovery_hint
 from .agent_experiments import matching_templates
 from .agent_policy import (
     DISCLOSURES,
+    TABLE_ACTION,
     VISION_POLICY_SCHEMAS,
     AgentPolicy,
     MissingPolicyFile,
@@ -64,7 +66,13 @@ from .export import _rename_noreplace
 from .research_action_registry import ADOPTION_PREVIEWS
 from .research_jobs import cancel_job, public_job, reconcile_jobs, submit_job
 from .research_process import research_command
-from .research_project import ResearchProject, checked_id, parse_json, timestamp
+from .research_project import (
+    ResearchProject,
+    checked_id,
+    metadata_prefix_bounds,
+    parse_json,
+    timestamp,
+)
 from .research_tool_schemas import (
     ReviewResultRequest,
     SetVolumeViewRequest,
@@ -74,6 +82,8 @@ from .research_tool_schemas import (
 )
 from .volume_view_errors import VolumeViewError
 from .workbench import Workbench, runtime_record
+
+_APPROVAL_BOUNDS = metadata_prefix_bounds("agent-approval:")
 
 _TOOL_CATALOG = (
     ("catalog", "Describe the static policy-bound Loci tool surface without study data."),
@@ -230,6 +240,23 @@ _STUDY_TOOL_CATALOG = (
         "not this tool.",
     ),
 )
+_MODEL_SETUP_TOOL_CATALOG = (
+    (
+        "model_setup_offer",
+        "Read a Model Zoo profile's supported setup and verified publisher identity.",
+    ),
+    (
+        "request_model_setup",
+        "Ask the researcher to open the verified Cellpose-SAM v2 setup in Model Zoo. "
+        "Requires the separate setup-request permission. The researcher installs the model "
+        "and grants inference and raw measurement channels separately.",
+    ),
+)
+_TABLE_ONLY_TOOLS = {
+    "catalog": "Verify the saved Cells table grant and read its request schema.",
+    "validate_action": f"Validate a {TABLE_ACTION} page or object key without returning rows.",
+    "inspect_action": f"Read one {TABLE_ACTION} page or object. See catalog for the request.",
+}
 _EXPORT_DISCLOSURES = ("geometry", "source_names", "previews", "measurements", "provenance")
 
 
@@ -1075,6 +1102,10 @@ class PolicyAgent:
             or "model_preview" in result["provenance"]
             or result.get("kind") == "tapenade-nuclei-3d"
             or "tapenade" in result["provenance"]
+            or result.get("kind") == "embryo-boundary-probability-3d"
+            or "embryo_boundary" in result["provenance"]
+            or result.get("kind") == "care-planaria-restoration-3d"
+            or "care_planaria" in result["provenance"]
             or result.get("kind") == "microsam-box-2d"
             or "microsam" in result["provenance"]
             or result.get("kind") == "plantseg-cells-3d"
@@ -1093,6 +1124,11 @@ class PolicyAgent:
                 result_id,
                 verify_scientific_arrays=verify_scientific_arrays,
             )
+        if result.get("parent_id") is not None:
+            from .agent_study import authorize_result
+
+            # Check inherited restrictions before the legacy recipe grant.
+            authorize_result(self.policy, workbench, result_id, verify_scientific_arrays=False)
         self.policy.source_grant(workbench.project, result["source_id"])
         provenance = result.get("provenance")
         if not isinstance(provenance, dict):
@@ -1292,6 +1328,26 @@ class PolicyAgent:
 
     def catalog(self) -> dict[str, Any]:
         self._recheck_session()
+        if self.policy.table_only:
+            from .research_action_registry import REQUESTS
+
+            return {
+                "schema": "loci.agent-tools/v1",
+                "transport": "stdio",
+                "tools": [
+                    {"name": name, "description": description}
+                    for name, description in _TABLE_ONLY_TOOLS.items()
+                ],
+                "dataset_contents_included": False,
+                "policy": {
+                    "sha256": self.policy.content_sha256,
+                    "saved_table_sha256": self.policy.saved_table_sha256,
+                    "operations": sorted(self.policy.operations),
+                    "disclosures": sorted(self.policy.disclosures),
+                },
+                "operation": TABLE_ACTION,
+                "request_schema": copy.deepcopy(REQUESTS[TABLE_ACTION]),
+            }
         output: dict[str, Any] = {
             "schema": "loci.agent-tools/v1",
             "transport": "stdio",
@@ -1311,6 +1367,11 @@ class PolicyAgent:
                     + (_REMOTE_TOOL_CATALOG if self.policy.remote_grants else ())
                     + (_STUDY_TOOL_CATALOG if self.policy.delegation is not None else ())
                     + (_VOLUME_TOOL_CATALOG if self.policy.volume_views is not None else ())
+                    + (
+                        _MODEL_SETUP_TOOL_CATALOG
+                        if "request_model_setup" in self.policy.operations
+                        else ()
+                    )
                 )
             ],
             "dataset_contents_included": False,
@@ -1327,6 +1388,64 @@ class PolicyAgent:
                     ResearchProject(self.policy.project_path), self.policy
                 )
         return output
+
+    def model_setup_offer(self, model_id: str) -> dict[str, Any]:
+        from .model_guide import model_setup_offer
+
+        if self.policy.table_only:
+            raise PermissionError("Only saved table reads are granted")
+        return model_setup_offer(model_id, "request_model_setup" in self.policy.operations)
+
+    def request_model_setup(
+        self, source_id: str, model_id: str, checkpoint_sha256: str
+    ) -> dict[str, Any]:
+        from .model_guide import cellpose_setup_identity
+        from .research_project import canonical_json
+
+        identity = cellpose_setup_identity()
+        if self.session_id is None or (
+            model_id != identity["model_id"] or checkpoint_sha256 != identity["checkpoint_sha256"]
+        ):
+            raise PermissionError("The requested model setup is outside the active session")
+        workbench = self._workbench("request_model_setup")
+        try:
+            scope = self.policy.sources.get(checked_id(source_id))
+            if (
+                not scope
+                or workbench.project.source(source_id, verify=True)["sha256"] != scope.sha256
+            ):
+                raise PermissionError("The setup request must refer to an authorized source")
+            offer = self.model_setup_offer(model_id)
+            if not offer["request_available"]:
+                return {
+                    **offer,
+                    "state": "setup_not_required"
+                    if offer["checkpoint_verified"]
+                    else "setup_unavailable",
+                }
+            request = {
+                "source_id": source_id,
+                "model_id": model_id,
+                "checkpoint_sha256": checkpoint_sha256,
+            }
+            key = hashlib.sha256(canonical_json(request).encode()).hexdigest()
+            approval = check_or_await_approval(
+                self,
+                workbench,
+                "request_model_setup",
+                request,
+                force_approval=True,
+                model_request_key_sha256=key,
+            )
+            self._recheck_session()
+            return {
+                **identity,
+                "state": "researcher_accepted_setup_request",
+                "approval_id": approval["id"],
+                "guidance": "The researcher installs the checkpoint in Loci and grants inference.",
+            }
+        finally:
+            workbench.close()
 
     def analysis_context(self, offset: int = 0, limit: int = 50) -> dict[str, Any]:
         if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
@@ -1965,7 +2084,17 @@ class PolicyAgent:
         from .research_action_registry import action_guide
 
         self._recheck_session()
-        return action_guide(operation)
+        if self.policy.table_only:
+            raise PermissionError("Use the saved table catalog")
+        guide = action_guide(operation)
+        if self.policy.cellpose_scope:
+            from .agent_cellpose import granted_checkpoint
+
+            for item in guide["actions"]:
+                if item["operation"] == "cellpose_preview":
+                    spec = granted_checkpoint(self.policy.cellpose_scope)
+                    item["request_schema"]["properties"]["profile_id"] = {"const": spec.profile_id}
+        return guide
 
     def validate_action(self, operation: str, request: dict[str, Any]) -> dict[str, Any]:
         from .agent_actions import authorize_action
@@ -1973,7 +2102,7 @@ class PolicyAgent:
         workbench = self._workbench("validate_action")
         try:
             normalized = authorize_action(self, workbench, operation, request)
-            if operation == "experiment_observations_get":
+            if operation == TABLE_ACTION:
                 # Validate the current immutable snapshot, all parents and the compound key
                 # in the same bounded worker as a read. No table columns leave validation.
                 self.supervisor.vision(
@@ -1984,7 +2113,9 @@ class PolicyAgent:
                 "operation": operation,
                 "authorized": True,
                 "request": normalized,
-                "validation": "Input scopes, revisions and resource bounds checked; "
+                "validation": "Verified the table, its inputs and the requested page or object."
+                if self.policy.table_only
+                else "Input scopes, revisions and resource bounds checked; "
                 "the native executor validates numerical settings when run.",
             }
         finally:
@@ -2012,7 +2143,7 @@ class PolicyAgent:
             raise PermissionError("Model preview adoption requires a verified human approval")
         with workbench.project.connection() as connection:
             row = connection.execute(
-                "SELECT value FROM metadata WHERE key LIKE 'agent-approval:%' "
+                "SELECT value FROM metadata WHERE key>=? AND key<? "
                 "AND json_extract(value, '$.execution_request_key_sha256')=? "
                 "AND json_extract(value, '$.session_id')=? "
                 "AND json_extract(value, '$.policy_sha256')=? "
@@ -2021,6 +2152,7 @@ class PolicyAgent:
                 "AND json_extract(value, '$.action_name')=? "
                 "AND json_extract(value, '$.operation')='submit_action' LIMIT 1",
                 (
+                    *_APPROVAL_BOUNDS,
                     hashlib.sha256(job["request_key"].encode()).hexdigest(),
                     self.session_id,
                     self.policy.content_sha256,
@@ -2383,11 +2515,16 @@ def build_server(policy_path: str | Path) -> MCPServer:
         + _VISION_TOOL_CATALOG
         + _STUDY_TOOL_CATALOG
         + _VOLUME_TOOL_CATALOG
+        + _MODEL_SETUP_TOOL_CATALOG
     )
+
+    if agent.policy.table_only:
+        descriptions = _TABLE_ONLY_TOOLS
 
     def annotations(name: str) -> ToolAnnotations:
         read_only = name in {
             "catalog",
+            "model_setup_offer",
             "recipe_guide",
             "analysis_context",
             "inspect_source",
@@ -2462,6 +2599,11 @@ def build_server(policy_path: str | Path) -> MCPServer:
         if context.method == "tools/call" and isinstance(params, dict):
             name = params.get("name")
             action_arguments = {
+                "model_setup_offer": ({"model_id"}, {"model_id"}),
+                "request_model_setup": (
+                    {"source_id", "model_id", "checkpoint_sha256"},
+                    {"source_id", "model_id", "checkpoint_sha256"},
+                ),
                 "result_view": (
                     {"result_id", "axis", "index", "labels", "label_field"},
                     {"result_id"},
@@ -2484,6 +2626,15 @@ def build_server(policy_path: str | Path) -> MCPServer:
                     {"operation", "request", "request_key"},
                 ),
             }
+            if agent.policy.table_only:
+                action_arguments["catalog"] = (set(), set())
+                if name not in _TABLE_ONLY_TOOLS:
+                    return {
+                        "content": [
+                            {"type": "text", "text": "Only saved table reads are granted."}
+                        ],
+                        "isError": True,
+                    }
             if name in action_arguments:
                 arguments = params.get("arguments", {})
                 expected, required = action_arguments[name]
@@ -2627,6 +2778,16 @@ def build_server(policy_path: str | Path) -> MCPServer:
                 record_agent_activity(agent, name, arguments, {}, failed=True)
             raise
         payload = response if isinstance(response, dict) else response.model_dump(by_alias=True)
+        if payload.get("isError") or payload.get("is_error"):
+            # Failed calls must never carry a successful result payload. The client
+            # can inspect a namespaced recovery hint without parsing the SDK's text.
+            response = {
+                **payload,
+                "_meta": {
+                    **(payload.get("_meta") or {}),
+                    "io.lociworkbench/error": recovery_hint(payload),
+                },
+            }
         # The middleware observes the actual typed response after the disclosure boundary.
         with suppress(Exception):
             record_agent_activity(
@@ -2682,10 +2843,7 @@ def build_server(policy_path: str | Path) -> MCPServer:
                     )
             raise boundary_error(exc.public_message) from None
         except AgentCapacityError:
-            message = (
-                "Another analysis or inspection is using this policy's concurrency allowance. "
-                "Wait for it to finish, then retry this same request."
-            )
+            message = AT_CAPACITY
             if agent.session_id is not None and not observation_only:
                 with suppress(Exception):
                     heartbeat_session(
@@ -2707,10 +2865,7 @@ def build_server(policy_path: str | Path) -> MCPServer:
                         increment_calls=True,
                         last_error="Operation not authorized by policy",
                     )
-            raise boundary_error(
-                "The operation, source scope, disclosure or resource limit "
-                "is not authorized by the active policy."
-            ) from None
+            raise boundary_error(POLICY_DENIAL) from None
         except (ValueError, OSError, RuntimeError, TypeError, KeyError):
             if agent.session_id is not None and not observation_only:
                 with suppress(Exception):
@@ -2725,10 +2880,7 @@ def build_server(policy_path: str | Path) -> MCPServer:
                     )
             # Native decoder and filesystem exceptions can contain private
             # paths or source metadata. Keep exact diagnostics in local tools.
-            raise boundary_error(
-                "The research operation failed validation or execution. "
-                "Inspect the source and settings in Loci."
-            ) from None
+            raise boundary_error(VALIDATION_FAILURE) from None
         except Exception:
             if agent.session_id is not None and not observation_only:
                 with suppress(Exception):
@@ -2744,10 +2896,7 @@ def build_server(policy_path: str | Path) -> MCPServer:
             # Unexpected implementation failures must not put exception text or
             # tracebacks containing local paths onto the client-visible stdio
             # diagnostic stream.
-            raise boundary_error(
-                "The research operation failed validation or execution. "
-                "Inspect the source and settings in Loci."
-            ) from None
+            raise boundary_error(VALIDATION_FAILURE) from None
 
     def image_result(action, *, required: bool = True, retained_preview: bool = False):
         def response():
@@ -2771,6 +2920,56 @@ def build_server(policy_path: str | Path) -> MCPServer:
     def catalog() -> dict[str, Any]:
         return invoke(agent.catalog)
 
+    def register_action_reads():
+        @server.tool(
+            name="validate_action",
+            structured_output=True,
+            description=descriptions["validate_action"],
+            annotations=annotations("validate_action"),
+        )
+        def validate_action(operation: str, request: dict[str, Any]) -> dict[str, Any]:
+            return invoke(lambda: agent.validate_action(operation, request))
+
+        @server.tool(
+            name="inspect_action",
+            structured_output=True,
+            description=descriptions["inspect_action"],
+            annotations=annotations("inspect_action"),
+        )
+        def inspect_action(operation: str, request: dict[str, Any]) -> dict[str, Any]:
+            return image_result(
+                lambda: agent.inspect_action(operation, request),
+                required=False,
+                retained_preview=operation == "task_preview_get",
+            )
+
+    if agent.policy.table_only:
+        # Do not advertise or register study, recipe, model or image resources.
+        register_action_reads()
+        return server
+
+    if "request_model_setup" in agent.policy.operations:
+
+        @server.tool(
+            name="model_setup_offer",
+            structured_output=True,
+            description=descriptions["model_setup_offer"],
+            annotations=annotations("model_setup_offer"),
+        )
+        def model_setup_offer(model_id: str) -> dict[str, Any]:
+            return invoke(lambda: agent.model_setup_offer(model_id))
+
+        @server.tool(
+            name="request_model_setup",
+            structured_output=True,
+            description=descriptions["request_model_setup"],
+            annotations=annotations("request_model_setup"),
+        )
+        def request_model_setup(
+            source_id: str, model_id: str, checkpoint_sha256: str
+        ) -> dict[str, Any]:
+            return invoke(lambda: agent.request_model_setup(source_id, model_id, checkpoint_sha256))
+
     @server.tool(
         name="recipe_guide",
         structured_output=True,
@@ -2792,6 +2991,14 @@ def build_server(policy_path: str | Path) -> MCPServer:
     )
     def analysis_context(offset: int = 0, limit: int = 50) -> dict[str, Any]:
         return invoke(lambda: agent.analysis_context(offset, limit))
+
+    @server.resource("loci://guides/tools", mime_type="application/json")
+    def workbench_index_resource() -> str:
+        """Find desktop tasks, input prerequisites and related operations without study data."""
+        from .research_project import canonical_json
+        from .workbench_guide import workbench_guide
+
+        return canonical_json(invoke(workbench_guide, resource=True))
 
     @server.resource("loci://guides/models", mime_type="application/json")
     def model_index_resource() -> str:
@@ -2947,27 +3154,7 @@ def build_server(policy_path: str | Path) -> MCPServer:
         ) -> dict[str, Any]:
             return invoke(lambda: agent.study_results(source_id, offset, limit))
 
-        @server.tool(
-            name="validate_action",
-            structured_output=True,
-            description=descriptions["validate_action"],
-            annotations=annotations("validate_action"),
-        )
-        def validate_action(operation: str, request: dict[str, Any]) -> dict[str, Any]:
-            return invoke(lambda: agent.validate_action(operation, request))
-
-        @server.tool(
-            name="inspect_action",
-            structured_output=True,
-            description=descriptions["inspect_action"],
-            annotations=annotations("inspect_action"),
-        )
-        def inspect_action(operation: str, request: dict[str, Any]) -> dict[str, Any]:
-            return image_result(
-                lambda: agent.inspect_action(operation, request),
-                required=False,
-                retained_preview=operation == "task_preview_get",
-            )
+        register_action_reads()
 
         @server.tool(
             name="submit_action",

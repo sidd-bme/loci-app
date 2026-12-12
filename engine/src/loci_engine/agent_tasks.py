@@ -22,9 +22,12 @@ from .research_project import (
     canonical_json,
     checked_id,
     checked_text,
+    metadata_prefix_bounds,
     parse_json,
     timestamp,
 )
+
+_AGENT_TASK_BOUNDS = metadata_prefix_bounds("agent-task:")
 
 MAX_TASKS = 100
 MAX_STEPS = 20
@@ -366,8 +369,8 @@ def task_snapshot(project):
     """Bounded metadata-only native snapshot; never decode source or retained arrays."""
     with project.connection() as connection:
         rows = connection.execute(
-            "SELECT value FROM metadata WHERE key LIKE 'agent-task:%' ORDER BY rowid DESC LIMIT ?",
-            (MAX_TASKS,),
+            "SELECT value FROM metadata WHERE key>=? AND key<? ORDER BY rowid DESC LIMIT ?",
+            (*_AGENT_TASK_BOUNDS, MAX_TASKS),
         ).fetchall()
     return [_public(project, parse_json(row[0])) for row in rows]
 
@@ -534,7 +537,8 @@ def task_write(agent, operation, request):
                 ).fetchone():
                     raise TaskRevisionConflict()
                 count = connection.execute(
-                    "SELECT COUNT(*) FROM metadata WHERE key LIKE 'agent-task:%'"
+                    "SELECT COUNT(*) FROM metadata WHERE key>=? AND key<?",
+                    _AGENT_TASK_BOUNDS,
                 ).fetchone()[0]
                 if count >= MAX_TASKS:
                     raise ValueError("Study task bound reached")

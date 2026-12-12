@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import {VolumeModelPreview, type VolumePreviewJobs} from "./VolumeModelPreview";
+import { useEffect, useId, useRef, useState } from "react";
 import type { ResearchDesktopApi, ResearchSource } from "../shared/research-contracts";
 import type { VirtualStainInstallState, VirtualStainRequest } from "../shared/dynacell";
 import { sanitizeRendererError } from "./ContextHelp";
@@ -22,6 +23,7 @@ function unavailableReason(source: ResearchSource, channel: number) {
 }
 
 interface Props {
+  previewJobs?: VolumePreviewJobs;
   api: ResearchDesktopApi;
   source: ResearchSource;
   timepoint: number;
@@ -29,11 +31,11 @@ interface Props {
   onRun: (request: VirtualStainRequest) => Promise<void>;
 }
 
-export function VirtualStainPanel({ api, source, timepoint, busy, onRun }: Props) {
+export function VirtualStainPanel({ previewJobs, api, source, timepoint, busy, onRun }: Props) {
   const count = source.metadata.dimensions?.c ?? 0;
   const names = source.metadata.channel_names ?? [];
   const [channel, setChannel] = useState(() => count === 1 ? 0 : names.findIndex(name => name === "Phase3D"));
-  const [confirmed, setConfirmed] = useState(false);
+  const inputDescriptionId = useId();
   const [state, setState] = useState<VirtualStainInstallState | "checking">("checking");
   const [error, setError] = useState<string | null>(null);
   const mounted = useRef(false);
@@ -73,11 +75,13 @@ export function VirtualStainPanel({ api, source, timepoint, busy, onRun }: Props
   };
   const reason = unavailableReason(source, channel);
   const ready = state === "ready";
+  const request: VirtualStainRequest = { source_id: source.id, source_sha256: source.sha256, channel, timepoint, phase_confirmed: true };
+  const canPredict = !reason && ready && !busy && !running;
   const predict = async () => {
-    if (reason || !confirmed || !ready || busy || running) return;
+    if (!api.runVirtualStain || !canPredict) return;
     setRunning(true);
     try {
-      await onRun({ source_id: source.id, source_sha256: source.sha256, channel, timepoint, phase_confirmed: true });
+      await onRun(request);
     } finally { if (mounted.current) setRunning(false); }
   };
   if (state === "unsupported") return <section className="research-panel" aria-label="DynaCell virtual stain">
@@ -101,14 +105,16 @@ export function VirtualStainPanel({ api, source, timepoint, busy, onRun }: Props
         void api.cancelDynacellInstall!().catch(() => { if (mounted.current) setError("Cancellation could not be requested."); });
       }}>Cancel installation</button>}
     </fieldset>
-    <label>Reconstructed phase channel<select value={channel} disabled={busy} onChange={e => { setChannel(Number(e.target.value)); setConfirmed(false); }}>
+    <label>Reconstructed phase channel<select value={channel} disabled={busy} onChange={e => setChannel(Number(e.target.value))}>
       {channel < 0 && <option value={-1}>Select a channel</option>}
       {Array.from({ length: count }, (_, i) => <option key={i} value={i}>{names[i] || `Channel ${i + 1}`}</option>)}
     </select></label>
     {(source.metadata.dimensions?.t ?? 1) > 1 && <p>Selected time point {timepoint + 1} of {source.metadata.dimensions!.t}.</p>}
-    {reason ? <p role="status">{reason}</p> : <label className="research-check"><input type="checkbox" checked={confirmed} disabled={busy}
-      onChange={e => setConfirmed(e.target.checked)} />This channel is reconstructed Phase3D from unperturbed WTC-11 iPSCs.</label>}
-    <button className="research-primary" disabled={!api.runVirtualStain || !ready || !confirmed || Boolean(reason) || busy || running}
+    {reason ? <p role="status" id={inputDescriptionId}>{reason}</p> :
+      <p id={inputDescriptionId}>Input channel: reconstructed Phase3D from unperturbed WTC-11 iPSCs.</p>}
+    {previewJobs && <VolumeModelPreview model="dynacell" jobs={previewJobs} descriptionId={inputDescriptionId}
+      disabled={!canPredict} request={request}/>}
+    <button className="research-primary" aria-describedby={inputDescriptionId} disabled={!api.runVirtualStain || !canPredict}
       onClick={() => void predict()}>{running ? "Predicting nuclear stain…" : "Predict nuclear stain…"}</button>
     <p>Choose a new folder for the OME-TIFF and its provenance. Use measured fluorescence for intensity quantitation.</p>
   </section>;

@@ -82,7 +82,7 @@ function StorageDetails({ inventory }: { inventory: StudyStorageInventory }) {
       <summary>Largest registered external inputs</summary>
       <dl className="study-storage-totals">
         {linked.largest.map(item => <div key={`${item.id}:${item.role ?? ""}`}>
-          <dt>{item.label}{item.role && ` · ${roleLabels[item.role]}`}<small>{item.id}</small></dt>
+          <dt>{item.label}{item.role && `, ${roleLabels[item.role]}`}<small>{item.id}</small></dt>
           <dd><Bytes value={item.bytes} /></dd>
         </div>)}
       </dl>
@@ -92,7 +92,7 @@ function StorageDetails({ inventory }: { inventory: StudyStorageInventory }) {
       <dl className="study-storage-totals">
         {inventory.largest_managed_originals.map(item => <div key={`${item.sections[0].id}:${item.sections[0].role}`}>
           <dt>{item.sections.map(section => <span key={`${section.id}:${section.role}`}>
-            {section.label} · {roleLabels[section.role ?? ""]}<small>{section.id}</small>
+            {section.label}, {roleLabels[section.role ?? ""]}<small>{section.id}</small>
           </span>)}{item.references > item.sections.length && <small>{item.references - item.sections.length} more references</small>}</dt>
           <dd><Bytes value={item.bytes} /></dd>
         </div>)}
@@ -103,7 +103,7 @@ function StorageDetails({ inventory }: { inventory: StudyStorageInventory }) {
       <p>Declared array and object index sizes per result. Revisions can share files that count once in the study total.</p>
       <dl className="study-storage-totals">
         {inventory.largest_results.map(result => <div key={result.id}>
-          <dt>{result.source_label}<small>Result {result.id} · {result.files} files</small></dt>
+          <dt>{result.source_label}<small>Result {result.id}, {result.files} files</small></dt>
           <dd><Bytes value={result.bytes} /></dd>
         </div>)}
       </dl>

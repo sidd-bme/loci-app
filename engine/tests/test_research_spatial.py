@@ -171,11 +171,15 @@ def test_invalid_compartment_labels_are_not_silently_thresholded(spatial, dtype,
         wb.execute("spatial_distance_run", request)
 
 
-def test_later_agent_access_traverses_all_mask_dependencies(spatial):
+def test_later_agent_access_traverses_all_mask_dependencies(spatial, tmp_path, monkeypatch):
+    from test_agent_policy import source_result_policy
+
     from loci_engine.agent_study import authorize_result
 
     wb, request, inputs = spatial
     result = wb.execute("spatial_distance_run", request)["result"]
+    policy = source_result_policy(tmp_path, wb.project, inputs[0]["source_id"])
+    assert authorize_result(policy, wb, result["id"])["revision_hash"] == result["revision_hash"]
     visited = []
     original = wb.project.result
 
@@ -185,20 +189,9 @@ def test_later_agent_access_traverses_all_mask_dependencies(spatial):
             raise PermissionError("boundary grant revoked")
         return original(identity, **kwargs)
 
-    class Grant:
-        sha256 = inputs[0]["source_sha256"]
-        c = [0]
-
-        def allows(self, selection, channels):
-            return True
-
-    class Policy:
-        def source_grant(self, project, source_id):
-            return Grant()
-
-    wb.project.result = checked
+    monkeypatch.setattr(wb.project, "result", checked)
     with pytest.raises(PermissionError, match="boundary grant revoked"):
-        authorize_result(Policy(), wb, result["id"])
+        authorize_result(policy, wb, result["id"])
     assert inputs[2]["id"] in visited
 
 

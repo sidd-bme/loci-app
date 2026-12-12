@@ -10,12 +10,19 @@ import hashlib
 from typing import Any
 
 from .research_operations import PREVIEW_OPERATIONS
-from .research_project import canonical_json, checked_id, parse_json, timestamp
+from .research_project import (
+    canonical_json,
+    checked_id,
+    metadata_prefix_bounds,
+    parse_json,
+    timestamp,
+)
 
 SCHEMA = "loci.task-preview/v1"
 MAX_PREVIEW_BYTES = 8 * 1024**2
 MAX_PREVIEWS = 8
 PREFIX = "task-preview:"
+_PREFIX_BOUNDS = metadata_prefix_bounds(PREFIX)
 
 
 def _verified_spotiflow_csv(data, public):
@@ -80,7 +87,8 @@ def complete_preview(project, job_id: str, output: dict[str, Any], *, check=None
         current.update(state="succeeded", progress=1.0, finished_at=now, updated_at=now)
         connection.execute("UPDATE jobs SET record=? WHERE id=?", (canonical_json(current), job_id))
         cached = connection.execute(
-            "SELECT key, value FROM metadata WHERE key LIKE 'task-preview:%'"
+            "SELECT key, value FROM metadata WHERE key>=? AND key<?",
+            _PREFIX_BOUNDS,
         ).fetchall()
         # Stable timestamp ordering; the just-published item wins equal-time ties.
         cached.sort(

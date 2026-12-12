@@ -21,6 +21,7 @@ import sys
 import tempfile
 import urllib.parse
 import zipfile
+from collections import deque
 from collections.abc import Mapping, Sequence
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -97,6 +98,50 @@ def _sha256_bytes(payload: bytes) -> str:
     return hashlib.sha256(payload).hexdigest()
 
 
+def _read_verified_bytes(
+    path: Path,
+    *,
+    label: str,
+    max_bytes: int | None = None,
+    size_error: str | None = None,
+) -> bytes:
+    try:
+        before = path.lstat()
+    except OSError as exc:
+        raise SupplyChainError(f"file is not readable: {path}") from exc
+    if stat.S_ISLNK(before.st_mode) or not stat.S_ISREG(before.st_mode):
+        raise SupplyChainError(f"expected a no-follow regular file: {path}")
+    if max_bytes is not None and before.st_size > max_bytes:
+        raise SupplyChainError(size_error or f"{label} exceeds the inspection bound")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        descriptor = os.open(path, flags)
+    except OSError as exc:
+        raise SupplyChainError(f"file could not be opened safely: {path}") from exc
+    chunks: list[bytes] = []
+    total = 0
+    try:
+        opened_before = os.fstat(descriptor)
+        while chunk := os.read(descriptor, 8 * 1024 * 1024):
+            total += len(chunk)
+            if max_bytes is not None and total > max_bytes:
+                raise SupplyChainError(
+                    size_error or f"{label} exceeds the inspection bound"
+                )
+            chunks.append(chunk)
+        opened_after = os.fstat(descriptor)
+    finally:
+        os.close(descriptor)
+    after = path.lstat()
+    identities = {
+        (item.st_dev, item.st_ino, item.st_size, item.st_mtime_ns)
+        for item in (before, opened_before, opened_after, after)
+    }
+    if len(identities) != 1:
+        raise SupplyChainError(f"{label} changed while it was being read")
+    return b"".join(chunks)
+
+
 def _fingerprint(path: Path) -> dict[str, object]:
     try:
         before = path.lstat()
@@ -141,15 +186,13 @@ def _canonical_json(document: object) -> bytes:
 
 
 def _read_json(path: Path, *, label: str) -> dict[str, Any]:
-    identity = _fingerprint(path)
+    raw_bytes = _read_verified_bytes(path, label=label)
     try:
-        document = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        document = json.loads(raw_bytes.decode("utf-8"))
+    except (UnicodeError, json.JSONDecodeError) as exc:
         raise SupplyChainError(f"{label} is not valid UTF-8 JSON: {path}") from exc
     if not isinstance(document, dict):
         raise SupplyChainError(f"{label} must contain one JSON object")
-    if _fingerprint(path) != identity:
-        raise SupplyChainError(f"{label} changed while it was being read")
     return document
 
 
@@ -257,10 +300,10 @@ def npm_runtime_inventory(lock_path: Path) -> list[dict[str, object]]:
     root = packages.get("")
     if not isinstance(root, dict) or not isinstance(root.get("dependencies"), dict):
         raise SupplyChainError("desktop package lock has no root runtime dependencies")
-    queue = [f"node_modules/{name}" for name in sorted(root["dependencies"])]
+    queue = deque(f"node_modules/{name}" for name in sorted(root["dependencies"]))
     selected: dict[str, dict[str, object]] = {}
     while queue:
-        package_path = queue.pop(0)
+        package_path = queue.popleft()
         if package_path in selected:
             continue
         raw = packages.get(package_path)
@@ -316,18 +359,15 @@ def _electron_versions(app: Path, repository: Path) -> tuple[str, str]:
         / "Info.plist"
     )
     binary_path = info_path.parent.parent / "Electron Framework"
-    info_identity = _fingerprint(info_path)
+    info_bytes = _read_verified_bytes(
+        info_path, label="packaged Electron framework metadata"
+    )
     try:
-        with info_path.open("rb") as stream:
-            electron_version = plistlib.load(stream).get("CFBundleVersion")
-    except (OSError, plistlib.InvalidFileException, AttributeError) as exc:
+        electron_version = plistlib.loads(info_bytes).get("CFBundleVersion")
+    except (plistlib.InvalidFileException, AttributeError) as exc:
         raise SupplyChainError(
             "packaged Electron framework metadata is invalid"
         ) from exc
-    if _fingerprint(info_path) != info_identity:
-        raise SupplyChainError(
-            "packaged Electron framework metadata changed while read"
-        )
     if not isinstance(electron_version, str) or not electron_version:
         raise SupplyChainError("packaged Electron framework has no version")
     package_lock = _read_json(
@@ -338,12 +378,12 @@ def _electron_versions(app: Path, repository: Path) -> tuple[str, str]:
         raise SupplyChainError(
             "packaged Electron version does not match desktop/package-lock.json"
         )
-    identity = _fingerprint(binary_path)
-    if identity["size_bytes"] > 300 * 1024 * 1024:
-        raise SupplyChainError("Electron framework binary exceeds the inspection bound")
-    content = binary_path.read_bytes()
-    if _fingerprint(binary_path) != identity:
-        raise SupplyChainError("Electron framework binary changed while read")
+    content = _read_verified_bytes(
+        binary_path,
+        label="Electron framework binary",
+        max_bytes=300 * 1024 * 1024,
+        size_error="Electron framework binary exceeds the inspection bound",
+    )
     match = CHROME_VERSION_PATTERN.search(content)
     if match is None:
         raise SupplyChainError("could not determine packaged Chromium version")
@@ -394,6 +434,7 @@ def _build_desktop_sbom(
     *,
     desktop_lock: Mapping[str, object],
     app_tree: Mapping[str, object],
+    electron_versions: tuple[str, str] | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, object]]]:
     desktop = repository / "desktop"
     version = _run(
@@ -443,7 +484,11 @@ def _build_desktop_sbom(
             f"CycloneDX desktop inventory does not exactly match the locked runtime closure: {'; '.join(details)}"
         )
 
-    electron_version, chromium_version = _electron_versions(app, repository)
+    electron_version, chromium_version = (
+        electron_versions
+        if electron_versions is not None
+        else _electron_versions(app, repository)
+    )
     electron_ref = f"pkg:npm/electron@{electron_version}"
     chromium_ref = f"pkg:generic/chromium@{chromium_version}"
     document.setdefault("components", []).extend(
@@ -747,11 +792,60 @@ def _node_licence_files(package_root: Path) -> list[Path]:
     return evidence
 
 
+def _collect_inventory_components(
+    raw_items: Sequence[Mapping[str, Any]],
+    *,
+    ecosystem: str,
+    missing_evidence_prefix: str,
+    payloads: dict[str, bytes],
+) -> list[dict[str, object]]:
+    collected: list[dict[str, object]] = []
+    for raw in raw_items:
+        component_root = (
+            f"licenses/{ecosystem}/{_safe_archive_segment(raw['name'])}-"
+            f"{_safe_archive_segment(raw['version'])}"
+        )
+        evidence: list[dict[str, object]] = []
+        raw_evidence = raw.get("evidence")
+        if not isinstance(raw_evidence, list) or not raw_evidence:
+            raise SupplyChainError(f"{missing_evidence_prefix}: {raw['name']}")
+        for index, item in enumerate(raw_evidence):
+            source = Path(item["source"])
+            source_name = PurePosixPath(item["source_relative"])
+            safe_parts = [
+                part for part in source_name.parts if part not in ("", ".", "..")
+            ]
+            relative = "/".join(safe_parts) or f"evidence-{index}.txt"
+            archive_path = f"{component_root}/{relative}"
+            if archive_path in payloads:
+                archive_path = f"{component_root}/{index:03d}-{Path(relative).name}"
+            record, payload = _source_payload(source, archive_path, expected=item)
+            payloads[archive_path] = payload
+            evidence.append(record)
+        collected.append(
+            {
+                "ecosystem": ecosystem,
+                "name": (
+                    raw.get("display_name") or raw["name"]
+                    if ecosystem == "embedded"
+                    else raw["name"]
+                ),
+                "version": raw["version"],
+                "purl": raw["purl"],
+                "declared_license": raw.get("declared_license"),
+                "evidence": evidence,
+            }
+        )
+    return collected
+
+
 def _build_licence_payloads(
     repository: Path,
     app: Path,
     npm_inventory: Sequence[Mapping[str, object]],
     python_inventory: Mapping[str, Any],
+    *,
+    electron_versions: tuple[str, str] | None = None,
 ) -> tuple[list[dict[str, object]], dict[str, bytes]]:
     components: list[dict[str, object]] = []
     payloads: dict[str, bytes] = {}
@@ -824,40 +918,14 @@ def _build_licence_payloads(
     raw_python = python_inventory.get("components")
     if not isinstance(raw_python, list):
         raise SupplyChainError("Python runtime inventory has no components")
-    for raw in raw_python:
-        component_root = (
-            f"licenses/pypi/{_safe_archive_segment(raw['name'])}-"
-            f"{_safe_archive_segment(raw['version'])}"
+    components.extend(
+        _collect_inventory_components(
+            raw_python,
+            ecosystem="pypi",
+            missing_evidence_prefix="Python runtime dependency has no licence evidence",
+            payloads=payloads,
         )
-        evidence: list[dict[str, object]] = []
-        raw_evidence = raw.get("evidence")
-        if not isinstance(raw_evidence, list) or not raw_evidence:
-            raise SupplyChainError(
-                f"Python runtime dependency has no licence evidence: {raw['name']}"
-            )
-        for index, item in enumerate(raw_evidence):
-            source = Path(item["source"])
-            source_name = PurePosixPath(item["source_relative"])
-            safe_parts = [
-                part for part in source_name.parts if part not in ("", ".", "..")
-            ]
-            relative = "/".join(safe_parts) or f"evidence-{index}.txt"
-            archive_path = f"{component_root}/{relative}"
-            if archive_path in payloads:
-                archive_path = f"{component_root}/{index:03d}-{Path(relative).name}"
-            record, payload = _source_payload(source, archive_path, expected=item)
-            payloads[archive_path] = payload
-            evidence.append(record)
-        components.append(
-            {
-                "ecosystem": "pypi",
-                "name": raw["name"],
-                "version": raw["version"],
-                "purl": raw["purl"],
-                "declared_license": raw.get("declared_license"),
-                "evidence": evidence,
-            }
-        )
+    )
 
     raw_embedded = python_inventory.get("embedded_components")
     if not isinstance(raw_embedded, list) or not raw_embedded:
@@ -865,41 +933,20 @@ def _build_licence_payloads(
     for raw in raw_embedded:
         if raw.get("role") != "embedded-bootloader":
             raise SupplyChainError("Python embedded-component role is unsupported")
-        component_root = (
-            f"licenses/embedded/{_safe_archive_segment(raw['name'])}-"
-            f"{_safe_archive_segment(raw['version'])}"
+    components.extend(
+        _collect_inventory_components(
+            raw_embedded,
+            ecosystem="embedded",
+            missing_evidence_prefix="embedded component has no licence evidence",
+            payloads=payloads,
         )
-        evidence: list[dict[str, object]] = []
-        raw_evidence = raw.get("evidence")
-        if not isinstance(raw_evidence, list) or not raw_evidence:
-            raise SupplyChainError(
-                f"embedded component has no licence evidence: {raw['name']}"
-            )
-        for index, item in enumerate(raw_evidence):
-            source = Path(item["source"])
-            source_name = PurePosixPath(item["source_relative"])
-            safe_parts = [
-                part for part in source_name.parts if part not in ("", ".", "..")
-            ]
-            relative = "/".join(safe_parts) or f"evidence-{index}.txt"
-            archive_path = f"{component_root}/{relative}"
-            if archive_path in payloads:
-                archive_path = f"{component_root}/{index:03d}-{Path(relative).name}"
-            record, payload = _source_payload(source, archive_path, expected=item)
-            payloads[archive_path] = payload
-            evidence.append(record)
-        components.append(
-            {
-                "ecosystem": "embedded",
-                "name": raw.get("display_name") or raw["name"],
-                "version": raw["version"],
-                "purl": raw["purl"],
-                "declared_license": raw.get("declared_license"),
-                "evidence": evidence,
-            }
-        )
+    )
 
-    electron_version, chromium_version = _electron_versions(app, repository)
+    electron_version, chromium_version = (
+        electron_versions
+        if electron_versions is not None
+        else _electron_versions(app, repository)
+    )
     platform_sources = (
         (
             "electron",
@@ -1205,12 +1252,14 @@ def generate(arguments: argparse.Namespace) -> dict[str, object]:
         desktop_path = temporary / OUTPUT_FILENAMES["desktop_sbom"]
         engine_path = temporary / OUTPUT_FILENAMES["engine_sbom"]
         archive_path = temporary / OUTPUT_FILENAMES["licence_archive"]
+        electron_versions = _electron_versions(app, repository)
         _, npm_inventory = _build_desktop_sbom(
             repository,
             app,
             desktop_path,
             desktop_lock=desktop_lock,
             app_tree=app_tree,
+            electron_versions=electron_versions,
         )
         python_inventory = _python_inventory(repository, python)
         engine_document = _build_engine_sbom(
@@ -1221,7 +1270,11 @@ def generate(arguments: argparse.Namespace) -> dict[str, object]:
         desktop_sbom = _fingerprint(desktop_path)
         engine_sbom = _fingerprint(engine_path)
         components, payloads = _build_licence_payloads(
-            repository, app, npm_inventory, python_inventory
+            repository,
+            app,
+            npm_inventory,
+            python_inventory,
+            electron_versions=electron_versions,
         )
         manifest = _manifest(
             app_tree=app_tree,

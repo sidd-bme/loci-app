@@ -531,7 +531,7 @@ try {
   await page.getByText("Export rendered image", { exact: true }).click();
   await page.getByRole("button", { name: "Export PNG…", exact: true }).click();
   await waitForFile(renderedPath, "Export rendered source PNG");
-  await page.getByText(`Saved 40 × 32 · ${path.basename(renderedPath)}`, { exact: true }).waitFor();
+  await page.getByText(`Saved 40 × 32, ${path.basename(renderedPath)}`, { exact: true }).waitFor();
   const renderedBytes = await fs.readFile(renderedPath);
   assert.deepEqual([...renderedBytes.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
   assert.equal(renderedBytes.readUInt32BE(16), 40);
@@ -559,7 +559,7 @@ try {
   assert.equal(await page.getByLabel("Rendered export extent").inputValue(), "whole");
   await page.getByRole("button", { name: "Export TIFF16…", exact: true }).click();
   await waitForFile(renderedTiffPath, "Export rendered source TIFF");
-  await page.getByText(`Saved 40 × 32 · ${path.basename(renderedTiffPath)}`, { exact: true }).waitFor();
+  await page.getByText(`Saved 40 × 32, ${path.basename(renderedTiffPath)}`, { exact: true }).waitFor();
   const tiffInspectionScript = path.join(runRoot, "inspect_rendered_tiff.py");
   const tiffInspectionReport = path.join(runRoot, "rendered-tiff-inspection.json");
   await fs.writeFile(tiffInspectionScript, String.raw`import hashlib
@@ -652,7 +652,7 @@ assert report["maximum_absolute_delta"] == 0
   assert.ok(selectedResult?.id && selectedResult?.revision_hash,
     "The real UI run did not expose an exact result revision.");
   const resultOverlayKey = `${selectedResult.id}:${selectedResult.revision_hash}`;
-  await page.getByText(`Result on source · Z ${(selectedResult.selection?.z ?? 0) + 1}, T ${(selectedResult.selection?.t ?? 0) + 1}`,
+  await page.getByText(`Result on source, Z ${(selectedResult.selection?.z ?? 0) + 1}, T ${(selectedResult.selection?.t ?? 0) + 1}`,
     { exact: true }).waitFor({ state: "visible", timeout: 120_000 });
   await page.waitForFunction(({ sourceId, overlayKey, camera }) => {
     const viewer = document.querySelector(`[data-viewer-source="${CSS.escape(sourceId)}"]`);

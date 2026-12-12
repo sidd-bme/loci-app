@@ -9,6 +9,7 @@ import type {
 } from "../shared/research-contracts";
 import { serializeTransectsCsv, SourceAnnotationPanel } from "./SourceAnnotationPanel";
 import { useAnnotationDrafts } from "./annotation-draft";
+import type { AnnotationDraftList, AnnotationDraftRequest } from "../shared/annotation-drafts";
 
 afterEach(cleanup);
 
@@ -87,11 +88,85 @@ function ControlledDraftPanel({ api, source = sources[0], plane = selection }: {
     <button onClick={() => draft.setPoints([{ x: 11, y: 12 }])}>Place newer endpoint</button>
     <SourceAnnotationPanel api={api} source={source} selection={plane} tool={draft.tool} onTool={draft.setTool}
       points={draft.points} onPoints={draft.setPoints} draftControl={draft.control}
+      projectId={"a".repeat(32)} onRestoreDraft={draft.restore}
       onAnnotations={ignoreDraftEvent} onError={ignoreDraftEvent} />
   </>;
 }
 
 describe("SourceAnnotationPanel interchange", () => {
+  it("clears a label-only working draft", async () => {
+    render(<ControlledDraftPanel api={bridge()} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Point" }));
+    fireEvent.change(screen.getByLabelText("Annotation label"), { target: { value: "Label only" } });
+    expect(screen.getByText(/Current edits are session only/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Clear draft" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Clear draft" }));
+    expect(screen.getByLabelText("Annotation label")).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Clear draft" })).toBeDisabled();
+  });
+
+  it("enters exact XY coordinates by keyboard, validates bounds and saves on the original plane", async () => {
+    const execute = vi.fn(async (operation: string) => receipt(sources[0], operation === "annotate_source" ? 5 : 4));
+    render(<ControlledDraftPanel api={bridge({ execute })} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Distance" }));
+    fireEvent.click(screen.getByText("Enter exact coordinates"));
+    const x = screen.getByLabelText("X (px)"), y = screen.getByLabelText("Y (px)");
+    fireEvent.change(x, { target: { value: "64.01" } });
+    fireEvent.change(y, { target: { value: "0" } });
+    fireEvent.keyDown(y, { key: "Enter" });
+    expect(screen.getByRole("alert")).toHaveTextContent("Enter X from 0 to 64 and Y from 0 to 48.");
+    fireEvent.change(x, { target: { value: "2.123456789012345" } });
+    fireEvent.keyDown(y, { key: "Enter" });
+    expect(screen.getByText(/Last point X 2.123456789012345, Y 0/)).toBeVisible();
+    expect(x).toHaveFocus();
+    fireEvent.change(x, { target: { value: "6.4e1" } });
+    fireEvent.change(y, { target: { value: "48" } });
+    fireEvent.keyDown(y, { key: "Enter" });
+    expect(screen.getByRole("button", { name: "Add point" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Remove last point" })).toHaveFocus();
+    fireEvent.click(screen.getByRole("button", { name: "Save annotation" }));
+    await waitFor(() => expect(execute).toHaveBeenCalledWith("annotate_source", expect.objectContaining({
+      annotation: expect.objectContaining({ kind: "line", z: 0, t: 0,
+        points: [{ x: 2.123456789012345, y: 0 }, { x: 64, y: 48 }] }),
+    })));
+  });
+
+  it("only keeps an explicit local copy, restores without saving and removes the copy after explicit save", async () => {
+    const owner = "bd87e098-35cf-48cd-9c47-f0dd172415ce";
+    let state: AnnotationDraftList = { owner, revision: 4, drafts: [], staleCount: 0 };
+    const annotationDrafts = vi.fn(async (request: AnnotationDraftRequest) => {
+      if (request.action === "keep") state = { ...state, drafts: [{ id: "checkpoint", revision: 4, draft: request.draft }] };
+      if (request.action === "reconcile") state = { ...state, revision: 5, drafts: [] };
+      return state;
+    });
+    const execute = vi.fn(async (operation: string) => {
+      if (operation === "annotate_source") return receipt(sources[0], 5);
+      return receipt(sources[0], state.revision);
+    });
+    const api = bridge({ execute, annotationDrafts });
+    const first = render(<ControlledDraftPanel api={api} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Distance" }));
+    fireEvent.change(screen.getByLabelText("Annotation label"), { target: { value: "Keep this unfinished" } });
+    fireEvent.click(screen.getByRole("button", { name: "Place draft endpoints" }));
+    expect(state.drafts).toEqual([]);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Keep draft locally" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Keep draft locally" }));
+    expect(await screen.findByText(/Kept locally/)).toBeVisible();
+    first.unmount();
+
+    render(<ControlledDraftPanel api={api} />);
+    fireEvent.click(await screen.findByText("Kept drafts for this image (1)"));
+    fireEvent.click(screen.getByRole("button", { name: "Restore Distance, Z 1, T 1" }));
+    expect(screen.getByLabelText("Annotation label")).toHaveValue("Keep this unfinished");
+    expect(execute.mock.calls.filter(([operation]) => operation === "annotate_source")).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Save annotation" }));
+    await waitFor(() => expect(annotationDrafts).toHaveBeenCalledWith(expect.objectContaining({
+      action: "reconcile", revision: 5, submitted: { id: "checkpoint", mode: "general", tool: "line", z: 0, t: 0 },
+    })));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Clear draft" })).toBeDisabled());
+    expect(screen.queryByText(/Kept drafts for this image/)).not.toBeInTheDocument();
+  });
+
   it.each(["Navigate", "Point", "Distance", "Epidermal Transect", "Rectangle", "Polygon", "Freehand region"])("shows %s as the selected icon tool", async (name) => {
     render(<ControlledDraftPanel api={bridge()} />);
     const button = await screen.findByRole("button", { name });
@@ -126,7 +201,7 @@ describe("SourceAnnotationPanel interchange", () => {
     const regionRow = (await screen.findByText("Precise region")).closest("li")!;
     const details = within(regionRow).getByText("Measurements & coordinates").closest("details")!;
     expect(details).not.toHaveAttribute("open");
-    expect(within(regionRow).getByText("2.3457 um² · Z 3 · T 4")).toBeVisible();
+    expect(within(regionRow).getByText("2.3457 um², Z 3, T 4")).toBeVisible();
     fireEvent.click(within(details).getByText("Measurements & coordinates"));
     await within(details).findByText(String(polygon.area));
     expect(details).toHaveAttribute("open");
@@ -134,13 +209,13 @@ describe("SourceAnnotationPanel interchange", () => {
     expect(within(details).getByText(String(polygon.length))).toBeVisible();
     expect(within(details).getByText("Perimeter")).toBeVisible();
     expect(within(details).getByText("ZYX")).toBeVisible();
-    expect(within(details).getByText(/Z.*T.*zero-based/)).toHaveTextContent("Z 2 · T 3 (zero-based)");
+    expect(within(details).getByText(/Z.*T.*zero-based/)).toHaveTextContent("Z 2, T 3 (zero-based)");
     expect(within(details).getByText(/X is the column axis; Y is the row axis/)).toBeVisible();
-    const points = within(details).getByRole("table", { name: "Stored points · level0-pixel-edges" });
+    const points = within(details).getByRole("table", { name: "Stored points, level0-pixel-edges" });
     expect(within(points).getByText("-0")).toBeVisible();
     expect(within(points).getAllByText("1.123456789012345")).toHaveLength(2);
     expect(within(points).getByText("3.345678901234567")).toBeVisible();
-    const world = within(details).getByRole("table", { name: "World coordinates · XYZ · um · stage" });
+    const world = within(details).getByRole("table", { name: "World coordinates, XYZ, um, stage" });
     expect(within(world).getByText("-0.123456789012345")).toBeVisible();
     const lineRow = screen.getByText("Precise line").closest("li")!;
     fireEvent.click(within(lineRow).getByText("Measurements & coordinates"));
@@ -170,7 +245,7 @@ describe("SourceAnnotationPanel interchange", () => {
     expect(within(row).queryByRole("table")).not.toBeInTheDocument();
     expect(row.querySelectorAll("tbody tr")).toHaveLength(0);
     fireEvent.click(summary);
-    await within(row).findByRole("table", { name: "Stored points · level0-pixel-edges" });
+    await within(row).findByRole("table", { name: "Stored points, level0-pixel-edges" });
     const tables = within(row).getAllByRole("table");
     expect(tables).toHaveLength(2);
     for (const table of tables) expect(within(table).getAllByRole("row")).toHaveLength(101);
@@ -620,7 +695,7 @@ describe("SourceAnnotationPanel interchange", () => {
     expect(await screen.findByText("Suprapapillary (1)")).toBeVisible();
     expect(screen.getByText("Mean: 2.00 um")).toBeVisible();
     expect(screen.queryByText("Mean: 51.00 um")).not.toBeInTheDocument();
-    expect(screen.getByText(/100 um · T 2/)).toBeVisible();
+    expect(screen.getByText(/100 um, T 2/)).toBeVisible();
   });
 
   it.each(["px", "pixel"])("does not describe %s lengths as calibrated", async (unit) => {

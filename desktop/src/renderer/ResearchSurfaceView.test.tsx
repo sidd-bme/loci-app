@@ -131,7 +131,7 @@ describe("calibrated surface display", () => {
     });
     await waitFor(() => {
       expect(context.fill).toHaveBeenCalled();
-      expect(context.fillText).toHaveBeenCalledWith("World LPS · mm", 12, 20);
+      expect(context.fillText).toHaveBeenCalledWith("World LPS, mm", 12, 20);
     });
     expect(screen.getByLabelText("Surface display level")).toHaveValue(50);
     fireEvent.keyDown(canvas, { key: "ArrowRight" });

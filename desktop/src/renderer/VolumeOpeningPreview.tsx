@@ -315,7 +315,7 @@ export function VolumeOpeningPreview({
         <header className="volume-opening-header">
           <div>
             <h2 id={headingId} role="status">{preparingVerifiedVolume ? "Source verified" : "Verifying source"}</h2>
-            <p>{preparingVerifiedVolume && "Preparing full 3D view · "}
+            <p>{preparingVerifiedVolume && "Preparing full 3D view, "}
               {mode === "volume" ? "First-channel maximum-intensity preview" : "First-channel XY preview"}</p>
           </div>
           <button type="button" onClick={dismiss}>Hide preview</button>

@@ -301,15 +301,18 @@ def test_rpc_setup_dispatch(monkeypatch, tmp_path):
             dispatch_research("research_stardist2d_" + method, {})
 
 
-def test_source_only_delegation_confers_no_stardist2d_or_child_access(scene, monkeypatch):
+def test_source_only_delegation_confers_no_stardist2d_or_child_access(scene, monkeypatch, tmp_path):
+    from test_agent_policy import source_result_policy
+
     from loci_engine.agent_study import authorize_result
 
     w, req, _, _ = scene
     monkeypatch.setattr(backend, "run_stardist2d", test_double)
     job = submit_job(w, req, "native-only", "stardist2d_segment")
     result = run_job(w, job["id"])["result"]
+    policy = source_result_policy(tmp_path, w.project, req["source_id"])
     with pytest.raises(PermissionError, match="native study inspection"):
-        authorize_result(None, w, result["id"])
+        authorize_result(policy, w, result["id"])
     info = w.execute(
         "correction_info", {"result_id": result["id"], "revision_hash": result["revision_hash"]}
     )
@@ -327,7 +330,7 @@ def test_source_only_delegation_confers_no_stardist2d_or_child_access(scene, mon
     )
     child = run_job(w, edit_job["id"])["result"]
     with pytest.raises(PermissionError, match="native study inspection"):
-        authorize_result(None, w, child["id"])
+        authorize_result(policy, w, child["id"])
 
 
 def test_real_original_sample_end_to_end_workbench(tmp_path, monkeypatch):

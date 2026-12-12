@@ -101,30 +101,153 @@ export function sampleTrilinear(payload: MprPayload, values: MprScalars, index: 
   return sum;
 }
 
-export function renderMpr(payload: MprPayload, values: MprScalars, plane: MprPlane, grid: MprGrid, transfers: RawVolumeComponent[]): Uint8ClampedArray {
-  const output = new Uint8ClampedArray(grid.width * grid.height * 4);
+export function renderMpr(
+  payload: MprPayload,
+  values: MprScalars,
+  plane: MprPlane,
+  grid: MprGrid,
+  transfers: RawVolumeComponent[],
+  reusableOutput?: Uint8ClampedArray,
+): Uint8ClampedArray {
+  const outputLength = grid.width * grid.height * 4;
+  const output = reusableOutput && reusableOutput.length === outputLength
+    ? reusableOutput
+    : new Uint8ClampedArray(outputLength);
   // The world-to-index mapping is affine. Transform three points once instead
   // of allocating and multiplying matrices for every rendered pixel.
-  const origin = worldToIndex(payload, planePoint(plane, grid, grid.width > 1 ? 0 : 0.5, grid.height > 1 ? 0 : 0.5));
-  const endU = worldToIndex(payload, planePoint(plane, grid, grid.width > 1 ? 1 : 0.5, grid.height > 1 ? 0 : 0.5));
-  const endV = worldToIndex(payload, planePoint(plane, grid, grid.width > 1 ? 0 : 0.5, grid.height > 1 ? 1 : 0.5));
-  const du = origin.map((value, axis) => (endU[axis] - value) / Math.max(1, grid.width - 1));
-  const dv = origin.map((value, axis) => (endV[axis] - value) / Math.max(1, grid.height - 1));
-  const p: Vec3 = [0, 0, 0];
-  for (let y = 0; y < grid.height; y++) for (let x = 0; x < grid.width; x++) {
-    for (let axis = 0; axis < 3; axis++) p[axis] = origin[axis] + x * du[axis] + y * dv[axis];
-    const offset = (y * grid.width + x) * 4;
-    output[offset + 3] = 255;
-    const rgb = [0, 0, 0];
-    transfers.forEach((transfer, component) => {
-      if (!transfer.visible || transfer.opacity <= 0) return;
-      const scalar = sampleTrilinear(payload, values, p, component);
-      if (scalar === null) return;
-      const { low, high, gamma } = transfer.window;
-      const intensity = Math.pow(Math.max(0, Math.min(1, (scalar - low) / (high - low))), 1 / gamma) * transfer.opacity;
-      for (let c = 0; c < 3; c++) rgb[c] += intensity * transfer.color_rgb[c];
+  const uStart = grid.width > 1 ? 0 : 0.5;
+  const vStart = grid.height > 1 ? 0 : 0.5;
+  const origin = worldToIndex(payload, planePoint(plane, grid, uStart, vStart));
+  const endU = worldToIndex(payload, planePoint(plane, grid, grid.width > 1 ? 1 : 0.5, vStart));
+  const endV = worldToIndex(payload, planePoint(plane, grid, uStart, grid.height > 1 ? 1 : 0.5));
+  const uSteps = Math.max(1, grid.width - 1);
+  const vSteps = Math.max(1, grid.height - 1);
+  const dux = (endU[0] - origin[0]) / uSteps;
+  const duy = (endU[1] - origin[1]) / uSteps;
+  const duz = (endU[2] - origin[2]) / uSteps;
+  const dvx = (endV[0] - origin[0]) / vSteps;
+  const dvy = (endV[1] - origin[1]) / vSteps;
+  const dvz = (endV[2] - origin[2]) / vSteps;
+
+  const dims = payload.dimensions_xyz;
+  const nx = dims[0];
+  const ny = dims[1];
+  const nz = dims[2];
+  const maxX = nx - 1;
+  const maxY = ny - 1;
+  const maxZ = nz - 1;
+  const nComp = payload.components.length;
+  const activeChannels: Array<{
+    component: number;
+    low: number;
+    span: number;
+    invGamma: number;
+    gammaIsOne: boolean;
+    opacity: number;
+    r: number;
+    g: number;
+    b: number;
+  }> = [];
+  for (let component = 0; component < transfers.length; component++) {
+    const t = transfers[component];
+    if (!t.visible || t.opacity <= 0) continue;
+    activeChannels.push({
+      component,
+      low: t.window.low,
+      span: t.window.high - t.window.low,
+      invGamma: 1 / t.window.gamma,
+      gammaIsOne: t.window.gamma === 1,
+      opacity: t.opacity,
+      r: t.color_rgb[0],
+      g: t.color_rgb[1],
+      b: t.color_rgb[2],
     });
-    for (let c = 0; c < 3; c++) output[offset + c] = Math.round(Math.min(1, rgb[c]) * 255);
+  }
+
+  const originX = origin[0];
+  const originY = origin[1];
+  const originZ = origin[2];
+
+  for (let y = 0; y < grid.height; y++) {
+    const yDvX = y * dvx;
+    const yDvY = y * dvy;
+    const yDvZ = y * dvz;
+    for (let x = 0; x < grid.width; x++) {
+      // Preserve left-to-right (origin + x*du) + y*dv order to stay byte-identical with affine stepping.
+      const px = originX + x * dux + yDvX;
+      const py = originY + x * duy + yDvY;
+      const pz = originZ + x * duz + yDvZ;
+      const offset = (y * grid.width + x) * 4;
+      output[offset + 3] = 255;
+      if (
+        !activeChannels.length ||
+        !Number.isFinite(px) || px < -1e-6 || px > maxX + 1e-6 ||
+        !Number.isFinite(py) || py < -1e-6 || py > maxY + 1e-6 ||
+        !Number.isFinite(pz) || pz < -1e-6 || pz > maxZ + 1e-6
+      ) {
+        output[offset] = 0;
+        output[offset + 1] = 0;
+        output[offset + 2] = 0;
+        continue;
+      }
+      const cx = px < 0 ? 0 : px > maxX ? maxX : px;
+      const cy = py < 0 ? 0 : py > maxY ? maxY : py;
+      const cz = pz < 0 ? 0 : pz > maxZ ? maxZ : pz;
+      const lx = Math.floor(cx);
+      const ly = Math.floor(cy);
+      const lz = Math.floor(cz);
+      const hx = lx + 1 < maxX ? lx + 1 : maxX;
+      const hy = ly + 1 < maxY ? ly + 1 : maxY;
+      const hz = lz + 1 < maxZ ? lz + 1 : maxZ;
+      const fx = cx - lx;
+      const fy = cy - ly;
+      const fz = cz - lz;
+      const ox = 1 - fx;
+      const oy = 1 - fy;
+      const oz = 1 - fz;
+
+      const rowLo = lz * ny;
+      const rowHi = hz * ny;
+      const base00 = (rowLo + ly) * nx;
+      const base01 = (rowLo + hy) * nx;
+      const base10 = (rowHi + ly) * nx;
+      const base11 = (rowHi + hy) * nx;
+      const o000 = (base00 + lx) * nComp;
+      const o001 = (base00 + hx) * nComp;
+      const o010 = (base01 + lx) * nComp;
+      const o011 = (base01 + hx) * nComp;
+      const o100 = (base10 + lx) * nComp;
+      const o101 = (base10 + hx) * nComp;
+      const o110 = (base11 + lx) * nComp;
+      const o111 = (base11 + hx) * nComp;
+
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      for (let i = 0; i < activeChannels.length; i++) {
+        const ch = activeChannels[i];
+        const c = ch.component;
+        // Preserve sampleTrilinear's (((v * wx) * wy) * wz) multiplication and z/y/x sum order.
+        const scalar =
+          values[o000 + c] * ox * oy * oz +
+          values[o001 + c] * fx * oy * oz +
+          values[o010 + c] * ox * fy * oz +
+          values[o011 + c] * fx * fy * oz +
+          values[o100 + c] * ox * oy * fz +
+          values[o101 + c] * fx * oy * fz +
+          values[o110 + c] * ox * fy * fz +
+          values[o111 + c] * fx * fy * fz;
+        const clamped = Math.max(0, Math.min(1, (scalar - ch.low) / ch.span));
+        const normalized = ch.gammaIsOne ? clamped : Math.pow(clamped, ch.invGamma);
+        const intensity = normalized * ch.opacity;
+        r += intensity * ch.r;
+        g += intensity * ch.g;
+        b += intensity * ch.b;
+      }
+      output[offset] = Math.round(Math.min(1, r) * 255);
+      output[offset + 1] = Math.round(Math.min(1, g) * 255);
+      output[offset + 2] = Math.round(Math.min(1, b) * 255);
+    }
   }
   return output;
 }

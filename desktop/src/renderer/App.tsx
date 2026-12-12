@@ -164,15 +164,15 @@ interface VertexEditState extends EditableInstanceBoundary {
 }
 
 const CORRECTION_TOOL_GUIDANCE: Record<CorrectionTool, string> = {
-  navigate: "Navigate · drag to pan when zoomed",
-  draw: "Add boundary · draw a closed outline",
-  delete: "Remove boundary · click one instance",
-  split: "Split instance · draw a cut through one cell",
-  merge: "Merge instances · click two touching cells",
-  reshape: "Reshape boundary · select a cell, then draw its replacement",
-  paint: "Paint mask · add foreground without crossing into another cell",
-  erase: "Erase mask · remove pixels; disconnected pieces become separate instances",
-  vertices: "Edit vertices · select a cell, then move one boundary handle",
+  navigate: "Drag to pan when zoomed",
+  draw: "Draw a closed outline to add a boundary",
+  delete: "Click an instance to remove it",
+  split: "Draw a cut through one cell to split it",
+  merge: "Click two touching cells to merge them",
+  reshape: "Select a cell, then draw a replacement boundary",
+  paint: "Paint foreground without crossing into another cell",
+  erase: "Erase foreground pixels. Disconnected pieces become separate instances",
+  vertices: "Select a cell, then move a boundary handle",
 };
 
 const DEFAULT_VIEWER_DISPLAY_SETTINGS: ViewerDisplaySettings = {
@@ -421,8 +421,8 @@ function formatDimensions(source: ImportedImage): string {
 function formatFormat(source: ImportedImage): string {
   if (!source.format) return "";
   const format = source.format.toUpperCase();
-  if (source.accessMode === "overview") return `${format} · overview only`;
-  return (source.pageCount ?? 1) > 1 ? `${format} · ${source.pageCount} pages` : format;
+  if (source.accessMode === "overview") return `${format}, overview only`;
+  return (source.pageCount ?? 1) > 1 ? `${format}, ${source.pageCount} pages` : format;
 }
 
 function formatScientificValues(values: readonly number[]): string {
@@ -576,6 +576,7 @@ export default function App(): React.JSX.Element {
   }, [adoptImageWindows]);
 
   const [researchOpen, setResearchOpen] = useState(true);
+  const legacyWorkspaceActive = !researchOpen || (typeof window !== "undefined" && !window.lociResearch);
   const researchActive = useRef(researchOpen);
   researchActive.current = researchOpen && Boolean(window.lociResearch);
   const api: LociDesktopApi | undefined = typeof window === "undefined" ? undefined : window.loci;
@@ -1356,7 +1357,7 @@ export default function App(): React.JSX.Element {
   }, [api, applyOpenedProject, isWorkspaceOrProjectBusy, prepareForProjectOpen, refreshRecentProjects]);
 
   useEffect(() => {
-    if (!api) return undefined;
+    if (!api || !legacyWorkspaceActive) return undefined;
     let cancelled = false;
     void api.listProfiles().then(
       (availableProfiles) => {
@@ -1380,7 +1381,7 @@ export default function App(): React.JSX.Element {
     return () => {
       cancelled = true;
     };
-  }, [api]);
+  }, [api, legacyWorkspaceActive]);
 
   useEffect(() => {
     if (!api || !isCellposeProfile) {
@@ -2184,6 +2185,15 @@ export default function App(): React.JSX.Element {
   }, [notice]);
 
   useEffect(() => {
+    if (
+      !legacyWorkspaceActive &&
+      sources.length === 0 &&
+      !isRunning &&
+      Object.keys(results).length === 0 &&
+      !projectManifestRef.current
+    ) {
+      return;
+    }
     api?.updateSessionState({
       sourceCount: sources.length,
       resultCount: Object.keys(results).length,
@@ -2192,7 +2202,7 @@ export default function App(): React.JSX.Element {
         !skipNextProjectAutosave.current &&
         projectStateSignature !== lastSavedProjectSignature.current,
     });
-  }, [api, isRunning, projectStateSignature, projectSummary, results, sources.length]);
+  }, [api, isRunning, legacyWorkspaceActive, projectStateSignature, projectSummary, results, sources.length]);
 
   useEffect(() => {
     if (!api) return undefined;
@@ -2201,7 +2211,7 @@ export default function App(): React.JSX.Element {
   }, [api]);
 
   useEffect(() => {
-    if (!api) return undefined;
+    if (!api || !legacyWorkspaceActive) return undefined;
     let cancelled = false;
     void api.listRecoverableBatchRuns().then(
       (batches) => {
@@ -2214,7 +2224,7 @@ export default function App(): React.JSX.Element {
     return () => {
       cancelled = true;
     };
-  }, [api, projectSummary?.projectId]);
+  }, [api, legacyWorkspaceActive, projectSummary?.projectId]);
 
   const returnToWorkbench = useCallback(async (command?: WorkbenchCommand) => {
     if (returningWorkbench.current) return;
@@ -2265,11 +2275,12 @@ export default function App(): React.JSX.Element {
   }, [api, importFolder, routeNativeCommand]);
 
   useEffect(() => {
+    if (!legacyWorkspaceActive) return;
     void refreshRecentProjects();
-  }, [refreshRecentProjects]);
+  }, [legacyWorkspaceActive, refreshRecentProjects]);
 
   useEffect(() => {
-    if (!api) return undefined;
+    if (!api || !legacyWorkspaceActive) return undefined;
     let cancelled = false;
     void api.listJobs().then(
       (availableJobs) => {
@@ -2284,7 +2295,7 @@ export default function App(): React.JSX.Element {
       cancelled = true;
       unsubscribe();
     };
-  }, [api]);
+  }, [api, legacyWorkspaceActive]);
 
   useEffect(() => {
     if (!api) return undefined;
@@ -2751,6 +2762,7 @@ export default function App(): React.JSX.Element {
         preferences={preferences}
         onBack={() => setResearchOpen(false)}
         onOpenSettings={() => openSettings()}
+        onOpenGuide={() => settingsSurface.current?.openGuide()}
         onOpenCompute={() => openSettings("compute")}
       />
       {detached && window.lociImageWindows && <DetachedControlPanel
@@ -2880,7 +2892,7 @@ export default function App(): React.JSX.Element {
                         <span className="source-name" title={source.name}>{source.name}</span>
                         <span className="source-detail">
                           {isInspecting ? "Reading image…" : formatDimensions(source)}
-                          {!isInspecting && detailFormat ? ` · ${detailFormat}` : ""}
+                          {!isInspecting && detailFormat ? `, ${detailFormat}` : ""}
                         </span>
                       </span>
                       <ChevronDown size={12} opacity={0.35} style={{ transform: "rotate(-90deg)" }} />
@@ -2939,7 +2951,7 @@ export default function App(): React.JSX.Element {
                   <span className="eyebrow">Batch review</span>
                   <h2 id="review-workspace-title">Check results before export</h2>
                   <p className="review-workspace-summary">
-                    {reviewSummary.reviewed.toLocaleString()} reviewed · {reviewSummary.unreviewed.toLocaleString()} unreviewed · {reviewSummary.excluded.toLocaleString()} excluded
+                    {reviewSummary.reviewed.toLocaleString()} reviewed, {reviewSummary.unreviewed.toLocaleString()} unreviewed, {reviewSummary.excluded.toLocaleString()} excluded
                   </p>
                   <p className="review-workspace-advisory">
                     Unreviewed results may be exported for research use; review boundaries before using any count.
@@ -2973,8 +2985,8 @@ export default function App(): React.JSX.Element {
                   <div className="canvas-file-name" title={activeSource.relativePath}>{activeSource.name}</div>
                   <div className="canvas-file-meta">
                     {formatDimensions(activeSource)}
-                    {activeSource.dtype ? ` · ${activeSource.dtype}` : ""}
-                    {activeSource.channels !== undefined ? ` · ${activeSource.channels} ch` : ""}
+                    {activeSource.dtype ? `, ${activeSource.dtype}` : ""}
+                    {activeSource.channels !== undefined ? `, ${activeSource.channels} ch` : ""}
                   </div>
                 </div>
               </div>
@@ -3188,7 +3200,7 @@ export default function App(): React.JSX.Element {
             >
               <span aria-live="polite">
                 {correctionTool === "vertices" && vertexEdit
-                  ? `${vertexEdit.simplified ? "Simplified outer boundary" : "Outer boundary"} · Arrow keys nudge 1 px; Shift + arrow nudges 5 px`
+                  ? `${vertexEdit.simplified ? "Simplified outer boundary" : "Outer boundary"}, Arrow keys nudge 1 px; Shift + arrow nudges 5 px`
                   : CORRECTION_TOOL_GUIDANCE[correctionTool]}
               </span>
               {(correctionTool === "paint" || correctionTool === "erase") && (
@@ -3428,7 +3440,7 @@ export default function App(): React.JSX.Element {
                   <LoaderCircle className="loader" size={15} />
                   <span>
                     {runProgress?.mode === "batch"
-                      ? `Processing ${runProgress.current.toLocaleString()} of ${runProgress.total.toLocaleString()} · ${runProgress.name}`
+                      ? `Processing ${runProgress.current.toLocaleString()} of ${runProgress.total.toLocaleString()}, ${runProgress.name}`
                       : "Segmenting locally…"}
                   </span>
                 </div>
@@ -3574,9 +3586,9 @@ export default function App(): React.JSX.Element {
                       <Layers3 size={12} />
                       <span>
                         {imsDetails
-                          ? `Overview only · pyramid level ${imsDetails.selectedResolutionLevel + 1} of ${imsDetails.resolutionLevels}, central Z ${imsDetails.selectedZ + 1} of ${imsDetails.selectedLevelDepth}. Native planes and 3D navigation are not enabled yet.`
+                          ? `Overview at pyramid level ${imsDetails.selectedResolutionLevel + 1} of ${imsDetails.resolutionLevels}, central Z ${imsDetails.selectedZ + 1} of ${imsDetails.selectedLevelDepth}. Native planes and 3D navigation are not enabled yet.`
                           : tiffDetails
-                            ? `Overview only · pyramid level ${tiffDetails.selectedResolutionLevel + 1} of ${tiffDetails.resolutionLevels}, ${tiffDetails.selectedLevelWidth.toLocaleString()} × ${tiffDetails.selectedLevelHeight.toLocaleString()} px from a ${tiffDetails.width.toLocaleString()} × ${tiffDetails.height.toLocaleString()} px source.`
+                            ? `Overview at pyramid level ${tiffDetails.selectedResolutionLevel + 1} of ${tiffDetails.resolutionLevels}, ${tiffDetails.selectedLevelWidth.toLocaleString()} × ${tiffDetails.selectedLevelHeight.toLocaleString()} px from a ${tiffDetails.width.toLocaleString()} × ${tiffDetails.height.toLocaleString()} px source.`
                           : activeSource.viewOnlyReason ?? "Overview only. Native-resolution analysis and export are not enabled yet."}
                       </span>
                     </div>
@@ -3620,7 +3632,7 @@ export default function App(): React.JSX.Element {
                   )}
                   <RangeField
                     id="viewer-black-point"
-                    label={`Black point${displayStatistics ? ` · ${formatDisplayPoint(viewerDisplay.blackPoint, displayStatistics, displayStatisticsUnit)}` : ""}`}
+                    label={`Black point${displayStatistics ? `, ${formatDisplayPoint(viewerDisplay.blackPoint, displayStatistics, displayStatisticsUnit)}` : ""}`}
                     value={viewerDisplay.blackPoint * 100}
                     min={0}
                     max={Math.max(0, (viewerDisplay.whitePoint - 0.001) * 100)}
@@ -3631,7 +3643,7 @@ export default function App(): React.JSX.Element {
                   />
                   <RangeField
                     id="viewer-white-point"
-                    label={`White point${displayStatistics ? ` · ${formatDisplayPoint(viewerDisplay.whitePoint, displayStatistics, displayStatisticsUnit)}` : ""}`}
+                    label={`White point${displayStatistics ? `, ${formatDisplayPoint(viewerDisplay.whitePoint, displayStatistics, displayStatisticsUnit)}` : ""}`}
                     value={viewerDisplay.whitePoint * 100}
                     min={Math.min(100, (viewerDisplay.blackPoint + 0.001) * 100)}
                     max={100}
@@ -3751,7 +3763,7 @@ export default function App(): React.JSX.Element {
                         <dt>Samples</dt>
                         <dd>
                           {activeSource.colorModel === "channel-composite"
-                            ? `${activeSource.channels ?? 0} source channels · composite`
+                            ? `${activeSource.channels ?? 0} source channels, composite`
                             : activeSource.channels === 1
                             ? "Single intensity"
                             : activeSource.channels === 4
@@ -3773,19 +3785,19 @@ export default function App(): React.JSX.Element {
                           </div>
                           <div>
                             <dt>Acquisition</dt>
-                            <dd>{imsDetails.channels} ch · {imsDetails.timepoints} timepoint{imsDetails.timepoints === 1 ? "" : "s"}</dd>
+                            <dd>{imsDetails.channels} ch, {imsDetails.timepoints} timepoint{imsDetails.timepoints === 1 ? "" : "s"}</dd>
                           </div>
                           <div>
                             <dt>Pyramid</dt>
-                            <dd>{imsDetails.resolutionLevels} levels · showing {imsDetails.selectedResolutionLevel + 1}</dd>
+                            <dd>{imsDetails.resolutionLevels} levels, showing {imsDetails.selectedResolutionLevel + 1}</dd>
                           </div>
                           <div>
                             <dt>Overview plane</dt>
-                            <dd>Z {imsDetails.selectedZ + 1}/{imsDetails.selectedLevelDepth}{imsDetails.samplingStride > 1 ? ` · ${imsDetails.samplingStride}× sampled` : ""}</dd>
+                            <dd>Z {imsDetails.selectedZ + 1}/{imsDetails.selectedLevelDepth}{imsDetails.samplingStride > 1 ? `, ${imsDetails.samplingStride}× sampled` : ""}</dd>
                           </div>
                           <div>
                             <dt>Overview raster</dt>
-                            <dd>{Math.ceil(imsDetails.selectedLevelWidth / imsDetails.samplingStride).toLocaleString()} × {Math.ceil(imsDetails.selectedLevelHeight / imsDetails.samplingStride).toLocaleString()} · {imsDetails.renderedDtype}</dd>
+                            <dd>{Math.ceil(imsDetails.selectedLevelWidth / imsDetails.samplingStride).toLocaleString()} × {Math.ceil(imsDetails.selectedLevelHeight / imsDetails.samplingStride).toLocaleString()}, {imsDetails.renderedDtype}</dd>
                           </div>
                           <div>
                             <dt>Channels</dt>
@@ -3808,7 +3820,7 @@ export default function App(): React.JSX.Element {
                                 {imsDetails.channelColorSources.every((source) => source === "declared-base-colour")
                                   ? "Declared base colours"
                                   : "Includes Loci fallback colours"}
-                                {" · "}
+                                {", "}
                                 {imsDetails.channelRangeSources.every((source) => source === "stored-histogram-range")
                                   ? "stored histogram ranges"
                                   : "includes sampled display ranges"}
@@ -3835,15 +3847,15 @@ export default function App(): React.JSX.Element {
                         <>
                           <div>
                             <dt>Pyramid</dt>
-                            <dd>{tiffDetails.resolutionLevels} levels · showing {tiffDetails.selectedResolutionLevel + 1}</dd>
+                            <dd>{tiffDetails.resolutionLevels} levels, showing {tiffDetails.selectedResolutionLevel + 1}</dd>
                           </div>
                           <div>
                             <dt>Overview raster</dt>
-                            <dd>{tiffDetails.selectedLevelWidth.toLocaleString()} × {tiffDetails.selectedLevelHeight.toLocaleString()} · {tiffDetails.dtype}</dd>
+                            <dd>{tiffDetails.selectedLevelWidth.toLocaleString()} × {tiffDetails.selectedLevelHeight.toLocaleString()}, {tiffDetails.dtype}</dd>
                           </div>
                           <div>
                             <dt>Storage</dt>
-                            <dd>{tiffDetails.tiled ? "Tiled pyramid" : "Pyramid"}{tiffDetails.selectedLevelTiled ? " · tiled overview" : ""}</dd>
+                            <dd>{tiffDetails.tiled ? "Tiled pyramid" : "Pyramid"}{tiffDetails.selectedLevelTiled ? ", tiled overview" : ""}</dd>
                           </div>
                         </>
                       )}
@@ -3883,8 +3895,8 @@ export default function App(): React.JSX.Element {
                         disabled={viewerExportDisabled}
                         onChange={(event) => setViewerExportFormat(event.currentTarget.value as ViewerExportFormat)}
                       >
-                        <option value="tiff">TIFF · 16-bit rendered view</option>
-                        <option value="png">PNG · 8-bit rendered view</option>
+                        <option value="tiff">16-bit rendered TIFF</option>
+                        <option value="png">8-bit rendered PNG</option>
                       </select>
                       <ChevronDown size={13} />
                     </div>
@@ -3949,8 +3961,8 @@ export default function App(): React.JSX.Element {
                     {profiles.length ? profiles.map((profile) => (
                       <option value={profile.id} key={profile.id}>
                         {profile.id === "cellpose-sam" ? "Cellpose-SAM" : profile.name}
-                        {profile.id === "cellpose-sam" ? " · Website-compatible default" : ""}
-                        {profile.status !== "ready" ? " · Setup required" : ""}
+                        {profile.id === "cellpose-sam" ? " (website-compatible default)" : ""}
+                        {profile.status !== "ready" ? ", Setup required" : ""}
                       </option>
                     )) : (
                       <option value="loci-classical">Loci Adaptive Watershed</option>
@@ -3973,8 +3985,8 @@ export default function App(): React.JSX.Element {
                     {selectedCellposeProfileId && (
                       <>
                         <span className="cellpose-model-meta">
-                          {selectedProfile.model.artifactId ?? "Cellpose checkpoint"} · 1.23 GB · verified by SHA-256
-                          {cellposeStatus?.model.verified ? " · installed" : ""}
+                          {selectedProfile.model.artifactId ?? "Cellpose checkpoint"}, 1.23 GB, verified by SHA-256
+                          {cellposeStatus?.model.verified ? ", installed" : ""}
                         </span>
                         <span className="cellpose-model-guide">
                           Save the official file in Loci's download folder, then import it for verification. The verified model is stored separately.
@@ -4128,7 +4140,7 @@ export default function App(): React.JSX.Element {
                     <div className="result-provenance-row">
                       <span>Displayed result</span>
                       <strong title={`Profile ${activeResult.profile.id}`}>
-                        {activeResult.profile.name} · v{activeResult.profile.version}
+                        {activeResult.profile.name.replace(" · Website compatible", " (website compatible)")} v{activeResult.profile.version}
                       </strong>
                     </div>
                     <div className="result-provenance-row">
@@ -4295,7 +4307,7 @@ export default function App(): React.JSX.Element {
             <>
               <span className="status-item">
                 {formatDimensions(activeSource)}
-                {activeSource.dtype ? ` · ${activeSource.dtype}` : ""}
+                {activeSource.dtype ? `, ${activeSource.dtype}` : ""}
               </span>
               <span className="status-separator" aria-hidden="true" />
             </>

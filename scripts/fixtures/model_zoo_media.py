@@ -15,6 +15,7 @@ EXAMPLES = (
     Path(__file__).resolve().parents[2] / "desktop/src/renderer/model-zoo/examples"
 )
 PROFILE_IDS = {
+    "cellpose-sam",
     "cellpose-sam-v2",
     "micro-sam-vit-b-lm",
     "stardist-2d-versatile-fluo",
@@ -160,6 +161,28 @@ def regenerate_overlay(directory: Path) -> None:
     credit_path.write_text(json.dumps(credit, ensure_ascii=False, indent=2) + "\n")
 
 
+def verify_cellpose_contours(directory: Path, credit: dict) -> None:
+    with Image.open(directory / "prediction.png") as prediction:
+        labels = np.array(prediction)
+    with Image.open(directory / "original.webp") as image:
+        expected = np.array(image.convert("RGB"))
+    assert labels.dtype == np.uint16 and labels.shape == expected.shape[:2]
+    assert hashlib.sha256(labels.tobytes()).hexdigest() == credit["predictedLabelArraySha256"]
+    assert len(np.unique(labels[labels != 0])) == credit["predictedInstanceCount"]
+    assert np.count_nonzero(labels) == credit["predictedForegroundPixels"]
+    padded = np.pad(labels, 1)
+    edge = (labels != 0) & (
+        (labels != padded[:-2, 1:-1]) | (labels != padded[2:, 1:-1])
+        | (labels != padded[1:-1, :-2]) | (labels != padded[1:-1, 2:])
+    )
+    style = credit["overlayContour"]
+    assert style["connectivity"] == 4 and style["widthPx"] == 1
+    alpha = style["opacity"]
+    expected[edge] = np.rint(expected[edge] * (1 - alpha) + np.array(style["rgb"]) * alpha)
+    with Image.open(directory / "overlay.webp") as overlay:
+        assert np.array_equal(expected, np.asarray(overlay.convert("RGB"))), directory.name
+
+
 def verify_example(directory: Path) -> dict:
     credit = json.loads((directory / "credit.json").read_text())
     assert credit["modelId"] == directory.name
@@ -239,6 +262,8 @@ def verify_example(directory: Path) -> dict:
         "kind": credit["kind"],
         "sizes_xy": dimensions,
     }
+    if directory.name in {"cellpose-sam", "cellpose-sam-v2"}:
+        verify_cellpose_contours(directory, credit)
     if directory.name == "micro-sam-vit-b-lm":
         verify_microsam_source(directory, credit)
     if directory.name in RENDERED_PROFILE_IDS:

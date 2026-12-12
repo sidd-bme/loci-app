@@ -122,7 +122,7 @@ describe("ResearchPortabilityPanel", () => {
 
     fireEvent.click(screen.getByText("Export portable study"));
     expect(await screen.findByRole("status")).toHaveTextContent(
-      "Study.loci-study.zip · 9 members",
+      "Study.loci-study.zip, 9 members",
     );
     expect(screen.getByRole("status")).not.toHaveTextContent("SHA-256");
     expect(exportStudy).toHaveBeenCalledWith();

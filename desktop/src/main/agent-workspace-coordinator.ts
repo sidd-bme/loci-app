@@ -163,7 +163,7 @@ export class AgentWorkspaceCoordinator {
         } catch (error) { shell.window.destroy(); throw error; }
         entry = { ...shell, sender: shell.window.webContents, identity }; this.popup = entry; this.generation++;
         const owned = entry;
-        owned.window.setTitle('Loci · Agent workspace');
+        owned.window.setTitle('Loci — Agent workspace');
         owned.window.on('move', () => this.queueLayout(owned));
         owned.window.on('resize', () => this.queueLayout(owned));
         owned.window.on('close', (ev: { preventDefault(): void }) => { if (this.popup !== owned) return; ev.preventDefault(); void this.dockInternal().catch(error => { if (this.popup === owned) { this.error = this.safe(error); this.notify(); } }); });

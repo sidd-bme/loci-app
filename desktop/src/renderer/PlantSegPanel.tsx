@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { SegmentationPreview, type SegmentationPreviewJobs } from "./SegmentationPreview";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   centralPlantSegCrop, checkedPlantSegResult, checkedPlantSegStatus, plantSegSource, plantSegTarget,
   PLANTSEG_FILE, PLANTSEG_WEIGHTS, type PlantSegRequest, type PlantSegStatus,
@@ -12,17 +13,18 @@ interface Props {
   onSelect: (selection: ResearchSelection) => void;
   drawing?: boolean;
   onDraw?: () => void;
+  previewJobs?: SegmentationPreviewJobs;
   onRun: (request: PlantSegRequest, key: string) => Promise<ResearchResult | null>;
   onCancel: (key: string) => Promise<void>;
   onInspect: (result: ResearchResult) => Promise<void>;
 }
 
-export function PlantSegPanel({ api, source, selection, selected, busy, onSelect, drawing = false, onDraw, onRun, onCancel, onInspect }: Props) {
+export function PlantSegPanel({ previewJobs, api, source, selection, selected, busy, onSelect, drawing = false, onDraw, onRun, onCancel, onInspect }: Props) {
   const [status, setStatus] = useState<PlantSegStatus | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [pending, setPending] = useState<"" | "runtime" | "weights" | "run" | "open">("");
   const [setupBusy, setSetupBusy] = useState(false);
-  const [confirmed, setConfirmed] = useState(false);
+  const inputDescriptionId = useId();
   const [error, setError] = useState("");
   const [cancelPending, setCancelPending] = useState(false);
   const [notice, setNotice] = useState("");
@@ -57,10 +59,10 @@ export function PlantSegPanel({ api, source, selection, selected, busy, onSelect
     try {
       if (part === "open") { if (saved) await onInspect(saved); }
       else if (part === "run") {
-        if (drawing || !confirmed || !status?.ready || typeof target === "string") return;
+        if (drawing || !status?.ready || typeof target === "string") return;
         jobKey.current = `plantseg-run:${crypto.randomUUID()}`;
         const output = await onRun(target.request, jobKey.current);
-        if (alive.current && output) { setResult(checkedPlantSegResult(output, target.request)); setConfirmed(false); }
+        if (alive.current && output) setResult(checkedPlantSegResult(output, target.request));
         else if (alive.current && cancelledKey.current === jobKey.current) setNotice("Segmentation cancelled.");
       } else {
         const next = await api.setupPlantSeg?.(part);
@@ -100,7 +102,7 @@ export function PlantSegPanel({ api, source, selection, selected, busy, onSelect
     {error && <p role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     <h3>Source region</h3>
-    <p>{source.name} · series {(source.metadata.selected_series ?? 0)+1}</p>
+    <p>{source.name}, series {(source.metadata.selected_series ?? 0)+1}</p>
     {source.metadata.dimensions && <div className="research-grid">
       <label>Cell-wall channel <select disabled={locked} value={selection.c} onChange={e => onSelect({...selection, c: Number(e.target.value)})}>
         {Array.from({length: source.metadata.dimensions.c}, (_, c) => <option key={c} value={c}>{source.metadata.channel_names?.[c] || `Channel ${c+1}`}</option>)}
@@ -109,7 +111,7 @@ export function PlantSegPanel({ api, source, selection, selected, busy, onSelect
         onChange={e => { const t=e.target.valueAsNumber-1; if (Number.isInteger(t) && t>=0 && t<source.metadata.dimensions!.t) onSelect({...selection,t}); }} /></label>}
     </div>}
     {typeof grid !== "string" && <>
-      <p>Acquisition Z × Y × X · 0.235 × {grid.xy} × {grid.xy} µm</p>
+      <p>Acquisition Z × Y × X, 0.235 × {grid.xy} × {grid.xy} µm</p>
       <div className="research-actions">
         {onDraw && <button disabled={locked} aria-pressed={drawing} onClick={onDraw}>{drawing ? "Cancel drawing" : "Draw XY region"}</button>}
         <button disabled={locked} onClick={() => { const next=centralPlantSegCrop(source,selection); if (next) onSelect(next); }}>Use central crop</button>
@@ -137,13 +139,16 @@ export function PlantSegPanel({ api, source, selection, selected, busy, onSelect
       <p>X {target.request.selection.x+1}–{target.request.selection.x+target.request.selection.width}, Y {target.request.selection.y+1}–{target.request.selection.y+target.request.selection.height}, Z {target.request.selection.z+1}–{target.request.selection.z_stop} (1-based)</p>
       <p>Native context {target.context.join(" × ")} (Z × Y × X), including up to eight surrounding source voxels per side. Model grid {target.model.join(" × ")}.</p>
       <p>Cell volume and raw intensity cover the selected crop. Cells touching the crop border may extend beyond it.</p>
-      <label className="research-check"><input type="checkbox" disabled={locked || drawing || !status?.ready} checked={confirmed} onChange={e => setConfirmed(e.target.checked)} /> I confirm this channel shows ovule cell walls.</label>
-      <div className="research-actions"><button className="research-primary" disabled={locked || drawing || !status?.ready || !confirmed} onClick={() => void perform("run")}>
+      <p id={inputDescriptionId}>Use the selected crop from an Arabidopsis ovule cell-wall channel.</p>
+      {previewJobs && <SegmentationPreview jobs={previewJobs} model="plantseg" request={target.request}
+        descriptionId={inputDescriptionId} disabled={locked || drawing || !status?.ready}/>}
+      <div className="research-actions"><button className="research-primary" aria-describedby={inputDescriptionId}
+        disabled={locked || drawing || !status?.ready} onClick={() => void perform("run")}>
         {pending === "run" ? "Segmenting plant cells…" : "Run and save cell labels"}</button>
         {pending === "run" && <button disabled={cancelPending} onClick={() => void cancel()}>{cancelPending ? "Cancelling…" : "Cancel segmentation"}</button>}
       </div>
     </>}
-    {saved && <section aria-label="Saved PlantSeg result"><p>{saved.object_count.toLocaleString()} cells · {saved.plantseg!.crop_boundary_object_count} touch the crop border</p>
+    {saved && <section aria-label="Saved PlantSeg result"><p>{saved.object_count.toLocaleString()} cells, {saved.plantseg!.crop_boundary_object_count} touch the crop border</p>
       <button disabled={locked} onClick={() => void perform("open")}>Open 3D labels</button></section>}
   </section>;
 }

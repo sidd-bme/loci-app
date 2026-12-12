@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import { constants, promises as fs, type Stats } from "node:fs";
 import path from "node:path";
-import { DYNACELL_NUCLEUS, type VirtualStainInstallState } from "../shared/dynacell";
 import { downloadModelArtifact, type ModelDownloadTransport, type PinnedModelArtifact } from "./model-download";
 
 function sameFile(a: Stats, b: Stats) {
@@ -40,13 +39,18 @@ function localTransport(filename: string): ModelDownloadTransport {
   };
 }
 
-export class DynacellCheckpoint {
+export class ManagedCheckpointFile {
   private active: AbortController | null = null;
-  constructor(private readonly userData: () => string, private readonly artifact: PinnedModelArtifact = DYNACELL_NUCLEUS) {}
+  constructor(
+    private readonly userData: () => string,
+    private readonly artifact: PinnedModelArtifact,
+    private readonly folder: string,
+    private readonly fileName: string,
+  ) {}
 
   private async location(create: boolean): Promise<string> {
     const root = await fs.realpath(this.userData());
-    const directory = path.join(root, "dynacell-ipsc-nucleus");
+    const directory = path.join(root, this.folder);
     if (create) {
       try { await fs.mkdir(directory, { mode: 0o700 }); }
       catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
@@ -54,12 +58,12 @@ export class DynacellCheckpoint {
     const info = await fs.lstat(directory);
     if (!info.isDirectory() || info.isSymbolicLink() || await fs.realpath(directory) !== directory ||
         (process.platform !== "win32" && (info.uid !== process.getuid?.() || (info.mode & 0o777) !== 0o700))) {
-      throw new Error("The private DynaCell model folder is unavailable.");
+      throw new Error("The private model folder is unavailable.");
     }
-    return path.join(directory, "nucleus.ckpt");
+    return path.join(directory, this.fileName);
   }
 
-  async status(): Promise<VirtualStainInstallState> {
+  async status(): Promise<"missing" | "damaged" | "ready"> {
     let filename: string;
     try { filename = await this.location(false); }
     catch (error) {
@@ -82,7 +86,7 @@ export class DynacellCheckpoint {
   /** The CPU worker independently verifies the exact bytes it will deserialize. */
   async pathForRun(): Promise<string> {
     const filename = await this.location(false);
-    if ((await existingFile(filename))?.size !== this.artifact.sizeBytes) throw new Error("Install the verified DynaCell checkpoint first.");
+    if ((await existingFile(filename))?.size !== this.artifact.sizeBytes) throw new Error("Install the verified model file first.");
     return filename;
   }
 
@@ -93,7 +97,7 @@ export class DynacellCheckpoint {
   }
 
   async install(localFile?: string): Promise<void> {
-    if (this.active) throw new Error("A DynaCell installation is already in progress.");
+    if (this.active) throw new Error("An installation of this model is already in progress.");
     const controller = new AbortController();
     this.active = controller;
     try {

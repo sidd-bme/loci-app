@@ -236,7 +236,7 @@ export function ScientificDataExportPanel({ api, snapshot, result, busy = false,
       const receipt = await api.exportDataPackage!(currentPlan.plan_json, request.key);
       if (!isCurrent(request)) return;
       if (!receipt) { setNotice("Destination selection cancelled. The preview is ready to export."); return; }
-      setNotice(`Saved ${receipt.basename} · ${receipt.result_count} results · ${receipt.source_count} sources · ${receipt.selected_count} objects.`);
+      setNotice(`Saved ${receipt.basename}, ${receipt.result_count} results, ${receipt.source_count} sources, ${receipt.selected_count} objects.`);
       if (onSnapshotRef.current) {
         try { const next = await api.getSnapshot(); if (isCurrent(request)) onSnapshotRef.current(next); }
         catch (caught) { if (isCurrent(request)) setError(`Data saved; study refresh failed: ${errorMessage(caught)}`); }
@@ -264,9 +264,9 @@ export function ScientificDataExportPanel({ api, snapshot, result, busy = false,
     finally { if (mounted.current) setCancelling(false); }
   };
   const resultLabel = (entry: ResearchResult) => {
-    const describe = (row: ResearchResult) => `${snapshot.sources.find((source) => source.id === row.source_id)?.name ?? "Unavailable source"} · ${row.method_label ?? row.kind}`;
+    const describe = (row: ResearchResult) => `${snapshot.sources.find((source) => source.id === row.source_id)?.name ?? "Unavailable source"}, ${row.method_label ?? row.kind}`;
     const matching = snapshot.results.filter((row) => describe(row) === describe(entry));
-    return `${describe(entry)}${matching.length > 1 ? ` · result ${matching.findIndex((row) => resultKey(row) === resultKey(entry)) + 1}` : ""}`;
+    return `${describe(entry)}${matching.length > 1 ? `, result ${matching.findIndex((row) => resultKey(row) === resultKey(entry)) + 1}` : ""}`;
   };
   const resultObjectLabel = (entry: ResearchResult) => `${entry.object_count.toLocaleString()} ${entry.object_count === 1 ? "object" : "objects"}`;
   const toggle = (items: string[], key: string, checked: boolean) => checked ? [...items, key] : items.filter((item) => item !== key);
@@ -280,7 +280,7 @@ export function ScientificDataExportPanel({ api, snapshot, result, busy = false,
       <option value="current">Current result</option><option value="study">Choose study results</option>
     </select></label>
     {scope === "current" && (result ? <div className="scientific-data-export__identity">
-      <p>{resultLabel(result)} · {resultObjectLabel(result)} · {reviewStatus(result)}</p>
+      <p>{resultLabel(result)}, {resultObjectLabel(result)}, {reviewStatus(result)}</p>
       <details className="scientific-data-export__technical"><summary>Technical identity</summary><TechnicalIdentity result={result} sourceFingerprint={result.source_sha256} /></details>
     </div> : <p>Select a result to export its scientific data.</p>)}
     {scope === "study" && <fieldset className="scientific-data-export__choices"><legend>Exact result revisions</legend>
@@ -289,7 +289,7 @@ export function ScientificDataExportPanel({ api, snapshot, result, busy = false,
         <label className="scientific-data-export__choice">
           <input type="checkbox" checked={chosenResults.includes(resultKey(entry))}
             onChange={(event) => setChosenResults((old) => toggle(old, resultKey(entry), event.target.checked))} />
-          <span>{resultLabel(entry)} · {resultObjectLabel(entry)} · {reviewStatus(entry)}</span>
+          <span>{resultLabel(entry)}, {resultObjectLabel(entry)}, {reviewStatus(entry)}</span>
         </label>
         <details className="scientific-data-export__technical scientific-data-export__choice-identity"><summary aria-label={`Technical identity for ${resultLabel(entry)}`}>Technical identity</summary>
           <TechnicalIdentity result={entry} sourceFingerprint={entry.source_sha256} /></details>
@@ -322,7 +322,7 @@ export function ScientificDataExportPanel({ api, snapshot, result, busy = false,
           {available.map((group) => <label key={group.id} className="scientific-data-export__choice">
             <input type="checkbox" checked={selectedGroupIds(entry).includes(group.id)} disabled={group.source_available === false}
               onChange={(event) => setChosenGroups((old) => ({ ...old, [resultKey(entry)]: toggle(old[resultKey(entry)] ?? [], group.id, event.target.checked) }))} />
-            <span>{group.name} · {group.included_count} objects{group.source_available === false ? " · source unavailable" : ""}</span>
+            <span>{group.name}, {group.included_count} objects{group.source_available === false ? ", source unavailable" : ""}</span>
           </label>)}
         </fieldset>;
       })}
@@ -337,7 +337,7 @@ export function ScientificDataExportPanel({ api, snapshot, result, busy = false,
       {(pending || cancelling) && <button type="button" disabled={cancelling} onClick={() => void cancel()}>{cancelling ? "Cancelling…" : "Cancel data export"}</button>}
     </div>
     {pending?.phase === "planning" && <p role="status">Preparing preview: validating exact revisions, objects, metrics and groups…</p>}
-    {pending?.phase === "exporting" && <div role="status"><p>Exporting scientific data{job ? ` · ${job.state}` : " · choose a destination in the native dialog"}…</p>
+    {pending?.phase === "exporting" && <div role="status"><p>Exporting scientific data{job ? `, ${job.state}` : ", choose a destination in the native dialog"}…</p>
       {job && Number.isFinite(job.progress) && job.progress >= 0 && job.progress <= 1 && <progress aria-label="Scientific data export progress" value={job.progress} max={1} />}
     </div>}
     {error && <p role="alert">{error}</p>}
@@ -368,15 +368,15 @@ export function ScientificDataExportPanel({ api, snapshot, result, busy = false,
         const exact = exactResults.find((row) => row.id === entry.result_id && row.revision_hash === entry.revision_hash && row.source_id === entry.source_id);
         const binding = currentPlan.plan.request.bindings.find((row) => row.result_id === entry.result_id && row.revision_hash === entry.revision_hash);
         return <div key={JSON.stringify([entry.result_id, entry.revision_hash])} data-export-result-id={entry.result_id} data-revision-hash={entry.revision_hash}>
-        <h4>{entry.name} · {entry.review_status}</h4>
+        <h4>{entry.name}, {entry.review_status}</h4>
         {exact && <p className="scientific-data-export__method">{exact.method_label ?? exact.kind}</p>}
         <p className="scientific-data-export__identity">
-          {entry.selected_count} of {entry.total_count} objects · {entry.measurement_count} metric values · {entry.group_count} groups</p>
+          {entry.selected_count} of {entry.total_count} objects, {entry.measurement_count} metric values, {entry.group_count} groups</p>
         <details className="scientific-data-export__technical"><summary aria-label={`Technical identity for prepared ${exact ? resultLabel(exact) : entry.name}`}>Technical identity</summary>
           <TechnicalIdentity result={{ id: entry.result_id, revision_hash: entry.revision_hash, source_id: entry.source_id, created_at: exact?.created_at }} sourceFingerprint={binding?.source_sha256} />
         </details>
         {entry.preview.length > 0 && <div className="scientific-data-export__table" role="region" aria-label={`Data preview for ${entry.name}`} tabIndex={0}>
-          <table><caption>First {entry.preview.length} object rows · exact stored values</caption>
+          <table><caption>First {entry.preview.length} object rows, exact stored values</caption>
             <thead><tr><th scope="col">Label</th><th scope="col">Measure</th><th scope="col">Unit</th></tr></thead>
             <tbody>{entry.preview.map((row, index) => <tr key={index}><td>{row.label}</td><td>{row.measure}</td><td>{row.measure_unit}</td></tr>)}</tbody>
           </table>

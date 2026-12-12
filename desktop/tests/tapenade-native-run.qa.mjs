@@ -3,6 +3,7 @@
  * The native run also requires LOCI_PACKAGED_APP, LOCI_QA_SOURCE_COMMIT and a new LOCI_QA_OUTPUT_ROOT.
  * Pass --cancel-first to cancel an active CPU job from Job Center before the successful run.
  */
+import { inspectNativePreview, compareNativePreview } from "./native-model-preview-qa.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
@@ -129,9 +130,9 @@ async function journey() {
     await panel.getByRole("button",{name:"Choose CPU environment…", exact:true}).click();
     await panel.getByText("CPU environment verified",{exact:true}).waitFor({timeout:120_000});
     await panel.getByRole("button",{name:"Choose checkpoint ZIP…", exact:true}).click();
-    await panel.getByText("CPU environment registered · checkpoint verified.",{exact:true}).waitFor();
-    assert.equal(await predict.isEnabled(),false);
-    await panel.getByRole("checkbox",{name:/contains nuclear fluorescence/}).check();
+    await panel.getByText("CPU environment registered and checkpoint verified.",{exact:true}).waitFor();
+    await predict.and(panel.locator("button:enabled")).waitFor();
+    report.preview = await inspectNativePreview(page,panel,"tapenade",output);
     if (cancelFirst) {
       report.stage = "Cancel active native CPU inference in Job Center";
       await cancelActiveRun(page, panel, predict, report, output, sourceId);
@@ -162,6 +163,7 @@ async function journey() {
     await fileMenuAction(page,"Save study"); await page.getByText("Saved locally",{exact:true}).waitFor();
     await plainFile(path.join(saved,"study.sqlite3"),"Native Tapenade study");
     assert.deepEqual((await dialogCalls(app)).map(c=>c.title),[add,chooseRuntime,chooseArchive,"Save research study as"]);
+    report.preview.comparison = await compareNativePreview(path.join(runtime,"bin/python"),"tapenade",saved,output,report.preview);
     await close(app); app=undefined;
     report.stage = "Cold reopen";
     const cold = await start("cold-profile",[{title:"Open research study",property:"openDirectory",file:saved}]);

@@ -35,7 +35,7 @@ const signedCount = (value: number) => value > 0 ? `+${value}` : exact(value);
 const name = (result: ResearchResult, snapshot?: ResearchSnapshot) => {
   const ordinal = snapshot ? snapshot.results.findIndex(item => item.id === result.id) + 1 : null;
   const source = snapshot?.sources.find(item => item.id === result.source_id)?.name;
-  return `${source ? `${source} · ` : ""}${resultTitle(result)} · ${result.object_count} ${result.object_count === 1 ? "object" : "objects"}${ordinal ? ` · Run ${ordinal}` : ""}`;
+  return `${source ? `${source}, ` : ""}${resultTitle(result)}, ${result.object_count} ${result.object_count === 1 ? "object" : "objects"}${ordinal ? `, Run ${ordinal}` : ""}`;
 };
 function RevisionDetail({ result, label, sourceName, id }: { result: ResearchResult; label: string; sourceName?: string; id?: string }) {
   const timestamp = typeof result.created_at === "string" ? new Date(result.created_at) : null;
@@ -44,7 +44,7 @@ function RevisionDetail({ result, label, sourceName, id }: { result: ResearchRes
     : null;
   return <><p id={id} className="correction-effect-revision-detail" aria-label={label}>
     {sourceName && <span>{sourceName}</span>}
-    <span>{name(result)} · {result.review?.disposition ?? "pending review"}</span>
+    <span>{name(result)}, {result.review?.disposition ?? "pending review"}</span>
     <span>Created {created ? <time dateTime={result.created_at}>{created}</time> : "Unknown time"}</span>
   </p><details aria-label={`Technical record for ${label}`}><summary>Technical record</summary>
     <p>Result <code>{result.id}</code><br />Revision <code>{result.revision_hash}</code><br />Created <code>{result.created_at}</code></p>
@@ -202,7 +202,7 @@ export function ResearchCorrectionEffectPanel({ api, snapshot, seed, contextKey,
     {child && <RevisionDetail result={child} id="correction-effect-selected-revision" label="Selected correction revision details"
       sourceName={snapshot.sources.find(source => source.id === child.source_id)?.name ?? "Source"} />}
     {child && <div className="correction-effect-pair" aria-label="Exact correction pair">
-      <strong>Before · direct parent</strong>
+      <strong>Before (direct parent)</strong>
       {parent ? <RevisionDetail result={parent} label="Direct parent revision details" /> : <p>Direct parent unavailable</p>}
       {!validPair && <p role="alert">Choose a corrected revision whose exact ordinary-label parent is available.</p>}
     </div>}
@@ -238,34 +238,34 @@ export function ResearchCorrectionEffectPanel({ api, snapshot, seed, contextKey,
     {saved.length > 0 && <details><summary>Saved experiment effects</summary>
       {saved.map((document, index) => <button key={document.id} disabled={busy || working !== null}
         data-report-id={document.id} aria-label={`Restore ${document.receipt.study} report ${index + 1}`} onClick={() => restore(document.id)}>
-        {document.receipt.study} · Report {index + 1}
+        {document.receipt.study}, Report {index + 1}
       </button>)}
     </details>}
     {receipt && <section aria-label="Experiment effect receipt" data-receipt-sha256={receipt.receipt_sha256}>
       {historical && <p role="status">Historical snapshot — captured grouping and reviews. Recalculate before export.</p>}
       {pending && <p role="status">Pending review — review each non-excluded before and after revision in its image context, then recalculate. This inspection does not approve results.</p>}
       {!pending && !historical && current && <p role="status">Bound revisions reviewed or excluded. Report ready for reviewed export.</p>}
-      <p>Object size · {receipt.unit}. Equal image weight within a biological replicate; equal replicate weight within a condition. Paired estimates omit an image from both sides if either side is empty or excluded.</p>
+      <p>Object size, {receipt.unit}. Equal image weight within a biological replicate; equal replicate weight within a condition. Paired estimates omit an image from both sides if either side is empty or excluded.</p>
       <p>Display: 6 significant digits. Full precision values below; exact receipt and export values are unchanged.</p>
       <div className="correction-effect-table" role="region" aria-label="Condition effect table" tabIndex={0}>
         <table aria-label="Condition experiment effect">{receipt.conditions.map(row => <EffectRows key={`${row.study}:${row.condition}`}
-          row={row} label={row.condition} counts={`Biological n: ${row.biological_n} · Image pairs: ${row.image_pair_count} · Omitted: ${row.omitted_image_pair_count}`} />)}</table>
+          row={row} label={row.condition} counts={`Biological n: ${row.biological_n}, Image pairs: ${row.image_pair_count}, Omitted: ${row.omitted_image_pair_count}`} />)}</table>
       </div>
       <details><summary>Full precision condition values</summary>{receipt.conditions.map(row =>
         <FullPrecision key={`${row.study}:${row.condition}`} row={row} label={`condition ${row.condition}`} unit={receipt.unit} />)}</details>
       <details><summary>Biological replicate contributions</summary>
         <div className="correction-effect-table" role="region" aria-label="Replicate effect table" tabIndex={0}>
           <table aria-label="Biological replicate experiment effect">{receipt.replicates.map(row => <EffectRows key={`${row.study}:${row.condition}:${row.biological_replicate}`}
-            row={row} label={`${row.biological_replicate} · ${row.condition}`} counts={`Image pairs: ${row.image_pair_count} · Omitted: ${row.omitted_image_pair_count}`} />)}</table>
+            row={row} label={`${row.biological_replicate}, ${row.condition}`} counts={`Image pairs: ${row.image_pair_count}, Omitted: ${row.omitted_image_pair_count}`} />)}</table>
         </div>
         <details><summary>Full precision biological replicate values</summary>{receipt.replicates.map(row =>
-          <FullPrecision key={`${row.study}:${row.condition}:${row.biological_replicate}`} row={row} label={`replicate ${row.biological_replicate} · ${row.condition}`} unit={receipt.unit} />)}</details>
+          <FullPrecision key={`${row.study}:${row.condition}:${row.biological_replicate}`} row={row} label={`replicate ${row.biological_replicate}, ${row.condition}`} unit={receipt.unit} />)}</details>
         {!receipt.replicates.length && <p>No eligible declared biological replicates.</p>}
       </details>
       <details><summary>Image contributions and correction details</summary>
         {receipt.images.map(row => <div className="correction-effect-image" key={row.source_id}>
           <h3>{snapshot.sources.find(source => source.id === row.source_id)?.name ?? row.metadata.sample}</h3>
-          <p>{row.metadata.condition} · replicate {row.metadata.biological_replicate ?? "unassigned"} · {row.eligible ? "included pair" : `omitted: ${row.omission_reasons.join(", ")}`}{row.needs_review ? " · pending review" : ""}</p>
+          <p>{row.metadata.condition}, replicate {row.metadata.biological_replicate ?? "unassigned"}, {row.eligible ? "included pair" : `omitted: ${row.omission_reasons.join(", ")}`}{row.needs_review ? ", pending review" : ""}</p>
           <p>Objects: {row.before_count} → {row.after_count} ({signedCount(row.count_difference)}). Image mean: {number(row.before_mean)} → {number(row.after_mean)} {receipt.unit} ({signed(row.mean_difference)}).</p>
           <details><summary>Full precision image values for {row.metadata.sample}</summary>
             <FullPrecision row={row} label={`image ${row.metadata.sample}`} unit={receipt.unit} />
@@ -280,7 +280,7 @@ export function ResearchCorrectionEffectPanel({ api, snapshot, seed, contextKey,
       </details>
       <details><summary>Technical record</summary><p>Receipt SHA-256: {receipt.receipt_sha256}</p>
         {[...receipt.before_bindings, ...receipt.after_bindings].map((binding, index) => <p key={`${index}:${binding.result_id}`}>
-          {binding.result_id} · revision {binding.revision_hash} · source {binding.source_sha256} · sample revision {binding.sample_document.revision} · {binding.review?.disposition ?? "pending"}
+          {binding.result_id}, revision {binding.revision_hash}, source {binding.source_sha256}, sample revision {binding.sample_document.revision}, {binding.review?.disposition ?? "pending"}
         </p>)}<p>{receipt.interpretation}</p>
       </details>
     </section>}

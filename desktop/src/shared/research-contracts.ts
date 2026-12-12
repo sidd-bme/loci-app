@@ -1,8 +1,11 @@
+import type { OrganoidPositionsApi } from "./organoid-positions";
+import type { CellposeProfileId } from "./contracts";
 import type { SpotiflowApi } from "./spotiflow";
 import type { ResearchPerinuclearRecord } from "./perinuclear-contracts";
 import type { ScientificExportRequest, ScientificExportPreview, ScientificExportReceipt } from "./scientific-export-contracts";
 import type { StatisticsFigureExportRequest, StatisticsFigureExportReceipt } from "./statistics-figure-contracts";
 import type { VolumeOpeningPreviewEvent } from "./volume-opening-preview";
+import type { AnnotationDraftList, AnnotationDraftRequest } from "./annotation-drafts";
 /** Renderer-safe records for the native research workbench bridge. */
 export interface ResearchDimensions {
   t: number;
@@ -55,6 +58,7 @@ export interface ResearchSource {
       expansion: "exact-RGB-lookup-no-normalization";
     } | null;
     physical_calibration?: { axes?: string; unit?: string; spacing?: number[] } | null;
+    plane_positions?: unknown[];
     timing?: {
       source?: string;
       elapsed_times?: number[];
@@ -107,6 +111,8 @@ export interface ResearchResult {
   annotation_reference?: unknown;
   controlled_method?: unknown;
   microsam?: import("./microsam").MicrosamReceipt;
+  embryo_boundary?: {model_id: string; checkpoint_sha256: string; series: number; layers: Record<string, {role: string; unit: string; measured: boolean}>};
+  care_planaria?: import("./care-planaria").CarePlanariaResult["care_planaria"];
   plantseg?: {
     model_id: string; weights_sha256: string; series: number;
     measurements_scope: string; crop_boundary_object_count: number;
@@ -397,6 +403,8 @@ export interface ResearchAgentAccessRequest {
   allow_nuclei_model?: boolean;
   saved_table_sha256?: string;
   allow_cellpose_model?: boolean;
+  cellpose_profile_id?: CellposeProfileId;
+  allow_cellpose_setup_request?: boolean;
   cellpose_measurement_channels?: number[];
   allow_workflow_graph?: boolean;
   allow_task_records?: boolean;
@@ -422,11 +430,18 @@ export interface ResearchAgentAccessRequest {
   disclosures: ResearchAgentDisclosure[];
   limits: { cpu_seconds: number; memory_bytes: number; concurrency: number };
 }
+export interface ResearchTableAccessRequest {
+  preset: "saved-table-only";
+  client: "codex" | "antigravity" | "claude";
+  saved_table_sha256: string;
+  expires_at: string | null;
+  limits: ResearchAgentAccessRequest["limits"];
+}
 export interface ResearchAgentAccessReceipt {
   nuclei_model_sha256?: string;
   saved_table_sha256?: string;
   cellpose_model_sha256?: string;
-  cellpose_scope?: { source_id: string; selection: ResearchSelection; measurement_channels: number[] };
+  cellpose_scope?: { source_id: string; selection: ResearchSelection; measurement_channels: number[]; profile_id?: CellposeProfileId };
   verification_prompt?: string;
   codex_workspace?: "codex-workspace";
   codex_config_filename?: "codex-workspace/.codex/config.toml";
@@ -451,8 +466,21 @@ export interface ResearchAgentAccessReceipt {
   source_id: string;
   selection: ResearchSelection;
 }
+export type ResearchTableAccessReceipt = Pick<ResearchAgentAccessReceipt,
+  "policy_sha256" | "project_id" | "policy_filename" | "config_filename" | "plugin_filename" |
+  "codex_workspace" | "codex_config_filename" | "antigravity_workspace" |
+  "antigravity_config_filename" | "antigravity_plugin_filename" | "disclosures" | "operations"
+> & {
+  schema: "loci.agent-policy/v10";
+  saved_table_sha256: string;
+  permission_mode: "inspect_only";
+  actions: ["experiment_observations_get"];
+  verification_prompt: string;
+  delegation: { id: string; client_id: string; expires_at: string | null; result_scope: "saved-table" };
+};
 // Wire records from agent_sessions_snapshot; private_* fields never cross RPC.
 export interface ResearchAgentPolicyRecord {
+  saved_table_sha256?: string;
   policy_sha256: string;
   project_id: string;
   schema: string;
@@ -661,6 +689,11 @@ export interface ResearchJob {
   result_ids: string[];
   error: string | null;
 }
+export type ResearchActivity = { project_id: string } & (
+  | { kind: "snapshot"; cursor: string | null; snapshot: ResearchSnapshot }
+  | { kind: "idle"; cursor: string }
+  | { kind: "progress"; cursor: string; changes: Pick<ResearchJob, "id" | "request_hash" | "progress" | "updated_at">[] }
+);
 export interface ResearchBatchSourceBinding {
   id: string;
   sha256: string;
@@ -1035,11 +1068,11 @@ export interface ResearchTissueProfiles {
 export interface ResearchTissueImportPhase {
   profile_id: "puma-tissue-cpu";
   operation_id: string | null;
-  phase: "idle" | "choosing-weights" | "choosing-receipt" | "importing";
+  phase: "idle" | "choosing-weights" | "choosing-receipt" | "downloading" | "importing";
   cancel_requested: boolean;
 }
 
-export interface ResearchDesktopApi extends SpotiflowApi {
+export interface ResearchDesktopApi extends SpotiflowApi, OrganoidPositionsApi {
   dynacellStatus?(): Promise<import("./dynacell").VirtualStainInstallState>;
   installDynacell?(source: "publisher" | "local"): Promise<boolean>;
   cancelDynacellInstall?(): Promise<boolean>;
@@ -1061,7 +1094,11 @@ export interface ResearchDesktopApi extends SpotiflowApi {
   getCytAssistRegion?(request: import("./cytassist-region").CytAssistRegionRequest): Promise<import("./cytassist-region").CytAssistRegionEvaluation>;
   exportCytAssistRegion?(request: import("./cytassist-region").CytAssistRegionExportRequest): Promise<import("./cytassist-region").CytAssistRegionExportReceipt | null>;
   mindGrabSupported?: boolean;
+  mindGrabRuntimeStatus?(): Promise<"ready" | "missing" | "damaged" | "installing">;
+  installMindGrabRuntime?(): Promise<void>;
+  cancelMindGrabDownload?(): Promise<boolean>;
   extractBrain?(selection: import("./mindgrab").MindGrabSelection): Promise<import("./mindgrab").MindGrabReceipt | null>;
+  previewVolumeModel?(model: import("./volume-model-preview").VolumePreviewModel, request: import("./volume-model-preview").VolumePreviewRequest, key: string): Promise<import("./volume-model-preview").NativeVolumePreview | null>;
   runVirtualStain?(request: import("./dynacell").VirtualStainRequest): Promise<{ snapshot: ResearchSnapshot; source: ResearchSource } | null>;
   /** Application-private targets; paths and credentials are never returned. */
   computeTargets?(operation: "list" | "import_ssh" | "save" | "test" | "resources" | "remember" | "use" | "forget",
@@ -1083,6 +1120,13 @@ export interface ResearchDesktopApi extends SpotiflowApi {
   tapenadeStatus?(): Promise<import("./tapenade").TapenadeStatus>;
   setupTapenade?(part: "runtime" | "weights"): Promise<import("./tapenade").TapenadeStatus | null>;
   microsamStatus?(): Promise<import("./microsam").MicrosamStatus>;
+  nativeZooStatus?(model: import("./native-zoo").NativeZooModel): Promise<import("./native-zoo").NativeZooSetup>;
+  setupNativeZoo?(model: import("./native-zoo").NativeZooModel, mode: import("./native-zoo").NativeZooMode): Promise<import("./native-zoo").NativeZooSetup | null>;
+  cancelNativeZooDownload?(model: import("./native-zoo").NativeZooModel): Promise<boolean>;
+  carePlanariaStatus?(): Promise<import("./care-planaria").CarePlanariaStatus>;
+  chooseCarePlanariaArchive?(): Promise<import("./care-planaria").CarePlanariaStatus | null>;
+  downloadCarePlanariaArchive?(): Promise<import("./care-planaria").CarePlanariaStatus>;
+  cancelCarePlanariaDownload?(): Promise<boolean>;
   setupMicrosam?(mode: "download" | "weights"): Promise<import("./microsam").MicrosamStatus | null>;
   cancelMicrosamDownload?(): Promise<boolean>;
   instansegStatus?(): Promise<import("./instanseg").InstanSegStatus>;
@@ -1116,6 +1160,7 @@ export interface ResearchDesktopApi extends SpotiflowApi {
   exportStatisticsFigure?(request: StatisticsFigureExportRequest): Promise<StatisticsFigureExportReceipt | null>;
   exportVolumeFigure?(request: VolumeFigureExportRequest): Promise<VolumeFigureExportReceipt | null>;
   exportSourceAnnotations?(binding: { source_id: string; source_sha256: string; expected_revision: number }): Promise<{ basename: string; sha256: string; annotation_count: number } | null>;
+  annotationDrafts?(request: AnnotationDraftRequest): Promise<AnnotationDraftList>;
   importSourceAnnotations?(binding: { source_id: string; source_sha256: string; expected_revision: number }): Promise<unknown | null>;
   importLegacyProject?(): Promise<{ snapshot: ResearchSnapshot; receipt: Record<string, unknown> } | null>;
   openImages?(kind?: "files" | "folder" | "dicom" | "ome_zarr"): Promise<ResearchSnapshot | null>;
@@ -1157,6 +1202,7 @@ export interface ResearchDesktopApi extends SpotiflowApi {
   createStudy(): Promise<ResearchSnapshot | null>;
   openStudy(): Promise<ResearchSnapshot | null>;
   getSnapshot(): Promise<ResearchSnapshot | null>;
+  getActivity?(projectId: string, cursor: string | null): Promise<ResearchActivity | null>;
   getStudyStorage?(projectId: string): Promise<import("./study-storage").StudyStorageInventory>;
   addSources(kind?: "files" | "dicom" | "ome_zarr"): Promise<ResearchSnapshot>;
   /** Opens a local package picker; package paths never cross the renderer boundary. */
@@ -1165,14 +1211,16 @@ export interface ResearchDesktopApi extends SpotiflowApi {
   installNucleiModel?(workingBytes: number): Promise<unknown>;
   cancelNucleiModelInstall?(): Promise<boolean>;
   /** Main owns both file pickers. Renderer can supply only a registered profile. */
+  importOriginalTissueModel?(profileId: "puma-tissue-cpu"): Promise<ResearchTissueProfiles | null>;
+  downloadOriginalTissueModel?(profileId: "puma-tissue-cpu"): Promise<ResearchTissueProfiles | null>;
   importTissueModel?(profileId: "puma-tissue-cpu"): Promise<ResearchTissueProfiles | null>;
   getTissueModelImportStatus?(profileId: "puma-tissue-cpu"): Promise<ResearchTissueImportPhase>;
   /** Cancels pending picker selection only; returns false once import starts. */
   cancelTissueModelImport?(profileId: "puma-tissue-cpu"): Promise<{ cancelled: boolean; phase: ResearchTissueImportPhase["phase"] }>;
   /** Opens native destination dialogs; no canonical path crosses into the renderer. */
   createAgentAccess?(
-    request: ResearchAgentAccessRequest,
-  ): Promise<ResearchAgentAccessReceipt | null>;
+    request: ResearchAgentAccessRequest | ResearchTableAccessRequest,
+  ): Promise<ResearchAgentAccessReceipt | ResearchTableAccessReceipt | null>;
   revealAgentSetup?(policySha256: string): Promise<void>;
   copyAgentLaunch?(policySha256: string): Promise<void>;
   copyAgentWorkspacePath?(policySha256: string): Promise<void>;
@@ -1286,24 +1334,4 @@ export interface ResearchFieldAssayPreviewRequest {
   manual_points_annotation_id?: string;
   config?: Record<string, unknown>;
   endpoint_status?: "exploratory" | "reviewed";
-}
-
-export interface ResearchFieldAssayRunRequest extends ResearchFieldAssayPreviewRequest {
-  reviewer?: string;
-  assay_notes?: string;
-  channel_identity_confirmed?: boolean;
-  acquisition_comparable?: boolean;
-  focus_reviewed?: boolean;
-  nuclei_reviewed?: boolean;
-  background_reviewed?: boolean;
-  saturation_reviewed?: boolean;
-}
-
-export interface ResearchBatchChannelColorsRequest {
-  source_ids: string[];
-  preview_only?: boolean;
-  mapping_mode?: "index" | "name" | "auto" | "restore";
-  color_map?: Record<string, string>;
-  restore_palettes?: Record<string, Array<{ channel: number; color: string }>>;
-  expected_revisions?: Record<string, number>;
 }

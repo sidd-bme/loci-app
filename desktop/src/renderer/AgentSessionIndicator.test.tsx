@@ -147,11 +147,11 @@ describe("AgentSessionIndicator", () => {
     render(<AgentSessionIndicator api={makeApi(control)} snapshot={makeSnapshot(wire)}
       followAgent={false} onFollowAgentChange={vi.fn()} onSnapshot={vi.fn()} onError={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Agent session status" }));
-    expect(screen.getByText("MCP connected · Awaiting approval")).toBeVisible();
+    expect(screen.getByText("MCP connected and awaiting approval")).toBeVisible();
     expect(screen.getByRole("button", { name: "Agent session status" })).toHaveAccessibleDescription(/1 pending approval/);
     expect(within(screen.getByLabelText("Pending approval for review_result")).getByText(wire.approvals[0].summary)).toBeVisible();
     expect(screen.getByText("Result revision").nextElementSibling).toHaveTextContent(
-      `${wire.approvals[0].result_id!.slice(0, 8)} · rev ${wire.approvals[0].revision_hash!.slice(0, 8)}`);
+      `${wire.approvals[0].result_id!.slice(0, 8)}, rev ${wire.approvals[0].revision_hash!.slice(0, 8)}`);
     fireEvent.click(screen.getByLabelText("Approve review_result"));
     await waitFor(() => expect(control).toHaveBeenCalledWith({ action: "approve_request", approval_id: wire.approvals[0].id }));
     expect(screen.getByText(wire.events[0].summary)).toBeInTheDocument();
@@ -174,10 +174,10 @@ describe("AgentSessionIndicator", () => {
       />,
     );
     const pill = screen.getByRole("button", { name: "Agent session status" });
-    expect(pill).toHaveTextContent("Agent bundle ready · Not connected");
+    expect(pill).toHaveTextContent("Agent bundle ready (not connected)");
     fireEvent.click(pill);
     expect(
-      within(screen.getByRole("region", { name: "Agent session and approvals" })).getByText("Agent bundle ready · Not connected"),
+      within(screen.getByRole("region", { name: "Agent session and approvals" })).getByText("Agent bundle ready (not connected)"),
     ).toBeVisible();
     fireEvent.click(screen.getByText("Connection and permissions"));
     expect(screen.getByText("codex (not connected)")).toBeVisible();
@@ -344,7 +344,7 @@ describe("AgentSessionIndicator", () => {
       onFollowAgentChange={vi.fn()} onSnapshot={vi.fn()} onError={vi.fn()} />);
     const trigger = screen.getByRole("button", { name: "Agent session status" });
     expect(trigger).toHaveTextContent("Agent status unavailable");
-    expect(trigger).not.toHaveTextContent("connected · Idle");
+    expect(trigger).not.toHaveTextContent("connected, Idle");
     fireEvent.click(trigger);
     expect(screen.getByRole("alert")).toHaveTextContent("last received state");
   });

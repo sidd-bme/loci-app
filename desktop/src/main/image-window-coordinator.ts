@@ -169,7 +169,7 @@ export class ImageWindowCoordinator {
       const usedLabels = new Set([...this.entries.values()].map((entry) => entry.label));
       const entry: Entry = { target, source, label: usedLabels.has("A") ? "B" : "A", status: "ready", window, sender: window.webContents, load, presentation: initialPresentation ?? null, initialPresentation, requestGeneration: 0 };
       this.entries.set(target.viewId, entry);
-      window.setTitle(`Loci · ${entry.label} · ${source.name}`);
+      window.setTitle(`Loci — ${entry.label}: ${source.name}`);
       window.on("enter-full-screen", () => this.notify());
       window.on("leave-full-screen", () => this.notify());
       window.on("move", () => this.queueLayout());

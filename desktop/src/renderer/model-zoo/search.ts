@@ -5,13 +5,18 @@ import {
   type ModelLibraryTaskFilter,
 } from "../../shared/model-library";
 import type { ModelZooExampleRegistry } from "./examples";
+import { modelSelection } from "../../shared/model-selection";
 
 function entrySearchHaystack(
   entry: Readonly<ModelLibraryEntry>,
   examples?: ModelZooExampleRegistry,
 ): string {
   const example = examples?.[entry.id];
+  const selection = modelSelection(entry);
   return [
+    selection.evidence_label,
+    selection.local_baseline ?? "",
+    ...selection.variants.flatMap(variant => [variant.name, variant.checkpoint, variant.architecture]),
     entry.id,
     entry.title,
     entry.subtitle,

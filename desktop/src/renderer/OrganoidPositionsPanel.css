@@ -1,0 +1,57 @@
+.organoid-positions-panel .organoid-position-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(7rem, 100%), 1fr));
+  gap: var(--density-gap);
+}
+
+.organoid-positions-panel :is(.organoid-position-fields, .organoid-position-saved) label {
+  align-content: end;
+  margin: 0;
+  font-size: var(--type-sm);
+}
+.organoid-position-fields + .research-actions { margin-block-start: var(--space-2); }
+.organoid-positions-panel h4 { margin-block: var(--space-4) var(--space-1); }
+.organoid-positions-panel h4 + p { margin-block: 0 var(--space-2); }
+
+.organoid-position-fields :is(input, select),
+.organoid-position-saved select { min-width: 0; width: 100%; }
+
+.organoid-position-region, .organoid-position-saved { margin-block: 0.75rem; }
+.organoid-position-region summary { cursor: pointer; font-variant-numeric: tabular-nums; }
+.organoid-position-region[open] summary { margin-block-end: 0.5rem; }
+.organoid-position-saved > button { margin-block-start: 0.5rem; }
+
+.organoid-position-figure { margin: 0.75rem 0; }
+.organoid-position-figure img { display: block; width: min(100%, 18rem); }
+.organoid-position-figure figcaption {
+  margin-block-start: var(--space-1);
+  font-size: var(--type-sm);
+  line-height: var(--leading-sm);
+  color: var(--ink-secondary);
+}
+.organoid-positions-panel .organoid-position-list {
+  display: grid;
+  gap: var(--space-1);
+  margin-block: var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+.organoid-positions-panel .organoid-position-list li { min-width: 0; padding: 0; border: 0; }
+.organoid-positions-panel .organoid-position-list button {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  gap: 2px;
+  padding: var(--space-2);
+  float: none;
+  font-size: var(--type-sm);
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.organoid-position-list button strong { font-size: var(--type-md); color: var(--ink); }
+.organoid-position-list button[aria-pressed="true"] {
+  background: var(--accent-wash);
+  border-color: var(--accent);
+  color: var(--ink);
+}

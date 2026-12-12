@@ -59,7 +59,7 @@ describe("SampleSheetPanel", () => {
   });
   it("keeps format limits and validation visible while disclosing the full CSV column reference", () => {
     mount();
-    expect(screen.getByText("UTF-8 CSV · up to 1,000 rows · 1 MiB")).toBeVisible();
+    expect(screen.getByText("UTF-8 CSV, up to 1,000 rows, 1 MiB")).toBeVisible();
     const columns = screen.getByText(/Columns: source_id, study, sample/);
     expect(columns).not.toBeVisible();
     const summary = screen.getByText("CSV columns & source matching");
@@ -111,7 +111,7 @@ describe("SampleSheetPanel", () => {
     ];
     const view = mount({ execute: async (operation) => operation === "sample_sheet_preview" ? invalid : undefined });
     setCsv(csv); await prepare();
-    expect(screen.getByText("2 matched rows · 1 unmatched rows")).toBeVisible();
+    expect(screen.getByText("2 matched rows, 1 unmatched rows")).toBeVisible();
     expect(screen.getAllByText("Conflicting duplicate source_id")).toHaveLength(2);
     expect(screen.getByText("Unknown source_id")).toBeVisible(); expect(screen.getByText("Sample is required")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: /^Apply (sample sheet|to 1 images)$/ }));

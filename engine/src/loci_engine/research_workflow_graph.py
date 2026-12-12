@@ -17,7 +17,14 @@ from pathlib import Path
 
 from .quantitative import exact_keys, integer
 from .research_jobs import cancel_job, submit_job
-from .research_project import canonical_json, checked_id, checked_text, parse_json, timestamp
+from .research_project import (
+    canonical_json,
+    checked_id,
+    checked_text,
+    metadata_prefix_bounds,
+    parse_json,
+    timestamp,
+)
 from .workflow_graph import (
     ADAPTER_VERSIONS,
     OUTPUT_TYPES,
@@ -586,7 +593,8 @@ def prepared_tissue_previews(workbench, source_id, *, authorize_binding, budget)
                 used.add(binding["preview_id"])
     with workbench.project.connection() as connection:
         rows = connection.execute(
-            "SELECT value FROM metadata WHERE key LIKE ?", (PREVIEW_PREFIX + "%",)
+            "SELECT value FROM metadata WHERE key>=? AND key<?",
+            metadata_prefix_bounds(PREVIEW_PREFIX),
         ).fetchall()
     if len(rows) > 64:
         raise ValueError("Prepared tissue preview cache exceeds its bounded entry count")

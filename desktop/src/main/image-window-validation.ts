@@ -41,7 +41,11 @@ function camera(value: unknown): { x: number; y: number; scale: number } {
   return { x: p.x, y: p.y, scale: p.scale };
 }
 
-function channels(value: unknown, source: ResearchSource): ImageWindowPresentation["channels"] {
+function channels(
+  value: unknown,
+  source: ResearchSource,
+  clone = true,
+): ImageWindowPresentation["channels"] {
   const d = imageViewDimensions(source);
   const channelCount = ["RGB", "RGBA"].includes(source.metadata.sample_semantics ?? "") ? 1 : d.c;
   if (!Array.isArray(value) || value.length < 1 || value.length > channelCount) throw new Error("Invalid image channels.");
@@ -56,7 +60,7 @@ function channels(value: unknown, source: ResearchSource): ImageWindowPresentati
       throw new Error("Invalid channel display range, color or mapping.");
     indices.add(channel.channel);
   }
-  return structuredClone(value) as ImageWindowPresentation["channels"];
+  return (clone ? structuredClone(value) : value) as ImageWindowPresentation["channels"];
 }
 function volumeDisplay(value: unknown): NonNullable<ImageWindowPresentation["volumeDisplay"]> {
   const p = record(value);
@@ -86,7 +90,7 @@ export function validateImagePresentation(value: unknown, source: ResearchSource
   if (!["plane", "max", "mean"].includes(p.projection as string)) throw new Error("Unknown projection.");
   if (!["navigate", "point", "line", "polygon", "freehand", "rectangle", "transect"].includes(p.tool as string)) throw new Error("Unknown annotation tool.");
   if (typeof p.showScaleBar !== "boolean" || typeof p.showNavigator !== "boolean") throw new Error("Invalid viewer preferences.");
-  channels(p.channels, source);
+  channels(p.channels, source, false);
   points(p.draft, source);
   if (p.camera !== null) camera(p.camera);
   if (!Array.isArray(p.annotations) || p.annotations.length > 4096) throw new Error("Too many annotations for a detached view.");

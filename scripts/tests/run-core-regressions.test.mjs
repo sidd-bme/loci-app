@@ -549,7 +549,108 @@ for (const failure of ["missing", "identity-mismatched", "assertion-failed", "st
       missing: /Receipt correction-effect-receipt\.json was not found/,
       "identity-mismatched": /Build identity mismatch in receipt: Worker hash mismatch/,
       "assertion-failed": /Receipt explicitly recorded failure/,
-      stale: /Stale receipt detected: receipt started_at/,
+      stale: /Stale or invalid receipt timestamp/,
     }[failure]);
   });
 }
+
+test("packaged runner fails closed on malformed JSON, invalid started_at, and non-passed status while allowing omitted field-assay status", async (t) => {
+  const tmp = await createTempDir();
+  t.after(() => rm(tmp, { recursive: true, force: true }));
+  const fakeApp = path.join(tmp, "Fake.app");
+  await mkdir(path.join(fakeApp, "Contents/MacOS"), { recursive: true });
+  await mkdir(path.join(fakeApp, "Contents/Resources/loci-engine"), { recursive: true });
+  await writeFile(path.join(fakeApp, "Contents/MacOS/Loci"), "fake-exe");
+  await writeFile(path.join(fakeApp, "Contents/Resources/loci-engine/loci-engine"), "fake-worker");
+  await writeFile(path.join(fakeApp, "Contents/Resources/app.asar"), "fake-asar");
+  const v = await verifyAppBundle(fakeApp);
+  const validBuild = {
+    executable_sha256: v.identities.executableSha256,
+    worker_sha256: v.identities.workerSha256,
+    asar_sha256: v.identities.asarSha256,
+  };
+
+  for (const mode of ["malformed", "bad-date", "running-status", "missing-status"]) {
+    const outDir = path.join(tmp, `out-${mode}`);
+    const report = await runCoreRegressions({ mode: "packaged", app: fakeApp, outputRoot: outDir }, {
+      generateFixtures: async () => {},
+      executor: async (_cmd, _args, opts) => {
+        const dest = path.join(opts.env.LOCI_QA_OUTPUT_ROOT, "qa-report.json");
+        if (mode === "malformed") {
+          await writeFile(dest, "{not valid json");
+        } else if (mode === "bad-date") {
+          await writeFile(dest, JSON.stringify({ status: "passed", started_at: "not-a-date", build: validBuild }));
+        } else if (mode === "running-status") {
+          await writeFile(dest, JSON.stringify({ status: "running", started_at: new Date().toISOString(), build: validBuild }));
+        } else {
+          await writeFile(dest, JSON.stringify({ started_at: new Date().toISOString(), build: validBuild }));
+        }
+        return { code: 0, stdout: "", stderr: "", durationMs: 1 };
+      },
+    });
+    assert.equal(report.overall_status, "failed");
+    assert.equal(report.checks[0].status, "failed");
+    if (mode === "malformed") assert.match(report.checks[0].error, /Malformed JSON/);
+    else if (mode === "bad-date") assert.match(report.checks[0].error, /Stale or invalid receipt timestamp/);
+    else if (mode === "running-status") assert.match(report.checks[0].error, /status=running/);
+    else assert.match(report.checks[0].error, /status=undefined/);
+  }
+
+  // Field-assay without status AND without required assertion evidence must fail closed.
+  const incompleteFieldOut = path.join(tmp, "out-incomplete-field");
+  const incompleteFieldReport = await runCoreRegressions(
+    { mode: "packaged", app: fakeApp, outputRoot: incompleteFieldOut },
+    {
+      generateFixtures: async () => {},
+      executor: async (_cmd, args, opts) => {
+        const script = path.basename(args[0]);
+        const filename = {
+          "research-workbench.qa.mjs": "qa-report.json",
+          "workbench-refresh.qa.mjs": "workbench-refresh-receipt.json",
+          "field-assay-workflow.qa.mjs": "qa-receipt.json",
+          "external-label-adoption.qa.mjs": "external-label-adoption-receipt.json",
+          "correction-effect.qa.mjs": "correction-effect-receipt.json",
+        }[script];
+        const payload = script === "field-assay-workflow.qa.mjs"
+          ? { started_at: new Date().toISOString(), build: validBuild, assertions: { manual_count: 1 } }
+          : { status: "passed", started_at: new Date().toISOString(), build: validBuild, assertions: { ok: true } };
+        await writeFile(path.join(opts.env.LOCI_QA_OUTPUT_ROOT, filename), JSON.stringify(payload));
+        return { code: 0, stdout: "", stderr: "", durationMs: 1 };
+      },
+    },
+  );
+  assert.equal(incompleteFieldReport.overall_status, "failed");
+  assert.equal(incompleteFieldReport.checks[2].status, "failed");
+  assert.match(incompleteFieldReport.checks[2].error, /lacked required passing assertion evidence/);
+
+  // Verify omitted status on a complete field-assay receipt passes.
+  const okOut = path.join(tmp, "out-ok");
+  const okReport = await runCoreRegressions({ mode: "packaged", app: fakeApp, outputRoot: okOut }, {
+    generateFixtures: async () => {},
+    executor: async (_cmd, args, opts) => {
+      const script = path.basename(args[0]);
+      const filename = {
+        "research-workbench.qa.mjs": "qa-report.json",
+        "workbench-refresh.qa.mjs": "workbench-refresh-receipt.json",
+        "field-assay-workflow.qa.mjs": "qa-receipt.json",
+        "external-label-adoption.qa.mjs": "external-label-adoption-receipt.json",
+        "correction-effect.qa.mjs": "correction-effect-receipt.json",
+      }[script];
+      const payload = script === "field-assay-workflow.qa.mjs"
+        ? {
+            started_at: new Date().toISOString(),
+            build: validBuild,
+            assertions: {
+              immutable_result_second_read_equal: true,
+              source_and_build_bytes_unchanged: true,
+              no_visible_analysis_or_source_view_error: true,
+              reviewed_adoption: { result_id: "a".repeat(32), revision_hash: "b".repeat(64) },
+            },
+          }
+        : { status: "passed", started_at: new Date().toISOString(), build: validBuild, assertions: { ok: true } };
+      await writeFile(path.join(opts.env.LOCI_QA_OUTPUT_ROOT, filename), JSON.stringify(payload));
+      return { code: 0, stdout: "", stderr: "", durationMs: 1 };
+    },
+  });
+  assert.equal(okReport.overall_status, "passed");
+});

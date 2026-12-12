@@ -39,6 +39,7 @@ export type AgentWorkspaceSurfaceProps = AgentActivityNavigation & {
   onDock?: () => void;
   onClose?: () => void;
   onConfigureAccess?: () => void;
+  onOpenCellposeSetup?: () => void;
   closeButtonRef?: RefObject<HTMLButtonElement | null>;
 };
 const LIVE_SESSION_STATES = new Set<ResearchAgentSessionState>([
@@ -79,12 +80,12 @@ export function pillSummary(
 ): string {
   switch (overallState) {
     case "configuration_ready":
-      return "Agent bundle ready · Not connected";
+      return "Agent bundle ready (not connected)";
     case "connected_idle":
-      return "MCP connected · Idle";
+      return "MCP connected and idle";
     case "executing":
       return activeOperation
-        ? `Agent executing · ${activeOperation}`
+        ? `Agent executing ${activeOperation}`
         : "Agent executing";
     case "awaiting_approval":
       return "Approval needed";
@@ -105,7 +106,7 @@ function policyStateLabel(
   policy: ResearchAgentPolicyRecord,
   liveSessions: ResearchAgentSessionRecord[],
 ): string {
-  if (policy.revoked) return "Revoked";
+  if (policy.revoked) return policy.revoke_reason === "Access expired" ? "Expired" : "Revoked";
   if (liveSessions.length > 0) {
     const primary = liveSessions[0];
     if (primary.state === "executing") {
@@ -115,10 +116,10 @@ function policyStateLabel(
     }
     if (primary.state === "awaiting_approval") return "Awaiting your approval";
     if (primary.state === "paused") return "Paused";
-    return "Connected · Idle";
+    return "Connected and idle";
   }
   if (policy.state === "configuration_ready") {
-    return "Bundle ready · Not connected";
+    return "Bundle ready (not connected)";
   }
   if (policy.state === "interrupted") return "Session interrupted";
   if (policy.state === "failed") return "Session failed";
@@ -128,7 +129,7 @@ function policyStateLabel(
 
 export function AgentWorkspaceSurface({ snapshot, followAgent, onFollowAgentChange, onControl, onError,
   refreshError = null, expandActivityDetails = false, commandBusy = false, host = "docked",
-  presentation, onPresentationChange, feedback, onDetach, onDock, onClose, onConfigureAccess, closeButtonRef,
+  presentation, onPresentationChange, feedback, onDetach, onDock, onClose, onConfigureAccess, onOpenCellposeSetup, closeButtonRef,
   currentTargets, onOpenSource, onOpenResult, onReviewResult, onOpenJob, onOpenWorkflow, onInspectPreview, inspectablePreviewJobIds,
 }: AgentWorkspaceSurfaceProps): React.JSX.Element {
   const [localPresentation, setLocalPresentation] = useState(EMPTY_AGENT_PRESENTATION);
@@ -185,7 +186,7 @@ export function AgentWorkspaceSurface({ snapshot, followAgent, onFollowAgentChan
   );
   const tone = refreshError ? "warning" : stateTone(overallState);
   const label = refreshError ? "Agent status unavailable"
-    : overallState === "awaiting_approval" && liveSessions.length > 0 ? "MCP connected · Awaiting approval"
+    : overallState === "awaiting_approval" && liveSessions.length > 0 ? "MCP connected and awaiting approval"
     : pillSummary(overallState, activeOperation);
 
   useEffect(() => {
@@ -214,15 +215,18 @@ export function AgentWorkspaceSurface({ snapshot, followAgent, onFollowAgentChan
   };
 
   const locked = controlBusy || commandBusy || Boolean(refreshError);
-  const decideApproval = async (action: "approve_request" | "deny_request", id: string) => {
+  const decideApproval = async (action: "approve_request" | "deny_request", id: string, onAccepted?: () => void) => {
     if (locked || controlPending.current || !onControl) return;
     decidingApproval.current = id;
     if (!await dispatchControl({ action, approval_id: id })) decidingApproval.current = null;
+    else if (mounted.current) onAccepted?.();
   };
   const navigation: AgentActivityNavigation = { currentTargets, onOpenSource, onOpenResult, onReviewResult, onOpenJob, onOpenWorkflow, onInspectPreview, inspectablePreviewJobIds };
 
   const renderApproval = (approval: ResearchAgentApprovalRecord) => {
     const inspectModel = requiresModelInspection(approval);
+    const setup = approval.operation === "request_model_setup" && approval.parameters_summary.model_id === "cellpose-sam-v2";
+    const setupInfo = approval.parameters_summary;
     const target = inspectModel ? modelApprovalTarget(approval, snapshot) : null;
     const sourceLabel = approval.source_id
       ? sourceLabelForId(snapshot.sources, approval.source_id)
@@ -255,13 +259,13 @@ export function AgentWorkspaceSurface({ snapshot, followAgent, onFollowAgentChan
             <>
               <dt>Result revision</dt>
               <dd>
-                <code>{approval.result_id.slice(0, 8)}</code> · rev{" "}
+                <code>{approval.result_id.slice(0, 8)}</code>, rev{" "}
                 <code>{approval.revision_hash?.slice(0, 8) ?? "none"}</code>
               </dd>
             </>
           )}
           {approval.source_id && <><dt>Source identity</dt><dd title={approval.source_sha256 ?? undefined}>
-            <code>{approval.source_id.slice(0, 8)}</code>{approval.source_sha256 ? <> · SHA-256 <code>{approval.source_sha256.slice(0, 8)}</code></> : " · fingerprint not recorded"}
+            <code>{approval.source_id.slice(0, 8)}</code>{approval.source_sha256 ? <>, SHA-256 <code>{approval.source_sha256.slice(0, 8)}</code></> : ", fingerprint not recorded"}
           </dd></>}
           {approval.display_revision !== null && <><dt>Display revision</dt><dd>{approval.display_revision}</dd></>}
           {approval.destination_name && (
@@ -271,6 +275,12 @@ export function AgentWorkspaceSurface({ snapshot, followAgent, onFollowAgentChan
             </>
           )}
         </dl>
+        {setup && <dl className="agent-approval-meta">
+          <dt>Checkpoint</dt><dd>{String(setupInfo.artifact_id)}, Cellpose {String(setupInfo.cellpose_version)}, CPU</dd>
+          <dt>Download size</dt><dd>{Number(setupInfo.size_bytes).toLocaleString()} bytes</dd>
+          <dt>Publisher source</dt><dd style={{ overflowWrap: "anywhere" }}>{String(setupInfo.publisher_page)}</dd>
+          <dt>SHA-256</dt><dd style={{ overflowWrap: "anywhere" }}><code>{String(setupInfo.checkpoint_sha256)}</code></dd>
+        </dl>}
         <AgentApprovalDetails approval={approval} snapshot={snapshot} navigation={navigation} unavailable={Boolean(refreshError)}
           decisionControls={approval.state === "pending" && <div className="agent-session-actions">
           {inspectModel ? <button type="button" className="research-primary"
@@ -280,9 +290,9 @@ export function AgentWorkspaceSurface({ snapshot, followAgent, onFollowAgentChan
             className="research-primary"
             disabled={locked || !onControl}
             aria-label={`Approve ${approval.operation}`}
-            onClick={() => void decideApproval("approve_request", approval.id)}
+            onClick={() => void decideApproval("approve_request", approval.id, setup ? onOpenCellposeSetup : undefined)}
           >
-            Approve once
+            {setup ? onOpenCellposeSetup ? "Approve and open Model Zoo" : "Approve setup request" : "Approve once"}
           </button>}
           <button
             type="button"
@@ -398,13 +408,14 @@ export function AgentWorkspaceSurface({ snapshot, followAgent, onFollowAgentChan
               </h3>
               {(activePolicies.length ? activePolicies : agentSessions.policies).map(
                 (policy, index) => {
+                  const tableOnly = policy.schema === "loci.agent-policy/v10";
                   const policySessions = agentSessions.sessions.filter(
                     (session) => session.policy_sha256 === policy.policy_sha256,
                   );
                   const policyLiveSessions = policySessions.filter((session) =>
                     LIVE_SESSION_STATES.has(session.state),
                   );
-                  const latestSession = policySessions[0] ?? null;
+                  const latestSession = policyLiveSessions[0] ?? policySessions[0] ?? null;
                   const statusText = policyStateLabel(policy, policyLiveSessions);
                   const clientDisplay =
                     latestSession?.client_id
@@ -454,7 +465,8 @@ export function AgentWorkspaceSurface({ snapshot, followAgent, onFollowAgentChan
                       <details>
                         <summary>Granted scope</summary>
                         <dl className="agent-policy-meta">
-                          <dt>Sources</dt><dd>{policy.source_ids.length ? policy.source_ids.map((id) => sourceLabelForId(snapshot.sources, id)).join(", ") : "None recorded"}</dd>
+                          {tableOnly ? <><dt>Saved Cells table only</dt><dd><code>{policy.saved_table_sha256}</code></dd></>
+                            : <><dt>Sources</dt><dd>{policy.source_ids.length ? policy.source_ids.map((id) => sourceLabelForId(snapshot.sources, id)).join(", ") : "None recorded"}</dd></>}
                           <dt>Operations</dt><dd><code>{policy.operations.join(", ") || "None recorded"}</code></dd>
                           {policy.actions.length > 0 && <><dt>Actions</dt><dd><code>{policy.actions.join(", ")}</code></dd></>}
                           {policy.disclosures.length > 0 && <><dt>Disclosures</dt><dd>{policy.disclosures.map((item) => item.replaceAll("_", " ")).join(", ")}</dd></>}
@@ -470,7 +482,7 @@ export function AgentWorkspaceSurface({ snapshot, followAgent, onFollowAgentChan
                                   ? "Agent permission mode"
                                   : `Permission mode for ${policy.policy_sha256.slice(0, 8)}`
                               }
-                              disabled={locked || !onControl}
+                              disabled={locked || !onControl || tableOnly}
                               value={policy.permission_mode}
                               onChange={(event) =>
                                 void dispatchControl({
@@ -574,7 +586,7 @@ export function AgentWorkspaceSurface({ snapshot, followAgent, onFollowAgentChan
               <details>
                 <summary>
                   MCP capability coverage ({agentSessions.capability_map.counts.supported_via_mcp +
-                    agentSessions.capability_map.counts.supported_with_grant} supported · {agentSessions.capability_map.counts.gui_only_gap} unavailable through MCP)
+                    agentSessions.capability_map.counts.supported_with_grant} supported, {agentSessions.capability_map.counts.gui_only_gap} unavailable through MCP)
                 </summary>
                 <ul className="agent-capabilities-list">
                   {agentSessions.capability_map.entries.map((entry) => (

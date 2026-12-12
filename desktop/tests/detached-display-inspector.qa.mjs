@@ -20,8 +20,8 @@ const desktop = path.resolve(import.meta.dirname, "..");
 const repo = path.resolve(desktop, "..");
 const kidneySha = "83f9df040b58d0d4ee175730e3087216bb313cb4d450c59ac5d612525c6c9564";
 const dragSecondarySha = "7061f0c58d431f0bd7647c38d495a4c1baa066fa9c0d85845b41c7c82c7b939e";
-const childTitle = "Loci · Display";
-const navigatorTitle = "Loci · Images";
+const childTitle = "Loci — Display";
+const navigatorTitle = "Loci — Images";
 const targetZ = 11; // displayed 12 / 16
 const targetZText = "12 / 16";
 
@@ -600,14 +600,14 @@ async function checkAdditionalDragRoutes(kidney, secondary) {
   report.stage = "drag-preprocess";
   const before = await main.evaluate(() => window.lociResearch.getSnapshot());
   await selectWorkbenchTool(main, "Process");
-  const preprocess = await dragPanel("Detach Preprocess", "Loci · Preprocess", "right");
+  const preprocess = await dragPanel("Detach Preprocess", "Loci — Preprocess", "right");
   await preprocess.getByRole("region", { name: "Analysis scope", exact: true }).waitFor();
   await preprocess.locator("header").getByText(kidney.name, { exact: true }).waitFor();
   const preprocessTarget = await displayBinding(preprocess);
   assert.equal(preprocessTarget.kind, "preprocess");
   assert.equal(preprocessTarget.sourceId, kidney.id);
   assert.equal(preprocessTarget.sourceSha256, kidney.sha256);
-  assert.equal(await preprocess.title(), "Loci · Preprocess", "Preprocess document title");
+  assert.equal(await preprocess.title(), "Loci — Preprocess", "Preprocess document title");
   const pipeline = preprocess.getByRole("region", { name: "Processing pipeline", exact: true });
   await button(pipeline, "Add processing step").click();
   await button(pipeline, "Subtract constant").click();
@@ -627,9 +627,9 @@ async function checkAdditionalDragRoutes(kidney, secondary) {
   if (args["drag-image"]) {
     report.stage = "drag-image-toolbar";
     await selectWorkbenchTool(main, "Display");
-    const image = await dragPanel("Detach image", `Loci · A · ${kidney.name}`, "right");
+    const image = await dragPanel("Detach image", `Loci — A: ${kidney.name}`, "right");
     const initial = await sampleCanvas(image, kidney.id);
-    assert.equal(await image.title(), `Loci · A · ${kidney.name}`);
+    assert.equal(await image.title(), `Loci — A: ${kidney.name}`);
     await button(image, "Zoom in").click();
     await poll(async () => (await sampleCanvas(image, kidney.id)).camera.scale > initial.camera.scale * 1.05, "zoom in detached kidney image");
     await capture(image, "14-drag-image", "Kidney image opened by its own toolbar drag, retaining live viewport controls");
@@ -644,9 +644,9 @@ async function checkAdditionalDragRoutes(kidney, secondary) {
     const trigger = button(main, "Agent session status");
     if (await trigger.getAttribute("aria-expanded") !== "true") await trigger.click();
     const drawer = main.getByRole("region", { name: "Agent session and approvals", exact: true });
-    const agent = await pointer(button(drawer, "Pop out"), "Agent Pop out", { title: "Loci · Agent workspace" });
+    const agent = await pointer(button(drawer, "Pop out"), "Agent Pop out", { title: "Loci — Agent workspace" });
     await agent.getByRole("heading", { name: "Agent workspace", exact: true }).waitFor();
-    assert.equal(await agent.title(), "Loci · Agent workspace");
+    assert.equal(await agent.title(), "Loci — Agent workspace");
     await capture(agent, "15-drag-agent", "Agent workspace was opened with an outside drag, without configuring a connection");
     await closeToDock(agent, "Return to workspace");
     report.passed.push("outside drag opened and returned the Agent workspace without an external connection");

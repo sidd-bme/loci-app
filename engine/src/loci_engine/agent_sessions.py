@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .agent_activity import MAX_TARGETS, collect_targets, response_targets, targets_stale
+from .agent_policy import TABLE_ONLY_SCHEMA, _read_plain_policy
 from .quantitative import exact_keys
 from .research_action_registry import ACTION_NAMES, ADOPTION_PREVIEWS, READ_ACTIONS, TASK_ACTIONS
 from .research_jobs import cancel_job
@@ -29,6 +30,7 @@ from .research_project import (
     canonical_json,
     checked_id,
     checked_text,
+    metadata_prefix_bounds,
     parse_json,
     timestamp,
 )
@@ -37,6 +39,13 @@ from .resource_limits import process_alive
 if TYPE_CHECKING:
     from .agent_policy import AgentPolicy
     from .workbench import Workbench
+
+_EVENT_BOUNDS = metadata_prefix_bounds("agent-event:")
+_APPROVAL_BOUNDS = metadata_prefix_bounds("agent-approval:")
+_POLICY_BOUNDS = metadata_prefix_bounds("agent-policy:")
+_SESSION_BOUNDS = metadata_prefix_bounds("agent-session:")
+_TASK_PREVIEW_BOUNDS = metadata_prefix_bounds("task-preview:")
+_ACCESS_EXPIRED = "Access expired"
 
 SESSION_SNAPSHOT_SCHEMA = "loci.agent-sessions/v1"
 CAPABILITY_MAP_SCHEMA = "loci.agent-capability-map/v1"
@@ -90,6 +99,7 @@ APPROVAL_GATED_TOOLS = frozenset(
         "submit_recipe",
         "cancel_job",
         "submit_action",
+        "request_model_setup",
         "workflow_graph_control",
         "set_source_display",
         "set_volume_view",
@@ -357,7 +367,7 @@ def capability_map() -> dict[str, Any]:
                 )
             if name in {"cellpose_model_status", "cellpose_preview", "cellpose_adopt"}:
                 grant_note += (
-                    " Requires a verified Cellpose-SAM v2 checkpoint and pinned CPU runtime."
+                    " Requires the granted Cellpose-SAM checkpoint and pinned CPU runtime."
                 )
             if name in ADOPTION_PREVIEWS:
                 grant_note += (
@@ -519,7 +529,8 @@ def _append_event(
         (_event_key(event_id), canonical_json(record)),
     )
     rows = connection.execute(
-        "SELECT key FROM metadata WHERE key LIKE 'agent-event:%' ORDER BY key DESC"
+        "SELECT key FROM metadata WHERE key>=? AND key<? ORDER BY key DESC",
+        _EVENT_BOUNDS,
     ).fetchall()
     for (old_key,) in rows[MAX_EVENTS:]:
         connection.execute("DELETE FROM metadata WHERE key=?", (old_key,))
@@ -543,6 +554,8 @@ def register_policy(
     bundle_name: str | None = None,
 ) -> dict[str, Any]:
     mode = permission_mode if permission_mode is not None else infer_permission_mode(policy)
+    if policy.table_only and mode != "inspect_only":
+        raise ValueError("Saved table access is read-only")
     if mode not in PERMISSION_MODES:
         raise ValueError("Choose inspect_only, ask_approval or full_access permission mode")
     safe_bundle = checked_text(
@@ -563,6 +576,7 @@ def register_policy(
         "schema": policy.schema,
         "bundle_name": safe_bundle,
         "private_policy_path": str(policy.path),
+        "private_expires_at": (policy.delegation or {}).get("expires_at"),
         "client_id": client_id,
         "identity_assurance": "declared",
         "permission_mode": mode,
@@ -571,6 +585,7 @@ def register_policy(
         "actions": sorted(policy.actions),
         "disclosures": sorted(policy.disclosures),
         "source_ids": sorted(policy.sources),
+        **({"saved_table_sha256": policy.saved_table_sha256} if policy.table_only else {}),
         "has_export_grant": policy.export_root is not None,
         "allow_agent_review": "review_result" in policy.operations,
         "paused": False,
@@ -698,36 +713,6 @@ def start_session(
     return _public_session(record)
 
 
-def update_session_client_info(
-    project: ResearchProject,
-    session_id: str,
-    *,
-    client_name: str | None = None,
-    client_version: str | None = None,
-) -> None:
-    if not client_name and not client_version:
-        return
-    with project.connection() as connection:
-        connection.execute("BEGIN IMMEDIATE")
-        row = connection.execute(
-            "SELECT value FROM metadata WHERE key=?",
-            (_session_key(session_id),),
-        ).fetchone()
-        if row is None:
-            return
-        record = parse_json(row[0])
-        if client_name:
-            record["client_id"] = checked_text(client_name, "Client name", 128)
-        if client_version:
-            record["client_version"] = checked_text(client_version, "Client version", 64)
-        record["last_heartbeat_at"] = timestamp()
-        record["updated_at"] = record["last_heartbeat_at"]
-        connection.execute(
-            "INSERT OR REPLACE INTO metadata VALUES(?,?)",
-            (_session_key(session_id), canonical_json(record)),
-        )
-
-
 def heartbeat_session(
     project: ResearchProject,
     session_id: str,
@@ -757,6 +742,7 @@ def heartbeat_session(
         record = parse_json(row[0])
         if record["state"] in {"disconnected", "interrupted", "failed"}:
             return _public_session(record)
+        previous = record.copy()
         policy_row = connection.execute(
             "SELECT value FROM metadata WHERE key=?",
             (_policy_key(record["policy_sha256"]),),
@@ -801,12 +787,21 @@ def heartbeat_session(
             record["last_operation"] = last_operation
         if last_error is not ...:
             record["last_error"] = last_error
+        # Only meaningful transitions should move the activity watermark (and
+        # reorder clients). Keep durable liveness even for a quiet MCP client.
+        heartbeat_only = record == previous
         record["last_heartbeat_at"] = now
         record["updated_at"] = now
-        connection.execute(
-            "INSERT OR REPLACE INTO metadata VALUES(?,?)",
-            (_session_key(session_id), canonical_json(record)),
-        )
+        if heartbeat_only:
+            connection.execute(
+                "UPDATE metadata SET value=? WHERE key=?",
+                (canonical_json(record), _session_key(session_id)),
+            )
+        else:
+            connection.execute(
+                "INSERT OR REPLACE INTO metadata VALUES(?,?)",
+                (_session_key(session_id), canonical_json(record)),
+            )
     return _public_session(record)
 
 
@@ -874,7 +869,8 @@ def _cancel_session_approvals(
 ) -> None:
     now = timestamp()
     rows = connection.execute(
-        "SELECT key, value FROM metadata WHERE key LIKE 'agent-approval:%'"
+        "SELECT key, value FROM metadata WHERE key>=? AND key<?",
+        _APPROVAL_BOUNDS,
     ).fetchall()
     for key, raw in rows:
         approval = parse_json(raw)
@@ -930,6 +926,30 @@ def _target_is_stale(
     return False
 
 
+def _policy_end_reason(record: dict[str, Any], now: datetime) -> str | None:
+    """Check the pinned file and delegation without reopening a study or issuing authority."""
+    path = Path(record["private_policy_path"])
+    try:
+        if path.is_file() and not path.is_symlink():
+            encoded, _ = _read_plain_policy(path)
+            if hashlib.sha256(encoded).hexdigest() == record["policy_sha256"]:
+                if "private_expires_at" in record:
+                    expires_at = record["private_expires_at"]
+                else:
+                    # Older registrations have no deadline. Recover it only
+                    # from the verified policy, leaving stored history intact.
+                    document = parse_json(encoded.decode("utf-8"))
+                    expires_at = (document.get("delegation") or {}).get("expires_at")
+                if expires_at is None:
+                    return None
+                deadline = datetime.fromisoformat(expires_at)
+                if deadline.tzinfo is not None:
+                    return _ACCESS_EXPIRED if deadline <= now else None
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
+    return "Policy file was removed or modified on disk"
+
+
 def reconcile_agent_sessions(
     project: ResearchProject,
     *,
@@ -939,14 +959,18 @@ def reconcile_agent_sessions(
     now_dt = datetime.now(UTC)
     now = now_dt.isoformat()
     with project.connection() as connection:
+        connection.execute("BEGIN")
         policy_rows = connection.execute(
-            "SELECT key, value FROM metadata WHERE key LIKE 'agent-policy:%'"
+            "SELECT key, value FROM metadata WHERE key>=? AND key<?",
+            _POLICY_BOUNDS,
         ).fetchall()
         session_rows = connection.execute(
-            "SELECT key, value FROM metadata WHERE key LIKE 'agent-session:%'"
+            "SELECT key, value FROM metadata WHERE key>=? AND key<?",
+            _SESSION_BOUNDS,
         ).fetchall()
         approval_rows = connection.execute(
-            "SELECT key, value FROM metadata WHERE key LIKE 'agent-approval:%'"
+            "SELECT key, value FROM metadata WHERE key>=? AND key<?",
+            _APPROVAL_BOUNDS,
         ).fetchall()
 
     if not policy_rows and not session_rows and not approval_rows:
@@ -959,25 +983,21 @@ def reconcile_agent_sessions(
         sha = record["policy_sha256"]
         private_path = record.get("private_policy_path")
         if not record.get("revoked") and isinstance(private_path, str):
-            path = Path(private_path)
-            file_ok = False
-            try:
-                if path.is_file() and not path.is_symlink():
-                    digest = hashlib.sha256(path.read_bytes()).hexdigest()
-                    file_ok = digest == sha
-            except OSError:
-                file_ok = False
-            if not file_ok:
+            reason = _policy_end_reason(record, now_dt)
+            if reason:
                 record["revoked"] = True
-                record["revoke_reason"] = "Policy file was removed or modified on disk"
+                record["paused"] = False
+                record["revoke_reason"] = reason
                 record["state"] = "disconnected"
                 record["updated_at"] = now
+                label = record.get("bundle_name", sha[:8])
                 policy_updates.append(
                     (
                         key,
                         record,
-                        f"Policy '{record.get('bundle_name', sha[:8])}' revoked "
-                        "because its policy file was removed or modified.",
+                        f"Access bundle '{label}' expired."
+                        if reason == _ACCESS_EXPIRED
+                        else f"Policy '{label}' revoked because its file was removed or modified.",
                     )
                 )
         policies_by_sha[sha] = record
@@ -999,7 +1019,9 @@ def reconcile_agent_sessions(
                 (
                     key,
                     record,
-                    f"Session '{record['client_id']}' disconnected after policy revocation.",
+                    f"Session '{record['client_id']}' disconnected when access expired."
+                    if record["disconnect_reason"] == _ACCESS_EXPIRED
+                    else f"Session '{record['client_id']}' disconnected after policy revocation.",
                 )
             )
             continue
@@ -1066,26 +1088,42 @@ def reconcile_agent_sessions(
     if not policy_updates and not session_updates and not approval_updates:
         return
 
+    # Filesystem and target checks deliberately run outside the write lock.
+    # Never overwrite a concurrent heartbeat, control, or consumed approval
+    # with an earlier observation. Cancellations in this transaction also win.
+    observed = dict(policy_rows + session_rows + approval_rows)
     with project.connection() as connection:
         connection.execute("BEGIN IMMEDIATE")
+
+        def unchanged(key: str) -> bool:
+            return connection.execute(
+                "SELECT value FROM metadata WHERE key=?", (key,)
+            ).fetchone() == (observed[key],)
+
         for key, record, summary in policy_updates:
+            if not unchanged(key):
+                continue
             connection.execute(
                 "INSERT OR REPLACE INTO metadata VALUES(?,?)",
                 (key, canonical_json(record)),
             )
+            expired = record["revoke_reason"] == _ACCESS_EXPIRED
             _cancel_session_approvals(
                 connection,
                 policy_sha256=record["policy_sha256"],
-                reason="Policy was revoked",
+                reason=_ACCESS_EXPIRED if expired else "Policy was revoked",
+                new_state="expired" if expired else "cancelled",
             )
             if summary:
                 _append_event(
                     connection,
-                    kind="policy_revoked",
+                    kind="policy_expired" if expired else "policy_revoked",
                     summary=summary,
                     policy_sha256=record["policy_sha256"],
                 )
         for key, record, summary in session_updates:
+            if not unchanged(key):
+                continue
             connection.execute(
                 "INSERT OR REPLACE INTO metadata VALUES(?,?)",
                 (key, canonical_json(record)),
@@ -1106,6 +1144,8 @@ def reconcile_agent_sessions(
                     session_id=record["session_id"],
                 )
         for key, approval, summary in approval_updates:
+            if not unchanged(key):
+                continue
             connection.execute(
                 "INSERT OR REPLACE INTO metadata VALUES(?,?)",
                 (key, canonical_json(approval)),
@@ -1213,6 +1253,10 @@ def _extract_binding(
             profile_id=inner.get("profile_id"),
             measurement_channels=inner.get("measurement_channels", []),
         )
+    if operation == "request_model_setup":
+        from .model_guide import cellpose_setup_identity
+
+        params_summary.update(cellpose_setup_identity())
     if action_name == "model_preview":
         if isinstance(inner.get("model_id"), str):
             params_summary["model_id"] = inner["model_id"]
@@ -1285,15 +1329,19 @@ def _extract_binding(
                 with workbench.project.connection() as connection:
                     rows = connection.execute(
                         "SELECT json_extract(value, '$.job_id') FROM metadata "
-                        "WHERE key LIKE 'task-preview:%' "
+                        "WHERE key>=? AND key<? "
                         "AND json_extract(value, '$.operation')=? "
                         "AND json_extract(value, '$.output.preview.id')=? "
                         "AND json_extract(value, '$.output.preview.preview_sha256')=? "
                         "AND json_extract(value, '$.source_id')=? "
                         "AND json_extract(value, '$.source_sha256')=? LIMIT 2",
                         (
-                            preview_kind, preview_id, inner.get("preview_sha256"),
-                            source_id, source_sha256,
+                            *_TASK_PREVIEW_BOUNDS,
+                            preview_kind,
+                            preview_id,
+                            inner.get("preview_sha256"),
+                            source_id,
+                            source_sha256,
                         ),
                     ).fetchall()
                 if len(rows) == 1:
@@ -1330,6 +1378,8 @@ def _extract_binding(
         category = "review"
     elif operation in {"export_result", "export_vision_handoff"}:
         category = "export"
+    elif operation == "request_model_setup":
+        category = "model_setup"
 
     target_parts = []
     if source_id:
@@ -1340,6 +1390,8 @@ def _extract_binding(
         target_parts.append(f"file '{destination_name}'")
     target_desc = ", ".join(target_parts) if target_parts else "study scope"
     summary = f"{action_name} on {target_desc}"
+    if operation == "request_model_setup":
+        summary = "Set up the verified Cellpose-SAM v2 checkpoint"
 
     return {
         "operation": operation,
@@ -1575,7 +1627,8 @@ def check_or_await_approval(
         connection.execute("BEGIN IMMEDIATE")
         require_session_authority(project, policy.content_sha256, session_id, connection=connection)
         rows = connection.execute(
-            "SELECT key, value FROM metadata WHERE key LIKE 'agent-approval:%' ORDER BY rowid DESC"
+            "SELECT key, value FROM metadata WHERE key>=? AND key<? ORDER BY rowid DESC",
+            _APPROVAL_BOUNDS,
         ).fetchall()
         for key, raw in rows:
             existing = parse_json(raw)
@@ -1593,6 +1646,8 @@ def check_or_await_approval(
             ):
                 # Recover after approval consumption but before durable job creation.
                 return _public_approval(existing)
+            if operation == "request_model_setup" and existing.get("state") == "denied":
+                raise AgentSessionApprovalError("The researcher denied this model setup request.")
             if _expire_approval(connection, key, existing):
                 continue
             if existing.get("state") == "approved":
@@ -1919,6 +1974,13 @@ def control_agent_session(workbench: Workbench, request: dict[str, Any]) -> dict
                 {"pending"} if action == "approve_request" else {"pending", "approved"}
             ):
                 raise ValueError(f"Approval request is already {approval['state']}")
+            if action == "approve_request" and approval["operation"] == "request_model_setup":
+                require_session_authority(
+                    project,
+                    approval["policy_sha256"],
+                    approval["session_id"],
+                    connection=connection,
+                )
             if action == "approve_request" and approval.get("action_name") in ADOPTION_PREVIEWS:
                 import base64
 
@@ -2002,7 +2064,17 @@ def control_agent_session(workbench: Workbench, request: dict[str, Any]) -> dict
                         raise ValueError("Cellpose receipt belongs to a different preview job")
                     from .research_cellpose import verify_cellpose_review_installation
 
-                    verify_cellpose_review_installation(workbench, retained_doc)
+                    package = retained_doc.get("package")
+                    if (
+                        not isinstance(package, dict)
+                        or retained_doc.get("profile_id") != params.get("profile_id")
+                        or package.get("package_sha256") != params.get("package_sha256")
+                        or package.get("id") != params.get("package_id")
+                    ):
+                        raise ValueError("Cellpose checkpoint differs from the requested approval")
+                    verify_cellpose_review_installation(
+                        workbench, retained_doc, params["profile_id"]
+                    )
                 else:
                     from .research_models import verify_model_review_installation
 
@@ -2075,6 +2147,8 @@ def control_agent_session(workbench: Workbench, request: dict[str, Any]) -> dict
             policy_rec = parse_json(row[0])
             if policy_rec.get("revoked"):
                 raise ValueError("Cannot change mode on a revoked policy")
+            if policy_rec.get("schema") == TABLE_ONLY_SCHEMA and mode != "inspect_only":
+                raise ValueError("Saved table access is read-only")
             policy_rec["permission_mode"] = mode
             policy_rec["updated_at"] = now
             connection.execute(
@@ -2082,7 +2156,8 @@ def control_agent_session(workbench: Workbench, request: dict[str, Any]) -> dict
                 (_policy_key(policy_sha), canonical_json(policy_rec)),
             )
             session_rows = connection.execute(
-                "SELECT key, value FROM metadata WHERE key LIKE 'agent-session:%'"
+                "SELECT key, value FROM metadata WHERE key>=? AND key<?",
+                _SESSION_BOUNDS,
             ).fetchall()
             for s_key, s_raw in session_rows:
                 s_rec = parse_json(s_raw)
@@ -2138,7 +2213,8 @@ def control_agent_session(workbench: Workbench, request: dict[str, Any]) -> dict
                 (_policy_key(policy_sha), canonical_json(policy_rec)),
             )
             session_rows = connection.execute(
-                "SELECT key, value FROM metadata WHERE key LIKE 'agent-session:%'"
+                "SELECT key, value FROM metadata WHERE key>=? AND key<?",
+                _SESSION_BOUNDS,
             ).fetchall()
             for s_key, s_raw in session_rows:
                 s_rec = parse_json(s_raw)
@@ -2210,7 +2286,8 @@ def control_agent_session(workbench: Workbench, request: dict[str, Any]) -> dict
                 (_policy_key(policy_sha), canonical_json(policy_rec)),
             )
             session_rows = connection.execute(
-                "SELECT key, value FROM metadata WHERE key LIKE 'agent-session:%'"
+                "SELECT key, value FROM metadata WHERE key>=? AND key<?",
+                _SESSION_BOUNDS,
             ).fetchall()
             for s_key, s_raw in session_rows:
                 s_rec = parse_json(s_raw)
@@ -2392,29 +2469,35 @@ def agent_sessions_snapshot(project: ResearchProject) -> dict[str, Any]:
     from .agent_tasks import task_snapshot
 
     with project.connection() as connection:
+        # Keep the displayed clients and decisions on the same SQLite read
+        # snapshot even when an MCP process submits or consumes an approval.
+        connection.execute("BEGIN")
         policies = [
             _public_policy(parse_json(row[0]))
             for row in connection.execute(
-                "SELECT value FROM metadata WHERE key LIKE 'agent-policy:%' ORDER BY rowid DESC"
+                "SELECT value FROM metadata WHERE key>=? AND key<? ORDER BY rowid DESC",
+                _POLICY_BOUNDS,
             )
         ]
         sessions = [
             _public_session(parse_json(row[0]))
             for row in connection.execute(
-                "SELECT value FROM metadata WHERE key LIKE 'agent-session:%' ORDER BY rowid DESC"
+                "SELECT value FROM metadata WHERE key>=? AND key<? ORDER BY rowid DESC",
+                _SESSION_BOUNDS,
             )
         ]
         approvals = [
             _public_approval(parse_json(row[0]))
             for row in connection.execute(
-                "SELECT value FROM metadata WHERE key LIKE 'agent-approval:%' ORDER BY rowid DESC"
+                "SELECT value FROM metadata WHERE key>=? AND key<? ORDER BY rowid DESC",
+                _APPROVAL_BOUNDS,
             )
         ]
         events = [
             parse_json(row[0])
             for row in connection.execute(
-                "SELECT value FROM metadata WHERE key LIKE 'agent-event:%' "
-                "ORDER BY key DESC LIMIT 50"
+                "SELECT value FROM metadata WHERE key>=? AND key<? ORDER BY key DESC LIMIT 50",
+                _EVENT_BOUNDS,
             )
         ]
 
@@ -2468,12 +2551,12 @@ def agent_sessions_snapshot(project: ResearchProject) -> dict[str, Any]:
         status = "paused"
     elif any(s.get("state") == "connected_idle" for s in live_sessions):
         status = "connected_idle"
-    elif any(s.get("state") == "interrupted" for s in sessions):
-        status = "interrupted"
-    elif any(s.get("state") == "failed" for s in sessions):
-        status = "failed"
-    elif active_policies and not sessions:
+    elif any(p["state"] == "configuration_ready" for p in active_policies):
         status = "configuration_ready"
+    elif any(p["state"] == "interrupted" for p in active_policies):
+        status = "interrupted"
+    elif any(p["state"] == "failed" for p in active_policies):
+        status = "failed"
     elif sessions:
         status = "disconnected"
     else:

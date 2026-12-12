@@ -386,7 +386,7 @@ describe("Nuclei boundary ONNX explicit study installation", () => {
     expect(installNucleiModel).not.toHaveBeenCalled();
 
     // Other model cards stay untouched
-    fireEvent.click(within(dialog).getByRole("button", { name: "Cellpose-SAM v2" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cellpose-SAM" }));
     expect(dialog.querySelector('[data-nuclei-install-surface="model-zoo"]')).toBeNull();
     fireEvent.click(within(dialog).getByRole("button", { name: "Model Zoo" }));
 
@@ -456,6 +456,8 @@ describe("Nuclei boundary ONNX explicit study installation", () => {
     const selector = await screen.findByLabelText("Model package");
     fireEvent.change(selector, { target: { value: catalogModelId } });
     expect(screen.getByLabelText("Model working memory")).toHaveValue(String(NUCLEI_MODEL_INSTALL.workingBytes));
+    fireEvent.change(screen.getByLabelText("Model working memory"), { target: { value: String(8 * 1024 ** 3) } });
+    expect(screen.getByLabelText("Model working memory")).toHaveValue(String(8 * 1024 ** 3));
   });
 
   it("supports cancellation, actionable failure retry, and preserves offline local import and recovery", async () => {

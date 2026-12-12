@@ -1,8 +1,9 @@
+import { useRuntimeInstallPlan } from "./use-runtime-install-plan";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { checkedPlantSegStatus } from "../shared/plantseg";
 import type { ResearchDesktopApi } from "../shared/research-contracts";
 import { checkedTapenadeStatus } from "../shared/tapenade";
-import type { ManagedRuntimeInstallPlan, ManagedRuntimeInstallProgress } from "../shared/managed-runtime-install";
+import type { ManagedRuntimeInstallProgress } from "../shared/managed-runtime-install";
 
 export interface ManagedModelSetupStatus {
   platform_supported: boolean;
@@ -91,9 +92,10 @@ export function ManagedModelSetupControl<TStatus extends ManagedModelSetupStatus
   const installPlan = plantseg ? api.plantsegInstallPlan : api.stardistInstallPlan;
   const installRuntime = plantseg ? api.installPlantSegRuntime : api.installStarDistRuntime;
   const cancelSetup = plantseg ? api.cancelPlantSegInstall : api.cancelStarDistInstall;
-  const [action, setAction] = useState<"" | "plan" | "install">("");
-  const [reviewing, setReviewing] = useState(false);
-  const [plan, setPlan] = useState<ManagedRuntimeInstallPlan | null>(null);
+  const [action, setAction] = useState<"" | "install">("");
+  const { plan, error: planError, retry: retryPlan } = useRuntimeInstallPlan(
+    status?.platform_supported && !status.runtime_ready && installRuntime ? installPlan : undefined,
+  );
   const [installPart, setInstallPart] = useState<"runtime" | "weights" | null>(null);
   const [installProgress, setInstallProgress] = useState<ManagedRuntimeInstallProgress | null>(null);
   const [attached, setAttached] = useState(false);
@@ -186,13 +188,6 @@ export function ManagedModelSetupControl<TStatus extends ManagedModelSetupStatus
     };
   }, [readProgress, installPart, attached]);
 
-  useEffect(() => {
-    if (status?.ready) {
-      setReviewing(false);
-      setPlan(null);
-    }
-  }, [status?.ready]);
-
   const controlsLocked = busy || Boolean(action) || attached;
   const needsRuntime = Boolean(status && !status.runtime_ready);
   const needsModel = Boolean(status && !status.model_ready && canInstallModel);
@@ -201,44 +196,12 @@ export function ManagedModelSetupControl<TStatus extends ManagedModelSetupStatus
     Boolean(plan?.platform_supported && plan.available_bytes >= plan.required_free_bytes);
   const downloadTotal =
     (needsRuntime ? (plan?.download_bytes ?? 0) : 0) + (needsModel ? archiveBytes : 0);
-  const canConfirmInstall = Boolean(
-    reviewing && (!needsRuntime || (plan && runtimeFits)) && (needsRuntime || needsModel),
-  );
-
-  const beginReview = async () => {
-    if (!status || !canPlanManaged || controlsLocked || activeOperation.current) return;
-    setInstallError("");
-    setInstallNotice("");
-    if (!needsRuntime) {
-      setPlan(null);
-      setReviewing(true);
-      return;
-    }
-    if (!installPlan) return;
-    activeOperation.current = true;
-    setAction("plan");
-    try {
-      const next = await installPlan();
-      if (alive.current) {
-        setPlan(next);
-        setReviewing(true);
-      }
-    } catch (error) {
-      if (alive.current) setInstallError(shortError(error));
-    } finally {
-      activeOperation.current = false;
-      if (alive.current) setAction("");
-    }
-  };
-
-  const confirmInstall = async () => {
-    if (!status || !canConfirmInstall || controlsLocked || activeOperation.current) return;
+  const install = async () => {
+    if (!status?.platform_supported || !canPlanManaged || !runtimeFits || controlsLocked || activeOperation.current) return;
     activeOperation.current = true;
     const control = { stopAfterPart: false, cancelPending: false };
     installControl.current = control;
     setAction("install");
-    setReviewing(false);
-    setPlan(null);
     setInstallError("");
     setInstallNotice("");
     let installed = status;
@@ -365,8 +328,6 @@ export function ManagedModelSetupControl<TStatus extends ManagedModelSetupStatus
   const handleOffline = async (part: "runtime" | "weights" | "download") => {
     setInstallError("");
     setInstallNotice("");
-    setReviewing(false);
-    setPlan(null);
     await onOfflineSetup(part);
   };
 
@@ -383,15 +344,6 @@ export function ManagedModelSetupControl<TStatus extends ManagedModelSetupStatus
           ? "the StarDist 2D checkpoint"
           : plantseg ? "the PlantSeg checkpoint" : "the Tapenade 3D checkpoint"
         : plantseg ? "the PlantSeg setup" : "the shared StarDist setup";
-
-  const primaryButtonLabel =
-    action === "plan"
-      ? "Checking installation…"
-      : !status?.runtime_ready && !status?.model_ready
-        ? `Install ${family} setup`
-        : !status?.runtime_ready
-          ? "Install CPU environment"
-          : "Download checkpoint";
 
   const shortSha = `${archiveSha256.slice(0, 12)}…${archiveSha256.slice(-4)}`;
 
@@ -449,7 +401,7 @@ export function ManagedModelSetupControl<TStatus extends ManagedModelSetupStatus
         </>
       ) : (
         <>
-          {!reviewing && <p>{setupDescription}</p>}
+          {!canPlanManaged && <p>{setupDescription}</p>}
           <div className="research-actions">
             {status.runtime_ready ? (
               <span>{runtimeReadyBadge(status)}</span>
@@ -469,7 +421,7 @@ export function ManagedModelSetupControl<TStatus extends ManagedModelSetupStatus
             <>
               {action === "install" || attached ? (
                 progressControls
-              ) : reviewing ? (
+              ) : !needsRuntime || plan ? (
                 <>
                   <p>
                     {needsRuntime && plan
@@ -490,7 +442,7 @@ export function ManagedModelSetupControl<TStatus extends ManagedModelSetupStatus
                   )}
                   {needsModel && (
                     <p>
-                      Source: {archiveSource} · <code>{archiveName}</code> · SHA-256{" "}
+                      Source: {archiveSource}, <code>{archiveName}</code>, SHA-256{" "}
                       <code>{shortSha}</code>.
                     </p>
                   )}
@@ -505,41 +457,18 @@ export function ManagedModelSetupControl<TStatus extends ManagedModelSetupStatus
                     <button
                       type="button"
                       className="research-primary"
-                      disabled={controlsLocked || !canConfirmInstall}
-                      onClick={() => void confirmInstall()}
+                      disabled={controlsLocked || !runtimeFits}
+                      onClick={() => void install()}
                     >
                       {downloadTotal > 0 ? "Download and install" : "Install from cache"}
                     </button>
-                    <button
-                      type="button"
-                      disabled={controlsLocked}
-                      onClick={() => {
-                        if (needsRuntime && !runtimeFits) void beginReview();
-                        else {
-                          setReviewing(false);
-                          setPlan(null);
-                        }
-                      }}
-                    >
-                      {action === "plan"
-                        ? "Checking installation…"
-                        : needsRuntime && !runtimeFits
-                          ? "Check again"
-                          : "Back"}
-                    </button>
+                    {!runtimeFits && <button type="button" disabled={controlsLocked} onClick={retryPlan}>Check again</button>}
                   </div>
                 </>
+              ) : planError ? (
+                <><p role="alert">{planError}</p><button type="button" disabled={controlsLocked} onClick={retryPlan}>Check again</button></>
               ) : (
-                <div className="research-actions">
-                  <button
-                    type="button"
-                    className="research-primary"
-                    disabled={controlsLocked}
-                    onClick={() => void beginReview()}
-                  >
-                    {primaryButtonLabel}
-                  </button>
-                </div>
+                <p role="status">Checking disk space…</p>
               )}
               {installNotice && <p role="status">{installNotice}</p>}
             </>

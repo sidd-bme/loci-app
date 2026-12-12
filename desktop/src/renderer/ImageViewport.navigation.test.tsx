@@ -276,7 +276,7 @@ describe("ImageViewport plane navigation contract", () => {
     );
 
     expect(viewport.dataset.prepared).toBe("false");
-    await waitFor(() => expect(container.querySelector(".image-view-loading")?.textContent).toContain("Showing Z 1 · loading Z 2"));
+    await waitFor(() => expect(container.querySelector(".image-view-loading")?.textContent).toContain("Showing Z 1, loading Z 2"));
 
     // Attempt clicks and gestures during stale display
     fireEvent.pointerDown(canvas, { button: 0, clientX: 100, clientY: 100, pointerId: 1 });
@@ -773,7 +773,7 @@ describe("M4 integration boundaries", () => {
     expect(view.container.querySelector(".image-viewport")).toHaveAttribute("data-prepared", "false");
     expect(context.drawImage).toHaveBeenCalledTimes(painted);
     expect(context.fillRect).toHaveBeenCalledTimes(clears);
-    expect(within(view.container).getByText("Showing Z 1 · loading Z 2")).toBeVisible();
+    expect(within(view.container).getByText("Showing Z 1, loading Z 2")).toBeVisible();
     // Camera movement must still redraw the retained plane.
     fireEvent.click(within(view.container).getByRole("button", { name: "Zoom in" }));
     expect(context.drawImage.mock.calls.length).toBeGreaterThan(painted);
@@ -788,7 +788,7 @@ describe("M4 integration boundaries", () => {
     await waitFor(() => expect(view.container.querySelector(".image-viewport")).toHaveAttribute("data-prepared", "true"));
     view.rerender(<ImageViewport api={api} source={source} selection={{ ...selection, z: 1 }} channels={channels} onError={error} />);
     fireEvent.click(await within(view.container).findByRole("button", { name: "Stop loading" }));
-    expect(within(view.container).getByText("Showing Z 1 · View loading stopped.")).toHaveAttribute("role", "status");
+    expect(within(view.container).getByText("Showing Z 1, View loading stopped.")).toHaveAttribute("role", "status");
     expect(view.container.querySelector(".image-viewport")).toHaveAttribute("data-prepared", "false");
   });
 
@@ -869,7 +869,7 @@ describe("M4 integration boundaries", () => {
 
     expect(viewport).toHaveAttribute("data-prepared", "false");
     expect(onViewReady).toHaveBeenLastCalledWith("");
-    expect(within(view.container).getByText("Showing Z 1 · loading Z 2")).toBeVisible();
+    expect(within(view.container).getByText("Showing Z 1, loading Z 2")).toBeVisible();
 
     const requestsInFlight = execute.mock.calls.length;
     const drawsBeforeNearest = drawSamples.length;
@@ -886,7 +886,7 @@ describe("M4 integration boundaries", () => {
     expect(onViewReady).not.toHaveBeenCalledWith(`${source.id}:${source.sha256}:0:0:0`);
     expect(onViewReady).not.toHaveBeenCalledWith(`${source.id}:${source.sha256}:0:1:0`);
     expect(onViewReady).toHaveBeenLastCalledWith("");
-    expect(within(view.container).getByText("Showing Z 1 · loading Z 2")).toBeVisible();
+    expect(within(view.container).getByText("Showing Z 1, loading Z 2")).toBeVisible();
 
     const drawsBeforeSmooth = drawSamples.length;
     fireEvent.click(within(samplingGroup).getByRole("button", { name: "Smooth" }));

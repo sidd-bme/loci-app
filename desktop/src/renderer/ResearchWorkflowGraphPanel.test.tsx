@@ -42,7 +42,7 @@ function mount(overrides: Partial<ResearchWorkflowGraphPanelProps> = {}, respons
   const props = { api: { execute } as unknown as ResearchDesktopApi, snapshot, sourceId: sid, selection, active: true, busy: false, onBusyChange: vi.fn(), onOpenResult: vi.fn(), onRefresh: vi.fn(), ...overrides };
   return { ...render(<ResearchWorkflowGraphPanel {...props} />), props, execute };
 }
-async function choose() { await screen.findByRole("option", { name: "Saved segmentation · revision 1" }); fireEvent.change(screen.getByRole("combobox", { name: "Saved composed workflow" }), { target: { value: wid } }); fireEvent.change(screen.getByRole("combobox", { name: "Workflow input image" }), { target: { value: sid } }); }
+async function choose() { await screen.findByRole("option", { name: "Saved segmentation, revision 1" }); fireEvent.change(screen.getByRole("combobox", { name: "Saved composed workflow" }), { target: { value: wid } }); fireEvent.change(screen.getByRole("combobox", { name: "Workflow input image" }), { target: { value: sid } }); }
 async function preflight() { fireEvent.click(screen.getByRole("button", { name: "Check inputs" })); await screen.findByText("Inputs and native settings checked. Ready to run."); }
 
 describe("Composed workflows", () => {
@@ -55,11 +55,11 @@ describe("Composed workflows", () => {
       if (op === "workflow_graph_continue") { const fresh = run(); fresh.id = "9".repeat(32); fresh.data.workflow_id = body.workflow_id as string;
         fresh.data.continuation = receipt; return status(fresh); }
     });
-    await screen.findByRole("option", { name: /failed · agent-owned/ });
+    await screen.findByRole("option", { name: /failed, agent-owned/ });
     fireEvent.change(screen.getByLabelText("Saved composed run"), { target: { value: rid } });
     expect(screen.queryByRole("button", { name: "Prepare fresh run" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Inspect continuation" }));
-    await screen.findByText("0 completed steps retained · 1 remaining");
+    await screen.findByText("0 completed steps retained, 1 remaining");
     expect(app.execute.mock.calls.some(([op]) => op === "workflow_graph_continue")).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "Prepare fresh run" }));
     await screen.findByText("Fresh continuation prepared. Advance workflow when you are ready; no step has started.");
@@ -74,7 +74,7 @@ describe("Composed workflows", () => {
   it("rejects continuation receipts from a different saved revision", async () => {
     mount({}, op => op === "workflow_graph_runs" ? { runs: [run("failed")] }
       : op === "workflow_graph_continuation" ? { continuation: { ...continuation(), run_revision: 2 } } : undefined);
-    await screen.findByRole("option", { name: `${rid.slice(0, 8)} · failed` });
+    await screen.findByRole("option", { name: `${rid.slice(0, 8)}, failed` });
     fireEvent.change(screen.getByLabelText("Saved composed run"), { target: { value: rid } });
     fireEvent.click(screen.getByRole("button", { name: "Inspect continuation" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("differs from this exact saved run");
@@ -86,7 +86,7 @@ describe("Composed workflows", () => {
     const app = mount({}, op => op === "workflow_graph_runs" ? { runs: [run("failed")] }
       : op === "workflow_graph_continuation" ? { continuation: receipt }
         : op === "workflow_graph_prepared_previews" ? { previews: [], unavailable_count: 1 } : undefined);
-    await screen.findByRole("option", { name: `${rid.slice(0, 8)} · failed` });
+    await screen.findByRole("option", { name: `${rid.slice(0, 8)}, failed` });
     fireEvent.change(screen.getByLabelText("Saved composed run"), { target: { value: rid } });
     fireEvent.click(screen.getByRole("button", { name: "Inspect continuation" }));
     await screen.findByText("1 retained preview is unavailable or already used.");
@@ -103,7 +103,7 @@ describe("Composed workflows", () => {
         request: { ...preparedPreview.receipt.request, source_sha256: wrong ? "9".repeat(64) : hash } } }], unavailable_count: 0 };
       if (op === "workflow_graph_preflight") return { plan: { ...plan, definition: tissueWorkflow.data.definition, bindings: body.bindings } };
     });
-    await screen.findByRole("option", { name: "Saved segmentation · revision 1" });
+    await screen.findByRole("option", { name: "Saved segmentation, revision 1" });
     fireEvent.change(screen.getByLabelText("Saved composed workflow"), { target: { value: wid } });
     await screen.findByRole("option", { name: /preview 77777777/ });
     fireEvent.change(screen.getByLabelText("Workflow input tissue"), { target: { value: `${preparedPreview.preview_id}:${preparedPreview.preview_hash}` } });
@@ -121,7 +121,7 @@ describe("Composed workflows", () => {
       if (op === "workflow_graph_save_from_run") return { workflow: { ...workflow, id: body.workflow_id,
         data: { ...workflow.data, definition: { ...workflow.data.definition, name: body.name } } } };
     });
-    await screen.findByRole("option", { name: `${rid.slice(0, 8)} · succeeded` });
+    await screen.findByRole("option", { name: `${rid.slice(0, 8)}, succeeded` });
     fireEvent.change(screen.getByLabelText("Saved composed run"), { target: { value: rid } });
     fireEvent.change(screen.getByLabelText("Reusable workflow name"), { target: { value: "Reviewed segmentation steps" } });
     fireEvent.click(screen.getByRole("button", { name: "Save as workflow" }));
@@ -129,7 +129,7 @@ describe("Composed workflows", () => {
     expect(app.execute).toHaveBeenCalledWith("workflow_graph_save_from_run", { run_id: rid, run_revision: 1,
       run_sha256: hash, workflow_id: expect.stringMatching(/^[a-f0-9]{32}$/), expected_revision: 0, name: "Reviewed segmentation steps" });
     expect(app.execute.mock.calls.some(([op]) => ["workflow_graph_start", "workflow_graph_advance"].includes(op))).toBe(false);
-    expect(screen.getByRole("option", { name: "Reviewed segmentation steps · revision 1" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Reviewed segmentation steps, revision 1" })).toBeInTheDocument();
   });
   it("rejects a saved definition that changes the successful run settings", async () => {
     mount({}, (op, body) => {
@@ -137,7 +137,7 @@ describe("Composed workflows", () => {
       if (op === "workflow_graph_save_from_run") return { workflow: { ...workflow, id: body.workflow_id,
         data: { ...workflow.data, definition: { ...workflow.data.definition, name: body.name, working_bytes: 1 } } } };
     });
-    await screen.findByRole("option", { name: `${rid.slice(0, 8)} · succeeded` });
+    await screen.findByRole("option", { name: `${rid.slice(0, 8)}, succeeded` });
     fireEvent.change(screen.getByLabelText("Saved composed run"), { target: { value: rid } });
     fireEvent.click(screen.getByRole("button", { name: "Save as workflow" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("does not match the exact successful run");
@@ -145,7 +145,7 @@ describe("Composed workflows", () => {
   });
   it("never offers saving an incomplete run as a successful workflow", async () => {
     mount({}, op => op === "workflow_graph_runs" ? { runs: [run("running")] } : undefined);
-    await screen.findByRole("option", { name: `${rid.slice(0, 8)} · running` });
+    await screen.findByRole("option", { name: `${rid.slice(0, 8)}, running` });
     fireEvent.change(screen.getByLabelText("Saved composed run"), { target: { value: rid } });
     expect(screen.queryByRole("button", { name: "Save as workflow" })).not.toBeInTheDocument();
   });
@@ -185,7 +185,7 @@ describe("Composed workflows", () => {
     const oldFinish = finish;
     app.rerender(<ResearchWorkflowGraphPanel {...app.props} snapshot={{ ...snapshot, project: { title: "Other", project_id: "9".repeat(32) } }} />);
     await act(async () => oldFinish({ workflows: [workflow] }));
-    expect(screen.queryByRole("option", { name: "Saved segmentation · revision 1" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "Saved segmentation, revision 1" })).not.toBeInTheDocument();
   });
   it("refreshes saved definition revisions and invalidates an earlier preflight", async () => {
     let revision = 1;
@@ -193,7 +193,7 @@ describe("Composed workflows", () => {
     await choose(); await preflight(); revision = 2;
     fireEvent.click(screen.getByRole("button", { name: "Refresh composed workflows" }));
     await screen.findByText("Saved workflows refreshed. Check inputs before running.");
-    expect(screen.getByRole("option", { name: "Saved segmentation · revision 2" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Saved segmentation, revision 2" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Run composed workflow" })).toBeDisabled();
   });
   it("allows cancellation while the exact native advance is pending", async () => {

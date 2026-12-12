@@ -42,9 +42,9 @@ it("retains the full accessible filename when the flat list abbreviates it visua
   setup([{ ...image("first"), name, metadata: { dimensions: { t: 1, c: 1, z: 1, y: 32, x: 32 } } }]);
   const row = screen.getByRole("button", { name });
   expect(row).toHaveAccessibleDescription("Channels 1, Z planes 1");
-  expect(row).toHaveTextContent("1C · 1Z");
+  expect(row).toHaveTextContent("1C, 1Z");
   expect(row).toHaveAttribute("title", name);
-  expect(row).toHaveAttribute("data-help-caption", "32 × 32 px · 1 C");
+  expect(row).toHaveAttribute("data-help-caption", "32 × 32 px, 1 C");
   expect(row.querySelector("[title]")).toBeNull();
   expect(row).toHaveAttribute("data-source-id", "first");
 });

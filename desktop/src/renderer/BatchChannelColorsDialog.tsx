@@ -374,7 +374,7 @@ export function BatchChannelColorsDialog({
         >
           {activeChannels.map((ch) => {
             const rawName = activeSource.metadata?.channel_names?.[ch.channel];
-            const displayName = rawName ? `Ch ${ch.channel + 1} · ${rawName}` : `Channel ${ch.channel + 1}`;
+            const displayName = rawName ? `Ch ${ch.channel + 1}, ${rawName}` : `Channel ${ch.channel + 1}`;
             const color = colorMap[String(ch.channel)] || ch.color || "#ffffff";
 
             return (

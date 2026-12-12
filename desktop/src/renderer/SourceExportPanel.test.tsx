@@ -180,7 +180,7 @@ describe("SourceExportPanel", () => {
       },
     }));
     expect(await screen.findByRole("status")).toHaveTextContent(
-      "Saved 600 × 400 · rendered-source.tiff",
+      "Saved 600 × 400, rendered-source.tiff",
     );
   });
 
@@ -229,7 +229,7 @@ describe("SourceExportPanel", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Export PNG…" }));
     expect(await screen.findByRole("status")).toHaveTextContent(
-      "Saved 600 × 400 · current-source.png",
+      "Saved 600 × 400, current-source.png",
     );
     expect(exportSourceView).toHaveBeenLastCalledWith(expect.objectContaining({
       source_id: sources[1].id,
@@ -452,11 +452,11 @@ describe("SourceExportPanel", () => {
     expect(screen.getByText(/For raw values, use Export scientific data/)).toBeVisible();
     expect(screen.getByLabelText("Channel 1 panel label")).toHaveValue("Declared Nuclei");
     expect(screen.getByLabelText("Channel 2 panel label")).toHaveValue("Acquisition B");
-    expect(screen.getByText("Window 10–1000 · γ 1")).toBeVisible();
-    expect(screen.getByText("Window 20–800 · γ 1.2")).toBeVisible();
+    expect(screen.getByText("Window 10–1000, γ 1")).toBeVisible();
+    expect(screen.getByText("Window 20–800, γ 1.2")).toBeVisible();
 
     fireEvent.click(screen.getByLabelText("Invert grayscale channel panels"));
-    expect(screen.getByText("Window 10–1000 · γ 1")).toBeVisible();
+    expect(screen.getByText("Window 10–1000, γ 1")).toBeVisible();
 
     fireEvent.change(layoutSelect, { target: { value: "channels-and-merge-column" } });
     fireEvent.click(screen.getByRole("button", { name: "Export PNG…" }));
@@ -548,7 +548,7 @@ describe("SourceExportPanel", () => {
       projection="plane" onError={vi.fn()} />);
     fireEvent.click(screen.getByText("Export rendered image"));
     fireEvent.change(screen.getByLabelText("Rendered export layout"), { target: { value: "channels-and-merge-row" } });
-    expect(screen.getByText("Automatic window · γ 1")).toBeVisible();
-    expect(screen.getByText("Window 20–800 · γ 1.2")).toBeVisible();
+    expect(screen.getByText("Automatic window, γ 1")).toBeVisible();
+    expect(screen.getByText("Window 20–800, γ 1.2")).toBeVisible();
   });
 });

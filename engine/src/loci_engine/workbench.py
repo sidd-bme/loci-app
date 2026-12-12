@@ -49,6 +49,7 @@ from .research_project import (
 from .study_analysis import validate_sample_metadata
 
 if TYPE_CHECKING:
+    from .research_activity import ActivityCursor
     from .spotiflow import _VerifiedTable
 
 MAX_VIEW_EDGE = 2048
@@ -389,6 +390,7 @@ def result_summary(
 class Workbench:
     def __init__(self, project: ResearchProject):
         self.project = project
+        self.activity_cursor: ActivityCursor | None = None
         self.sessions: OrderedDict[str, Any] = OrderedDict()
         self._spotiflow_index: _VerifiedTable | None = None
 
@@ -398,6 +400,7 @@ class Workbench:
         return channel_metadata(self.project, source_id)
 
     def close(self) -> None:
+        self.activity_cursor = None
         self._spotiflow_index = None
         for session in self.sessions.values():
             session.close()
@@ -433,6 +436,9 @@ class Workbench:
                 results.append(result_summary(record, history[-1] if history else None))
             project_summary = self.project.summary()
             jobs = self.project.list_jobs()
+        documents = self.project.documents_by_kinds(
+            ("sample", "recipe", "display", "channels", "selection", "comparison")
+        )
         return {
             "project": project_summary,
             "sources": [source for source in sources if source["id"] not in hidden_sources],
@@ -446,12 +452,12 @@ class Workbench:
                 "closed_sources": [source for source in sources if source["id"] in hidden_sources],
                 "hidden_results": [result for result in results if result["id"] in hidden_results],
             },
-            "samples": self.project.documents("sample"),
-            "recipes": self.project.documents("recipe"),
-            "displays": self.project.documents("display"),
-            "channels": self.project.documents("channels"),
-            "selections": self.project.documents("selection"),
-            "comparisons": self.project.documents("comparison"),
+            "samples": documents["sample"],
+            "recipes": documents["recipe"],
+            "displays": documents["display"],
+            "channels": documents["channels"],
+            "selections": documents["selection"],
+            "comparisons": documents["comparison"],
             "jobs": [public_job(job) for job in jobs],
             "operations": operation_catalog(),
             "agent_sessions": agent_sessions_snapshot(self.project),
@@ -1493,10 +1499,29 @@ class Workbench:
     def result_view(self, request: dict[str, Any]) -> dict[str, Any]:
         exact_keys(
             request,
-            {"result_id", "axis", "index", "display", "labels", "label_field"},
+            {
+                "result_id",
+                "axis",
+                "index",
+                "display",
+                "labels",
+                "label_field",
+                "field",
+                "revision_hash",
+            },
             "result view",
         )
         result = self.project.result(request["result_id"])
+        if result["kind"] == "care-planaria-restoration-3d":
+            from .care_planaria_workbench import LAYERS
+
+            return self._intensity_layer_view(request, result, LAYERS, "CARE")
+        if result["kind"] == "embryo-boundary-probability-3d":
+            from .embryo_workbench import LAYERS
+
+            return self._intensity_layer_view(request, result, LAYERS, "Embryo")
+        if "field" in request or "revision_hash" in request:
+            raise ValueError("Intensity layer selection and revision binding require a CARE result")
         perinuclear = result.get("kind") == "perinuclear-enrichment"
         spatial = result.get("kind") == "spatial-distance-bands"
         tissue = "tissue_model" in result["provenance"]
@@ -1628,6 +1653,53 @@ class Workbench:
             "shape": list(array.shape),
             "display": display,
             "geometry": geometry.to_dict(),
+        }
+
+    def _intensity_layer_view(self, request, result, layers, model_name):
+        field = request.get("field", "image")
+        if not isinstance(field, str) or field not in layers:
+            raise ValueError(f"Choose a registered {model_name} intensity layer")
+        if ("field" in request or "revision_hash" in request) and (
+            request.get("revision_hash") != result["revision_hash"]
+        ):
+            raise ValueError(f"The selected {model_name} result revision changed")
+        if request.get("axis", "z") != "z":
+            raise ValueError(f"{model_name} intensity inspection uses native XY planes along Z")
+        if "label_field" in request or type(request.get("labels", False)) is not bool:
+            raise ValueError(f"{model_name} intensity inspection has no label fields")
+        array = self.project.load_array(result["arrays"][field])
+        index = integer(
+            request.get("index", array.shape[0] // 2), "plane index", 0, array.shape[0] - 1
+        )
+        display_settings = request.get("display")
+        if model_name == "Embryo" and field == "image" and display_settings is None:
+            display_settings = {"low": 0, "high": 1}
+        rgb, display = display_scalar(
+            array[index], display_settings, working_bytes=result_working_bytes(result)
+        )
+        provenance = result["provenance"]
+        selection = provenance["selection"]
+        layer = layers[field]
+        return {
+            "image": _png(np.round(np.clip(rgb, 0, 1) * 255).astype(np.uint8)),
+            "label_image": None,
+            "result_id": result["id"],
+            "revision_hash": result["revision_hash"],
+            "source_id": result["source_id"],
+            "source_sha256": result["source_sha256"],
+            "selection": selection,
+            "series": provenance["series"],
+            "geometry": provenance["geometry"],
+            "axis": "z",
+            "index": index,
+            "native_z_index": selection["z"] + index,
+            "origin_zyx": [selection["z"], selection["y"], selection["x"]],
+            "shape": list(array.shape),
+            "display": display,
+            "field": field,
+            "basis": layer["role"],
+            "unit": layer["unit"],
+            "measured": layer["measured"],
         }
 
     def result_label_at(self, request: dict[str, Any]) -> dict[str, Any]:
@@ -1817,22 +1889,66 @@ class Workbench:
                     self.project, request.get("preview"), publication_guard=publication_guard
                 )
             raise ValueError("Unknown sample sheet operation")
+        if operation == "organoid_positions_preview":
+            from .organoid_positions_workbench import preview
+
+            return preview(self, request, job_id, publication_guard)
         if operation == "spotiflow_preview":
             from .spotiflow_inference_workbench import preview
 
             return preview(self, request, job_id, publication_guard)
+        if operation == "tapenade_preview":
+            from . import tapenade_workbench
+
+            return tapenade_workbench.run(self, request, job_id, publication_guard, preview=True)
         if operation == "tapenade_segment":
             from . import tapenade_workbench
 
             return tapenade_workbench.run(self, request, job_id, publication_guard)
+        if operation in {"embryo_boundary_preview", "embryo_boundary_predict"}:
+            from . import embryo_workbench
+
+            return embryo_workbench.run(
+                self,
+                request,
+                job_id,
+                publication_guard,
+                preview=operation == "embryo_boundary_preview",
+            )
+        if operation == "microsam_preview":
+            from . import microsam_workbench
+
+            return microsam_workbench.run(self, request, job_id, publication_guard, preview=True)
         if operation == "microsam_segment":
             from . import microsam_workbench
 
             return microsam_workbench.run(self, request, job_id, publication_guard)
+        if operation in {"care_planaria_preview", "care_planaria_restore"}:
+            from . import care_planaria_workbench
+
+            return care_planaria_workbench.run(
+                self,
+                request,
+                job_id,
+                publication_guard,
+                preview=operation == "care_planaria_preview",
+            )
+        if operation == "plantseg_preview":
+            from . import plantseg_workbench
+
+            return plantseg_workbench.run(self, request, job_id, publication_guard, preview=True)
         if operation == "plantseg_segment":
             from . import plantseg_workbench
 
             return plantseg_workbench.run(self, request, job_id, publication_guard)
+        if operation in {"livecell_preview", "livecell_segment"}:
+            from .livecell_workbench import execute
+
+            return execute(self, operation, request, job_id, publication_guard)
+        if operation == "instanseg_preview":
+            from . import instanseg_workbench
+
+            return instanseg_workbench.run(self, request, job_id, publication_guard, preview=True)
         if operation == "instanseg_segment":
             from . import instanseg_workbench
 
@@ -2099,6 +2215,7 @@ class Workbench:
             )
         if operation in {
             "cellpose_model_status",
+            "cellpose_preflight",
             "cellpose_preview",
             "cellpose_adopt",
             "cellpose_run",

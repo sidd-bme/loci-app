@@ -73,7 +73,7 @@ it("reuses SourceTree, renders verified compact source metadata, sends typed com
   render(<DetachedStudyNavigator api={api} />);
   await act(async () => read(initialState));
 
-  expect(document.title).toBe("Loci · Images");
+  expect(document.title).toBe("Loci — Images");
   expect(screen.getByRole("heading", { name: /Images\s*\(2\)/ })).toBeVisible();
   expect(screen.getByText("Kidney fluorescence")).toBeVisible();
   expect(screen.getByRole("button", { name: "Dock Images" })).toHaveFocus();
@@ -81,10 +81,10 @@ it("reuses SourceTree, renders verified compact source metadata, sends typed com
   // Active row is clearly marked in SourceTree and metadata reflects verified source fields
   const activeLeaf = screen.getByRole("treeitem", { name: sourceA.name });
   expect(activeLeaf).toHaveAttribute("aria-current", "true");
-  expect(screen.getByLabelText("Active image details")).toHaveTextContent("512 × 512 px · 3 C · 16 Z");
+  expect(screen.getByLabelText("Active image details")).toHaveTextContent("512 × 512 px, 3 C, 16 Z");
   expect(screen.getByLabelText("Active image details")).toHaveTextContent("1.12525 × 0.32 × 0.24 µm (ZYX)");
   expect(screen.getByLabelText("Active image details")).toHaveTextContent(/Axes\s*TCZYX/);
-  expect(screen.getByLabelText("Active image details")).toHaveTextContent("OME-TIFF · uint16");
+  expect(screen.getByLabelText("Active image details")).toHaveTextContent("OME-TIFF, uint16");
   expect(screen.getByLabelText("Active image details")).toHaveTextContent("DAPI, Actin, Tubulin");
   expect(screen.getByLabelText("Active image details")).toHaveTextContent("12 MiB");
   expect(screen.getByLabelText("Active image details")).toHaveTextContent("2 results");
@@ -163,12 +163,12 @@ it("reuses SourceTree, renders verified compact source metadata, sends typed com
 });
 
 it.each([
-  { metadata: { shape: [4, 20, 35], axes: "CYX" }, summary: "35 × 20 px · 4 C" },
-  { metadata: { shape: [20, 35, 4], axes: "YXS", sample_semantics: "RGBA" }, summary: "35 × 20 px · 4 RGBA components" },
-  { metadata: { shape: [3, 20, 35], axes: "CYX", sample_semantics: "RGB" }, summary: "35 × 20 px · RGB components" },
-  { metadata: { shape: [4, 20, 35], axes: "TYX" }, summary: "35 × 20 px · 4 T" },
+  { metadata: { shape: [4, 20, 35], axes: "CYX" }, summary: "35 × 20 px, 4 C" },
+  { metadata: { shape: [20, 35, 4], axes: "YXS", sample_semantics: "RGBA" }, summary: "35 × 20 px, 4 RGBA components" },
+  { metadata: { shape: [3, 20, 35], axes: "CYX", sample_semantics: "RGB" }, summary: "35 × 20 px, RGB components" },
+  { metadata: { shape: [4, 20, 35], axes: "TYX" }, summary: "35 × 20 px, 4 T" },
   { metadata: { shape: [4, 20, 35], axes: "QYX" }, summary: "35 × 20 px" },
-  { metadata: { shape: [4, 20, 35], geometry: { axes: "ZYX", affine: [] } }, summary: "35 × 20 px · 4 Z" },
+  { metadata: { shape: [4, 20, 35], geometry: { axes: "ZYX", affine: [] } }, summary: "35 × 20 px, 4 Z" },
   { metadata: { shape: [4, 20, 35], axes: "YX" }, summary: "Not recorded" },
   { metadata: { shape: [4, 20, 35] }, summary: "Not recorded" },
 ])("uses only declared dimensions for image metadata $metadata", async ({ metadata, summary }) => {
@@ -204,7 +204,7 @@ it("preserves explicit dimensions, calibration order and unit while separating R
     onState: () => () => {},
   }} />);
   const dimensions = await screen.findByText("Dimensions");
-  expect(dimensions.nextElementSibling).toHaveTextContent("35 × 20 px · 3 RGB components · 3 Z · 2 T");
+  expect(dimensions.nextElementSibling).toHaveTextContent("35 × 20 px, 3 RGB components, 3 Z, 2 T");
   expect(screen.getByText("Calibration").nextElementSibling).toHaveTextContent("1.24 × 0.32135 × 0.25 um (ZYX)");
   expect(screen.queryByText("Channels")).not.toBeInTheDocument();
 });

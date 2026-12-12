@@ -21,12 +21,12 @@ export function formatDimensionsSummary(
   }
   if (dims.z !== undefined && dims.z > 1) parts.push(`${dims.z} Z`);
   if (dims.t !== undefined && dims.t > 1) parts.push(`${dims.t} T`);
-  return parts.join(" · ");
+  return parts.join(", ");
 }
 
 export function sourceHelpCaption(source: ResearchSource, dimensions = sourceMetadataDimensions(source.metadata),
   samples = sourceSampleLayout(source.metadata, dimensions.s)): string | undefined {
-  return [source.metadata.format, formatDimensionsSummary(dimensions, samples)].filter(Boolean).join(" · ") || undefined;
+  return [source.metadata.format, formatDimensionsSummary(dimensions, samples)].filter(Boolean).join(", ") || undefined;
 }
 
 export type SourceBrowserNode = SourceBrowserFolder | SourceBrowserImage;
@@ -64,7 +64,7 @@ export function sourceBrowserIndex(sources: readonly ResearchSource[]): BrowserI
     peers.forEach((id, index) => {
       let length = 6;
       while (length < id.length && [peers[index - 1], peers[index + 1]].some(peer => peer?.startsWith(id.slice(0, length)))) length += 2;
-      rootLabels.set(id, peers.length > 1 ? `${name} · ${id.slice(0, length)}` : name);
+      rootLabels.set(id, peers.length > 1 ? `${name}, ${id.slice(0, length)}` : name);
     });
   }
   const paths = new Map<string, string>();

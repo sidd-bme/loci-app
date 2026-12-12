@@ -106,7 +106,7 @@ export function WoundClosureTool({ api, snapshot, active = true, busy = false, o
   const available = snapshot.results.flatMap((r) => {
     const b = binding(r); return b && snapshot.sources.some((s) => s.id === b.source_id && s.sha256 === b.source_sha256 && s.locator_state !== "relink-required") ? [b] : [];
   });
-  const choiceName = (r: ResearchResult) => `${snapshot.sources.find((s) => s.id === r.source_id)?.name ?? "Bound source"} · ${r.method_label ?? r.kind} · ${r.revision_hash.slice(0, 10)}`;
+  const choiceName = (r: ResearchResult) => `${snapshot.sources.find((s) => s.id === r.source_id)?.name ?? "Bound source"}, ${r.method_label ?? r.kind}, ${r.revision_hash.slice(0, 10)}`;
   const isAvailable = (b: WoundBinding) => snapshotRef.current.results.some((r) => binding(r) && exactKey(binding(r)!) === exactKey(b)) &&
     snapshotRef.current.sources.some((s) => s.id === b.source_id && s.sha256 === b.source_sha256 && s.locator_state !== "relink-required");
   const guard = () => {
@@ -256,7 +256,7 @@ export function WoundClosureTool({ api, snapshot, active = true, busy = false, o
       <ul className="wound-saved-list">{reviews.inputs.map((b) => <li key={exactKey(b)}><span>{snapshot.sources.find((s) => s.id === b.source_id)?.name ?? "Bound source"}<code>{b.result_id}<br />{b.revision_hash}</code></span>
         <button type="button" disabled={busy || Boolean(exportKey) || !active || reviews.loading || !isAvailable(b)} onClick={() => void readReviews(b)}>Read input review history</button><button type="button" disabled={busy || Boolean(exportKey) || !active || !isAvailable(b)} onClick={() => inspect(b)}>Inspect input mask</button></li>)}</ul>
       {reviews.loading && <p role="status">Reading exact input review history…</p>}
-      {reviews.selected && !reviews.loading && <><p>{reviews.total} recorded review decisions for this input.</p><ol start={reviews.offset + 1}>{reviews.events.map((event, i) => <li key={reviews.offset + i}>{event.disposition} · {event.actor}{event.actor_id ? ` (${event.actor_id}, declared)` : ""} · {event.reviewed_at}
+      {reviews.selected && !reviews.loading && <><p>{reviews.total} recorded review decisions for this input.</p><ol start={reviews.offset + 1}>{reviews.events.map((event, i) => <li key={reviews.offset + i}>{event.disposition}, {event.actor}{event.actor_id ? ` (${event.actor_id}, declared)` : ""}, {event.reviewed_at}
         <p>{event.revision_hash === reviews.selected!.revision_hash ? "Matches the report input revision" : "Decision on another revision"}</p>{event.reason && <p>{event.reason}</p>}{event.coverage && <p>Coverage: {event.coverage}</p>}</li>)}</ol>
         <div className="wound-pages"><button type="button" disabled={busy || !active || !reviews.offset} onClick={() => void readReviews(reviews.selected!, Math.max(0, reviews.offset - 100))}>Previous review page</button><button type="button" disabled={busy || !active || reviews.next === null} onClick={() => void readReviews(reviews.selected!, reviews.next!)}>Next review page</button></div></>}
     </section>}

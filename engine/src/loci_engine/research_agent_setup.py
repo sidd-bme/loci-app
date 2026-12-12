@@ -12,8 +12,21 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from .agent_plugin import antigravity_documents, codex_config, codex_documents, plugin_documents
-from .agent_policy import _RUNTIME_KEYS, DISCLOSURES, PERMISSION_MODES, load_policy, write_policy
+from .agent_plugin import (
+    antigravity_documents,
+    codex_config,
+    codex_documents,
+    plugin_documents,
+    table_verification_prompt,
+)
+from .agent_policy import (
+    _RUNTIME_KEYS,
+    DISCLOSURES,
+    PERMISSION_MODES,
+    load_policy,
+    table_only_grants,
+    write_policy,
+)
 from .agent_sessions import register_policy
 from .export import _fsync_directory, _rename_noreplace
 from .quantitative import exact_keys, finite_number
@@ -187,13 +200,7 @@ def _interactive_grants(
     return value
 
 
-def create_agent_access(
-    workbench: Workbench,
-    request: dict[str, Any],
-    destination: str | Path,
-    export_root: str | Path | None = None,
-) -> dict[str, Any]:
-    """No network access, model import, human review or execution is performed."""
+def _source_access(workbench, request, export_root):
     expected = {
         "source_id",
         "selection",
@@ -218,6 +225,8 @@ def create_agent_access(
         "client",
         "allow_nuclei_model",
         "allow_cellpose_model",
+        "cellpose_profile_id",
+        "allow_cellpose_setup_request",
         "cellpose_measurement_channels",
         "saved_table_sha256",
     }
@@ -233,8 +242,13 @@ def create_agent_access(
     allow_cellpose_model = request.get("allow_cellpose_model", False)
     if type(allow_cellpose_model) is not bool:
         raise ValueError("Cellpose model access requires an explicit boolean")
+    allow_setup = request.get("allow_cellpose_setup_request", False)
+    if type(allow_setup) is not bool:
+        raise ValueError("Cellpose setup requests require an explicit boolean")
     if "cellpose_measurement_channels" in request and not allow_cellpose_model:
         raise ValueError("Additional measurement channels require explicit Cellpose model access")
+    if "cellpose_profile_id" in request and not allow_cellpose_model:
+        raise ValueError("A Cellpose checkpoint choice requires explicit model access")
     if "permission_mode" in request and request["permission_mode"] not in PERMISSION_MODES:
         raise ValueError("Choose inspect_only, ask_approval or full_access permission mode")
     for name in ("allow_preview", "allow_run", "allow_export"):
@@ -271,6 +285,8 @@ def create_agent_access(
             )
         if "agent_metadata" not in disclosures:
             raise ValueError("Delegation requires analysis context disclosure")
+    if allow_setup and (delegation is None or delegation["result_scope"] != "granted-sources"):
+        raise ValueError("Cellpose setup requests require a source-scoped delegation")
     actions = request.get("actions", [])
     allow_graph = request.get("allow_workflow_graph", False)
     allow_tasks = request.get("allow_task_records", False)
@@ -358,7 +374,8 @@ def create_agent_access(
     cellpose_pins = None
     measurement_channels = set(validated["recipe"]["measurement_channels"])
     if allow_cellpose_model:
-        from .agent_cellpose import require_scalar_plane
+        from .agent_cellpose import granted_checkpoint, require_scalar_plane
+        from .profiles import CELLPOSE_PROFILE_ID
         from .research_cellpose import (
             CELLPOSE_MIN_POLICY_MEMORY_BYTES,
             _measurement_channels,
@@ -370,7 +387,7 @@ def create_agent_access(
         require_scalar_plane(source, selection)
         declared = workbench.channel_metadata(source["id"])
         raw_channels = _measurement_channels(
-            request.get("cellpose_measurement_channels", sorted(measurement_channels)),
+            request.get("cellpose_measurement_channels", []),
             len(declared["channels"]),
         )
         cellpose_scope = {
@@ -378,7 +395,12 @@ def create_agent_access(
             "selection": dict(selection),
             "measurement_channels": raw_channels,
         }
-        cellpose_pins = installed_cellpose_pins()
+        profile_id = request.get("cellpose_profile_id", CELLPOSE_PROFILE_ID)
+        if profile_id != CELLPOSE_PROFILE_ID:
+            if allow_setup:
+                raise ValueError("Cellpose setup requests are available for v2 only")
+            cellpose_scope["profile_id"] = profile_id
+        cellpose_pins = installed_cellpose_pins(granted_checkpoint(cellpose_scope).profile_id)
     operations = ["inspect_source", "validate_recipe"]
     if "agent_metadata" in disclosures:
         operations.append("analysis_context")
@@ -416,6 +438,8 @@ def create_agent_access(
             operations.append("workflow_graph_control")
     if allow_tasks:
         operations.extend(["agent_task_read", "agent_task_write"])
+    if allow_setup:
+        operations.append("request_model_setup")
     operations = sorted(set(operations))
     runtime = runtime_record()
     specification = {
@@ -522,6 +546,52 @@ def create_agent_access(
             operations.append("volume_view_image")
         specification["operations"] = sorted(set(operations))
     include_plugin = interactive is not None or delegation is not None or "volume_views" in request
+    return specification, validated, nuclei_pins, cellpose_pins, include_plugin
+
+
+def _table_access(request, export_root):
+    expected = {"preset", "client", "saved_table_sha256", "expires_at", "limits"}
+    if (
+        set(request) != expected
+        or request["preset"] != "saved-table-only"
+        or request["client"] not in ("codex", "antigravity", "claude", "other")
+        or export_root is not None
+    ):
+        raise ValueError("Choose one saved Cells table without additional access")
+    return {
+        **table_only_grants(),
+        "saved_table_sha256": request["saved_table_sha256"],
+        "limits": request["limits"],
+        "delegation": {
+            "id": uuid.uuid4().hex,
+            "client_id": request["client"],
+            "expires_at": request["expires_at"],
+            "result_scope": "saved-table",
+        },
+    }
+
+
+def create_agent_access(
+    workbench: Workbench,
+    request: dict[str, Any],
+    destination: str | Path,
+    export_root: str | Path | None = None,
+) -> dict[str, Any]:
+    """No network access, model import, human review or execution is performed."""
+    table_only = isinstance(request, dict) and "preset" in request
+    if table_only:
+        specification = _table_access(request, export_root)
+        validated = nuclei_pins = cellpose_pins = None
+        include_plugin = True
+    else:
+        specification, validated, nuclei_pins, cellpose_pins, include_plugin = _source_access(
+            workbench, request, export_root
+        )
+    client = request.get("client")
+    delegation = request.get("delegation")
+    disclosures = specification["disclosures"]
+    allow_setup = request.get("allow_cellpose_setup_request", False)
+    table_digest = specification["saved_table_sha256"] if table_only else None
     target = Path(destination).expanduser()
     if not target.is_absolute() or target.is_symlink() or target.exists():
         raise ValueError("Choose an absent absolute directory for the agent access bundle")
@@ -539,9 +609,16 @@ def create_agent_access(
             from .agent_cells import authorized_report
 
             policy = load_policy(stage / "agent-policy.json")
-            authorized_report(policy, workbench)
+            if not table_only:
+                authorized_report(policy, workbench)
+            else:
+                table_workflow = (
+                    f"\nVerify catalog policy.sha256 {policy.content_sha256} and "
+                    f"policy.saved_table_sha256 {table_digest} before reading. "
+                    "Stop if either is missing or different.\n"
+                )
             table_id = policy.saved_table_sha256[:32]
-            table_workflow = (
+            table_workflow += (
                 "\nRead the selected Cells table with inspect_action, "
                 "operation experiment_observations_get, "
                 f'request {{"table_id":"{table_id}","offset":0,"limit":200}}. '
@@ -556,12 +633,27 @@ def create_agent_access(
             engine = Path(__file__).resolve().parents[2]
             stdio.update(cwd=str(engine), env={"PYTHONPATH": str(engine / "src")})
         cellpose_workflow = ""
-        if cellpose_pins:
+        if cellpose_pins or allow_setup:
             from .cellpose_backend import MODEL_HOME_ENV, _default_model_home
 
             stdio.setdefault("env", {})[MODEL_HOME_ENV] = str(_default_model_home().resolve())
-            cellpose_workflow = (
-                "\nCellpose-SAM v2\n\n"
+        if allow_setup:
+            cellpose_workflow += (
+                "\nCellpose setup requests\n\n"
+                "Use model_setup_offer for the exact Cellpose-SAM v2 checkpoint and publisher. "
+                "Ask the researcher using request_model_setup with that checkpoint SHA-256 and "
+                "the selected source ID. The researcher can approve the request and open "
+                "the Model Zoo to install it. After installation connect with a fresh "
+                "explicit model grant and separately selected raw measurement channels.\n"
+            )
+        if cellpose_pins:
+            from .agent_cellpose import granted_checkpoint
+
+            checkpoint = granted_checkpoint(specification["cellpose_scope"])
+            cellpose_workflow += (
+                f"\nCellpose-SAM · {checkpoint.artifact_id}\n\n"
+                f"Use only profile_id {checkpoint.profile_id} and checkpoint SHA-256 "
+                f"{checkpoint.sha256}. "
                 "Call inspect_action with cellpose_model_status to read the installed CPU profile "
                 "and settings. From analysis_context choose the granted crop, T, Z and inference "
                 "channel. List each raw measurement channel explicitly. Use validate_action and "
@@ -572,7 +664,11 @@ def create_agent_access(
                 "raw measurements after the job succeeds.\n"
             )
         config = {"mcpServers": {"loci-research": stdio}}
-        host_documents = plugin_documents(stdio, receipt["policy_sha256"]) if include_plugin else {}
+        host_documents = (
+            plugin_documents(stdio, receipt["policy_sha256"], table_only=table_only)
+            if include_plugin
+            else {}
+        )
         host_receipt = {}
         if client in ("antigravity", "codex"):
             workspace_documents = (
@@ -581,8 +677,9 @@ def create_agent_access(
             documents, host_receipt = workspace_documents(
                 stdio,
                 receipt["policy_sha256"],
-                source["id"],
+                validated["source_id"] if validated else None,
                 disclose_metadata="agent_metadata" in disclosures,
+                table_digest=table_digest,
             )
             host_documents.update(documents)
         for name, body in host_documents.items():
@@ -614,11 +711,12 @@ def create_agent_access(
             stream.write(codex_config(stdio))
             stream.flush()
             os.fsync(stream.fileno())
-        approved_request = {key: validated[key] for key in ("source_id", "selection", "recipe")}
-        for name, document in (
-            ("mcp-config.json", config),
-            ("approved-request.json", approved_request),
-        ):
+        configurations = {"mcp-config.json": config}
+        if validated:
+            configurations["approved-request.json"] = {
+                key: validated[key] for key in ("source_id", "selection", "recipe")
+            }
+        for name, document in configurations.items():
             with (stage / name).open("x", encoding="utf-8") as stream:
                 os.chmod(stage / name, 0o600)
                 json.dump(document, stream, indent=2, allow_nan=False)
@@ -635,33 +733,50 @@ def create_agent_access(
             "preserving existing configuration.\n\n"
             "ChatGPT web and claude.ai do not read this local STDIO configuration. "
             "This bundle does not create a hosted connector or expose a network server.\n\n"
-            "Start by asking the assistant to list Loci's granted operations and inspect "
-            "the selected source. For Model Zoo capabilities read loci://guides/models, then "
-            "loci://guides/models/{model_id} for one profile. Check the active grant and "
-            "runtime readiness before requesting a preview. recipe_guide (or "
-            "loci://guides/recipes) explains request "
-            "fields and units without reading study data. If agent_metadata was explicitly "
-            "selected for this bundle, analysis_context (or loci://context) lists bounded "
-            "pages of permitted source handles, recipe hashes and resource limits. Names "
-            "and geometry still require their independent disclosures. Follow next_offset "
-            "with the analysis_context tool for later pages. Use approved-request.json "
-            "as the request argument for validate_recipe, preview_recipe or submit_recipe. "
-            "Only enabled operations are permitted. The CPU runtime and source scope are pinned. "
-            "Without named action grants, changes require an explicit experimental recipe range. "
-            "For named study actions, consult action_guide and analysis_context; input scopes, "
-            "revision checks and resource limits still apply.\n\n"
-            "These files are private local configuration. They contain local locations and "
-            "selected analysis settings. Connecting a cloud client may disclose the enabled "
-            "categories to that provider; processing remains local. Do not upload this folder "
-            "as a dataset. Reviewed export requires a revision-bound review receipt. "
-            "A permitted vision handoff exports image/context only and does not imply review.\n\n"
-            "To revoke this access, remove agent-policy.json and disconnect the client. "
-            "A changed policy or runtime fails closed; create a new bundle to authorize it. "
-            "Keep the bundle in this location, or create a new one after moving it.\n"
-            "\nOpenAI setup documentation\n"
-            "https://learn.chatgpt.com/docs/extend/mcp\n"
-            "https://developers.openai.com/plugins/build/plugins\n"
         )
+        if table_only:
+            prompt = table_verification_prompt(
+                "loci-research", receipt["policy_sha256"], table_digest
+            )
+            instructions += (
+                "Read-only access to one saved Cells table. The connected provider may receive "
+                "its measurement rows and identifiers. Keep the setup files private. "
+                "Revoke in Agent workspace or remove agent-policy.json and disconnect.\n\n"
+                "First prompt for the manual or local plugin connection\n" + prompt + "\n"
+            )
+            if not host_receipt:
+                host_receipt["verification_prompt"] = prompt
+        else:
+            instructions += (
+                "Start by asking the assistant to list Loci's granted operations and inspect "
+                "the selected source. For Model Zoo capabilities read loci://guides/models, then "
+                "loci://guides/models/{model_id} for one profile. Check the active grant and "
+                "runtime readiness before requesting a preview. recipe_guide (or "
+                "loci://guides/recipes) explains request "
+                "fields and units without reading study data. If agent_metadata was explicitly "
+                "selected for this bundle, analysis_context (or loci://context) lists bounded "
+                "pages of permitted source handles, recipe hashes and resource limits. Names "
+                "and geometry still require their independent disclosures. Follow next_offset "
+                "with the analysis_context tool for later pages. Use approved-request.json "
+                "as the request argument for validate_recipe, preview_recipe or submit_recipe. "
+                "Only enabled operations are permitted. The CPU runtime and source scope are "
+                "pinned. Without named action grants, changes require an explicit experimental "
+                "recipe range. "
+                "For named study actions, consult action_guide and analysis_context; input scopes, "
+                "revision checks and resource limits still apply.\n\n"
+                "These files are private local configuration. They contain local locations and "
+                "selected analysis settings. Connecting a cloud client may disclose the enabled "
+                "categories to that provider; processing remains local. Do not upload this folder "
+                "as a dataset. Reviewed export requires a revision-bound review receipt. "
+                "A permitted vision handoff exports image/context only and does not imply "
+                "review.\n\n"
+                "To revoke this access, remove agent-policy.json and disconnect the client. "
+                "A changed policy or runtime fails closed; create a new bundle to authorize it. "
+                "Keep the bundle in this location, or create a new one after moving it.\n"
+                "\nOpenAI setup documentation\n"
+                "https://learn.chatgpt.com/docs/extend/mcp\n"
+                "https://developers.openai.com/plugins/build/plugins\n"
+            )
         instructions += cellpose_workflow + table_workflow
         if delegation is not None:
             instructions += (
@@ -678,7 +793,7 @@ def create_agent_access(
                     else "Review history is readable, but this policy does not permit approval.\n"
                 )
             )
-        if include_plugin:
+        if include_plugin and not table_only:
             instructions += (
                 "\nLocal Loci analysis plugin\n\n"
                 "plugin/ contains a portable plugin manifest, stdio MCP configuration and "
@@ -703,7 +818,7 @@ def create_agent_access(
                 f"codex plugin add loci-analysis@loci-local-{receipt['policy_sha256'][:12]}\n"
             )
         workspace_instructions = ""
-        if host_receipt:
+        if client in ("codex", "antigravity"):
             workspace = target / host_receipt[f"{client}_workspace"]
             change_directory = "Set-Location -LiteralPath" if os.name == "nt" else "cd"
             if client == "codex":
@@ -756,8 +871,15 @@ def create_agent_access(
                 raise ValueError("An authorized source changed before grant publication")
         if nuclei_pins and _nuclei_model_pins(workbench) != nuclei_pins:
             raise ValueError("The verified nuclei model or CPU runtime changed before publication")
-        if cellpose_pins and installed_cellpose_pins() != cellpose_pins:
-            raise ValueError("Cellpose checkpoint or CPU runtime changed before publication")
+        if cellpose_pins:
+            from .research_cellpose import installed_cellpose_pins
+
+            if installed_cellpose_pins(checkpoint.profile_id) != cellpose_pins:
+                raise ValueError("Cellpose checkpoint or CPU runtime changed before publication")
+        if table_only:
+            # The report is the only input grant. Check every field, including
+            # off-page parents and live source bytes, before publishing the bundle.
+            authorized_report(policy, workbench)
         for directory in sorted(bundle_directories, key=lambda path: len(path.parts), reverse=True):
             _fsync_directory(directory)
         current_parent = parent.lstat()
@@ -778,7 +900,7 @@ def create_agent_access(
         register_policy(
             workbench.project,
             published_policy,
-            permission_mode=request.get("permission_mode"),
+            permission_mode=specification.get("permission_mode"),
             bundle_name=target.name,
         )
         return {
@@ -788,38 +910,43 @@ def create_agent_access(
                 if table_workflow
                 else {}
             ),
-            "recipe_sha256": validated["recipe_sha256"],
+            **(
+                {key: validated[key] for key in ("recipe_sha256", "source_id", "selection")}
+                if validated
+                else {}
+            ),
             "policy_filename": "agent-policy.json",
             "config_filename": "mcp-config.json",
             "disclosures": sorted(disclosures),
-            "operations": sorted(operations),
+            "operations": sorted(specification["operations"]),
             **(
                 {"volume_views": specification["volume_views"]}
                 if "volume_views" in specification
                 else {}
             ),
-            "source_id": source["id"],
-            "selection": selection,
             **({"nuclei_model_sha256": nuclei_pins[0]["sha256"]} if nuclei_pins else {}),
             **(
                 {
                     "cellpose_model_sha256": cellpose_pins[0]["sha256"],
-                    "cellpose_scope": cellpose_scope,
+                    "cellpose_scope": specification["cellpose_scope"],
                 }
                 if cellpose_pins
                 else {}
             ),
             **host_receipt,
             **({"plugin_filename": "plugin/plugin.json"} if include_plugin else {}),
-            **({"delegation": specification["delegation"]} if delegation is not None else {}),
+            **(
+                {"delegation": specification["delegation"], "actions": specification["actions"]}
+                if "delegation" in specification
+                else {}
+            ),
             **(
                 {
-                    "actions": actions,
                     "sources": [
                         {"id": grant["id"], "sha256": grant["sha256"]}
                         for grant in specification["sources"]
                     ],
-                    "export_scope": export_mode,
+                    "export_scope": request.get("export_scope", "listed"),
                 }
                 if delegation is not None
                 else {}

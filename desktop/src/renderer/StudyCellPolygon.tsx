@@ -161,7 +161,7 @@ export function StudyCellPolygon({
           <option value="">Select a saved polygon</option>
           {choices.map((g) => (
             <option key={g.population_id} value={g.population_id}>
-              {g.name} · {g.population_id.slice(0, 8)}
+              {g.name}, {g.population_id.slice(0, 8)}
             </option>
           ))}
         </select>
@@ -199,8 +199,8 @@ export function StudyCellPolygon({
       {result && text === boundText.current && (
         <>
           <p>
-            {result.members} members of {pair.valid} finite pairs · {pair.valid - result.members} outside
-            · {pair.total - pair.valid} incomplete. {result.tied} objects share coordinates, including{" "}
+            {result.members} members of {pair.valid} finite pairs, {pair.valid - result.members} outside,
+            {pair.total - pair.valid} incomplete. {result.tied} objects share coordinates, including{" "}
             {result.tiedMembers} members.
           </p>
           <p>

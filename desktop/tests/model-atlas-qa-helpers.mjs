@@ -3,8 +3,12 @@ import { fileMenuAction } from "./workbench-qa-helpers.mjs";
 export async function openAtlasAction(page, modelId, actionLabel) {
   await fileMenuAction(page, "Model Zoo…");
   const zoo = page.getByRole("dialog", { name: "Model Zoo", exact: true });
+  if (["mesmer-multiplex-tissue", "n2v2-sem"].includes(modelId))
+    await zoo.getByRole("radio", {name: /^Import results/}).click();
   await zoo.locator(`article[data-model-id="${modelId}"] .model-zoo-card__select`).click();
-  await zoo.getByRole("button", { name: actionLabel, exact: true }).click();
+  const launch = zoo.getByRole("button", { name: actionLabel, exact: true });
+  if (!(await launch.isVisible())) await zoo.getByText("Setup & workflow", {exact:true}).click();
+  await launch.click();
   await zoo.waitFor({ state: "hidden" });
 }
 

@@ -4,18 +4,18 @@ import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { DynacellCheckpoint } from "./dynacell-checkpoint";
+import { ManagedCheckpointFile } from "./managed-checkpoint-file";
 
 const bytes = Buffer.from("fixed local fixture");
-let root: string, source: string, store: DynacellCheckpoint;
+let root: string, source: string, store: ManagedCheckpointFile;
 beforeEach(async () => {
   root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "loci-dynacell-")));
   source = path.join(root, "upstream.ckpt");
   await fs.writeFile(source, bytes);
-  store = new DynacellCheckpoint(() => root, {
+  store = new ManagedCheckpointFile(() => root, {
     id: "test", sizeBytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex"),
     url: "https://example.invalid/explicit-test",
-  });
+  }, "dynacell-ipsc-nucleus", "nucleus.ckpt");
 });
 afterEach(async () => { await fs.rm(root, { recursive: true, force: true }); });
 

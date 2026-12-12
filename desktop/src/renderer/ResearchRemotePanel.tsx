@@ -107,7 +107,7 @@ function readRuntime(value: unknown): RuntimeReceipt | null {
       : null;
     const backend = [packageIdentity, torchVersion ? `PyTorch ${torchVersion}` : null]
       .filter((item): item is string => item !== null)
-      .join(" · ") || null;
+      .join(", ") || null;
     const requested = typeof cellpose.requested_device === "string"
       ? cellpose.requested_device
       : null;
@@ -511,7 +511,7 @@ export function ResearchRemotePanel({
           <label>Project root<input aria-label="Remote project root" value={projectRoot} onChange={(event) => setProjectRoot(event.target.value)} /></label>
           <label>Output root<input aria-label="Remote output root" value={outputRoot} onChange={(event) => setOutputRoot(event.target.value)} /></label>
           <label className="wide">Permitted input roots, one per line<textarea aria-label="Permitted remote input roots" value={inputRoots} onChange={(event) => setInputRoots(event.target.value)} /></label>
-          <label>Execution host<select aria-label="Remote scheduler" value={scheduler} onChange={(event) => setScheduler(event.target.value as RemoteProfile["scheduler"])}><option value="pbspro">PBS Pro cluster</option><option value="pbs">PBS cluster</option><option value="slurm">Slurm cluster</option><option value="direct">Standalone compute host · direct</option></select></label>
+          <label>Execution host<select aria-label="Remote scheduler" value={scheduler} onChange={(event) => setScheduler(event.target.value as RemoteProfile["scheduler"])}><option value="pbspro">PBS Pro cluster</option><option value="pbs">PBS cluster</option><option value="slurm">Slurm cluster</option><option value="direct">Standalone compute host, direct</option></select></label>
           <label>Scheduler bin directory<input aria-label="Scheduler bin directory" disabled={scheduler === "direct"} value={schedulerBin} onChange={(event) => setSchedulerBin(event.target.value)} /></label>
           <label>Identity file<input aria-label="SSH identity file" value={identityFile} onChange={(event) => setIdentityFile(event.target.value)} /></label>
           <label>Queue<input aria-label="Scheduler queue" disabled={scheduler === "direct"} value={queue} onChange={(event) => setQueue(event.target.value)} /></label>
@@ -525,9 +525,9 @@ export function ResearchRemotePanel({
         </div>
         {activeProfile && <div className="research-remote-receipt" aria-label="Saved remote profile receipt">
           <strong>{activeProfile.alias} revision {activeProfile.revision}</strong>
-          <span>{activeProfile.scheduler} · {activeProfile.runtime_ready ? "readiness recorded" : "readiness unverified"}</span>
-          <span className="wide">Saved requested resources: {activeProfile.resources.cpus} CPU · {activeProfile.resources.memory_mb} MiB · {activeProfile.resources.gpus} GPU · {activeProfile.resources.wall_minutes} min</span>
-          <span className="wide">Pinned connection: {activeProfile.connection ? `${activeProfile.connection.runtime_version} · ${activeProfile.connection.host_key_sha256}` : "unknown"}</span>
+          <span>{activeProfile.scheduler}, {activeProfile.runtime_ready ? "readiness recorded" : "readiness unverified"}</span>
+          <span className="wide">Saved requested resources: {activeProfile.resources.cpus} CPU, {activeProfile.resources.memory_mb} MiB, {activeProfile.resources.gpus} GPU, {activeProfile.resources.wall_minutes} min</span>
+          <span className="wide">Pinned connection: {activeProfile.connection ? `${activeProfile.connection.runtime_version}, ${activeProfile.connection.host_key_sha256}` : "unknown"}</span>
         </div>}
         <div className="research-remote-actions"><button disabled={disabled} onClick={() => void saveProfile()}>{scheduler === "direct" ? "Save standalone compute profile" : "Save cluster profile"}</button><button disabled={disabled || !activeProfile} onClick={() => void profileOperation("profile_test")}>Test connection</button><button disabled={disabled || !activeProfile} onClick={() => void profileOperation("readiness")}>Check worker readiness</button></div>
       </details>
@@ -548,21 +548,21 @@ export function ResearchRemotePanel({
             <label>Minimum size px<input aria-label="Remote Cellpose minimum size" type="number" value={minSize} onChange={(event) => setMinSize(event.target.value)} /></label>
             <label>Batch size<input aria-label="Remote Cellpose batch size" type="number" value={batchSize} onChange={(event) => setBatchSize(event.target.value)} /></label>
             <label className="research-remote-check wide"><input aria-label="Allow Cellpose CPU fallback" type="checkbox" checked={allowCpuFallback} onChange={(event) => setAllowCpuFallback(event.target.checked)} />Allow a recorded CPU fallback if CUDA inference fails.</label>
-            <div className="research-remote-model wide"><strong>Exact preprovisioned model</strong><span>{selectedCellposeModel.artifactId} · Cellpose {CELLPOSE_PACKAGE_VERSION} · {selectedCellposeModel.sizeBytes.toLocaleString()} bytes</span><code>{selectedCellposeModel.sha256}</code><p>The checkpoint must already exist in the remote managed model store and pass its exact hash. Loci does not transfer or download it. The selected rights basis is an operator declaration; attached results remain unreviewed.</p></div>
+            <div className="research-remote-model wide"><strong>Exact preprovisioned model</strong><span>{selectedCellposeModel.artifactId}, Cellpose {CELLPOSE_PACKAGE_VERSION}, {selectedCellposeModel.sizeBytes.toLocaleString()} bytes</span><code>{selectedCellposeModel.sha256}</code><p>The checkpoint must already exist in the remote managed model store and pass its exact hash. Loci does not transfer or download it. The selected rights basis is an operator declaration; attached results remain unreviewed.</p></div>
           </>}
         </div>
         <div className="research-remote-sources">
           {sources.map((source) => { const mapping = mappingFor(source.id); return <fieldset key={source.id}><legend><label><input aria-label={`Select ${source.name}`} type="checkbox" checked={selected.includes(source.id)} onChange={(event) => setSelected((current) => event.target.checked ? [...current, source.id] : current.filter((id) => id !== source.id))} />{source.name}</label></legend><label className="research-remote-check"><input aria-label={`Use remote copy for ${source.name}`} type="checkbox" checked={mapping.enabled} onChange={(event) => updateMapping(source.id, { enabled: event.target.checked })} />Use an exact existing file under a permitted input root</label>{mapping.enabled && <div className="research-remote-map"><label>Root index<input aria-label={`Remote root index for ${source.name}`} type="number" min="0" value={mapping.rootIndex} onChange={(event) => updateMapping(source.id, { rootIndex: event.target.value })} /></label><label>Relative path<input aria-label={`Remote relative path for ${source.name}`} value={mapping.relativePath} onChange={(event) => updateMapping(source.id, { relativePath: event.target.value })} /></label><code>{source.sha256}</code></div>}</fieldset>; })}
         </div>
-        <p className="research-remote-scope">C {selection.c + 1} · Z {selection.z + 1}{selection.z_stop === undefined ? "" : `–${selection.z_stop}`} · T {selection.t + 1} · {selection.width} × {selection.height} px at ({selection.x}, {selection.y})</p>
+        <p className="research-remote-scope">C {selection.c + 1}, Z {selection.z + 1}{selection.z_stop === undefined ? "" : `–${selection.z_stop}`}, T {selection.t + 1}, {selection.width} × {selection.height} px at ({selection.x}, {selection.y})</p>
         <div className="research-remote-actions"><button disabled={!configurationValid || disabled || !activeProfile?.runtime_ready || !selectedSources.length} onClick={() => void stage()}>Stage &amp; transfer {selectedSources.length} {selectedSources.length === 1 ? "image" : "images"} to {alias}</button><button disabled={disabled} onClick={() => setRequestKey(randomKey())}>New request key</button></div>
       </details>
 
       <details open>
         <summary>Run, recover, and attach</summary>
-        <label>Saved run<select aria-label="Saved remote run" value={activeKey} onChange={(event) => setActiveKey(event.target.value)}><option value="">Select a run</option>{runs.map((run) => <option key={run.request_key} value={run.request_key}>{run.request_key.slice(0, 8)} · {run.state}</option>)}</select></label>
+        <label>Saved run<select aria-label="Saved remote run" value={activeKey} onChange={(event) => setActiveKey(event.target.value)}><option value="">Select a run</option>{runs.map((run) => <option key={run.request_key} value={run.request_key}>{run.request_key.slice(0, 8)}, {run.state}</option>)}</select></label>
         {activeRun && <div className="research-remote-receipt"><strong>{activeRun.state}</strong><span>job {activeRun.remote_job_id ?? "not submitted"}</span><code>{activeRun.request_sha256}</code>
-          <span className="wide">Run requested resources: {activeRun.resources ? `${activeRun.resources.cpus} CPU · ${activeRun.resources.memory_mb} MiB · ${activeRun.resources.gpus} GPU · ${activeRun.resources.wall_minutes} min` : "unknown"}</span>
+          <span className="wide">Run requested resources: {activeRun.resources ? `${activeRun.resources.cpus} CPU, ${activeRun.resources.memory_mb} MiB, ${activeRun.resources.gpus} GPU, ${activeRun.resources.wall_minutes} min` : "unknown"}</span>
           {attachedResultIds.length > 1
             ? <label className="wide">Attached runtime result<select aria-label="Attached runtime result" value={runtimeResultId} onChange={(event) => selectRuntimeResult(event.target.value)}>{attachedResultIds.map((id) => <option key={id} value={id}>{id.slice(0, 8)}</option>)}</select></label>
             : runtimeResultId && <span className="wide">Exact attached result: {runtimeResultId.slice(0, 8)}</span>}

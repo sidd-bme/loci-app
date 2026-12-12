@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
+import https from "node:https";
 import os from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
@@ -29,6 +30,20 @@ function transportFor(value = response()) {
 async function noArtifacts() {
   expect(await fs.readdir(root)).toEqual([]);
 }
+
+it("identifies Loci to publishers and allows the file server to negotiate its media type", async () => {
+  const get = vi.spyOn(https, "get").mockImplementationOnce(() => { throw new Error("offline test"); });
+  try {
+    await expect(downloadModelArtifact(artifact.id, [artifact], target)).rejects.toThrow(/download failed/i);
+    expect(get).toHaveBeenCalledWith(new URL(artifact.url), expect.objectContaining({
+      rejectUnauthorized: true,
+      headers: { Accept: "*/*", "Accept-Encoding": "identity", "User-Agent": expect.stringMatching(/^LociWorkbench\//) },
+    }), expect.any(Function));
+    await noArtifacts();
+  } finally {
+    get.mockRestore();
+  }
+});
 
 beforeEach(async () => {
   root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "loci-download-test-")));

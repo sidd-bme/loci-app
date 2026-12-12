@@ -72,10 +72,10 @@ it("restores duplicate method runs through human labels while retaining their ex
   ];
   const cleared = { ...initial, results: [], workspace: { revision: 3, closed_sources: [], hidden_results: runs } };
   view.rerender(<WorkspaceRecordActions {...view.props} snapshot={cleared} />);
-  const first = screen.getByRole("button", { name: "Restore Source.tif · Watershed segmentation · 36 objects · Run 1" });
-  const second = screen.getByRole("button", { name: "Restore Source.tif · Watershed segmentation · 36 objects · Run 2" });
-  expect(first.textContent).toContain("36 objects · Run 1");
-  expect(second.textContent).toContain("36 objects · Run 2");
+  const first = screen.getByRole("button", { name: "Restore Source.tif, Watershed segmentation, 36 objects, Run 1" });
+  const second = screen.getByRole("button", { name: "Restore Source.tif, Watershed segmentation, 36 objects, Run 2" });
+  expect(first.textContent).toContain("36 objects, Run 1");
+  expect(second.textContent).toContain("36 objects, Run 2");
   expect(first.textContent).not.toContain(result.id);
   const fingerprint = screen.getByText(runs[1].revision_hash);
   expect(fingerprint.closest("details")?.hasAttribute("open")).toBe(false);

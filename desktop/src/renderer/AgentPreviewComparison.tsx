@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { ResearchAgentApprovalRecord, ResearchAgentControlRequest } from "../shared/research-contracts";
 import { X } from "lucide-react";
-import { CELLPOSE_SAM_V2_SHA256 } from "../shared/model-registry";
+import type { CellposeProfileId } from "../shared/contracts";
+import { CELLPOSE_ZOO_FAMILY } from "../shared/cellpose-zoo-family";
 import { isModelPreview, previewForAdoption } from "./agent-model-approval";
 import "./AgentPreviewComparison.css";
 
@@ -42,7 +43,7 @@ function cellsFor(preview: SharedTaskPreview | null): PreviewCell[] {
       const receipt = record(cell?.receipt);
       if (!cell || !receipt || !Number.isSafeInteger(cell.region_index) || Number(cell.region_index) < 0 ||
         !Number.isSafeInteger(cell.configuration_index) || Number(cell.configuration_index) < 0) return [];
-      cells.push({ value: cell, receipt, label: `Region index ${cell.region_index} · Configuration index ${cell.configuration_index}` });
+      cells.push({ value: cell, receipt, label: `Region index ${cell.region_index}, Configuration index ${cell.configuration_index}` });
     }
     return cells;
   }
@@ -67,7 +68,7 @@ function pngData(value: unknown): string | null {
 function PreviewImage({ value, label }: { value: unknown; label: string }): React.JSX.Element {
   const data = pngData(value);
   const [failedData, setFailedData] = useState<string | null>(null);
-  if (!data || data === failedData) return <p className="agent-preview-unavailable">{label} unavailable · valid PNG preview data was not provided.</p>;
+  if (!data || data === failedData) return <p className="agent-preview-unavailable">{label} unavailable. Valid PNG preview data was not provided.</p>;
   return <figure><img src={data} alt={label} onError={() => setFailedData(data)} /><figcaption>{label}</figcaption></figure>;
 }
 
@@ -87,8 +88,8 @@ function Scope({ cell }: { cell: PreviewCell }): React.JSX.Element {
   const selection = selectionFor(cell);
   return selection ? <p className="agent-preview-scope">
     X {String(selection.x)}, Y {String(selection.y)}, {String(selection.width)} × {String(selection.height)} pixels;
-    {" "}C index {String(selection.c)}, T index {String(selection.t)}, Z index {String(selection.z)}
-    {selection.z_stop !== undefined ? ` to ${selection.z_stop} (exclusive)` : ""}; level {String(selection.level)}
+    {" "}C {Number(selection.c) + 1}, T {Number(selection.t) + 1}, Z {Number(selection.z) + 1}
+    {selection.z_stop !== undefined ? ` to ${selection.z_stop}` : ""} (one-based), level {String(selection.level)}
   </p> : <p className="agent-preview-scope">Scope unavailable in the recorded output.</p>;
 }
 
@@ -141,13 +142,35 @@ type ReviewProps = {
 
 export function matchesModelApproval(preview: SharedTaskPreview, approval: ResearchAgentApprovalRecord): boolean {
   const receipt = record(preview.output.preview);
+  const display = record(record(receipt?.source)?.display);
+  if (preview.operation === "cellpose_preview") {
+    const profile = receipt?.profile_id;
+    if (profile !== "cellpose-sam" && profile !== "cellpose-sam-v2") return false;
+    const checkpoint = CELLPOSE_ZOO_FAMILY[profile];
+    const summary = approval.parameters_summary;
+    const pkg = record(receipt?.package);
+    if (summary.profile_id !== profile || summary.package_sha256 !== checkpoint.sha256 ||
+        summary.package_id !== checkpoint.checkpoint || pkg?.id !== checkpoint.checkpoint ||
+        pkg.profile_id !== profile || pkg.package_sha256 !== checkpoint.sha256) return false;
+  }
   return approval.operation === "submit_action" && preview.operation === previewForAdoption(approval.action_name) && approval.state === "pending" &&
     preview.job_id === approval.parameters_summary.preview_job_id &&
     preview.source_id === approval.source_id && preview.source_sha256 === approval.source_sha256 &&
-    receipt?.id === approval.parameters_summary.preview_id && receipt?.preview_sha256 === approval.parameters_summary.preview_sha256;
+    receipt?.id === approval.parameters_summary.preview_id && receipt?.preview_sha256 === approval.parameters_summary.preview_sha256 &&
+    typeof display?.png_sha256 === "string" && display.png_sha256 === approval.parameters_summary.png_sha256;
 }
 
-function ModelPreview({ preview, approval, onDecision }: { preview: SharedTaskPreview } & ReviewProps) {
+function isVisibleModelImage(image: HTMLImageElement): boolean {
+  if (!image.isConnected || !image.complete || image.naturalWidth <= 0 || image.naturalHeight <= 0) return false;
+  const { width, height } = image.getBoundingClientRect();
+  return width > 0 && height > 0;
+}
+
+export function ModelPreview({ preview, approval, onDecision, onAdopt, adoptDisabled, cellposeProfile = "cellpose-sam-v2" }: { preview: SharedTaskPreview;
+  cellposeProfile?: CellposeProfileId;
+  onAdopt?: (binding: { preview_id: string; preview_sha256: string }) => Promise<void>;
+  adoptDisabled?: boolean;
+} & ReviewProps) {
   const receipt = record(preview.output.preview);
   const source = record(receipt?.source);
   const display = record(source?.display);
@@ -164,8 +187,9 @@ function ModelPreview({ preview, approval, onDecision }: { preview: SharedTaskPr
   const region = checkedSelection({ ...selection, c: inputChannel });
   const count = record(receipt?.output)?.object_count;
   const digest = display?.png_sha256;
+  const expectedCheckpoint = CELLPOSE_ZOO_FAMILY[cellposeProfile].sha256;
   const receiptMatchesModel = cellpose ? receipt?.schema === "loci.cellpose-preview/v1" &&
-    record(receipt.package)?.package_sha256 === CELLPOSE_SAM_V2_SHA256 && receipt.preview_job_id === preview.job_id && measuredChannels !== null :
+    receipt.profile_id === cellposeProfile && record(receipt.package)?.package_sha256 === expectedCheckpoint && receipt.preview_job_id === preview.job_id && measuredChannels !== null :
     receipt?.schema === "loci.model-preview/v1";
   const data = cellsFor(preview).length === 1 && preview.output.adopted === false &&
     receiptMatchesModel && receipt && text(receipt.id) && text(receipt.preview_sha256) && hash.test(receipt.preview_sha256) &&
@@ -173,9 +197,8 @@ function ModelPreview({ preview, approval, onDecision }: { preview: SharedTaskPr
     ? pngData(preview.output.overlay_png) : null;
   const [verifiedImage, setVerifiedImage] = useState<{ data: string; digest: string } | null>(null);
   const verified = Boolean(data && verifiedImage?.data === data && verifiedImage.digest === digest);
-  const [painted, setPainted] = useState(false);
+  const [painted, setPainted] = useState<{ image: HTMLImageElement; data: string } | null>(null);
   const [failed, setFailed] = useState(false);
-  const [checked, setChecked] = useState(false);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const [expired, setExpired] = useState(false);
@@ -198,45 +221,55 @@ function ModelPreview({ preview, approval, onDecision }: { preview: SharedTaskPr
     return () => { active = false; };
   }, [data, digest]);
   const bound = approval && matchesModelApproval(preview, approval) && !expired;
-  const canInspect = Boolean(bound && region && verified && painted && !failed && onDecision);
+  const reviewableImage = region && verified && !failed &&
+    (approval ? bound && onDecision : onAdopt && !adoptDisabled) &&
+    painted && painted.data === data ? painted.image : null;
   const decide = async (allow: boolean) => {
-    if (savingRef.current || !approval || !onDecision || (allow && (!canInspect || !checked || Date.parse(approval.expires_at) <= Date.now()))) return;
+    if (savingRef.current || !approval || !onDecision || (allow &&
+      (!reviewableImage || !isVisibleModelImage(reviewableImage) || !(Date.parse(approval.expires_at) > Date.now())))) return;
     savingRef.current = true;
     setSaving(true);
     try {
       await onDecision(allow ? { action: "approve_request", approval_id: approval.id, inspected_preview: {
         preview_id: String(receipt!.id), preview_sha256: String(receipt!.preview_sha256), preview_job_id: preview.job_id,
       } } : { action: "deny_request", approval_id: approval.id });
-    } finally { savingRef.current = false; setSaving(false); setChecked(false); }
+    } finally { savingRef.current = false; setSaving(false); }
+  };
+  const adopt = async () => {
+    if (savingRef.current || approval || !onAdopt || !reviewableImage || !isVisibleModelImage(reviewableImage) || !receipt) return;
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      await onAdopt({ preview_id: String(receipt.id), preview_sha256: String(receipt.preview_sha256) });
+    } finally { savingRef.current = false; setSaving(false); }
   };
   return <section className="agent-preview-body" aria-label="Model preview">
     {verified && !failed && data ? <div className="agent-preview-images"><figure>
       <img src={data} alt="Source with predicted model labels" data-preview-job={preview.job_id}
-        onError={() => { setFailed(true); setPainted(false); }}
+        onError={() => { setFailed(true); setPainted(null); }}
         onLoad={event => {
-          setChecked(false);
-          setPainted(false);
           const image = event.currentTarget;
+          setPainted(null);
           requestAnimationFrame(() => requestAnimationFrame(() => {
-            if (image.isConnected && image.complete && image.naturalWidth > 0 && image.naturalHeight > 0 &&
-                image.getBoundingClientRect().width > 0 && image.getBoundingClientRect().height > 0) setPainted(true);
+            if (isVisibleModelImage(image) && image.getAttribute("src") === data) setPainted({ image, data });
           }));
         }} />
-      <figcaption>{Number.isSafeInteger(count) && Number(count) >= 0 ? `${count} predicted objects` : "Predicted objects"} · {cellpose ? "teal boundaries" : "green outlines"}</figcaption>
+      <figcaption>{Number.isSafeInteger(count) && Number(count) >= 0 ? `${count} predicted objects` : "Predicted objects"}, {cellpose ? "teal boundaries" : "green outlines"}</figcaption>
     </figure></div> : <p role="status">{data && !failed ? "Verifying model preview…" : "The exact source-bound model preview is unavailable."}</p>}
     {region ? <p className="agent-preview-scope">
-      {String(region.width)} × {String(region.height)} px at ({String(region.x)}, {String(region.y)}) ·
-      {" "}Input C {String(region.c)} · Z {String(region.z)} · T {String(region.t)} (zero-based)
-      {Number(region.level) > 0 && ` · Level ${region.level}`}
+      {String(region.width)} × {String(region.height)} px at ({String(region.x)}, {String(region.y)}),
+      {" "}Input C {Number(region.c) + 1}, Z {Number(region.z) + 1}, T {Number(region.t) + 1} (one-based)
+      {Number(region.level) > 0 && `, Level ${region.level}`}
     </p> : <p className="agent-preview-scope">The source region or model input channel could not be verified.</p>}
-    {cellpose && measuredChannels && <p className="agent-preview-scope">Raw measurements · {measuredChannels.length
-      ? measuredChannels.map(channel => `C ${channel}`).join(", ") + " (zero-based)" : "No intensity channels"}</p>}
-    {approval && <div className="agent-preview-toolbar">
-      <label><input type="checkbox" disabled={!canInspect || saving} checked={checked}
-        onChange={event => setChecked(event.target.checked)} />I inspected this model preview</label>
-      <button type="button" className="research-primary" aria-label={`Approve ${approval.operation}`}
-        disabled={!canInspect || !checked || saving} onClick={() => void decide(true)}>Approve once</button>
-      <button type="button" aria-label={`Deny ${approval.operation}`} disabled={saving || !onDecision} onClick={() => void decide(false)}>Deny</button>
+    {cellpose && measuredChannels && <p className="agent-preview-scope">Raw measurements: {measuredChannels.length
+      ? measuredChannels.map(channel => `C ${channel + 1}`).join(", ") + " (one-based)" : "No intensity channels"}</p>}
+    {(approval || onAdopt) && <div className="agent-preview-toolbar">
+      {approval ? <>
+        <button type="button" className="research-primary" data-preview-approval-id={approval.id}
+          disabled={!reviewableImage || saving} onClick={() => void decide(true)}>Approve this prediction once</button>
+        <button type="button" aria-label={`Deny ${approval.operation}`} disabled={saving || !onDecision} onClick={() => void decide(false)}>Deny</button>
+      </> : <button type="button" className="research-primary" disabled={!reviewableImage || saving}
+        onClick={() => void adopt()}>Save inspected prediction</button>}
     </div>}
   </section>;
 }
@@ -264,22 +297,25 @@ export function AgentPreviewComparison({ preview, sourceLabel, onClose, approval
   const visible = Boolean(preview);
   useEffect(() => { if (visible) close.current?.focus(); }, [visible]);
   if (!preview) return null;
+  const profile = record(preview.output.preview)?.profile_id;
+  const cellposeProfile = profile === "cellpose-sam" || profile === "cellpose-sam-v2" ? profile : undefined;
+  const modelTitle = cellposeProfile ? CELLPOSE_ZOO_FAMILY[cellposeProfile].title : "Cellpose";
   const currentScope = cell && selectionFor(cell);
   const referenceScope = referenceCell && selectionFor(referenceCell);
   const scopeMessage = !currentScope || !referenceScope
     ? "Scope comparison unavailable from the recorded outputs."
     : exact(currentScope) === exact(referenceScope)
       ? "Same recorded source and selection. Preview settings may differ."
-      : "Distinct scopes · these previews use different recorded selections; pixel alignment is not established.";
+      : "These previews use different recorded selections; pixel alignment is not established.";
   return <section className="agent-preview-comparison" aria-label="Agent preview comparison"
     onKeyDown={(event) => { event.stopPropagation(); if (event.key === "Escape") { event.preventDefault(); onClose(); } }}>
     <header className="agent-preview-header">
-      <h2>{preview.operation === "cellpose_preview" ? "Cellpose-SAM v2 preview" : isModelPreview(preview.operation) ? "Model preview" : "Agent preview"} on {sourceLabel}</h2>
+      <h2>{preview.operation === "cellpose_preview" ? `${modelTitle} preview` : isModelPreview(preview.operation) ? "Model preview" : "Agent preview"} on {sourceLabel}</h2>
       <button type="button" ref={close} aria-label="Close preview comparison" onClick={onClose}><X size={16} aria-hidden="true" /></button>
     </header>
     {isModelPreview(preview.operation) ? <ModelPreview key={JSON.stringify([previewKey, preview.operation, preview.source_id, preview.source_sha256,
       approval?.id, approval?.request_hash, approval?.session_id, approval?.policy_sha256, approval?.expires_at])}
-      preview={preview} approval={approval} onDecision={onDecision} /> : <><div className="agent-preview-toolbar">
+      preview={preview} cellposeProfile={cellposeProfile} approval={approval} onDecision={onDecision} /> : <><div className="agent-preview-toolbar">
       {cells.length > 1 && <label>Preview cell<select aria-label="Preview cell" value={cellIndex}
         onChange={(event) => setSelected({ key: previewKey, index: Number(event.target.value) })}>
         {cells.map((item, index) => <option key={index} value={index}>{item.label}</option>)}
@@ -295,7 +331,7 @@ export function AgentPreviewComparison({ preview, sourceLabel, onClose, approval
       <div className={`agent-preview-columns${comparing ? " is-comparing" : ""}`}>
         {comparing && reference && referenceCell && <PreviewPane preview={reference.preview} cell={referenceCell} label="Pinned reference" />}
         {cell ? <PreviewPane preview={preview} cell={cell} label="Current preview" />
-          : <p className="agent-preview-unavailable" role="status">Preview unavailable · the recorded output is missing or unsupported. It has not been rerun.</p>}
+          : <p className="agent-preview-unavailable" role="status">Preview unavailable because the recorded output is missing or unsupported. It has not been rerun.</p>}
       </div>
     </div></>}
   </section>;

@@ -149,18 +149,18 @@ function Exploration({ api, source, selection, busy, onBusy, onResult, onUse, on
     const anchor = document.createElement("a"); anchor.href = url; anchor.download = "loci-exploration.json"; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 0);
   };
   const contactSheet = () => <div className="exploration-contact-sheet">{cells.map((cell, index) => <article key={index} aria-label={`Comparison region ${(cell.region_index ?? 0) + 1} setting ${(cell.configuration_index ?? 0) + 1}`}>
-    <h4>Region {(cell.region_index ?? 0) + 1} · Setting {(cell.configuration_index ?? 0) + 1}</h4>
-    <p>Threshold {String(cell.receipt.effective_recipe.segmentation?.threshold)} · minimum area {String(cell.receipt.effective_recipe.segmentation?.min_size)} {cell.size_summary.measure_unit}</p>
+    <h4>Region {(cell.region_index ?? 0) + 1}, Setting {(cell.configuration_index ?? 0) + 1}</h4>
+    <p>Threshold {String(cell.receipt.effective_recipe.segmentation?.threshold)}, minimum area {String(cell.receipt.effective_recipe.segmentation?.min_size)} {cell.size_summary.measure_unit}</p>
     <div className="exploration-images"><img src={cell.image} alt="Processed raw-channel preview" /><img src={cell.label_image} alt="Draft object labels over image" /></div>
-    <p>{cell.object_count} objects · mean {number(cell.size_summary.mean)} {cell.size_summary.measure_unit} · {cell.size_summary.border_object_count} touch the edge</p>
+    <p>{cell.object_count} objects, mean {number(cell.size_summary.mean)} {cell.size_summary.measure_unit}, {cell.size_summary.border_object_count} touch the edge</p>
     <div className="exploration-actions"><button type="button" disabled={busy || outdated} onClick={() => { setExpanded(false); void adopt(cell); }}>Adopt this region</button>
       <button type="button" disabled={busy || outdated} onClick={() => { setExpanded(false); onUse(cell.receipt.effective_recipe, cell.receipt.selection); }}>Use settings in Analyze</button></div>
   </article>)}</div>;
   return <section className="guided-exploration" aria-label="Guided segmentation exploration">
     <h3>Try settings on regions</h3>
-    <p>Connected components · bright objects · raw channel {selection.c + 1} · T {selection.t + 1} · Z {selection.z + 1}</p>
+    <p>Connected components, bright objects, raw channel {selection.c + 1}, T {selection.t + 1}, Z {selection.z + 1}</p>
     {!supported ? <p>Choose a native scalar image and a single plane for guided exploration. Other supported methods remain below.</p> : <>
-      <p className="exploration-scope">Current ROI: X {selection.x}, Y {selection.y}, {selection.width} × {selection.height} pixels · level {selection.level}</p>
+      <p className="exploration-scope">Current ROI: X {selection.x}, Y {selection.y}, {selection.width} × {selection.height} pixels, level {selection.level}</p>
       {onSelection && <details className="exploration-region-editor"><summary>Region &amp; plane</summary><p>Coordinates and C/Z/T indices are zero-based; crop ends are exclusive.</p>
         <div className="exploration-configurations">{(["x", "y", "width", "height", "c", "z", "t"] as const).map((field) => {
           const dimensions = source.metadata.dimensions;
@@ -191,25 +191,25 @@ function Exploration({ api, source, selection, busy, onBusy, onResult, onUse, on
       <div className="exploration-actions"><button type="button" disabled={busy || invalid || !regionValid} onClick={() => void preview()}>Preview setting 1</button>
         <button type="button" disabled={busy || !regionValid || regions.length >= 3 || regions.some((region) => exact(region) === exact(selection)) || regions.some((region) => ["c", "t", "z", "level"].some((key) => region[key as keyof ResearchSelection] !== selection[key as keyof ResearchSelection]))}
           onClick={() => setRegions((old) => [...old, structuredClone(selection)])}>Add current ROI ({regions.length}/3)</button></div>
-      {regions.length > 0 && <ol className="exploration-regions">{regions.map((region, index) => <li key={index}>Region {index + 1}: X {region.x}, Y {region.y}, {region.width} × {region.height} · C {region.c + 1}/Z {region.z + 1}/T {region.t + 1}
+      {regions.length > 0 && <ol className="exploration-regions">{regions.map((region, index) => <li key={index}>Region {index + 1}: X {region.x}, Y {region.y}, {region.width} × {region.height}, C {region.c + 1}/Z {region.z + 1}/T {region.t + 1}
         <button type="button" aria-label={`Remove comparison region ${index + 1}`} disabled={Boolean(pending)} onClick={() => setRegions((old) => old.filter((_, i) => i !== index))}>Remove</button></li>)}</ol>}
       <button type="button" disabled={busy || invalid || !regions.length} onClick={() => void compare()}>Compare {regions.length || "selected"} regions × 3 settings</button>
     </>}
     <details className="exploration-saved" onToggle={(event) => { if (event.currentTarget.open) void loadComparisons(); }}><summary>Saved comparisons</summary>
       {!savedComparisons.length && <p>No comparison records loaded for this source. Run a comparison to save one.</p>}
-      {savedComparisons.map((item) => <p key={item.id}>{item.region_count} regions × {item.configuration_count} settings · {item.updated_at.slice(0, 16)} <button type="button" disabled={busy} onClick={() => void openComparison(item.id)}>Open comparison record</button></p>)}
+      {savedComparisons.map((item) => <p key={item.id}>{item.region_count} regions × {item.configuration_count} settings, {item.updated_at.slice(0, 16)} <button type="button" disabled={busy} onClick={() => void openComparison(item.id)}>Open comparison record</button></p>)}
       {receipt !== null && <button type="button" onClick={download}>Download saved record</button>}
     </details>
     {pending && <p role="status">{pending}… <button type="button" onClick={() => void cancel().catch((caught) => setError(String(caught)))}>Cancel exploration</button></p>}
     {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
-    {cells.length > 0 && <><p>{outdated ? "Previous preview: source, plane, region or settings changed. Preview again before adoption." : "Draft comparison · crop-local execution, zero halo. Border objects are retained and measured as clipped."}</p>
+    {cells.length > 0 && <><p>{outdated ? "Previous preview: source, plane, region or settings changed. Preview again before adoption." : "Draft comparison, crop-local execution, zero halo. Border objects are retained and measured as clipped."}</p>
       {cells.length > 1 && <button type="button" onClick={() => setExpanded(true)}>Enlarge parameter comparison</button>}
       {contactSheet()}
       <button type="button" onClick={download}>Download comparison record</button>
       <p className="exploration-note">Counts and sizes describe these crops. Crop context can change segmentation; this sample does not measure accuracy. Save chosen settings with the existing recipe controls below.</p>
     </>}
     {expanded && <PopulationChartDialog title="Parameter comparison" closeLabel="Close parameter comparison" onClose={() => setExpanded(false)}>
-      <div className="exploration-expanded">{outdated && <p role="status">The source plane, ROI or settings changed. Close and compare again before adoption.</p>}<p>{source.name} · C {(cells[0]?.receipt.selection.c ?? 0) + 1} / Z {(cells[0]?.receipt.selection.z ?? 0) + 1} / T {(cells[0]?.receipt.selection.t ?? 0) + 1}. Left: image; right: draft labels. Each column is one setting; each row is one ROI.</p>{contactSheet()}
+      <div className="exploration-expanded">{outdated && <p role="status">The source plane, ROI or settings changed. Close and compare again before adoption.</p>}<p>{source.name}, C {(cells[0]?.receipt.selection.c ?? 0) + 1} / Z {(cells[0]?.receipt.selection.z ?? 0) + 1} / T {(cells[0]?.receipt.selection.t ?? 0) + 1}. Left: image; right: draft labels. Each column is one setting; each row is one ROI.</p>{contactSheet()}
         <p>Crop-local connected components, zero halo. Border objects retained. Counts and sizes describe these regions.</p></div>
     </PopulationChartDialog>}
   </section>;

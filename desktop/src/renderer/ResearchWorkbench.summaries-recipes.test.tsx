@@ -378,15 +378,54 @@ describe("Info Review & export rendered summary component", () => {
       busy: false, onSnapshot: vi.fn(), onSelectResult: vi.fn() };
     const { rerender, container } = render(<Info {...props} result={null} />);
     const recovery = screen.getByRole("group", { name: "Results on this image" });
-    expect(recovery).toHaveTextContent(`${summary} · To review`);
+    expect(recovery).toHaveTextContent(`${summary}, To review`);
     expect(recovery).not.toHaveTextContent("0 objects");
     fireEvent.click(within(recovery).getByRole("button", { name: /Select rev/ }));
     expect(props.onSelectResult).toHaveBeenCalledWith(result);
     rerender(<Info {...props} result={result} />);
     expect(screen.getByRole("heading", { name: title })).toBeVisible();
-    expect(container.querySelector(".research-result-source")?.nextElementSibling).toHaveTextContent(`${summary} · Review pending`);
+    expect(container.querySelector(".research-result-source")?.nextElementSibling).toHaveTextContent(`${summary}, Review pending`);
     expect(container.querySelector(".research-result-source")?.nextElementSibling).not.toHaveTextContent("0 objects");
     expect(result.object_count).toBe(0);
+  });
+
+  it("reviews original and predicted voxel layers and exports their exact revision without object-table actions", async () => {
+    const api = { ...createMockApi(), planDataExport: vi.fn() };
+    const result = { ...mockResult, kind: "embryo-boundary-probability-3d", created_at: "now", object_count: 0,
+      arrays: { raw: { shape: [32, 128, 128], dtype: "uint16" }, image: { shape: [32, 128, 128], dtype: "float32" } },
+      embryo_boundary: { model_id: "mouse-embryo-live-3d", checkpoint_sha256: "a".repeat(64), series: 0,
+        layers: { raw: { role: "original detector values", unit: "as supplied detector values", measured: true },
+          image: { role: "predicted cell-boundary probability", unit: "probability", measured: false } } } };
+    const props = { source: mockSource, snapshot: { ...mockSnapshot, results: [result] }, api, rows: [],
+      onSave: vi.fn(), report: async <T,>(work: () => Promise<T>) => work(), busy: false, onSnapshot: vi.fn(),
+      onSelectResult: vi.fn(), onOpenPopulation: vi.fn(), onCompareIntensity: vi.fn(), onCompareCells: vi.fn() };
+    const { rerender } = render(<Info {...props} result={null} api={createMockApi()} />);
+    expect(screen.getByRole("group", { name: "Results on this image" })).toHaveTextContent("128 × 128 px, 32 Z planes");
+    rerender(<Info {...props} result={result} />);
+    expect(screen.getByText(/128 × 128 px, 32 Z planes/)).toBeVisible();
+    const layers = screen.getByLabelText("Saved volume layers");
+    expect(layers).toHaveTextContent("original detector values");
+    expect(layers).toHaveTextContent("predicted cell-boundary probability");
+    expect(layers).toHaveTextContent("float32, probability");
+    expect(screen.queryByText(/No preview measurements|0 objects/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Statistics & objects|Study & batch/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Mark reviewed" }));
+    await waitFor(() => expect(api.reviewResult).toHaveBeenCalledWith(result.id, result.revision_hash, "reviewed"));
+    fireEvent.click(screen.getByRole("button", { name: "Export" }));
+    expect(screen.getByRole("button", { name: "Export result" })).toBeDisabled();
+    rerender(<Info {...props} result={{ ...result, review: { disposition: "reviewed" } }} />);
+    fireEvent.click(screen.getByRole("button", { name: "Export result" }));
+    await waitFor(() => expect(api.exportResult).toHaveBeenCalledWith(result.id, result.revision_hash));
+    expect(screen.queryByLabelText("Data export object scope")).not.toBeInTheDocument();
+  });
+
+  it("keeps the object count and population actions on an empty segmentation", () => {
+    const result = { ...mockResult, kind: "segmentation", created_at: "now", object_count: 0 };
+    render(<Info source={mockSource} snapshot={mockSnapshot} api={createMockApi()} result={result}
+      rows={[]} onSave={vi.fn()} report={async work => work()} busy={false} onSnapshot={vi.fn()} onOpenPopulation={vi.fn()} />);
+    expect(screen.getByText(/0 objects/)).toBeVisible();
+    expect(screen.getByText("No preview measurements are available for this revision.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Explore in Statistics & objects" })).toBeEnabled();
   });
 
   it("restores the full perinuclear endpoint from saved result metadata before preview rows load", async () => {

@@ -4,20 +4,62 @@
     "name": "Cellpose-SAM v2",
     "task": "segment",
     "execution": "local",
+    "selection": {
+      "modalities": [
+        "2D whole cells & cytoplasm",
+        "Brightfield & phase-contrast",
+        "2D fluorescence"
+      ],
+      "artifact_bytes": 1233586851,
+      "artifact_kind": "model file or archive",
+      "setup": "Separately provisioned cellpose==4.2.1.1 Python runtime",
+      "local_baseline": "cpu",
+      "working_memory": {
+        "control": "Cellpose memory allowance",
+        "min_bytes": 268435456,
+        "max_bytes": 8589934592
+      },
+      "evidence": "unvalidated-checkpoint-hash-verified",
+      "evidence_label": "Unvalidated. Exact SHA-256 verified on import",
+      "variants": [
+        {
+          "id": "cellpose-sam-v2",
+          "name": "Cellpose-SAM v2",
+          "checkpoint": "cpsam_v2",
+          "architecture": "SAM ViT-L",
+          "artifact_bytes": 1233586851,
+          "sha256": "0f1cc3f7ecdd8a037a57c6c48d9d8921391be4cbce3fa9f13c3e3a2e1253c667"
+        },
+        {
+          "id": "cellpose-sam",
+          "name": "Cellpose-SAM original",
+          "checkpoint": "cpsam",
+          "architecture": "SAM ViT-L",
+          "artifact_bytes": 1233587898,
+          "sha256": "e1440429eb384f95afe32bcba6510f90d518eaedc917ede549bed6804004abe2"
+        }
+      ]
+    },
     "target": "Whole cells & cytoplasm (2D)",
     "input": "One native level-0 2D plane (explicit Z and T). Accepts one scalar intensity channel or interleaved RGB; routine uint8 inputs use the audited 1,000 px max-edge OpenCV resize path while higher bit depths preserve dynamic range.",
     "output_summary": "One integer label per cell and measurements from the selected raw image channels.",
     "output": "Predicts 2D horizontal/vertical spatial gradients and cell probability, integrates 250 dynamics iterations into integer instance masks on the source grid, and measures raw selected-channel intensities.",
     "workspace": "Analyze → Segment & measure → Cellpose-SAM v2",
     "action": "Open Cellpose-SAM v2 in Analyze",
-    "version": "cellpose 4.2.1.1 · Hugging Face rev 7c61431b5fbb",
+    "version": "cellpose 4.2.1.1, Hugging Face rev 7c61431b5fbb",
     "runtime_requirement": "Separately provisioned cellpose==4.2.1.1 Python runtime",
     "verification": "Loci cryptographically verifies the 1,233,586,851-byte cpsam_v2 checkpoint before atomic adoption. This v2 checkpoint is unvalidated in Loci and is not promoted as default; the companion original cpsam profile (1,233,587,898 bytes) carries one-image experimental technical parity with the audited public Cellpose Space.",
+    "workflowCoverage": {
+      "macosArm64": "Build 97 verified a desktop preview and saved segmentation against a separately approved connected-agent prediction on BBBC034.",
+      "windowsX64": "CPU runtime included. A complete Windows v2 checkpoint and prediction journey is unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Both routes produced six matching masks on one optical section. Raw-channel measurements, calibrated areas and centroids matched, including after reopening. This check used the pinned v2 CPU checkpoint."
+    },
     "code_license": "BSD-3-Clause (MouseLand/cellpose)",
     "weights_license": "BSD-3-Clause repository declaration; CC-BY-NC training-data lineage caveat",
     "training_data": "MouseLand declares the Hugging Face checkpoint repository BSD-3-Clause while noting official Cellpose models were trained on CC-BY-NC datasets.",
     "redistribution": "Loci includes a rendered BBBC034 field (CC BY 4.0) and its Cellpose outlines. The checkpoint is obtained separately. Its redistribution remains under review.",
-    "commercial_use": "Restricted · on hold pending written rights-holder clarification on training-data lineage",
+    "commercial_use": "Restricted pending written rights-holder clarification on training-data lineage",
     "limitations": [
       "Morphology alone never establishes cell viability, phenotype, or live/dead status.",
       "Dense touching clusters can merge or over-split and require inspection in Annotate → Edit labels & ROIs.",
@@ -32,15 +74,35 @@
     "name": "μSAM Light Microscopy Generalist",
     "task": "segment",
     "execution": "local",
+    "selection": {
+      "modalities": [
+        "2D light microscopy",
+        "Box prompt"
+      ],
+      "artifact_bytes": 375023499,
+      "artifact_kind": "model file or archive",
+      "setup": "Verified on Apple silicon macOS using the local PyTorch CPU runtime. Download the 375 MB checkpoint or choose the original file.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "unvalidated-checkpoint-hash-verified",
+      "evidence_label": "Pinned checkpoint verified",
+      "variants": []
+    },
     "target": "One object selected by a box",
     "input": "One complete level-0 native scalar uint8, uint16 or float32 plane, from 2 to 4,096 pixels per side and at most 4,194,304 pixels. A prompt is an ordered XYXY box in zero-based pixel-centre coordinates.",
     "output_summary": "One binary mask on the native image grid, with its prompt and source binding.",
     "output": "Review the predicted boundary on the source image. Each prompt saves a separate result.",
     "workspace": "Analyze → µSAM box prompt",
     "action": "Segment with a box",
-    "version": "SAM1 vit_b_lm · BioImage.IO diplomatic-bug 1.2 (v3)",
+    "version": "SAM1 vit_b_lm, BioImage.IO diplomatic-bug 1.2 (v3)",
     "runtime_requirement": "Verified on Apple silicon macOS using the local PyTorch CPU runtime. Download the 375 MB checkpoint or choose the original file.",
     "verification": "The native workflow checks the exact released checkpoint. Each saved mask records the prompt and source plane.",
+    "workflowCoverage": {
+      "macosArm64": "Build 96 exercised local checkpoint selection and download in separate packages, box prediction, cancellation, save and cold reopen.",
+      "windowsX64": "The native checkpoint store and standalone handoff need POSIX directory support.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "One box-prompted mask on the published DAPI section. Preview the boundary before saving it to the study."
+    },
     "code_license": "MIT (computational-cell-analytics/micro-sam)",
     "weights_license": "CC-BY-4.0 in the BioImage.IO diplomatic-bug 1.2 v3 descriptor (base Meta SAM: Apache-2.0)",
     "training_data": "Fine-tuned on seven light microscopy datasets listed in upstream doc/datasets/lm_v2.md (LIVECell, DeepBacs, TissueNet, PlantSeg Root, NeurIPS CellSeg, Cell Tracking Challenge, and DSB 2018); verify underlying dataset terms separately.",
@@ -59,15 +121,36 @@
     "name": "StarDist Versatile Fluorescence Nuclei",
     "task": "segment",
     "execution": "local",
+    "selection": {
+      "modalities": [
+        "2D fluorescence nuclei",
+        "DAPI / Hoechst / nuclear stains",
+        "Dense crowded nuclei"
+      ],
+      "artifact_bytes": 5320433,
+      "artifact_kind": "model file or archive",
+      "setup": "Apple silicon macOS with the verified optional StarDist CPU environment (shared with Tapenade StarDist3D) and python_2D_versatile_fluo.zip.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "unvalidated-checkpoint-hash-verified",
+      "evidence_label": "Checkpoint verified",
+      "variants": []
+    },
     "target": "Crowded fluorescence nuclei (2D)",
     "input": "One native scalar 2D fluorescence plane (uint8, uint16 or float32), 32–4,096 pixels per axis, up to 4,194,304 pixels per run.",
     "output_summary": "A 2D nuclear label plane with area and raw fluorescence intensity measurements per nucleus.",
     "output": "Predicts per-pixel object probability and 32-ray star-convex polygon distances on a native scalar fluorescence plane, previews contours before adoption, and measures raw source intensities per nucleus.",
     "workspace": "Analyze → 2D nuclei",
     "action": "Run on this plane",
-    "version": "stardist-models v0.1 release · python_2D_versatile_fluo.zip",
+    "version": "stardist-models v0.1 release, python_2D_versatile_fluo.zip",
     "runtime_requirement": "Apple silicon macOS with the verified optional StarDist CPU environment (shared with Tapenade StarDist3D) and python_2D_versatile_fluo.zip.",
     "verification": "Loci verifies the pinned StarDist CPU environment, archive SHA-256 and embedded checkpoint files before running StarDist 2D on the native acquisition grid. Review predictions on your specimen.",
+    "workflowCoverage": {
+      "macosArm64": "Build 94 installed the shared runtime and checkpoint, previewed a crop, saved nuclear labels and reopened the study.",
+      "windowsX64": "Native runtime unavailable. Previously computed label TIFFs can be imported.",
+      "linux": "Local inference requires the Apple silicon runtime.",
+      "testedUse": "The fluorescence example reproduced 48 nuclear instances. Each object was measured on the selected raw channel."
+    },
     "code_license": "BSD-3-Clause (stardist/stardist)",
     "weights_license": "BSD-3-Clause declaration (stardist/stardist-models v0.1)",
     "training_data": "Trained on a subset of the 2018 Data Science Bowl (BBBC038) fluorescence nuclei dataset; verify upstream dataset terms before commercial use.",
@@ -86,17 +169,42 @@
     "name": "BioImage.IO 2D Nuclei Boundary ONNX",
     "task": "segment",
     "execution": "local",
+    "selection": {
+      "modalities": [
+        "2D scalar fluorescence",
+        "Foreground & boundary probabilities",
+        "BioImage.IO 0.5 / loci.model-package/1"
+      ],
+      "artifact_bytes": 116626012,
+      "artifact_kind": "installation archive",
+      "setup": "Local engine optional ONNX extra (uv sync --extra onnx, onnxruntime CPUExecutionProvider, 2 GiB working budget)",
+      "local_baseline": "cpu",
+      "working_memory": {
+        "control": "Model working memory",
+        "min_bytes": 536870912,
+        "max_bytes": 8589934592
+      },
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference tensor verified. Biology unvalidated",
+      "variants": []
+    },
     "target": "Fluorescence nuclei & boundaries (2D)",
     "input": "One scalar fluorescence channel at the model’s declared pixel scale. Calibrated sources require an explicit scale declaration.",
     "output_summary": "A foreground probability preview, then an instance mask and raw measurements after adoption.",
     "output": "Executes static BCYX float32 tiled inference with halo cropping, overlays probability and candidate label boundaries in a non-adopted preview, and requires bit-exact preview reproduction on publication.",
     "workspace": "Analyze → Use a model",
     "action": "Open Use a model in Analyze",
-    "version": "Upstream Zenodo 6647674 (BioImage.IO 0.4.4, v0.1.0) · catalog adapter 0.1.0-publication-20261015-r2",
-    "runtime_requirement": "Local engine optional ONNX extra (uv sync --extra onnx · onnxruntime CPUExecutionProvider, 2 GiB working budget)",
+    "version": "Upstream Zenodo 6647674 (BioImage.IO 0.4.4, v0.1.0), catalog adapter 0.1.0-publication-20261015-r2",
+    "runtime_requirement": "Local engine optional ONNX extra (uv sync --extra onnx, onnxruntime CPUExecutionProvider, 2 GiB working budget)",
     "verification": "Loci validates the ONNX operator subset, proves static graph memory bounds (2 GiB budget), and reproduces the embedded [1, 2, 224, 224] float32 reference tensors on CPUExecutionProvider (0 mismatches, max absolute error 3.45e-5 at rtol=1e-3, atol=1e-3) before import and before every run. Reference parity proves runtime compatibility only, not biological accuracy.",
+    "workflowCoverage": {
+      "macosArm64": "Build 92 imported the offline model, previewed, saved and reopened the result.",
+      "windowsX64": "Build 76 installed from the catalog, ran offline, corrected labels and reopened the study on hosted Windows x64.",
+      "linux": "Requires a compatible ONNX Runtime CPU package. A packaged Linux run is unverified.",
+      "testedUse": "The Windows BBBC039 field produced 66 initial nuclei and 65 after correction. The exported rows matched independent measurements."
+    },
     "code_license": "Apache-2.0 (Loci bounded ONNX package adapter)",
-    "weights_license": "CC-BY-4.0 supplier declaration (Constantin Pape · Zenodo 10.5281/zenodo.6647674)",
+    "weights_license": "CC-BY-4.0 supplier declaration (Constantin Pape, Zenodo 10.5281/zenodo.6647674)",
     "training_data": "Supplier-declared fluorescence nuclei training set in BioImage.IO 0.4.4 RDF metadata (DSB 2018 subset); Loci records redistribution and commercial conclusions as requiring independent review.",
     "redistribution": "Loci includes a display of the CC BY 4.0 package example and its predicted boundaries. The original BBBC038 pixels are CC0. Model-package redistribution requires separate review.",
     "commercial_use": "Separate human review required",
@@ -111,26 +219,51 @@
   },
   {
     "id": "puma-tissue-cpu",
-    "name": "PUMA tissue nnU-Net · fold 4",
+    "name": "PUMA tissue nnU-Net (fold 4)",
     "task": "segment",
     "execution": "local",
+    "selection": {
+      "modalities": [
+        "2D H&E histopathology",
+        "Six-class PlainConvUNet (fold 4)",
+        "Class 4 epidermis extraction"
+      ],
+      "artifact_bytes": 185432060,
+      "artifact_kind": "model file or archive",
+      "setup": "Optional local CPU runtime: Python 3.12, torch==2.13.0, numpy==2.4.6, scipy==1.18.1 (2–8 GiB working budget)",
+      "local_baseline": "cpu",
+      "working_memory": {
+        "control": "Tissue model memory allowance",
+        "min_bytes": 2147483648,
+        "max_bytes": 8589934592
+      },
+      "evidence": "unvalidated-candidate-files-verified",
+      "evidence_label": "Unvalidated research candidate. Exact converted pair verified",
+      "variants": []
+    },
     "target": "Epidermis (class 4) within a six-class map, including background",
     "input": "Complete native level-0 uint8 RGB or RGBA plane (YXRGB, maximum edge 1,024 px; RGBA discards alpha without compositing via puma-first-three-samples). Requires explicit user declaration of Hematoxylin & eosin (H&E) preparation from acquisition records.",
     "output_summary": "Epidermis regions and the original six-class tissue prediction on the H&E image.",
     "output": "Runs fold 4 of the six-class nnU-Net PlainConvUNet (background, stroma, blood vessel, tumor, epidermis, necrosis) over the full native RGB image context (population Z-score per channel, 512 × 512 overlapping mirror-averaged CPU tiles) and extracts class-4 epidermis regions while preserving all six original predicted tissue classes. The paper's published multi-fold ensemble differs from this single fold-4 checkpoint.",
     "workspace": "Analyze → Epidermis model",
-    "action": "Open Epidermis model (needs converted pair)",
-    "version": "puma-tissue-cpu 0.1.0 · nnU-Net PlainConvUNet fold 4 (puma-engine312-cpu-fp32-network-fp16-stitch/v1)",
+    "action": "Open Epidermis model",
+    "version": "puma-tissue-cpu 0.1.0, nnU-Net PlainConvUNet fold 4 (puma-engine312-cpu-fp32-network-fp16-stitch/v1)",
     "runtime_requirement": "Optional local CPU runtime: Python 3.12, torch==2.13.0, numpy==2.4.6, scipy==1.18.1 (2–8 GiB working budget)",
     "verification": "Code-owned loci.tissue-model-profile/v1 contract pins exact converted fold-4 PlainConvUNet network_weights.pth (185,432,060 bytes) and conversion-receipt.json SHA-256 digests (distinct from the original fold-4 checkpoint inside Zenodo 14651631 checkpoints.zip; the paper's published multi-fold ensemble differs). Catalogue discovery inspects Python 3.12 / Torch 2.13.0 / NumPy 2.4.6 / SciPy 1.18.1 metadata without importing Torch; execution re-verifies both file identities in a disposable CPU worker.",
-    "code_license": "MIT (upstream PUMA) · Apache-2.0 (architecture reference)",
+    "workflowCoverage": {
+      "macosArm64": "Build 97 imported the publisher archive, previewed the tissue prediction, saved it and reopened the study.",
+      "windowsX64": "The two-file model store needs POSIX directory support.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "The six outputs on an H&E melanoma training tile matched the retained reference byte for byte."
+    },
+    "code_license": "MIT (upstream PUMA), Apache-2.0 (architecture reference)",
     "weights_license": "MIT declared on Zenodo record 10.5281/zenodo.14651631",
     "training_data": "PUMA melanoma histopathology dataset declares CC0 on Zenodo record 10.5281/zenodo.15050523; independent derivative distribution review not completed.",
     "redistribution": "Loci includes a rendered CC0 PUMA training field and its predicted epidermis overlay. Redistribution of the converted model weights remains under review.",
     "commercial_use": "Separate human review required (upstream Zenodo record declares MIT and dataset CC0, but Loci has not completed a commercial or derivative-distribution review)",
     "limitations": [
       "Single fold-4 six-class PlainConvUNet checkpoint; the PUMA paper's published multi-fold ensemble differs and outputs are not equivalent to ensemble benchmarks.",
-      "No publicly published pre-converted Loci bundle exists; the ~2.5 GB upstream Zenodo checkpoints.zip cannot be imported directly without the exact converted network_weights.pth and conversion-receipt.json pair.",
+      "The original archive is approximately 2.5 GB. Local setup reads its fold-4 network weights. Other folds and training state are outside this model profile.",
       "Produces tissue regions, not cell counts; class-4 epidermis does not identify the basal boundary, define the dermis, or establish a tissue-thickness measurement (use Annotate → Epidermal thickness for manual transects).",
       "Retained epidermis scores are uncalibrated softmax values, not validated confidence estimates.",
       "Trained on melanoma histopathology ROIs; independent accuracy across skin sites, scanners, or staining labs is not established."
@@ -139,19 +272,138 @@
     "publication_status": "Peer-reviewed journal article"
   },
   {
-    "id": "plantseg-ovules-ds1x",
-    "name": "PlantSeg · Arabidopsis ovules",
+    "id": "livecell-phase-contrast",
+    "name": "LIVECell for phase contrast",
     "task": "segment",
     "execution": "local",
+    "selection": {
+      "modalities": [
+        "Phase contrast",
+        "Live cells",
+        "2D"
+      ],
+      "artifact_bytes": 115905637,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU PyTorch with BioImage.CPP watershed",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Publisher reference checked",
+      "variants": []
+    },
+    "target": "Whole cells in phase contrast",
+    "input": "Choose one native uint8 phase-contrast channel and a region between 32 and 512 pixels on each side.",
+    "output_summary": "Cell labels, foreground and boundary probabilities, and raw per-cell measurements.",
+    "output": "Predict foreground and boundaries, then separate instances with the verified watershed decoder.",
+    "workspace": "Analyze → Phase-contrast cells",
+    "action": "Run LIVECell on this plane",
+    "version": "Zenodo 6647688",
+    "runtime_requirement": "Loci CPU PyTorch with BioImage.CPP watershed",
+    "verification": "On the deposited 512 × 512 phase-contrast field, the two probability maps reproduced the publisher's tensors to within 0.000002. The same decoder produced 139 instances with identical label pixels.",
+    "workflowCoverage": {
+      "macosArm64": "Build 97 tested publisher download and local file setup, preview, saved cell labels and cold reopen without weights.",
+      "windowsX64": "Local inference requires the Apple silicon runtime.",
+      "linux": "Local inference requires the Apple silicon runtime.",
+      "testedUse": "One A172 crop matched 43 of 97 reference cells at IoU ≥ 0.50. The independent CHO-K1 crop produced 160 predictions and zero matches to eight annotated cells at that threshold.",
+      "currentQualification": "All 139 reference objects and their original-channel measurements matched on the 512 × 512 test field."
+    },
+    "code_license": "See the BioImage.IO model record and decoder notices.",
+    "weights_license": "CC BY 4.0 (Constantin Pape)",
+    "training_data": "LIVECell phase-contrast collection (Edlund et al.). The training images have separate noncommercial terms.",
+    "redistribution": "Loci downloads the checkpoint on request. The illustrated independent field is from EVICAN under CC BY 4.0.",
+    "commercial_use": "Review the checkpoint and underlying data terms for the intended use.",
+    "limitations": [
+      "On one held-out A172 field, 43 of 97 annotated cells in the central crop matched a prediction at IoU ≥ 0.5. In a higher-magnification EVICAN crop, no predicted instance matched any of eight annotated cells at that threshold.",
+      "Object measurements are clipped to the analysis region. Predictions need review on each new acquisition."
+    ],
+    "publication": "10.1038/s41592-021-01249-6",
+    "publication_status": "Peer-reviewed journal article"
+  },
+  {
+    "id": "mouse-embryo-live-3d",
+    "name": "Mouse Embryo Live 3D boundaries",
+    "task": "segment",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "Light sheet",
+        "Membranes",
+        "3D",
+        "Mouse embryo"
+      ],
+      "artifact_bytes": 65906813,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU PyTorch and the reviewed 3D U-Net architecture",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Publisher reference checked",
+      "variants": []
+    },
+    "target": "Cell membranes in live mouse embryos",
+    "input": "A scalar uint8, uint16 or float32 ZYX block. The authors report 1 × 0.2 × 0.2 µm nominal ZYX spacing. Unknown acquisition spacing stays unknown.",
+    "output_summary": "A native 3D boundary probability volume alongside the measured source intensities.",
+    "output": "Run the authors' 3D U-Net on a 32 × 128 × 128 native voxel block and inspect probability by depth.",
+    "workspace": "Analyze → Embryo boundaries",
+    "action": "Predict boundaries in this volume",
+    "version": "Zenodo 7774490",
+    "runtime_requirement": "Loci CPU PyTorch and the reviewed 3D U-Net architecture",
+    "verification": "On the publisher's 32 × 128 × 128 specimen, all 524,288 boundary probabilities were compared with the reference output. Maximum absolute difference was below 0.00005.",
+    "workflowCoverage": {
+      "macosArm64": "Build 97 tested publisher download and local file setup, then previewed, saved and reopened the 3D probability volume without weights.",
+      "windowsX64": "The managed checkpoint store needs POSIX directory support.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "One light-sheet block showed a maximum absolute probability difference below 0.000046 from the publisher. The TIFF has unknown spacing. The output describes membrane likelihood at each voxel.",
+      "currentQualification": "The saved study preserved all 524,288 original detector values. The three inspected sections matched the registered source and probability displays after reopening."
+    },
+    "code_license": "MIT (BioImage.IO release)",
+    "weights_license": "MIT (Zenodo 7774490)",
+    "training_data": "Membrane-labelled developing mouse embryos under light-sheet microscopy, documented by the model authors.",
+    "redistribution": "The model record supplies the illustrated reference volume. Loci downloads the separate checkpoint on request.",
+    "commercial_use": "The MIT model terms require preserving the copyright and permission notice.",
+    "limitations": [
+      "Output values describe boundaries. Counting or measuring individual cells requires an independently reviewed instance segmentation.",
+      "Changing voxel spacing or the crop around a membrane can change its prediction. Check boundary continuity in multiple planes."
+    ],
+    "publication": "10.5281/zenodo.7774490",
+    "publication_status": "Zenodo model package record"
+  },
+  {
+    "id": "plantseg-ovules-ds1x",
+    "name": "PlantSeg for Arabidopsis ovules",
+    "task": "segment",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "plant tissue",
+        "confocal",
+        "cell wall",
+        "ZYX"
+      ],
+      "artifact_bytes": 16345313,
+      "artifact_kind": "model file or archive",
+      "setup": "macOS 14 or later on Apple silicon, with the verified PlantSeg CPU decoder and ovule ds1x checkpoint",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "unvalidated-checkpoint-hash-verified",
+      "evidence_label": "Checkpoint verified",
+      "variants": []
+    },
     "target": "Cells in fixed Arabidopsis ovules",
     "input": "One original scalar confocal Z stack at one T/C. Z spacing must be 0.235 µm and both XY axes 0.075 or 0.15 µm. The selected crop and up to eight source voxels per side must fit 32–64 Z and 128–224 Y and X on the model grid.",
     "output_summary": "Native 3D cell labels with raw intensity and physical volume measured inside the selected crop.",
     "output": "Partition a 3D boundary probability volume into labeled cells.",
     "workspace": "Analyze → 3D plant cells",
     "action": "Segment 3D plant cells",
-    "version": "Zenodo v2 · record 7772553 · ds1x",
+    "version": "Zenodo v2, record 7772553, ds1x",
     "runtime_requirement": "macOS 14 or later on Apple silicon, with the verified PlantSeg CPU decoder and ovule ds1x checkpoint",
     "verification": "Loci verifies the ovule checkpoint and CPU decoder. Inspect cell boundaries at multiple depths in your specimen.",
+    "workflowCoverage": {
+      "macosArm64": "Requires macOS 14 or later. Build 95 installed the decoder and reopened a saved run from local weights. The managed checkpoint transfer returned HTTP 403.",
+      "windowsX64": "Native runtime unavailable. Previously computed label TIFFs can be imported.",
+      "linux": "Local inference requires the Apple silicon runtime.",
+      "testedUse": "On the N590 ovule crop, 18 of 24 reference cells matched at IoU ≥ 0.50. Objects touching the crop face have partial volume measurements."
+    },
     "code_license": "MIT (PlantSeg)",
     "weights_license": "CC BY 4.0 (Zenodo record 7772553)",
     "training_data": "Arabidopsis ovule confocal stacks, BioImage Archive S-BIAD1392. The archive applies EMBL-EBI Terms of Use where an accession lists no separate licence.",
@@ -166,18 +418,39 @@
   },
   {
     "id": "instanseg-fluorescence",
-    "name": "InstanSeg · fluorescence",
+    "name": "InstanSeg for fluorescence",
     "task": "segment",
     "execution": "local",
+    "selection": {
+      "modalities": [
+        "Multiplex fluorescence",
+        "Nuclei",
+        "Whole cells"
+      ],
+      "artifact_bytes": 19173946,
+      "artifact_kind": "model file or archive",
+      "setup": "The Loci CPU worker uses the pinned PyTorch and torchvision runtime. Install the 18.3 MiB checkpoint once, or choose a local copy of the release ZIP.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Publisher example reproduced",
+      "variants": []
+    },
     "target": "Nuclei and whole cells in multiplex fluorescence images",
     "input": "Choose co-registered scalar fluorescence channels at one time point and Z slice. Regions can be 32 to 1,024 pixels per side. Known acquisition spacing sets the model scale. Images with unknown spacing stay on their native grid.",
     "output_summary": "Two registered label layers, with raw intensities from each selected channel.",
     "output": "Review each compartment independently. Each result records area, centroid and fluorescence measurements on the original image.",
     "workspace": "Analyze → Nuclei and cells",
     "action": "Segment nuclei and cells",
-    "version": "InstanSeg model 0.1.1 · 1827669",
+    "version": "InstanSeg model 0.1.1, 1827669",
     "runtime_requirement": "The Loci CPU worker uses the pinned PyTorch and torchvision runtime. Install the 18.3 MiB checkpoint once, or choose a local copy of the release ZIP.",
     "verification": "Loci reproduced the published nuclear and whole-cell masks on a two-channel field. All 25 nuclei and 30 whole cells retained their original IDs.",
+    "workflowCoverage": {
+      "macosArm64": "Build 94 downloaded the checkpoint, cancelled a running task, saved both compartments and reopened their results.",
+      "windowsX64": "The packaged Windows Torch build differs from the model’s exact version check. Existing compartment labels can be imported.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "A two-channel reference field reproduced all labels for 25 nuclei and 30 whole cells. Object IDs are local to each compartment."
+    },
     "code_license": "Apache-2.0",
     "weights_license": "Apache-2.0 in the model descriptor",
     "training_data": "The publisher identifies the CPDMI 2023 cross-platform multiplex fluorescence dataset, licensed CC BY 4.0.",
@@ -192,21 +465,42 @@
   },
   {
     "id": "mesmer-multiplex-tissue",
-    "name": "Mesmer · multiplex tissue",
+    "name": "Mesmer for multiplex tissue",
     "task": "segment",
     "execution": "external",
+    "selection": {
+      "modalities": [
+        "multiplex immunofluorescence",
+        "nuclear marker",
+        "membrane marker"
+      ],
+      "artifact_bytes": null,
+      "artifact_kind": "model file or archive",
+      "setup": "External DeepCell/TensorFlow. Initial weight acquisition requires DeepCell access in that environment.",
+      "local_baseline": null,
+      "working_memory": null,
+      "evidence": "external-unverified-grid-checked",
+      "evidence_label": "External prediction with grid checks on import",
+      "variants": []
+    },
     "target": "Whole cells or nuclei in tissue sections",
     "input": "Use one full native plane with two registered scalar channels in nuclear then membrane/cytoplasmic order. Supply the acquisition’s isotropic XY microns per pixel (training used 0.5 µm/pixel).",
     "output_summary": "A nuclear or whole-cell instance mask for the selected tissue plane.",
     "output": "Predict cell interiors and centers, then use watershed to assign instance IDs.",
     "workspace": "Analyze → Segment & measure → Import existing labels",
     "action": "Open plane label importer",
-    "version": "Model 9 · deepcell-tf 0.12.10",
+    "version": "Model 9, deepcell-tf 0.12.10",
     "runtime_requirement": "External DeepCell/TensorFlow. Initial weight acquisition requires DeepCell access in that environment.",
     "verification": "Loci checks the returned native plane. External segmentation settings and accuracy require review.",
-    "code_license": "Modified Apache 2.0 · non-commercial academic use",
-    "weights_license": "DeepCell modified Apache licence · non-commercial academic use",
-    "training_data": "TissueNet · modified Apache licence for non-commercial academic use",
+    "workflowCoverage": {
+      "macosArm64": "Build 92 exercised the catalog and generic registered-label return. A Mesmer-specific cold reopen remains unverified.",
+      "windowsX64": "External label import only. A Windows Mesmer return is unverified.",
+      "linux": "External label import only. A Linux Mesmer return is unverified.",
+      "testedUse": "DeepCell runs externally under its academic-use conditions. Import the matching YX nuclear or whole-cell layer on the original channel."
+    },
+    "code_license": "Modified Apache 2.0 for non-commercial academic use",
+    "weights_license": "DeepCell modified Apache licence for non-commercial academic use",
+    "training_data": "TissueNet under a modified Apache licence for non-commercial academic use",
     "redistribution": "Loci includes a CC0 mouse kidney section from the SCIFIO sample collection. Mesmer weights and TissueNet training images are distributed separately under DeepCell’s academic terms.",
     "commercial_use": "Separate permission from the rights holder required.",
     "limitations": [
@@ -218,18 +512,39 @@
   },
   {
     "id": "dynacell-ipsc-nucleus",
-    "name": "DynaCell · iPSC nuclear virtual stain",
+    "name": "DynaCell iPSC nuclear virtual stain",
     "task": "virtual-stain",
     "execution": "local",
+    "selection": {
+      "modalities": [
+        "label-free microscopy",
+        "Phase3D",
+        "WTC-11"
+      ],
+      "artifact_bytes": 386093992,
+      "artifact_kind": "model file or archive",
+      "setup": "Optional installed weights and local CPU runtime",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "unvalidated-checkpoint-hash-verified",
+      "evidence_label": "Research prediction with a pinned checkpoint",
+      "variants": []
+    },
     "target": "Nuclei in unperturbed healthy human WTC-11 iPSCs",
     "input": "A scalar float32 OME-TIFF of reconstructed Phase3D from unperturbed WTC-11 iPSCs. Select one time point, 15–40 Z sections of 512 × 512 pixels, sampled at 0.290 µm in Z and 0.108 µm in X and Y.",
     "output_summary": "A two-channel volume with the predicted nuclear signal and the original reconstructed phase.",
     "output": "Predict a continuous nuclear signal on a 3D voxel grid.",
     "workspace": "Analyze → Virtual nuclear stain",
     "action": "Open virtual stain control",
-    "version": "DynaCell v1 · iPSC nucleus UNeXt2 · epoch 80, step 25272",
+    "version": "DynaCell v1, iPSC nucleus UNeXt2, epoch 80, step 25272",
     "runtime_requirement": "Optional installed weights and local CPU runtime",
     "verification": "Checkpoint identity is pinned. Acquisition-specific fidelity requires comparison with measured fluorescence.",
+    "workflowCoverage": {
+      "macosArm64": "Build 97 saved and reopened the predicted nuclear signal and measured phase volume using a locally imported checkpoint.",
+      "windowsX64": "Fixed local NTFS output is supported. Full model inference and cold reopen on Windows remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Reference checks used calibrated WTC-11 Phase3D acquisitions. Predicted nuclear signal and the measured phase channel remain distinct."
+    },
     "code_license": "BSD-3-Clause (upstream)",
     "weights_license": "BSD-3-Clause (upstream DynaCell weights)",
     "training_data": "WTC-11 microscopy from the Allen Institute. Allen image and derivative terms apply.",
@@ -244,18 +559,40 @@
   },
   {
     "id": "care-planaria-3d",
-    "name": "CARE · low-light 3D planaria",
+    "name": "CARE for low-light 3D planaria",
     "task": "restore",
-    "execution": "external",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "3D fluorescence",
+        "Low-SNR denoising",
+        "Restoration"
+      ],
+      "artifact_bytes": 3707769,
+      "artifact_kind": "model file or archive",
+      "setup": "Apple silicon macOS with the verified shared StarDist and TensorFlow CPU environment",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference output checked",
+      "variants": []
+    },
     "target": "Schmidtea mediterranea (planaria) nuclei",
-    "input": "Use a scalar 3D fluorescence Z-stack. Export the result as a separate calibrated TIFF or OME-TIFF. Check axis order, spacing and spatial correspondence before comparing it with the acquisition.",
-    "output_summary": "A restored fluorescence volume on the input grid.",
-    "output": "The demo predicts the location (μ) and scale (b) of a Laplace distribution per voxel. Fiji displays the location as the restored result. The scale describes model uncertainty in the restored intensity.",
-    "workspace": "the native image picker",
-    "action": "Open restored volume…",
+    "input": "Choose a native uint16 nuclear fluorescence channel in a planarian Z-stack. Each region dimension must be 8 to 128 voxels in steps of eight, up to 221,184 voxels total.",
+    "output_summary": "Restored intensity, Laplace scale and the original detector values on the same ZYX grid.",
+    "output": "CARE estimates two values per voxel. The Laplace location gives the restored signal. The scale describes the model's predicted spread in normalized units.",
+    "workspace": "Analyze → 3D restoration",
+    "action": "Restore a 3D region",
     "version": "CSBDeep Fiji Planaria demo",
-    "runtime_requirement": "External Fiji with the CSBDeep plugin",
-    "verification": "Loci opens the output as a separate image using the native file picker. Keep the original acquisition and record the input, CARE model and settings with the output. Opening a file establishes neither model provenance nor registration to the raw image.",
+    "runtime_requirement": "Apple silicon macOS with the verified shared StarDist and TensorFlow CPU environment",
+    "verification": "Both predicted volumes matched an independent TensorFlow replay voxel for voxel on a 16 × 72 × 104 region of the published specimen.",
+    "workflowCoverage": {
+      "macosArm64": "Build 97 tested the shared CPU runtime, publisher download and local archive setup, native preview, save and model-free reopen.",
+      "windowsX64": "Native runtime unavailable. An external restored volume can be opened.",
+      "linux": "Native runtime unavailable. An external restored volume can be opened.",
+      "testedUse": "One low-light planarian crop with the authorized demo ZIP. Preserve detector values for measurements. The model returns a normalized Laplace location and scale.",
+      "currentQualification": "All 119,808 values per layer matched the independent reference. Nine displayed planes covering original signal, restored intensity and predicted scale were checked again after reopening."
+    },
     "code_license": "BSD-2-Clause for the Fiji plugin. BSD-3-Clause for the CSBDeep Python toolbox.",
     "weights_license": "The scenario page offers a demonstration and gives no separate checkpoint licence. Confirm terms with the publisher before reuse beyond the demo.",
     "training_data": "Paired low- and high-signal planaria nuclei stacks. The Edmond paper data record (10.17617/3.FDFZOF) declares CC0 1.0.",
@@ -272,24 +609,47 @@
     "id": "organoidtracker-2",
     "name": "OrganoidTracker 2.0",
     "task": "track",
-    "execution": "external",
-    "target": "Dividing nuclei in mouse intestinal organoids",
-    "input": "Select the corresponding calibrated native 3D OME-TIFF time series with uniform timing. Import a plain .aut v1 JSON file containing D3 nodes and links, with matching XYZ spacing and time interval and without image offsets.",
-    "output_summary": "Nuclear positions, links and divisions across frames, with link uncertainty when supplied.",
-    "output": "The external pipeline predicts nuclear centers, links and divisions, then selects tracks by min-cost flow. Marginalization estimates link probability using nearby alternative tracking solutions.",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "3D+t fluorescence",
+        "Nuclear centers",
+        ".aut v1 graph import"
+      ],
+      "artifact_bytes": 296341241,
+      "artifact_kind": "model file or archive",
+      "setup": "Local Keras/PyTorch CPU runtime on Apple silicon macOS.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "unvalidated-checkpoint-hash-verified",
+      "evidence_label": "Pinned detector checkpoint",
+      "variants": []
+    },
+    "target": "Nuclei in mouse intestinal organoids labelled with H2B-mCherry",
+    "input": "Select an original scalar 3D nuclear fluorescence movie with uniform timing and 2 × 0.32 × 0.32 µm ZYX pitch. Preview 32–256 pixels across X and Y and 2–32 Z sections.",
+    "output_summary": "XYZ nuclear centers and original signal values for one time point. Import a separate lineage graph to review links, divisions and reported confidence.",
+    "output": "The native position model uses a selected nuclear channel at the chosen and following time points. The external pipeline also offers link and division detection and min-cost flow tracking.",
     "workspace": "Analyze → Track over time",
-    "action": "Open Track over time",
-    "version": "Intestinal organoid weights v3 · Zenodo 18479952",
-    "runtime_requirement": "External OrganoidTracker environment",
-    "verification": "Loci reads the exported graph and preserves link probability and marginal probability as separate optional values. Missing values stay missing. Loci's timed-label tracker runs independently of the imported graph.",
+    "action": "Detect nuclear positions",
+    "version": "Intestinal organoid position weights v3, Zenodo 18479952",
+    "runtime_requirement": "Local Keras/PyTorch CPU runtime on Apple silicon macOS.",
+    "verification": "Loci verifies the publisher’s archive and the v3 Keras position checkpoint. All 15 detected centers matched the reference on one organoid crop.",
+    "workflowCoverage": {
+      "macosArm64": "Native v3 CPU nuclear center detection. Build 77 also checked importing and reopening the separate published lineage.",
+      "windowsX64": "External graph import only. A Windows graph return is unverified.",
+      "linux": "External graph import only. A Linux graph return is unverified.",
+      "testedUse": "All 15 native positions matched the reference on one H2B-mCherry intestinal organoid crop. The separate imported organoid graph contained 6,802 positions and 6,665 links.",
+      "currentQualification": "One reference crop checks center coordinates. The app samples original detector values at those centers. Review the centers on each specimen."
+    },
     "code_license": "GPL-2.0 for the application. The repository identifies some neural network code under MIT.",
-    "weights_license": "CC-BY-4.0 for Zenodo 18479952.",
-    "training_data": "Mouse intestinal organoid H2B-mCherry data, acquired at 0.32 × 0.32 × 2 µm XYZ spacing. The separate Zenodo example (13982844) declares CC-BY-4.0.",
-    "redistribution": "Loci includes a rendered frame and tracks from the authors’ CC BY 4.0 example movie and automated tracking graph. The full movie, graph, software and weights are obtained separately.",
+    "weights_license": "CC BY 4.0 for Zenodo 18479952.",
+    "training_data": "Mouse intestinal organoid H2B-mCherry data, acquired at 0.32 × 0.32 × 2 µm XYZ spacing. The separate Zenodo example (13982844) declares CC BY 4.0.",
+    "redistribution": "The full source movie, lineage graph, software and checkpoint archive are obtained separately.",
     "commercial_use": "Follow the applicable software and attribution terms. Confirm access and reuse terms for separately requested training data.",
     "limitations": [
-      "Scores come from OrganoidTracker. Their calibration can change with imaging conditions and specimen.",
-      "The importer requires consecutive links with at most one parent and two daughters per detection. The image and graph must refer to the same native grid and time series."
+      "Inspect detected centers against the original nuclear channel on your specimen.",
+      "The separate .aut v1 importer requires D3 nodes and consecutive links, with at most one parent and two daughters per detection. The image and graph must refer to the same native grid and time series.",
+      "An imported lineage preserves link probability and marginal probability as separate optional values."
     ],
     "publication": "10.1038/s41592-025-02845-6",
     "publication_status": "Peer-reviewed journal article"
@@ -299,6 +659,21 @@
     "name": "MindGrab",
     "task": "segment",
     "execution": "local",
+    "selection": {
+      "modalities": [
+        "MRI",
+        "3D",
+        "NIfTI"
+      ],
+      "artifact_bytes": 2812019,
+      "artifact_kind": "model file or archive",
+      "setup": "macOS 13.2 or later on Apple silicon. Local CPU inference uses two threads with turbo disabled and border zero.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "unvalidated-checkpoint-hash-verified",
+      "evidence_label": "Release archive verified",
+      "variants": []
+    },
     "target": "Brain",
     "input": "One registered scalar 3D NIfTI volume of an uncropped structural head MRI on a calibrated orthogonal grid.",
     "output_summary": "A brain mask, a skull-stripped MRI and a brain volume in mm³.",
@@ -308,6 +683,12 @@
     "version": "1.1.3",
     "runtime_requirement": "macOS 13.2 or later on Apple silicon. Local CPU inference uses two threads with turbo disabled and border zero.",
     "verification": "Loci checks the official BrainChop Core release archive before loading its MindGrab model.",
+    "workflowCoverage": {
+      "macosArm64": "Requires macOS 13.2 or later. Build 97 downloaded the publisher runtime, previewed, extracted and reopened both derived NIfTI images.",
+      "windowsX64": "Local inference requires the Apple silicon runtime.",
+      "linux": "Local inference requires the Apple silicon runtime.",
+      "testedUse": "One MNI152 template with native affine and mask-volume checks. Inspect the actual MRI and brain boundary before using the mask."
+    },
     "code_license": "MIT (BrainChop Core)",
     "weights_license": "MIT (publisher’s MindGrab model card)",
     "training_data": "See the model publication for training data and evaluations.",
@@ -323,9 +704,24 @@
   },
   {
     "id": "stardist-tapenade-3d",
-    "name": "StarDist 3D · Tapenade",
+    "name": "Tapenade StarDist 3D",
     "task": "segment",
     "execution": "local",
+    "selection": {
+      "modalities": [
+        "Gastruloids",
+        "Two-photon fluorescence",
+        "3D nuclei"
+      ],
+      "artifact_bytes": 12628555,
+      "artifact_kind": "model file or archive",
+      "setup": "Apple silicon macOS with the verified StarDist3D CPU environment and Tapenade checkpoint.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "unvalidated-checkpoint-hash-verified",
+      "evidence_label": "Checkpoint verified",
+      "variants": []
+    },
     "target": "Gastruloid nuclei",
     "input": "One native scalar fluorescence channel at one time point, with 0.7 µm isotropic voxels. Select 16–64 planes and 32–512 pixels per XY axis, up to 6,500,000 voxels. The model expects nuclei about 15 pixels across.",
     "output_summary": "A nuclear label volume with voxel counts and raw intensity measurements per nucleus.",
@@ -335,6 +731,12 @@
     "version": "Zenodo 14748083",
     "runtime_requirement": "Apple silicon macOS with the verified StarDist3D CPU environment and Tapenade checkpoint.",
     "verification": "Loci verifies the selected runtime and checkpoint, runs StarDist3D on the native source grid and records the saved label fingerprint. Review predictions on your specimen.",
+    "workflowCoverage": {
+      "macosArm64": "Build 92 checked local setup, running cancellation, save and cold reopen. Build 95 repeated the prediction.",
+      "windowsX64": "Native runtime unavailable. Previously computed label TIFFs can be imported.",
+      "linux": "Local inference requires the Apple silicon runtime.",
+      "testedUse": "The 0.7 µm isotropic gastruloid crop reproduced 951 nuclei and their original-channel measurements. Checkpoint download has separate qualification from shared runtime installation."
+    },
     "code_license": "MIT (Tapenade), BSD-3-Clause (StarDist)",
     "weights_license": "CC BY 4.0, Zenodo 14748083",
     "training_data": "Custom nuclear annotations from fixed and live gastruloid imaging. The authors provide the associated training data in the Zenodo record.",
@@ -349,18 +751,39 @@
   },
   {
     "id": "n2v2-sem",
-    "name": "Noise2Void 2 · SEM",
+    "name": "Noise2Void 2 for SEM",
     "task": "restore",
     "execution": "external",
+    "selection": {
+      "modalities": [
+        "Electron microscopy",
+        "2D",
+        "Denoising"
+      ],
+      "artifact_bytes": 1403272,
+      "artifact_kind": "model file or archive",
+      "setup": "External N2V2-compatible runtime. The model descriptor lists Keras HDF5 and TensorFlow 2.10.0.",
+      "local_baseline": null,
+      "working_memory": null,
+      "evidence": "external-unverified-derived-signal",
+      "evidence_label": "Publisher reference pair",
+      "variants": []
+    },
     "target": "Cellular ultrastructure",
     "input": "One scalar SEM image. The published BioImage.IO test tensors use float32 BYXC with shape 1 × 256 × 256 × 1. Save the external estimate as a scalar TIFF with the intended source geometry.",
     "output_summary": "A separate denoised image with one continuous intensity estimate per source pixel.",
     "output": "Estimates a continuous single-channel intensity image on the input grid. The reference package uses the median replacement strategy and BlurPool.",
     "workspace": "File → Open images",
     "action": "Open denoised image…",
-    "version": "BioImage.IO 0.1.1 · Zenodo 7386107",
+    "version": "BioImage.IO 0.1.1, Zenodo 7386107",
     "runtime_requirement": "External N2V2-compatible runtime. The model descriptor lists Keras HDF5 and TensorFlow 2.10.0.",
     "verification": "The gallery uses the deposited test input and model output. Loci can open an externally restored scalar TIFF as a separate image. The file picker cannot verify its processing history.",
+    "workflowCoverage": {
+      "macosArm64": "Build 92 opened the externally restored SEM field and reopened the image pair.",
+      "windowsX64": "External image opening only. A Windows N2V2 return is unverified.",
+      "linux": "External image opening only. A Linux N2V2 return is unverified.",
+      "testedUse": "The return uses the published noisy and restored training field. Opening the file does not run denoising."
+    },
     "code_license": "BSD-3-Clause (napari-n2v plugin)",
     "weights_license": "BSD-3-Clause, BioImage.IO package declaration",
     "training_data": "The model record identifies the napari-n2v SEM example. The separate SEM dataset record credits Buchholz et al. and declares CC BY 4.0.",
@@ -375,18 +798,39 @@
   },
   {
     "id": "spotiflow-fluo-live",
-    "name": "Spotiflow · live-cell fluorescence",
+    "name": "Spotiflow for live-cell fluorescence",
     "task": "detect",
     "execution": "local",
+    "selection": {
+      "modalities": [
+        "Fluorescence",
+        "Live cells",
+        "Telomeres"
+      ],
+      "artifact_bytes": 87866897,
+      "artifact_kind": "model file or archive",
+      "setup": "Apple silicon macOS with the verified Spotiflow 0.6.5 CPU environment and the fluo_live model archive. The detector uses the published threshold of 0.5.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "native-point-reference-checked",
+      "evidence_label": "Reference field checked",
+      "variants": []
+    },
     "target": "Fluorescent puncta in live-cell microscopy",
     "input": "Choose a full native fluorescence plane with 64 to 1,024 pixels along each axis and a uint8, uint16 or float32 channel. Coordinates are zero-based Y and X in source pixels.",
     "output_summary": "A table of fractional spot centers with detector probabilities and interpolated source intensities.",
     "output": "Inspect spot centres, detection probabilities and interpolated intensities. Save the detections to revisit individual pixels or count spots inside a reviewed mask.",
     "workspace": "Analyze → Detected points",
     "action": "Detect spots",
-    "version": "Model release 0.6.0 · best.pt",
+    "version": "Model release 0.6.0, best.pt",
     "runtime_requirement": "Apple silicon macOS with the verified Spotiflow 0.6.5 CPU environment and the fluo_live model archive. The detector uses the published threshold of 0.5.",
     "verification": "On one 1,024 × 1,024 HeLa test field, 878 pairs matched between 921 predicted centers and 914 manual annotations within 3 pixels. Median distance among matches was 0.108 px.",
+    "workflowCoverage": {
+      "macosArm64": "Build 94 installed the runtime and detector, previewed, saved and cold-read the detected centers.",
+      "windowsX64": "Native runtime unavailable. Registered point CSVs can be imported.",
+      "linux": "Native runtime unavailable. Registered point CSVs can be imported.",
+      "testedUse": "The HeLa fluorescence field yielded 921 centers. The CSV import separately retained fractional positions and source measurements."
+    },
     "code_license": "BSD-3-Clause",
     "weights_license": "BSD-3-Clause in the model repository",
     "training_data": "The authors identify Telomeres and Terra as the two live-cell training datasets. The manuscript data record declares BSD-3-Clause.",

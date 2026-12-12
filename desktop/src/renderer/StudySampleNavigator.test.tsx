@@ -139,7 +139,7 @@ describe("StudySampleNavigator", () => {
   });
   it("counts every exact revision, keeps reviewed parents and pending children, and preserves agent review attribution", () => {
     const study = fixture(); const view = mount(study);
-    expect(rowFor(study.sources[0])).toHaveTextContent("1 to review · 2 reviewed · 1 excluded");
+    expect(rowFor(study.sources[0])).toHaveTextContent("1 to review, 2 reviewed, 1 excluded");
     choose("Sample status", "pending"); expect(ids()).toEqual(study.sources.slice(0, 3).map((row) => row.id));
     const row = openResults(study.sources[0]);
     expect(row.getAllByRole("button", { name: "Inspect result" })).toHaveLength(4);
@@ -152,7 +152,7 @@ describe("StudySampleNavigator", () => {
     view.rerender(<StudySampleNavigator {...view.props} snapshot={next} />);
     expect(rowFor(study.sources[0])).toBeNull();
     choose("Sample status", "all");
-    expect(rowFor(study.sources[0])).toHaveTextContent("0 to review · 2 reviewed · 2 excluded");
+    expect(rowFor(study.sources[0])).toHaveTextContent("0 to review, 2 reviewed, 2 excluded");
   });
   it.each([
     undefined, { disposition: "unknown" }, { disposition: "reviewed", result_id: "wrong" },

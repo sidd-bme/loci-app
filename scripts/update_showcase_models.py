@@ -130,6 +130,7 @@ def main():
                 "packageNotice",
                 "packageLicenseTerms",
                 "licenseText",
+                "licenseNotice",
             )
             if credit.get(k)
         ]

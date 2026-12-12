@@ -18,7 +18,7 @@ function resourceSummary({ scheduler, resources: { cpus, memory_mb, gpus, wall_m
   return [
     scheduler.toUpperCase(), `${cpus} CPU`, `${memory_mb / 1024} GiB`,
     ...(gpus > 0 ? [`${gpus} GPU`] : []), `${wall_minutes} min`,
-  ].join(" · ");
+  ].join(", ");
 }
 
 function ResourceFields({ value, onChange }: { value: Resources; onChange: (value: Resources) => void }) {

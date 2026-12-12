@@ -134,6 +134,10 @@ def operation(name: str) -> dict[str, Any]:
         receipt["request_schema"] = guide["request_schema"]
         receipt["examples"] = [item["name"] for item in guide["examples"]]
         receipt["guidance"].append("Read the recipe guide for authored settings and unit meanings.")
+    elif receipt["request_schema"] is not None:
+        receipt["guidance"].append(
+            "Read request_schema with --json. The current study and runtime are checked separately."
+        )
     else:
         receipt["guidance"].append(
             "No authored CLI request schema/example is available for this operation. "
@@ -225,7 +229,7 @@ _loci_complete() {{
     operation|execute) words='{operation_words}' ;;
     --operation) words='{task_words}' ;;
     example) words='{example_words}' ;;
-    guide) words='recipe models' ;;
+    guide) words='recipe models tools' ;;
     completion) words='bash zsh fish' ;;
     --kind) words='files dicom' ;;
     --disposition) words='reviewed excluded pending' ;;
@@ -254,7 +258,7 @@ _loci() {{
     operation|execute) candidates=({operation_words}) ;;
     --operation) candidates=({task_words}) ;;
     example) candidates=({example_words}) ;;
-    guide) candidates=(recipe models) ;;
+    guide) candidates=(recipe models tools) ;;
     completion) candidates=(bash zsh fish) ;;
     --kind) candidates=(files dicom) ;;
     --disposition) candidates=(reviewed excluded pending) ;;
@@ -271,7 +275,7 @@ complete -c loci -f
 complete -c loci -n '__fish_use_subcommand' -a '{command_words}'
 complete -c loci -n '__fish_seen_subcommand_from operation execute' -a '{operation_words}'
 complete -c loci -n '__fish_seen_subcommand_from example' -a '{example_words}'
-complete -c loci -n '__fish_seen_subcommand_from guide' -a 'recipe models'
+complete -c loci -n '__fish_seen_subcommand_from guide' -a 'recipe models tools'
 complete -c loci -n '__fish_seen_subcommand_from completion' -a 'bash zsh fish'
 complete -c loci -l operation -r -a '{task_words}'
 complete -c loci -l kind -r -a 'files dicom'

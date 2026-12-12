@@ -7,8 +7,6 @@
 
 export type PreviewTier = 1024 | 512 | 256;
 
-export const PREVIEW_TIERS: readonly PreviewTier[] = [1024, 512, 256] as const;
-
 export interface PlaneNavigationPolicyConfig {
   slowThresholdMs: number;
   fastThresholdMs: number;
@@ -136,13 +134,13 @@ export function formatPlaneNavigationStatus(params: PlaneStatusParams): string |
     const dispZStr = `Z ${displayedZ + 1}`;
     const reqZStr = `Z ${requestedZ + 1}`;
     if (hasTDimension && requestedT !== undefined && displayedT !== null && displayedT !== undefined && requestedT !== displayedT) {
-      return `Showing ${dispZStr}, T ${displayedT + 1} · loading ${reqZStr}, T ${requestedT + 1}`;
+      return `Showing ${dispZStr}, T ${displayedT + 1}, loading ${reqZStr}, T ${requestedT + 1}`;
     }
-    return `Showing ${dispZStr} · loading ${reqZStr}`;
+    return `Showing ${dispZStr}, loading ${reqZStr}`;
   }
 
   if (isPreview && isRefining) {
-    return "Preview · refining";
+    return "Refining preview";
   }
 
   if (isRefining) {

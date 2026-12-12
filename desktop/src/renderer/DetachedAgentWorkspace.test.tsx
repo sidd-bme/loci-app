@@ -53,7 +53,7 @@ describe("Detached agent workspace", () => {
     const next = { ...h.state, sequence: 2, snapshot: { ...h.state.snapshot!, project: { ...h.state.snapshot!.project, title: "Current study" } } };
     h.emit(next);
     expect(screen.getByText("Current study")).toBeVisible();
-    expect(document.title).toBe("Loci · Agent workspace");
+    expect(document.title).toBe("Loci — Agent workspace");
     await act(async () => startup.resolve(h.state));
     expect(screen.getByText("Current study")).toBeVisible();
     expect(screen.queryByText("Source study")).not.toBeInTheDocument();
@@ -111,7 +111,7 @@ describe("Detached agent workspace", () => {
     expect(h.api.navigate).toHaveBeenCalledWith(state.binding, { requestId: expect.any(String), intent: "inspect-preview", approvalId: approval.id,
       target: { kind: "job", id: job.id, sha256: job.request_hash, source_id: sourceId, source_sha256: sourceHash } });
     await waitFor(() => expect(screen.getByRole("button", { name: "Deny submit_action" })).toBeEnabled());
-    expect(screen.queryByRole("button", { name: "Approve submit_action" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Approve (?:submit_action|this prediction once)/ })).toBeNull();
     expect(h.api.control).not.toHaveBeenCalled();
     const revoked = structuredClone(state);
     revoked.sequence++;

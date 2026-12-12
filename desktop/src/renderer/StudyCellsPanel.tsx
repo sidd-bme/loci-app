@@ -123,16 +123,17 @@ function formatScope(binding: ObservationBinding, feature: ObservationFeature | 
   if (binding.selection?.level !== undefined && binding.selection.level > 0) {
     parts.push(`L${binding.selection.level}`);
   }
-  return parts.length > 0 ? parts.join(" · ") : binding.shape.join(" × ");
+  return parts.length > 0 ? parts.join(", ") : binding.shape.join(" × ");
 }
 
-function sourceSampleSummary(snapshot: ResearchSnapshot, sourceId: string): {
+function sourceSampleSummary(
+  sampleDoc: ResearchSnapshot["samples"][number] | undefined,
+): {
   assigned: boolean;
   study: string | null;
   summary: string;
 } {
-  const doc = snapshot.samples.find((entry) => entry.id === sourceId);
-  const data = doc?.data;
+  const data = sampleDoc?.data;
   const study = data?.study?.trim() ?? "";
   const sample = data?.sample?.trim() ?? "";
   const condition = data?.condition?.trim() ?? "";
@@ -144,12 +145,12 @@ function sourceSampleSummary(snapshot: ResearchSnapshot, sourceId: string): {
   return {
     assigned: true,
     study,
-    summary: [sample, condition, rep || "Unassigned replicate", well || null].filter(Boolean).join(" · "),
+    summary: [sample, condition, rep || "Unassigned replicate", well || null].filter(Boolean).join(", "),
   };
 }
 
 function revisionLabel(result: ResearchResult): string {
-  return `${result.method_label ?? result.kind} · ${result.object_count.toLocaleString()} obj · rev ${result.revision_hash.slice(0, 8)}`;
+  return `${result.method_label ?? result.kind}, ${result.object_count.toLocaleString()} obj, rev ${result.revision_hash.slice(0, 8)}`;
 }
 
 interface SourceEligibility {
@@ -246,23 +247,46 @@ export function StudyCellsPanel({
   }, [activeTableId]);
 
   const sourceEligibility = useMemo<SourceEligibility[]>(() => {
+    const samplesBySource = new Map(snapshot.samples.map((entry) => [entry.id, entry]));
+    const resultsBySource = new Map<string, ResearchResult[]>();
+    for (const row of snapshot.results) {
+      let bucket = resultsBySource.get(row.source_id);
+      if (!bucket) {
+        bucket = [];
+        resultsBySource.set(row.source_id, bucket);
+      }
+      bucket.push(row);
+    }
     return snapshot.sources.map((source) => {
-      const sample = sourceSampleSummary(snapshot, source.id);
-      const sourceResults = snapshot.results.filter((row) => row.source_id === source.id);
+      const sample = sourceSampleSummary(samplesBySource.get(source.id));
+      const sourceResults = resultsBySource.get(source.id) ?? [];
       const candidates = sourceResults.filter(isObservationResultCandidate);
-      const eligibleResults = candidates.filter(row => dispositionOf(row) === "reviewed" &&
-        (row.schema !== "loci.research-result/v2" || source.locator_state !== "relink-required"));
+      const eligibleResults: ResearchResult[] = [];
+      let pendingCount = 0;
+      let excludedCount = 0;
+      let relinkBlockedReviewedV2 = false;
+      for (const row of candidates) {
+        const disposition = dispositionOf(row);
+        if (disposition === "reviewed") {
+          if (row.schema !== "loci.research-result/v2" || source.locator_state !== "relink-required") {
+            eligibleResults.push(row);
+          } else {
+            relinkBlockedReviewedV2 = true;
+          }
+        } else if (disposition === "pending") {
+          pendingCount++;
+        } else if (disposition === "excluded") {
+          excludedCount++;
+        }
+      }
       let ineligibleReason = "";
       if (!sample.assigned) {
         ineligibleReason = sample.summary;
       } else if (sourceResults.length === 0) {
         ineligibleReason = "No saved results on this field";
       } else if (eligibleResults.length === 0) {
-        const pendingCount = candidates.filter(row => dispositionOf(row) === "pending").length;
-        const excludedCount = candidates.filter(row => dispositionOf(row) === "excluded").length;
         if (!candidates.length) ineligibleReason = "No supported object measurement revisions on this field";
-        else if (source.locator_state === "relink-required" && candidates.some(row =>
-          dispositionOf(row) === "reviewed" && row.schema === "loci.research-result/v2"))
+        else if (source.locator_state === "relink-required" && relinkBlockedReviewedV2)
           ineligibleReason = "Relink the original source to verify this indexed field";
         else if (pendingCount > 0 && excludedCount > 0)
           ineligibleReason = `${pendingCount} pending, ${excludedCount} excluded — review a revision first`;
@@ -867,8 +891,8 @@ export function StudyCellsPanel({
                 {!activeTableId && <option value="">Choose a saved cell table</option>}
                 {tables.map((item) => (
                   <option key={item.table_id} value={item.table_id}>
-                    {item.table_id.slice(0, 8)} · {item.total.toLocaleString()}{" "}
-                    {item.total === 1 ? "object" : "objects"} · {formatUtcTimestamp(item.created_at)}
+                    {item.table_id.slice(0, 8)}, {item.total.toLocaleString()}{" "}
+                    {item.total === 1 ? "object" : "objects"}, {formatUtcTimestamp(item.created_at)}
                   </option>
                 ))}
               </>
@@ -921,7 +945,7 @@ export function StudyCellsPanel({
         <fieldset className="cells-builder" disabled={locked}>
           <legend>Build cell table</legend>
           <p className="cells-hint">
-            One exact reviewed revision per source · assigned sample metadata · single study · up
+            One exact reviewed revision per source, assigned sample metadata, single study, up
             to {OBSERVATION_MAX_FIELDS} fields and {OBSERVATION_MAX_ROWS.toLocaleString()} objects.
           </p>
 
@@ -1134,7 +1158,7 @@ export function StudyCellsPanel({
                                 <option value="">Choose stored channel mean</option>
                                 {matchingDescriptors.map((descriptor) => (
                                   <option key={descriptor.id} value={descriptor.id}>
-                                    {descriptor.channel} · {descriptor.label}
+                                    {descriptor.channel}, {descriptor.label}
                                   </option>
                                 ))}
                               </select>
@@ -1228,10 +1252,10 @@ export function StudyCellsPanel({
           data-cells-table-id={page.table_id}
         >
           <div className="cells-snapshot-header">
-            <h3>Saved cell table · {page.table_id.slice(0, 8)}</h3>
+            <h3>Saved cell table, {page.table_id.slice(0, 8)}</h3>
             <span className="cells-snapshot-meta">
-              {page.total.toLocaleString()} {page.total === 1 ? "object" : "objects"} ·{" "}
-              {page.bindings.length} {page.bindings.length === 1 ? "field" : "fields"} ·{" "}
+              {page.total.toLocaleString()} {page.total === 1 ? "object" : "objects"},{" "}
+              {page.bindings.length} {page.bindings.length === 1 ? "field" : "fields"},{" "}
               {formatUtcTimestamp(page.created_at)}
             </span>
           </div>
@@ -1256,7 +1280,7 @@ export function StudyCellsPanel({
           {activeImageObject && (
             <div className="cells-image-selection-bar" role="group" aria-label="Selected image object">
               <span>
-                Selected in image: <strong>{activeImageObject.source_name}</strong> · Object #
+                Selected in image: <strong>{activeImageObject.source_name}</strong>, Object #
                 {activeImageObject.label}
               </span>
               <button
@@ -1319,7 +1343,7 @@ export function StudyCellsPanel({
           <div className="cells-pagination" role="navigation" aria-label="Cell table pagination">
             <span>
               Rows {rangeStart.toLocaleString()}–{rangeEnd.toLocaleString()} of{" "}
-              {page.total.toLocaleString()} · Page {currentPageIndex + 1} of {totalPages}
+              {page.total.toLocaleString()}, Page {currentPageIndex + 1} of {totalPages}
             </span>
             <div className="cells-pagination-controls">
               <label className="cells-page-size">
@@ -1383,7 +1407,7 @@ export function StudyCellsPanel({
             <div className="cells-table-scroll" role="region" aria-label="Cell observations" tabIndex={0}>
               <table className="cells-observations">
                 <caption>
-                  Stored measurements · snapshot {page.table_id.slice(0, 8)}
+                  Stored measurements, snapshot {page.table_id.slice(0, 8)}
                 </caption>
                 <thead>
                   <tr>
@@ -1403,7 +1427,7 @@ export function StudyCellsPanel({
                     const isSelected = highlightedRowKey === rowKey;
                     const sampleData = binding?.sample_document.data;
                     const fieldName = binding?.source_name ?? row.source_id;
-                    const wellText = [sampleData?.plate, sampleData?.well].filter(Boolean).join(" · ");
+                    const wellText = [sampleData?.plate, sampleData?.well].filter(Boolean).join(", ");
 
                     return (
                       <tr
@@ -1454,7 +1478,7 @@ export function StudyCellsPanel({
                                 {feature.channel_name || "Unnamed channel"}
                               </span>
                               <span className="cells-cell-secondary">
-                                {COMPARTMENT_LABELS[feature.compartment]} · {feature.statistic}
+                                {COMPARTMENT_LABELS[feature.compartment]}, {feature.statistic}
                               </span>
                             </>
                           ) : <span className="cells-cell-secondary">{row.feature_id}</span>}
@@ -1471,10 +1495,10 @@ export function StudyCellsPanel({
                         <td>
                           {sampleData ? (
                             <>
-                              <span className="cells-cell-primary">{sampleData.sample} · {sampleData.condition}</span>
+                              <span className="cells-cell-primary">{sampleData.sample}, {sampleData.condition}</span>
                               <span className="cells-cell-secondary">
                                 {sampleData.biological_replicate ?? "Unassigned replicate"}
-                                {wellText ? ` · ${wellText}` : ""}
+                                {wellText ? `, ${wellText}` : ""}
                               </span>
                             </>
                           ) : <span className="cells-cell-secondary">Unavailable</span>}
@@ -1515,13 +1539,13 @@ export function StudyCellsPanel({
                         <th scope="row">{binding.source_name}</th>
                         <td>
                           <span className="cells-cell-primary">
-                            {sample.study} · {sample.sample} · {sample.condition}
+                            {sample.study}, {sample.sample}, {sample.condition}
                           </span>
                           <span className="cells-cell-secondary">
                             {sample.biological_replicate ?? "Unassigned replicate"}
-                            {sample.plate ? ` · Plate ${sample.plate}` : ""}
-                            {sample.well ? ` · Well ${sample.well}` : ""}
-                            {` · sample rev ${binding.sample_document.revision}`}
+                            {sample.plate ? `, Plate ${sample.plate}` : ""}
+                            {sample.well ? `, Well ${sample.well}` : ""}
+                            {`, sample rev ${binding.sample_document.revision}`}
                           </span>
                         </td>
                         <td>
@@ -1544,7 +1568,7 @@ export function StudyCellsPanel({
                           <span className="cells-cell-primary">{formatScope(binding, feature)}</span>
                           <span className="cells-cell-secondary">
                             Shape {binding.shape.join(" × ")}
-                            {binding.geometry?.unit ? ` · ${binding.geometry.unit}` : ""}
+                            {binding.geometry?.unit ? `, ${binding.geometry.unit}` : ""}
                           </span>
                         </td>
                         <td>

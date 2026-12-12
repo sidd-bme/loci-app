@@ -1,0 +1,6471 @@
+{
+  "aliases": {
+    "decoder.encoder.stages.0.0.convs.0.all_modules.0.bias": "encoder.stages.0.0.convs.0.conv.bias",
+    "decoder.encoder.stages.0.0.convs.0.all_modules.0.weight": "encoder.stages.0.0.convs.0.conv.weight",
+    "decoder.encoder.stages.0.0.convs.0.all_modules.1.bias": "encoder.stages.0.0.convs.0.norm.bias",
+    "decoder.encoder.stages.0.0.convs.0.all_modules.1.weight": "encoder.stages.0.0.convs.0.norm.weight",
+    "decoder.encoder.stages.0.0.convs.0.conv.bias": "encoder.stages.0.0.convs.0.conv.bias",
+    "decoder.encoder.stages.0.0.convs.0.conv.weight": "encoder.stages.0.0.convs.0.conv.weight",
+    "decoder.encoder.stages.0.0.convs.0.norm.bias": "encoder.stages.0.0.convs.0.norm.bias",
+    "decoder.encoder.stages.0.0.convs.0.norm.weight": "encoder.stages.0.0.convs.0.norm.weight",
+    "decoder.encoder.stages.0.0.convs.1.all_modules.0.bias": "encoder.stages.0.0.convs.1.conv.bias",
+    "decoder.encoder.stages.0.0.convs.1.all_modules.0.weight": "encoder.stages.0.0.convs.1.conv.weight",
+    "decoder.encoder.stages.0.0.convs.1.all_modules.1.bias": "encoder.stages.0.0.convs.1.norm.bias",
+    "decoder.encoder.stages.0.0.convs.1.all_modules.1.weight": "encoder.stages.0.0.convs.1.norm.weight",
+    "decoder.encoder.stages.0.0.convs.1.conv.bias": "encoder.stages.0.0.convs.1.conv.bias",
+    "decoder.encoder.stages.0.0.convs.1.conv.weight": "encoder.stages.0.0.convs.1.conv.weight",
+    "decoder.encoder.stages.0.0.convs.1.norm.bias": "encoder.stages.0.0.convs.1.norm.bias",
+    "decoder.encoder.stages.0.0.convs.1.norm.weight": "encoder.stages.0.0.convs.1.norm.weight",
+    "decoder.encoder.stages.1.0.convs.0.all_modules.0.bias": "encoder.stages.1.0.convs.0.conv.bias",
+    "decoder.encoder.stages.1.0.convs.0.all_modules.0.weight": "encoder.stages.1.0.convs.0.conv.weight",
+    "decoder.encoder.stages.1.0.convs.0.all_modules.1.bias": "encoder.stages.1.0.convs.0.norm.bias",
+    "decoder.encoder.stages.1.0.convs.0.all_modules.1.weight": "encoder.stages.1.0.convs.0.norm.weight",
+    "decoder.encoder.stages.1.0.convs.0.conv.bias": "encoder.stages.1.0.convs.0.conv.bias",
+    "decoder.encoder.stages.1.0.convs.0.conv.weight": "encoder.stages.1.0.convs.0.conv.weight",
+    "decoder.encoder.stages.1.0.convs.0.norm.bias": "encoder.stages.1.0.convs.0.norm.bias",
+    "decoder.encoder.stages.1.0.convs.0.norm.weight": "encoder.stages.1.0.convs.0.norm.weight",
+    "decoder.encoder.stages.1.0.convs.1.all_modules.0.bias": "encoder.stages.1.0.convs.1.conv.bias",
+    "decoder.encoder.stages.1.0.convs.1.all_modules.0.weight": "encoder.stages.1.0.convs.1.conv.weight",
+    "decoder.encoder.stages.1.0.convs.1.all_modules.1.bias": "encoder.stages.1.0.convs.1.norm.bias",
+    "decoder.encoder.stages.1.0.convs.1.all_modules.1.weight": "encoder.stages.1.0.convs.1.norm.weight",
+    "decoder.encoder.stages.1.0.convs.1.conv.bias": "encoder.stages.1.0.convs.1.conv.bias",
+    "decoder.encoder.stages.1.0.convs.1.conv.weight": "encoder.stages.1.0.convs.1.conv.weight",
+    "decoder.encoder.stages.1.0.convs.1.norm.bias": "encoder.stages.1.0.convs.1.norm.bias",
+    "decoder.encoder.stages.1.0.convs.1.norm.weight": "encoder.stages.1.0.convs.1.norm.weight",
+    "decoder.encoder.stages.2.0.convs.0.all_modules.0.bias": "encoder.stages.2.0.convs.0.conv.bias",
+    "decoder.encoder.stages.2.0.convs.0.all_modules.0.weight": "encoder.stages.2.0.convs.0.conv.weight",
+    "decoder.encoder.stages.2.0.convs.0.all_modules.1.bias": "encoder.stages.2.0.convs.0.norm.bias",
+    "decoder.encoder.stages.2.0.convs.0.all_modules.1.weight": "encoder.stages.2.0.convs.0.norm.weight",
+    "decoder.encoder.stages.2.0.convs.0.conv.bias": "encoder.stages.2.0.convs.0.conv.bias",
+    "decoder.encoder.stages.2.0.convs.0.conv.weight": "encoder.stages.2.0.convs.0.conv.weight",
+    "decoder.encoder.stages.2.0.convs.0.norm.bias": "encoder.stages.2.0.convs.0.norm.bias",
+    "decoder.encoder.stages.2.0.convs.0.norm.weight": "encoder.stages.2.0.convs.0.norm.weight",
+    "decoder.encoder.stages.2.0.convs.1.all_modules.0.bias": "encoder.stages.2.0.convs.1.conv.bias",
+    "decoder.encoder.stages.2.0.convs.1.all_modules.0.weight": "encoder.stages.2.0.convs.1.conv.weight",
+    "decoder.encoder.stages.2.0.convs.1.all_modules.1.bias": "encoder.stages.2.0.convs.1.norm.bias",
+    "decoder.encoder.stages.2.0.convs.1.all_modules.1.weight": "encoder.stages.2.0.convs.1.norm.weight",
+    "decoder.encoder.stages.2.0.convs.1.conv.bias": "encoder.stages.2.0.convs.1.conv.bias",
+    "decoder.encoder.stages.2.0.convs.1.conv.weight": "encoder.stages.2.0.convs.1.conv.weight",
+    "decoder.encoder.stages.2.0.convs.1.norm.bias": "encoder.stages.2.0.convs.1.norm.bias",
+    "decoder.encoder.stages.2.0.convs.1.norm.weight": "encoder.stages.2.0.convs.1.norm.weight",
+    "decoder.encoder.stages.3.0.convs.0.all_modules.0.bias": "encoder.stages.3.0.convs.0.conv.bias",
+    "decoder.encoder.stages.3.0.convs.0.all_modules.0.weight": "encoder.stages.3.0.convs.0.conv.weight",
+    "decoder.encoder.stages.3.0.convs.0.all_modules.1.bias": "encoder.stages.3.0.convs.0.norm.bias",
+    "decoder.encoder.stages.3.0.convs.0.all_modules.1.weight": "encoder.stages.3.0.convs.0.norm.weight",
+    "decoder.encoder.stages.3.0.convs.0.conv.bias": "encoder.stages.3.0.convs.0.conv.bias",
+    "decoder.encoder.stages.3.0.convs.0.conv.weight": "encoder.stages.3.0.convs.0.conv.weight",
+    "decoder.encoder.stages.3.0.convs.0.norm.bias": "encoder.stages.3.0.convs.0.norm.bias",
+    "decoder.encoder.stages.3.0.convs.0.norm.weight": "encoder.stages.3.0.convs.0.norm.weight",
+    "decoder.encoder.stages.3.0.convs.1.all_modules.0.bias": "encoder.stages.3.0.convs.1.conv.bias",
+    "decoder.encoder.stages.3.0.convs.1.all_modules.0.weight": "encoder.stages.3.0.convs.1.conv.weight",
+    "decoder.encoder.stages.3.0.convs.1.all_modules.1.bias": "encoder.stages.3.0.convs.1.norm.bias",
+    "decoder.encoder.stages.3.0.convs.1.all_modules.1.weight": "encoder.stages.3.0.convs.1.norm.weight",
+    "decoder.encoder.stages.3.0.convs.1.conv.bias": "encoder.stages.3.0.convs.1.conv.bias",
+    "decoder.encoder.stages.3.0.convs.1.conv.weight": "encoder.stages.3.0.convs.1.conv.weight",
+    "decoder.encoder.stages.3.0.convs.1.norm.bias": "encoder.stages.3.0.convs.1.norm.bias",
+    "decoder.encoder.stages.3.0.convs.1.norm.weight": "encoder.stages.3.0.convs.1.norm.weight",
+    "decoder.encoder.stages.4.0.convs.0.all_modules.0.bias": "encoder.stages.4.0.convs.0.conv.bias",
+    "decoder.encoder.stages.4.0.convs.0.all_modules.0.weight": "encoder.stages.4.0.convs.0.conv.weight",
+    "decoder.encoder.stages.4.0.convs.0.all_modules.1.bias": "encoder.stages.4.0.convs.0.norm.bias",
+    "decoder.encoder.stages.4.0.convs.0.all_modules.1.weight": "encoder.stages.4.0.convs.0.norm.weight",
+    "decoder.encoder.stages.4.0.convs.0.conv.bias": "encoder.stages.4.0.convs.0.conv.bias",
+    "decoder.encoder.stages.4.0.convs.0.conv.weight": "encoder.stages.4.0.convs.0.conv.weight",
+    "decoder.encoder.stages.4.0.convs.0.norm.bias": "encoder.stages.4.0.convs.0.norm.bias",
+    "decoder.encoder.stages.4.0.convs.0.norm.weight": "encoder.stages.4.0.convs.0.norm.weight",
+    "decoder.encoder.stages.4.0.convs.1.all_modules.0.bias": "encoder.stages.4.0.convs.1.conv.bias",
+    "decoder.encoder.stages.4.0.convs.1.all_modules.0.weight": "encoder.stages.4.0.convs.1.conv.weight",
+    "decoder.encoder.stages.4.0.convs.1.all_modules.1.bias": "encoder.stages.4.0.convs.1.norm.bias",
+    "decoder.encoder.stages.4.0.convs.1.all_modules.1.weight": "encoder.stages.4.0.convs.1.norm.weight",
+    "decoder.encoder.stages.4.0.convs.1.conv.bias": "encoder.stages.4.0.convs.1.conv.bias",
+    "decoder.encoder.stages.4.0.convs.1.conv.weight": "encoder.stages.4.0.convs.1.conv.weight",
+    "decoder.encoder.stages.4.0.convs.1.norm.bias": "encoder.stages.4.0.convs.1.norm.bias",
+    "decoder.encoder.stages.4.0.convs.1.norm.weight": "encoder.stages.4.0.convs.1.norm.weight",
+    "decoder.encoder.stages.5.0.convs.0.all_modules.0.bias": "encoder.stages.5.0.convs.0.conv.bias",
+    "decoder.encoder.stages.5.0.convs.0.all_modules.0.weight": "encoder.stages.5.0.convs.0.conv.weight",
+    "decoder.encoder.stages.5.0.convs.0.all_modules.1.bias": "encoder.stages.5.0.convs.0.norm.bias",
+    "decoder.encoder.stages.5.0.convs.0.all_modules.1.weight": "encoder.stages.5.0.convs.0.norm.weight",
+    "decoder.encoder.stages.5.0.convs.0.conv.bias": "encoder.stages.5.0.convs.0.conv.bias",
+    "decoder.encoder.stages.5.0.convs.0.conv.weight": "encoder.stages.5.0.convs.0.conv.weight",
+    "decoder.encoder.stages.5.0.convs.0.norm.bias": "encoder.stages.5.0.convs.0.norm.bias",
+    "decoder.encoder.stages.5.0.convs.0.norm.weight": "encoder.stages.5.0.convs.0.norm.weight",
+    "decoder.encoder.stages.5.0.convs.1.all_modules.0.bias": "encoder.stages.5.0.convs.1.conv.bias",
+    "decoder.encoder.stages.5.0.convs.1.all_modules.0.weight": "encoder.stages.5.0.convs.1.conv.weight",
+    "decoder.encoder.stages.5.0.convs.1.all_modules.1.bias": "encoder.stages.5.0.convs.1.norm.bias",
+    "decoder.encoder.stages.5.0.convs.1.all_modules.1.weight": "encoder.stages.5.0.convs.1.norm.weight",
+    "decoder.encoder.stages.5.0.convs.1.conv.bias": "encoder.stages.5.0.convs.1.conv.bias",
+    "decoder.encoder.stages.5.0.convs.1.conv.weight": "encoder.stages.5.0.convs.1.conv.weight",
+    "decoder.encoder.stages.5.0.convs.1.norm.bias": "encoder.stages.5.0.convs.1.norm.bias",
+    "decoder.encoder.stages.5.0.convs.1.norm.weight": "encoder.stages.5.0.convs.1.norm.weight",
+    "decoder.encoder.stages.6.0.convs.0.all_modules.0.bias": "encoder.stages.6.0.convs.0.conv.bias",
+    "decoder.encoder.stages.6.0.convs.0.all_modules.0.weight": "encoder.stages.6.0.convs.0.conv.weight",
+    "decoder.encoder.stages.6.0.convs.0.all_modules.1.bias": "encoder.stages.6.0.convs.0.norm.bias",
+    "decoder.encoder.stages.6.0.convs.0.all_modules.1.weight": "encoder.stages.6.0.convs.0.norm.weight",
+    "decoder.encoder.stages.6.0.convs.0.conv.bias": "encoder.stages.6.0.convs.0.conv.bias",
+    "decoder.encoder.stages.6.0.convs.0.conv.weight": "encoder.stages.6.0.convs.0.conv.weight",
+    "decoder.encoder.stages.6.0.convs.0.norm.bias": "encoder.stages.6.0.convs.0.norm.bias",
+    "decoder.encoder.stages.6.0.convs.0.norm.weight": "encoder.stages.6.0.convs.0.norm.weight",
+    "decoder.encoder.stages.6.0.convs.1.all_modules.0.bias": "encoder.stages.6.0.convs.1.conv.bias",
+    "decoder.encoder.stages.6.0.convs.1.all_modules.0.weight": "encoder.stages.6.0.convs.1.conv.weight",
+    "decoder.encoder.stages.6.0.convs.1.all_modules.1.bias": "encoder.stages.6.0.convs.1.norm.bias",
+    "decoder.encoder.stages.6.0.convs.1.all_modules.1.weight": "encoder.stages.6.0.convs.1.norm.weight",
+    "decoder.encoder.stages.6.0.convs.1.conv.bias": "encoder.stages.6.0.convs.1.conv.bias",
+    "decoder.encoder.stages.6.0.convs.1.conv.weight": "encoder.stages.6.0.convs.1.conv.weight",
+    "decoder.encoder.stages.6.0.convs.1.norm.bias": "encoder.stages.6.0.convs.1.norm.bias",
+    "decoder.encoder.stages.6.0.convs.1.norm.weight": "encoder.stages.6.0.convs.1.norm.weight",
+    "decoder.encoder.stages.7.0.convs.0.all_modules.0.bias": "encoder.stages.7.0.convs.0.conv.bias",
+    "decoder.encoder.stages.7.0.convs.0.all_modules.0.weight": "encoder.stages.7.0.convs.0.conv.weight",
+    "decoder.encoder.stages.7.0.convs.0.all_modules.1.bias": "encoder.stages.7.0.convs.0.norm.bias",
+    "decoder.encoder.stages.7.0.convs.0.all_modules.1.weight": "encoder.stages.7.0.convs.0.norm.weight",
+    "decoder.encoder.stages.7.0.convs.0.conv.bias": "encoder.stages.7.0.convs.0.conv.bias",
+    "decoder.encoder.stages.7.0.convs.0.conv.weight": "encoder.stages.7.0.convs.0.conv.weight",
+    "decoder.encoder.stages.7.0.convs.0.norm.bias": "encoder.stages.7.0.convs.0.norm.bias",
+    "decoder.encoder.stages.7.0.convs.0.norm.weight": "encoder.stages.7.0.convs.0.norm.weight",
+    "decoder.encoder.stages.7.0.convs.1.all_modules.0.bias": "encoder.stages.7.0.convs.1.conv.bias",
+    "decoder.encoder.stages.7.0.convs.1.all_modules.0.weight": "encoder.stages.7.0.convs.1.conv.weight",
+    "decoder.encoder.stages.7.0.convs.1.all_modules.1.bias": "encoder.stages.7.0.convs.1.norm.bias",
+    "decoder.encoder.stages.7.0.convs.1.all_modules.1.weight": "encoder.stages.7.0.convs.1.norm.weight",
+    "decoder.encoder.stages.7.0.convs.1.conv.bias": "encoder.stages.7.0.convs.1.conv.bias",
+    "decoder.encoder.stages.7.0.convs.1.conv.weight": "encoder.stages.7.0.convs.1.conv.weight",
+    "decoder.encoder.stages.7.0.convs.1.norm.bias": "encoder.stages.7.0.convs.1.norm.bias",
+    "decoder.encoder.stages.7.0.convs.1.norm.weight": "encoder.stages.7.0.convs.1.norm.weight",
+    "decoder.stages.0.convs.0.all_modules.0.bias": "decoder.stages.0.convs.0.conv.bias",
+    "decoder.stages.0.convs.0.all_modules.0.weight": "decoder.stages.0.convs.0.conv.weight",
+    "decoder.stages.0.convs.0.all_modules.1.bias": "decoder.stages.0.convs.0.norm.bias",
+    "decoder.stages.0.convs.0.all_modules.1.weight": "decoder.stages.0.convs.0.norm.weight",
+    "decoder.stages.0.convs.1.all_modules.0.bias": "decoder.stages.0.convs.1.conv.bias",
+    "decoder.stages.0.convs.1.all_modules.0.weight": "decoder.stages.0.convs.1.conv.weight",
+    "decoder.stages.0.convs.1.all_modules.1.bias": "decoder.stages.0.convs.1.norm.bias",
+    "decoder.stages.0.convs.1.all_modules.1.weight": "decoder.stages.0.convs.1.norm.weight",
+    "decoder.stages.1.convs.0.all_modules.0.bias": "decoder.stages.1.convs.0.conv.bias",
+    "decoder.stages.1.convs.0.all_modules.0.weight": "decoder.stages.1.convs.0.conv.weight",
+    "decoder.stages.1.convs.0.all_modules.1.bias": "decoder.stages.1.convs.0.norm.bias",
+    "decoder.stages.1.convs.0.all_modules.1.weight": "decoder.stages.1.convs.0.norm.weight",
+    "decoder.stages.1.convs.1.all_modules.0.bias": "decoder.stages.1.convs.1.conv.bias",
+    "decoder.stages.1.convs.1.all_modules.0.weight": "decoder.stages.1.convs.1.conv.weight",
+    "decoder.stages.1.convs.1.all_modules.1.bias": "decoder.stages.1.convs.1.norm.bias",
+    "decoder.stages.1.convs.1.all_modules.1.weight": "decoder.stages.1.convs.1.norm.weight",
+    "decoder.stages.2.convs.0.all_modules.0.bias": "decoder.stages.2.convs.0.conv.bias",
+    "decoder.stages.2.convs.0.all_modules.0.weight": "decoder.stages.2.convs.0.conv.weight",
+    "decoder.stages.2.convs.0.all_modules.1.bias": "decoder.stages.2.convs.0.norm.bias",
+    "decoder.stages.2.convs.0.all_modules.1.weight": "decoder.stages.2.convs.0.norm.weight",
+    "decoder.stages.2.convs.1.all_modules.0.bias": "decoder.stages.2.convs.1.conv.bias",
+    "decoder.stages.2.convs.1.all_modules.0.weight": "decoder.stages.2.convs.1.conv.weight",
+    "decoder.stages.2.convs.1.all_modules.1.bias": "decoder.stages.2.convs.1.norm.bias",
+    "decoder.stages.2.convs.1.all_modules.1.weight": "decoder.stages.2.convs.1.norm.weight",
+    "decoder.stages.3.convs.0.all_modules.0.bias": "decoder.stages.3.convs.0.conv.bias",
+    "decoder.stages.3.convs.0.all_modules.0.weight": "decoder.stages.3.convs.0.conv.weight",
+    "decoder.stages.3.convs.0.all_modules.1.bias": "decoder.stages.3.convs.0.norm.bias",
+    "decoder.stages.3.convs.0.all_modules.1.weight": "decoder.stages.3.convs.0.norm.weight",
+    "decoder.stages.3.convs.1.all_modules.0.bias": "decoder.stages.3.convs.1.conv.bias",
+    "decoder.stages.3.convs.1.all_modules.0.weight": "decoder.stages.3.convs.1.conv.weight",
+    "decoder.stages.3.convs.1.all_modules.1.bias": "decoder.stages.3.convs.1.norm.bias",
+    "decoder.stages.3.convs.1.all_modules.1.weight": "decoder.stages.3.convs.1.norm.weight",
+    "decoder.stages.4.convs.0.all_modules.0.bias": "decoder.stages.4.convs.0.conv.bias",
+    "decoder.stages.4.convs.0.all_modules.0.weight": "decoder.stages.4.convs.0.conv.weight",
+    "decoder.stages.4.convs.0.all_modules.1.bias": "decoder.stages.4.convs.0.norm.bias",
+    "decoder.stages.4.convs.0.all_modules.1.weight": "decoder.stages.4.convs.0.norm.weight",
+    "decoder.stages.4.convs.1.all_modules.0.bias": "decoder.stages.4.convs.1.conv.bias",
+    "decoder.stages.4.convs.1.all_modules.0.weight": "decoder.stages.4.convs.1.conv.weight",
+    "decoder.stages.4.convs.1.all_modules.1.bias": "decoder.stages.4.convs.1.norm.bias",
+    "decoder.stages.4.convs.1.all_modules.1.weight": "decoder.stages.4.convs.1.norm.weight",
+    "decoder.stages.5.convs.0.all_modules.0.bias": "decoder.stages.5.convs.0.conv.bias",
+    "decoder.stages.5.convs.0.all_modules.0.weight": "decoder.stages.5.convs.0.conv.weight",
+    "decoder.stages.5.convs.0.all_modules.1.bias": "decoder.stages.5.convs.0.norm.bias",
+    "decoder.stages.5.convs.0.all_modules.1.weight": "decoder.stages.5.convs.0.norm.weight",
+    "decoder.stages.5.convs.1.all_modules.0.bias": "decoder.stages.5.convs.1.conv.bias",
+    "decoder.stages.5.convs.1.all_modules.0.weight": "decoder.stages.5.convs.1.conv.weight",
+    "decoder.stages.5.convs.1.all_modules.1.bias": "decoder.stages.5.convs.1.norm.bias",
+    "decoder.stages.5.convs.1.all_modules.1.weight": "decoder.stages.5.convs.1.norm.weight",
+    "decoder.stages.6.convs.0.all_modules.0.bias": "decoder.stages.6.convs.0.conv.bias",
+    "decoder.stages.6.convs.0.all_modules.0.weight": "decoder.stages.6.convs.0.conv.weight",
+    "decoder.stages.6.convs.0.all_modules.1.bias": "decoder.stages.6.convs.0.norm.bias",
+    "decoder.stages.6.convs.0.all_modules.1.weight": "decoder.stages.6.convs.0.norm.weight",
+    "decoder.stages.6.convs.1.all_modules.0.bias": "decoder.stages.6.convs.1.conv.bias",
+    "decoder.stages.6.convs.1.all_modules.0.weight": "decoder.stages.6.convs.1.conv.weight",
+    "decoder.stages.6.convs.1.all_modules.1.bias": "decoder.stages.6.convs.1.norm.bias",
+    "decoder.stages.6.convs.1.all_modules.1.weight": "decoder.stages.6.convs.1.norm.weight",
+    "encoder.stages.0.0.convs.0.all_modules.0.bias": "encoder.stages.0.0.convs.0.conv.bias",
+    "encoder.stages.0.0.convs.0.all_modules.0.weight": "encoder.stages.0.0.convs.0.conv.weight",
+    "encoder.stages.0.0.convs.0.all_modules.1.bias": "encoder.stages.0.0.convs.0.norm.bias",
+    "encoder.stages.0.0.convs.0.all_modules.1.weight": "encoder.stages.0.0.convs.0.norm.weight",
+    "encoder.stages.0.0.convs.1.all_modules.0.bias": "encoder.stages.0.0.convs.1.conv.bias",
+    "encoder.stages.0.0.convs.1.all_modules.0.weight": "encoder.stages.0.0.convs.1.conv.weight",
+    "encoder.stages.0.0.convs.1.all_modules.1.bias": "encoder.stages.0.0.convs.1.norm.bias",
+    "encoder.stages.0.0.convs.1.all_modules.1.weight": "encoder.stages.0.0.convs.1.norm.weight",
+    "encoder.stages.1.0.convs.0.all_modules.0.bias": "encoder.stages.1.0.convs.0.conv.bias",
+    "encoder.stages.1.0.convs.0.all_modules.0.weight": "encoder.stages.1.0.convs.0.conv.weight",
+    "encoder.stages.1.0.convs.0.all_modules.1.bias": "encoder.stages.1.0.convs.0.norm.bias",
+    "encoder.stages.1.0.convs.0.all_modules.1.weight": "encoder.stages.1.0.convs.0.norm.weight",
+    "encoder.stages.1.0.convs.1.all_modules.0.bias": "encoder.stages.1.0.convs.1.conv.bias",
+    "encoder.stages.1.0.convs.1.all_modules.0.weight": "encoder.stages.1.0.convs.1.conv.weight",
+    "encoder.stages.1.0.convs.1.all_modules.1.bias": "encoder.stages.1.0.convs.1.norm.bias",
+    "encoder.stages.1.0.convs.1.all_modules.1.weight": "encoder.stages.1.0.convs.1.norm.weight",
+    "encoder.stages.2.0.convs.0.all_modules.0.bias": "encoder.stages.2.0.convs.0.conv.bias",
+    "encoder.stages.2.0.convs.0.all_modules.0.weight": "encoder.stages.2.0.convs.0.conv.weight",
+    "encoder.stages.2.0.convs.0.all_modules.1.bias": "encoder.stages.2.0.convs.0.norm.bias",
+    "encoder.stages.2.0.convs.0.all_modules.1.weight": "encoder.stages.2.0.convs.0.norm.weight",
+    "encoder.stages.2.0.convs.1.all_modules.0.bias": "encoder.stages.2.0.convs.1.conv.bias",
+    "encoder.stages.2.0.convs.1.all_modules.0.weight": "encoder.stages.2.0.convs.1.conv.weight",
+    "encoder.stages.2.0.convs.1.all_modules.1.bias": "encoder.stages.2.0.convs.1.norm.bias",
+    "encoder.stages.2.0.convs.1.all_modules.1.weight": "encoder.stages.2.0.convs.1.norm.weight",
+    "encoder.stages.3.0.convs.0.all_modules.0.bias": "encoder.stages.3.0.convs.0.conv.bias",
+    "encoder.stages.3.0.convs.0.all_modules.0.weight": "encoder.stages.3.0.convs.0.conv.weight",
+    "encoder.stages.3.0.convs.0.all_modules.1.bias": "encoder.stages.3.0.convs.0.norm.bias",
+    "encoder.stages.3.0.convs.0.all_modules.1.weight": "encoder.stages.3.0.convs.0.norm.weight",
+    "encoder.stages.3.0.convs.1.all_modules.0.bias": "encoder.stages.3.0.convs.1.conv.bias",
+    "encoder.stages.3.0.convs.1.all_modules.0.weight": "encoder.stages.3.0.convs.1.conv.weight",
+    "encoder.stages.3.0.convs.1.all_modules.1.bias": "encoder.stages.3.0.convs.1.norm.bias",
+    "encoder.stages.3.0.convs.1.all_modules.1.weight": "encoder.stages.3.0.convs.1.norm.weight",
+    "encoder.stages.4.0.convs.0.all_modules.0.bias": "encoder.stages.4.0.convs.0.conv.bias",
+    "encoder.stages.4.0.convs.0.all_modules.0.weight": "encoder.stages.4.0.convs.0.conv.weight",
+    "encoder.stages.4.0.convs.0.all_modules.1.bias": "encoder.stages.4.0.convs.0.norm.bias",
+    "encoder.stages.4.0.convs.0.all_modules.1.weight": "encoder.stages.4.0.convs.0.norm.weight",
+    "encoder.stages.4.0.convs.1.all_modules.0.bias": "encoder.stages.4.0.convs.1.conv.bias",
+    "encoder.stages.4.0.convs.1.all_modules.0.weight": "encoder.stages.4.0.convs.1.conv.weight",
+    "encoder.stages.4.0.convs.1.all_modules.1.bias": "encoder.stages.4.0.convs.1.norm.bias",
+    "encoder.stages.4.0.convs.1.all_modules.1.weight": "encoder.stages.4.0.convs.1.norm.weight",
+    "encoder.stages.5.0.convs.0.all_modules.0.bias": "encoder.stages.5.0.convs.0.conv.bias",
+    "encoder.stages.5.0.convs.0.all_modules.0.weight": "encoder.stages.5.0.convs.0.conv.weight",
+    "encoder.stages.5.0.convs.0.all_modules.1.bias": "encoder.stages.5.0.convs.0.norm.bias",
+    "encoder.stages.5.0.convs.0.all_modules.1.weight": "encoder.stages.5.0.convs.0.norm.weight",
+    "encoder.stages.5.0.convs.1.all_modules.0.bias": "encoder.stages.5.0.convs.1.conv.bias",
+    "encoder.stages.5.0.convs.1.all_modules.0.weight": "encoder.stages.5.0.convs.1.conv.weight",
+    "encoder.stages.5.0.convs.1.all_modules.1.bias": "encoder.stages.5.0.convs.1.norm.bias",
+    "encoder.stages.5.0.convs.1.all_modules.1.weight": "encoder.stages.5.0.convs.1.norm.weight",
+    "encoder.stages.6.0.convs.0.all_modules.0.bias": "encoder.stages.6.0.convs.0.conv.bias",
+    "encoder.stages.6.0.convs.0.all_modules.0.weight": "encoder.stages.6.0.convs.0.conv.weight",
+    "encoder.stages.6.0.convs.0.all_modules.1.bias": "encoder.stages.6.0.convs.0.norm.bias",
+    "encoder.stages.6.0.convs.0.all_modules.1.weight": "encoder.stages.6.0.convs.0.norm.weight",
+    "encoder.stages.6.0.convs.1.all_modules.0.bias": "encoder.stages.6.0.convs.1.conv.bias",
+    "encoder.stages.6.0.convs.1.all_modules.0.weight": "encoder.stages.6.0.convs.1.conv.weight",
+    "encoder.stages.6.0.convs.1.all_modules.1.bias": "encoder.stages.6.0.convs.1.norm.bias",
+    "encoder.stages.6.0.convs.1.all_modules.1.weight": "encoder.stages.6.0.convs.1.norm.weight",
+    "encoder.stages.7.0.convs.0.all_modules.0.bias": "encoder.stages.7.0.convs.0.conv.bias",
+    "encoder.stages.7.0.convs.0.all_modules.0.weight": "encoder.stages.7.0.convs.0.conv.weight",
+    "encoder.stages.7.0.convs.0.all_modules.1.bias": "encoder.stages.7.0.convs.0.norm.bias",
+    "encoder.stages.7.0.convs.0.all_modules.1.weight": "encoder.stages.7.0.convs.0.norm.weight",
+    "encoder.stages.7.0.convs.1.all_modules.0.bias": "encoder.stages.7.0.convs.1.conv.bias",
+    "encoder.stages.7.0.convs.1.all_modules.0.weight": "encoder.stages.7.0.convs.1.conv.weight",
+    "encoder.stages.7.0.convs.1.all_modules.1.bias": "encoder.stages.7.0.convs.1.norm.bias",
+    "encoder.stages.7.0.convs.1.all_modules.1.weight": "encoder.stages.7.0.convs.1.norm.weight"
+  },
+  "checkpoint_bytes": 371362102,
+  "checkpoint_sha256": "938fea9f4c41a798cf0d92a6a98cb4de1fcee9342cd3bbf7d56bb5c036505faa",
+  "cut_before": "optimizer_state",
+  "cut_offset": 80620,
+  "data_pickle_bytes": 649919,
+  "data_pickle_sha256": "3cb4235daa3c83bb727d72d10627e735f047071ad1fcc8882b4cec45a80c314a",
+  "dataset_sha256": "46469d0c375db75e2c0a269032294bef2436f6667da316d9d0c6c94a638114ca",
+  "finite_values_checked": true,
+  "model_inference_performed": false,
+  "network_keys": 396,
+  "opcodes": {
+    "APPEND": 1,
+    "APPENDS": 931,
+    "BINFLOAT": 2711,
+    "BINGET": 2214,
+    "BININT": 107,
+    "BININT1": 2974,
+    "BININT2": 819,
+    "BINPERSID": 542,
+    "BINPUT": 256,
+    "BINUNICODE": 9842,
+    "BUILD": 3,
+    "EMPTY_DICT": 620,
+    "EMPTY_LIST": 932,
+    "EMPTY_TUPLE": 544,
+    "GLOBAL": 7,
+    "LONG_BINGET": 32929,
+    "LONG_BINPUT": 46516,
+    "MARK": 2336,
+    "NEWFALSE": 551,
+    "NEWTRUE": 6,
+    "NONE": 10,
+    "PROTO": 1,
+    "REDUCE": 17143,
+    "SETITEM": 601,
+    "SETITEMS": 21,
+    "STOP": 1,
+    "TUPLE": 1384,
+    "TUPLE1": 787,
+    "TUPLE2": 16055,
+    "TUPLE3": 2
+  },
+  "output_bytes": 185432060,
+  "output_file": "checkpoint_best.network_weights.pth",
+  "output_members": {
+    "byteorder": {
+      "bytes": 6,
+      "sha256": "180ca01b95f0dfdd36fbb600e51cf6e46c8ef468de56b017847886fefaf7b6f9"
+    },
+    "data.pkl": {
+      "bytes": 80622,
+      "sha256": "f68e55f25a25c9c5215f2c2b2e6ebb49a03b68567079815f82468eb8d536359b"
+    },
+    "data/0": {
+      "bytes": 3456,
+      "sha256": "ea262fa5c76337cf66bf22ebba46504fac0eca67228874fe978a2a3b0d8e5f40"
+    },
+    "data/1": {
+      "bytes": 128,
+      "sha256": "41a7a0ccee510a4ded568fb8d8df317c4ba61dfcfc0ff31de42efdb922cd7cd0"
+    },
+    "data/10": {
+      "bytes": 256,
+      "sha256": "851c20681f3d66c30d7dda50e9a77051be9159f600a0632325b3c54a8fedc355"
+    },
+    "data/100": {
+      "bytes": 589824,
+      "sha256": "28e2c25b78a5547c73294926a3df26d703d0f87025eb84915ec35aa54ff8a0de"
+    },
+    "data/101": {
+      "bytes": 512,
+      "sha256": "276f765f42fa438fdaa916a3cd83cb5b8586fc520ce95f895902d9b2e6c49926"
+    },
+    "data/102": {
+      "bytes": 512,
+      "sha256": "24e29a2c09c4afb789ab8e894df7e2c2e9d66b3e220b3a669f57afbe2d4d5253"
+    },
+    "data/103": {
+      "bytes": 512,
+      "sha256": "287a242807c89c3a621252dff32ab6431d65ddf2e5092269c3db4efecdcd6876"
+    },
+    "data/104": {
+      "bytes": 294912,
+      "sha256": "ec0f945dd9eb0d7c083d5fdf9035e9e4b533180e5430bc245ad516a3d1de8f81"
+    },
+    "data/105": {
+      "bytes": 256,
+      "sha256": "a550c5a0d93150e749d756b8468ed513bbe4b7a954d4af55c55926cfc01650f8"
+    },
+    "data/106": {
+      "bytes": 256,
+      "sha256": "fb7fe2d209b7403a2652bbe12564df6f4dd68d226e7ffb6239a4e65cd03ba794"
+    },
+    "data/107": {
+      "bytes": 256,
+      "sha256": "78d1bf09021786e3ee7c1a8d85b3df2598cf56a04592211e7ab77b4a0965dcd6"
+    },
+    "data/108": {
+      "bytes": 147456,
+      "sha256": "01c8971c1d20178a8209a0ddad7b435011e325d4c035eff6add17fea84718000"
+    },
+    "data/109": {
+      "bytes": 256,
+      "sha256": "27587222319c0e9c4f50c0b1790deb7e4ce003b161422e6f4221275013c0b6d5"
+    },
+    "data/11": {
+      "bytes": 256,
+      "sha256": "1d9cf69a30636608fa3ec01254886e8438537d6aabfde107d2223e1dc489d36f"
+    },
+    "data/110": {
+      "bytes": 256,
+      "sha256": "372240cb23aff08baed0a437cb50eacbc329f4bf5695bae10db8e5596f07b794"
+    },
+    "data/111": {
+      "bytes": 256,
+      "sha256": "f3f2a976d1958f51e0b5dbaca922ac0541d70e87b00b2e883e560621e32be79a"
+    },
+    "data/112": {
+      "bytes": 73728,
+      "sha256": "af82a47828cd237574e5b1f2c09e6788a9f46b3a9d1313d973f3ad02e84bda59"
+    },
+    "data/113": {
+      "bytes": 128,
+      "sha256": "f0560feb8a0cccc9e0a2bf36ae672cafb39eb14514946940d7cd8db651d2f5a9"
+    },
+    "data/114": {
+      "bytes": 128,
+      "sha256": "f3594c2834714a4ac542f233df80a2c9313e06f1e718070c5680143a14946ffa"
+    },
+    "data/115": {
+      "bytes": 128,
+      "sha256": "516752d6e254ffbb12c14a9f90c82586af815262022ede5df03ef0bc00ffff64"
+    },
+    "data/116": {
+      "bytes": 36864,
+      "sha256": "d2df69294c3de6b35afbde6dff47ab96bc17b1067aabbc830391087524861158"
+    },
+    "data/117": {
+      "bytes": 128,
+      "sha256": "ede0ed724cda1be1afc977ef0051e814fd5bc877577a6ab26ffe6dffd317338c"
+    },
+    "data/118": {
+      "bytes": 128,
+      "sha256": "7c26e9e2a8445af8678d99a1f602fde668377ee58d9554e5e03f3715387047ec"
+    },
+    "data/119": {
+      "bytes": 128,
+      "sha256": "ba95a241b3e6714eed0d19cd820170af943b5ea7add84e0964d9ce293bf5232f"
+    },
+    "data/12": {
+      "bytes": 147456,
+      "sha256": "1456746a6a22758c434b804e988691197164506dd2e57bc6579394c4cbe4d88c"
+    },
+    "data/120": {
+      "bytes": 4194304,
+      "sha256": "778e2a8a86db5054c11e49e845df29423145f0bd65e86aaf2921d8e65648779e"
+    },
+    "data/121": {
+      "bytes": 2048,
+      "sha256": "f2451e997353982f427e1639fa5a38b21b8a4385e4507968d24cb01efe8298d9"
+    },
+    "data/122": {
+      "bytes": 4194304,
+      "sha256": "9f49247ad8cfa40fad789fb470acd4a275b847f34a20cb0032269b4318596177"
+    },
+    "data/123": {
+      "bytes": 2048,
+      "sha256": "2f3e4dd01e3ee2f6089b0a41bd334257ef68a0c78ca03efbdfd559f9c894284b"
+    },
+    "data/124": {
+      "bytes": 4194304,
+      "sha256": "665a254974d981ad761b899f8d762f152147d030b208a18ff6c738d5385816e6"
+    },
+    "data/125": {
+      "bytes": 2048,
+      "sha256": "2e6d8dce31a84e5a10f73b9e4ec21bb5ec35d373588a106af4a379b79794114a"
+    },
+    "data/126": {
+      "bytes": 2097152,
+      "sha256": "402f193b4018de604d12b891d14b2a8aa7d048c740cd54a1611445ae979c9201"
+    },
+    "data/127": {
+      "bytes": 1024,
+      "sha256": "de5a92243ab6feb3795720e1b74f79c99d700a38679805aebbb6fbb460b73c30"
+    },
+    "data/128": {
+      "bytes": 524288,
+      "sha256": "16525512929ed7e76a901e0feee00cf4158a859ab91e5a136ba08378f014a32c"
+    },
+    "data/129": {
+      "bytes": 512,
+      "sha256": "921ef1964a3546ca229193d47ee179a3a753f6bcbec331b5babec3ac272a5215"
+    },
+    "data/13": {
+      "bytes": 256,
+      "sha256": "db7d71516804dfa21c441ce4be9d578409c26e038ed23b80484d38af7a7fe9ad"
+    },
+    "data/130": {
+      "bytes": 131072,
+      "sha256": "b2b30447476b77ca91bc3790838c2c5ff32b7508c41b4ddb6c91d593e9e1fcf5"
+    },
+    "data/131": {
+      "bytes": 256,
+      "sha256": "4e9d36d7ae01054ea84ab25a329a25f98d621622bdcc80d2d1e065d2fc9d7ece"
+    },
+    "data/132": {
+      "bytes": 32768,
+      "sha256": "56b9cbe6c0e183b6b889be1ef72d8904b9839f018585790baf0432f027f14b1a"
+    },
+    "data/133": {
+      "bytes": 128,
+      "sha256": "1ec7bd5efafbfb3c22ca8c258e225009517b2c166bd0b50e9216f62c2672c364"
+    },
+    "data/134": {
+      "bytes": 12288,
+      "sha256": "32a2ec0411ed418cc1ab4dddeb26e4c60219d52c1740ba8d27ce96daadf3fe51"
+    },
+    "data/135": {
+      "bytes": 24,
+      "sha256": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0"
+    },
+    "data/136": {
+      "bytes": 12288,
+      "sha256": "6c1fe73cc1154693eb855232924b4a6f49e5cc0af87bce728c7d930b9b9949d0"
+    },
+    "data/137": {
+      "bytes": 24,
+      "sha256": "0589cf830e46a7df6001415d6c932561a0c6646827be282d6f28d6de3421cb0a"
+    },
+    "data/138": {
+      "bytes": 12288,
+      "sha256": "ceaa3eb04b04d74d117ac06d7838b31a162dbaf4477b8be641a9060339b0fc9f"
+    },
+    "data/139": {
+      "bytes": 24,
+      "sha256": "90da574aa6c0f8c25badc56d81381e904ae1dcd716a9b87821cbc84fcc39d787"
+    },
+    "data/14": {
+      "bytes": 256,
+      "sha256": "e477238e0af34dc9c94487ad29b052c29cc91ae0fa67fd5ac4ad55e1803f23b1"
+    },
+    "data/140": {
+      "bytes": 6144,
+      "sha256": "59579396cf8886ac8d163f72fa3f74e25116ad514862f8dba471985d5f0a7c88"
+    },
+    "data/141": {
+      "bytes": 24,
+      "sha256": "326e0bab13ab52ae954b5fdcdb592ac775f418151558b28738d5cc6a0d474362"
+    },
+    "data/142": {
+      "bytes": 3072,
+      "sha256": "2392f030e9a2c60855fcc2b734583a38028d88dda465d6e9c6ca1068c34d28a8"
+    },
+    "data/143": {
+      "bytes": 24,
+      "sha256": "5055f34cdfb3e1a12d1ef622f295d6a7e2ac0d566e9466dba028e2bcb85c0651"
+    },
+    "data/144": {
+      "bytes": 1536,
+      "sha256": "dff1e60b6cd6a2096ae87ba7bdbf5f0aad0ccd979985022cebf968b8b6412741"
+    },
+    "data/145": {
+      "bytes": 24,
+      "sha256": "76e7908f57b7da87892bb5e699ab43ccadfa8175f3d9298f73ce2c985e67bf81"
+    },
+    "data/146": {
+      "bytes": 768,
+      "sha256": "c63bc02d4f6fc2c6bd7da0e29f509538213abc1c73a41413a4f68d16f898676c"
+    },
+    "data/147": {
+      "bytes": 24,
+      "sha256": "8d96ba7ff1f2c303de5ea40bb680fcce5660bf8158f1dfdb3c58c632b7f491ac"
+    },
+    "data/15": {
+      "bytes": 256,
+      "sha256": "59613f983a352c65d2315ac37d21fa3682b04ae06e1414eb922bcbd9e9da23e8"
+    },
+    "data/16": {
+      "bytes": 294912,
+      "sha256": "e7d4c9c2ec29e143a6d2bebbbc472578604fe7a613d09391e1c34ed1a0986e12"
+    },
+    "data/17": {
+      "bytes": 512,
+      "sha256": "489f45cf7208c35a949f36d2c2a5e4ba90f230b97992b8e6742e8d803f38f8bd"
+    },
+    "data/18": {
+      "bytes": 512,
+      "sha256": "ea50c9b0171935c7618275d2479fe30aff8ca00d60fb21cbf62141c471e15014"
+    },
+    "data/19": {
+      "bytes": 512,
+      "sha256": "7936131e5ddbb87f87dbda4b59e21f346e8d11b0a828de0a1de8bdcc318213ce"
+    },
+    "data/2": {
+      "bytes": 128,
+      "sha256": "936149950371b5b84bb8217fea10879011a0857995d28b195f71edbab489a78b"
+    },
+    "data/20": {
+      "bytes": 589824,
+      "sha256": "713b5cf669ae21e65fa5a8d8dec712ef2c9d52b461d4baea79883da8c15865af"
+    },
+    "data/21": {
+      "bytes": 512,
+      "sha256": "13f4006fd32c78994a66fbb28d689c067ac55030f06a74138f1ac4f8b66c786c"
+    },
+    "data/22": {
+      "bytes": 512,
+      "sha256": "7446c4bc4f9f3932523d6f93c6717dc837eacb5a4802c685cf805ec749ef4ab2"
+    },
+    "data/23": {
+      "bytes": 512,
+      "sha256": "ae20e1df7aadf7bbfc4591e93de1d0831ac76660d1fedf8b9a5cb508f93b66c5"
+    },
+    "data/24": {
+      "bytes": 1179648,
+      "sha256": "ec7c0accd454f241ed2551e63012ffd9ec05787dfc41d6552480ee4844438140"
+    },
+    "data/25": {
+      "bytes": 1024,
+      "sha256": "4209ca59b457ca9bca25e4d7faca9bee36481a86c9ae07a6080d38ae1852cf79"
+    },
+    "data/26": {
+      "bytes": 1024,
+      "sha256": "5993ee9ce081b22f7724b823229b6b185774a9cc39aa6f7ebcdfb6b7fc296e87"
+    },
+    "data/27": {
+      "bytes": 1024,
+      "sha256": "b25bcf848d71767b462021c77e8fb49556ec7f0ef764affb8fc41e67627b1ded"
+    },
+    "data/28": {
+      "bytes": 2359296,
+      "sha256": "0c988795fb9a55427c91febb7b2c6a2a50a4113d877c6c45787d076a5e2a4f48"
+    },
+    "data/29": {
+      "bytes": 1024,
+      "sha256": "20abb0f1d19d9629241a8b084953b3172803468e7b23be4dcf72b90f727148c9"
+    },
+    "data/3": {
+      "bytes": 128,
+      "sha256": "54d1b3983c8edb3b88f08520ec109847c00db6e30da96393a1ccd07f2485d791"
+    },
+    "data/30": {
+      "bytes": 1024,
+      "sha256": "3259f85f49a0725d2825f77141fcd7f3266c84fb92548a2bf6b0b147b0c8cb17"
+    },
+    "data/31": {
+      "bytes": 1024,
+      "sha256": "86d8a6e16e84cf14dcfcddc3c0d756ded51c449bee7b538e1a70def22e571458"
+    },
+    "data/32": {
+      "bytes": 4718592,
+      "sha256": "cf186478a4e02329fd09459912adee13a2bb0ea026d7a59186c94526c833d292"
+    },
+    "data/33": {
+      "bytes": 2048,
+      "sha256": "1e87596d180604590163abd782b0f614a65358d5a6bf3be7b0df321dd6cfc710"
+    },
+    "data/34": {
+      "bytes": 2048,
+      "sha256": "243aa29ee29d82c309f1d534fb88cd429711d5988e1c327e3b17dc354343522e"
+    },
+    "data/35": {
+      "bytes": 2048,
+      "sha256": "61b006979c010d7bac8e4a0c08de0254adef639b7da5276d47c1ced57090d32e"
+    },
+    "data/36": {
+      "bytes": 9437184,
+      "sha256": "73d7e46a1aeb11846597dad7c42f09212f9b0ba367041f1fd8528e3c6b332fcc"
+    },
+    "data/37": {
+      "bytes": 2048,
+      "sha256": "7ec3d92e7cb5cc2e9f6aa46c2031a98115955425d3c1c9037750afc0c480abb8"
+    },
+    "data/38": {
+      "bytes": 2048,
+      "sha256": "92b776a9b86036fe3184d20871854b07f8ba3db367259fbbe3961999bdd3d11d"
+    },
+    "data/39": {
+      "bytes": 2048,
+      "sha256": "fba060f7108c075cb5783589c9178f909925c14091c9a95df5c1a524392b306b"
+    },
+    "data/4": {
+      "bytes": 36864,
+      "sha256": "aae42404cec2237f891a29e3875b3dae5770a59d2519a225228e9d00ab504de5"
+    },
+    "data/40": {
+      "bytes": 9437184,
+      "sha256": "2844a4a00e39f94f1ce148c03bb372bda51c440fb141adc8ce1aa2de3ff98f04"
+    },
+    "data/41": {
+      "bytes": 2048,
+      "sha256": "486fe8d656cb003a9e912749db1cda2f7099c0522c8480a47b4921dee8bedf2b"
+    },
+    "data/42": {
+      "bytes": 2048,
+      "sha256": "aaf51352f81b8fbc82ee2ba393153f9a775b4ad8603b1df2ff6e34d47331c00e"
+    },
+    "data/43": {
+      "bytes": 2048,
+      "sha256": "3318ff2eababe2d1a9ba3a6e705944e25729b51992c0f435fce05464aa87f6ab"
+    },
+    "data/44": {
+      "bytes": 9437184,
+      "sha256": "d0a3295ca54e514fcf2c306b165b6f0fa91ccfab3bd5be5b71d1d14b7a11f00b"
+    },
+    "data/45": {
+      "bytes": 2048,
+      "sha256": "1608e4fe58c38e79e5f471b0d720f5f1f3062dc481eea6a51169ffb31d5a71c4"
+    },
+    "data/46": {
+      "bytes": 2048,
+      "sha256": "03a8aff270bc3d3434977ab6f058d7bf087654141e15e298aaf8902403c3fe17"
+    },
+    "data/47": {
+      "bytes": 2048,
+      "sha256": "666547942e904414da6baa6e1c004874a7007cc692d0883ca2778781f8835df0"
+    },
+    "data/48": {
+      "bytes": 9437184,
+      "sha256": "919cefb61728a4291f2a7b5739e884140024f89b0cdcd6c14d37871234826432"
+    },
+    "data/49": {
+      "bytes": 2048,
+      "sha256": "106cfe091a2c8d3a04a3d89995f1f3b7fbea9511980a97197024c480a6ca8e57"
+    },
+    "data/5": {
+      "bytes": 128,
+      "sha256": "4dae4f565d17bd0f9f65af21b3b225540117956c008a3ebe39b5cd0a77b2a8b5"
+    },
+    "data/50": {
+      "bytes": 2048,
+      "sha256": "45a739073884b6d0af9c1d3c3a86d2b55e75d702f7778fe5a4074b12ac0b5e1c"
+    },
+    "data/51": {
+      "bytes": 2048,
+      "sha256": "4733942c2aafa40859461cc21404ac98e1afade137e9ab21ed5c00dd80559c54"
+    },
+    "data/52": {
+      "bytes": 9437184,
+      "sha256": "1c6d0925c3b2ac639ee5068a01aeba50f0c04e6eeaa0b073658d324fe7ca5f2a"
+    },
+    "data/53": {
+      "bytes": 2048,
+      "sha256": "79ac7d1e06dd364df7fa99d646a4aec75ee01929b7ada6c0bb59a9f6787f951f"
+    },
+    "data/54": {
+      "bytes": 2048,
+      "sha256": "1586489e288ebf9206e3bd2257c76a5024899474e0536a1708353118d6c4b6a4"
+    },
+    "data/55": {
+      "bytes": 2048,
+      "sha256": "5580160959c5e419d4fb9ac63d77d7e5779a1a3cb96b2a1da23819979d1e6708"
+    },
+    "data/56": {
+      "bytes": 9437184,
+      "sha256": "dd1bfc712d96c48a75d865f0f40a14d60092c373079ea7c868d2b74881fc2349"
+    },
+    "data/57": {
+      "bytes": 2048,
+      "sha256": "9f94f10d948ed527a926955e437fef5a6b6dbce2603156003e357b01860487ba"
+    },
+    "data/58": {
+      "bytes": 2048,
+      "sha256": "cf53f71bd854fa0c4c742402380fb04f45f7baa1a9ea247cf23d81a990182793"
+    },
+    "data/59": {
+      "bytes": 2048,
+      "sha256": "4a4884e8ea19b8d2811f477286bbcc00b348c1e50717de2ebe47527fcec210bb"
+    },
+    "data/6": {
+      "bytes": 128,
+      "sha256": "e0f238e717d49adbf4da354c5722d619f8b78c694440720497e87f1067cef5b4"
+    },
+    "data/60": {
+      "bytes": 9437184,
+      "sha256": "fc3b4012bcde0dde0e05931876478e80b930528ae39e77bc7782041103c0d5cb"
+    },
+    "data/61": {
+      "bytes": 2048,
+      "sha256": "fde388ba5a903364bdfcceff083cfb44e40f8bdcb0d0f22aee9eb9080d650053"
+    },
+    "data/62": {
+      "bytes": 2048,
+      "sha256": "1cf93099f826accb6f54fb9e7af2e0e5347f8ea2859b08312cabaa93d92c5c2a"
+    },
+    "data/63": {
+      "bytes": 2048,
+      "sha256": "bd1fbe99afdb7b298db21e04788be2ec99a1b2f5f574731543061911d8f59131"
+    },
+    "data/64": {
+      "bytes": 18874368,
+      "sha256": "b4901fef4063cb921e6e6d22503d95aae6b053a0b806e79c4b387af20227dc3d"
+    },
+    "data/65": {
+      "bytes": 2048,
+      "sha256": "63fa11ee90ea195d6d5effe2f396721b65653dfa621f1b654b9bd17232812900"
+    },
+    "data/66": {
+      "bytes": 2048,
+      "sha256": "3361496e31fe17f26bc713caa1a998b92ba81409eda94000ba6f78e2c912ba12"
+    },
+    "data/67": {
+      "bytes": 2048,
+      "sha256": "c387b986ab5b88d488a0c17b7bcd381687261bd6e52e4cf79478bed14bd2bf82"
+    },
+    "data/68": {
+      "bytes": 9437184,
+      "sha256": "8dce842982035c2fe4f383979740af1249b5d854ca2cc6b2945de47d9262377a"
+    },
+    "data/69": {
+      "bytes": 2048,
+      "sha256": "b7d477643e7cffddb2c4f6159d43eb82ad4403acb7b1462ee9566a8c8ef9a025"
+    },
+    "data/7": {
+      "bytes": 128,
+      "sha256": "5019667d9670d6bc7db675a07cb7ca809173c05ffcff700b3ba83861a2ca63b8"
+    },
+    "data/70": {
+      "bytes": 2048,
+      "sha256": "bab6ccd60c8e3f01dfd20e58ad7f07d4e2c28b92ab69e14d3014c82053fe8056"
+    },
+    "data/71": {
+      "bytes": 2048,
+      "sha256": "dd478626b70dfbcbf93533ece2df0d201bbe9915127d9f7ec06692a370fffa78"
+    },
+    "data/72": {
+      "bytes": 18874368,
+      "sha256": "027a0c2d97d3e4a4ecec9869fac192c276c3a076d134025fd88bef3624f48781"
+    },
+    "data/73": {
+      "bytes": 2048,
+      "sha256": "a800cf79c26233d4a963620f0d8f12694c80c51a1bee9c5c505204431b312f77"
+    },
+    "data/74": {
+      "bytes": 2048,
+      "sha256": "0a70f8e06f32886b7931f8fe5025397cb3e0108fc2a43027fc55f73e87552855"
+    },
+    "data/75": {
+      "bytes": 2048,
+      "sha256": "2d518e7d2247465bdffdc89789a9d24e8358be4054f3e8e245cff4661364bd8a"
+    },
+    "data/76": {
+      "bytes": 9437184,
+      "sha256": "558615bf873a85db72d5f00a06ad616d24531669605b9d9c6cbcca5e2b14c4f4"
+    },
+    "data/77": {
+      "bytes": 2048,
+      "sha256": "1f44b9012ed78ebd85c9ca8000ec4c6799931823b991f9b44ca91fa4eee88166"
+    },
+    "data/78": {
+      "bytes": 2048,
+      "sha256": "dfba3e35818937b518bb74f1df083853603348f314825f545550b83adb2c23ad"
+    },
+    "data/79": {
+      "bytes": 2048,
+      "sha256": "1f76345852036d7928c0ec5ccb8f5482678a2cb186998c76940443769f6b6882"
+    },
+    "data/8": {
+      "bytes": 73728,
+      "sha256": "ee533340c5867ebeecf8f8f1e772379f16afd5c5285dae4a7c82f10d2b69285d"
+    },
+    "data/80": {
+      "bytes": 18874368,
+      "sha256": "1c6983002b49b57998284924a775498eb34bd227e1203fad717754637b1c6701"
+    },
+    "data/81": {
+      "bytes": 2048,
+      "sha256": "14759ed4813a75984926446b71c64996e46a013565043a5cd3acab04070822b5"
+    },
+    "data/82": {
+      "bytes": 2048,
+      "sha256": "77cf7bf179c257feebbedb7553381ec681d7fb5c0259604d8d6a778c5045776e"
+    },
+    "data/83": {
+      "bytes": 2048,
+      "sha256": "0a74677659ea1e74ffd00db8351271a899a8d3b699b79cf066692ac0644cead1"
+    },
+    "data/84": {
+      "bytes": 9437184,
+      "sha256": "17b4e0ef76d79be3a0d21225d1cfae31da02f9b918b929080f8ba10af7c4cf33"
+    },
+    "data/85": {
+      "bytes": 2048,
+      "sha256": "c0a262a53fb81539fbc24a00cca7a67609d9a33ad4277d51a9e174fb8da3b54a"
+    },
+    "data/86": {
+      "bytes": 2048,
+      "sha256": "2cfae8de7eaab9426caa9d15f9c280bd34ca1b6fc1f447b35592207649d2a5e5"
+    },
+    "data/87": {
+      "bytes": 2048,
+      "sha256": "97c380e0aa3eb18cb412a6449a184d7c4081f63da8243967b5a85c36b862caa7"
+    },
+    "data/88": {
+      "bytes": 4718592,
+      "sha256": "e8b15cf7ebe3d0a71fae6d71ece83962b33c8781f1ac78700cd502057060e97c"
+    },
+    "data/89": {
+      "bytes": 1024,
+      "sha256": "bebf18e8f83cb91b769d6fea54a6efa260affe20766f755f09af35dfc047b416"
+    },
+    "data/9": {
+      "bytes": 256,
+      "sha256": "fb5b6b470d73376993a16c2c2853ca6ba979777d5690850f451a933cef82bd3c"
+    },
+    "data/90": {
+      "bytes": 1024,
+      "sha256": "3f44009a5bc8b69647359f8898cd9ebaee13fb876e818e3710e42bf8ff951b9d"
+    },
+    "data/91": {
+      "bytes": 1024,
+      "sha256": "30c168c6611eb88cbdd90703609b273a0593f2468f7cd42672fa8bb4f2184be5"
+    },
+    "data/92": {
+      "bytes": 2359296,
+      "sha256": "d37cecfe0bb572ac257385c44c16603f43202b43af1e3265359f39ddd13cf38b"
+    },
+    "data/93": {
+      "bytes": 1024,
+      "sha256": "174e32747d670fe0b737eacaad28d37f3b65fad0cd104da230ebb474cd209206"
+    },
+    "data/94": {
+      "bytes": 1024,
+      "sha256": "9216167cc86030792c5b47c259f25d2e0e02e8b764fbbf561f1ab4312f21db00"
+    },
+    "data/95": {
+      "bytes": 1024,
+      "sha256": "6eb608dc93dbd1bf1a0d2e1ce1ed16b8b7abae91706b565cda43ec7238a4a822"
+    },
+    "data/96": {
+      "bytes": 1179648,
+      "sha256": "a19e7309ffd10c41375bb28c96e78aed063ed4cb415dbd8227a4266d872fdf0e"
+    },
+    "data/97": {
+      "bytes": 512,
+      "sha256": "789db049309bc4f017630d3573e04308144a4e67f1499d46e2f08b5fe967682b"
+    },
+    "data/98": {
+      "bytes": 512,
+      "sha256": "99d2e8b7cb41bd5282f9c7b22cf4c379f28972f789744a38a9ba5b302312928e"
+    },
+    "data/99": {
+      "bytes": 512,
+      "sha256": "e9662e3f77a31745e2b803aec9b0e2d5c6487b812e759367487b04b2b896cd91"
+    },
+    "version": {
+      "bytes": 2,
+      "sha256": "1121cfccd5913f0a63fec40a6ffd44ea64f9dc135c66634ba001d10bcf4302a2"
+    }
+  },
+  "output_sha256": "f32a81e49ff3fc60e0831fcb4e6c1bce311586151ef2257c0f1ddcf7792804ad",
+  "plan_factory_source_sha256": "23642758067ec1ba4ea44bb0182c283fde2bf37baee0c0065141f7c6f8e925c4",
+  "plan_sha256": "85f19df57ecf7a1bedb44a73ac74356ddac417d3771605ae7cd70b9754952288",
+  "projected_pickle_bytes": 80622,
+  "projected_pickle_sha256": "f68e55f25a25c9c5215f2c2b2e6ebb49a03b68567079815f82468eb8d536359b",
+  "raw_storage_bytes": 185332904,
+  "reference": "Pinned 2d PlainConvUNet plan and factory source; explicit conv-bias/affine InstanceNorm parameter schema; checkpoint names and aliases checked independently",
+  "retained_globals": [
+    "collections OrderedDict",
+    "torch FloatStorage",
+    "torch._utils _rebuild_tensor_v2"
+  ],
+  "schema": "loci.puma-network-conversion/v1",
+  "script_sha256": "f774b83089504f40a915dd564df07bac339c95fa24ea81874c39ce936e5f9083",
+  "serialized_functions_invoked": false,
+  "storage_sizes": {
+    "0": 3456,
+    "1": 128,
+    "10": 256,
+    "100": 589824,
+    "101": 512,
+    "102": 512,
+    "103": 512,
+    "104": 294912,
+    "105": 256,
+    "106": 256,
+    "107": 256,
+    "108": 147456,
+    "109": 256,
+    "11": 256,
+    "110": 256,
+    "111": 256,
+    "112": 73728,
+    "113": 128,
+    "114": 128,
+    "115": 128,
+    "116": 36864,
+    "117": 128,
+    "118": 128,
+    "119": 128,
+    "12": 147456,
+    "120": 4194304,
+    "121": 2048,
+    "122": 4194304,
+    "123": 2048,
+    "124": 4194304,
+    "125": 2048,
+    "126": 2097152,
+    "127": 1024,
+    "128": 524288,
+    "129": 512,
+    "13": 256,
+    "130": 131072,
+    "131": 256,
+    "132": 32768,
+    "133": 128,
+    "134": 12288,
+    "135": 24,
+    "136": 12288,
+    "137": 24,
+    "138": 12288,
+    "139": 24,
+    "14": 256,
+    "140": 6144,
+    "141": 24,
+    "142": 3072,
+    "143": 24,
+    "144": 1536,
+    "145": 24,
+    "146": 768,
+    "147": 24,
+    "15": 256,
+    "16": 294912,
+    "17": 512,
+    "18": 512,
+    "19": 512,
+    "2": 128,
+    "20": 589824,
+    "21": 512,
+    "22": 512,
+    "23": 512,
+    "24": 1179648,
+    "25": 1024,
+    "26": 1024,
+    "27": 1024,
+    "28": 2359296,
+    "29": 1024,
+    "3": 128,
+    "30": 1024,
+    "31": 1024,
+    "32": 4718592,
+    "33": 2048,
+    "34": 2048,
+    "35": 2048,
+    "36": 9437184,
+    "37": 2048,
+    "38": 2048,
+    "39": 2048,
+    "4": 36864,
+    "40": 9437184,
+    "41": 2048,
+    "42": 2048,
+    "43": 2048,
+    "44": 9437184,
+    "45": 2048,
+    "46": 2048,
+    "47": 2048,
+    "48": 9437184,
+    "49": 2048,
+    "5": 128,
+    "50": 2048,
+    "51": 2048,
+    "52": 9437184,
+    "53": 2048,
+    "54": 2048,
+    "55": 2048,
+    "56": 9437184,
+    "57": 2048,
+    "58": 2048,
+    "59": 2048,
+    "6": 128,
+    "60": 9437184,
+    "61": 2048,
+    "62": 2048,
+    "63": 2048,
+    "64": 18874368,
+    "65": 2048,
+    "66": 2048,
+    "67": 2048,
+    "68": 9437184,
+    "69": 2048,
+    "7": 128,
+    "70": 2048,
+    "71": 2048,
+    "72": 18874368,
+    "73": 2048,
+    "74": 2048,
+    "75": 2048,
+    "76": 9437184,
+    "77": 2048,
+    "78": 2048,
+    "79": 2048,
+    "8": 73728,
+    "80": 18874368,
+    "81": 2048,
+    "82": 2048,
+    "83": 2048,
+    "84": 9437184,
+    "85": 2048,
+    "86": 2048,
+    "87": 2048,
+    "88": 4718592,
+    "89": 1024,
+    "9": 256,
+    "90": 1024,
+    "91": 1024,
+    "92": 2359296,
+    "93": 1024,
+    "94": 1024,
+    "95": 1024,
+    "96": 1179648,
+    "97": 512,
+    "98": 512,
+    "99": 512
+  },
+  "suffix_mutations_of_retained_graph": 0,
+  "tensor_deserialization_performed": true,
+  "tensors": {
+    "decoder.encoder.stages.0.0.convs.0.all_modules.0.bias": {
+      "dtype": "float32",
+      "shape": [
+        32
+      ],
+      "storage": "1",
+      "storage_bytes": 128,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.0.0.convs.0.all_modules.0.weight": {
+      "dtype": "float32",
+      "shape": [
+        32,
+        3,
+        3,
+        3
+      ],
+      "storage": "0",
+      "storage_bytes": 3456,
+      "storage_offset": 0,
+      "stride": [
+        27,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.encoder.stages.0.0.convs.0.all_modules.1.bias": {
+      "dtype": "float32",
+      "shape": [
+        32
+      ],
+      "storage": "3",
+      "storage_bytes": 128,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.0.0.convs.0.all_modules.1.weight": {
+      "dtype": "float32",
+      "shape": [
+        32
+      ],
+      "storage": "2",
+      "storage_bytes": 128,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.0.0.convs.0.conv.bias": {
+      "dtype": "float32",
+      "shape": [
+        32
+      ],
+      "storage": "1",
+      "storage_bytes": 128,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.0.0.convs.0.conv.weight": {
+      "dtype": "float32",
+      "shape": [
+        32,
+        3,
+        3,
+        3
+      ],
+      "storage": "0",
+      "storage_bytes": 3456,
+      "storage_offset": 0,
+      "stride": [
+        27,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.encoder.stages.0.0.convs.0.norm.bias": {
+      "dtype": "float32",
+      "shape": [
+        32
+      ],
+      "storage": "3",
+      "storage_bytes": 128,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.0.0.convs.0.norm.weight": {
+      "dtype": "float32",
+      "shape": [
+        32
+      ],
+      "storage": "2",
+      "storage_bytes": 128,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.0.0.convs.1.all_modules.0.bias": {
+      "dtype": "float32",
+      "shape": [
+        32
+      ],
+      "storage": "5",
+      "storage_bytes": 128,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.0.0.convs.1.all_modules.0.weight": {
+      "dtype": "float32",
+      "shape": [
+        32,
+        32,
+        3,
+        3
+      ],
+      "storage": "4",
+      "storage_bytes": 36864,
+      "storage_offset": 0,
+      "stride": [
+        288,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.encoder.stages.0.0.convs.1.all_modules.1.bias": {
+      "dtype": "float32",
+      "shape": [
+        32
+      ],
+      "storage": "7",
+      "storage_bytes": 128,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.0.0.convs.1.all_modules.1.weight": {
+      "dtype": "float32",
+      "shape": [
+        32
+      ],
+      "storage": "6",
+      "storage_bytes": 128,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.0.0.convs.1.conv.bias": {
+      "dtype": "float32",
+      "shape": [
+        32
+      ],
+      "storage": "5",
+      "storage_bytes": 128,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.0.0.convs.1.conv.weight": {
+      "dtype": "float32",
+      "shape": [
+        32,
+        32,
+        3,
+        3
+      ],
+      "storage": "4",
+      "storage_bytes": 36864,
+      "storage_offset": 0,
+      "stride": [
+        288,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.encoder.stages.0.0.convs.1.norm.bias": {
+      "dtype": "float32",
+      "shape": [
+        32
+      ],
+      "storage": "7",
+      "storage_bytes": 128,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.0.0.convs.1.norm.weight": {
+      "dtype": "float32",
+      "shape": [
+        32
+      ],
+      "storage": "6",
+      "storage_bytes": 128,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.1.0.convs.0.all_modules.0.bias": {
+      "dtype": "float32",
+      "shape": [
+        64
+      ],
+      "storage": "9",
+      "storage_bytes": 256,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.1.0.convs.0.all_modules.0.weight": {
+      "dtype": "float32",
+      "shape": [
+        64,
+        32,
+        3,
+        3
+      ],
+      "storage": "8",
+      "storage_bytes": 73728,
+      "storage_offset": 0,
+      "stride": [
+        288,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.encoder.stages.1.0.convs.0.all_modules.1.bias": {
+      "dtype": "float32",
+      "shape": [
+        64
+      ],
+      "storage": "11",
+      "storage_bytes": 256,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.1.0.convs.0.all_modules.1.weight": {
+      "dtype": "float32",
+      "shape": [
+        64
+      ],
+      "storage": "10",
+      "storage_bytes": 256,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.1.0.convs.0.conv.bias": {
+      "dtype": "float32",
+      "shape": [
+        64
+      ],
+      "storage": "9",
+      "storage_bytes": 256,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.1.0.convs.0.conv.weight": {
+      "dtype": "float32",
+      "shape": [
+        64,
+        32,
+        3,
+        3
+      ],
+      "storage": "8",
+      "storage_bytes": 73728,
+      "storage_offset": 0,
+      "stride": [
+        288,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.encoder.stages.1.0.convs.0.norm.bias": {
+      "dtype": "float32",
+      "shape": [
+        64
+      ],
+      "storage": "11",
+      "storage_bytes": 256,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.1.0.convs.0.norm.weight": {
+      "dtype": "float32",
+      "shape": [
+        64
+      ],
+      "storage": "10",
+      "storage_bytes": 256,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.1.0.convs.1.all_modules.0.bias": {
+      "dtype": "float32",
+      "shape": [
+        64
+      ],
+      "storage": "13",
+      "storage_bytes": 256,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.1.0.convs.1.all_modules.0.weight": {
+      "dtype": "float32",
+      "shape": [
+        64,
+        64,
+        3,
+        3
+      ],
+      "storage": "12",
+      "storage_bytes": 147456,
+      "storage_offset": 0,
+      "stride": [
+        576,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.encoder.stages.1.0.convs.1.all_modules.1.bias": {
+      "dtype": "float32",
+      "shape": [
+        64
+      ],
+      "storage": "15",
+      "storage_bytes": 256,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.1.0.convs.1.all_modules.1.weight": {
+      "dtype": "float32",
+      "shape": [
+        64
+      ],
+      "storage": "14",
+      "storage_bytes": 256,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.1.0.convs.1.conv.bias": {
+      "dtype": "float32",
+      "shape": [
+        64
+      ],
+      "storage": "13",
+      "storage_bytes": 256,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.1.0.convs.1.conv.weight": {
+      "dtype": "float32",
+      "shape": [
+        64,
+        64,
+        3,
+        3
+      ],
+      "storage": "12",
+      "storage_bytes": 147456,
+      "storage_offset": 0,
+      "stride": [
+        576,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.encoder.stages.1.0.convs.1.norm.bias": {
+      "dtype": "float32",
+      "shape": [
+        64
+      ],
+      "storage": "15",
+      "storage_bytes": 256,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.1.0.convs.1.norm.weight": {
+      "dtype": "float32",
+      "shape": [
+        64
+      ],
+      "storage": "14",
+      "storage_bytes": 256,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.2.0.convs.0.all_modules.0.bias": {
+      "dtype": "float32",
+      "shape": [
+        128
+      ],
+      "storage": "17",
+      "storage_bytes": 512,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.2.0.convs.0.all_modules.0.weight": {
+      "dtype": "float32",
+      "shape": [
+        128,
+        64,
+        3,
+        3
+      ],
+      "storage": "16",
+      "storage_bytes": 294912,
+      "storage_offset": 0,
+      "stride": [
+        576,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.encoder.stages.2.0.convs.0.all_modules.1.bias": {
+      "dtype": "float32",
+      "shape": [
+        128
+      ],
+      "storage": "19",
+      "storage_bytes": 512,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.2.0.convs.0.all_modules.1.weight": {
+      "dtype": "float32",
+      "shape": [
+        128
+      ],
+      "storage": "18",
+      "storage_bytes": 512,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.2.0.convs.0.conv.bias": {
+      "dtype": "float32",
+      "shape": [
+        128
+      ],
+      "storage": "17",
+      "storage_bytes": 512,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.2.0.convs.0.conv.weight": {
+      "dtype": "float32",
+      "shape": [
+        128,
+        64,
+        3,
+        3
+      ],
+      "storage": "16",
+      "storage_bytes": 294912,
+      "storage_offset": 0,
+      "stride": [
+        576,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.encoder.stages.2.0.convs.0.norm.bias": {
+      "dtype": "float32",
+      "shape": [
+        128
+      ],
+      "storage": "19",
+      "storage_bytes": 512,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.2.0.convs.0.norm.weight": {
+      "dtype": "float32",
+      "shape": [
+        128
+      ],
+      "storage": "18",
+      "storage_bytes": 512,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.2.0.convs.1.all_modules.0.bias": {
+      "dtype": "float32",
+      "shape": [
+        128
+      ],
+      "storage": "21",
+      "storage_bytes": 512,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.2.0.convs.1.all_modules.0.weight": {
+      "dtype": "float32",
+      "shape": [
+        128,
+        128,
+        3,
+        3
+      ],
+      "storage": "20",
+      "storage_bytes": 589824,
+      "storage_offset": 0,
+      "stride": [
+        1152,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.encoder.stages.2.0.convs.1.all_modules.1.bias": {
+      "dtype": "float32",
+      "shape": [
+        128
+      ],
+      "storage": "23",
+      "storage_bytes": 512,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.2.0.convs.1.all_modules.1.weight": {
+      "dtype": "float32",
+      "shape": [
+        128
+      ],
+      "storage": "22",
+      "storage_bytes": 512,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.2.0.convs.1.conv.bias": {
+      "dtype": "float32",
+      "shape": [
+        128
+      ],
+      "storage": "21",
+      "storage_bytes": 512,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.2.0.convs.1.conv.weight": {
+      "dtype": "float32",
+      "shape": [
+        128,
+        128,
+        3,
+        3
+      ],
+      "storage": "20",
+      "storage_bytes": 589824,
+      "storage_offset": 0,
+      "stride": [
+        1152,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.encoder.stages.2.0.convs.1.norm.bias": {
+      "dtype": "float32",
+      "shape": [
+        128
+      ],
+      "storage": "23",
+      "storage_bytes": 512,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.2.0.convs.1.norm.weight": {
+      "dtype": "float32",
+      "shape": [
+        128
+      ],
+      "storage": "22",
+      "storage_bytes": 512,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.3.0.convs.0.all_modules.0.bias": {
+      "dtype": "float32",
+      "shape": [
+        256
+      ],
+      "storage": "25",
+      "storage_bytes": 1024,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.3.0.convs.0.all_modules.0.weight": {
+      "dtype": "float32",
+      "shape": [
+        256,
+        128,
+        3,
+        3
+      ],
+      "storage": "24",
+      "storage_bytes": 1179648,
+      "storage_offset": 0,
+      "stride": [
+        1152,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.encoder.stages.3.0.convs.0.all_modules.1.bias": {
+      "dtype": "float32",
+      "shape": [
+        256
+      ],
+      "storage": "27",
+      "storage_bytes": 1024,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.3.0.convs.0.all_modules.1.weight": {
+      "dtype": "float32",
+      "shape": [
+        256
+      ],
+      "storage": "26",
+      "storage_bytes": 1024,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.3.0.convs.0.conv.bias": {
+      "dtype": "float32",
+      "shape": [
+        256
+      ],
+      "storage": "25",
+      "storage_bytes": 1024,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.3.0.convs.0.conv.weight": {
+      "dtype": "float32",
+      "shape": [
+        256,
+        128,
+        3,
+        3
+      ],
+      "storage": "24",
+      "storage_bytes": 1179648,
+      "storage_offset": 0,
+      "stride": [
+        1152,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.encoder.stages.3.0.convs.0.norm.bias": {
+      "dtype": "float32",
+      "shape": [
+        256
+      ],
+      "storage": "27",
+      "storage_bytes": 1024,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.3.0.convs.0.norm.weight": {
+      "dtype": "float32",
+      "shape": [
+        256
+      ],
+      "storage": "26",
+      "storage_bytes": 1024,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.3.0.convs.1.all_modules.0.bias": {
+      "dtype": "float32",
+      "shape": [
+        256
+      ],
+      "storage": "29",
+      "storage_bytes": 1024,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.3.0.convs.1.all_modules.0.weight": {
+      "dtype": "float32",
+      "shape": [
+        256,
+        256,
+        3,
+        3
+      ],
+      "storage": "28",
+      "storage_bytes": 2359296,
+      "storage_offset": 0,
+      "stride": [
+        2304,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.encoder.stages.3.0.convs.1.all_modules.1.bias": {
+      "dtype": "float32",
+      "shape": [
+        256
+      ],
+      "storage": "31",
+      "storage_bytes": 1024,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.3.0.convs.1.all_modules.1.weight": {
+      "dtype": "float32",
+      "shape": [
+        256
+      ],
+      "storage": "30",
+      "storage_bytes": 1024,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.3.0.convs.1.conv.bias": {
+      "dtype": "float32",
+      "shape": [
+        256
+      ],
+      "storage": "29",
+      "storage_bytes": 1024,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.3.0.convs.1.conv.weight": {
+      "dtype": "float32",
+      "shape": [
+        256,
+        256,
+        3,
+        3
+      ],
+      "storage": "28",
+      "storage_bytes": 2359296,
+      "storage_offset": 0,
+      "stride": [
+        2304,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.encoder.stages.3.0.convs.1.norm.bias": {
+      "dtype": "float32",
+      "shape": [
+        256
+      ],
+      "storage": "31",
+      "storage_bytes": 1024,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.3.0.convs.1.norm.weight": {
+      "dtype": "float32",
+      "shape": [
+        256
+      ],
+      "storage": "30",
+      "storage_bytes": 1024,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.4.0.convs.0.all_modules.0.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "33",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.4.0.convs.0.all_modules.0.weight": {
+      "dtype": "float32",
+      "shape": [
+        512,
+        256,
+        3,
+        3
+      ],
+      "storage": "32",
+      "storage_bytes": 4718592,
+      "storage_offset": 0,
+      "stride": [
+        2304,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.encoder.stages.4.0.convs.0.all_modules.1.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "35",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.4.0.convs.0.all_modules.1.weight": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "34",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.4.0.convs.0.conv.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "33",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.4.0.convs.0.conv.weight": {
+      "dtype": "float32",
+      "shape": [
+        512,
+        256,
+        3,
+        3
+      ],
+      "storage": "32",
+      "storage_bytes": 4718592,
+      "storage_offset": 0,
+      "stride": [
+        2304,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.encoder.stages.4.0.convs.0.norm.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "35",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.4.0.convs.0.norm.weight": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "34",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.4.0.convs.1.all_modules.0.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "37",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.4.0.convs.1.all_modules.0.weight": {
+      "dtype": "float32",
+      "shape": [
+        512,
+        512,
+        3,
+        3
+      ],
+      "storage": "36",
+      "storage_bytes": 9437184,
+      "storage_offset": 0,
+      "stride": [
+        4608,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.encoder.stages.4.0.convs.1.all_modules.1.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "39",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.4.0.convs.1.all_modules.1.weight": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "38",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.4.0.convs.1.conv.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "37",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.4.0.convs.1.conv.weight": {
+      "dtype": "float32",
+      "shape": [
+        512,
+        512,
+        3,
+        3
+      ],
+      "storage": "36",
+      "storage_bytes": 9437184,
+      "storage_offset": 0,
+      "stride": [
+        4608,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.encoder.stages.4.0.convs.1.norm.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "39",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.4.0.convs.1.norm.weight": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "38",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.5.0.convs.0.all_modules.0.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "41",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.5.0.convs.0.all_modules.0.weight": {
+      "dtype": "float32",
+      "shape": [
+        512,
+        512,
+        3,
+        3
+      ],
+      "storage": "40",
+      "storage_bytes": 9437184,
+      "storage_offset": 0,
+      "stride": [
+        4608,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.encoder.stages.5.0.convs.0.all_modules.1.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "43",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.5.0.convs.0.all_modules.1.weight": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "42",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.5.0.convs.0.conv.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "41",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.5.0.convs.0.conv.weight": {
+      "dtype": "float32",
+      "shape": [
+        512,
+        512,
+        3,
+        3
+      ],
+      "storage": "40",
+      "storage_bytes": 9437184,
+      "storage_offset": 0,
+      "stride": [
+        4608,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.encoder.stages.5.0.convs.0.norm.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "43",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.5.0.convs.0.norm.weight": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "42",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.5.0.convs.1.all_modules.0.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "45",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.5.0.convs.1.all_modules.0.weight": {
+      "dtype": "float32",
+      "shape": [
+        512,
+        512,
+        3,
+        3
+      ],
+      "storage": "44",
+      "storage_bytes": 9437184,
+      "storage_offset": 0,
+      "stride": [
+        4608,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.encoder.stages.5.0.convs.1.all_modules.1.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "47",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.5.0.convs.1.all_modules.1.weight": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "46",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.5.0.convs.1.conv.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "45",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.5.0.convs.1.conv.weight": {
+      "dtype": "float32",
+      "shape": [
+        512,
+        512,
+        3,
+        3
+      ],
+      "storage": "44",
+      "storage_bytes": 9437184,
+      "storage_offset": 0,
+      "stride": [
+        4608,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.encoder.stages.5.0.convs.1.norm.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "47",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.5.0.convs.1.norm.weight": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "46",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.6.0.convs.0.all_modules.0.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "49",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.6.0.convs.0.all_modules.0.weight": {
+      "dtype": "float32",
+      "shape": [
+        512,
+        512,
+        3,
+        3
+      ],
+      "storage": "48",
+      "storage_bytes": 9437184,
+      "storage_offset": 0,
+      "stride": [
+        4608,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.encoder.stages.6.0.convs.0.all_modules.1.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "51",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.6.0.convs.0.all_modules.1.weight": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "50",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.6.0.convs.0.conv.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "49",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.6.0.convs.0.conv.weight": {
+      "dtype": "float32",
+      "shape": [
+        512,
+        512,
+        3,
+        3
+      ],
+      "storage": "48",
+      "storage_bytes": 9437184,
+      "storage_offset": 0,
+      "stride": [
+        4608,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.encoder.stages.6.0.convs.0.norm.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "51",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.6.0.convs.0.norm.weight": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "50",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.6.0.convs.1.all_modules.0.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "53",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.6.0.convs.1.all_modules.0.weight": {
+      "dtype": "float32",
+      "shape": [
+        512,
+        512,
+        3,
+        3
+      ],
+      "storage": "52",
+      "storage_bytes": 9437184,
+      "storage_offset": 0,
+      "stride": [
+        4608,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.encoder.stages.6.0.convs.1.all_modules.1.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "55",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.6.0.convs.1.all_modules.1.weight": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "54",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.6.0.convs.1.conv.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "53",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.6.0.convs.1.conv.weight": {
+      "dtype": "float32",
+      "shape": [
+        512,
+        512,
+        3,
+        3
+      ],
+      "storage": "52",
+      "storage_bytes": 9437184,
+      "storage_offset": 0,
+      "stride": [
+        4608,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.encoder.stages.6.0.convs.1.norm.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "55",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.6.0.convs.1.norm.weight": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "54",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.7.0.convs.0.all_modules.0.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "57",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.7.0.convs.0.all_modules.0.weight": {
+      "dtype": "float32",
+      "shape": [
+        512,
+        512,
+        3,
+        3
+      ],
+      "storage": "56",
+      "storage_bytes": 9437184,
+      "storage_offset": 0,
+      "stride": [
+        4608,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.encoder.stages.7.0.convs.0.all_modules.1.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "59",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.7.0.convs.0.all_modules.1.weight": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "58",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.7.0.convs.0.conv.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "57",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.7.0.convs.0.conv.weight": {
+      "dtype": "float32",
+      "shape": [
+        512,
+        512,
+        3,
+        3
+      ],
+      "storage": "56",
+      "storage_bytes": 9437184,
+      "storage_offset": 0,
+      "stride": [
+        4608,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.encoder.stages.7.0.convs.0.norm.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "59",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.7.0.convs.0.norm.weight": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "58",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.7.0.convs.1.all_modules.0.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "61",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.7.0.convs.1.all_modules.0.weight": {
+      "dtype": "float32",
+      "shape": [
+        512,
+        512,
+        3,
+        3
+      ],
+      "storage": "60",
+      "storage_bytes": 9437184,
+      "storage_offset": 0,
+      "stride": [
+        4608,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.encoder.stages.7.0.convs.1.all_modules.1.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "63",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.7.0.convs.1.all_modules.1.weight": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "62",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.7.0.convs.1.conv.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "61",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.7.0.convs.1.conv.weight": {
+      "dtype": "float32",
+      "shape": [
+        512,
+        512,
+        3,
+        3
+      ],
+      "storage": "60",
+      "storage_bytes": 9437184,
+      "storage_offset": 0,
+      "stride": [
+        4608,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.encoder.stages.7.0.convs.1.norm.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "63",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.encoder.stages.7.0.convs.1.norm.weight": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "62",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.seg_layers.0.bias": {
+      "dtype": "float32",
+      "shape": [
+        6
+      ],
+      "storage": "135",
+      "storage_bytes": 24,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.seg_layers.0.weight": {
+      "dtype": "float32",
+      "shape": [
+        6,
+        512,
+        1,
+        1
+      ],
+      "storage": "134",
+      "storage_bytes": 12288,
+      "storage_offset": 0,
+      "stride": [
+        512,
+        1,
+        1,
+        1
+      ]
+    },
+    "decoder.seg_layers.1.bias": {
+      "dtype": "float32",
+      "shape": [
+        6
+      ],
+      "storage": "137",
+      "storage_bytes": 24,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.seg_layers.1.weight": {
+      "dtype": "float32",
+      "shape": [
+        6,
+        512,
+        1,
+        1
+      ],
+      "storage": "136",
+      "storage_bytes": 12288,
+      "storage_offset": 0,
+      "stride": [
+        512,
+        1,
+        1,
+        1
+      ]
+    },
+    "decoder.seg_layers.2.bias": {
+      "dtype": "float32",
+      "shape": [
+        6
+      ],
+      "storage": "139",
+      "storage_bytes": 24,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.seg_layers.2.weight": {
+      "dtype": "float32",
+      "shape": [
+        6,
+        512,
+        1,
+        1
+      ],
+      "storage": "138",
+      "storage_bytes": 12288,
+      "storage_offset": 0,
+      "stride": [
+        512,
+        1,
+        1,
+        1
+      ]
+    },
+    "decoder.seg_layers.3.bias": {
+      "dtype": "float32",
+      "shape": [
+        6
+      ],
+      "storage": "141",
+      "storage_bytes": 24,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.seg_layers.3.weight": {
+      "dtype": "float32",
+      "shape": [
+        6,
+        256,
+        1,
+        1
+      ],
+      "storage": "140",
+      "storage_bytes": 6144,
+      "storage_offset": 0,
+      "stride": [
+        256,
+        1,
+        1,
+        1
+      ]
+    },
+    "decoder.seg_layers.4.bias": {
+      "dtype": "float32",
+      "shape": [
+        6
+      ],
+      "storage": "143",
+      "storage_bytes": 24,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.seg_layers.4.weight": {
+      "dtype": "float32",
+      "shape": [
+        6,
+        128,
+        1,
+        1
+      ],
+      "storage": "142",
+      "storage_bytes": 3072,
+      "storage_offset": 0,
+      "stride": [
+        128,
+        1,
+        1,
+        1
+      ]
+    },
+    "decoder.seg_layers.5.bias": {
+      "dtype": "float32",
+      "shape": [
+        6
+      ],
+      "storage": "145",
+      "storage_bytes": 24,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.seg_layers.5.weight": {
+      "dtype": "float32",
+      "shape": [
+        6,
+        64,
+        1,
+        1
+      ],
+      "storage": "144",
+      "storage_bytes": 1536,
+      "storage_offset": 0,
+      "stride": [
+        64,
+        1,
+        1,
+        1
+      ]
+    },
+    "decoder.seg_layers.6.bias": {
+      "dtype": "float32",
+      "shape": [
+        6
+      ],
+      "storage": "147",
+      "storage_bytes": 24,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.seg_layers.6.weight": {
+      "dtype": "float32",
+      "shape": [
+        6,
+        32,
+        1,
+        1
+      ],
+      "storage": "146",
+      "storage_bytes": 768,
+      "storage_offset": 0,
+      "stride": [
+        32,
+        1,
+        1,
+        1
+      ]
+    },
+    "decoder.stages.0.convs.0.all_modules.0.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "65",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.0.convs.0.all_modules.0.weight": {
+      "dtype": "float32",
+      "shape": [
+        512,
+        1024,
+        3,
+        3
+      ],
+      "storage": "64",
+      "storage_bytes": 18874368,
+      "storage_offset": 0,
+      "stride": [
+        9216,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.stages.0.convs.0.all_modules.1.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "67",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.0.convs.0.all_modules.1.weight": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "66",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.0.convs.0.conv.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "65",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.0.convs.0.conv.weight": {
+      "dtype": "float32",
+      "shape": [
+        512,
+        1024,
+        3,
+        3
+      ],
+      "storage": "64",
+      "storage_bytes": 18874368,
+      "storage_offset": 0,
+      "stride": [
+        9216,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.stages.0.convs.0.norm.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "67",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.0.convs.0.norm.weight": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "66",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.0.convs.1.all_modules.0.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "69",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.0.convs.1.all_modules.0.weight": {
+      "dtype": "float32",
+      "shape": [
+        512,
+        512,
+        3,
+        3
+      ],
+      "storage": "68",
+      "storage_bytes": 9437184,
+      "storage_offset": 0,
+      "stride": [
+        4608,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.stages.0.convs.1.all_modules.1.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "71",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.0.convs.1.all_modules.1.weight": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "70",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.0.convs.1.conv.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "69",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.0.convs.1.conv.weight": {
+      "dtype": "float32",
+      "shape": [
+        512,
+        512,
+        3,
+        3
+      ],
+      "storage": "68",
+      "storage_bytes": 9437184,
+      "storage_offset": 0,
+      "stride": [
+        4608,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.stages.0.convs.1.norm.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "71",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.0.convs.1.norm.weight": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "70",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.1.convs.0.all_modules.0.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "73",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.1.convs.0.all_modules.0.weight": {
+      "dtype": "float32",
+      "shape": [
+        512,
+        1024,
+        3,
+        3
+      ],
+      "storage": "72",
+      "storage_bytes": 18874368,
+      "storage_offset": 0,
+      "stride": [
+        9216,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.stages.1.convs.0.all_modules.1.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "75",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.1.convs.0.all_modules.1.weight": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "74",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.1.convs.0.conv.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "73",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.1.convs.0.conv.weight": {
+      "dtype": "float32",
+      "shape": [
+        512,
+        1024,
+        3,
+        3
+      ],
+      "storage": "72",
+      "storage_bytes": 18874368,
+      "storage_offset": 0,
+      "stride": [
+        9216,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.stages.1.convs.0.norm.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "75",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.1.convs.0.norm.weight": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "74",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.1.convs.1.all_modules.0.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "77",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.1.convs.1.all_modules.0.weight": {
+      "dtype": "float32",
+      "shape": [
+        512,
+        512,
+        3,
+        3
+      ],
+      "storage": "76",
+      "storage_bytes": 9437184,
+      "storage_offset": 0,
+      "stride": [
+        4608,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.stages.1.convs.1.all_modules.1.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "79",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.1.convs.1.all_modules.1.weight": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "78",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.1.convs.1.conv.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "77",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.1.convs.1.conv.weight": {
+      "dtype": "float32",
+      "shape": [
+        512,
+        512,
+        3,
+        3
+      ],
+      "storage": "76",
+      "storage_bytes": 9437184,
+      "storage_offset": 0,
+      "stride": [
+        4608,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.stages.1.convs.1.norm.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "79",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.1.convs.1.norm.weight": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "78",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.2.convs.0.all_modules.0.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "81",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.2.convs.0.all_modules.0.weight": {
+      "dtype": "float32",
+      "shape": [
+        512,
+        1024,
+        3,
+        3
+      ],
+      "storage": "80",
+      "storage_bytes": 18874368,
+      "storage_offset": 0,
+      "stride": [
+        9216,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.stages.2.convs.0.all_modules.1.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "83",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.2.convs.0.all_modules.1.weight": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "82",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.2.convs.0.conv.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "81",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.2.convs.0.conv.weight": {
+      "dtype": "float32",
+      "shape": [
+        512,
+        1024,
+        3,
+        3
+      ],
+      "storage": "80",
+      "storage_bytes": 18874368,
+      "storage_offset": 0,
+      "stride": [
+        9216,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.stages.2.convs.0.norm.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "83",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.2.convs.0.norm.weight": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "82",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.2.convs.1.all_modules.0.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "85",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.2.convs.1.all_modules.0.weight": {
+      "dtype": "float32",
+      "shape": [
+        512,
+        512,
+        3,
+        3
+      ],
+      "storage": "84",
+      "storage_bytes": 9437184,
+      "storage_offset": 0,
+      "stride": [
+        4608,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.stages.2.convs.1.all_modules.1.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "87",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.2.convs.1.all_modules.1.weight": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "86",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.2.convs.1.conv.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "85",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.2.convs.1.conv.weight": {
+      "dtype": "float32",
+      "shape": [
+        512,
+        512,
+        3,
+        3
+      ],
+      "storage": "84",
+      "storage_bytes": 9437184,
+      "storage_offset": 0,
+      "stride": [
+        4608,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.stages.2.convs.1.norm.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "87",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.2.convs.1.norm.weight": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "86",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.3.convs.0.all_modules.0.bias": {
+      "dtype": "float32",
+      "shape": [
+        256
+      ],
+      "storage": "89",
+      "storage_bytes": 1024,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.3.convs.0.all_modules.0.weight": {
+      "dtype": "float32",
+      "shape": [
+        256,
+        512,
+        3,
+        3
+      ],
+      "storage": "88",
+      "storage_bytes": 4718592,
+      "storage_offset": 0,
+      "stride": [
+        4608,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.stages.3.convs.0.all_modules.1.bias": {
+      "dtype": "float32",
+      "shape": [
+        256
+      ],
+      "storage": "91",
+      "storage_bytes": 1024,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.3.convs.0.all_modules.1.weight": {
+      "dtype": "float32",
+      "shape": [
+        256
+      ],
+      "storage": "90",
+      "storage_bytes": 1024,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.3.convs.0.conv.bias": {
+      "dtype": "float32",
+      "shape": [
+        256
+      ],
+      "storage": "89",
+      "storage_bytes": 1024,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.3.convs.0.conv.weight": {
+      "dtype": "float32",
+      "shape": [
+        256,
+        512,
+        3,
+        3
+      ],
+      "storage": "88",
+      "storage_bytes": 4718592,
+      "storage_offset": 0,
+      "stride": [
+        4608,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.stages.3.convs.0.norm.bias": {
+      "dtype": "float32",
+      "shape": [
+        256
+      ],
+      "storage": "91",
+      "storage_bytes": 1024,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.3.convs.0.norm.weight": {
+      "dtype": "float32",
+      "shape": [
+        256
+      ],
+      "storage": "90",
+      "storage_bytes": 1024,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.3.convs.1.all_modules.0.bias": {
+      "dtype": "float32",
+      "shape": [
+        256
+      ],
+      "storage": "93",
+      "storage_bytes": 1024,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.3.convs.1.all_modules.0.weight": {
+      "dtype": "float32",
+      "shape": [
+        256,
+        256,
+        3,
+        3
+      ],
+      "storage": "92",
+      "storage_bytes": 2359296,
+      "storage_offset": 0,
+      "stride": [
+        2304,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.stages.3.convs.1.all_modules.1.bias": {
+      "dtype": "float32",
+      "shape": [
+        256
+      ],
+      "storage": "95",
+      "storage_bytes": 1024,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.3.convs.1.all_modules.1.weight": {
+      "dtype": "float32",
+      "shape": [
+        256
+      ],
+      "storage": "94",
+      "storage_bytes": 1024,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.3.convs.1.conv.bias": {
+      "dtype": "float32",
+      "shape": [
+        256
+      ],
+      "storage": "93",
+      "storage_bytes": 1024,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.3.convs.1.conv.weight": {
+      "dtype": "float32",
+      "shape": [
+        256,
+        256,
+        3,
+        3
+      ],
+      "storage": "92",
+      "storage_bytes": 2359296,
+      "storage_offset": 0,
+      "stride": [
+        2304,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.stages.3.convs.1.norm.bias": {
+      "dtype": "float32",
+      "shape": [
+        256
+      ],
+      "storage": "95",
+      "storage_bytes": 1024,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.3.convs.1.norm.weight": {
+      "dtype": "float32",
+      "shape": [
+        256
+      ],
+      "storage": "94",
+      "storage_bytes": 1024,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.4.convs.0.all_modules.0.bias": {
+      "dtype": "float32",
+      "shape": [
+        128
+      ],
+      "storage": "97",
+      "storage_bytes": 512,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.4.convs.0.all_modules.0.weight": {
+      "dtype": "float32",
+      "shape": [
+        128,
+        256,
+        3,
+        3
+      ],
+      "storage": "96",
+      "storage_bytes": 1179648,
+      "storage_offset": 0,
+      "stride": [
+        2304,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.stages.4.convs.0.all_modules.1.bias": {
+      "dtype": "float32",
+      "shape": [
+        128
+      ],
+      "storage": "99",
+      "storage_bytes": 512,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.4.convs.0.all_modules.1.weight": {
+      "dtype": "float32",
+      "shape": [
+        128
+      ],
+      "storage": "98",
+      "storage_bytes": 512,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.4.convs.0.conv.bias": {
+      "dtype": "float32",
+      "shape": [
+        128
+      ],
+      "storage": "97",
+      "storage_bytes": 512,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.4.convs.0.conv.weight": {
+      "dtype": "float32",
+      "shape": [
+        128,
+        256,
+        3,
+        3
+      ],
+      "storage": "96",
+      "storage_bytes": 1179648,
+      "storage_offset": 0,
+      "stride": [
+        2304,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.stages.4.convs.0.norm.bias": {
+      "dtype": "float32",
+      "shape": [
+        128
+      ],
+      "storage": "99",
+      "storage_bytes": 512,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.4.convs.0.norm.weight": {
+      "dtype": "float32",
+      "shape": [
+        128
+      ],
+      "storage": "98",
+      "storage_bytes": 512,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.4.convs.1.all_modules.0.bias": {
+      "dtype": "float32",
+      "shape": [
+        128
+      ],
+      "storage": "101",
+      "storage_bytes": 512,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.4.convs.1.all_modules.0.weight": {
+      "dtype": "float32",
+      "shape": [
+        128,
+        128,
+        3,
+        3
+      ],
+      "storage": "100",
+      "storage_bytes": 589824,
+      "storage_offset": 0,
+      "stride": [
+        1152,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.stages.4.convs.1.all_modules.1.bias": {
+      "dtype": "float32",
+      "shape": [
+        128
+      ],
+      "storage": "103",
+      "storage_bytes": 512,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.4.convs.1.all_modules.1.weight": {
+      "dtype": "float32",
+      "shape": [
+        128
+      ],
+      "storage": "102",
+      "storage_bytes": 512,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.4.convs.1.conv.bias": {
+      "dtype": "float32",
+      "shape": [
+        128
+      ],
+      "storage": "101",
+      "storage_bytes": 512,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.4.convs.1.conv.weight": {
+      "dtype": "float32",
+      "shape": [
+        128,
+        128,
+        3,
+        3
+      ],
+      "storage": "100",
+      "storage_bytes": 589824,
+      "storage_offset": 0,
+      "stride": [
+        1152,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.stages.4.convs.1.norm.bias": {
+      "dtype": "float32",
+      "shape": [
+        128
+      ],
+      "storage": "103",
+      "storage_bytes": 512,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.4.convs.1.norm.weight": {
+      "dtype": "float32",
+      "shape": [
+        128
+      ],
+      "storage": "102",
+      "storage_bytes": 512,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.5.convs.0.all_modules.0.bias": {
+      "dtype": "float32",
+      "shape": [
+        64
+      ],
+      "storage": "105",
+      "storage_bytes": 256,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.5.convs.0.all_modules.0.weight": {
+      "dtype": "float32",
+      "shape": [
+        64,
+        128,
+        3,
+        3
+      ],
+      "storage": "104",
+      "storage_bytes": 294912,
+      "storage_offset": 0,
+      "stride": [
+        1152,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.stages.5.convs.0.all_modules.1.bias": {
+      "dtype": "float32",
+      "shape": [
+        64
+      ],
+      "storage": "107",
+      "storage_bytes": 256,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.5.convs.0.all_modules.1.weight": {
+      "dtype": "float32",
+      "shape": [
+        64
+      ],
+      "storage": "106",
+      "storage_bytes": 256,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.5.convs.0.conv.bias": {
+      "dtype": "float32",
+      "shape": [
+        64
+      ],
+      "storage": "105",
+      "storage_bytes": 256,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.5.convs.0.conv.weight": {
+      "dtype": "float32",
+      "shape": [
+        64,
+        128,
+        3,
+        3
+      ],
+      "storage": "104",
+      "storage_bytes": 294912,
+      "storage_offset": 0,
+      "stride": [
+        1152,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.stages.5.convs.0.norm.bias": {
+      "dtype": "float32",
+      "shape": [
+        64
+      ],
+      "storage": "107",
+      "storage_bytes": 256,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.5.convs.0.norm.weight": {
+      "dtype": "float32",
+      "shape": [
+        64
+      ],
+      "storage": "106",
+      "storage_bytes": 256,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.5.convs.1.all_modules.0.bias": {
+      "dtype": "float32",
+      "shape": [
+        64
+      ],
+      "storage": "109",
+      "storage_bytes": 256,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.5.convs.1.all_modules.0.weight": {
+      "dtype": "float32",
+      "shape": [
+        64,
+        64,
+        3,
+        3
+      ],
+      "storage": "108",
+      "storage_bytes": 147456,
+      "storage_offset": 0,
+      "stride": [
+        576,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.stages.5.convs.1.all_modules.1.bias": {
+      "dtype": "float32",
+      "shape": [
+        64
+      ],
+      "storage": "111",
+      "storage_bytes": 256,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.5.convs.1.all_modules.1.weight": {
+      "dtype": "float32",
+      "shape": [
+        64
+      ],
+      "storage": "110",
+      "storage_bytes": 256,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.5.convs.1.conv.bias": {
+      "dtype": "float32",
+      "shape": [
+        64
+      ],
+      "storage": "109",
+      "storage_bytes": 256,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.5.convs.1.conv.weight": {
+      "dtype": "float32",
+      "shape": [
+        64,
+        64,
+        3,
+        3
+      ],
+      "storage": "108",
+      "storage_bytes": 147456,
+      "storage_offset": 0,
+      "stride": [
+        576,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.stages.5.convs.1.norm.bias": {
+      "dtype": "float32",
+      "shape": [
+        64
+      ],
+      "storage": "111",
+      "storage_bytes": 256,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.5.convs.1.norm.weight": {
+      "dtype": "float32",
+      "shape": [
+        64
+      ],
+      "storage": "110",
+      "storage_bytes": 256,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.6.convs.0.all_modules.0.bias": {
+      "dtype": "float32",
+      "shape": [
+        32
+      ],
+      "storage": "113",
+      "storage_bytes": 128,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.6.convs.0.all_modules.0.weight": {
+      "dtype": "float32",
+      "shape": [
+        32,
+        64,
+        3,
+        3
+      ],
+      "storage": "112",
+      "storage_bytes": 73728,
+      "storage_offset": 0,
+      "stride": [
+        576,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.stages.6.convs.0.all_modules.1.bias": {
+      "dtype": "float32",
+      "shape": [
+        32
+      ],
+      "storage": "115",
+      "storage_bytes": 128,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.6.convs.0.all_modules.1.weight": {
+      "dtype": "float32",
+      "shape": [
+        32
+      ],
+      "storage": "114",
+      "storage_bytes": 128,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.6.convs.0.conv.bias": {
+      "dtype": "float32",
+      "shape": [
+        32
+      ],
+      "storage": "113",
+      "storage_bytes": 128,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.6.convs.0.conv.weight": {
+      "dtype": "float32",
+      "shape": [
+        32,
+        64,
+        3,
+        3
+      ],
+      "storage": "112",
+      "storage_bytes": 73728,
+      "storage_offset": 0,
+      "stride": [
+        576,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.stages.6.convs.0.norm.bias": {
+      "dtype": "float32",
+      "shape": [
+        32
+      ],
+      "storage": "115",
+      "storage_bytes": 128,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.6.convs.0.norm.weight": {
+      "dtype": "float32",
+      "shape": [
+        32
+      ],
+      "storage": "114",
+      "storage_bytes": 128,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.6.convs.1.all_modules.0.bias": {
+      "dtype": "float32",
+      "shape": [
+        32
+      ],
+      "storage": "117",
+      "storage_bytes": 128,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.6.convs.1.all_modules.0.weight": {
+      "dtype": "float32",
+      "shape": [
+        32,
+        32,
+        3,
+        3
+      ],
+      "storage": "116",
+      "storage_bytes": 36864,
+      "storage_offset": 0,
+      "stride": [
+        288,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.stages.6.convs.1.all_modules.1.bias": {
+      "dtype": "float32",
+      "shape": [
+        32
+      ],
+      "storage": "119",
+      "storage_bytes": 128,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.6.convs.1.all_modules.1.weight": {
+      "dtype": "float32",
+      "shape": [
+        32
+      ],
+      "storage": "118",
+      "storage_bytes": 128,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.6.convs.1.conv.bias": {
+      "dtype": "float32",
+      "shape": [
+        32
+      ],
+      "storage": "117",
+      "storage_bytes": 128,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.6.convs.1.conv.weight": {
+      "dtype": "float32",
+      "shape": [
+        32,
+        32,
+        3,
+        3
+      ],
+      "storage": "116",
+      "storage_bytes": 36864,
+      "storage_offset": 0,
+      "stride": [
+        288,
+        9,
+        3,
+        1
+      ]
+    },
+    "decoder.stages.6.convs.1.norm.bias": {
+      "dtype": "float32",
+      "shape": [
+        32
+      ],
+      "storage": "119",
+      "storage_bytes": 128,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.stages.6.convs.1.norm.weight": {
+      "dtype": "float32",
+      "shape": [
+        32
+      ],
+      "storage": "118",
+      "storage_bytes": 128,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.transpconvs.0.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "121",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.transpconvs.0.weight": {
+      "dtype": "float32",
+      "shape": [
+        512,
+        512,
+        2,
+        2
+      ],
+      "storage": "120",
+      "storage_bytes": 4194304,
+      "storage_offset": 0,
+      "stride": [
+        2048,
+        4,
+        2,
+        1
+      ]
+    },
+    "decoder.transpconvs.1.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "123",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.transpconvs.1.weight": {
+      "dtype": "float32",
+      "shape": [
+        512,
+        512,
+        2,
+        2
+      ],
+      "storage": "122",
+      "storage_bytes": 4194304,
+      "storage_offset": 0,
+      "stride": [
+        2048,
+        4,
+        2,
+        1
+      ]
+    },
+    "decoder.transpconvs.2.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "125",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.transpconvs.2.weight": {
+      "dtype": "float32",
+      "shape": [
+        512,
+        512,
+        2,
+        2
+      ],
+      "storage": "124",
+      "storage_bytes": 4194304,
+      "storage_offset": 0,
+      "stride": [
+        2048,
+        4,
+        2,
+        1
+      ]
+    },
+    "decoder.transpconvs.3.bias": {
+      "dtype": "float32",
+      "shape": [
+        256
+      ],
+      "storage": "127",
+      "storage_bytes": 1024,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.transpconvs.3.weight": {
+      "dtype": "float32",
+      "shape": [
+        512,
+        256,
+        2,
+        2
+      ],
+      "storage": "126",
+      "storage_bytes": 2097152,
+      "storage_offset": 0,
+      "stride": [
+        1024,
+        4,
+        2,
+        1
+      ]
+    },
+    "decoder.transpconvs.4.bias": {
+      "dtype": "float32",
+      "shape": [
+        128
+      ],
+      "storage": "129",
+      "storage_bytes": 512,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.transpconvs.4.weight": {
+      "dtype": "float32",
+      "shape": [
+        256,
+        128,
+        2,
+        2
+      ],
+      "storage": "128",
+      "storage_bytes": 524288,
+      "storage_offset": 0,
+      "stride": [
+        512,
+        4,
+        2,
+        1
+      ]
+    },
+    "decoder.transpconvs.5.bias": {
+      "dtype": "float32",
+      "shape": [
+        64
+      ],
+      "storage": "131",
+      "storage_bytes": 256,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.transpconvs.5.weight": {
+      "dtype": "float32",
+      "shape": [
+        128,
+        64,
+        2,
+        2
+      ],
+      "storage": "130",
+      "storage_bytes": 131072,
+      "storage_offset": 0,
+      "stride": [
+        256,
+        4,
+        2,
+        1
+      ]
+    },
+    "decoder.transpconvs.6.bias": {
+      "dtype": "float32",
+      "shape": [
+        32
+      ],
+      "storage": "133",
+      "storage_bytes": 128,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "decoder.transpconvs.6.weight": {
+      "dtype": "float32",
+      "shape": [
+        64,
+        32,
+        2,
+        2
+      ],
+      "storage": "132",
+      "storage_bytes": 32768,
+      "storage_offset": 0,
+      "stride": [
+        128,
+        4,
+        2,
+        1
+      ]
+    },
+    "encoder.stages.0.0.convs.0.all_modules.0.bias": {
+      "dtype": "float32",
+      "shape": [
+        32
+      ],
+      "storage": "1",
+      "storage_bytes": 128,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.0.0.convs.0.all_modules.0.weight": {
+      "dtype": "float32",
+      "shape": [
+        32,
+        3,
+        3,
+        3
+      ],
+      "storage": "0",
+      "storage_bytes": 3456,
+      "storage_offset": 0,
+      "stride": [
+        27,
+        9,
+        3,
+        1
+      ]
+    },
+    "encoder.stages.0.0.convs.0.all_modules.1.bias": {
+      "dtype": "float32",
+      "shape": [
+        32
+      ],
+      "storage": "3",
+      "storage_bytes": 128,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.0.0.convs.0.all_modules.1.weight": {
+      "dtype": "float32",
+      "shape": [
+        32
+      ],
+      "storage": "2",
+      "storage_bytes": 128,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.0.0.convs.0.conv.bias": {
+      "dtype": "float32",
+      "shape": [
+        32
+      ],
+      "storage": "1",
+      "storage_bytes": 128,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.0.0.convs.0.conv.weight": {
+      "dtype": "float32",
+      "shape": [
+        32,
+        3,
+        3,
+        3
+      ],
+      "storage": "0",
+      "storage_bytes": 3456,
+      "storage_offset": 0,
+      "stride": [
+        27,
+        9,
+        3,
+        1
+      ]
+    },
+    "encoder.stages.0.0.convs.0.norm.bias": {
+      "dtype": "float32",
+      "shape": [
+        32
+      ],
+      "storage": "3",
+      "storage_bytes": 128,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.0.0.convs.0.norm.weight": {
+      "dtype": "float32",
+      "shape": [
+        32
+      ],
+      "storage": "2",
+      "storage_bytes": 128,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.0.0.convs.1.all_modules.0.bias": {
+      "dtype": "float32",
+      "shape": [
+        32
+      ],
+      "storage": "5",
+      "storage_bytes": 128,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.0.0.convs.1.all_modules.0.weight": {
+      "dtype": "float32",
+      "shape": [
+        32,
+        32,
+        3,
+        3
+      ],
+      "storage": "4",
+      "storage_bytes": 36864,
+      "storage_offset": 0,
+      "stride": [
+        288,
+        9,
+        3,
+        1
+      ]
+    },
+    "encoder.stages.0.0.convs.1.all_modules.1.bias": {
+      "dtype": "float32",
+      "shape": [
+        32
+      ],
+      "storage": "7",
+      "storage_bytes": 128,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.0.0.convs.1.all_modules.1.weight": {
+      "dtype": "float32",
+      "shape": [
+        32
+      ],
+      "storage": "6",
+      "storage_bytes": 128,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.0.0.convs.1.conv.bias": {
+      "dtype": "float32",
+      "shape": [
+        32
+      ],
+      "storage": "5",
+      "storage_bytes": 128,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.0.0.convs.1.conv.weight": {
+      "dtype": "float32",
+      "shape": [
+        32,
+        32,
+        3,
+        3
+      ],
+      "storage": "4",
+      "storage_bytes": 36864,
+      "storage_offset": 0,
+      "stride": [
+        288,
+        9,
+        3,
+        1
+      ]
+    },
+    "encoder.stages.0.0.convs.1.norm.bias": {
+      "dtype": "float32",
+      "shape": [
+        32
+      ],
+      "storage": "7",
+      "storage_bytes": 128,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.0.0.convs.1.norm.weight": {
+      "dtype": "float32",
+      "shape": [
+        32
+      ],
+      "storage": "6",
+      "storage_bytes": 128,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.1.0.convs.0.all_modules.0.bias": {
+      "dtype": "float32",
+      "shape": [
+        64
+      ],
+      "storage": "9",
+      "storage_bytes": 256,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.1.0.convs.0.all_modules.0.weight": {
+      "dtype": "float32",
+      "shape": [
+        64,
+        32,
+        3,
+        3
+      ],
+      "storage": "8",
+      "storage_bytes": 73728,
+      "storage_offset": 0,
+      "stride": [
+        288,
+        9,
+        3,
+        1
+      ]
+    },
+    "encoder.stages.1.0.convs.0.all_modules.1.bias": {
+      "dtype": "float32",
+      "shape": [
+        64
+      ],
+      "storage": "11",
+      "storage_bytes": 256,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.1.0.convs.0.all_modules.1.weight": {
+      "dtype": "float32",
+      "shape": [
+        64
+      ],
+      "storage": "10",
+      "storage_bytes": 256,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.1.0.convs.0.conv.bias": {
+      "dtype": "float32",
+      "shape": [
+        64
+      ],
+      "storage": "9",
+      "storage_bytes": 256,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.1.0.convs.0.conv.weight": {
+      "dtype": "float32",
+      "shape": [
+        64,
+        32,
+        3,
+        3
+      ],
+      "storage": "8",
+      "storage_bytes": 73728,
+      "storage_offset": 0,
+      "stride": [
+        288,
+        9,
+        3,
+        1
+      ]
+    },
+    "encoder.stages.1.0.convs.0.norm.bias": {
+      "dtype": "float32",
+      "shape": [
+        64
+      ],
+      "storage": "11",
+      "storage_bytes": 256,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.1.0.convs.0.norm.weight": {
+      "dtype": "float32",
+      "shape": [
+        64
+      ],
+      "storage": "10",
+      "storage_bytes": 256,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.1.0.convs.1.all_modules.0.bias": {
+      "dtype": "float32",
+      "shape": [
+        64
+      ],
+      "storage": "13",
+      "storage_bytes": 256,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.1.0.convs.1.all_modules.0.weight": {
+      "dtype": "float32",
+      "shape": [
+        64,
+        64,
+        3,
+        3
+      ],
+      "storage": "12",
+      "storage_bytes": 147456,
+      "storage_offset": 0,
+      "stride": [
+        576,
+        9,
+        3,
+        1
+      ]
+    },
+    "encoder.stages.1.0.convs.1.all_modules.1.bias": {
+      "dtype": "float32",
+      "shape": [
+        64
+      ],
+      "storage": "15",
+      "storage_bytes": 256,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.1.0.convs.1.all_modules.1.weight": {
+      "dtype": "float32",
+      "shape": [
+        64
+      ],
+      "storage": "14",
+      "storage_bytes": 256,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.1.0.convs.1.conv.bias": {
+      "dtype": "float32",
+      "shape": [
+        64
+      ],
+      "storage": "13",
+      "storage_bytes": 256,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.1.0.convs.1.conv.weight": {
+      "dtype": "float32",
+      "shape": [
+        64,
+        64,
+        3,
+        3
+      ],
+      "storage": "12",
+      "storage_bytes": 147456,
+      "storage_offset": 0,
+      "stride": [
+        576,
+        9,
+        3,
+        1
+      ]
+    },
+    "encoder.stages.1.0.convs.1.norm.bias": {
+      "dtype": "float32",
+      "shape": [
+        64
+      ],
+      "storage": "15",
+      "storage_bytes": 256,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.1.0.convs.1.norm.weight": {
+      "dtype": "float32",
+      "shape": [
+        64
+      ],
+      "storage": "14",
+      "storage_bytes": 256,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.2.0.convs.0.all_modules.0.bias": {
+      "dtype": "float32",
+      "shape": [
+        128
+      ],
+      "storage": "17",
+      "storage_bytes": 512,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.2.0.convs.0.all_modules.0.weight": {
+      "dtype": "float32",
+      "shape": [
+        128,
+        64,
+        3,
+        3
+      ],
+      "storage": "16",
+      "storage_bytes": 294912,
+      "storage_offset": 0,
+      "stride": [
+        576,
+        9,
+        3,
+        1
+      ]
+    },
+    "encoder.stages.2.0.convs.0.all_modules.1.bias": {
+      "dtype": "float32",
+      "shape": [
+        128
+      ],
+      "storage": "19",
+      "storage_bytes": 512,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.2.0.convs.0.all_modules.1.weight": {
+      "dtype": "float32",
+      "shape": [
+        128
+      ],
+      "storage": "18",
+      "storage_bytes": 512,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.2.0.convs.0.conv.bias": {
+      "dtype": "float32",
+      "shape": [
+        128
+      ],
+      "storage": "17",
+      "storage_bytes": 512,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.2.0.convs.0.conv.weight": {
+      "dtype": "float32",
+      "shape": [
+        128,
+        64,
+        3,
+        3
+      ],
+      "storage": "16",
+      "storage_bytes": 294912,
+      "storage_offset": 0,
+      "stride": [
+        576,
+        9,
+        3,
+        1
+      ]
+    },
+    "encoder.stages.2.0.convs.0.norm.bias": {
+      "dtype": "float32",
+      "shape": [
+        128
+      ],
+      "storage": "19",
+      "storage_bytes": 512,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.2.0.convs.0.norm.weight": {
+      "dtype": "float32",
+      "shape": [
+        128
+      ],
+      "storage": "18",
+      "storage_bytes": 512,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.2.0.convs.1.all_modules.0.bias": {
+      "dtype": "float32",
+      "shape": [
+        128
+      ],
+      "storage": "21",
+      "storage_bytes": 512,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.2.0.convs.1.all_modules.0.weight": {
+      "dtype": "float32",
+      "shape": [
+        128,
+        128,
+        3,
+        3
+      ],
+      "storage": "20",
+      "storage_bytes": 589824,
+      "storage_offset": 0,
+      "stride": [
+        1152,
+        9,
+        3,
+        1
+      ]
+    },
+    "encoder.stages.2.0.convs.1.all_modules.1.bias": {
+      "dtype": "float32",
+      "shape": [
+        128
+      ],
+      "storage": "23",
+      "storage_bytes": 512,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.2.0.convs.1.all_modules.1.weight": {
+      "dtype": "float32",
+      "shape": [
+        128
+      ],
+      "storage": "22",
+      "storage_bytes": 512,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.2.0.convs.1.conv.bias": {
+      "dtype": "float32",
+      "shape": [
+        128
+      ],
+      "storage": "21",
+      "storage_bytes": 512,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.2.0.convs.1.conv.weight": {
+      "dtype": "float32",
+      "shape": [
+        128,
+        128,
+        3,
+        3
+      ],
+      "storage": "20",
+      "storage_bytes": 589824,
+      "storage_offset": 0,
+      "stride": [
+        1152,
+        9,
+        3,
+        1
+      ]
+    },
+    "encoder.stages.2.0.convs.1.norm.bias": {
+      "dtype": "float32",
+      "shape": [
+        128
+      ],
+      "storage": "23",
+      "storage_bytes": 512,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.2.0.convs.1.norm.weight": {
+      "dtype": "float32",
+      "shape": [
+        128
+      ],
+      "storage": "22",
+      "storage_bytes": 512,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.3.0.convs.0.all_modules.0.bias": {
+      "dtype": "float32",
+      "shape": [
+        256
+      ],
+      "storage": "25",
+      "storage_bytes": 1024,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.3.0.convs.0.all_modules.0.weight": {
+      "dtype": "float32",
+      "shape": [
+        256,
+        128,
+        3,
+        3
+      ],
+      "storage": "24",
+      "storage_bytes": 1179648,
+      "storage_offset": 0,
+      "stride": [
+        1152,
+        9,
+        3,
+        1
+      ]
+    },
+    "encoder.stages.3.0.convs.0.all_modules.1.bias": {
+      "dtype": "float32",
+      "shape": [
+        256
+      ],
+      "storage": "27",
+      "storage_bytes": 1024,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.3.0.convs.0.all_modules.1.weight": {
+      "dtype": "float32",
+      "shape": [
+        256
+      ],
+      "storage": "26",
+      "storage_bytes": 1024,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.3.0.convs.0.conv.bias": {
+      "dtype": "float32",
+      "shape": [
+        256
+      ],
+      "storage": "25",
+      "storage_bytes": 1024,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.3.0.convs.0.conv.weight": {
+      "dtype": "float32",
+      "shape": [
+        256,
+        128,
+        3,
+        3
+      ],
+      "storage": "24",
+      "storage_bytes": 1179648,
+      "storage_offset": 0,
+      "stride": [
+        1152,
+        9,
+        3,
+        1
+      ]
+    },
+    "encoder.stages.3.0.convs.0.norm.bias": {
+      "dtype": "float32",
+      "shape": [
+        256
+      ],
+      "storage": "27",
+      "storage_bytes": 1024,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.3.0.convs.0.norm.weight": {
+      "dtype": "float32",
+      "shape": [
+        256
+      ],
+      "storage": "26",
+      "storage_bytes": 1024,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.3.0.convs.1.all_modules.0.bias": {
+      "dtype": "float32",
+      "shape": [
+        256
+      ],
+      "storage": "29",
+      "storage_bytes": 1024,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.3.0.convs.1.all_modules.0.weight": {
+      "dtype": "float32",
+      "shape": [
+        256,
+        256,
+        3,
+        3
+      ],
+      "storage": "28",
+      "storage_bytes": 2359296,
+      "storage_offset": 0,
+      "stride": [
+        2304,
+        9,
+        3,
+        1
+      ]
+    },
+    "encoder.stages.3.0.convs.1.all_modules.1.bias": {
+      "dtype": "float32",
+      "shape": [
+        256
+      ],
+      "storage": "31",
+      "storage_bytes": 1024,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.3.0.convs.1.all_modules.1.weight": {
+      "dtype": "float32",
+      "shape": [
+        256
+      ],
+      "storage": "30",
+      "storage_bytes": 1024,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.3.0.convs.1.conv.bias": {
+      "dtype": "float32",
+      "shape": [
+        256
+      ],
+      "storage": "29",
+      "storage_bytes": 1024,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.3.0.convs.1.conv.weight": {
+      "dtype": "float32",
+      "shape": [
+        256,
+        256,
+        3,
+        3
+      ],
+      "storage": "28",
+      "storage_bytes": 2359296,
+      "storage_offset": 0,
+      "stride": [
+        2304,
+        9,
+        3,
+        1
+      ]
+    },
+    "encoder.stages.3.0.convs.1.norm.bias": {
+      "dtype": "float32",
+      "shape": [
+        256
+      ],
+      "storage": "31",
+      "storage_bytes": 1024,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.3.0.convs.1.norm.weight": {
+      "dtype": "float32",
+      "shape": [
+        256
+      ],
+      "storage": "30",
+      "storage_bytes": 1024,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.4.0.convs.0.all_modules.0.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "33",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.4.0.convs.0.all_modules.0.weight": {
+      "dtype": "float32",
+      "shape": [
+        512,
+        256,
+        3,
+        3
+      ],
+      "storage": "32",
+      "storage_bytes": 4718592,
+      "storage_offset": 0,
+      "stride": [
+        2304,
+        9,
+        3,
+        1
+      ]
+    },
+    "encoder.stages.4.0.convs.0.all_modules.1.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "35",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.4.0.convs.0.all_modules.1.weight": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "34",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.4.0.convs.0.conv.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "33",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.4.0.convs.0.conv.weight": {
+      "dtype": "float32",
+      "shape": [
+        512,
+        256,
+        3,
+        3
+      ],
+      "storage": "32",
+      "storage_bytes": 4718592,
+      "storage_offset": 0,
+      "stride": [
+        2304,
+        9,
+        3,
+        1
+      ]
+    },
+    "encoder.stages.4.0.convs.0.norm.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "35",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.4.0.convs.0.norm.weight": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "34",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.4.0.convs.1.all_modules.0.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "37",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.4.0.convs.1.all_modules.0.weight": {
+      "dtype": "float32",
+      "shape": [
+        512,
+        512,
+        3,
+        3
+      ],
+      "storage": "36",
+      "storage_bytes": 9437184,
+      "storage_offset": 0,
+      "stride": [
+        4608,
+        9,
+        3,
+        1
+      ]
+    },
+    "encoder.stages.4.0.convs.1.all_modules.1.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "39",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.4.0.convs.1.all_modules.1.weight": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "38",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.4.0.convs.1.conv.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "37",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.4.0.convs.1.conv.weight": {
+      "dtype": "float32",
+      "shape": [
+        512,
+        512,
+        3,
+        3
+      ],
+      "storage": "36",
+      "storage_bytes": 9437184,
+      "storage_offset": 0,
+      "stride": [
+        4608,
+        9,
+        3,
+        1
+      ]
+    },
+    "encoder.stages.4.0.convs.1.norm.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "39",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.4.0.convs.1.norm.weight": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "38",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.5.0.convs.0.all_modules.0.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "41",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.5.0.convs.0.all_modules.0.weight": {
+      "dtype": "float32",
+      "shape": [
+        512,
+        512,
+        3,
+        3
+      ],
+      "storage": "40",
+      "storage_bytes": 9437184,
+      "storage_offset": 0,
+      "stride": [
+        4608,
+        9,
+        3,
+        1
+      ]
+    },
+    "encoder.stages.5.0.convs.0.all_modules.1.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "43",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.5.0.convs.0.all_modules.1.weight": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "42",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.5.0.convs.0.conv.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "41",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.5.0.convs.0.conv.weight": {
+      "dtype": "float32",
+      "shape": [
+        512,
+        512,
+        3,
+        3
+      ],
+      "storage": "40",
+      "storage_bytes": 9437184,
+      "storage_offset": 0,
+      "stride": [
+        4608,
+        9,
+        3,
+        1
+      ]
+    },
+    "encoder.stages.5.0.convs.0.norm.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "43",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.5.0.convs.0.norm.weight": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "42",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.5.0.convs.1.all_modules.0.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "45",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.5.0.convs.1.all_modules.0.weight": {
+      "dtype": "float32",
+      "shape": [
+        512,
+        512,
+        3,
+        3
+      ],
+      "storage": "44",
+      "storage_bytes": 9437184,
+      "storage_offset": 0,
+      "stride": [
+        4608,
+        9,
+        3,
+        1
+      ]
+    },
+    "encoder.stages.5.0.convs.1.all_modules.1.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "47",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.5.0.convs.1.all_modules.1.weight": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "46",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.5.0.convs.1.conv.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "45",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.5.0.convs.1.conv.weight": {
+      "dtype": "float32",
+      "shape": [
+        512,
+        512,
+        3,
+        3
+      ],
+      "storage": "44",
+      "storage_bytes": 9437184,
+      "storage_offset": 0,
+      "stride": [
+        4608,
+        9,
+        3,
+        1
+      ]
+    },
+    "encoder.stages.5.0.convs.1.norm.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "47",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.5.0.convs.1.norm.weight": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "46",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.6.0.convs.0.all_modules.0.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "49",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.6.0.convs.0.all_modules.0.weight": {
+      "dtype": "float32",
+      "shape": [
+        512,
+        512,
+        3,
+        3
+      ],
+      "storage": "48",
+      "storage_bytes": 9437184,
+      "storage_offset": 0,
+      "stride": [
+        4608,
+        9,
+        3,
+        1
+      ]
+    },
+    "encoder.stages.6.0.convs.0.all_modules.1.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "51",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.6.0.convs.0.all_modules.1.weight": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "50",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.6.0.convs.0.conv.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "49",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.6.0.convs.0.conv.weight": {
+      "dtype": "float32",
+      "shape": [
+        512,
+        512,
+        3,
+        3
+      ],
+      "storage": "48",
+      "storage_bytes": 9437184,
+      "storage_offset": 0,
+      "stride": [
+        4608,
+        9,
+        3,
+        1
+      ]
+    },
+    "encoder.stages.6.0.convs.0.norm.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "51",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.6.0.convs.0.norm.weight": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "50",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.6.0.convs.1.all_modules.0.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "53",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.6.0.convs.1.all_modules.0.weight": {
+      "dtype": "float32",
+      "shape": [
+        512,
+        512,
+        3,
+        3
+      ],
+      "storage": "52",
+      "storage_bytes": 9437184,
+      "storage_offset": 0,
+      "stride": [
+        4608,
+        9,
+        3,
+        1
+      ]
+    },
+    "encoder.stages.6.0.convs.1.all_modules.1.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "55",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.6.0.convs.1.all_modules.1.weight": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "54",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.6.0.convs.1.conv.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "53",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.6.0.convs.1.conv.weight": {
+      "dtype": "float32",
+      "shape": [
+        512,
+        512,
+        3,
+        3
+      ],
+      "storage": "52",
+      "storage_bytes": 9437184,
+      "storage_offset": 0,
+      "stride": [
+        4608,
+        9,
+        3,
+        1
+      ]
+    },
+    "encoder.stages.6.0.convs.1.norm.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "55",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.6.0.convs.1.norm.weight": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "54",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.7.0.convs.0.all_modules.0.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "57",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.7.0.convs.0.all_modules.0.weight": {
+      "dtype": "float32",
+      "shape": [
+        512,
+        512,
+        3,
+        3
+      ],
+      "storage": "56",
+      "storage_bytes": 9437184,
+      "storage_offset": 0,
+      "stride": [
+        4608,
+        9,
+        3,
+        1
+      ]
+    },
+    "encoder.stages.7.0.convs.0.all_modules.1.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "59",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.7.0.convs.0.all_modules.1.weight": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "58",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.7.0.convs.0.conv.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "57",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.7.0.convs.0.conv.weight": {
+      "dtype": "float32",
+      "shape": [
+        512,
+        512,
+        3,
+        3
+      ],
+      "storage": "56",
+      "storage_bytes": 9437184,
+      "storage_offset": 0,
+      "stride": [
+        4608,
+        9,
+        3,
+        1
+      ]
+    },
+    "encoder.stages.7.0.convs.0.norm.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "59",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.7.0.convs.0.norm.weight": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "58",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.7.0.convs.1.all_modules.0.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "61",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.7.0.convs.1.all_modules.0.weight": {
+      "dtype": "float32",
+      "shape": [
+        512,
+        512,
+        3,
+        3
+      ],
+      "storage": "60",
+      "storage_bytes": 9437184,
+      "storage_offset": 0,
+      "stride": [
+        4608,
+        9,
+        3,
+        1
+      ]
+    },
+    "encoder.stages.7.0.convs.1.all_modules.1.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "63",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.7.0.convs.1.all_modules.1.weight": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "62",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.7.0.convs.1.conv.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "61",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.7.0.convs.1.conv.weight": {
+      "dtype": "float32",
+      "shape": [
+        512,
+        512,
+        3,
+        3
+      ],
+      "storage": "60",
+      "storage_bytes": 9437184,
+      "storage_offset": 0,
+      "stride": [
+        4608,
+        9,
+        3,
+        1
+      ]
+    },
+    "encoder.stages.7.0.convs.1.norm.bias": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "63",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    },
+    "encoder.stages.7.0.convs.1.norm.weight": {
+      "dtype": "float32",
+      "shape": [
+        512
+      ],
+      "storage": "62",
+      "storage_bytes": 2048,
+      "storage_offset": 0,
+      "stride": [
+        1
+      ]
+    }
+  },
+  "unique_storages": 148,
+  "validation": {
+    "added_safe_globals": [],
+    "bitwise_storage_equality": true,
+    "finite_storages": 148,
+    "loaded_network_keys": 396,
+    "map_location": "cpu",
+    "model_inference_performed": false,
+    "torch_git_version": "cf30153c4c131c8164ee7798e5022d810682e2cb",
+    "torch_version": "2.13.0",
+    "weights_only": true
+  }
+}

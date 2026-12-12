@@ -46,7 +46,7 @@ it("reopens a named box, locates its extent and clears old membership when edite
   fireEvent.click(screen.getByRole("button", {name: "3D region"}));
   await waitFor(() => expect(screen.getByRole("option", {name: "Corner"})).toBeTruthy());
   fireEvent.change(screen.getByLabelText("Saved box"), {target: {value: "Corner"}});
-  expect(await screen.findByText("0 included · 0 fully enclosed · 1 partial · 0 outside")).toBeTruthy();
+  expect(await screen.findByText("0 included, 0 fully enclosed, 1 partial, 0 outside")).toBeTruthy();
   expect(onBox).toHaveBeenLastCalledWith(box);
   fireEvent.click(screen.getByText("Show box centre in four panes"));
   expect(onLocate).toHaveBeenCalledWith(box);
@@ -144,7 +144,7 @@ it("measures whole-result bounds in large-volume detail mode rather than the dis
   expect((screen.getByLabelText("X start") as HTMLInputElement).value).toBe("6");
   expect((screen.getByLabelText("X stop") as HTMLInputElement).value).toBe("15");
   fireEvent.click(screen.getByText("Inspect box"));
-  expect(await screen.findByText("1 included · 0 fully enclosed · 1 partial · 0 outside")).toBeTruthy();
+  expect(await screen.findByText("1 included, 0 fully enclosed, 1 partial, 0 outside")).toBeTruthy();
   expect(execute).toHaveBeenLastCalledWith("volume_region_inspect", expect.objectContaining({
     label_sha256: detailPayload.result.label_sha256,
     box: expect.objectContaining({ start_xyz: [6, 2, 4], stop_xyz: [15, 9, 9] }),

@@ -295,6 +295,9 @@ async def _exercise_frozen_mcp(
                 session.call_tool("recipe_guide"), timeout=60
             )
             resources = await asyncio.wait_for(session.list_resources(), timeout=60)
+            tool_index = await asyncio.wait_for(
+                session.read_resource("loci://guides/tools"), timeout=60
+            )
             model_index = await asyncio.wait_for(
                 session.read_resource("loci://guides/models"), timeout=60
             )
@@ -323,9 +326,18 @@ async def _exercise_frozen_mcp(
     if {str(item.uri) for item in resources.resources} != {
         "loci://guides/recipes",
         "loci://guides/models",
+        "loci://guides/tools",
         "loci://context",
     }:
         raise BundleVerificationError("Frozen MCP returned unexpected resource handles")
+    tasks = json.loads(tool_index.contents[0].text)
+    if tasks["schema"] != "loci.workbench-guide/v1" or not any(
+        t["tab"] == "Analyze" and "cellpose-sam-v2" in t["models"]
+        for t in tasks["tools"]
+    ):
+        raise BundleVerificationError(
+            "Frozen MCP task guide is missing its segmentation route"
+        )
     profiles = json.loads(model_index.contents[0].text)["models"]
     model = json.loads(model_record.contents[0].text)["model"]
     if model["id"] != "mindgrab" or not any(p["id"] == model["id"] for p in profiles):
@@ -340,6 +352,7 @@ async def _exercise_frozen_mcp(
     return {
         **result,
         "recipe_guide_resource": "passed",
+        "workbench_guide_resource": "passed",
         "model_guide_resource": "passed",
         "ungranted_context": "denied",
     }
@@ -403,6 +416,11 @@ def _verify_sam_source(internal: Path) -> None:
 def _verify_runtime_locks(internal: Path) -> None:
     for filename, size, digest in (
         (
+            "puma-conversion-receipt.json",
+            150_198,
+            "9383634f6840b382e343a9bdc8b73fa92e606ce05e251508ddb904aebe31c486",
+        ),
+        (
             "spotiflow-macos-arm64.txt",
             23509,
             "b0cbac12546505595c99eb15ce38e002a8c880c4c3cef989a9849054e984594c",
@@ -459,7 +477,14 @@ def verify_bundle(
     locked = _locked_versions(lock_path)
     metadata = _distribution_metadata(internal)
     verified_versions: dict[str, str] = {}
-    for name, notice_paths in REQUIRED_DISTRIBUTION_NOTICES.items():
+    notices = dict(REQUIRED_DISTRIBUTION_NOTICES)
+    if platform_name == "darwin":
+        notices["bioimage-cpp"] = ("licenses/LICENSE",)
+        if not any((internal / "bioimage_cpp").glob("_core*.so")):
+            raise BundleVerificationError(
+                "Frozen worker is missing the LIVECell watershed decoder"
+            )
+    for name, notice_paths in notices.items():
         if name not in metadata:
             raise BundleVerificationError(
                 f"Frozen bundle is missing {name} distribution metadata"

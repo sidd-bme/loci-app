@@ -195,6 +195,7 @@ MODEL_RESOURCES = (
     "stardist-macos-arm64.txt",
     "plantseg-macos-arm64.txt",
     "plantseg_decoder_worker.py",
+    "puma-conversion-receipt.json",
 )
 
 
@@ -219,23 +220,17 @@ def test_frozen_model_resources_match_canonical_bytes(tmp_path, filename):
         verify_frozen_engine_bundle._verify_runtime_locks(tmp_path)
 
 
-def test_frozen_sam_source_matches_the_installed_wheel_and_detects_changed_modules(
-    tmp_path,
-):
+def test_frozen_sam_source_matches_the_installed_wheel_and_detects_changed_modules(tmp_path):
     import shutil
 
     spec = importlib.util.find_spec("segment_anything")
     if spec is None or spec.origin is None:
-        pytest.skip(
-            "The frozen model runtime extra supplies the Segment Anything reference wheel"
-        )
+        pytest.skip("The frozen model runtime extra supplies the Segment Anything reference wheel")
     source = Path(spec.origin).parent
     target = tmp_path / "segment_anything"
     shutil.copytree(source, target, ignore=shutil.ignore_patterns("__pycache__"))
     verify_frozen_engine_bundle._verify_sam_source(tmp_path)
     with (target / "modeling" / "prompt_encoder.py").open("ab") as stream:
         stream.write(b"\n")
-    with pytest.raises(
-        verify_frozen_engine_bundle.BundleVerificationError, match="source differs"
-    ):
+    with pytest.raises(verify_frozen_engine_bundle.BundleVerificationError, match="source differs"):
         verify_frozen_engine_bundle._verify_sam_source(tmp_path)

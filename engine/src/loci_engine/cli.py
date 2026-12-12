@@ -154,9 +154,12 @@ def parser() -> argparse.ArgumentParser:
     for name in ("sources", "results"):
         command = sub.add_parser(name, help=f"Show this study's registered {name}")
         command.add_argument("--project", required=True)
-    guide = sub.add_parser("guide", help="Read the offline recipe or Model Zoo guide")
-    guide.add_argument("topic", choices=["recipe", "models"])
-    guide.add_argument("model_id", nargs="?", help="Exact profile ID from the Model Zoo")
+    guide = sub.add_parser("guide", help="Find tools, recipes and Model Zoo profiles offline")
+    guide.add_argument("topic", choices=["recipe", "models", "tools"])
+    guide.add_argument(
+        "model_id", nargs="?", metavar="ID_OR_QUERY",
+        help="Exact Model Zoo profile ID or a quoted task search",
+    )
     example = sub.add_parser(
         "example", help="Print an authored recipe request as JSON; never run it"
     )
@@ -192,6 +195,7 @@ def parser() -> argparse.ArgumentParser:
     sub.container.description = """Explore
   discover [QUERY]     Search the operation catalog
   operation NAME       Read an exact invocation route
+  guide tools [QUERY]  Find desktop tasks and related engine operations
   guide recipe         Read authored recipe structure and units
   guide models [ID]    List Model Zoo profiles or read one model’s inputs and output
   examples / example   List or print authored editable requests
@@ -330,6 +334,10 @@ def _friendly_execute(args: argparse.Namespace) -> dict[str, Any]:
         }
     if args.command == "logo":
         return {"schema": "loci.cli-logo/v1", "mark": logo_frame()}
+    if args.command == "guide" and args.topic == "tools":
+        from .workbench_guide import workbench_guide
+
+        return workbench_guide(args.model_id)
     if args.command == "guide" and args.topic == "models":
         from .model_guide import model_guide
 

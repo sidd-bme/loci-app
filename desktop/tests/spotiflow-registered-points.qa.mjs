@@ -172,11 +172,8 @@ async function installManagedDetector(page, panel, previewButton, status, modelH
     for (const directory of ["spotiflow-provision-v1", "spotiflow-fluo-live-0.6.0"])
       await assert.rejects(fs.lstat(path.join(modelHome, directory)), { code: "ENOENT" });
   };
-  report.stage = "Review the managed Spotiflow download";
-  await panel.getByRole("button", { name: "Install detector", exact: true }).waitFor();
+  report.stage = "Check the Spotiflow download size";
   await verifyPendingApproval();
-  assert.equal(await approve.count(), 0);
-  await panel.getByRole("button", { name: "Install detector", exact: true }).click();
   await approve.or(failure).first().waitFor();
   assert.deepEqual(await failure.allTextContents(), []);
   // Engine TOTAL_BYTES plus the published fluo_live archive.
@@ -193,7 +190,7 @@ async function installManagedDetector(page, panel, previewButton, status, modelH
   report.installation = { planned_bytes: plannedBytes, approval: await summary.innerText(), storage: await storage.innerText() };
   await page.screenshot({ path: path.join(output, "00-spotiflow-install-approval.png") });
 
-  report.stage = "Approve and verify the Spotiflow installation";
+  report.stage = "Install and verify Spotiflow";
   await approve.click();
   await progress.waitFor();
   await previewButton.or(failure).first().waitFor({ timeout: 600_000 });
@@ -316,7 +313,7 @@ async function inspectRows(page, sourceId, ids) {
     const info = page.getByRole("region", { name: "Point " + sample.point_id + " measurements" });
     await info.getByText(`Raw source value ${sample.raw_pixel} at Y ${sample.pixel_y}, X ${sample.pixel_x}`, { exact: true }).waitFor();
     const intensityLabel = native ? "Interpolated intensity" : "Upstream intensity";
-    await info.getByText(`Detector probability ${sample.probability} · ${intensityLabel} ${sample.detector_intensity}`, { exact: true }).waitFor();
+    await info.getByText(`Detector probability ${sample.probability}, ${intensityLabel} ${sample.detector_intensity}`, { exact: true }).waitFor();
     await info.getByRole("button", { name: "Locate point" }).click();
     await page.waitForFunction(({ sample, sourceId }) => {
       const element = document.querySelector(`[data-viewer-source="${sourceId}"]`);
@@ -349,8 +346,8 @@ async function inspectRows(page, sourceId, ids) {
 
 async function inspectCounts(page, table, result) {
   await page.getByRole("combobox", { name: "Reviewed mask" }).selectOption(result.id);
-  await page.getByText(`Detection C ${pointChannel + 1} · Mask C ${labelChannel + 1}`, { exact: true }).waitFor();
-  await page.getByText("Background: 631 · Assigned: 290", { exact: true }).waitFor();
+  await page.getByText(`Detection C ${pointChannel + 1}, Mask C ${labelChannel + 1}`, { exact: true }).waitFor();
+  await page.getByText("Background: 631, Assigned: 290", { exact: true }).waitFor();
   const rows = await page.getByRole("table", { name: "Points per reviewed object" }).locator("tbody tr").allTextContents();
   assert.deepEqual(rows, ["17146", "75144", "5130"]);
   const binding = spotBinding(table.source_id);
@@ -432,9 +429,12 @@ async function journey() {
         has: page.locator("summary", { hasText: /^Import Spotiflow CLI table$/u }),
       });
       if (!(await csv.evaluate(details => details.open))) await csv.locator(":scope > summary").click();
-      const button = csv.getByRole("button", { name: "Import Spotiflow CSV…" }); assert.equal(await button.isEnabled(), false);
-      await csv.getByLabel("Spotiflow model").fill("fluo_live");
-      await csv.getByRole("checkbox", { name: /confirm the CSV/ }).check(); await button.click();
+      const button = csv.getByRole("button", { name: "Import Spotiflow CSV…" });
+      const model = csv.getByLabel("Spotiflow model");
+      await model.fill("");
+      assert.equal(await button.isDisabled(), true);
+      await model.fill("fluo_live");
+      await button.click();
     }
     await page.getByRole("heading", { name: "921 detected points" }).waitFor();
     report.stage = "Locate real detections";

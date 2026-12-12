@@ -23,6 +23,17 @@ describe("result presentation", () => {
     }
   });
 
+  it.each([
+    ["care-planaria-restoration-3d", "Restored intensity volume"],
+    ["embryo-boundary-probability-3d", "Boundary probability volume"],
+  ])("uses native ZYX array dimensions for %s and the volume type when dimensions are unavailable", (kind, fallback) => {
+    const saved = result(kind);
+    expect(resultSummary({ ...saved, arrays: { image: { shape: [16, 72, 104] } } })).toBe("104 × 72 px, 16 Z planes");
+    expect(resultSummary({ ...saved, arrays: { image: { shape: [1, 72, 104] } } }, false)).toBe("104 × 72 px, 1 Z plane");
+    expect(resultSummary({ ...saved, arrays: { image: { shape: [72, 104] } } })).toBe(fallback);
+    expect(resultSummary(saved)).toBe(fallback);
+  });
+
   it("does not invent a count when legacy summary metadata omits it", () => {
     const incomplete = { ...result("segmentation"), object_count: undefined } as unknown as ResearchResult;
     expect(resultSummary(incomplete)).toBe("Object count unavailable");

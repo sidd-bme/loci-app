@@ -421,3 +421,20 @@ assert record["provenance"]["microsam"]["foreground_pixels"] == 12759
         )
     finally:
         w.close()
+
+
+def test_preview_runs_on_native_selection_without_storing_results(monkeypatch, scene):
+    w, req, _ = scene
+    monkeypatch.setattr(study, "_predict", _double)
+    operation = "microsam_preview"
+    with pytest.raises(PermissionError):
+        submit_job(w, req, "assistant-preview", operation, owner={"policy_sha256": "a" * 64})
+    def reject_storage(*args, **kwargs):
+        raise AssertionError("Preview attempted to create a result artifact")
+    monkeypatch.setattr(w.project, "store_array", reject_storage)
+    output = run_job(w, submit_job(w, req, "manual-preview", operation)["id"])
+    assert output["job"]["state"] == "succeeded" and output["job"]["result_ids"] == []
+    assert output["request"] == req and output["receipt"]
+    assert len(output["layers"]) == 1
+    assert all(layer["overlay"].startswith("data:image/png;base64,") for layer in output["layers"])
+    assert not w.project.list_results()

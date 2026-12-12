@@ -120,9 +120,9 @@ export function ResearchPortabilityPanel({
     setStatus(
       `Exported ${String(receipt.export_name ?? "portable study")}${
         typeof receipt.member_count === "number"
-          ? ` · ${receipt.member_count} members`
+          ? `, ${receipt.member_count} members`
           : ""
-      }${receipt.indexed_result_crops_included === true ? " · includes raw result crops, labels and object measurements" : ""}.`,
+      }${receipt.indexed_result_crops_included === true ? ", includes raw result crops, labels and object measurements" : ""}.`,
     );
   };
 
@@ -250,7 +250,7 @@ export function ResearchPortabilityPanel({
                       {source.source_kind ?? "native"}
                       {source.relink_hint?.selection_kind === "series" &&
                       source.relink_hint.file_count
-                        ? ` · ${source.relink_hint.file_count} files`
+                        ? `, ${source.relink_hint.file_count} files`
                         : ""}
                     </small>
                   </span>

@@ -49,7 +49,7 @@ const WORKING_BYTES = 512 * 1024 ** 2;
 function resultLabel(result: ResearchResult, snapshot: ResearchSnapshot): string {
   const source = snapshot.sources.find((item) => item.id === result.source_id);
   const ordinal = snapshot.results.findIndex((item) => item.id === result.id) + 1;
-  return `${source?.name ?? "Image unavailable"} · ${resultTitle(result)} · ${result.object_count} ${result.object_count === 1 ? "object" : "objects"} · Run ${ordinal}`;
+  return `${source?.name ?? "Image unavailable"}, ${resultTitle(result)}, ${result.object_count} ${result.object_count === 1 ? "object" : "objects"}, Run ${ordinal}`;
 }
 
 function scalarArrays(result: ResearchResult | undefined): string[] {
@@ -654,7 +654,7 @@ export function ResearchRegistrationPanel({
               disabled={!hasMatchingLabels(moving, movingArray)}
               onChange={(event) => setIncludeLabels(event.target.checked)}
             />
-            Include moving labels · nearest neighbour
+            Include moving labels, nearest neighbour
           </label>
           <label>
             Memory allowance
@@ -691,7 +691,7 @@ export function ResearchRegistrationPanel({
                 </tbody>
               </table>
               <p>
-                Output grid {pending.preview.output_grid.geometry.axes} [{pending.preview.output_grid.shape.join(", ")}] · {pending.preview.output_grid.geometry.unit}
+                Output grid {pending.preview.output_grid.geometry.axes} [{pending.preview.output_grid.shape.join(", ")}], {pending.preview.output_grid.geometry.unit}
               </p>
               <h3>Registration quality</h3>
               <dl className="research-kv">
@@ -748,7 +748,7 @@ export function ResearchRegistrationPanel({
           </label>
           <label className="research-check">
             <input type="checkbox" aria-label="Include parent labels" checked={gridLabels} disabled={!hasMatchingLabels(parent, parentArray)} onChange={(event) => setGridLabels(event.target.checked)} />
-            Include parent labels · nearest neighbour
+            Include parent labels, nearest neighbour
           </label>
           <label>
             Memory allowance

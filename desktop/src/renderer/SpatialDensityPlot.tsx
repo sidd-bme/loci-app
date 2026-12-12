@@ -72,19 +72,19 @@ export function SpatialDensityPlot({ aggregation, reportHash, onInspect, disable
           aria-label={`Inspect donor ${point.donor}, ${point.condition}: ${populationNumber(point.value)} ${unit}`} className={`density-plot-point${selected?.key === point.key ? " is-selected" : ""}`}
           transform={`translate(${x(point.value)} ${pointY.get(point.key)})`} data-value={point.value} data-donor={point.donor}
           onClick={() => select(point.key)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); select(point.key); } }}>
-          <circle className="density-plot-hit" r={12} /><circle r={4.5} /><title>{point.donor} · {point.condition} · {populationNumber(point.value)} {unit}</title>
+          <circle className="density-plot-hit" r={12} /><circle r={4.5} /><title>{point.donor}, {point.condition}, {populationNumber(point.value)} {unit}</title>
         </g>)}
         <text x={(left + right) / 2} y={height - 9} textAnchor="middle">{unit}</text>
       </svg> : <p>No defined donor values in this study and distance band.</p>}
     </div>
     {data.undefinedDonors.length > 0 && <p>{data.undefinedDonors.length} donor {data.undefinedDonors.length === 1 ? "value is" : "values are"} undefined because sampled area is zero; omitted from the plot, retained in the tables.</p>}
     <label>Inspect a plotted donor<select aria-label="Inspect plotted donor" disabled={disabled || !data.points.length} value={selected?.key ?? ""} onChange={(e) => setSelected(e.target.value || null)}>
-      <option value="">Choose a donor…</option>{data.points.map((point) => <option value={point.key} key={point.key}>{point.donor} · {point.condition} · {populationNumber(point.value)} {unit}</option>)}
+      <option value="">Choose a donor…</option>{data.points.map((point) => <option value={point.key} key={point.key}>{point.donor}, {point.condition}, {populationNumber(point.value)} {unit}</option>)}
     </select></label>
     {selected && <div className="density-donor-selection" role="region" aria-label={`Fields for donor ${selected.donor}`}>
-      <p><strong>{selected.donor}</strong> · {selected.condition} · <ScientificNumber value={selected.value} /> {unit}</p>
+      <p><strong>{selected.donor}</strong>, {selected.condition}, <ScientificNumber value={selected.value} /> {unit}</p>
       <p>{selected.fields.length} contributing fields in this saved endpoint.</p>
-      <ul>{selected.fields.map((field) => <li key={field.result.id}><span>{field.sample?.data.sample ?? "Saved field"} · {field.sample?.data.condition}<small>Time {field.result.selection.t + 1}, plane {field.result.selection.z + 1}</small></span>
+      <ul>{selected.fields.map((field) => <li key={field.result.id}><span>{field.sample?.data.sample ?? "Saved field"}, {field.sample?.data.condition}<small>Time {field.result.selection.t + 1}, plane {field.result.selection.z + 1}</small></span>
         <button type="button" disabled={disabled} onClick={() => onInspect(field)} aria-label={`Inspect donor field ${field.result.id}`}>Inspect field</button></li>)}</ul>
     </div>}
   </section>;

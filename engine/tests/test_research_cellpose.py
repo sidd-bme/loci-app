@@ -19,6 +19,7 @@ from loci_engine.cellpose_backend import (
     CELLPOSE_MODEL_SHA256,
     CELLPOSE_PACKAGE_VERSION,
     CELLPOSE_SAM_V2_SPEC,
+    CELLPOSE_SAM_WEBSITE_SPEC,
     CellposeBackendStatus,
 )
 from loci_engine.models import CellposeSettings
@@ -427,6 +428,89 @@ def test_cellpose_durable_job_publishes_only_while_its_job_is_running(
     assert record["provenance"]["job_id"] == job["id"]
 
 
+@pytest.mark.parametrize("spec", [CELLPOSE_SAM_V2_SPEC, CELLPOSE_SAM_WEBSITE_SPEC])
+def test_cellpose_preflight_uses_registered_plane_without_model_or_pixel_access(
+    tmp_path, monkeypatch, spec
+):
+    from loci_engine import compute_resources
+    from loci_engine.research_action_registry import ACTION_NAMES, operation_catalog
+    from loci_engine.research_operations import TASK_OPERATIONS
+
+    wb = _workbench(tmp_path)
+    path = tmp_path / "private.ome.tif"
+    tifffile.imwrite(
+        path, np.zeros((3, 192, 320), np.uint16), photometric="minisblack", metadata={"axes": "CYX"}
+    )
+    source = wb.import_native(str(path))
+    wb.close()
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("Preflight cannot reopen the image, inspect a checkpoint or load a runtime")
+
+    monkeypatch.setattr(wb, "_session", unexpected)
+    monkeypatch.setattr(research_cellpose, "resolve_profile", unexpected)
+    monkeypatch.setattr(cellpose_backend, "get_cellpose_status", unexpected)
+    monkeypatch.setattr(cellpose_backend, "_import_runtime", unexpected)
+    monkeypatch.setattr(compute_resources, "available_host_memory", lambda: 1024)
+    operation = "cellpose_preflight"
+    assert not operation_catalog()[operation]["mutates"]
+    assert operation not in ACTION_NAMES | TASK_OPERATIONS
+    request = _request(source["id"], measurement_channels=[2, 0])
+    request["selection"].update(width=240, height=120, x=10, y=2, c=1)
+    request.update(
+        source_sha256=source["sha256"],
+        settings=CellposeSettings(batch_size=4, max_edge_px=128, device="auto").to_dict(),
+        working_bytes=1024**2,
+        profile_id=spec.profile_id,
+    )
+    value = wb.execute(operation, request)
+    assert value["schema"] == "loci.cellpose-preflight/v1"
+    assert value["host_available_bytes"] == 1024
+    assert value["checkpoint_bytes"] == spec.size_bytes
+    assert value["required_working_bytes"] == 240 * 120 * (2 + 160 + 2 * 8)
+    assert value["accelerator_preflight_bytes"] == (
+        2 * spec.size_bytes + (4 * 32 + 256) * 1024**2 + 128 * 64 * 64
+    )
+    assert not value["within_budget"]
+    assert wb.execute(operation, request | {"working_bytes": 8 * 1024**3})["within_budget"]
+    assert str(tmp_path) not in json.dumps(value) and path.name not in json.dumps(value)
+    assert not wb.project.list_jobs() and not wb.project.list_results()
+    for changes in (
+        {"source_sha256": "0" * 64},
+        {"selection": request["selection"] | {"z_stop": 1}},
+        {"selection": request["selection"] | {"x": 90}},
+        {"selection": request["selection"] | {"level": 1}},
+        {"measurement_channels": [3]},
+        {"measurement_channels": [0, 0]},
+        {"profile_id": "unknown"},
+        {"working_bytes": 8 * 1024**3 + 1},
+        {"settings": request["settings"] | {"batch_size": False}},
+    ):
+        with pytest.raises((ValueError, TypeError)):
+            wb.execute(operation, request | changes)
+
+
+def test_cellpose_preflight_counts_interleaved_bytes_with_unknown_host_capacity(
+    tmp_path, monkeypatch
+):
+    from loci_engine import compute_resources
+
+    monkeypatch.setattr(compute_resources, "available_host_memory", lambda: None)
+    wb = _workbench(tmp_path)
+    path = tmp_path / "rgb.tif"
+    tifffile.imwrite(path, np.zeros((12, 14, 3), np.uint8), photometric="rgb")
+    source = wb.import_native(str(path))
+    request = _request(source["id"], measurement_channels=[]) | {"source_sha256": source["sha256"]}
+    del request["settings"]
+    result = wb.execute("cellpose_preflight", request)
+    assert result["required_working_bytes"] == 12 * 14 * (3 + 160)
+    assert result["host_available_bytes"] is None
+    assert result["batch_size"] == CellposeSettings().batch_size
+    with pytest.raises(ValueError, match="RGB"):
+        wb.execute("cellpose_preflight", request | {"measurement_channels": [0]})
+    wb.close()
+
+
 def test_cellpose_honors_working_memory_allowance_and_rejects_insufficient_budget(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -804,7 +888,7 @@ def test_cellpose_adopt_refuses_mutations_wrong_schema_duplicate_and_non_cpu(
     source = workbench.import_native(str(path))
     _patch_runtime(monkeypatch, tmp_path)
 
-    # 1. Non-CPU or non-v2 requests are rejected by cellpose_preview
+    # 1. Preview requires CPU and a ready backend for the requested checkpoint.
     auto_req = _request(source["id"])
     auto_req["settings"]["device"] = "auto"
     with pytest.raises(ValueError, match="CPU"):
@@ -812,7 +896,7 @@ def test_cellpose_adopt_refuses_mutations_wrong_schema_duplicate_and_non_cpu(
 
     website_req = _request(source["id"])
     website_req["profile_id"] = "cellpose-sam"
-    with pytest.raises(ValueError, match="cellpose-sam-v2"):
+    with pytest.raises(PermissionError, match="cpsam CPU runtime is unavailable"):
         workbench.execute("cellpose_preview", website_req)
 
     preview = workbench.execute("cellpose_preview", _request(source["id"]))["preview"]
@@ -931,8 +1015,11 @@ def test_cellpose_adopt_refuses_mutations_wrong_schema_duplicate_and_non_cpu(
     assert len(workbench.project.list_results()) == 1
 
 
+@pytest.mark.parametrize(
+    "spec", [CELLPOSE_SAM_WEBSITE_SPEC, CELLPOSE_SAM_V2_SPEC], ids=["original", "v2"]
+)
 def test_cellpose_preview_and_adopt_through_real_backend_pipeline_and_checkpoint_hash_guard(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, spec
 ) -> None:
     """Exercise real get_cellpose_status, segment_cellpose, downsample/restore, and hash guards."""
     from dataclasses import replace
@@ -945,18 +1032,18 @@ def test_cellpose_preview_and_adopt_through_real_backend_pipeline_and_checkpoint
     with cellpose_backend._HASH_CACHE_LOCK:
         cellpose_backend._HASH_CACHE.clear()
 
-    checkpoint_bytes = b"verified-local-cpsam-v2-checkpoint-fixture-bytes"
+    checkpoint_bytes = ("verified-local-checkpoint-fixture-" + spec.artifact_id).encode()
     test_spec = replace(
-        CELLPOSE_SAM_V2_SPEC,
+        spec,
         size_bytes=len(checkpoint_bytes),
         sha256=hashlib.sha256(checkpoint_bytes).hexdigest(),
     )
     monkeypatch.setattr(
         cellpose_backend,
         "CELLPOSE_MODEL_SPECS",
-        MappingProxyType({**cellpose_backend.CELLPOSE_MODEL_SPECS, "cellpose-sam-v2": test_spec}),
+        MappingProxyType({**cellpose_backend.CELLPOSE_MODEL_SPECS, spec.profile_id: test_spec}),
     )
-    monkeypatch.setattr(research_cellpose, "CELLPOSE_SAM_V2_SPEC", test_spec)
+    assert research_cellpose.resolve_cellpose_model_spec(spec.profile_id) == test_spec
 
     ckpt_path = cellpose_backend.managed_model_path(test_spec)
     ckpt_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -1004,9 +1091,10 @@ def test_cellpose_preview_and_adopt_through_real_backend_pipeline_and_checkpoint
         research_cellpose, "_import_runtime", lambda: (_StubCellposeModels, real_torch)
     )
 
-    status = workbench.execute("cellpose_model_status", {})
-    assert status["ready"] is True
-    assert status["package"]["package_sha256"] == test_spec.sha256
+    status = cellpose_backend.get_cellpose_status(spec.profile_id)
+    assert status.ready and status.model_spec == test_spec
+    agent_status = workbench.execute("cellpose_model_status", {})
+    assert agent_status["ready"] == (spec == CELLPOSE_SAM_V2_SPEC)
 
     # 96 x 128 16-bit 2-channel OME-TIFF with max_edge_px=64 exercises real downsample + restore
     pixels = np.zeros((1, 2, 1, 96, 128), dtype=np.uint16)
@@ -1033,7 +1121,7 @@ def test_cellpose_preview_and_adopt_through_real_backend_pipeline_and_checkpoint
             "z": 0,
             "level": 0,
         },
-        "profile_id": "cellpose-sam-v2",
+        "profile_id": spec.profile_id,
         "settings": CellposeSettings(device="cpu", max_edge_px=64).to_dict(),
         "measurement_channels": [0, 1],
         "working_bytes": 64 * 1024**2,
@@ -1041,6 +1129,9 @@ def test_cellpose_preview_and_adopt_through_real_backend_pipeline_and_checkpoint
 
     preview_out = workbench.execute("cellpose_preview", req)
     preview_doc = preview_out["preview"]
+    assert preview_doc["profile_id"] == spec.profile_id
+    assert preview_doc["package"]["id"] == spec.artifact_id
+    assert preview_doc["package"]["package_sha256"] == test_spec.sha256
     assert len(eval_calls) == 1
     assert eval_calls[0]["shape"] == (48, 64, 3)  # downsampled to max_edge_px=64
     assert preview_doc["output"]["labels_shape"] == [96, 128]  # restored to native source grid
@@ -1073,7 +1164,13 @@ def test_cellpose_preview_and_adopt_through_real_backend_pipeline_and_checkpoint
     saved_labels = workbench.project.load_array(saved["arrays"]["labels"])
     assert saved_labels.shape == (96, 128)
     assert _array_sha256(saved_labels) == preview_doc["output"]["labels_sha256"]
-    assert cellpose_result_pins(saved) == installed_cellpose_pins()
+    assert saved["provenance"]["model"]["id"] == spec.artifact_id
+    assert saved["provenance"]["model"]["sha256"] == test_spec.sha256
+    if spec == CELLPOSE_SAM_V2_SPEC:
+        assert cellpose_result_pins(saved) == installed_cellpose_pins()
+    else:
+        with pytest.raises(PermissionError, match="agent access"):
+            cellpose_result_pins(saved)
 
 
 def test_cellpose_adopt_and_correct_result_support_up_to_32_channels_with_aggregate_preflight(

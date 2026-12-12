@@ -1,8 +1,13 @@
 import { MousePointer2, Pentagon, Redo2, Ruler, BetweenHorizontalStart, Lasso, Square, Trash2, Undo2 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ResearchDesktopApi, ResearchSelection, ResearchSource } from "../shared/research-contracts";
 import type { AnnotationTool, EpidermalTransectMetadata, ImageAnnotation, ImagePoint } from "./ImageViewport";
 import { DEFAULT_ANNOTATION_DRAFT_FIELDS, type AnnotationDraftControl, type AnnotationDraftFields } from "./annotation-draft";
+import {
+  ANNOTATION_DRAFT_RETENTION_DAYS, MAX_ANNOTATION_DRAFTS, annotationDraftDimensions, annotationDraftFitsSource,
+  annotationDraftKey, annotationPointLimit, hasDraftFields, isAnnotationDraftData,
+  type AnnotationDraftData, type AnnotationDraftList,
+} from "../shared/annotation-drafts";
 import { scientificNumber } from "./ScientificNumber";
 import "./SourceAnnotationPanel.css";
 
@@ -26,6 +31,62 @@ const ANNOTATION_TOOLS = [
 ] as const;
 const COORDINATE_PAGE_SIZE = 100;
 
+function DraftCoordinates({ dimensions, points, limit, disabled, onPoints }: {
+  dimensions: { x: number; y: number }; points: ImagePoint[]; limit: number;
+  disabled: boolean; onPoints: (points: ImagePoint[]) => void;
+}) {
+  const [x, setX] = useState("");
+  const [y, setY] = useState("");
+  const [notice, setNotice] = useState("");
+  const xInput = useRef<HTMLInputElement>(null);
+  const removePoint = useRef<HTMLButtonElement>(null);
+  const focusAfterEdit = useRef(false);
+  useLayoutEffect(() => {
+    if (!focusAfterEdit.current) return;
+    focusAfterEdit.current = false;
+    (points.length < limit ? xInput.current : removePoint.current)?.focus();
+  });
+  const parseCoordinate = (value: string) => {
+    const trimmed = value.trim();
+    return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/iu.test(trimmed) ? Number(trimmed) : NaN;
+  };
+  const append = () => {
+    if (disabled || points.length >= limit) return;
+    const point = { x: parseCoordinate(x), y: parseCoordinate(y) };
+    if (!Number.isFinite(point.x) || !Number.isFinite(point.y) || point.x < 0 || point.x > dimensions.x ||
+      point.y < 0 || point.y > dimensions.y) {
+      setNotice(`Enter X from 0 to ${dimensions.x} and Y from 0 to ${dimensions.y}.`);
+      return;
+    }
+    focusAfterEdit.current = true;
+    onPoints([...points, point]);
+    setX(""); setY(""); setNotice("");
+  };
+  return <details className="annotation-coordinate-entry">
+    <summary>Enter exact coordinates</summary>
+    <p>Use level-0 pixel edges. X is the column axis and Y is the row axis.</p>
+    <div className="annotation-coordinate-inputs" onKeyDown={(event) => {
+      if (event.key !== "Enter") return;
+      event.preventDefault(); event.stopPropagation(); append();
+    }}>
+      <label>X (px)<input ref={xInput} inputMode="decimal" maxLength={32} value={x} disabled={disabled || points.length >= limit}
+        onChange={(event) => { setX(event.target.value); setNotice(""); }} /></label>
+      <label>Y (px)<input inputMode="decimal" maxLength={32} value={y} disabled={disabled || points.length >= limit}
+        onChange={(event) => { setY(event.target.value); setNotice(""); }} /></label>
+    </div>
+    <div className="research-actions">
+      <button type="button" disabled={disabled || points.length >= limit} onClick={append}>Add point</button>
+      <button ref={removePoint} type="button" disabled={disabled || points.length === 0} onClick={() => {
+        focusAfterEdit.current = true;
+        onPoints(points.slice(0, -1)); setNotice("");
+      }}>Remove last point</button>
+    </div>
+    {notice && <p role="alert">{notice}</p>}
+    <p role="status">{points.length} placed{points.length > 0 &&
+      ` · Last point X ${scientificNumber(points.at(-1)!.x).exact}, Y ${scientificNumber(points.at(-1)!.y).exact}`}</p>
+  </details>;
+}
+
 function AnnotationMeasurements({ annotation, geometry }: {
   annotation: MeasuredAnnotation; geometry: Receipt["geometry"];
 }) {
@@ -43,18 +104,18 @@ function AnnotationMeasurements({ annotation, geometry }: {
     <dl>
       {annotation.length !== null && <div><dt>{annotation.area !== null ? "Perimeter" : "Length"}</dt><dd><code>{exact(annotation.length)}</code> {annotation.unit}</dd></div>}
       {annotation.area !== null && <div><dt>Area</dt><dd><code>{exact(annotation.area)}</code> {annotation.unit}²</dd></div>}
-      <div><dt>Plane indices</dt><dd>Z <code>{exact(annotation.z)}</code> · T <code>{exact(annotation.t)}</code> (zero-based)</dd></div>
+      <div><dt>Plane indices</dt><dd>Z <code>{exact(annotation.z)}</code>, T <code>{exact(annotation.t)}</code> (zero-based)</dd></div>
       {geometry && <div><dt>Geometry array axes</dt><dd><code>{geometry.axes}</code></dd></div>}
     </dl>
     <p>X is the column axis; Y is the row axis. Points use level-0 pixel-edge coordinates, not array row/column order.</p>
     <div className="annotation-coordinate-table" role="region" aria-label="Exact annotation coordinates" tabIndex={0}>
       <table>
-        <caption>Stored points · level0-pixel-edges</caption>
+        <caption>Stored points, level0-pixel-edges</caption>
         <thead><tr><th scope="col">Point</th><th scope="col">X (px)</th><th scope="col">Y (px)</th></tr></thead>
         <tbody>{annotation.points.slice(start, end).map((point, index) => <tr key={index}><th scope="row">{start + index + 1}</th><td><code>{exact(point.x)}</code></td><td><code>{exact(point.y)}</code></td></tr>)}</tbody>
       </table>
       {annotation.world_xyz && <table>
-        <caption>World coordinates · XYZ · {annotation.unit}{geometry?.frame ? ` · ${geometry.frame}` : ""}</caption>
+        <caption>World coordinates, XYZ, {annotation.unit}{geometry?.frame ? `, ${geometry.frame}` : ""}</caption>
         <thead><tr><th scope="col">Point</th><th scope="col">X</th><th scope="col">Y</th><th scope="col">Z</th></tr></thead>
         <tbody>{annotation.world_xyz.slice(start, end).map((point, index) => <tr key={index}><th scope="row">{start + index + 1}</th>{point.map((value, axis) => <td key={axis}><code>{exact(value)}</code></td>)}</tr>)}</tbody>
       </table>}
@@ -122,7 +183,7 @@ export function serializeTransectsCsv(
 }
 
 export function SourceAnnotationPanel({ api, source, selection, tool, onTool, points, onPoints,
-  onAnnotations, onError, measurementMode = "general", draftControl,
+  onAnnotations, onError, measurementMode = "general", draftControl, projectId, onRestoreDraft, coordinatePlacement = true,
 }: {
   api: ResearchDesktopApi; source: ResearchSource; selection: ResearchSelection;
   tool: AnnotationTool; onTool: (tool: AnnotationTool) => void;
@@ -130,8 +191,13 @@ export function SourceAnnotationPanel({ api, source, selection, tool, onTool, po
   onAnnotations: (annotations: ImageAnnotation[]) => void; onError: (message: string) => void;
   measurementMode?: "general" | "epidermis";
   draftControl?: AnnotationDraftControl;
+  projectId?: string;
+  onRestoreDraft?: (draft: AnnotationDraftData) => void;
+  coordinatePlacement?: boolean;
 }) {
   const [receipt, setReceipt] = useState<Receipt | null>(null);
+  const sourceRevision = receipt?.source_id === source.id && receipt.source_sha256 === source.sha256
+    ? receipt.revision : null;
   const [busy, setBusy] = useState(false);
   const [localFields, setLocalFields] = useState(DEFAULT_ANNOTATION_DRAFT_FIELDS);
   const fields = draftControl?.fields ?? localFields;
@@ -149,9 +215,19 @@ export function SourceAnnotationPanel({ api, source, selection, tool, onTool, po
   const setTransectReviewer = (transectReviewer: string) => updateFields({ transectReviewer });
   const [interchangeStatus, setInterchangeStatus] = useState("");
   const draftsManaged = Boolean(draftControl);
+  const [checkpointState, setCheckpointState] = useState<{ scope: string; value: AnnotationDraftList } | null>(null);
+  const [checkpointStatus, setCheckpointStatus] = useState("");
+  const [checkpointAttempt, setCheckpointAttempt] = useState(0);
+  const [checkpointBusy, setCheckpointBusy] = useState(false);
+  const [coordinateReset, setCoordinateReset] = useState(0);
+  const checkpointScope = JSON.stringify([projectId, source.id, source.sha256]);
+  const checkpoint = checkpointState?.scope === checkpointScope && checkpointState.value.revision === sourceRevision
+    ? checkpointState.value : null;
+  const checkpointBinding = projectId && api.annotationDrafts && onRestoreDraft
+    ? { projectId, sourceId: source.id, sourceSha256: source.sha256 } : null;
   const onPointsRef = useRef(onPoints);
   onPointsRef.current = onPoints;
-  const activeScope = JSON.stringify([source.id, source.sha256, selection.z, selection.t, tool]);
+  const activeScope = JSON.stringify([source.id, source.sha256, selection.z, selection.t, tool, measurementMode]);
   const liveDraft = useRef({ scope: activeScope, points });
   liveDraft.current = { scope: activeScope, points };
   const draftPlane = useRef({ z: selection.z, t: selection.t });
@@ -167,14 +243,67 @@ export function SourceAnnotationPanel({ api, source, selection, tool, onTool, po
   }, [source.id, source.sha256, onAnnotations]);
   useEffect(() => {
     const token = ++generation.current;
-    setReceipt(null); if (!draftsManaged) onPointsRef.current([]); setBusy(false); setInterchangeStatus("");
+    setReceipt(null); if (!draftsManaged) onPointsRef.current([]); setBusy(false); setCheckpointBusy(false); setInterchangeStatus("");
     void api.execute("source_annotations", { source_id: source.id }).then((value) => {
       if (generation.current === token) adopt(value as Receipt);
     }).catch((error) => { if (generation.current === token) onError(error.message); });
     return () => { generation.current++; };
   }, [api, source.id, source.sha256, adopt, onError, draftsManaged]);
+  const checkpointSupported = Boolean(checkpointBinding);
+  useEffect(() => {
+    if (!projectId || !checkpointSupported || sourceRevision === null) return;
+    let active = true;
+    setCheckpointStatus("");
+    void api.annotationDrafts!({ action: "list", projectId, sourceId: source.id, sourceSha256: source.sha256 })
+      .then((value) => {
+        if (!active) return;
+        if (value.revision !== sourceRevision) throw new Error("Source annotations changed. Reopen the image to check kept drafts.");
+        setCheckpointState({ scope: checkpointScope, value });
+      })
+      .catch(() => { if (active) {
+        setCheckpointState(null);
+        setCheckpointStatus("Kept drafts are unavailable. Current edits are retained in this session.");
+      } });
+    return () => { active = false; };
+  }, [api, projectId, source.id, source.sha256, checkpointScope, checkpointSupported, sourceRevision, checkpointAttempt]);
+  const matchingCheckpoint = checkpoint?.drafts.find((entry) => annotationDraftKey(entry.draft) === draftControl?.key);
+  const exactCheckpoint = matchingCheckpoint && draftControl?.draft &&
+    JSON.stringify(draftControl.draft) === JSON.stringify(matchingCheckpoint.draft);
+  const updateCheckpoint = async (action: "keep" | "discard" | "discard-stale", id?: string) => {
+    if (!checkpointBinding || !checkpoint || checkpointBusy || busy || sourceRevision === null) return;
+    const draft = draftControl?.draft;
+    if ((action === "keep" && !draft) || (action === "discard" && !id)) return;
+    const token = generation.current;
+    const owner = checkpoint.owner;
+    setCheckpointBusy(true); setCheckpointStatus("");
+    try {
+      const value = await api.annotationDrafts!({ ...checkpointBinding, owner,
+        ...(action === "keep" ? { action, draft: draft!, revision: sourceRevision, replaces: matchingCheckpoint?.id ?? null }
+          : action === "discard" ? { action, id: id! } : { action }),
+      });
+      if (generation.current === token) setCheckpointState({ scope: checkpointScope, value });
+    } catch (error) {
+      if (generation.current === token)
+        setCheckpointStatus(error instanceof Error ? error.message : "Could not update the local draft.");
+    } finally {
+      if (generation.current === token) setCheckpointBusy(false);
+    }
+  };
+  const reconcileCheckpoint = async (value: Receipt, adding: boolean) => {
+    if (!checkpointBinding || !checkpoint || sourceRevision === null || value.revision !== sourceRevision + 1) return;
+    const draft = adding ? draftControl?.draft : null;
+    const submitted = draft ? { mode: draft.mode, tool: draft.tool, z: draft.z, t: draft.t, id: matchingCheckpoint?.id ?? null } : null;
+    const token = generation.current;
+    try {
+      const next = await api.annotationDrafts!({ ...checkpointBinding, owner: checkpoint.owner,
+        action: "reconcile", revision: value.revision, submitted });
+      if (generation.current === token) setCheckpointState({ scope: checkpointScope, value: next });
+    } catch {
+      if (generation.current === token) onError("The annotation change was saved. Loci could not update the kept drafts.");
+    }
+  };
   const change = async (action: string, annotationId?: string, reviewed = false) => {
-    if (!receipt || busy) return;
+    if (!receipt || busy || checkpointBusy) return;
     const token = generation.current;
     const finishSubmittedDraft = action === "add" ? draftControl?.captureCommit() : undefined;
     const submittedScope = activeScope;
@@ -215,6 +344,7 @@ export function SourceAnnotationPanel({ api, source, selection, tool, onTool, po
       }) as Receipt;
       if (result.source_id !== source.id || result.source_sha256 !== source.sha256) throw new Error("Annotation source identity changed.");
       if (action === "add") finishSubmittedDraft?.();
+      await reconcileCheckpoint(result, action === "add");
       if (generation.current === token) {
         adopt(result);
         const draftUnchanged = liveDraft.current.scope === submittedScope && liveDraft.current.points === submittedPoints;
@@ -226,14 +356,20 @@ export function SourceAnnotationPanel({ api, source, selection, tool, onTool, po
     finally { if (generation.current === token) setBusy(false); }
   };
   const interchange = async (action: "import" | "export") => {
-    if (!receipt || busy) return;
+    if (!receipt || busy || checkpointBusy) return;
     const token = generation.current;
     setBusy(true); setInterchangeStatus("");
     try {
       const binding = { source_id: source.id, source_sha256: source.sha256, expected_revision: receipt.revision };
       if (action === "import") {
         const result = await api.importSourceAnnotations?.(binding);
-        if (result && generation.current === token) { adopt(result as Receipt); setInterchangeStatus("Annotations imported. Undo is available."); }
+        if (result && generation.current === token) {
+          const imported = result as Receipt;
+          if (imported.source_id !== source.id || imported.source_sha256 !== source.sha256)
+            throw new Error("Annotation source identity changed.");
+          await reconcileCheckpoint(imported, false);
+          if (generation.current === token) { adopt(imported); setInterchangeStatus("Annotations imported. Undo is available."); }
+        }
       } else {
         const result = await api.exportSourceAnnotations?.(binding);
         if (result && generation.current === token) setInterchangeStatus(`Exported ${result.annotation_count} annotations to ${result.basename}.`);
@@ -245,17 +381,23 @@ export function SourceAnnotationPanel({ api, source, selection, tool, onTool, po
     (tool === "polygon" || tool === "freehand") && points.length >= 3;
   const transectProtocolComplete = tool !== "transect" || [upperBoundary, lowerBoundary,
     orientationRule, exclusions].every((value) => value.trim().length > 0);
+  const hasDraft = Boolean(draftControl?.draft || points.length || hasDraftFields(fields));
+  const keptDrafts = checkpoint?.drafts.filter(({ draft, revision }) => draft.mode === measurementMode &&
+    revision === sourceRevision && isAnnotationDraftData(draft) && annotationDraftFitsSource(draft, source)) ?? [];
+  const dimensions = annotationDraftDimensions(source);
   return <div className="research-panel source-annotations">
     <h2>{measurementMode === "epidermis" ? "Epidermal thickness" : "Annotate"}</h2>
     {measurementMode === "epidermis" && <p className="annotation-workflow-intro">Define the boundaries, draw across the epidermis, then review and save each transect. Rete ridges and spaces between them remain separate measurement classes.</p>}
     <div className={`annotation-tools${measurementMode === "general" ? " annotation-tools-icons" : ""}`} aria-label="Annotation tools">
       {ANNOTATION_TOOLS.filter(([value]) => measurementMode !== "epidermis" || value === "navigate" || value === "transect").map(([value, title, Icon]) => <button key={value} title={title} aria-label={title}
         aria-pressed={tool === value} className={tool === value ? "active" : ""}
-        disabled={busy} onClick={() => { onTool(value); if (!draftsManaged) onPoints([]); }}><Icon />{measurementMode === "epidermis" ? (value === "navigate" ? "Navigate" : "Draw transect") : null}</button>)}
+        disabled={busy || checkpointBusy} onClick={() => { onTool(value); if (!draftsManaged) { onPoints([]); setLocalFields(DEFAULT_ANNOTATION_DRAFT_FIELDS); } }}><Icon />{measurementMode === "epidermis" ? (value === "navigate" ? "Navigate" : "Draw transect") : null}</button>)}
     </div>
     {measurementMode === "general" && <p className="annotation-current-tool" aria-label="Current annotation tool" aria-live="polite">{ANNOTATION_TOOLS.find(([value]) => value === tool)?.[1]}</p>}
     {tool !== "navigate" && <>
-      {draftsManaged && points.length > 0 && <p className="annotation-draft-binding">Unfinished draft · Z {selection.z + 1} · T {selection.t + 1}</p>}
+      {hasDraft && <p className="annotation-draft-binding" role="status">
+        Unfinished draft, Z {selection.z + 1}, T {selection.t + 1}. {exactCheckpoint ? "Kept locally." : "Current edits are session only."}
+      </p>}
       {draftControl?.notice && <p role="alert">{draftControl.notice}</p>}
       {tool === "transect" ? (
         <div className="transect-form">
@@ -263,7 +405,7 @@ export function SourceAnnotationPanel({ api, source, selection, tool, onTool, po
           <p className="annotation-instruction">Click one boundary, then the opposite boundary. {points.length} / 2 endpoints placed.</p>
           <label>Transect class
             <select aria-label="Transect class" value={transectClass} onChange={(e) => setTransectClass(e.target.value as "suprapapillary" | "ridge-base" | "custom")}>
-              <option value="suprapapillary">Suprapapillary · between ridges</option>
+              <option value="suprapapillary">Suprapapillary, between ridges</option>
               <option value="ridge-base">Ridge-base</option>
               <option value="custom">Custom protocol site</option>
             </select>
@@ -281,26 +423,63 @@ export function SourceAnnotationPanel({ api, source, selection, tool, onTool, po
           tool === "rectangle" ? "Drag across the region, or click two opposite corners." :
           tool === "line" ? "Click the start and end." : "Click a point in the image."} Right-drag to pan. Press Esc to clear the draft.</p>
       )}
+      {dimensions && <DraftCoordinates key={`${activeScope}:${coordinateReset}`} dimensions={dimensions} points={points}
+        limit={annotationPointLimit(tool)} disabled={busy || checkpointBusy || !coordinatePlacement} onPoints={onPoints} />}
       <label>Label <input aria-label="Annotation label" maxLength={120} value={label} onChange={(event) => setLabel(event.target.value)} placeholder="Optional" /></label>
       <div className="research-actions">
-        <button disabled={!enough || !transectProtocolComplete || busy || !receipt} onClick={() => void change("add")}>{tool === "transect" ? "Save transect" : "Save annotation"}</button>
-        {tool === "transect" && <button disabled={!enough || !transectProtocolComplete || !transectReviewer.trim() || busy || !receipt}
+        <button disabled={!enough || !transectProtocolComplete || busy || checkpointBusy || !receipt} onClick={() => void change("add")}>{tool === "transect" ? "Save transect" : "Save annotation"}</button>
+        {tool === "transect" && <button disabled={!enough || !transectProtocolComplete || !transectReviewer.trim() || busy || checkpointBusy || !receipt}
           onClick={() => void change("add", undefined, true)}>Save reviewed transect</button>}
-        <button disabled={!points.length || busy} onClick={() => onPoints([])}>Clear draft</button>
+        <button disabled={!hasDraft || busy || checkpointBusy} onClick={() => {
+          if (matchingCheckpoint) void updateCheckpoint("discard", matchingCheckpoint.id);
+          if (draftControl) draftControl.clear();
+          else { onPoints([]); setLocalFields(DEFAULT_ANNOTATION_DRAFT_FIELDS); }
+          setCoordinateReset((previous) => previous + 1);
+        }}>Clear draft</button>
+        {checkpointSupported && <button disabled={!draftControl?.draft || !checkpoint || exactCheckpoint || busy || checkpointBusy}
+          onClick={() => void updateCheckpoint("keep")}>Keep draft locally</button>}
       </div>
     </>}
+    {checkpointStatus && <p role="alert">{checkpointStatus}</p>}
+    {checkpointSupported && checkpointStatus &&
+      <button type="button" onClick={() => setCheckpointAttempt((attempt) => attempt + 1)}>Reload kept drafts</button>}
+    {checkpointSupported && (keptDrafts.length > 0 || Boolean(checkpoint?.staleCount)) && <details className="annotation-kept-drafts">
+      <summary>Kept drafts for this image ({keptDrafts.length})</summary>
+      <p>Local copies are available for {ANNOTATION_DRAFT_RETENTION_DAYS} days after keeping them. Restore a copy to continue editing.</p>
+      {Boolean(checkpoint?.staleCount) && <>
+        <p>Some kept drafts are unavailable because their image, plane, or annotation revision changed.</p>
+        <button type="button" disabled={busy || checkpointBusy}
+          onClick={() => void updateCheckpoint("discard-stale")}>Discard unavailable drafts</button>
+      </>}
+      {(draftControl?.activeKeys.size ?? 0) >= MAX_ANNOTATION_DRAFTS &&
+        <p>Clear a working draft to restore another.</p>}
+      <ul>{keptDrafts.map(({ id, draft }) => {
+        const label = `${ANNOTATION_TOOLS.find(([value]) => value === draft.tool)?.[1]}, Z ${draft.z + 1}, T ${draft.t + 1}`;
+        const alreadyEditing = draftControl?.activeKeys.has(annotationDraftKey(draft)) ?? false;
+        return <li key={id}>
+          <span>{label}{alreadyEditing && " · Editing"}</span>
+          <div className="research-actions">
+            <button type="button" aria-label={`Restore ${label}`} disabled={alreadyEditing || busy || checkpointBusy ||
+              (draftControl?.activeKeys.size ?? 0) >= MAX_ANNOTATION_DRAFTS}
+              onClick={() => onRestoreDraft?.(draft)}>Restore</button>
+            <button type="button" aria-label={`Discard kept ${label}`} disabled={busy || checkpointBusy}
+              onClick={() => void updateCheckpoint("discard", id)}>Discard local copy</button>
+          </div>
+        </li>;
+      })}</ul>
+    </details>}
     <div className="research-actions">
-      <button title="Undo annotation change" aria-label="Undo annotation" disabled={!receipt?.can_undo || busy} onClick={() => void change("undo")}><Undo2 /></button>
-      <button title="Redo annotation change" aria-label="Redo annotation" disabled={!receipt?.can_redo || busy} onClick={() => void change("redo")}><Redo2 /></button>
+      <button title="Undo annotation change" aria-label="Undo annotation" disabled={!receipt?.can_undo || busy || checkpointBusy} onClick={() => void change("undo")}><Undo2 /></button>
+      <button title="Redo annotation change" aria-label="Redo annotation" disabled={!receipt?.can_redo || busy || checkpointBusy} onClick={() => void change("redo")}><Redo2 /></button>
       <span>{receipt ? `${receipt.annotations.length} saved` : "Loading annotations…"}</span>
     </div>
     <ol className="annotation-list">
       {receipt?.annotations.map((item) => <li key={item.id}>
         <div><strong>{item.label || item.kind}</strong><small>
           {typeof item.area === "number" ? `${Number(item.area.toPrecision(5))} ${item.unit}²` : typeof item.length === "number" ? `${Number(item.length.toPrecision(5))} ${item.unit}` : item.points[0] ? `X ${item.points[0].x.toFixed(1)}, Y ${item.points[0].y.toFixed(1)}` : ""}
-          {source.metadata.dimensions && source.metadata.dimensions.z > 1 ? ` · Z ${item.z + 1}` : ""}
-          {source.metadata.dimensions && source.metadata.dimensions.t > 1 ? ` · T ${item.t + 1}` : ""}
-          {transectDetails(item)?.metadata_status === "legacy-unverified" ? " · Legacy protocol metadata unavailable; unverified" : item.transect?.review.status === "approved" ? ` · Approved by ${item.transect.review.reviewer}` : item.transect ? " · Unverified" : ""}
+          {source.metadata.dimensions && source.metadata.dimensions.z > 1 ? `, Z ${item.z + 1}` : ""}
+          {source.metadata.dimensions && source.metadata.dimensions.t > 1 ? `, T ${item.t + 1}` : ""}
+          {transectDetails(item)?.metadata_status === "legacy-unverified" ? ", Legacy protocol metadata unavailable; unverified" : item.transect?.review.status === "approved" ? `, Approved by ${item.transect.review.reviewer}` : item.transect ? ", Unverified" : ""}
         </small>
         <AnnotationMeasurements annotation={item} geometry={receipt.geometry} />
         </div>
@@ -358,8 +537,8 @@ export function SourceAnnotationPanel({ api, source, selection, tool, onTool, po
     <details><summary>Source drawings</summary>
       <p>Vector coordinates and calibration bound to this exact source. Image pixels are not included.</p>
       <div className="research-actions">
-        <button disabled={!receipt || busy || !api.exportSourceAnnotations} onClick={() => void interchange("export")}>Export annotations</button>
-        <button disabled={!receipt || busy || !api.importSourceAnnotations} onClick={() => void interchange("import")}>Import annotations</button>
+        <button disabled={!receipt || busy || checkpointBusy || !api.exportSourceAnnotations} onClick={() => void interchange("export")}>Export annotations</button>
+        <button disabled={!receipt || busy || checkpointBusy || !api.importSourceAnnotations} onClick={() => void interchange("import")}>Import annotations</button>
       </div>
       {interchangeStatus && <p role="status">{interchangeStatus}</p>}
     </details>

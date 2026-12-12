@@ -387,7 +387,7 @@ export function ResearchVendorPanel({
             <h3>Source and reader</h3>
             <dl className="research-vendor-kv">
               <div><dt>Source</dt><dd>{grant.source_name}</dd></div>
-              <div><dt>Format / size</dt><dd>{grant.inspection.format.toUpperCase()} · {bytes(grant.inspection.source_size_bytes)}</dd></div>
+              <div><dt>Format / size</dt><dd>{grant.inspection.format.toUpperCase()}, {bytes(grant.inspection.source_size_bytes)}</dd></div>
               <div><dt>Bio-Formats</dt><dd>{grant.inspection.runtime.bioformats_version}</dd></div>
               <div><dt>Java</dt><dd>{grant.inspection.runtime.java_version}</dd></div>
             </dl>
@@ -406,14 +406,14 @@ export function ResearchVendorPanel({
                 onChange={(event) => chooseSeries(event.target.value)}>
                 {grant.inspection.series.map((item) => (
                   <option key={item.index} value={item.index}>
-                    S{item.index} · {item.dimensions.x}×{item.dimensions.y} · {item.dimensions.z} Z · {item.dimensions.c} C · {item.dimensions.t} T
+                    S{item.index}, {item.dimensions.x}×{item.dimensions.y}, {item.dimensions.z} Z, {item.dimensions.c} C, {item.dimensions.t} T
                   </option>
                 ))}
               </select>
             </label>
             <p className="research-vendor-series">
-              Order {series.dimension_order} · {series.dtype} · channels {series.channel_names.join(", ")}
-              {series.calibration ? ` · calibration ${Object.entries(series.calibration).map(([axis, item]) => `${axis.toUpperCase()} ${item.value} ${item.unit}`).join(", ")}` : " · no physical calibration reported"}
+              Order {series.dimension_order}, {series.dtype}, channels {series.channel_names.join(", ")}
+              {series.calibration ? `, calibration ${Object.entries(series.calibration).map(([axis, item]) => `${axis.toUpperCase()} ${item.value} ${item.unit}`).join(", ")}` : ", no physical calibration reported"}
             </p>
             <label>Scope<select aria-label="Vendor scope" value={scope} disabled={disabled}
               onChange={(event) => setScope(event.target.value as Scope)}>
@@ -426,7 +426,7 @@ export function ResearchVendorPanel({
               <label>{scope === "range" ? "First channel" : "Channel"}<select aria-label="Vendor channel" value={channel} disabled={disabled}
                 onChange={(event) => { conversionGeneration.current += 1; setConversion(null); setChannel(event.target.value); }}>
                 {series.channel_names.map((name, index) => (
-                  <option key={index} value={index}>{index}: {name} · {series.samples_per_channel[index]} sample{series.samples_per_channel[index] === 1 ? "" : "s"}</option>
+                  <option key={index} value={index}>{index}: {name}, {series.samples_per_channel[index]} sample{series.samples_per_channel[index] === 1 ? "" : "s"}</option>
                 ))}
               </select></label>
               <label>{scope === "range" ? "First Z" : "Z index"}<input aria-label="Vendor Z index" type="number" min="0" max={dimensions.z - 1} step="1" value={z} disabled={disabled} onChange={(event) => setZ(event.target.value)} /></label>
@@ -459,9 +459,9 @@ export function ResearchVendorPanel({
           <section className="research-vendor-card" aria-label="Vendor conversion limits">
             <h3>OME-TIFF output</h3>
             <p aria-label="Vendor output preview">
-              {scope === "plane" ? `YX · ${outputHeight ?? "—"} × ${outputWidth ?? "—"}` :
-                `TCZYX · ${[...(counts ?? ["—", "—", "—"]), outputHeight ?? "—", outputWidth ?? "—"].join(" × ")}`}
-              {" · "}{series.dtype} · {planes} planes · {estimatedBytes === null ? "—" : bytes(estimatedBytes)} decoded
+              {scope === "plane" ? `YX, ${outputHeight ?? "—"} × ${outputWidth ?? "—"}` :
+                `TCZYX, ${[...(counts ?? ["—", "—", "—"]), outputHeight ?? "—", outputWidth ?? "—"].join(" × ")}`}
+              {", "}{series.dtype}, {planes} planes, {estimatedBytes === null ? "—" : bytes(estimatedBytes)} decoded
             </p>
             <details><summary>Resource limits</summary>
             <div className="research-vendor-grid">
@@ -506,10 +506,10 @@ export function ResearchVendorPanel({
           const acquisition = record(saved?.acquisition);
           return <section className="research-vendor-card" key={source.id}>
             <h3>{source.name}</h3>
-            <p>{String(saved?.axes)} · {Array.isArray(saved?.shape) && saved.shape.join(" × ")} · {String(saved?.dtype)}</p>
-            {acquisition && <p>Planes with elapsed times · {String(acquisition.planes_with_delta_t)}. Planes with stage positions · {String(acquisition.planes_with_stage_position)}.</p>}
-            <p>Source XY crop (x, y, width, height) · {Array.isArray(selection?.crop_xywh) && selection.crop_xywh.join(", ")}</p>
-            <p>Bio-Formats {String(runtime?.bioformats_version)} · {String(runtime?.java_version)}</p>
+            <p>{String(saved?.axes)}, {Array.isArray(saved?.shape) && saved.shape.join(" × ")}, {String(saved?.dtype)}</p>
+            {acquisition && <p>Planes with elapsed times, {String(acquisition.planes_with_delta_t)}. Planes with stage positions, {String(acquisition.planes_with_stage_position)}.</p>}
+            <p>Source XY crop (x, y, width, height), {Array.isArray(selection?.crop_xywh) && selection.crop_xywh.join(", ")}</p>
+            <p>Bio-Formats {String(runtime?.bioformats_version)}, {String(runtime?.java_version)}</p>
             <dl className="research-vendor-kv">
               <div><dt>Original SHA-256</dt><dd><code>{String(receipt?.source_sha256)}</code></dd></div>
               <div><dt>OME-TIFF SHA-256</dt><dd><code>{source.sha256}</code></dd></div>

@@ -15,7 +15,6 @@ from dataclasses import dataclass
 from typing import Any
 
 _FIELDS = ("study", "sample", "condition", "biological_replicate", "plate", "well")
-_TEXT_FIELDS = {"study", "sample", "condition", "plate", "well"}
 
 
 def _text(value: Any, name: str) -> str:

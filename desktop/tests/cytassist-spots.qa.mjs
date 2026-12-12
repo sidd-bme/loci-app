@@ -435,7 +435,7 @@ async function register(expected, cancelFirst = false) {
   }
   await startImport();
   await expect(activeSection().locator("option:checked")).toHaveText(
-    `${expected.section_id} · ${expected.library_id} (${source.name})`, { timeout: 60_000 });
+    `${expected.section_id}, ${expected.library_id} (${source.name})`, { timeout: 60_000 });
   const section = (await sections()).find(candidate => candidate.section_id === expected.section_id);
   assertSection(section, expected, source);
   return { expected, section, source };
@@ -466,10 +466,10 @@ async function visibleSummary(binding, featureId) {
   await expect(viewer).toHaveAttribute("data-spot-overlay",
     new RegExp(`^${section.id}:${section.source_sha256}:${featureId}:`, "u"));
   const metadata = panel().getByLabel("Active section metadata", { exact: true });
-  await expect(metadata.getByText(`${section.section_id} · ${section.library_id}`, { exact: true })).toBeVisible();
-  await expect(metadata.getByText(`${section.sample_id} · SR ${section.space_ranger_version}`, { exact: true })).toBeVisible();
+  await expect(metadata.getByText(`${section.section_id}, ${section.library_id}`, { exact: true })).toBeVisible();
+  await expect(metadata.getByText(`${section.sample_id}, SR ${section.space_ranger_version}`, { exact: true })).toBeVisible();
   const measured = panel().locator('[data-cytassist-gene-state="measured"]');
-  await expect(measured.getByText(`${summary.symbol} · ${featureId}`, { exact: true })).toBeVisible();
+  await expect(measured.getByText(`${summary.symbol}, ${featureId}`, { exact: true })).toBeVisible();
   for (const [name, value] of [
     ["positive-spots", summary.positive_spots], ["zero-spots", summary.zero_spots], ["total-umi", summary.total_umi],
   ]) {
@@ -485,7 +485,7 @@ async function inspected(binding, barcode, state, featureId) {
   await expect(card).toHaveAttribute("data-cytassist-inspected-state", state);
   await expect(card).toHaveAttribute("data-cytassist-inspected-umi", String(umi));
   await expect(card).toHaveAttribute("data-cytassist-inspected-section", expected.section_id);
-  await expect(card.getByText(`${expected.section_id} · ${expected.library_id}`, { exact: true })).toBeVisible();
+  await expect(card.getByText(`${expected.section_id}, ${expected.library_id}`, { exact: true })).toBeVisible();
   const feature = expected.features[featureId];
   await expect(card.getByText(feature ? `${feature.symbol} (${featureId})` : featureId, { exact: true })).toBeVisible();
   if (state === "measured" || state === "excluded") {

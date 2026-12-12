@@ -242,7 +242,7 @@ async function checkRegion(reopen, shape = "box") {
   }
   const full = expected.rows.filter(([,n,d]) => n === d).length;
   const partial = expected.rows.filter(([,n,d]) => n > 0 && n < d).length;
-  await panel.getByText(full + ' included · ' + full + ' fully enclosed · ' + partial + ' partial · ' +
+  await panel.getByText(full + ' included, ' + full + ' fully enclosed, ' + partial + ' partial, ' +
     (actual.length - full - partial) + ' outside', {exact: true}).waitFor();
   await panel.getByRole('button', {name: 'Show ' + shape + ' centre in four panes'}).click();
   for (const plane of ['axial', 'coronal', 'sagittal']) {
@@ -386,7 +386,7 @@ try {
       for (const [i, axis] of ['X', 'Y', 'Z'].entries()) await range(axis + ' slice', fixture.probe_source_xyz[i]);
       await page.getByLabel('Detail span', { exact: true }).selectOption(String(focusSpan));
       await page.getByRole('button', { name: 'Detail at crosshair', exact: true }).click();
-      await page.getByText(/Native label region · XYZ bounds/u).waitFor({ timeout: 120000 });
+      await page.getByText(/Native label region with inclusive XYZ bounds/u).waitFor({ timeout: 120000 });
       await setVolumeDetailsOpen(page, false);
       await selectWorkbenchTool(page, 'Population');
       const labelEntry = page.getByLabel('Go to object label', { exact: true });

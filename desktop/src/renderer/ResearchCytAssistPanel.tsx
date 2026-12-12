@@ -18,7 +18,8 @@ import { CytAssistComparison, cytAssistComparisonKey } from "./CytAssistComparis
 import { CytAssistRegionCard } from "./CytAssistRegionCard";
 import { sanitizeRendererError } from "./ContextHelp";
 import {
-  buildCytAssistSpotOverlay,
+  buildCytAssistBaseSpots,
+  finalizeCytAssistSpotOverlay,
   computeCytAssistScaleInfo,
   isCytAssistEligibleSource,
   loadAllCytAssistGenePages,
@@ -594,10 +595,10 @@ function StudyCytAssistPanel({
   );
 
   const [regionOverlay, setRegionOverlay] = useState<CytAssistActiveRegionOverlay | null>(null);
-  const overlay = useMemo(() => {
+  const baseSpotOverlay = useMemo(() => {
     if (!active || !showOverlay || !activeSection || !resolvedActiveGene || !selectedFeatureId) return null;
     try {
-      return buildCytAssistSpotOverlay({
+      return buildCytAssistBaseSpots({
         studyScope,
         section: activeSection,
         source,
@@ -605,9 +606,7 @@ function StudyCytAssistPanel({
         expectedFeatureId: selectedFeatureId,
         scaleMax: scaleInfo.maxValue,
         transform: colorTransform,
-        opacity,
         showExcluded,
-        selectedBarcode: resolvedSelectedBarcode,
         regionSelection: regionOverlay,
       });
     } catch {
@@ -623,11 +622,13 @@ function StudyCytAssistPanel({
     selectedFeatureId,
     scaleInfo.maxValue,
     colorTransform,
-    opacity,
     showExcluded,
-    resolvedSelectedBarcode,
     regionOverlay,
   ]);
+  const overlay = useMemo(
+    () => finalizeCytAssistSpotOverlay(baseSpotOverlay, opacity, resolvedSelectedBarcode),
+    [baseSpotOverlay, opacity, resolvedSelectedBarcode],
+  );
 
   // Synchronously commit overlay changes before browser paint so no stale frame renders.
   useLayoutEffect(() => {
@@ -768,7 +769,7 @@ function StudyCytAssistPanel({
       }
       setImportOpen(false);
       setImportStatus(
-        `Registered section ${imported.section_id} (${imported.library_id}) · ${imported.in_tissue_count.toLocaleString()} in-tissue spots.`,
+        `Registered section ${imported.section_id} (${imported.library_id}), ${imported.in_tissue_count.toLocaleString()} in-tissue spots.`,
       );
     } catch (error) {
       if (!mounted.current || studyScopeRef.current !== capturedScope) return;
@@ -1149,7 +1150,7 @@ function StudyCytAssistPanel({
               >
                 {sections.map((item) => (
                   <option key={item.id} value={item.id}>
-                    {item.section_id} · {item.library_id} ({sourceNameForSection(snapshot.sources, item)})
+                    {item.section_id}, {item.library_id} ({sourceNameForSection(snapshot.sources, item)})
                   </option>
                 ))}
               </select>
@@ -1159,11 +1160,11 @@ function StudyCytAssistPanel({
               <dl className="cytassist-meta-grid" aria-label="Active section metadata" data-cytassist-section-meta="true">
                 <div>
                   <dt>Section / Library</dt>
-                  <dd>{activeSection.section_id} · {activeSection.library_id}</dd>
+                  <dd>{activeSection.section_id}, {activeSection.library_id}</dd>
                 </div>
                 <div>
                   <dt>Sample / Assay</dt>
-                  <dd>{activeSection.sample_id} · SR {activeSection.space_ranger_version}</dd>
+                  <dd>{activeSection.sample_id}, SR {activeSection.space_ranger_version}</dd>
                 </div>
                 <div>
                   <dt>Spots (in-tissue / total)</dt>
@@ -1178,7 +1179,7 @@ function StudyCytAssistPanel({
                 <div>
                   <dt>Hires scale / Diameter</dt>
                   <dd>
-                    {activeSection.hires_scale.toPrecision(5)} · {activeSection.spot_diameter_hires_px.toFixed(2)} px
+                    {activeSection.hires_scale.toPrecision(5)}, {activeSection.spot_diameter_hires_px.toFixed(2)} px
                   </dd>
                 </div>
                 <div>
@@ -1235,7 +1236,7 @@ function StudyCytAssistPanel({
                     <option value="">None</option>
                     {comparisonSectionOptions.map((item) => (
                       <option key={item.id} value={item.id}>
-                        {item.section_id} · {item.library_id}
+                        {item.section_id}, {item.library_id}
                       </option>
                     ))}
                   </select>
@@ -1389,7 +1390,7 @@ function StudyCytAssistPanel({
               <p className="cytassist-status">
                 Selected feature:{" "}
                 <strong>
-                  {resolvedActiveGene.symbol ? `${resolvedActiveGene.symbol} · ` : ""}
+                  {resolvedActiveGene.symbol ? `${resolvedActiveGene.symbol}, ` : ""}
                   {resolvedActiveGene.feature_id}
                 </strong>{" "}
                 on section <strong>{activeSection.section_id}</strong>
@@ -1524,7 +1525,7 @@ function StudyCytAssistPanel({
               <select aria-label="Section in comparison pane" value={comparisonSection.id}
                 onChange={(event) => chooseComparisonSection(event.target.value)}>
                 {comparisonSectionOptions.map((item) => <option key={item.id} value={item.id}>
-                  {item.section_id} · {item.library_id}
+                  {item.section_id}, {item.library_id}
                 </option>)}
               </select>
             </label>}
@@ -1702,7 +1703,7 @@ function StudyCytAssistPanel({
               <dl className="cytassist-meta-grid" style={{ marginTop: 8 }}>
                 <div>
                   <dt>Section / Library</dt>
-                  <dd>{resolvedInspectedSpot.sectionId} · {resolvedInspectedSpot.libraryId}</dd>
+                  <dd>{resolvedInspectedSpot.sectionId}, {resolvedInspectedSpot.libraryId}</dd>
                 </div>
                 <div>
                   <dt>Barcode</dt>

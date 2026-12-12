@@ -1,5 +1,7 @@
 # Using Loci
 
+This guide follows the current source. For the published Mac app and Windows x64 alpha, see the [beta 3 installation guide](INSTALLATION.md) and [release checks](RELEASE_STATUS.md). The downloads predate recent-tool search, local annotation drafts and the expanded Model Zoo.
+
 Loci is a local-first workbench for inspecting scientific images and creating traceable derived results. Original image files stay untouched on disk; display settings, annotations, analysis results, reviews, and exports are stored as separate derived records. Loci does not identify stains or fluorophores from visual appearance, diagnose a sample, or establish biological or clinical validity.
 
 > **Core boundaries:** Panning or zooming never crops an analysis. Adjusting display ranges, colour maps, or projections never alters raw pixels or completed measurements. Every derived result stays bound to its exact source fingerprint, geometry, settings, and review state.
@@ -168,7 +170,7 @@ For independent fixture geometry, coordinate conventions, and provenance, see th
 - **Left rail — Images, then Layers & results:** Switch between **Folder tree** for nested imports and **Flat list** for a plain list. **Find images or folders** filters by relative path; **Reveal current image** clears the search and expands ancestors. The header path breadcrumb shows relative location without exposing the host filesystem prefix. Use arrow keys to move through the tree, `Enter` to open an image, and `Space` to select images. In **Study & batch → Batch**, selecting a folder includes its descendant images—check the selected count before running.
 - **Layers & results:** Select **Original image** to inspect the raw source display, or select a specific result row to inspect that exact derived revision. Rows display method names, object counts, and review states, adding creation-time or sequence labels when similar results need disambiguation. Open **Review & export → Review → Technical identity** for the full result ID and revision hash.
 - **Centre stage:** Displays the 2D image, A/B comparison, or 3D/MPR volume viewport.
-- **Right inspector:** Organizes all controls under four task groups (**View**, **Annotate**, **Analyze**, **Results**). Each group remembers its last used tool, and specialized routes appear in labelled sections of each selector. Press `⌘K` (`Ctrl+K` on Windows) to search all tools by name or keyword; use arrow keys and `Enter` to open, or `Escape` to close search.
+- The **right inspector** remembers the last tool you used in each group. Open the tool name in **Analyze** to see six groups of methods together. Move between sections with the left and right arrows, then press `Enter` to choose a tool. The browser closes as soon as you choose, leaving the image and the controls you need.
 
 ### Workspace tools at a glance
 
@@ -178,6 +180,12 @@ For independent fixture geometry, coordinate conventions, and provenance, see th
 | **Annotate** (`⌘2`) | **Draw & measure**, **Epidermal thickness**, **Edit labels & ROIs** | — |
 | **Analyze** (`⌘3`) | **Segment & measure** (including **Model Zoo**), **Preprocess**, **Workflow builder**, **Use a model**, **Epidermis model**, **Fluorescence & field assay**, **Nuclear & cell shape**, **Track over time**, **Wound closure**, **Register & resample** | *Connections:* **Connect an assistant**, **Remote compute** |
 | **Results** (`⌘4`) | **Review & export**, **Spatial donor density**, **Statistics & objects**, **Study & batch** | *Portable results:* **Import & share results** |
+
+### Find a method or return to a result
+
+Press `⌘K` on Mac or `Ctrl+K` on Windows. Recent tools appear first. Try `count nuclei`, `CZI`, `MCP`, `theme` or `Cellpose`. The arrow keys move through matches. `Enter` opens a panel, model profile, guide or result from the active image. `Escape` returns to the image controls. Opening a model profile lets you inspect its requirements even if the current image is unsuitable. Installing weights and running a method require separate actions.
+
+**Keep unfinished annotations.** For exact placement, open **Annotate → Draw & measure → Enter exact coordinates**. Enter level-zero pixel-edge X (column) and Y (row), then choose **Add point**. Select **Keep draft locally** before closing if you want to resume later. A kept copy stays in this app profile for up to 30 days, with a limit of 128 drafts. It is separate from a saved annotation and does not travel with the study. Restore requires matching study, image fingerprint, tool, plane and annotation revision. Saving the annotation removes the retained copy.
 
 ### Keyboard shortcuts and panel focus
 
@@ -263,7 +271,7 @@ With Loci in a window, grab the dotted handle beside **Detach** or the empty par
 
 ### Detach the Display inspector
 
-Select an image in **Images**, choose **Layers & results → Original image**, then open **View → Image & channels → Detach Display**. The image stays in the main workspace. To move the image itself, see [Independent image windows](#independent-image-windows). Move the **Loci · Display** window by its title bar, or click **Focus Display** above the canvas to bring it forward. The name under **Display** identifies the one image it controls.
+Select an image in **Images**, choose **Layers & results → Original image**, then open **View → Image & channels → Detach Display**. The image stays in the main workspace. To move the image itself, see [Independent image windows](#independent-image-windows). Move the **Loci — Display** window by its title bar, or click **Focus Display** above the canvas to bring it forward. The name under **Display** identifies the one image it controls.
 
 Use the detached inspector for scalar channel visibility, colour, display range, gamma and opacity, or for RGB tone. Z, time and scalar projections appear when the source supports them. Applied edits update the image immediately and save with its usual display settings. Press `Enter` or leave a numeric field to apply a valid edit. Use **Dock Display** or the window’s native close button to return the controls to the workspace. Dock Display to use histograms, copy colours across images or set the analysis region.
 
@@ -400,19 +408,23 @@ To work beside the image or on a second monitor, choose **Detach Preprocess** in
 
 ### Model Zoo
 
-Open **File → Model Zoo…** or **Analyze → Segment & measure → Browse Model Zoo…**. Search for a model or filter by **Local** or **External**. Select a card to see its microscopy example, exact version and workflow.
+Open **File → Model Zoo…** or **Analyze → Segment & measure → Browse Model Zoo…**. In the current source, 15 of the **17 profiles** run in Loci after setup on a supported system. **Import results** opens existing Mesmer tissue labels or an N2V2 restoration.
 
-When a model has a paired prediction, switch between **Original** and **Overlay** or use the comparison divider to inspect the same structures on both sides. The image credit records the source, licence, displayed region and how the overlay was produced. Use the publisher link to visit the model's source or weights. Use the workflow action to return to your own image.
+The [beta 3 Mac download](RELEASE_STATUS.md) has 11 in-app profiles and four external workflows. The [Windows x64 alpha](INSTALLATION.md#windows-x64-alpha-unsigned) has different runtime support.
+
+Browse examples in **Tile view**. In **List view**, select **File size** to sort smallest first, largest first, then return to catalog order. Open a paired example and drag the divider between **Original** and the prediction. The image credit identifies the source, licence and processing.
+
+Under **Runs in Loci**, select a model and check **Platform support and tested use**. Expand **Memory & storage** for the file size and a current RAM reading. Choose the workflow action to work on your own image.
 
 | Profile | What you can use in Loci |
 | --- | --- |
-| **Cellpose-SAM v2** | Provision the exact `cpsam_v2` checkpoint for cellular instance segmentation. The original `cpsam` remains separately selectable. [Cellpose compatibility](CELLPOSE_COMPATIBILITY.md) |
-| **μSAM Light Microscopy Generalist** | Export native pixels, segment them in standalone μSAM, and return the matching labels. The registered generalist uses `vit_b_lm` from the SAM1 registry in `micro-sam v2.0.1`. [Standalone handoff](EXTERNAL_LABELS.md) |
-| **StarDist Versatile Fluorescence Nuclei** | Import the native 2D integer labels produced externally by `2D_versatile_fluo`. [Import existing labels](EXTERNAL_LABELS.md) |
+| **Cellpose-SAM** | Choose **Original (April 2025)** (`cpsam`) or **v2 (June 2026)** (`cpsam_v2`) under **Checkpoint**. Each needs its own verified file. In **Segment & measure**, check [Estimated workspace](MODEL_LIBRARY.md#cellpose-memory-preflight) and choose a **Memory allowance** for the selected region. [Cellpose compatibility](CELLPOSE_COMPATIBILITY.md) |
+| **μSAM Light Microscopy Generalist** | Draw a box to preview and save a 2D mask, or export native pixels and return labels from standalone μSAM. The generalist uses `vit_b_lm` from the SAM1 registry in `micro-sam v2.0.1`. [Standalone handoff](EXTERNAL_LABELS.md) |
+| **StarDist Versatile Fluorescence Nuclei** | Preview and save nuclear labels in **Analyze → 2D nuclei**, or [import integer labels](EXTERNAL_LABELS.md) from `2D_versatile_fluo` on the same native plane. |
 | **BioImage.IO 2D Nuclei Boundary ONNX** | Choose **Install for this study** to download the weights and reference tensors (111.2 MiB). Loci checks the files and reproduces the reference output on your CPU. Open **Use a model** to preview a fluorescence image and inspect the nuclei before running. The installed package works offline. You can also import a compatible local package. [Model package format](MODEL_PACKAGE_FORMAT.md) |
-| **PUMA tissue nnU-Net · fold 4** | Supply the exact converted weights and receipt for fold 4. Declare the H&E preparation and inspect the proposed epidermis against the original tissue. [Tissue model](TISSUE_MODELS.md) |
+| **PUMA tissue nnU-Net (fold 4)** | Download or import the publisher’s `checkpoints.zip`, or supply the verified fold-4 weights and conversion receipt. Confirm the H&E preparation and compare the predicted epidermis with the original tissue. [Tissue model](TISSUE_MODELS.md) |
 
-The [Model Zoo guide](MODEL_LIBRARY.md) gives checkpoint identities, papers and publisher links. A verified example documents one execution on the credited image. Assess the output on your specimen before recording a review.
+See the [full directory](MODEL_LIBRARY.md#inspect-an-example) for all 17 profiles, their inputs, checkpoint identities and publications. Check predictions on your own specimen before recording a review.
 
 After any segmentation run, select the new result under **Layers & results**, inspect objects and measurements, correct labels if needed, then open **Results → Review & export** to inspect the exact revision and choose **Mark reviewed** before **Export result**. Human review records an assessment of that immutable revision—not an automatic claim of accuracy.
 
@@ -471,6 +483,8 @@ The profile supports up to 32,768 features, 6,000 capture positions and 32 milli
 Loci imports documented scalar subsets of NIfTI, NRRD, and explicitly selected conventional CT/MR DICOM series with declared geometry. Choose **Open as → Medical research**, inspect **Image info** (orientation/frame, units, and calibration), and use **Window** and **Level** for viewing. Confirm displayed geometry before opening **Explore in 3D** or MPR. Loci makes no de-identification, diagnostic, clinical-preset, or clinical-performance claim.
 
 ### Track over time
+
+To find nuclear centers in a calibrated 3D organoid movie, open **Model Zoo → OrganoidTracker 2.0 → Detect nuclear positions**. Select the nuclear channel, time point and region, then choose **Preview positions**. Inspect the marked section and choose **Save positions** to keep the coordinates and original fluorescence at each center. After reopening, choose **Open saved positions** and select a row to return to that nucleus. [Model setup and supported sampling](MODEL_LIBRARY.md#organoidtracker-20)
 
 Select the target Time frame in **Image & channels** and create or select exact timed result revisions. Open **Analyze → Track over time** to link objects across timepoints and review ambiguous associations before publishing. Tracking records preserve selected timepoints and settings; repeated frames, planes, patches, or objects do not become independent biological samples simply by being numerous. See [assay measurements](ASSAY_MEASUREMENTS.md).
 
@@ -537,8 +551,8 @@ Open **View → Image & channels → Export rendered image** to export the curre
 
 | Format | Available extent | Output meaning |
 | --- | --- | --- |
-| **PNG · 8-bit display** | **Whole image** (up to 1024 px) or **Analysis region** (source pixels, up to 2048 × 2048 px) | Rendered 8-bit RGB display image with rendering provenance |
-| **TIFF · 16-bit display** | **Whole selected plane** (full resolution) or **Analysis region** (source pixels) | Rendered 16-bit RGB display image with rendering provenance |
+| **8-bit PNG** | **Whole image** (up to 1024 px) or **Analysis region** (source pixels, up to 2048 × 2048 px) | Rendered 8-bit RGB display image with rendering provenance |
+| **16-bit TIFF** | **Whole selected plane** (full resolution) or **Analysis region** (source pixels) | Rendered 16-bit RGB display image with rendering provenance |
 
 - **Resolution (DPI):** Enter a whole number from `72` to `1200` (initial default `300`, configurable in **Settings → Saving & export**). DPI sets output metadata and print layout—never source resolution or detail.
 - **Grayscale channels and merge.** Show at least two scalar channels, then choose a row or column under **Layout**. Each grayscale panel shows the same field and uses its channel’s display window. Check the panel names before export. **Invert grayscale panels** gives dark signal on white and leaves the merge in its original colors. [Channel figure guide](CHANNEL_FIGURES.md)
@@ -567,7 +581,11 @@ Open **Settings** from the header or the application menu, or press `⌘,` on ma
 
 ## Work with external agents
 
-Open **Analyze → Connect an assistant**. Choose **Inspect**, **Analyze**, or **Full study**, then expand **Customize permissions** to narrow scope before choosing **Grant selected access** and selecting a destination folder. Configure and start the generated local connection in your external assistant host. A prepared bundle is not an active session; the bottom status indicator reports live connection state. Source access, image disclosure, corrections, compute, review, and export always remain explicit grants.
+For [Cellpose with an assistant](AGENT_ACCESS.md#find-cells-in-one-channel-and-measure-another), grant one checkpoint, the region, plane and inference channel. Add raw measurement channels separately. Inspect the proposed mask in Loci before approving it for saving. Record scientific review separately on the resulting revision.
+
+Open **Analyze → Connect an assistant**. To share just one saved snapshot, use [Saved Cells table only](AGENT_ACCESS.md#read-a-saved-cells-table-with-an-assistant). Other grants remain active until you revoke them. Your assistant provider may retain information already received.
+
+For access to images, choose **Inspect**, **Analyze**, or **Full study**, then expand **Customize permissions** to narrow scope before choosing **Grant selected access** and selecting a destination folder. Configure and start the generated local connection in your external assistant host. A prepared bundle is not an active session; the bottom status indicator reports live connection state. Source access, image disclosure, corrections, compute, review, and export always remain explicit grants.
 
 ### Follow work and edit a plan
 

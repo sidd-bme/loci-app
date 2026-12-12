@@ -84,6 +84,6 @@ export function HistogramPlot({ records, low, high, colors = ["#91bdb5"], label,
       title="Set the display range to the sampled 1st–99th percentiles. Values outside it will clip in rendered figures."
       onClick={() => onRange(percentileLow, percentileHigh)}>Trim 1–99%</button>
       <label><input type="checkbox" checked={logCounts} onChange={(event) => setLogCounts(event.target.checked)} />Log counts</label></div>
-    <small>{(100 * clipped / total).toFixed(1)}% in clipped sample bins · display only</small>
+    <small>{(100 * clipped / total).toFixed(1)}% in clipped sample bins, display only</small>
   </div>;
 }

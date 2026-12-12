@@ -394,7 +394,7 @@ try {
     page,
     page.locator(`.image-viewport[data-viewer-source="${derivedSource.id}"][data-prepared="true"]`)
       .getByLabel("Image dimensions and display sampling")
-      .getByText(/^Preview · (?:nearest pixel|smoothed)$/),
+      .getByText(/^Preview, (?:nearest pixel|smoothed)$/),
     "the painted crop preview on the converted source",
     120_000,
   );

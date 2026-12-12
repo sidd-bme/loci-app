@@ -241,7 +241,7 @@ for index, name in enumerate(("sampling-a.ome.tif", "sampling-b.ome.tif")):
   receipt.checks.push({ name: "magnified-tile-seams", auto, nearest, smooth });
   await save();
   assert.equal(smooth.effective, "smooth");
-  assert.match(await readout(main).textContent(), /Beyond native · smoothed/);
+  assert.match(await readout(main).textContent(), /Beyond native, smoothed/);
   assert.deepEqual(binding(auto), binding(nearest));
   assert.deepEqual(binding(nearest), binding(smooth));
   assert.deepEqual(rasterValues(auto), rasterValues(nearest), "Auto above native size must match Nearest");
@@ -270,7 +270,7 @@ for index, name in enumerate(("sampling-a.ome.tif", "sampling-b.ome.tif")):
     const reducedAuto = await raster(main);
     assert.ok(reducedAuto.physical_scale < 1);
     assert.equal(reducedAuto.effective, "smooth");
-    assert.match(await readout(main).textContent(), /Reduced · smoothed/);
+    assert.match(await readout(main).textContent(), /Reduced, smoothed/);
     await chooseMode(main, "Smooth", "smooth");
     await twoFrames();
     const reducedSmooth = await raster(main);
@@ -407,15 +407,15 @@ for index, name in enumerate(("sampling-a.ome.tif", "sampling-b.ome.tif")):
     await button(main, "Zoom out").click();
     await chooseMode(main, "Nearest pixel", "nearest");
     await button(page, "Preview selected crop").click();
-    await readout(main).getByText("Source · nearest pixel", { exact: true }).waitFor({ state: "visible" });
-    await readout(main).getByText("Preview · smoothed", { exact: true }).waitFor({ state: "visible" });
+    await readout(main).getByText("Source, nearest pixel", { exact: true }).waitFor({ state: "visible" });
+    await readout(main).getByText("Preview, smoothed", { exact: true }).waitFor({ state: "visible" });
     const reducedPreview = await readout(main).allTextContents();
     await screenshot("reduced-processing-preview");
     await button(main, "1:1").click();
     await chooseMode(main, "Smooth", "smooth");
     assert.equal(await main.getByLabel("Native pixel zoom").textContent(), "100%");
-    await readout(main).getByText("Source · smoothed", { exact: true }).waitFor({ state: "visible" });
-    await readout(main).getByText("Preview · nearest pixel", { exact: true }).waitFor({ state: "visible" });
+    await readout(main).getByText("Source, smoothed", { exact: true }).waitFor({ state: "visible" });
+    await readout(main).getByText("Preview, nearest pixel", { exact: true }).waitFor({ state: "visible" });
     receipt.checks.push({ name: "independent-source-and-preview-readouts",
       reduced: reducedPreview, native: await readout(main).allTextContents() });
     await screenshot("native-processing-preview");

@@ -58,7 +58,7 @@ function StudyConversion({ source, api, busy, onBusyChange, report }: Props) {
         <dl className="image-conversion__dimensions">
           {shape?.map((n, i) => <div key={i}><dt>{["T", "C", "Z", "Y", "X"][i]}</dt><dd>{n}</dd></div>)}
         </dl>
-        <p>Full resolution · {dtype ?? "Mixed channel types"} · All channels, planes and time points</p>
+        <p>Full resolution, {dtype ?? "Mixed channel types"}, All channels, planes and time points</p>
         <label>Output format<select value={format} disabled={busy || running}
           onChange={e => { setReceipt(null); setFormat(e.target.value as ImageFormat); }}>
           <option value="ome-tiff">OME-TIFF</option><option value="ome-zarr">OME-Zarr</option>

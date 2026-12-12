@@ -45,7 +45,7 @@ describe("native About identity", () => {
     const file = path.join(options.resourcesPath, BUILD_IDENTITY_FILE);
     writeFileSync(file, JSON.stringify(identity));
     const about = nativeAboutIdentity(options)!;
-    expect(about.applicationVersion).toBe("0.2.0 · Development build 1 · Unreleased");
+    expect(about.applicationVersion).toBe("0.2.0, Development build 1, Unreleased");
     expect(about.version).toBe(`Source ${"a".repeat(12)}`);
     expect(about.credits).toContain(`Source revision: ${"a".repeat(40)}`);
     expect(about.credits).toContain(`Commit tree: ${"b".repeat(40)}`);
@@ -59,7 +59,7 @@ describe("native About identity", () => {
     writeFileSync(path.join(options.appPath, "package.json"), '{"version":"0.2.0"}');
     expect(nativeAboutIdentity(options)).toBeUndefined();
     expect(nativeAboutIdentity({ ...options, isPackaged: false })).toEqual({
-      applicationName: "Loci", applicationVersion: "0.2.0 · Unpackaged development", version: "Source identity not recorded",
+      applicationName: "Loci", applicationVersion: "0.2.0, Unpackaged development", version: "Source identity not recorded",
     });
   });
   it("fails closed for missing, malformed, mismatched, oversized and symlinked packaged metadata", () => {

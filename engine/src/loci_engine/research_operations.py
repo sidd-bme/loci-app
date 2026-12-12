@@ -273,25 +273,77 @@ OPERATION_CATALOG = {
         "mutates": False,
         "summary": "Read the ordered revision-bound review decisions",
     },
+    "organoid_positions_preview": {
+        "mutates": True,
+        "summary": "Detect nuclear centers in a registered 3D organoid movie region",
+    },
     "spotiflow_preview": {
         "mutates": True,
         "summary": "Preview registered subpixel centers with the verified local fluo_live detector",
+    },
+    "mindgrab_preview": {
+        "mutates": False,
+        "summary": "Preview the MindGrab brain mask on the native MRI",
+    },
+    "dynacell_preview": {
+        "mutates": False,
+        "summary": "Preview predicted nuclear signal on the native phase grid",
+    },
+    "tapenade_preview": {
+        "mutates": False,
+        "summary": "Preview tapenade instance labels on a native region",
     },
     "tapenade_segment": {
         "mutates": True,
         "summary": "Run the verified Tapenade StarDist3D CPU model on a calibrated native volume",
     },
+    "care_planaria_preview": {
+        "mutates": False,
+        "summary": "Preview raw and restored planes in a native Planaria volume",
+    },
+    "embryo_boundary_preview": {
+        "mutates": False,
+        "summary": "Preview cell-boundary probability on a confirmed native live mouse embryo crop",
+    },
+    "embryo_boundary_predict": {
+        "mutates": True,
+        "summary": "Retain mouse embryo boundary probabilities and original detector voxels",
+    },
+    "care_planaria_restore": {
+        "mutates": True,
+        "summary": "Restore a confirmed native Planaria nuclear fluorescence volume crop",
+    },
+    "plantseg_preview": {
+        "mutates": False,
+        "summary": "Preview plantseg instance labels on a native region",
+    },
     "plantseg_segment": {
         "mutates": True,
         "summary": "Segment cells with PlantSeg on a calibrated native cell-wall volume crop",
+    },
+    "microsam_preview": {
+        "mutates": False,
+        "summary": "Preview microsam instance labels on a native region",
     },
     "microsam_segment": {
         "mutates": True,
         "summary": "Segment one object on a native plane using a drawn µSAM box prompt",
     },
+    "instanseg_preview": {
+        "mutates": False,
+        "summary": "Preview instanseg instance labels on a native region",
+    },
     "instanseg_segment": {
         "mutates": True,
         "summary": "Segment paired nuclei and cells on selected native fluorescence channels",
+    },
+    "livecell_preview": {
+        "mutates": False,
+        "summary": "Preview LIVECell cell labels on a phase-contrast region",
+    },
+    "livecell_segment": {
+        "mutates": True,
+        "summary": "Save LIVECell cell labels and raw phase-contrast measurements",
     },
     "stardist2d_preview": {
         "mutates": False,
@@ -444,13 +496,15 @@ OPERATION_CATALOG = {
     },
     "cellpose_model_status": {
         "mutates": False,
-        "summary": "Inspect verified local Cellpose-SAM v2 checkpoint and CPU runtime readiness",
+        "summary": "Inspect verified local Cellpose-SAM checkpoint and CPU runtime readiness",
+    },
+    "cellpose_preflight": {
+        "mutates": False,
+        "summary": "Estimate Cellpose memory for one registered plane without loading a model",
     },
     "cellpose_preview": {
         "mutates": True,
-        "summary": (
-            "Preview an exact local Cellpose-SAM v2 segmentation without publishing a result"
-        ),
+        "summary": ("Preview an exact local Cellpose-SAM segmentation without publishing a result"),
     },
     "cellpose_adopt": {
         "mutates": True,
@@ -680,13 +734,26 @@ TASK_OPERATIONS = frozenset(
         "exploration_run",
         "workflow_preview",
         "run_recipe",
+        "organoid_positions_preview",
         "spotiflow_preview",
         "tapenade_segment",
+        "embryo_boundary_preview",
+        "care_planaria_preview",
+        "dynacell_preview",
+        "mindgrab_preview",
+        "tapenade_preview",
+        "instanseg_preview",
+        "plantseg_preview",
+        "microsam_preview",
         "stardist2d_preview",
+        "livecell_segment",
+        "livecell_preview",
         "stardist2d_segment",
         "instanseg_segment",
         "microsam_segment",
         "plantseg_segment",
+        "embryo_boundary_predict",
+        "care_planaria_restore",
         "labels_import",
         "large_components_run",
         "large_result_delete",
@@ -733,6 +800,7 @@ TASK_OPERATIONS = frozenset(
 )
 PREVIEW_OPERATIONS = frozenset(
     {
+        "organoid_positions_preview",
         "spotiflow_preview",
         "tissue_model_preview",
         "exploration_preview",
@@ -746,6 +814,15 @@ PREVIEW_OPERATIONS = frozenset(
         "registration_preview",
         "puncta_preview",
         "field_assay_preview",
+        "embryo_boundary_preview",
+        "care_planaria_preview",
+        "livecell_preview",
+        "dynacell_preview",
+        "mindgrab_preview",
+        "tapenade_preview",
+        "instanseg_preview",
+        "plantseg_preview",
+        "microsam_preview",
         "stardist2d_preview",
     }
 )

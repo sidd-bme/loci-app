@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import type { ResearchAgentAccessReceipt, ResearchAgentSessionsSnapshot } from "../shared/research-contracts";
+import type { ResearchAgentAccessReceipt, ResearchAgentSessionsSnapshot, ResearchTableAccessReceipt } from "../shared/research-contracts";
 
 interface Props {
-  receipt: ResearchAgentAccessReceipt;
+  receipt: ResearchAgentAccessReceipt | ResearchTableAccessReceipt;
   sessions?: ResearchAgentSessionsSnapshot;
   client: string;
   onCheck?: () => Promise<void>;
@@ -33,7 +33,9 @@ export function AgentConnectionReceipt({
   const declaredClient = live.length === 1 ? live[0].client_id.toLowerCase() : "";
   const host = declaredClient.includes("antigravity") ? "Antigravity" : declaredClient.includes("codex") ? "Codex"
     : declaredClient.includes("claude") ? "Claude" : "Assistant";
-  const title = policy?.revoked ? "Access revoked" : connected ? `${host} connected` : matching.length ? "Assistant disconnected" : "Waiting for your assistant";
+  const title = policy?.revoked
+    ? policy.revoke_reason === "Access expired" ? "Access expired" : "Access revoked"
+    : connected ? `${host} connected` : matching.length ? "Assistant disconnected" : "Waiting for your assistant";
   const workspace = receipt.antigravity_workspace ?? receipt.codex_workspace;
   const codexWorkspace = receipt.codex_workspace === "codex-workspace" && !receipt.antigravity_workspace;
   const canCheckHost = codexWorkspace && !connected && !policy?.revoked && Boolean(onCanOpenHost && onOpenHost);
@@ -59,6 +61,7 @@ export function AgentConnectionReceipt({
 
   return <section className="research-agent-card research-agent-ready" aria-label="Created agent access receipt">
     <h3><span role="status">{title}</span></h3>
+    {receipt.schema === "loci.agent-policy/v10" && <p>Read-only access to saved Cells table <code>{receipt.saved_table_sha256.slice(0, 32)}</code>.</p>}
     {policy?.revoked ? <p>Create a new grant to reconnect.</p> : <>
       {connected ? <p>{policy?.paused ? "Session paused in Loci." : "Send a prompt in your assistant to work with this study."}</p> :
         <p>{receipt.antigravity_workspace ? <>In Antigravity, use <strong>New Project → Add Folder</strong> to select <code>{workspace}</code> as the only folder. Create the project and review any connection prompts.</> :
@@ -110,7 +113,9 @@ export function AgentConnectionReceipt({
       <div><dt>Permission mode</dt><dd>{policy?.permission_mode ?? receipt.permission_mode ?? "Automatic"}</dd></div>
       <div><dt>Policy SHA-256</dt><dd>{receipt.policy_sha256}</dd></div>
       <div><dt>Project ID</dt><dd>{receipt.project_id}</dd></div>
-      <div><dt>Recipe SHA-256</dt><dd>{receipt.recipe_sha256}</dd></div>
+      {receipt.schema === "loci.agent-policy/v10"
+        ? <div><dt>Table SHA-256</dt><dd>{receipt.saved_table_sha256}</dd></div>
+        : <div><dt>Recipe SHA-256</dt><dd>{receipt.recipe_sha256}</dd></div>}
     </dl></details>
   </section>;
 }

@@ -104,7 +104,7 @@ describe("ResearchInterchangePanel", () => {
     render(<ResearchInterchangePanel api={api(vi.fn(async () => info))} result={target}
       report={report} busy={false} onBusyChange={vi.fn()} onResult={vi.fn()} />);
     await screen.findByText("DAPI");
-    expect(screen.getByText("Classical segmentation · reviewed")).toBeVisible();
+    expect(screen.getByText("Classical segmentation, reviewed")).toBeVisible();
     const summary = screen.getByText("Technical identity", { selector: "summary" });
     expect(screen.getByText(parent.revision_hash)).not.toBeVisible();
     expect(screen.getByText(parent.source_id)).not.toBeVisible();

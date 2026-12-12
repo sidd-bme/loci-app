@@ -106,24 +106,19 @@ def dispatch(method: str, params: dict[str, Any]) -> dict[str, Any]:
 
 
 def _dispatch_legacy(method: str, params: dict[str, Any]) -> dict[str, Any]:
-    # Native decoders load only for legacy image operations, after the cheap
-    # protocol health path and the independently routed research operations.
-    from .cellpose_backend import get_cellpose_status, import_cellpose_model, segment_cellpose
-    from .export import export_analysis, publish_batch_metadata
-    from .io import load_image
-    from .render import render_display_statistics, render_overlay, render_preview
-    from .results import RESULT_CACHE
-    from .segment import segment_image
-    from .viewer_export import export_adjusted_view
-    from .working_result import publish_working_result, restore_working_result
-
+    # Native decoders and legacy ML backends load only for the specific legacy
+    # command requested, after health and research routing.
     if method == "cellpose_status":
+        from .cellpose_backend import get_cellpose_status
+
         _reject_unknown(params, {"profile_id"}, method=method)
         return get_cellpose_status(
             params.get("profile_id", CELLPOSE_PROFILE_ID),
             inspect_devices=True,
         ).to_dict()
     if method == "import_cellpose_model":
+        from .cellpose_backend import import_cellpose_model
+
         _reject_unknown(params, {"path", "profile_id"}, method=method)
         if "path" not in params:
             raise ValueError("import_cellpose_model requires path")
@@ -132,6 +127,9 @@ def _dispatch_legacy(method: str, params: dict[str, Any]) -> dict[str, Any]:
             params.get("profile_id", CELLPOSE_PROFILE_ID),
         ).to_dict()
     if method == "inspect":
+        from .io import load_image
+        from .render import render_display_statistics, render_preview
+
         max_edge = _inspect_max_edge(params.get("max_edge", 2200))
         image, metadata = load_image(
             params["path"],
@@ -144,6 +142,11 @@ def _dispatch_legacy(method: str, params: dict[str, Any]) -> dict[str, Any]:
             "display_statistics": render_display_statistics(image),
         }
     if method == "segment":
+        from .io import load_image
+        from .render import render_overlay, render_preview
+        from .results import RESULT_CACHE
+        from .segment import segment_image
+
         profile = resolve_profile(
             params.get("profile_id", DEFAULT_PROFILE_ID),
             require_ready=True,
@@ -167,6 +170,7 @@ def _dispatch_legacy(method: str, params: dict[str, Any]) -> dict[str, Any]:
                 raise TypeError("The classical backend requires classical segmentation settings.")
             output = segment_image(image, settings)
         elif profile.backend_kind == "cellpose":
+            from .cellpose_backend import segment_cellpose
             from .models import CellposeSettings
 
             if not isinstance(settings, CellposeSettings):
@@ -193,6 +197,8 @@ def _dispatch_legacy(method: str, params: dict[str, Any]) -> dict[str, Any]:
             "overlay_data_url": render_overlay(output.normalized, output.labels),
         }
     if method == "delete_instance":
+        from .results import RESULT_CACHE
+
         _reject_unknown(params, {"result_id", "x", "y"}, method=method)
         result, evicted_result_ids = RESULT_CACHE.delete_instance(
             params["result_id"],
@@ -201,6 +207,8 @@ def _dispatch_legacy(method: str, params: dict[str, Any]) -> dict[str, Any]:
         )
         return _correction_receipt(result, evicted_result_ids)
     if method == "add_polygon":
+        from .results import RESULT_CACHE
+
         _reject_unknown(params, {"result_id", "points"}, method=method)
         result, evicted_result_ids = RESULT_CACHE.add_polygon(
             params["result_id"],
@@ -208,6 +216,8 @@ def _dispatch_legacy(method: str, params: dict[str, Any]) -> dict[str, Any]:
         )
         return _correction_receipt(result, evicted_result_ids)
     if method == "split_instance":
+        from .results import RESULT_CACHE
+
         _reject_unknown(params, {"result_id", "x", "y", "points"}, method=method)
         result, evicted_result_ids = RESULT_CACHE.split_instance(
             params["result_id"],
@@ -217,6 +227,8 @@ def _dispatch_legacy(method: str, params: dict[str, Any]) -> dict[str, Any]:
         )
         return _correction_receipt(result, evicted_result_ids)
     if method == "merge_instances":
+        from .results import RESULT_CACHE
+
         _reject_unknown(
             params,
             {"result_id", "x", "y", "other_x", "other_y"},
@@ -231,6 +243,8 @@ def _dispatch_legacy(method: str, params: dict[str, Any]) -> dict[str, Any]:
         )
         return _correction_receipt(result, evicted_result_ids)
     if method == "replace_instance_boundary":
+        from .results import RESULT_CACHE
+
         _reject_unknown(params, {"result_id", "x", "y", "points"}, method=method)
         result, evicted_result_ids = RESULT_CACHE.replace_instance_boundary(
             params["result_id"],
@@ -240,6 +254,8 @@ def _dispatch_legacy(method: str, params: dict[str, Any]) -> dict[str, Any]:
         )
         return _correction_receipt(result, evicted_result_ids)
     if method == "get_instance_boundary":
+        from .results import RESULT_CACHE
+
         _reject_unknown(params, {"result_id", "x", "y"}, method=method)
         return RESULT_CACHE.instance_boundary(
             params["result_id"],
@@ -247,6 +263,8 @@ def _dispatch_legacy(method: str, params: dict[str, Any]) -> dict[str, Any]:
             y=params["y"],
         )
     if method == "paint_stroke":
+        from .results import RESULT_CACHE
+
         _reject_unknown(params, {"result_id", "points", "radius_px"}, method=method)
         result, evicted_result_ids = RESULT_CACHE.paint_stroke(
             params["result_id"],
@@ -255,6 +273,8 @@ def _dispatch_legacy(method: str, params: dict[str, Any]) -> dict[str, Any]:
         )
         return _correction_receipt(result, evicted_result_ids)
     if method == "erase_stroke":
+        from .results import RESULT_CACHE
+
         _reject_unknown(params, {"result_id", "points", "radius_px"}, method=method)
         result, evicted_result_ids = RESULT_CACHE.erase_stroke(
             params["result_id"],
@@ -263,6 +283,8 @@ def _dispatch_legacy(method: str, params: dict[str, Any]) -> dict[str, Any]:
         )
         return _correction_receipt(result, evicted_result_ids)
     if method == "move_boundary_vertex":
+        from .results import RESULT_CACHE
+
         _reject_unknown(params, {"result_id", "x", "y", "points"}, method=method)
         result, evicted_result_ids = RESULT_CACHE.move_boundary_vertex(
             params["result_id"],
@@ -272,23 +294,36 @@ def _dispatch_legacy(method: str, params: dict[str, Any]) -> dict[str, Any]:
         )
         return _correction_receipt(result, evicted_result_ids)
     if method == "undo_correction":
+        from .results import RESULT_CACHE
+
         _reject_unknown(params, {"result_id"}, method=method)
         result, evicted_result_ids = RESULT_CACHE.undo_correction(params["result_id"])
         return _correction_receipt(result, evicted_result_ids)
     if method == "redo_correction":
+        from .results import RESULT_CACHE
+
         _reject_unknown(params, {"result_id"}, method=method)
         result, evicted_result_ids = RESULT_CACHE.redo_correction(params["result_id"])
         return _correction_receipt(result, evicted_result_ids)
     if method == "discard_result":
+        from .results import RESULT_CACHE
+
         _reject_unknown(params, {"result_id"}, method=method)
         result_id = params["result_id"]
         discarded = RESULT_CACHE.discard(result_id)
         return {"result_id": result_id, "discarded": discarded}
     if method == "publish_working_result":
+        from .results import RESULT_CACHE
+        from .working_result import publish_working_result
+
         _reject_unknown(params, {"result_id", "directory"}, method=method)
         result = RESULT_CACHE.get(params["result_id"])
         return publish_working_result(result, params["directory"])
     if method == "restore_working_result":
+        from .render import render_preview
+        from .results import RESULT_CACHE
+        from .working_result import restore_working_result
+
         _reject_unknown(
             params,
             {"pack_path", "source_path", "expected_sha256"},
@@ -306,6 +341,9 @@ def _dispatch_legacy(method: str, params: dict[str, Any]) -> dict[str, Any]:
             "working_result_pack": pack,
         }
     if method == "export":
+        from .export import export_analysis
+        from .results import RESULT_CACHE
+
         _reject_unknown(
             params,
             {
@@ -331,6 +369,9 @@ def _dispatch_legacy(method: str, params: dict[str, Any]) -> dict[str, Any]:
             allowed_root_identity=params.get("allowed_root_identity"),
         )
     if method == "export_view":
+        from .io import load_image
+        from .viewer_export import export_adjusted_view
+
         _reject_unknown(
             params,
             {
@@ -363,6 +404,8 @@ def _dispatch_legacy(method: str, params: dict[str, Any]) -> dict[str, Any]:
             _viewer_settings_from_params(params.get("settings", {})),
         )
     if method == "publish_batch_metadata":
+        from .export import publish_batch_metadata
+
         _reject_unknown(
             params,
             {"allowed_root", "allowed_root_identity", "files"},

@@ -127,8 +127,9 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 4px 12px;
-  padding: 3px 8px;
+  min-height: var(--workbench-strip-height);
+  gap: var(--space-1) var(--space-3);
+  padding: 2px var(--space-2);
   background: var(--surface-1);
   border-bottom: 1px solid var(--line);
   box-shadow: none;
@@ -179,7 +180,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 1px;
-  margin-inline-start: 6px;
+  margin-inline-start: var(--space-2);
   padding: 2px;
   border: 1px solid var(--line);
   border-radius: var(--radius-control);
@@ -200,9 +201,14 @@
   color: var(--ink);
 }
 .image-viewport[data-controls="docked"] .image-display-sampling button[aria-pressed="true"] {
-  background: var(--surface-4);
+  background: var(--accent-wash);
   color: var(--ink);
-  box-shadow: none;
+  outline: 1px solid var(--border-control);
+  outline-offset: -1px;
+}
+.image-viewport[data-controls="docked"] .image-display-sampling button[aria-pressed="true"]:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
 }
 .image-viewport[data-controls="docked"] :is(button, [role="button"]):focus-visible {
   outline: 2px solid var(--focus);
@@ -214,7 +220,7 @@
 }
 .image-viewport[data-controls="docked"] .image-view-tools output {
   color: var(--ink);
-  min-width: 5ch;
+  min-width: 6ch;
   font-size: var(--type-sm);
   font-weight: 550;
 }
@@ -236,17 +242,17 @@
   grid-area: readout;
   align-items: center;
   min-width: 0;
-  min-height: var(--control-height-compact, 26px);
+  min-height: var(--control-height-compact);
   max-width: none;
-  gap: 4px 12px;
-  padding: 4px 10px;
+  gap: var(--space-1) var(--space-3);
+  padding: 3px var(--space-3);
   border: 0;
   border-top: 1px solid var(--line);
   border-radius: 0;
   background: var(--surface-1);
   color: var(--ink-secondary);
   font-variant-numeric: tabular-nums;
-  line-height: 1.35;
+  line-height: var(--leading-sm);
   text-shadow: none;
 }
 .image-viewport[data-controls="docked"][data-toolbar-dock="bottom"] .image-view-readout {
@@ -296,7 +302,7 @@
   background: var(--graphite-925);
 }
 .image-navigator-caption {
-  padding-bottom: 4px;
+  padding-bottom: var(--space-1);
   font-size: var(--type-xs);
   color: var(--ink-secondary);
 }

@@ -80,7 +80,7 @@ function formatStepIndex(index: number): string {
 }
 
 function formatCollapsedSummary({ op, parameter, value, clipNegative }: PreprocessRow, spatialUnit: string): string {
-  const clipSuffix = clipNegative ? " · ≥0" : "";
+  const clipSuffix = clipNegative ? ", ≥0" : "";
   if (!parameter) return op === "flatfield" ? `references${clipSuffix}` : "";
   const formatted = Number.isFinite(value) ? String(value) : "—";
   if (parameter === "value") return `= ${formatted}${clipSuffix}`;
@@ -185,15 +185,15 @@ export function PreprocessingScopeControl({
       <div className="preprocess-scope-meta">
         <span className="preprocess-scope-dimensions">
           {selection.width.toLocaleString()} × {selection.height.toLocaleString()}{" "}
-          px · {planeLabel}
+          px, {planeLabel}
           {!wholeImage
-            ? ` · X ${selection.x.toLocaleString()}, Y ${selection.y.toLocaleString()}`
+            ? `, X ${selection.x.toLocaleString()}, Y ${selection.y.toLocaleString()}`
             : ""}
         </span>
         <span className="preprocess-scope-trailing">
           {axisParts.length > 0 && (
             <span className="preprocess-scope-axes">
-              {axisParts.join(" · ")}
+              {axisParts.join(", ")}
             </span>
           )}
           {!wholeImage && !drawing && (

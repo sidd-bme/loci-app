@@ -130,6 +130,7 @@ async function journey() {
     await fileMenuAction(page, "Model Zoo…");
     const zoo = page.getByRole("dialog", { name: "Model Zoo", exact: true });
     await zoo.locator('article[data-model-id="plantseg-ovules-ds1x"] .model-zoo-card__select').click();
+    await zoo.getByText("Setup & workflow", {exact:true}).click();
     const plantseg = zoo.getByRole("button", { name: "Open volume label importer", exact: true });
     assert.ok(await plantseg.isDisabled());
     await zoo.getByText("Open a scalar Z stack with at least two planes.", { exact: true }).waitFor();
@@ -173,9 +174,9 @@ async function journey() {
     await overlay.waitFor();
     await overlay.evaluate(img => img.decode());
     assert.ok(await overlay.evaluate(img => img.naturalWidth > 0));
-    await panel.getByText("uint16 · 40 × 384 × 416 ZYX", { exact: true }).waitFor();
+    await panel.getByText("uint16, 40 × 384 × 416 ZYX", { exact: true }).waitFor();
     await panel.getByText("951", { exact: true }).waitFor();
-    await panel.getByText(/native level 0 · T 0 \/ C 0 \/ Z 0–39 inclusive/).waitFor();
+    await panel.getByText(/native level 0, T 0 \/ C 0 \/ Z 0–39 inclusive/).waitFor();
     await panel.getByLabel("Producer name (optional)").fill("StarDist");
     await panel.locator("summary").filter({ hasText: "External model details" }).click();
     await panel.getByLabel("Model (optional)", { exact: true }).fill("Tapenade");

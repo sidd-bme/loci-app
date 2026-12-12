@@ -19,8 +19,6 @@ export interface ImageViewTargetSnapshot {
   readonly resultRevisionHash: string | null;
 }
 
-export type ImageViewTarget = ImageViewTargetSnapshot;
-
 /**
  * Verified source binding supplied by trusted main callers.
  */

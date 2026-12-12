@@ -13,16 +13,17 @@ import os
 import tempfile
 from collections import defaultdict
 from collections.abc import Sequence
-from contextlib import suppress
 from dataclasses import asdict, dataclass
-from pathlib import Path, PurePosixPath, PureWindowsPath
+from pathlib import Path, PurePosixPath
 from typing import Any, Literal
 
 import numpy as np
 import tifffile
 from PIL import Image, UnidentifiedImageError
 
+from .export import _fsync_directory
 from .io import SUPPORTED_STILL_SUFFIXES
+from .research_project import is_absolute_path_text
 
 MANIFEST_SCHEMA_VERSION = "1.0"
 RightsStatus = Literal["cleared", "restricted", "unknown"]
@@ -127,10 +128,8 @@ class _LabelCandidate:
 
 
 def _looks_absolute(value: str) -> bool:
-    return (
-        Path(value).is_absolute()
-        or PureWindowsPath(value).is_absolute()
-        or value.casefold().startswith("file://")
+    return is_absolute_path_text(value) or (
+        ":" in value and value.casefold().startswith("file://")
     )
 
 
@@ -587,18 +586,6 @@ def dry_run_summary(
         split_rules=split_rules,
     )
     return dict(manifest["summary"])
-
-
-def _fsync_directory(directory: Path) -> None:
-    try:
-        descriptor = os.open(directory, os.O_RDONLY)
-    except OSError:
-        return
-    try:
-        with suppress(OSError):
-            os.fsync(descriptor)
-    finally:
-        os.close(descriptor)
 
 
 def write_training_manifest(manifest: dict[str, Any], destination_value: str | Path) -> Path:

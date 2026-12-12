@@ -139,14 +139,14 @@ function frameName(frameId: string, snapshot: ResearchSnapshot): string {
   const countUnit = result.kind === "temporal-tracking"
     ? (result.object_count === 1 ? "measurement" : "measurements")
     : (result.object_count === 1 ? "object" : "objects");
-  return `${source?.name ?? "Image unavailable"} · ${resultTitle(result)} · ${result.object_count} ${countUnit} · Run ${ordinal}`;
+  return `${source?.name ?? "Image unavailable"}, ${resultTitle(result)}, ${result.object_count} ${countUnit}, Run ${ordinal}`;
 }
 
 /** Preserve every ordered frame occurrence; referenced but unlisted identities stay distinct. */
 export function trackingFrameLabels(graph: TrackingGraph): ReadonlyMap<string, string> {
   const labels = new Map<string, string>();
   graph.frames.forEach((frame, index) => {
-    const label = `Frame ${index + 1} · ${Number.isFinite(frame.time_s) ? `${frame.time_s} s` : "time unavailable"}`;
+    const label = `Frame ${index + 1}, ${Number.isFinite(frame.time_s) ? `${frame.time_s} s` : "time unavailable"}`;
     const previous = labels.get(frame.frame_id);
     labels.set(frame.frame_id, previous ? `${previous} / ${label}` : label);
   });
@@ -231,7 +231,7 @@ export function ResearchTemporalPanel({
           frameId: frame.frame_id,
           frameIndex,
           label: detection.label,
-          text: `${frameName(frame.frame_id, snapshot)} · object ${detection.label}`,
+          text: `${frameName(frame.frame_id, snapshot)}, object ${detection.label}`,
         })),
       ) ?? [],
     [record, snapshot],
@@ -702,7 +702,7 @@ export function ResearchTemporalPanel({
             <ul>
               {record.tracking.hypotheses.map((hypothesis, index) => (
                 <li key={`${hypothesis.kind}-${index}`}>
-                  <strong>{hypothesisLabel(hypothesis.kind)}</strong>: {graphFrameName(hypothesis.frame_id)} · object{" "}
+                  <strong>{hypothesisLabel(hypothesis.kind)}</strong>: {graphFrameName(hypothesis.frame_id)}, object{" "}
                   {hypothesis.label} → {graphFrameName(hypothesis.candidate_frame_id)} candidates{" "}
                   {hypothesis.candidate_labels.join(", ")} ({hypothesis.reason}). Review candidates before publishing an association edit.
                 </li>
@@ -766,8 +766,8 @@ export function ResearchTemporalPanel({
                 <option value="">Choose edge…</option>
                 {record.tracking.edges.map((edge, index) => (
                   <option key={index} value={index}>
-                    {graphFrameName(edge.source_frame_id)} · object {edge.source_label} →{" "}
-                    {graphFrameName(edge.target_frame_id)} · object {edge.target_label}
+                    {graphFrameName(edge.source_frame_id)}, object {edge.source_label} →{" "}
+                    {graphFrameName(edge.target_frame_id)}, object {edge.target_label}
                   </option>
                 ))}
               </select>

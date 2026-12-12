@@ -127,8 +127,10 @@ async function journey() {
       stage = `${phase}: Model Zoo route`;
       await chooseFileAction(header, "Model Zoo…");
       const zoo = page.getByRole("dialog", { name: "Model Zoo", exact: true });
+      await zoo.getByRole("radio", { name: /^Runs in Loci/ }).click();
       await zoo.locator('article[data-model-id="organoidtracker-2"]')
         .getByRole("button", { name: "OrganoidTracker 2.0", exact: true }).click();
+      await zoo.getByText("Setup & workflow", { exact: true }).click();
       await zoo.getByRole("button", { name: "Open Track over time", exact: true }).click();
       await zoo.waitFor({ state: "hidden" });
 
@@ -137,7 +139,6 @@ async function journey() {
       if (importing) {
         await panel.getByLabel("Upstream time point at the first image frame", { exact: true }).fill(String(FIRST));
         await panel.getByLabel(/^Graph origin\b/).selectOption("model-output");
-        await panel.getByRole("checkbox", { name: "These are selected tracks for this image series, frame numbering and native pixel grid.", exact: true }).check();
         await panel.getByRole("button", { name: "Choose .aut graph…", exact: true }).click();
       } else {
         await panel.getByLabel(/^Saved graph\b/).selectOption(pinned.graph_id, { timeout: 120_000 });
@@ -146,7 +147,7 @@ async function journey() {
       await waitFor(page, async () => {
         const alert = panel.getByRole("alert");
         if (await alert.isVisible()) throw new Error(await alert.innerText());
-        return panel.getByText("6802 positions · 6665 links · 48 branch parents", { exact: true }).isVisible();
+        return panel.getByText("6802 positions, 6665 links, 48 branch parents", { exact: true }).isVisible();
       }, Boolean, "publisher graph counts", 120_000);
       const graphIdentity = panel.getByText("Graph identity", { exact: true });
       await graphIdentity.click();
@@ -156,16 +157,16 @@ async function journey() {
       assert.equal(binding.source_sha256, image.sha256);
       assert.match(binding.graph_sha256, /^[a-f0-9]{64}$/u);
       assert.equal(binding.graph_id, binding.graph_sha256.slice(0, 32));
-      await panel.getByText(`Declared origin model-output · Graph ${binding.graph_id.slice(0, 12)}`, { exact: true }).waitFor();
+      await panel.getByText(`Declared origin model-output, Graph ${binding.graph_id.slice(0, 12)}`, { exact: true }).waitFor();
       if (importing) pinned = binding;
       else assert.deepEqual(binding, pinned);
 
       stage = `${phase}: verify and locate link`;
       const filter = panel.getByLabel(/^Inspect links\b/);
       await filter.selectOption("branches");
-      await panel.getByText(/^Link 1 of 96 ·/).waitFor();
+      await panel.getByText(/^Link 1 of 96,/).waitFor();
       await filter.selectOption("low");
-      const link = panel.getByText("Link 1 of 81 · Reported link probability 0.2162 · Marginal probability 0.7576", { exact: true });
+      const link = panel.getByText("Link 1 of 81, Reported link probability 0.2162, Marginal probability 0.7576", { exact: true });
       await link.waitFor();
       for (const [label, value, displayed] of [
         ["Reported link probability", firstLink.link_probability, "0.2162"],
@@ -181,7 +182,7 @@ async function journey() {
         const { x, y, z } = node;
         const seconds = (t - FIRST) * (graph.image_resolution.t_m * 60);
         const calibrated = ["x", "y", "z"].map(axis => Number((node[axis] * graph.image_resolution[`${axis}_um`]).toPrecision(6)));
-        await panel.getByText(`${direction} upstream time ${t} · ${seconds} s · XYZ ${x}, ${y}, ${z} px · ${calibrated.join(", ")} µm`, { exact: true }).waitFor();
+        await panel.getByText(`${direction} upstream time ${t}, ${seconds} s, XYZ ${x}, ${y}, ${z} px, ${calibrated.join(", ")} µm`, { exact: true }).waitFor();
       }
       await panel.getByRole("button", { name: "View later source plane", exact: true }).click({ timeout: 120_000 });
       await waitForSnapshot(page, s => {

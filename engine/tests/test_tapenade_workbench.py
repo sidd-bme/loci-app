@@ -337,15 +337,18 @@ def test_native_metadata_conflicts_rejected(scene, failure):
         tw._grid(source, request)
 
 
-def test_source_only_delegation_confers_no_tapenade_result_access(scene, monkeypatch):
+def test_source_only_delegation_confers_no_tapenade_result_access(scene, monkeypatch, tmp_path):
+    from test_agent_policy import source_result_policy
+
     from loci_engine.agent_study import authorize_result
 
     w, req, _, _ = scene
     monkeypatch.setattr(backend, "run_tapenade", test_double)
     job = submit_job(w, req, "native-only", "tapenade_segment")
     result = run_job(w, job["id"])["result"]
+    policy = source_result_policy(tmp_path, w.project, req["source_id"])
     with pytest.raises(PermissionError, match="native study inspection"):
-        authorize_result(None, w, result["id"])
+        authorize_result(policy, w, result["id"])
 
 
 def test_snapshots_defer_numerical_replay_until_exact_read(scene, monkeypatch):
@@ -363,3 +366,20 @@ def test_snapshots_defer_numerical_replay_until_exact_read(scene, monkeypatch):
         assert listed["id"] == result["id"] and listed["object_count"] == 2
     with pytest.raises(ValueError, match="numerical replay"):
         w.project.result(result["id"])
+
+
+def test_preview_runs_on_native_selection_without_storing_results(monkeypatch, scene):
+    w, req, _, _ = scene
+    monkeypatch.setattr(backend, "run_tapenade", test_double)
+    operation = "tapenade_preview"
+    with pytest.raises(PermissionError):
+        submit_job(w, req, "assistant-preview", operation, owner={"policy_sha256": "a" * 64})
+    def reject_storage(*args, **kwargs):
+        raise AssertionError("Preview attempted to create a result artifact")
+    monkeypatch.setattr(w.project, "store_array", reject_storage)
+    output = run_job(w, submit_job(w, req, "manual-preview", operation)["id"])
+    assert output["job"]["state"] == "succeeded" and output["job"]["result_ids"] == []
+    assert output["request"] == req and output["receipt"]
+    assert len(output["layers"]) == 1
+    assert all(layer["overlay"].startswith("data:image/png;base64,") for layer in output["layers"])
+    assert not w.project.list_results()

@@ -76,7 +76,11 @@ try {
     assert.ok(tool.annotations, `Missing behavior hints: ${tool.name}`);
   }
   const resources = await request("resources/list");
-  assert.deepEqual(resources.resources.map((item) => item.uri).sort(), ["loci://context", "loci://guides/models", "loci://guides/recipes"]);
+  assert.deepEqual(resources.resources.map((item) => item.uri).sort(), ["loci://context", "loci://guides/models", "loci://guides/recipes", "loci://guides/tools"]);
+  const index = await request("resources/read", { uri: "loci://guides/tools" });
+  const tasks = JSON.parse(index.contents[0].text);
+  assert.equal(tasks.schema, "loci.workbench-guide/v1");
+  assert.ok(tasks.tools.find(t => t.tab === "Analyze").operations.some(o => o.name === "cellpose_preview"));
   const guide = await request("tools/call", { name: "recipe_guide", arguments: {} });
   assert.ok(!guide.isError);
   assert.equal(guide.structuredContent.schema, "loci.recipe-guide/v1");

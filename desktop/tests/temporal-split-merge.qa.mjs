@@ -422,7 +422,7 @@ try {
   for (const [index, frame] of frames.entries()) {
     const candidate = page
       .locator(".research-temporal .research-compact-list > div")
-      .filter({ has: page.locator("span").filter({ hasText: new RegExp(` · Run ${index + 1}$`, "u") }) });
+      .filter({ has: page.locator("span").filter({ hasText: new RegExp(`, Run ${index + 1}$`, "u") }) });
     assert.equal(await candidate.count(), 1, `Exact displayed acquisition run for ${frame.id}`);
     await candidate.getByRole("button", { name: "Add frame", exact: true }).click();
   }

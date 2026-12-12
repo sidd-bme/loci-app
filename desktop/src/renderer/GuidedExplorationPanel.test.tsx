@@ -83,7 +83,7 @@ describe("guided exploration behavior", () => {
   });
   it("retains a valid zero-object preview and an undefined mean", async () => {
     const view = mount(vi.fn(async () => preview(selection, configurations[0], 0))); run(); await shown();
-    expect(screen.getByText(/0 objects · mean — pixel\^2/)).toBeInTheDocument(); expect(screen.getByRole("button", { name: "Adopt this region" })).toBeEnabled(); expect(view.props.onResult).not.toHaveBeenCalled();
+    expect(screen.getByText(/0 objects, mean — pixel\^2/)).toBeInTheDocument(); expect(screen.getByRole("button", { name: "Adopt this region" })).toBeEnabled(); expect(view.props.onResult).not.toHaveBeenCalled();
   });
   it.each(["", " ", "NaN", "Infinity", "unfinished"])("blocks invalid threshold %j until Escape restores the applied value", (value) => {
     const view = mount(), input = screen.getByLabelText("Setting 1 threshold"); fireEvent.change(input, { target: { value } });

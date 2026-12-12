@@ -94,7 +94,7 @@ export function DetachedStudyNavigator({ api }: { api: StudyNavigatorApi }) {
 
   const binding = state?.binding;
   useLayoutEffect(() => {
-    document.title = "Loci · Images";
+    document.title = "Loci — Images";
   }, []);
 
   useEffect(() => {
@@ -240,7 +240,7 @@ export function DetachedStudyNavigator({ api }: { api: StudyNavigatorApi }) {
                   {(activeFormat || activeDtype) && (
                     <>
                       <dt>Format</dt>
-                      <dd>{[activeFormat, activeDtype].filter(Boolean).join(" · ")}</dd>
+                      <dd>{[activeFormat, activeDtype].filter(Boolean).join(", ")}</dd>
                     </>
                   )}
                   {activeChannelNames.length > 0 && (

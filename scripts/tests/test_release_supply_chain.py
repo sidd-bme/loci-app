@@ -3,7 +3,9 @@ from __future__ import annotations
 import hashlib
 import json
 import plistlib
+import re
 import zipfile
+from email.message import Message
 from pathlib import Path
 
 import pytest
@@ -335,10 +337,22 @@ def test_python_inventory_rejects_unlocked_root_and_embedded_bootloader(
         release_python_inventory.build_inventory(tmp_path / "engine.lock")
 
 
+def test_python_inventory_tracks_the_macos_freeze_profile() -> None:
+    script = Path(__file__).parents[1] / "build-engine.sh"
+    commands = script.read_text(encoding="utf-8").replace("\\\n", " ").splitlines()
+    for prefix in ("uv sync ", "uv_run=(uv run "):
+        command = next(line for line in commands if line.startswith(prefix))
+        extras = set(re.findall(r"--extra(?:=|\s+)([\w.-]+)", command))
+        assert extras - {"dev", "bundle"} == set(
+            release_python_inventory.RUNTIME_EXTRAS
+        )
+
+
 def test_python_inventory_includes_each_frozen_runtime_extra() -> None:
     class FakeDistribution:
         def __init__(self, name: str, requires: list[str]) -> None:
-            self.metadata = {"Name": name}
+            self.metadata = Message()
+            self.metadata["Name"] = name
             self.version = "1.0"
             self.requires = requires
 
@@ -350,19 +364,43 @@ def test_python_inventory_includes_each_frozen_runtime_extra() -> None:
                 "plain==1.0",
                 "cellpose==1.0; extra == 'cellpose'",
                 "onnx==1.0; extra == 'onnx'",
+                "bioimage-cpp==1.0; extra == 'livecell'",
+                "torch==1.0; extra == 'livecell'",
                 "dev-only==1.0; extra == 'dev'",
+                "build-only==1.0; extra == 'bundle'",
             ],
         ),
         "plain": FakeDistribution("plain", []),
-        "cellpose": FakeDistribution("cellpose", []),
+        "cellpose": FakeDistribution("cellpose", ["torch==1.0"]),
         "onnx": FakeDistribution("onnx", []),
+        "bioimage-cpp": FakeDistribution("bioimage-cpp", ["numpy==1.0"]),
+        "torch": FakeDistribution("torch", []),
+        "numpy": FakeDistribution("numpy", []),
         "dev-only": FakeDistribution("dev-only", []),
+        "build-only": FakeDistribution("build-only", []),
     }
+    root = distributions[root_name]
+    for extra in ("cellpose", "onnx", "dev", "bundle"):
+        root.metadata["Provides-Extra"] = extra
+    with pytest.raises(
+        release_python_inventory.InventoryError, match="extras: livecell"
+    ):
+        release_python_inventory._runtime_closure(distributions)
+    root.metadata["Provides-Extra"] = "livecell"
 
     selected, edges = release_python_inventory._runtime_closure(distributions)
 
-    assert set(selected) == {"plain", "cellpose", "onnx"}
-    assert edges[root_name] == {"plain", "cellpose", "onnx"}
+    direct = {"plain", "cellpose", "onnx", "bioimage-cpp", "torch"}
+    assert set(selected) == direct | {"numpy"}
+    assert edges[root_name] == direct
+    assert edges["bioimage-cpp"] == {"numpy"}
+    assert edges["cellpose"] == {"torch"}
+
+    del distributions["bioimage-cpp"]
+    with pytest.raises(
+        release_python_inventory.InventoryError, match="not installed: bioimage-cpp"
+    ):
+        release_python_inventory._runtime_closure(distributions)
 
 
 def test_electron_version_must_match_lock(tmp_path: Path) -> None:

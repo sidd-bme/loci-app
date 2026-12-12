@@ -121,7 +121,7 @@ export function SourceExportPanel({ api, source, selection, channels, channelNam
       const result = await api.exportSourceView({
         source_id: source.id, source_sha256: source.sha256, format, view,
       });
-      if (result && token === generation.current) setReceipt(`Saved ${result.width} × ${result.height} · ${result.basename}`);
+      if (result && token === generation.current) setReceipt(`Saved ${result.width} × ${result.height}, ${result.basename}`);
     } catch (error) { if (token === generation.current) onError(error instanceof Error ? error.message : "Could not export this view."); }
     finally { if (token === generation.current) setBusy(false); }
   };
@@ -129,11 +129,11 @@ export function SourceExportPanel({ api, source, selection, channels, channelNam
     <label>Format<select aria-label="Rendered export format" value={format} onChange={(event) => {
       const next = event.target.value as "png" | "tiff"; setFormat(next);
       setScope(next === "png" ? "overview" : "whole"); setReceipt("");
-    }}><option value="png">PNG · 8-bit display</option><option value="tiff">TIFF · 16-bit display</option></select></label>
+    }}><option value="png">8-bit PNG</option><option value="tiff">16-bit TIFF</option></select></label>
     <label>Extent<select aria-label="Rendered export extent" value={scope} onChange={(event) => setScope(event.target.value as typeof scope)}>
-      {format === "png" ? <option value="overview">Whole image · up to 1024 px</option> :
-        <option value="whole">Whole selected plane · full resolution</option>}
-      <option value="region">Analysis region · source pixels</option>
+      {format === "png" ? <option value="overview">Whole image (up to 1024 px)</option> :
+        <option value="whole">Whole selected plane at full resolution</option>}
+      <option value="region">Analysis region at source resolution</option>
     </select></label>
     {(hasScalarChannels || isSplitLayout) && <label>Layout<select aria-label="Rendered export layout" value={layout}
       aria-describedby={showSplitReason ? splitReasonId : undefined}
@@ -183,8 +183,8 @@ export function SourceExportPanel({ api, source, selection, channels, channelNam
           value={resolvedChannelLabel(entry.channel)}
           onChange={(event) => setChannelLabels((old) => ({ ...old, [entry.channel]: event.target.value }))} />
         {isSplitLayout && <small className="research-derived-notice">
-          {`${windowLabel} · γ ${gamma}${
-            entry.opacity !== undefined && entry.opacity < 1 ? ` · α ${formatDisplayNumber(entry.opacity)}` : ""
+          {`${windowLabel}, γ ${gamma}${
+            entry.opacity !== undefined && entry.opacity < 1 ? `, α ${formatDisplayNumber(entry.opacity)}` : ""
           }`}
         </small>}
       </label>;

@@ -17,7 +17,7 @@ export class AgentSnapshotFence {
   private controls = 0;
   invalidate(): void { this.version++; }
   get pending(): boolean { return this.controls > 0; }
-  async read(getSnapshot: () => Promise<ResearchSnapshot | null>): Promise<ResearchSnapshot | null> {
+  async read<T>(getSnapshot: () => Promise<T | null>): Promise<T | null> {
     if (this.pending) return null;
     const version = this.version;
     try { const next = await getSnapshot(); return version === this.version && !this.pending ? next : null; }

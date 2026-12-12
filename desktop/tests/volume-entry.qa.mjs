@@ -259,7 +259,7 @@ async function installObserver(page, sourceSha256) {
         return null;
       }
       const status = volume.querySelector(".raw-volume-status span")?.textContent;
-      if (!status?.includes("source voxels ·") || !status.includes("display ·")) return null;
+      if (!status?.includes("source voxels,") || !status.includes("display,")) return null;
       const stage = volume.querySelector(".raw-volume-stage canvas");
       const mpr = [...volume.querySelectorAll(".mpr-pane-slot canvas")];
       if (!stage || stage === previousCanvas || mpr.length !== 3 || ![stage, ...mpr].every((canvas) =>
@@ -567,7 +567,7 @@ async function runNavigation(app, page, directory, fixture, center, detail, repo
     const statusText = document.querySelector(".raw-volume-status > span")?.textContent;
     return stageCanvas && stageCanvas !== window.__lociNavigationLostCanvas &&
       stageCanvas.width > 0 && stageCanvas.height > 0 &&
-      statusText?.includes("source voxels ·") && statusText.includes("display ·");
+      statusText?.includes("source voxels,") && statusText.includes("display,");
   }, null, { timeout: 20_000 });
   report.webgl_recovery_ms = performance.now() - recoveryStart;
   await page.evaluate(() => { delete window.__lociNavigationLostCanvas; });

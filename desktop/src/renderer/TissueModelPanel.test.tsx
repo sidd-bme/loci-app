@@ -12,13 +12,15 @@ const hash = "a".repeat(64), model = "puma-tissue-cpu", image = "data:image/png;
 const source: ResearchSource = { id: "b".repeat(32), sha256: hash, name: "Generated RGB", source_kind: "native",
   metadata: { selected_series: 0, dimensions: { x: 12, y: 10, c: 1, s: 3, z: 1, t: 1 }, sample_semantics: "RGB", channel_dtypes: ["uint8"] } };
 const selection = { x: 2, y: 1, width: 6, height: 5, c: 0, z: 0, t: 0, level: 0 };
-function catalogue() { return { profiles: [{ profile: { schema: "loci.tissue-model-profile/v1", id: model, contract_sha256: hash,
+function catalogue(): ResearchTissueProfiles { return { profiles: [{ profile: { schema: "loci.tissue-model-profile/v1", id: model, version: "0.1.0", contract_sha256: hash,
+  class_map: { "4": "epidermis" }, compatibility: { status: "not-established" }, rights: {},
+  scientific_validation: { status: "not-established", independent_accuracy: "not-established", scope: "engineering fixture" },
   model: { sha256: hash, bytes: 123, conversion_receipt_sha256: hash }, input: { rgb_policy: "puma-first-three-samples", maximum_context_edge: 1024 },
   runtime: { device: "cpu" }, resources: { minimum_working_bytes: 2 * 1024 ** 3, maximum_working_bytes: 8 * 1024 ** 3 }, selected_compartment: { class_id: 4, name: "epidermis" } },
   store: { schema: "loci.puma-store-status/v1", profile_id: model, profile_contract_sha256: hash, weights_sha256: hash, weights_bytes: 123,
-    conversion_receipt_sha256: hash, state: "verified", provisioned: true, files_verified: true, runtime_compatibility: "not-established",
+    conversion_receipt_sha256: hash, conversion_receipt_bytes: 150198, state: "verified", provisioned: true, files_verified: true, runtime_compatibility: "not-established",
     scientific_qualification: "not-established", model_execution_performed: false, execution_authority: false },
-  runtime: { status: "metadata-matches-unverified", runtime_import_verified: false, technical_compatibility_verified: false, missing: [], mismatched: [], expected: { torch: "fixture" } } }] }; }
+  runtime: { status: "metadata-matches-unverified", runtime_import_verified: false, technical_compatibility_verified: false, missing: [], mismatched: [], expected: { torch: "fixture" }, observed: { torch: "fixture" }, expected_python_major_minor: [3, 12], observed_python_major_minor: [3, 12] } }] }; }
 function job(operation: string, request: unknown, resultIds: string[] = []) { return { id: "c".repeat(32), operation, state: "succeeded",
   cancel_requested: false, result_ids: resultIds, request: { source_id: source.id, task_request: request } }; }
 function preview(request: Record<string, unknown>) { return { preview_id: "d".repeat(32), preview_hash: hash, adopted: false, region_count: 2,
@@ -37,7 +39,7 @@ function setup() {
     if (operation === "tissue_model_run") return { adopted: true, result: result(), region_count: 2, job: job(operation, request, [result().id]) };
     return { result_id: result().id, revision_hash: hash, axis: "z", index: 0, image, shape: [5, 6], label_field: request.label_field, label_field_basis: "original-model" };
   });
-  const props = { api: { execute, importTissueModel: vi.fn(), cancelTissueModelImport: vi.fn() } as unknown as ResearchDesktopApi,
+  const props = { api: { execute, importTissueModel: vi.fn(), importOriginalTissueModel: vi.fn(), cancelTissueModelImport: vi.fn() } as unknown as ResearchDesktopApi,
     snapshot: { project: { project_id: "f".repeat(32) } } as ResearchSnapshot, source, selection, selectedResult: null as ResearchResult | null,
     active: true, busy: false, onBusyChange: vi.fn(), onPublished: vi.fn().mockResolvedValue(undefined), onInspect: vi.fn(), onCorrect: vi.fn(), onReview: vi.fn() };
   return { ...render(<TissueModelPanel {...props} />), props, execute };
@@ -50,6 +52,15 @@ async function makePreview() { await declare(); fireEvent.click(screen.getByRole
   await waitFor(() => expect(screen.getByRole("button", { name: "Create result from preview" })).toBeEnabled()); }
 
 describe("PUMA tissue candidate workflow", () => {
+  it("offers a single original archive chooser independently of converted pair import", async () => {
+    const view = setup();
+    await screen.findByText("Exact file identities verified");
+    vi.mocked(view.props.api.importOriginalTissueModel!).mockResolvedValue(catalogue());
+    fireEvent.click(screen.getByRole("button", { name: "Import original PUMA archive…" }));
+    await waitFor(() => expect(view.props.api.importOriginalTissueModel).toHaveBeenCalledWith("puma-tissue-cpu"));
+    expect(view.props.api.importTissueModel).not.toHaveBeenCalled();
+    await waitFor(() => expect(view.props.onBusyChange).toHaveBeenLastCalledWith(false));
+  });
   it("keeps acquisition scope visible and sample-handling details available", async () => {
     const view = setup();
     const rgba = structuredClone(source);
@@ -58,7 +69,7 @@ describe("PUMA tissue candidate workflow", () => {
     view.rerender(<TissueModelPanel {...view.props} source={rgba} />);
     await screen.findByText("Exact file identities verified");
     expect(screen.getByRole("region", { name: "Epidermis tissue model" })).toHaveClass("research-panel");
-    expect(screen.getByText("Full native image · 12 × 10 pixels")).toBeVisible();
+    expect(screen.getByText("Full native image, 12 × 10 pixels")).toBeVisible();
     expect(screen.getByText("6 × 5 pixels at x 2, y 1")).toBeVisible();
     const disclosure = screen.getByText("Normalization & sample handling").closest("details")!;
     expect(disclosure).not.toHaveAttribute("open");

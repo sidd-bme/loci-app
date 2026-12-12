@@ -10,5 +10,5 @@ export function researcherScopeLabel(source: ResearchSource, selection: Research
   const whole = selection.x === 0 && selection.y === 0 && selection.width === dimensions?.x && selection.height === dimensions?.y;
   const region = whole ? "Whole image" : `Region: X ${selection.x}, Y ${selection.y}`;
   const z = selection.z_stop === undefined ? `Z ${selection.z + 1}` : `Z ${selection.z + 1}–${selection.z_stop}`;
-  return `${region} · ${selection.width} × ${selection.height} px · ${sourceChannelLabel(source, selection.c)} · ${z} · T ${selection.t + 1}`;
+  return `${region}, ${selection.width} × ${selection.height} px, ${sourceChannelLabel(source, selection.c)}, ${z}, T ${selection.t + 1}`;
 }

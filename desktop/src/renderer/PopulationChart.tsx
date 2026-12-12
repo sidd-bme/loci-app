@@ -192,8 +192,8 @@ export default function PopulationChart({ kind, data, view, onViewChange, select
             aria-pressed={point.label === selectedLabel} aria-disabled={disabled || panning}
             className={point.label === selectedLabel || highlightedLabels?.has(point.label) ? "population-point selected" : "population-point"}
             cx={xPosition(point.x)} cy={yPosition(point.y)} r={point.label === selectedLabel ? 5 : 3.5}
-            onPointerEnter={() => { if (!panning) setTooltip(`Object #${point.label} · ${xLabel}: ${populationNumber(point.x)} · ${yLabel}: ${populationNumber(point.y)}`); }}
-            onFocus={() => { setKeyboardLabel(point.label); setTooltip(`Object #${point.label} · ${populationNumber(point.x)}, ${populationNumber(point.y)}`); }}
+            onPointerEnter={() => { if (!panning) setTooltip(`Object #${point.label}, ${xLabel}: ${populationNumber(point.x)}, ${yLabel}: ${populationNumber(point.y)}`); }}
+            onFocus={() => { setKeyboardLabel(point.label); setTooltip(`Object #${point.label}, ${populationNumber(point.x)}, ${populationNumber(point.y)}`); }}
             onClick={() => { if (!disabled && !panning && !gateDrawing) onSelect(point.label); }}
             onKeyDown={(event) => {
               if (disabled || panning || gateDrawing) return;
@@ -214,11 +214,11 @@ export default function PopulationChart({ kind, data, view, onViewChange, select
         <text className="population-axis-title" transform={`translate(14 ${(box.top + box.bottom) / 2}) rotate(-90)`} textAnchor="middle"><title>{yLabel}</title>{shortAxis(yLabel, plotHeight)}</text>
       </svg> : <p className="population-chart-empty">{histogram ? `No finite ${xMetric?.label ?? "measurement"} values match these ranges.` : "No objects have finite values for both axes."}</p>}
     </div>
-    <p className="population-chart-readout" aria-live="polite">{tooltip || (full ? "Full data view" : "Zoomed view · filters unchanged")}</p>
+    <p className="population-chart-readout" aria-live="polite">{tooltip || (full ? "Full data view" : "Zoomed view, filters unchanged")}</p>
     <p className="population-note" id={helpId}>{gateDrawing ? gateDrawing.kind === "rectangle" ? "Drag a rectangle; edit exact bounds below. Escape clears the draft." : "Click polygon vertices; evaluate when finished. Escape clears the draft." : panning ? "Drag to pan. Turn Pan off to select objects or filter a bar." : histogram
       ? "Choose a bar to filter its exact range. Zoom changes the view only."
       : "Choose a point to select an object. Arrow keys move between points; Enter selects."} <span className="population-chart-keyboard">Focus the chart: +/− zoom, arrows pan, Home resets.</span></p>
-    <p className="population-note population-chart-accounting">{histogram ? `${data.histogram.finite_count} finite values · ${data.histogram.missing_count} missing. Counts use all matching objects.`
+    <p className="population-note population-chart-accounting">{histogram ? `${data.histogram.finite_count} finite values, ${data.histogram.missing_count} missing. Counts use all matching objects.`
       : `${data.accounting.scatter_missing_count} objects missing an axis value. ${data.scatter.sampled
         ? `Display sample: ${data.scatter.displayed_count} of ${data.scatter.total_count} valid pairs, evenly spaced in label order. Counts and distribution use the full filtered population.`
         : "All finite pairs are shown."}`}</p>

@@ -91,6 +91,30 @@ def parser() -> argparse.ArgumentParser:
     )
     usam.add_argument("--destination", required=True, help="Absent absolute destination folder")
     usam.add_argument("--working-bytes", type=int, default=512 * 1024**2)
+    positions = sub.add_parser(
+        "organoid-positions",
+        help="Set up the 3D detector and save or inspect its nuclear positions",
+    )
+    position_actions = positions.add_subparsers(dest="positions_action", required=True)
+    position_actions.add_parser("status", help="Inspect the local model installation")
+    position_actions.add_parser("install", help="Install the verified publisher ZIP").add_argument(
+        "path"
+    )
+    for action in ("save", "list", "show"):
+        op = position_actions.add_parser(action)
+        op.add_argument("--project", required=True)
+        if action == "save":
+            op.add_argument(
+                "--request", required=True, help="The original detector request as JSON or @file"
+            )
+            op.add_argument("--preview-id", required=True)
+            op.add_argument("--preview-sha256", required=True)
+        else:
+            op.add_argument(
+                "--binding", required=True, help="Source ID and SHA-256 as JSON or @file"
+            )
+            if action == "show":
+                op.add_argument("--id", required=True, help="Saved position set ID")
     spots = sub.add_parser("spots", help="Import and inspect native-plane Spotiflow detections")
     commands = spots.add_subparsers(dest="spots_action", required=True)
     for action in ("import", "list", "points", "counts"):
@@ -323,6 +347,27 @@ def execute(args: argparse.Namespace) -> dict[str, Any]:
     from .research_project import ResearchProject
     from .workbench import Workbench
 
+    if args.command == "organoid-positions":
+        from . import organoid_positions_workbench as positions
+
+        if args.positions_action in ("status", "install"):
+            from . import organoid_positions_backend as backend
+
+            if args.positions_action == "status":
+                return backend.model_status()
+            return backend.install_organoid_positions_model(str(Path(args.path).absolute()))
+        project = ResearchProject(args.project)
+        if args.positions_action == "list":
+            return positions.list_sets(project, _request(args.binding))
+        if args.positions_action == "show":
+            return positions.load(project, _request(args.binding), args.id)
+        workbench = Workbench(project)
+        try:
+            return positions.adopt(
+                workbench, _request(args.request), args.preview_id, args.preview_sha256
+            )
+        finally:
+            workbench.close()
     if args.command == "create":
         return Workbench(ResearchProject.create(args.project, args.title)).snapshot()
     project = ResearchProject(args.project)

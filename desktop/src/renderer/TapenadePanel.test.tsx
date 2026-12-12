@@ -25,7 +25,7 @@ it("binds a calibrated native grid, selected channel, time and a bounded native 
   expect(() => checkedTapenadeResult({...result,source_sha256:"0".repeat(64)},target)).toThrow();
   expect(() => checkedTapenadeResult({...result,arrays:{labels:{shape:[40,416,384]}}},target)).toThrow();
 });
-it("requires explicit setup, specimen confirmation and one run before opening the saved revision", async () => {
+it("runs the selected volume in one action after explicit setup and opens the saved revision", async () => {
   const base={platform_supported:true,model_ready:false,runtime_ready:false,ready:false};
   const api={tapenadeStatus:vi.fn().mockResolvedValue(base),setupTapenade:vi.fn()
     .mockResolvedValueOnce({...base,runtime_ready:true}).mockResolvedValueOnce({...base,runtime_ready:true,model_ready:true,ready:true})} as unknown as ResearchDesktopApi;
@@ -36,9 +36,11 @@ it("requires explicit setup, specimen confirmation and one run before opening th
   fireEvent.click(await screen.findByRole("button",{name:"Choose CPU environment…"}));
   await screen.findByText("CPU environment verified");
   fireEvent.click(screen.getByRole("button",{name:"Choose checkpoint ZIP…"}));
-  await screen.findByText("CPU environment registered · checkpoint verified.");
-  expect(onRun).not.toHaveBeenCalled(); expect(run).toBeDisabled();
-  fireEvent.click(screen.getByRole("checkbox")); fireEvent.click(run);
+  await screen.findByText("CPU environment registered and checkpoint verified.");
+  expect(onRun).not.toHaveBeenCalled();
+  expect(run).toBeEnabled();
+  expect(run).toHaveAccessibleDescription(/nuclear fluorescence channel/);
+  fireEvent.click(run);
   expect(await screen.findByText(/951 nuclear instances/)).toBeInTheDocument(); expect(onRun).toHaveBeenCalledExactlyOnceWith(target);
   fireEvent.click(screen.getByRole("button",{name:"Open 3D labels"})); await waitFor(()=>expect(onInspect).toHaveBeenCalledExactlyOnceWith(result));
 });
@@ -83,14 +85,12 @@ it("reviews actual size, disk space, Zenodo 14748083 checksum and terms before m
       onInspect={vi.fn()}
     />,
   );
-  const start = await screen.findByRole("button", { name: "Install StarDist setup" });
-  expect(api.stardistInstallPlan).not.toHaveBeenCalled();
+  await waitFor(() => expect(api.stardistInstallPlan).toHaveBeenCalledOnce());
   expect(api.installStarDistRuntime).not.toHaveBeenCalled();
   expect(api.installTapenadeModel).not.toHaveBeenCalled();
   expect(screen.getByRole("button", { name: "Choose CPU environment…" })).toBeVisible();
   expect(screen.getByRole("button", { name: "Choose checkpoint ZIP…" })).toBeVisible();
 
-  fireEvent.click(start);
   expect(await screen.findByText(/444\.8 MB download.*432\.2 MB shared CPU environment \+ 12\.6 MB checkpoint/)).toBeVisible();
   expect(screen.getByText(/CPU runtime needs 4\.29 GB free\. 20 GB available\./)).toBeVisible();
   expect(screen.getByText(/Source: Zenodo 14748083/)).toBeVisible();
@@ -100,7 +100,7 @@ it("reviews actual size, disk space, Zenodo 14748083 checksum and terms before m
   expect(api.installTapenadeModel).not.toHaveBeenCalled();
 
   fireEvent.click(screen.getByRole("button", { name: "Download and install" }));
-  await screen.findByText("CPU environment registered · checkpoint verified.");
+  await screen.findByText("CPU environment registered and checkpoint verified.");
   expect(api.installStarDistRuntime).toHaveBeenCalledTimes(1);
   expect(api.installStarDistRuntime).toHaveBeenCalledBefore(api.installTapenadeModel);
   expect(api.installTapenadeModel).toHaveBeenCalledTimes(1);
@@ -127,13 +127,12 @@ it("blocks managed 3D install when free space is insufficient and recovers on Ch
       onInspect={vi.fn()}
     />,
   );
-  fireEvent.click(await screen.findByRole("button", { name: "Install StarDist setup" }));
   const confirm = await screen.findByRole("button", { name: "Download and install" });
   expect(confirm).toBeDisabled();
   expect(screen.getByText("Free up space for the CPU runtime and check again.")).toBeVisible();
 
   fireEvent.click(screen.getByRole("button", { name: "Check again" }));
-  await waitFor(() => expect(confirm).toBeEnabled());
+  expect(await screen.findByRole("button", { name: "Download and install" })).toBeEnabled();
   expect(api.stardistInstallPlan).toHaveBeenCalledTimes(2);
   expect(api.installStarDistRuntime).not.toHaveBeenCalled();
 });
@@ -160,7 +159,6 @@ it("shows live progress, stops before downloading Tapenade weights on cancel, an
       onInspect={vi.fn()}
     />,
   );
-  fireEvent.click(await screen.findByRole("button", { name: "Install StarDist setup" }));
   fireEvent.click(await screen.findByRole("button", { name: "Download and install" }));
   expect(await screen.findByText("100 MB of 432.2 MB")).toBeVisible();
   expect(screen.getByRole("progressbar", { name: "StarDist installation" })).toHaveAttribute("value", "100000000");
@@ -175,12 +173,11 @@ it("shows live progress, stops before downloading Tapenade weights on cancel, an
   expect(screen.getByText("CPU environment verified")).toBeVisible();
   expect(api.installTapenadeModel).not.toHaveBeenCalled();
 
-  // Resuming now skips the shared runtime and asks only to confirm the 12.6 MB Zenodo ZIP.
-  fireEvent.click(screen.getByRole("button", { name: "Download checkpoint" }));
+  // Only the 12.6 MB Zenodo checkpoint remains after the shared runtime is installed.
   expect(await screen.findByText("12.6 MB download for stardist_tapenade_model.zip.")).toBeVisible();
   expect(api.stardistInstallPlan).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByRole("button", { name: "Download and install" }));
-  await screen.findByText("CPU environment registered · checkpoint verified.");
+  await screen.findByText("CPU environment registered and checkpoint verified.");
   expect(api.installStarDistRuntime).toHaveBeenCalledTimes(1);
   expect(api.installTapenadeModel).toHaveBeenCalledTimes(1);
 });
@@ -203,7 +200,6 @@ it("handles unmount mid-install and reattaches to an active shared install start
       onInspect={vi.fn()}
     />,
   );
-  fireEvent.click(await screen.findByRole("button", { name: "Install StarDist setup" }));
   fireEvent.click(await screen.findByRole("button", { name: "Download and install" }));
   first.unmount();
   await act(async () => finishRuntime(runtimeReady));

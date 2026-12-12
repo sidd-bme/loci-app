@@ -1,38 +1,39 @@
 import { useCallback, useState } from "react";
 import type { ResearchSelection, ResearchSource } from "../shared/research-contracts";
+import {
+  MAX_ANNOTATION_DRAFTS, DEFAULT_ANNOTATION_DRAFT_FIELDS, annotationDraftFitsSource, annotationDraftKey,
+  hasDraftFields, isAnnotationDraftData,
+  type AnnotationDraftData, type AnnotationDraftFields, type AnnotationDraftMode,
+} from "../shared/annotation-drafts";
 import type { AnnotationTool, ImagePoint } from "./ImageViewport";
 
-export type AnnotationDraftFields = {
-  label: string;
-  transectClass: "suprapapillary" | "ridge-base" | "custom";
-  upperBoundary: string; lowerBoundary: string; orientationRule: string; exclusions: string; transectReviewer: string;
-};
-export const DEFAULT_ANNOTATION_DRAFT_FIELDS: AnnotationDraftFields = {
-  label: "", transectClass: "suprapapillary", upperBoundary: "Stratum granulosum (viable epidermis)",
-  lowerBoundary: "Dermal-epidermal junction", orientationRule: "Perpendicular to local basement membrane",
-  exclusions: "Tears, folds, appendages excluded", transectReviewer: "",
-};
+export { DEFAULT_ANNOTATION_DRAFT_FIELDS, type AnnotationDraftFields } from "../shared/annotation-drafts";
+
 const EMPTY_POINTS: ImagePoint[] = [];
-const MAX_DRAFTS = 128;
-type Draft = { sourceId: string; sourceSha256: string; points: ImagePoint[]; fields: AnnotationDraftFields; version: number };
-type Store = { epoch: number; fingerprints: string; drafts: Record<string, Draft>; tools: Record<string, AnnotationTool>; notice: string | null };
+type Draft = { data: AnnotationDraftData; version: number };
+type Store = {
+  epoch: number; fingerprints: string; drafts: Record<string, Draft>; tools: Record<string, AnnotationTool>;
+  notice: string | null; version: number;
+};
 export type AnnotationDraftControl = {
   key: string; fields: AnnotationDraftFields; notice: string | null;
+  draft: AnnotationDraftData | null; activeKeys: ReadonlySet<string>;
+  clear: () => void;
   updateFields: (fields: Partial<AnnotationDraftFields>) => void;
   captureCommit: () => () => void;
 };
 
-/** Session-only drafts. They never enter study snapshots or source annotation receipts. */
+/** Working drafts are scoped to the live document. Local checkpoints require an explicit Keep action. */
 export function useAnnotationDrafts(epoch: number, sources: ResearchSource[], source: ResearchSource | null,
-  selection: Pick<ResearchSelection, "z" | "t">, mode: "general" | "epidermis" = "general") {
+  selection: Pick<ResearchSelection, "z" | "t">, mode: AnnotationDraftMode = "general") {
   const fingerprints = JSON.stringify(sources.map((item) => [item.id, item.sha256]));
-  const [store, setStore] = useState<Store>(() => ({ epoch, fingerprints, drafts: {}, tools: {}, notice: null }));
+  const [store, setStore] = useState<Store>(() => ({ epoch, fingerprints, drafts: {}, tools: {}, notice: null, version: 0 }));
   let current = store;
   if (store.epoch !== epoch || store.fingerprints !== fingerprints) {
     const exactSources = new Set(sources.map((item) => JSON.stringify([item.id, item.sha256])));
-    current = { epoch, fingerprints, notice: null,
+    current = { epoch, fingerprints, notice: null, version: store.version,
       drafts: store.epoch === epoch ? Object.fromEntries(Object.entries(store.drafts)
-        .filter(([, draft]) => exactSources.has(JSON.stringify([draft.sourceId, draft.sourceSha256])))) : {},
+        .filter(([, { data }]) => exactSources.has(JSON.stringify([data.sourceId, data.sourceSha256])))) : {},
       tools: store.epoch === epoch ? Object.fromEntries(Object.entries(store.tools).filter(([key]) => {
         const [id, hash] = JSON.parse(key) as string[];
         return exactSources.has(JSON.stringify([id, hash]));
@@ -43,53 +44,66 @@ export function useAnnotationDrafts(epoch: number, sources: ResearchSource[], so
   }
   const sourceKey = source ? JSON.stringify([source.id, source.sha256, mode]) : "";
   const tool = current.tools[sourceKey] ?? (mode === "epidermis" ? "transect" : "navigate");
-  const key = JSON.stringify([epoch, source?.id, source?.sha256, selection.z, selection.t, tool]);
+  const scope = source && tool !== "navigate" ? {
+    sourceId: source.id, sourceSha256: source.sha256, mode, tool, z: selection.z, t: selection.t,
+  } : null;
+  const key = scope ? annotationDraftKey(scope) : "";
   const draft = current.drafts[key];
-  const exactSourceStillExists = (state: Store) => state.epoch === epoch && source !== null
-    && (JSON.parse(state.fingerprints) as string[][]).some(([id, hash]) => id === source.id && hash === source.sha256);
+  const exactSourceStillExists = (state: Store) => state.epoch === epoch && source !== null &&
+    (JSON.parse(state.fingerprints) as string[][]).some(([id, hash]) => id === source.id && hash === source.sha256);
   const setTool = useCallback((next: AnnotationTool) => {
     setStore((state) => exactSourceStillExists(state) ? { ...state, tools: { ...state.tools, [sourceKey]: next } } : state);
-  }, [epoch, source?.id, source?.sha256, sourceKey]);
-  const update = useCallback((change: (previous: Draft) => Draft | null) => {
+  }, [epoch, sourceKey]);
+
+  const put = (state: Store, target: string, data: AnnotationDraftData): Store => {
+    if (!state.drafts[target] && Object.keys(state.drafts).length >= MAX_ANNOTATION_DRAFTS)
+      return { ...state, notice: "128 unfinished drafts are retained. Save or clear a draft before starting another." };
+    const version = state.version + 1;
+    return { ...state, notice: null, version, drafts: { ...state.drafts, [target]: { data, version } } };
+  };
+  const remove = (state: Store): Store => {
+    if (!state.drafts[key]) return state;
+    const { [key]: _removed, ...drafts } = state.drafts;
+    return { ...state, drafts, notice: null };
+  };
+  const update = useCallback((change: (previous: AnnotationDraftData) => AnnotationDraftData) => {
     setStore((state) => {
-      if (!exactSourceStillExists(state)) return state;
-      const previous = state.drafts[key];
-      const next = change(previous ?? { sourceId: source!.id, sourceSha256: source!.sha256,
-        points: EMPTY_POINTS, fields: DEFAULT_ANNOTATION_DRAFT_FIELDS, version: 0 });
-      if (!next) {
-        const { [key]: _removed, ...drafts } = state.drafts;
-        return { ...state, drafts, notice: null };
-      }
-      if (!previous && Object.keys(state.drafts).length >= MAX_DRAFTS) return {
-        ...state, notice: "128 unfinished drafts are retained. Save or clear a draft before starting another.",
-      };
-      return { ...state, drafts: { ...state.drafts, [key]: { ...next, version: (previous?.version ?? 0) + 1 } }, notice: null };
+      if (!scope || !source || !exactSourceStillExists(state)) return state;
+      const previous = state.drafts[key]?.data ?? { ...scope, points: EMPTY_POINTS, fields: DEFAULT_ANNOTATION_DRAFT_FIELDS };
+      const next = change(previous);
+      if (next === previous) return state;
+      if (!next.points.length && !hasDraftFields(next.fields)) return remove(state);
+      return isAnnotationDraftData(next) && annotationDraftFitsSource(next, source) ? put(state, key, next) : state;
     });
-  }, [epoch, source?.id, source?.sha256, key]);
+  }, [epoch, key, source?.metadata, source?.locator_state]);
   const setPoints = useCallback((next: ImagePoint[] | ((previous: ImagePoint[]) => ImagePoint[])) => {
-    update((previous) => {
-      const points = typeof next === "function" ? next(previous.points) : next;
-      if (!points.length) return null;
-      const dimensions = source?.metadata.dimensions;
-      if (points.length > 2048 || points.some((point) => !Number.isFinite(point.x) || !Number.isFinite(point.y)
-        || point.x < 0 || point.y < 0 || (dimensions && (point.x > dimensions.x || point.y > dimensions.y)))) return previous;
-      return { ...previous, points };
-    });
-  }, [update, source?.metadata.dimensions]);
+    update((previous) => ({
+      ...previous, points: typeof next === "function" ? next(previous.points) : next,
+    }));
+  }, [update]);
   const updateFields = useCallback((fields: Partial<AnnotationDraftFields>) => {
     update((previous) => ({ ...previous, fields: { ...previous.fields, ...fields } }));
   }, [update]);
+  const clear = useCallback(() => {
+    setStore((state) => exactSourceStillExists(state) ? remove(state) : state);
+  }, [epoch, key]);
   const version = draft?.version;
   const captureCommit = useCallback(() => () => {
+    setStore((state) => exactSourceStillExists(state) && state.drafts[key]?.version === version ? remove(state) : state);
+  }, [epoch, key, version]);
+  const restore = useCallback((data: AnnotationDraftData) => {
+    if (!source || data.mode !== mode || !isAnnotationDraftData(data) || !annotationDraftFitsSource(data, source)) return;
+    const target = annotationDraftKey(data);
     setStore((state) => {
-      if (!exactSourceStillExists(state) || state.drafts[key]?.version !== version) return state;
-      const { [key]: _saved, ...drafts } = state.drafts;
-      return { ...state, drafts, notice: null };
+      if (!exactSourceStillExists(state) || state.drafts[target]) return state;
+      const next = put(state, target, data);
+      return next.drafts[target] ? { ...next, tools: { ...next.tools, [sourceKey]: data.tool } } : next;
     });
-  }, [epoch, source?.id, source?.sha256, key, version]);
+  }, [epoch, sourceKey, source?.metadata, source?.locator_state]);
   return {
-    tool, setTool, points: draft?.points ?? EMPTY_POINTS, setPoints,
-    control: { key, fields: draft?.fields ?? DEFAULT_ANNOTATION_DRAFT_FIELDS, notice: current.notice,
-      updateFields, captureCommit } satisfies AnnotationDraftControl,
+    tool, setTool, points: draft?.data.points ?? EMPTY_POINTS, setPoints, restore,
+    control: { key, fields: draft?.data.fields ?? DEFAULT_ANNOTATION_DRAFT_FIELDS, draft: draft?.data ?? null,
+      activeKeys: new Set(Object.keys(current.drafts)), notice: current.notice,
+      clear, updateFields, captureCommit } satisfies AnnotationDraftControl,
   };
 }

@@ -87,7 +87,7 @@ function goToObject(label: string) {
   const onEdit = vi.fn();
   const onOpenReviewExport = vi.fn();
   render(<ResearchPopulationExplorer api={desktopApi} result={result} selectedLabel={sparse.label} onSelect={vi.fn()} onLocate={vi.fn()} onEdit={onEdit} onOpenReviewExport={onOpenReviewExport} />);
-  expect(screen.getByText("Segmentation · 1,000 objects · To review")).toBeVisible();
+  expect(screen.getByText("Segmentation, 1,000 objects, To review")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Review & export result" }));
   expect(onOpenReviewExport).toHaveBeenCalledTimes(1);
   await screen.findByLabelText("Selected population object");
@@ -119,7 +119,7 @@ describe("Revision-bound object population exploration", () => {
     const { desktopApi } = mount(); await ready();
     expect(screen.getByText("1,000 of 1,000 objects match.")).toBeInTheDocument();
     expect(screen.getByText(/Display sample: 500 of 1000 valid pairs/)).toBeInTheDocument();
-    expect(screen.getByText(/T 4 · Z 3/)).toBeInTheDocument();
+    expect(screen.getByText(/T 4, Z 3/)).toBeInTheDocument();
     expect(screen.getByRole("table").querySelectorAll("tbody tr")).toHaveLength(25);
     fireEvent.click(controls(".population-pagination").getByRole("button", { name: "Next page" }));
     await waitFor(() => expect(screen.getByRole("table").querySelector("tbody tr")).toHaveAttribute("data-label", "26"));
@@ -228,7 +228,7 @@ describe("Revision-bound object population exploration", () => {
   it("accounts for missing plot values and the empty-result state", async () => {
     const few = structuredClone(objects.slice(0, 3)); few[1].values.measure = null;
     const { unmount } = mount(api(async (request) => response(request, few))); await ready();
-    expect(screen.getByText(/2 finite values · 1 missing/)).toBeInTheDocument();
+    expect(screen.getByText(/2 finite values, 1 missing/)).toBeInTheDocument();
     expect(screen.getByText(/1 objects missing an axis value/)).toBeInTheDocument();
     expect(screen.getByRole("table")).toHaveTextContent("Missing"); unmount();
     mount(api(async (request) => response(request, [])));

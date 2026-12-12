@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { ResearchDesktopApi } from "../shared/research-contracts";
 import {
   checkedObservationPair, observationRowKey, observationFeatureLabel as featureLabel, type ObservationFindTarget,
@@ -22,7 +22,10 @@ interface Props {
 export function StudyCellScatter({ api, page, tables, disabled, selectedRowKey, onLocate }: Props) {
   const [polygonText, setPolygonText] = useState("");
   const [drawing, setDrawing] = useState(false);
+  const [focusedKey, setFocusedKey] = useState<string | null>(null);
+  const plot = useRef<SVGSVGElement>(null);
   const clipId = useId();
+  const instructions = useId();
   let vertices: Vertex[] = [];
   try { vertices = verticesFromText(polygonText); } catch { /* Keep partially typed coordinates editable. */ }
   const [y, setY] = useState("");
@@ -43,6 +46,9 @@ export function StudyCellScatter({ api, page, tables, disabled, selectedRowKey, 
     if (response?.id === y) pair = checkedObservationPair(response.raw, page, y);
   } catch (e) { issue = e instanceof Error ? e.message : "Invalid paired table."; }
   const points = (pair?.rows ?? []).flatMap(r => r.x === null || r.y === null ? [] : [{ ...r, x: r.x, y: r.y }]);
+  const pointKeys = points.map(({ target }) => observationRowKey(target));
+  const rovingKey = [focusedKey, selectedRowKey].find((key) => key && pointKeys.includes(key)) ?? pointKeys[0];
+  const pointsDisabled = disabled || drawing;
   const fieldNames = new Map(page.bindings.map(b => [b.source_id, b.source_name]));
   function chartDomain(axis: 0 | 1): [number,number] | null {
     const bounds = pair?.axes[axis].domain;
@@ -54,10 +60,10 @@ export function StudyCellScatter({ api, page, tables, disabled, selectedRowKey, 
   return <section aria-label="Paired cell features" className="cells-plot-section cells-scatter">
     <h3>Paired cell features</h3>
     <label>Y feature table <select aria-label="Y feature table" value={y} disabled={disabled}
-      onChange={event => { setResponse(null); setError(""); setDrawing(false); setPolygonText(""); setY(event.target.value); }}>
+      onChange={event => { setResponse(null); setError(""); setDrawing(false); setFocusedKey(null); setPolygonText(""); setY(event.target.value); }}>
       <option value="">Choose a saved table</option>
       {tables.filter(t => t.table_id !== page.table_id).map(t =>
-        <option key={t.table_id} value={t.table_id}>{t.table_id} · {t.total} objects</option>)}
+        <option key={t.table_id} value={t.table_id}>{t.table_id}, {t.total} objects</option>)}
     </select></label>
     <p>X uses the open cell table. Each point pairs two raw measurements of one object.</p>
     {issue && <p role="alert">{issue}</p>}
@@ -65,14 +71,15 @@ export function StudyCellScatter({ api, page, tables, disabled, selectedRowKey, 
     {pair && <>
       <p>{pair.valid} of {pair.total} matched objects have both measurements. The denominator counts objects. Replicate-level comparisons use the study design.</p>
       {pair.axes.map((axis, i) => <div key={i}><strong>{i === 0 ? "X" : "Y"}</strong>{" "}
-        {[...new Set(axis.features.map(featureLabel))].join(" / ")} · {axis.zero} zero · {axis.undefinedCount} null · {axis.missing} missing
+        {[...new Set(axis.features.map(featureLabel))].join(" / ")}, {axis.zero} zero, {axis.undefinedCount} null, {axis.missing} missing
       </div>)}
       <details><summary>Field and feature identities</summary>
-        {page.bindings.map(b => <p key={b.source_id}>{b.source_name} · {b.source_id}<br/>
+        {page.bindings.map(b => <p key={b.source_id}>{b.source_name}, {b.source_id}<br/>
           {pair.axes.map((a,i) => <span key={i}>{i ? "Y" : "X"} {featureLabel(a.features.find(f => f.source_id === b.source_id)!)}<br/></span>)}
         </p>)}
       </details>
-      {xDomain && yDomain && <svg viewBox="0 0 560 250" width="100%" role="group" aria-label="Raw feature scatter plot"
+      {xDomain && yDomain && <svg ref={plot} viewBox="0 0 560 250" width="100%" role="group"
+        aria-label="Raw feature scatter plot" aria-describedby={instructions}
         style={{ maxWidth:700, cursor: drawing ? "crosshair" : undefined }}
         onClick={event => {
           if (!drawing || disabled || vertices.length >= 64) return;
@@ -85,6 +92,7 @@ export function StudyCellScatter({ api, page, tables, disabled, selectedRowKey, 
           const vertex = [domainValue(xDomain,u),domainValue(yDomain,v)].join(", ");
           setPolygonText(old => [old.trim(),vertex].filter(Boolean).join("\n"));
         }}>
+        <desc id={instructions}>Use Left and Right arrows to move between objects. Home and End move to the first and last. Press Enter or Space to locate an object.</desc>
         <defs><clipPath id={clipId}><rect x="94" y="20" width="442" height="194"/></clipPath></defs>
         <path d="M 94 20 V 214 H 536" fill="none" stroke="currentColor"/>
         <g fill="currentColor" fontSize="12">
@@ -97,16 +105,36 @@ export function StudyCellScatter({ api, page, tables, disabled, selectedRowKey, 
         {vertices.length >= 1 && xDomain[0] !== xDomain[1] && yDomain[0] !== yDomain[1] && <polygon aria-label="Polygon outline" clipPath={`url(#${clipId})`}
           points={vertices.map(([x,y]) => [94+442*domainFraction(x,xDomain),214-194*domainFraction(y,yDomain)].join(",")).join(" ")}
           fill="var(--mineral)" fillOpacity=".12" stroke="var(--mineral)" strokeWidth="2" pointerEvents="none"/>}
-        {points.map(r => <circle key={observationRowKey(r.target)} role="button" tabIndex={disabled ? -1 : 0}
-          data-selected={observationRowKey(r.target) === selectedRowKey}
-          data-source-id={r.target.source_id} data-source-sha256={r.target.source_sha256}
-          data-result-id={r.target.result_id} data-revision-hash={r.target.revision_hash} data-label={r.target.label}
-          aria-label={`Locate object ${r.target.label} in ${r.target.source_id}, X ${r.x}, Y ${r.y}`}
-          cx={94 + 442 * domainFraction(r.x, xDomain)} cy={214 - 194 * domainFraction(r.y, yDomain)}
-          r={4} fill="currentColor" opacity={0.75} aria-disabled={disabled}
-          onClick={() => !disabled && !drawing && onLocate(r.target)} onKeyDown={e => {
-            if (!disabled && !drawing && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onLocate(r.target); }
-          }}><title>{`Object ${r.target.label} · X ${r.x} · Y ${r.y}`}</title></circle>)}</svg>}
+        {points.map((r, index) => {
+          const key = pointKeys[index];
+          const selected = key === selectedRowKey;
+          return <circle key={key} role="button" tabIndex={!pointsDisabled && key === rovingKey ? 0 : -1}
+            data-selected={selected} data-plot-point=""
+            data-source-id={r.target.source_id} data-source-sha256={r.target.source_sha256}
+            data-result-id={r.target.result_id} data-revision-hash={r.target.revision_hash} data-label={r.target.label}
+            aria-label={`Locate object ${r.target.label} in ${r.target.source_id}, X ${r.x}, Y ${r.y}`}
+            cx={94 + 442 * domainFraction(r.x, xDomain)} cy={214 - 194 * domainFraction(r.y, yDomain)}
+            r={4} fill="currentColor" opacity={0.75} aria-disabled={pointsDisabled} aria-pressed={selected}
+            onFocus={() => { if (!pointsDisabled) setFocusedKey(key); }}
+            onClick={() => {
+              if (pointsDisabled) return;
+              setFocusedKey(key);
+              onLocate(r.target);
+            }} onKeyDown={(event) => {
+              if (pointsDisabled) return;
+              const { key: pressed } = event;
+              if (!["Enter", " ", "ArrowRight", "ArrowLeft", "Home", "End"].includes(pressed)) return;
+              event.preventDefault(); event.stopPropagation();
+              if (pressed === "Enter" || pressed === " ") {
+                setFocusedKey(key);
+                onLocate(r.target);
+                return;
+              }
+              const next = pressed === "Home" ? 0 : pressed === "End" ? points.length - 1 :
+                pressed === "ArrowRight" ? Math.min(points.length - 1, index + 1) : Math.max(0, index - 1);
+              plot.current?.querySelectorAll<SVGCircleElement>("circle[data-plot-point]")[next]?.focus();
+            }}><title>{`Object ${r.target.label}, X ${r.x}, Y ${r.y}`}</title></circle>;
+        })}</svg>}
       <StudyCellPolygon key={y} api={api} page={page} y={y} pair={pair} disabled={disabled}
         text={polygonText} onText={setPolygonText} drawing={drawing} onDrawing={setDrawing} onLocate={onLocate}/>
       <p>Showing {points.length} complete and {pair.rows.length - points.length} incomplete objects. Display samples use evenly spaced positions in sorted object-key order within each group. Counts include every object.</p>

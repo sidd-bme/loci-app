@@ -5,6 +5,21 @@ as the desktop. It is useful for repeatable analysis, shell pipelines, local
 batch orchestration and inspecting saved work without opening Electron.
 It does not run arbitrary Python or JavaScript inside a study.
 
+## Find desktop tools from the terminal
+
+These commands and the tool guide below follow the current source. The [beta 3 downloads](RELEASE_STATUS.md) predate the desktop tool index.
+
+```sh
+loci guide tools "count nuclei"
+loci guide tools MCP --json
+loci guide models cellpose-sam-v2
+loci operation cellpose_preview --json
+```
+
+The first two commands search the same local task index as the desktop. Each entry identifies the panel, requirements for opening it, related model profiles and engine operations. The engine checks the actual source, scope and runtime before execution. Listing a method never grants permission to run it.
+
+Assistant clients with ordinary study access can read `loci://guides/tools`. Check the session catalog for the operations and disclosures actually available. Table-only connections expose no study or guide resources. For failed tool calls, read `isError` first. The optional `_meta["io.lociworkbench/error"]` object contains a stable code, retry eligibility and suggested next step. Only a busy worker suggests retrying the same request. No scientific result is returned on failure.
+
 ## Start
 
 The local macOS app includes a command at `Loci.app/Contents/Resources/bin/loci`.

@@ -124,7 +124,7 @@ export function StudyPairedConditions({api, plot, drafts, disabled, onLocate}: P
           if (e.target.value) void run("get", e.target.value);
           else edit(emptyDesign);
         }}><option value="">New comparison</option>{saved.map(s =>
-          <option key={s.comparison_sha256} value={s.comparison_sha256}>{s.name} · {s.comparison_sha256.slice(0, 8)}</option>)}</select></label>
+          <option key={s.comparison_sha256} value={s.comparison_sha256}>{s.name}, {s.comparison_sha256.slice(0, 8)}</option>)}</select></label>
         {(["reference", "comparison"] as const).map(side => {
           const key = `${side}_condition` as const;
           const other = side === "reference" ? design.comparison_condition : design.reference_condition;
@@ -145,9 +145,9 @@ export function StudyPairedConditions({api, plot, drafts, disabled, onLocate}: P
               <option value="">Unpaired</option>
               {comps.map(c => <option key={c} value={c} disabled={design.pairs.some(p => p.reference_replicate !== ref && p.comparison_replicate === c)}>{c}</option>)}
             </select></label>)}
-          <p>Unpaired replicates · Reference {refs.length - design.pairs.length} · Comparison {comps.length - design.pairs.length}<br/>
-            Fields without a biological replicate · Reference {plot.conditions.find(c => c.condition === design.reference_condition)?.unassigned_image_count}
-            {" · "}Comparison {plot.conditions.find(c => c.condition === design.comparison_condition)?.unassigned_image_count}</p>
+          <p>Unpaired replicates, Reference {refs.length - design.pairs.length}, Comparison {comps.length - design.pairs.length}<br/>
+            Fields without a biological replicate, Reference {plot.conditions.find(c => c.condition === design.reference_condition)?.unassigned_image_count}
+            {", "}Comparison {plot.conditions.find(c => c.condition === design.comparison_condition)?.unassigned_image_count}</p>
           <label>Comparison name<input value={design.name} maxLength={128} onChange={e => edit({...design, name: e.target.value})}/></label>
           <label>Pairing rationale<textarea rows={2} maxLength={512} value={design.pairing_basis} onChange={e => edit({...design, pairing_basis: e.target.value})}/></label>
         </>}
@@ -166,8 +166,8 @@ export function StudyPairedConditions({api, plot, drafts, disabled, onLocate}: P
           <code>{savedHash}</code>
           {exportNotice && <p role="status">{exportNotice}</p>}
         </div>}
-        <p>Equal-weight mean difference · <span data-mean-difference={result.summary.mean_difference}><ScientificNumber value={result.summary.mean_difference}/></span>
-          {" "}{result.unit} · {result.summary.complete_pairs} complete of {result.summary.declared_pairs} declared pairs</p>
+        <p>Equal-weight mean difference, <span data-mean-difference={result.summary.mean_difference}><ScientificNumber value={result.summary.mean_difference}/></span>
+          {" "}{result.unit}, {result.summary.complete_pairs} complete of {result.summary.declared_pairs} declared pairs</p>
         <div className="cells-table-scroll"><table>
           <caption>Comparison minus reference ({result.unit})</caption>
           <thead><tr><th>Reference replicate</th><th>Reference mean</th><th>Comparison replicate</th><th>Comparison mean</th><th>Difference</th><th>Contributing fields</th></tr></thead>
@@ -176,8 +176,8 @@ export function StudyPairedConditions({api, plot, drafts, disabled, onLocate}: P
             <td><ScientificNumber value={row.comparison_mean}/></td><td><ScientificNumber value={row.difference}/></td>
             <td><details><summary>Fields ({row.reference_fields.length + row.comparison_fields.length})</summary>
               {(["reference", "comparison"] as const).map(side => row[`${side}_fields`].map(f =>
-                <div key={f.result_id}>{side === "reference" ? "Reference" : "Comparison"} · {fields.get(f.result_id)} · Mean <ScientificNumber value={f.field_mean}/>
-                  {" · "}{f.finite_objects}/{f.total_objects} finite objects · {f.null_objects} null · {f.missing_objects} missing
+                <div key={f.result_id}>{side === "reference" ? "Reference" : "Comparison"}, {fields.get(f.result_id)}, Mean <ScientificNumber value={f.field_mean}/>
+                  {", "}{f.finite_objects}/{f.total_objects} finite objects, {f.null_objects} null, {f.missing_objects} missing
                   {f.example_label !== null && <button disabled={disabled} data-example-result={f.result_id}
                     onClick={() => onLocate({source_id: f.source_id, result_id: f.result_id, revision_hash: f.revision_hash, label: f.example_label!})}>
                     Locate example #{f.example_label}</button>}</div>))}

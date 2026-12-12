@@ -175,7 +175,7 @@ export function SourceDisplayPanel({ source, selection, onSelection, channels, o
           const nextHigh = globalRgb ? Math.min(rgbMaximum, high) : high;
           if (nextHigh > nextLow) update(channel.channel, { low: nextLow, high: nextHigh });
         }} />
-        <p className="source-histogram-basis">{globalRgb ? source.metadata.palette ? "Palette lookup RGB values" : "Stored RGB component values" : "Native scalar values"} · {current!.sample.sample_count_per_component.toLocaleString()} samples per component · {globalRgb && `C ${selection.c + 1}, `}Z {current!.sample.z + 1}, T {current!.sample.t + 1}, level {current!.sample.level}. Full-plane sample; unchanged by pan or zoom.{projection !== "plane" && " This histogram describes the selected plane, not the Z projection."}</p></>
+        <p className="source-histogram-basis">{globalRgb ? source.metadata.palette ? "Palette lookup RGB values" : "Stored RGB component values" : "Native scalar values"}, {current!.sample.sample_count_per_component.toLocaleString()} samples per component, {globalRgb && `C ${selection.c + 1}, `}Z {current!.sample.z + 1}, T {current!.sample.t + 1}, level {current!.sample.level}. Full-plane sample; unchanged by pan or zoom.{projection !== "plane" && " This histogram describes the selected plane, not the Z projection."}</p></>
         : <p className="source-histogram-basis" role="status">{playing ? "Pause playback to inspect this plane's histogram." : histogramError ?? "Reading a stable image sample…"}</p>}
     </details>;
   };
@@ -189,8 +189,8 @@ export function SourceDisplayPanel({ source, selection, onSelection, channels, o
             <button aria-label="Close image information" onClick={closeInformation}><X /></button></div>
         <dl><dt>Dimensions</dt><dd>{dimensions.x.toLocaleString()} × {dimensions.y.toLocaleString()}</dd>
           <dt>Axes</dt><dd>{source.metadata.axes ?? "Source grid"}</dd>
-          <dt>Channels / samples</dt><dd>{dimensions.c} {rgb ? `· ${source.metadata.sample_semantics} samples` : "scalar channels"}</dd>
-          <dt>Depth / time</dt><dd>{dimensions.z} Z · {dimensions.t} T</dd>
+          <dt>Channels / samples</dt><dd>{dimensions.c}{rgb ? ` channels, ${source.metadata.sample_semantics} samples` : " scalar channels"}</dd>
+          <dt>Depth / time</dt><dd>{dimensions.z} Z, {dimensions.t} T</dd>
           {source.metadata.palette && <><dt>Colour storage</dt><dd>{source.metadata.palette.stored_index_dtype} palette indices, expanded through the source lookup table to uint16 RGB. Scalar fluorescence measurements are unavailable for these colour values.</dd></>}
           <dt>Calibration</dt><dd>{source.metadata.physical_calibration?.spacing?.map((value) => value.toLocaleString(undefined, { maximumSignificantDigits: 6 })).join(" × ") ?? "Not recorded"} {source.metadata.physical_calibration?.unit ?? ""}</dd></dl>
         {onInterpretation && <><label>Open as <select aria-label="Open as" value={interpretation} onChange={(event) => onInterpretation(event.target.value as SourceInterpretation)}>
@@ -199,7 +199,7 @@ export function SourceDisplayPanel({ source, selection, onSelection, channels, o
           <option value="volume" disabled={volumeUnavailable !== null}>Volume</option><option value="medical">Medical research</option>
         </select></label><small>Presentation choice only. Source values and recorded axes stay intact.</small>
         {dimensions.z === 1
-          ? <small>One Z plane · a 2D source. Volume rendering requires measured depth.</small>
+          ? <small>This 2D source has one Z plane. Volume rendering requires measured depth.</small>
           : volumeUnavailable && <small>{volumeUnavailable}</small>}
         </>}
         {!rgb && dimensions.c >= 3 && onRgbMapping && <div className="rgb-plane-mapping">
@@ -222,7 +222,7 @@ export function SourceDisplayPanel({ source, selection, onSelection, channels, o
         onClick={() => onTask(volumeAction ? "volume" : interpretation === "fluorescence" && !rgb ? "Quantify" : "Analyze")}
       >{volumeAction ? "Explore in 3D" : interpretation === "fluorescence" && !rgb ? "Quantify channels" : "Choose analysis"}</button>
       {volumeAction && volumeUnavailable && <small>{volumeUnavailable}</small>}
-      {interpretation === "medical" && <small>{source.metadata.geometry?.frame ? `${source.metadata.geometry.frame} · source world coordinates` : "No patient coordinate frame is recorded; research display uses source axes."}</small>}
+      {interpretation === "medical" && <small>{source.metadata.geometry?.frame ? `${source.metadata.geometry.frame}, source world coordinates` : "No patient coordinate frame is recorded; research display uses source axes."}</small>}
     </div>}
     {(dimensions.z > 1 || dimensions.t > 1 || (rgb && dimensions.c > 1)) && <div className="source-axes">
       {rgb && dimensions.c > 1 && <label>Image channel<select aria-label="Image channel" value={selection.c}
@@ -239,7 +239,7 @@ export function SourceDisplayPanel({ source, selection, onSelection, channels, o
         onSelection?.(next === "plane" ? plane : { ...plane, z: 0, z_stop: dimensions.z });
       }}><option value="plane">Single plane</option><option value="max" disabled={rgb}>Maximum projection</option><option value="mean" disabled={rgb}>Mean projection</option></select></label>}
       {rgb && dimensions.z > 1 && <small>Colour images display one Z plane at a time.</small>}
-      {projection !== "plane" && <small>Z {selection.z + 1}–{selection.z_stop} · display projection</small>}
+      {projection !== "plane" && <small>Z {selection.z + 1}–{selection.z_stop}, display projection</small>}
     </div>}
     {rgb ? <><div className="source-channel-heading"><h2>Image tone</h2><div className="source-channel-actions">
       <button type="button" title="Automatically adjust tone for this histology or RGB image" onClick={() => onAuto()}>Auto</button>

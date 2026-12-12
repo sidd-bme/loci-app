@@ -133,7 +133,7 @@ try {
   await panel.getByText('625 of 625 objects match.', { exact: true }).waitFor();
   assert.equal(await scatter.getAttribute('data-view-x'), pannedDomain);
   await panel.getByRole('button', { name: 'Enlarge relationship chart', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Relationship · enlarged chart', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Relationship, enlarged chart', exact: true });
   await dialog.waitFor();
   assert.equal(await dialog.locator('.population-scatter').getAttribute('data-view-x'), pannedDomain);
   await page.screenshot({ path: path.join(output, '03-enlarged-relationship.png') });

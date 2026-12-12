@@ -73,7 +73,7 @@ export function ResearchAdaptivePanel({ api, source, selection, busy, onBusy, on
     finally { onBusy(null); }
   };
   return <div className="research-panel adaptive-panel">
-    {rgb ? <p>Input: RGB-derived grayscale · Z {selection.z + 1}, T {selection.t + 1}</p> :
+    {rgb ? <p>Input: RGB-derived grayscale, Z {selection.z + 1}, T {selection.t + 1}</p> :
       <SegmentationInputControl channelCount={source.metadata.dimensions?.c ?? 1} channelNames={channelNames ?? source.metadata.channel_names}
         selection={selection} disabled={busy || unavailable} onChange={onSegmentationChannel} />}
     {selection.z_stop !== undefined && <p>Adaptive Watershed works on one 2D plane. Choose Classical methods for volumetric segmentation.</p>}

@@ -13,6 +13,7 @@ import io
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Literal
 
 import numpy as np
@@ -318,17 +319,46 @@ def render_channel_composite(
             raise ViewerDisplayError("Composite channel visibility must be boolean.")
         if not display.visible or display.opacity == 0:
             continue
-        normalized = np.clip(
-            (array.astype(np.float64) - display.low) / (display.high - display.low), 0, 1
-        )
-        np.power(normalized, 1.0 / display.gamma, out=normalized)
-        normalized *= display.opacity
+        span = display.high - display.low
+        if array.dtype in (np.uint8, np.uint16) and array.size >= 1024:
+            size = 256 if array.dtype == np.uint8 else 65_536
+            lut = np.clip((np.arange(size, dtype=np.float64) - display.low) / span, 0.0, 1.0)
+            if display.gamma != 1.0:
+                np.power(lut, 1.0 / display.gamma, out=lut)
+            lut *= display.opacity
+            normalized = lut[array]
+        else:
+            normalized = np.clip((array.astype(np.float64) - display.low) / span, 0, 1)
+            if display.gamma != 1.0:
+                np.power(normalized, 1.0 / display.gamma, out=normalized)
+            normalized *= display.opacity
         assert composite is not None
-        composite += normalized[..., np.newaxis] * np.asarray(display.color_rgb, dtype=np.float64)
+        for component_index, weight in enumerate(display.color_rgb):
+            if weight:
+                composite[..., component_index] += normalized * weight
     assert composite is not None
     maximum = 255 if bit_depth == 8 else 65_535
     dtype = np.uint8 if bit_depth == 8 else np.uint16
     return np.asarray(np.rint(np.clip(composite, 0, 1) * maximum), dtype=dtype)
+
+
+@lru_cache(maxsize=16)
+def _build_cached_icc_transform(
+    embedded_icc: bytes,
+    output_bytes: bytes,
+    mode: str,
+    rendering_intent: int,
+) -> ImageCms.ImageCmsTransform:
+    source_profile = ImageCms.ImageCmsProfile(io.BytesIO(embedded_icc))
+    output_profile = ImageCms.ImageCmsProfile(io.BytesIO(output_bytes))
+    return ImageCms.buildTransform(
+        source_profile,
+        output_profile,
+        mode,
+        mode,
+        rendering_intent,
+        0,
+    )
 
 
 def render_source_rgb(
@@ -383,22 +413,15 @@ def render_source_rgb(
     if hashlib.sha256(embedded_icc).hexdigest() != policy.source_icc_sha256:
         raise ViewerDisplayError("The embedded ICC profile differs from inspected source metadata.")
     try:
-        source_profile = ImageCms.ImageCmsProfile(io.BytesIO(embedded_icc))
         output_bytes = srgb_output_profile_bytes()
-        output_profile = ImageCms.ImageCmsProfile(io.BytesIO(output_bytes))
         if (
             policy.output_icc_sha256 is not None
             and hashlib.sha256(output_bytes).hexdigest() != policy.output_icc_sha256
         ):
             raise ViewerDisplayError("The active sRGB output profile differs from inspection.")
         mode = "RGBA" if array.shape[-1] == 4 else "RGB"
-        transform = ImageCms.buildTransform(
-            source_profile,
-            output_profile,
-            mode,
-            mode,
-            policy.rendering_intent,
-            0,
+        transform = _build_cached_icc_transform(
+            embedded_icc, output_bytes, mode, policy.rendering_intent
         )
         converted = ImageCms.applyTransform(Image.fromarray(array, mode=mode), transform)
     except ViewerDisplayError:
@@ -461,11 +484,27 @@ def adjust_source_rgb_components(
     # also important for a source with a read-only backing array.
     if resolved_low == 0.0 and resolved_high == maximum and resolved_gamma == 1.0:
         return np.array(array, copy=True, order="C")
+    if array.size >= 1024:
+        codes = np.arange(int(maximum) + 1, dtype=np.float64)
+        np.subtract(codes, resolved_low, out=codes)
+        np.divide(codes, resolved_high - resolved_low, out=codes)
+        np.clip(codes, 0.0, 1.0, out=codes)
+        if resolved_gamma != 1.0:
+            np.power(codes, 1.0 / resolved_gamma, out=codes)
+        np.multiply(codes, maximum, out=codes)
+        np.rint(codes, out=codes)
+        lut = codes.astype(array.dtype)
+        output = np.empty_like(array, order="C")
+        output[..., :3] = lut[array[..., :3]]
+        if array.shape[-1] == 4:
+            output[..., 3] = array[..., 3]
+        return output
     normalized = array[..., :3].astype(np.float64)
     np.subtract(normalized, resolved_low, out=normalized)
     np.divide(normalized, resolved_high - resolved_low, out=normalized)
     np.clip(normalized, 0.0, 1.0, out=normalized)
-    np.power(normalized, 1.0 / resolved_gamma, out=normalized)
+    if resolved_gamma != 1.0:
+        np.power(normalized, 1.0 / resolved_gamma, out=normalized)
     output = np.array(array, copy=True, order="C")
     np.multiply(normalized, maximum, out=normalized)
     np.rint(normalized, out=normalized)

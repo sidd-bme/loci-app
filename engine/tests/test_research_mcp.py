@@ -181,7 +181,7 @@ def test_context_and_guide_resources_use_same_permissions_and_sanitized_errors(
     async def exercise():
         resources = await server.list_resources()
         assert {str(item.uri) for item in resources} == {
-            "loci://context", "loci://guides/recipes", "loci://guides/models"
+            "loci://context", "loci://guides/recipes", "loci://guides/models", "loci://guides/tools"
         }
         resource = list(await server.read_resource("loci://context"))[0]
         assert json.loads(resource.content) == agent.analysis_context()
@@ -628,11 +628,14 @@ def test_actual_python_sdk_client_uses_stdio_and_sees_only_static_catalog(tmp_pa
             assert {str(item.uri) for item in resources.resources} == {
                 "loci://guides/recipes",
                 "loci://guides/models",
+                "loci://guides/tools",
                 "loci://context",
             }
             from loci_engine.model_guide import model_guide
+            from loci_engine.workbench_guide import workbench_guide
 
             for uri, expected in (
+                ("loci://guides/tools", workbench_guide()),
                 ("loci://guides/models", model_guide()),
                 ("loci://guides/models/mindgrab", model_guide("mindgrab")),
             ):
@@ -642,6 +645,11 @@ def test_actual_python_sdk_client_uses_stdio_and_sees_only_static_catalog(tmp_pa
             assert json.loads(guide_resource.contents[0].text) == guide.structured_content
             denied_context = await session.call_tool("analysis_context")
             assert denied_context.is_error is True
+            assert denied_context.structured_content is None
+            hint = denied_context.meta["io.lociworkbench/error"]
+            assert hint["schema"] == "loci.agent-error/v1"
+            assert hint["code"] == "not_authorized" and hint["retryable"] is False
+            assert "catalog" in hint["next"]
             assert request["source_id"] not in json.dumps(denied_context.model_dump(by_alias=True))
             from mcp.shared.exceptions import MCPError
 

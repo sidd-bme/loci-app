@@ -1,9 +1,8 @@
 # Extending Loci
 
-This guide is for researchers and developers adding a bounded analysis workflow
-to the current source tree. The downloadable application remains **v0.1.0-beta.1**;
-the repository may contain newer development code. Check the [release record](RELEASE_STATUS.md)
-before attributing source-tree behavior to that download.
+A source change can reach the workbench before it reaches a packaged app.
+Check the [capability matrix](CAPABILITY_MATRIX.md#which-application-can-i-get)
+for the current download and the scope of development checks.
 
 ## Put the behavior at the right boundary
 
@@ -27,6 +26,10 @@ For an analysis operation, follow the existing path from engine to user:
 5. Add focused engine and desktop tests at the layer where behavior lives. Add a
    packaged journey when the change crosses the desktop/engine boundary or changes
    a researcher workflow.
+6. Link the operation to its desktop tool in
+   [the workbench guide](../engine/src/loci_engine/workbench_guide.json) when
+   applicable. Refresh the [capability matrix](CAPABILITY_MATRIX.md#keeping-the-matrix-current)
+   and check that model setup, permission and platform limits remain accurate.
 
 The local-human CLI and policy-scoped MCP server are separate interfaces. The
 MCP server in `engine/src/loci_engine/research_mcp.py` exposes a narrow tool set

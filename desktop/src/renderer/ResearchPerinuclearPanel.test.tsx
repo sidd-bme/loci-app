@@ -57,7 +57,7 @@ describe("Perinuclear enrichment workflow", () => {
     channel.focus(); expect(channel).toHaveFocus();
     expect(within(channel).getByRole("option", { name: "1: GFP" })).toHaveValue("0");
     choose();
-    expect(screen.getByText("Full image · T 1 · Z 1 · 3 nuclei")).toBeVisible();
+    expect(screen.getByText("Full image, T 1, Z 1, 3 nuclei")).toBeVisible();
     fireEvent.click(run);
     await waitFor(() => expect(view.onPublished).toHaveBeenCalledWith(adopted));
     expect(view.execute.mock.calls.filter(([operation]) => operation === "perinuclear_run")).toHaveLength(1);

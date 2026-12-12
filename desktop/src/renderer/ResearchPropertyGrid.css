@@ -2,7 +2,7 @@
   container: inspector-properties / inline-size;
   display: grid;
   min-width: 0;
-  gap: var(--space-1);
+  gap: calc(var(--density-gap) - 2px);
 }
 
 .research-property-grid + .research-property-grid {
@@ -13,12 +13,12 @@
 .research-panel .research-property-grid > .research-segmentation-input > label {
   display: grid;
   grid-template-columns: minmax(0, 42fr) minmax(0, 58fr);
-  align-items: baseline;
+  align-items: center;
   gap: var(--space-1) var(--density-gap);
   margin: 0;
   font-size: var(--type-sm);
   line-height: var(--leading-sm);
-  text-align: end;
+  text-align: start;
   overflow-wrap: anywhere;
 }
 
@@ -31,15 +31,9 @@
   margin: 0;
 }
 
-.image-first-workbench.research-workbench .research-panel .research-property-grid label > :is(input:not([type]), select) {
+.research-panel .research-property-grid label > :is(input:not([type]), select) {
   width: 100%;
-  min-height: var(--control-height);
-  padding-block: var(--space-1);
-  border-color: var(--border-control);
-  border-radius: var(--radius-control);
-  background-color: var(--surface-2);
-  font-size: var(--type-md);
-  line-height: var(--leading-md);
+  min-width: 0;
 }
 
 .research-panel .research-property-grid label > input:not([type]) {
@@ -56,7 +50,7 @@
 .research-workbench .research-panel .research-property-grid label > :is(input:not([type]), select):focus-visible {
   border-color: var(--focus);
   outline: 2px solid var(--focus);
-  outline-offset: 2px;
+  outline-offset: 0;
   box-shadow: none;
 }
 
@@ -82,11 +76,10 @@
   grid-column: 1 / -1;
 }
 
-@container inspector-properties (max-width: 14rem) {
+@container inspector-properties (max-width: 18em) {
   .research-panel .research-property-grid > label:not(.research-check),
   .research-panel .research-property-grid > .research-segmentation-input > label {
     grid-template-columns: minmax(0, 1fr);
-    text-align: start;
   }
 
   .research-panel .research-property-grid label > small {

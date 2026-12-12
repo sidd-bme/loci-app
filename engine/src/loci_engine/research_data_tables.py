@@ -12,11 +12,10 @@ import json
 import math
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack
-from pathlib import Path, PureWindowsPath
 from typing import Any
 
 from .research_population import _objects
-from .research_project import canonical_json
+from .research_project import canonical_json, is_absolute_path_text
 
 NULL = r"\N"
 TEXT_ENCODING = {
@@ -214,7 +213,7 @@ def _finite_tree(value: Any, depth: int = 0) -> None:
         for key, child in value.items():
             if not isinstance(key, str):
                 raise ValueError("Stored scientific object keys must be text")
-            normalized = key.lower().replace("-", "_")
+            normalized = key if key.islower() and "-" not in key else key.lower().replace("-", "_")
             if normalized.startswith("private_") or normalized in PRIVATE_KEYS:
                 raise ValueError("Stored scientific data contains private metadata")
             _finite_tree(key, depth + 1)
@@ -223,9 +222,9 @@ def _finite_tree(value: Any, depth: int = 0) -> None:
         for child in value:
             _finite_tree(child, depth + 1)
     elif isinstance(value, str):
-        if Path(value).is_absolute() or PureWindowsPath(value).is_absolute():
+        if is_absolute_path_text(value):
             raise ValueError("Stored scientific data contains an absolute path")
-        if value.lower().startswith("file://"):
+        if ":" in value and value.lower().startswith("file://"):
             raise ValueError("Stored scientific data contains a private file locator")
     elif type(value) is float and not math.isfinite(value):
         raise ValueError("Stored scientific data contains non-finite values")

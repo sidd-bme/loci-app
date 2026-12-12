@@ -1,12 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
-import App from "./App";
-import { DetachedDisplayInspector } from "./DetachedDisplayInspector";
-import { DetachedStudyNavigator } from "./DetachedStudyNavigator";
-import { DetachedAgentWorkspace } from "./DetachedAgentWorkspace";
 import { rendererRole } from "./renderer-role";
-import { DetachedImageWindow } from "./DetachedImageWindow";
 import "./styles.css";
 
 const root = document.getElementById("root");
@@ -18,19 +13,31 @@ async function startRenderer(): Promise<void> {
   // The main process chooses the role from the native sender; URL parameters cannot grant it.
   const display = window.lociDisplayInspector;
   if (display) {
+    const { DetachedDisplayInspector } = await import("./DetachedDisplayInspector");
     reactRoot.render(<StrictMode><DetachedDisplayInspector api={display} /></StrictMode>);
     return;
   }
   const studyNavigator = window.lociStudyNavigator;
   if (studyNavigator) {
+    const { DetachedStudyNavigator } = await import("./DetachedStudyNavigator");
     reactRoot.render(<StrictMode><DetachedStudyNavigator api={studyNavigator} /></StrictMode>);
     return;
   }
   const windows = window.lociImageWindows;
   const agent = window.lociAgentWorkspace;
   const role = await rendererRole(agent, windows);
-  reactRoot.render(<StrictMode>{role === "workspace" && agent ? <DetachedAgentWorkspace api={agent} />
-    : role === "image" && windows ? <DetachedImageWindow api={windows} /> : <App />}</StrictMode>);
+  if (role === "workspace" && agent) {
+    const { DetachedAgentWorkspace } = await import("./DetachedAgentWorkspace");
+    reactRoot.render(<StrictMode><DetachedAgentWorkspace api={agent} /></StrictMode>);
+    return;
+  }
+  if (role === "image" && windows) {
+    const { DetachedImageWindow } = await import("./DetachedImageWindow");
+    reactRoot.render(<StrictMode><DetachedImageWindow api={windows} /></StrictMode>);
+    return;
+  }
+  const { default: App } = await import("./App");
+  reactRoot.render(<StrictMode><App /></StrictMode>);
 }
 void startRenderer().catch(() => {
   reactRoot.render(<main role="alert"><h1>Loci could not open this window</h1>

@@ -7,7 +7,7 @@ export async function checkPlateMap(page, fields, study, plate) {
   const samples = page.getByRole("region", { name: "Sources & samples", exact: true });
   const map = samples.locator("details.study-plate-map");
   await map.locator("summary").click();
-  await map.getByRole("combobox", { name: "Study and plate" }).selectOption({ label: study + " · " + plate });
+  await map.getByRole("combobox", { name: "Study and plate" }).selectOption({ label: study + ", " + plate });
   const table = samples.getByRole("table", { name: "Visible sources and declared sample metadata" });
   const observations = [];
   for (const field of fields) {

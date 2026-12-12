@@ -177,22 +177,24 @@ export function TissueModelPanel({ api, snapshot, source, selection, selectedRes
   }
   useEffect(() => { if (active) void refresh(); return () => { refreshEpoch.current += 1; }; }, [active, api, profileId]);
 
-  async function importFiles() {
-    if (!api.importTissueModel || disabled || setup.current || operation.current) return;
-    const value: Setup = { epoch: ++setupEpoch.current, profileId, sourceKey, api, phase: "choosing-weights", cancelPending: false };
-    setup.current = value; setSetupPhase(value.phase); setSetupMessage(""); setCancelPending(false); setError(""); setRetained(null);
+  async function importFiles(mode: "pair" | "archive" | "download") {
+    const importModel = mode === "download" ? api.downloadOriginalTissueModel
+      : mode === "archive" ? api.importOriginalTissueModel : api.importTissueModel;
+    if (!importModel || disabled || setup.current || operation.current) return;
+    const value: Setup = { epoch: ++setupEpoch.current, profileId, sourceKey, api, phase: mode === "download" ? "downloading" : "choosing-weights", cancelPending: false };
+    setup.current = value; setSetupPhase(value.phase); setSetupMessage(mode === "download" ? "Downloading and verifying the publisher archive…" : ""); setCancelPending(false); setError(""); setRetained(null);
     onBusyChange(true);
     const poll = () => {
       if (!value.api.getTissueModelImportStatus || !isCurrentSetup(value)) return;
       void value.api.getTissueModelImportStatus(value.profileId).then(next => {
         if (!isCurrentSetup(value) || next.profile_id !== value.profileId || next.phase === "idle") return;
         value.phase = next.phase; setSetupPhase(next.phase);
-        if (next.phase === "importing") setSetupMessage("Importing exact files. Local import must finish before it can be closed.");
+        if (next.phase === "importing") setSetupMessage("Verifying and importing the exact model files. Import must finish before it can be closed.");
       }).catch(() => { /* The awaited setup reports its own terminal error. */ });
     };
     value.timer = setInterval(poll, 250);
     try {
-      const response = await value.api.importTissueModel!(value.profileId);
+      const response = await importModel(value.profileId);
       if (!isCurrentSetup(value) || !response) return;
       const next = await checkedProfile(response, value.profileId);
       if (isCurrentSetup(value)) setProfile(next);
@@ -214,7 +216,9 @@ export function TissueModelPanel({ api, snapshot, source, selection, selectedRes
       const response = await value.api.cancelTissueModelImport(value.profileId);
       if (!isCurrentSetup(value)) return;
       if (response.phase === "importing") { value.phase = "importing"; setSetupPhase("importing"); }
-      setSetupMessage(response.cancelled ? "Selection cancelled. Close any remaining file dialog." : "Import is finishing; cancellation is unavailable.");
+      setSetupMessage(response.cancelled
+        ? value.phase === "downloading" ? "Cancelling the download…" : "Selection cancelled. Close any remaining file dialog."
+        : "Import is finishing; cancellation is unavailable.");
     } catch (caught) {
       if (isCurrentSetup(value)) { value.cancelPending = false; setCancelPending(false); setError(errorText(caught, "Selection cancellation failed.")); }
     }
@@ -281,21 +285,25 @@ export function TissueModelPanel({ api, snapshot, source, selection, selectedRes
     <h2>Epidermis tissue model</h2>
     <p>Preview, inspect and correct candidate epidermis regions in declared H&amp;E histology.</p>
     <section className="tissue-model-setup" aria-label="PUMA model setup">
-      <h3>PUMA · research candidate</h3>
+      <h3>PUMA research candidate</h3>
       <p role="status">{loading && !profile ? "Checking local model files…" : storeText}</p>
       {profile && <p>{runtimeText}</p>}
+      <p>Use the publisher’s checkpoints.zip (2.52 GB) to prepare the fold-4 weights locally, or import an existing verified weights and receipt pair.</p>
       <div className="tissue-model-actions">
-        <button type="button" disabled={disabled || loading || !api.importTissueModel} onClick={() => void importFiles()}>{setupActive ? setupPhase === "importing" ? "Importing exact files…" : "Choosing model files…" : "Import weights & receipt…"}</button>
+        {(!profile || profile.store.state === "missing" || profile.store.state === "invalid") &&
+          <button type="button" disabled={disabled || loading || !api.downloadOriginalTissueModel}
+            onClick={() => void importFiles("download")}>Download original PUMA archive</button>}
+        <button type="button" disabled={disabled || loading || !api.importOriginalTissueModel} onClick={() => void importFiles("archive")}>Import original PUMA archive…</button>
+        <button type="button" disabled={disabled || loading || !api.importTissueModel} onClick={() => void importFiles("pair")}>Import weights &amp; receipt…</button>
         <button type="button" disabled={disabled || loading} onClick={() => void refresh()}>Refresh model status</button>
-        {setupActive && <button type="button" disabled={setupPhase === "importing" || cancelPending || !api.cancelTissueModelImport} onClick={() => void cancelSetup()}>Cancel selection</button>}
+        {setupActive && <button type="button" disabled={setupPhase === "importing" || cancelPending || !api.cancelTissueModelImport} onClick={() => void cancelSetup()}>{setupPhase === "downloading" ? "Cancel download" : "Cancel selection"}</button>}
       </div>
       {setupMessage && <p role="status">{setupMessage}</p>}
-      <p className="tissue-model-note">Import the converted network weights and their exact conversion receipt. Import does not install a runtime or establish scientific validation.</p>
       {profile && <details><summary>Model identity &amp; limits</summary><dl className="research-kv">
         <dt>Weights SHA-256</dt><dd>{profile.profile.model.sha256}</dd>
         <dt>Conversion receipt SHA-256</dt><dd>{profile.profile.model.conversion_receipt_sha256}</dd>
         <dt>Model files</dt><dd>{profile.profile.model.bytes.toLocaleString()} bytes of weights</dd>
-        <dt>Runtime</dt><dd>{Object.entries(profile.runtime.expected).map(([name, version]) => `${name} ${version}`).join(" · ")}</dd>
+        <dt>Runtime</dt><dd>{Object.entries(profile.runtime.expected).map(([name, version]) => `${name} ${version}`).join(", ")}</dd>
       </dl><p>Six tissue classes are retained. Class 4 identifies the model’s epidermis category; it does not define a basal boundary or a dermal compartment. Scores are not validated confidence estimates.</p>
         <p>Original model predictions remain separate from later compartment edits. Model weights do not supply source calibration.</p></details>}
     </section>
@@ -305,9 +313,9 @@ export function TissueModelPanel({ api, snapshot, source, selection, selectedRes
       </select></label>
       <p className="tissue-model-note">Use acquisition records. RGB components do not identify stains.</p>
       {problem ? <p role="note">{problem}</p> : <dl className="tissue-model-scope">
-        <dt>Normalization context</dt><dd>Full native image · {d?.x} × {d?.y} pixels</dd>
+        <dt>Normalization context</dt><dd>Full native image, {d?.x} × {d?.y} pixels</dd>
         <dt>Output region</dt><dd>{selection.width} × {selection.height} pixels at x {selection.x}, y {selection.y}</dd>
-        <dt>Plane</dt><dd>Z {selection.z + 1} · T {selection.t + 1}</dd>
+        <dt>Plane</dt><dd>Z {selection.z + 1}, T {selection.t + 1}</dd>
       </dl>}
       <label>Memory allowance<select aria-label="Tissue model memory allowance" value={workingBytes} disabled={disabled} onChange={event => setWorkingBytes(Number(event.target.value))}>
         {[2, 4, 8].map(size => <option key={size} value={size * GiB}>{size} GiB</option>)}
@@ -323,18 +331,18 @@ export function TissueModelPanel({ api, snapshot, source, selection, selectedRes
     </div>
     {!stain && !problem && <p className="tissue-model-note">Choose the known preparation before previewing.</p>}
     {currentPreview && <figure className="tissue-model-preview"><img src={currentPreview.overlay_png} alt="Exact source-region preview with candidate epidermis overlay" />
-      <figcaption>{currentPreview.region_count} tissue {currentPreview.region_count === 1 ? "region" : "regions"} · preview only. Creating a result repeats inference and must reproduce this exact preview.</figcaption></figure>}
+      <figcaption>{currentPreview.region_count} tissue {currentPreview.region_count === 1 ? "region" : "regions"}, preview only. Creating a result repeats inference and must reproduce this exact preview.</figcaption></figure>}
     {error && <p role="alert">{error}</p>}
     {saved && <section className="tissue-model-saved" aria-label="Saved tissue result">
       <h3>{saved.tissue_model?.label_semantics === "edited_selected_compartment" ? "Edited tissue compartment" : "Saved epidermis candidate"}</h3>
-      <p>{saved.object_count} tissue {saved.object_count === 1 ? "region" : "regions"} · revision {saved.revision_hash.slice(0, 8)}</p>
+      <p>{saved.object_count} tissue {saved.object_count === 1 ? "region" : "regions"}, revision {saved.revision_hash.slice(0, 8)}</p>
       <label>Inspect retained field<select aria-label="Tissue result field" value={inspectionMode} disabled={disabled || inspecting} onChange={event => setInspectionMode(event.target.value as InspectionMode)}>
         <option value="compartments">{saved.tissue_model?.label_semantics === "edited_selected_compartment" ? "Edited compartment regions" : "Original epidermis regions"}</option>
         <option value="tissue_classes">Original tissue classes</option><option value="score">Original epidermis score</option>
       </select></label>
       <div className="tissue-model-actions"><button type="button" disabled={disabled || inspecting} onClick={() => void inspect()}>{inspecting ? "Loading exact field…" : "Inspect saved field"}</button>
         <button type="button" disabled={disabled} onClick={() => onInspect(saved)}>Open result in workbench</button></div>
-      {inspection?.key === inspectionKey && <figure className="tissue-model-preview"><img src={inspection.image} alt={modeTitle} /><figcaption>{modeTitle} · display only. {inspectionMode === "score" ? "Retained model score; not validated confidence." : inspection.basis}</figcaption></figure>}
+      {inspection?.key === inspectionKey && <figure className="tissue-model-preview"><img src={inspection.image} alt={modeTitle} /><figcaption>{modeTitle}, display only. {inspectionMode === "score" ? "Retained model score; not validated confidence." : inspection.basis}</figcaption></figure>}
       <p className="tissue-model-note">Region edits change only the derived compartment labels. Original tissue classes and epidermis scores remain retained.</p>
       <div className="tissue-model-actions"><button type="button" disabled={disabled} onClick={() => onCorrect(saved)}>Correct compartment regions</button><button type="button" disabled={disabled} onClick={() => onReview(saved)}>Review &amp; export</button></div>
     </section>}

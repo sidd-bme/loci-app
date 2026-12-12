@@ -80,6 +80,8 @@
   --row-height: 24px;
   --density-gap: var(--space-2);
   --density-padding: var(--space-3);
+  --workbench-strip-height: calc(var(--control-height-compact) + 10px);
+  --workbench-panel-inset: var(--space-4);
 
   --motion-press: 90ms;
   --motion-fast: 120ms;
@@ -389,11 +391,27 @@ textarea {
 
 input[type="number"] { font-variant-numeric: tabular-nums; }
 input[type="checkbox"], input[type="radio"] { accent-color: var(--mineral); }
+:is(.image-first-workbench, .display-inspector-body) input:is([type="checkbox"], [type="radio"], [type="range"]) {
+  accent-color: var(--accent);
+}
 input::placeholder, textarea::placeholder { color: var(--ink-muted); opacity: 1; }
 code, kbd, samp, .technical-id { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 a[href] { text-underline-offset: .18em; }
 ::selection { background: var(--selection); color: var(--selection-ink); }
 html { scrollbar-color: var(--border-control) transparent; scrollbar-width: thin; }
+
+/* Keep the focused item distinguishable even when the system replaces author fills. */
+@media (forced-colors: active) {
+  :is(.image-first-empty, .image-first-workbench) :focus-visible {
+    outline: 2px solid Highlight !important;
+    outline-offset: -2px;
+  }
+  .image-first-workbench :is(button[aria-pressed="true"], button[aria-current="true"]) {
+    border-color: Highlight;
+    text-decoration: underline;
+    text-underline-offset: .2em;
+  }
+}
 
 .app-shell {
   display: grid;
@@ -447,7 +465,6 @@ html { scrollbar-color: var(--border-control) transparent; scrollbar-width: thin
   height: 24px;
   object-fit: contain;
   outline: 0;
-  filter: drop-shadow(0 0 12px rgba(114, 174, 164, 0.18));
 }
 
 .brand-name {

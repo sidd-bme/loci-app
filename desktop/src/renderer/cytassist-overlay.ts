@@ -194,8 +194,8 @@ export function formatDisplayValue(value: number, transform: CytAssistColorTrans
 
 export function normalizedReadout(spot: SpotCount): string {
   const value = perTenThousand(spot);
-  if (value === null) return spot.library_umi === 0 ? "Undefined · zero spot library" : "Unavailable";
-  return `${formatDisplayValue(value, "per_10000")} ${NORMALIZED_UNIT} · spot total ${spot.library_umi?.toLocaleString()}`;
+  if (value === null) return spot.library_umi === 0 ? "Undefined (zero spot library)" : "Unavailable";
+  return `${formatDisplayValue(value, "per_10000")} ${NORMALIZED_UNIT}, spot total ${spot.library_umi?.toLocaleString()}`;
 }
 
 export function displayMax(gene: LoadedCytAssistGene | null, transform: CytAssistColorTransform) {
@@ -250,7 +250,25 @@ export function computeCytAssistScaleInfo({
   };
 }
 
-export function buildCytAssistSpotOverlay({
+export interface CytAssistBaseSpots {
+  keyPrefix: string;
+  regionSuffix: string;
+  sectionRecordId: string;
+  sectionId: string;
+  libraryId: string;
+  featureId: string;
+  sourceId: string;
+  sourceSha256: string;
+  width: number;
+  height: number;
+  spotDiameterHiresPx: number;
+  spots: ViewportSpotItem[];
+  regionAnnotationId: string | null;
+  regionRevision: number | null;
+  regionSelectedCount?: number;
+}
+
+export function buildCytAssistBaseSpots({
   studyScope,
   section,
   source,
@@ -258,9 +276,7 @@ export function buildCytAssistSpotOverlay({
   expectedFeatureId,
   scaleMax,
   transform,
-  opacity,
   showExcluded,
-  selectedBarcode,
   regionSelection = null,
 }: {
   studyScope: string;
@@ -270,11 +286,9 @@ export function buildCytAssistSpotOverlay({
   expectedFeatureId: string;
   scaleMax: number;
   transform: CytAssistColorTransform;
-  opacity: number;
   showExcluded: boolean;
-  selectedBarcode: string | null;
   regionSelection?: CytAssistActiveRegionOverlay | null;
-}): ViewportSpotOverlay | null {
+}): CytAssistBaseSpots | null {
   if (!gene || gene.state !== "measured") return null;
   if (
     gene.studyScope !== studyScope ||
@@ -297,7 +311,6 @@ export function buildCytAssistSpotOverlay({
       ? regionSelection
       : null;
 
-  const boundedOpacity = Math.max(0.05, Math.min(1, Number.isFinite(opacity) ? opacity : 0.75));
   const spots: ViewportSpotItem[] = [];
   let regionSelectedCount = 0;
   for (const row of gene.rows) {
@@ -333,19 +346,17 @@ export function buildCytAssistSpotOverlay({
   }
 
   return {
-    key: [
+    keyPrefix: [
       section.id,
       section.source_sha256,
       gene.feature_id,
       transform,
       scaleMax,
       showExcluded ? "all" : "measured",
-      boundedOpacity.toFixed(2),
-      selectedBarcode ?? "",
-      ...(validRegion ? [
-        `${validRegion.annotationId}@${validRegion.annotationRevision}:${validRegion.regionSha256}`,
-      ] : []),
     ].join(":"),
+    regionSuffix: validRegion
+      ? `:${validRegion.annotationId}@${validRegion.annotationRevision}:${validRegion.regionSha256}`
+      : "",
     sectionRecordId: section.id,
     sectionId: section.section_id,
     libraryId: section.library_id,
@@ -355,13 +366,79 @@ export function buildCytAssistSpotOverlay({
     width: section.width,
     height: section.height,
     spotDiameterHiresPx: section.spot_diameter_hires_px,
-    opacity: boundedOpacity,
     spots,
-    selectedBarcode,
     regionAnnotationId: validRegion ? validRegion.annotationId : null,
     regionRevision: validRegion ? validRegion.annotationRevision : null,
     ...(validRegion ? { regionSelectedCount } : {}),
   };
+}
+
+export function finalizeCytAssistSpotOverlay(
+  base: CytAssistBaseSpots | null,
+  opacity: number,
+  selectedBarcode: string | null,
+): ViewportSpotOverlay | null {
+  if (!base) return null;
+  const boundedOpacity = Math.max(0.05, Math.min(1, Number.isFinite(opacity) ? opacity : 0.75));
+  return {
+    key: `${base.keyPrefix}:${boundedOpacity.toFixed(2)}:${selectedBarcode ?? ""}${base.regionSuffix}`,
+    sectionRecordId: base.sectionRecordId,
+    sectionId: base.sectionId,
+    libraryId: base.libraryId,
+    featureId: base.featureId,
+    sourceId: base.sourceId,
+    sourceSha256: base.sourceSha256,
+    width: base.width,
+    height: base.height,
+    spotDiameterHiresPx: base.spotDiameterHiresPx,
+    opacity: boundedOpacity,
+    spots: base.spots,
+    selectedBarcode,
+    regionAnnotationId: base.regionAnnotationId,
+    regionRevision: base.regionRevision,
+    ...(base.regionSelectedCount !== undefined
+      ? { regionSelectedCount: base.regionSelectedCount }
+      : {}),
+  };
+}
+
+export function buildCytAssistSpotOverlay({
+  studyScope,
+  section,
+  source,
+  gene,
+  expectedFeatureId,
+  scaleMax,
+  transform,
+  opacity,
+  showExcluded,
+  selectedBarcode,
+  regionSelection = null,
+}: {
+  studyScope: string;
+  section: CytAssistSection;
+  source: ResearchSource | null;
+  gene: LoadedCytAssistGene | null;
+  expectedFeatureId: string;
+  scaleMax: number;
+  transform: CytAssistColorTransform;
+  opacity: number;
+  showExcluded: boolean;
+  selectedBarcode: string | null;
+  regionSelection?: CytAssistActiveRegionOverlay | null;
+}): ViewportSpotOverlay | null {
+  const base = buildCytAssistBaseSpots({
+    studyScope,
+    section,
+    source,
+    gene,
+    expectedFeatureId,
+    scaleMax,
+    transform,
+    showExcluded,
+    regionSelection,
+  });
+  return finalizeCytAssistSpotOverlay(base, opacity, selectedBarcode);
 }
 
 /**

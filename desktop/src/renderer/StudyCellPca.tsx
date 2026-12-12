@@ -173,7 +173,7 @@ function PcaAnalysis({ api, page, anchor, tables, disabled, onLocate, selectedRo
             )
             .map((t) => (
               <option key={t.table_id} value={t.table_id}>
-                {t.table_id} · {t.total} objects
+                {t.table_id}, {t.total} objects
               </option>
             ))}
         </select>
@@ -217,7 +217,7 @@ function PcaAnalysis({ api, page, anchor, tables, disabled, onLocate, selectedRo
           <option value="">Choose an analysis</option>
           {choices.map((c) => (
             <option key={c.analysis_id} value={c.analysis_id}>
-              {c.name} · {c.analysis_id.slice(0, 8)}
+              {c.name}, {c.analysis_id.slice(0, 8)}
             </option>
           ))}
         </select>
@@ -228,8 +228,8 @@ function PcaAnalysis({ api, page, anchor, tables, disabled, onLocate, selectedRo
         <section aria-label="Saved PCA scores" data-analysis-id={result.id}>
           <h4>{result.name}</h4>
           <p>
-            {result.complete} of {result.total} objects scored · {result.total - result.complete}{" "}
-            incomplete · numerical rank {result.rank}.{" "}
+            {result.complete} of {result.total} objects scored, {result.total - result.complete}{" "}
+            incomplete, numerical rank {result.rank}.{" "}
             {result.scaling === "sample-sd"
               ? "Centered and sample-SD scaled."
               : "Centered in raw units."}{" "}
@@ -285,7 +285,7 @@ function PcaAnalysis({ api, page, anchor, tables, disabled, onLocate, selectedRo
                 }}
               >
                 <title>
-                  {p.field} #{p.target.label} · {p.x}, {p.y}
+                  {p.field} #{p.target.label}, {p.x}, {p.y}
                 </title>
               </circle>
             ))}
@@ -344,12 +344,12 @@ function PcaAnalysis({ api, page, anchor, tables, disabled, onLocate, selectedRo
               </table>
             </div>
             <p>
-              Component variances (sample denominator) ·{" "}
+              Component variances (sample denominator),{" "}
               {result.variance.map(populationNumber).join(", ")}
             </p>
             {result.fields.map((f, j) => (
               <p key={f.source_id}>
-                {f.source_name} · {f.source_id}
+                {f.source_name}, {f.source_id}
                 <br />
                 {result.features.map((c, i) => (
                   <span key={i}>

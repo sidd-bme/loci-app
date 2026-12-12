@@ -48,7 +48,7 @@ describe("SegmentationAllowanceControl", () => {
     expect(screen.getByText("Model checkpoint and PyTorch runtime memory are additional.")).toBeVisible();
 
     await waitFor(() => {
-      expect(screen.getByText(/8 GiB installed · 2 GiB recommended/)).toBeVisible();
+      expect(screen.getByText(/8 GiB installed, 2 GiB recommended/)).toBeVisible();
     });
 
     const recommendedButton = screen.getByRole("button", { name: "Use recommended" });

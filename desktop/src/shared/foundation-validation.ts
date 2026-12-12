@@ -1234,8 +1234,3 @@ export function isRendererSafeProjectManifest(value: unknown): value is ProjectM
     throw error;
   }
 }
-
-/** Exported for adapters that need a strongly typed capability identifier. */
-export function validateCapabilityId(value: unknown): CapabilityId {
-  return oneOf(value, CAPABILITY_IDS, "$capabilityId");
-}

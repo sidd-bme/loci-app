@@ -97,8 +97,8 @@ export function AgentTargetLinks({ targets, snapshot, navigation = {}, unavailab
         : target.kind === "result" ? navigation.onOpenResult
           : target.kind === "job" ? navigation.onOpenJob
             : target.kind === "workflow" ? navigation.onOpenWorkflow : undefined;
-      const reason = state === "stale" ? "Stale · recorded identity differs from the current target"
-        : state === "unavailable" ? "Unavailable · recorded target cannot be verified in the current study"
+      const reason = state === "stale" ? "Stale because the recorded identity differs from the current target"
+        : state === "unavailable" ? "Unavailable because the recorded target cannot be verified in the current study"
           : !callback ? "Navigation unavailable" : null;
       const label = `Open ${targetName(target)} ${target.id}`;
       const sourceName = state === "current" && target.kind === "source"
@@ -112,11 +112,11 @@ export function AgentTargetLinks({ targets, snapshot, navigation = {}, unavailab
       return <li key={`${target.kind}:${target.id}:${index}`}>
         <button type="button" className="agent-target-link" disabled={Boolean(reason)}
           aria-label={label} title={reason ?? label} onClick={() => callback?.(target)}>
-          <span>{result ? `Open ${resultTitle(result)}` : <>Open {targetName(target)} {sourceName && !compact && `${sourceName} · `}<code>{target.id.slice(0, 8)}</code></>}</span>
+          <span>{result ? `Open ${resultTitle(result)}` : <>Open {targetName(target)} {sourceName && !compact && `${sourceName}, `}<code>{target.id.slice(0, 8)}</code></>}</span>
           {!reason && <ArrowUpRight size={13} aria-hidden="true" />}
         </button>
         {reason && <span className="agent-target-reason">{reason}</span>}
-        {state === "current" && job && (!compact || job.cancel_requested) && <span className="agent-activity-note">Recorded job state · {job.state}{job.cancel_requested ? " · stop requested" : ""}</span>}
+        {state === "current" && job && (!compact || job.cancel_requested) && <span className="agent-activity-note">Recorded job state, {job.state}{job.cancel_requested ? ", stop requested" : ""}</span>}
         {allowReview && target.kind === "result" && navigation.onReviewResult && <button type="button" className="agent-target-link"
           disabled={state !== "current"} aria-label={`Review result ${target.id}`}
           title={state !== "current" ? reason ?? undefined : "Open human review for this exact result revision"}
@@ -156,7 +156,7 @@ const EVENT_STATES: Record<string, string> = {
   operation_failed: "Failed",
   operation_blocked: "Blocked",
   approval_requested: "Decision requested",
-  approval_approved: "Approved once · awaiting execution",
+  approval_approved: "Approved once, awaiting execution",
   approval_denied: "Request denied",
   approval_expired: "Request expired",
   approval_consumed: "Approval consumed",
@@ -205,8 +205,8 @@ function targetContext(targets: ResearchAgentTargetReference[] | undefined, snap
   const current = snapshot.sources.find((item) => item.id === sourceId && sourceHash === item.sha256);
   const result = primary?.kind === "result" ? primary : undefined;
   return [sourceId ? (current?.name ?? `Source ${sourceId.slice(0, 8)}`) : null,
-    result ? `result ${result.id.slice(0, 8)}${result.revision_hash ? ` · rev ${result.revision_hash.slice(0, 8)}` : ""}` : null]
-    .filter(Boolean).join(" · ") || null;
+    result ? `result ${result.id.slice(0, 8)}${result.revision_hash ? `, rev ${result.revision_hash.slice(0, 8)}` : ""}` : null]
+    .filter(Boolean).join(", ") || null;
 }
 
 export function AgentApprovalDetails({ approval, snapshot, navigation, unavailable, decisionControls }: {
@@ -332,14 +332,14 @@ export function AgentActivityTimeline({ events, approvals, snapshot, navigation,
               </div>}
               {otherTargets?.length ? <AgentTargetLinks targets={otherTargets} snapshot={snapshot} navigation={navigation} unavailable={unavailable} />
                 : !primary && <p className="agent-activity-note">No target recorded.</p>}
-              {primaryJob && <p className="agent-activity-note">Current job state · {primaryJob.state}</p>}
+              {primaryJob && <p className="agent-activity-note">Current job state, {primaryJob.state}</p>}
             </ActivityRecord>
             {approval && <details className="agent-activity-request">
-              <summary>Inspect request · {readable(approval.state)}</summary>
+              <summary>Inspect request, {readable(approval.state)}</summary>
               <p className="agent-activity-summary">{approval.summary}</p>
               <AgentApprovalDetails approval={approval} snapshot={snapshot} navigation={navigation} unavailable={unavailable} />
             </details>}
-            {event.approval_id && !approval && <p className="agent-activity-note">Request details unavailable · {event.approval_id}</p>}
+            {event.approval_id && !approval && <p className="agent-activity-note">Request details unavailable, {event.approval_id}</p>}
           </div>
         </li>;
       })}

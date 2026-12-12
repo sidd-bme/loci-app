@@ -389,3 +389,165 @@ def test_exact_document_lookup_does_not_decode_unrelated_private_grants(study, m
     with pytest.raises(ValueError, match="identity"):
         study.documents("data_export_grant", document_id="' OR 1=1 --")
     assert len(decoded) == 1
+
+
+def test_path_prefix_helpers_and_load_array_fortran_and_header_tamper(study, tmp_path):
+    assert project_module.is_absolute_path_text("/tmp/a.tif") is True
+    assert project_module.is_absolute_path_text("C:\\data\\img.tif") is True
+    assert project_module.is_absolute_path_text("UNC\\\\server\\share") is False
+    assert project_module.is_absolute_path_text("\\\\server\\share\\a.tif") is True
+    assert project_module.is_absolute_path_text("relative/path.tif") is False
+
+    low, high = project_module.metadata_prefix_bounds("review:")
+    assert low == "review:"
+    assert low <= "review:abc" < high
+    assert not (low <= "review-event:abc" < high)
+    assert high <= "reviews:abc"
+
+    # Fortran-order 2D and 3D arrays roundtrip read-only with exact layout.
+    f2 = np.asfortranarray(np.arange(12, dtype=np.float32).reshape(3, 4))
+    d2 = study.store_array(f2)
+    r2 = study.load_array(d2)
+    np.testing.assert_array_equal(r2, f2)
+    assert r2.flags.writeable is False
+
+    f3 = np.asfortranarray(np.arange(24, dtype=np.uint16).reshape(2, 3, 4))
+    d3 = study.store_array(f3)
+    r3 = study.load_array(d3)
+    np.testing.assert_array_equal(r3, f3)
+    assert r3.flags.writeable is False
+
+    # Same-size header corruption must still report hash/size mismatch.
+    target = study.arrays / (d3["sha256"] + ".npy")
+    raw = bytearray(target.read_bytes())
+    raw[:6] = b"BADNPY"
+    target.write_bytes(bytes(raw))
+    with pytest.raises(ValueError, match="hash/size"):
+        study.load_array(d3)
+
+
+def test_load_array_preserves_mutation_and_integrity_checks(study, tmp_path, monkeypatch):
+    import hashlib
+    import io
+    import os
+
+    arr = np.arange(64, dtype=np.uint16).reshape(8, 8)
+    desc = study.store_array(arr)
+    target = study.arrays / (desc["sha256"] + ".npy")
+    original_bytes = target.read_bytes()
+
+    # 1. In-place payload byte flip with identical size, inode, AND restored mtime_ns.
+    stat_before = target.lstat()
+    tampered = bytearray(original_bytes)
+    tampered[-1] ^= 0x01
+    with target.open("r+b") as handle:
+        handle.write(tampered)
+    os.utime(target, ns=(stat_before.st_atime_ns, stat_before.st_mtime_ns))
+    with pytest.raises(ValueError, match="hash/size"):
+        study.load_array(desc)
+    target.write_bytes(original_bytes)
+
+    # 2. Trailing extra byte / truncation must fail closed.
+    target.write_bytes(original_bytes + b"\x00")
+    with pytest.raises(ValueError, match="hash/size"):
+        study.load_array(desc)
+    target.write_bytes(original_bytes[:-1])
+    with pytest.raises(ValueError, match="hash/size"):
+        study.load_array(desc)
+    target.write_bytes(original_bytes)
+
+    # 3. Symlink replacement must be rejected.
+    decoy = tmp_path / "decoy.npy"
+    decoy.write_bytes(original_bytes)
+    target.unlink()
+    target.symlink_to(decoy)
+    with pytest.raises(ValueError, match="symbolic link"):
+        study.load_array(desc)
+    target.unlink()
+    target.write_bytes(original_bytes)
+
+    # 4. Mid-read replacement with a new inode carrying identical bytes must still fail.
+    real_parse = project_module.ResearchProject._parse_npy_header
+
+    def swap_mid_read(stream, file_hash, expected_size, artifact):
+        result = real_parse(stream, file_hash, expected_size, artifact)
+        replacement = tmp_path / "replacement.npy"
+        replacement.write_bytes(original_bytes)
+        os.replace(replacement, target)
+        return result
+
+    monkeypatch.setattr(
+        project_module.ResearchProject, "_parse_npy_header", staticmethod(swap_mid_read)
+    )
+    with pytest.raises(RuntimeError, match="changed while it was being verified"):
+        study.load_array(desc)
+    monkeypatch.undo()
+
+    # 5. Same-inode mid-read overwrite of an already-read portion with restored mtime_ns must fail.
+    def overwrite_same_inode_mid_read(stream, file_hash, expected_size, artifact):
+        result = real_parse(stream, file_hash, expected_size, artifact)
+        stat_orig = target.lstat()
+        corrupted = bytearray(original_bytes)
+        corrupted[0] ^= 0xFF
+        with target.open("r+b") as handle:
+            handle.write(corrupted)
+        os.utime(target, ns=(stat_orig.st_atime_ns, stat_orig.st_mtime_ns))
+        return result
+
+    monkeypatch.setattr(
+        project_module.ResearchProject,
+        "_parse_npy_header",
+        staticmethod(overwrite_same_inode_mid_read),
+    )
+    with pytest.raises(ValueError, match="changed or contains invalid numerical values"):
+        study.load_array(desc)
+    monkeypatch.undo()
+    target.write_bytes(original_bytes)
+
+    # 6. Multidimensional empty arrays must roundtrip read-only without TypeError.
+    for empty_shape in ((0, 4), (2, 0, 3)):
+        empty = np.zeros(empty_shape, dtype=np.float32)
+        empty_desc = study.store_array(empty)
+        loaded_empty = study.load_array(empty_desc)
+        assert loaded_empty.shape == empty_shape
+        assert loaded_empty.dtype == np.float32
+        assert loaded_empty.flags.writeable is False
+
+    # 7. Class-level monkeypatch of _open_array_artifact must still be honored.
+    calls = []
+    real_open = project_module.ResearchProject._open_array_artifact
+
+    def tracked_open(self, artifact):
+        calls.append(artifact["sha256"])
+        return real_open(self, artifact)
+
+    monkeypatch.setattr(project_module.ResearchProject, "_open_array_artifact", tracked_open)
+    np.testing.assert_array_equal(study.load_array(desc), arr)
+    assert calls == [desc["sha256"]]
+    monkeypatch.undo()
+
+    # 8. Malformed NPY header triggering TokenError must report hash/size verification failure.
+    token_corrupt = bytearray(original_bytes)
+    header_start = 10
+    token_corrupt[header_start : header_start + 5] = b"{'a':"
+    token_corrupt[header_start + 5 : header_start + 7] = b" '"
+    target.write_bytes(bytes(token_corrupt))
+    with pytest.raises(ValueError, match="hash/size"):
+        study.load_array(desc)
+    target.write_bytes(original_bytes)
+
+    # 9. Valid-hash float artifact containing NaN must still fail finiteness check.
+    bad_float = np.array([1.0, float("nan")], dtype=np.float32)
+    buf = io.BytesIO()
+    np.save(buf, bad_float, allow_pickle=False)
+    bad_bytes = buf.getvalue()
+    bad_sha = hashlib.sha256(bad_bytes).hexdigest()
+    (study.arrays / (bad_sha + ".npy")).write_bytes(bad_bytes)
+    bad_desc = {
+        "sha256": bad_sha,
+        "bytes": len(bad_bytes),
+        "shape": [2],
+        "dtype": "float32",
+    }
+    with pytest.raises(ValueError, match="invalid numerical values"):
+        study.load_array(bad_desc)

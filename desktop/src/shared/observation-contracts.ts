@@ -15,8 +15,7 @@ export const OBSERVATION_MAX_ROWS = 50_000;
 export const OBSERVATION_DEFAULT_LIMIT = 50;
 export const OBSERVATION_MAX_LIMIT = 200;
 export const OBSERVATION_PAGE_SIZES = [25, 50, 100, 200] as const;
-export const OBSERVATION_PLOT_DEFAULT_MAX_POINTS = 240;
-export const OBSERVATION_PLOT_MAX_POINTS = 500;
+const OBSERVATION_PLOT_MAX_POINTS = 500;
 
 export type ObservationCompartment = IntensityCompartment;
 export type ObservationPolicy = typeof OBSERVATION_POLICY;
@@ -452,7 +451,7 @@ function checkedSampleDocument(value: unknown): ObservationSampleDocument {
 
 export function observationFeatureLabel(f: ObservationFeature): string {
   return [f.channel_index === null ? "" : `C${f.channel_index + 1}`, f.channel_name,
-    f.compartment, f.statistic, f.unit].filter(Boolean).join(" · ");
+    f.compartment, f.statistic, f.unit].filter(Boolean).join(", ");
 }
 
 export function checkedFeature(value: unknown): ObservationFeature {

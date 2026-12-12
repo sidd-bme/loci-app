@@ -9,14 +9,16 @@ scores are uncalibrated. [Upstream inference code](https://github.com/tueimage/P
 
 ## Provision and preview
 
-The native setup imports two explicitly selected files: the exact converted
-network weights and their matching conversion receipt. Both identities are
-pinned by the code-owned `puma-tissue-cpu` profile. Arbitrary checkpoints,
-architecture packages and conversion scripts cannot be supplied through this
-interface. Import copies the verified pair into a separate managed tissue-model
-namespace without overwriting an existing installation. It does not install a
-runtime or establish technical or scientific qualification. Pending file pickers
-can be cancelled; the atomic import phase is not cancellable.
+Download `checkpoints.zip` (2,515,424,261 bytes) from the PUMA release, then
+choose **Import original PUMA archive…** in the Epidermis model panel. Loci
+checks the entire archive, reads only the registered fold-4 nnU-Net checkpoint
+and copies its 148 verified tensor storages into the network-only artifact. The
+ZIP and training checkpoint are treated as data throughout conversion.
+The independently validated reference receipt and generated weights must match
+the same exact identities required by **Import weights & receipt…**. Both routes
+publish the pair atomically in the managed model store. The picker can be
+cancelled until import begins. The CPU runtime is checked separately when
+running the model. [Publisher checkpoint archive](https://zenodo.org/records/14651631)
 
 The optional execution profile requires Python 3.12, PyTorch 2.13.0, NumPy 2.4.6
 and SciPy 1.18.1, plus the exact Torch build and numerical contract recorded by

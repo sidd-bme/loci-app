@@ -1,0 +1,55 @@
+{
+  "modelId": "mouse-embryo-live-3d",
+  "modelVersion": "BioImage.IO powerful-fish · Zenodo 7774490",
+  "kind": "prediction",
+  "subject": "Live mouse embryo membranes in a light-sheet volume",
+  "attribution": "Adrian Wolny and Vladyslav Bondarenko, 3D UNet Mouse Embryo Live.",
+  "imageLicense": "MIT",
+  "modelLicense": "MIT",
+  "licenseUrl": "https://opensource.org/license/mit/",
+  "sourceUrl": "https://doi.org/10.5281/zenodo.7774490",
+  "sourceAssetUrl": "https://zenodo.org/records/7774490/files/sample_input_0.tif",
+  "publicationUrl": "https://doi.org/10.15252/embj.2022113280",
+  "imageLabel": "Predicted cell-boundary probability",
+  "displayTransform": "Native XY plane at Z index 16 (zero-based). The source grayscale window spans 197–1041 detector units. The predicted grayscale window spans probability 0–1. Both displays linearly map to the nearest 8-bit value.",
+  "predictionOrigin": "Authors’ BioImage.IO test output on the paired example volume. Brighter pixels indicate higher predicted cell-boundary probability.",
+  "sourceFiles": {
+    "test_input.npy": "7d885b51cb1c6e4f3f5ae59dbb98e39131444b5ce25377b32f9dc7e7b672686e",
+    "test_output.npy": "e819a5bacb72962be791a501277e107811dc7e22ab32f1307fd3dfa3b4284f4b"
+  },
+  "files": {
+    "original.webp": {
+      "sha256": "56703896cf691ff2cbbba187b8adc38cfdcd5cb55179a657fd1d53edf7d8783a",
+      "dimensionsXY": [
+        128,
+        128
+      ]
+    },
+    "overlay.webp": {
+      "sha256": "2edf0ee4757fe77116e211baa7ff4ee6187981809f68fa435f0b15b57fb1fbb8",
+      "dimensionsXY": [
+        128,
+        128
+      ]
+    },
+    "thumbnail.webp": {
+      "sha256": "56703896cf691ff2cbbba187b8adc38cfdcd5cb55179a657fd1d53edf7d8783a",
+      "dimensionsXY": [
+        128,
+        128
+      ]
+    }
+  },
+  "selection": {
+    "sourceShapeZYX": [
+      32,
+      128,
+      128
+    ],
+    "z": 16,
+    "sourceTIFFAxes": "ZYX",
+    "sourceSpacingUm": null
+  },
+  "modelArchiveSha256": "dc267bebbd34da4a66ae55c15a4e056ae883f0bcc30176e5548625491690baf7",
+  "licenseNotice": "Copyright the model record authors. Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the Software), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions: The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software. THE SOFTWARE IS PROVIDED AS IS, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE."
+}

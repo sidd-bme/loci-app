@@ -23,7 +23,7 @@ it("keeps same-named explicit roots separate and disambiguates only collisions w
   const nodes = buildSourceBrowser([first, second]);
   expect(nodes).toHaveLength(2);
   expect(nodes.map(node => node.id)).toEqual(["root:abcdef11", "root:abcdef22"]);
-  expect(nodes.map(node => node.label)).toEqual(["Study images · abcdef11", "Study images · abcdef22"]);
+  expect(nodes.map(node => node.label)).toEqual(["Study images, abcdef11", "Study images, abcdef22"]);
   expect(sourceDisplayPath(first, [second, first])).toBe(sourceDisplayPath(first, [first, second]));
   expect(sourceDisplayPath(first, [first])).toBe("Study images/FBS/Preview.tif");
 });

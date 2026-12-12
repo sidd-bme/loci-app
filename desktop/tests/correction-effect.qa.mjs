@@ -275,7 +275,7 @@ async function assertCompactTable(table, rows, kind) {
   assert.equal(await groups.count(), rows.length);
   for (const [index, row] of rows.entries()) {
     const group = groups.nth(index);
-    const label = kind === "condition" ? row.condition : row.biological_replicate + " · " + row.condition;
+    const label = kind === "condition" ? row.condition : row.biological_replicate + ", " + row.condition;
     assert.equal(await group.getAttribute("aria-label"), label);
     const heading = await group.locator(".correction-effect-row-label").textContent();
     assert.ok(heading.includes(label), "Full comparison label missing");
@@ -291,7 +291,7 @@ async function assertCompactTable(table, rows, kind) {
 async function assertFullPrecision(rows, kind, unit) {
   await disclosure(kind === "condition" ? "Full precision condition values" : "Full precision biological replicate values");
   for (const row of rows) {
-    const label = kind === "condition" ? "condition " + row.condition : "replicate " + row.biological_replicate + " · " + row.condition;
+    const label = kind === "condition" ? "condition " + row.condition : "replicate " + row.biological_replicate + ", " + row.condition;
     const detail = panel().getByLabel("Full precision for " + label, { exact: true });
     await detail.waitFor({ state: "visible" });
     assert.ok((await detail.textContent()).includes("Unit: " + unit));
@@ -304,9 +304,9 @@ async function selectedRevisionDetails(select, result, label) {
   assert.equal(await select.inputValue(), result.id);
   const state = await snapshot();
   const sourceName = state.sources.find(source => source.id === result.source_id)?.name;
-  assert.ok(sourceName && option.startsWith(sourceName + " · "));
+  assert.ok(sourceName && option.startsWith(sourceName + ", "));
   assert.ok(option.includes(result.method_label ?? (result.kind === "corrected-labels" ? "Corrected segmentation" : "Imported labels")));
-  assert.ok(option.includes(` · ${result.object_count} ${result.object_count === 1 ? "object" : "objects"} · Run `));
+  assert.ok(option.includes(`, ${result.object_count} ${result.object_count === 1 ? "object" : "objects"}, Run `));
   assert.ok(!option.includes(result.id.slice(0, 8)), "Internal result ID leaked into the ordinary choice.");
   const detail = panel().getByLabel(label, { exact: true });
   await detail.waitFor({ state: "visible" });

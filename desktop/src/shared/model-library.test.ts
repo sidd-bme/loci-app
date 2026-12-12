@@ -36,6 +36,8 @@ describe("curated model library catalog", () => {
       "stardist-2d-versatile-fluo",
       "bioimageio-nuclei-boundary-onnx",
       "puma-tissue-cpu",
+      "livecell-phase-contrast",
+      "mouse-embryo-live-3d",
       "plantseg-ovules-ds1x",
       "instanseg-fluorescence",
       "mesmer-multiplex-tissue",
@@ -160,7 +162,7 @@ describe("curated model library catalog", () => {
     expect(onnx.citation.secondaryNote).toMatch(/not peer-reviewed and not evidence of model accuracy/i);
 
     const puma = MODEL_LIBRARY_ENTRIES.find((entry) => entry.id === "puma-tissue-cpu")!;
-    expect(puma.title).toBe("PUMA tissue nnU-Net · fold 4");
+    expect(puma.title).toBe("PUMA tissue nnU-Net (fold 4)");
     expect(puma.executionMode).toBe("optional-local-tissue");
     expect(puma.cardSummary).toMatch(/melanoma h&e/i);
     expect(puma.cardSummary).toMatch(/fold-4 nnU-Net/i);
@@ -168,7 +170,7 @@ describe("curated model library catalog", () => {
     expect(puma.summary).toMatch(/ensemble differs/i);
     expect(puma.summary).toMatch(/network_weights\.pth \+ conversion-receipt\.json/i);
     expect(puma.summary).toMatch(/checkpoints\.zip/i);
-    expect(puma.workbenchRoute.actionLabel).toMatch(/needs converted pair/i);
+    expect(puma.workbenchRoute.actionLabel).toBe("Open Epidermis model");
     expect(puma.primaryLink.id).toBe("puma-weights-zenodo");
     expect(puma.primaryLink.label).toMatch(/2\.5 GB checkpoints\.zip/i);
     expect(puma.secondaryLinks.map((link) => link.id)).toContain("puma-baseline-repo");
@@ -182,8 +184,8 @@ describe("curated model library catalog", () => {
     expect(puma.artifact.sizeBytes).toBe(185_432_060);
     expect(puma.artifact.companionNote).toContain(PUMA_CONVERSION_RECEIPT_SHA256);
     expect(puma.artifact.companionNote).toContain(PUMA_ORIGINAL_FOLD4_CHECKPOINT_SHA256);
-    expect(puma.artifact.companionNote).toMatch(/inside that archive, not the zip archive itself/i);
-    expect(puma.artifact.companionNote).toMatch(/no pre-converted loci bundle is published externally/i);
+    expect(puma.artifact.companionNote).toMatch(/original fold-4 checkpoint inside it/i);
+    expect(puma.artifact.companionNote).toMatch(/original checkpoints\.zip/i);
     expect(puma.citation.authors).toBe("Schuiveling, M., Liu, H., Eek, D. et al.");
     expect(puma.citation.doi).toBe("10.1093/gigascience/giaf011");
     expect(puma.citation.publicationStatus).toBe("Peer-reviewed journal article");
@@ -217,7 +219,7 @@ describe("curated model library catalog", () => {
       "loci-classical",
     ]);
     for (const baseline of MODEL_LIBRARY_NATIVE_BASELINES) {
-      expect(baseline.executionBadge).toBe("Native built-in · always offline");
+      expect(baseline.executionBadge).toBe("Built in and always offline");
       expect(baseline.license).toBe("Apache-2.0");
     }
 
@@ -229,17 +231,19 @@ describe("curated model library catalog", () => {
       "stardist-2d-versatile-fluo",
       "bioimageio-nuclei-boundary-onnx",
       "puma-tissue-cpu",
+      "livecell-phase-contrast",
+      "mouse-embryo-live-3d",
       "plantseg-ovules-ds1x",
       "instanseg-fluorescence",
       "dynacell-ipsc-nucleus",
+      "care-planaria-3d",
+      "organoidtracker-2",
       "mindgrab",
       "stardist-tapenade-3d",
       "spotiflow-fluo-live",
     ]);
     expect(externalEntries.map((entry) => entry.id)).toEqual([
       "mesmer-multiplex-tissue",
-      "care-planaria-3d",
-      "organoidtracker-2",
       "n2v2-sem",
     ]);
   });
@@ -254,26 +258,29 @@ describe("curated model library catalog", () => {
     });
   });
 
-  it("records external restoration and lineage imports independently of local inference", () => {
+  it("routes CARE to native restoration and keeps the restored-image handoff", () => {
     const care = MODEL_LIBRARY_ENTRIES.find((entry) => entry.id === "care-planaria-3d")!;
     expect(care).toMatchObject({
       taskCategory: "restore",
-      executionMode: "external-restored-volume",
-      artifact: { sha256: null, digestBasis: "external-unverified" },
+      executionMode: "optional-local-profile",
+      artifact: { sha256: "429e400ad7da95c34a1c1d636d29a18094e400f3ab5321bbb07e5a04fd488b41", digestBasis: "loci-verified" },
       rights: {
         weightsLicense: expect.stringContaining("no separate checkpoint licence"),
         trainingDataLineage: expect.stringContaining("CC0 1.0"),
       },
-      workbenchRoute: { kind: "open-restored-volume" },
+      workbenchRoute: { kind: "care-planaria-restore" },
+      importRoute: { kind: "open-restored-volume" },
     });
     const tracker = MODEL_LIBRARY_ENTRIES.find((entry) => entry.id === "organoidtracker-2")!;
     expect(tracker).toMatchObject({
       taskCategory: "track",
-      executionMode: "external-tracking-graph",
-      inputContract: expect.stringContaining("D3 nodes and links"),
-      verificationDetail: expect.stringContaining("link probability and marginal probability as separate optional values"),
-      artifact: { sha256: null, digestBasis: "publisher-reported" },
-      workbenchRoute: { kind: "temporal-tracking" },
+      executionMode: "optional-local-profile",
+      filterGroup: "local",
+      inputContract: expect.stringContaining("2 × 0.32 × 0.32 µm ZYX pitch"),
+      limitations: expect.arrayContaining([expect.stringContaining("link probability and marginal probability as separate optional values")]),
+      artifact: { sha256: "000604534e8b987c2cb64170f653494061536e307f440c1817425f7a238ff1fd", digestBasis: "loci-verified" },
+      workbenchRoute: { kind: "organoid-positions" },
+      importRoute: { kind: "temporal-tracking" },
     });
   });
 

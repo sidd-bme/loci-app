@@ -231,7 +231,7 @@ print(json.dumps({'raw_exact':True,'corrected_labels_exact':True,'shape':[256,25
     const storagePanel = page.getByRole("tabpanel", { name: "Storage", exact: true });
     await storagePanel.getByRole("heading", { name: "Study folder", exact: true }).waitFor();
     await storagePanel.getByText("Largest saved result references", { exact: true }).click();
-    await storagePanel.getByText(new RegExp(`Result ${corrected.id} ·`)).waitFor();
+    await storagePanel.getByText(new RegExp(`Result ${corrected.id},`)).waitFor();
     const storage = await page.evaluate(projectId => window.lociResearch.getStudyStorage(projectId),
       beforeClose.project.project_id);
     const arrays = await fs.readdir(path.join(saved, "artifacts"));

@@ -64,7 +64,7 @@ function mount(setup = fixture(), activeSnapshot = snapshot) {
   return { ...render(<ExperimentIntensityPanel {...props} />), ...setup, props };
 }
 const resultCheckbox = (id: string) => within(screen.getByText(id, { selector: ".intensity-identity dd" }).closest<HTMLElement>(".intensity-result-row")!).getByRole("checkbox");
-const channelName = /^Intensity channel for Image A · segmentation(?: · result \d+)?$/;
+const channelName = /^Intensity channel for Image A, segmentation(?:, result \d+)?$/;
 const choose = (name: string | RegExp, value: string) => fireEvent.change(screen.getByRole("combobox", { name }), { target: { value } });
 async function configure() {
   fireEvent.click(resultCheckbox(result.id));
@@ -95,8 +95,8 @@ describe("ExperimentIntensityPanel", () => {
     const duplicate = { ...result, id: "2".repeat(32), revision_hash: "3".repeat(64), created_at: "2026-10-22T01:02:03Z" };
     mount(fixture(), { ...snapshot, results: [result, duplicate] });
     const first = resultCheckbox(result.id), second = resultCheckbox(duplicate.id);
-    expect(first).toHaveAccessibleName("Intensity result: Image A · segmentation · result 1 · Reviewed");
-    expect(second).toHaveAccessibleName("Intensity result: Image A · segmentation · result 2 · Reviewed");
+    expect(first).toHaveAccessibleName("Intensity result: Image A, segmentation, result 1, Reviewed");
+    expect(second).toHaveAccessibleName("Intensity result: Image A, segmentation, result 2, Reviewed");
     expect(second.closest<HTMLElement>(".intensity-result-row")).toHaveAttribute("data-intensity-result-id", duplicate.id);
     expect(second.closest<HTMLElement>(".intensity-result-row")).toHaveAttribute("data-revision-hash", duplicate.revision_hash);
     const disclosure = second.closest<HTMLElement>(".intensity-result-row")!.querySelector("summary")!;
@@ -113,7 +113,7 @@ describe("ExperimentIntensityPanel", () => {
       results: [{ ...result, method_label: "Later method label" }] });
     await openSaved();
     const current = screen.getByText("Current inputs differ. Saved values remain unchanged.").closest('[role="status"]')!;
-    expect(current).toHaveTextContent("Image A · Raw α mean · Changed: sample metadata");
+    expect(current).toHaveTextContent("Image A, Raw α mean, Changed: sample metadata");
     expect(current).not.toHaveTextContent("Later source label");
     expect(current).not.toHaveTextContent("Later method label");
     expect(current).not.toHaveTextContent(`Revision ${result.id.slice(0, 8)}`);
@@ -147,7 +147,7 @@ describe("ExperimentIntensityPanel", () => {
     const original = wire(report(request, "e", -0)).report_json.replaceAll('"mean":0', '"mean":-0.0').replace('"value":0', '"value":-0.0');
     const view = mount(fixture({ execute: async operation => operation === "intensity_preview" ? { report_json: original } : undefined }));
     await configure(); await prepare();
-    expect(screen.getByRole("table", { name: "Condition means · source-intensity units" })).toHaveTextContent("-0");
+    expect(screen.getByRole("table", { name: "Condition means, source-intensity units" })).toHaveTextContent("-0");
     fireEvent.click(screen.getByRole("button", { name: "Save intensity report" }));
     await waitFor(() => expect(view.execute).toHaveBeenCalledWith("intensity_save", { report_json: original }));
   });
@@ -158,14 +158,14 @@ describe("ExperimentIntensityPanel", () => {
     expect(screen.queryByRole("option", { name: "Nuclear intersection mean" })).not.toBeInTheDocument();
     await prepare();
     expect(view.execute).toHaveBeenCalledWith("intensity_preview", request);
-    const conditions = screen.getByRole("table", { name: "Condition means · source-intensity units" });
+    const conditions = screen.getByRole("table", { name: "Condition means, source-intensity units" });
     const approximate = within(conditions).getByText("≈ -0.123457", { selector: "summary" });
     approximate.focus(); expect(approximate).toHaveFocus();
     fireEvent.click(approximate);
     expect(within(conditions).getByText("-0.12345678901234568", { selector: "code" })).toBeVisible();
     expect(screen.getByRole("img", { name: "Declared replicate means by condition" })).toBeVisible();
     screen.getByText(/Image means & inclusion reasons/).closest<HTMLDetailsElement>("details")!.open = true;
-    fireEvent.click(screen.getByRole("button", { name: "Inspect result: Image A · Raw α mean" }));
+    fireEvent.click(screen.getByRole("button", { name: "Inspect result: Image A, Raw α mean" }));
     expect(view.onInspect).toHaveBeenCalledWith(result);
     view.rerender(<ExperimentIntensityPanel {...view.props} active={false} />);
     view.rerender(<ExperimentIntensityPanel {...view.props} active />);
@@ -214,11 +214,11 @@ describe("ExperimentIntensityPanel", () => {
     view.rerender(<ExperimentIntensityPanel {...view.props} snapshot={{ ...snapshot, samples: [{ ...snapshot.samples[0], revision: 2 }] }} />);
     await screen.findByText("Current inputs differ. Saved values remain unchanged.");
     expect(screen.getByText(/Changed: sample metadata, review decision, stored measurements/)).toBeVisible();
-    expect(screen.getByRole("table", { name: "Condition means · source-intensity units" })).toHaveTextContent("-0.12345678901234568");
+    expect(screen.getByRole("table", { name: "Condition means, source-intensity units" })).toHaveTextContent("-0.12345678901234568");
     expect(JSON.stringify(old)).toBe(unchanged);
     fireEvent.click(screen.getByRole("button", { name: "Recompute as new preview" }));
     await screen.findByRole("region", { name: "Intensity comparison preview" });
-    expect(screen.getByRole("table", { name: "Condition means · source-intensity units" })).toHaveTextContent("42");
+    expect(screen.getByRole("table", { name: "Condition means, source-intensity units" })).toHaveTextContent("42");
     fireEvent.click(screen.getByRole("button", { name: "Save intensity report" }));
     await waitFor(() => expect(view.execute).toHaveBeenCalledWith("intensity_save", wire(fresh)));
     expect(JSON.stringify(old)).toBe(unchanged);

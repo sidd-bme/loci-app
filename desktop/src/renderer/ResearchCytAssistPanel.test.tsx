@@ -424,13 +424,13 @@ describe("ResearchCytAssistPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Load ID" }));
     fireEvent.change(input, { target: { value: "FAST-GENE" } });
     fireEvent.click(screen.getByRole("button", { name: "Load ID" }));
-    await waitFor(() => expect(screen.getByText(/FastGene · FAST-GENE/)).toBeVisible());
+    await waitFor(() => expect(screen.getByText(/FastGene, FAST-GENE/)).toBeVisible());
 
     // Now resolve the stale SLOW-GENE response; FAST-GENE must stay displayed!
     await act(async () => {
       resolveSlow(makeGenePage("sec-1", "SLOW-GENE", "SlowGene", 999));
     });
-    expect(screen.getByText(/FastGene · FAST-GENE/)).toBeVisible();
+    expect(screen.getByText(/FastGene, FAST-GENE/)).toBeVisible();
     expect(screen.queryByText(/SlowGene/)).not.toBeInTheDocument();
 
     // Missing feature renders explicit missing_feature state.
@@ -636,7 +636,7 @@ describe("registered section split view", () => {
     const empty = within(first).getByRole("textbox", { name: "Spot barcode for A1" });
     fireEvent.change(empty, { target: { value: "ZERO-BC-1" } });
     fireEvent.submit(empty.closest("form")!);
-    expect(within(first).getByText("Undefined · zero spot library")).toBeVisible();
+    expect(within(first).getByText("Undefined (zero spot library)")).toBeVisible();
     const field = within(second).getByRole("textbox", { name: "Spot barcode for D1" });
     for (const [barcode, state, umi] of [["ZERO-BC-1", "measured", "0"],
       ["EXCL-BC-1", "excluded", null], ["ABSENT", "missing_observation", null]] as const) {
@@ -820,11 +820,11 @@ describe("saved spatial views", () => {
     const panel = renderSpatialView(api);
     await screen.findByLabelText("CytAssist active section");
     loadFeature("First-gene");
-    await screen.findByText("First · First-gene");
+    await screen.findByText("First, First-gene");
     loadFeature("Second-gene");
-    await screen.findByText("Second · Second-gene");
+    await screen.findByText("Second, Second-gene");
     loadFeature("First-gene");
-    await screen.findByText("Reread · First-gene");
+    await screen.findByText("Reread, First-gene");
     fireEvent.click(screen.getByRole("button", { name: "Load ID" }));
     await screen.findByText("Assay originals unavailable");
     expect(getCytAssistGene).toHaveBeenCalledTimes(4);
@@ -917,7 +917,7 @@ it("ignores a pending region after the frame changes and clears counts on annota
   });
   const view = renderSpatialView(api);
   const chooseRegion = async () => {
-    const option = await screen.findByRole("option", { name: "Tissue corner · rectangle" });
+    const option = await screen.findByRole("option", { name: "Tissue corner, rectangle" });
     fireEvent.change(option.closest("select")!, { target: { value: region.annotation_id } });
   };
   await screen.findByLabelText("Search gene by feature ID or symbol");

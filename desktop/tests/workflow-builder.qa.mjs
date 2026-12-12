@@ -71,7 +71,7 @@ try {
   await panel.getByRole('button', { name: 'Select gaussian', exact: true }).click();
   await page.screenshot({ path: path.join(output, '01-real-workflow-preview.png') });
   await panel.getByRole('button', { name: 'Run workflow', exact: true }).click();
-  await panel.getByText(/objects · review required/).waitFor({ timeout: 120000 });
+  await panel.getByText(/objects, review required/).waitFor({ timeout: 120000 });
   const after = await page.evaluate(() => window.lociResearch.getSnapshot());
   const job = [...after.jobs].reverse().find((item) => item.operation === 'workflow_run' && item.request.task_request.workflow_id === saved.id);
   assert.ok(job && job.state === 'succeeded');
@@ -90,11 +90,11 @@ try {
   assert.equal(await panel.getByRole('button', { name: 'Export reviewed result', exact: true }).isEnabled(), false);
   await panel.getByRole('button', { name: 'Inspect exact result', exact: true }).click();
   await panel.getByRole('button', { name: 'Mark reviewed', exact: true }).click();
-  await panel.getByText(/objects · reviewed/).waitFor();
+  await panel.getByText(/objects, reviewed/).waitFor();
   const destination = path.join(output, 'reviewed-workflow-export');
   await app.evaluate(({ dialog }, dest) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: dest }); }, destination);
   await panel.getByRole('button', { name: 'Export reviewed result', exact: true }).click();
-  await panel.getByText(/objects · exported/).waitFor({ timeout: 120000 });
+  await panel.getByText(/objects, exported/).waitFor({ timeout: 120000 });
   const manifest = JSON.parse(await fs.readFile(path.join(destination, 'manifest.json'), 'utf8'));
   assert.ok(manifest.files.some((item) => item.name === 'workflow.json'));
   assert.ok(manifest.files.some((item) => item.name === 'selected_measurements.csv'));
@@ -122,7 +122,7 @@ try {
   const reviewBindings = value => value.results.map(item => ({ id: item.id, revision_hash: item.revision_hash, review: item.review ?? null })).sort((a, b) => a.id.localeCompare(b.id));
   const beforeOutdatedReview = reviewBindings(await page.evaluate(() => window.lociResearch.getSnapshot()));
   await panel.getByLabel('Workflow sigma', { exact: true }).fill('2');
-  await panel.getByText(/Outdated execution/).waitFor();
+  await panel.getByText(/Parameters or image scope changed since execution/).waitFor();
   assert.equal(await panel.getByRole('button', { name: 'Mark reviewed', exact: true }).count(), 0, 'Outdated executions expose no review action.');
   assert.equal(await panel.getByRole('button', { name: 'Export reviewed result', exact: true }).count(), 0, 'Outdated executions expose no export action.');
   await panel.getByLabel('Workflow sigma', { exact: true }).fill('not-a-number');

@@ -60,11 +60,11 @@ describe("ScientificDataExportPanel", () => {
     render(<ScientificDataExportPanel api={bridge} snapshot={snapshot} result={result} />);
     await prepare();
     const prepared = screen.getByText("Prepared scope").closest<HTMLElement>(".scientific-data-export__preview")!;
-    expect(within(prepared).getByRole("heading", { name: "Sample image · reviewed" })).toBeVisible();
+    expect(within(prepared).getByRole("heading", { name: "Sample image, reviewed" })).toBeVisible();
     expect(within(prepared).getByText("Threshold", { selector: ".scientific-data-export__method" })).toBeVisible();
     expect(within(prepared).getByText("Threshold", { selector: ".scientific-data-export__method" }).closest("[data-export-result-id]")).toHaveAttribute("data-export-result-id", result.id);
     expect(within(prepared).getByText("Threshold", { selector: ".scientific-data-export__method" }).closest("[data-export-result-id]")).toHaveAttribute("data-revision-hash", result.revision_hash);
-    expect(within(prepared).getByText("2 of 2 objects · 4 metric values · 0 groups")).toBeVisible();
+    expect(within(prepared).getByText("2 of 2 objects, 4 metric values, 0 groups")).toBeVisible();
     const summary = within(prepared).getByText("Technical identity", { selector: "summary" });
     summary.focus(); expect(summary).toHaveFocus(); fireEvent.click(summary);
     for (const identity of [result.id, result.revision_hash, source.id, source.sha256, result.created_at])
@@ -82,9 +82,9 @@ describe("ScientificDataExportPanel", () => {
     render(<ScientificDataExportPanel api={api()} snapshot={{ ...snapshot, results: [result, duplicate] }} result={result} />);
     choose("Data export result scope", "study");
     const choices = screen.getByRole("group", { name: "Exact result revisions" });
-    expect(within(choices).getByRole("checkbox", { name: /result 1 · 2 objects · reviewed/ })).toBeChecked();
-    expect(within(choices).getByRole("checkbox", { name: /result 2 · 2 objects · reviewed/ })).not.toBeChecked();
-    const duplicateChoice = within(choices).getByRole("checkbox", { name: /result 2 · 2 objects · reviewed/ });
+    expect(within(choices).getByRole("checkbox", { name: /result 1, 2 objects, reviewed/ })).toBeChecked();
+    expect(within(choices).getByRole("checkbox", { name: /result 2, 2 objects, reviewed/ })).not.toBeChecked();
+    const duplicateChoice = within(choices).getByRole("checkbox", { name: /result 2, 2 objects, reviewed/ });
     expect(duplicateChoice).not.toHaveAccessibleName(new RegExp(duplicate.created_at));
     expect(duplicateChoice.closest("[data-export-result-id]")).toHaveAttribute("data-export-result-id", duplicate.id);
     expect(duplicateChoice.closest("[data-export-result-id]")).toHaveAttribute("data-revision-hash", duplicate.revision_hash);
@@ -111,7 +111,7 @@ describe("ScientificDataExportPanel", () => {
       expect(screen.getByText(label, { selector: "dt" })).toBeVisible();
     }
     fireEvent.click(exportButton);
-    await screen.findByText("Saved Synthetic.data · 1 results · 1 sources · 2 objects.");
+    await screen.findByText("Saved Synthetic.data, 1 results, 1 sources, 2 objects.");
     expect(bridge.exportDataPackage).toHaveBeenCalledWith(opaque, expect.stringMatching(/^scientific-export:/));
     expect(vi.mocked(bridge.exportDataPackage!).mock.calls[0][1]).not.toBe(vi.mocked(bridge.planDataExport!).mock.calls[0][1]);
     await waitFor(() => expect(onSnapshot).toHaveBeenCalledWith(snapshot));
@@ -147,8 +147,8 @@ describe("ScientificDataExportPanel", () => {
     fireEvent.click(within(screen.getByRole("group", { name: "Exact result revisions" })).getAllByRole("checkbox")[1]);
     choose("Data export object scope", "groups");
     expect(screen.getByText("Loading named groups…")).toBeVisible();
-    const first = await screen.findByRole("checkbox", { name: "Group Threshold · 1 objects" });
-    const second = screen.getByRole("checkbox", { name: "Group Watershed · 1 objects" });
+    const first = await screen.findByRole("checkbox", { name: "Group Threshold, 1 objects" });
+    const second = screen.getByRole("checkbox", { name: "Group Watershed, 1 objects" });
     expect(bridge.execute).toHaveBeenCalledWith("population_group_list", { result_id: result.id, revision_hash: result.revision_hash });
     expect(bridge.execute).toHaveBeenCalledWith("population_group_list", { result_id: other.id, revision_hash: other.revision_hash });
     expect(first).not.toBeChecked(); expect(second).not.toBeChecked();
@@ -172,7 +172,7 @@ describe("ScientificDataExportPanel", () => {
     choose("Data export purpose", "provisional"); await prepare();
     expect(vi.mocked(bridge.planDataExport!).mock.calls[0][0].purpose).toBe("provisional");
     expect(screen.getByText("Pending and excluded review statuses are preserved. Export does not approve a result.")).toBeVisible();
-    expect(screen.getByRole("heading", { name: `Sample image · ${disposition}` })).toBeVisible();
+    expect(screen.getByRole("heading", { name: `Sample image, ${disposition}` })).toBeVisible();
   });
 
   it.each(["purpose", "scope", "review", "sample", "source", "revision"])("invalidates a prepared plan after %s changes", async (change) => {
@@ -211,14 +211,14 @@ describe("ScientificDataExportPanel", () => {
     );
     choose("Data export result scope", "study");
     const choices = screen.getByRole("group", { name: "Exact result revisions" });
-    const inspectBtn = within(choices).getByRole("button", { name: "Inspect result: Sample image · Watershed" });
+    const inspectBtn = within(choices).getByRole("button", { name: "Inspect result: Sample image, Watershed" });
     fireEvent.click(inspectBtn);
     expect(onSelectResult).toHaveBeenCalledWith(pendingOther);
 
     fireEvent.click(within(choices).getAllByRole("checkbox")[1]);
     fireEvent.click(screen.getByRole("button", { name: "Preview data" }));
     expect(screen.getByRole("alert")).toHaveTextContent("Reviewed data requires every selected revision to be reviewed");
-    fireEvent.click(screen.getByRole("button", { name: "Inspect unreviewed result: Sample image · Watershed" }));
+    fireEvent.click(screen.getByRole("button", { name: "Inspect unreviewed result: Sample image, Watershed" }));
     expect(onSelectResult).toHaveBeenLastCalledWith(pendingOther);
 
     fireEvent.click(screen.getByRole("button", { name: "Use Provisional data for review" }));
@@ -244,7 +244,7 @@ describe("ScientificDataExportPanel", () => {
     await waitFor(() => expect(bridge.cancelDataExport).toHaveBeenCalledWith(oldKey));
     await prepare();
     await act(async () => old.resolve(preview(oldPayload, { selected_count: 0 })));
-    expect(screen.getByRole("heading", { name: "Sample image · pending" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Sample image, pending" })).toBeVisible();
     expect(screen.queryByText(/This scope contains zero objects/)).not.toBeInTheDocument();
     expect(bridge.cancelJob).not.toHaveBeenCalled();
   });
@@ -280,7 +280,7 @@ describe("ScientificDataExportPanel", () => {
     expect(screen.getByRole("progressbar", { name: "Scientific data export progress" })).toHaveAttribute("value", "0.25");
     expect(bridge.cancelDataExport).not.toHaveBeenCalled();
     await act(async () => publication.resolve(receipt));
-    await screen.findByText("Saved Synthetic.data · 1 results · 1 sources · 2 objects.");
+    await screen.findByText("Saved Synthetic.data, 1 results, 1 sources, 2 objects.");
   });
 
   it("shows progress only for this exact export job and keeps a preview after picker cancellation", async () => {
@@ -347,7 +347,7 @@ describe("ScientificDataExportPanel", () => {
     await prepare();
     const region = screen.getByRole("region", { name: `Data preview for ${name.trim()}` });
     expect(region).toHaveAttribute("tabindex", "0"); region.focus(); expect(region).toHaveFocus();
-    expect(within(region).getByRole("table")).toHaveAccessibleName("First 1 object rows · exact stored values");
+    expect(within(region).getByRole("table")).toHaveAccessibleName("First 1 object rows, exact stored values");
   });
 
   it("rejects mismatched previews and clears a failed publication plan", async () => {

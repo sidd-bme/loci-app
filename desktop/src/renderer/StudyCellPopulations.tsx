@@ -27,7 +27,7 @@ function RangeSummary({ value }: { value: CellPopulationPreview }) {
     <div className="cells-population-summary" data-population-count={counts.members}>
       <p>
         <strong>{counts.members.toLocaleString()} of {counts.finite.toLocaleString()} finite values in range</strong>
-        {" · "}{counts.null.toLocaleString()} null · {counts.missing.toLocaleString()} missing
+        {", "}{counts.null.toLocaleString()} null, {counts.missing.toLocaleString()} missing
       </p>
       <p className="cells-hint">
         Inclusive interval [{String(range.minimum)}, {String(range.maximum)}] source-intensity.
@@ -198,7 +198,7 @@ export function StudyCellPopulations({ api, plot, active, disabled, onLocateMemb
                   onChange={event => void reopen(event.target.value)}>
                   <option value="">Choose from this table</option>
                   {saved.map(item => <option key={item.population_id} value={item.population_id}>
-                    {item.name} · {item.population_id.slice(0, 8)}
+                    {item.name}, {item.population_id.slice(0, 8)}
                   </option>)}
                 </select>
               </label>
@@ -220,10 +220,10 @@ export function StudyCellPopulations({ api, plot, active, disabled, onLocateMemb
                 <ul className="cells-population-field-counts">
                   {selected.record.fields.map(field => (
                     <li key={field.result_id}>
-                      {fields.get(field.result_id)} · {" "}
-                      {field.feature.channel_index === null ? "" : `C${field.feature.channel_index + 1} · `}
-                      {field.feature.channel_name} · rev {field.revision_hash.slice(0, 8)} · {" "}
-                      {field.counts.members} in range of {field.counts.finite} finite · {field.counts.null} null · {field.counts.missing} missing
+                      {fields.get(field.result_id)}, {" "}
+                      {field.feature.channel_index === null ? "" : `C${field.feature.channel_index + 1}, `}
+                      {field.feature.channel_name}, rev {field.revision_hash.slice(0, 8)}, {" "}
+                      {field.counts.members} in range of {field.counts.finite} finite, {field.counts.null} null, {field.counts.missing} missing
                     </li>
                   ))}
                 </ul>

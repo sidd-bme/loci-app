@@ -267,7 +267,7 @@ try {
   await preview();
   const previewPanel = page.getByLabel("Import external labels", { exact: true });
   await previewPanel.getByText("256", { exact: true }).waitFor();
-  await previewPanel.getByText("uint32 · 256 × 256 YX", { exact: true }).waitFor();
+  await previewPanel.getByText("uint32, 256 × 256 YX", { exact: true }).waitFor();
   await previewPanel.getByText("sparse-original-ids.tiff", { exact: true }).waitFor();
   assert.equal((await snapshot()).results.length, 0, "Preview alone must not publish a result");
   await screenshot("01-checked-native-preview");

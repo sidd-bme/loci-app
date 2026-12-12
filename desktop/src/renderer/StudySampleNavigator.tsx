@@ -146,7 +146,7 @@ export function StudySampleNavigator({ snapshot, busy = false, onInspectResult, 
         <option value={ALL}>All replicates</option><option value={UNASSIGNED}>Unassigned (no declaration)</option>{replicates.map(declarationOption)}
       </select></label>
     </div>
-    <p className="study-sample-match-count" role="status">{matches.length} of {rows.length} images{matches.length ? ` · showing ${current * SOURCE_PAGE_SIZE + 1}–${Math.min(matches.length, (current + 1) * SOURCE_PAGE_SIZE)}` : ""}</p>
+    <p className="study-sample-match-count" role="status">{matches.length} of {rows.length} images{matches.length ? `, showing ${current * SOURCE_PAGE_SIZE + 1}–${Math.min(matches.length, (current + 1) * SOURCE_PAGE_SIZE)}` : ""}</p>
     {error && <p role="alert">{error}</p>}
     <div className="study-sample-table" role="region" aria-label="Sources and samples table" tabIndex={0}>
       <table><caption>Visible sources and declared sample metadata</caption><thead><tr>
@@ -164,7 +164,7 @@ export function StudySampleNavigator({ snapshot, busy = false, onInspectResult, 
           </th>
           <td><DeclaredValue value={sample?.sample} required /></td><td><DeclaredValue value={sample?.condition} required /></td>
           <td><DeclaredValue value={sample?.biological_replicate} /></td>
-          <td>{results.length ? <><span className="study-sample-counts">{counts.pending} to review · {counts.reviewed} reviewed · {counts.excluded} excluded</span>
+          <td>{results.length ? <><span className="study-sample-counts">{counts.pending} to review, {counts.reviewed} reviewed, {counts.excluded} excluded</span>
             <Results source={source} results={results} disabled={blocked} onInspect={onInspectResult ? (result) => { void navigate(() => onInspectResult(result)); } : undefined} /></> : "No results"}</td>
           <td><button type="button" disabled={blocked || !onEditMetadata} onClick={() => { void navigate(() => onEditMetadata!(source)); }}>Edit metadata</button></td>
         </tr>)}

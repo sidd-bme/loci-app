@@ -164,7 +164,7 @@ export function ResearchInterchangePanel({
         <p>Select the result that should receive these ROIs.</p>
         {availableResults.length > 0 && onChooseResult && <label>Select a result<select aria-label="ROI import target result" value="" onChange={(event) => {
           const target = availableResults.find((item) => item.id === event.target.value); if (target) onChooseResult(target);
-        }}><option value="">Choose a result…</option>{availableResults.map((item) => <option key={item.id} value={item.id}>{item.kind} · {item.object_count} objects · revision {item.revision_hash.slice(0, 8)}</option>)}</select></label>}
+        }}><option value="">Choose a result…</option>{availableResults.map((item) => <option key={item.id} value={item.id}>{item.kind}, {item.object_count} objects, revision {item.revision_hash.slice(0, 8)}</option>)}</select></label>}
         <div className="research-actions">
           {onOpenMethods && <button onClick={onOpenMethods}>Open Segment &amp; measure</button>}
           {onOpenDrawings && <button onClick={onOpenDrawings}>Open source drawings</button>}
@@ -175,7 +175,7 @@ export function ResearchInterchangePanel({
   return (
     <div className="research-panel research-interchange">
       <h2>Import ROIs into result</h2>
-      <p>Target: {result.kind} · revision {result.revision_hash.slice(0, 8)}</p>
+      <p>Target: {result.kind}, revision {result.revision_hash.slice(0, 8)}</p>
       <p>
         Import a Loci polygon GeoJSON file or Loci-authored ImageJ ROI. The file
         must match this source, result revision, image shape, and voxel-to-world
@@ -212,7 +212,7 @@ export function ResearchInterchangePanel({
         />
       </label>
       <p className="research-interchange-context">
-        {result.method_label ?? result.kind.replaceAll("-", " ")} · {result.review?.disposition ?? "unreviewed"}
+        {result.method_label ?? result.kind.replaceAll("-", " ")}, {result.review?.disposition ?? "unreviewed"}
       </p>
       <fieldset disabled={locked || !info}>
         <legend>Intensity measurement channels</legend>

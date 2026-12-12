@@ -1,0 +1,68 @@
+/* Analyze has outgrown a single scrolling stack. The tool browser floats only while choosing. */
+.workbench-tool-select__trigger .toolbox-symbol {
+  color: var(--ink-secondary);
+  rotate: 0deg;
+}
+.workbench-tool-select__trigger .toolbox-symbol + span { flex: 1; }
+.workbench-tool-select__popup.analysis-toolbox {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px 0;
+  padding: 12px 4px;
+  align-items: start;
+}
+.analysis-toolbox.workbench-tool-select__popup [role="group"] {
+  min-width: 0;
+  margin: 0;
+  padding: 0 8px;
+  border: 0;
+}
+.workbench-tool-select__popup.analysis-toolbox [role="group"]:not(:nth-child(3n + 1)) {
+  border-inline-start: 1px solid var(--line);
+}
+.analysis-toolbox .workbench-tool-select__section {
+  font-weight: 600;
+  color: var(--ink-secondary);
+  padding: 2px var(--space-2) 6px;
+}
+.workbench-tool-select__popup.analysis-toolbox [role="option"] {
+  align-content: center;
+  justify-content: stretch;
+  height: auto;
+  min-height: max(var(--control-height), 30px);
+  white-space: normal;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.analysis-toolbox [role="option"][aria-selected="true"] span { font-weight: 600; }
+.analysis-toolbox__description {
+  grid-column: 1 / -1;
+  margin-inline: 8px;
+  padding: 10px var(--space-2) 0;
+  border-top: 1px solid var(--line);
+  min-height: calc(2lh + 11px);
+  line-height: 1.35;
+  color: var(--ink-secondary);
+  white-space: normal;
+}
+.workbench-tool-select__popup.analysis-toolbox [role="option"].is-active:not(:disabled) {
+  outline: 1px solid var(--mineral-bright);
+  outline-offset: -1px;
+}
+.workbench-tools .tool-search-results [role="option"] {
+  height: auto;
+  justify-content: stretch;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+  padding: 6px 9px;
+}
+.workbench-tools .tool-search-results { overscroll-behavior: contain; }
+@media (max-width: 700px) {
+  .workbench-tool-select__popup.analysis-toolbox { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* Long checkpoint filenames must remain legible in a narrow setup panel. */
+.research-inspector .research-panel code {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

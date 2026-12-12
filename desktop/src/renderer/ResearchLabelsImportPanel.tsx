@@ -377,7 +377,7 @@ export function ResearchLabelsImportPanel({ api, source, selection, workingBytes
       {usamReason && !reason && <p>{usamReason}</p>}
       {activeReceipt && (
         <div role="status">
-          <p>Exported <strong>{activeReceipt.basename}</strong> · {activeReceipt.input.shape.join(" × ")} {activeReceipt.input.axes} · {activeReceipt.input.dtype}.</p>
+          <p>Exported <strong>{activeReceipt.basename}</strong>, {activeReceipt.input.shape.join(" × ")} {activeReceipt.input.axes}, {activeReceipt.input.dtype}.</p>
           <p>Open <code>input.tif</code> in standalone μSAM. The folder’s README explains how to save {activeReceipt.input.axes} labels.</p>
         </div>
       )}
@@ -391,7 +391,7 @@ export function ResearchLabelsImportPanel({ api, source, selection, workingBytes
                 const zText = item.selection.z_stop !== undefined ? `${item.selection.z}–${item.selection.z_stop - 1}` : `${item.selection.z}`;
                 return (
                   <option key={item.handoff_id} value={item.handoff_id}>
-                    {`${item.handoff_id.slice(0, 8)} · ${item.source_name} · ${item.input.shape.join("×")} ${item.input.axes} (T${item.selection.t}/C${item.selection.c}/Z${zText})${match ? " · current view" : ""}`}
+                    {`${item.handoff_id.slice(0, 8)}, ${item.source_name}, ${item.input.shape.join("×")} ${item.input.axes} (T${item.selection.t}/C${item.selection.c}/Z${zText})${match ? ", current view" : ""}`}
                   </option>
                 );
               })}
@@ -414,16 +414,16 @@ export function ResearchLabelsImportPanel({ api, source, selection, workingBytes
       <img className="research-label-import-preview" src={checked.image}
         alt={checked.axes === "ZYX" ? `Checked label overlay on the volume’s middle XY plane, source Z ${checked.preview!.source_z}` : "Checked label overlay on the selected source plane"}
         width={checked.preview_width} height={checked.preview_height} />
-      {checked.axes === "ZYX" && <p>Preview: middle XY plane only · source Z {checked.preview!.source_z} · plane {checked.preview!.index + 1} of {checked.shape[0]}.</p>}
+      {checked.axes === "ZYX" && <p>Preview: middle XY plane only, source Z {checked.preview!.source_z}, plane {checked.preview!.index + 1} of {checked.shape[0]}.</p>}
       <dl className="research-label-import-metadata">
         <div><dt>Label file</dt><dd>{checked.file_name}</dd></div>
-        <div><dt>Objects</dt><dd>{checked.object_count.toLocaleString()}{checked.object_count === 0 ? " · empty population" : ""}</dd></div>
-        <div><dt>Input</dt><dd>{checked.original_dtype} · {checked.shape.join(" × ")} {checked.axes}</dd></div>
-        <div><dt>Source grid</dt><dd>{source.name} · native level 0 · T {selection.t} / C {selection.c} / Z {selection.z}{selection.z_stop !== undefined ? `–${selection.z_stop - 1} inclusive` : ""}</dd></div>
-        <div><dt>Measurement channel</dt><dd>{checked.measurement_channel.name} · raw source values</dd></div>
+        <div><dt>Objects</dt><dd>{checked.object_count.toLocaleString()}{checked.object_count === 0 ? ", empty population" : ""}</dd></div>
+        <div><dt>Input</dt><dd>{checked.original_dtype}, {checked.shape.join(" × ")} {checked.axes}</dd></div>
+        <div><dt>Source grid</dt><dd>{source.name}, native level 0, T {selection.t} / C {selection.c} / Z {selection.z}{selection.z_stop !== undefined ? `–${selection.z_stop - 1} inclusive` : ""}</dd></div>
+        <div><dt>Measurement channel</dt><dd>{checked.measurement_channel.name}, raw source values</dd></div>
         {checked.handoff && (
           <>
-            <div><dt>Verified Loci export</dt><dd>Handoff {checked.handoff.handoff_id.slice(0, 8)} · {checked.handoff.exported_input_dtype} · {checked.handoff.exported_input_shape.join(" × ")} {checked.handoff.exported_input_axes}</dd></div>
+            <div><dt>Verified Loci export</dt><dd>Handoff {checked.handoff.handoff_id.slice(0, 8)}, {checked.handoff.exported_input_dtype}, {checked.handoff.exported_input_shape.join(" × ")} {checked.handoff.exported_input_axes}</dd></div>
             <div><dt>Mask origin</dt><dd>Declared by the researcher. Model validation is unknown.</dd></div>
           </>
         )}

@@ -28,6 +28,49 @@ describe("Shared agent workspace surface", () => {
     expect(control).not.toHaveBeenCalled();
   });
 
+  it("identifies a saved table grant and keeps its mode read only while allowing revocation", () => {
+    const value = snapshot();
+    const digest = "a".repeat(64);
+    const sessions = value.agent_sessions!;
+    sessions.policies = [{ ...sessions.policies[0], schema: "loci.agent-policy/v10", source_ids: [],
+      saved_table_sha256: digest, permission_mode: "inspect_only", actions: ["experiment_observations_get"],
+      operations: ["inspect_action", "validate_action"], disclosures: ["measurements"] }];
+    render(<AgentWorkspaceSurface {...base} snapshot={value} onControl={vi.fn()} />);
+    fireEvent.click(screen.getByText("Connection and permissions"));
+    fireEvent.click(screen.getByText("Granted scope"));
+    expect(screen.getByText("Saved Cells table only")).toBeVisible();
+    expect(screen.getByText(digest)).toBeVisible();
+    expect(screen.getByRole("combobox", { name: "Agent permission mode" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Revoke access" })).toBeEnabled();
+  });
+
+  it("shows the live client and its error when a newer client disconnected", () => {
+    const value = snapshot();
+    const sessions = value.agent_sessions!;
+    const live = { ...sessions.sessions[0], client_id: "Live host", client_version: "2", last_error: "Live issue" };
+    sessions.sessions = [{ ...live, session_id: "f".repeat(32), client_id: "Old host",
+      state: "disconnected", last_error: "Old issue" }, live];
+    render(<AgentWorkspaceSurface {...base} snapshot={value} />);
+    fireEvent.click(screen.getByText("Connection and permissions"));
+    expect(screen.getByText("Live host 2")).toBeVisible();
+    expect(screen.getByText("Live issue")).toBeVisible();
+    expect(screen.queryByText("Old issue")).toBeNull();
+  });
+
+  it("shows expiry without offering to resume the ended grant", () => {
+    const value = snapshot();
+    const sessions = value.agent_sessions!;
+    sessions.policies = [{ ...sessions.policies[0], revoked: true, revoke_reason: "Access expired", state: "disconnected" }];
+    sessions.status = "disconnected";
+    sessions.sessions = []; sessions.approvals = [];
+    sessions.connected_count = sessions.pending_approval_count = 0;
+    render(<AgentWorkspaceSurface {...base} snapshot={value} onControl={vi.fn()} />);
+    fireEvent.click(screen.getByText("Connection and permissions"));
+    expect(screen.getByText("Expired")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Resume access" })).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "Agent permission mode" })).toBeNull();
+  });
+
   it("blocks every permission-changing control when the snapshot is stale", () => {
     const control = vi.fn();
     render(<AgentWorkspaceSurface {...base} snapshot={snapshot()} onControl={control} refreshError="Connection to the study is unavailable." />);

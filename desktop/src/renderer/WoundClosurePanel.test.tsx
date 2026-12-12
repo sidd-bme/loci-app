@@ -62,7 +62,7 @@ function mount(options: { saved?: boolean; current?: boolean; cap?: number; over
   return { props, ...rendered };
 }
 function fillFrame(index: number, maskIndex: number, time: string) {
-  const frame = within(screen.getByRole("group", { name: `Frame slot ${index + 1}${index === 0 ? " · baseline" : ""}` }));
+  const frame = within(screen.getByRole("group", { name: `Frame slot ${index + 1}${index === 0 ? ", baseline" : ""}` }));
   fireEvent.change(frame.getByLabelText("Actual time (s)"), { target: { value: time } });
   fireEvent.change(frame.getByLabelText("Exact filled-area mask"), { target: { value: `${masks[maskIndex].result_id}:${masks[maskIndex].revision_hash}` } });
   fireEvent.change(frame.getByLabelText("Filled-region label IDs"), { target: { value: "1" } });
@@ -124,7 +124,7 @@ describe("native wound closure authoring", () => {
   });
   it("does not offer boundary or skeleton masks as filled-area inputs", () => {
     mount({ overrides: { masks: [...masks, { ...masks[0], result_id: "e".repeat(32), name: "Boundary", mask_semantics: "boundary-only" }] } });
-    expect(screen.getAllByRole("option", { name: /Boundary ·/u }).every((e) => (e as HTMLOptionElement).disabled)).toBe(true);
+    expect(screen.getAllByRole("option", { name: /Boundary,/u }).every((e) => (e as HTMLOptionElement).disabled)).toBe(true);
   });
   it.each(["wrong hash", "empty page", "wrong source", "wrong labels", "wrong times"])("refuses a %s response", async (kind) => {
     const original = reportFor(defaultRequest);

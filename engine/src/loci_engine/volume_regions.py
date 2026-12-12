@@ -66,14 +66,87 @@ def validate_sphere(sphere, offset, shape, geometry):
         raise ValueError("Sphere radius must be a finite positive physical length")
 
 
+def _accumulate_nonzero_counts(values, counts, *, enforce_limit=False):
+    if not values.size:
+        return
+    if values.dtype.kind in "ui":
+        max_val = int(values.max())
+        if max_val == 0:
+            return
+        if max_val <= 65536:
+            hist = np.bincount(values.ravel())
+            nz = np.flatnonzero(hist[1:]) + 1
+            for label, size in zip(nz.tolist(), hist[nz].tolist(), strict=True):
+                counts[label] = counts.get(label, 0) + size
+            if enforce_limit and len(counts) > 4096:
+                raise ValueError("Region inspection supports at most 4096 distinct objects")
+            return
+    ids, sizes = np.unique(values, return_counts=True)
+    for label, size in zip(ids.tolist(), sizes.tolist(), strict=True):
+        if label:
+            counts[label] = counts.get(label, 0) + size
+            if enforce_limit and len(counts) > 4096:
+                raise ValueError("Region inspection supports at most 4096 distinct objects")
+
+
+def _sphere_half_extents(basis, radius):
+    try:
+        basis_inv = np.linalg.inv(basis)
+    except np.linalg.LinAlgError:
+        return None
+    extents = []
+    for axis in range(3):
+        bound = float(np.linalg.norm(basis_inv[axis])) * radius * (1.0 + 1e-12)
+        if not math.isfinite(bound):
+            return None
+        extents.append(math.ceil(bound) + 2)
+    return tuple(extents)
+
+
 def _sphere_counts(labels, sphere, offset, geometry):
     # Evaluate the affine displacement from the anchor. Translation cancels,
     # so large physical origins cannot erase small voxel-to-voxel distances.
     basis = np.asarray(geometry["affine"], dtype=np.float64)[:3, :3]
     center = np.subtract(sphere["center_source_xyz"], offset)
-    flat = labels.reshape(-1)
-    _, ny, nx = labels.shape
+    radius = float(sphere["radius"])
+    nz_dim, ny, nx = labels.shape
     counts = {}
+    extents = _sphere_half_extents(basis, radius)
+    if extents is not None:
+        hx, hy, hz = extents
+        cx, cy, cz = int(center[0]), int(center[1]), int(center[2])
+        x0, x1 = max(0, cx - hx), min(nx, cx + hx + 1)
+        y0, y1 = max(0, cy - hy), min(ny, cy + hy + 1)
+        z0, z1 = max(0, cz - hz), min(nz_dim, cz + hz + 1)
+        if x0 >= x1 or y0 >= y1 or z0 >= z1:
+            return counts
+        sub = labels[z0:z1, y0:y1, x0:x1]
+        sub_flat = sub.reshape(-1)
+        nz_pos = np.flatnonzero(sub_flat)
+        if not nz_pos.size:
+            return counts
+        sub_y = y1 - y0
+        sub_x = x1 - x0
+        dx_off = x0 - center[0]
+        dy_off = y0 - center[1]
+        dz_off = z0 - center[2]
+        b00, b01, b02 = basis[0, 0], basis[0, 1], basis[0, 2]
+        b10, b11, b12 = basis[1, 0], basis[1, 1], basis[1, 2]
+        b20, b21, b22 = basis[2, 0], basis[2, 1], basis[2, 2]
+        for start in range(0, nz_pos.size, _STREAM_BLOCK_VOXELS):
+            stop = min(start + _STREAM_BLOCK_VOXELS, nz_pos.size)
+            idx = nz_pos[start:stop]
+            x = idx % sub_x + dx_off
+            rem = idx // sub_x
+            y = rem % sub_y + dy_off
+            z = rem // sub_y + dz_off
+            dx = b00 * x + b01 * y + b02 * z
+            dy = b10 * x + b11 * y + b12 * z
+            dz = b20 * x + b21 * y + b22 * z
+            mask = np.hypot(np.hypot(dx, dy), dz) <= radius
+            _accumulate_nonzero_counts(sub_flat[idx[mask]], counts)
+        return counts
+    flat = labels.reshape(-1)
     for start in range(0, flat.size, 65536):
         stop = min(start + 65536, flat.size)
         indices = np.arange(start, stop)
@@ -81,11 +154,8 @@ def _sphere_counts(labels, sphere, offset, geometry):
         y = (indices // nx) % ny - center[1]
         z = indices // (nx * ny) - center[2]
         dx, dy, dz = (row[0] * x + row[1] * y + row[2] * z for row in basis)
-        mask = np.hypot(np.hypot(dx, dy), dz) <= sphere["radius"]
-        ids, sizes = np.unique(flat[start:stop][mask], return_counts=True)
-        for label, size in zip(ids.tolist(), sizes.tolist(), strict=True):
-            if label:
-                counts[label] = counts.get(label, 0) + size
+        mask = np.hypot(np.hypot(dx, dy), dz) <= radius
+        _accumulate_nonzero_counts(flat[start:stop][mask], counts)
     return counts
 
 
@@ -95,12 +165,7 @@ def _counts(values):
     for block in np.nditer(
         values, flags=["external_loop", "buffered"], buffersize=65536, order="C"
     ):
-        ids, sizes = np.unique(block, return_counts=True)
-        for label, size in zip(ids.tolist(), sizes.tolist(), strict=True):
-            if label:
-                counts[label] = counts.get(label, 0) + size
-                if len(counts) > 4096:
-                    raise ValueError("Region inspection supports at most 4096 distinct objects")
+        _accumulate_nonzero_counts(block, counts, enforce_limit=True)
     return counts
 
 
@@ -137,7 +202,8 @@ def measure(labels, box, offset, geometry=None):
 
 def _stream_measure(project, descriptor, regions, offset, geometry=None, guard=None):
     """Stream whole-result and per-region voxel counts without full-grid allocation."""
-    _, ny, nx = descriptor["shape"]
+    nz_dim, ny, nx = descriptor["shape"]
+    plane_size = nx * ny
     total: dict[int, int] = {}
     insides: list[dict[int, int]] = [{} for _ in regions]
     specs = []
@@ -149,7 +215,14 @@ def _stream_measure(project, descriptor, regions, offset, geometry=None, guard=N
     for region in regions:
         if "center_source_xyz" in region:
             center = np.subtract(region["center_source_xyz"], offset)
-            specs.append(("sphere", basis, center, float(region["radius"])))
+            radius = float(region["radius"])
+            extents = _sphere_half_extents(basis, radius) if basis is not None else None
+            if extents is not None:
+                z_lo = max(0, int(center[2]) - extents[2])
+                z_hi = min(nz_dim, int(center[2]) + extents[2] + 1)
+            else:
+                z_lo, z_hi = 0, nz_dim
+            specs.append(("sphere", basis, center, radius, z_lo, z_hi))
         else:
             x0, y0, z0 = (a - o for a, o in zip(region["start_xyz"], offset, strict=True))
             x1, y1, z1 = (b - o for b, o in zip(region["stop_xyz"], offset, strict=True))
@@ -160,11 +233,16 @@ def _stream_measure(project, descriptor, regions, offset, geometry=None, guard=N
         if not nz_pos.size:
             return
         nz_vals = values[nz_pos]
-        ids, sizes = np.unique(nz_vals, return_counts=True)
-        for label, size in zip(ids.tolist(), sizes.tolist(), strict=True):
-            total[label] = total.get(label, 0) + size
-            if len(total) > 4096:
-                raise ValueError("Region inspection supports at most 4096 distinct objects")
+        _accumulate_nonzero_counts(nz_vals, total, enforce_limit=True)
+        chunk_z0 = int((voxel_start + int(nz_pos[0])) // plane_size)
+        chunk_z1 = int((voxel_start + int(nz_pos[-1])) // plane_size) + 1
+        active = [
+            (spec, inside)
+            for spec, inside in zip(specs, insides, strict=True)
+            if spec[-1] > chunk_z0 and spec[-2] < chunk_z1
+        ]
+        if not active:
+            return
         for start in range(0, nz_pos.size, _STREAM_BLOCK_VOXELS):
             stop = min(start + _STREAM_BLOCK_VOXELS, nz_pos.size)
             flat_idx = nz_pos[start:stop] + voxel_start
@@ -173,12 +251,12 @@ def _stream_measure(project, descriptor, regions, offset, geometry=None, guard=N
             y = rem % ny
             z = rem // ny
             block_vals = nz_vals[start:stop]
-            for spec, inside in zip(specs, insides, strict=True):
+            for spec, inside in active:
                 if spec[0] == "box":
                     _, x0, x1, y0, y1, z0, z1 = spec
                     mask = (x >= x0) & (x < x1) & (y >= y0) & (y < y1) & (z >= z0) & (z < z1)
                 else:
-                    _, mat, center, radius = spec
+                    _, mat, center, radius, _, _ = spec
                     rx = x - center[0]
                     ry = y - center[1]
                     rz = z - center[2]
@@ -186,11 +264,7 @@ def _stream_measure(project, descriptor, regions, offset, geometry=None, guard=N
                     dy = mat[1, 0] * rx + mat[1, 1] * ry + mat[1, 2] * rz
                     dz = mat[2, 0] * rx + mat[2, 1] * ry + mat[2, 2] * rz
                     mask = np.hypot(np.hypot(dx, dy), dz) <= radius
-                hit = block_vals[mask]
-                if hit.size:
-                    hit_ids, hit_sizes = np.unique(hit, return_counts=True)
-                    for label, size in zip(hit_ids.tolist(), hit_sizes.tolist(), strict=True):
-                        inside[label] = inside.get(label, 0) + size
+                _accumulate_nonzero_counts(block_vals[mask], inside)
 
     digest = project.scan_label_volume(descriptor, visit if regions else None, guard=guard)
     return digest, [

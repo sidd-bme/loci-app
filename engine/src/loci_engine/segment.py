@@ -263,9 +263,11 @@ def segment_image(
         labels = measure.label(mask)
 
     # Watershed can create small fragments, so enforce the area floor per instance.
-    for region in measure.regionprops(labels):
-        if region.area < settings.min_area_px:
-            labels[labels == region.label] = 0
+    counts = np.bincount(labels.ravel())
+    if counts.size > 1 and bool(np.any(counts[1:] < settings.min_area_px)):
+        keep = counts >= settings.min_area_px
+        keep[0] = False
+        labels = np.where(keep[labels], labels, labels.dtype.type(0))
     if settings.exclude_border:
         labels = segmentation.clear_border(labels)
     unmeasured = SegmentationOutput(

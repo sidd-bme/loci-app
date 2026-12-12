@@ -205,7 +205,7 @@ export function checkedPca(
     rank: model.rank,
     complete,
     total: page.total,
-    runtime: `NumPy ${raw.runtime.numpy} · ${raw.runtime.solver}`,
+    runtime: `NumPy ${raw.runtime.numpy}, ${raw.runtime.solver}`,
     offset,
     points: points(raw.points, Math.min(240, complete)),
     rows: points(raw.rows, Math.max(0, Math.min(25, complete - offset))),

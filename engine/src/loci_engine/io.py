@@ -416,13 +416,6 @@ def _stream_has_png_signature(stream: BinaryIO) -> bool:
     return signature == b"\x89PNG\r\n\x1a\n"
 
 
-def _png_decode_layout(path: Path) -> tuple[tuple[int, ...], np.dtype[object]]:
-    """Return OpenCV's expected decoded PNG layout from a bounded file descriptor."""
-
-    with path.open("rb") as stream:
-        return _png_decode_layout_from_stream(stream, path)
-
-
 def _validate_png_decoder_input(
     path: Path,
     decoded_bytes: int,

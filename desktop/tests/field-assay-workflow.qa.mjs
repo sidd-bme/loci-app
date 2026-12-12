@@ -208,7 +208,7 @@ try {
     const details = row.locator("details.annotation-measurements");
     assert.equal(await details.getAttribute("open"), null);
     await details.getByText("Measurements & coordinates", { exact: true }).click();
-    const table = details.getByRole("table", { name: "Stored points · level0-pixel-edges", exact: true });
+    const table = details.getByRole("table", { name: "Stored points, level0-pixel-edges", exact: true });
     await table.waitFor({ state: "visible" });
     for (const [label, value, suffix] of [["Perimeter", annotation.length, "pixel"], ["Area", annotation.area, "pixel²"]]) {
       const measurement = details.getByText(label, { exact: true }).locator("..").locator("dd");
@@ -216,7 +216,7 @@ try {
       assert.equal(await measurement.textContent(), `${value} ${suffix}`);
     }
     assert.equal(await details.getByText("Plane indices", { exact: true }).locator("..").locator("dd").textContent(),
-      `Z ${annotation.z} · T ${annotation.t} (zero-based)`);
+      `Z ${annotation.z}, T ${annotation.t} (zero-based)`);
     assert.equal(await details.getByText("Geometry array axes", { exact: true }).locator("..").locator("dd").textContent(), "ZYX");
     await details.getByText("X is the column axis; Y is the row axis. Points use level-0 pixel-edge coordinates, not array row/column order.", { exact: true }).waitFor({ state: "visible" });
     assert.deepEqual(await table.locator("thead th").allTextContents(), ["Point", "X (px)", "Y (px)"]);
@@ -242,7 +242,7 @@ try {
   await annotationPanel.locator(".annotation-list > li").filter({
     has: page.getByText("focus", { exact: true }),
   }).getByText("Measurements & coordinates", { exact: true }).click();
-  await annotationPanel.getByRole("table", { name: "Stored points · level0-pixel-edges", exact: true }).waitFor({ state: "visible" });
+  await annotationPanel.getByRole("table", { name: "Stored points, level0-pixel-edges", exact: true }).waitFor({ state: "visible" });
   await page.screenshot({ path: annotationScreenshot, fullPage: true });
   await selectWorkbenchTool(page, "Quantify");
   await page.getByRole("button", { name: "Field assay", exact: true }).click();

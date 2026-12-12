@@ -35,6 +35,7 @@ dev = [
 ]
 bundle = ["pyinstaller>=6.17,<7"]
 cellpose = ["cellpose==4.2.1.1"]
+livecell = ["torch==2.13.0", "bioimage-cpp==0.10.0"]
 onnx = [
     "onnx>=1.22,<2",
     "onnxruntime>=1.29,<2",

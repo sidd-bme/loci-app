@@ -47,7 +47,7 @@ async function selectResult(name) {
 async function prepared(){await panel().getByRole("button",{name:"Preview data",exact:true}).click();await panel().getByRole("heading",{name:"Prepared scope",exact:true}).waitFor({timeout:120000});}
 async function destination(name){const target=path.join(runRoot,name);await app.evaluate((_electron,value)=>{globalThis.scientificExportDestination=value;},target);return target;}
 async function workerMemory(){try{const ids=(await run("pgrep",["-f",path.join(bundle,"Contents/Resources/loci-engine/loci-engine")])).stdout.trim().split(/\s+/).filter(value=>/^\d+$/.test(value));if(!ids.length)return[];const raw=(await run("ps",["-o","pid=,rss=","-p",ids.join(",")])).stdout;return raw.trim().split("\n").filter(Boolean).map(line=>{const [pid,rss_kib]=line.trim().split(/\s+/).map(Number);return{pid,rss_kib};});}catch{return[];}}
-async function exported(name){const target=await destination(name),started=performance.now(),samples=[];let monitoring=true;const monitor=(async()=>{while(monitoring){samples.push({elapsed_ms:performance.now()-started,processes:await workerMemory()});await new Promise(resolve=>setTimeout(resolve,100));}})();try{await panel().getByRole("button",{name:"Export data package…",exact:true}).click();await panel().getByText(new RegExp("^Saved "+name+" ·")).waitFor({timeout:120000});await fs.access(path.join(target,"manifest.json"));packages[name]=target;return target;}finally{monitoring=false;await monitor;observations.exports??={};observations.exports[name]={elapsed_ms:performance.now()-started,worker_rss_samples:samples,peak_aggregate_worker_rss_kib:Math.max(0,...samples.map(sample=>sample.processes.reduce((sum,process)=>sum+process.rss_kib,0))),electron_process_metrics:await app.evaluate(({app})=>app.getAppMetrics())};}}
+async function exported(name){const target=await destination(name),started=performance.now(),samples=[];let monitoring=true;const monitor=(async()=>{while(monitoring){samples.push({elapsed_ms:performance.now()-started,processes:await workerMemory()});await new Promise(resolve=>setTimeout(resolve,100));}})();try{await panel().getByRole("button",{name:"Export data package…",exact:true}).click();await panel().getByText(new RegExp("^Saved "+name+",")).waitFor({timeout:120000});await fs.access(path.join(target,"manifest.json"));packages[name]=target;return target;}finally{monitoring=false;await monitor;observations.exports??={};observations.exports[name]={elapsed_ms:performance.now()-started,worker_rss_samples:samples,peak_aggregate_worker_rss_kib:Math.max(0,...samples.map(sample=>sample.processes.reduce((sum,process)=>sum+process.rss_kib,0))),electron_process_metrics:await app.evaluate(({app})=>app.getAppMetrics())};}}
 async function oracle(mode,target){return JSON.parse((await run(python,[fixtureScript,"verify","--manifest",setup.manifest,"--mode",mode,"--package",target],{cwd:root,timeout:60000,maxBuffer:4*1024**2})).stdout);}
 async function readers(target){const py=await run(python,["-B",path.join(target,"read_data.py"),target],{cwd:root,timeout:60000,maxBuffer:4*1024**2});const r=await run("Rscript",[path.join(target,"read_data.R"),target],{cwd:root,timeout:60000,maxBuffer:4*1024**2});return {python:py.stdout,r:r.stdout};}
 async function launch(){app=await electron.launch({executablePath:executable,args:["--user-data-dir="+path.join(runRoot,"user-data")],cwd:path.join(root,"desktop"),timeout:120000});page=await app.firstWindow();if(process.env.LOCI_QA_BACKGROUND==="1")await app.evaluate(({app,BrowserWindow})=>{for(const win of BrowserWindow.getAllWindows()){win.setFocusable(false);win.blur();}app.hide();});await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setBounds({width:1440,height:940}));await app.evaluate(({dialog},study)=>{dialog.showOpenDialog=async(...args)=>args.at(-1)?.title==="Open research study"?{canceled:false,filePaths:[study]}:{canceled:true,filePaths:[]};dialog.showSaveDialog=async(...args)=>args.at(-1)?.title==="Export scientific data package"?{canceled:false,filePath:globalThis.scientificExportDestination}:{canceled:true};dialog.showMessageBox=async()=>({response:0,checkboxChecked:false});},setup.study_path);}
@@ -101,7 +101,7 @@ try{
   const reviewed=await exported("reviewed-A"); observations.reviewed=await oracle("reviewedA",reviewed);observations.readers=await readers(reviewed);
   const provenance=JSON.parse(await fs.readFile(path.join(reviewed,"provenance.json"),"utf8"));assert.equal(provenance.export_software.kind,"frozen-executable-sha256");assert.equal(provenance.export_software.sha256,build.worker_sha256);
   await panel().getByLabel("Data export object scope",{exact:true}).selectOption("groups");
-  await panel().getByRole("checkbox",{name:"Small · 2 objects",exact:true}).check();await panel().getByRole("checkbox",{name:"High · 2 objects",exact:true}).check();
+  await panel().getByRole("checkbox",{name:"Small, 2 objects",exact:true}).check();await panel().getByRole("checkbox",{name:"High, 2 objects",exact:true}).check();
   await prepared();await shot("02-overlapping-groups-preview");
   observations.group_union=await oracle("A-groupunion",await exported("group-union"));
   assertions.reviewed_csv_and_complete_overlap=true;
@@ -126,8 +126,8 @@ try{
   for(const box of await choices.getByRole("checkbox").all())await box.uncheck();
   for(const name of ["A","B"])await choices.locator(`[data-export-result-id="${fixture.results[name].result_id}"][data-revision-hash="${fixture.results[name].revision_hash}"]`).getByRole("checkbox").check();
   await panel().getByLabel("Data export object scope",{exact:true}).selectOption("groups");
-  const small=()=>panel().getByRole("checkbox",{name:"Small · 2 objects",exact:true});
-  const high=()=>panel().getByRole("checkbox",{name:"High · 2 objects",exact:true});
+  const small=()=>panel().getByRole("checkbox",{name:"Small, 2 objects",exact:true});
+  const high=()=>panel().getByRole("checkbox",{name:"High, 2 objects",exact:true});
   await small().check();await high().check();
   async function retainedDraft(){
     assert.equal(await panel().getByLabel("Data export result scope",{exact:true}).inputValue(),"study");
@@ -182,7 +182,7 @@ try{
   assertions.native_large_export_cancel_no_publication_and_recovery=true;
   assertions.general_jobs_tray_cooperative_cancel_and_cleanup=true;
   await panel().getByLabel("Data export object scope",{exact:true}).selectOption("groups");
-  await panel().getByRole("checkbox",{name:"Selected600 · 600 objects",exact:true}).check();await prepared();
+  await panel().getByRole("checkbox",{name:"Selected600, 600 objects",exact:true}).check();await prepared();
   const started=performance.now();const large=await exported("large-600");observations.large={export_ms:performance.now()-started,process_metrics:await app.evaluate(({app})=>app.getAppMetrics()),oracle:await oracle("large600",large)};
   await readers(large);await shot("06-complete-600-member-export");assertions.exact_subset_larger_than_chart_sample=true;
   // Replay Cancel after actual publication: success and its visible receipt survive.
@@ -191,7 +191,7 @@ try{
   const lateCancellation=await page.evaluate(id=>window.lociResearch.cancelJob(id),completedJob.id);
   assert.equal(lateCancellation.state,"succeeded"); assert.equal(lateCancellation.cancel_requested,false);
   assert.equal(await hash(path.join(large,"manifest.json")),manifestBeforeLateCancel);
-  await panel().getByText(/^Saved large-600 ·/).waitFor();
+  await panel().getByText(/^Saved large-600,/).waitFor();
   observations.post_publication_cancel={job_id:completedJob.id,state:lateCancellation.state,receipt_still_visible:true,manifest_unchanged:true};
   assertions.post_publication_cancel_preserves_success_and_receipt=true;
   // Native no-replace error then recovery, while retaining the existing package.

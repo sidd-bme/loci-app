@@ -1,0 +1,214 @@
+{
+  "kind": "prediction",
+  "subject": "Single optical section through the center of a human induced pluripotent stem cell colony. Membrane, beta-actin and DNA are displayed in red, green and blue.",
+  "attribution": "AICS Microscopy & Image Analysis Team, Allen Institute for Cell Science. Thirstrup et al. (2018), BBBC034v1, distributed by the Broad Bioimage Benchmark Collection (Ljosa et al., 2012). Channel composition, Cellpose prediction and contours prepared by Loci.",
+  "imageLicense": "CC BY 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "sourceUrl": "https://bbbc.broadinstitute.org/BBBC034",
+  "publicationUrl": "https://doi.org/10.1038/nmeth.2083",
+  "dataset": "BBBC034v1",
+  "sourceArchiveUrl": "https://data.broadinstitute.org/bbbc/BBBC034/BBBC034_v1_dataset.zip",
+  "archiveSha256": "29c8981502e9f3bc84d0055e0ed6488f0145f712a1cf79389b934c83193cd381",
+  "sourceChannels": [
+    {
+      "rgb": "R",
+      "sourceFile": "colony_center_C=1_DeepRed.tif",
+      "sha256": "d6ec4e78faa41117fb8813ce0afb5053e056ae2e00ac339f7db97c463c077b69",
+      "marker": "CellMask Deep Red plasma membrane",
+      "linearWindow": [
+        715,
+        3221
+      ],
+      "planeSha256": "c095822d4c86db628486f95a673e13521f6ab9a14dd778aea521bd27d16055d4",
+      "dtype": "uint16"
+    },
+    {
+      "rgb": "G",
+      "sourceFile": "colony_center_C=3_EGFP.tif",
+      "sha256": "355dc700352a97ad8c93f6c0108d2891b87ae68f19f406f71b4115ab14ba8ca7",
+      "marker": "EGFP beta-actin",
+      "linearWindow": [
+        483,
+        1101
+      ],
+      "planeSha256": "58b7cb0802071e1afe0b7d72d60976f4ca5bf0334c823c1cf0ffa6c6817d2f1a",
+      "dtype": "uint16"
+    },
+    {
+      "rgb": "B",
+      "sourceFile": "colony_center_C=5_Hoechst.tif",
+      "sha256": "a3d0ba15b9c1f7d7ed00d103a6b9f253d06d588ceb53cf2e5beb3a86539289d0",
+      "marker": "Hoechst DNA",
+      "linearWindow": [
+        393,
+        527
+      ],
+      "planeSha256": "d482b8b8855f205323592feee6bc3421cc3348663a39391c668334a6ee2f706d",
+      "dtype": "uint16"
+    }
+  ],
+  "zeroBasedZ": 40,
+  "sourceShapeYX": [
+    624,
+    924
+  ],
+  "cardDisplay": {
+    "source": "overlay.webp",
+    "resampling": "Lanczos at recorded thumbnail dimensions",
+    "encoding": "lossless WebP",
+    "field": "same full-resolution field as the detail viewer"
+  },
+  "modelId": "cellpose-sam",
+  "modelVersion": "Cellpose 4.2.1.1 · original cpsam, publisher revision 7c61431b5fbb",
+  "displayTransform": "Full 924 × 624 section at zero-based Z 40. The recorded native channel windows map the three uint16 planes to RGB in the same positions. A one-pixel inward contour marks each predicted cell.",
+  "predictionOrigin": "The registered original cpsam checkpoint predicted 35 cell instances from this RGB composite on Apple silicon CPU. The field has no matching ground-truth instance annotation.",
+  "inputRgbArraySha256": "ce7ccdb6cf10daf34d6459542002fcd7889483c3e4421057bcfb1dbfa288c518",
+  "inputRgbBytes": 1729728,
+  "inputRgbLayout": "YXC, uint8, C contiguous, R/G/B as listed",
+  "rawData": {
+    "sourceOmeTiffSha256": "70655f858882e85928f8e10472bc72e2424485beb70dc9667ccf2d50b15345a1",
+    "sourceOmeTiffBytes": 2216221,
+    "axes": "CYX",
+    "dtype": "uint16-le",
+    "nativeArrayShape": [
+      3,
+      624,
+      924
+    ],
+    "nativeBytes": 3459456,
+    "nativeArraySha256": "ee065a16d97ea4c8372d5e29ab398b7fd324dc62ac5051d7ebe8de15551e1ffe"
+  },
+  "modelCheckpointSha256": "e1440429eb384f95afe32bcba6510f90d518eaedc917ede549bed6804004abe2",
+  "modelWeightsUrl": "https://huggingface.co/mouseland/cellpose-sam/blob/7c61431b5fbb078f3296754bd15d9f51b320f837/cpsam",
+  "device": "Apple silicon CPU",
+  "runtimeVersions": {
+    "torch": "2.13.0",
+    "cellpose": "4.2.1.1",
+    "numpy": "2.4.6",
+    "scipy": "1.18.1",
+    "python": "3.12.13"
+  },
+  "predictionSettings": {
+    "max_edge_px": 1000,
+    "diameter_px": 0.0,
+    "flow_threshold": 0.4,
+    "cellprob_threshold": 0.0,
+    "min_size_px": 15,
+    "max_size_fraction": 0.4,
+    "niter": 250,
+    "batch_size": 8,
+    "resample": true,
+    "augment": false,
+    "tile_overlap": 0.1,
+    "normalize": true,
+    "percentile_low": 1.0,
+    "percentile_high": 99.0,
+    "tile_norm_blocksize": 0,
+    "sharpen_radius": 0.0,
+    "smooth_radius": 0.0,
+    "invert": false,
+    "device": "cpu"
+  },
+  "predictionRunReceipt": {
+    "source_file_sha256": "4f93cd704dcb9a78c786682f7ac82c36d683055927a03e05c4273d47b74c8fef",
+    "source_rgb_sha256": "ce7ccdb6cf10daf34d6459542002fcd7889483c3e4421057bcfb1dbfa288c518",
+    "dataset": "BBBC034v1, Z40 colony center, registered RGB display composite",
+    "reference_profile_id": "cellpose-sam",
+    "source_shape_yx": [
+      624,
+      924
+    ],
+    "labels_sha256": "949bcdf82bc3a0300d6883b9d0b7fcc8ae0d85125e45d47a3cfe24b698a97a16",
+    "instance_count": 35,
+    "foreground_pixels": 513069,
+    "dtype": "uint32",
+    "settings": {
+      "max_edge_px": 1000,
+      "diameter_px": 0.0,
+      "flow_threshold": 0.4,
+      "cellprob_threshold": 0.0,
+      "min_size_px": 15,
+      "max_size_fraction": 0.4,
+      "niter": 250,
+      "batch_size": 8,
+      "resample": true,
+      "augment": false,
+      "tile_overlap": 0.1,
+      "normalize": true,
+      "percentile_low": 1.0,
+      "percentile_high": 99.0,
+      "tile_norm_blocksize": 0,
+      "sharpen_radius": 0.0,
+      "smooth_radius": 0.0,
+      "invert": false,
+      "device": "cpu"
+    },
+    "package_versions": {
+      "torch": "2.13.0",
+      "cellpose": "4.2.1.1",
+      "numpy": "2.4.6",
+      "scipy": "1.18.1"
+    },
+    "python": "3.12.13",
+    "artifact": {
+      "artifact_id": "cpsam",
+      "sha256": "e1440429eb384f95afe32bcba6510f90d518eaedc917ede549bed6804004abe2"
+    },
+    "preprocessing_mode": "huggingface-space-uint8",
+    "requested_device": "cpu",
+    "resolved_device": "cpu"
+  },
+  "predictionRunReceiptSha256": "55bf72f18e7e457766c381f6856f1d151f194e7c1ff23917e60d257ad32760f2",
+  "predictedLabelArraySha256": "1b37cd29a906ce76398ab853a0e9e54508acde750b889cecb1dd84fd03c4614d",
+  "nativeUint32LabelSha256": "949bcdf82bc3a0300d6883b9d0b7fcc8ae0d85125e45d47a3cfe24b698a97a16",
+  "predictedLabelBytes": 1153152,
+  "predictedInstanceCount": 35,
+  "predictedForegroundPixels": 513069,
+  "predictionDtype": "uint16",
+  "overlayContour": {
+    "widthPx": 1,
+    "connectivity": 4,
+    "rgb": [
+      142,
+      245,
+      215
+    ],
+    "opacity": 0.9,
+    "basis": "inward four-connected contour; outside the field is background",
+    "nativeOutlinePixels": 15761
+  },
+  "files": {
+    "original.webp": {
+      "sha256": "4f93cd704dcb9a78c786682f7ac82c36d683055927a03e05c4273d47b74c8fef",
+      "dimensionsXY": [
+        924,
+        624
+      ],
+      "bytes": 1246946
+    },
+    "overlay.webp": {
+      "sha256": "ed12078b63d04e7c7a79da908fad2b092f39974580b6b0ec678587a6f214408c",
+      "dimensionsXY": [
+        924,
+        624
+      ],
+      "bytes": 1266576
+    },
+    "prediction.png": {
+      "sha256": "c88f802e92496e60bc8021ad68526445d05920225ddb1fefa000ae26770fbc6c",
+      "dimensionsXY": [
+        924,
+        624
+      ],
+      "bytes": 9445
+    },
+    "thumbnail.webp": {
+      "sha256": "d7105ed23a36aee22b033185dc29a66aa1f8d6994639722045c22bb8143d563e",
+      "dimensionsXY": [
+        770,
+        520
+      ],
+      "bytes": 830630
+    }
+  }
+}

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
 import { webcrypto, createHash } from "node:crypto";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ResearchWorkbench from "./ResearchWorkbench";
 import type { ResearchAgentSessionsSnapshot, ResearchDesktopApi, ResearchResult, ResearchSelection, ResearchSnapshot, ResearchSource } from "../shared/research-contracts";
@@ -13,6 +13,7 @@ const wire = engineFixture as ResearchAgentSessionsSnapshot;
 const ID_A = "a".repeat(32), ID_B = "b".repeat(32), SHA_A = "c".repeat(64), SHA_B = "d".repeat(64);
 const RESULT_ID = "e".repeat(32);
 const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aO1sAAAAASUVORK5CYII=";
+const previewPngDigest = createHash("sha256").update(Buffer.from(png.split(",")[1], "base64")).digest("hex");
 const dimensions = { x: 512, y: 512, z: 5, t: 2, c: 2 };
 const selection: ResearchSelection = { x: 0, y: 0, width: 512, height: 512, t: 0, c: 0, z: 2, level: 0 };
 const geometry = { axes: "YX", unit: "um", affine: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]] };
@@ -20,15 +21,17 @@ const result: ResearchResult = { id: RESULT_ID, source_id: ID_A, source_sha256: 
   created_at: "2026-10-27T00:01:00Z", revision_hash: "f".repeat(64), object_count: 1, geometry, selection,
   arrays: { image: { shape: [512, 512], dtype: "uint16" }, labels: { shape: [512, 512], dtype: "uint32" } } };
 let polls: Array<() => void>;
+let pollInterval: number;
 let now: number;
 
 beforeEach(() => {
   now = 20_000;
   vi.spyOn(Date, "now").mockImplementation(() => now);
   polls = [];
+  pollInterval = 2000;
   const interval = window.setInterval.bind(window);
   vi.spyOn(window, "setInterval").mockImplementation(((handler: TimerHandler, timeout?: number, ...args: unknown[]) => {
-    if (timeout === 2000 && typeof handler === "function") { polls.push(handler as () => void); return 9999; }
+    if (timeout === pollInterval && typeof handler === "function") { polls.push(handler as () => void); return 9999; }
     return interval(handler, timeout, ...args);
   }) as typeof window.setInterval);
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} unobserve() {} });
@@ -109,10 +112,18 @@ function harness() {
       const approval = { ...wire.approvals[0], project_id: current.project.project_id!, source_id: ID_A, source_sha256: SHA_A,
         action_name: "model_run", operation: "submit_action", expires_at: new Date(now + 60_000).toISOString(),
         parameters_summary: { review_requirement: "visual-preview-inspection-required", preview_id: "preview-a",
-          preview_sha256: "3".repeat(64), preview_job_id: current.jobs[0].id } };
+          preview_sha256: "3".repeat(64), preview_job_id: current.jobs[0].id, png_sha256: previewPngDigest } };
       current = { ...current, jobs: [{ ...current.jobs[0], operation: "model_preview" }], agent_sessions: { ...current.agent_sessions!,
         policies: [{ ...wire.policies[0], project_id: current.project.project_id! }],
         sessions: [{ ...wire.sessions[0], project_id: current.project.project_id! }], approvals: [approval], pending_approval_count: 1 } };
+      return approval;
+    },
+    publishCellposeSetupApproval() {
+      const approval = { ...wire.approvals[0], project_id: current.project.project_id!, source_id: ID_A, source_sha256: SHA_A,
+        operation: "request_model_setup", expires_at: new Date(now + 60_000).toISOString(),
+        parameters_summary: { model_id: "cellpose-sam-v2", artifact_id: "cpsam_v2", cellpose_version: "4.2.1.1", size_bytes: 1,
+          publisher_page: "https://huggingface.co/mouseland/cellpose-sam", checkpoint_sha256: SHA_A } };
+      current = { ...current, agent_sessions: { ...current.agent_sessions!, approvals: [approval], pending_approval_count: 1 } };
       return approval;
     },
     completeModelPreview() {
@@ -121,7 +132,7 @@ function harness() {
         created_at: "2026-10-27T00:02:00Z", output: { adopted: false, overlay_png: png, preview: {
           schema: "loci.model-preview/v1", id: "preview-a", preview_sha256: "3".repeat(64), source: { id: ID_A, sha256: SHA_A,
             selection, channel_mapping: [{ source_channel: selection.c }],
-            display: { png_sha256: createHash("sha256").update(Buffer.from(png.split(",")[1], "base64")).digest("hex") } } } } } });
+            display: { png_sha256: previewPngDigest } } } } } });
     },
     completePreview() {
       const preview: SharedTaskPreview = { schema: "loci.task-preview/v1", job_id: "9".repeat(32), operation: "workflow_preview",
@@ -156,6 +167,36 @@ async function poll() {
 function viewer() { return screen.getByLabelText(/^Image viewer:/); }
 
 describe("Agent navigation integration", () => {
+  it("paints live progress without replacing the human view and reconciles pending approvals", async () => {
+    pollInterval = 250;
+    const state = harness();
+    const initial = (await state.api.getSnapshot())!;
+    const stamp = "2026-12-01T10:00:00Z";
+    const job = { id: "9".repeat(32), operation: "run_recipe", state: "running" as const, request: {},
+      request_hash: SHA_A, request_key: "task", created_at: stamp, updated_at: stamp,
+      progress: 0, cancel_requested: false, result_ids: [], error: null };
+    const snapshot = { ...initial, jobs: [job] };
+    vi.mocked(state.api.getSnapshot).mockResolvedValue(snapshot);
+    const project_id = initial.project.project_id!;
+    state.api.getActivity = vi.fn()
+      .mockResolvedValueOnce({ kind: "snapshot", project_id, cursor: ID_A, snapshot: { ...snapshot } })
+      .mockResolvedValueOnce({ kind: "progress", project_id, cursor: ID_B,
+        changes: [{ id: job.id, request_hash: job.request_hash, progress: 0.42, updated_at: stamp }] })
+      .mockResolvedValueOnce({ kind: "snapshot", project_id, cursor: RESULT_ID,
+        snapshot: { ...snapshot, jobs: [{ ...job, state: "cancelled" }], agent_sessions: wire } });
+    render(<ResearchWorkbench api={state.api} onBack={vi.fn()} />);
+    await waitFor(() => expect(viewer()).toHaveAttribute("data-prepared", "true"));
+    fireEvent.input(screen.getByLabelText("Z plane"), { target: { value: "1" } });
+    userClick(screen.getByRole("button", { name: /^Jobs/ }));
+    await poll(); await poll();
+    expect(state.api.getActivity).toHaveBeenLastCalledWith(project_id, ID_A);
+    expect(within(screen.getByLabelText("Job center")).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "42");
+    await poll();
+    expect(within(screen.getByLabelText("Job center")).getByText("Cancelled")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Agent session status" })).toHaveAccessibleDescription(/1 pending approval/);
+    expect(screen.getByLabelText("Z plane")).toHaveValue("1");
+  });
+
   it("initializes following from preferences and preserves an explicit user choice on later preference changes", async () => {
     const state = harness();
     const preferences = { ...DEFAULT_PREFERENCES, agent: { followByDefault: true, expandActivityDetails: true } };
@@ -261,23 +302,47 @@ describe("Agent navigation integration", () => {
     const approval = state.publishModelApproval();
     await poll();
     userClick(screen.getByLabelText("Agent session status", { selector: "button" }));
-    expect(screen.queryByRole("button", { name: "Approve submit_action" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Approve (?:submit_action|this prediction once)/ })).toBeNull();
     userClick(screen.getByRole("button", { name: "Inspect model preview" }));
     expect(state.execute).toHaveBeenCalledWith("task_preview_get", { job_id: approval.parameters_summary.preview_job_id });
     await act(async () => state.completeModelPreview());
     const image = await screen.findByRole("img", { name: "Source with predicted model labels" });
-    const check = screen.getByRole("checkbox", { name: "I inspected this model preview" });
-    const allow = screen.getByRole("button", { name: "Approve submit_action" });
-    expect(check).toBeDisabled();
+    const allow = screen.getByRole("button", { name: "Approve this prediction once" });
+    expect(allow).toBeDisabled();
     Object.defineProperties(image, { complete: { value: true }, naturalWidth: { value: 1 }, naturalHeight: { value: 1 } });
     vi.spyOn(image, "getBoundingClientRect").mockReturnValue({ width: 100, height: 100 } as DOMRect);
     fireEvent.load(image);
-    await waitFor(() => expect(check).toBeEnabled());
-    expect(allow).toBeDisabled();
-    userClick(check);
+    await waitFor(() => expect(allow).toBeEnabled());
+    expect(state.api.controlAgentSession).not.toHaveBeenCalled();
     userClick(allow);
     await waitFor(() => expect(state.api.controlAgentSession).toHaveBeenCalledExactlyOnceWith({ action: "approve_request", approval_id: approval.id,
       inspected_preview: { preview_id: "preview-a", preview_sha256: "3".repeat(64), preview_job_id: approval.parameters_summary.preview_job_id } }));
+  });
+
+  it("opens the requested Cellpose version directly after accepting setup", async () => {
+    const state = harness();
+    const approval = state.publishCellposeSetupApproval();
+    let accept!: (snapshot: ResearchSnapshot) => void;
+    state.api.controlAgentSession = vi.fn(() => new Promise<ResearchSnapshot>(resolve => { accept = resolve; }));
+    await act(async () => { render(<ResearchWorkbench api={state.api} onBack={vi.fn()} />); });
+    await waitFor(() => expect(viewer()).toHaveAttribute("data-prepared", "true"));
+    userClick(screen.getByRole("button", { name: "Agent session status" }));
+    const card = screen.getByLabelText("Pending approval for request_model_setup");
+    userClick(within(card).getByRole("button", { name: "Approve request_model_setup" }));
+    expect(state.api.controlAgentSession).toHaveBeenCalledExactlyOnceWith({ action: "approve_request", approval_id: approval.id });
+    expect(screen.queryByRole("dialog", { name: "Model Zoo" })).not.toBeInTheDocument();
+    const snapshot = (await state.api.getSnapshot())!;
+    const approved: ResearchSnapshot = { ...snapshot, agent_sessions: {
+      ...snapshot.agent_sessions!, pending_approval_count: 0, approvals: [{ ...approval, state: "approved" }],
+    } };
+    vi.mocked(state.api.getSnapshot).mockResolvedValue(approved);
+    await act(async () => accept(approved));
+    const zoo = screen.getByRole("dialog", { name: "Model Zoo" });
+    const model = within(zoo).getByRole("region", { name: "Cellpose-SAM v2 details" });
+    expect(within(model).getByRole("combobox", { name: "Cellpose checkpoint" })).toHaveValue("cellpose-sam-v2");
+    await act(async () => userClick(within(model).getByRole("button", { name: "Open Cellpose-SAM v2 in Analyze" })));
+    expect(screen.getByLabelText("Segmentation model")).toHaveValue("cellpose-sam-v2");
+    expect(state.execute.mock.calls.filter(([operation]) => operation.startsWith("cellpose_"))).toHaveLength(0);
   });
 
   it("discards a late preview cache response after a human selects another source", async () => {
@@ -344,5 +409,28 @@ describe("native agent workspace renderer integration", () => {
     await act(async () => { state.completeResult(); });
     await waitFor(() => expect(native.api.complete).toHaveBeenCalledWith(expect.anything(), { commandId: "native-command", ok: true }));
     expect(viewer().getAttribute("data-result-overlay")).toContain(result.revision_hash);
+  });
+  it("acknowledges a model preview only after the exact approval can be made in the main window", async () => {
+    vi.stubGlobal("crypto", webcrypto);
+    const native = nativeHost(), state = harness();
+    state.publishPreview();
+    const approval = state.publishModelApproval();
+    state.api.controlAgentSession = vi.fn(async () => (await state.api.getSnapshot())!);
+    render(<ResearchWorkbench api={state.api} onBack={vi.fn()} />);
+    await screen.findByLabelText("Channel 1 visible", { selector: 'input[type="checkbox"]' });
+    await waitFor(() => expect(viewer()).toHaveAttribute("data-prepared", "true"));
+    const jobId = String(approval.parameters_summary.preview_job_id);
+    await act(async () => { native.command({ kind: "navigate", request: { requestId: "exact-preview", intent: "inspect-preview",
+      approvalId: approval.id, target: { kind: "job", id: jobId, sha256: "8".repeat(64) } } }); });
+    await waitFor(() => expect(state.execute).toHaveBeenCalledWith("task_preview_get", { job_id: jobId }));
+    await act(async () => state.completeModelPreview());
+    const image = await screen.findByRole("img", { name: "Source with predicted model labels" });
+    expect(screen.getByRole("button", { name: "Approve this prediction once" })).toBeDisabled();
+    expect(native.api.complete).not.toHaveBeenCalled();
+    Object.defineProperties(image, { complete: { value: true }, naturalWidth: { value: 1 }, naturalHeight: { value: 1 } });
+    vi.spyOn(image, "getBoundingClientRect").mockReturnValue({ width: 100, height: 100 } as DOMRect);
+    fireEvent.load(image);
+    await waitFor(() => expect(native.api.complete).toHaveBeenCalledWith(expect.anything(), { commandId: "native-command", ok: true }));
+    expect(state.api.controlAgentSession).not.toHaveBeenCalled();
   });
 });

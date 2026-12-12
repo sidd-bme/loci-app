@@ -197,8 +197,11 @@ _RUNTIME = (
 )
 _KIND_LABELS = {
     "plantseg-cells-3d": "PlantSeg cells",
+    "embryo-boundary-probability-3d": "Mouse embryo cell-boundary probability",
+    "care-planaria-restoration-3d": "CARE Planaria restoration",
     "microsam-box-2d": "µSAM box mask",
     "instanseg-nuclei-2d": "InstanSeg nuclei",
+    "livecell-cells-2d": "LIVECell phase-contrast cells",
     "instanseg-cells-2d": "InstanSeg cells",
     "external-labels": "Imported labels",
     "corrected-labels": "Corrected segmentation",
@@ -488,6 +491,18 @@ def _replay(workbench: Workbench, result: dict[str, Any]) -> dict[str, Any]:
         return {
             **unsupported,
             "reason": "Start a new µSAM box prompt on the original source plane.",
+        }
+    if "embryo_boundary" in provenance:
+        return {**unsupported, "reason": "Confirm the acquisition in the mouse embryo model panel."}
+    if "care_planaria" in provenance:
+        return {
+            **unsupported,
+            "reason": "Confirm the acquisition in the CARE model panel before starting a new run.",
+        }
+    if "livecell" in provenance:
+        return {
+            **unsupported,
+            "reason": "Choose the original region in the LIVECell panel for a new run.",
         }
     if "plantseg" in provenance:
         return {**unsupported, "reason": "Start a new PlantSeg CPU run from its model panel."}
@@ -1375,6 +1390,79 @@ def describe_result(workbench: Workbench, request: dict[str, Any]) -> dict[str, 
             "provenance.microsam.runtime",
             runtime,
         )
+    embryo = provenance.get("embryo_boundary")
+    if isinstance(embryo, dict):
+        base = "provenance.embryo_boundary"
+        _fields(
+            embryo, ("model_id", "model_source", "checkpoint_sha256", "model_license"), base, model
+        )
+        _fields(
+            embryo,
+            (
+                "model_spacing_um_zyx",
+                "preprocessing",
+                "boundary_context",
+                "raw_zyx_sha256",
+                "probability_zyx_sha256",
+            ),
+            base,
+            settings,
+        )
+        _fields(embryo, ("device", "threads", "runtime_torch", "runtime_torch_git"), base, runtime)
+    care = provenance.get("care_planaria")
+    if isinstance(care, dict):
+        base = "provenance.care_planaria"
+        _fields(care, ("model_id", "model_archive_sha256", "model_terms"), base, model)
+        _fields(provenance, ("series", "planaria_nuclear_confirmed"), "provenance", settings)
+        for section, keys, destination in (
+            ("sample", ("source_shape_zyx", "shape_zyx"), settings),
+            ("measured", ("unit", "voxels_sha256"), settings),
+            (
+                "preprocessing",
+                (
+                    "method",
+                    "percentiles",
+                    "window_detector_values",
+                    "tiles",
+                    "padding",
+                    "normalized_zyx_sha256",
+                ),
+                settings,
+            ),
+            (
+                "restoration",
+                (
+                    "dtype",
+                    "boundary_context",
+                    "scale_semantics",
+                    "valid_for_measured_intensity",
+                    "location_zyx_sha256",
+                    "scale_zyx_sha256",
+                    "output_bzyxc_sha256",
+                ),
+                settings,
+            ),
+            (
+                "runtime",
+                (
+                    "python",
+                    "tensorflow",
+                    "python_sha256",
+                    "base_libraries_sha256",
+                    "runtime_files_sha256",
+                    "device",
+                    "tensorflow_intra_op_threads",
+                    "tensorflow_inter_op_threads",
+                    "onednn",
+                ),
+                runtime,
+            ),
+        ):
+            _fields(care[section], keys, f"{base}.{section}", destination)
+        for name, layer in provenance["intensity_layers"].items():
+            _fields(
+                layer, ("role", "unit", "measured"), f"provenance.intensity_layers.{name}", settings
+            )
     plantseg = provenance.get("plantseg")
     if isinstance(plantseg, dict):
         decoder = plantseg["decoder"]
@@ -1420,6 +1508,26 @@ def describe_result(workbench: Workbench, request: dict[str, Any]) -> dict[str, 
                 "worker_sha256",
             ),
             "provenance.plantseg.decoder.runtime_distribution",
+            runtime,
+        )
+    livecell = provenance.get("livecell")
+    if isinstance(livecell, dict):
+        _fields(
+            livecell,
+            ("model_id", "model_version", "model_license", "weights_sha256"),
+            "provenance.livecell",
+            model,
+        )
+        _fields(
+            livecell["parameters"],
+            ("axes", "scale_policy", "probability_threshold", "minimum_size_pixels"),
+            "provenance.livecell.parameters",
+            settings,
+        )
+        _fields(
+            livecell["runtime"],
+            ("torch", "bioimage-cpp", "numpy"),
+            "provenance.livecell.runtime",
             runtime,
         )
     instanseg = provenance.get("instanseg")

@@ -41,6 +41,21 @@ function contrast(a: number[], b: number[]) {
 }
 describe("theme text contrast", () => {
   for (const theme of LOCI_THEMES) {
+    it(`${theme} keeps selected source, channel and job states legible`, () => {
+      const colors = themeColors(theme);
+      const wash = colors["--mineral-wash"].match(/^rgba\(([^)]+)\)$/)![1].split(",").map(Number);
+      const panel = rgb(colors["--surface-2"], colors);
+      const selected = panel.map((value, i) => value * (1 - wash[3]) + wash[i] * wash[3]);
+      for (const token of ["--ink", "--ink-secondary", "--ink-muted", "--accent"]) {
+        expect(contrast(rgb(colors[token], colors), selected), `${token} on selected row`).toBeGreaterThanOrEqual(4.5);
+      }
+      expect(contrast(rgb(colors["--focus"], colors), selected)).toBeGreaterThanOrEqual(3);
+      const badge = workbenchCss.match(/\.workbench-jobs__badge\s*\{([^}]+)\}/)![1];
+      const background = badge.match(/background:\s*([^;]+);/)![1];
+      const foreground = badge.match(/color:\s*([^;]+);/)![1];
+      expect(contrast(rgb(foreground, colors), rgb(background, colors)), "job count").toBeGreaterThanOrEqual(4.5);
+    });
+
     it(`${theme} keeps readable text on its normal and hover surfaces`, () => {
       const colors = themeColors(theme);
       const contrastOf = (a: string, b: string) => contrast(rgb(colors[a], colors), rgb(colors[b], colors));

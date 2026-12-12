@@ -360,8 +360,8 @@ describe("ResearchQuantificationPanel", () => {
     await screen.findByText(/original: Original A/);
     fireEvent.click(screen.getByText("Recipe", { exact: true }));
     const flat = screen.getByLabelText("Flat-field source");
-    expect(within(flat).getByRole("option", { name: `${filename} · Image 1` })).toHaveValue(sourceId);
-    expect(within(flat).getByRole("option", { name: `${filename} · Image 2` })).toHaveValue(second.id);
+    expect(within(flat).getByRole("option", { name: `${filename}, Image 1` })).toHaveValue(sourceId);
+    expect(within(flat).getByRole("option", { name: `${filename}, Image 2` })).toHaveValue(second.id);
     expect(flat).not.toHaveTextContent(sourceId.slice(0, 8));
     expect(flat).not.toHaveTextContent(second.id.slice(0, 8));
     fireEvent.change(flat, { target: { value: sourceId } });
