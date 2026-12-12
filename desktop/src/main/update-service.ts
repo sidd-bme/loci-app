@@ -11,6 +11,7 @@ const maximumBytes = 32 * 1024;
 type Preferences = Pick<UpdateState, "channel" | "automatic">;
 type Environment = Pick<UpdateState, "platform" | "installedVersion" | "installedBuild"> & {
   profile: string;
+  windowsPackage?: boolean;
   notify: (state: UpdateState) => void;
   open: (address: string) => Promise<void>;
   choose: (release: UpdateRelease) => Promise<string | null>;
@@ -86,11 +87,13 @@ export class UpdateService {
   private query?: Promise<UpdateState>;
 
   constructor(private readonly env: Environment) {
-    const { platform, installedBuild, installedVersion } = env;
+    const { platform, installedBuild, installedVersion, windowsPackage } = env;
     this.file = path.join(env.profile, "update-settings-v1.json");
+    // A package must never inherit an EXE installation's network preference.
+    const preferences = windowsPackage ? settings("stable", false) : loadPreferences(this.file);
     this.state = {
-      ...loadPreferences(this.file), platform, installedBuild, installedVersion,
-      status: platform === "unsupported" ? "unsupported" : "idle",
+      ...preferences, platform, installedBuild, installedVersion,
+      status: windowsPackage ? "managed" : platform === "unsupported" ? "unsupported" : "idle",
       checkedAt: null, release: null, verification: "idle", error: null,
     };
   }
@@ -105,7 +108,7 @@ export class UpdateService {
 
   start() {
     clearInterval(this.interval);
-    if (!this.state.automatic || this.state.platform === "unsupported") return;
+    if (this.env.windowsPackage || !this.state.automatic || this.state.platform === "unsupported") return;
     void this.check();
     this.interval = setInterval(() => { void this.check(); }, day);
     this.interval.unref?.();
@@ -119,6 +122,7 @@ export class UpdateService {
   }
 
   configure(channel: unknown, automatic: unknown) {
+    if (this.env.windowsPackage) throw new Error("Windows manages updates for this package.");
     const next = settings(channel, automatic);
     if (next.channel === this.state.channel && next.automatic === this.state.automatic) return this.state;
     savePreferences(this.file, next);
@@ -135,6 +139,16 @@ export class UpdateService {
 
   check(): Promise<UpdateState> {
     if (this.query) return this.query;
+    if (this.env.windowsPackage) {
+      // Only the explicit menu or Settings action can reach this branch.
+      // Launching the Store gives no information about installation or availability.
+      this.query = Promise.resolve()
+        .then(() => this.env.open("ms-windows-store://downloadsandupdates"))
+        .then(() => this.publish({ error: null }),
+          () => this.publish({ error: "Couldn’t open Microsoft Store. Check for updates in the Store or contact your administrator." }))
+        .finally(() => { this.query = undefined; });
+      return this.query;
+    }
     const { platform, installedBuild, channel, verification } = this.state;
     if (platform === "unsupported" || verification === "verifying") return Promise.resolve(this.state);
     const task = this.pending = new AbortController();

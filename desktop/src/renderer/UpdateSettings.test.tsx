@@ -52,6 +52,23 @@ const verify = () => screen.getByRole("button", { name: "Verify download…" });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe("Loci updates", () => {
+  it("directs MSIX users to the Store without promising an update or offering EXE downloads", async () => {
+    const managed = { ...idle, platform: "win32-x64", status: "managed" } as const;
+    const { api } = setup(managed);
+    api.check.mockResolvedValue({ ...managed, error: "Couldn’t open Microsoft Store." });
+    render(<UpdateSettings />);
+    const open = await screen.findByRole("button", { name: "Open Microsoft Store" });
+    expect(screen.getByText(/test or organization package/)).toBeVisible();
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.queryByRole("switch")).toBeNull();
+    expect(screen.queryByText(/Download in browser|latest build|GitHub/)).toBeNull();
+    expect(api.check).not.toHaveBeenCalled();
+    fireEvent.click(open);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t open Microsoft Store.");
+    expect(api.check).toHaveBeenCalledOnce();
+    expect(api.download).not.toHaveBeenCalled();
+  });
+
   it("shows a header shortcut only for the latest available update and discards stale initial state", async () => {
     const { api, publish, unsubscribe } = setup();
     const read = deferredState();

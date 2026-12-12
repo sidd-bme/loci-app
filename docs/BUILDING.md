@@ -592,9 +592,55 @@ records an agent review and verifies every exported artifact. It submits no
 inference job. The new shared-summary action's refusal of heterogeneous learned
 provenance is explicit; this is not learned-model saved-workflow support.
 
+## Windows Store packaging test
+
+The Store can [sign a certified MSIX](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/code-signing-options)
+and [deliver updates](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/choose-distribution-path).
+Loci has no Store listing in this release. The test package uses
+`Loci.Workbench.Qualification` and `CN=Loci Test Only`. These values do
+not identify a verified publisher. The public Windows alpha remains a
+separate Squirrel installation.
+
+On Windows x64, install the Windows 10 or 11 SDK including
+[MakeAppx](https://learn.microsoft.com/en-us/windows/msix/package/create-app-package-with-makeappx-tool).
+Use a clean checkout, follow the local Windows build above with the default
+development identity, then run from the repository root in PowerShell.
+
+```powershell
+./engine/.venv/Scripts/python.exe scripts/qa_windows_msix.py
+```
+
+The check binds the existing unpacked Forge build to the current commit,
+tree, app version and build number. It prepares a full-trust desktop manifest
+and icons, packs the app, checks every mapped file by size and SHA-256,
+verifies the [update block map](https://learn.microsoft.com/en-us/windows/msix/desktop/managing-your-msix-deployment-update)
+against the original 64 KiB chunks and prints an unsigned package receipt.
+It removes its temporary files on
+exit. No certificate is created, trusted or imported. It never installs or
+publishes a package. The Windows CI packaging job runs this same check.
+The test [package version](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/package-version-numbering)
+is `1.0.B.0`, where B is the increasing Loci build number. The last component
+is reserved for the Store.
+
+Electron reports package identity for MSIX, including sideloaded builds.
+Loci ignores direct-download preferences in this mode. Only an explicit
+user action opens the [Store updates page](https://learn.microsoft.com/en-us/windows/apps/develop/launch/launch-store-app).
+Opening that page does not confirm installation, Store enrollment or update
+availability. The Store controls delivery for installs acquired through it.
+
+Before a Store release, the publisher must complete Partner Center verification,
+reserve the app and bind the production package to that exact identity.
+Review the full-trust capability, model provisioning, licences, corresponding
+source and OpenSlide relinking under read-only WindowsApps. Qualify two
+successive signed builds through a private Store flight on a clean Windows
+host. Check migration from the standalone installer, running jobs and drafts,
+study reopen, MCP and worker paths after upgrade, failed update recovery
+and uninstall. Record the exact package hashes and approval separately.
+The packaging check establishes none of these outcomes.
+
 ## Maintaining update channels
 
-Build 102 introduces manual and opt-in update checks. The app reads
+For direct downloads, build 102 introduces manual and opt-in update checks. The app reads
 [`desktop/update-channels.json`](../desktop/update-channels.json) from the
 public repository’s `main` branch over HTTPS. The feed contains no installer
 URLs or executable instructions. The app constructs links only to the
@@ -624,7 +670,7 @@ share a publisher. Check publisher signatures separately.
    Updates** on an older compatible installation. Confirm the release
    identity and verify the actual downloaded asset before installing.
 
-Automatic replacement is separate work. It needs a trusted update service,
+Automatic replacement of direct downloads needs a trusted update service,
 a signed Mac app, the Windows installer’s update artifacts, and tested
 save, restart, rollback and recovery behavior. See the
 [Electron updater requirements](https://www.electronjs.org/docs/latest/api/auto-updater)

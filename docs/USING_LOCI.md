@@ -660,6 +660,14 @@ Open **Settings → Updates**. You can also choose **Loci → Check for Updates�
 on Mac or **Help → Check for Updates…** on Windows. Builds 96 and 99 predate
 this feature and need a manual download to get it.
 
+**Windows packages.** If Settings shows **Open Microsoft Store**, Windows
+manages this installation. That button opens the Store’s downloads and
+updates page. Store installations follow the Store’s automatic update settings
+and your administrator’s policy. A test or organization package needs updates
+from its provider. The current Windows alpha uses a separate installer.
+
+For direct downloads, choose one of these channels.
+
 - **Stable** is the default for regular releases.
 - **Preview** follows the latest published test package for your platform, including beta or alpha builds.
 - **Nightly** follows experimental packages as they become available. Some days may have no new build.

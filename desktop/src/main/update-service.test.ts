@@ -23,11 +23,11 @@ const feed = { schema: "loci.update-channels/v1", releases: [item] };
 const fetchMock = vi.fn<typeof fetch>();
 let profile: string;
 const live: UpdateService[] = [];
-function setup(installedBuild: number | null = 199, platform: UpdateState["platform"] = "darwin-arm64") {
+function setup(installedBuild: number | null = 199, platform: UpdateState["platform"] = "darwin-arm64", windowsPackage = false) {
   const open = vi.fn(async (_url: string) => undefined);
   const choose = vi.fn<() => Promise<string | null>>().mockResolvedValue(null);
   const notify = vi.fn();
-  const service = new UpdateService({ profile, installedBuild, installedVersion: "0.2.0", platform, open, notify, choose });
+  const service = new UpdateService({ profile, installedBuild, installedVersion: "0.2.0", platform, windowsPackage, open, notify, choose });
   live.push(service);
   return { service, open, choose, notify };
 }
@@ -43,6 +43,29 @@ afterEach(() => {
 });
 
 describe("update checks", () => {
+  it("isolates MSIX from direct downloads and opens only the Store on explicit checks", async () => {
+    vi.useFakeTimers();
+    writeFileSync(path.join(profile, "update-settings-v1.json"), JSON.stringify({ channel: "nightly", automatic: true }));
+    const { service, open, choose } = setup(103, "win32-x64", true);
+    service.start();
+    await vi.advanceTimersByTimeAsync(2 * 86_400_000);
+    expect(service.snapshot()).toMatchObject({ status: "managed", automatic: false, release: null });
+    expect(open).not.toHaveBeenCalled();
+    expect(() => service.configure("preview", true)).toThrow(/Windows manages/);
+    await expect(service.open(item.tag, true)).rejects.toThrow();
+    await expect(service.open(item.tag, false)).rejects.toThrow();
+    await expect(service.verify(item.tag)).rejects.toThrow();
+    expect(choose).not.toHaveBeenCalled();
+    open.mockRejectedValueOnce(new Error("private path"));
+    const first = service.check();
+    expect(service.check()).toBe(first);
+    expect(await first).toMatchObject({ status: "managed", error: expect.stringMatching(/Couldn’t open Microsoft Store/) });
+    expect(await service.check()).toMatchObject({ status: "managed", error: null, checkedAt: null, release: null });
+    expect(open.mock.calls).toEqual([["ms-windows-store://downloadsandupdates"], ["ms-windows-store://downloadsandupdates"]]);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(setup(103, "win32-x64").service.snapshot()).toMatchObject({ status: "idle", channel: "nightly", automatic: true });
+  });
+
   it("starts offline on stable, keeps explicit preferences and requests only the fixed public file", async () => {
     const { service } = setup();
     service.start();
