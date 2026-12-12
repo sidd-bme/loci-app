@@ -670,10 +670,9 @@ describe("Nuclei boundary ONNX explicit study installation", () => {
     ).toBeNull();
   });
 
-  it("disables install when no study is open, fails closed on missing verified record, and omits controls when optional API is absent", async () => {
-    // Welcome screen (no open study)
+  it("disables installation from the welcome screen when no study is open", async () => {
     const welcomeInstall = vi.fn(async () => ({}));
-    const welcome = render(
+    render(
       <ResearchWorkbench
         api={makeWorkbenchApi({ snapshot: null, installNucleiModel: welcomeInstall }).api}
         onBack={vi.fn()}
@@ -692,10 +691,10 @@ describe("Nuclei boundary ONNX explicit study installation", () => {
       within(welcomeSection).getByRole("button", { name: "Install for this study" }),
     ).toBeDisabled();
     expect(welcomeInstall).not.toHaveBeenCalled();
-    welcome.unmount();
+  });
 
-    // Fail-closed when install resolves without a verified record in model_list
-    const failClosed = render(
+  it("fails closed if the installed package has no verified study record", async () => {
+    render(
       <ResearchWorkbench
         api={makeWorkbenchApi({
           modelsByStudy: () => [],
@@ -721,9 +720,9 @@ describe("Nuclei boundary ONNX explicit study installation", () => {
         panelSection.querySelector('[data-nuclei-install-error][role="alert"]'),
       ).toHaveTextContent(/not found in this study/i),
     );
-    failClosed.unmount();
+  });
 
-    // Optional API absent -> local offline import stays clean
+  it("offers offline import without install controls when the optional API is absent", async () => {
     render(
       <ResearchWorkbench
         api={makeWorkbenchApi({

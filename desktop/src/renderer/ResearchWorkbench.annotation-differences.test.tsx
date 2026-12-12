@@ -542,7 +542,8 @@ describe("Show me the differences workbench workflow", () => {
     fireEvent.click(await screen.findByRole("button", { name: `Open result ${AGR_ID}` }));
     expect(await screen.findByRole("heading", { name: "Saved prediction disagreement" })).toBeVisible();
 
-    fireEvent.click(screen.getByRole("button", { name: "Show me the differences" }));
+    const navigation = within(screen.getByRole("region", { name: "Show me the differences" }));
+    fireEvent.click(navigation.getByRole("button", { name: "Show me the differences" }));
     await waitFor(() => {
       const vp = screen.getByTestId("mock-viewport");
       expect(vp.dataset.resultOverlay).toBe(`${PRED_ID}:${PRED_REV}`);
@@ -550,14 +551,14 @@ describe("Show me the differences workbench workflow", () => {
       expect(vp.dataset.camera).toBe("15.5,24.5,1.5");
     });
 
-    fireEvent.click(screen.getByRole("button", { name: /Only in prediction b/i }));
+    fireEvent.click(navigation.getByRole("button", { name: /Only in prediction b/i }));
     await waitFor(() => {
       const vp = screen.getByTestId("mock-viewport");
       expect(vp.dataset.resultOverlay).toBe(`${REF_ID}:${REF_REV}`);
       expect(vp.dataset.centroid).toBe("8,6");
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Return to agreement" }));
+    fireEvent.click(navigation.getByRole("button", { name: "Return to agreement" }));
     await waitFor(() => {
       expect(screen.getByTestId("mock-viewport").dataset.resultOverlay).toBe(`${AGR_ID}:${AGR_REV}`);
     });

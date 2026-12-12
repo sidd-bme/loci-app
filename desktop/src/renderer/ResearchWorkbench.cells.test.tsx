@@ -404,8 +404,22 @@ async function openCellsTab() {
   fireEvent.click(await options.findByRole("option", { name: "Study & batch" }));
   const study = await screen.findByRole("region", { name: "Study workspace" });
   const tabs = within(await within(study).findByRole("tablist", { name: "Study sections" }));
-  fireEvent.click(await tabs.findByRole("tab", { name: "Cells" }));
-  return await screen.findByRole("region", { name: "Saved cell table" });
+  const cells = await tabs.findByRole("tab", { name: "Cells" });
+  await act(async () => { fireEvent.click(cells); });
+  return within(study).findByRole("region", { name: "Saved cell table" });
+}
+
+function locateFieldBObject(table: HTMLElement, label: number) {
+  // Labels repeat across fields. Scope accessible-name computation to the exact saved row.
+  const row = table.querySelector<HTMLTableRowElement>(
+    `tr[data-source-id="${sourceB.id}"][data-result-id="${resultB.id}"][data-revision-hash="${resultB.revision_hash}"][data-label="${label}"]`,
+  );
+  expect(row).toBeInTheDocument();
+  return within(row!).getByRole("button", { name: `Locate object ${label} in ${sourceB.name}` });
+}
+
+function tablePagination(table: HTMLElement) {
+  return within(within(table).getByRole("navigation", { name: "Cell table pagination" }));
 }
 
 describe("ResearchWorkbench Cells bidirectional navigation", () => {
@@ -416,8 +430,8 @@ describe("ResearchWorkbench Cells bidirectional navigation", () => {
     const tableRegion = await openCellsTab();
 
     // Locate Field B label #1 (cross-field switch from Field A -> Field B, channel 0, Z 2, T 1)
-    const locateB1 = within(tableRegion).getByRole("button", { name: `Locate object 1 in ${sourceB.name}` });
-    fireEvent.click(locateB1);
+    const locateB1 = locateFieldBObject(tableRegion, 1);
+    await act(async () => { fireEvent.click(locateB1); });
 
     await waitFor(() =>
       expect(execute).toHaveBeenCalledWith("population_locate", {
@@ -443,13 +457,14 @@ describe("ResearchWorkbench Cells bidirectional navigation", () => {
 
     // Now switch page size to 25 so Field B rows (indices 26 & 27) are OFF PAGE on page 2,
     // and return from the image toolbar "Show in Cells table" button!
-    fireEvent.change(screen.getByRole("combobox", { name: "Cell table page size" }), { target: { value: "25" } });
+    fireEvent.change(tablePagination(tableRegion).getByRole("combobox", { name: "Cell table page size" }), { target: { value: "25" } });
     await waitFor(() =>
       expect(tableRegion.querySelector(`tr[data-source-id="${sourceB.id}"][data-label="1"]`)).toBeNull(),
     );
 
-    const showInCells = screen.getByRole("button", { name: "Show object 1 in Cells table" });
-    fireEvent.click(showInCells);
+    const stage = document.getElementById("research-image-stage")!;
+    const showInCells = within(stage).getByRole("button", { name: "Show object 1 in Cells table" });
+    await act(async () => { fireEvent.click(showInCells); });
 
     await waitFor(() =>
       expect(execute).toHaveBeenCalledWith("experiment_observations_get", {
@@ -465,7 +480,7 @@ describe("ResearchWorkbench Cells bidirectional navigation", () => {
 
     // Navigate back to page 1 (offset 0), then click an object directly on the displayed result image
     // (result_label_at returns label 2 on Field B, which is OFF PAGE at index 27 on page 2!)
-    fireEvent.click(screen.getByRole("button", { name: "First" }));
+    fireEvent.click(tablePagination(tableRegion).getByRole("button", { name: "First" }));
     await waitFor(() =>
       expect(tableRegion.querySelector(`tr[data-source-id="${sourceB.id}"][data-label="2"]`)).toBeNull(),
     );
@@ -490,7 +505,7 @@ describe("ResearchWorkbench Cells bidirectional navigation", () => {
     const { api, execute } = buildWorkbenchApi({ indexedB: true });
     render(<ResearchWorkbench api={api} onBack={vi.fn()} />);
     const table = await openCellsTab();
-    fireEvent.click(within(table).getByRole("button", { name: `Locate object 1 in ${sourceB.name}` }));
+    fireEvent.click(locateFieldBObject(table, 1));
     const canvas = await screen.findByRole("region", { name: "Large quantitative result" });
     const image = await within(canvas).findByRole("img");
     fireEvent.load(image);
@@ -504,7 +519,7 @@ describe("ResearchWorkbench Cells bidirectional navigation", () => {
     expect(execute).not.toHaveBeenCalledWith("result_view", expect.objectContaining({ result_id: resultB.id }));
     expect(execute).not.toHaveBeenCalledWith("population_locate", expect.anything());
 
-    fireEvent.change(screen.getByRole("combobox", { name: "Cell table page size" }), { target: { value: "25" } });
+    fireEvent.change(tablePagination(table).getByRole("combobox", { name: "Cell table page size" }), { target: { value: "25" } });
     await waitFor(() => expect(table.querySelector(`tr[data-source-id="${sourceB.id}"]`)).toBeNull());
     image.setPointerCapture = vi.fn();
     fireEvent.pointerDown(image, { button: 0, clientX: 20, clientY: 15, pointerId: 1 });
@@ -529,7 +544,7 @@ describe("ResearchWorkbench Cells bidirectional navigation", () => {
     } };
     render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />);
     const table = await openCellsTab();
-    const locate = within(table).getByRole("button", { name: `Locate object 1 in ${sourceB.name}` });
+    const locate = locateFieldBObject(table, 1);
     await waitFor(() => expect(locate).toBeEnabled());
     await act(async () => { fireEvent.click(locate); });
     const stage = document.getElementById("research-image-stage")!;
@@ -566,9 +581,9 @@ describe("ResearchWorkbench Cells bidirectional navigation", () => {
       return api.execute(op, args, options);
     } };
     // Both history revisions belong to B. Cross-field navigation has its own test.
-    render(<ResearchWorkbench api={bridge} initialSourceId={sourceB.id} onBack={vi.fn()} />);
+    await act(async () => render(<ResearchWorkbench api={bridge} initialSourceId={sourceB.id} onBack={vi.fn()} />));
     const table = await openCellsTab();
-    const firstObject = within(table).getByRole("button", { name: `Locate object 1 in ${sourceB.name}` });
+    const firstObject = locateFieldBObject(table, 1);
     await waitFor(() => expect(firstObject).toBeEnabled());
     await act(async () => { fireEvent.click(firstObject); });
     const stage = document.getElementById("research-image-stage")!;
@@ -577,7 +592,7 @@ describe("ResearchWorkbench Cells bidirectional navigation", () => {
     expect(canvas.querySelector("[data-located-label]")).toHaveAttribute("data-located-label", "1");
 
     delayRead = true;
-    fireEvent.click(within(table).getByRole("button", { name: `Locate object 2 in ${sourceB.name}` }));
+    fireEvent.click(locateFieldBObject(table, 2));
     await waitFor(() => expect(rejectRead).toBeDefined());
     const history = document.querySelector<HTMLButtonElement>(`button[data-result-id="${other.id}"]`)!;
     fireEvent.click(history);
@@ -591,9 +606,11 @@ describe("ResearchWorkbench Cells bidirectional navigation", () => {
 
   it("refuses to mark an indexed pixel that no longer matches the located label", async () => {
     const { api } = buildWorkbenchApi({ indexedB: true, incorrectPick: true });
-    render(<ResearchWorkbench api={api} onBack={vi.fn()} />);
+    await act(async () => render(<ResearchWorkbench api={api} onBack={vi.fn()} />));
     const table = await openCellsTab();
-    fireEvent.click(within(table).getByRole("button", { name: `Locate object 1 in ${sourceB.name}` }));
+    const locate = locateFieldBObject(table, 1);
+    await waitFor(() => expect(locate).toBeEnabled());
+    await act(async () => { fireEvent.click(locate); });
     await waitFor(() => expect(screen.getByText(/located indexed pixel does not belong/, { selector: "span" })).toBeVisible());
     expect(document.querySelector("[data-located-label]")).toBeNull();
   });
@@ -605,7 +622,7 @@ describe("ResearchWorkbench Cells bidirectional navigation", () => {
     const tableRegion = await openCellsTab();
     expect(screen.getByText(/source fingerprint changed/)).toBeVisible();
 
-    fireEvent.click(within(tableRegion).getByRole("button", { name: `Locate object 1 in ${sourceB.name}` }));
+    fireEvent.click(locateFieldBObject(tableRegion, 1));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/changed fingerprint/);
     expect(execute).not.toHaveBeenCalledWith("population_locate", expect.anything());
@@ -619,7 +636,7 @@ describe("ResearchWorkbench Cells bidirectional navigation", () => {
     const plotRegion = await screen.findByRole("region", { name: "Cell distribution and condition summary" });
 
     // Switch page size to 25 so Field B label #1 (row 27) is OFF PAGE on page 2
-    fireEvent.change(screen.getByRole("combobox", { name: "Cell table page size" }), { target: { value: "25" } });
+    fireEvent.change(tablePagination(tableRegion).getByRole("combobox", { name: "Cell table page size" }), { target: { value: "25" } });
     await waitFor(() =>
       expect(tableRegion.querySelector(`tr[data-source-id="${sourceB.id}"][data-label="1"]`)).toBeNull(),
     );
