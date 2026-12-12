@@ -20,6 +20,25 @@
 3. Unzip the verified archive, move `Loci.app` to **Applications** and open it.
 4. If macOS blocks the verified app, go to **System Settings → Privacy & Security**, choose **Open Anyway** for Loci and confirm. On a managed Mac, your administrator may need to approve it. [Apple’s instructions](https://support.apple.com/en-us/102445)
 
+## Mac Preview (build 99)
+
+Beta 3 is the recommended download. To try the grouped tools and new model workflows, use this optional Preview on a **copy** of your study. It requires Apple silicon and macOS 14 or later. The app is ad-hoc signed and unnotarized. Apple has not verified the publisher.
+
+1. Download [the Preview ZIP](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.4/Loci-0.2.0-beta.4-darwin-arm64.zip) (468,417,758 bytes) and its [checksums](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.4/SHA256SUMS.txt). Keep the beta 3 app in its existing folder.
+2. Run the command below from the download folder. Compare the result with both the published checksum file and the digest shown here. Discard the ZIP if they differ.
+
+   ```sh
+   shasum -a 256 Loci-0.2.0-beta.4-darwin-arm64.zip
+   ```
+
+   ```text
+   66e4412c318e6b5c1c55997687eba78bb0a1e4421b733876f48149b4843cc08d
+   ```
+
+3. Extract the ZIP into a separate folder. Close the previous version before opening the Preview. Review [Apple’s guidance](https://support.apple.com/en-us/102445) and your institution’s policy if macOS blocks it. To return to beta 3, close the Preview and reopen the original study in your previous app.
+
+[Preview notes and verification files](https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.4)
+
 ## Windows x64 (alpha, unsigned)
 
 **Windows x64 alpha** is an unsigned per-user Squirrel.Windows installer (`496,933,376` bytes, about 474 MB). Because it is unsigned, Windows may show an unknown-publisher warning. On organization-managed PCs, your IT team may need to approve it.

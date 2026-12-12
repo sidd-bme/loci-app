@@ -14,6 +14,23 @@ Apple notarization or independent publisher verification. The
 separate. Only listed downloads are available. A source update does not replace
 an installer.
 
+## Mac Preview · build 99
+
+[Version v0.2.0-beta.4](https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.4) is an optional Apple silicon Preview for macOS 14 and later. Beta 3 remains recommended. The Preview is ad-hoc signed and unnotarized. [Try it on a copy of a study](INSTALLATION.md#mac-preview-build-99).
+
+| Preview artifact | Identity |
+| --- | --- |
+| [Mac ZIP](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.4/Loci-0.2.0-beta.4-darwin-arm64.zip) | `Loci-0.2.0-beta.4-darwin-arm64.zip`, 468,417,758 bytes |
+| SHA-256 | `66e4412c318e6b5c1c55997687eba78bb0a1e4421b733876f48149b4843cc08d` |
+| Build source | [`362ba68`](https://github.com/sidd-bme/loci-app/commit/362ba68c2d6ea02331caa7fe8e5b23061598b945) |
+| Verification | [Checksums](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.4/SHA256SUMS.txt), [packaged workflows](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.4/development-verification.json), [integrity and signing](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.4/macos-release-evidence.json) |
+| Dependencies | [Desktop inventory](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.4/desktop.cdx.json), [engine inventory](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.4/engine.cdx.json), [licences](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.4/dependency-licences.zip) |
+| OpenSlide source | [Binary distribution 4.0.1.2](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.4/openslide_bin-4.0.1.2.tar.gz), [Python binding 1.4.6](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.4/openslide_python-1.4.6.tar.gz) |
+
+The Preview adds a grouped Analyze picker, task search, local annotation drafts and access to one saved Cells table. Fifteen of 17 profiles have [local workflows](MODEL_LIBRARY.md) on supported systems. OrganoidTracker detects positions. Lineage graphs still require import. Mesmer and N2V2 use external results.
+
+Five core packaged journeys passed. The layout runs covered 48 combinations of theme, viewport and text size. The nonactivating display prevented testing native focus transfer between detached windows. The minimum macOS version comes from the packaged binaries. Independent clean-Mac testing remains open.
+
 ## Beta 3 for Apple silicon & Windows x64 alpha
 
 **v0.2.0-beta.3 (build 96)** runs on macOS 14 or later on Apple silicon (ad-hoc signed, unnotarized). An opt-in **Windows x64 alpha** per-user installer is also published on the same release tag; it is unsigned (Windows may show an unknown-publisher warning) and was verified in hosted Windows Server 2025 CI without physical Windows laptop QA. The release includes no Linux, Windows ARM or Intel Mac installer. [Install Loci](INSTALLATION.md)

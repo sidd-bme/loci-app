@@ -1,6 +1,6 @@
 # Model Zoo
 
-Open **File → Model Zoo…** and search by task, specimen or modality. The current source has **17 profiles**. The 15 under **Runs in Loci** support local inference with the required runtime and weights. The two under **Import results** open externally generated Mesmer labels or an N2V2 restoration. Every profile has an offline example.
+Open **File → Model Zoo…** and search by task, specimen or modality. The [Mac Preview (build 99)](RELEASE_STATUS.md) and current source have **17 profiles**. The 15 under **Runs in Loci** support local inference with the required runtime and weights. The two under **Import results** open externally generated Mesmer labels or an N2V2 restoration. Every profile has an offline example.
 
 For an imported result, run the named model in its supported application, then use the card’s import action. Once registered to the original image, the result can be inspected in Loci. For instance labels, you can also measure the objects and save them with the study.
 
