@@ -329,7 +329,9 @@ async def _exercise_frozen_mcp(
     profiles = json.loads(model_index.contents[0].text)["models"]
     model = json.loads(model_record.contents[0].text)["model"]
     if model["id"] != "mindgrab" or not any(p["id"] == model["id"] for p in profiles):
-        raise BundleVerificationError("Frozen MCP Model Zoo guide is missing its MRI profile")
+        raise BundleVerificationError(
+            "Frozen MCP Model Zoo guide is missing its MRI profile"
+        )
     contents = guide_resource.contents
     if len(contents) != 1 or json.loads(contents[0].text) != guidance:
         raise BundleVerificationError("Frozen MCP guide tool and resource disagree")
@@ -383,17 +385,43 @@ def _verify_sam_source(internal: Path) -> None:
     digest = hashlib.sha256()
     for path in sorted(root.rglob("*.py")):
         _require_regular_nonempty(path, "Frozen Segment Anything module is missing")
-        digest.update(path.relative_to(root).as_posix().encode() + b"\0" + path.read_bytes() + b"\0")
-    if digest.hexdigest() != "dd5cd74cf67e207661012b61b3989fb8c585cca494b1da29f08e1629087fdb40":
-        raise BundleVerificationError("Frozen Segment Anything source differs from the locked wheel")
+        digest.update(
+            path.relative_to(root).as_posix().encode()
+            + b"\0"
+            + path.read_bytes()
+            + b"\0"
+        )
+    if (
+        digest.hexdigest()
+        != "dd5cd74cf67e207661012b61b3989fb8c585cca494b1da29f08e1629087fdb40"
+    ):
+        raise BundleVerificationError(
+            "Frozen Segment Anything source differs from the locked wheel"
+        )
 
 
 def _verify_runtime_locks(internal: Path) -> None:
     for filename, size, digest in (
-        ("spotiflow-macos-arm64.txt", 23509, "b0cbac12546505595c99eb15ce38e002a8c880c4c3cef989a9849054e984594c"),
-        ("stardist-macos-arm64.txt", 14575, "3976f20340ade24622b56cd76cd397c6e6a3bd8591bb5c29cf358ded8ed7e277"),
-        ("plantseg-macos-arm64.txt", 12060, "e3384e326009dd139a906c803542253cb49af9e26b17742294351fd39a549202"),
-        ("plantseg_decoder_worker.py", 4878, "17f843a90062753c9bec888befd02ac9748659661a160e687cd166192c35fefd"),
+        (
+            "spotiflow-macos-arm64.txt",
+            23509,
+            "b0cbac12546505595c99eb15ce38e002a8c880c4c3cef989a9849054e984594c",
+        ),
+        (
+            "stardist-macos-arm64.txt",
+            14575,
+            "3976f20340ade24622b56cd76cd397c6e6a3bd8591bb5c29cf358ded8ed7e277",
+        ),
+        (
+            "plantseg-macos-arm64.txt",
+            12060,
+            "e3384e326009dd139a906c803542253cb49af9e26b17742294351fd39a549202",
+        ),
+        (
+            "plantseg_decoder_worker.py",
+            4878,
+            "17f843a90062753c9bec888befd02ac9748659661a160e687cd166192c35fefd",
+        ),
     ):
         resource = internal / "loci_engine" / filename
         _require_regular_nonempty(resource, f"Frozen {filename} is missing")

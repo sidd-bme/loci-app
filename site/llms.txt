@@ -12,11 +12,12 @@
 - [Product tour](index.html): Imaging modes, segmentation, measurements and saved studies.
 - [Linked volume views](index.html#film): Three orthogonal slices and a rotating projection of an anatomical MRI template and a fluorescent stem cell.
 - [Examples](examples.html): Optical sections, channel controls and workbench films.
+- [Cell measurements](media/measurement/colony-cells.json): Predicted outlines, area, centroid coordinates, nearest-centroid distance and source hashes for one example field.
 - [Measurement example](index.html#workflows): Inspect a predicted cell mask and its mean intensity on a separately selected fluorescence channel.
 - [Measurement facts](media/measurement/facts.json): Source field and crop, channel indices, display windows, model identity, mask areas and raw-channel measurements.
 - [Image credits](media/credits.html): Specimen sources, image adaptations, licences and film credits.
 
-- [Inside the workbench](workbench.html): Actual desktop views of channel controls, MPR, object review and agent evidence.
+- [Inside the workbench](workbench.html): A browser simulation of layouts followed by actual desktop views of channel controls, MPR, object review and agent evidence.
 - [Model Zoo](models.html): Imaging models, input and output, execution route and example rights.
 - [User guide](guide.html): Searchable instructions from a practice study through measurement, review and export.
 - [Imaging workbench comparison](compare.html): Choose tools by research workflow.
@@ -24,4 +25,4 @@
 
 ## Connect an assistant
 
-[Desktop setup and review](index.html#assistant): Open a study in Loci and choose **Connect an assistant**. The researcher grants the host access to selected study operations. Cellpose has separate grants for the inference channel and the channels used for measurement. The desktop host connects to the local Loci process through Model Context Protocol (MCP) over standard input and output. The researcher can inspect the resulting preview in Loci and approve that specific result.
+[Desktop setup and review](index.html#assistant): Open a study in Loci and choose **Connect an assistant**. The researcher grants the host access to selected study operations. Cellpose has separate grants for the inference channel and the channels used for measurement. The desktop host connects to the local Loci process through Model Context Protocol (MCP) over standard input and output. The researcher can inspect the resulting preview in Loci and approve that specific result. Approval to save a model preview is separate from scientific review of the saved revision. A local connection does not control the host’s own data handling. Check whether your host sends permitted data to an external provider.

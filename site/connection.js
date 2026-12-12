@@ -3,61 +3,61 @@
 
   const stages = [
     {
-      title: 'Agent Host',
-      sub: 'MCP client',
-      description: 'An external AI host sends typed tool requests over local standard I/O without direct access to study files.',
-      field: 'Transport',
-      value: 'MCP over local stdio (JSON-RPC 2.0)',
+      title: 'Assistant',
+      sub: 'Desktop client',
+      description: 'Your desktop assistant sends a request to Loci over a local MCP connection.',
+      field: 'Connection',
+      value: 'MCP over local stdio',
       box: { x: 26, y: 112, w: 162, h: 100 },
       wireIn: 'w-return-gate',
       icon: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M7 9l3 3-3 3m5 0h5"/>',
     },
     {
-      title: 'Policy Gate',
-      sub: 'Pinned policy',
-      description: 'Before every call, Loci verifies the pinned policy file hash, study identity and export boundary, failing closed on any change.',
-      field: 'Enforcement',
-      value: 'Pinned SHA-256 policy & instant revoke',
+      title: 'Permissions',
+      sub: 'Study access',
+      description: 'Loci checks that the study and permissions still match the grant for this session.',
+      field: 'Access',
+      value: 'Study and policy identity',
       box: { x: 248, y: 112, w: 166, h: 100 },
       wireIn: 'w-host-gate',
       icon: '<path d="M12 3l7 3v5c0 4.6-3 8.5-7 10-4-1.5-7-5.4-7-10V6l7-3Z"/><path d="M9.5 12.2l1.8 1.8 3.6-3.8"/>',
     },
     {
-      title: 'MCP Bridge',
-      sub: 'Scoped tools',
-      description: 'The local server exposes only granted tools, view state and metadata disclosures allowed for the active session.',
-      field: 'Surface',
-      value: 'Scoped catalog & explicit disclosures',
+      title: 'MCP tools',
+      sub: 'Allowed actions',
+      description: 'For this Cellpose request, you choose the region, plane and separate segmentation and measurement channels.',
+      field: 'Scope',
+      value: 'Source, region and channels',
       box: { x: 478, y: 48, w: 170, h: 94 },
       wireIn: 'w-gate-bridge',
       icon: '<circle cx="6" cy="7" r="2.2"/><circle cx="18" cy="7" r="2.2"/><circle cx="12" cy="17" r="2.2"/><path d="M8.2 7h7.6M7.2 8.9l3.7 6.1M16.8 8.9l-3.7 6.1"/>',
     },
     {
-      title: 'Engine Worker',
-      sub: 'Frozen worker',
-      description: 'The frozen Python engine runs verified models and classical recipes on immutable source arrays inside isolated preview jobs.',
-      field: 'Execution',
-      value: 'Read-only sources, frozen local worker',
+      title: 'Local analysis',
+      sub: 'Cellpose on CPU',
+      description: 'Loci runs your installed model locally and measures raw pixel values inside each predicted mask.',
+      field: 'Inputs',
+      value: 'Read-only source planes',
       box: { x: 478, y: 190, w: 170, h: 94 },
       wireIn: 'w-bridge-engine',
       icon: '<path d="M12 3l8 4.5-8 4.5-8-4.5L12 3Z"/><path d="M4 12l8 4.5 8-4.5"/><path d="M4 16.5l8 4.5 8-4.5"/>',
     },
     {
-      title: 'Review Gate',
-      sub: 'Human review',
-      description: 'Every prediction remains a content-addressed preview until the researcher inspects the overlay and explicitly approves adoption.',
-      field: 'Boundary',
-      value: 'Visual inspection & explicit approval',
+      title: 'Preview',
+      sub: 'Inspect masks',
+      description: 'You can deny the request or approve saving the exact prediction you inspected on the source image.',
+      field: 'Decision',
+      value: 'Approve once or deny',
       box: { x: 716, y: 48, w: 170, h: 94 },
       wireIn: 'w-engine-review',
       icon: '<path d="M2.5 12s3.6-6 9.5-6 9.5 6 9.5 6-3.6 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.8"/>',
     },
     {
-      title: 'Study Store',
-      sub: 'Atomic SQLite',
-      description: 'Approved revisions commit atomically to the SQLite study ledger with source fingerprints, settings and review history.',
-      field: 'Persistence',
-      value: 'Atomic SQLite provenance ledger',
+      title: 'Saved result',
+      sub: 'Study record',
+      description: 'Loci saves the result with its source, model and settings so you can review or correct it later.',
+      field: 'Next step',
+      value: 'Review the saved revision',
       box: { x: 716, y: 190, w: 170, h: 94 },
       wireIn: 'w-review-store',
       icon: '<ellipse cx="12" cy="6" rx="7.5" ry="3"/><path d="M4.5 6v6c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3V6"/><path d="M4.5 12v6c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3v-6"/>',
@@ -87,14 +87,14 @@
           <rect x="12" y="16" width="190" height="314" rx="12" class="lc-zone-ext"/>
           <text x="26" y="37" class="lc-zone-label">External host</text>
           <rect x="226" y="16" width="682" height="314" rx="12" class="lc-zone-local"/>
-          <text x="242" y="37" class="lc-zone-label lc-zone-label-local">Local workstation (Loci trust boundary)</text>
+          <text x="242" y="37" class="lc-zone-label lc-zone-label-local">Your computer · Loci</text>
           ${wires.map(w => `
             <path data-wire="${w.id}" d="${w.d}" class="lc-wire-base${w.isReturn ? ' lc-wire-return' : ''}"/>
             <path data-pulse="${w.id}" d="${w.d}" class="lc-wire-pulse"/>
             <polygon data-arrow="${w.id}" points="${w.arrow}" class="lc-arrow"/>
           `).join('')}
           <text x="218" y="165" text-anchor="middle" class="lc-bus-label">stdio</text>
-          <text x="566" y="316" text-anchor="middle" class="lc-bus-label">gated read-back</text>
+          <text x="566" y="316" text-anchor="middle" class="lc-bus-label">permitted results</text>
         </svg>`;
 
       const nodesHtml = stages.map((stage, i) => {
@@ -112,7 +112,7 @@
         <div class="lc-stage-shell">
           <div class="lc-schematic">
             ${svgWires}
-            <div class="lc-stages" role="group" aria-label="Loci MCP architecture stages">${nodesHtml}</div>
+            <div class="lc-stages" role="group" aria-label="Illustration of a Cellpose request through MCP">${nodesHtml}</div>
           </div>
         </div>
         <figcaption id="${captionId}" class="lc-detail">
