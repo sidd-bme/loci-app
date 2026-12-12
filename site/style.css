@@ -2777,6 +2777,40 @@ h3 {
   line-height: 1.5;
 }
 
+.download-primary .install-notes {
+  border-top: 1px solid var(--line);
+  color: var(--ink-secondary);
+  font-size: 0.88rem;
+  line-height: 1.55;
+  scroll-margin-top: 5rem;
+}
+
+.platform-spec + .install-notes {
+  margin-top: 1rem;
+}
+
+.install-notes summary {
+  color: var(--ink);
+  cursor: pointer;
+  font-weight: 540;
+  padding-block: 0.7rem;
+  scroll-margin-top: 5rem;
+}
+
+.install-notes summary::marker,
+.install-notes summary:hover,
+.install-notes summary:focus-visible {
+  color: var(--accent);
+}
+
+.install-notes p {
+  margin: 0 0 0.85rem;
+}
+
+.install-notes[open] summary {
+  margin-bottom: 0.45rem;
+}
+
 .download-col {
   display: grid;
   gap: 0.9rem;

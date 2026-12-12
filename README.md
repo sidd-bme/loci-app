@@ -12,10 +12,12 @@
 
 | Platform | Package | Before you install |
 | --- | --- | --- |
-| Apple silicon · macOS 14+ | [Beta 3 · build 96 · 462 MB ZIP](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/Loci-0.2.0-beta.3-darwin-arm64.zip) | Ad-hoc signed, unnotarized |
+| Apple silicon · macOS 14+ | [Recommended beta 3 · build 96 · 462 MB ZIP](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/Loci-0.2.0-beta.3-darwin-arm64.zip) | Ad-hoc signed, unnotarized |
 | Windows x64 | [Alpha · 474 MB installer](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/Loci-0.2.0-beta.3-win32-x64-alpha-Setup.exe) | Unsigned, installs for the current user |
 
 [Verify the download and open Loci](docs/INSTALLATION.md) · [Release notes and checksums](https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.3) · [Source and platform coverage](docs/RELEASE_STATUS.md)
+
+**[Mac Preview · build 99](https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.4)** is an optional Apple silicon download for trying the grouped tools, list view and saved-table permissions. It is ad-hoc signed and unnotarized. Use a copy of your study. [Verify the Preview ZIP](docs/INSTALLATION.md#mac-preview-build-99)
 
 **Try it offline.** Choose **Try a synthetic example** on the opening screen. The [first study](docs/workflows/FIRST_STUDY.md) walks through measuring three rectangles with known areas, correcting one label, reviewing a revision and reopening the saved study. No model or assistant account is needed.
 
@@ -80,7 +82,7 @@ This figure shows plasma membrane and β-actin from the same native section. In 
 
 Choose a task in **File → Model Zoo…** to inspect the required inputs, example, weights, licence and evidence for each method. In the Mac beta 3 download, **11 of 15 profiles** run locally after setup. Four support results produced in other software.
 
-The [current source](docs/CAPABILITY_MATRIX.md) offers **15 local workflows in 17 profiles** on supported systems. In **List view**, sort by model file size and compare inputs. Open a profile for its example, tested platforms and memory guidance. For local Cellpose, check the estimated workspace for your selected region before running.
+The [Mac Preview and current source](docs/CAPABILITY_MATRIX.md) offer **15 local workflows in 17 profiles** on supported systems. In **List view**, sort by model file size and compare inputs. Open a profile for its example, tested platforms and memory guidance. For local Cellpose, check the estimated workspace for your selected region before running.
 
 [![Model Zoo showing task and execution filters above credited microscopy examples](site/media/model-zoo.webp)](https://sidd-bme.github.io/loci-app/models.html)
 

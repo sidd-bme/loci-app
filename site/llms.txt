@@ -5,6 +5,7 @@
 ## Download
 
 - [Mac beta 3 (Apple silicon, macOS 14+) and Windows x64 alpha (unsigned) downloads and SHA-256 checksums](index.html#download).
+- [Optional Mac Preview · build 99](https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.4) for Apple silicon and macOS 14 or later. Ad-hoc signed and unnotarized. Beta 3 remains recommended.
 - [First launch](guide.html#install) and [release record](https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.3).
 
 ## Explore the workbench

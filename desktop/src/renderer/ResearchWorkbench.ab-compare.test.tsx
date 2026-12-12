@@ -879,6 +879,14 @@ describe("detachable Display in the loaded workbench", () => {
     source.metadata.levels![0].dimensions.z = 5;
     source.metadata.physical_calibration = { spacing: [4, 2, 2], unit: "µm" };
     const api = mockApi(snapshot);
+    // Exercise both sides of the loading gate without racing the initial render.
+    const execute = api.execute;
+    let releaseDefaults!: () => void;
+    const loading = new Promise<void>((resolve) => { releaseDefaults = resolve; });
+    api.execute = vi.fn(async (operation, request, options) => {
+      if (operation === "viewer_defaults" && request.source_id === source.id) await loading;
+      return execute(operation, request, options);
+    });
     let lifecycle!: Parameters<DisplayInspectorOwnerApi["onLifecycle"]>[0];
     let edit!: Parameters<DisplayInspectorOwnerApi["onEdit"]>[0];
     let binding!: DisplayInspectorBinding;
@@ -897,11 +905,15 @@ describe("detachable Display in the loaded workbench", () => {
     };
     vi.stubGlobal("lociDisplayInspectorOwner", native);
     const onBack = vi.fn();
-    const view = render(<ResearchWorkbench api={api} onBack={onBack} />);
+    const view = await act(async () => render(<ResearchWorkbench api={api} onBack={onBack} />));
     const tools = () => view.container.querySelector<HTMLElement>("#research-tools-pane")!;
-    const detachButton = () => within(tools()).getByRole("button", { name: "Detach Display" });
+    const detachButton = () => within(tools().querySelector<HTMLElement>(".display-inspector-actions")!)
+      .getByRole("button", { name: "Detach Display" });
     const stage = () => view.container.querySelector<HTMLElement>("#research-image-stage");
-    await waitFor(() => expect(detachButton()).toBeEnabled());
+    expect(api.execute).toHaveBeenCalledWith("viewer_defaults", expect.objectContaining({ source_id: source.id }));
+    expect(detachButton()).toBeDisabled();
+    await act(async () => { releaseDefaults(); });
+    expect(detachButton()).toBeEnabled();
     const close = () => act(() => lifecycle({ binding, status: "closed", reason: "native-close" }));
     const apply = (action: Parameters<typeof edit>[0]["action"]) => act(() => edit({ binding, action }));
     const open = () => act(async () => { fireEvent.click(detachButton()); });

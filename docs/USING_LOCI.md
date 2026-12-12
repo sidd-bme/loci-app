@@ -1,6 +1,6 @@
 # Using Loci
 
-This guide follows the current source. For the published Mac app and Windows x64 alpha, see the [beta 3 installation guide](INSTALLATION.md) and [release checks](RELEASE_STATUS.md). The downloads predate recent-tool search, local annotation drafts and the expanded Model Zoo.
+This guide covers the [Mac Preview (build 99)](INSTALLATION.md#mac-preview-build-99) and current source. The [recommended Mac beta and Windows alpha](INSTALLATION.md) predate recent-tool search, local annotation drafts and the expanded Model Zoo. Check the [release record](RELEASE_STATUS.md) for your build.
 
 Loci is a local-first workbench for inspecting scientific images and creating traceable derived results. Original image files stay untouched on disk; display settings, annotations, analysis results, reviews, and exports are stored as separate derived records. Loci does not identify stains or fluorophores from visual appearance, diagnose a sample, or establish biological or clinical validity.
 

@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.2.0-beta.4] - 2026-12-12
+
+[Mac Preview, build 99](https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.4) is an optional, ad-hoc signed, unnotarized Apple silicon build for macOS 14 and later. The recommended Mac beta and Windows alpha are unchanged.
+
+- Find tasks by name or purpose. Analyze groups 24 tools into six menus.
+- Compare 17 Model Zoo profiles, file sizes and examples in list or tile view. Fifteen have local workflows on supported systems. Check memory guidance before running Cellpose.
+- Retain annotation drafts locally, enter coordinates with the keyboard and navigate scatter points with arrow keys.
+- Limit an assistant to one saved Cells table. Follow job progress and review results in the workbench.
+
+[Verification and limitations](docs/RELEASE_STATUS.md)
+
 ## [v0.2.0-beta.3] - 2026-12-06
 
 The Apple silicon download contains build 96 and requires macOS 14 or later. The app is ad-hoc signed and unnotarized. [Release notes and model checks](docs/RELEASE_STATUS.md) and [installation](docs/INSTALLATION.md).
