@@ -67,6 +67,7 @@ const DURABLE_METHODS = new Set([
   "research_source_annotations_import",
   "research_source_rendered_export",
   "research_volume_region_export",
+  "research_volume_contacts_export",
   "research_review_package_export",
   "research_data_export_grant",
   "research_import_legacy_project",

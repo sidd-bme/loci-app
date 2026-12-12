@@ -33,6 +33,7 @@ export default function WorkspaceSettings({ ref, api, computeApi, preferences, o
   useImperativeHandle(ref, () => ({ open, openGuide, isOpen: () => route !== null || guide !== null }), [open, openGuide, route, guide]);
 
   useEffect(() => api?.onSettingsRequested(open), [api, open]);
+  useEffect(() => window.lociUpdates?.onRequested(() => open("updates")), [open]);
   useEffect(() => api?.onGuideRequested?.(() => openGuide()), [api, openGuide]);
   useEffect(() => {
     const handleShortcut = (event: KeyboardEvent) => {

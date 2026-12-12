@@ -1,4 +1,5 @@
 import { nativeZooKey } from "./shared/native-zoo";
+import type { UpdateApi } from "./shared/update-api";
 import type { ImageWindowApi } from "./shared/image-window-api";
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import { createDisplayInspectorOwnerApi } from "./display-inspector-bridge";
@@ -526,4 +527,23 @@ contextBridge.exposeInMainWorld("lociAgentWorkspace", createAgentWorkspaceApi(ip
 if (process.argv.includes("--loci-main-workspace")) {
   contextBridge.exposeInMainWorld("lociDisplayInspectorOwner", createDisplayInspectorOwnerApi(ipcRenderer));
   contextBridge.exposeInMainWorld("lociStudyNavigatorOwner", createStudyNavigatorOwnerApi(ipcRenderer));
+  const updates: UpdateApi = {
+    getState: () => ipcRenderer.invoke("loci:updates:state"),
+    configure: (channel, automatic) => ipcRenderer.invoke("loci:updates:configure", channel, automatic),
+    check: () => ipcRenderer.invoke("loci:updates:check"),
+    openRelease: (tag) => ipcRenderer.invoke("loci:updates:release", tag),
+    download: (tag) => ipcRenderer.invoke("loci:updates:download", tag),
+    verify: (tag) => ipcRenderer.invoke("loci:updates:verify", tag),
+    onChange: (callback) => {
+      const listener = (_event: Electron.IpcRendererEvent, state: Parameters<typeof callback>[0]) => callback(state);
+      ipcRenderer.on("loci:updates:changed", listener);
+      return () => { ipcRenderer.removeListener("loci:updates:changed", listener); };
+    },
+    onRequested: (callback) => {
+      const listener = () => callback();
+      ipcRenderer.on("loci:updates:requested", listener);
+      return () => { ipcRenderer.removeListener("loci:updates:requested", listener); };
+    },
+  };
+  contextBridge.exposeInMainWorld("lociUpdates", updates);
 }

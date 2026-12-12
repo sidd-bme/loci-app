@@ -32,6 +32,7 @@ import { validateVolumeFocusGeometry, validateVolumeLevelZeroSampling, volumeLev
 import { HistogramPlot, type HistogramRecord } from "./DisplayHistogram";
 import { buildRawVolumeHistograms, type RawVolumeHistogramRecord } from "./raw-volume-histogram";
 import { ArrowLeftRight, Grid2X2, Maximize2, Minimize2, Box, RotateCcw, SlidersHorizontal } from "lucide-react";
+import { VolumeContactPanel } from "./VolumeContactPanel";
 import { VolumeRegionPanel, type RegionExecute } from "./VolumeRegionPanel";
 import type { VolumeRegion } from "./volume-region";
 import { MprSlicePane } from "./MprSlicePane";
@@ -186,6 +187,7 @@ function displayMemory(bytes: number): string {
 
 type Props = {
   regionExecute?: RegionExecute;
+  onVolumeCorrected?: (id: string, revision: string) => void;
   externalDisplay?: VolumeDisplayControls;
   onDisplayChange?: (display: VolumeDisplayControls) => void;
   volume: RawVolumeResponse | null;
@@ -712,7 +714,7 @@ export function RawVolumeViewport({
   onExportFigure,
   labelPayload = null, labelResult = null, labelsLoading = false, labelsError = null,
   selectedLabel = null, onSelectLabel, onCorrectLabel, sceneHandleRef, onSceneChange, onOpeningVolumeRender,
-  locateRequest = 0, regionExecute,
+  locateRequest = 0, regionExecute, onVolumeCorrected,
 }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const workspaceRef = useRef<HTMLElement | null>(null);
@@ -1589,11 +1591,10 @@ export function RawVolumeViewport({
     event.stopPropagation();
   };
 
-  const requestFocus = () => {
-    if (!volume || !crosshair || !onRequestRefinement) return;
+  const requestFocus = (centre = crosshair?.source) => {
+    if (!volume || !centre || !onRequestRefinement) return;
     if (sceneRef.current) sceneRef.current.stateEpoch += 1;
     const context = volume.context;
-    const centre = crosshair.source;
     const full = context.source_dimensions_xyz;
     const bounds = full.map((length, axis) => {
       const requested = detailSpan === "wide" ? [256, 256, 64][axis] : Number(detailSpan);
@@ -2176,7 +2177,7 @@ export function RawVolumeViewport({
                     <option value={32}>32 voxels</option><option value={64}>64 voxels</option><option value={96}>96 voxels</option>
                     <option value="wide">256 × 256 × 64 voxels (XYZ)</option>
                   </select></label>
-                  <button type="button" onClick={requestFocus}>Detail at crosshair</button>
+                  <button type="button" onClick={() => requestFocus()}>Detail at crosshair</button>
                 </> : null}
                 {activePayload && verifiedPlanes?.volume === volume && <span className="raw-volume-world">
                   {activePayload.role === "whole-volume-context" ? "Whole volume" : "Focus"} · {activePayload.dimensions_xyz.join(" × ")} (XYZ) · level {activePayload.level}
@@ -2321,6 +2322,17 @@ export function RawVolumeViewport({
       {meshError ? <p className="raw-volume-export-status" role="status">{meshError}</p> : null}
       {exportError ? <p className="raw-volume-export-status raw-volume-export-error" role="alert">{exportError}</p> : null}
       {exportStatus ? <p className="raw-volume-export-status" role="status">{exportStatus}</p> : null}
+      {regionExecute && regionPayload && <VolumeContactPanel payload={regionPayload}
+        execute={regionExecute} onCorrected={onVolumeCorrected} selectedLabel={selectedLabel}
+        getCrosshair={() => sourcePoint}
+        onLocate={(label, point) => {
+          onSelectLabel?.(label);
+          setSourceCrosshair(point);
+          setLayout("four");
+          setExpandedPane(null);
+          const extent = verifiedLabels?.payload.region?.source_extent_xyzxyz;
+          if (extent && point.some((v, i) => v < extent[2*i] || v > extent[2*i+1])) requestFocus(point);
+        }} />}
       {regionExecute && regionPayload && <VolumeRegionPanel key={regionPayload.result.revision_hash} execute={regionExecute} payload={regionPayload}
         onLocate={box => {
           setSourceCrosshair("center_source_xyz" in box ? box.center_source_xyz : box.start_xyz.map((n,i) => Math.floor((n + box.stop_xyz[i] - 1) / 2)) as Vec3);
@@ -2331,7 +2343,7 @@ export function RawVolumeViewport({
         selectedObject={selectedLabel} readiness={labelsLoading ? "loading" : !labelResult ? "raw-only" : verifiedLabels ? "ready" : "unavailable"}
         busy={sceneLocked} error={labelsError || labelError} labelsVisible={labelStyle.visible} labelOpacity={labelStyle.opacity} selectedOnly={labelStyle.selected_only}
         canLocate={Boolean(verifiedLabels && selectedLabel && (!verifiedLabels.payload.region || firstCropIndex >= 0))} canCorrect={Boolean(verifiedLabels && !verifiedLabels.payload.region && selectedLabel && onCorrectLabel)}
-        correctionReason={verifiedLabels?.payload.region ? "Locate moves to the first matching voxel in this crop (ZYX order). Corrections require the complete result grid." : selectedLabel ? "Corrections open on an exact native source plane and create a new measured result." : null}
+        correctionReason={verifiedLabels?.payload.region ? "Locate moves to the first matching voxel in this crop (ZYX order). Plane corrections require the complete result grid." : selectedLabel ? "Corrections open on an exact native source plane and create a new measured result." : null}
         selectionHiddenReason={selectedLabel && clipEnabled ? "Clipping may hide the selected object. Locate object moves the crosshair; clipping stays unchanged." : undefined}
         onVisibilityChange={(visible) => setLabelStyle(s => ({ ...s, visible }))} onOpacityChange={(opacity) => setLabelStyle(s => ({ ...s, opacity }))}
         onSelectedOnlyChange={(selected_only) => setLabelStyle(s => ({ ...s, selected_only }))} onLocateObject={locateLabel}

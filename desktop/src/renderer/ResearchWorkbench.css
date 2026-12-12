@@ -3040,3 +3040,6 @@
 .model-pilot-comparison img { max-width: 100%; height: auto; object-fit: contain; }
 .model-pilot-comparison > img { min-width: 0; flex: 1; width: 0; }
 .model-pilot-comparison > figcaption { flex-basis: 100%; }
+
+.image-first-header .update-available svg,
+.image-first-workbench > header .update-available svg { color: var(--accent); }

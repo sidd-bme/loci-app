@@ -13,7 +13,7 @@ function readBoundedJson(file: string): unknown {
 
 /** Keep identity in the native About panel; scientific appVersion remains unchanged. */
 export function nativeAboutIdentity(options: {
-  isPackaged: boolean; appPath: string; resourcesPath: string; compatibilityVersion: string;
+  isPackaged: boolean; appPath: string; resourcesPath: string; compatibilityVersion: string; compiledBuild?: number;
 }): AboutPanelOptionsOptions | undefined {
   if (!options.isPackaged) return {
     applicationName: "Loci",
@@ -29,6 +29,9 @@ export function nativeAboutIdentity(options: {
   }
   if (marker !== BUILD_IDENTITY_SCHEMA) throw new Error("Unsupported packaged build identity marker.");
   const identity = parseDevelopmentBuildIdentity(readBoundedJson(identityPath));
+  if (options.compiledBuild !== undefined && identity.buildNumber !== options.compiledBuild) {
+    throw new Error("Packaged build identity has a mismatched build number.");
+  }
   if (identity.compatibilityVersion !== options.compatibilityVersion) {
     throw new Error("Packaged build identity has a mismatched compatibility version.");
   }

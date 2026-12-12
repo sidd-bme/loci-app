@@ -2,7 +2,10 @@
 
 This guide covers the [Mac Preview (build 99)](INSTALLATION.md#mac-preview-build-99) and current source. The [recommended Mac beta and Windows alpha](INSTALLATION.md) predate recent-tool search, local annotation drafts and the expanded Model Zoo. Check the [release record](RELEASE_STATUS.md) for your build.
 
-**Source builds only.** The Other display, Fit and Tile controls, paging in the Intensity and scientific export result lists, 3D sampling estimates and saved-file comparison are newer than the downloadable builds.
+**Source builds only.** Update checks, detached histograms and levels, 3D contact tables
+and box corrections are available in the current source. The Other display,
+Fit and Tile controls, paged result lists, 3D sampling estimates and saved-file
+comparison also postdate the downloadable builds.
 
 Loci is a local-first workbench for inspecting scientific images and creating traceable derived results. Original image files stay untouched on disk; display settings, annotations, analysis results, reviews, and exports are stored as separate derived records. Loci does not identify stains or fluorophores from visual appearance, diagnose a sample, or establish biological or clinical validity.
 
@@ -59,6 +62,7 @@ Use the [capability matrix](CAPABILITY_MATRIX.md#which-application-can-i-get) to
 **Settings & automation**
 
 - [Settings, recovery, and help](#settings-recovery-and-help)
+- [Check for updates](#check-for-updates)
 - [Work with external agents](#work-with-external-agents)
 - [Compose and reuse workflows](#compose-and-reuse-workflows)
 - [Terminal workflows](#terminal-workflows)
@@ -305,6 +309,19 @@ live viewers, preserving their pins and unsaved drawings. Detaching from the
 workbench starts a new source view. Result overlays, 3D camera orientation
 and focus crops stay in the workspace.
 
+**Histogram & levels** follows the target shown in **Image controls**. Pin A to adjust
+its contrast while looking at B. Choose a channel, move the black and white
+points or type exact values and press Enter. **Fit sample** uses the sampled
+extrema. **Trim 1–99%** uses binned percentiles. **Log counts** changes only
+the vertical scale of the plot. Hide the panel with **Histogram** for more
+drawing space.
+
+The heading identifies the source Z plane and time point, counted from one.
+In a projection or 3D view the histogram still samples a single source plane.
+Its levels apply to the displayed view. RGB shares one tone range across red,
+green and blue, excluding alpha. Changing these settings leaves raw values
+and the other viewer’s display settings intact.
+
 - **What carries over.** The first viewer opens in navigation mode with the current channel colours, ranges, gamma, visibility, opacity (0 transparent to 1 opaque), selected plane or projection, 2D camera and supported 3D mode, quality and transfer settings. Finish or discard an active label correction draft and resolve any display-save error before detaching.
 - **Which viewer receives edits.** Check the view letter and image name next to **Following focus** or **Pinned target**. **Image controls** follows the last focused viewer. Use **Pin this target** to keep controlling A while inspecting B, and **Follow focused view** to resume switching with focus. Display and Z/T edits apply to that view, and supported 3D controls stay in sync with it. You can move each viewer across monitors by its title bar or use native full screen (`Escape` exits).
 - **Return to editing.** Click **Return to workspace** in **Image controls** or use **Window → Return to workspace** to close both viewers. Closing the last viewer also returns you to the workspace. Loci refreshes saved annotations and results and reselects the last control target’s source if it is still available. To resume a workspace drawing draft on A after returning to B, select A and go back to its original Z/T plane and drawing tool. Returning with the same source selected also keeps unfinished numeric edits in **Analyze → Preprocess**. Use the workspace for segmentation, label correction and full analysis.
@@ -356,7 +373,31 @@ other windows and total process or GPU memory.
 
 For a retained dense 3D label grid over 32 MiB, open the source in 3D, select its result, move the crosshair inside the result and choose **Detail at crosshair**. Loci reads exact level-zero labels where that detail field intersects the result at the selected time. On smaller grids, **Inspect labels in detail region** switches between the crop and the complete grid. The bounds are inclusive source X, Y and Z indices. Click an object in a slice to select its original ID. **Locate object** moves to its first matching voxel in crop ZYX order. Objects crossing a crop face retain their IDs. Background has ID zero.
 
-Crop inspection supports C-order little-endian uint32 NPY 1.0 study arrays. Each read streams the complete retained file to verify its identity while copying only the requested voxels. Corrections and shared scene saves require the complete label grid. After reopening a study, use **Detail at crosshair** to inspect a fresh verified region.
+Crop inspection supports C-order little-endian uint32 NPY 1.0 study arrays. Each read streams the complete retained file to verify its identity while copying only the requested voxels. Plane corrections and shared scene saves require the complete label grid. After reopening a study, use **Detail at crosshair** to inspect a fresh verified region.
+
+### Inspect a contact and correct a 3D label
+
+Open **Object contacts** below the 3D panes. The measurements cover the entire
+retained result at its saved time, even in a detail crop. **Objects** lists the
+voxel count and volume for each label ID, including disconnected pieces.
+**Contacts** lists IDs that share a voxel face. Click either ID to take the
+crosshair to its side of the same boundary. An ID filter narrows the table.
+
+For a scalar segmentation or imported volume, choose **Correct labels**. Enter
+the old and new IDs. Use 0 for background and an existing ID for foreground.
+**Use crosshair** starts a one-voxel box. Expand it with the six source
+coordinates, counted from zero. Starts are included and stops are excluded.
+**Preview correction** checks the voxels that match the old ID. Review the
+count before choosing **Save new result**. The new revision has its own
+review state and freshly measured counts and volumes. Earlier measurements
+and annotations stay on the parent. Select the parent to return to it.
+
+**Export CSV…** writes the full table, including isolated IDs. On reopening,
+choose the result with the matching revision, open **Object contacts**, and
+filter by either ID. The CSV records the zero-based source coordinates on
+both sides. Area counts shared grid faces, so image resolution and orientation
+matter. Uncalibrated results show pixel units. See [measurement rules and
+limits](VIEW08_REGIONS.md#shared-faces-and-volume-corrections).
 
 ### Volume channels, histograms, and PNG figures
 
@@ -612,6 +653,36 @@ Open **Settings** from the header or the application menu, or press `⌘,` on ma
 - **External agents:** Set default view-following and activity-expansion preferences for new workspaces (connection permissions stay per-session in the workspace).
 - **Capabilities & Compute:** Inspect supported format subsets under **Capabilities**, and manage trusted SSH/cluster targets under **Compute**.
 - **User guide:** Open this bundled offline manual or jump directly to a workflow topic. `F1` and **Help → User guide** open the manual directly from anywhere in Loci.
+
+### Check for updates
+
+Open **Settings → Updates**. You can also choose **Loci → Check for Updates…**
+on Mac or **Help → Check for Updates…** on Windows. Builds 96 and 99 predate
+this feature and need a manual download to get it.
+
+- **Stable** is the default for regular releases.
+- **Preview** follows the latest published test package for your platform, including beta or alpha builds.
+- **Nightly** follows experimental packages as they become available. Some days may have no new build.
+
+Choose a channel and click **Check for updates**. Loci compares the numbered
+builds for your platform. If the channel is empty, it says so. Choosing a
+channel leaves the installed app unchanged. Use a copy of your study when
+trying an experimental build.
+
+Checks are manual by default. **Check automatically** checks when enabled,
+when Loci opens and every 24 hours while it stays open. With this option on,
+a change of channel also checks the new channel. A download icon appears in
+the header when a newer build is available. Checks read one public file from
+GitHub. They send no study data. Your computer needs a network connection
+for the check. You can keep working offline.
+
+1. Read **Release notes** for system requirements, signing and known issues.
+2. Choose **Download in browser**. Keep the original ZIP or installer.
+3. Select **Verify download…** and choose the downloaded file. Loci checks
+   its size and SHA-256 locally. If it differs, discard it. A match confirms
+   agreement with the published file and does not verify the publisher.
+4. Save your work, quit Loci and follow the release instructions for manual
+   installation. Loci never launches the installer or restarts a study for you.
 
 ### Numeric editing, layout resizing, and troubleshooting
 

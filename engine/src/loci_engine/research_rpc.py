@@ -568,6 +568,11 @@ def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
             params["revision_hash"],
             params["destination"],
         )
+    if method == "research_volume_contacts_export":
+        from .volume_contacts import export_contacts
+
+        exact_keys(params, {"project", "request", "destination"}, method)
+        return export_contacts(_open(params["project"]), params["request"], params["destination"])
     if method == "research_volume_region_export":
         from .volume_region_export import export_membership
 

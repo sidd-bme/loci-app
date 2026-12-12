@@ -218,7 +218,8 @@ it("inspects the preview numerically and saves only the preview the user selecte
   await screen.findByRole("button", { name: "Select point 1" });
   expect(native.save).toHaveBeenCalledExactlyOnceWith(binding, preview.preview_id, preview.preview_sha256);
   expect(screen.queryByRole("table", { name: "Spotiflow preview coordinates" })).toBeNull();
-  expect(props.onOverlay).toHaveBeenLastCalledWith({ table, rows, selected: null });
+  // The coordinates render before the passive effect publishes the saved overlay.
+  await waitFor(() => expect(props.onOverlay).toHaveBeenLastCalledWith({ table, rows, selected: null }));
   expect(props.onPreviewOverlay).toHaveBeenLastCalledWith(null);
 });
 

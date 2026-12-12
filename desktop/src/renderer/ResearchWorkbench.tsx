@@ -129,6 +129,7 @@ import type {
   ResearchWorkspaceChange,
   ManagedSessionState,
 } from "../shared/research-contracts";
+import { UpdateAvailable } from "./UpdateAvailable";
 import "./ResearchWorkbench.css";
 import "./ResearchPropertyGrid.css";
 import { firstStudyDisplayChannels } from "./first-study-display";
@@ -243,6 +244,7 @@ type Props = {
   api: ResearchDesktopApi;
   onBack: () => void;
   onOpenSettings?: () => void;
+  onOpenUpdates?: () => void;
   onOpenGuide?: () => void;
   onOpenCompute?: () => void;
   onSourcesReorder?: (sources: ResearchSource[]) => void;
@@ -961,6 +963,7 @@ export default function ResearchWorkbench({
   api: desktopApi,
   onBack,
   onOpenSettings,
+  onOpenUpdates,
   onOpenGuide,
   onOpenCompute,
   onSourcesReorder,
@@ -5513,7 +5516,7 @@ export default function ResearchWorkbench({
           }
         }}>
         <header className="image-first-header"><div className="brand-lockup"><BrandMark /><span className="brand-name">Loci</span></div>
-          <span /><button type="button" className="model-library-header-btn" onClick={() => openModelLibrary()}>Model Zoo</button>{onOpenSettings && <button title="Appearance and preferences" aria-label="Open settings" onClick={onOpenSettings}><Settings2 /></button>}</header>
+          <span /><button type="button" className="model-library-header-btn" onClick={() => openModelLibrary()}>Model Zoo</button><UpdateAvailable onOpen={onOpenUpdates} />{onOpenSettings && <button title="Appearance and preferences" aria-label="Open settings" onClick={onOpenSettings}><Settings2 /></button>}</header>
         <ImageWelcome api={api} onOpen={(kind) => void openImages(kind)}
           onOpenVolumeImage={desktopApi.openVolumeImage ? () => void openVolumeImage() : undefined}
           onConvert={() => openWorkbenchTab("Vendor import")}
@@ -5662,6 +5665,7 @@ export default function ResearchWorkbench({
         <button ref={toolsToggle} type="button" className="shell-panel-toggle" aria-controls="research-tools-pane"
           aria-expanded={!toolsPanelHidden} aria-label={toolsPanelHidden ? "Show tools panel" : "Hide tools panel"}
           title={`${toolsPanelHidden ? "Show" : "Hide"} tools panel (${workbenchModifier()}])`} onClick={() => toggleWorkbenchTools.current()}><PanelRight /></button>
+        <UpdateAvailable onOpen={onOpenUpdates} />
         {onOpenSettings && (
           <button className="shell-panel-toggle" title="Appearance and preferences" aria-label="Open settings" onClick={onOpenSettings}>
             <Settings2 />
@@ -5980,6 +5984,25 @@ export default function ResearchWorkbench({
             labelPayload={volumeLabels} labelResult={volumeLabelResult} labelsLoading={volumeLabelsLoading} labelsError={volumeLabelsError}
             selectedLabel={volumeSelectedLabel} onSelectLabel={chooseVolumeLabel} sceneHandleRef={volumeHandle} onSceneChange={queueVolumeSceneChange}
             locateRequest={volumeLocateRequest}
+            onVolumeCorrected={selectedResult &&
+              ["segmentation", "external-labels", "corrected-labels", "volume-correction"].includes(selectedResult.kind)
+              ? (id, revision) => {
+                const sameStudy = () => volumeContext.current.documentEpoch === documentEpoch &&
+                  volumeContext.current.snapshot?.project.project_id === snapshot?.project.project_id &&
+                  !documentSwitch.current;
+                void report(async () => {
+                  const next = await api.getSnapshot();
+                  if (!sameStudy()) return;
+                  const child = next?.results.find(r => r.id === id && r.revision_hash === revision &&
+                    r.parent_id === selectedResult.id && r.source_id === selectedResult.source_id &&
+                    r.source_sha256 === selectedResult.source_sha256);
+                  if (!next || !child) throw new Error("Reopen history to locate the saved correction.");
+                  adopt(next);
+                  if (volumeContext.current.rawVolumeOpen &&
+                      volumeContext.current.selectedResult?.revision_hash === selectedResult.revision_hash)
+                    await loadResult(id, child, sameStudy);
+                }, "Could not refresh the saved 3D correction.", sameStudy);
+              } : undefined}
             onCorrectLabel={(label, localZ) => {
               if (!selectedResult || !volumeLabels || selectedResult.id !== volumeLabels.result.result_id || selectedResult.revision_hash !== volumeLabels.result.revision_hash) return;
               setCorrectionObjectTarget({ result_id: selectedResult.id, revision_hash: selectedResult.revision_hash, label });

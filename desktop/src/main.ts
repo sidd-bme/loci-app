@@ -1,5 +1,8 @@
 import { isLociManualLink } from "./main/manual-links";
 import { nativeAboutIdentity } from "./main/about-identity";
+import { parseDevelopmentBuildConfig } from "./main/build-identity";
+import { registerUpdateBridge } from "./main/update-bridge";
+import buildConfig from "../development-build.json";
 import { BrowserWindow, Menu, app, dialog, ipcMain, screen, session, shell } from "electron";
 import type {
   IpcMainEvent,
@@ -4102,7 +4105,7 @@ function registerIpc(): void {
   });
 }
 
-function installMenu(): void {
+function installMenu(checkForUpdates: () => void): void {
   const focusControlPanel = () => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
     if (mainWindow.isMinimized()) mainWindow.restore();
@@ -4111,9 +4114,16 @@ function installMenu(): void {
   };
   const requestInControlPanel = (channel: "loci:guide-requested" |
     "loci:workspace-requested" | "loci:open-project-requested" | "loci:save-project-requested" |
-    "loci:import-requested" | "loci:folder-import-requested" | "loci:settings-requested") => {
+    "loci:import-requested" | "loci:folder-import-requested" | "loci:settings-requested" | "loci:updates:requested") => {
     focusControlPanel();
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel);
+  };
+  const updates = {
+    label: "Check for Updates…",
+    click: () => {
+      requestInControlPanel("loci:updates:requested");
+      checkForUpdates();
+    },
   };
   const template: Electron.MenuItemConstructorOptions[] = [
     ...(process.platform === "darwin"
@@ -4122,6 +4132,7 @@ function installMenu(): void {
             label: app.name,
             submenu: [
               { role: "about" as const },
+              updates,
               { type: "separator" as const },
               {
                 label: "Settings…",
@@ -4214,6 +4225,7 @@ function installMenu(): void {
       ...(process.platform === "darwin" ? [{ type: "separator" as const }, { role: "front" as const }] : []),
     ] },
     { label: "Help", submenu: [
+      ...(process.platform === "darwin" ? [] : [updates]),
       { label: "User guide", accelerator: "F1", click: () => requestInControlPanel("loci:guide-requested") },
     ] },
   ];
@@ -4520,9 +4532,11 @@ if (ownsSingleInstanceLock) {
 
 app.whenReady().then(async () => {
   if (!ownsSingleInstanceLock) return;
+  let installedBuild: number | null = null;
   try {
+    if (app.isPackaged) installedBuild = parseDevelopmentBuildConfig(buildConfig).buildNumber;
     const about = nativeAboutIdentity({ isPackaged: app.isPackaged, appPath: app.getAppPath(),
-      resourcesPath: process.resourcesPath, compatibilityVersion: app.getVersion() });
+      resourcesPath: process.resourcesPath, compatibilityVersion: app.getVersion(), compiledBuild: installedBuild ?? undefined });
     if (about) app.setAboutPanelOptions(about);
   } catch {
     dialog.showErrorBox("Loci build identity is invalid", "This packaged build has missing or inconsistent identity metadata. Rebuild or use a verified application bundle.");
@@ -4538,8 +4552,10 @@ app.whenReady().then(async () => {
   batchRunStore = new BatchRunStore(path.join(app.getPath("userData"), "batch-runs-v1"));
   const workingResultOwnershipRecovered = await recoverWorkingResultOwnershipAtStartup();
   registerIpc();
-  installMenu();
+  const updates = registerUpdateBridge(() => mainWindow, assertTrustedSender, installedBuild);
+  installMenu(() => { void updates.check(); });
   await createWindow();
+  updates.start();
   if (workingResultOwnershipRecovered) void workingResultRetentionStore.collectGarbage().then((receipt) => {
     if (
       receipt.blockedReasons.length ||

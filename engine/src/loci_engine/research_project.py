@@ -964,15 +964,39 @@ class ResearchProject:
             raise ValueError("Artifacts require bounded real finite numeric arrays")
         if array.dtype.kind == "f" and not np.isfinite(array).all():
             raise ValueError("Artifacts require bounded real finite numeric arrays")
-        if array.nbytes > MAX_ARTIFACT_BYTES:
+        return self._store_numeric(
+            array.shape,
+            str(array.dtype),
+            array.nbytes,
+            lambda stream: np.save(stream, array, allow_pickle=False),
+        )
+
+    def store_label_volume(self, shape, write_values):
+        """Stage a single streamed ZYX correction in the ordinary immutable NPY store."""
+        if len(shape) != 3 or any(type(n) is not int or n < 1 for n in shape):
+            raise ValueError("Invalid volume correction grid")
+
+        def write(stream):
+            np_format.write_array_header_1_0(
+                stream, {"descr": "<u4", "fortran_order": False, "shape": tuple(shape)}
+            )
+            start = stream.tell()
+            write_values(stream)
+            if stream.tell() - start != math.prod(shape) * 4:
+                raise ValueError("Incomplete corrected label grid")
+
+        return self._store_numeric(shape, "uint32", math.prod(shape) * 4, write)
+
+    def _store_numeric(self, shape, dtype, nbytes, writer):
+        if nbytes > MAX_ARTIFACT_BYTES:
             raise ValueError("Array exceeds the per-artifact byte budget")
-        if self.artifact_bytes_used() + array.nbytes + 4096 > self.meta["disk_budget_bytes"]:
+        if self.artifact_bytes_used() + nbytes + 4096 > self.meta["disk_budget_bytes"]:
             raise ValueError("Study artifact budget reached; export/archive a completed study")
         descriptor, temporary = tempfile.mkstemp(prefix=".array-", dir=self.root)
         temporary_path = Path(temporary)
         try:
             with os.fdopen(descriptor, "wb") as stream:
-                np.save(stream, array, allow_pickle=False)
+                writer(stream)
                 stream.flush()
                 os.fsync(stream.fileno())
             digest, size = _sha256_file_stable(temporary_path, reject_symlink=True)
@@ -993,8 +1017,8 @@ class ResearchProject:
         return {
             "sha256": digest,
             "bytes": size,
-            "shape": list(array.shape),
-            "dtype": str(array.dtype),
+            "shape": list(shape),
+            "dtype": dtype,
         }
 
     def _array_artifact_path(self, artifact: dict[str, Any]) -> Path:
@@ -1414,6 +1438,7 @@ class ResearchProject:
         arrays: dict[str, np.ndarray],
         provenance: dict[str, Any],
         parent_id: str | None = None,
+        corrected_volume: dict[str, Any] | None = None,
         job_id: str | None = None,
         publication_guard: Callable[[], None] | None = None,
     ) -> dict[str, Any]:
@@ -1434,13 +1459,34 @@ class ResearchProject:
             if parent["source_id"] != source_id:
                 raise ValueError("Correction parent belongs to another source")
         checked_text(kind, "Result kind", 64)
-        if (
+        if corrected_volume is not None:
+            if arrays or parent_id is None or kind != "volume-correction" or job_id is not None:
+                raise ValueError("Streamed labels require a volume correction parent")
+            image = parent["arrays"]["image"]
+            if (
+                corrected_volume["shape"] != parent["arrays"]["labels"]["shape"]
+                or image["shape"] != corrected_volume["shape"]
+                or provenance["parent_result"]
+                != {
+                    "result_id": parent["id"],
+                    "revision_hash": parent["revision_hash"],
+                    "source_id": parent["source_id"],
+                    "source_sha256": parent["source_sha256"],
+                }
+                or self.scan_label_volume(corrected_volume)
+                != provenance["volume_edit"]["output_sha256"]
+            ):
+                raise ValueError("Corrected volume differs from the verified edit")
+            self.verify_array(image)
+            artifacts = {"image": image, "labels": corrected_volume}
+        elif (
             not arrays
             or len(arrays) > 16
             or any(not ARRAY_NAME_PATTERN.fullmatch(k) for k in arrays)
         ):
             raise ValueError("Result requires 1-16 named numeric artifacts")
-        artifacts = {key: self.store_array(array) for key, array in arrays.items()}
+        else:
+            artifacts = {key: self.store_array(array) for key, array in arrays.items()}
         # Artifact staging may take seconds. Recheck all scientific inputs at
         # publication, including explicitly bound flat/dark-field references.
         if self.source(source_id, verify=True)["sha256"] != source["sha256"]:

@@ -11,6 +11,7 @@
 .population-label-search label { display: block; margin-bottom: 6px; }
 .population-label-search > div, .population-object-steps { display: flex; align-items: center; gap: 6px; }
 .population-label-search input { width: 100%; min-width: 0; box-sizing: border-box; font-variant-numeric: tabular-nums; }
+.population-label-search button { flex: none; white-space: nowrap; }
 .population-object-steps { flex-wrap: wrap; }
 .population-explorer .population-filter { border-top: 1px solid var(--line); padding: 4px 0 8px; }
 .population-explorer .population-range-inputs { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; align-items: end; gap: 8px; }

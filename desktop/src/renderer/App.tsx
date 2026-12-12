@@ -2766,6 +2766,7 @@ export default function App(): React.JSX.Element {
         preferences={preferences}
         onBack={() => setResearchOpen(false)}
         onOpenSettings={() => openSettings()}
+        onOpenUpdates={() => settingsSurface.current?.open("updates")}
         onOpenGuide={() => settingsSurface.current?.openGuide()}
         onOpenCompute={() => openSettings("compute")}
       />

@@ -29,6 +29,8 @@ import type {
   ResearchSource,
 } from "../shared/research-contracts";
 import { SourceAnnotationPanel, type AnnotationTool } from "./SourceAnnotationPanel";
+import { DetachedHistogram } from "./DetachedHistogram";
+import { ValidatedNumberInput as NumberSetting } from "./ValidatedNumberInput";
 import type { SourceInterpretation } from "./SourceDisplayPanel";
 import type { ImageAnnotation, ImagePoint, ViewerChannel } from "./ImageViewport";
 import type { UserPreferences } from "./preferences";
@@ -76,8 +78,8 @@ const VOLUME_RENDER_MODES: Array<{ value: VolumeDisplay["renderMode"]; label: st
 ];
 
 function targetKey(target: ImageViewTargetSnapshot | null): string {
-  return target ? [target.viewId, target.sessionEpoch, target.generation, target.sourceId,
-    target.sourceSha256, target.resultId ?? "", target.resultRevisionHash ?? ""].join(":") : "";
+  return target ? JSON.stringify([target.viewId, target.sessionEpoch, target.generation, target.sourceId,
+    target.sourceSha256, target.resultId, target.resultRevisionHash]) : "";
 }
 
 function sameTarget(left: ImageViewTargetSnapshot | null, right: ImageViewTargetSnapshot | null): boolean {
@@ -183,39 +185,6 @@ function validatedVolumeDisplay(value: unknown): VolumeDisplay {
   return { renderMode: display.renderMode!, quality: display.quality! };
 }
 
-function NumberSetting({ label, value, onValue, minimum, maximum }: {
-  label: string;
-  value: number;
-  onValue: (value: number) => boolean;
-  minimum?: number;
-  maximum?: number;
-}) {
-  const [text, setText] = useState(String(value));
-  const [invalid, setInvalid] = useState(false);
-  useEffect(() => {
-    setText(String(value));
-    setInvalid(false);
-  }, [value]);
-  const commit = () => {
-    const number = Number(text);
-    if (!text.trim() || !Number.isFinite(number) || minimum !== undefined && number < minimum ||
-      maximum !== undefined && number > maximum || !onValue(number)) {
-      setInvalid(true);
-      return;
-    }
-    setInvalid(false);
-  };
-  return <input aria-label={label} aria-invalid={invalid} inputMode="decimal" value={text}
-    title={invalid ? "Enter a finite value within the displayed range" : label}
-    onChange={(event) => setText(event.target.value)} onBlur={commit}
-    onKeyDown={(event) => {
-      if (event.key === "Enter") {
-        commit();
-        event.currentTarget.blur();
-      }
-    }} />;
-}
-
 function validatedSelection(value: unknown, source: ResearchSource): ResearchSelection {
   if (!value || typeof value !== "object") throw new Error("Saved display coordinates are invalid.");
   const selection = value as Partial<ResearchSelection>;
@@ -298,6 +267,7 @@ function ViewController({ api, researchApi, entry, active, interaction, cameraIn
   const sourceDimensions = useMemo(() => dimensions(entry.source), [entry.source.id, entry.source.sha256]);
   const [selection, setSelection] = useState<ResearchSelection>(() => defaultSelection(entry.source));
   const [channels, setChannels] = useState<ViewerChannel[]>([]);
+  const [showHistogram, setShowHistogram] = useState(true);
   const [projection, setProjection] = useState<ImageWindowPresentation["projection"]>("plane");
   const [mode, setMode] = useState<ImageWindowPresentation["mode"]>("plane");
   const [interpretation, setInterpretation] = useState<SourceInterpretation>("auto");
@@ -343,6 +313,12 @@ function ViewController({ api, researchApi, entry, active, interaction, cameraIn
 
   useEffect(() => {
     const token = ++hydrateToken.current;
+    if (entry.status !== "ready") return;
+    if (entry.target.sourceId !== entry.source.id || entry.target.sourceSha256 !== entry.source.sha256) {
+      setLoading(false);
+      setError("The image window and source no longer match.");
+      return;
+    }
     setLoading(true);
     setError(null);
     setSelection(defaultSelection(entry.source));
@@ -401,7 +377,7 @@ function ViewController({ api, researchApi, entry, active, interaction, cameraIn
       setError(safeMessage(caught, "Could not prepare this view's controls."));
     });
     return () => { if (hydrateToken.current === token) hydrateToken.current += 1; };
-  }, [api, targetKey(entry.target), entry.source.id, entry.source.sha256, hydrateAttempt]);
+  }, [api, targetKey(entry.target), entry.status, entry.source.id, entry.source.sha256, hydrateAttempt]);
 
   useEffect(() => {
     if (errorInteraction && sameTarget(errorInteraction.target, entry.target) && errorInteraction.interaction.kind === "error")
@@ -541,7 +517,7 @@ function ViewController({ api, researchApi, entry, active, interaction, cameraIn
   };
   const volumeUnavailable = rawVolumeUnavailableReason(entry.source);
   const rgb = isRgbSource(entry.source);
-  const rgbMaximum = entry.source.metadata.channel_dtypes?.[0] === "uint16" ? 65535 : 255;
+  const rgbMaximum = entry.source.metadata.channel_dtypes?.[selection.c] === "uint16" ? 65535 : 255;
   const medical = entry.source.source_kind === "medical" || interpretation === "medical";
   const showVolumeMode = !rgb && sourceDimensions.z > 1 && volumeUnavailable === null;
   const geometry = entry.source.metadata.geometry;
@@ -582,7 +558,8 @@ function ViewController({ api, researchApi, entry, active, interaction, cameraIn
       <span className={`detached-view-status is-${entry.status}`}>{entry.status}</span>
     </header>
 
-    {loading && <div className="detached-controller-state" role="status">Loading source-bound display settings…</div>}
+    {entry.status === "crashed" && <div className="detached-controller-state" role="status">Reopen the image window to resume editing.</div>}
+    {entry.status === "ready" && loading && <div className="detached-controller-state" role="status">Loading source-bound display settings…</div>}
     {error && <div className="detached-controller-error" role="alert">
       <p>{error}</p>
       <button onClick={() => {
@@ -592,15 +569,18 @@ function ViewController({ api, researchApi, entry, active, interaction, cameraIn
       }}><RefreshCw aria-hidden="true" /> Retry controls</button>
     </div>}
 
-    {!loading && !error && channels.length > 0 && <div className="detached-controller-body">
+    {entry.status === "ready" && !loading && !error && channels.length > 0 && <div className="detached-controller-body">
       <section className="detached-settings" aria-labelledby={`display-${entry.target.viewId}`}>
         <div className="detached-section-heading">
           <div><h3 id={`display-${entry.target.viewId}`}>Display</h3><p>Source-bound settings for this view only.</p></div>
-          {showVolumeMode && <div className="detached-mode-switch" aria-label={`${entry.label} image display mode`}>
-            <button aria-pressed={mode === "plane"} onClick={() => setMode("plane")}>2D</button>
-            <button aria-pressed={mode === "volume"} title="Show source-bound raw volume"
-              onClick={() => setMode("volume")}>3D</button>
-          </div>}
+          <div className="detached-display-actions">
+            <button aria-pressed={showHistogram} onClick={() => setShowHistogram(value => !value)}>Histogram</button>
+            {showVolumeMode && <div className="detached-mode-switch" aria-label={`${entry.label} image display mode`}>
+              <button aria-pressed={mode === "plane"} onClick={() => setMode("plane")}>2D</button>
+              <button aria-pressed={mode === "volume"} title="Show source-bound raw volume"
+                onClick={() => setMode("volume")}>3D</button>
+            </div>}
+          </div>
         </div>
 
         <div className="detached-source-summary">
@@ -783,6 +763,10 @@ function ViewController({ api, researchApi, entry, active, interaction, cameraIn
           </details>
         </>}
       </section>
+
+      {showHistogram && <DetachedHistogram api={researchApi} active={active} source={entry.source} label={entry.label}
+        selection={selection} channels={channels} rgbMaximum={rgb ? rgbMaximum : null}
+        mode={mode} projection={projection} onRange={(index, low, high) => updateChannel(index, { low, high })} />}
 
       <section className="detached-annotation-section" aria-label={`Annotations for ${entry.label}`}>
         {(annotationError || annotationStatus) && <div
@@ -1007,7 +991,7 @@ export function DetachedControlPanel({ api, researchApi, preferences, onReturn }
 
       <section className="detached-controller-stack" aria-live="polite">
         {windowState?.views.map((entry) => <ViewController
-          key={entry.target.viewId}
+          key={targetKey(entry.target)}
           api={api}
           researchApi={researchApi}
           entry={entry}

@@ -1,0 +1,25 @@
+.update-settings .settings-row { overflow-wrap: anywhere; }
+.update-settings .update-result { grid-template-columns: minmax(0, 1fr); }
+.update-settings .update-current strong { font-variant-numeric: tabular-nums; }
+.update-settings .update-notice,
+.update-settings .update-error,
+.update-settings details {
+  color: var(--ink-secondary);
+  font-size: var(--type-sm);
+  line-height: var(--leading-sm);
+}
+.update-settings .update-notice { grid-column: 1 / -1; text-wrap: pretty; }
+.update-settings .update-error { margin: var(--space-2) 0 0; }
+.update-settings .update-error, .update-settings .update-mismatch { color: var(--state-error); }
+.update-settings summary { width: fit-content; cursor: pointer; }
+.update-settings summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.update-settings code { display: block; margin-top: var(--space-1); user-select: all; }
+.update-settings .update-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.update-settings .button { white-space: normal; min-height: var(--settings-field-height); }
+.update-settings .settings-toggle-control:has(input[aria-disabled="true"]),
+.update-settings select[aria-disabled="true"] { opacity: .6; cursor: default; }
+
+@media (max-width: 720px) {
+  .update-settings :is(.update-current, .update-file, .update-channel) { grid-template-columns: minmax(0, 1fr); }
+  .update-settings .settings-row > :is(.button, select) { justify-self: start; }
+}

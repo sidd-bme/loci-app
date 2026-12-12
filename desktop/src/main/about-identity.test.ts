@@ -44,7 +44,8 @@ describe("native About identity", () => {
     const options = fixture();
     const file = path.join(options.resourcesPath, BUILD_IDENTITY_FILE);
     writeFileSync(file, JSON.stringify(identity));
-    const about = nativeAboutIdentity(options)!;
+    expect(() => nativeAboutIdentity({ ...options, compiledBuild: identity.buildNumber + 1 })).toThrow(/build number/);
+    const about = nativeAboutIdentity({ ...options, compiledBuild: identity.buildNumber })!;
     expect(about.applicationVersion).toBe("0.2.0, Development build 1, Unreleased");
     expect(about.version).toBe(`Source ${"a".repeat(12)}`);
     expect(about.credits).toContain(`Source revision: ${"a".repeat(40)}`);

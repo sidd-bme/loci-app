@@ -18,6 +18,14 @@ _RESERVED_BASENAME = re.compile(r"(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?
 
 
 def validated_json_destination(project: ResearchProject, destination: Any) -> Path:
+    return _validated_destination(project, destination, ".json")
+
+
+def validated_csv_destination(project: ResearchProject, destination: Any) -> Path:
+    return _validated_destination(project, destination, ".csv")
+
+
+def _validated_destination(project, destination, suffix):
     if not isinstance(destination, str) or not destination:
         raise ValueError("Choose an absolute export destination path")
     if any(ord(c) < 32 or ord(c) == 127 for c in destination):
@@ -35,10 +43,10 @@ def validated_json_destination(project: ResearchProject, destination: Any) -> Pa
         or any(c in '/\\:<>"|?*' for c in basename)
         or _RESERVED_BASENAME.fullmatch(basename)
         or unicodedata.normalize("NFC", basename) != basename
-        or not basename.casefold().endswith(".json")
-        or len(basename) <= 5
+        or not basename.casefold().endswith(suffix)
+        or len(basename) <= len(suffix)
     ):
-        raise ValueError("Choose a portable .json filename of 1-120 UTF-8 bytes")
+        raise ValueError(f"Choose a portable {suffix} filename of 1-120 UTF-8 bytes")
     parent = raw.parent
     parent_lstat = parent.lstat()
     if stat.S_ISLNK(parent_lstat.st_mode) or not stat.S_ISDIR(parent_lstat.st_mode):
@@ -54,6 +62,10 @@ def validated_json_destination(project: ResearchProject, destination: Any) -> Pa
 
 
 def publish_json(target: Path, encoded: bytes, *, before_publish=None) -> str:
+    return publish_bytes(target, encoded, before_publish=before_publish)
+
+
+def publish_bytes(target: Path, encoded: bytes, *, before_publish=None) -> str:
     parent = target.parent
     parent_before = parent.lstat()
     parent_identity = (parent_before.st_dev, parent_before.st_ino)
@@ -84,6 +96,6 @@ def publish_json(target: Path, encoded: bytes, *, before_publish=None) -> str:
 
     written_sha256, written_size = _sha256_file_stable(target, reject_symlink=True)
     if written_size != len(encoded) or written_sha256 != hashlib.sha256(encoded).hexdigest():
-        raise ValueError("Published JSON export failed readback verification")
+        raise ValueError("Published export failed readback verification")
 
     return written_sha256

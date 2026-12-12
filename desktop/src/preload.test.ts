@@ -2,6 +2,7 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { UpdateApi } from "./shared/update-api";
 import type { LociDesktopApi } from "./shared/contracts";
 import type { ResearchDesktopApi } from "./shared/research-contracts";
 
@@ -37,6 +38,36 @@ describe("preload Cellpose bridge", () => {
 
   it("exposes the desktop API in the isolated renderer world", () => {
     expect(electronMocks.exposeInMainWorld).toHaveBeenCalledWith("loci", expect.any(Object));
+  });
+
+  it("limits update commands to the main workspace without exposing native events or local paths", async () => {
+    const argv = process.argv;
+    try {
+      for (const main of [false, true]) {
+        process.argv = main ? [...argv, "--loci-main-workspace"] : argv;
+        vi.resetModules();
+        const before = electronMocks.exposeInMainWorld.mock.calls.length;
+        await import("./preload");
+        const updates = electronMocks.exposeInMainWorld.mock.calls.slice(before)
+          .find(([name]) => name === "lociUpdates")?.[1] as UpdateApi;
+        if (!main) { expect(updates).toBeUndefined(); continue; }
+        await updates.configure("nightly", true);
+        await updates.check();
+        await updates.download("tag");
+        await updates.verify("tag");
+        expect(electronMocks.invoke.mock.calls).toEqual([
+          ["loci:updates:configure", "nightly", true], ["loci:updates:check"],
+          ["loci:updates:download", "tag"], ["loci:updates:verify", "tag"],
+        ]);
+        const listener = vi.fn();
+        const unsubscribe = updates.onChange(listener);
+        const [topic, native] = electronMocks.on.mock.calls.at(-1)!;
+        native({ private: true }, { status: "checking" }, "extra");
+        expect(listener).toHaveBeenCalledExactlyOnceWith({ status: "checking" });
+        unsubscribe();
+        expect(electronMocks.removeListener).toHaveBeenLastCalledWith(topic, native);
+      }
+    } finally { process.argv = argv; }
   });
 
   it("offers compute study notifications only in the main workspace preload", async () => {

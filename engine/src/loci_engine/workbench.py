@@ -2062,6 +2062,10 @@ class Workbench:
             from .volume_regions import execute
 
             return execute(self, operation, request, publication_guard)
+        if operation in {"volume_contacts", "volume_relabel_preview", "volume_relabel"}:
+            from .volume_contacts import execute
+
+            return execute(self, operation, request, publication_guard)
         if operation == "volume_labels":
             from .volume_labels import volume_labels
 
