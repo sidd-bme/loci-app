@@ -13,9 +13,7 @@ loci-connection {
 .lc-stage-shell {
   position: relative;
   padding: clamp(1rem, 2.2cqw, 1.75rem);
-  background:
-    radial-gradient(circle at 64% 48%, color-mix(in srgb, var(--accent) 5%, transparent), transparent 64%),
-    var(--surface);
+  background: var(--surface);
 }
 
 .lc-schematic {
@@ -266,11 +264,50 @@ loci-connection {
   overflow-wrap: anywhere;
 }
 
-.agent-host-note {
-  max-width: 80ch;
-  margin-block: 1.05rem;
+.agent-example {
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
+  gap: clamp(1.25rem, 4.5vw, 4.5rem);
+  padding-block: clamp(1.35rem, 3vw, 2.5rem);
+  border-block: 1px solid var(--line);
+}
+
+.agent-example h3 {
+  color: var(--accent);
+  font-size: 0.94rem;
+  letter-spacing: 0;
+}
+
+.agent-example blockquote {
+  font-size: clamp(1.2rem, 2vw, 1.7rem);
+  line-height: 1.38;
+  letter-spacing: -0.02em;
+  margin: 0.65rem 0 0;
+  max-width: 36ch;
+  text-wrap: pretty;
+}
+
+.agent-example ol {
+  display: grid;
+  gap: 0.7rem;
+  padding-left: 1.3rem;
+  margin: 0;
   color: var(--ink-secondary);
-  font-size: 0.91rem;
+  font-size: 0.96rem;
+}
+
+.agent-example li { padding-left: 0.45rem; }
+.agent-example li::marker { color: var(--accent); font-variant-numeric: tabular-nums; }
+
+.agent-host-note {
+  margin-block: 1.25rem 1.8rem;
+  max-width: 90ch;
+  color: var(--ink-secondary);
+  font-size: 0.94rem;
+}
+
+@media (max-width: 740px) {
+  .agent-example { grid-template-columns: 1fr; }
 }
 
 @container (max-width: 680px) {

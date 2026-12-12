@@ -410,7 +410,14 @@
     const activeFileEl = document.getElementById('wb-active-file');
     const stageImg = document.getElementById('wb-stage-img');
     const stageDims = document.getElementById('wb-stage-dims');
-    const stageScale = document.getElementById('wb-stage-scale');
+    const stage = deck.querySelector('.wb-specimen-stage');
+    const stack = deck.querySelector('.wb-stack');
+    const detachedStage = deck.querySelector('[data-wb-view="view-1"] .wb-detached-img-wrap');
+    const specimen = document.getElementById('specimen');
+    const captureNote = document.getElementById('wb-capture-note');
+    const displayControls = deck.querySelector('.wb-display-controls');
+    const dock = deck.querySelector('.wb-insp-standard');
+    const floating = deck.querySelector('.wb-float-body');
     const tabView = document.getElementById('wb-tab-view');
     const tabResults = document.getElementById('wb-tab-results');
     const pinBtn = document.getElementById('wb-pin-toggle');
@@ -423,33 +430,30 @@
 
     const MODES = ['docked', 'detach-display', 'multi-window', 'focus'];
     const MODE_COPY = {
-      docked: 'Three coordinated zones—study navigator, specimen stage and View / Annotate / Analyze / Results inspector. Drag the dividers or click any detach handle.',
-      'detach-display': 'Display lifts into its own floating window while the specimen stage widens automatically. Channel LUTs and gamma update live without touching raw pixels.',
-      'multi-window': 'Image views detach into independent windows across monitors while the main shell becomes a compact Control Panel with a persistent Follow / Pin target strip. Click View 1 or View 2 to test focus.',
-      focus: 'Focus panel folds away the canvas so distributions, object tables or long analysis workflows take full width. Return to the specimen in one click.',
+      docked: 'Drag the dividers, change the optical section or toggle a channel. The viewer uses display images from a human stem-cell colony.',
+      'detach-display': 'Move the display controls into a separate panel. For the fluorescence example, try changing the section or hiding a channel.',
+      'multi-window': 'Select a view to follow it in the control panel. Pin the controls to keep the same target when you switch views.',
+      focus: 'Expand a results table to review a separate example. Here, six masks from a crop of a human stem-cell colony define where to measure β-actin.',
     };
 
     const SOURCES = {
       ipsc: {
         file: 'Human iPSC colony.ome.tif',
-        src: 'media/hero.webp',
-        alt: 'Fluorescent human stem-cell colony displayed on Loci’s dark specimen stage',
         dims: '1,024 × 1,024 px',
-        scale: '5 µm',
       },
       mri: {
         file: 'ICBM152 T1 0.5 mm.nii',
         src: 'media/volume-tour/mri.jpg',
-        alt: 'Linked orthogonal slices and 3D view of the MNI ICBM152 anatomical MRI template',
+        alt: 'Linked orthogonal slices and 3D view of the ICBM152 anatomical MRI template',
         dims: '394 × 466 × 378',
-        scale: '20 mm',
+        caption: 'Desktop capture of the ICBM152 T1 template in four linked views. The source spacing is 0.5 mm along each axis.',
       },
       slide: {
         file: 'CMU-1.svs',
         src: 'media/whole-slide.webp',
-        alt: 'Aperio whole-slide histology tissue section rendered at bounded native resolution',
+        alt: 'Aperio whole-slide histology tissue section in the Loci desktop app',
         dims: '46,000 × 32,914 px',
-        scale: '50 µm',
+        caption: 'Desktop capture of an Aperio H&E slide. The navigator locates the current field within the full tissue section.',
       },
     };
 
@@ -459,19 +463,18 @@
     let currentSource = 'ipsc';
     let tourTimer = null;
     let tourActive = false;
-    let userTookControl = false;
 
     function updateStatusReadout() {
       if (!statusRight) return;
       const mode = deck.dataset.wbMode || 'docked';
       const dims = SOURCES[currentSource]?.dims || '1,024 × 1,024 px';
       if (mode === 'focus') {
-        statusRight.textContent = 'Focus panel · 38 objects · No active agent';
+        statusRight.textContent = 'Example crop · 6 predicted masks';
       } else if (mode === 'multi-window') {
         const activeId = targetViewId?.textContent || 'View 1';
         statusRight.textContent = `2 detached views · ${pinned ? 'Pinned to' : 'Following'} ${activeId}`;
       } else if (mode === 'detach-display') {
-        statusRight.textContent = `Stage 62% · Display floating · ${dims}`;
+        statusRight.textContent = `Display floating · ${dims}`;
       } else {
         const stagePct = Math.round(100 - leftPct - rightPct);
         statusRight.textContent = `Stage ${stagePct}% · ${dims} · No active agent`;
@@ -488,8 +491,7 @@
       updateStatusReadout();
     }
 
-    function stopTour(byUser = false) {
-      if (byUser) userTookControl = true;
+    function stopTour() {
       tourActive = false;
       clearInterval(tourTimer);
       tourTimer = null;
@@ -497,26 +499,51 @@
       if (tourLabel) tourLabel.textContent = 'Play tour';
     }
 
+    // Reparent the same optical stack and controls to preserve its decoded
+    // section and channel selection. Other sources are static app captures.
+    function syncPreview() {
+      const mode = deck.dataset.wbMode;
+      const multi = mode === 'multi-window';
+      const target = multi ? targetViewId.dataset.source : currentSource;
+      const source = SOURCES[target];
+      const imageHost = multi ? detachedStage : stage;
+      const controlHost = mode === 'detach-display' ? floating : dock;
+      if (stack.parentElement !== imageHost) imageHost.append(stack);
+      if (displayControls.parentElement !== controlHost) controlHost.append(displayControls);
+      stack.hidden = !multi && target !== 'ipsc';
+      specimen.hidden = target !== 'ipsc';
+      stageImg.hidden = multi || target === 'ipsc';
+      captureNote.hidden = target === 'ipsc';
+      captureNote.textContent = source.caption || '';
+      if (!stageImg.hidden) {
+        stageImg.src = source.src;
+        stageImg.alt = source.alt;
+      }
+      stageDims.textContent = source.dims;
+      document.getElementById('wb-source-kind').textContent = source.caption ? 'Desktop capture' : 'Optical section';
+      document.getElementById('wb-display-title').textContent = 'Display · ' + source.file;
+      activeFileEl.textContent = multi ? 'Control panel' : mode === 'focus' ? 'Example measurements' : source.file;
+      updateStatusReadout();
+    }
+
+    deck.addEventListener('focusin', () => stopTour());
+    deck.addEventListener('pointerdown', () => stopTour());
+
     function setMode(next, byUser = false) {
       if (!MODES.includes(next)) return;
-      if (byUser) stopTour(true);
+      if (byUser) stopTour();
       deck.dataset.wbMode = next;
-      modeBtns.forEach(btn => btn.setAttribute('aria-selected', String(btn.dataset.wbModeBtn === next)));
+      modeBtns.forEach(btn => btn.setAttribute('aria-pressed', String(btn.dataset.wbModeBtn === next)));
       if (modeSummary && MODE_COPY[next]) modeSummary.textContent = MODE_COPY[next];
-      if (activeFileEl) {
-        activeFileEl.textContent = next === 'multi-window' ? 'Control panel' : (SOURCES[currentSource]?.file || 'Human iPSC colony.ome.tif');
-      }
       if (tabView && tabResults) {
         tabView.classList.toggle('is-active', next !== 'focus');
         tabResults.classList.toggle('is-active', next === 'focus');
       }
-      updateStatusReadout();
+      syncPreview();
     }
 
     function startTour() {
-      const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
-      if (reduced) return;
-      stopTour(false);
+      stopTour();
       tourActive = true;
       if (tourBtn) tourBtn.setAttribute('aria-pressed', 'true');
       if (tourLabel) tourLabel.textContent = 'Pause tour';
@@ -546,63 +573,36 @@
     });
 
     tourBtn?.addEventListener('click', () => {
-      if (tourActive) stopTour(true);
-      else {
-        userTookControl = false;
-        startTour();
-      }
+      if (tourActive) stopTour();
+      else startTour();
     });
 
     // Source selection inside the left Images rail
     const sourceBtns = [...deck.querySelectorAll('[data-wb-source]')];
     sourceBtns.forEach(btn => {
       btn.addEventListener('click', () => {
-        stopTour(true);
+        stopTour();
         const key = btn.dataset.wbSource;
         const info = SOURCES[key];
         if (!info) return;
         currentSource = key;
         sourceBtns.forEach(other => other.setAttribute('aria-current', String(other === btn)));
-        if (activeFileEl) activeFileEl.textContent = info.file;
-        if (stageImg) {
-          stageImg.src = info.src;
-          stageImg.alt = info.alt;
-        }
-        if (stageDims) stageDims.textContent = info.dims;
-        const scaleText = stageScale?.querySelector('span:last-child');
-        if (scaleText) scaleText.textContent = info.scale;
-        updateStatusReadout();
-      });
-    });
-
-    // Channel visibility visual feedback
-    const channelBoxes = [...deck.querySelectorAll('[data-wb-channel]')];
-    function syncChannelFilter() {
-      if (!stageImg || currentSource !== 'ipsc') return;
-      const checked = channelBoxes.filter(box => box.checked).length;
-      if (checked === 0) stageImg.style.filter = 'brightness(0.08)';
-      else if (checked === 1) stageImg.style.filter = 'saturate(0.75) brightness(0.88)';
-      else if (checked === 2) stageImg.style.filter = 'saturate(0.92)';
-      else stageImg.style.filter = '';
-    }
-    channelBoxes.forEach(box => {
-      box.addEventListener('change', () => {
-        stopTour(true);
-        syncChannelFilter();
+        syncPreview();
       });
     });
 
     // Multi-window Follow / Pin interaction
     pinBtn?.addEventListener('click', () => {
-      stopTour(true);
+      stopTour();
       pinned = !pinned;
       pinBtn.setAttribute('aria-pressed', String(pinned));
       pinBtn.textContent = pinned ? 'Pinned' : 'Following';
-      updateStatusReadout();
+      if (pinned) updateStatusReadout();
+      else focusDetachedView(detachedViews.find(view => view.classList.contains('is-focused')));
     });
 
     function focusDetachedView(card) {
-      stopTour(true);
+      stopTour();
       detachedViews.forEach(view => {
         const isActive = view === card;
         view.classList.toggle('is-focused', isActive);
@@ -611,10 +611,11 @@
         if (dot) dot.textContent = isActive ? 'Active' : 'Click to focus';
       });
       if (!pinned) {
-        if (targetViewId) targetViewId.textContent = card.dataset.wbViewLabel || 'View 1';
+        targetViewId.textContent = card.dataset.wbViewLabel;
+        targetViewId.dataset.source = card.dataset.wbViewSource;
         if (targetName) targetName.textContent = card.dataset.wbViewName || '';
       }
-      updateStatusReadout();
+      syncPreview();
     }
 
     detachedViews.forEach(card => {
@@ -632,7 +633,7 @@
       const side = splitter.dataset.wbSplitter;
       splitter.addEventListener('pointerdown', event => {
         if (!bodyGrid || deck.dataset.wbMode !== 'docked') return;
-        stopTour(true);
+        stopTour();
         event.preventDefault();
         splitter.setPointerCapture(event.pointerId);
         splitter.dataset.active = 'true';
@@ -662,7 +663,7 @@
         const delta = event.key === 'ArrowRight' ? 2 : event.key === 'ArrowLeft' ? -2 : 0;
         if (!delta) return;
         event.preventDefault();
-        stopTour(true);
+        stopTour();
         if (side === 'left') leftPct = Math.max(15, Math.min(29, leftPct + delta));
         else rightPct = Math.max(22, Math.min(38, rightPct - delta));
         applySplits();
@@ -718,14 +719,13 @@
       });
     });
 
-    // Gentle auto-tour when scrolled into view (yields immediately to user or reduced motion)
+    // Keep the layout stable until the reader explicitly plays the tour.
+    syncPreview();
     applySplits();
-    if ('IntersectionObserver' in window && !window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) {
+    if ('IntersectionObserver' in window) {
       const observer = new IntersectionObserver(entries => {
-        const visible = entries.some(entry => entry.isIntersecting);
-        if (visible && !userTookControl && !tourActive) startTour();
-        else if (!visible && tourActive) stopTour(false);
-      }, { threshold: 0.35 });
+        if (tourActive && entries.every(entry => !entry.isIntersecting)) stopTour();
+      });
       observer.observe(deck);
     }
   }
@@ -736,7 +736,7 @@
     if (!buttons.length || !items.length) return;
 
     function select(filter) {
-      buttons.forEach(btn => btn.setAttribute('aria-selected', String(btn.dataset.cmpFilter === filter)));
+      buttons.forEach(btn => btn.setAttribute('aria-pressed', String(btn.dataset.cmpFilter === filter)));
       items.forEach(item => {
         item.hidden = filter !== 'all' && item.dataset.cmpTool !== filter;
       });

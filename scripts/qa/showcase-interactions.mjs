@@ -915,6 +915,62 @@ async function pixels(page) {
   return createHash('sha256').update(png).digest('hex');
 }
 
+async function exerciseWorkbenchPreview(page) {
+  const manifest = await manifestFrom(page);
+  const mode = name => page.locator(`[data-wb-mode-btn="${name}"]`);
+  const target = id => page.locator(`[data-wb-view="view-${id}"]`);
+  const displayed = page.locator('#specimen-displayed-z');
+  await visit(page, 'workbench.html#modular-studio');
+  await page.locator('#specimen[data-specimen-state="ready"]').waitFor();
+  assert.equal(await displayed.innerText(), 'Z' + manifest.sections[manifest.initialSectionIndex].zIndex);
+  const initial = await pixels(page);
+  const channels = page.locator('#specimen-channel-list input');
+  await channels.first().uncheck();
+  const hidden = await pixels(page);
+  assert.notEqual(hidden, initial);
+  await mode('detach-display').click();
+  assert.equal(await pixels(page), hidden, 'reparenting keeps the rendered stack');
+  await page.locator('.wb-float-display #specimen-z').press('ArrowRight');
+  const z = manifest.sections[manifest.initialSectionIndex + 1].zIndex;
+  await page.waitForFunction(z => document.querySelector('#specimen-displayed-z').textContent === 'Z' + z, z);
+  const changed = await pixels(page);
+  assert.notEqual(changed, hidden);
+  await mode('multi-window').click();
+  assert.ok(await target(1).locator(specimenCanvas).isVisible());
+  await page.locator('#wb-pin-toggle').click();
+  await target(2).click();
+  assert.ok(await channels.first().isVisible(), 'controls remain pinned to the fluorescence view');
+  await page.locator('#wb-pin-toggle').click();
+  assert.equal(await page.locator('#wb-target-view-id').innerText(), 'View 2');
+  assert.ok(await channels.first().isHidden(), 'MRI capture cannot show fluorescence controls');
+  await mode('docked').click();
+  await page.locator('[data-wb-source="slide"]').click();
+  assert.ok(await channels.first().isHidden(), 'slide capture cannot show fluorescence controls');
+  assert.ok(await page.locator(specimenCanvas).isHidden());
+  await page.locator('[data-wb-source="ipsc"]').click();
+  assert.equal(await pixels(page), changed, 'the same Z plane and channels return');
+  assert.equal(await channels.first().isChecked(), false);
+
+  await mode('focus').click();
+  const facts = await page.request.get(new URL('media/measurement/facts.json', base).href);
+  assert.ok(facts.ok());
+  const { observations } = await facts.json();
+  const rows = await page.locator('.wb-mini-table tbody tr').evaluateAll(rows =>
+    rows.map(row => [...row.cells].map(td => td.innerText)));
+  assert.deepEqual(rows, observations.map(row => [
+    String(row.label), row.pixels.toLocaleString('en-US'), row.mean_raw.toFixed(2), row.touches_crop_edge ? 'Yes' : 'No',
+  ]));
+
+  // Cross-check the mock window against the independent full-size viewer.
+  const slider = await specimenReady(page, manifest);
+  assert.equal(await pixels(page), initial);
+  await channels.first().uncheck();
+  assert.equal(await pixels(page), hidden);
+  await slider.press('ArrowRight');
+  await page.waitForFunction(z => document.querySelector('#specimen-displayed-z').textContent === 'Z' + z, z);
+  assert.equal(await pixels(page), changed);
+}
+
 async function exerciseSpecimen(page, evidence) {
   const manifest = await manifestFrom(page);
   const slider = await specimenReady(page, manifest);
@@ -1064,6 +1120,60 @@ try {
     await page.locator('#trace-workbench .filter-chip[data-filter="gated"]').click();
     assert.equal((await page.locator('#trace-count').innerText()).trim(), '19 of 38 in gate');
   });
+  await check('trace selection and calibrated distance', { viewport: PHONE, reducedMotion: 'reduce' }, async page => {
+    await visit(page);
+    await page.locator('.hero-journeys a[href="#workflows"]').click();
+    await page.locator('#trace-workbench[data-trace-state="ready"]').waitFor();
+    const record = await page.request.get(new URL('media/measurement/colony-cells.json', base).href);
+    assert.ok(record.ok());
+    const { cells, pitchUm } = await record.json();
+    const selected = async id => {
+      for (const view of ['#trace-overlay', '#trace-scatter']) {
+        const current = page.locator(view + ' [tabindex="0"]');
+        assert.equal(await current.count(), 1);
+        assert.equal(await current.getAttribute('aria-pressed'), 'true');
+        assert.equal(Number(await current.getAttribute('data-cell-id')), id);
+      }
+      const cell = cells.find(c => c.id === id);
+      const neighbor = cells.find(c => c.id === cell.nearestId);
+      const line = await page.locator('.trace-distance').evaluate(el =>
+        ['x1', 'y1', 'x2', 'y2'].map(key => Number(el.getAttribute(key))));
+      assert.deepEqual(line, [cell.cx, cell.cy, neighbor.cx, neighbor.cy]);
+      const length = Math.hypot(line[0] - line[2], line[1] - line[3]) * pitchUm;
+      assert.equal(length.toFixed(4), cell.nearestUm.toFixed(4));
+      assert.equal((cell.pixels * pitchUm ** 2).toFixed(3), cell.areaUm2.toFixed(3));
+      assert.equal(await page.locator('#receipt-cell-id').innerText(), 'Cell #' + id);
+    };
+    await selected(18);
+    await page.locator('#trace-overlay [tabindex="0"]').press('Home');
+    await selected(1);
+    await page.keyboard.press('ArrowRight');
+    await selected(2);
+    await page.locator('[data-filter="gated"]').click();
+    await selected(1);
+    await page.locator('#trace-scatter [tabindex="0"]').press('ArrowRight');
+    await selected(3);
+    await page.keyboard.press('End');
+    await selected(33);
+    await page.keyboard.press('ArrowRight');
+    await selected(1);
+    await page.locator('.hero-journeys a[href="#assistant"]').click();
+    assert.equal(new URL(page.url()).hash, '#assistant');
+    assert.ok(await page.locator('.agent-example').isVisible());
+  });
+  await check('mismatched trace field', { viewport: PHONE }, async page => {
+    await page.route('**/media/measurement/colony-cells.json', async route => {
+      const response = await route.fetch();
+      const field = await response.json();
+      await route.fulfill({ response, json: { ...field, zIndex: field.zIndex + 1 } });
+    });
+    await visit(page, '#workflows');
+    await page.locator('#trace-workbench[data-trace-state="fallback"]').waitFor();
+    assert.ok(await page.locator('.trace-fallback').isVisible());
+    assert.ok(await page.locator('.trace-filters').isHidden());
+    assert.equal(await page.locator('#trace-workbench [data-cell-id]').count(), 0);
+  });
+  await check('workbench preview pixels and mask table', { viewport: DESKTOP, reducedMotion: 'reduce' }, exerciseWorkbenchPreview);
   await check('six measured masks', { viewport: DESKTOP }, exerciseMeasurement);
   await check('researcher pages and guide search', { viewport: NARROW }, async page => {
     for (const slug of ['workbench', 'models', 'guide', 'compare', 'updates']) {

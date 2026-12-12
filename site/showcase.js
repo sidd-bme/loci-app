@@ -1391,11 +1391,23 @@
     const SVG_NS = 'http://www.w3.org/2000/svg';
 
     let cells = [];
+    let byId;
+    const distance = document.createElementNS(SVG_NS, 'line');
+    distance.setAttribute('class', 'trace-distance');
+    distance.setAttribute('aria-hidden', 'true');
+    const centers = [0, 1].map(() => {
+      const point = document.createElementNS(SVG_NS, 'circle');
+      point.setAttribute('class', 'trace-centroid');
+      point.setAttribute('aria-hidden', 'true');
+      point.setAttribute('r', '5');
+      return point;
+    });
     let selectedId = 18;
     let activeFilter = 'all';
     let loaded = false;
 
-    const inFilter = cell => activeFilter === 'all' || (cell.areaUm2 >= 120 && cell.areaUm2 <= 350 && cell.nearestUm >= 10 && cell.nearestUm <= 40);
+    const inGate = cell => cell.areaUm2 >= 120 && cell.areaUm2 <= 350 && cell.nearestUm >= 10 && cell.nearestUm <= 40;
+    const inFilter = cell => activeFilter === 'all' || inGate(cell);
 
     function updateReceipt(cell) {
       if (!cell) return;
@@ -1406,62 +1418,111 @@
     }
 
     function syncVisualState() {
-      let visibleCount = 0;
-      const selected = cells.find(c => c.id === selectedId) || cells[0];
-      overlay.querySelectorAll('.cell-poly').forEach(poly => {
-        const id = Number(poly.dataset.cellId);
-        const cell = cells.find(c => c.id === id);
-        const pass = cell ? inFilter(cell) : true;
-        if (pass) visibleCount += 1;
-        poly.classList.toggle('is-selected', id === selectedId);
-        poly.classList.toggle('is-muted', !pass);
+      const available = cells.filter(inFilter);
+      if (!inFilter(byId.get(selectedId))) selectedId = available[0].id;
+      const selected = byId.get(selectedId);
+      const neighbor = byId.get(selected.nearestId);
+
+      // The gate limits selection only. Distances always refer to the full field.
+      root.querySelectorAll('[data-cell-id]').forEach(mark => {
+        const cell = byId.get(Number(mark.dataset.cellId));
+        const active = cell === selected;
+        const enabled = inFilter(cell);
+        mark.classList.toggle('is-selected', active);
+        mark.classList.toggle('is-muted', !enabled);
+        mark.setAttribute('aria-pressed', String(active));
+        mark.setAttribute('aria-disabled', String(!enabled));
+        mark.setAttribute('tabindex', active ? '0' : '-1');
+        if (mark.classList.contains('plot-dot')) mark.setAttribute('r', active ? '6' : '4.2');
       });
-      scatter.querySelectorAll('.plot-dot').forEach(dot => {
-        const id = Number(dot.dataset.cellId);
-        const cell = cells.find(c => c.id === id);
-        const pass = cell ? inFilter(cell) : true;
-        dot.classList.toggle('is-selected', id === selectedId);
-        dot.classList.toggle('is-muted', !pass);
-        dot.setAttribute('r', id === selectedId ? '6' : '4.2');
+
+      distance.setAttribute('x1', selected.cx);
+      distance.setAttribute('y1', selected.cy);
+      distance.setAttribute('x2', neighbor.cx);
+      distance.setAttribute('y2', neighbor.cy);
+      [selected, neighbor].forEach((cell, index) => {
+        centers[index].setAttribute('cx', cell.cx);
+        centers[index].setAttribute('cy', cell.cy);
       });
       if (countEl) {
-        countEl.textContent = activeFilter === 'all' ? `${cells.length} cells` : `${visibleCount} of ${cells.length} in gate`;
+        countEl.textContent = activeFilter === 'all' ? `${cells.length} cells` : `${available.length} of ${cells.length} in gate`;
       }
       updateReceipt(selected);
     }
 
-    function selectCell(id) {
-      selectedId = id;
-      syncVisualState();
+    // Keep a single tab stop in each view. Clicking or using the keyboard pins
+    // the selection so it stays put while the pointer moves to the readout.
+    function bindMark(mark, cell, view) {
+      mark.dataset.cellId = String(cell.id);
+      mark.setAttribute('role', 'button');
+      mark.setAttribute('aria-label', `Cell ${cell.id}, ${cell.areaUm2.toFixed(2)} µm², ${cell.nearestUm.toFixed(2)} µm to cell ${cell.nearestId}`);
+      const linkedView = view === overlay ? scatter : overlay;
+      const highlightPeer = active => {
+        linkedView.querySelector(`[data-cell-id="${cell.id}"]`)?.classList.toggle('is-linked', active);
+      };
+      mark.addEventListener('pointerenter', () => highlightPeer(true));
+      mark.addEventListener('pointerleave', () => highlightPeer(false));
+      mark.addEventListener('click', () => {
+        if (!inFilter(cell)) return;
+        selectedId = cell.id;
+        syncVisualState();
+      });
+      mark.addEventListener('keydown', event => {
+        const available = cells.filter(inFilter);
+        const index = available.indexOf(cell);
+        let next;
+        switch (event.key) {
+          case 'ArrowRight':
+          case 'ArrowDown': next = (index + 1) % available.length; break;
+          case 'ArrowLeft':
+          case 'ArrowUp': next = (index + available.length - 1) % available.length; break;
+          case 'Home': next = 0; break;
+          case 'End': next = available.length - 1; break;
+          case 'Enter':
+          case ' ': next = index; break;
+          default: return;
+        }
+        event.preventDefault();
+        if (index < 0) return;
+        selectedId = available[next].id;
+        syncVisualState();
+        view.querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
+      });
     }
 
     function render(data) {
-      cells = data.cells || [];
-      if (!cells.length) return;
-      root.dataset.traceState = 'ready';
+      cells = data.cells;
+      byId = new Map(cells.map(cell => [cell.id, cell]));
+      // These fixed axes and image dimensions belong to this particular field.
+      const maxX = 360;
+      const minY = 6;
+      const maxY = 17;
+      const validCell = cell => {
+        const neighbor = byId.get(cell.nearestId);
+        return Number.isSafeInteger(cell.id) && cell.id > 0 && neighbor && neighbor !== cell &&
+          Number.isSafeInteger(cell.pixels) && cell.pixels > 0 && typeof cell.path === 'string' && cell.path &&
+          Number.isFinite(cell.cx) && cell.cx >= 0 && cell.cx < data.width &&
+          Number.isFinite(cell.cy) && cell.cy >= 0 && cell.cy < data.height &&
+          Number.isFinite(cell.areaUm2) && cell.areaUm2 > 0 && cell.areaUm2 <= maxX &&
+          Number.isFinite(cell.nearestUm) && cell.nearestUm >= minY && cell.nearestUm <= maxY;
+      };
+      if (data.dataset !== 'BBBC034v1' || data.zIndex !== 40 || data.width !== 924 || data.height !== 624 ||
+          cells.length !== 38 || byId.size !== cells.length || !byId.has(selectedId) || !cells.every(validCell) || !cells.some(inGate)) {
+        throw new Error('Incomplete or mismatched colony example');
+      }
 
-      // Draw exact cell polygons over image
-      const polyFrag = document.createDocumentFragment();
+      // The saved contours and centroids use integer pixel centers. An SVG
+      // image starts at the upper-left edge of its first pixel.
+      const outlines = document.createElementNS(SVG_NS, 'g');
+      outlines.setAttribute('transform', 'translate(0.5 0.5)');
       for (const cell of cells) {
-        if (!cell.path) continue;
         const path = document.createElementNS(SVG_NS, 'path');
         path.setAttribute('d', cell.path);
         path.setAttribute('class', 'cell-poly');
-        path.setAttribute('tabindex', '0');
-        path.setAttribute('role', 'button');
-        path.setAttribute('aria-label', `Cell ${cell.id}, area ${cell.areaUm2.toFixed(1)} square micrometres`);
-        path.dataset.cellId = String(cell.id);
-        path.addEventListener('pointerenter', () => selectCell(cell.id));
-        path.addEventListener('click', () => selectCell(cell.id));
-        path.addEventListener('keydown', e => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            selectCell(cell.id);
-          }
-        });
-        polyFrag.appendChild(path);
+        bindMark(path, cell, overlay);
+        outlines.appendChild(path);
       }
-      overlay.replaceChildren(polyFrag);
+      outlines.append(distance, ...centers);
 
       // Draw interactive scatter plot (Area vs Nearest Centroid Distance)
       const W = 420;
@@ -1469,11 +1530,8 @@
       const pad = { l: 42, r: 16, t: 14, b: 34 };
       const pw = W - pad.l - pad.r;
       const ph = H - pad.t - pad.b;
-      const maxX = 360;
-      const minY = 6;
-      const maxY = 17;
-      const mapX = v => pad.l + (Math.max(0, Math.min(maxX, v)) / maxX) * pw;
-      const mapY = v => pad.t + ph - ((Math.max(minY, Math.min(maxY, v)) - minY) / (maxY - minY)) * ph;
+      const mapX = v => pad.l + (v / maxX) * pw;
+      const mapY = v => pad.t + ph - ((v - minY) / (maxY - minY)) * ph;
 
       const plotFrag = document.createDocumentFragment();
       const mk = (tag, attrs, text) => {
@@ -1504,23 +1562,15 @@
           cy: mapY(cell.nearestUm).toFixed(1),
           r: '4.2',
           class: 'plot-dot',
-          tabindex: '0',
-          role: 'button',
-          'aria-label': `Cell ${cell.id}: ${cell.areaUm2.toFixed(1)} µm², ${cell.nearestUm.toFixed(1)} µm spacing`,
         });
-        dot.dataset.cellId = String(cell.id);
-        dot.addEventListener('pointerenter', () => selectCell(cell.id));
-        dot.addEventListener('click', () => selectCell(cell.id));
-        dot.addEventListener('keydown', e => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            selectCell(cell.id);
-          }
-        });
+        bindMark(dot, cell, scatter);
         plotFrag.appendChild(dot);
       }
+      overlay.replaceChildren(outlines);
       scatter.replaceChildren(plotFrag);
       syncVisualState();
+      root.dataset.traceState = 'ready';
+      root.querySelector('.trace-filters').hidden = false;
     }
 
     filterBtns.forEach(btn => {
@@ -1538,10 +1588,19 @@
     function load() {
       if (loaded) return;
       loaded = true;
-      fetch(new URL('media/measurement/colony-cells.json', document.baseURI).href)
-        .then(r => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-        .then(render)
+      const image = root.querySelector('.trace-image-well img');
+      const records = fetch(new URL('media/measurement/colony-cells.json', document.baseURI).href)
+        .then(r => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))));
+      Promise.all([records, image.decode()])
+        .then(([data]) => {
+          if (image.naturalWidth !== data.width || image.naturalHeight !== data.height) {
+            throw new Error('Image and outline dimensions differ');
+          }
+          render(data);
+        })
         .catch(() => {
+          overlay.replaceChildren();
+          scatter.replaceChildren();
           root.dataset.traceState = 'fallback';
         });
     }
