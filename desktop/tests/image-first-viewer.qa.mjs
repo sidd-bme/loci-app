@@ -1,5 +1,5 @@
 import { checkSettingsAndManual } from "./settings-qa-helpers.mjs";
-import { selectWorkbenchTool } from "./workbench-qa-helpers.mjs";
+import { savedStudyLabel, selectWorkbenchTool } from "./workbench-qa-helpers.mjs";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -842,7 +842,7 @@ assert report["maximum_absolute_delta"] == 0
   await page.getByRole("button", { name: "Save as study…", exact: true }).click();
   await waitForFile(path.join(studyPath, "study.sqlite3"), "Save as study");
   await noUiError("Save as study");
-  await page.locator(".session-save-state").filter({ hasText: /^Saved locally$/ }).waitFor({
+  await page.locator(".session-save-state").getByText(savedStudyLabel, { exact: true }).waitFor({
     state: "visible",
     timeout: 120_000,
   });

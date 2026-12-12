@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { close, dialogCalls, fileIdentity, launch, plainFile, requiredPath, visible, waitFor } from "./research-model-workbench.qa.mjs";
-import { createEmptyStudy, waitForSnapshot } from "./workbench-qa-helpers.mjs";
+import { savedStudyLabel, createEmptyStudy, waitForSnapshot } from "./workbench-qa-helpers.mjs";
 
 const CREATE = "Create research study";
 const ADD = "Add microscopy or medical images";
@@ -203,7 +203,7 @@ async function journey() {
           return null;
         }), Boolean, "saved study database", 120_000);
         await plainFile(database, "Saved study database");
-        await visible(page, header.getByText("Saved locally", { exact: true }), "saved study");
+        await visible(page, header.getByText(savedStudyLabel, { exact: true }), "saved study");
       }
       const calls = await dialogCalls(app);
       assert.deepEqual(calls, pickers.map(({ kind, title }) => ({ kind, title })));

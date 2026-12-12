@@ -351,11 +351,15 @@ def test_workspace_pins_trusted_model_home_and_hashes_config_bytes(
     assert str(model_home) not in json.dumps(receipt)
     workspace = (bundle / receipt[f"{client}_config_filename"]).read_bytes()
     assert hashlib.sha256(workspace).hexdigest() == receipt["workspace_config_sha256"]
-    manual = json.loads((bundle / "mcp-config.json").read_text())["mcpServers"]["loci-research"]
-    plugin = json.loads((bundle / "plugin/mcp.json").read_text())["mcpServers"]["loci-research"]
-    codex = tomllib.loads((bundle / "codex-config.toml").read_text())["mcp_servers"][
+    manual = json.loads((bundle / "mcp-config.json").read_text(encoding="utf-8"))["mcpServers"][
         "loci-research"
     ]
+    plugin = json.loads((bundle / "plugin/mcp.json").read_text(encoding="utf-8"))["mcpServers"][
+        "loci-research"
+    ]
+    codex = tomllib.loads((bundle / "codex-config.toml").read_text(encoding="utf-8"))[
+        "mcp_servers"
+    ]["loci-research"]
     config = (
         tomllib.loads(workspace.decode())["mcp_servers"]
         if client == "codex"
@@ -363,8 +367,10 @@ def test_workspace_pins_trusted_model_home_and_hashes_config_bytes(
     )
     for server in (manual, plugin, codex, *config.values()):
         assert server["env"]["LOCI_MODEL_HOME"] == str(model_home)
-    assert "cellpose_adopt" in (bundle / "README.txt").read_text()
-    assert "cellpose_model_status" in (bundle / "plugin/skills/loci-analysis/SKILL.md").read_text()
+    assert "cellpose_adopt" in (bundle / "README.txt").read_text(encoding="utf-8")
+    assert "cellpose_model_status" in (bundle / "plugin/skills/loci-analysis/SKILL.md").read_text(
+        encoding="utf-8"
+    )
     with pytest.raises(ValueError):
         create_agent_access(
             wb, grant_request(recipe, LOCI_MODEL_HOME="/injected"), tmp_path / "bad"

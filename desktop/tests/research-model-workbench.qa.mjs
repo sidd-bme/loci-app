@@ -120,7 +120,7 @@ export async function waitFor(page, read, predicate, label, timeout = 600_000) {
   );
 }
 
-/** The current named study can already display “Saved locally” while Save As is copying. */
+/** The current named study can already show a saved status while Save As is copying. */
 export async function waitForSavedStudyCopy(page, folder, previous) {
   await waitFor(page, () => page.evaluate(() => window.lociResearch.sessionState()),
     state => state?.status === "ready" && state.storage === "saved" &&
