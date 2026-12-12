@@ -3645,9 +3645,10 @@ describe("ResearchWorkbench", () => {
     render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />);
     await openTool("Analyze", "Quantify");
     await screen.findByText(/original: DAPI/);
-    fireEvent.click(screen.getByRole("button", { name: "Recipe" }));
-    fireEvent.click(screen.getByRole("button", { name: "Add explicit gate" }));
-    const input = screen.getByLabelText("Gate 1 threshold");
+    const quantify = within(document.querySelector<HTMLElement>(".research-quantification")!);
+    fireEvent.click(quantify.getByRole("button", { name: "Recipe" }));
+    fireEvent.click(quantify.getByRole("button", { name: "Add explicit gate" }));
+    const input = quantify.getByLabelText("Gate 1 threshold");
     fireEvent.change(input, { target: { value: "-7.25" } });
     fireEvent.change(input, { target: { value: "-7.25e" } });
     return input;
@@ -3657,13 +3658,20 @@ describe("ResearchWorkbench", () => {
     const { bridge } = markerGateBridge();
     await openUnfinishedMarkerGate(bridge);
     await openTool("Analyze", "Process");
-    expect(screen.getByText("Preview selected crop")).toBeDisabled();
-    fireEvent.click(screen.getByText("Preview selected crop"));
+    const crop = screen.getByText("Preview selected crop", { selector: "button" });
+    expect(crop).toBeDisabled();
+    fireEvent.click(crop);
     await openTool("Analyze", "Analyze");
-    expect(screen.getByRole("button", { name: "Run recipe" })).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "Run recipe" }));
+    const run = screen.getByRole("button", { name: "Run recipe" });
+    expect(run).toBeDisabled();
+    fireEvent.click(run);
     await openTool("Results", "Study");
-    for (const button of [screen.getByText("Save validated recipe"), screen.getByRole("button", { name: "Preview" }), screen.getByText("Run selected sources sequentially")]) {
+    const study = within(screen.getByRole("region", { name: "Study workspace" }));
+    for (const button of [
+      study.getByRole("button", { name: "Save validated recipe" }),
+      study.getByRole("button", { name: "Preview" }),
+      study.getByRole("button", { name: "Run selected sources sequentially" }),
+    ]) {
       expect(button).toBeDisabled(); fireEvent.click(button);
     }
     expect(vi.mocked(bridge.execute).mock.calls.filter(([operation]) => ["preview_recipe", "run_recipe", "recipe"].includes(operation))).toHaveLength(0);
