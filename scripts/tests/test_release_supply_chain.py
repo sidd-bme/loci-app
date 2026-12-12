@@ -459,6 +459,37 @@ def test_release_tool_versions_are_explicitly_pinned() -> None:
     assert '"cyclonedx-bom==7.3.1"' in tools
 
 
+def test_vendor_notices_supplement_but_never_replace_primary_licence(tmp_path):
+    notices = [
+        "example-1.dist-info/licenses/vendor/dragon4_LICENSE.txt",
+        "example-1.dist-info/licenses/hdf5.txt",
+        "example-1.dist-info/licenses/README.ijg",
+        "example/licenses/PATENTS-rav1e",
+        "example/ThirdPartyNotices.txt",
+    ]
+
+    class Distribution:
+        def __init__(self):
+            self.files = [*notices, "example/licenses/_spdx.py"]
+            self.metadata = {"Name": "example"}
+            self.version = "1"
+
+        def locate_file(self, path):
+            return tmp_path / path
+
+    distribution = Distribution()
+    for name in distribution.files:
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(name)
+    with pytest.raises(release_python_inventory.InventoryError, match="no licence"):
+        release_python_inventory._licence_files(distribution)
+    distribution.files.append("LICENSE")
+    (tmp_path / "LICENSE").write_text("primary")
+    evidence = release_python_inventory._licence_files(distribution)
+    assert {entry["source_relative"] for entry in evidence} == {*notices, "LICENSE"}
+
+
 def test_missing_wheel_licence_requires_exact_pinned_upstream_evidence(
     monkeypatch,
 ) -> None:

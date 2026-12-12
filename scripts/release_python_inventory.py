@@ -29,7 +29,7 @@ ROOT_DISTRIBUTION = "loci-engine"
 RUNTIME_EXTRAS = ("cellpose", "onnx", "livecell")
 EMBEDDED_BUILD_DISTRIBUTIONS = ("pyinstaller",)
 LICENCE_PREFIXES = ("license", "licence", "copying", "notice")
-SUPPLEMENTAL_PREFIXES = ("authors",)
+SUPPLEMENTAL_PREFIXES = ("authors", "patents", "thirdpartynotices")
 # This exact wheel omits upstream's licence payload. Keep the version and
 # upstream bytes pinned: a new version must supply or requalify its evidence.
 UPSTREAM_LICENCES = {
@@ -172,9 +172,17 @@ def _licence_files(distribution: metadata.Distribution) -> list[dict[str, object
     evidence: list[dict[str, object]] = []
     has_primary = False
     for package_path in sorted(distribution.files or [], key=os.fspath):
-        basename = Path(os.fspath(package_path)).name.lower()
+        relative = Path(os.fspath(package_path))
+        basename = relative.name.lower()
         primary = basename.startswith(LICENCE_PREFIXES)
-        supplemental = basename.startswith(SUPPLEMENTAL_PREFIXES)
+        # Wheel licence directories can contain vendor-named texts such as
+        # hdf5.txt and README.ijg. A Python package named "licenses" is code.
+        wheel_licence = (
+            len(relative.parts) >= 3
+            and relative.parts[0].endswith(".dist-info")
+            and relative.parts[1] == "licenses"
+        )
+        supplemental = wheel_licence or basename.startswith(SUPPLEMENTAL_PREFIXES)
         if not primary and not supplemental:
             continue
         located = Path(distribution.locate_file(package_path))
