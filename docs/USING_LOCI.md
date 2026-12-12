@@ -2,7 +2,7 @@
 
 This guide covers the [Mac Preview (build 99)](INSTALLATION.md#mac-preview-build-99) and current source. The [recommended Mac beta and Windows alpha](INSTALLATION.md) predate recent-tool search, local annotation drafts and the expanded Model Zoo. Check the [release record](RELEASE_STATUS.md) for your build.
 
-**Source builds only.** Detached histograms and levels, 3D contact tables
+**Source builds only.** Update checks, detached histograms and levels, 3D contact tables
 and box corrections are available in the current source. The Other display,
 Fit and Tile controls, paged result lists, 3D sampling estimates and saved-file
 comparison also postdate the downloadable builds.
@@ -62,6 +62,7 @@ Use the [capability matrix](CAPABILITY_MATRIX.md#which-application-can-i-get) to
 **Settings & automation**
 
 - [Settings, recovery, and help](#settings-recovery-and-help)
+- [Check for updates](#check-for-updates)
 - [Work with external agents](#work-with-external-agents)
 - [Compose and reuse workflows](#compose-and-reuse-workflows)
 - [Terminal workflows](#terminal-workflows)
@@ -652,6 +653,36 @@ Open **Settings** from the header or the application menu, or press `⌘,` on ma
 - **External agents:** Set default view-following and activity-expansion preferences for new workspaces (connection permissions stay per-session in the workspace).
 - **Capabilities & Compute:** Inspect supported format subsets under **Capabilities**, and manage trusted SSH/cluster targets under **Compute**.
 - **User guide:** Open this bundled offline manual or jump directly to a workflow topic. `F1` and **Help → User guide** open the manual directly from anywhere in Loci.
+
+### Check for updates
+
+Open **Settings → Updates**. You can also choose **Loci → Check for Updates…**
+on Mac or **Help → Check for Updates…** on Windows. Builds 96 and 99 predate
+this feature and need a manual download to get it.
+
+- **Stable** is the default for regular releases.
+- **Preview** follows the latest published test package for your platform, including beta or alpha builds.
+- **Nightly** follows experimental packages as they become available. Some days may have no new build.
+
+Choose a channel and click **Check for updates**. Loci compares the numbered
+builds for your platform. If the channel is empty, it says so. Choosing a
+channel leaves the installed app unchanged. Use a copy of your study when
+trying an experimental build.
+
+Checks are manual by default. **Check automatically** checks when enabled,
+when Loci opens and every 24 hours while it stays open. With this option on,
+a change of channel also checks the new channel. A download icon appears in
+the header when a newer build is available. Checks read one public file from
+GitHub. They send no study data. Your computer needs a network connection
+for the check. You can keep working offline.
+
+1. Read **Release notes** for system requirements, signing and known issues.
+2. Choose **Download in browser**. Keep the original ZIP or installer.
+3. Select **Verify download…** and choose the downloaded file. Loci checks
+   its size and SHA-256 locally. If it differs, discard it. A match confirms
+   agreement with the published file and does not verify the publisher.
+4. Save your work, quit Loci and follow the release instructions for manual
+   installation. Loci never launches the installer or restarts a study for you.
 
 ### Numeric editing, layout resizing, and troubleshooting
 

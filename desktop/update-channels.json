@@ -1,0 +1,23 @@
+{
+  "schema": "loci.update-channels/v1",
+  "releases": [
+    {
+      "channel": "preview",
+      "platform": "darwin-arm64",
+      "tag": "v0.2.0-beta.4",
+      "build": 99,
+      "file": "Loci-0.2.0-beta.4-darwin-arm64.zip",
+      "bytes": 468417758,
+      "sha256": "66e4412c318e6b5c1c55997687eba78bb0a1e4421b733876f48149b4843cc08d"
+    },
+    {
+      "channel": "preview",
+      "platform": "win32-x64",
+      "tag": "v0.2.0-beta.3",
+      "build": 96,
+      "file": "Loci-0.2.0-beta.3-win32-x64-alpha-Setup.exe",
+      "bytes": 496933376,
+      "sha256": "cd884c81e0eb7065724525699de6f19b16a2a300d7e3e5bbad002b9e5f816b88"
+    }
+  ]
+}

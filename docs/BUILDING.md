@@ -591,3 +591,42 @@ arrays before creating a scoped policy. It compares CLI/MCP results and PNGs,
 records an agent review and verifies every exported artifact. It submits no
 inference job. The new shared-summary action's refusal of heterogeneous learned
 provenance is explicit; this is not learned-model saved-workflow support.
+
+## Maintaining update channels
+
+Build 102 introduces manual and opt-in update checks. The app reads
+[`desktop/update-channels.json`](../desktop/update-channels.json) from the
+public repository’s `main` branch over HTTPS. The feed contains no installer
+URLs or executable instructions. The app constructs links only to the
+matching GitHub release in `sidd-bme/loci-app`. The checksum and download
+share a publisher. Check publisher signatures separately.
+
+1. Build from reviewed public source with a new, increasing build number.
+   Keep the same build number for packages of one tagged release. Complete
+   the applicable release, licensing and platform review before publication.
+2. Publish the approved asset and checksums first. Use `vX.Y.Z` for Stable,
+   `vX.Y.Z-beta.N`, `-alpha.N` or `-rc.N` for Preview, and
+   `vX.Y.Z-nightly.B` for Nightly, where B is the build number. Each Nightly
+   gets its own tag. Use `Loci-<version>-darwin-arm64.zip` or
+   `Loci-<version>-win32-x64-Setup.exe` without the leading v.
+   Prerelease Windows installers can also end in `-win32-x64-alpha-Setup.exe`.
+3. Update just the released platform and channel entries in a reviewed
+   source change. Record the tag, build number from the tagged source,
+   asset filename, exact bytes and lowercase SHA-256. Compare these with the
+   published asset and the release evidence. Remove a withdrawn entry.
+   Missing slots remain empty. Do not copy a preview into Stable.
+4. From `desktop/`, run `npm run check`. The feed tests check every
+   channel and platform. Run `node tests/update-channels.qa.mjs` on the
+   packaged Mac with the normal QA variables. It uses an isolated profile,
+   a simulated feed, browser and picker, and a small local file before
+   and after a one-byte change. It never installs an update.
+5. After merging the feed change, check the public file and use **Settings →
+   Updates** on an older compatible installation. Confirm the release
+   identity and verify the actual downloaded asset before installing.
+
+Automatic replacement is separate work. It needs a trusted update service,
+a signed Mac app, the Windows installer’s update artifacts, and tested
+save, restart, rollback and recovery behavior. See the
+[Electron updater requirements](https://www.electronjs.org/docs/latest/api/auto-updater)
+and [release evidence](RELEASE_EVIDENCE.md). No release is published by a
+channel change or a routine source merge.

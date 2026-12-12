@@ -37,7 +37,7 @@ const themes = ["graphite", "midnight", "black", "paper", "aurora", "ember", "la
 const sizes = [{ width: 1280, height: 800 }, { width: 1440, height: 900 }, { width: 1920, height: 1080 }];
 const textSizes = ["standard", "large"];
 const compactSize = { width: 1100, height: 720 };
-const categories = ["Appearance", "Viewing & help", "Saving & export", "External agents", "Compute", "Capabilities", "User guide"];
+const categories = ["Appearance", "Viewing & help", "Saving & export", "External agents", "Compute", "Updates", "Capabilities", "User guide"];
 // Independent of the renderer catalog. A missing tool, a duplicate or a move
 // between groups must be reviewed, even if the total number still matches.
 const expectedTools = {

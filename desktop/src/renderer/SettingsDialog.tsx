@@ -1,10 +1,11 @@
-import { ArrowLeft, ArrowRight, BookOpen, Boxes, Check, ChevronRight, Eye, Palette, Power, Save, Search, Server, Waypoints, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, BookOpen, Boxes, Check, ChevronRight, Eye, Palette, Power, RefreshCw, Save, Search, Server, Waypoints, X } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import type { InterfaceTextSize, LociTheme, UserPreferences } from "./preferences";
 import { ContextHelp } from "./ContextHelp";
 import CapabilityOverview from "./CapabilityOverview";
 import ComputeSettings from "./ComputeSettings";
+import UpdateSettings from "./UpdateSettings";
 import type { ResearchDesktopApi } from "../shared/research-contracts";
 import type { LociDesktopApi } from "../shared/contracts";
 import "./SettingsDialog.css";
@@ -23,7 +24,7 @@ interface SettingsDialogProps {
   navigationRevision?: number;
 }
 
-export type SettingsPage = "appearance" | "viewing" | "saving" | "capabilities" | "compute" | "guide" | "agents";
+export type SettingsPage = "appearance" | "viewing" | "saving" | "capabilities" | "compute" | "guide" | "agents" | "updates";
 const pages = {
   appearance: { label: "Appearance", icon: Palette, help: "Theme, font, text size, spacing and motion." },
   viewing: { label: "Viewing & help", icon: Eye, help: "Scale bar, overview navigator and contextual guidance." },
@@ -31,12 +32,13 @@ const pages = {
   agents: { label: "External agents", icon: Waypoints, help: "Choose how agent activity appears in the workspace." },
   capabilities: { label: "Capabilities", icon: Boxes, help: "Check supported image formats and analysis options." },
   compute: { label: "Compute", icon: Server, help: "Inspect configured local and remote compute targets." },
+  updates: { label: "Updates", icon: RefreshCw, help: "Check for new Loci versions and choose a release channel." },
   guide: { label: "User guide", icon: BookOpen, help: "Find offline instructions for viewing, analysis and export." },
 } satisfies Record<SettingsPage, { label: string; help: string; icon: typeof Palette }>;
 
 const pageGroups: Array<{ label: string; pages: SettingsPage[] }> = [
   { label: "Workbench", pages: ["appearance", "viewing", "saving"] },
-  { label: "Environment", pages: ["agents", "compute"] },
+  { label: "Environment", pages: ["agents", "compute", "updates"] },
   { label: "Reference", pages: ["capabilities", "guide"] },
 ];
 
@@ -65,6 +67,7 @@ const settingIndex: Array<{ page: SettingsPage; target: string; title: string; d
   { page: "agents", target: "agent-activity", title: "Expand activity records", description: "Show provenance when activity entries first appear.", keywords: "audit evidence assistant history" },
   { page: "capabilities", target: "capabilities", title: "Supported capabilities", description: "Source formats, dimensions and configured analysis options.", keywords: "2d 3d volume mpr medical microscopy pathology models limits" },
   { page: "compute", target: "compute", title: "Compute targets", description: "Configured local and remote execution resources.", keywords: "cluster ssh scheduler runtime cpu gpu" },
+  { page: "updates", target: "updates", title: "Check for updates", description: "Choose a release channel and check for new versions of Loci.", keywords: "software update build stable preview nightly automatic daily download verify checksum" },
   { page: "guide", target: "guide", title: "Offline user guide", description: "Viewing, analysis, review, recovery and export.", keywords: "manual instructions documentation" },
 ];
 
@@ -427,6 +430,7 @@ export default function SettingsDialog({ preferences, onChange, onClose, onQuit,
             </>}
             {page === "capabilities" && <div data-setting="capabilities"><CapabilityOverview /></div>}
             {page === "compute" && <div data-setting="compute"><ComputePage api={computeApi} onStudyChanged={onComputeStudyChanged} /></div>}
+            {page === "updates" && <div data-setting="updates"><UpdateSettings /></div>}
             {page === "guide" && <>
               <PreferenceGroup title="Offline guide" target="guide">
                 <div className="settings-row settings-guide-intro"><span className="settings-row-copy"><strong>Using Loci</strong>
