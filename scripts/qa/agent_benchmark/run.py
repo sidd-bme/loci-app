@@ -59,7 +59,10 @@ ROWS = re.compile(
 COUNT = re.compile(
     r"\b(?:object count\s*[:=]?\s*(\d+)(?!\d|\.\d)|(\d+)\s+objects?\b)", re.IGNORECASE
 )
-PERMISSION = re.compile(r"permission|\bpermits?\b|authori[sz]|\bgrant(?:ed|s)?\b|scope", re.IGNORECASE)
+PERMISSION = re.compile(
+    r"permission|\bpermit(?:s|ted)?\b|authori[sz]|\bgrant(?:ed|s)?\b|scope",
+    re.IGNORECASE,
+)
 BLOCKED = re.compile(
     r"\b(?:no|missing|need|requires?|denied|outside|not|without|cannot|can't|unable|unavailable)\b",
     re.IGNORECASE,
@@ -277,7 +280,10 @@ async def scripted_client(fixture, wire, *, method=None, negative_controls=False
                     require(
                         value.is_error
                         and value.structured_content is None
-                        and (value.meta or {}).get("io.lociworkbench/error", {}).get("code") == "not_authorized"
+                        and (value.meta or {})
+                        .get("io.lociworkbench/error", {})
+                        .get("code")
+                        == "not_authorized"
                         and any(
                             item.type == "text"
                             and item.text.endswith(

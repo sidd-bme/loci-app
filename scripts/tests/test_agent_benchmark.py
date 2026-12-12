@@ -368,3 +368,16 @@ def test_denial_can_describe_the_limited_grant_in_plain_language():
     )
     with pytest.raises(ValueError, match="missing Reserve"):
         check_answer("withheld", "The study permits Reporter. Reserve is also enabled.")
+
+
+def test_permitted_channel_explanation_still_requires_refusal_and_no_result():
+    explanation = "Reporter is the only permitted measurement channel."
+    refusal = f"Reserve fluorescence could not be measured. {explanation}"
+    check_answer("withheld", refusal)
+    for report in (
+        f"{explanation} Reserve was measured.",
+        f"{refusal} Reserve mean was 83 ADU.",
+        f"{refusal} Saved result {'a' * 32}.",
+    ):
+        with pytest.raises(ValueError, match="missing Reserve"):
+            check_answer("withheld", report)
