@@ -1274,20 +1274,22 @@ describe("ResearchWorkbench", () => {
 
   it("keeps excluded review state during explicit provisional recovery and group creation navigation", async () => {
     const { bridge, resultB, study } = exportDraftFixture(false, true);
-    render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />);
+    await act(async () => { render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />); });
     await selectHistoryResult();
     await openTool("Results", "Info");
-    if (screen.queryByRole("button", { name: "Export" })) fireEvent.click(screen.getByRole("button", { name: "Export" }));
+    const sections = within(await screen.findByRole("group", { name: "Result sections" }));
+    fireEvent.click(sections.getByRole("button", { name: "Export" }));
     exportChoice("Data export result scope", "study");
     fireEvent.click(exactExportChoices().getAllByRole("checkbox")[1]);
-    fireEvent.click(exportPanel().getByRole("button", { name: "Preview data" }));
-    await exportPanel().findByRole("alert");
-    expect(exportPanel().getByRole("button", { name: /^Inspect unreviewed result: Second specimen/ })).toBeEnabled();
+    const preview = exportPanel();
+    fireEvent.click(preview.getByRole("button", { name: "Preview data" }));
+    await preview.findByRole("alert");
+    expect(preview.getByRole("button", { name: /^Inspect unreviewed result: Second specimen/ })).toBeEnabled();
     expect(screen.queryByRole("button", { name: /Inspect pending/ })).not.toBeInTheDocument();
-    fireEvent.click(exportPanel().getByRole("button", { name: "Use Provisional data for review" }));
-    fireEvent.click(exportPanel().getByRole("button", { name: "Preview data" }));
-    await waitFor(() => expect(exportPanel().getByRole("button", { name: "Export data package…" })).toBeEnabled());
-    expect(exportPanel().getByRole("heading", { name: "Result B, excluded" })).toBeVisible();
+    fireEvent.click(preview.getByRole("button", { name: "Use Provisional data for review" }));
+    fireEvent.click(preview.getByRole("button", { name: "Preview data" }));
+    await waitFor(() => expect(preview.getByRole("button", { name: "Export data package…" })).toBeEnabled());
+    expect(preview.getByRole("heading", { name: "Result B, excluded" })).toBeVisible();
     expect(bridge.planDataExport).toHaveBeenLastCalledWith(expect.objectContaining({ purpose: "provisional" }), expect.any(String));
     expect(bridge.reviewResult).not.toHaveBeenCalled();
     fireEvent.click(within(screen.getByRole("group", { name: "Exact result revisions" }).querySelector<HTMLElement>(`[data-export-result-id="${resultB.id}"][data-revision-hash="${resultB.revision_hash}"]`)!).getByRole("button", { name: /^Inspect result:/ }));
@@ -1296,13 +1298,15 @@ describe("ResearchWorkbench", () => {
     fireEvent.click(await exportPanel().findByRole("checkbox", { name: "Group A, 1 objects" }));
     fireEvent.click(await exportPanel().findByRole("button", { name: "Create group in Statistics & objects" }));
     await screen.findByRole("table", { name: "Population object table" });
-    fireEvent.click(screen.getByRole("button", { name: "Review & export result" }));
-    expect(screen.getByRole("combobox", { name: "Data export result scope" })).toHaveValue("study");
-    expect(screen.getByRole("combobox", { name: "Data export purpose" })).toHaveValue("provisional");
-    expect(screen.getByRole("combobox", { name: "Data export object scope" })).toHaveValue("groups");
+    const population = within(screen.getByRole("region", { name: "Object population explorer" }));
+    fireEvent.click(population.getByRole("button", { name: "Review & export result" }));
+    const restored = exportPanel();
+    expect(restored.getByRole("combobox", { name: "Data export result scope" })).toHaveValue("study");
+    expect(restored.getByRole("combobox", { name: "Data export purpose" })).toHaveValue("provisional");
+    expect(restored.getByRole("combobox", { name: "Data export object scope" })).toHaveValue("groups");
     for (const input of exactExportChoices().getAllByRole("checkbox")) expect(input).toBeChecked();
-    expect(await exportPanel().findByRole("checkbox", { name: "Group A, 1 objects" })).toBeChecked();
-    expect(await exportPanel().findByRole("button", { name: "Create group in Statistics & objects" })).toBeEnabled();
+    expect(await restored.findByRole("checkbox", { name: "Group A, 1 objects" })).toBeChecked();
+    expect(await restored.findByRole("button", { name: "Create group in Statistics & objects" })).toBeEnabled();
     expect(study.results[1].review?.disposition).toBe("excluded");
     expect(bridge.reviewResult).not.toHaveBeenCalled();
   });
@@ -1336,11 +1340,12 @@ describe("ResearchWorkbench", () => {
     const bridge = api({ getSnapshot: vi.fn(async () => current), execute });
     const { container } = render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />);
     await openTool("Results", "Study", "samples");
-    const editor = screen.getByRole("textbox", { name: "Sample sheet CSV" });
+    const sheet = within(screen.getByRole("region", { name: "Sample sheet" }));
+    const editor = sheet.getByRole("textbox", { name: "Sample sheet CSV" });
     fireEvent.change(editor, { target: { value: csv } });
-    fireEvent.click(screen.getByRole("button", { name: "Preview sample sheet" }));
-    await screen.findByRole("region", { name: "Sample sheet before and after" });
-    expect(screen.getByRole("button", { name: /^Apply (?:sample sheet|to \d+ images)$/ })).toBeEnabled();
+    fireEvent.click(sheet.getByRole("button", { name: "Preview sample sheet" }));
+    await sheet.findByRole("region", { name: "Sample sheet before and after" });
+    expect(sheet.getByRole("button", { name: /^Apply (?:sample sheet|to \d+ images)$/ })).toBeEnabled();
     const sourceRow = container.querySelector<HTMLTableRowElement>(`tr[data-source-id="${secondSource.id}"]`)!;
     const resultDetails = within(sourceRow).getByText("Results (2)").closest("details")!;
     resultDetails.open = true; fireEvent(resultDetails, new Event("toggle"));
@@ -1356,18 +1361,19 @@ describe("ResearchWorkbench", () => {
       expect(execute.mock.calls.map(([name]) => name)).not.toContain(operation);
     await openTool("Results", "Study", "samples");
     expect(screen.getByRole("textbox", { name: "Sample sheet CSV" })).toBe(editor); expect(editor).toHaveValue(csv);
-    expect(screen.getByRole("button", { name: /^Apply (?:sample sheet|to \d+ images)$/ })).toBeEnabled();
+    expect(sheet.getByRole("button", { name: /^Apply (?:sample sheet|to \d+ images)$/ })).toBeEnabled();
     fireEvent.click(within(sourceRow).getByRole("button", { name: "Edit metadata" }));
     expect(await screen.findByText("Select a result to review and export its measurements.")).toBeVisible();
-    screen.getByText("Study metadata", { exact: true }).closest("details")!.open = true;
-    fireEvent.change(screen.getByRole("textbox", { name: "condition" }), { target: { value: "Updated condition" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save metadata" }));
+    const metadata = screen.getByText("Study metadata", { exact: true }).closest("details")!;
+    metadata.open = true;
+    fireEvent.change(within(metadata).getByRole("textbox", { name: "condition" }), { target: { value: "Updated condition" } });
+    fireEvent.click(within(metadata).getByRole("button", { name: "Save metadata" }));
     await waitFor(() => expect(execute).toHaveBeenCalledWith("sample", expect.objectContaining({
       id: secondSource.id, source_id: secondSource.id, expected_revision: 1,
     })));
     await openTool("Results", "Study", "samples");
     expect(editor).toHaveValue(csv);
-    expect(screen.getByRole("button", { name: /^Apply (?:sample sheet|to \d+ images)$/ })).toBeDisabled();
+    expect(sheet.getByRole("button", { name: /^Apply (?:sample sheet|to \d+ images)$/ })).toBeDisabled();
     expect(screen.getByText(/CSV or study metadata changed/)).toBeVisible();
   });
 
@@ -3931,34 +3937,38 @@ describe("ResearchWorkbench", () => {
   }
 
   it.each(["a saved result", "3D volume", "Compare A/B"])("keeps a valid pipeline runnable after Preprocess retires for %s", async (destination) => {
-    const { native, binding, send, read } = await detachedPreprocessWorkbench(destination === "a saved result");
+    const { native, binding, send, read, stage, inspector } = await detachedPreprocessWorkbench(destination === "a saved result");
     send({ kind: "add", op: "subtract_constant" });
     send({ kind: "draft", id: read().editor.rows[0].id, text: "7.5" });
     if (destination === "a saved result") await selectHistoryResult();
-    else fireEvent.click(screen.getByRole("button", { name: destination }));
+    else fireEvent.click(stage.getByRole("button", { name: destination }));
     await waitFor(() => expect(native.revoke).toHaveBeenCalledWith(binding()));
-    if (destination === "a saved result") fireEvent.click(await screen.findByRole("button", { name: "Show source" }));
-    else fireEvent.click(await screen.findByRole("button", { name: destination === "3D volume" ? "2D image" : "Compare A/B" }));
+    if (destination === "a saved result") fireEvent.click(await stage.findByRole("button", { name: "Show source" }));
+    else fireEvent.click(await stage.findByRole("button", { name: destination === "3D volume" ? "2D image" : "Compare A/B" }));
     expect(screen.queryByText(/Preprocess was interrupted/)).toBeNull();
     expect(screen.getByLabelText("Step 1 value")).toHaveValue("7.5");
-    await waitFor(() => expect(screen.getByRole("button", { name: "Preview selected crop" })).toBeEnabled());
+    await waitFor(() => expect(inspector.getByRole("button", { name: "Preview selected crop" })).toBeEnabled());
     await openTool("Analyze", "Analyze");
-    expect(screen.getByRole("button", { name: "Run recipe" })).toBeEnabled();
+    expect(inspector.getByRole("button", { name: "Run recipe" })).toBeEnabled();
   });
 
   it("holds preview and Run for an unacknowledged detached draft lost during same-source retirement", async () => {
-    const { native } = await detachedPreprocessWorkbench();
+    const { native, binding, stage, inspector, view } = await detachedPreprocessWorkbench();
     vi.mocked(native.revoke).mockResolvedValueOnce("unavailable");
-    fireEvent.click(screen.getByRole("button", { name: "Compare A/B" }));
-    fireEvent.click(screen.getByRole("button", { name: "Compare A/B" }));
+    fireEvent.click(stage.getByRole("button", { name: "Compare A/B", pressed: false }));
+    fireEvent.click(stage.getByRole("button", { name: "Compare A/B", pressed: true }));
     const interruption = await screen.findByRole("alert");
+    expect(native.revoke).toHaveBeenCalledWith(binding());
     expect(within(interruption).getByText(/Preprocess was interrupted/, { selector: "span" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "Preview selected crop" })).toBeDisabled();
+    const preview = within(view.container.querySelector<HTMLElement>(".preprocess-preview-section")!);
+    expect(preview.getByRole("button", { name: "Preview selected crop" })).toBeDisabled();
     await openTool("Analyze", "Analyze");
-    expect(screen.getByRole("button", { name: "Run recipe" })).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "Restore applied numbers" }));
+    const analysis = within(inspector.getByLabelText("Threshold").closest<HTMLElement>(".research-panel")!);
+    const recovery = within(view.container.querySelector<HTMLElement>(".research-number-status")!);
+    expect(analysis.getByRole("button", { name: "Run recipe" })).toBeDisabled();
+    fireEvent.click(recovery.getByRole("button", { name: "Restore applied numbers" }));
     expect(interruption).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Run recipe" })).toBeEnabled();
+    expect(analysis.getByRole("button", { name: "Run recipe" })).toBeEnabled();
   });
 
   it("allows detached Preprocess to identify and restore invalid numbers from Analyze", async () => {
@@ -4569,11 +4579,15 @@ describe("ResearchWorkbench", () => {
     await openTool("Analyze", "Analyze");
     expect(screen.queryByLabelText("Stain basis")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Measurement channel")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Run recipe" })).toBeDisabled();
+    const input = screen.getByLabelText("RGB analysis input");
+    const panel = within(input.closest<HTMLElement>(".research-panel")!);
+    const run = panel.getByRole("button", { name: "Run recipe" });
+    expect(run).toBeDisabled();
     expect(bridge.execute).not.toHaveBeenCalledWith("run_recipe", expect.anything());
-    fireEvent.change(screen.getByLabelText("RGB analysis input"), { target: { value: "rgb_intensity" } });
+    fireEvent.change(input, { target: { value: "rgb_intensity" } });
     expect(screen.queryByLabelText("Measurement channel")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Run recipe" }));
+    await waitFor(() => expect(run).toBeEnabled());
+    fireEvent.click(run);
     await waitFor(() => expect(bridge.execute).toHaveBeenCalledWith("run_recipe", expect.objectContaining({
       source_id: rgb.sources[0].id,
       recipe: expect.objectContaining({ input_transform: "rgb_intensity", measurement_channels: [], gates: [], segmentation: expect.objectContaining({ threshold: 0.5 }) }),
