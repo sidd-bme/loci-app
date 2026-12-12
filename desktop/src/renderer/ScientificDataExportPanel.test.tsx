@@ -92,6 +92,77 @@ describe("ScientificDataExportPanel", () => {
     expect(within(choices).getByText(duplicate.revision_hash, { selector: "dd" })).toBeVisible();
     expect(within(choices).getByText(duplicate.created_at, { selector: "dd" })).toBeVisible();
   });
+  it("pages exact revisions, preserves global ordinals and exports only the selected bindings across pages", async () => {
+    const secondSource = { ...source, id: "1".repeat(32), sha256: "2".repeat(64) };
+    const last = { ...other, source_id: secondSource.id, source_sha256: secondSource.sha256, method_label: result.method_label };
+    const middle = Array.from({ length: 100 }, (_, index) => ({
+      ...result, id: index.toString(16).padStart(32, "0"), method_label: index === 49 ? "Watershed" : "Threshold",
+    }));
+    // Count an off-page caption read to detect repeated history scans during interaction.
+    const readMethod = vi.fn(() => "Threshold");
+    Object.defineProperty(middle[80], "method_label", { get: readMethod });
+    const history = { ...snapshot, sources: [source, secondSource], results: [result, ...middle, last] };
+    const bridge = api(), inspect = vi.fn();
+    const view = render(<ScientificDataExportPanel api={bridge} snapshot={history} result={result} onSelectResult={inspect} />);
+    choose("Data export result scope", "study");
+    const choices = within(screen.getByRole("group", { name: "Exact result revisions" }));
+    const pages = within(choices.getByRole("group", { name: "Data export result pages" }));
+    const next = pages.getByRole("button", { name: "Next" });
+    const previous = pages.getByRole("button", { name: "Previous" });
+    expect(previous).toBeDisabled();
+    expect(choices.getAllByRole("checkbox")).toHaveLength(50);
+    expect(choices.getByRole("checkbox", { name: "Sample image, Threshold, result 1, 2 objects, reviewed" })).toBeChecked();
+    next.focus(); expect(next).toHaveFocus(); fireEvent.click(next);
+    expect(pages.getByRole("status")).toHaveTextContent("Results 51–100 of 102");
+    expect(choices.getAllByRole("checkbox")[0]).toHaveAccessibleName("Sample image, Watershed, 2 objects, reviewed");
+    fireEvent.click(next);
+    expect(next).toBeDisabled();
+    const tail = choices.getAllByRole("checkbox");
+    expect(tail).toHaveLength(2);
+    expect(tail[0]).toHaveAccessibleName("Sample image, Threshold, result 100, 2 objects, reviewed");
+    expect(tail[1]).toHaveAccessibleName("Sample image, Threshold, result 101, 2 objects, reviewed");
+    fireEvent.click(choices.getByRole("button", { name: "Inspect result: Sample image, Threshold, result 101" }));
+    expect(inspect).toHaveBeenCalledWith(last);
+    fireEvent.click(tail[1]);
+    await prepare();
+    expect(vi.mocked(bridge.planDataExport!).mock.calls[0][0].bindings).toEqual([result, last].map((row) => ({
+      result_id: row.id, revision_hash: row.revision_hash, source_id: row.source_id, source_sha256: row.source_sha256, subset: "all", group_ids: [],
+    })));
+    fireEvent.click(previous); fireEvent.click(previous);
+    expect(choices.getAllByRole("checkbox")[0]).toBeChecked();
+    expect(readMethod).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Export data package…" }));
+    await waitFor(() => expect(bridge.exportDataPackage).toHaveBeenCalledWith(opaque, expect.any(String)));
+
+    const replacement = { ...last, revision_hash: "9".repeat(64) };
+    view.rerender(<ScientificDataExportPanel api={bridge} snapshot={{ ...history, results: [result, ...middle, replacement] }}
+      result={result} onSelectResult={inspect} />);
+    expect(screen.getByRole("button", { name: "Preview data" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Export data package…" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Clear unavailable revisions" }));
+    fireEvent.click(next); fireEvent.click(next);
+    expect(choices.getAllByRole("checkbox")[1]).not.toBeChecked();
+    await prepare();
+    expect(vi.mocked(bridge.planDataExport!).mock.calls[1][0].bindings.map((entry) => entry.result_id)).toEqual([result.id]);
+  });
+
+  it("distinguishes revisions sharing an ID in the chooser and inspect action", async () => {
+    const sibling = { ...result, revision_hash: "4".repeat(64) };
+    const bridge = api(), inspect = vi.fn();
+    render(<ScientificDataExportPanel api={bridge} snapshot={{ ...snapshot, results: [sibling, result] }}
+      result={result} onSelectResult={inspect} />);
+    choose("Data export result scope", "study");
+    const choices = within(screen.getByRole("group", { name: "Exact result revisions" }));
+    const [first, second] = choices.getAllByRole("checkbox");
+    expect(first).not.toBeChecked();
+    expect(second).toBeChecked();
+    fireEvent.click(choices.getByRole("button", { name: "Inspect result: Sample image, Threshold, result 1" }));
+    expect(inspect).toHaveBeenCalledWith(sibling);
+    fireEvent.click(second); fireEvent.click(first);
+    await prepare();
+    expect(vi.mocked(bridge.planDataExport!).mock.calls[0][0].bindings.map((binding) => binding.revision_hash)).toEqual([sibling.revision_hash]);
+  });
+
   it("binds the current revision and source exactly and exports only its opaque prepared plan", async () => {
     const bridge = api(), onSnapshot = vi.fn();
     render(<ScientificDataExportPanel api={bridge} snapshot={snapshot} result={result} onSnapshot={onSnapshot} />);

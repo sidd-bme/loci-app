@@ -31,6 +31,8 @@ export interface ImageWindowEntry {
 
 export interface ImageWindowState {
   role: "control" | "image";
+  /** Only the controller needs the available arrangement, never native display identifiers. */
+  otherDisplayLayout?: "single" | "columns" | "rows";
   views: ImageWindowEntry[];
   target: ImageViewTargetSnapshot | null;
   pinned: boolean;
@@ -48,9 +50,12 @@ export type ImageWindowInteraction =
   | { kind: "camera"; camera: { x: number; y: number; scale: number } }
   | { kind: "error"; message: string };
 
+export type ImageWindowPlacement = PanelOpenOptions | "other-display";
+
 export interface ImageWindowApi {
   state(): Promise<ImageWindowState>;
-  open(sourceId: string, seed?: { sourceSha256: string; presentation: ImageWindowPresentation }, options?: PanelOpenOptions): Promise<ImageWindowState>;
+  open(sourceId: string, seed?: { sourceSha256: string; presentation: ImageWindowPresentation }, options?: ImageWindowPlacement): Promise<ImageWindowState>;
+  arrange(targets: ImageViewTargetSnapshot[]): Promise<void>;
   restore(): Promise<ImageWindowState>;
   close(target: ImageViewTargetSnapshot): Promise<void>;
   closeAll(): Promise<void>;

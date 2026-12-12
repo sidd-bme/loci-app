@@ -211,7 +211,9 @@ export class VolumeSceneBridge {
   }
 
   /** Use restore:false when human intent changed before this delayed initialization. */
-  start({ restore = true, preserveCurrentResult = false }: { restore?: boolean; preserveCurrentResult?: boolean } = {}): Promise<void> {
+  start({ restore = true, preserveCurrentResult = false, preserveCurrentChannels = false }: {
+    restore?: boolean; preserveCurrentResult?: boolean; preserveCurrentChannels?: boolean;
+  } = {}): Promise<void> {
     return this.enqueue(async () => {
       if (this.initialized) return;
       const before = this.snapshot();
@@ -220,21 +222,25 @@ export class VolumeSceneBridge {
       const unresolvedCamera = saved?.camera === null;
       const resultChanged = preserveCurrentResult && saved !== null && !equal(before.state.result, saved.result);
       const restoreSaved = restore && !unresolvedCamera && !resultChanged;
+      // Keep the verified inputs selected by a newer source visibility edit. The
+      // resulting scene is local until save() commits it at both exact revisions.
+      const channelsChanged = preserveCurrentChannels && saved !== null && !equal(before.state.channels, saved.channels);
+      const target = channelsChanged ? { ...saved, channels: before.state.channels } : saved;
       let rendered = before;
-      if (restoreSaved && saved && !equal(before.state, saved)) {
+      if (restoreSaved && target && !equal(before.state, target)) {
         this.options.adapter.lock(true);
         try {
           this.unchanged(before);
-          await this.options.adapter.apply(clone(saved));
+          await this.options.adapter.apply(clone(target));
           rendered = this.unchanged(before, false);
-          if (!equal(rendered.state, saved)) fail("stale", "The restored volume scene was not rendered exactly.");
+          if (!equal(rendered.state, target)) fail("stale", "The restored volume scene was not rendered exactly.");
         } finally {
           this.options.adapter.lock(false);
         }
       }
-      this.explicitSaveRequired = !restoreSaved;
+      this.explicitSaveRequired = !restoreSaved || channelsChanged;
       this.initialized = true;
-      const available = restoreSaved && saved !== null;
+      const available = !this.explicitSaveRequired && saved !== null;
       const token = this.token(rendered);
       try {
         this.options.onChanged?.(clone(this.view!));

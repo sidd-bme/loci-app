@@ -29,6 +29,10 @@ def test_windows_inventory_counts_plain_entries_and_skips_junction(tmp_path, mon
     (project.arrays / name).write_bytes(b"x" * 23)
     os.link(project.arrays / name, project.root / "another-link")
     db_bytes = project.database.stat().st_size
+    comparison = study_storage.inventory(project.root)["artifact_reconciliation"]
+    assert comparison["status"] == "compared"
+    assert comparison["declared"] == {"files": 0, "bytes": 0}
+    assert comparison["outside_results"] == {"files": 1, "bytes": 23}
     junction = project.arrays / "junction"
     _winapi.CreateJunction(str(external), str(junction))
     scan = study_storage._scan
@@ -51,6 +55,10 @@ def test_windows_inventory_counts_plain_entries_and_skips_junction(tmp_path, mon
     assert result["categories"]["database"] == db_bytes
     assert result["study_bytes"] == db_bytes + 46
     assert result["scan_incomplete"] and result["skipped_entries"] == 1
+    assert result["artifact_reconciliation"] == {
+        "status": "unavailable",
+        "reason": "scan_incomplete",
+    }
     assert result["linked_inputs"]["known_bytes"] == len(b"generated")
     assert str(tmp_path) not in json.dumps(result)
     assert junction.lstat().st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT

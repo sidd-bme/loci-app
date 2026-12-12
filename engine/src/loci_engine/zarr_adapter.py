@@ -228,9 +228,11 @@ class ZarrAdapter:
         return self._native_region(selection, plane)
 
     @contextmanager
-    def region_reader(self) -> Iterator[Callable[[NativeSelection], NativeRegion]]:
+    def region_reader(
+        self, *, reuse_z_chunks: bool = False
+    ) -> Iterator[Callable[[NativeSelection], NativeRegion]]:
         """Bind store inventory across a batch of independently chunk-verified region reads."""
-        with self.store.plane_reader() as read_plane:
+        with self.store.plane_reader(reuse_z_chunks=reuse_z_chunks) as read_plane:
             active = True
 
             def read_verified(selection: NativeSelection) -> NativeRegion:
@@ -243,6 +245,10 @@ class ZarrAdapter:
                 yield read_verified
             finally:
                 active = False
+
+    def volume_region_reader(self):
+        """Allow decoded brick reuse only within the display volume's read transaction."""
+        return self.region_reader(reuse_z_chunks=True)
 
     def geometry(self, selection: dict, volume: bool) -> Geometry:
         return _zarr_geometry(self.store.metadata, selection, volume)

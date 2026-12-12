@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { createHash, webcrypto } from "node:crypto";
+import { StrictMode } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { IMouseCameraTrackballRotateManipulatorInitialValues } from "@kitware/vtk.js/Interaction/Manipulators/MouseCameraTrackballRotateManipulator";
@@ -217,6 +218,38 @@ function sparseContext(): RawVolumePayload {
   value.sampling.source_indices_xyz = [[0, 3], [0], [0, 3]];
   value.sampling.level_zero_indices_xyz = [[0, 3], [0], [0, 3]];
   return value;
+}
+
+function overview(indices: number[]): RawVolumePayload {
+  const payload = context();
+  const count = indices.length;
+  const last = indices.at(-1)!;
+  const stride = last / (count - 1);
+  const bytes = Buffer.from(indices.flatMap(z => indices.map(x => (z * (last + 1) + x) % 256)));
+  payload.dimensions_xyz = [count, 1, count];
+  payload.native_level_dimensions_xyz = [last + 1, 1, last + 1];
+  payload.source_dimensions_xyz = [last + 1, 1, last + 1];
+  payload.source_extent_xyzxyz = [0, last, 0, 0, 0, last];
+  payload.spacing_xyz = [0.4 * stride, 0.8, 2.5 * stride];
+  payload.affine_4x4[0][0] = payload.spacing_xyz[0];
+  payload.affine_4x4[2][2] = payload.spacing_xyz[2];
+  payload.sampling.source_indices_xyz = [indices, [0], indices];
+  payload.sampling.level_zero_indices_xyz = [indices, [0], indices];
+  payload.sampling.estimated_aggregate_bytes = Math.ceil(bytes.length * (3 + 4 / 3));
+  payload.byte_length = bytes.length;
+  payload.data_base64 = bytes.toString("base64");
+  payload.data_sha256 = createHash("sha256").update(bytes).digest("hex");
+  return payload;
+}
+
+// Small, real-hash XZ grids model workers that keep advertising refinement
+// even after the last request hit a memory limit.
+function legacyOverview(edge: number, sourceEdge = 160): RawVolumeResponse {
+  const payload = overview(Array.from({ length: edge }, (_, i) =>
+    Math.round(i * (sourceEdge - 1) / (edge - 1))));
+  payload.refinement!.available = true;
+  payload.sampling.aggregate_budget_bytes = 32 * 1024 ** 2;
+  return { schema_version: 1, context: payload, focus: null };
 }
 
 function focusAt(low: 0 | 2): RawVolumePayload {
@@ -847,6 +880,7 @@ describe("RawVolumeViewport lifecycle", () => {
     vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 100, 100));
     const pick = new MouseEvent("pointerdown", { bubbles: true, button: 0, clientX: 50, clientY: 50 });
     fireEvent(canvas, pick);
+    fireEvent.pointerUp(canvas);
     expect(screen.getByLabelText("X source index").textContent).toBe("2");
     expect(screen.getByText(/World 10.800, 20.000, 32.500 um/)).toBeTruthy();
 
@@ -1029,6 +1063,217 @@ describe("RawVolumeViewport lifecycle", () => {
     await waitFor(() => expect(request).toHaveBeenCalledWith({ target_long_axis: 128 }), { timeout: 1_500 });
   });
 
+  describe("progressive overview convergence", () => {
+    beforeEach(() => {
+      Object.defineProperty(globalThis, "crypto", { value: webcrypto, configurable: true });
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    });
+    afterEach(() => {
+      cleanup();
+      vi.useRealTimers();
+    });
+
+    const settle = async () => {
+      await act(async () => { await vi.advanceTimersByTimeAsync(3 * 450); });
+    };
+    function mountOverview(initial: RawVolumeResponse) {
+      const handle: { current: VolumeSceneAdapter | null } = { current: null };
+      const request = vi.fn();
+      // Detached windows pass a fresh callback on each render.
+      const view = (volume: RawVolumeResponse | null, loading = false) => (
+        <StrictMode>
+          <RawVolumeViewport volume={volume} loading={loading} sceneHandleRef={handle}
+            onRequestRefinement={value => request(value)} />
+        </StrictMode>
+      );
+      const mounted = render(view(initial));
+      const ready = () => vi.waitFor(() => expect(handle.current?.snapshot()?.available).toBe(true));
+      return {
+        handle, request, ready,
+        show: (volume: RawVolumeResponse | null, loading = false) => mounted.rerender(view(volume, loading)),
+      };
+    }
+
+    it.each([
+      { initial: 128, target: 256, returned: 144 },
+      { initial: 112, target: 224, returned: 112 },
+      { initial: 64, target: 128, returned: 96 },
+    ])("settles after a legacy $target request returns $returned samples", async ({ initial, target, returned }) => {
+      const first = legacyOverview(initial);
+      const { request, ready, show, handle } = mountOverview(first);
+      await ready();
+      const crosshair = handle.current!.snapshot()!.state.crosshair_source_xyz;
+      await settle();
+      expect(request).toHaveBeenCalledExactlyOnceWith({ target_long_axis: target });
+      show(first, true);
+      const response = legacyOverview(returned);
+      show(response);
+      await ready();
+      await settle();
+      expect(request).toHaveBeenCalledOnce();
+      expect(vtk.addVolume).toHaveBeenCalledTimes(initial === returned ? 1 : 2);
+      expect(vtk.removeVolume).toHaveBeenCalledTimes(initial === returned ? 0 : 1);
+      expect(handle.current!.snapshot()!.state).toMatchObject({
+        crosshair_source_xyz: crosshair, refinement: { target_long_axis: target },
+      });
+
+      fireEvent(vtk.canvas!, new Event("webglcontextlost", { cancelable: true }));
+      fireEvent(vtk.canvas!, new Event("webglcontextrestored"));
+      await ready();
+      await settle();
+      expect(vtk.addVolume).toHaveBeenCalledTimes(initial === returned ? 2 : 3);
+      expect(request).toHaveBeenCalledOnce();
+      openRenderingDetails();
+      const sampling = screen.getByText(/Estimated memory .* of 32 MiB budget/);
+      expect(sampling.textContent).toContain(`Whole volume · ${returned} × 1 × ${returned} (XYZ) · level 0`);
+      fireEvent.click(screen.getByRole("button", { name: "Detail at crosshair" }));
+      expect(request).toHaveBeenCalledTimes(2);
+      expect(request.mock.lastCall![0]).toMatchObject({ target_long_axis: 256, focus_region_xyzxyz: expect.any(Array) });
+    });
+
+    it("distinguishes selection changes from a new level, even for identical scalar bytes", async () => {
+      const first = legacyOverview(112);
+      const { request, ready, show } = mountOverview(first);
+      await ready();
+      await settle();
+      const otherLevel = structuredClone(first);
+      otherLevel.context.level = 1;
+      otherLevel.context.native_level_dimensions_xyz = [112, 1, 112];
+      otherLevel.context.source_extent_xyzxyz = [0, 111, 0, 0, 0, 111];
+      const native = Array.from({ length: 112 }, (_, i) => i);
+      otherLevel.context.sampling.source_indices_xyz = [native, [0], native];
+      show(otherLevel);
+      await ready();
+      await settle();
+      expect(request).toHaveBeenCalledOnce();
+      expect(vtk.addVolume).toHaveBeenCalledTimes(2);
+      expect(screen.getByText(/160 × 1 × 160 source voxels, 112 × 1 × 112 display/)).toBeTruthy();
+
+      const channel = structuredClone(otherLevel);
+      channel.context.components[0].channel_index = 1;
+      const budget = structuredClone(channel);
+      budget.context.sampling.aggregate_budget_bytes *= 2;
+      const source = structuredClone(budget);
+      source.context.source_sha256 = "b".repeat(64);
+      for (const next of [channel, budget, source]) {
+        show(next);
+        await ready();
+        await settle();
+      }
+      expect(request).toHaveBeenCalledTimes(4);
+      expect(vtk.addVolume).toHaveBeenCalledTimes(5);
+    });
+
+    it("waits for actual progress, advances to a higher target once and resets on a new selection", async () => {
+      const first = legacyOverview(64, 320);
+      const { request, ready, show } = mountOverview(first);
+      await ready();
+      await settle();
+      show(first);
+      await settle();
+      show(first, true);
+      show(first);
+      await settle();
+      expect(request).toHaveBeenCalledExactlyOnceWith({ target_long_axis: 128 });
+      const finer = legacyOverview(128, 320);
+      show(finer);
+      await ready();
+      await settle();
+      expect(request.mock.calls).toEqual([[{ target_long_axis: 128 }], [{ target_long_axis: 256 }]]);
+      const later = structuredClone(first);
+      later.context.t = 1;
+      show(later);
+      await ready();
+      await settle();
+      expect(request.mock.lastCall).toEqual([{ target_long_axis: 128 }]);
+      expect(request).toHaveBeenCalledTimes(3);
+      show(null);
+      show(later);
+      await ready();
+      await settle();
+      expect(request).toHaveBeenCalledTimes(4);
+    });
+
+    it("lets an explicit scene replace a queued overview and retains its exact target after unlock", async () => {
+      const first = legacyOverview(128);
+      const { request, ready, show, handle } = mountOverview(first);
+      await ready();
+      const saved = structuredClone(handle.current!.snapshot()!.state);
+      saved.refinement.target_long_axis = 96;
+      let applying!: Promise<void>;
+      act(() => {
+        handle.current!.lock(true);
+        applying = handle.current!.apply(saved);
+        show(first, true);
+      });
+      expect(request).toHaveBeenCalledExactlyOnceWith({ target_long_axis: 96 });
+      show(legacyOverview(96));
+      await ready();
+      await applying;
+      act(() => handle.current!.lock(false));
+      await settle();
+      expect(request).toHaveBeenCalledOnce();
+      expect(handle.current!.snapshot()!.state).toEqual(saved);
+    });
+
+    it.each(["context", "focus"] as const)("restores the saved %s extent when its focus brick arrives", async (extent) => {
+      const first: RawVolumeResponse = { schema_version: 1, context: sparseContext(), focus: null };
+      const { request, ready, show, handle } = mountOverview(first);
+      await ready();
+      const focus = focusAt(2), whole = sparseContext();
+      whole.sampling.aggregate_budget_bytes = focus.sampling.aggregate_budget_bytes = 64 * 1024 ** 2;
+      const saved = structuredClone(handle.current!.snapshot()!.state);
+      saved.crosshair_source_xyz = [2, 0, 2];
+      saved.representation.extent = extent;
+      saved.refinement = { target_long_axis: 256, focus_region_xyzxyz: focus.source_extent_xyzxyz };
+      let applying!: Promise<void>;
+      act(() => {
+        handle.current!.lock(true);
+        applying = handle.current!.apply(saved);
+        show(first, true);
+      });
+      expect(request).toHaveBeenCalledExactlyOnceWith(saved.refinement);
+      show({ schema_version: 1, context: whole, focus });
+      await ready();
+      await applying;
+      act(() => handle.current!.lock(false));
+      await settle();
+      expect(handle.current!.snapshot()!.state).toEqual(saved);
+      expect(screen.getByRole("button", { name: extent === "context" ? "Whole" : "Focus" })
+        .getAttribute("aria-pressed")).toBe("true");
+      expect(request).toHaveBeenCalledOnce();
+    });
+
+    it.each(["time", "channel"])("rebinds histograms when only the %s changes on identical bytes", async (change) => {
+      const first: RawVolumeResponse = { schema_version: 1, context: context(), focus: null };
+      const { ready, show } = mountOverview(first);
+      await ready();
+      const next = structuredClone(first);
+      const channel = next.context.components[0];
+      if (change === "time") next.context.t = 1;
+      else { channel.channel_index = 1; channel.name = "C2"; }
+      show(next);
+      await ready();
+      expect(screen.getByRole("img", { name: `${channel.name} whole-context display volume histogram` })).toBeTruthy();
+      expect(screen.getByText(/Whole-context display sample/).textContent).toContain(`T ${next.context.t}, 4 values`);
+    });
+
+    it("rechecks the bytes of an apparently identical stalled response before reusing VTK", async () => {
+      const first = legacyOverview(112);
+      const { request, ready, show, handle } = mountOverview(first);
+      await ready();
+      await settle();
+      const corrupt = structuredClone(first);
+      corrupt.context.data_base64 = "B" + corrupt.context.data_base64.slice(1);
+      show(corrupt);
+      await vi.waitFor(() => expect(screen.getByText(/SHA-256 integrity/)).toBeTruthy());
+      await settle();
+      expect(handle.current!.snapshot()?.available).toBe(false);
+      expect(vtk.addVolume).toHaveBeenCalledOnce();
+      expect(request).toHaveBeenCalledOnce();
+    });
+  });
+
   it.each([
     { timing: "scheduled", overviewStarted: false },
     { timing: "in-flight", overviewStarted: true },
@@ -1063,28 +1308,37 @@ describe("RawVolumeViewport lifecycle", () => {
     }
   });
 
+  it("blocks scene writes during capture but lets the native export flush the verified view exactly once", async () => {
+    const handle: { current: VolumeSceneAdapter | null } = { current: null };
+    let capture!: (url: string) => void, closeDialog!: (receipt: null) => void;
+    vtk.captureNextImage.mockImplementationOnce(() => new Promise<string>(resolve => { capture = resolve; }));
+    const exportFigure = vi.fn(() => new Promise<null>(resolve => { closeDialog = resolve; }));
+    render(<RawVolumeViewport volume={{ schema_version: 1, context: context(), focus: null }}
+      sceneHandleRef={handle} onExportFigure={exportFigure} />);
+    await waitFor(() => expect(handle.current?.snapshot()).toMatchObject({ busy: false, available: true }));
+    openRenderingDetails();
+    const button = screen.getByRole("button", { name: "Export PNG…" });
+    const stage = screen.getByLabelText("Interactive three-dimensional volume");
+    fireEvent.pointerDown(stage);
+    fireEvent.click(button);
+    expect(vtk.captureNextImage).not.toHaveBeenCalled();
+    fireEvent.pointerUp(stage);
+    fireEvent.click(button);
+    expect(handle.current?.snapshot()?.busy).toBe(true);
+    expect(exportFigure).not.toHaveBeenCalled();
+    await act(async () => { capture("data:image/png;base64,iVBORw0KGgo="); });
+    expect(handle.current?.snapshot()).toMatchObject({ available: true, busy: false });
+    expect(button.hasAttribute("disabled")).toBe(true);
+    fireEvent.click(button);
+    expect(exportFigure).toHaveBeenCalledOnce();
+    expect(vtk.captureNextImage).toHaveBeenCalledOnce();
+    await act(async () => { closeDialog(null); });
+    expect(button.hasAttribute("disabled")).toBe(false);
+    expect(handle.current?.snapshot()?.busy).toBe(false);
+  });
+
   it("anchors the linked crosshair to level zero across noncoincident overview grids", async () => {
     Object.defineProperty(globalThis, "crypto", { value: webcrypto, configurable: true });
-    const overview = (indices: number[]): RawVolumePayload => {
-      const payload = context();
-      const count = indices.length;
-      const stride = 6 / (count - 1);
-      const bytes = Buffer.from(indices.flatMap(z => indices.map(x => z * 7 + x)));
-      payload.dimensions_xyz = [count, 1, count];
-      payload.native_level_dimensions_xyz = [7, 1, 7];
-      payload.source_dimensions_xyz = [7, 1, 7];
-      payload.source_extent_xyzxyz = [0, 6, 0, 0, 0, 6];
-      payload.spacing_xyz = [0.4 * stride, 0.8, 2.5 * stride];
-      payload.affine_4x4[0][0] = payload.spacing_xyz[0];
-      payload.affine_4x4[2][2] = payload.spacing_xyz[2];
-      payload.sampling.source_indices_xyz = [indices, [0], indices];
-      payload.sampling.level_zero_indices_xyz = [indices, [0], indices];
-      payload.sampling.estimated_aggregate_bytes = Math.ceil(bytes.length * (3 + 4 / 3));
-      payload.byte_length = bytes.length;
-      payload.data_base64 = bytes.toString("base64");
-      payload.data_sha256 = createHash("sha256").update(bytes).digest("hex");
-      return payload;
-    };
     const coarse = overview([0, 3, 6]);
     const refined = overview([0, 2, 4, 6]);
     const handle: { current: VolumeSceneAdapter | null } = { current: null };
@@ -1129,7 +1383,8 @@ describe("RawVolumeViewport lifecycle", () => {
   });
 
   it("keeps controls and camera state across verified refinement and reports context recovery", async () => {
-    const initial: RawVolumeResponse = { schema_version: 1, context: context(), focus: null };
+    Object.defineProperty(globalThis, "crypto", { value: webcrypto, configurable: true });
+    const initial: RawVolumeResponse = { schema_version: 1, context: overview([0, 3]), focus: null };
     const rendered = render(<RawVolumeViewport volume={initial} />);
     await waitFor(() => expect(vtk.resetCamera).toHaveBeenCalledTimes(1));
     expect(vtk.render).toHaveBeenCalled();
@@ -1154,7 +1409,7 @@ describe("RawVolumeViewport lifecycle", () => {
     volumeActor.getProperty().getRGBTransferFunction(0).getColor(127.5, volumeMidpointColor);
     expect(volumeMidpointColor).toEqual([1, 1, 1]);
     expect(volumeActor.getProperty().getScalarOpacityUnitDistance(0)).toBeCloseTo(
-      Math.hypot(0.4, 2.5) / 2,
+      Math.hypot(1.2, 7.5) / 2,
     );
 
     fireEvent.keyDown(screen.getByLabelText("Interactive three-dimensional volume"), { key: "ArrowLeft" });
@@ -1186,7 +1441,7 @@ describe("RawVolumeViewport lifecycle", () => {
     fireEvent.blur(gamma);
 
     rendered.rerender(
-      <RawVolumeViewport volume={{ ...initial, context: { ...initial.context } }} />,
+      <RawVolumeViewport volume={{ ...initial, context: overview([0, 1, 2, 3]) }} />,
     );
     await waitFor(() => expect(vtk.removeVolume).toHaveBeenCalled());
     expect(vtk.resetCamera).toHaveBeenCalledTimes(1);
@@ -1304,6 +1559,7 @@ describe("RawVolumeViewport lifecycle", () => {
     const whole = context();
     const focus = { ...context(), role: "level-zero-focus" as const,
       source_extent_xyzxyz: [0, 1, 0, 0, 0, 1] as [number, number, number, number, number, number] };
+    whole.sampling.aggregate_budget_bytes = focus.sampling.aggregate_budget_bytes = 64 * 1024 ** 2;
     const rendered = render(<RawVolumeViewport volume={{ schema_version: 1, context: whole, focus: null }} />);
     await waitFor(() => expect(vtk.addVolume).toHaveBeenCalledTimes(1));
     rendered.rerender(<RawVolumeViewport volume={{ schema_version: 1, context: whole, focus }} />);
@@ -1315,6 +1571,7 @@ describe("RawVolumeViewport lifecycle", () => {
     await waitFor(() => expect(activeActors.map((actor) => actor.getVisibility())).toEqual([false, true]));
 
     fireEvent.click(screen.getByText("Rendering & detail", { exact: true }));
+    expect(screen.getByText(/Focus · 2 × 1 × 2 \(XYZ\)/).textContent).toContain("Estimated memory 18 B of 64 MiB budget");
     fireEvent.click(screen.getByRole("checkbox", { name: "Clip" }));
     await waitFor(() => {
       const planes = activeActors.map((actor) => actor.getMapper().getClippingPlanes());

@@ -1,5 +1,7 @@
 import base64
-from dataclasses import dataclass
+import hashlib
+import weakref
+from dataclasses import dataclass, replace
 
 import numpy as np
 import pytest
@@ -31,7 +33,8 @@ class _FakeSession:
             selection.x : selection.x + selection.width,
         ]
         pixels = (selection.c * 10_000 + selection.t * 1_000 + selection.z * 100 + yy + xx)
-        pixels = pixels.astype(np.uint16)
+        dtype = self.metadata.channel_dtypes[selection.c]
+        pixels = pixels.astype(dtype)
         pixels.flags.writeable = False
         return NativeRegion(
             pixels=pixels,
@@ -39,7 +42,7 @@ class _FakeSession:
             selection=selection,
             sha256=self.metadata.sha256,
             format="fake",
-            native_dtype="uint16",
+            native_dtype=dtype,
             read_mode="fake-bounded-plane",
             estimated_peak_bytes=pixels.nbytes,
             integrity_mode="stat-verified-session",
@@ -78,6 +81,30 @@ def _metadata(*, shape=(40, 30, 20), channels=2, times=3):
         series_count=1,
         capabilities=NativeCapabilities(True, True, True, True, False, True, ("fake",)),
     )
+
+
+def test_volume_releases_the_previous_plane_before_decoding_the_next():
+    session = _FakeSession(_metadata())
+    read_region = session.read_region
+    previous = None
+
+    def read(selection):
+        nonlocal previous
+        assert previous is None or previous() is None
+        region = read_region(selection)
+        previous = weakref.ref(region.pixels)
+        return region
+
+    session.read_region = read
+    build_volume_payload(
+        session,
+        source_id="source-1",
+        channel_indices=[1, 0],
+        target_long_axis=16,
+        focus_region_xyzxyz=[1, 14, 2, 12, 3, 8],
+    )
+    assert len(session.reads) > 2
+    assert previous() is None
 
 
 def test_whole_extent_context_is_bounded_and_preserves_geometry():
@@ -126,6 +153,106 @@ def test_whole_extent_context_is_bounded_and_preserves_geometry():
     assert len(session.reads) == 16
     assert all(read.width == 40 and read.height == 30 for read in session.reads)
     assert all(read.t == 2 for read in session.reads)
+
+
+@pytest.mark.parametrize(
+    ("channels", "target", "edge", "available", "digest"),
+    [
+        (1, 128, 128, True, "6c031790f4a2388a11e73bbbdb96cdf75cd35cc81186d3a5978c588e353801ac"),
+        (1, 256, 144, False, "0b413d30c94c3136eb359dbd6a8d0010e1229e0bf6d3eb4732de6c5a2a28e153"),
+        (2, 128, 112, False, "c22412bf355a49e5d8ff9381beae807f3a714dec9a4df6617d37acd43e167762"),
+        (2, 256, 112, False, "c22412bf355a49e5d8ff9381beae807f3a714dec9a4df6617d37acd43e167762"),
+    ],
+)
+def test_detached_refinement_uses_reachable_grid_and_keeps_sample_bytes(
+    channels, target, edge, available, digest
+):
+    session = _FakeSession(_metadata(shape=(160, 160, 160)))
+    context = build_volume_payload(
+        session,
+        source_id="detached",
+        channel_indices=list(range(channels)),
+        target_long_axis=target,
+        max_decoded_bytes=32 * 1024**2,
+    )["context"]
+    assert context["refinement"] == {
+        "available": available,
+        "maximum_target_long_axis": 256,
+        "focus_supported": True,
+    }
+    assert context["dimensions_xyz"] == [edge] * 3
+    assert context["byte_length"] == edge**3 * channels * 2
+    indices = np.rint(np.linspace(0, 159, edge)).astype(int).tolist()
+    assert context["sampling"]["source_indices_xyz"] == [indices] * 3
+    assert context["sampling"]["level_zero_indices_xyz"] == [indices] * 3
+    # Frozen from the pre-fix synthetic voxel-major uint16 payloads.
+    assert hashlib.sha256(base64.b64decode(context["data_base64"])).hexdigest() == digest
+    assert context["data_sha256"] == digest
+    assert len(session.reads) == edge * channels
+    assert all(read.budget_bytes == 4 * 1024**2 for read in session.reads)
+
+
+def test_z_dominant_xy_pyramid_stops_at_the_fitted_level_zero_grid():
+    full = _metadata(shape=(104, 112, 320), channels=1)
+    levels = tuple(
+        NativeLevel(i, replace(full.dimensions, x=x, y=y), None)
+        for i, (x, y) in enumerate(((104, 112), (52, 56), (26, 28)))
+    )
+    session = _FakeSession(replace(full, levels=levels))
+    for target, level, grid, available in (
+        (64, 2, [21, 22, 64], True),
+        (128, 1, [31, 34, 96], False),
+        (256, 1, [31, 34, 96], False),
+    ):
+        session.reads.clear()
+        context = build_volume_payload(
+            session, source_id="pyramid", target_long_axis=target, max_decoded_bytes=1024**2
+        )["context"]
+        assert context["level"] == level
+        assert context["dimensions_xyz"] == grid
+        assert context["refinement"]["available"] is available
+        assert len(session.reads) == grid[2]
+        assert all(read.level == level for read in session.reads)
+        assert [axis[-1] for axis in context["sampling"]["level_zero_indices_xyz"]] == [
+            103, 111, 319
+        ]
+
+
+@pytest.mark.parametrize(
+    ("span", "target", "edge", "available"),
+    [(32, 96, 96, True), (32, 128, 112, False), (160, 96, 96, False), (160, 256, 88, False)],
+)
+def test_refinement_accounts_for_the_focus_reservation_at_the_maximum_target(
+    span, target, edge, available
+):
+    # The larger focus grows from half to three quarters of the total budget.
+    # Requesting 256 in that case gives a smaller whole context than requesting 96.
+    result = build_volume_payload(
+        _FakeSession(_metadata(shape=(160, 160, 160), channels=1)),
+        source_id="focus",
+        target_long_axis=target,
+        max_decoded_bytes=32 * 1024**2,
+        focus_region_xyzxyz=[0, span - 1] * 3,
+    )
+    assert result["context"]["dimensions_xyz"] == [edge] * 3
+    assert result["context"]["refinement"]["available"] is available
+    assert sum(result[k]["sampling"]["aggregate_budget_bytes"] for k in ("context", "focus")) == (
+        32 * 1024**2
+    )
+
+
+def test_unfittable_maximum_focus_does_not_prevent_a_valid_coarse_context():
+    metadata = replace(
+        _metadata(shape=(32, 32, 32), channels=4), channel_dtypes=("float32",) * 4
+    )
+    result = build_volume_payload(
+        _FakeSession(metadata),
+        source_id="small",
+        target_long_axis=16,
+        max_decoded_bytes=1024**2,
+        focus_region_xyzxyz=[0, 31] * 3,
+    )
+    assert result["context"]["refinement"]["available"] is False
 
 
 def test_focus_brick_is_level_zero_and_context_remains_present():
@@ -254,8 +381,6 @@ def test_focus_uses_its_whole_context_transfer_defaults():
 
 
 def test_xy_pyramid_preserves_requested_detail_when_z_is_unchanged():
-    from dataclasses import replace
-
     # Published IDR 6001240 pyramid sizes in XYZ. All three levels retain the 236 Z planes.
     full = _metadata(shape=(271, 275, 236), channels=1, times=1)
     levels = tuple(

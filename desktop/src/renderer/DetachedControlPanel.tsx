@@ -4,6 +4,7 @@ import {
   Focus,
   Maximize2,
   Minimize2,
+  MonitorUp,
   Pin,
   PinOff,
   RefreshCw,
@@ -548,8 +549,11 @@ function ViewController({ api, researchApi, entry, active, interaction, cameraIn
   const geometrySpacing = affine?.length === 4 && affine.every((row) => row.length === 4 && row.every(Number.isFinite))
     ? [0, 1, 2].map((column) => Math.hypot(affine[0][column], affine[1][column], affine[2][column])) : null;
   const calibration = geometrySpacing && geometrySpacing.every((value) => value > 0)
-    ? { spacing: geometry?.axes === "YX" ? geometrySpacing.slice(0, 2) : geometrySpacing, unit: geometry?.unit }
+    ? { axes: geometry?.axes === "YX" ? "XY" : "XYZ",
+        spacing: geometry?.axes === "YX" ? geometrySpacing.slice(0, 2) : geometrySpacing, unit: geometry?.unit }
     : entry.source.metadata.physical_calibration;
+  const spacingAxes = calibration?.axes && calibration.axes.length === calibration.spacing?.length
+    ? calibration.axes : null;
   const axes = entry.source.metadata.axes ?? entry.source.metadata.geometry?.axes ?? "Source grid";
   const modalityGuidance: Record<SourceInterpretation, string> = {
     auto: rgb
@@ -608,7 +612,7 @@ function ViewController({ api, researchApi, entry, active, interaction, cameraIn
             <div><dt>Samples</dt><dd>{rgb
               ? `${entry.source.metadata.sample_semantics}, one tone curve`
               : `${sourceDimensions.c} scalar ${sourceDimensions.c === 1 ? "channel" : "channels"}`}</dd></div>
-            <div><dt>{geometrySpacing ? "Spacing (XYZ)" : "Calibration"}</dt><dd>{calibration?.spacing?.length
+            <div><dt>{spacingAxes ? `Spacing (${spacingAxes})` : "Calibration"}</dt><dd>{calibration?.spacing?.length
               ? `${calibration.spacing.map((value) => value.toLocaleString(undefined, { maximumSignificantDigits: 6 })).join(" × ")} ${calibration.unit ?? ""}`.trim()
               : "Not recorded"}</dd></div>
             {entry.source.metadata.geometry?.frame && <div><dt>Frame</dt><dd>{entry.source.metadata.geometry.frame}</dd></div>}
@@ -633,11 +637,11 @@ function ViewController({ api, researchApi, entry, active, interaction, cameraIn
         <div className="detached-axis-grid">
           {sourceDimensions.t > 1 && <label>Time
             <span><input aria-label={`${entry.label} time`} type="number" min={1} max={sourceDimensions.t}
-              value={selection.t + 1} onChange={(event) => setAxis("t", Number(event.target.value))} /> / {sourceDimensions.t}</span>
+              value={selection.t + 1} onChange={(event) => setAxis("t", Number(event.target.value))} /> of {sourceDimensions.t}</span>
           </label>}
           {mode === "plane" && sourceDimensions.z > 1 && <label>Z plane
             <span><input aria-label={`${entry.label} Z`} type="number" min={1} max={sourceDimensions.z}
-              value={selection.z + 1} onChange={(event) => setAxis("z", Number(event.target.value))} /> / {sourceDimensions.z}</span>
+              value={selection.z + 1} onChange={(event) => setAxis("z", Number(event.target.value))} /> of {sourceDimensions.z}</span>
           </label>}
           {mode === "plane" && sourceDimensions.z > 1 && <label>Projection
             <select aria-label={`${entry.label} projection`} value={projection} onChange={(event) => {
@@ -887,6 +891,8 @@ export function DetachedControlPanel({ api, researchApi, preferences, onReturn }
     ? windowState.views.find((entry) => sameTarget(entry.target, windowState.target)) ?? null
     : null;
   const openSlots = Math.max(0, 2 - (windowState?.views.length ?? 0));
+  const arrangement = windowState?.otherDisplayLayout;
+  const hasFullscreenView = windowState?.views.some(view => view.fullscreen);
 
   const saveStudy = () => run(async () => {
     if (!researchApi.saveAs) throw new Error("Save as is unavailable in this build.");
@@ -955,6 +961,12 @@ export function DetachedControlPanel({ api, researchApi, preferences, onReturn }
             </button>
           </div>
           <small>{openSlots > 0 ? `${openSlots} view ${openSlots === 1 ? "slot" : "slots"} available` : "Two image views are open"}</small>
+          {arrangement && windowState && windowState.views.length > 0 && <button type="button" disabled={busy || hasFullscreenView}
+            title={hasFullscreenView ? "Exit full screen to arrange image windows" : "Keep the controls here and use the other display for images"}
+            onClick={() => void run(() => api.arrange(windowState.views.map(view => view.target)), "Could not arrange the image windows.")}>
+            <MonitorUp aria-hidden="true" />
+            {arrangement === "single" ? "Fit on other display" : "Tile on other display"}
+          </button>}
         </div>
 
         <div className="detached-view-list">

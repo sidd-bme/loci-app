@@ -353,7 +353,16 @@ try {
   await capture(pageA, "06-detached-volume");
   await setVolumeDetailsOpen(pageA);
   await pageA.getByRole("button", { name: /Export PNG/ }).click();
-  await until(async () => fs.stat(path.join(figure, "manifest.json")).then(() => true, () => false), "detached figure export");
+  try {
+    await until(async () => {
+      const error = await pageA.locator(".raw-volume-export-error").allTextContents();
+      if (error.length) throw new Error("Detached volume export failed: " + error.join(" "));
+      return fs.stat(path.join(figure, "manifest.json")).then(() => true, () => false);
+    }, "detached figure export");
+  } catch (error) {
+    await capture(pageA, "failed-detached-export").catch(() => {});
+    throw error;
+  }
   const manifest = JSON.parse(await fs.readFile(path.join(figure, "manifest.json"), "utf8"));
   assert.equal(manifest.schema_version, "loci.volume-figure/v2");
   assert.equal(manifest.source.source_id, a.id);
@@ -417,25 +426,45 @@ try {
     [...canvas.getContext("2d").getImageData(Math.floor(canvas.width / 2), Math.floor(canvas.height / 2), 1, 1).data].slice(0, 3));
   const rgbBefore = await centerPixel(rgbPage);
   assert.ok(rgbBefore.every((value, index) => Math.abs(value - [128, 64, 32][index]) <= 2), `RGB source tone: ${rgbBefore}`);
-  // The 4096-square RGB fixture exercises a real decode beyond the 150 ms loading
-  // indicator delay; tiny fixtures can finish before there is an operation to stop.
-  // Stop the actual replacement as soon as its UI button appears; no fake decoder
-  // or injected delay. Keep this view stopped while another source loads and renders.
-  await rgbPage.evaluate(() => {
-    window.__localStopEvidence = null;
-    const observer = new MutationObserver(() => {
-      const button = [...document.querySelectorAll("button")].find(node => node.textContent.trim() === "Stop loading");
-      if (!button) return;
-      observer.disconnect();
-      window.__localStopEvidence = { prepared: document.querySelector(".image-viewport")?.dataset.prepared };
-      button.click();
+  // A fast overview can already be prepared when the loading indicator appears.
+  // Gate only the real replacement reply, after sender and source validation.
+  // Exercise Stop before that reply arrives, then verify the late bytes are ignored.
+  await app.evaluate(({ ipcMain }, viewId) => {
+    const channel = "loci-image:execute";
+    const execute = ipcMain._invokeHandlers.get(channel);
+    const gate = globalThis.__rgbReplacement = { ready: false, delivered: false };
+    const stopped = new Promise(resolve => { gate.release = resolve; });
+    ipcMain.removeHandler(channel);
+    ipcMain.handle(channel, async (event, target, operation, request, ...args) => {
+      const reply = await execute(event, target, operation, request, ...args);
+      if (!gate.ready && viewId === target.viewId && operation === "viewer_tile" &&
+          request.overview && request.channels[0].high === 128) {
+        gate.ready = true;
+        await stopped;
+        gate.delivered = true;
+      }
+      return reply;
     });
-    observer.observe(document.body, { childList: true, subtree: true });
-  });
-  await rgbControls.getByLabel("RGB white point", { exact: true }).fill("128");
-  await rgbControls.getByLabel("RGB white point", { exact: true }).press("Tab");
-  await rgbPage.getByRole("button", { name: "Retry view", exact: true }).waitFor();
-  assert.deepEqual(await rgbPage.evaluate(() => window.__localStopEvidence), { prepared: "false" });
+    gate.restore = () => {
+      ipcMain.removeHandler(channel);
+      ipcMain.handle(channel, execute);
+      gate.release();
+    };
+  }, rgbEntry.target.viewId);
+  const rgbViewport = rgbPage.locator(".image-viewport");
+  try {
+    await rgbControls.getByLabel("RGB white point", { exact: true }).fill("128");
+    await rgbControls.getByLabel("RGB white point", { exact: true }).press("Tab");
+    await until(() => app.evaluate(() => globalThis.__rgbReplacement.ready), "replacement overview decoded");
+    const stop = rgbPage.getByRole("button", { name: "Stop loading", exact: true });
+    await stop.waitFor();
+    assert.equal(await rgbViewport.getAttribute("data-prepared"), "false");
+    await stop.click();
+    await rgbPage.getByRole("button", { name: "Retry view", exact: true }).waitFor();
+  } finally {
+    await app.evaluate(() => globalThis.__rgbReplacement.restore());
+  }
+  await until(() => app.evaluate(() => globalThis.__rgbReplacement.delivered), "late replacement reply");
   await capture(main, "08-rgb-controls"); await capture(rgbPage, "09-rgb-stopped");
 
   await main.getByLabel("Open source in a new view", { exact: true }).selectOption(medical.id);
@@ -463,6 +492,7 @@ try {
   passed.push("medical scalar volume uses declared LPS geometry, independently checked native window/level and bidirectional 3D render controls");
   assert.equal(await rgbPage.getByRole("button", { name: "Retry view", exact: true }).count(), 1,
     "Opening and rendering the second source must not restart the stopped view");
+  assert.equal(await rgbViewport.getAttribute("data-prepared"), "false");
   await rgbPage.getByRole("button", { name: "Retry view", exact: true }).click();
   await readyImage(rgbPage);
   await until(async () => (await centerPixel(rgbPage)).every((value, index) => Math.abs(value - [255, 128, 64][index]) <= 2), "retried RGB tone reaches exact pixels");

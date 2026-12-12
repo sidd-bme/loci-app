@@ -317,11 +317,19 @@ export function DetachedImageWindow({ api }: { api: ImageWindowApi }) {
     </main>;
   }
 
+  const timePoints = entry.source.metadata.dimensions?.t ?? 1;
+  // Two views may share a filename while showing different frames. Never
+  // label an earlier volume with the time point of a pending replacement.
+  const time = presentation.mode === "plane" ? presentation.selection.t
+    : volume?.context.source_id === entry.source.id && volume.context.source_sha256 === entry.source.sha256 &&
+      volume.context.t === presentation.selection.t ? volume.context.t : null;
   return <main className="detached-image-window" data-view-id={target.viewId}>
     <header className="detached-image-header">
       <div>
         <strong>{entry.label}</strong>
         <span>{entry.source.name}</span>
+        {timePoints > 1 && time !== null &&
+          <span className="detached-time-point">Time {time + 1} of {timePoints}</span>}
       </div>
       <div className="detached-image-window-actions">
         <span className="detached-view-identity">{presentation.mode === "volume" ? "3D volume" : "Source plane"}, {entry.source.metadata.format ?? "image"}</span>

@@ -110,6 +110,7 @@ function setupApi(options: {
     execute,
     publish: vi.fn(async () => {}),
     open: vi.fn(),
+    arrange: vi.fn(),
     restore: vi.fn(),
     close: vi.fn(),
     closeAll: vi.fn(),
@@ -129,6 +130,7 @@ function setupApi(options: {
     api,
     researchApi,
     targets: activeTargets,
+    changeLayout: (otherDisplayLayout?: ImageWindowState["otherDisplayLayout"]) => stateListener?.({ ...state, otherDisplayLayout }),
     emitState: (target: ImageViewTargetSnapshot) => stateListener?.({ ...state, target }),
     emitInteraction: (target: ImageViewTargetSnapshot, interaction: ImageWindowInteraction) =>
       interactionListener?.({ target, interaction }),
@@ -136,6 +138,18 @@ function setupApi(options: {
 }
 
 describe("DetachedControlPanel", () => {
+  it("offers tiling only when the native host can fit both current viewers", async () => {
+    const { api, researchApi, targets, changeLayout } = setupApi();
+    render(<DetachedControlPanel api={api} researchApi={researchApi} preferences={DEFAULT_PREFERENCES} onReturn={() => {}} />);
+    await waitFor(() => expect(api.publish).toHaveBeenCalled());
+    expect(screen.queryByText("Tile on other display")).toBeNull();
+    act(() => changeLayout("columns"));
+    fireEvent.click(screen.getByRole("button", { name: "Tile on other display" }));
+    await waitFor(() => expect(api.arrange).toHaveBeenCalledExactlyOnceWith(targets));
+    act(() => changeLayout());
+    expect(screen.queryByText("Tile on other display")).toBeNull();
+    expect(api.closeAll).not.toHaveBeenCalled();
+  });
   it("retains the final drawing event when camera updates arrive in the same React batch", async () => {
     const { api, researchApi, emitInteraction } = setupApi();
     render(<DetachedControlPanel api={api} researchApi={researchApi} preferences={DEFAULT_PREFERENCES} onReturn={() => {}} />);
@@ -307,6 +321,18 @@ describe("DetachedControlPanel", () => {
       presentation.channels.length === 1 && presentation.channels[0].channel === 0)).toBe(true));
   });
 
+  it("identifies the recorded calibration order independently of the source array axes", async () => {
+    const { api, researchApi } = setupApi({ source: { ...source, metadata: {
+      ...source.metadata, axes: "TCZYX", physical_calibration: { axes: "ZYX", spacing: [5, 3, 2], unit: "µm" },
+    } } });
+    render(<DetachedControlPanel api={api} researchApi={researchApi}
+      preferences={DEFAULT_PREFERENCES} onReturn={vi.fn()} />);
+    const controls = await screen.findByRole("region", { name: "Controls for View 1" });
+    const spacing = await within(controls).findByText("Spacing (ZYX)");
+    expect(spacing.nextElementSibling).toHaveTextContent("5 × 3 × 2 µm");
+    expect(within(controls).getByText("TCZYX")).toBeInTheDocument();
+  });
+
   it("edits medical window and level through exact low/high conversions", async () => {
     const medicalSource: ResearchSource = {
       ...source,
@@ -327,6 +353,7 @@ describe("DetachedControlPanel", () => {
 
     const controls = await screen.findByRole("region", { name: "Controls for View 1" });
     const windowInput = await within(controls).findByLabelText("View 1 channel 1 window");
+    expect(within(controls).getByText("Spacing (XYZ)")).toBeInTheDocument();
     const levelInput = within(controls).getByLabelText("View 1 channel 1 level");
     // Wait for the source-bound initial presentation and input effects before
     // exercising a user edit; mounting the label alone is not hydration.

@@ -10,13 +10,17 @@ import time
 from contextlib import closing, contextmanager, nullcontext
 from pathlib import Path
 from types import SimpleNamespace
+from typing import NamedTuple
 
 from .cytassist_portability import SUFFIX, filename, role_limit
 from .research_project import (
+    ARRAY_NAME_PATTERN,
     ID_PATTERN,
+    MAX_ARTIFACT_BYTES,
     MAX_JSON_BYTES,
     SHA_PATTERN,
     SUPPORTED_SCHEMAS,
+    ResearchProject,
     checked_id,
     parse_json,
 )
@@ -37,13 +41,22 @@ MAX_ENTRIES = 250_000
 MAX_DEPTH = 32
 MAX_METADATA_BYTES = 64 << 20
 MAX_METADATA_ROWS = 30_000
+MAX_ARTIFACT_REFERENCES = 250_000
 TOP = 8
 FILE_SCAN_SECONDS = 5
 METADATA_SECONDS = 4
 
 
+class _Signature(NamedTuple):
+    device: int
+    inode: int
+    size: int
+    modified_ns: int
+    changed_ns: int
+
+
 def _signature(info):
-    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+    return _Signature(info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
 
 
 @contextmanager
@@ -130,9 +143,12 @@ def _database_files(directory):
         else:
             if not stat.S_ISREG(info.st_mode) or info.st_dev != device:
                 raise ValueError("Study database or journal is linked or unavailable")
-            # SQLite uses the shared-memory file for reader coordination.
-            if name != "study.sqlite3-shm":
-                stats[name] = _signature(info)
+            # Reader coordination can change shared memory, but never its identity.
+            stats[name] = (
+                (info.st_dev, info.st_ino) if name == "study.sqlite3-shm" else _signature(info)
+            )
+    if ("study.sqlite3-wal" in stats) != ("study.sqlite3-shm" in stats):
+        raise ValueError("Study journal changed during inspection. Refresh storage.")
     return stats
 
 
@@ -157,6 +173,46 @@ def _category(parts, managed):
     return "other"
 
 
+class _ArtifactScan:
+    def __init__(self, deadline):
+        self.deadline = deadline
+        self.directory = None
+        self.files = {}
+
+    def stable(self, root, declared):
+        # Directory timestamps alone miss in-place truncation. Recheck the
+        # bounded set of observed names relative to the same directory, using
+        # the no-follow stat used for SQLite files on both platforms.
+        if self.directory is None or time.monotonic() >= self.deadline:
+            return False
+        try:
+            with root.child(SimpleNamespace(name="artifacts")) as directory:
+                if _signature(directory.info()) != self.directory:
+                    return False
+                # Match the immutable object-table reader, even if the index
+                # itself is missing. Sidecars still count as other study files.
+                for name in declared:
+                    if not name.endswith(".sqlite3"):
+                        continue
+                    for suffix in ("-wal", "-shm", "-journal"):
+                        if time.monotonic() >= self.deadline:
+                            return False
+                        try:
+                            directory.database_info(name + suffix)
+                        except FileNotFoundError:
+                            continue
+                        return False
+                for name, signature in self.files.items():
+                    if time.monotonic() >= self.deadline:
+                        return False
+                    current = directory.database_info(name)
+                    if not stat.S_ISREG(current.st_mode) or _signature(current) != signature:
+                        return False
+                return _signature(directory.info()) == self.directory
+        except (OSError, ValueError):
+            return False
+
+
 def _scan(root, managed):
     totals = dict.fromkeys(CATEGORIES, 0)
     seen_originals = {}
@@ -165,10 +221,13 @@ def _scan(root, managed):
     entries = 0
     root_device = root.info().st_dev
     deadline = time.monotonic() + FILE_SCAN_SECONDS
+    artifacts = _ArtifactScan(deadline)
 
     def walk(directory, prefix):
         nonlocal entries, skipped, incomplete
         before = _signature(directory.info())
+        if prefix == ("artifacts",):
+            artifacts.directory = before
         try:
             with directory.entries() as listing:
                 for entry in listing:
@@ -186,6 +245,8 @@ def _scan(root, managed):
                             totals[category] += info.st_size
                             if category == "originals":
                                 seen_originals[parts] = info.st_size
+                            elif category in ("arrays", "result_indices"):
+                                artifacts.files[entry.name] = _signature(info)
                         elif stat.S_ISDIR(info.st_mode) and len(parts) < MAX_DEPTH:
                             with directory.child(entry) as child:
                                 if os.path.samestat(info, child.info()):
@@ -202,7 +263,7 @@ def _scan(root, managed):
             incomplete = True
 
     walk(root, ())
-    return totals, seen_originals, skipped, incomplete
+    return totals, seen_originals, skipped, incomplete, artifacts
 
 
 def _label(value, fallback):
@@ -223,30 +284,50 @@ def _top(rows, limit=TOP):
 
 
 class _MetadataBudget:
-    def __init__(self):
+    def __init__(self, deadline):
         self.bytes = MAX_METADATA_BYTES
         self.rows = MAX_METADATA_ROWS
-        self.limited = False
+        self.references = MAX_ARTIFACT_REFERENCES
+        self.deadline = deadline
+        self.problem = None
 
-    def records(self, db, query):
-        for identity, encoded_bytes, raw in db.execute(query, (MAX_JSON_BYTES,)):
+    def records(self, db, table):
+        for identity, encoded_bytes, raw in db.execute(_records(table), (MAX_JSON_BYTES,)):
             self.rows -= 1
-            if self.rows < 0:
-                self.limited = True
+            if self.rows < 0 or time.monotonic() >= self.deadline:
+                self.problem = "metadata_limit"
                 return
-            if raw is None or not ID_PATTERN.fullmatch(identity):
-                self.limited = True
+            if raw is None:
+                self.problem = "metadata_limit"
                 continue
             self.bytes -= encoded_bytes
             if self.bytes < 0:
-                self.limited = True
+                self.problem = "metadata_limit"
                 return
-            yield identity, parse_json(raw)
+            if not isinstance(identity, str) or not ID_PATTERN.fullmatch(identity):
+                self.problem = "invalid_metadata"
+                continue
+            try:
+                # Verify the saved row and its revision without opening the
+                # project, reading an array or querying an object index.
+                record = (
+                    ResearchProject._decode_result(identity, raw)
+                    if table == "results"
+                    else parse_json(raw)
+                )
+                if not isinstance(record, dict) or record.get("id") != identity:
+                    self.problem = "invalid_metadata"
+                    continue
+            except (ValueError, TypeError, RecursionError, OverflowError):
+                self.problem = "invalid_metadata"
+                continue
+            yield identity, record
 
 
 def _records(table):
     return (
-        "SELECT id, length(CAST(record AS BLOB)), "
+        "SELECT CASE WHEN length(CAST(id AS BLOB))=32 THEN id END, "
+        "length(CAST(record AS BLOB)), "
         "CASE WHEN length(CAST(record AS BLOB))<=? THEN record END "
         f"FROM {table} ORDER BY id"
     )
@@ -298,7 +379,7 @@ def _linked_and_managed(db, root, project_id, budget):
         """)
         ):
             if index == 64:
-                budget.limited = True
+                budget.problem = "metadata_limit"
                 break
             section, _ = section_metadata(project, db, identity)
             source_id = checked_id(section["source_id"])
@@ -317,9 +398,13 @@ def _linked_and_managed(db, root, project_id, budget):
                     linked(identity, caption, known, role)
 
     labels = {}
-    for identity, source in budget.records(db, _records("sources")):
+    for identity, source in budget.records(db, "sources"):
+        digest = source.get("sha256")
+        if not isinstance(digest, str) or not SHA_PATTERN.fullmatch(digest):
+            budget.problem = "invalid_metadata"
+            continue
         label = _label(source.get("name"), "Registered image")
-        labels[identity] = label
+        labels[identity] = (label, digest)
         path = source.get("private_path")
         histology = sources.get(identity, ())
         for relative, section_id, caption in histology:
@@ -355,36 +440,124 @@ def _inside(root, value):
     return isinstance(value, str) and Path(value).is_relative_to(root)
 
 
-def _artifact_references(result):
-    for descriptor in result.get("arrays", {}).values():
-        if descriptor.get("schema") == "loci.tiled-array/v1":
-            for tile in descriptor["tiles"]:
-                yield "npy", tile["artifact"]
-        else:
-            yield "npy", descriptor
-    if "object_table" in result:
-        yield "sqlite3", result["object_table"]
+def _artifact_references(result, version):
+    arrays = result.get("arrays")
+    if not isinstance(arrays, dict) or not 1 <= len(arrays) <= 16:
+        raise ValueError("Invalid result arrays")
+    if result.get("schema") == "loci.research-result/v1" and "object_table" not in result:
+        for name, item in arrays.items():
+            if (
+                not ARRAY_NAME_PATTERN.fullmatch(name)
+                or not isinstance(item, dict)
+                or set(item) != {"sha256", "bytes", "shape", "dtype"}
+                or not isinstance(item["sha256"], str)
+                or not SHA_PATTERN.fullmatch(item["sha256"])
+                or type(item["bytes"]) is not int
+                or not 1 <= item["bytes"] <= MAX_ARTIFACT_BYTES + 4096
+                or not isinstance(item["shape"], list)
+                or not 1 <= len(item["shape"]) <= 5
+                or any(type(n) is not int or n < 0 for n in item["shape"])
+                or not isinstance(item["dtype"], str)
+                or not 1 <= len(item["dtype"]) <= 128
+            ):
+                raise ValueError("Invalid array declaration")
+            yield item["sha256"] + ".npy", item["bytes"]
+        return
+    if version != 2 or result.get("schema") != "loci.research-result/v2":
+        raise ValueError("Unsupported result declaration")
+    from .research_tiled_store import validate_grid, validate_object_table_descriptor
+
+    if set(arrays) != {"image", "labels"}:
+        raise ValueError("Invalid tiled result arrays")
+    for grid in arrays.values():
+        validate_grid(None, grid, verify=False)
+        for tile in grid["tiles"]:
+            item = tile["artifact"]
+            yield item["sha256"] + ".npy", item["bytes"]
+    table = result["object_table"]
+    validate_object_table_descriptor(table)
+    if (
+        type(result["object_count"]) is not int
+        or result["object_count"] != table["count"]
+        or not isinstance(result.get("label_sha256"), str)
+        or not SHA_PATTERN.fullmatch(result["label_sha256"])
+        or arrays["image"]["shape"] != arrays["labels"]["shape"]
+        or arrays["image"]["dtype"] not in {"uint8", "uint16"}
+        or arrays["labels"]["dtype"] != "uint32"
+    ):
+        raise ValueError("Invalid tiled result declaration")
+    yield table["sha256"] + ".sqlite3", table["bytes"]
 
 
-def _largest_results(db, labels, budget):
+def _result_declarations(db, labels, budget, version):
+    # A filename belongs to at most one size, including across saved revisions.
+    # Count sharing between results separately from repeated tiles within one.
+    declared = {}
+    shared = set()
+
     def rows():
-        for identity, record in budget.records(db, _records("results")):
+        for identity, record in budget.records(db, "results"):
             files = {}
-            for extension, item in _artifact_references(record):
-                digest, size = item.get("sha256"), item.get("bytes")
-                if isinstance(digest, str) and SHA_PATTERN.fullmatch(digest) and _valid_bytes(size):
-                    files[(extension, digest)] = size
-            source_id = checked_id(record.get("source_id"))
-            if files:
-                yield {
-                    "id": identity,
-                    "source_id": source_id,
-                    "source_label": labels.get(source_id, "Registered image"),
-                    "bytes": _safe_total(files.values()),
-                    "files": len(files),
-                }
+            try:
+                source_id = checked_id(record.get("source_id"))
+                label, digest = labels[source_id]
+                if record.get("source_sha256") != digest:
+                    raise ValueError("Result source changed")
+                for name, size in _artifact_references(record, version):
+                    budget.references -= 1
+                    if budget.references < 0 or time.monotonic() >= budget.deadline:
+                        budget.problem = "metadata_limit"
+                        return
+                    if files.setdefault(name, size) != size or declared.get(name, size) != size:
+                        budget.problem = "conflicting_sizes"
+                        return
+            except (KeyError, TypeError, ValueError):
+                budget.problem = "invalid_metadata"
+                continue
+            shared.update(files.keys() & declared.keys())
+            declared.update(files)
+            yield {
+                "id": identity,
+                "source_id": source_id,
+                "source_label": label,
+                "bytes": _safe_total(files.values()),
+                "files": len(files),
+            }
 
-    return _top(rows())
+    largest = _top(rows())
+    return largest, declared, len(shared)
+
+
+def _reconcile(declared, shared_files, observed):
+    # Only direct, content-addressed array and index names enter this comparison.
+    # Other records and active jobs may use files outside these declarations.
+    matched = {"files": 0, "bytes": 0}
+    missing = {"files": 0, "bytes": 0}
+    different = {"files": 0, "declared_bytes": 0, "observed_bytes": 0}
+    outside = {"files": 0, "bytes": 0}
+    for name, size in declared.items():
+        found = observed.get(name)
+        if found is not None and found.size != size:
+            different["files"] += 1
+            different["declared_bytes"] += size
+            different["observed_bytes"] += found.size
+        else:
+            group = missing if found is None else matched
+            group["files"] += 1
+            group["bytes"] += size
+    for name, found in observed.items():
+        if name not in declared:
+            outside["files"] += 1
+            outside["bytes"] += found.size
+    return {
+        "status": "compared",
+        "declared": {"files": len(declared), "bytes": _safe_total(declared.values())},
+        "shared_files": shared_files,
+        "matched": matched,
+        "missing": missing,
+        "size_mismatch": different,
+        "outside_results": outside,
+    }
 
 
 def _original_rows(sizes, managed):
@@ -419,6 +592,11 @@ def inventory(directory, *, project_id=None):
                 # unrelated saved reports and may read scientific artifacts.
                 db.execute("PRAGMA trusted_schema=OFF")
                 db.execute("PRAGMA query_only=ON")
+                if "study.sqlite3-wal" not in before:
+                    # Even mode=ro can create WAL and shared-memory files in an
+                    # idle WAL study. Request a private WAL index before the
+                    # first read; fail closed if SQLite cannot take that lock.
+                    db.execute("PRAGMA locking_mode=EXCLUSIVE")
                 db.execute("BEGIN")
                 deadline = time.monotonic() + METADATA_SECONDS
                 db.set_progress_handler(lambda: int(time.monotonic() >= deadline), 1000)
@@ -434,17 +612,28 @@ def inventory(directory, *, project_id=None):
                     or (project_id is not None and identity != project_id)
                 ):
                     raise ValueError("Study identity changed or its schema is unsupported")
-                budget = _MetadataBudget()
+                budget = _MetadataBudget(deadline)
                 labels, managed, linked = _linked_and_managed(db, root, identity, budget)
-                largest_results = _largest_results(db, labels, budget)
+                largest_results, declared, shared = _result_declarations(
+                    db, labels, budget, version
+                )
                 jobs = db.execute("SELECT count(*) FROM jobs").fetchone()[0]
+                if time.monotonic() >= deadline:
+                    budget.problem = "metadata_limit"
                 db.set_progress_handler(None, 0)
-                totals, originals, skipped, incomplete = _scan(opened, managed)
+                totals, originals, skipped, incomplete, artifacts = _scan(opened, managed)
+                incomplete = incomplete or skipped > 0 or not artifacts.stable(opened, declared)
+                problem = budget.problem or ("scan_incomplete" if incomplete else None)
+                reconciliation = (
+                    {"status": "unavailable", "reason": problem}
+                    if problem
+                    else _reconcile(declared, shared, artifacts.files)
+                )
                 if not os.path.samestat(
                     requested.lstat(), opened.info()
                 ) or before != _database_files(opened):
                     raise ValueError("Study changed during inspection. Refresh storage.")
-    except (OSError, sqlite3.Error, KeyError, TypeError, AttributeError):
+    except (OSError, sqlite3.Error, KeyError, TypeError, AttributeError, RecursionError):
         raise ValueError(
             "Study storage could not be read safely. Refresh storage and try again."
         ) from None
@@ -454,9 +643,10 @@ def inventory(directory, *, project_id=None):
         "project_id": identity,
         "study_bytes": _safe_total(totals.values()),
         "categories": totals,
-        "scan_incomplete": incomplete or skipped > 0,
+        "scan_incomplete": incomplete,
         "skipped_entries": skipped,
-        "metadata_incomplete": budget.limited,
+        "metadata_incomplete": budget.problem is not None,
+        "artifact_reconciliation": reconciliation,
         "linked_inputs": linked,
         "largest_results": largest_results,
         "largest_managed_originals": _original_rows(originals, managed),

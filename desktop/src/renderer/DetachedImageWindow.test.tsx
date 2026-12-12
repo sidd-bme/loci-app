@@ -121,6 +121,7 @@ describe("DetachedImageWindow", () => {
     render(<DetachedImageWindow api={api} />);
     act(() => emitPresentation(presentation(1)));
     await act(async () => resolveInitial({ target, presentation: presentation(0) }));
+    expect(await screen.findByText("Time 2 of 2")).toBeVisible();
     fireEvent.click(await screen.findByRole("button", { name: "Draw draft" }));
     expect(api.interact).toHaveBeenCalledWith(target, expect.objectContaining({ plane: { t: 1, z: 1 } }));
   });
@@ -173,11 +174,15 @@ describe("DetachedImageWindow", () => {
       }),
       { viewer_lane: "detached-volume" },
     ));
+    expect(screen.queryByText("Time 1 of 2")).not.toBeInTheDocument();
     act(() => emitPresentation(presentation(1, "volume")));
     await screen.findByText("volume-t-1");
+    expect(screen.getByText("Time 2 of 2")).toBeVisible();
 
     await act(async () => { rejectOld(new Error("old volume failed")); });
     expect(screen.getByText("volume-t-1")).toBeVisible();
+    expect(screen.getByText("Time 2 of 2")).toBeVisible();
+    expect(screen.queryByText("Time 1 of 2")).not.toBeInTheDocument();
     expect(screen.queryByText(/old volume failed/)).not.toBeInTheDocument();
   });
 });

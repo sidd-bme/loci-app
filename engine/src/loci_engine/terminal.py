@@ -427,6 +427,52 @@ def render(
         ))
         if output["scan_incomplete"] or output["metadata_incomplete"]:
             sections.append("Partial inventory. Refresh to check for changes.")
+        comparison = output.get("artifact_reconciliation") or {}
+        if (
+            output["scan_incomplete"]
+            or output["metadata_incomplete"]
+            or comparison.get("status") != "compared"
+        ):
+            reason = {
+                "conflicting_sizes": "Saved results disagree about a file's size.",
+                "invalid_metadata": "Some study records are invalid.",
+                "metadata_limit": "The metadata scan reached its limit.",
+                "scan_incomplete": "The folder scan is partial.",
+            }.get(comparison.get("reason"), "Refresh storage to try again.")
+            sections.extend(_lines("Saved result file comparison unavailable.", width))
+            sections.extend(_lines(reason, width))
+        else:
+            declared, matched = comparison["declared"], comparison["matched"]
+            missing, different = comparison["missing"], comparison["size_mismatch"]
+            outside = comparison["outside_results"]
+            sections.append("")
+            section(
+                "Saved result files · names and lengths only",
+                ["Group", "Files", "Declared bytes", "Observed bytes"],
+                [
+                    ("Unique declarations", declared["files"], declared["bytes"], "—"),
+                    ("Matching length", matched["files"], matched["bytes"], matched["bytes"]),
+                    ("Missing", missing["files"], missing["bytes"], "—"),
+                    (
+                        "Size differs",
+                        different["files"],
+                        different["declared_bytes"],
+                        different["observed_bytes"],
+                    ),
+                    ("Outside saved results", outside["files"], "—", outside["bytes"]),
+                ],
+            )
+            shared = comparison["shared_files"]
+            sections.extend(_lines("Arrays, tiles and object indexes count once.", width))
+            if shared:
+                noun = "file" if shared == 1 else "files"
+                sections.extend(_lines(f"Saved results share {shared} {noun}.", width))
+            sections.extend(_lines("File contents were not checked.", width))
+            if outside["files"]:
+                sections.extend(_lines(
+                    "Keep these files in place. Other study records or jobs may use them.", width
+                ))
+        sections.append("")
         if linked["largest"]:
             section("Largest external inputs", ["Input", "ID", "Bytes"], [
                 [item["label"] + (f" ({item['role']})" if item["role"] else ""),

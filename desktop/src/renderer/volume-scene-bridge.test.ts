@@ -218,6 +218,24 @@ describe("volume scene lifecycle and CAS", () => {
     await f.bridge.save(f.local());
     expect(f.document().state?.result).toEqual(corrected.result);
   });
+  it("withholds a restored scene with newer channel inputs until its two-revision save succeeds", async () => {
+    const saved = scene(); saved.layout.mode = "single"; saved.crosshair_source_xyz = [8, 7, 6];
+    const local = scene(); local.channels = [0, 1];
+    const f = setup({ saved, local });
+    await f.bridge.start({ preserveCurrentChannels: true });
+    await f.bridge.update();
+    const expected = { ...saved, channels: [0, 1] };
+    expect(f.apply).toHaveBeenCalledExactlyOnceWith(expected);
+    expect(f.local().state).toEqual(expected);
+    expect(f.bridge.current?.state).toEqual(saved);
+    expect(f.presence()).toMatchObject({ available: false, revision: 2, display_revision: 7 });
+    expect(f.execute.mock.calls.some(([op]) => op === "volume_view_requests")).toBe(false);
+    await f.bridge.save(f.local());
+    expect(f.execute).toHaveBeenCalledWith("save_volume_view", expect.objectContaining({
+      expected_revision: 2, expected_display_revision: 7, state: expected,
+    }));
+    expect(f.presence()).toMatchObject({ available: true, revision: 3, display_revision: 7 });
+  });
   it("keeps restore:false unavailable until an explicit save even when the human view equals the saved state", async () => {
     const f = setup(); f.change({ liveEpoch: 4 });
     await f.bridge.start({ restore: false }); await f.bridge.update();

@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { selectWorkbenchTool } from "../../desktop/tests/workbench-qa-helpers.mjs";
+import { selectStudySection, selectWorkbenchTool } from "../../desktop/tests/workbench-qa-helpers.mjs";
 
 const repo = path.resolve(import.meta.dirname, "../..");
 const require = createRequire(path.join(repo, "desktop/package.json"));
@@ -40,6 +40,58 @@ const report = {
 const initialRange = `Results ${count - 49}–${count} of ${count}`;
 const previousRange = `Results ${count - 99}–${count - 50} of ${count}`;
 const older = fixture.results[count - 100];
+
+async function inspectChoices(page, entry) {
+  const exportPanel = page.getByRole("region", { name: "Export scientific data", exact: true });
+  await exportPanel.getByLabel("Data export result scope").selectOption("study");
+  const exportPager = exportPanel.getByRole("group", { name: "Data export result pages" });
+  const exportRows = exportPanel.locator("[data-export-result-id]");
+  const pick = row => exportPanel.locator(
+    `[data-export-result-id="${row.id}"][data-revision-hash="${row.revision_hash}"]`
+  ).getByRole("checkbox");
+  const newest = fixture.results.at(-1);
+  await exportPager.getByText(previousRange, { exact: true }).waitFor();
+  assert.equal(await exportRows.count(), 50);
+  await pick(older).check();
+  await exportPager.getByRole("button", { name: "Next" }).click();
+  await exportPager.getByText(initialRange, { exact: true }).waitFor();
+  assert.equal(await exportRows.count(), 50);
+  await pick(newest).check();
+  await exportPager.getByRole("button", { name: "Previous" }).click();
+  assert(await pick(older).isChecked());
+  await exportPager.getByRole("button", { name: "Next" }).click();
+  assert(await pick(newest).isChecked());
+  await selectWorkbenchTool(page, "Study", "Intensity");
+  const intensity = page.getByRole("tabpanel", { name: "Intensity", exact: true });
+  const pager = intensity.getByRole("group", { name: "Intensity result pages" });
+  await pager.getByText(initialRange, { exact: true }).waitFor();
+  await pager.getByRole("button", { name: "Previous" }).click();
+  await pager.getByText(previousRange, { exact: true }).waitFor();
+  assert.equal(await intensity.locator(".intensity-result-row").count(), 50);
+  // These are indexed results, deliberately ineligible for this analysis.
+  const blocked = intensity.locator(
+    `[data-intensity-result-id="${older.id}"][data-revision-hash="${older.revision_hash}"]`
+  ).getByRole("checkbox");
+  assert(await blocked.isDisabled());
+  await selectStudySection(page, "Storage");
+  const storage = page.getByRole("tabpanel", { name: "Storage", exact: true });
+  await storage.getByText("Matching names and sizes", { exact: true }).waitFor();
+  const files = await fs.readdir(path.join(fixture.study, "artifacts"));
+  const sizes = await Promise.all(files.map(name => fs.stat(path.join(fixture.study, "artifacts", name))));
+  const observed = { files: files.length, bytes: sizes.reduce((sum, s) => sum + s.size, 0) };
+  const comparison = await page.evaluate(async () => {
+    const api = window.lociResearch;
+    const snapshot = await api.getSnapshot();
+    return (await api.getStudyStorage(snapshot.project.project_id)).artifact_reconciliation;
+  });
+  assert.equal(comparison.status, "compared");
+  assert.deepEqual(comparison.declared, observed);
+  assert.deepEqual(comparison.matched, observed);
+  assert.equal(comparison.shared_files, observed.files);
+  assert.equal(comparison.outside_results.files, 0);
+  await page.screenshot({ path: path.join(output, entry + "-storage.png") });
+  return { export_selections: [older, newest], intensity_blocked: older, comparison };
+}
 
 async function inspect(page) {
   const layerStack = page.locator("#research-layer-stack");
@@ -115,7 +167,8 @@ try {
       await page.locator("#research-layer-stack").getByText(initialRange, { exact: true }).waitFor();
       const entryMs = performance.now() - started;
       const refreshMs = await inspect(page);
-      report.checks.push({ entry, entry_ms: entryMs, refresh_ms: refreshMs, inspected: older });
+      const choices = await inspectChoices(page, entry);
+      report.checks.push({ entry, entry_ms: entryMs, refresh_ms: refreshMs, inspected: older, choices });
     } finally {
       const closed = app.waitForEvent("close", { timeout: 30_000 });
       await app.evaluate(({ app }) => { setImmediate(() => app.quit()); });

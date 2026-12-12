@@ -287,6 +287,96 @@ def test_study_storage_tiled_result_uses_unique_files_and_object_index(tiled_his
         "id": result["id"], "source_id": source["id"], "source_label": source["name"],
         "bytes": arrays_bytes + table_bytes, "files": len(array_files) + 1,
     }]
+    comparison = report["artifact_reconciliation"]
+    assert comparison["status"] == "compared"
+    assert comparison["declared"] == comparison["matched"] == {
+        "bytes": arrays_bytes + table_bytes, "files": len(array_files) + 1,
+    }
+    assert comparison["shared_files"] == 0
+    assert comparison["outside_results"] == {"files": 0, "bytes": 0}
+
+
+@pytest.mark.skipif(
+    os.scandir not in os.supports_fd, reason="directory-descriptor scan unavailable"
+)
+@pytest.mark.parametrize("suffix", ["-wal", "-shm", "-journal"])
+def test_storage_withholds_comparison_for_declared_index_sidecars(tiled_history, suffix):
+    from loci_engine.study_storage import inventory
+
+    project, _, result, _ = tiled_history
+    table = project.arrays / (result["object_table"]["sha256"] + ".sqlite3")
+    unrelated = project.arrays / ("f" * 64 + ".sqlite3" + suffix)
+    unrelated.write_bytes(b"other")
+    baseline = inventory(project.root)
+    assert baseline["artifact_reconciliation"]["status"] == "compared"
+    sidecar = table.with_name(table.name + suffix)
+    sidecar.write_bytes(b"pending")
+    report = inventory(project.root)
+    assert report["scan_incomplete"] and not report["metadata_incomplete"]
+    assert report["artifact_reconciliation"] == {
+        "status": "unavailable",
+        "reason": "scan_incomplete",
+    }
+    assert report["categories"]["other"] == baseline["categories"]["other"] + len(b"pending")
+    assert report["categories"]["result_indices"] == table.stat().st_size
+    assert sidecar.read_bytes() == b"pending"
+    table.rename(project.root.parent / "missing.sqlite3")
+    assert inventory(project.root)["artifact_reconciliation"] == report["artifact_reconciliation"]
+
+
+@pytest.mark.skipif(
+    os.scandir not in os.supports_fd, reason="directory-descriptor scan unavailable"
+)
+def test_storage_compares_shared_tiles_and_indexes_without_opening_them(tiled_history, monkeypatch):
+    from loci_engine import research_tiled_store
+    from loci_engine.study_storage import inventory
+
+    project, _, original, arguments = tiled_history
+    project.save_tiled_result(**arguments, parent_id=original["id"])
+    arrays = list(project.arrays.glob("*.npy"))
+    table = next(project.arrays.glob("*.sqlite3"))
+    index_bytes = table.stat().st_size
+    tile = arrays.pop()
+    tile_bytes = tile.stat().st_size
+    remaining = sum(item.stat().st_size for item in arrays)
+    tile.rename(project.root.parent / "missing.npy")
+    table.rename(project.root.parent / "original.sqlite3")
+    table.write_bytes(b"x")
+    monkeypatch.setattr(research_tiled_store, "_table_path", lambda *_: pytest.fail("Index read"))
+    monkeypatch.setattr(ResearchProject, "verify_array", lambda *_: pytest.fail("Tile read"))
+    comparison = inventory(project.root)["artifact_reconciliation"]
+    assert comparison == {
+        "status": "compared",
+        "declared": {"files": len(arrays) + 2, "bytes": remaining + tile_bytes + index_bytes},
+        "shared_files": len(arrays) + 2,
+        "matched": {"files": len(arrays), "bytes": remaining},
+        "missing": {"files": 1, "bytes": tile_bytes},
+        "size_mismatch": {"files": 1, "declared_bytes": index_bytes, "observed_bytes": 1},
+        "outside_results": {"files": 0, "bytes": 0},
+    }
+
+
+@pytest.mark.skipif(
+    os.scandir not in os.supports_fd, reason="directory-descriptor scan unavailable"
+)
+@pytest.mark.parametrize("defect", ["missing_tile", "invalid_table"])
+def test_storage_withholds_comparison_for_incomplete_tiled_declarations(tiled_history, defect):
+    from loci_engine.study_storage import inventory
+
+    project, _, result, _ = tiled_history
+    if defect == "missing_tile":
+        result["arrays"]["image"]["tiles"].pop()
+    else:
+        result["object_table"]["bytes"] = True
+    result.pop("revision_hash")
+    result["revision_hash"] = hashlib.sha256(canonical_json(result).encode()).hexdigest()
+    with project.connection() as db:
+        db.execute("UPDATE results SET record=? WHERE id=?", (canonical_json(result), result["id"]))
+    report = inventory(project.root)
+    assert report["metadata_incomplete"]
+    assert report["artifact_reconciliation"] == {
+        "status": "unavailable", "reason": "invalid_metadata",
+    }
 
 
 def test_native_navigation_defers_artifacts_and_exact_reads_fail_closed(tiled_history, monkeypatch):

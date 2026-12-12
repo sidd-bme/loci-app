@@ -552,7 +552,10 @@ export default function App(): React.JSX.Element {
         workbenchReturn: previous.workbenchReturn,
       };
       return {
-        imageWindowsState: state,
+        // A native close notification can precede the local closeAll completion.
+        // Keep the connected-screen choice through that second acknowledgement.
+        imageWindowsState: state ?? (previous.imageWindowsState ?
+          { ...previous.imageWindowsState, views: [], target: null, pinned: false } : null),
         lastTarget: null,
         workbenchReturn: previous.imageWindowsState?.views.length
           ? { target: previous.lastTarget } : previous.workbenchReturn,
@@ -2757,6 +2760,7 @@ export default function App(): React.JSX.Element {
       {nativeErrorBanner}
       <ResearchWorkbench
         visible={!detached}
+        otherDisplayAvailable={imageWindowsState?.otherDisplayLayout === "single"}
         returnRequest={workbenchReturn}
         api={window.lociResearch}
         preferences={preferences}

@@ -319,8 +319,15 @@ async function inspectFigureBundle(destination, expected) {
         Math.abs(value - sourceIndex) < Math.abs(indices[nearest] - sourceIndex) ? index : nearest, 0);
     });
     assert.deepEqual(manifest.mpr.active_payload_indices_xyz, expectedActiveIndices);
+    // v2 records the rendered sample. The overview's fractional spacing
+    // need not put its voxel centers on this native focus grid.
+    const nativeSpacing = [0.4, 0.8, 2.5];
+    assert.deepEqual(expectedActiveIndices.map((index, axis) =>
+      manifest.payloads.focus.sampling.level_zero_indices_xyz[axis][index]), expectedSourceIndices);
     assertNumbersClose(manifest.mpr.world_xyz,
-      payloadWorld(manifest.payloads.context, expectedContextIndices), "MPR world position");
+      payloadWorld(manifest.payloads.focus, expectedActiveIndices), "MPR rendered position");
+    assertNumbersClose(manifest.mpr.world_xyz,
+      expectedSourceIndices.map((index, axis) => index * nativeSpacing[axis]), "MPR source calibration");
   }
   assert.equal(manifest.artifact.name, "image.png");
   assert.equal(manifest.artifact.sha256, hashes["image.png"]);
@@ -575,21 +582,26 @@ try {
   await page.getByRole("button", { name: "Restore 3D view", exact: true }).click();
   await page.getByRole("button", { name: "3D view", exact: true }).click();
   assert.equal(await page.locator(".mpr-pane:visible").count(), 1);
-  captures.refined = await canvasCapture("02c-full-3d-volume");
-
   const stage = page.locator(".raw-volume-stage");
+  // The keyboard focus outline covers the outer two CSS pixels. Keep it out
+  // of all three captures without cropping or tolerating a single changed pixel.
+  const captureAfterKey = async (key, name) => {
+    await stage.focus();
+    await page.keyboard.press(key);
+    assert(await stage.evaluate(element =>
+      element === document.activeElement && element.matches(":focus-visible")));
+    await stage.blur();
+    return canvasCapture(name);
+  };
+  await stage.blur();
+  captures.refined = await canvasCapture("02c-full-3d-volume");
   const box = await stage.boundingBox();
   assert.ok(box && box.width > 300 && box.height > 250, "Volume viewport is not usable at the packaged window size.");
   const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-  await stage.focus();
-  await page.keyboard.press("ArrowRight");
-  await page.waitForTimeout(120);
-  captures.keyboardOrbit = await canvasCapture("03-keyboard-orbit");
+  captures.keyboardOrbit = await captureAfterKey("ArrowRight", "03-keyboard-orbit");
   assert.notEqual(captures.keyboardOrbit.sha256, captures.refined.sha256,
     "Keyboard orbit did not change the rendered view.");
-  await page.keyboard.press("r");
-  await page.waitForTimeout(120);
-  captures.cameraReset = await canvasCapture("04-camera-reset");
+  captures.cameraReset = await captureAfterKey("r", "04-camera-reset");
   assert.equal(captures.cameraReset.sha256, captures.refined.sha256,
     "Camera reset did not restore the initial fitted orientation.");
   const orbitStart = performance.now();
@@ -655,12 +667,22 @@ try {
   await sourceRingVisible.waitFor({ state: "visible" });
   assert.equal(await sourceRingVisible.isChecked(), false,
     "Hiding the ring volume component did not update its shared source channel.");
+  const readScene = () => page.evaluate(source_id => window.lociResearch.execute("volume_view", { source_id }), sourceRecord.id);
+  const savedSingle = await readScene();
+  assert.deepEqual(savedSingle.state.channels, [0]);
   await sourceRingVisible.check();
   await page.getByRole("button", { name: "3D volume", exact: true }).click();
-  await waitFor(async () => {
+  const savedPair = await waitFor(async () => {
     const value = await viewportState();
-    return value.contextDimensions === "256x192x96" && value.status.includes("display") ? value : null;
+    if (value.contextDimensions !== "256x192x96" || !value.status.includes("display") ||
+        value.contextByteLength !== 256 * 192 * 96 * 2 * 2) return null;
+    const saved = await readScene();
+    return saved.revision > savedSingle.revision ? saved : null;
   }, "the restored full-resolution two-channel volume");
+  assert.equal(savedPair.source_sha256, fixtureSha256);
+  assert.deepEqual(savedPair.state.channels, [0, 1]);
+  assert.deepEqual(savedPair.state.camera, savedSingle.state.camera);
+  assert.deepEqual(savedPair.state.layout, savedSingle.state.layout);
   await page.getByRole("button", { name: "3D view", exact: true }).click();
   await ringVisible.waitFor({ state: "visible" });
   assert.equal(await ringVisible.isChecked(), true);
@@ -848,7 +870,11 @@ try {
     [canvas.width, canvas.height]);
   await exportButton.click();
   const wholeSaved = page.locator(".raw-volume-export-status[role=status]");
-  await wholeSaved.waitFor({ state: "visible", timeout: 120_000 });
+  await waitFor(async () => {
+    const errors = await page.locator(".raw-volume-export-error").allTextContents();
+    if (errors.length) throw new Error("Whole volume export failed: " + errors.join(" "));
+    return wholeSaved.isVisible();
+  }, "verified whole-volume export");
   await waitFor(async () => fs.lstat(wholeFigurePath).then((stat) => stat.isDirectory()).catch(() => false),
     "atomic whole-volume figure publication");
   const wholeFigure = await inspectFigureBundle(wholeFigurePath, {

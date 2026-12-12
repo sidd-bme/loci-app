@@ -56,7 +56,7 @@ import type { PopulationHighlight } from "./PopulationGroups";
 import { CompactChannelControls } from "./CompactChannelControls";
 import { GuidedExplorationPanel } from "./GuidedExplorationPanel";
 import { DetachablePanelHandle } from "./DetachablePanelHandle";
-import type { ImageWindowPresentation } from "../shared/image-window-api";
+import type { ImageWindowPlacement, ImageWindowPresentation } from "../shared/image-window-api";
 import { RecipeResourcePanel } from "./RecipeResourcePanel";
 import { PreprocessingPanel, PreprocessingScopeControl } from "./PreprocessingPanel";
 import { usePreprocessingEditor } from "./use-preprocessing-editor";
@@ -81,6 +81,7 @@ import {
   FolderOpen,
   LayoutGrid,
   PanelsTopLeft,
+  MonitorUp,
   PanelLeft,
   PanelRight,
   Maximize2,
@@ -203,7 +204,6 @@ import {
   type StudyNavigatorTarget,
 } from "../shared/study-navigator-api";
 import { useStudyNavigatorOwner } from "./use-study-navigator-owner";
-import type { PanelOpenOptions } from "../shared/panel-open-options";
 import { SourceExportPanel } from "./SourceExportPanel";
 import { SourceViewStore, type SavedSourceView } from "./source-view-store";
 import { type Camera, viewerPlaneKey } from "./viewer-camera";
@@ -235,6 +235,7 @@ export type WorkbenchReturn = {
 };
 
 type Props = {
+  otherDisplayAvailable?: boolean;
   initialSourceId?: string | null;
   visible?: boolean;
   returnRequest?: WorkbenchReturn | null;
@@ -953,6 +954,7 @@ export function findNearestObject(
 }
 
 export default function ResearchWorkbench({
+  otherDisplayAvailable = false,
   initialSourceId,
   visible = true,
   returnRequest = null,
@@ -2472,6 +2474,17 @@ export default function ResearchWorkbench({
     finally { if (rawVolumeToken.current === token) setRawVolumeLoading(false); }
   }, [api, source, shownSelection.t, shownSelection.c, channels, volumeTarget, canOpenRawVolume]);
   const volumeChannelKey = channels.filter((item) => item.visible).map((item) => item.channel).join(",");
+  // A cold source display can legitimately differ from a saved 3D channel subset.
+  // Only a later visibility edit in the same open source supersedes that subset.
+  const volumeVisibility = useRef<{ store: SourceViewStore; key: string; edited: boolean } | null>(null);
+  useEffect(() => {
+    const store = viewStore.current;
+    const previous = volumeVisibility.current;
+    volumeVisibility.current = store && viewSettingsReady ? {
+      store, key: volumeChannelKey,
+      edited: previous?.store === store && (previous.edited || (!rawVolumeOpen && previous.key !== volumeChannelKey)),
+    } : null;
+  }, [volumeChannelKey, viewSettingsReady, rawVolumeOpen, documentEpoch, source?.id, source?.sha256]);
   useEffect(() => { if (!volumeSharedLocked.current) setVolumeTarget(null); }, [source?.id, shownSelection.t, volumeChannelKey]);
   useEffect(() => {
     if (!presenting) {
@@ -3910,11 +3923,23 @@ export default function ResearchWorkbench({
             onError: caught => { if (current()) setVolumeSceneError(caught.message); },
           });
           volumeBridge.current = bridge; volumeBridgeScope.current = scope;
-          try { await bridge.start({ restore: volumeOpeningIntent.current === agentInteraction.current.generation, preserveCurrentResult: true }); initializedNow = true; } catch (caught) { if (current()) { volumeBridge.current = null; volumeBridgeScope.current = null; } void bridge.dispose(); throw caught; }
+          try {
+            const visibility = volumeVisibility.current;
+            await bridge.start({
+              restore: volumeOpeningIntent.current === agentInteraction.current.generation,
+              preserveCurrentResult: true,
+              preserveCurrentChannels: visibility?.store === viewStore.current && visibility.edited,
+            });
+            initializedNow = true;
+          } catch (caught) { if (current()) { volumeBridge.current = null; volumeBridgeScope.current = null; } void bridge.dispose(); throw caught; }
           finally { if (current()) volumeStarting.current = false; }
         }
         const latest = adapter.snapshot();
-        if (current() && latest?.available && !latest.busy && (initializedNow || stateKey(bridge.current?.state) !== stateKey(latest.state))) await bridge.save(latest);
+        if (current() && latest?.available && !latest.busy && (initializedNow || stateKey(bridge.current?.state) !== stateKey(latest.state))) {
+          const visibility = volumeVisibility.current;
+          await bridge.save(latest);
+          if (current() && visibility && volumeVisibility.current === visibility) visibility.edited = false;
+        }
         else if (current()) await bridge.update();
       };
       const pending = begin();
@@ -5297,7 +5322,7 @@ export default function ResearchWorkbench({
   const imageDetachKey = source ? `${documentEpoch}:${studyEpoch}:${source.id}:${source.sha256}` : "";
   const imageDetachDisabled = !source || Boolean(busy) || documentSwitching || sourceIsChanging ||
     !viewSettingsReady || source.locator_state === "relink-required" || correctionPoints.length > 0;
-  const detachImage = (options?: PanelOpenOptions) => {
+  const detachImage = (options?: ImageWindowPlacement) => {
     const native = window.lociImageWindows, store = viewStore.current;
     if (!source || !native || imageDetachDisabled || imageDetachPending.current || documentSwitch.current) return;
     const navigation = largeNavigationIntent.current;
@@ -5554,6 +5579,12 @@ export default function ResearchWorkbench({
     matchesModelApproval(sharedPreview.preview, requestedApproval) ? requestedApproval : undefined;
   const imageDetachTitle = correctionPoints.length ? "Finish or discard the current correction draft before detaching"
     : "Drag outside the window or click to detach the image. This window becomes the control panel.";
+  const sendToDisplay = otherDisplayAvailable && source && window.lociImageWindows &&
+    <button type="button" aria-label="Show source image on other display" disabled={imageDetachDisabled}
+      title={correctionPoints.length ? imageDetachTitle : "Show the source image on the other display and keep controls here"}
+      onClick={() => detachImage("other-display")}>
+      <MonitorUp aria-hidden="true" />{!imageStageHidden && <span>Other display</span>}
+    </button>;
   const focusLabel = panelFocused ? "Show image" : tab === "Workflow" ? "Focus workflow" : tab === "Model" || tab === "Agent" ? "Focus setup" : "Focus panel";
   const pathLabel = source?.browser_location ? sourceDisplayPath(source, snapshot.sources) : null;
   const imageTitle = pathLabel ?? source?.name ?? (snapshot.sources.length ? snapshot.project.title : "No image open");
@@ -5709,6 +5740,7 @@ export default function ResearchWorkbench({
               await viewStore.current?.flush();
               await window.lociImageWindows!.restore();
             }, "Could not restore the image-window layout.")}><PanelsTopLeft /></button>
+          {imageStageHidden && sendToDisplay}
           {imageStageHidden && <DetachablePanelHandle key={imageDetachKey} label="Detach image" iconOnly
             disabled={imageDetachDisabled} title={imageDetachTitle}
             onDetach={() => detachImage()} onDropOutside={dropPoint => detachImage({ atPointer: true, dropPoint })} />}</div>}
@@ -5850,6 +5882,7 @@ export default function ResearchWorkbench({
                 <DetachablePanelHandle key={imageDetachKey} label="Detach image" grabArea={imageToolbar}
                   disabled={imageDetachDisabled} title={imageDetachTitle}
                   onDetach={() => detachImage()} onDropOutside={dropPoint => detachImage({ atPointer: true, dropPoint })} />}
+              {!imageStageHidden && sendToDisplay}
               {imagesDetached && <button type="button" aria-label="Focus Images navigator" onClick={studyNavigator.focus}>
                 <PanelLeft aria-hidden="true" /><span>Focus Images</span>
               </button>}

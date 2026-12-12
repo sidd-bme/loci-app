@@ -11,6 +11,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { ViewerRequestQueue } from "../main/viewer-request-queue";
+import { RECIPE_BUDGETS } from "../shared/recipe-resources";
 import ResearchWorkbench from "./ResearchWorkbench";
 import { dispatchWorkbenchCommand } from "./workbench-commands";
 import { FIRST_STUDY_SOURCE_SHA256 } from "./first-study-display";
@@ -1884,24 +1885,27 @@ describe("ResearchWorkbench", () => {
     });
   });
 
-  it.each(["click", "drag"] as const)("detaches the current unsaved display state with its source fingerprint by %s", async (gesture) => {
+  it.each(["click", "drag", "other-display"] as const)("detaches the current unsaved display state with its source fingerprint by %s", async (gesture) => {
     const open = vi.fn().mockResolvedValue({ views: [] });
     window.lociImageWindows = { open } as unknown as NonNullable<Window["lociImageWindows"]>;
     try {
-      render(<ResearchWorkbench api={api()} onBack={vi.fn()} />);
+      render(<ResearchWorkbench api={api()} onBack={vi.fn()} otherDisplayAvailable={gesture === "other-display"} />);
       await openTool("View", "Display");
       const opacity = await screen.findByLabelText("Channel 1 opacity");
       fireEvent.change(opacity, { target: { value: "0.37" } });
       const toolbar = screen.getByRole("group", { name: "Image view" });
       const grip = within(toolbar).getByRole("button", { name: "Detach image" });
-      if (gesture === "click") fireEvent.click(grip);
+      const other = within(toolbar).queryByRole("button", { name: "Show source image on other display" });
+      if (gesture !== "other-display") expect(other).toBeNull();
+      if (gesture === "other-display") fireEvent.click(other!);
+      else if (gesture === "click") fireEvent.click(grip);
       else dropPanelOutside(toolbar);
       await waitFor(() => expect(open).toHaveBeenCalledExactlyOnceWith(snapshot.sources[0].id,
         expect.objectContaining({ sourceSha256: snapshot.sources[0].sha256,
           presentation: expect.objectContaining({ channels: expect.arrayContaining([
             expect.objectContaining({ channel: 0, opacity: 0.37 }),
           ]), mode: "plane", tool: "navigate" }) }),
-        ...(gesture === "drag" ? [{ atPointer: true, dropPoint: panelDropPoint }] : [])));
+        ...(gesture === "drag" ? [{ atPointer: true, dropPoint: panelDropPoint }] : gesture === "other-display" ? [gesture] : [])));
     } finally { delete window.lociImageWindows; }
   });
 
@@ -3805,11 +3809,25 @@ describe("ResearchWorkbench", () => {
     const bridge = api({
       getSnapshot: vi.fn().mockResolvedValue(twoSourceStudy),
     });
+    // A missing preflight is an error and expands Memory when its debounce
+    // expires. Exercise the successful estimate for each source explicitly.
+    const execute = bridge.execute;
+    bridge.execute = vi.fn(async (operation, request) => {
+      if (operation !== "recipe_preflight") return execute(operation, request);
+      const source = twoSourceStudy.sources.find(item => item.id === request.source_id)!;
+      return {
+        source_id: source.id, source_sha256: source.sha256,
+        working_bytes: (request.recipe as { working_bytes: number }).working_bytes,
+        maximum_working_bytes: RECIPE_BUDGETS.at(-1), estimate_basis: "loci.recipe-working-bytes/v1",
+        estimated_working_bytes: (source === secondSource ? 2 : 1) * 1024 ** 2, within_budget: true,
+      };
+    });
     const { container } = render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />);
     await openTool("Analyze", "Process");
     const inspector = within(container.querySelector<HTMLElement>(".research-inspector")!);
-    const firstPreview = inspector.getByRole("button", { name: "Preview selected crop" });
-    await waitFor(() => expect(firstPreview).toBeEnabled(), { container: firstPreview });
+    const resources = () => inspector.getByRole("region", { name: "Recipe resources" });
+    expect(await within(resources()).findByText("1 MiB")).toBeInTheDocument();
+    expect(inspector.getByRole("button", { name: "Preview selected crop" })).toBeEnabled();
 
     // 1. Scope shows actual dimensions + Z for multi-Z source, and contextual drawing/cancel preserves scope
     const scopeRegion = inspector.getByRole("region", { name: "Analysis scope" });
@@ -3826,17 +3844,19 @@ describe("ResearchWorkbench", () => {
     // Switching sources while drawing cancels drawing and updates scope readout (omitting Z for 2D source)
     fireEvent.click(within(scopeRegion).getByRole("button", { name: "Region" }));
     expect(within(scopeRegion).getByRole("button", { name: "Cancel drawing" })).toBeInTheDocument();
-    fireEvent.click(container.querySelector<HTMLButtonElement>(`button[data-source-id="${secondSource.id}"]`)!);
+    fireEvent.click(container.querySelector<HTMLButtonElement>(`.source-browser button[data-source-id="${secondSource.id}"]`)!);
+    expect(await inspector.findByText("128 × 96 px, 1 plane")).toBeInTheDocument();
     const updatedScope = inspector.getByRole("region", { name: "Analysis scope" });
-    expect(await within(updatedScope).findByText("128 × 96 px, 1 plane")).toBeInTheDocument();
+    expect(within(updatedScope).getByText("128 × 96 px, 1 plane")).toBeInTheDocument();
     expect(within(updatedScope).queryByRole("button", { name: "Cancel drawing" })).not.toBeInTheDocument();
     expect(within(updatedScope).queryByText(/^Z \d/)).not.toBeInTheDocument();
 
     // 2. Memory sits after Preview selected crop and starts collapsed
+    const memorySection = resources();
+    expect(await within(memorySection).findByText("2 MiB")).toBeInTheDocument();
     const preprocessing = within(container.querySelector<HTMLElement>(".preprocess-inspector")!);
     const previewBtn = preprocessing.getByRole("button", { name: "Preview selected crop" });
-    await waitFor(() => expect(previewBtn).toBeEnabled(), { container: previewBtn });
-    const memorySection = inspector.getByRole("region", { name: "Recipe resources" });
+    expect(previewBtn).toBeEnabled();
     expect(
       previewBtn.compareDocumentPosition(memorySection) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
