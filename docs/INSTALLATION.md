@@ -71,6 +71,10 @@ Open **File → Model Zoo…**, choose a profile and read the input and setup in
 
 - For **µSAM** or **InstanSeg**, choose the profile’s checkpoint download or select the verified original file on disk. For **StarDist 2D**, **Tapenade**, **Spotiflow** and **PlantSeg**, review the optional CPU setup from the model panel. StarDist 2D and Tapenade share one environment and each uses its own checkpoint.
 - For **Cellpose**, the Mac app includes the pinned 4.2.1.1 runtime. Go to **Analyze → Segment & measure**, select **Cellpose-SAM** or **Cellpose-SAM v2**, then choose **Download verified checkpoint** or **Import checkpoint…**. Each profile needs its own approximately 1.23 GB file (`cpsam` or `cpsam_v2`). [Cellpose compatibility and rights](CELLPOSE_COMPATIBILITY.md)
-- **PUMA** requires previously converted weights and their matching conversion receipt. **MindGrab** uses a separately obtained Apple silicon executable archive. The four external profiles open outputs that you first generate with their respective tools. Use the publisher’s setup instructions for the external tool. For instance, CARE Planaria uses the CSBDeep Fiji plugin and Mesmer uses a separate DeepCell environment. Source installations can also require terminal setup for optional runtimes. [Model Zoo guide](MODEL_LIBRARY.md)
+- **PUMA** requires previously converted weights and their matching conversion receipt. **MindGrab** uses a separately obtained Apple silicon executable archive.
+
+**Beta 3** imports results from Mesmer, N2V2, CARE Planaria and OrganoidTracker. Generate those results in the publisher’s software first. For example, CARE Planaria can use the CSBDeep Fiji plugin.
+
+**Mac Preview** runs CARE Planaria restoration and OrganoidTracker nuclear position detection locally after setup. Import lineage graphs separately. Mesmer and N2V2 still require external results. See the [Model Zoo guide](MODEL_LIBRARY.md) for platform support and setup, including optional runtimes for source installations.
 
 **F1** opens the user manual inside Loci. The [CLI guide](CLI.md) covers terminal workflows. Linux, Windows ARM and Intel Mac installers are unavailable. [Release status](RELEASE_STATUS.md)
