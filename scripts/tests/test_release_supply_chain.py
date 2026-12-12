@@ -459,6 +459,17 @@ def test_release_tool_versions_are_explicitly_pinned() -> None:
     assert '"cyclonedx-bom==7.3.1"' in tools
 
 
+def test_node_bundled_licences_and_attribution_are_collected_as_text(tmp_path):
+    keep = ["LICENSE", "Copyright.txt", "dist/wslink.js.LICENSE.txt"]
+    for name in [*keep, "icons/copyright.mjs", "node_modules/nested/LICENSE"]:
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(name)
+    files = release_supply_chain._node_licence_files(tmp_path)
+    assert {path.relative_to(tmp_path).as_posix() for path in files} == set(keep)
+    assert not release_supply_chain.LICENCE_BASENAME.match("dist.js.LICENSE.txt")
+
+
 def test_vendor_notices_supplement_but_never_replace_primary_licence(tmp_path):
     notices = [
         "example-1.dist-info/licenses/vendor/dragon4_LICENSE.txt",

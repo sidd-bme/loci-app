@@ -50,7 +50,7 @@ artifact identity, upstream source and qualification scope.
 | Segment Anything 1.0 | Apache-2.0. The frozen worker includes Meta’s distribution licence and the source used for box prompting. |
 | OpenCV Python headless | Apache-2.0 |
 | fastremap | LGPL-3.0 |
-| imagecodecs and roifile 2026.2.10 | BSD-3-Clause; imagecodecs also carries its codec-specific licence inventory |
+| imagecodecs 2026.8.16 and roifile 2026.2.10 | BSD-3-Clause; imagecodecs also carries its codec-specific licence inventory |
 | natsort | MIT |
 | tqdm | MPL-2.0 and MIT |
 | PyInstaller bootloader | GPL-2.0-or-later with the PyInstaller exception permitting distribution of non-free programs |

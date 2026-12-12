@@ -46,6 +46,9 @@ OUTPUT_FILENAMES = {
 LICENCE_BASENAME = re.compile(
     r"^(?:licen[cs]e|copying|notice|authors)(?:[._-].*)?$", re.IGNORECASE
 )
+NPM_SUPPLEMENTAL_TEXT = re.compile(
+    r"^(?:copyright|.+\.licen[cs]e)\.(?:txt|md)$", re.IGNORECASE
+)
 SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 CHROME_VERSION_PATTERN = re.compile(
     rb"Chrome/([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+) Electron/"
@@ -787,7 +790,9 @@ def _node_licence_files(package_root: Path) -> list[Path]:
     for root, directories, files in os.walk(package_root):
         directories[:] = sorted(name for name in directories if name != "node_modules")
         for filename in sorted(files):
-            if LICENCE_BASENAME.match(filename):
+            if LICENCE_BASENAME.match(filename) or NPM_SUPPLEMENTAL_TEXT.fullmatch(
+                filename
+            ):
                 evidence.append(Path(root) / filename)
     return evidence
 
@@ -865,7 +870,7 @@ def _build_licence_payloads(
             (str(raw["name"]), str(raw["version"]))
         )
         upstream_source: Path | None = None
-        if not sources:
+        if not any(LICENCE_BASENAME.match(source.name) for source in sources):
             if upstream_info is not None:
                 relative_path, expected_hash = upstream_info
                 upstream_source = (
@@ -881,7 +886,7 @@ def _build_licence_payloads(
                         f"pinned upstream licence hash mismatch for {raw['name']}@{raw['version']}: "
                         f"expected {expected_hash}, got {actual_hash}"
                     )
-                sources = [upstream_source]
+                sources.append(upstream_source)
             else:
                 raise SupplyChainError(
                     f"npm runtime dependency has no licence evidence: {raw['name']}"
