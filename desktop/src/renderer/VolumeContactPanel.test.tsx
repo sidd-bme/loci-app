@@ -1,0 +1,229 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { VolumeContactPanel } from "./VolumeContactPanel";
+import type { VolumeLabelPayload } from "./volume-label-display";
+import { checkMeasurements, checkPreview, checkSave, type Edit, type Measurements } from "./volume-contact-data";
+
+const high = 4294967295;
+const payload = {
+  source_offset_xyz: [6, 2, 4], dimensions_xyz: [9, 7, 5], spacing_xyz: [0.5, 1.5, 3],
+  unit: "um", affine_4x4: [[0,-1.5,0,20],[0.5,0,0,-10],[0,0,3,3],[0,0,0,1]],
+  source_sha256: "1".repeat(64), source_id: "a".repeat(32), t: 1,
+  result: { result_id: "b".repeat(32), revision_hash: "2".repeat(64), label_sha256: "3".repeat(64) },
+} as VolumeLabelPayload;
+const binding = { ...payload.result, source_id: payload.source_id, source_sha256: payload.source_sha256, t: 1 };
+const measurements: Measurements = {
+  binding, unit: "um",
+  objects: [
+    { label: 7, voxels: 2, volume: 4.5, anchor_xyz: [6, 2, 4] },
+    { label: high, voxels: 1, volume: 2.25, anchor_xyz: [7, 2, 4] },
+  ],
+  contacts: [{ a: 7, b: high, faces_xyz: [1,1,0], area: 6, anchor_a_xyz: [6,2,4], anchor_b_xyz: [7,2,4] }],
+};
+const preview = { binding, changed_voxels: 1, output_sha256: "4".repeat(64) };
+const saved = { binding, result_id: "c".repeat(32), revision_hash: "5".repeat(64), label_sha256: preview.output_sha256, changed_voxels: 1 };
+const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+const change = (name: string, value: string) => fireEvent.change(screen.getByLabelText(name), { target: { value } });
+const button = (name: string) => screen.queryByRole("button", { name });
+const input = (name: string) => (screen.getByLabelText(name) as HTMLInputElement).value;
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>(accept => { resolve = accept; });
+  return { promise, resolve };
+}
+
+function fixture() {
+  const execute = vi.fn(async (operation: string): Promise<unknown> => {
+    if (operation === "volume_contacts") return measurements;
+    if (operation === "volume_relabel_preview") return preview;
+    if (operation === "volume_relabel") return saved;
+    if (operation === "volume_contacts_export") return { cancelled: false, filename: "pairs.csv" };
+    throw new Error("Unexpected operation");
+  });
+  return { payload, execute, selectedLabel: 7, onLocate: vi.fn(), onCorrected: vi.fn(), getCrosshair: vi.fn(() => [14, 8, 8] as [number,number,number]) };
+}
+async function openPanel() {
+  click("Object contacts");
+  await screen.findByRole("table");
+}
+afterEach(cleanup);
+
+it("queries once per expanded grid, locates either side using absolute source XYZ and exports the complete revision", async () => {
+  const props = fixture();
+  render(<VolumeContactPanel {...props}/>);
+  expect(props.execute).not.toHaveBeenCalled();
+  await openPanel();
+  expect(props.execute).toHaveBeenCalledWith("volume_contacts", binding);
+  expect(screen.getByText("Area (µm²)")).toBeTruthy();
+  expect(screen.getByText("1, 1, 0")).toBeTruthy();
+  click(`Locate object 7 next to ${high}`);
+  click(`Locate object ${high} next to 7`);
+  expect(props.onLocate.mock.calls).toEqual([[7,[6,2,4]],[high,[7,2,4]]]);
+  click("Objects");
+  expect(screen.getByText("Volume (µm³)")).toBeTruthy();
+  change("Filter by label ID", String(high));
+  expect(button("Locate object 7")).toBeNull();
+  click("Locate object " + high);
+  expect(props.onLocate).toHaveBeenLastCalledWith(high, [7,2,4]);
+  click("Export CSV…");
+  await screen.findByText("Exported pairs.csv");
+  expect(props.execute).toHaveBeenLastCalledWith("volume_contacts_export", binding);
+  click("Object contacts");
+  expect(screen.queryByRole("table")).toBeNull();
+  await openPanel();
+  expect(props.execute).toHaveBeenCalledTimes(2);
+});
+
+it("keeps the preview tied to its exact box, target, revision and digest before saving a child", async () => {
+  const props = fixture();
+  render(<VolumeContactPanel {...props}/>);
+  await openPanel();
+  click("Correct labels");
+  expect(input("From label")).toBe("7");
+  expect(input("To label")).toBe("0");
+  expect(input("X start")).toBe("6");
+  expect(button("Save new result")).toBeNull();
+  click("Use crosshair");
+  expect(input("Z start")).toBe("8");
+  expect(input("Z stop")).toBe("9");
+  change("From label", "0");
+  change("To label", String(high));
+  click("Preview correction");
+  await screen.findByText("1 voxel");
+  expect(props.execute).toHaveBeenLastCalledWith("volume_relabel_preview", {
+    ...binding, from_label: 0, to_label: high, start_xyz: [14,8,8], stop_xyz: [15,9,9],
+  });
+  change("X start","11");
+  expect(button("Save new result")).toBeNull();
+  click("Preview correction");
+  await screen.findByText("1 voxel");
+  click("Save new result");
+  await waitFor(() => expect(props.onCorrected).toHaveBeenCalledWith(saved.result_id, saved.revision_hash));
+  expect(props.execute).toHaveBeenLastCalledWith("volume_relabel", {
+    ...binding, from_label: 0, to_label: high, start_xyz: [11,8,8], stop_xyz: [15,9,9], output_sha256: preview.output_sha256,
+  });
+  expect(button("Save new result")).toBeNull();
+});
+
+it("warns when a box removes every voxel of the selected label and discards the preview on target change", async () => {
+  const props = fixture();
+  render(<VolumeContactPanel {...props} selectedLabel={high}/>);
+  await openPanel();
+  click("Correct labels");
+  expect(input("From label")).toBe(String(high));
+  click("Preview correction");
+  await screen.findByText(/This removes label/);
+  change("To label","7");
+  expect(button("Save new result")).toBeNull();
+  expect(screen.queryByText(/This removes label/)).toBeNull();
+});
+
+it("rejects bad label IDs, empty or out-of-bounds boxes, fractional indices and an unrelated crosshair", async () => {
+  const props = fixture();
+  props.getCrosshair.mockReturnValue([5,2,4]);
+  render(<VolumeContactPanel {...props}/>);
+  await openPanel();
+  click("Correct labels");
+  click("Use crosshair");
+  expect(screen.getByRole("alert").textContent).toMatch(/crosshair/);
+  expect(input("X start")).toBe("6");
+  for (const [field, invalid, restore] of [
+    ["From label", "", "7"], ["To label", "7", "0"], ["To label", "8", "0"],
+    ["Y start", "1", "2"], ["X stop", "16", "7"], ["Y stop", "2", "3"], ["Z stop", "4.5", "5"],
+  ]) {
+    change(field, invalid);
+    click("Preview correction");
+    expect(screen.getByRole("alert")).toBeTruthy();
+    expect(button("Save new result")).toBeNull();
+    change(field, restore);
+  }
+  expect(props.execute).toHaveBeenCalledTimes(1);
+});
+
+it("ignores an old scan after a revision change and a pending preview after selection changes", async () => {
+  const props = fixture();
+  const scan = deferred<Measurements>();
+  props.execute.mockReturnValueOnce(scan.promise);
+  const { rerender } = render(<VolumeContactPanel {...props}/>);
+  click("Object contacts");
+  const other = { ...payload, result: { ...payload.result, revision_hash: "9".repeat(64) } };
+  rerender(<VolumeContactPanel {...props} payload={other}/>);
+  await act(async () => scan.resolve(measurements));
+  expect(screen.queryByRole("table")).toBeNull();
+  rerender(<VolumeContactPanel {...props}/>);
+  await openPanel();
+  click("Correct labels");
+  const check = deferred<typeof preview>();
+  props.execute.mockReturnValueOnce(check.promise);
+  click("Preview correction");
+  rerender(<VolumeContactPanel {...props} selectedLabel={high}/>);
+  await act(async () => check.resolve(preview));
+  expect(button("Save new result")).toBeNull();
+  click("Preview correction");
+  await screen.findByText("1 voxel");
+  rerender(<VolumeContactPanel {...props}/>);
+  expect(button("Save new result")).toBeNull();
+});
+
+it("allows a clean retry, names uncalibrated pixel units, paginates objects and distinguishes no neighbours from no matches", async () => {
+  const props = fixture();
+  const objects = Array.from({ length: 21 }, (_, i) => ({
+    label: i + 1, voxels: 1, volume: 1, anchor_xyz: [6 + i % 9, 2 + Math.floor(i / 9), 4],
+  }));
+  props.execute.mockRejectedValueOnce(new Error("Source unavailable"))
+    .mockResolvedValueOnce({ binding, objects, unit: "pixel", contacts: [] });
+  render(<VolumeContactPanel {...props} payload={{ ...payload, unit: "pixel", spacing_xyz: [1,1,1] }} onCorrected={undefined}/>);
+  click("Object contacts");
+  await screen.findByRole("alert");
+  click("Retry");
+  await screen.findByText("Volume (px³)");
+  expect(button("Correct labels")).toBeNull();
+  expect(button("Locate object 21")).toBeNull();
+  click("Next");
+  expect(button("Locate object 21")).toBeTruthy();
+  change("Filter by label ID", "7");
+  expect(button("Locate object 7")).toBeTruthy();
+  click("Contacts");
+  expect(screen.getByText("No matching rows.")).toBeTruthy();
+  change("Filter by label ID","");
+  expect(screen.getByText("No objects share a voxel face.")).toBeTruthy();
+});
+
+it("never displays or exports mismatched responses and withholds malformed saves", async () => {
+  const props = fixture();
+  props.execute.mockResolvedValueOnce({ ...measurements, binding: { ...binding, t: 2 } });
+  render(<VolumeContactPanel {...props}/>);
+  click("Object contacts");
+  await screen.findByRole("alert");
+  expect(screen.queryByRole("table")).toBeNull();
+  expect(button("Export CSV…")).toBeNull();
+  click("Retry");
+  await screen.findByRole("table");
+  click("Correct labels");
+  click("Preview correction");
+  await screen.findByText("1 voxel");
+  props.execute.mockResolvedValueOnce({ ...saved, label_sha256: binding.label_sha256 });
+  click("Save new result");
+  await screen.findByRole("alert");
+  expect(props.onCorrected).not.toHaveBeenCalled();
+  expect(button("Save new result")).toBeNull();
+});
+
+it("rejects inconsistent geometry, out-of-order labels, impossible contact normals and stale revisions", () => {
+  const pair = measurements.contacts[0], obj = measurements.objects[0];
+  for (const data of [
+    { unit: "mm" }, { binding: { ...binding, label_sha256: "9".repeat(64) } },
+    { objects: [{ ...obj, volume: 0 }] }, { objects: [obj, obj] }, { objects: [{ ...obj, voxels: 320 }] },
+    { objects: [{ ...obj, anchor_xyz: [5,2,4] }] }, { contacts: [pair, pair] }, { contacts: [{ ...pair, b: 8 }] },
+    { contacts: [{ ...pair, area: NaN }] }, { contacts: [{ ...pair, area: 6.5 }] },
+    { contacts: [{ ...pair, anchor_b_xyz: [7,3,4] }] }, { contacts: [{ ...pair, faces_xyz: [0,2,0], area: 3 }] },
+  ]) expect(() => checkMeasurements({ ...measurements, ...data }, payload)).toThrow();
+  const edit: Edit = { from_label: 7, to_label: 0, start_xyz: [6,2,4], stop_xyz: [7,3,5] };
+  for (const bad of [{ output_sha256: binding.label_sha256 }, { changed_voxels: 2 }, { changed_voxels: 0 }]) {
+    expect(() => checkPreview({ ...preview, ...bad }, measurements, edit)).toThrow();
+  }
+  for (const bad of [{ result_id: binding.result_id }, { revision_hash: "0" }, { changed_voxels: 2 }]) {
+    expect(() => checkSave({ ...saved, ...bad }, binding, preview)).toThrow();
+  }
+});

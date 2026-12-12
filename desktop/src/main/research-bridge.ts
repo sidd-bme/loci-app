@@ -1384,6 +1384,36 @@ export class ResearchBridge {
     if (operation === "viewer_defaults" || operation === "source_annotations") {
       return this.directSourceRead(project, operation, request);
     }
+    if (operation === "volume_contacts_export") {
+      const input = request as Record<string, unknown>;
+      const fields = ["label_sha256", "result_id", "revision_hash", "source_id", "source_sha256", "t"];
+      const digest = (v: unknown) => typeof v === "string" && /^[a-f0-9]{64}$/u.test(v);
+      if (Object.keys(input).sort().join() !== fields.join() ||
+          !["source_id", "result_id"].every(k => typeof input[k] === "string" && /^[a-f0-9]{32}$/u.test(input[k])) ||
+          !["source_sha256", "revision_hash", "label_sha256"].every(k => digest(input[k])) ||
+          !Number.isSafeInteger(input.t) || (input.t as number) < 0)
+        throw new Error("Choose an exact volume revision before exporting contacts.");
+      if (this.running) throw new Error("Finish the active study operation first.");
+      const epoch = this.viewDocumentEpoch;
+      const changed = () => this.project !== project || this.viewDocumentEpoch !== epoch;
+      this.switching = true;
+      try {
+        const picked = await dialog.showSaveDialog({
+          title: "Export object contacts", defaultPath: "Loci-object-contacts.csv",
+          filters: [{ name: "Shared voxel faces CSV", extensions: ["csv"] }],
+        });
+        if (picked.canceled || !picked.filePath) return { cancelled: true };
+        if (changed()) throw new Error("The study changed before contact export.");
+        const receipt = await this.control.request<{
+          schema: string; sha256: string; binding: Record<string, unknown>; rows: number;
+        }>("research_volume_contacts_export", { project, request: input, destination: picked.filePath }, 0);
+        if (changed() || receipt?.schema !== "loci.volume-contacts/v1" || !digest(receipt.sha256) ||
+            !fields.every(k => receipt.binding?.[k] === input[k]) ||
+            !Number.isSafeInteger(receipt.rows) || receipt.rows < 1 || receipt.rows > 12288)
+          throw new Error("The export receipt does not match this volume.");
+        return { cancelled: false, filename: path.basename(picked.filePath) };
+      } finally { this.switching = false; }
+    }
     if (operation === "volume_region_export") {
       const input = request as Record<string, unknown>;
       const shape = "sphere" in input ? "sphere" : "box";
@@ -1421,6 +1451,18 @@ export class ResearchBridge {
           throw new Error("The export receipt does not match this saved region.");
         return { sha256: receipt.sha256, rows: receipt.rows };
       } finally { this.switching = false; }
+    }
+    if (["volume_contacts", "volume_relabel_preview", "volume_relabel"].includes(operation)) {
+      const epoch = this.viewDocumentEpoch;
+      const writing = operation === "volume_relabel";
+      if (writing && this.running) throw new Error("Finish the active study operation first.");
+      if (writing) this.switching = true;
+      try {
+        const output = await this.control.request("research_execute", { project, operation, request }, 0);
+        if (this.project !== project || this.viewDocumentEpoch !== epoch)
+          throw new Error("The study changed during the volume operation.");
+        return output;
+      } finally { if (writing) this.switching = false; }
     }
     if (["volume_sphere_list", "volume_sphere_inspect", "volume_sphere_save", "volume_region_inspect", "volume_region_list", "volume_region_save", "save_volume_view"].includes(operation) ||
         operation.startsWith("volume_view_")) {

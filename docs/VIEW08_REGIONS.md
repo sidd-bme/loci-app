@@ -54,3 +54,55 @@ After saving or reopening a named region, choose **Export membership JSON…** a
 The `loci.volume-region-membership/v1` JSON file contains one row for every foreground label, including those outside the region. Its dictionary defines the integer columns and the inclusion rule. The binding identifies the source, result revision, label artifact and numerical label grid, selection, XYZ dimensions and voxel-centre affine. Physical spacing is null on uncalibrated pixel grids. The file records the saved region fingerprint, result provenance fingerprint and engine version, parent result ID when present, and the result review disposition and receipt fingerprint at export. With the same saved inputs and review, repeated exports have identical bytes.
 
 The packaged journey above enables membership export checks with `LOCI_QA_VIEW08_EXPORT=1`. This exercises both shapes, supplies simulated responses to the save picker, compares the exported rows with the fixture's independent counts and checks file equality after cold reopen.
+
+## Shared faces and volume corrections
+
+**Object contacts** measures one retained scalar ZYX grid at native level zero.
+The worker verifies the raw source, selection, time, revision, geometry, label
+file and numerical label digest. It processes blocks of up to 65,536 voxels
+and keeps one previous XY plane. The 512 MiB artifact bound applies, with
+a 64 MiB limit per XY plane, 4,096 foreground IDs and 8,192 distinct pairs.
+Oversized tables fail as a whole. Loading a detail crop leaves this scope
+unchanged.
+
+Each nonzero uint32 ID is one object. The scanner compares each voxel with
+its negative X, Y and Z neighbours, including across read boundaries. It
+excludes background, identical IDs, edges and corners. For a basis with XYZ
+columns **u**, **v**, **w**, one X face contributes ‖**v** × **w**‖. Y and Z
+use the cyclic permutations. Volume is the voxel count times the absolute
+determinant. A staircase boundary can overestimate a smooth interface, as
+explained by [Windreich et al.](https://doi.org/10.1016/S0031-3203(03)00173-0).
+A measured interface describes the supplied labels. It cannot establish
+physical cell contact or segmentation accuracy.
+
+The **Components** method labels large threshold masks in consecutive Z slabs.
+It unifies provisional IDs only at coincident XY positions on adjacent planes
+and orders final IDs by the first voxel in ZYX raster order. This adapts the
+local labelling and boundary reconciliation in
+[Harrison et al., section 4 and figure 3](https://diglib.eg.org/server/api/core/bitstreams/2be429ca-70f8-4d17-a4a8-d32abb3803c9/content#page=5).
+The slabs run serially. The input, mask and output remain dense and the
+existing memory estimate applies. Small, very deep or highly fragmented grids
+use the original SciPy path.
+
+A manual edit replaces one ID inside a half-open native XYZ box. It can join
+disconnected pieces under one ID and can remove the last voxel of a label.
+Preview hashes the proposed output without writing an artifact. Save repeats
+the transform, verifies that hash and publishes an immutable child. The
+image is shared. One additional label file is needed unless an identical file
+already exists. The result records the box, ID mapping, changed count, parent
+revision, input and output hashes and newly measured volumes. Intensity values,
+region collections and review decisions remain on the earlier revision.
+
+The CSV contains one row per unordered pair and a row for every isolated ID.
+A blank second ID, second volume or area indicates no pair. Object volumes
+repeat across pairs. Group by ID before summing volumes. The anchors are the
+two adjacent voxel centres of the first face in ZYX scan order, with ties
+broken X, Y, Z. Subtract the XYZ offset before applying the local affine.
+The worker regenerates the table from the exact revision, adds its review
+state and publishes to a new file outside the study.
+
+For the packaged check, use the prepared `synthetic-large` fixture from the
+journey above with `LOCI_QA_VOLUME_CONTACTS=1` and `LOCI_QA_VIEW08_EXPORT=1`.
+The independent oracle paints 48 voxels across four planes and expects 24
+X faces of 1.5 × 2.5 µm² each. It checks both files and both sides of the
+90 µm² interface in the viewer before and after a cold reopen.

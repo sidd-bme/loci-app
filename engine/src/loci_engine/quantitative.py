@@ -385,6 +385,10 @@ def segment_scalar(
                 local_markers[index] = next_id
                 next_id += 1
         labels = watershed(-distances, markers, mask=mask, connectivity=connectivity)
+    elif method == "components" and mask.ndim == 3:
+        from .volume_components import label_components
+
+        labels = label_components(mask)
     else:
         labels, _ = ndi.label(mask, structure=connectivity)
     ids, counts = np.unique(labels, return_counts=True)

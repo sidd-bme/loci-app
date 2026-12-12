@@ -205,6 +205,7 @@ _KIND_LABELS = {
     "instanseg-cells-2d": "InstanSeg cells",
     "external-labels": "Imported labels",
     "corrected-labels": "Corrected segmentation",
+    "volume-correction": "3D label correction",
     "large-corrected-labels": "Corrected segmentation",
     "large-segmentation": "Threshold segmentation",
     "large-components": "Threshold segmentation",
@@ -1084,6 +1085,16 @@ def describe_result(workbench: Workbench, request: dict[str, Any]) -> dict[str, 
             if correction.get("parent_revision_hash") != parent["revision_hash"]:
                 raise ValueError("Correction parent revision mismatch")
             bound = True
+        elif current["kind"] == "volume-correction":
+            binding = current["provenance"].get("parent_result")
+            if binding != {
+                "result_id": parent["id"],
+                "revision_hash": parent["revision_hash"],
+                "source_id": parent["source_id"],
+                "source_sha256": parent["source_sha256"],
+            }:
+                raise ValueError("Volume correction parent revision mismatch")
+            bound = True
         elif current["kind"] == "nucleus-cell-association":
             binding = current["provenance"].get("association_inputs", {}).get("cells", {})
             if (
@@ -1111,7 +1122,10 @@ def describe_result(workbench: Workbench, request: dict[str, Any]) -> dict[str, 
 
             validate_parent(current, parent)
             bound = True
-        if producing["id"] == current["id"] and current["kind"] == "corrected-labels":
+        if producing["id"] == current["id"] and current["kind"] in {
+            "corrected-labels",
+            "volume-correction",
+        }:
             producing = parent
         lineage.append(
             {
@@ -1691,6 +1705,22 @@ def describe_result(workbench: Workbench, request: dict[str, Any]) -> dict[str, 
             importer,
         )
     correction_fields: list[dict[str, Any]] = []
+    if result["kind"] == "volume-correction":
+        _fields(
+            provenance.get("volume_edit"),
+            (
+                "operation",
+                "from_label",
+                "to_label",
+                "start_xyz",
+                "stop_xyz",
+                "changed_voxels",
+                "input_sha256",
+                "output_sha256",
+            ),
+            "provenance.volume_edit",
+            correction_fields,
+        )
     _fields(
         provenance.get("correction"),
         (

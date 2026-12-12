@@ -5,7 +5,7 @@
       "label": "Image & channels",
       "group": "View",
       "description": "Adjust display ranges, colour and channel visibility without changing source values.",
-      "keywords": "brightness contrast histogram levels color colour channel LUT gamma min max zoom scale bar pixels metadata calibration dimensions axes voxel size Z stack 3D volume projection slice tiff ome tiff ome zarr nifti nii svs ndpi",
+      "keywords": "brightness contrast histogram levels color colour channel LUT gamma min max zoom scale bar pixels metadata calibration dimensions axes voxel size Z stack 3D volume object contacts shared voxel faces projection slice tiff ome tiff ome zarr nifti nii svs ndpi",
       "requires": "image",
       "operations": [
         "inspect",
@@ -15,6 +15,9 @@
         "channel_metadata",
         "sample",
         "volume_view",
+        "volume_contacts",
+        "volume_relabel_preview",
+        "volume_relabel",
         "save_volume_view",
         "surface_view",
         "batch_channel_colors"

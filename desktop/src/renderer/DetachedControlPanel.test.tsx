@@ -12,6 +12,7 @@ import type { ImageViewTargetSnapshot } from "../shared/image-view-contracts";
 import type { ResearchDesktopApi, ResearchSnapshot, ResearchSource } from "../shared/research-contracts";
 import { DEFAULT_PREFERENCES } from "./preferences";
 import { DetachedControlPanel } from "./DetachedControlPanel";
+import type { SourceHistogram } from "./DisplayHistogram";
 
 afterEach(() => {
   cleanup();
@@ -54,6 +55,19 @@ const snapshot: ResearchSnapshot = {
 
 function defaults() {
   return [{ channel: 0, low: 0, high: 4095, gamma: 1, visible: true, color: "#ffffff" }];
+}
+
+function histogram(z = 1, t = 0, components = 1): SourceHistogram {
+  return {
+    source_id: source.id, source_sha256: source.sha256, sample_semantics: "none", display_revision: "sample",
+    sample: { kind: "deterministic-nearest-whole-source", z, t, level: 0,
+      shape: [5, 10], sample_count_per_component: 50, viewport_dependent: false },
+    histograms: Array.from({ length: components }, (_, component) => ({
+      component, label: `Signal ${component}`, units: "native scalar sample values", dtype: "uint16",
+      sample_count: 50, min: 10 + component, max: 200 + component, bin_range: [10 + component, 200 + component],
+      counts: [2, 45, 3], percentile_1: 20 + component, percentile_99: 190 + component,
+    })),
+  };
 }
 
 function setupApi(options: {
@@ -125,19 +139,184 @@ function setupApi(options: {
   const researchApi = {
     getSnapshot: vi.fn(async () => activeSnapshot),
     saveAs: vi.fn(async () => activeSnapshot),
+    execute: vi.fn(async () => histogram()),
   } as unknown as ResearchDesktopApi;
   return {
     api,
     researchApi,
     targets: activeTargets,
     changeLayout: (otherDisplayLayout?: ImageWindowState["otherDisplayLayout"]) => stateListener?.({ ...state, otherDisplayLayout }),
-    emitState: (target: ImageViewTargetSnapshot) => stateListener?.({ ...state, target }),
+    emitState: (target: ImageViewTargetSnapshot, pinned = false) => stateListener?.({ ...state, target, pinned }),
+    replaceTarget: (target: ImageViewTargetSnapshot, status: "ready" | "crashed") => stateListener?.({
+      ...state, target, views: state.views.map(view => view.target.viewId === target.viewId ? { ...view, target, status } : view),
+    }),
     emitInteraction: (target: ImageViewTargetSnapshot, interaction: ImageWindowInteraction) =>
       interactionListener?.({ target, interaction }),
   };
 }
 
 describe("DetachedControlPanel", () => {
+  it("shares one plane sample across channels and applies exact levels only to the pinned viewer", async () => {
+    const channels = [...defaults(), { ...defaults()[0], channel: 1, visible: false, gamma: 1.5, opacity: 0.4 }];
+    const { api, researchApi, emitState } = setupApi({ channels, source: {
+      ...source, metadata: { ...source.metadata, dimensions: { x: 128, y: 96, z: 3, t: 2, c: 2 },
+        channel_names: ["Signal", "Signal"] },
+    } });
+    vi.mocked(researchApi.execute).mockResolvedValue(histogram(1, 0, 2));
+    render(<DetachedControlPanel api={api} researchApi={researchApi} preferences={DEFAULT_PREFERENCES} onReturn={vi.fn()} />);
+    await screen.findByRole("img", { name: "View 1 channel 1 histogram" });
+    act(() => emitState(targets[0], true));
+    expect(screen.getByText("Pinned target")).toBeVisible();
+    fireEvent.change(screen.getByLabelText("View 1 histogram channel"), { target: { value: "1" } });
+    const black = screen.getByRole("textbox", { name: "View 1 channel 2 black point value" });
+    const publish = vi.mocked(api.publish);
+    publish.mockClear();
+    fireEvent.change(black, { target: { value: "4095" } });
+    fireEvent.keyDown(black, { key: "Enter" });
+    expect(black).toHaveAttribute("aria-invalid", "true");
+    fireEvent.keyDown(black, { key: "Escape" });
+    expect(black).toHaveValue("0");
+    expect(publish).not.toHaveBeenCalled();
+    fireEvent.change(black, { target: { value: "-23.5" } });
+    fireEvent.keyDown(black, { key: "Enter" });
+    await waitFor(() => expect(publish).toHaveBeenLastCalledWith(targets[0], expect.objectContaining({
+      channels: [channels[0], { ...channels[1], low: -23.5 }],
+    })));
+    fireEvent.change(screen.getByRole("slider", { name: "View 1 channel 2 white point" }), { target: { value: "234" } });
+    expect(screen.getByLabelText("View 1 channel 2 high")).toHaveValue("234");
+    fireEvent.click(screen.getByRole("button", { name: "Trim 1–99%" }));
+    expect(black).toHaveValue("21");
+    fireEvent.click(screen.getByRole("button", { name: "Fit sample" }));
+    await waitFor(() => expect(publish).toHaveBeenLastCalledWith(targets[0], expect.objectContaining({
+      channels: [channels[0], { ...channels[1], low: 11, high: 201 }],
+    })));
+    expect(publish.mock.calls.every(([target]) => target.viewId === targets[0].viewId)).toBe(true);
+    expect(researchApi.execute).toHaveBeenCalledExactlyOnceWith("viewer_histogram", { source_id: source.id, t: 0, z: 1, bins: 256 });
+    act(() => emitState(targets[1]));
+    await screen.findByRole("img", { name: "View 2 channel 1 histogram" });
+    expect(screen.getByLabelText("View 2 channel 2 low")).toHaveValue("0");
+    act(() => emitState(targets[0]));
+    expect(screen.getByLabelText("View 1 histogram channel")).toHaveValue("1");
+    expect(screen.getByLabelText("View 1 channel 2 black point value")).toHaveValue("11");
+    expect(researchApi.execute).toHaveBeenCalledTimes(2);
+  });
+
+  it("discards out-of-order reads and refuses mismatched source, plane and component records", async () => {
+    const { api, researchApi } = setupApi();
+    let resolveFirst!: (result: unknown) => void;
+    const read = vi.mocked(researchApi.execute)
+      .mockReturnValueOnce(new Promise(resolve => { resolveFirst = resolve; }))
+      .mockResolvedValueOnce(histogram(2))
+      .mockResolvedValueOnce({ ...histogram(2, 1), source_sha256: "9".repeat(64) })
+      .mockResolvedValueOnce(histogram(2, 0))
+      .mockResolvedValueOnce(histogram(2, 1, 2))
+      .mockResolvedValueOnce(histogram(2, 1));
+    render(<DetachedControlPanel api={api} researchApi={researchApi} preferences={DEFAULT_PREFERENCES} onReturn={vi.fn()} />);
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+    fireEvent.change(screen.getByLabelText("View 1 Z"), { target: { value: "3" } });
+    const graph = await screen.findByRole("img", { name: "View 1 channel 1 histogram" });
+    await act(async () => resolveFirst({ ...histogram(), histograms: [] }));
+    expect(graph).toBeVisible();
+    expect(screen.getByText("Source plane Z 3, T 1")).toBeVisible();
+    fireEvent.change(screen.getByLabelText("View 1 time"), { target: { value: "2" } });
+    expect(graph).not.toBeInTheDocument();
+    for (let count = 3; count <= 5; count++) {
+      const retry = await screen.findByRole("button", { name: "Retry histogram" });
+      expect(read).toHaveBeenCalledTimes(count);
+      expect(screen.queryByRole("button", { name: "Trim 1–99%" })).toBeNull();
+      fireEvent.click(retry);
+    }
+    await screen.findByRole("img", { name: "View 1 channel 1 histogram" });
+    expect(read).toHaveBeenLastCalledWith("viewer_histogram", { source_id: source.id, z: 2, t: 1, bins: 256 });
+  });
+
+  it("labels the source plane in projection and 3D modes without sampling either rendering", async () => {
+    const { api, researchApi } = setupApi();
+    render(<DetachedControlPanel api={api} researchApi={researchApi} preferences={DEFAULT_PREFERENCES} onReturn={vi.fn()} />);
+    await screen.findByRole("img", { name: "View 1 channel 1 histogram" });
+    fireEvent.change(screen.getByLabelText("View 1 projection"), { target: { value: "max" } });
+    expect(screen.getByText(/Sampled before projection/)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "3D" }));
+    expect(screen.getByText(/Only this plane is sampled/)).toBeVisible();
+    const panel = within(screen.getByRole("region", { name: "Histogram & levels for View 1" }));
+    expect(panel.getByText("Source plane Z 2, T 1")).toBeVisible();
+    expect(screen.getByText(/Native scalar values, 50 samples at level 0/)).toBeVisible();
+    expect(researchApi.execute).toHaveBeenCalledTimes(1);
+  });
+
+  it("samples only the final active plane and stops queuing reads when hidden", async () => {
+    const { api, researchApi, emitState } = setupApi();
+    render(<DetachedControlPanel api={api} researchApi={researchApi} preferences={DEFAULT_PREFERENCES} onReturn={vi.fn()} />);
+    await screen.findByRole("img", { name: "View 1 channel 1 histogram" });
+    const read = vi.mocked(researchApi.execute).mockClear().mockResolvedValue(histogram(0, 1));
+    vi.useFakeTimers();
+    try {
+      fireEvent.change(screen.getByLabelText("View 1 Z"), { target: { value: "3" } });
+      act(() => emitState(targets[1]));
+      fireEvent.change(screen.getByLabelText("View 2 time"), { target: { value: "2" } });
+      fireEvent.change(screen.getByLabelText("View 2 Z"), { target: { value: "1" } });
+      await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+      expect(read).toHaveBeenCalledExactlyOnceWith("viewer_histogram", { source_id: source.id, z: 0, t: 1, bins: 256 });
+      expect(screen.getByRole("img", { name: "View 2 channel 1 histogram" })).toBeVisible();
+      fireEvent.click(screen.getByRole("button", { name: "Histogram", pressed: true }));
+      fireEvent.change(screen.getByLabelText("View 2 time"), { target: { value: "1" } });
+      await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+      expect(screen.queryByRole("img", { name: "View 2 channel 1 histogram" })).toBeNull();
+      expect(read).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("ignores late same-source samples after a crash and only hydrates the replacement when ready", async () => {
+    const { api, researchApi, replaceTarget } = setupApi();
+    let resolveFirst!: (result: unknown) => void;
+    const read = vi.mocked(researchApi.execute).mockReturnValueOnce(new Promise(resolve => { resolveFirst = resolve; }));
+    render(<DetachedControlPanel api={api} researchApi={researchApi} preferences={DEFAULT_PREFERENCES} onReturn={vi.fn()} />);
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+    const replacement = { ...targets[0], generation: 2 };
+    act(() => replaceTarget(replacement, "crashed"));
+    expect(screen.getByText(/Reopen the image window to resume/)).toBeVisible();
+    expect(vi.mocked(api.execute).mock.calls.some(([target]) => target.generation === 2)).toBe(false);
+    act(() => replaceTarget(replacement, "ready"));
+    await screen.findByRole("img", { name: "View 1 channel 1 histogram" });
+    await act(async () => resolveFirst({ ...histogram(), histograms: [] }));
+    expect(read).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByRole("button", { name: "Fit sample" }));
+    await waitFor(() => expect(api.publish).toHaveBeenLastCalledWith(replacement, expect.objectContaining({
+      channels: [{ ...defaults()[0], low: 10, high: 200 }],
+    })));
+  });
+
+  it("binds RGB reads to logical C and excludes alpha from the shared tone curve", async () => {
+    const rgba: ResearchSource = { ...source, metadata: {
+      ...source.metadata, sample_semantics: "RGBA", channel_dtypes: ["uint8"],
+    } };
+    const { api, researchApi } = setupApi({ source: rgba, channels: [{ ...defaults()[0], high: 255 }] });
+    const response = histogram(1, 0, 4);
+    response.sample_semantics = "RGBA";
+    response.sample.c = 0;
+    response.histograms[3] = { ...response.histograms[3], min: 0, max: 255, bin_range: [0, 255] };
+    response.histograms.reverse();
+    vi.mocked(researchApi.execute)
+      .mockResolvedValueOnce({ ...response, sample: { ...response.sample, c: 1 } })
+      .mockResolvedValueOnce(response);
+    render(<DetachedControlPanel api={api} researchApi={researchApi} preferences={DEFAULT_PREFERENCES} onReturn={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Retry histogram" }));
+    const graph = await screen.findByRole("img", { name: "View 1 RGB tone histogram" });
+    expect(graph.querySelectorAll("path")).toHaveLength(3);
+    expect(researchApi.execute).toHaveBeenLastCalledWith("viewer_histogram", { source_id: source.id, t: 0, z: 1, c: 0, bins: 256 });
+    fireEvent.click(screen.getByRole("button", { name: "Fit sample" }));
+    await waitFor(() => expect(api.publish).toHaveBeenLastCalledWith(targets[0], expect.objectContaining({
+      channels: [{ ...defaults()[0], low: 10, high: 202 }],
+    })));
+    const white = screen.getByLabelText("View 1 RGB tone white point value");
+    fireEvent.change(white, { target: { value: "256" } });
+    fireEvent.keyDown(white, { key: "Enter" });
+    expect(white).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText("View 1 RGB tone white point")).toHaveValue("202");
+  });
+
   it("offers tiling only when the native host can fit both current viewers", async () => {
     const { api, researchApi, targets, changeLayout } = setupApi();
     render(<DetachedControlPanel api={api} researchApi={researchApi} preferences={DEFAULT_PREFERENCES} onReturn={() => {}} />);

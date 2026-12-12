@@ -5980,6 +5980,25 @@ export default function ResearchWorkbench({
             labelPayload={volumeLabels} labelResult={volumeLabelResult} labelsLoading={volumeLabelsLoading} labelsError={volumeLabelsError}
             selectedLabel={volumeSelectedLabel} onSelectLabel={chooseVolumeLabel} sceneHandleRef={volumeHandle} onSceneChange={queueVolumeSceneChange}
             locateRequest={volumeLocateRequest}
+            onVolumeCorrected={selectedResult &&
+              ["segmentation", "external-labels", "corrected-labels", "volume-correction"].includes(selectedResult.kind)
+              ? (id, revision) => {
+                const sameStudy = () => volumeContext.current.documentEpoch === documentEpoch &&
+                  volumeContext.current.snapshot?.project.project_id === snapshot?.project.project_id &&
+                  !documentSwitch.current;
+                void report(async () => {
+                  const next = await api.getSnapshot();
+                  if (!sameStudy()) return;
+                  const child = next?.results.find(r => r.id === id && r.revision_hash === revision &&
+                    r.parent_id === selectedResult.id && r.source_id === selectedResult.source_id &&
+                    r.source_sha256 === selectedResult.source_sha256);
+                  if (!next || !child) throw new Error("Reopen history to locate the saved correction.");
+                  adopt(next);
+                  if (volumeContext.current.rawVolumeOpen &&
+                      volumeContext.current.selectedResult?.revision_hash === selectedResult.revision_hash)
+                    await loadResult(id, child, sameStudy);
+                }, "Could not refresh the saved 3D correction.", sameStudy);
+              } : undefined}
             onCorrectLabel={(label, localZ) => {
               if (!selectedResult || !volumeLabels || selectedResult.id !== volumeLabels.result.result_id || selectedResult.revision_hash !== volumeLabels.result.revision_hash) return;
               setCorrectionObjectTarget({ result_id: selectedResult.id, revision_hash: selectedResult.revision_hash, label });

@@ -143,6 +143,15 @@ async function readyImage(page) {
     "image window is shown after loading", { windowId });
 }
 async function controller(label) { const node = main.getByRole("region", { name: `Controls for ${label}`, exact: true }); await node.waitFor({ state: "visible" }); return node; }
+async function histogramFor(label, component) {
+  const panel = (await controller(label)).getByRole("region", { name: `Histogram & levels for ${label}`, exact: true });
+  await panel.getByRole("img", { name: `${label} ${component} histogram`, exact: true }).waitFor();
+  assert.equal(await main.locator(".detached-histogram svg").count(), 1, "only the active target should expose a plot");
+  return panel;
+}
+async function displayChannels(page) {
+  return page.evaluate(async () => (await window.lociImageWindows.presentation()).presentation.channels);
+}
 let report, focusJourney;
 try {
   await app.evaluate(({ app, dialog, BrowserWindow }, { fixtures, study, figure }) => {
@@ -237,6 +246,23 @@ try {
   assert.ok(colouredPixels > 10, "the transferred purple channel must actually render coloured source pixels");
   passed.push("current channel colour/opacity transfer through native window creation; compact stage and toolbar do not overlap inspector");
   await capture(pageA, "01-image-a");
+  const histogramA = await histogramFor(first.label, "channel 1");
+  await histogramA.getByText(`Source plane Z ${transferred.selection.z + 1}, T ${transferred.selection.t + 1}`, { exact: true }).waitFor();
+  const sampleCount = await main.evaluate(() => (160 * 128).toLocaleString());
+  await histogramA.getByText(`Native scalar values, ${sampleCount} samples at level 0.`, { exact: true }).waitFor();
+  const controlsGeometry = await histogramA.evaluate(panel => {
+    const body = panel.closest(".detached-controller-body");
+    const settings = body.querySelector(".detached-settings").getBoundingClientRect();
+    const plot = panel.querySelector("svg").getBoundingClientRect();
+    const slider = panel.querySelector(".histogram-range input").getBoundingClientRect();
+    const field = panel.querySelector(".detached-point-input input").getBoundingClientRect();
+    return { settingsRight: settings.right, panelLeft: panel.getBoundingClientRect().left, plotWidth: plot.width,
+      overflow: body.scrollWidth - body.clientWidth, sliderRight: slider.right, fieldLeft: field.left,
+      offset: Math.abs((slider.top + slider.bottom - field.top - field.bottom) / 2) };
+  });
+  assert.ok(controlsGeometry.settingsRight <= controlsGeometry.panelLeft + 1 && controlsGeometry.plotWidth >= 220 &&
+    controlsGeometry.overflow <= 1 && controlsGeometry.sliderRight < controlsGeometry.fieldLeft && controlsGeometry.offset < 2,
+    `Display, graph and exact level controls must fit side by side at 1024px: ${JSON.stringify(controlsGeometry)}`);
   await capture(main, "02-control-panel");
   passed.push("open calibrated two-channel volume source in an independent image window");
 
@@ -257,8 +283,28 @@ try {
   await expectControlTarget(first.target, true, "pin A");
   await focusNative(pageB);
   await expectControlTarget(first.target, true, "retain pinned A while B is focused");
+  const beforeA = await displayChannels(pageA);
+  const beforeB = await displayChannels(pageB);
+  const chooseHistogram = histogramA.getByRole("combobox", { name: `${first.label} histogram channel`, exact: true });
+  await chooseHistogram.selectOption("1");
+  await histogramFor(first.label, "channel 2");
+  const expectedRange = await main.evaluate(() => `0 to ${(55000).toLocaleString()}`);
+  await histogramA.getByText(expectedRange, { exact: true }).waitFor();
+  assert.deepEqual(await displayChannels(pageA), beforeA, "inspecting a channel must not change its visibility or levels");
+  await chooseHistogram.selectOption("0");
+  const whitePoint = histogramA.getByRole("textbox", { name: `${first.label} channel 1 white point value`, exact: true });
+  await whitePoint.fill("60000");
+  await whitePoint.press("Enter");
+  await until(async () => (await displayChannels(pageA))[0].high === 60000, "keyboard white point reaches A");
+  await histogramA.getByRole("button", { name: "Fit sample", exact: true }).click();
+  const fittedA = [{ ...beforeA[0], low: 0, high: 45000 }, beforeA[1]];
+  await until(async () => isDeepStrictEqual(await displayChannels(pageA), fittedA), "pinned A fits the exact synthetic C1 sample");
+  await expectControlTarget(first.target, true, "histogram edits retain pinned A");
+  assert.deepEqual(await displayChannels(pageB), beforeB, "pinned levels cannot cross to the focused image");
   await main.getByRole("button", { name: "Follow focused view", exact: true }).click();
   await expectControlTarget(second.target, false, "follow B after unpinning A");
+  await histogramFor(second.label, "channel 1");
+  passed.push("active source plane and compact side-by-side geometry, exact channel sample ranges, keyboard and fitted levels isolated to pinned A");
   focusJourney = await windowFocusReceipt();
   passed.push("two-source focus follows image windows; control focus retains target; pin/unpin is explicit");
 
@@ -348,6 +394,9 @@ try {
   await pageA.locator(".raw-volume-stage canvas").first().waitFor({ timeout: 60000 });
   await until(async () => await pageA.locator(".raw-volume").getAttribute("data-source-id") === a.id &&
     await pageA.locator(".raw-volume").getByText("Export PNG…", { exact: true }).isEnabled(), "verified volume ready");
+  await histogramA.getByText("Only this plane is sampled. Levels apply to the 3D view.", { exact: true }).waitFor();
+  await until(async () => (await pageA.locator(".raw-volume").getAttribute("data-transfer-ranges"))?.split(",")[0] === "0:45000",
+    "fitted plane levels reach the 3D transfer for C1");
   await pageA.getByRole("button", { name: "3D view", exact: true }).click();
   await pageA.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await capture(pageA, "06-detached-volume");
@@ -379,6 +428,15 @@ try {
   assert.ok(views.every((view) => view.target.sourceId === a.id));
   const twin = views.find((view) => view.target.viewId !== first.target.viewId);
   const pageTwin = await imagePage(twin.target.viewId); await readyImage(pageTwin);
+  await focusNative(pageTwin);
+  await expectControlTarget(twin.target, false, "follow the new same-source view");
+  const twinPlot = await histogramFor(twin.label, "channel 1");
+  const blackPoint = twinPlot.getByRole("textbox", { name: `${twin.label} channel 1 black point value`, exact: true });
+  await blackPoint.fill("123");
+  await blackPoint.press("Enter");
+  await until(async () => (await displayChannels(pageTwin))[0].low === 123, "same-source twin uses its own black point");
+  assert.deepEqual(await displayChannels(pageA), fittedA, "editing the twin must leave A's fitted levels and other channels intact");
+  passed.push("plane histogram labeled during 3D rendering, native transfer range confirmed, same-source twin edits isolated");
   passed.push("closed target is revoked; two same-source views have independent identities");
 
   await nativeA.evaluate((window) => window.webContents.forcefullyCrashRenderer());
@@ -409,6 +467,8 @@ try {
   assert.ok(restored.views.every((view) => view.target.sessionEpoch !== crashed.target.sessionEpoch));
   assert.ok(restored.views.some((view) => view.initialPresentation?.channels[0].color === "#a020e0" &&
     view.initialPresentation?.channels[0].opacity === 0.37), "edited display survives layout restore");
+  assert.deepEqual(restored.views.map(view => view.initialPresentation?.channels[0].low).sort((x, y) => x - y),
+    [0, 123], "same-source black points survive independent layout restore");
   assert.equal((await main.evaluate((id) => window.lociResearch.execute("source_annotations", { source_id: id }), a.id)).annotations.length, 1);
   passed.push("explicit study reopen changes session epoch; local layout restores two source/hash-bound windows");
   await capture(main, "07-restored-control-panel");
@@ -421,6 +481,8 @@ try {
   const rgbPage = await imagePage(rgbEntry.target.viewId); await readyImage(rgbPage);
   const rgbControls = await controller(rgbEntry.label);
   await rgbControls.getByLabel("RGB white point", { exact: true }).waitFor();
+  const rgbHistogram = await histogramFor(rgbEntry.label, "RGB tone");
+  assert.equal(await rgbHistogram.locator("svg path").count(), 3, "the shared RGB curve must show three component distributions");
   assert.equal(await rgbControls.getByRole("button", { name: "3D", exact: true }).count(), 0);
   const centerPixel = (page) => page.locator(".image-viewport canvas").first().evaluate((canvas) =>
     [...canvas.getContext("2d").getImageData(Math.floor(canvas.width / 2), Math.floor(canvas.height / 2), 1, 1).data].slice(0, 3));
@@ -527,7 +589,7 @@ try {
   await capture(volumePage, "13-transferred-main-volume");
   passed.push("main volume transfer preserves MIP mode and channel opacity through actual detached rendering");
   assert.deepEqual(errors, []);
-  report = { status: "passed", source, identity, fixtures: fixtureHashes, passed, screenshots, annotation: polygon,
+  report = { status: "passed", source, identity, fixtures: fixtureHashes, passed, screenshots, annotation: polygon, controlsGeometry,
     not_exercised: ["physical second monitor disconnect/reconnect", "clinical data", "all formats/platforms", "detached immutable-result correction UI"], errors };
 } catch (error) {
   await capture(main, "failure-main").catch(() => {});

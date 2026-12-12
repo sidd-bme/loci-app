@@ -3,6 +3,7 @@
  * LOCI_QA_VOLUME_FIXTURE and LOCI_QA_SOURCE_COMMIT. All paths must be absolute.
  * Set LOCI_QA_NATIVE_LABEL_PICKER=1 to retain the ordinary OS label dialog;
  * select the prepared labels.tif manually. Other pickers are declared simulations.
+ * LOCI_QA_VOLUME_CONTACTS=1 adds an exact 3D correction and contact CSV to synthetic-large.
  * Optional LOCI_QA_SECONDARY_DISPLAY selects an Electron display ID or exact label.
  * Otherwise prefer Sidecar/iPad; use primary if unavailable or below the live window
  * minimum. Missing explicit displays fail. Actual placement/fallback is receipted.
@@ -15,6 +16,7 @@ import { createReadStream, promises as fs } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { checkVolumeContacts } from './check-volume-contacts.mjs';
 import { checkVolumeLabelRegion } from './check-volume-label-region.mjs';
 import { placeQaWindow } from './display-placement.mjs';
 import { createEmptyStudy, fileMenuAction, revealExternalLabels, selectWorkbenchTool, setSelectionField, setVolumeDetailsOpen, waitForSnapshot } from '../../desktop/tests/workbench-qa-helpers.mjs';
@@ -28,6 +30,8 @@ const membershipExport = env.LOCI_QA_VIEW08_EXPORT === '1';
 const fixturePath = required('LOCI_QA_VOLUME_FIXTURE'), fixture = JSON.parse(await fs.readFile(fixturePath, 'utf8'));
 assert.equal(fixture.schema, 'loci.volume-workspace-fixture/v1'); assert.equal(fixture.phase, 'prepared-not-executed');
 const isLarge = fixture.shape_zyx.reduce((bytes, n) => bytes * n, 4) > 32 * 1024 ** 2;
+const contactChecks = env.LOCI_QA_VOLUME_CONTACTS === '1';
+if (contactChecks) assert.ok(isLarge && fixture.case === 'synthetic-large', 'Contact QA requires synthetic-large');
 const focusSpan = 32;
 assert.match(env.LOCI_QA_SOURCE_COMMIT ?? '', /^[a-f0-9]{40}$/u);
 const output = await fs.mkdtemp(path.join(required('LOCI_QA_OUTPUT_ROOT'), 'packaged-volume-workspace-'));
@@ -48,6 +52,10 @@ report.build.identity = JSON.parse(await fs.readFile(path.join(bundle, 'Contents
 assert.equal(report.build.identity.sourceRevision, env.LOCI_QA_SOURCE_COMMIT, 'The requested source revision must identify the actual packaged app');
 report.harness_sha256 = await hash(import.meta.filename); report.oracle_sha256 = await hash(oracle);
 report.display_helper_sha256 = await hash(path.join(repo, 'scripts/qa/display-placement.mjs'));
+if (contactChecks) {
+  report.contact_helper_sha256 = await hash(path.join(repo, 'scripts/qa/check-volume-contacts.mjs'));
+  report.limits.push('The contact CSV save dialog is simulated. The worker writes the files.');
+}
 let app, page, source, parent, child, failure;
 const snapshot = () => page.evaluate(() => window.lociResearch.getSnapshot());
 const execute = (operation, request) => page.evaluate(({ operation, request }) => window.lociResearch.execute(operation, request), { operation, request });
@@ -89,6 +97,12 @@ async function launch(number) {
     };
     dialog.showSaveDialog = async (...args) => {
       const title = args.at(-1)?.title;
+      if (paths.contactChecks && title === 'Export object contacts') {
+        const filename = args.at(-1).defaultPath;
+        if (filename !== 'Loci-object-contacts.csv') throw new Error('Unexpected contact export filename');
+        globalThis.__volumeQaDialogs.push({ title, simulated: true, filename });
+        return { canceled: false, filePath: paths.exportPrefix + filename };
+      }
       if (paths.membershipExport && title === 'Export saved 3D region membership') {
         const filename = args.at(-1).defaultPath;
         if (!['Loci-box-membership.json', 'Loci-sphere-membership.json'].includes(filename))
@@ -101,7 +115,7 @@ async function launch(number) {
       return { canceled: false, filePath: paths.study };
     };
     dialog.showMessageBox = async (...args) => { throw new Error('Unexpected confirmation: ' + args.at(-1)?.message); };
-  }, { study, source: fixture.source.path, labels: fixture.labels.path, nativeLabels, membershipExport, exportPrefix: path.join(output, number + '-') });
+  }, { study, source: fixture.source.path, labels: fixture.labels.path, nativeLabels, membershipExport, contactChecks, exportPrefix: path.join(output, number + '-') });
   await page.waitForFunction(() => Boolean(window.lociResearch));
   await page.locator('main.image-first-empty, main.image-first-workbench').waitFor({ timeout: 120000 });
 }
@@ -395,18 +409,21 @@ try {
       await page.locator(`tr[data-label="${fixture.target_label}"][aria-selected="true"]`).waitFor();
       const selection = page.getByRole('group', { name: `Selected object ${fixture.target_label}`, exact: true });
       assert.ok(await selection.getByRole('button', { name: 'Correct', exact: true }).isDisabled());
-      await page.getByText(/Corrections require the complete result grid\./u).waitFor();
+      await page.getByText(/Plane corrections require the complete result grid\./u).waitFor();
       await page.getByRole('region', { name: 'Quantitative 3D region', exact: true }).waitFor();
     };
     await openLargeVolumeDetail();
     await checkRegion(false);
     await checkRegion(false, 'sphere');
+    const contacts = () => checkVolumeContacts({ page, fixture, study, output, parent, child, hash, shot, report });
+    if (contactChecks) child = await contacts();
     await close();
     await launch(2); await fileMenuAction(page, 'Open study'); await waitForSnapshot(page, s => s?.results.some(r => r.id === parent.id) === true, 'fresh profile reopen', 120000);
     await chooseResult(parent);
     await openLargeVolumeDetail();
     await checkRegion(true);
     await checkRegion(true, 'sphere');
+    if (contactChecks) await contacts();
   } else {
   await openVolume();
   const beforeTable = (await scene()).state.camera; await targetFromTable(); assert.deepEqual((await scene()).state.camera, beforeTable);

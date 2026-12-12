@@ -410,6 +410,26 @@ describe("native research bridge", () => {
     expect(await call("annotation-drafts", { ...binding, action: "list" })).toMatchObject({ drafts: [] });
   });
 
+  it("exports only the chosen contact revision, with no path returned to the renderer", async () => {
+    const project = path.join(root, "Contact.loci-study"), destination = path.join(root, "chosen.csv");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+    await call("create");
+    const request = { source_id: "b".repeat(32), result_id: "d".repeat(32), source_sha256: sha,
+      revision_hash: sha, label_sha256: sha, t: 1 };
+    const run = (input: object) => call("execute", "volume_contacts_export", input);
+    await expect(run({ ...request, destination })).rejects.toThrow("exact volume");
+    mocks.save.mockResolvedValueOnce({ canceled: true });
+    await expect(run(request)).resolves.toEqual({ cancelled: true });
+    const receipt = { schema: "loci.volume-contacts/v1", sha256: sha, rows: 2, private_path: destination };
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: destination });
+    mocks.request.mockResolvedValueOnce({ ...receipt, binding: { ...request, t: 2 } });
+    await expect(run(request)).rejects.toThrow("receipt");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: destination });
+    mocks.request.mockResolvedValueOnce({ ...receipt, binding: request });
+    await expect(run(request)).resolves.toEqual({ cancelled: false, filename: "chosen.csv" });
+    expect(mocks.request).toHaveBeenLastCalledWith("research_volume_contacts_export", { project, request, destination }, 0);
+  });
+
   it("publishes saved volume membership only to the native picker destination", async () => {
     const project = path.join(root, "Region.loci-study"), destination = path.join(root, "selected.json");
     mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });

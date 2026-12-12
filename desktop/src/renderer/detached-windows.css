@@ -485,6 +485,7 @@ html.detached-window-root #root {
 
 .detached-controller-stack {
   position: relative;
+  container: detached-controls / inline-size;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
@@ -540,9 +541,31 @@ html.detached-window-root #root {
 }
 
 .detached-settings,
+.detached-histogram,
 .detached-annotation-section {
+  min-width: 0;
   padding: 16px;
   border-bottom: 1px solid var(--line);
+}
+
+.detached-settings {
+  container: display-settings / inline-size;
+}
+
+@container detached-controls (min-width: 760px) {
+  .detached-controller-body:has(> .detached-histogram) {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    align-content: start;
+  }
+
+  .detached-histogram {
+    border-inline-start: 1px solid var(--line);
+  }
+
+  .detached-annotation-section {
+    grid-column: 1 / -1;
+  }
 }
 
 .detached-annotation-section > .source-annotations {
@@ -573,6 +596,7 @@ html.detached-window-root #root {
 
 .detached-section-heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
@@ -592,6 +616,12 @@ html.detached-window-root #root {
   color: var(--ink-muted);
 }
 
+.detached-display-actions {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
 .detached-mode-switch {
   display: grid;
   grid-template-columns: repeat(2, 48px);
@@ -608,9 +638,98 @@ html.detached-window-root #root {
   box-shadow: none;
 }
 
-.detached-mode-switch button[aria-pressed="true"] {
+.detached-display-actions button[aria-pressed="true"] {
   background: var(--mineral-wash);
   color: var(--mineral-bright);
+}
+
+.detached-histogram {
+  font-variant-numeric: tabular-nums;
+}
+
+.detached-histogram .detached-section-heading {
+  align-items: center;
+}
+
+.detached-histogram .detached-section-heading > :is(span, select) {
+  width: auto;
+  max-width: 48%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--ink-secondary);
+}
+
+.detached-histogram > p,
+.detached-histogram-error p,
+.detached-histogram .display-histogram > small {
+  margin: 0 0 8px;
+  color: var(--ink-muted);
+  font-size: var(--type-sm);
+}
+
+/* Keep precise values aligned with the shared plot's two range sliders. */
+.detached-histogram-plot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(9ch, 26%, 16ch);
+  column-gap: 12px;
+  row-gap: 4px;
+  align-items: center;
+}
+
+.detached-histogram-plot .display-histogram {
+  display: contents;
+}
+
+.detached-histogram-plot .display-histogram > :not(.histogram-range) {
+  grid-column: 1 / -1;
+}
+
+.detached-histogram-plot .histogram-range {
+  grid-column: 1;
+  grid-template-columns: 6.5em minmax(0, 1fr);
+  color: var(--ink-secondary);
+}
+
+.detached-histogram-plot .histogram-range input {
+  min-width: 0;
+}
+
+.detached-histogram-plot svg {
+  height: clamp(106px, 15cqi, 178px);
+}
+
+.detached-histogram-plot :is(path, line) {
+  vector-effect: non-scaling-stroke;
+}
+
+.detached-point-input {
+  grid-column: 2;
+}
+
+.detached-point-input.is-black { grid-row: 3; }
+.detached-point-input.is-white { grid-row: 4; }
+.detached-point-input input { text-align: right; }
+.detached-point-input small,
+.detached-settings small[role="alert"] { color: var(--error); }
+
+.detached-sample-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  color: var(--ink-secondary);
+  font-size: var(--type-sm);
+}
+
+.detached-sample-summary strong {
+  margin-inline-start: 4px;
+  color: var(--ink);
+  font-weight: 600;
 }
 
 .detached-source-summary {
@@ -646,6 +765,7 @@ html.detached-window-root #root {
 
 .detached-source-summary dd {
   margin: 0;
+  overflow-wrap: anywhere;
   color: var(--ink-secondary);
   font-size: var(--type-sm);
   font-variant-numeric: tabular-nums;
@@ -894,7 +1014,9 @@ html.detached-window-root #root {
   .detached-control-layout {
     grid-template-columns: 250px minmax(0, 1fr);
   }
+}
 
+@container display-settings (max-width: 440px) {
   .detached-source-summary {
     grid-template-columns: 1fr;
   }
@@ -903,7 +1025,8 @@ html.detached-window-root #root {
     grid-template-columns: repeat(2, minmax(90px, 1fr));
   }
 
-  .detached-volume-display {
+  .detached-volume-display,
+  .detached-medical-windows > div:has(strong) {
     grid-template-columns: 1fr;
   }
 }
