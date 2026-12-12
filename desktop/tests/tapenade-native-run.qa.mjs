@@ -10,7 +10,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { close, dialogCalls, fileIdentity, inside, launch, plainFile, projectRoot, requiredPath, sha256 } from "./research-model-workbench.qa.mjs";
 import { installAtlasPickers, openAtlasAction } from "./model-atlas-qa-helpers.mjs";
-import { fileMenuAction, waitForSnapshot } from "./workbench-qa-helpers.mjs";
+import { savedStudyLabel, fileMenuAction, waitForSnapshot } from "./workbench-qa-helpers.mjs";
 
 const source = requiredPath("LOCI_QA_TAPENADE_SOURCE"), archive = requiredPath("LOCI_QA_TAPENADE_ARCHIVE");
 const runtime = requiredPath("LOCI_QA_TAPENADE_RUNTIME");
@@ -160,7 +160,7 @@ async function journey() {
       Boolean(document.querySelector('.volume-workspace-toggle input')));
     assert.match(await controls.innerText(), new RegExp(result.revision_hash.slice(0,8)));
     await page.screenshot({path:path.join(output,"02-native-3d-labels.png")});
-    await fileMenuAction(page,"Save study"); await page.getByText("Saved locally",{exact:true}).waitFor();
+    await fileMenuAction(page,"Save study"); await page.getByText(savedStudyLabel,{exact:true}).waitFor();
     await plainFile(path.join(saved,"study.sqlite3"),"Native Tapenade study");
     assert.deepEqual((await dialogCalls(app)).map(c=>c.title),[add,chooseRuntime,chooseArchive,"Save research study as"]);
     report.preview.comparison = await compareNativePreview(path.join(runtime,"bin/python"),"tapenade",saved,output,report.preview);

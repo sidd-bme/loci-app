@@ -16,7 +16,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { _electron as electron } from "playwright";
 import { closeSettings, openSettings } from "./settings-qa-helpers.mjs";
-import { fileMenuAction, selectWorkbenchTool } from "./workbench-qa-helpers.mjs";
+import { savedStudyLabel, fileMenuAction, selectWorkbenchTool } from "./workbench-qa-helpers.mjs";
 
 const run = promisify(execFile);
 const root = path.resolve(import.meta.dirname, "../..");
@@ -461,7 +461,7 @@ try {
   await rail().getByRole("button", { name: "Folder tree", exact: true }).click(); await expandAll();
   await fileMenuAction(page, "Save as study…");
   await until(() => fs.stat(path.join(saved, "study.sqlite3")).catch(error => { if (error.code === "ENOENT") return null; throw error; }), value => value?.isFile(), "Save As published");
-  await until(() => page.locator(".session-save-state").textContent(), text => text === "Saved locally", "Save As completed");
+  await until(() => page.locator(".session-save-state").textContent(), text => text === savedStudyLabel, "Save As completed");
   const afterSave = await unchanged("Save As");
   report.checks.artifacts = JSON.parse((await run(python, ["-c", auditProgram, output, saved], pythonOptions)).stdout);
   assert.deepEqual(report.checks.artifacts, report.checks.imported_artifacts,

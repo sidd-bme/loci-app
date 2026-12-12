@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { close, dialogCalls, fileIdentity, inside, launch, plainFile, projectRoot, waitForSavedStudyCopy, requiredPath, sha256, waitFor } from "./research-model-workbench.qa.mjs";
-import { fileMenuAction, selectWorkbenchTool, setSelectionField, sourceRowByName, waitForSnapshot } from "./workbench-qa-helpers.mjs";
+import { savedStudyLabel, fileMenuAction, selectWorkbenchTool, setSelectionField, sourceRowByName, waitForSnapshot } from "./workbench-qa-helpers.mjs";
 import { openAtlasAction, installAtlasPickers } from "./model-atlas-qa-helpers.mjs";
 import { readSemReference, sampleSemCanvas } from "./model-atlas-sem-probes.mjs";
 import { checkInstanSegReturn, verifySavedInstanSegReturns } from "./instanseg-atlas-return.mjs";
@@ -219,7 +219,7 @@ async function journey() {
     await waitFor(cold, () => cold.evaluate(() => window.lociResearch.sessionState()),
       value => value?.status === "ready" && value.storage === "saved" && value.updatedAt !== priorSave.updatedAt,
       "saved the study copy containing both compartment results", 60_000);
-    await cold.getByText("Saved locally", { exact: true }).waitFor();
+    await cold.getByText(savedStudyLabel, { exact: true }).waitFor();
     await plainFile(path.join(finalStudy, "study.sqlite3"), "Saved study with both InstanSeg returns");
     assert.deepEqual(await dialogCalls(activeApp), [{ title: SAVE, kind: "save" }]);
     await close(activeApp);

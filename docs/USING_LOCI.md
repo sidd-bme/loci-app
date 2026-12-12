@@ -97,7 +97,7 @@ After a successful image import, the next image picker opens in the same directo
 
 ### Save studies and recover sessions
 
-Opening a valid source creates a managed local session that autosaves derived work as you go. The status indicator in the header distinguishes an **Autosaved session** from a **Saved locally** named study.
+Opening a valid source creates a managed local session that autosaves derived work as you go. The header reads **Study records autosaved** in a managed session and **Study records saved locally** in a named study. To recover an unfinished annotation after closing Loci, choose **Keep draft locally**.
 
 - **Save a named study:** Choose **Save study…** in the header, **File → Save as study…** in the header menu, or native **File → Save study…** (`⌘S` / `Ctrl+S`). Loci writes a `.loci-study` snapshot without copying or altering original source files.
 - **Keep originals accessible:** Reopening a study can require the original source files to remain reachable.
