@@ -4,3 +4,4 @@ desktop/src/main/nuclei-model-package.json text eol=lf
 # The frozen engine verifies these resources byte for byte on every build host.
 engine/src/loci_engine/*-macos-arm64.txt text eol=lf
 engine/src/loci_engine/plantseg_decoder_worker.py text eol=lf
+engine/src/loci_engine/puma-conversion-receipt.json text eol=lf
