@@ -122,6 +122,11 @@ async function launch(profile) {
   }, { source, study: studyPath, exported });
 
   await page.locator("main.image-first-empty").waitFor({ state: "visible", timeout: 30_000 });
+  const updates = await page.evaluate(() => window.lociUpdates.getState());
+  assert.equal(updates.platform, "win32-x64");
+  assert.equal(updates.status, "idle", "The standalone installer must keep direct-download channels");
+  assert.equal(updates.automatic, false);
+  assert.equal(updates.checkedAt, null);
 }
 
 async function checkCell(page, snapshot) {

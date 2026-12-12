@@ -13,6 +13,8 @@ export function registerUpdateBridge(
     installedBuild,
     installedVersion: app.getVersion(),
     platform: updateTarget(process.platform, process.arch),
+    // Electron detects package identity, including sideloaded MSIX test builds.
+    windowsPackage: process.platform === "win32" && process.windowsStore === true,
     notify(state) {
       const window = owner();
       if (window && !window.isDestroyed() && !window.webContents.isDestroyed())

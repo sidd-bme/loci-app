@@ -21,6 +21,7 @@ function updateSummary(state: UpdateState) {
     case "ahead": return `Your installed build is newer than the latest ${name} build.`;
     case "unknown": return "The installed build number is unavailable. Compare versions in the release notes.";
     case "empty": return `No ${name} release is available for this platform.`;
+    case "managed": return "Windows manages this package.";
     case "unsupported": return "Update checks are unavailable for this platform.";
     case "error": return `${name} release status unavailable.`;
   }
@@ -88,6 +89,7 @@ export default function UpdateSettings() {
   // A preference change may stop a pending network check, including an automatic one.
   const saving = (pending !== null && pending !== "check") || state?.verification === "verifying";
   const unsupported = state?.status === "unsupported";
+  const managed = state?.status === "managed";
   const release = state && failure !== "check" && ["available", "current", "ahead", "unknown"].includes(state.status)
     ? state.release : null;
   const available = state?.status === "available" && release !== null;
@@ -111,11 +113,13 @@ export default function UpdateSettings() {
               if (busy || unsupported) return;
               if (!state) void run("load", () => api.getState());
               else void run("check", () => api.check());
-            }}>{!state && failure ? "Retry" : "Check for updates"}</button>
+            }}>{!state && failure ? "Retry" : managed ? "Open Microsoft Store" : "Check for updates"}</button>
         </div>
         {state && failure !== "check" && <div className="settings-row update-result">
           <div className="settings-row-copy" role="status" aria-atomic="true">
             <strong>{updateSummary(state)}</strong>
+            {managed && <small>Store installations update automatically when enabled in Microsoft Store.
+              For a test or organization package, get updates from your provider.</small>}
             {release && <small>{channels[state.channel].label} {release.tag}, build {release.build}</small>}
             {checked && Number.isFinite(checked.getTime()) && <small>Last checked {checked.toLocaleString(undefined, {
               dateStyle: "medium", timeStyle: "short",
@@ -150,7 +154,7 @@ export default function UpdateSettings() {
       </div>
       {error && <p className="update-error" role="alert">{error}</p>}
     </section>
-    {state && !unsupported && <section className="settings-group" aria-label="Update preferences">
+    {state && !unsupported && !managed && <section className="settings-group" aria-label="Update preferences">
       <h3>Update preferences</h3>
       <div className="settings-list">
         <label className="settings-row update-channel">

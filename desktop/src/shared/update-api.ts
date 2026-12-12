@@ -14,7 +14,7 @@ export type UpdateState = {
   platform: UpdateTarget;
   installedBuild: number | null;
   installedVersion: string;
-  status: "idle" | "checking" | "available" | "current" | "ahead" | "unknown" | "empty" | "unsupported" | "error";
+  status: "idle" | "checking" | "available" | "current" | "ahead" | "unknown" | "empty" | "unsupported" | "managed" | "error";
   checkedAt: string | null;
   release: UpdateRelease | null;
   verification: "idle" | "verifying" | "verified" | "mismatch";

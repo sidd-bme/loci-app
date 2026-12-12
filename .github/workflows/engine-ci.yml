@@ -368,6 +368,9 @@ jobs:
           if ($Zip.Count -ne 1) { throw "Windows ZIP output is missing or ambiguous" }
           $Artifacts = @($Setup[0].FullName, $Packages[0].FullName, $Zip[0].FullName)
           Get-FileHash -Algorithm SHA256 -LiteralPath $Artifacts
+      - name: Pack and verify a temporary test MSIX for Windows-managed updates
+        shell: pwsh
+        run: ./engine/.venv/Scripts/python.exe scripts/qa_windows_msix.py
       - name: Verify tiled slide reads with the replaceable Windows OpenSlide library
         shell: pwsh
         run: |
