@@ -69,6 +69,15 @@ def _correction_receipt(result: Any, evicted_result_ids: list[str]) -> dict[str,
 
 
 def dispatch(method: str, params: dict[str, Any]) -> dict[str, Any]:
+    if method == "capability_inventory":
+        from .capabilities import capability_inventory
+
+        _reject_unknown(params, set(), method=method)
+        return capability_inventory()
+    if method in {"setup_model_import", "setup_model_list", "setup_model_check"}:
+        from .setup_models import dispatch_setup_model
+
+        return dispatch_setup_model(method, params)
     if method == "tissue_model_profiles":
         from .research_tissue_integration import profiles
 
@@ -436,6 +445,10 @@ def handle_request(request: dict[str, Any]) -> dict[str, Any]:
 
 
 def main() -> None:
+    if os.environ.pop("LOCI_SETUP_MODEL_CHILD", None) == "1":
+        from .setup_models import qualification_child
+
+        return qualification_child()
     if len(sys.argv) > 1 and sys.argv[1] == "--loci":
         from .cli import main as loci_main
 

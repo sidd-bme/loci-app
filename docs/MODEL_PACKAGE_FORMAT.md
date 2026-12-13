@@ -28,6 +28,18 @@ Packages outside this profile are unsupported rather than silently adapted.
 Extending the profile requires review and regression coverage for the new axes,
 operators, preprocessing, output semantics, and memory behavior.
 
+## Private model library
+
+Open **Settings → Capabilities → Manage setup → Your models**, or use **Your models** on the Features page during setup. Choose **Import model**, optionally enter notes about the creator, rights or intended use and select a thumbnail. Choose the folder containing a native Loci package or a supported BioImage.IO 0.5 package with ONNX weights and reference tensors. A loose checkpoint, URL or training script is insufficient.
+
+Import copies the admitted files into the current user's private library. This is an explicit action and is independent of applying or skipping workspace preferences. Notes and a re-encoded PNG thumbnail are stored separately from the package. Changing those notes cannot change the supplier licence or establish usage rights. The library holds up to 128 packages.
+
+- **Compatible on this CPU** means the package passed the local CPU reference check. This says nothing about accuracy on the user's images, a GPU or a remote worker.
+- **Awaiting validation** means the reference check still needs a compatible runtime. Use **Recheck** after fixing it.
+- **Needs attention** means the saved copy or its validation evidence could not be confirmed. Keep the original package and inspect its manifest, files and hashes.
+
+To use a compatible model, open the intended study and choose **Add to study** in this library. Loci checks the package again, binds its exact digest and runs the normal study importer. Switching studies during validation cancels adoption. Importing or checking a package never grants an agent permission to run it. Check performance on independent, representative data before relying on its predictions.
+
 ## Native manifest
 
 The native description is strict JSON. Unknown fields and non-finite numbers

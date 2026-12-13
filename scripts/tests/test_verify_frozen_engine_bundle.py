@@ -3,8 +3,11 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import re
 import struct
 import subprocess
+import sys
+import zipfile
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -15,6 +18,188 @@ SPEC = importlib.util.spec_from_file_location("verify_frozen_engine_bundle", SCR
 assert SPEC and SPEC.loader
 verify_frozen_engine_bundle = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(verify_frozen_engine_bundle)
+QA_SPEC = importlib.util.spec_from_file_location(
+    "qa_frozen_engine", SCRIPT.with_name("qa-frozen-engine.py")
+)
+assert QA_SPEC and QA_SPEC.loader
+qa_frozen_engine = importlib.util.module_from_spec(QA_SPEC)
+QA_SPEC.loader.exec_module(qa_frozen_engine)
+
+
+def test_both_builders_exclude_the_optional_runtime_from_core():
+    for name, start, end in (
+        ("build-engine.sh", "  core)", ";;"),
+        ("build-engine.ps1", 'elseif ($EngineProfile -ceq "core") {', "} else {"),
+    ):
+        script = SCRIPT.with_name(name).read_text(encoding="utf-8")
+        core = script.split(start, 1)[1].split(end, 1)[0]
+        flags = core.replace('", "', " ").replace('"', "")
+        assert set(re.findall(r"--extra ([\w-]+)", flags)) == {"dev", "bundle", "onnx"}
+        assert "--inexact" not in flags and "--no-sync" in flags
+        if name.endswith(".sh"):
+            assert 'export UV_PROJECT_ENVIRONMENT="$qa_root/venv"' in core
+        else:
+            assert '$env:UV_PROJECT_ENVIRONMENT = Join-Path $QaRoot "venv"' in script
+            assert "$env:UV_PROJECT_ENVIRONMENT = $PreviousEnvironment" in script
+        assert (
+            set(re.findall(r"--exclude-module (\w+)", flags))
+            == verify_frozen_engine_bundle.CORE_EXCLUDED_MODULES
+        )
+        assert "--copy-metadata" not in flags and "--collect-all" not in flags
+        assert script.count("--profile") == 2
+
+
+@pytest.fixture
+def core_bundle(tmp_path, monkeypatch):
+    executable = tmp_path / "loci-engine"
+    executable.write_bytes(b"fixture")
+    internal = tmp_path / "_internal"
+    internal.mkdir()
+    with zipfile.ZipFile(internal / "base_library.zip", "w") as library:
+        library.writestr("encodings/__init__.pyc", b"fixture")
+    modules = [
+        "loci_engine.worker",
+        "loci_engine.cellpose_backend",
+        "scipy._external.array_api_compat.torch",
+    ]
+    monkeypatch.setattr(
+        verify_frozen_engine_bundle, "_frozen_modules", lambda _: modules
+    )
+    verify_frozen_engine_bundle._verify_core_contents(executable, {})
+    return executable, modules
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        "_internal/Torch/lib/_C.so",
+        "_internal/torchvision-0.28.0.dist-info/RECORD",
+        "_internal/segment_anything/__init__.py",
+        "_internal/libtorch_python.dylib",
+        "_internal/libc10.dylib",
+        "_internal/torch_cpu.dll",
+        "_internal/c10.dll",
+        "_internal/bioimage_cpp/_core.so",
+        "cellpose.py",
+    ],
+)
+def test_core_rejects_extracted_runtime_files(core_bundle, entry):
+    executable, _ = core_bundle
+    path = executable.parent / entry
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"fixture")
+    with pytest.raises(
+        verify_frozen_engine_bundle.BundleVerificationError, match="optional runtime"
+    ):
+        verify_frozen_engine_bundle._verify_core_contents(executable, {})
+
+
+def test_core_rejects_aliased_metadata_and_embedded_modules(core_bundle):
+    executable, modules = core_bundle
+    check = verify_frozen_engine_bundle._verify_core_contents
+    error = verify_frozen_engine_bundle.BundleVerificationError
+    with pytest.raises(error, match="optional distribution metadata"):
+        check(executable, {"segment-anything": ("1.0", Path("renamed.dist-info"))})
+    modules.append("torch.nn.functional")
+    with pytest.raises(error, match="optional runtime"):
+        check(executable, {})
+    modules.clear()
+    with pytest.raises(error, match="Incomplete"):
+        check(executable, {})
+    modules.append("loci_engine.worker")
+    with zipfile.ZipFile(executable.parent / "_internal/base_library.zip", "a") as lib:
+        lib.writestr("cellpose/models.pyc", b"fixture")
+    with pytest.raises(error, match="optional runtime"):
+        check(executable, {})
+
+
+@pytest.mark.parametrize(
+    ("profile", "platform", "missing"),
+    [
+        ("core", "darwin", {"cellpose", "torch", "torchvision", "bioimage_cpp"}),
+        ("full", "darwin", set()),
+        ("full", "win32", {"bioimage_cpp"}),
+    ],
+)
+def test_capability_check_binds_profile_and_metadata_grant(
+    monkeypatch, profile, platform, missing
+):
+    from loci_engine import capabilities
+
+    monkeypatch.setattr(
+        capabilities, "_module_present", lambda name: name not in missing
+    )
+    inventory = capabilities.capability_inventory()
+    worker = {"id": "inventory", "result": inventory}
+    script = verify_frozen_engine_bundle
+    monkeypatch.setattr(
+        script,
+        "_frozen_json",
+        lambda _path, *args, request=None: worker if request else inventory,
+    )
+    summary = script._verify_capabilities(Path("worker"), profile, platform)
+    assert summary["grants_authority"] is False
+    assert all(
+        set(item) == {"id", "installed", "execution"} for item in summary["items"]
+    )
+    opposite = "full" if profile == "core" else "core"
+    with pytest.raises(script.BundleVerificationError, match="inventory"):
+        script._verify_capabilities(Path("worker"), opposite, platform)
+    worker["result"] = {**inventory, "variant": opposite}
+    with pytest.raises(script.BundleVerificationError, match="inventory"):
+        script._verify_capabilities(Path("worker"), profile, platform)
+
+
+def test_cellpose_runtime_absence_is_distinct_from_a_missing_checkpoint():
+    check = qa_frozen_engine._verify_cellpose_status
+    version = qa_frozen_engine.CELLPOSE_VERSION
+    status = {
+        "profile_id": "cellpose-sam",
+        "code": "package-missing",
+        "ready": False,
+        "package": {
+            "required_version": version,
+            "installed_version": None,
+            "exact": False,
+        },
+        "devices": {"cpu": None, "mps": None, "cuda": None},
+        "model": {"artifact_id": "cpsam", "present": False, "verified": False},
+    }
+    check("core", "cellpose-sam", status)
+    with pytest.raises(RuntimeError, match="exact version"):
+        check("full", "cellpose-sam", status)
+    status["devices"]["cpu"] = True
+    with pytest.raises(RuntimeError, match="Core must report"):
+        check("core", "cellpose-sam", status)
+    status["package"].update(installed_version=version, exact=True)
+    status["code"] = "model-missing"
+    check("full", "cellpose-sam", status)
+    with pytest.raises(RuntimeError, match="Core must report"):
+        check("core", "cellpose-sam", status)
+
+
+def test_native_cli_harness_checks_real_synthetic_reopen(tmp_path, monkeypatch):
+    # Exercise the same entry point in separate Python processes before freezing.
+    entry = SCRIPT.parents[1] / "engine/loci_engine_entry.py"
+    run = subprocess.run
+
+    def run_source(command, **kwargs):
+        assert command[:2] == [str(entry), "--cli"]
+        return run([sys.executable, *command], **kwargs)
+
+    monkeypatch.setattr(qa_frozen_engine.subprocess, "run", run_source)
+    environment = {**os.environ, "LOCI_MODEL_HOME": str(tmp_path / "empty-models")}
+    image = tmp_path / "synthetic.png"
+    study = tmp_path / "test.loci-study"
+    qa_frozen_engine._write_synthetic_png(image)
+    qa_frozen_engine._run_cli(
+        entry, environment, ["create", "--project", str(study), "--title", "QA"]
+    )
+    assert qa_frozen_engine._verify_native_reopen(entry, environment, study, image) == {
+        "objects": 5,
+        "foreground_pixels": 1953,
+        "reopen": "passed",
+    }
 
 
 def _pe(machine: int) -> bytes:
@@ -148,6 +333,21 @@ def test_mcp_exchange_requires_exact_tools_and_safe_catalog() -> None:
         "tool_count": 12,
         "catalog": "passed",
     }
+
+    summary = {"grants_authority": False, "items": []}
+    catalog.structured_content["local_capabilities"] = summary
+    validate = verify_frozen_engine_bundle._validate_mcp_exchange
+    validate(initialized, listed, catalog, summary)
+    with pytest.raises(
+        verify_frozen_engine_bundle.BundleVerificationError,
+        match="without a metadata grant",
+    ):
+        validate(initialized, listed, catalog)
+    with pytest.raises(
+        verify_frozen_engine_bundle.BundleVerificationError, match="capabilities differ"
+    ):
+        validate(initialized, listed, catalog, {**summary, "grants_authority": True})
+    del catalog.structured_content["local_capabilities"]
 
     listed.tools.append(listed.tools[0])
     with pytest.raises(

@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { StrictMode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ManagedSessionState, ResearchDesktopApi, ResearchSource } from "../shared/research-contracts";
+import type { SetupChoice } from "../shared/setup";
 import { ImageWelcome, WorkbenchTools } from "./WorkbenchChrome";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
@@ -491,6 +493,71 @@ describe("workbench tool selector", () => {
 
 describe("scientific toolbox", () => {
   const source = { id: "source-1", metadata: { dimensions: { t: 1 } } } as unknown as ResearchSource;
+  const choice = (...tools: SetupChoice["tools"]): SetupChoice => ({
+    schema: "loci.setup/v1", mode: "custom", tools, profiles: [], execution: "local",
+  });
+  const changed = (detail: SetupChoice) => fireEvent(window, new CustomEvent("loci-setup-changed", { detail }));
+
+  it("puts workspace tasks after recents, keeping all tools and their prerequisites", async () => {
+    const read = vi.fn(async () => ({ saved: choice("remote-compute", "spatial", "cell-analysis") }));
+    vi.stubGlobal("lociSetup", { read });
+    const onTab = vi.fn();
+    const tools = (tab: "Remote" | "Wound" | "Display") =>
+      <WorkbenchTools tab={tab} onTab={onTab} source={source} hasResult={false} />;
+    const view = render(tools("Remote"), { wrapper: StrictMode });
+    view.rerender(tools("Wound"));
+    view.rerender(tools("Display"));
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    const input = screen.getByRole("combobox", { name: "Search all tools" });
+    await waitFor(() => expect(screen.getByRole("option", { name: "Spatial expression" }))
+      .toHaveTextContent("Workspace · Analyze"));
+    const options = screen.getAllByRole("option");
+    expect(options).toHaveLength(34);
+    expect(new Set(options.map(item => item.id)).size).toBe(34);
+    expect(options[0]).toHaveTextContent("Wound closureRecent · Analyze");
+    expect(options[1]).toHaveTextContent("Remote computeRecent · Analyze");
+    expect(options[2]).toHaveAccessibleName("Spatial expression");
+    expect(options[3]).toHaveAccessibleName("Segment & measure");
+    expect(screen.getByRole("option", { name: "Track over time" })).toBeDisabled();
+    expect(onTab).not.toHaveBeenCalled();
+    for (let i = 0; i < 3; i++) fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(input).toHaveAttribute("aria-activedescendant", options[2].id);
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onTab).toHaveBeenCalledWith("Spatial expression");
+    expect(screen.getByRole("button", { name: "Search all tools" })).toHaveFocus();
+    expect(read).toHaveBeenCalledOnce();
+  });
+
+  it("keeps newer settings over a late read and leaves typed matches and skip order unchanged", async () => {
+    let finish!: (value: { saved: SetupChoice }) => void;
+    const read = vi.fn(() => new Promise<{ saved: SetupChoice }>(resolve => { finish = resolve; }));
+    vi.stubGlobal("lociSetup", { read });
+    const onTab = vi.fn();
+    render(<WorkbenchTools tab="Display" onTab={onTab} source={source} hasResult={false} />);
+    await waitFor(() => expect(read).toHaveBeenCalledOnce());
+    fireEvent.click(screen.getByRole("button", { name: "Search all tools" }));
+    const input = screen.getByRole("combobox", { name: "Search all tools" });
+    const labels = () => screen.getAllByRole("option").map(item => item.textContent);
+    const original = labels();
+    changed(choice("scientific-volumes"));
+    expect(labels()[0]).toBe("Register & resampleWorkspace · Analyze");
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    const active = input.getAttribute("aria-activedescendant");
+    changed({ ...choice("pathology-large-2d"), mode: "guided" });
+    await act(async () => { finish({ saved: choice("remote-compute") }); });
+    expect(labels()[0]).toBe("Draw & measureWorkspace · Annotate");
+    expect(input).toHaveAttribute("aria-activedescendant", active);
+    fireEvent.change(input, { target: { value: "nuclei" } });
+    const matches = labels();
+    changed(choice("scientific-volumes", "cell-analysis"));
+    expect(labels()).toEqual(matches);
+    changed({ ...choice("remote-compute"), mode: "skip" });
+    fireEvent.change(input, { target: { value: "" } });
+    expect(labels()).toEqual(original);
+    expect(onTab).not.toHaveBeenCalled();
+    expect(read).toHaveBeenCalledOnce();
+  });
+
   it("shows every analysis destination once and moves between sections without moving focus", () => {
     const onTab = vi.fn();
     render(<WorkbenchTools tab="Analyze" onTab={onTab} source={source} hasResult={false} />);

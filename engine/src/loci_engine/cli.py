@@ -121,6 +121,7 @@ def parser() -> argparse.ArgumentParser:
     )
     detail.add_argument("name", choices=sorted(research_cli.OPERATION_CATALOG))
     sub.add_parser("examples", help="List authored editable request examples")
+    sub.add_parser("capabilities", help="List local worker modules and execution requirements")
     sub.add_parser("doctor", help="Inspect lightweight runtime facts without importing backends")
     complete = sub.add_parser("completion", help="Print a static shell completion script")
     complete.add_argument("shell", choices=["bash", "zsh", "fish"])
@@ -193,6 +194,7 @@ def parser() -> argparse.ArgumentParser:
     # Hide transport internals in human help without removing their parser/dispatch.
     sub._choices_actions.clear()
     sub.container.description = """Explore
+  capabilities         Check local modules and execution requirements
   discover [QUERY]     Search the operation catalog
   operation NAME       Read an exact invocation route
   guide tools [QUERY]  Find desktop tasks and related engine operations
@@ -300,6 +302,10 @@ def _friendly_execute(args: argparse.Namespace) -> dict[str, Any]:
         return cli_support.operation(args.name)
     if args.command == "examples":
         return cli_support.examples()
+    if args.command == "capabilities":
+        from .capabilities import capability_inventory
+
+        return capability_inventory()
     if args.command == "doctor":
         return cli_support.doctor()
     if args.command == "completion":

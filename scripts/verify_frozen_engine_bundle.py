@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import zipfile
 from email.parser import Parser
 from pathlib import Path
 
@@ -26,8 +27,9 @@ class BundleVerificationError(RuntimeError):
 
 REQUIRED_DISTRIBUTION_NOTICES = {
     "simpleitk": ("LICENSE", "NOTICE"),
-    "torchvision": ("LICENSE",),
-    "segment-anything": ("LICENSE",),
+    "scipy": (),
+    "scikit-image": (),
+    "h5py": ("licenses/LICENSE", "licenses/licenses/hdf5.txt"),
     "openslide-python": ("licenses/COPYING.LESSER",),
     "openslide-bin": (
         "licenses/COPYING.LESSER",
@@ -42,12 +44,39 @@ REQUIRED_DISTRIBUTION_NOTICES = {
     "roifile": ("licenses/LICENSE",),
 }
 
+FULL_DISTRIBUTION_NOTICES = {
+    "cellpose": ("licenses/LICENSE",),
+    "torch": ("licenses/LICENSE",),
+    "torchvision": ("LICENSE",),
+    "segment-anything": ("LICENSE",),
+}
+
+# Top-level packages from the optional extras. Keep Loci's adapters and
+# compatibility code such as scipy._external.array_api_compat.torch.
+CORE_EXCLUDED_MODULES = {
+    "torch",
+    "torchgen",
+    "functorch",
+    "torchvision",
+    "cellpose",
+    "segment_anything",
+    "bioimage_cpp",
+    "fastremap",
+    "fill_voids",
+    "sympy",
+    "mpmath",
+    "natsort",
+    "tqdm",
+}
+CORE_EXCLUDED_DISTRIBUTIONS = {name.replace("_", "-") for name in CORE_EXCLUDED_MODULES}
+
 REQUIRED_PACKAGE_NOTICES = {
     "onnxruntime/LICENSE",
     "onnxruntime/ThirdPartyNotices.txt",
 }
 
 REQUIRED_NATIVE_COMPONENTS = {
+    "cv2": ("cv2",),
     "SimpleITK": ("_SimpleITK",),
     "openslide_bin": ("libopenslide",),
     "numcodecs": ("blosc", "zstd"),
@@ -80,6 +109,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--lock", required=True)
     parser.add_argument("--platform", choices=("darwin", "win32"), required=True)
     parser.add_argument("--arch", choices=("arm64", "x64"), required=True)
+    parser.add_argument("--profile", choices=("full", "core"), default="full")
     return parser
 
 
@@ -137,6 +167,60 @@ def _require_regular_nonempty(path: Path, message: str) -> None:
         raise BundleVerificationError(f"{message}: {path}")
 
 
+def _check_core_entry(name: str) -> None:
+    for part in re.split(r"[/\\]", name.lower()):
+        stem = part.split(".", 1)[0]
+        metadata = part.endswith((".dist-info", ".egg-info")) and any(
+            _canonical_name(part).startswith(package + "-")
+            for package in CORE_EXCLUDED_DISTRIBUTIONS
+        )
+        native = re.fullmatch(r"(?:lib)?(?:torch|c10)(?:_.*)?", stem)
+        if stem in CORE_EXCLUDED_MODULES or metadata or native:
+            raise BundleVerificationError(
+                f"Frozen core contains an optional runtime entry: {name}"
+            )
+
+
+def _frozen_modules(executable: Path) -> list[str]:
+    # Use the builder's own archive reader. Filesystem checks alone cannot see
+    # Python packages compiled into the executable's PYZ.
+    try:
+        from PyInstaller.archive.readers import pkg_archive_contents
+
+        return pkg_archive_contents(executable, recursive=True)
+    except Exception as exc:
+        raise BundleVerificationError(
+            "Could not inventory frozen Python modules with PyInstaller"
+        ) from exc
+
+
+def _verify_core_contents(
+    executable: Path, metadata: dict[str, tuple[str, Path]]
+) -> None:
+    forbidden = CORE_EXCLUDED_DISTRIBUTIONS.intersection(metadata)
+    if forbidden:
+        raise BundleVerificationError(
+            f"Frozen core contains optional distribution metadata: {sorted(forbidden)}"
+        )
+    for item in executable.parent.rglob("*"):
+        _check_core_entry(item.name)
+        if item.is_symlink():
+            _check_core_entry(str(item.readlink()))
+    stdlib = executable.parent / "_internal" / "base_library.zip"
+    _require_regular_nonempty(stdlib, "Frozen Python library is missing")
+    try:
+        with zipfile.ZipFile(stdlib) as library:
+            for name in library.namelist():
+                _check_core_entry(name)
+    except zipfile.BadZipFile as exc:
+        raise BundleVerificationError("Invalid frozen Python library") from exc
+    modules = _frozen_modules(executable)
+    if "loci_engine.worker" not in modules:
+        raise BundleVerificationError("Incomplete frozen Python module inventory")
+    for name in modules:
+        _check_core_entry(name)
+
+
 def _verify_pe_x64(executable: Path) -> None:
     content = executable.read_bytes()
     if len(content) < 0x40 or content[:2] != b"MZ":
@@ -169,7 +253,7 @@ def _verify_native_components(internal: Path) -> None:
                 )
 
 
-def _create_mcp_fixture_policy(root: Path) -> Path:
+def _create_mcp_fixture_policy(root: Path, *, disclose_metadata: bool = False) -> Path:
     """Create one disposable source, study and least-authority MCP policy."""
     import numpy as np
     import tifffile
@@ -211,7 +295,7 @@ def _create_mcp_fixture_policy(root: Path) -> Path:
                     "memory_bytes": 512 * 1024**2,
                     "concurrency": 1,
                 },
-                "disclosures": [],
+                "disclosures": ["agent_metadata"] if disclose_metadata else [],
             },
         )
         return policy_path
@@ -220,7 +304,10 @@ def _create_mcp_fixture_policy(root: Path) -> Path:
 
 
 def _validate_mcp_exchange(
-    initialized: object, listed: object, catalog: object
+    initialized: object,
+    listed: object,
+    catalog: object,
+    capabilities: dict | None = None,
 ) -> dict[str, object]:
     protocol = getattr(initialized, "protocol_version", None)
     if not isinstance(protocol, str) or not protocol:
@@ -258,6 +345,15 @@ def _validate_mcp_exchange(
         raise BundleVerificationError(
             "Frozen MCP catalog returned an invalid tool catalog"
         )
+    if capabilities is None:
+        if "local_capabilities" in content:
+            raise BundleVerificationError(
+                "Frozen MCP disclosed capabilities without a metadata grant"
+            )
+    elif content.get("local_capabilities") != capabilities:
+        raise BundleVerificationError(
+            "Frozen MCP capabilities differ from the worker and CLI"
+        )
     return {"protocol": protocol, "tool_count": len(names), "catalog": "passed"}
 
 
@@ -274,7 +370,7 @@ def _validate_context_denial_diagnostics(stderr: str) -> None:
 
 
 async def _exercise_frozen_mcp(
-    executable: Path, policy_path: Path
+    executable: Path, policy_path: Path, capabilities: dict | None = None
 ) -> dict[str, object]:
     from mcp.client.session import ClientSession
     from mcp.client.stdio import StdioServerParameters, stdio_client
@@ -313,7 +409,7 @@ async def _exercise_frozen_mcp(
         diagnostics.seek(0)
         stderr = diagnostics.read()
     _validate_context_denial_diagnostics(stderr)
-    result = _validate_mcp_exchange(initialized, listed, catalog)
+    result = _validate_mcp_exchange(initialized, listed, catalog, capabilities)
     guidance = getattr(guide, "structured_content", None)
     if (
         getattr(guide, "is_error", None) is True
@@ -372,13 +468,20 @@ def _remove_owned_mcp_fixture(root: Path, *, attempts: int, delay: float) -> Non
             time.sleep(delay)
 
 
-def _verify_frozen_mcp(executable: Path) -> dict[str, object]:
+def _verify_frozen_mcp(executable: Path, capabilities: dict) -> dict[str, object]:
     root = Path(tempfile.mkdtemp(prefix="loci-frozen-mcp-qa-"))
     attempts = WINDOWS_CLEANUP_ATTEMPTS if sys.platform == "win32" else 1
     try:
         policy_path = _create_mcp_fixture_policy(root)
+        metadata_root = root / "metadata-only"
+        metadata_root.mkdir()
+        metadata_policy = _create_mcp_fixture_policy(
+            metadata_root, disclose_metadata=True
+        )
         try:
-            return asyncio.run(_exercise_frozen_mcp(executable, policy_path))
+            result = asyncio.run(_exercise_frozen_mcp(executable, policy_path))
+            asyncio.run(_exercise_frozen_mcp(executable, metadata_policy, capabilities))
+            return {**result, "capabilities": "matched-with-grant-only"}
         except BundleVerificationError:
             raise
         except Exception as exc:
@@ -450,9 +553,103 @@ def _verify_runtime_locks(internal: Path) -> None:
             raise BundleVerificationError(f"Frozen {filename} identity differs")
 
 
+def _frozen_json(executable: Path, *args: str, request: dict | None = None) -> dict:
+    completed = subprocess.run(
+        [str(executable), *args],
+        input=json.dumps(request) + "\n" if request else None,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    if completed.returncode or completed.stderr:
+        raise BundleVerificationError("Frozen worker module discovery failed")
+    try:
+        document = json.loads(completed.stdout)
+    except json.JSONDecodeError as exc:
+        raise BundleVerificationError("Invalid worker discovery response") from exc
+    if not isinstance(document, dict):
+        raise BundleVerificationError("Expected a worker discovery object")
+    return document
+
+
+def _verify_cli_doctor(executable: Path, profile: str) -> str:
+    document = _frozen_json(executable, "--loci", "--json", "doctor")
+    expected = "discoverable" if profile == "full" else "not-found"
+    if (
+        document.get("schema") != "loci.cli-doctor/v1"
+        or document.get("runtime") != "packaged"
+        or not isinstance(document.get("checks"), list)
+        or [
+            item.get("status")
+            for item in document["checks"]
+            if isinstance(item, dict) and item.get("name") == "cellpose"
+        ]
+        != [expected]
+    ):
+        raise BundleVerificationError(
+            f"Frozen loci doctor disagrees with the {profile} Cellpose inventory"
+        )
+    return expected
+
+
+def _verify_capabilities(executable: Path, profile: str, platform_name: str) -> dict:
+    inventory = _frozen_json(executable, "--loci", "--json", "capabilities")
+    worker = _frozen_json(
+        executable,
+        request={"id": "inventory", "method": "capability_inventory", "params": {}},
+    )
+    items = inventory.get("capabilities")
+    if (
+        worker != {"id": "inventory", "result": inventory}
+        or inventory.get("schema") != "loci.capability-inventory/v1"
+        or inventory.get("target") != "local"
+        or inventory.get("variant") != profile
+        or inventory.get("workspace_enabled", False) is not None
+        or inventory.get("agent_granted", False) is not None
+        or not isinstance(items, list)
+    ):
+        raise BundleVerificationError(
+            f"Frozen CLI and worker must both report the {profile} inventory"
+        )
+    expected = {
+        "core": "unchecked",
+        "cell-analysis": "unchecked",
+        "pathology-large-2d": "unchecked",
+        "scientific-volumes": "unchecked",
+        "remote-compute": "target-required",
+        "onnx": "model-required",
+        "local-torch": "model-required" if profile == "full" else "unavailable",
+        "livecell": "model-required"
+        if profile == "full" and platform_name == "darwin"
+        else "unavailable",
+    }
+    if (
+        len(items) != len(expected)
+        or {item["id"] for item in items} != expected.keys()
+        or any(
+            item["execution"] != expected[item["id"]]
+            or item["installed"] is not (item["execution"] != "unavailable")
+            for item in items
+        )
+    ):
+        raise BundleVerificationError("Unexpected installed or usable capabilities")
+    # The agent metadata grant permits only this reduced module summary.
+    return {
+        "scope": "module-discovery",
+        "grants_authority": False,
+        "items": [
+            {key: item[key] for key in ("id", "installed", "execution")}
+            for item in items
+        ],
+    }
+
+
 def verify_bundle(
-    bundle: Path, lock_path: Path, platform_name: str, arch: str
+    bundle: Path, lock_path: Path, platform_name: str, arch: str, profile: str = "full"
 ) -> dict[str, object]:
+    if profile not in ("full", "core"):
+        raise BundleVerificationError("Unknown frozen worker profile")
     if bundle.is_symlink() or not bundle.is_dir():
         raise BundleVerificationError(
             f"Frozen bundle is not a plain directory: {bundle}"
@@ -472,18 +669,22 @@ def verify_bundle(
         raise BundleVerificationError(
             f"Frozen worker has no _internal directory: {internal}"
         )
-    _verify_sam_source(internal)
     _verify_runtime_locks(internal)
     locked = _locked_versions(lock_path)
     metadata = _distribution_metadata(internal)
     verified_versions: dict[str, str] = {}
     notices = dict(REQUIRED_DISTRIBUTION_NOTICES)
-    if platform_name == "darwin":
-        notices["bioimage-cpp"] = ("licenses/LICENSE",)
-        if not any((internal / "bioimage_cpp").glob("_core*.so")):
-            raise BundleVerificationError(
-                "Frozen worker is missing the LIVECell watershed decoder"
-            )
+    if profile == "core":
+        _verify_core_contents(executable, metadata)
+    else:
+        _verify_sam_source(internal)
+        notices.update(FULL_DISTRIBUTION_NOTICES)
+        if platform_name == "darwin":
+            notices["bioimage-cpp"] = ("licenses/LICENSE",)
+            if not any((internal / "bioimage_cpp").glob("_core*.so")):
+                raise BundleVerificationError(
+                    "Frozen worker is missing the LIVECell watershed decoder"
+                )
     for name, notice_paths in notices.items():
         if name not in metadata:
             raise BundleVerificationError(
@@ -552,13 +753,18 @@ def verify_bundle(
         raise BundleVerificationError(
             "Frozen loci CLI differs from the research operation catalog"
         )
-    mcp = _verify_frozen_mcp(executable)
+    doctor = _verify_cli_doctor(executable, profile)
+    capabilities = _verify_capabilities(executable, profile, platform_name)
+    mcp = _verify_frozen_mcp(executable, capabilities)
     return {
         "status": "passed",
+        "profile": profile,
         "platform": platform_name,
         "arch": arch,
         "cli": "discover",
         "loci_cli": "passed",
+        "doctor_cellpose": doctor,
+        "capabilities": capabilities,
         "operation_count": len(operations),
         "mcp": mcp,
         "distributions": verified_versions,
@@ -572,6 +778,7 @@ def main() -> int:
         Path(arguments.lock).resolve(),
         arguments.platform,
         arguments.arch,
+        arguments.profile,
     )
     print(json.dumps(result, sort_keys=True))
     return 0

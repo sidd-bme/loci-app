@@ -339,9 +339,12 @@ def test_python_inventory_rejects_unlocked_root_and_embedded_bootloader(
 
 def test_python_inventory_tracks_the_macos_freeze_profile() -> None:
     script = Path(__file__).parents[1] / "build-engine.sh"
-    commands = script.read_text(encoding="utf-8").replace("\\\n", " ").splitlines()
+    # The release inventory describes the default full build, never the
+    # separately selected core worker or any extras retained on its host.
+    full = script.read_text(encoding="utf-8").split("  full)", 1)[1].split(";;", 1)[0]
+    commands = full.replace("\\\n", " ").splitlines()
     for prefix in ("uv sync ", "uv_run=(uv run "):
-        command = next(line for line in commands if line.startswith(prefix))
+        command = next(line for line in commands if line.lstrip().startswith(prefix))
         extras = set(re.findall(r"--extra(?:=|\s+)([\w.-]+)", command))
         assert extras - {"dev", "bundle"} == set(
             release_python_inventory.RUNTIME_EXTRAS

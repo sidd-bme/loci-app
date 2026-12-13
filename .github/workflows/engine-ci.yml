@@ -179,6 +179,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 30
     env:
+      LOCI_QA_SKIP_SETUP: "1"
       LOCI_PACKAGED_APP: ${{ github.workspace }}/.loci/builds/staging/Loci-darwin-arm64/Loci.app
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

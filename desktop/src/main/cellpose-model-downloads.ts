@@ -19,7 +19,7 @@ export class CellposeModelDownloads {
     return true;
   }
 
-  async install(profileValue: unknown): Promise<CellposeStatus> {
+  async install(profileValue: unknown, notify?: (received: number, total: number) => void): Promise<CellposeStatus> {
     const profile = requireCellposeProfileId(profileValue);
     if (this.active) throw new Error("Finish or cancel the active model download first.");
     const active = { profile, abort: new AbortController(), importing: false };
@@ -32,8 +32,16 @@ export class CellposeModelDownloads {
       directory = await fs.mkdtemp(path.join(root, ".download-"));
       await fs.chmod(directory, 0o700);
       directoryIdentity = await fs.lstat(directory);
+      const total = CELLPOSE_DOWNLOADS.find(item => item.id === CELLPOSE_MODELS[profile].artifactId)!.sizeBytes;
+      let last = 0;
+      const onProgress = (received: number) => {
+        if (received === total || Date.now() - last >= 100) {
+          last = Date.now();
+          notify?.(received, total);
+        }
+      };
       const downloaded = await this.download(CELLPOSE_MODELS[profile].artifactId, CELLPOSE_DOWNLOADS,
-        path.join(directory, "checkpoint"), { signal: active.abort.signal });
+        path.join(directory, "checkpoint"), { signal: active.abort.signal, ...(notify ? { onProgress } : {}) });
       const stat = await fs.lstat(downloaded.path);
       if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1) throw new Error();
       artifact = { path: downloaded.path, dev: stat.dev, ino: stat.ino };

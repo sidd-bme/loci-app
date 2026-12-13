@@ -1103,6 +1103,22 @@ export class ResearchBridge {
     return true;
   }
 
+  /** Only called after a separate library check and an explicit study action. */
+  async adoptSetupModel(directory: string, digest: string): Promise<void> {
+    if (this.running || this.switching || this.closing || this.nucleiInstall || !/^[0-9a-f]{64}$/.test(digest))
+      throw new Error("Finish the active study operation before adding a model.");
+    const project = this.requireProject();
+    const reservation = { id: "import-library-model", project };
+    this.running = reservation;
+    try {
+      await this.worker.request("research_import_model", {
+        project, path: directory, working_bytes: 2 * 1024 ** 3, expected_package_sha256: digest,
+      }, 0);
+    } finally {
+      if (this.running === reservation) this.running = null;
+    }
+  }
+
   private async installNucleiModel(workingBytes: unknown): Promise<unknown> {
     if (typeof workingBytes !== "number" || !Number.isSafeInteger(workingBytes) ||
         workingBytes < 1024 ** 2 || workingBytes > 8 * 1024 ** 3)

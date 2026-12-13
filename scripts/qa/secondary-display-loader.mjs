@@ -150,6 +150,8 @@ if (DISPLAY_NAME) {
     const current = selectSecondaryDisplay(queryDisplays(), DISPLAY_NAME);
     if (current.id !== selected.id) throw new Error('Sidecar changed between launches.');
     const env = guardedLaunchEnvironment(options.env ?? process.env, selected);
+    // Legacy journeys own a disposable profile and begin at the launcher.
+    if (process.env.LOCI_QA_WITH_SETUP !== "1") env.LOCI_QA_SKIP_SETUP = "1";
     trace('launch-request', { display: { id: current.id, name: current.name }, work_area: current.workArea });
     let app;
     try {

@@ -155,6 +155,7 @@ html:has(.settings-shell[open]) :is(body, #root) {
 .settings-group + .settings-group { margin-block-start: var(--space-7); }
 .settings-group > h3, .settings-theme-heading h3 { margin: 0 0 var(--space-3); color: var(--ink); font-size: var(--type-xl); line-height: var(--leading-xl); font-weight: 620; }
 .settings-shell .settings-list { min-width: 0; background: var(--surface-2); border: 1px solid var(--border-subtle); border-radius: var(--radius-panel); box-shadow: none; }
+.settings-setup-row { margin-block-end: var(--space-5); }
 .settings-row, .settings-explainers > div {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

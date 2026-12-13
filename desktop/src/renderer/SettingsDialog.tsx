@@ -12,6 +12,29 @@ import type { ModelLibrarySelectionId } from "../shared/model-library";
 import type { LociDesktopApi } from "../shared/contracts";
 import "./SettingsDialog.css";
 
+function ManageSetup({ active, onOpen }: {active: boolean; onOpen: () => void}) {
+  const [info, setInfo] = useState<import("../shared/setup").SetupSnapshot | null>(null);
+  useEffect(() => {
+    let alive = active;
+    if (active) void window.lociSetup?.read().then(result => { if (alive) setInfo(result); }).catch(() => {
+      if (alive) setInfo(null);
+    });
+    return () => { alive = false; };
+  }, [active]);
+  const r = info?.runtime;
+  const variant = info?.inventory?.variant;
+  return <div className="settings-row settings-list settings-setup-row">
+    <div className="settings-row-copy"><strong>Workspace setup</strong>
+      <small>{variant === "full" ? "Core and Local Torch are active." : variant === "core" ? "Core is active."
+        : "Change your shortcuts, manage local runtimes or bring your own model."}
+        {r && r.enabled !== r.running && (r.enabled ? " Reopen Loci to activate Local Torch." : " Reopen Loci to return to core.")}
+        {r && !r.enabled && !r.running && r.installed && " Local Torch is disabled."}</small>
+      {r?.issue && <small>{r.issue}</small>}
+    </div>
+    <button className="button" data-testid="setup-manage" onClick={onOpen}>Manage setup</button>
+  </div>;
+}
+
 interface SettingsDialogProps {
   preferences: UserPreferences;
   onChange: (preferences: UserPreferences) => void;
@@ -19,6 +42,7 @@ interface SettingsDialogProps {
   onQuit: () => void;
   onOpenGuide?: (sectionId?: string) => void;
   agents?: AgentSettingsProps;
+  onManageSetup?: () => void;
   onOpenModel?: (id: ModelLibrarySelectionId) => void;
   computeApi?: ComputeSettingsApi;
   onComputeStudyChanged?: LociDesktopApi["onComputeStudyChanged"];
@@ -168,7 +192,7 @@ function ComputePage({ api, onStudyChanged }: {
     : <p role="status" className="settings-loading">Loading compute targets…</p>;
 }
 
-export default function SettingsDialog({ preferences, onChange, onClose, onQuit, onOpenGuide, agents, onOpenModel, computeApi, onComputeStudyChanged,
+export default function SettingsDialog({ preferences, onChange, onClose, onQuit, onOpenGuide, agents, onOpenModel, onManageSetup, computeApi, onComputeStudyChanged,
   initialPage = "appearance", active = true, preferenceError, navigationRevision = 0 }: SettingsDialogProps): React.JSX.Element {
   const [history, setHistory] = useState<NavigationState>({ pages: [initialPage], index: 0 });
   const page = history.pages[history.index];
@@ -435,7 +459,9 @@ export default function SettingsDialog({ preferences, onChange, onClose, onQuit,
                 Read the agent workflow<ChevronRight size={15} aria-hidden="true" />
               </button>
             </>}
-            {page === "capabilities" && <div data-setting="capabilities"><CapabilityOverview onOpenGuide={onOpenGuide} onOpenCompute={() => navigate("compute")} onOpenModel={onOpenModel} /></div>}
+            {page === "capabilities" && <div data-setting="capabilities">
+              {onManageSetup && <ManageSetup active={active} onOpen={onManageSetup} />}
+              <CapabilityOverview onOpenGuide={onOpenGuide} onOpenCompute={() => navigate("compute")} onOpenModel={onOpenModel} /></div>}
             {page === "compute" && <div data-setting="compute"><ComputePage api={computeApi} onStudyChanged={onComputeStudyChanged} /></div>}
             {page === "updates" && <div data-setting="updates"><UpdateSettings /></div>}
             {page === "guide" && <>

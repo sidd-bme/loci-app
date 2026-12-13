@@ -405,6 +405,7 @@ def test_table_only_generated_host_and_stdio(study, tmp_path):
                 assert not (await session.list_resources()).resources
                 catalog = (await session.call_tool("catalog", {})).structured_content
                 assert {tool["name"] for tool in catalog["tools"]} == names
+                assert "local_capabilities" not in catalog
                 assert catalog["policy"] == {
                     "sha256": receipt["policy_sha256"],
                     "saved_table_sha256": digest,

@@ -18,6 +18,7 @@ import type { KeyboardEvent, ReactNode } from "react";
 import { RECENT_WORK_READ_ERRORS, type ManagedSessionState, type ManagedSessionSummary, type ResearchDesktopApi, type ResearchSnapshot, type ResearchSource } from "../shared/research-contracts";
 import BrandMark from "./BrandMark";
 import { sanitizeRendererError } from "./ContextHelp";
+import { useSetupPreferences } from "./setup-preferences";
 import "./WorkbenchChrome.css";
 
 import {
@@ -54,6 +55,7 @@ export function WorkbenchTools({ tab, onTab, source, hasResult, hasStudyResults 
   const searchToggleRef = useRef<HTMLButtonElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchId = useId();
+  const setup = useSetupPreferences();
   const lastTools = useRef<Partial<Record<Group, WorkbenchTab>>>({});
   const recentTools = useRef<WorkbenchTab[]>([]);
   const group = TOOLS.find((tool) => tool.tab === tab)?.group ?? "View";
@@ -63,14 +65,14 @@ export function WorkbenchTools({ tab, onTab, source, hasResult, hasStudyResults 
   }, [group, tab]);
   const reason = (target: WorkbenchTab) => panelIssue(target, Boolean(source), hasStudyResults, source?.metadata.dimensions?.t ?? 1);
   const visible = search === null ? [] : findDestinations(search, reason, selectTool, actions,
-    recentTools.current.filter(item => item !== tab));
+    recentTools.current.filter(item => item !== tab), setup);
   const enabledSearchTools = visible.filter((tool) => !tool.issue);
   const activeSearchTool = enabledSearchTools.find((tool) => tool.id === activeSearchTab) ??
     (search?.trim() ? enabledSearchTools[0] : undefined);
   const groupTools = TOOLS.filter((tool) => tool.group === group);
   useEffect(() => {
     if (search !== null && activeSearchTool) document.getElementById(`${searchId}-${tabId(activeSearchTool.id)}`)?.scrollIntoView?.({ block: "nearest" });
-  }, [search, searchId, activeSearchTool?.id]);
+  }, [search, searchId, activeSearchTool?.id, setup]);
   const closeSearch = () => {
     setSearch(null);
     setActiveSearchTab(null);
