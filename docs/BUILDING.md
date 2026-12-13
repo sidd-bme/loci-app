@@ -50,6 +50,11 @@ Keep all heavy source/build checks sequential with native UI timing checks.
 
 The desktop shell and analysis worker are separate processes.
 
+On macOS, use uv-managed Python for engine tests. Some framework Python
+launchers are group-writable or cannot isolate the offline worker environment.
+Run `export UV_MANAGED_PYTHON=true` before creating the test environment to
+match CI. Keep the permissions on the system interpreter unchanged.
+
 ```bash
 cd engine
 uv sync --frozen --extra dev

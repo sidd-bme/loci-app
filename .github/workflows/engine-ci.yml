@@ -18,6 +18,9 @@ jobs:
       matrix:
         suite: [core, quantitative]
     env:
+      # The offline worker tests need an isolated interpreter. The runner's
+      # framework launcher can be group-writable and fails the base file check.
+      UV_MANAGED_PYTHON: "true"
       # These modules contain the longest quantitative scale checks. Select them
       # and their complement from the same full pytest collection.
       LOCI_ENGINE_QUANTITATIVE_TESTS: test_research_spatial_density or test_observation_pca
