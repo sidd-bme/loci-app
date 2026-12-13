@@ -10,12 +10,14 @@ import {
 } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import guide from "../../../docs/USING_LOCI.md?raw";
+import trainingGuide from "../../../docs/TRAIN_AND_ADAPT.md?raw";
 import workbench from "../../../engine/src/loci_engine/workbench_guide.json";
 import type { UpdateState } from "../shared/update-api";
 import type { WorkbenchTab } from "./workbench-discovery";
 import type { GuideTask } from "./user-guide-tasks";
 import {
   parseGuide,
+  withTrainingGuide,
   resolveGuideTarget,
   safeLink,
   searchGuide,
@@ -26,7 +28,7 @@ import {
 } from "./user-guide-model";
 import "./UserGuideDialog.css";
 
-const { sections: chapters, groups } = parseGuide(guide);
+const { sections: chapters, groups } = parseGuide(withTrainingGuide(guide, trainingGuide));
 const sections = [...taskSections, ...chapters];
 const COMPACT_BREAKPOINT = "(max-width: 820px)";
 

@@ -93,3 +93,15 @@ def test_frozen_setup_server_reaches_scoped_worker_without_rpc_fallback():
     result = _frozen("--compute-setup-mcp")
     assert result.returncode != 0 and not result.stdout
     assert b"Choose one private compute setup grant" in result.stderr
+
+
+def test_frozen_training_dispatch_is_versioned_and_validates_arguments():
+    supported = _frozen("--fit-training-v1")
+    assert supported.returncode != 0
+    assert supported.stdout == b""
+    assert b"Invalid worker arguments" in supported.stderr
+
+    unknown = _frozen("--fit-training-v2")
+    assert unknown.returncode != 0
+    assert unknown.stdout == b""
+    assert b"Unsupported frozen worker arguments" in unknown.stderr

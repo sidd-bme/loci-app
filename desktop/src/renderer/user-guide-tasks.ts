@@ -134,13 +134,13 @@ export const taskIndex: { schema: "loci.user-guide-tasks/v1"; chapters: TaskChap
         {
           id: "segmentation",
           title: "Segmentation methods",
-          keywords: "count cells nuclei segmentation threshold split touching objects Cellpose models CPU transmitted light brightfield phase contrast seeds diameter",
+          keywords: "count cells nuclei segmentation threshold split touching objects Cellpose models CPU transmitted light brightfield phase contrast seeds diameter train adapt fine-tuning",
           tool: "Analyze",
           start: "In **Analyze → Segment & measure**, choose a representative region. For separate bright objects on a dark background, try **Classical methods → Components** with **Above threshold**. Set the threshold and choose **Run recipe**. For brightfield or phase contrast, choose **Transmitted light**, declare the modality and cell interior, then **Preview**. Use **Measure diameter** across a typical cell. Choose **Update preview** after changing the diameter or seeds. Check the outlines and close the preview before **Save result**.",
           result: "Select an object and compare its outline with the source at native scale. Check for missed objects and merged neighbors before review.",
           problem: "If touching objects merge",
           recovery: "Try **Watershed** on the same region and compare the boundaries. If you need a model, check its inputs, runtime and weights in **Model Zoo** first.",
-          details: ["classical-segmentation-memory-budgets-and-remote-compute", "model-zoo"],
+          details: ["classical-segmentation-memory-budgets-and-remote-compute", "model-zoo", "train-and-adapt-cell-models"],
         },
         {
           id: "measure-channels",

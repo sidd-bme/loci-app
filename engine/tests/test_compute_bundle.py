@@ -248,3 +248,62 @@ def test_finder_metadata_exception_is_bounded(directory, defect):
         target.write_bytes(b"unrecognized")
     with pytest.raises(bundle.BundleError):
         bundle.read_bundle(directory, digest)
+
+
+@pytest.mark.parametrize("profile", ["cpu", "cu126"])
+def test_training_manifest_has_independent_pin_and_exact_torch_name(
+    directory, monkeypatch, profile
+):
+    doc = _manifest(directory)
+    torch = directory / f"torch-2.13.0+{profile}-cp313-cp313-manylinux_2_28_x86_64.whl"
+    with zipfile.ZipFile(torch, "w") as z:
+        z.writestr("torch/fixture.txt", "inert fixture")
+    doc["wheels"].append(_record(torch))
+    doc.update(schema=bundle.TRAINING_SCHEMA, training=profile)
+
+    def verify():
+        raw = json.dumps(doc).encode()
+        return bundle.read_bundle(directory, _write(directory, raw))
+
+    with pytest.raises(bundle.BundleError, match="locked Linux training"):
+        verify()
+    deps = [rec for rec in doc["wheels"] if rec["name"] != bundle.ENGINE_WHEEL]
+    monkeypatch.setitem(bundle.TRAINING_PINS, profile, bundle.dependency_pin(deps))
+    assert verify() == doc
+    for key, wrong in [
+        ("schema", bundle.SCHEMA),
+        ("training", "cuda"),
+        ("python", "3.12"),
+        ("glibc", "2.28"),
+    ]:
+        old = doc[key]
+        doc[key] = wrong
+        with pytest.raises(bundle.BundleError):
+            verify()
+        doc[key] = old
+
+
+def test_only_an_exact_pinned_training_hook_is_accepted(tmp_path, monkeypatch):
+    path = tmp_path / DEPENDENCY
+    content = b"import something"
+    digest = hashlib.sha256(content).hexdigest()
+    hook = "exact-fixture.pth"
+    monkeypatch.setitem(bundle.STARTUP_HOOKS, DEPENDENCY, (hook, len(content), digest))
+
+    def check(name, data, profile=None):
+        with zipfile.ZipFile(path, "w") as z:
+            z.writestr(name, data)
+        with path.open("rb") as stream:
+            return bundle._inspect_archive(stream, False, training_wheel=profile)
+
+    assert check(hook, content, DEPENDENCY) == (len(content), 1)
+    for name, data, profile in [
+        (hook, content, None),
+        (hook, content, "other.whl"),
+        (hook, content[::-1], DEPENDENCY),
+        (hook, b"x", DEPENDENCY),
+        ("sub/" + hook, content, DEPENDENCY),
+        ("other.pth", content, DEPENDENCY),
+    ]:
+        with pytest.raises(bundle.BundleError):
+            check(name, data, profile)

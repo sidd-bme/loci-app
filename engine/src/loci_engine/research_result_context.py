@@ -264,6 +264,7 @@ def method_label(result: dict[str, Any]) -> str:
                 "components": "Threshold segmentation",
                 "watershed": "Watershed segmentation",
                 "transmitted_light": "Transmitted-light segmentation",
+                "trained_cells": "Loci trained cell model",
                 "loci-adaptive-watershed": "Adaptive watershed segmentation",
             }.get(method, "Segmentation")
             if isinstance(method, str)

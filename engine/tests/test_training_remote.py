@@ -1,0 +1,305 @@
+"""Actual study plans, transfers and remote workers with a local scheduler double."""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+from pathlib import Path
+
+import pytest
+import test_research_training as examples
+from test_research_remote import LocalTransport, TransportState, _profile_request
+
+from loci_engine import research_remote, training_fit
+from loci_engine.remote_compute import (
+    RemoteJobIdentity,
+    RemoteJobStatus,
+    SubprocessRunner,
+)
+from loci_engine.remote_worker import run_manifest
+from loci_engine.research_project import ResearchProject
+from loci_engine.training_files import load_json
+from loci_engine.training_runs import location
+from loci_engine.workbench import Workbench
+
+
+class Scheduler(LocalTransport):
+    phase = "queued"
+    reconnect_id = "123.fixture"
+    current = None
+    training_ready = True
+
+    def check_training_runtime(self):
+        if not self.training_ready:
+            raise RuntimeError("training worker missing")
+
+    def stage(self, manifest, *, check):
+        check()
+        assert len(manifest.entries) == 1
+        assert manifest.entries[0].remote_relative_path == "fields.bin"
+        return super().stage(manifest)
+
+    def submit(self, request):
+        self.state.submit_calls += 1
+        self.current = request
+        if self.state.fail_submit_once:
+            self.state.fail_submit_once = False
+            raise RuntimeError("lost acknowledgement")
+        return self.reconnect(request)
+
+    def reconnect(self, request):
+        assert self.current == request
+        return RemoteJobIdentity(
+            request.request_key,
+            request.request_sha256,
+            self.profile.scheduler,
+            self.reconnect_id,
+            "submitted",
+        )
+
+    @property
+    def root(self):
+        return Path(self.profile.run_root(self.current.request_key))
+
+    @property
+    def output(self):
+        return Path(self.profile.output_root(self.current.request_key))
+
+    def status(self, identity):
+        return RemoteJobStatus(identity, self.phase, "no paths")
+
+    def training_record(self, identity, name):
+        assert identity == self.reconnect(self.current)
+        return load_json(self.output / name) if (self.output / name).exists() else None
+
+    def run(self):
+        run_manifest(self.root / "request.json")
+        self.phase = "finished"
+
+
+@pytest.fixture
+def target(tmp_path, monkeypatch):
+    profile = _profile_request(tmp_path)
+    profile["resources"]["memory_mb"] = 4096
+    state = TransportState()
+    clients = []
+
+    def factory(p):
+        if not clients:
+            clients.append(Scheduler(p, state))
+        assert clients[0].profile == p
+        return clients[0]
+
+    monkeypatch.setattr(research_remote, "_client_factory", factory)
+    with_bench = Workbench(ResearchProject.create(tmp_path / "remote.loci-study", "Local"))
+    try:
+        wb = with_bench
+        wb.execute("remote_profile_save", profile)
+        wb.execute("remote_readiness", {"alias": profile["alias"]})
+        a = examples.field(wb, tmp_path, 1)
+        b = {**examples.field(wb, tmp_path, 2), "split": "test"}
+        dataset = wb.execute(
+            "training_freeze",
+            examples.examples(a, b, rights={**examples.RIGHTS, "remote_training": True}),
+        )["dataset"]
+        request = examples.training_request(wb, dataset, working_bytes=1024**3)
+        request["spec"]["target"] = profile["alias"]
+        plan = wb.execute("training_plan", request["spec"])
+        assert plan["estimate"]["transfer_upper_bytes"] > 0
+        request.update(
+            transfer=True, retrieve=True, authorization_sha256=plan["authorization_sha256"]
+        )
+        yield wb, request, clients[0], b
+    finally:
+        with_bench.close()
+
+
+def status(wb, request):
+    return wb.execute("training_status", {"run_id": request["run_id"]})
+
+
+def control(wb, request, action="refresh"):
+    current = status(wb, request)["remote"]
+    return wb.execute(
+        "training_remote",
+        {
+            "run_id": request["run_id"],
+            "request_sha256": current["request_sha256"],
+            "job_id": current["job_id"],
+            "action": action,
+        },
+    )
+
+
+def test_reconnect_after_lost_submission_without_duplicate_or_test_data(target):
+    wb, request, client, withheld = target
+    client.state.fail_submit_once = True
+    with pytest.raises(RuntimeError, match="lost acknowledgement"):
+        examples.start(wb, request)
+    raw = (client.root / "request.json").read_text()
+    assert withheld["result_id"] not in raw
+    assert withheld["revision_hash"] not in raw
+    assert json.loads(raw)["output_root"] == str(client.output)
+    assert "Well 1" not in raw and str(wb.project.root.parent) not in raw.replace(
+        str(client.output), ""
+    )
+    assert "Generated examples" not in raw
+    assert len(json.loads(raw)["plan"]["fields"]) == 1
+    root = location(wb.project, request["run_id"])
+    assert not (root / "fields.bin").exists() and not (root / "inputs").exists()
+    cold = Workbench(ResearchProject(wb.project.root))
+    try:
+        assert status(cold, request)["remote"]["state"] == "submitting"
+        assert control(cold, request)["remote"]["state"] == "queued"
+        with pytest.raises(ValueError, match="Reconnect"):
+            examples.start(cold, request, "training_resume")
+        assert client.state.submit_calls == 1
+        assert str(client.root.parent.parent) not in json.dumps(status(cold, request))
+        with pytest.raises(ValueError, match="Verify a local"):
+            control(cold, request, "cleanup")
+        client.run()
+        result = control(cold, request)
+        assert result["remote"]["state"] == "retrieved"
+        assert status(cold, request)["receipt"] == result["receipt"]
+        assert not list(client.root.glob(".training-*"))
+        assert not list(root.glob(".return-*"))
+        assert (root / "output" / "weights.safetensors").read_bytes() == (
+            client.output / "weights.safetensors"
+        ).read_bytes()
+        assert control(cold, request, "cleanup")["remote"]["state"] == "cleaned"
+        assert client.state.cleanup_calls == 1
+    finally:
+        cold.close()
+
+
+@pytest.mark.parametrize("request_stop", [False, True])
+def test_remote_resume_reuses_verified_checkpoint_in_new_attempt(target, monkeypatch, request_stop):
+    wb, request, client, _ = target
+    examples.start(wb, request)
+    first = client.current
+    fit = training_fit.fit
+
+    def stop_after_epoch(*args, **kwargs):
+        progress = kwargs["progress"]
+
+        def interrupt(row):
+            progress(row)
+            if row["stage"] == "checkpoint":
+                raise InterruptedError("stop")
+
+        return fit(*args, **{**kwargs, "progress": interrupt})
+
+    with monkeypatch.context() as local:
+        local.setattr(training_fit, "fit", stop_after_epoch)
+        with pytest.raises(InterruptedError):
+            client.run()
+    if request_stop:
+        control(wb, request, "cancel")
+    client.phase = "failed"
+    original = client.training_record
+    with monkeypatch.context() as m:
+        m.setattr(
+            client, "training_record", lambda *_: (_ for _ in ()).throw(ValueError("link lost"))
+        )
+        with pytest.raises(ValueError, match="link lost"):
+            control(wb, request)
+        assert status(wb, request)["remote"]["state"] == "unknown"
+    failure = control(wb, request)["remote"]
+    assert failure["state"] == "failed" and failure["has_checkpoint"]
+    assert failure["cancel_requested"] is request_stop
+    assert failure["checkpoint_epoch"] == 1
+    checkpoint = load_json(client.output / "last.json")
+    with monkeypatch.context() as m:
+        m.setattr(
+            client,
+            "training_record",
+            lambda _identity, name: (
+                {**checkpoint, "sha256": "0" * 64}
+                if name == "last.json"
+                else original(_identity, name)
+            ),
+        )
+        with pytest.raises(ValueError, match="checkpoint has changed"):
+            examples.start(wb, request, "training_resume")
+        assert client.state.submit_calls == 1
+    examples.start(wb, request, "training_resume")
+    assert client.current.request_key != first.request_key
+    assert (
+        load_json(client.root / "request.json")["previous"]["checkpoint_sha256"]
+        == checkpoint["sha256"]
+    )
+    client.run()
+    result = control(wb, request)["receipt"]["result"]
+    assert result["curve"][:1] == checkpoint["state"]["curve"]
+    assert len(result["curve"]) == 2
+    control(wb, request, "cleanup")
+    assert client.state.cleanup_calls == 2
+
+
+def test_changed_scheduler_identity_cannot_cancel_and_unknown_must_wait(target):
+    wb, request, client, _ = target
+    examples.start(wb, request)
+    client.reconnect_id = "124.fixture"
+    with pytest.raises(ValueError, match="different training job"):
+        control(wb, request, "cancel")
+    client.reconnect_id = "123.fixture"
+    client.phase = "unknown"
+    with pytest.raises(ValueError, match="confirmed active"):
+        control(wb, request, "cancel")
+    with pytest.raises(ValueError, match="Reconnect"):
+        examples.start(wb, request, "training_resume")
+    assert not client.state.cancelled and client.state.submit_calls == 1
+    client.phase = "running"
+    assert control(wb, request, "cancel")["remote"]["state"] == "cancelling"
+    assert client.state.cancelled
+
+
+def test_missing_worker_sends_nothing_and_corrupted_transit_fails_closed(target):
+    wb, request, client, _ = target
+    client.training_ready = False
+    with pytest.raises(RuntimeError, match="worker missing"):
+        examples.start(wb, request)
+    assert client.current is None
+    client.training_ready = True
+    examples.start(wb, request, "training_resume")
+    packet = client.root / "fields.bin"
+    raw = packet.read_bytes()
+    packet.write_bytes(raw[:-1] + bytes([raw[-1] ^ 1]))
+    with pytest.raises(ValueError, match="transit"):
+        client.run()
+    assert not (client.output / "output-manifest.json").exists()
+    assert not list(client.root.glob(".training-*"))
+    assert status(wb, request)["receipt"] is None
+
+
+def test_remote_mismatched_return_does_not_publish(target):
+    wb, request, client, _ = target
+    examples.start(wb, request)
+    client.run()
+    path = client.output / "weights.safetensors"
+    raw = path.read_bytes()
+    path.write_bytes(raw[:-1] + bytes([raw[-1] ^ 1]))
+    with pytest.raises(ValueError):
+        control(wb, request)
+    assert status(wb, request)["receipt"] is None
+    assert not (location(wb.project, request["run_id"]) / "output" / "weights.safetensors").exists()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX transfer process group")
+def test_upload_poll_can_cancel_the_owned_process():
+    n = 0
+
+    def stop():
+        nonlocal n
+        n += 1
+        if n == 2:
+            raise InterruptedError("stop upload")
+
+    with pytest.raises(InterruptedError, match="stop upload"):
+        SubprocessRunner().run(
+            [sys.executable, "-c", "import time;time.sleep(20)"],
+            transfer_check=stop,
+            timeout_seconds=4,
+        )
+    assert n == 2

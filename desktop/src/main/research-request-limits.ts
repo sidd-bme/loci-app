@@ -10,7 +10,7 @@ export function assertResearchRequestBound(operation: string, request: object): 
   const maximum = operation === "volume_view_request_complete" ? 12 * 1024 ** 2 :
     operation === "roi_import" ? 12 * 1024 ** 2 :
     operation === "intensity_save" ? (reportJson === undefined ? 8 : 16) * 1024 ** 2 + 1024 :
-    operation === "sample_sheet_preview" || operation === "sample_sheet_apply" ? 4 * 1024 ** 2 : 1024 ** 2;
+    operation === "sample_sheet_preview" || operation === "sample_sheet_apply" || operation === "training_freeze" ? 4 * 1024 ** 2 : 1024 ** 2;
   if (Buffer.byteLength(JSON.stringify(request), "utf8") > maximum)
     throw new Error(`Research request exceeds the ${maximum / 1024 ** 2} MiB byte limit.`);
 }

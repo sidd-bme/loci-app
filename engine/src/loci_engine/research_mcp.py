@@ -184,12 +184,17 @@ _STUDY_TOOL_CATALOG = (
     (
         "agent_task_read",
         "Read this policy's durable plans and source-linked assessments. Agent-authored "
-        "progress is separate from executed jobs and human scientific review.",
+        "progress is separate from executed jobs and human scientific review. For an invitation "
+        "from Cell models, call training_offer with {} and estimate_training with offer_sha256 "
+        "and adjustments ({} keeps the exact reviewed settings). Do not change data or target.",
     ),
     (
         "agent_task_write",
         "Publish a bounded plan or evidence-linked assessment at its exact revision, or "
         "explicitly resume a stopped session's plan. Requires separate plan permission. "
+        "For a live training invitation only, propose_training accepts offer_sha256, the exact "
+        "adjustments and the authorization_sha256 returned by estimate_training. It saves one "
+        "suggestion for researcher review and cannot start training or transfer data. "
         "This never runs jobs, approves execution, or records human review; cancelled "
         "plans cannot be restarted. Re-read after revision conflicts. Write short, "
         "researcher-facing summaries and distinct observations with relevant quantities, "
@@ -906,6 +911,9 @@ class PolicyAgent:
 
     def _provenance(self, original: dict[str, Any]) -> dict[str, Any]:
         value = dict(original)
+        # Model packages and training data have independent rights. Do not disclose
+        # study-private training references, statistics or the frozen input grid.
+        value.pop("cell_model", None)
         for marker in ("controlled_method", "annotation_evaluation", "annotation_reference"):
             if marker not in value:
                 continue
@@ -1137,6 +1145,7 @@ class PolicyAgent:
         if (
             "channel_roles" in result["provenance"].get("workflow", {})
             or "tissue_model" in result["provenance"]
+            or "cell_model" in result["provenance"]
             or result.get("kind") == "model-segmentation"
             or "model_preview" in result["provenance"]
             or result.get("kind") == "tapenade-nuclei-3d"

@@ -13,6 +13,7 @@ import { CARE_PLANARIA_DEMO, assertCarePlanariaRequest, checkedCarePlanariaStatu
 import { assertInstanSegRequest, checkedInstanSegStatus, INSTANSEG_ARCHIVE, INSTANSEG_ARCHIVE_BYTES,
   INSTANSEG_ARCHIVE_SHA256, INSTANSEG_ARCHIVE_URL } from "../shared/instanseg";
 import { CheckpointDownload } from "./checkpoint-download";
+import { TrainingPackages } from "./training-packages";
 import { AnnotationDraftStore } from "./annotation-draft-store";
 import { annotationDraftDimensions, isAnnotationDraftRequest, isDraftIndex } from "../shared/annotation-drafts";
 import { PUMA_PUBLISHER_ARCHIVE } from "../shared/puma-archive";
@@ -161,6 +162,12 @@ const CYTASSIST_IMAGE_OPERATIONS = new Set([
 ]);
 // Only operations whose UI follows and cancels a particular job may supply its key.
 const KEYED_TASK_PREFIXES = new Map<string, string>([
+  ["training_start", "training-start"],
+  ["training_resume", "training-resume"],
+  ["training_compare", "training-compare"],
+  ["training_save", "training-save"],
+  ["training_evaluate", "training-evaluate"],
+  ["training_calibrate", "training-calibrate"],
   ["exploration_preview", "exploration"],
   ["exploration_compare", "exploration"],
   ["exploration_run", "exploration"],
@@ -434,6 +441,7 @@ export class ResearchBridge {
   private readonly stardistInstaller = new StarDistInstaller(this.control, () => app.getPath("temp"));
   private viewer = new EngineWorkerClient();
   private readonly compute = new EngineWorkerClient();
+  private readonly trainingPackages = new TrainingPackages();
   private viewerQueue = this.createViewerQueue();
   private cytassistImport: CytAssistOperation | null = null;
   private readonly cytassistReads = new Map<string, { id?: string; operation: CytAssistOperation }>();
@@ -619,6 +627,7 @@ export class ResearchBridge {
     this.cancelCytAssistReads();
     this.cytAssistRelink.clear();
     this.viewDocumentEpoch += 1;
+    this.trainingPackages.reset();
     this.computeStudyBinding = project ? randomUUID() : null;
     for (const listener of [...this.viewDocumentListeners]) listener();
   }
@@ -1331,7 +1340,20 @@ export class ResearchBridge {
         return status;
       } finally { this.running = null; }
     }
-    if (operation.startsWith("remote_")) {
+    if (operation.startsWith("training_package_")) {
+      if (this.running) throw new Error("Finish the active study task before exchanging a model.");
+      const epoch = this.viewDocumentEpoch;
+      this.switching = true;
+      try {
+        return await this.trainingPackages.transfer(this.compute, project, epoch,
+          () => !this.closing && this.project === project && this.viewDocumentEpoch === epoch,
+          operation, request as Record<string, unknown>);
+      } finally { this.switching = false; }
+    }
+    if (operation.startsWith("remote_") || [
+      "training_remote", "training_view", "training_field", "training_freeze",
+      "training_predict", "training_adopt", "training_review", "training_detail", "training_release",
+    ].includes(operation)) {
       const epoch = this.viewDocumentEpoch;
       const output = await this.compute.request("research_execute", { project, operation, request }, 0);
       if (this.project !== project || this.viewDocumentEpoch !== epoch)
@@ -1496,6 +1518,7 @@ export class ResearchBridge {
       return this.queueViewerRead(project, operation, request, viewerLane);
     }
     const taskOperations = new Set([
+      "training_start", "training_resume", "training_compare", "training_save", "training_evaluate", "training_calibrate",
       "workflow_run",
       "exploration_preview",
       "exploration_compare",
@@ -2251,6 +2274,7 @@ export class ResearchBridge {
     if (typeof operation !== "string" ||
         !["list", "import_ssh", "save", "test", "resources", "remember", "use", "forget",
           "inspect_host", "plan_setup", "apply_setup", "setup_status", "cancel_setup",
+          "worker_offer", "worker_download", "worker_clear", "plan_downloaded",
           "setup_grant", "setup_pause", "setup_resume", "setup_revoke", "copy_setup_command"].includes(operation) ||
         !request || typeof request !== "object" || Array.isArray(request))
       throw new Error("Invalid compute settings request.");

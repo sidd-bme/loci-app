@@ -445,6 +445,10 @@ def handle_request(request: dict[str, Any]) -> dict[str, Any]:
 
 
 def main() -> None:
+    if sys.argv[1:2] == ["--fit-training-v1"]:
+        from .training_driver import child
+
+        raise SystemExit(child(sys.argv[2:]))
     if sys.argv[1:2] == ["--compute-setup-mcp"]:
         from .compute_setup_mcp import serve
 

@@ -35,6 +35,7 @@ source "${LOCI_MODEL_ENV}/bin/activate"
 model_site="$(python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"
 export PYTHONPATH="${model_site}${PYTHONPATH:+:${PYTHONPATH}}"
 export PYTHONNOUSERSITE=1
+export ORT_DISABLE_TELEMETRY=1
 cd "${PBS_O_WORKDIR}"
 
 python - <<'PY'
@@ -46,6 +47,7 @@ from pathlib import Path
 import numpy
 import onnx
 import onnxruntime
+onnxruntime.disable_telemetry_events()
 import scipy
 import skimage
 import tifffile

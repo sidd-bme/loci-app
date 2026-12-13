@@ -26,6 +26,7 @@ from .cellpose_backend import (
 from .models import ENGINE_VERSION, CellposeSettings
 from .profiles import resolve_profile
 from .quantitative import MAX_WORKING_BYTES, Geometry, exact_keys, integer, measure_objects
+from .quantitative import measurement_channels as _measurement_channels
 from .render import _display_bounds, png_data_url, render_overlay_rgb
 from .research_project import (
     ResearchProject,
@@ -211,18 +212,6 @@ def _settings(value: object) -> CellposeSettings:
     settings = CellposeSettings(**value)
     settings.validate()
     return settings
-
-
-def _measurement_channels(value: object, count: int) -> list[int]:
-    if (
-        not isinstance(value, list)
-        or len(value) > 32
-        or any(isinstance(channel, bool) or not isinstance(channel, int) for channel in value)
-        or any(channel < 0 or channel >= count for channel in value)
-        or len(set(value)) != len(value)
-    ):
-        raise ValueError("Choose up to 32 unique available raw measurement channels")
-    return list(value)
 
 
 def _validated_labels(inference: Any, shape: tuple[int, int]) -> tuple[np.ndarray, np.ndarray]:

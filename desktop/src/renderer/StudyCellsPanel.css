@@ -1,5 +1,6 @@
 .study-cells { min-width: 0; overflow-wrap: anywhere; }
-.study-cells h2 { margin-top: 0; text-wrap: balance; }
+.cells-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.study-cells h2 { margin: 0; text-wrap: balance; }
 .study-cells h3 { margin: 16px 0 8px; text-wrap: balance; }
 .study-cells p { max-width: 72ch; text-wrap: pretty; }
 .study-cells label { min-width: 0; }

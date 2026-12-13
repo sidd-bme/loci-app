@@ -54,6 +54,7 @@ function fixture(saved?: ProvisionPlan, permission?: SetupGrant) {
       case "copy_setup_command": return { copied: true };
       case "import_ssh": return { draft };
       case "inspect_host": return { host: data.host };
+      case "plan_downloaded":
       case "plan_setup":
         if (!data.plan) return null;
         data.saved = data.plan;
@@ -366,4 +367,178 @@ it("rejects another plan’s permission and never renders a failed clipboard com
   await click("Copy assistant command");
   expect(await screen.findByRole("alert")).not.toHaveTextContent(/secret-token|private/);
   expect(screen.queryByText(/Command copied/)).toBeNull();
+});
+
+it.each(["cpu", "cu126"] as const)("binds the %s training bundle, allocation and proposed setup before approval", async training => {
+  const { actions, open, data } = fixture();
+  const request = { cpus: 2, memory_mb:8192, wall_minutes:30, gpus:training === "cpu" ? 0 as const : 1 as const };
+  data.plan = { ...plan, training, resources: request };
+  open();
+  await start();
+  await inspect();
+  set("Workspace","scratch");
+  set("Scheduler","pbspro");
+  set("Queue","auto_free");
+  set("Worker type",training);
+  set("Manifest SHA-256",plan.bundle_sha256);
+  await click("Choose bundle folder");
+  await screen.findByText("Review worker setup");
+  expect(actions().at(-1)).toEqual(["plan_setup",expect.objectContaining({resources:request, training})]);
+  expect(document.body).toHaveTextContent(training === "cpu" ? "Torch 2.13 · CPU" : "Torch 2.13 · CUDA 12.6");
+  expect(document.body).toHaveTextContent(training === "cpu" ? "2 CPU · 8 GiB" : "1 GPU · 2 CPU · 8 GiB");
+  expect(actions().some(([op]) => op === "apply_setup")).toBe(false);
+});
+
+it("refuses a GPU plan in response to a CPU request and does not offer training on an older Python", async () => {
+  const { data,open,actions } = fixture();
+  data.host = { ...host, python:"3.12" };
+  data.plan = { ...plan, python:"3.12", training:"cu126",resources:{...resources,gpus:1} };
+  open();
+  await start();
+  await inspect();
+  expect(screen.getByRole("option",{name:"Cell training on NVIDIA GPU"})).toBeDisabled();
+  set("Workspace","scratch");
+  set("Scheduler","pbspro");
+  set("Queue","auto_free");
+  set("Manifest SHA-256",plan.bundle_sha256);
+  await click("Choose bundle folder");
+  await screen.findByText(/does not match this server/);
+  expect(screen.queryByText("Review worker setup")).toBeNull();
+  expect(actions().some(([op]) => op === "apply_setup")).toBe(false);
+});
+
+const selection = { python: "3.13", glibc: "2.34", profile: "core" };
+const catalog = { ...selection, available: true, manifest_sha256: plan.bundle_sha256, engine_version: plan.engine_version,
+  files: 3, complete_files: 0, index: 0, cached_bytes: 0, total_bytes: 10485760, required_bytes: 15000000, available_bytes: 20000000 };
+const guidedPlan: ProvisionPlan = { ...plan, download_glibc: "2.34" };
+const approval = { ...selection, approved: true, manifest_sha256: plan.bundle_sha256 };
+
+async function guided(reply: (operation: string, request: Record<string, unknown>) => unknown) {
+  const { data, computeTargets, actions, open } = fixture();
+  data.host = { ...host, guided_download: true, glibc: "2.37" };
+  data.plan = guidedPlan;
+  const original = computeTargets.getMockImplementation()!;
+  computeTargets.mockImplementation(async (operation, request) => operation.startsWith("worker_")
+    ? reply(operation, request) : original(operation, request));
+  const view = open();
+  await start();
+  await click("Inspect host");
+  await waitFor(() => expect(screen.getByLabelText("Worker source")).toBeEnabled());
+  set("Workspace", "scratch");
+  set("Scheduler", "pbspro");
+  set("Queue", "auto_free");
+  return { actions, data, view };
+}
+
+const fullStep = (request: Record<string, unknown>) => ({
+  ...catalog, cached_bytes: catalog.total_bytes, complete_files: 1, index: Number(request.index) + 1,
+});
+
+it("offers a host-matched local catalog, verifies each file with consent and keeps server approval separate", async () => {
+  const { actions } = await guided((op, request) => op === "worker_offer" ? catalog : fullStep(request));
+  expect(actions().slice(2)).toEqual([["worker_offer", selection]]);
+  expect(screen.queryByLabelText("Manifest SHA-256")).toBeNull();
+  expect(screen.queryByText("Review setup")).toBeNull();
+  expect(screen.queryByText("Choose bundle folder")).toBeNull();
+  await click("Download and verify");
+  await screen.findByText("Worker verified");
+  expect(actions().slice(3)).toEqual([0, 1, 2].map(index => ["worker_download", { ...approval, index }]));
+  await click("Review setup");
+  await screen.findByText("Approve and install");
+  expect(actions().at(-1)).toEqual(["plan_downloaded", {
+    ...identity, ...selection, expected_revision: 0, workspace: "scratch", scheduler: "pbspro", queue: "auto_free",
+    account: null, resources, bundle_sha256: plan.bundle_sha256, allow_direct_compute: false,
+  }]);
+  expect(screen.queryByText("Clear download")).toBeNull();
+  await click("Cancel setup");
+  await screen.findByText("Manage local download");
+});
+
+it("pauses between parts, rechecks the cached prefix on resume and clears only the reviewed download", async () => {
+  let resolve!: (arg: unknown) => void;
+  let calls = 0;
+  const { actions } = await guided((op, request) => {
+    if (op !== "worker_download") return catalog;
+    if (++calls === 1) return new Promise(done => { resolve = done; });
+    return fullStep(request);
+  });
+  await click("Download and verify");
+  await click("Pause download");
+  await act(async () => resolve({ ...catalog, cached_bytes: 1024 }));
+  await screen.findByText(/Paused\. Resume/);
+  expect(actions().slice(3)).toEqual([["worker_download", { ...approval, index: 0 }]]);
+  await click("Resume download");
+  await screen.findByText("Worker verified");
+  expect(actions().slice(4)).toEqual([0, 1, 2].map(index => ["worker_download", { ...approval, index }]));
+  fireEvent.click(screen.getByText("Manage local download"));
+  await click("Clear download");
+  await screen.findByText("Download and verify");
+  expect(actions().at(-1)).toEqual(["worker_clear", approval]);
+  expect(screen.queryByText("Review setup")).toBeNull();
+});
+
+it("forgets consent when switching to a different worker or a lab folder", async () => {
+  const { actions } = await guided((op, request) => op === "worker_offer" ?
+    { ...catalog, profile: request.profile } : fullStep(request));
+  await click("Download and verify");
+  await waitFor(() => expect(button("Review setup")).toBeEnabled());
+  set("Worker type", "cu126");
+  await screen.findByText(/Includes NVIDIA libraries/);
+  expect(screen.queryByText("Review setup")).toBeNull();
+  expect(actions().at(-1)).toEqual(["worker_offer", { ...selection, profile: "cu126" }]);
+  set("Worker source", "folder");
+  expect(button("Choose bundle folder")).toBeEnabled();
+  expect(screen.getByLabelText("Manifest SHA-256")).toHaveValue("");
+  set("Worker type", "core");
+  set("Worker source", "catalog");
+  await screen.findByText("Download and verify");
+  expect(screen.queryByText("Review setup")).toBeNull();
+});
+
+it.each([
+  ["manifest drift", { ...catalog, index: 1, manifest_sha256: "1".repeat(64) }],
+  ["no progress", catalog],
+  ["different profile", { ...catalog, index: 1, profile: "cpu" }],
+  ["incomplete", { ...catalog, index: 3 }],
+  ["overrun", { ...catalog, index: 1, cached_bytes: catalog.total_bytes + 1 }],
+  ["leaky error", null],
+] as const)("refuses inconsistent preparation responses without leaking paths on %s", async (_case, reply) => {
+  const { actions } = await guided(op => {
+    if (op === "worker_offer") return catalog;
+    if (reply === null) throw new Error("/tmp/private-file.whl");
+    return reply;
+  });
+  await click("Download and verify");
+  await screen.findByText(/Preparation stopped\. Retry/);
+  expect(screen.queryByText(/private-file/)).toBeNull();
+  expect(actions().slice(3)).toHaveLength(1);
+  expect(screen.queryByText("Review setup")).toBeNull();
+});
+
+it("does not start more downloads after the settings close during an in-flight request", async () => {
+  let finish!: (arg: unknown) => void;
+  const { actions, view } = await guided(op => op === "worker_offer" ? catalog : new Promise(done => { finish = done; }));
+  await click("Download and verify");
+  await screen.findByText("Pause download");
+  view.unmount();
+  await act(async () => finish(fullStep({ index: 0 })));
+  expect(actions().slice(3)).toHaveLength(1);
+});
+
+it("requires space on this Mac before downloading and leaves offline setup available", async () => {
+  const { actions } = await guided(() => ({ ...catalog, available_bytes: 4096 }));
+  expect(await screen.findByText(/more on this Mac/)).toBeVisible();
+  await click("Check again");
+  expect(actions().slice(2)).toEqual([["worker_offer", selection], ["worker_offer", selection]]);
+  set("Worker source", "folder");
+  expect(button("Choose bundle folder")).toBeEnabled();
+});
+
+it("requires a downloaded plan to match its exact platform even when the digest agrees", async () => {
+  const { data } = await guided((op, request) => op === "worker_offer" ? catalog : fullStep(request));
+  data.plan = { ...guidedPlan, download_glibc: "2.28" };
+  await click("Download and verify");
+  await click("Review setup");
+  await screen.findByText(/does not match this server/);
+  expect(screen.queryByText("Approve and install")).toBeNull();
 });

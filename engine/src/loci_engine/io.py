@@ -11,7 +11,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
 
-import cv2
 import numpy as np
 import tifffile
 from PIL import Image, UnidentifiedImageError
@@ -318,6 +317,8 @@ def _apply_exif_orientation(array: np.ndarray, orientation: int) -> np.ndarray:
 
 def _decode_png(path: Path) -> np.ndarray:
     """Decode PNG without discarding 16-bit RGB/RGBA samples."""
+
+    import cv2
 
     # Revalidate the bounded decoder input immediately before mapping it. The
     # caller's preflight performed the same check before source hashing.

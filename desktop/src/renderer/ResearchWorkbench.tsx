@@ -1,3 +1,4 @@
+import type { TrainingEntry } from "./training/TrainingWorkspace";
 import type { VolumePreviewJobs } from "./VolumeModelPreview";
 import type { SegmentationPreviewJobs } from "./SegmentationPreview";
 import { NativeZooPanel } from "./NativeZooPanel";
@@ -109,7 +110,7 @@ import {
   Ban,
   Laptop,
 } from "lucide-react";
-import { Activity as ReactActivity, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type SetStateAction } from "react";
+import { Activity as ReactActivity, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type SetStateAction } from "react";
 import { flushSync } from "react-dom";
 import { InspectorResizeHandle, loadInspectorWidth } from "./InspectorResizeHandle";
 import { rawVolumeUnavailableReason } from "./raw-volume-eligibility";
@@ -254,6 +255,9 @@ type Props = {
   onSourcesReorder?: (sources: ResearchSource[]) => void;
 };
 type Tab = WorkbenchTab;
+const TrainingWorkspace = lazy(() => import("./training/TrainingWorkspace")
+  .then(module => ({ default: module.TrainingWorkspace })));
+
 function requiresVolumeLabelRegion(result: ResearchResult | null) {
   const shape = result?.arrays?.labels?.shape;
   return shape?.length === 3 && shape.reduce((bytes, n) => bytes * n, 4) > 32 * 1024 ** 2;
@@ -1253,6 +1257,8 @@ export default function ResearchWorkbench({
   const [displaySampling, setDisplaySampling] = useState<DisplaySamplingMode>("auto");
   const [viewReadyKey, setViewReadyKey] = useState("");
   const [abCompareMode, setAbCompareMode] = useState(false);
+  const [training, setTraining] = useState<{ scope: string; entry: TrainingEntry | null }>();
+  const [trainingActivity, setTrainingActivity] = useState<string | null>(null);
   const [modelLibraryState, setModelLibraryState] = useState<{
     sourceScope: string;
     initialModelId?: ModelLibrarySelectionId;
@@ -2670,6 +2676,13 @@ export default function ResearchWorkbench({
   );
   const openModelLibrary = (initialModelId?: ModelLibrarySelectionId, initialView: "catalog" | "details" = "catalog") =>
     setModelLibraryState({ initialModelId, initialView, sourceScope: sourcePreparationKey });
+  const trainingLocked = documentSwitching || assistantFollowing || assistantFollowBusy ||
+    (busy !== null && busy !== trainingActivity);
+  const openTraining = (page: TrainingEntry["page"]) => {
+    if (!presenting || !snapshot || trainingLocked) return;
+    setModelLibraryState(null);
+    setTraining({ scope: exportDraftStudy, entry: { page, initialResult: selectedResult?.id } });
+  };
   const labelSelectionLocked = !presenting || !viewSettingsReady || sourceIsChanging || documentSwitching ||
     assistantFollowing || assistantFollowBusy || busy !== null;
   const detectedActionsLocked = labelSelectionLocked || !sourcePlaneReady || Boolean(resultId) ||
@@ -6711,6 +6724,8 @@ export default function ResearchWorkbench({
             supported={segmentationFamily === "classical" || segmentationFamily.startsWith("cellpose")}
             busy={busy !== null || documentSwitching} onSetup={onOpenCompute ?? (() => openWorkbenchTab("Remote"))} />
           <div className="segmentation-model-library-row">
+            <button type="button" className="model-library-launch-btn" data-testid="training-open"
+              disabled={trainingLocked} onClick={() => openTraining("Examples")}>Train &amp; adapt…</button>
             <button
               type="button"
               className="model-library-launch-btn"
@@ -7509,6 +7524,7 @@ export default function ResearchWorkbench({
           cells={
             <StudyCellsPanel key={`cells:${exportDraftStudy}`} api={api} snapshot={snapshot} active={tab === "Study" && studySection === "cells"}
               busy={busy !== null || documentSwitching}
+              onTrain={trainingLocked ? undefined : () => openTraining("Examples")}
               activeImageObject={activeImageObject}
               findRequest={cellFindRequest?.study === exportDraftStudy ? cellFindRequest.request : null}
               seed={cellSeed?.study === exportDraftStudy ? cellSeed : null}
@@ -7810,8 +7826,30 @@ export default function ResearchWorkbench({
           )}
         </div>
       </section>}
+      {training?.scope === exportDraftStudy && (
+        <Suspense fallback={<span role="status">Opening cell models…</span>}>
+          <TrainingWorkspace key={exportDraftStudy} api={api} snapshot={snapshot} profiles={compute.profiles}
+            entry={training.entry} source={sourcePlaneReady ? source : null} selection={shownSelection} rgb={isRgb}
+            onClose={() => setTraining({ scope: exportDraftStudy, entry: null })}
+            onActivity={message => {
+              if (currentStudyScope.current !== exportDraftStudy) return;
+              setTrainingActivity(message);
+              setBusy(message);
+            }}
+            onSetup={onOpenCompute ?? (() => { void openWorkbenchTab("Remote"); })}
+            onInspect={item => { void report(() => inspectStudyResult(item), "Could not open this result revision."); }}
+            onAnalyze={() => { void openWorkbenchTab("Analyze"); }}
+            onLabels={() => { void openWorkbenchTab("Analyze"); setLabelDestination("labels-import"); }}
+            onResult={async result => {
+              if (currentStudyScope.current !== exportDraftStudy) return;
+              await loadResult(result.id, result);
+              if (currentStudyScope.current === exportDraftStudy) await api.getSnapshot().then(adopt);
+            }} />
+        </Suspense>
+      )}
       {modelLibraryState !== null && (
         <ModelLibraryDialog
+          onTrain={trainingLocked ? undefined : () => openTraining("My models")}
           onClose={() => setModelLibraryState(null)}
           initialModelId={modelLibraryState.initialModelId}
           initialView={modelLibraryState.initialView}

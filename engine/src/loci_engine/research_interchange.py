@@ -598,6 +598,10 @@ def _archive_records(project: ResearchProject, snapshot: dict[str, Any]) -> dict
         source = _path_redacted_source(source)
         records[f"sources/{source['id']}.json"] = canonical_json(source).encode()
     for envelope in snapshot["documents"]:
+        # Training records include private permissions, group descriptions and
+        # target bindings. The portable format carries derived results only.
+        if envelope["kind"].startswith("training_"):
+            continue
         if envelope["kind"] in (
             "large_exchange_grant",
             "large_export_grant",
@@ -721,6 +725,8 @@ def _archive_records(project: ResearchProject, snapshot: dict[str, Any]) -> dict
     for result in snapshot["results"]:
         records[f"results/{result['id']}.json"] = canonical_json(result).encode()
     for job in snapshot["jobs"]:
+        if job["operation"].startswith("training_") and job["operation"] != "training_save":
+            continue
         job = _historical_job(job)
         records[f"jobs/{job['id']}.json"] = canonical_json(job).encode()
     for review in snapshot["reviews"]:

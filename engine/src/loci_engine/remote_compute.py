@@ -19,6 +19,7 @@ import shutil
 import stat
 import subprocess
 import tempfile
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -110,6 +111,7 @@ class SubprocessRunner:
         timeout_seconds: int = 30,
         output_limit: int = MAX_COMMAND_OUTPUT_BYTES,
         file_size_limit: int | None = None,
+        transfer_check=None,
     ) -> CommandResult:
         if not arguments:
             raise RemoteComputeError("A command argument vector cannot be empty.")
@@ -132,17 +134,52 @@ class SubprocessRunner:
             )
         with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
             try:
-                completed = subprocess.run(
-                    command,
-                    input=input_bytes,
-                    # The parent may be a JSON-RPC worker. SSH must never
-                    # inherit that input pipe and consume another app request.
-                    stdin=subprocess.DEVNULL if input_bytes is None else None,
-                    stdout=stdout,
-                    stderr=stderr,
-                    check=False,
-                    timeout=timeout_seconds,
-                )
+                if transfer_check is None:
+                    completed = subprocess.run(
+                        command,
+                        input=input_bytes,
+                        # The parent may be a JSON-RPC worker. SSH must never
+                        # inherit that input pipe and consume another app request.
+                        stdin=subprocess.DEVNULL if input_bytes is None else None,
+                        stdout=stdout,
+                        stderr=stderr,
+                        check=False,
+                        timeout=timeout_seconds,
+                    )
+                else:
+                    if input_bytes is not None:
+                        raise ValueError("A guarded upload may not take input")
+                    transfer_check()
+                    completed = subprocess.Popen(
+                        command,
+                        stdin=subprocess.DEVNULL,
+                        stdout=stdout,
+                        stderr=stderr,
+                        start_new_session=os.name == "posix",
+                    )
+                    try:
+                        deadline = time.monotonic() + timeout_seconds
+                        while True:
+                            try:
+                                completed.wait(timeout=0.25)
+                                break
+                            except subprocess.TimeoutExpired:
+                                if time.monotonic() >= deadline:
+                                    raise
+                                transfer_check()
+                    except BaseException:
+                        import contextlib
+                        import signal
+
+                        with contextlib.suppress(ProcessLookupError):
+                            if os.name == "posix":
+                                os.killpg(completed.pid, signal.SIGKILL)
+                            else:
+                                completed.kill()
+                        completed.wait()
+                        raise
+            except InterruptedError:
+                raise
             except (OSError, subprocess.TimeoutExpired) as exc:
                 raise RemoteComputeError(f"Command transport failed: {arguments[0]}") from exc
             stdout.seek(0)
@@ -797,7 +834,7 @@ class VerifiedOutputManifest:
     entries: tuple[OutputEntry, ...]
 
 
-def _hash_file(path: Path) -> tuple[str, int]:
+def _hash_file(path: Path, *, check=None) -> tuple[str, int]:
     try:
         before_path = path.lstat()
         descriptor = os.open(
@@ -818,6 +855,8 @@ def _hash_file(path: Path) -> tuple[str, int]:
         with os.fdopen(descriptor, "rb") as stream:
             descriptor = -1
             for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                if check:
+                    check()
                 digest.update(chunk)
             after = os.fstat(stream.fileno())
     finally:
@@ -1622,6 +1661,50 @@ class RemoteComputeClient:
         )
         return result.stdout.strip()
 
+    def check_training_runtime(self) -> None:
+        """Probe availability without loading Torch, touching a GPU or installing on login."""
+        self._require_tested_connection()
+        self._verify_managed_worker()
+        probe = (
+            "from importlib.util import find_spec; from importlib.metadata import version; "
+            "print('READY' if find_spec('loci_engine.training_transport') and "
+            "find_spec('torch') and version('torch').split('+')[0]=='2.13.0' else 'UNAVAILABLE')"
+        )
+        result = self._ssh(
+            (self.profile.runtime_python, "-I", "-B", "-c", probe), check=False, output_limit=8192
+        )
+        if result.returncode or result.stdout.strip() != "READY":
+            raise RemoteComputeError(
+                "This target needs the Loci training worker with Torch 2.13.0. No images sent."
+            )
+
+    def training_record(self, identity: RemoteJobIdentity, name: str) -> dict | None:
+        self._require_tested_connection()
+        self._validate_identity(identity, require_job=True)
+        if name not in {"progress.json", "last.json", "training-error.json"}:
+            raise ValueError("Invalid remote training record")
+        limit = 256 * 1024 if name == "last.json" else 8192
+        response = self._ssh(
+            (
+                *self._control(_READ_OWNED_FILE_SCRIPT),
+                self.profile.output_root(identity.request_key),
+                name,
+                identity.request_key,
+                identity.request_sha256,
+                str(limit),
+            ),
+            output_limit=limit,
+            check=False,
+        )
+        if response.returncode == 58:
+            return None
+        if response.returncode:
+            raise RemoteComputeError("Could not read this job's training record")
+        value = _parse_json(response.stdout, maximum=limit)
+        if type(value) is not dict:
+            raise RemoteComputeError("Invalid remote training record")
+        return value
+
     def provision_runtime(self, wheel: Path, expected_sha256: str) -> str:
         """Install one pre-hashed local wheel into a hash-addressed remote venv.
 
@@ -1699,12 +1782,12 @@ class RemoteComputeClient:
             "reserved",
         )
 
-    def stage(self, manifest: StagingManifest) -> str:
+    def stage(self, manifest: StagingManifest, *, check=None) -> str:
         self._require_tested_connection()
         manifest.validate()
         run_root = self.profile.run_root(manifest.request_key)
         for entry in manifest.entries:
-            actual, size = _hash_file(entry.local_path)
+            actual, size = _hash_file(entry.local_path, check=check)
             if not hmac.compare_digest(actual, entry.sha256) or size != entry.size_bytes:
                 raise RemoteComputeError("A staged input does not match its manifest identity")
             temp_name = f".incoming-{entry.sha256}"
@@ -1715,7 +1798,14 @@ class RemoteComputeClient:
                     f"{self.profile.alias}:{run_root}/{temp_name}",
                 ],
                 timeout_seconds=3600,
+                **(
+                    {"transfer_check": check}
+                    if check and isinstance(self.runner, SubprocessRunner)
+                    else {}
+                ),
             )
+            if check:
+                check()
             if transfer.returncode:
                 raise RemoteComputeError("Secure copy failed while staging an input")
             self._ssh(

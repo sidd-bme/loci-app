@@ -301,6 +301,8 @@ jobs:
           tests/test_research_session.py::test_save_as_rejects_windows_directory_junction
           tests/test_research_session.py::test_upgrade_cli_preserves_legacy_rows_and_bytes
           tests/test_study_storage_windows.py
+          tests/test_training_tensors.py::test_full_roundtrip_all_dtypes_scalars_names_and_metadata
+          tests/test_training_tensors.py::test_checkpoint_survives_creation_and_change_time_difference
 
   package-windows:
     needs: windows-storage

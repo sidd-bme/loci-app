@@ -1,6 +1,7 @@
 /**
- * Opt-in macOS preflight with a trusted SSH alias, a vetted directory and
- * independently supplied manifest digest. Never uploads or starts a job.
+ * Opt-in macOS preflight. Either supply a vetted directory and manifest
+ * digest or explicitly approve a pinned worker download on this Mac with
+ * LOCI_SETUP_QA_DOWNLOAD=core|cpu|cu126. Never uploads or starts a job.
  * Must run with --import ./scripts/qa/secondary-display-loader.mjs.
  */
 import assert from "node:assert/strict";
@@ -19,8 +20,10 @@ const env = process.env;
 const appPath = required("LOCI_PACKAGED_APP");
 const root = required("LOCI_QA_OUTPUT_ROOT");
 const alias = required("LOCI_SETUP_QA_ALIAS");
-const directory = await fs.realpath(required("LOCI_SETUP_QA_BUNDLE"));
-const expected = required("LOCI_SETUP_QA_SHA256");
+const download = env.LOCI_SETUP_QA_DOWNLOAD;
+assert.ok(download === undefined || ["core", "cpu", "cu126"].includes(download));
+const directory = download ? null : await fs.realpath(required("LOCI_SETUP_QA_BUNDLE"));
+let expected = download ? null : required("LOCI_SETUP_QA_SHA256");
 const queue = required("LOCI_SETUP_QA_QUEUE");
 const display = required("LOCI_QA_SECONDARY_DISPLAY");
 assert.equal(process.platform, "darwin");
@@ -31,15 +34,16 @@ const identity = parseDevelopmentBuildIdentity(JSON.parse(await fs.readFile(
 assert.equal(identity.sourceDirty, false);
 assert.equal(identity.sourceRevision, required("LOCI_QA_SOURCE_COMMIT"));
 const hash = data => createHash("sha256").update(data).digest("hex");
-assert.equal(hash(await fs.readFile(path.join(directory,"manifest.json"))), expected);
+if (directory) assert.equal(hash(await fs.readFile(path.join(directory,"manifest.json"))), expected);
 await fs.mkdir(root, { mode: 0o700 });
 const profile = path.join(root,"user-data");
 await fs.mkdir(profile, { mode: 0o700 });
 const receipt = { source: identity.sourceRevision, build: identity.buildNumber, manifest: expected,
-  picker: "simulated", uploads: 0, submissions: 0, layouts: [], errors: [] };
+  download, picker: download ? "forbidden" : "simulated", uploads: 0, submissions: 0, layouts: [], errors: [] };
 let session, page, dialog;
 const button = name => dialog.getByRole("button", { name, exact: true });
 const field = name => dialog.getByLabel(name, { exact: true });
+const combo = name => dialog.getByRole("combobox", { name, exact: true });
 const list = () => page.evaluate(() => window.lociResearch.computeTargets("list", {}));
 async function capture(name) {
   assert.ok(await session.evaluate(({ BrowserWindow, screen }, expectedDisplay) => {
@@ -74,13 +78,13 @@ async function launch() {
     if (app.getPath("userData") !== options.profile) throw new Error("Wrong profile");
     globalThis.setupQA = { picked: 0, copied: false };
     dialog.showOpenDialog = async ({title,properties}) => {
-      if (title !== "Choose the verified Loci worker bundle" || properties.join() !== "openDirectory" ||
+      if (!options.directory || title !== "Choose the verified Loci worker bundle" || properties.join() !== "openDirectory" ||
           globalThis.setupQA.picked++) throw new Error("Unexpected picker");
       return { canceled: false, filePaths: [options.directory] };
     };
     clipboard.writeText = value => {
       globalThis.setupQA.copied = value.includes("--compute-setup-mcp") &&
-        value.includes(options.profile) && !value.includes(options.directory);
+        value.includes(options.profile) && (!options.directory || !value.includes(options.directory));
     };
   }, { directory, profile });
   ({ dialog } = await openSettings(session,page));
@@ -95,12 +99,37 @@ try {
   await dialog.getByRole("combobox", { name: "Workspace", exact: true }).selectOption("scratch");
   await dialog.getByRole("combobox", { name: "Scheduler", exact: true }).selectOption("pbspro");
   await field("Queue").fill(queue);
-  await field("CPU cores").fill("1");
-  await field("Host RAM (GiB)").fill("4");
-  await field("Time limit (min)").fill("5");
-  await field("Manifest SHA-256").fill(expected);
-  await capture("01-plan-options");
-  await button("Choose bundle folder").click();
+  if (download) {
+    await combo("Worker type").selectOption(download);
+    assert.equal(await combo("Worker source").inputValue(), "catalog");
+    await button("Download and verify").waitFor();
+    const worker = dialog.locator(".compute-settings__download");
+    await worker.getByText("Worker contents and checksum").click();
+    expected = await worker.locator("code").innerText();
+    assert.match(expected, /^[a-f0-9]{64}$/);
+    receipt.manifest = expected;
+    await worker.getByText("Worker contents and checksum").click();
+    await capture("01-plan-options");
+    await button("Download and verify").click();
+    await worker.getByRole("progressbar").waitFor();
+    await button("Pause download").click();
+    await worker.getByText(/Paused\. Resume/).waitFor({timeout: 90000});
+    await capture("01-paused");
+    await button("Resume download").click();
+    await button("Review setup").waitFor({timeout: 1200000});
+    // Empty plan and grant collections are intentionally absent from the list response.
+    assert.deepEqual(await list(), {targets: [], study_profiles: [], study_binding: null});
+    await capture("01-verified");
+    await button("Review setup").click();
+  } else {
+    await field("CPU cores").fill("1");
+    await field("Host RAM (GiB)").fill("4");
+    await field("Time limit (min)").fill("5");
+    if (await combo("Worker source").count()) await combo("Worker source").selectOption("folder");
+    await field("Manifest SHA-256").fill(expected);
+    await capture("01-plan-options");
+    await button("Choose bundle folder").click();
+  }
   await button("Approve and install").waitFor({ timeout: 120000 });
   const before = await list();
   const plan = before.setup_plans[0];
@@ -111,14 +140,20 @@ try {
   assert.equal(plan.uploaded_bytes,0);
   assert.equal(plan.job_id,null);
   assert.equal(before.targets.length,0);
-  assert.ok(!JSON.stringify(before).includes(directory));
+  if (directory) assert.ok(!JSON.stringify(before).includes(directory));
+  if (download) {
+    assert.equal(plan.training ?? "core", download);
+    assert.ok(["2.28", "2.34"].includes(plan.download_glibc));
+    assert.ok(!JSON.stringify(before).includes(profile));
+    assert.equal(plan.resources.gpus, Number(download === "cu126"));
+  }
   await capture("02-review");
   await button("Allow assistant setup…").click();
   await button("Confirm assistant setup").click();
   await button("Copy assistant command").click();
   await button("Pause access").click();
   await button("Resume access").waitFor();
-  assert.deepEqual(await session.evaluate(() => globalThis.setupQA), { picked: 1, copied: true });
+  assert.deepEqual(await session.evaluate(() => globalThis.setupQA), { picked: download ? 0 : 1, copied: true });
   await capture("03-paused");
   await session.close();
   session = undefined;
@@ -136,6 +171,14 @@ try {
   await button("Cancel setup").click();
   await page.waitForFunction(async () => !(await window.lociResearch.computeTargets("list",{})).setup_plans?.length);
   assert.equal((await list()).targets.length,0);
+  if (download) {
+    await dialog.getByText("Manage local download",{exact:true}).click();
+    await button("Clear download").click();
+    await dialog.getByText("Local download cleared.",{exact:true}).waitFor();
+    const folder = path.join(profile,"compute-targets-v1.loci-study","local-bundle-" + expected);
+    await assert.rejects(fs.stat(folder), { code: "ENOENT" });
+    receipt.cleared = true;
+  }
   assert.deepEqual(receipt.errors,[]);
   receipt.status = "passed";
 } finally {

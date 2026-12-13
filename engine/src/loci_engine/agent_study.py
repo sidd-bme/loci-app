@@ -127,6 +127,16 @@ def _check_result_graph(
             raise PermissionError("StarDist 2D predictions require native study inspection")
         if "channel_roles" in provenance.get("workflow", {}):
             raise PermissionError("Mapped workflow results require native inspection")
+        if "cell_model" in provenance:
+            model = provenance.get("model")
+            binding = provenance["cell_model"]
+            if (
+                not isinstance(binding, dict)
+                or not isinstance(model, dict)
+                or model != {"id": binding.get("model_id"), "sha256": binding.get("weights_sha256")}
+            ):
+                raise PermissionError("Private training model identity changed")
+            policy.require_model(model)
         if "tissue_model" in provenance:
             from .research_tissue_integration import authorize_retained
 

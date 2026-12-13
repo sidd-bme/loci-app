@@ -43,11 +43,12 @@ function Readiness({ target, failure, verified }: { target: Target; failure?: Fa
   return <>
     <p className="compute-settings__readiness">
       {failure ? <strong className="compute-settings__failure">Last check failed{failure.workerMissing && " · Worker missing"}</strong>
-        : verified ? <strong>CPU check passed</strong>
+        : verified ? <strong>{verified.training === "cu126" ? "CUDA training check passed" :
+          verified.training === "cpu" ? "CPU training check passed" : "CPU check passed"}</strong>
         : latest ? <><strong>{newerConnection ? "Connected at last check" : "Worker checked"}</strong>
           {runtime && target.scheduler !== "direct" && <span>Needs queue test</span>}
           {!runtime && <span>Worker unchecked</span>}</> : <span>Runtime unchecked</span>}
-      {target.resources.gpus > 0 && <span>GPU unverified</span>}
+      {target.resources.gpus > 0 && (failure || verified?.training !== "cu126") && <span>GPU unverified</span>}
     </p>
     <p>{failure ? <>Failed <CheckTime value={failure.at} /></> : verified ? <>Verified <CheckTime value={verified.verified_at!} /></> : latest
       ? <>Last check <CheckTime value={latest} /></> : "No recorded check"}

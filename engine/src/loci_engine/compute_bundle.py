@@ -1,4 +1,4 @@
-"""Verify offline CPU worker bundles without importing or installing wheel code."""
+"""Verify offline core and training worker bundles without importing or installing wheel code."""
 
 from __future__ import annotations
 
@@ -19,6 +19,26 @@ from .models import ENGINE_VERSION
 SCHEMA = "loci.compute-bundle/v1"
 ENGINE_WHEEL = f"loci_engine-{ENGINE_VERSION}-py3-none-any.whl"
 MAX_WHEEL_BYTES = 128 << 20
+MAX_TRAINING_WHEEL_BYTES = 896 << 20
+TRAINING_SCHEMA = "loci.compute-training-bundle/v1"
+TRAINING_PINS = {
+    "cpu": "b879ec4dd53f146118edcea7929b191d3110841d0bc7224b0a9a74a680621095",
+    "cu126": "b7f0d15cd9b4192b7cf93435b06a77373a3eeece2b5b2176d0859a880309696b",
+}
+# Two exact upstream wheels include Python startup hooks. Inspect their bytes
+# before upload and disable both in the new venv before its next invocation.
+STARTUP_HOOKS = {
+    "setuptools-84.2.1-py3-none-any.whl": (
+        "distutils-precedence.pth",
+        151,
+        "2638ce9e2500e572a5e0de7faed6661eb569d1b696fcba07b0dd223da5f5d224",
+    ),
+    "cuda_bindings-12.9.11-cp313-cp313-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl": (
+        "_cuda_bindings_redirector.pth",
+        176,
+        "85a35d0fa0411036458d81dc56ae69bda1059d83882b7e2fe1bc3a5874213421",
+    ),
+}
 MAX_ENGINE_BYTES = 16 << 20
 _MAX_MANIFEST = 64 << 10
 _MAX_WHEELS = 128
@@ -95,10 +115,23 @@ def _manifest(raw: bytes, expected: str) -> dict:
     if hashlib.sha256(raw).hexdigest() != expected:
         raise BundleError("Bundle manifest SHA-256 mismatch.")
     doc = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_object)
+    training = isinstance(doc, dict) and doc.get("schema") == TRAINING_SCHEMA
+    keys = {"schema", "python", "arch", "glibc", "engine_version", "wheels"}
+    if training:
+        keys.add("training")
     if (
         not isinstance(doc, dict)
-        or set(doc) != {"schema", "python", "arch", "glibc", "engine_version", "wheels"}
-        or doc["schema"] != SCHEMA
+        or set(doc) != keys
+        or (not training and doc["schema"] != SCHEMA)
+        or (
+            training
+            and (
+                doc["python"] != "3.13"
+                or doc["glibc"] != "2.34"
+                or not isinstance(doc["training"], str)
+                or doc["training"] not in TRAINING_PINS
+            )
+        )
         or doc["arch"] != "x86_64"
         or doc["engine_version"] != ENGINE_VERSION
         or not isinstance(doc["python"], str)
@@ -108,6 +141,12 @@ def _manifest(raw: bytes, expected: str) -> dict:
         or not 2 <= len(doc["wheels"]) <= _MAX_WHEELS
     ):
         raise BundleError("Unsupported compute bundle manifest or platform.")
+    torch = (
+        f"torch-2.13.0+{doc['training']}-cp313-cp313-manylinux_2_28_x86_64.whl"
+        if training
+        else None
+    )
+    wheel_limit = MAX_TRAINING_WHEEL_BYTES if training else MAX_WHEEL_BYTES
     names = []
     total = 0
     for item in doc["wheels"]:
@@ -116,19 +155,28 @@ def _manifest(raw: bytes, expected: str) -> dict:
             or set(item) != {"name", "size", "sha256"}
             or not isinstance(item["name"], str)
             or len(item["name"]) > 240
-            or not _WHEEL.fullmatch(item["name"])
+            or (item["name"] != torch and not _WHEEL.fullmatch(item["name"]))
             or type(item["size"]) is not int
-            or not 0 < item["size"] <= MAX_WHEEL_BYTES
+            or not 0
+            < item["size"]
+            <= (MAX_ENGINE_BYTES if item["name"] == ENGINE_WHEEL else wheel_limit)
             or not isinstance(item["sha256"], str)
             or not _SHA256.fullmatch(item["sha256"])
         ):
             raise BundleError("Invalid wheel record.")
         names.append(item["name"])
         total += item["size"]
-    if names != sorted(set(names)) or ENGINE_WHEEL not in names or total > _MAX_TOTAL:
+    if (
+        names != sorted(set(names))
+        or ENGINE_WHEEL not in names
+        or total > (4 << 30 if training else _MAX_TOTAL)
+    ):
         raise BundleError("Invalid or incomplete wheel inventory.")
     deps = [wheel for wheel in doc["wheels"] if wheel["name"] != ENGINE_WHEEL]
-    if dependency_pin(deps) != DEPENDENCY_PINS[doc["python"], doc["glibc"]]:
+    if training:
+        if dependency_pin(deps) != TRAINING_PINS[doc["training"]] or torch not in names:
+            raise BundleError("Wheels differ from the locked Linux training dependencies.")
+    elif dependency_pin(deps) != DEPENDENCY_PINS[doc["python"], doc["glibc"]]:
         raise BundleError("Wheels differ from the locked Linux core dependencies.")
     return doc
 
@@ -157,7 +205,11 @@ def _engine_identity(archive: zipfile.ZipFile, names: set[str]) -> None:
         raise BundleError("Engine wheel metadata mismatch.")
 
 
-def _inspect_archive(stream: BinaryIO, engine: bool) -> tuple[int, int]:
+def _inspect_archive(
+    stream: BinaryIO, engine: bool, *, training_wheel: str | None = None
+) -> tuple[int, int]:
+    hook = STARTUP_HOOKS.get(training_wheel) if training_wheel else None
+    dependency_limit = 2 << 30 if training_wheel else 768 << 20
     with zipfile.ZipFile(stream) as archive:
         if not 0 < len(archive.infolist()) <= 32_768:
             raise BundleError("Unexpected wheel entry count.")
@@ -176,15 +228,25 @@ def _inspect_archive(stream: BinaryIO, engine: bool) -> tuple[int, int]:
                 or "\\" in name
                 or ":" in name
                 or any(part in ("", ".", "..") for part in parts)
-                or name.endswith(".pth")
+                or (
+                    name.endswith(".pth")
+                    and (
+                        not hook
+                        or name != hook[0]
+                        or entry.file_size != hook[1]
+                        or hashlib.sha256(archive.read(entry)).hexdigest() != hook[2]
+                    )
+                )
                 or parts[-1] in {"sitecustomize.py", "usercustomize.py"}
                 or kind not in (0, stat.S_IFDIR if entry.is_dir() else stat.S_IFREG)
                 or entry.flag_bits & 1
                 or entry.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
-                or expanded > (64 << 20 if engine else 768 << 20)
+                or expanded > (64 << 20 if engine else dependency_limit)
             ):
                 raise BundleError("Unsafe wheel contents.")
             names.add(name)
+        if hook and hook[0] not in names:
+            raise BundleError("Training wheel startup record is missing.")
         if engine:
             _engine_identity(archive, names)
         return expanded, len(names)
@@ -231,10 +293,12 @@ def read_bundle(directory: Path, expected_sha256: str) -> dict:
                 expected.remove(entry.name)
         if expected:
             raise BundleError("Missing file in compute bundle.")
+        training = doc["schema"] == TRAINING_SCHEMA
+        wheel_limit = MAX_TRAINING_WHEEL_BYTES if training else MAX_WHEEL_BYTES
         expanded = count = 0
         for wheel in doc["wheels"]:
             engine = wheel["name"] == ENGINE_WHEEL
-            limit = MAX_ENGINE_BYTES if engine else MAX_WHEEL_BYTES
+            limit = MAX_ENGINE_BYTES if engine else wheel_limit
             with open_plain(directory / wheel["name"], min(limit, wheel["size"])) as stream:
                 digest = hashlib.sha256()
                 remaining = wheel["size"]
@@ -247,10 +311,14 @@ def read_bundle(directory: Path, expected_sha256: str) -> dict:
                 if stream.read(1) or digest.hexdigest() != wheel["sha256"]:
                     raise BundleError("Wheel size or SHA-256 mismatch.")
                 stream.seek(0)
-                size, entry_count = _inspect_archive(stream, engine)
+                size, entry_count = _inspect_archive(
+                    stream,
+                    engine,
+                    training_wheel=wheel["name"] if training and not engine else None,
+                )
                 expanded += size
                 count += entry_count
-                if expanded > 2 << 30 or count > 100_000:
+                if expanded > ((9 if training else 2) << 30) or count > 100_000:
                     raise BundleError("Expanded bundle exceeds the size limit.")
         if _identity(before) != _identity(directory.lstat()):
             raise BundleError("Bundle directory changed during verification.")

@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import os
 from typing import TYPE_CHECKING
+
+# The binding's runtime API is too late to prevent the native 1DS uploader
+# from starting. Set this before any optional provider can import ONNX Runtime.
+os.environ["ORT_DISABLE_TELEMETRY"] = "1"
 
 from .models import ENGINE_VERSION, CellposeSettings, SegmentationSettings
 from .profiles import CELLPOSE_PROFILE_ID, CLASSICAL_PROFILE, SegmentationProfile

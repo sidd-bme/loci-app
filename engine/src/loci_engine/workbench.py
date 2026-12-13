@@ -394,6 +394,7 @@ class Workbench:
         self.activity_cursor: ActivityCursor | None = None
         self.sessions: OrderedDict[str, Any] = OrderedDict()
         self._spotiflow_index: _VerifiedTable | None = None
+        self.training_display = None
 
     def channel_metadata(self, source_id: str) -> dict[str, Any]:
         from .research_channels import channel_metadata
@@ -402,6 +403,7 @@ class Workbench:
 
     def close(self) -> None:
         self.activity_cursor = None
+        self.training_display = None
         self._spotiflow_index = None
         for session in self.sessions.values():
             session.close()
@@ -1876,6 +1878,12 @@ class Workbench:
         job_id: str | None = None,
         publication_guard: Callable[[], None] | None = None,
     ) -> dict[str, Any]:
+        if operation.startswith("training_"):
+            from .research_training import execute as execute_training
+
+            return execute_training(
+                self, operation, request, job_id=job_id, guard=publication_guard
+            )
         if operation == "tissue_model_profiles":
             from .research_tissue_integration import profiles
 

@@ -209,6 +209,7 @@ export class EngineWorkerClient {
       env: {
         ...process.env,
         PYTHONUNBUFFERED: "1",
+        ORT_DISABLE_TELEMETRY: "1",
         LOCI_MODEL_HOME: path.join(app.getPath("userData"), "models"),
       },
       stdio: ["pipe", "pipe", "pipe"],

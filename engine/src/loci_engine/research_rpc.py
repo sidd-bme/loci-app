@@ -56,6 +56,14 @@ def _open(path: str) -> Workbench:
 
 
 def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
+    if method in {
+        "research_training_inspect",
+        "research_training_export",
+        "research_training_import",
+    }:
+        from .training_exchange import dispatch
+
+        return dispatch(_open(params["project"]), method, params)
     if method.startswith(
         (
             "research_spotiflow_provision",

@@ -215,6 +215,18 @@ def submit_job(
 ) -> dict[str, Any]:
     if operation not in TASK_OPERATIONS:
         raise ValueError("Unknown local task operation")
+    if operation.startswith("training_"):
+        from .training_runs import preflight_job
+
+        if owner is not None:
+            raise PermissionError("A researcher must approve each training or model job")
+        source_id = preflight_job(workbench, operation, request)
+        workbench.project.source(source_id, verify=True)
+        return public_job(
+            workbench.project.submit(
+                operation, {"source_id": source_id, "task_request": request}, key
+            )
+        )
     if operation in {"mindgrab_preview", "dynacell_preview"}:
         from .native_volume_preview import implementation
 

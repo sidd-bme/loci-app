@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ProvisionPlan, SetupGrant } from "../shared/compute-provision";
+import { CompletedDownload } from "./ComputeWorkerDownload";
 import { memorySize } from "../shared/recipe-resources";
 import { filesystemSpace, schedulerNames, setupRequest, stateNames, validPlan, workspaceNames, type SetupProps } from "./ComputeProvision";
 import ComputeProvisionGrant, { useSetupGrant } from "./ComputeProvisionGrant";
@@ -17,6 +18,7 @@ export function samePlan(a: ProvisionPlan, b: ProvisionPlan) {
     && a.total_bytes === b.total_bytes && a.required_bytes === b.required_bytes && a.transfer_bytes === b.transfer_bytes
     && a.expires_at === b.expires_at && a.available_bytes === b.available_bytes
     && a.workspace === b.workspace && a.scheduler === b.scheduler && a.queue === b.queue && a.account === b.account
+    && a.download_glibc === b.download_glibc && a.training === b.training && a.resources.gpus === b.resources.gpus
     && a.resources.cpus === b.resources.cpus && a.resources.memory_mb === b.resources.memory_mb
     && a.resources.wall_minutes === b.resources.wall_minutes;
 }
@@ -28,6 +30,8 @@ export default function ComputeProvisionReview({ service, busy, blocked, perform
   const [uncertain, setUncertain] = useState(false);
   const [expired, setExpired] = useState(false);
   const { state, scheduler, resources } = plan;
+  const device = plan.training === "cu126" ? "CUDA" : "CPU";
+  const label = plan.training ? device + " training check passed" : stateNames.verified;
   const approval = state === "planned" || state === "uploading";
   const finished = state === "verified" || state === "cancelled" || state === "failed";
   const expires = Date.parse(plan.expires_at);
@@ -45,7 +49,7 @@ export default function ComputeProvisionReview({ service, busy, blocked, perform
   const run = (operation: "apply_setup" | "setup_status" | "cancel_setup") => {
     const applying = operation === "apply_setup";
     if (blocked || finished || (applying && (!canApprove || Date.now() >= expires))) return;
-    const label = applying ? "Sending the worker bundle and starting the CPU check…"
+    const label = applying ? "Sending the worker bundle and starting the device check…"
       : operation === "setup_status" ? "Checking setup status…" : "Cancelling setup…";
     void perform(label, async () => {
       // A lost reply may mean the installer has already started. Reconcile before offering a retry.
@@ -63,13 +67,16 @@ export default function ComputeProvisionReview({ service, busy, blocked, perform
 
   return <fieldset disabled={busy} onKeyDown={event => cancelOnEscape(event, onCancel)}>
     <legend>{state === "planned" ? "Review worker setup" : "Worker setup"}</legend>
-    <h4 ref={heading} tabIndex={-1}>{plan.alias} · {stateNames[state]}</h4>
+    <h4 ref={heading} tabIndex={-1}>{plan.alias} · {state === "verified" ? label : stateNames[state]}</h4>
     {stale && !finished && <p role="alert" className="settings-field-error">The saved setup or target changed. Close this plan and review the latest settings.</p>}
     {state === "verified" && stale && <p role="alert" className="compute-settings__warning">
       The target changed. This receipt describes a previous setup.
     </p>}
-    {state === "verified" && !stale && <p role="status">Synthetic CPU check passed <CheckTime value={plan.verified_at!} />.
-      Select this target under Run on. GPU access and analysis on your images require separate checks.</p>}
+    {state === "verified" && !stale && (plan.training ?
+      <p role="status">Checked <CheckTime value={plan.verified_at!} />. Choose this target in Cell models when you review a training plan.
+        This check used synthetic pixels. Queue and device availability can change.</p> :
+      <p role="status">Synthetic CPU check passed <CheckTime value={plan.verified_at!} />.
+        Select this target under Run on. GPU access and analysis on your images require separate checks.</p>)}
     {state === "failed" && <p className="settings-field-error" role="alert">Check the bundle, quota and site limits with your administrator.
       Close this setup and start a new plan.</p>}
     {state === "unknown" && <p className="compute-settings__warning">Check the existing job with your site before starting another setup.</p>}
@@ -79,7 +86,8 @@ export default function ComputeProvisionReview({ service, busy, blocked, perform
     <dl className="compute-settings__facts compute-settings__plan">
       <div><dt>Workspace</dt><dd>{workspaceNames[plan.workspace]}</dd></div>
       <div><dt>Where it runs</dt><dd>{schedulerNames[scheduler]}{plan.queue && ` · ${plan.queue}`}{plan.account && ` · account ${plan.account}`}</dd></div>
-      <div><dt>CPU request</dt><dd>{resources.cpus} CPU · {resources.memory_mb / 1024} GiB · {resources.wall_minutes} min</dd></div>
+      {plan.training && <div><dt>Cell training</dt><dd>Torch 2.13 · {plan.training === "cu126" ? "CUDA 12.6" : "CPU"}</dd></div>}
+      <div><dt>{resources.gpus ? "Allocation" : "CPU request"}</dt><dd>{resources.gpus ? "1 GPU · " : ""}{resources.cpus} CPU · {resources.memory_mb / 1024} GiB · {resources.wall_minutes} min</dd></div>
       <div><dt>Worker · {plan.arch}</dt><dd>Loci {plan.engine_version} · Python {plan.python}</dd></div>
       <div><dt>Bundle · {plan.wheel_count} wheels</dt><dd>{exactBytes(plan.total_bytes)}</dd></div>
       <div><dt>Upload · no images</dt><dd>{exactBytes(plan.transfer_bytes)}</dd></div>
@@ -100,7 +108,7 @@ export default function ComputeProvisionReview({ service, busy, blocked, perform
     </details>
     {approval && !delegated && <>
       {expired || Date.now() >= expires ? <p className="compute-settings__warning">Approval expired. Close this plan and start again.</p> :
-        <p>Approve by <CheckTime value={plan.expires_at} />. Loci saves the private worker after a synthetic CPU check. Site charges may apply.</p>}
+        <p>Approve by <CheckTime value={plan.expires_at} />. Loci saves the private worker after a synthetic {device} check. Site charges may apply.</p>}
       {plan.expected_revision > 0 && <p className="compute-settings__warning">This replaces the saved setup for {plan.alias} after verification.</p>}
     </>}
     {!finished && <p>Installed files stay on the server. You can close this panel and resume in Compute.</p>}
@@ -118,6 +126,7 @@ export default function ComputeProvisionReview({ service, busy, blocked, perform
       perform={perform} blocked={blocked} grant={permission} stale={stale} allowGrant={canApprove && state === "planned"}
       onRefresh={onRefresh} />}
     </div>
+    {finished && <CompletedDownload key={plan.id} plan={plan} service={service} perform={perform} blocked={blocked} />}
     {!finished && <details>
       <summary>Cancel this setup</summary>
       <p>Prevent this setup from saving a target. This leaves remote files in place and cannot stop an installer that has already started.</p>

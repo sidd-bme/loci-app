@@ -236,7 +236,9 @@ export function ResearchPortabilityPanel({
           Import portable study
         </button>
         <details><summary>Archive contents</summary><p>Includes derived records, artifacts and source fingerprints.
-          Other source files require relinking. Both exports omit source locations, model packages, credentials and active processes.</p></details>
+          Other source files require relinking. Both exports omit source locations, model packages, credentials and active processes.</p>
+          <p>Saved cell masks and measurements are included. Training sets, run history, invitations and weights stay private.
+            Use Save as to keep a local working copy with checkpoints, or export a permitted cell model from My models.</p></details>
         {missing.length > 0 && (
           <>
             <h3>Relink imported sources</h3>

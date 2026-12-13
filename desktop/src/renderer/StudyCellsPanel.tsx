@@ -59,6 +59,7 @@ export interface CellFindRequest {
 }
 
 export interface StudyCellsPanelProps {
+  onTrain?: () => void;
   api: ResearchDesktopApi;
   snapshot: ResearchSnapshot;
   active?: boolean;
@@ -163,6 +164,7 @@ interface SourceEligibility {
 }
 
 export function StudyCellsPanel({
+  onTrain,
   api,
   snapshot,
   active = true,
@@ -864,7 +866,10 @@ export function StudyCellsPanel({
       aria-busy={Boolean(pending) || catalogLoading || tablesLoading}
       data-cells-active-table-id={page?.table_id ?? ""}
     >
-      <h2>Cells</h2>
+      <div className="cells-title">
+        <h2>Cells</h2>
+        {onTrain && <button type="button" onClick={onTrain}>Train &amp; adapt…</button>}
+      </div>
       <p>
         Join stored raw-channel object measurements across selected fields into a persistent,
         revision-bound cell table. Saved tables remain anchored to their exact snapshot.

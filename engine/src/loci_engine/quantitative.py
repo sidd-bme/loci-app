@@ -18,6 +18,18 @@ MAX_WORKING_BYTES = 8 * 1024**3
 MAX_OBJECTS = 100_000
 
 
+def measurement_channels(value: object, count: int) -> list[int]:
+    if (
+        not isinstance(value, list)
+        or len(value) > 32
+        or any(isinstance(channel, bool) or not isinstance(channel, int) for channel in value)
+        or any(channel < 0 or channel >= count for channel in value)
+        or len(set(value)) != len(value)
+    ):
+        raise ValueError("Choose up to 32 unique available raw measurement channels")
+    return list(value)
+
+
 def finite_number(value: Any, name: str, low: float, high: float) -> float:
     if isinstance(value, bool) or not isinstance(value, (float, int)):
         raise ValueError(f"{name} must be a finite number")

@@ -119,6 +119,7 @@ def export_onnx(
                 raise RuntimeError(
                     "ONNX verification requires onnxruntime from the 'export' dependency group"
                 ) from exc
+            ort.disable_telemetry_events()
             session = ort.InferenceSession(str(temporary), providers=["CPUExecutionProvider"])
             parity_shapes = (
                 (example_size, example_size + 1),

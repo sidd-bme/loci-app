@@ -247,7 +247,14 @@ def _agent_plan(plan):
         _require(type(plan[key]) is int and plan[key] >= 0)
         result[key] = plan[key]
     resources = {k: plan["resources"][k] for k in ("cpus", "memory_mb", "wall_minutes", "gpus")}
-    _require(all(type(n) is int and n >= 0 for n in resources.values()) and resources["gpus"] == 0)
+    training = plan.get("training")
+    _require(training in (None, "cpu", "cu126"))
+    _require(
+        all(type(n) is int and n >= 0 for n in resources.values())
+        and resources["gpus"] == (1 if training == "cu126" else 0)
+    )
+    if training:
+        result["training"] = training
     return dict(result, resources=resources)
 
 
@@ -336,7 +343,8 @@ def build_server(path: Path):
     server = MCPServer(
         "loci-compute-setup",
         log_level="CRITICAL",
-        instructions="Only one desktop-approved CPU setup. Use a new 32-character "
+        instructions="Only one desktop-approved setup. The allocation, training profile and bundle "
+        "are fixed. Use a new 32-character "
         "lowercase hexadecimal request_id for each action. Retry with the same ID.",
     )
 

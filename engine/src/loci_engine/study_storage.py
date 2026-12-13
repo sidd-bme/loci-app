@@ -31,10 +31,12 @@ CATEGORIES = (
     "result_indices",
     "database",
     "models",
+    "training",
     "remote_cache",
     "staging",
     "other",
 )
+TRAINING_SUBCATEGORIES = ("weights", "checkpoints", "other")
 DB_FILES = tuple("study.sqlite3" + suffix for suffix in ("", "-wal", "-shm", "-journal"))
 STAGING = (".array-", ".objects-", ".table-staging-", ".large-components-")
 MAX_ENTRIES = 250_000
@@ -160,6 +162,8 @@ def _category(parts, managed):
         return "originals"
     if first == "models" and len(parts) > 1:
         return "models"
+    if first == "training-v1" and len(parts) > 1:
+        return "training"
     if first == ".remote-results" and len(parts) > 1:
         return "remote_cache"
     if first.startswith(STAGING):
@@ -170,6 +174,25 @@ def _category(parts, managed):
             return "arrays"
         if extension == "sqlite3" and SHA_PATTERN.fullmatch(digest):
             return "result_indices"
+    return "other"
+
+
+def _training_subcategory(parts):
+    if (
+        len(parts) == 4
+        and parts[0] == "training-v1"
+        and ID_PATTERN.fullmatch(parts[1])
+        and parts[2] == "output"
+    ):
+        leaf = parts[3]
+        if leaf == "weights.safetensors":
+            return "weights"
+        if (
+            leaf.startswith("checkpoint-")
+            and leaf.endswith(".safetensors")
+            and ID_PATTERN.fullmatch(leaf[len("checkpoint-") : -len(".safetensors")])
+        ):
+            return "checkpoints"
     return "other"
 
 
@@ -215,6 +238,7 @@ class _ArtifactScan:
 
 def _scan(root, managed):
     totals = dict.fromkeys(CATEGORIES, 0)
+    training = dict.fromkeys(TRAINING_SUBCATEGORIES, 0)
     seen_originals = {}
     skipped = 0
     incomplete = False
@@ -245,6 +269,8 @@ def _scan(root, managed):
                             totals[category] += info.st_size
                             if category == "originals":
                                 seen_originals[parts] = info.st_size
+                            elif category == "training":
+                                training[_training_subcategory(parts)] += info.st_size
                             elif category in ("arrays", "result_indices"):
                                 artifacts.files[entry.name] = _signature(info)
                         elif stat.S_ISDIR(info.st_mode) and len(parts) < MAX_DEPTH:
@@ -263,7 +289,7 @@ def _scan(root, managed):
             incomplete = True
 
     walk(root, ())
-    return totals, seen_originals, skipped, incomplete, artifacts
+    return totals, training, seen_originals, skipped, incomplete, artifacts
 
 
 def _label(value, fallback):
@@ -621,7 +647,7 @@ def inventory(directory, *, project_id=None):
                 if time.monotonic() >= deadline:
                     budget.problem = "metadata_limit"
                 db.set_progress_handler(None, 0)
-                totals, originals, skipped, incomplete, artifacts = _scan(opened, managed)
+                totals, training, originals, skipped, incomplete, artifacts = _scan(opened, managed)
                 incomplete = incomplete or skipped > 0 or not artifacts.stable(opened, declared)
                 problem = budget.problem or ("scan_incomplete" if incomplete else None)
                 reconciliation = (
@@ -638,11 +664,16 @@ def inventory(directory, *, project_id=None):
             "Study storage could not be read safely. Refresh storage and try again."
         ) from None
 
+    study_bytes = _safe_total(totals.values())
+    if _safe_total(training.values()) != totals["training"]:
+        raise ValueError("Training storage breakdown does not match training total")
+
     return {
         "schema": "loci.study-storage/v1",
         "project_id": identity,
-        "study_bytes": _safe_total(totals.values()),
+        "study_bytes": study_bytes,
         "categories": totals,
+        "training_breakdown": training,
         "scan_incomplete": incomplete,
         "skipped_entries": skipped,
         "metadata_incomplete": budget.problem is not None,

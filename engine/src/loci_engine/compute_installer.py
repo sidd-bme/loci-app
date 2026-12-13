@@ -6,7 +6,11 @@ runtime digest. Run under the approved *base* Python with -I -B. The scripts sha
 the same validation code but the read-only verifier contains no installation path.
 """
 
-_COMMON = r"""
+from .compute_bundle import STARTUP_HOOKS, TRAINING_PINS, TRAINING_SCHEMA
+
+_COMMON = (
+    f"PINS = {TRAINING_PINS!r}\nHOOKS = {STARTUP_HOOKS!r}\nTRAINING = {TRAINING_SCHEMA!r}\n"
+    + r"""
 import fcntl
 import hashlib
 import json
@@ -18,7 +22,8 @@ import stat
 import sys
 
 HEX = re.compile("[a-f0-9]{64}")
-WHEEL = re.compile(r"([A-Za-z0-9][A-Za-z0-9_]*)-([A-Za-z0-9.]+)-(?:[A-Za-z0-9_.]+-){2}"
+WHEEL = re.compile(r"([A-Za-z0-9][A-Za-z0-9_]*)-([A-Za-z0-9.]+(?:\+(?:cpu|cu126))?)-"
+                   r"(?:[A-Za-z0-9_.]+-){2}"
                    r"[A-Za-z0-9_.]+\.whl")
 ENGINE = "loci_engine-0.2.0-py3-none-any.whl"
 OWNER = os.getuid()
@@ -102,13 +107,19 @@ def validate_base(base_sha):
             "Base Python identity mismatch.")
 
 
-def bundle(root, manifest_sha, libc):
+def manifest(root, manifest_sha, libc):
     digest, raw = plain(root / "manifest.json", 64 << 10, capture=True)
     require(digest == manifest_sha, "Bundle manifest identity mismatch.")
     doc = json.loads(raw.decode("utf-8"), object_pairs_hook=unique)
-    require(type(doc) is dict and set(doc) ==
-            {"schema", "python", "arch", "glibc", "engine_version", "wheels"})
-    require(doc["schema"] == "loci.compute-bundle/v1" and doc["engine_version"] == "0.2.0"
+    require(type(doc) is dict)
+    training = doc.get("schema") == TRAINING
+    keys = {"schema", "python", "arch", "glibc", "engine_version", "wheels"}
+    require(set(doc) == (keys | {"training"} if training else keys))
+    if training:
+        require(doc["training"] in PINS and doc["python"] == "3.13" and doc["glibc"] == "2.34")
+    else:
+        require(doc["schema"] == "loci.compute-bundle/v1")
+    require(doc["engine_version"] == "0.2.0"
             and doc["arch"] == "x86_64"
             and doc["python"] == f"{sys.version_info.major}.{sys.version_info.minor}"
             and doc["glibc"] in ("2.28", "2.34")
@@ -116,6 +127,10 @@ def bundle(root, manifest_sha, libc):
             "Incompatible worker bundle.")
     wheels = doc["wheels"]
     require(type(wheels) is list and 2 <= len(wheels) <= 128)
+    if training:
+        deps = [item for item in wheels if item["name"] != ENGINE]
+        pin = json.dumps(deps, sort_keys=True, separators=(",", ":")).encode("ascii")
+        require(hashlib.sha256(pin).hexdigest() == PINS[doc["training"]])
     folder = root / "wheels"
     directory(folder, private=True)
     names = []
@@ -125,15 +140,25 @@ def bundle(root, manifest_sha, libc):
         require(type(item) is dict and set(item) == {"name", "size", "sha256"})
         name, size = item["name"], item["size"]
         match = WHEEL.fullmatch(name)
+        require(training or "+" not in name)
         require(match and len(name) <= 240 and HEX.fullmatch(item["sha256"])
-                and type(size) is int and 0 < size <= (16 << 20 if name == ENGINE else 128 << 20))
+                and type(size) is int and 0 < size <=
+                (16 << 20 if name == ENGINE else (896 if training else 128) << 20))
         total += size
         dist = re.sub("_+", "-", match[1]).lower()
-        require(total <= 512 << 20 and dist not in versions)
+        require(total <= (4 << 30 if training else 512 << 20) and dist not in versions)
         versions[dist] = match[2]
         names.append(name)
     require(names == sorted(names) and ENGINE in names)
-    expected = set(names)
+    if training:
+        require(versions.get("torch") == "2.13.0+" + doc["training"])
+    return wheels, versions, training
+
+
+def bundle(root, manifest_sha, libc):
+    wheels, versions, training = manifest(root, manifest_sha, libc)
+    folder = root / "wheels"
+    expected = {row["name"] for row in wheels}
     for path in folder.iterdir():
         require(path.name in expected)
         expected.remove(path.name)
@@ -141,10 +166,10 @@ def bundle(root, manifest_sha, libc):
     for item in wheels:
         digest, _ = plain(folder / item["name"], item["size"], size=item["size"])
         require(digest == item["sha256"], "Wheel identity mismatch.")
-    return wheels, versions
+    return wheels, versions, training
 
 
-def inventory(runtime, manifest_sha, base_sha, *, create=False):
+def inventory(runtime, manifest_sha, base_sha, training, *, create=False):
     directory(runtime, private=True)
     marker = runtime / "inventory.json"
     rows = []
@@ -167,7 +192,7 @@ def inventory(runtime, manifest_sha, base_sha, *, create=False):
                     walk(path)
                 else:
                     size += info.st_size
-                    require(size <= 4 << 30)
+                    require(size <= (10 if training else 4) << 30)
                     digest, _ = plain(path, 1 << 30, size=info.st_size)
                     rows.append([name, mode, info.st_size, digest])
                     files += 1
@@ -215,15 +240,15 @@ def run(prepare):
         for path in root.iterdir():
             require(path.name in {"manifest.json", "wheels", "runtime"},
                     "Unexpected or incomplete worker installation.")
-        wheels, versions = bundle(root, manifest_sha, libc)
+        wheels, versions, training = bundle(root, manifest_sha, libc)
         runtime = root / "runtime"
         if os.path.lexists(runtime):
-            receipt = inventory(runtime, manifest_sha, base_sha)
+            receipt = inventory(runtime, manifest_sha, base_sha, training)
             if not prepare:
                 require(receipt["runtime_sha256"] == sys.argv[4], "Installed worker changed.")
             return receipt
         require(prepare, "Verified worker is missing.")
-        return prepare(root, wheels, versions, manifest_sha, base_sha, libc, fd)
+        return prepare(root, wheels, versions, training, manifest_sha, base_sha, libc, fd)
     finally:
         os.close(fd)
 
@@ -244,6 +269,7 @@ def main(prepare):
     except BaseException:
         raise SystemExit("Offline worker validation failed.") from None
 """
+)
 
 VERIFY_SCRIPT = _COMMON + "\nmain(None)\n"
 
@@ -260,9 +286,10 @@ except ImportError:
     raise SystemExit("Worker preparation prerequisites unavailable.") from None
 
 
-def check_space(root, wheels):
+def check_space(root, wheels, training):
     expanded = count = 0
     for item in wheels:
+        hook = HOOKS.get(item["name"]) if training else None
         with zipfile.ZipFile(root / "wheels" / item["name"]) as archive:
             require(0 < len(archive.infolist()) <= 32768)
             names = set()
@@ -275,13 +302,16 @@ def check_space(root, wheels):
                 require(name == entry.orig_filename and name not in names and len(name) <= 1024
                         and name.isprintable() and "\\" not in name and ":" not in name
                         and all(part not in ("", ".", "..") for part in parts)
-                        and not name.endswith(".pth")
+                        and (not name.endswith(".pth") or
+                            (hook and name == hook[0] and entry.file_size == hook[1]
+                             and hashlib.sha256(archive.read(entry)).hexdigest() == hook[2]))
                         and parts[-1] not in {"sitecustomize.py", "usercustomize.py"}
                         and kind in (0, stat.S_IFDIR if entry.is_dir() else stat.S_IFREG)
                         and not entry.flag_bits & 1
                         and entry.compress_type in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
-                        and expanded <= 2 << 30 and count <= 100000)
+                        and expanded <= (9 if training else 2) << 30 and count <= 100000)
                 names.add(name)
+            require(not hook or hook[0] in names)
     needed = expanded + count * 8192 + (128 << 20)
     require(shutil.disk_usage(root).free >= needed, "Insufficient free space for worker.")
 
@@ -327,7 +357,24 @@ else:
 """
 
 
-def build(stage, temp, root, wheels, versions):
+def disable_hooks(stage, wheels):
+    # Do not invoke a freshly populated interpreter so long as any startup
+    # directive is active. Only two byte-exact hooks are allowed in these pins.
+    site = stage / "lib/python3.13/site-packages"
+    directory(site)
+    disabled = stage / "disabled-startup"
+    disabled.mkdir(mode=0o700)
+    expected = {HOOKS[item["name"]][0]: HOOKS[item["name"]][1:]
+                for item in wheels if item["name"] in HOOKS}
+    require({p.name for p in site.glob("*.pth")} == set(expected))
+    for name, (size, sha) in expected.items():
+        path = site / name
+        require(plain(path, size, size=size)[0] == sha)
+        path.rename(disabled / (name + ".disabled"))
+    require(not any(site.glob("*.pth")))
+
+
+def build(stage, temp, root, wheels, versions, training):
     WorkerEnvironment().create(stage)
     # CPython creates this alias on 64-bit Linux even with symlinks=False.
     alias = stage / "lib64"
@@ -375,6 +422,8 @@ def build(stage, temp, root, wheels, versions):
     execute("Offline wheel installation failed.", *pip, "install", "--no-index", "--no-deps",
             "--no-compile", "--only-binary=:all:", "--force-reinstall", "--require-hashes",
             "--no-warn-script-location", "-r", requirements)
+    if training:
+        disable_hooks(stage, wheels)
     execute("Offline worker dependencies failed.", *pip, "check")
     # Discard pip's entry-point wrappers. Their shebangs refer to the staging
     # path, and this worker only supports the module interface via bin/python.
@@ -387,13 +436,13 @@ def build(stage, temp, root, wheels, versions):
             "remote-worker", "--help", help_check=True)
 
 
-def prepare(root, wheels, versions, manifest_sha, base_sha, libc, fd):
-    check_space(root, wheels)
+def prepare(root, wheels, versions, training, manifest_sha, base_sha, libc, fd):
+    check_space(root, wheels, training)
     with tempfile.TemporaryDirectory(prefix=".install-", dir=root) as scratch:
         scratch = Path(scratch)
         stage = scratch / "runtime"
-        build(stage, scratch, root, wheels, versions)
-        receipt = inventory(stage, manifest_sha, base_sha, create=True)
+        build(stage, scratch, root, wheels, versions, training)
+        receipt = inventory(stage, manifest_sha, base_sha, training, create=True)
         validate_base(base_sha)
         bundle(root, manifest_sha, libc)
         require(os.path.samestat(os.fstat(fd), directory(root, private=True)))

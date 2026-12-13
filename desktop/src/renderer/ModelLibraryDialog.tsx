@@ -52,6 +52,7 @@ import {
 import "./ModelLibraryDialog.css";
 
 export interface ModelLibraryDialogProps {
+  onTrain?: () => void;
   onClose: () => void;
   onOpenLink?: (linkId: ModelLibraryLinkId) => Promise<void> | void;
   onSelectWorkbenchRoute?: (
@@ -728,6 +729,7 @@ const FILTER_LABELS: ReadonlyArray<{
 ];
 
 export default function ModelLibraryDialog({
+  onTrain,
   onClose,
   onOpenLink,
   onSelectWorkbenchRoute,
@@ -1079,6 +1081,8 @@ export default function ModelLibraryDialog({
                 <Boxes size={18} strokeWidth={1.65} aria-hidden="true" />
                 Model Zoo
               </h2>
+              {onTrain && <button type="button" className="model-zoo-back-btn" onClick={onTrain}
+                title="Train, adapt and use private cell models in this study">My cell models…</button>}
             </div>
           )}
 

@@ -490,15 +490,24 @@ Distance is computed as calibrated Euclidean length (`sqrt((dx * pixel_size_x)^2
 Choose **Compute setup** in Analyze or open **Settings → Compute**. On Mac or Linux, start with a working SSH alias for an existing server. Confirm the host key and approved queue with your site. Complete any VPN or institutional sign-in outside Loci.
 
 - **Add target** connects to a prepared runtime. Enter its workspaces and select CPU or Single GPU resources. **Check runtime** records a dated check. Cellpose needs its own runtime and model files.
-- **Set up a new worker** installs a core CPU worker. Ask your lab for a matching offline bundle and a separate, trusted manifest SHA-256. This route requires no internet access on the compute node.
+- **Set up a new worker** prepares image analysis or cell training on a compatible Linux machine. The [worker guide](TRAIN_AND_ADAPT.md#prepare-a-linux-worker) lists the Python and platform requirements. The compute node needs no internet connection for installation.
 
 1. Choose **Import alias**, then **Inspect host**. Check the system details. Select a workspace shared with compute nodes. Free space can exceed your personal quota and scratch files can expire.
 2. Choose the scheduler, queue or partition and resources your site allows. Check charges before continuing. Use **Standalone VM** only for an approved machine without a scheduler. Never run directly on a cluster login node.
-3. Enter the checksum and **Choose bundle folder**. Review the destination, upload size and resource request. Inspecting the plan sends no images or software.
+3. Select the **Worker type**. On a supported Mac, choose **Download and verify** to prepare the software locally. You can pause, resume and check the contents before **Review setup**. For an offline installation, ask your lab for a matching bundle and an independently verified manifest SHA-256. Choose **Use a lab folder**, enter the checksum and **Choose bundle folder**. Check the destination, upload size, queue and resource request. Reviewing a plan sends no images or software to the server.
 4. Choose **Approve and install** or grant a trusted assistant permission for this one setup via **Allow assistant setup…**. The assistant cannot choose another server or access studies through this grant.
 5. Return to **Compute → Resume setup** and choose **Check setup status**. If the connection drops, check the same job before trying again. An uncertain job identity needs confirmation from your site. Cancelling setup can leave files or a running job on the server.
 
-After the synthetic CPU check passes, choose the target under **Run on**. GPU and model readiness require separate checks. See the [remote workflow guide](REMOTE_WORKFLOW.md#set-up-a-new-cpu-worker) for prerequisites, offline bundle preparation and cleanup.
+After the synthetic check passes, choose the saved target under **Run on** or in **Train**. The check covers the requested worker on one allocation. Other models and later allocations may have different requirements. See the [remote workflow guide](REMOTE_WORKFLOW.md#set-up-a-new-cpu-worker) for prerequisites, offline bundle preparation and cleanup.
+
+### Train and adapt cell models
+
+Choose **Analyze → Train & adapt…** in a study with saved 2D cell masks. This workspace is for experimental research. See the [training guide](TRAIN_AND_ADAPT.md) for coverage, permissions, resource planning, recovery and model exchange.
+
+1. In **Examples**, check the labels against the whole field. Mark predicted masks as **Machine labels**. Keep related fields from one acquisition together and reserve separate groups for validation and testing.
+2. Freeze the set, choose **Train** and review a compact or large model on this computer or a saved target. Local training requires the optional Torch worker. An installed model for inference may have no compatible training method.
+3. In **Runs** inspect the loss curve. In **Compare**, inspect errors on the original grid before keeping a candidate. Agreement with a model’s predictions does not establish accuracy.
+4. In **My models**, select a version, preview it on another field, and save the masks and measurements explicitly. A new fine-tuning run leaves its parent unchanged.
 
 ### Brightfield and phase contrast
 

@@ -4,10 +4,20 @@ export const storageCategories = {
   result_indices: "Result object indices",
   database: "Study database and journals",
   models: "Study model packages",
+  training: "Cell model training",
   remote_cache: "Remote result cache",
   staging: "Temporary job and publication files",
   other: "Other study files",
 } as const;
+
+export const trainingSubcategories = {
+  weights: "Retained model weights",
+  checkpoints: "Checkpoints",
+  other: "Working and other files",
+} as const;
+
+export type TrainingStorageBreakdown = Record<keyof typeof trainingSubcategories, number>;
+type BaseStorageCategory = Exclude<keyof typeof storageCategories, "training">;
 
 type InputReference = { id: string; label: string; role: string | null };
 type FileTotal = { files: number; bytes: number };
@@ -26,7 +36,8 @@ export interface StudyStorageInventory {
   schema: "loci.study-storage/v1";
   project_id: string;
   study_bytes: number;
-  categories: Record<keyof typeof storageCategories, number>;
+  categories: Record<BaseStorageCategory, number> & { training?: number };
+  training_breakdown?: TrainingStorageBreakdown;
   scan_incomplete: boolean;
   skipped_entries: number;
   metadata_incomplete: boolean;
@@ -74,4 +85,15 @@ export function comparedResultFiles(inventory: StudyStorageInventory): ResultFil
       || matched.bytes + missing.bytes + different.declared_bytes !== declared.bytes
       || matched.bytes + different.observed_bytes + outside.bytes !== arrays + indexes) return null;
   return report;
+}
+
+export function trainingBreakdown(inventory: StudyStorageInventory): TrainingStorageBreakdown | null {
+  if (inventory.schema !== "loci.study-storage/v1") return null;
+  const total = inventory.categories?.training;
+  const breakdown = inventory.training_breakdown;
+  if (total === undefined || !count(total) || !breakdown || typeof breakdown !== "object") return null;
+  const { weights, checkpoints, other } = breakdown;
+  if (!count(weights) || !count(checkpoints) || !count(other)
+      || !count(weights + checkpoints) || weights + checkpoints + other !== total) return null;
+  return { weights, checkpoints, other };
 }

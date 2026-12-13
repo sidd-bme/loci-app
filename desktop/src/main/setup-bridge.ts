@@ -57,7 +57,7 @@ async function probe(exe: string, signal: AbortSignal) {
   signal.throwIfAborted();
   const { stdout } = await promisify(execFile)(exe, ["--loci", "capabilities", "--json"], {
     timeout: 30_000, signal, maxBuffer: 256 * 1024, encoding: "utf8",
-    env: { ...process.env, LOCI_MODEL_HOME: path.join(app.getPath("userData"), "models") },
+    env: { ...process.env, ORT_DISABLE_TELEMETRY: "1", LOCI_MODEL_HOME: path.join(app.getPath("userData"), "models") },
   });
   const result = JSON.parse(stdout) as ActiveInventory;
   if (result.schema !== "loci.capability-inventory/v1" || result.variant !== "full" ||

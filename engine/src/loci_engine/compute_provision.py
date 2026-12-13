@@ -1,4 +1,4 @@
-"""Plan and reconcile an offline, user-owned CPU worker over pinned OpenSSH."""
+"""Plan and reconcile an offline, user-owned worker over pinned OpenSSH."""
 
 from __future__ import annotations
 
@@ -173,7 +173,7 @@ def _inspect(client):
     return record, public
 
 
-def _options(host, request):
+def _options(host, request, training=None):
     scheduler, queue, account = (request[k] for k in ("scheduler", "queue", "account"))
     if scheduler == "direct":
         _require(
@@ -196,8 +196,8 @@ def _options(host, request):
         )
     resources = remote._resource(request["resources"])
     _require(
-        resources.gpus == 0 and resources.wall_minutes >= 5,
-        "Worker setup needs a CPU allocation of at least five minutes",
+        resources.gpus == (1 if training == "cu126" else 0) and resources.wall_minutes >= 5,
+        "Choose one GPU for the CUDA 12.6 bundle, CPU otherwise, and at least five minutes",
     )
     wid = request["workspace"]
     _require(
@@ -231,6 +231,16 @@ def _files(directory, manifest, digest):
     return records, extra
 
 
+def _prefix(stream, count):
+    digest = hashlib.sha256()
+    while count:
+        block = stream.read(min(count, 1 << 20))
+        _require(block, "Worker file was truncated")
+        digest.update(block)
+        count -= len(block)
+    return digest
+
+
 def _offsets(directory, client, cfg, records, pin):
     answer = _call(
         client,
@@ -252,7 +262,7 @@ def _offsets(directory, client, cfg, records, pin):
         elif offset or prefix is not None:
             with compute_bundle.open_plain(directory / record["name"], record["size"]) as stream:
                 _require(
-                    hashlib.sha256(stream.read(offset)).hexdigest() == prefix,
+                    _prefix(stream, offset).hexdigest() == prefix,
                     "The staged wheel prefix has changed",
                 )
         offsets.append(row)
@@ -323,12 +333,19 @@ def _plan(project, request, draft, client):
     _require(directory.is_absolute())
     digest = request["bundle_sha256"]
     manifest = compute_bundle.read_bundle(directory, digest)
+    _require(
+        request.get("training") == manifest.get("training"),
+        "Selected worker type and bundle do not match",
+    )
     records, extra = _files(directory, manifest, digest)
     expected = compute_targets._revision(request["expected_revision"], zero=True)
     alias = draft["alias"]
     _target_revision(project, dict(alias=alias, expected_revision=expected))
     host, _ = _inspect(client)
-    cfg = _options(host, request)
+    training = manifest.get("training")
+    cfg = _options(host, request, training)
+    if training:
+        cfg["training"] = training
     _require(
         host["python"] == manifest["python"]
         and host["arch"] == manifest["arch"]
@@ -378,6 +395,10 @@ def _plan(project, request, draft, client):
             "expected_revision",
         )
     }
+    if training:
+        review["training"] = training
+    if directory == project.root / ("local-bundle-" + digest):
+        review["download_glibc"] = manifest["glibc"]
     review.update(
         id=identity,
         alias=alias,
@@ -431,13 +452,45 @@ def _root(cfg):
 
 def dispatch(project, operation, request, *, guard=None):
     if operation in ("inspect_host", "plan_setup"):
-        remote._exact(request, _DRAFT if operation == "inspect_host" else _PLAN, "Compute setup")
+        keys = _DRAFT if operation == "inspect_host" else _PLAN
+        if operation == "plan_setup" and "training" in request:
+            _require(request["training"] in ("cpu", "cu126"), "Unknown training worker")
+            keys = keys | {"training"}
+        remote._exact(request, keys, "Compute setup")
         draft = _draft(project, request)
         client = _client(project, draft)
         if operation == "inspect_host":
             return {"host": _inspect(client)[1]}
         return _plan(project, request, draft, client)
     return _reconcile(project, operation, request, guard)
+
+
+def _approved_blocks(stream, record, start, prefix, first_bytes):
+    # Authenticate the entire wheel before releasing any of it. Bind each
+    # outbound block to that first pass too, including resumed partial files.
+    state = _prefix(stream, start)
+    message = "A worker file changed after approval"
+    if start or prefix is not None:
+        _require(state.hexdigest() == prefix, message)
+    ranges = []
+    remaining = record["size"] - start
+    length = first_bytes
+    while remaining:
+        n = min(length, remaining)
+        data = stream.read(n)
+        _require(len(data) == n, message)
+        ranges.append((n, prefix, hashlib.sha256(data).digest()))
+        state.update(data)
+        del data
+        prefix = state.hexdigest()
+        remaining -= n
+        length = _WINDOW
+    _require(not stream.read(1) and state.hexdigest() == record["sha256"], message)
+    stream.seek(start)
+    for size, expected_prefix, digest in ranges:
+        data = stream.read(size)
+        _require(len(data) == size and hashlib.sha256(data).digest() == digest, message)
+        yield expected_prefix, data
 
 
 def _send(client, config, directory, records, offsets, extra, guard, progress):
@@ -465,20 +518,13 @@ def _send(client, config, directory, records, offsets, extra, guard, progress):
         if start == record["size"]:
             continue
         with compute_bundle.open_plain(directory / record["name"], record["size"]) as stream:
-            # Retain the authenticated bytes until sent, even if the source is replaced.
-            raw = stream.read(record["size"] + 1)
-        _require(
-            len(raw) == record["size"] and hashlib.sha256(raw).hexdigest() == record["sha256"],
-            "A worker file changed after approval",
-        )
-        while start < len(raw):
-            count = min(_WINDOW - len(buf), len(raw) - start)
-            chunks.append([record, start, prefix, count])
-            buf.extend(memoryview(raw)[start : start + count])
-            start += count
-            if len(buf) == _WINDOW:
-                flush()
-                prefix = hashlib.sha256(memoryview(raw)[:start]).hexdigest()
+            blocks = _approved_blocks(stream, record, start, prefix, _WINDOW - len(buf))
+            for expected_prefix, data in blocks:
+                chunks.append([record, start, expected_prefix, len(data)])
+                buf.extend(data)
+                start += len(data)
+                if len(buf) == _WINDOW:
+                    flush()
     if buf:
         flush()
 
@@ -513,12 +559,15 @@ def _submission(plan, cfg):
             str(r.memory_mb) + "M",
             "-t",
             str(r.wall_minutes),
+            *(["--gpus=1"] if r.gpus else []),
         ]
     size = (
         f"select=1:ncpus={r.cpus}:mem={r.memory_mb}mb"
         if sched == "pbspro"
         else f"nodes=1:ppn={r.cpus},mem={r.memory_mb}mb"
     )
+    if r.gpus:
+        size += ":ngpus=1" if sched == "pbspro" else ",ngpus=1"
     return [
         cfg["binary"] + "/qsub",
         "-N",
@@ -597,7 +646,12 @@ def _job(client, plan, private, submit, records=None):
             state="failed",
             job_id=job,
             message=(
-                "The worker failed the synthetic image check. The previous target is unchanged."
+                (
+                    "Training check failed. Check the selected device, driver, storage and worker. "
+                    "The previous target is unchanged."
+                    if plan.get("training")
+                    else "The synthetic image check failed. The previous target is unchanged."
+                )
                 if receipt.get("stage") == "check"
                 else "Offline installation failed. Check Python, storage quota and site "
                 "permissions. The previous target is unchanged."
@@ -605,7 +659,16 @@ def _job(client, plan, private, submit, records=None):
         )
     bins = [0] * 96
     bins[0], bins[19], bins[95] = 3999, 49, 48
-    _require(receipt["smoke"] == dict(device="cpu", shape=[64, 64], histogram=bins))
+    probe = dict(device="cpu", shape=[64, 64], histogram=bins)
+    training = plan.get("training")
+    if training:
+        probe.update(
+            training=training,
+            optimizer="adamw",
+            target="cuda" if training == "cu126" else "cpu",
+            cpu_parity=True,
+        )
+    _require(canonical_json(receipt["smoke"]) == canonical_json(probe))
     info = receipt["installed"]
     remote._exact(
         info,
@@ -616,7 +679,7 @@ def _job(client, plan, private, submit, records=None):
         info["schema"] == "loci.compute-install/v1"
         and _HEX.fullmatch(info["runtime_sha256"])
         and type(info["installed_bytes"]) is int
-        and 0 < info["installed_bytes"] < 5 << 30
+        and 0 < info["installed_bytes"] < (11 if training else 5) << 30
         and type(info["files"]) is int
         and 0 < info["files"] <= 120001
         and type(info["reused"]) is bool
@@ -629,8 +692,13 @@ def _job(client, plan, private, submit, records=None):
         reused=info["reused"],
         installed_bytes=info["installed_bytes"],
         verified_at=timestamp(),
-        message="CPU worker verified. The 64 × 64 TIFF matched all 4,096 expected pixel "
-        "counts. GPU execution was not tested.",
+        message=(
+            f"Verified an optimizer step on {'CUDA' if training == 'cu126' else 'CPU'}, "
+            "CPU inference agreement and all 4,096 synthetic TIFF pixels."
+            if training
+            else "CPU worker verified. The 64 × 64 TIFF matched all 4,096 expected pixel "
+            "counts. GPU execution was not tested."
+        ),
     )
 
 
@@ -780,7 +848,11 @@ def _reconcile(project, operation, request, guard):
     draft = _draft(project, private)
     client = _client(project, draft)
     host, _ = _inspect(client)
-    options = _options(host, dict(plan, allow_direct_compute=plan["scheduler"] == "direct"))
+    options = _options(
+        host, dict(plan, allow_direct_compute=plan["scheduler"] == "direct"), plan.get("training")
+    )
+    if plan.get("training"):
+        options["training"] = plan["training"]
     _require(
         all(cfg[k] == v for k, v in options.items())
         and host["python"] == plan["python"]
@@ -792,6 +864,9 @@ def _reconcile(project, operation, request, guard):
             return {"plan": plan}
         directory = Path(private["directory"])
         manifest = compute_bundle.read_bundle(directory, plan["bundle_sha256"])
+        _require(
+            manifest.get("training") == plan.get("training"), "The training profile has changed"
+        )
         records, extra = _files(directory, manifest, plan["bundle_sha256"])
         offsets = _offsets(directory, client, cfg, records, private["approved_runtime"])
         _require(offsets is not None, "The installation changed after planning")

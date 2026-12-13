@@ -245,11 +245,13 @@ def _remember(
 def dispatch(
     directory: str, operation: str, request: dict[str, Any], study: ResearchProject | None = None
 ) -> dict[str, Any]:
+    from . import compute_download as download
     from . import compute_provision as setup
     from . import compute_setup_mcp as agent
 
     if operation not in {
         *setup.OPERATIONS,
+        *download.OPERATIONS,
         *agent.OPERATIONS,
         "list",
         "import_ssh",
@@ -266,8 +268,13 @@ def dispatch(
     project = _store(directory)
     if operation in agent.OPERATIONS:
         return agent.dispatch(project, operation, request)
+    if operation in download.OPERATIONS:
+        return download.dispatch(project, operation, request)
     if operation in setup.OPERATIONS:
-        return setup.dispatch(project, operation, request)
+        result = setup.dispatch(project, operation, request)
+        if operation == "inspect_host" and download.available():
+            result["host"]["guided_download"] = True
+        return result
     holder = SimpleNamespace(project=project)
     if operation == "list":
         remote._exact(request, set(), "Compute target list")

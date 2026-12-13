@@ -40,8 +40,8 @@ TASK_STATES = {"active", "awaiting_review", "complete", "cancelled"}
 STEP_STATES = {"planned", "in_progress", "complete", "blocked"}
 READ_TOOL = "agent_task_read"
 WRITE_TOOL = "agent_task_write"
-TaskReadOperation = Literal["list", "get"]
-TaskWriteOperation = Literal["publish_plan", "publish_assessment", "resume"]
+TaskReadOperation = Literal["list", "get", "training_offer", "estimate_training"]
+TaskWriteOperation = Literal["publish_plan", "publish_assessment", "resume", "propose_training"]
 
 
 class TaskRevisionConflict(ValueError):
@@ -104,7 +104,27 @@ _STEP = _object(
     }
 )
 _BASE = {"task_id": _ID, "expected_revision": {"type": "integer", "minimum": 0}}
-READ_REQUEST_SCHEMAS = {"list": _object({}), "get": _object({"task_id": _ID})}
+_TUNING = {
+    "offer_sha256": _SHA,
+    "adjustments": _object(
+        {
+            "epochs": {"type": "integer", "minimum": 1, "maximum": 1000},
+            "patch_size": {"enum": [64, 128, 256, 512]},
+            "patches_per_field": {"type": "integer", "minimum": 1, "maximum": 512},
+            "batch_size": {"type": "integer", "minimum": 1, "maximum": 64},
+            "patience": {"type": "integer", "minimum": 0, "maximum": 1000},
+            "learning_rate": {"type": "number", "minimum": 1e-7, "maximum": 0.1},
+            "augment": {"type": "boolean"},
+        },
+        required=[],
+    ),
+}
+READ_REQUEST_SCHEMAS = {
+    "list": _object({}),
+    "get": _object({"task_id": _ID}),
+    "training_offer": _object({}),
+    "estimate_training": _object(_TUNING),
+}
 WRITE_REQUEST_SCHEMAS = {
     "publish_plan": _object(
         {
@@ -131,6 +151,7 @@ WRITE_REQUEST_SCHEMAS = {
         }
     ),
     "resume": _object(_BASE),
+    "propose_training": _object({**_TUNING, "authorization_sha256": _SHA}),
 }
 TASK_READ_REQUEST_SCHEMA = {"anyOf": list(READ_REQUEST_SCHEMAS.values())}
 TASK_WRITE_REQUEST_SCHEMA = {"anyOf": list(WRITE_REQUEST_SCHEMAS.values())}
@@ -429,10 +450,28 @@ def _current_targets(record):
     return [*record["targets"], *(t for s in record["steps"] for t in s["targets"])]
 
 
+def _training_advice(agent, operation, request):
+    from .agent_training import assist
+
+    _guard(agent, READ_TOOL)
+    _guard(agent, WRITE_TOOL)
+    if not agent.session_id:
+        raise PermissionError("Connect a session to receive a training invitation")
+    if len(canonical_json(request).encode()) > 4096:
+        raise ValueError("Training proposal exceeds the byte bound")
+    wb = agent._workbench(READ_TOOL)
+    try:
+        return assist(agent, wb, operation, request)
+    finally:
+        wb.close()
+
+
 def task_read(agent, operation, request):
     if operation not in READ_REQUEST_SCHEMAS:
         raise ValueError("Unknown agent task read operation")
     _exact(request, READ_REQUEST_SCHEMAS[operation]["properties"], "Task read")
+    if operation in {"training_offer", "estimate_training"}:
+        return _training_advice(agent, operation, request)
     _guard(agent, READ_TOOL)
     wb = agent._workbench(READ_TOOL)
     try:
@@ -490,6 +529,8 @@ def task_write(agent, operation, request):
     if operation not in WRITE_REQUEST_SCHEMAS:
         raise ValueError("Unknown agent task write operation")
     _exact(request, WRITE_REQUEST_SCHEMAS[operation]["properties"], "Task write")
+    if operation == "propose_training":
+        return _training_advice(agent, operation, request)
     if len(canonical_json(request).encode()) > MAX_PAYLOAD_BYTES:
         raise ValueError("Task payload exceeds the byte bound")
     identity = checked_id(request["task_id"])

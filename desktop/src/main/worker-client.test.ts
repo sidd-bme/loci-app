@@ -1,5 +1,6 @@
 // @vitest-environment node
 
+import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 
@@ -60,7 +61,11 @@ describe("EngineWorkerClient", () => {
   it("supervises a research job without an immediate zero timeout and can cancel it", async () => {
     vi.useFakeTimers();
     const client = new EngineWorkerClient();
+    vi.stubEnv("ORT_DISABLE_TELEMETRY", "0");
     const pending = client.request("research_run", { job_id: "a".repeat(32) }, 0);
+    vi.unstubAllEnvs();
+    expect(spawn).toHaveBeenLastCalledWith(expect.any(String), expect.any(Array),
+      expect.objectContaining({ env: expect.objectContaining({ ORT_DISABLE_TELEMETRY: "1" }) }));
     const rejection = expect(pending).rejects.toThrow("Analysis cancelled.");
     await vi.advanceTimersByTimeAsync(5000);
     expect(spawnedChildren[0].killed).toBe(false);

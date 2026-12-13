@@ -230,7 +230,7 @@ def test_png_decoder_input_guard_runs_before_hashing_or_decode(
         raise AssertionError("PNG ancillary metadata was parsed before the decoder-input guard")
 
     monkeypatch.setattr(io_module, "_fingerprint", fail_if_hashed)
-    monkeypatch.setattr(io_module.cv2, "imdecode", fail_if_decoded)
+    monkeypatch.setattr(cv2, "imdecode", fail_if_decoded)
     monkeypatch.setattr(PngImagePlugin.PngStream, "chunk_tEXt", fail_if_ancillary_parsed)
 
     with pytest.raises(

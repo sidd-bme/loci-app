@@ -1,9 +1,14 @@
 // @vitest-environment jsdom
 
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { comparedResultFiles, type ResultFileComparison, type StudyStorageInventory } from "../shared/study-storage";
+import {
+  comparedResultFiles,
+  trainingBreakdown,
+  type ResultFileComparison,
+  type StudyStorageInventory,
+} from "../shared/study-storage";
 import { StudyStoragePanel } from "./StudyStoragePanel";
 
 afterEach(cleanup);
@@ -49,6 +54,7 @@ it("loads on entry and keeps observed, registered, and declared bytes separate",
   expect(screen.getByText(/file comparison unavailable/)).toBeVisible();
   expect(screen.queryByText("Matching names and sizes")).not.toBeInTheDocument();
   expect(screen.getByText("Largest saved result references")).toBeVisible();
+  expect(screen.queryByText("Cell model training")).not.toBeInTheDocument();
   expect(api.getStudyStorage).toHaveBeenCalledWith(fixture.project_id);
   fireEvent.click(screen.getByRole("button", { name: "Refresh storage" }));
   await screen.findByText("Observed total");
@@ -143,4 +149,80 @@ it("drops obsolete replies and suppresses machine details in error messages", as
   await act(async () => { complete(fixture); });
   expect(screen.queryByText("Observed total")).not.toBeInTheDocument();
   expect(screen.queryByText("/private/study")).not.toBeInTheDocument();
+});
+
+it("displays cell model training totals and subcategories without double-counting or deletion", async () => {
+  const trained: StudyStorageInventory = {
+    ...complete,
+    study_bytes: 6144,
+    categories: { ...complete.categories, training: 2048 },
+    training_breakdown: { weights: 1536, checkpoints: 384, other: 128 },
+  };
+  render(<StudyStoragePanel api={{ getStudyStorage: async () => trained }} projectId={trained.project_id} active />);
+  expect(await screen.findByText("Cell model training")).toBeVisible();
+  expect(screen.getByTitle("6,144 bytes")).toHaveTextContent("6 KiB");
+  const trainingRow = screen.getByText("Cell model training").closest("div");
+  expect(trainingRow).not.toBeNull();
+  const row = within(trainingRow!);
+  expect(row.getByTitle("2,048 bytes")).toHaveTextContent("2 KiB");
+  expect(trainingRow).toHaveTextContent("Retained model weights · 1.5 KiB");
+  expect(trainingRow).toHaveTextContent("Checkpoints · 384 B");
+  expect(trainingRow).toHaveTextContent("Working and other files · 128 B");
+  expect(row.getByTitle("1,536 bytes")).toBeVisible();
+  expect(row.getByTitle("384 bytes")).toBeVisible();
+  expect(row.getByTitle("128 bytes")).toBeVisible();
+  expect(screen.queryByText(/orphan|unused|delete|reclaim/i)).not.toBeInTheDocument();
+  expect(screen.getAllByRole("button")).toHaveLength(1);
+});
+
+it("shows zero training bytes cleanly and withholds inconsistent training breakdowns", async () => {
+  const zero: StudyStorageInventory = {
+    ...complete,
+    categories: { ...complete.categories, training: 0 },
+    training_breakdown: { weights: 0, checkpoints: 0, other: 0 },
+  };
+  const mismatched: StudyStorageInventory = {
+    ...complete,
+    study_bytes: 5120,
+    categories: { ...complete.categories, training: 1024 },
+    training_breakdown: { weights: 512, checkpoints: 256, other: 0 },
+  };
+  const api = {
+    getStudyStorage: vi.fn().mockResolvedValueOnce(zero).mockResolvedValueOnce(mismatched),
+  };
+  render(<StudyStoragePanel api={api} projectId={zero.project_id} active />);
+  expect(await screen.findByText("Cell model training")).toBeVisible();
+  expect(screen.getByText("Cell model training").closest("div")).toHaveTextContent("0 B");
+  expect(screen.queryByText(/Retained model weights|Checkpoints|Working and other files/)).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: "Refresh storage" }));
+  await screen.findByTitle("5,120 bytes");
+  expect(screen.getByText("Cell model training").closest("div")).toHaveTextContent("1 KiB");
+  expect(screen.queryByText(/Retained model weights|Checkpoints|Working and other files/)).not.toBeInTheDocument();
+});
+
+it("validates training storage breakdowns fail-closed", () => {
+  const valid: StudyStorageInventory = {
+    ...complete,
+    study_bytes: 5120,
+    categories: { ...complete.categories, training: 1024 },
+    training_breakdown: { weights: 512, checkpoints: 384, other: 128 },
+  };
+  expect(trainingBreakdown(valid)).toEqual({ weights: 512, checkpoints: 384, other: 128 });
+  expect(trainingBreakdown({ ...valid, scan_incomplete: true })).toEqual({ weights: 512, checkpoints: 384, other: 128 });
+  for (const change of [
+    { schema: "unknown" },
+    { categories: complete.categories },
+    { categories: { ...complete.categories, training: -1 } },
+    { categories: { ...complete.categories, training: 1024.5 } },
+    { training_breakdown: undefined },
+    { training_breakdown: null },
+    { training_breakdown: { weights: 512, checkpoints: 384, other: 127 } },
+    { training_breakdown: { weights: -1, checkpoints: 513, other: 512 } },
+    { training_breakdown: { weights: 512.5, checkpoints: 383.5, other: 128 } },
+    { training_breakdown: { weights: Infinity, checkpoints: 0, other: 0 } },
+    { categories: { ...complete.categories, training: 2 ** 53 }, training_breakdown: { weights: 2 ** 53, checkpoints: 0, other: 0 } },
+  ]) {
+    expect(trainingBreakdown({ ...valid, ...change } as StudyStorageInventory)).toBeNull();
+  }
 });

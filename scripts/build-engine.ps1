@@ -153,6 +153,12 @@ try {
         "--profile", $EngineProfile,
         $Executable, $ImsFixture
     ))
+    Invoke-Native uv @($UvRun + @(
+        "python",
+        (Join-Path $ScriptDirectory "qa/verify_training_worker.py"),
+        "--profile", $EngineProfile,
+        $Executable
+    ))
 }
 finally {
     $env:UV_PROJECT_ENVIRONMENT = $PreviousEnvironment

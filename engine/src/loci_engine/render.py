@@ -5,7 +5,6 @@ from __future__ import annotations
 import base64
 import io
 
-import cv2
 import numpy as np
 from PIL import Image
 from skimage import color, segmentation, transform
@@ -248,6 +247,8 @@ def _preview_pixels(
     height, width = array.shape[:2]
     scale = 1.0 if max_edge is None else min(1.0, max_edge / max(height, width))
     if scale < 1:
+        import cv2
+
         target_height = max(1, round(height * scale))
         target_width = max(1, round(width * scale))
         try:

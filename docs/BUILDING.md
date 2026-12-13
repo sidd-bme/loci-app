@@ -120,6 +120,25 @@ For matched worker checks, run the [comparison driver](../scripts/qa/compare_wor
 
 The [packaged setup journey](../desktop/tests/modular-setup.qa.mjs) requires a named secondary iPad display, an isolated output directory and the matching local pack. See the script for environment variables. It simulates native pickers, blocks network requests, verifies skip and setup independently and checks model persistence after worker activation. Other packaged journeys use disposable profiles with `LOCI_QA_SKIP_SETUP=1` to begin at the launcher. This option never persists a choice.
 
+### Cell training and guided Compute
+
+**Runtime privacy.** Loci sets `ORT_DISABLE_TELEMETRY=1` before loading ONNX Runtime and also calls its event opt-out API. The environment setting prevents the native 1DS uploader from starting on supported builds. Windows event tracing follows the operating system's diagnostic policy. If embedding Loci in a Python process which already uses ONNX Runtime, set the variable before starting Python. An existing native runtime may already have initialized. See [ONNX Runtime privacy](https://github.com/microsoft/onnxruntime/blob/main/docs/Privacy.md#disabling-telemetry).
+
+Both builders run the [supervised entry check](../scripts/qa/verify_training_worker.py). In the full profile the frozen executable optimizes a generated 64 × 64 example. The verifier reads the committed optimizer and network back, checks nonzero moments and compares all selected tensors. The core profile must report the missing optional runtime through the worker contract and publish no model or checkpoint. This check catches a frozen launcher rejecting the training child command even when the source path succeeds.
+
+On macOS the app also carries a reviewed local wheel and a pinned dependency catalog for the [Linux worker setup](TRAIN_AND_ADAPT.md#prepare-a-linux-worker). The build uses the locked engine environment and a local wheel build. Preparing a remote environment and downloading the optional worker are separate, explicit user actions.
+
+For the following desktop journeys, set `LOCI_PACKAGED_APP` to a clean Mac bundle, `LOCI_QA_SOURCE_COMMIT` to its full source revision, `LOCI_QA_SECONDARY_DISPLAY` to the test display name and `LOCI_QA_OUTPUT_ROOT` to a new private directory on each run. Use the Node secondary display loader. Retain the screenshots as private evidence when the application displays unpublished work.
+
+- [Train and adapt](../desktop/tests/train-and-adapt.qa.mjs) requires `LOCI_QA_RUNTIME_PACK` for the matching full worker, `LOCI_QA_FIELDS_COPY` for a disposable study with three training fields and one validation field with machine labels, and `LOCI_QA_CANDIDATES_COPY` for a separate disposable one-plane study with two existing whole-field predictions, including a compact model. Set `LOCI_QA_DISPOSABLE=1` **only for those copies**. The test installs the pack in an isolated user profile, freezes another set, runs training and parent adaptation, saves a new prediction and checks exact revisions after reopening. It exercises review controls and gives no human validation to any model.
+- [Guided setup](../desktop/tests/compute-setup.qa.mjs) requires an authorized SSH alias in `LOCI_SETUP_QA_ALIAS` and PBS Pro queue in `LOCI_SETUP_QA_QUEUE`. Use `LOCI_SETUP_QA_DOWNLOAD=cpu` for an explicit network test of pause, resume and local cleanup. To use an existing bundle set `LOCI_SETUP_QA_BUNDLE` and `LOCI_SETUP_QA_SHA256` instead. The driver inspects the host and checks setup grant recovery without installing the worker or submitting a job.
+
+```sh
+node --import ./scripts/qa/secondary-display-loader.mjs desktop/tests/train-and-adapt.qa.mjs
+# Use a fresh output root and set the required host options before this separate test.
+node --import ./scripts/qa/secondary-display-loader.mjs desktop/tests/compute-setup.qa.mjs
+```
+
 ## Proportionate verification
 
 During a repair, run the affected test files and lint checks first. Run the

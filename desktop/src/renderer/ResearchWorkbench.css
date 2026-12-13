@@ -2956,7 +2956,9 @@
 
 .segmentation-model-library-row {
   display: flex;
-  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 4px;
+  justify-content: space-between;
   margin-inline: var(--workbench-panel-inset);
   padding-block: var(--space-1) var(--space-2);
   border-bottom: 1px solid var(--border-subtle);
