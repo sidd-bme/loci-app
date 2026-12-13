@@ -33,6 +33,7 @@ from .remote_compute import (
     StageEntry,
     StagingManifest,
     VerifiedOutputManifest,
+    valid_remote_job_id,
 )
 from .research_project import ResearchProject, canonical_json, checked_id, parse_json, timestamp
 from .research_remote_results import attach_remote_results
@@ -46,7 +47,6 @@ DOCUMENT_KIND = "policy"
 MAX_REMOTE_PROFILES = 32
 MAX_REMOTE_TASKS = 1_000
 _HEX32 = re.compile(r"^[a-f0-9]{32}$")
-_REMOTE_JOB_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._\[\]-]{0,127}$")
 _SAFE_SUFFIX = re.compile(r"^(?:\.[A-Za-z0-9]{1,12}){1,2}$")
 
 REMOTE_OPERATION_CATALOG = {
@@ -353,7 +353,17 @@ def _public_run(envelope: dict[str, Any]) -> dict[str, Any]:
         "remote_cleanup": data["remote_cleanup"],
         "created_at": data["created_at"],
         "updated_at": data["updated_at"],
-        "automatic": data.get("automation") is not None,
+        "automatic": data.get("automation") is not None and "interchange_state" not in data,
+        **(
+            {
+                "batch": {
+                    key: data["private_batch"][key]
+                    for key in ("id", "index", "count", "source_name")
+                }
+            }
+            if "private_batch" in data
+            else {}
+        ),
         "app_target": _app_target(data.get("app_target")),
     }
 
@@ -812,6 +822,103 @@ def _run_request(request: dict[str, Any]) -> tuple[str, str]:
     return values["alias"], values["request_key"]
 
 
+def _run_binding(profile_envelope, remote_request, source_ids, values):
+    profile = _profile_from_data(profile_envelope["data"])
+    resources = _resource(profile_envelope["data"]["resources"])
+    task_ids = [item["task_id"] for item in values["tasks"]]
+    return {
+        "alias": profile.alias,
+        "profile_revision": profile_envelope["revision"],
+        "profile_sha256": _profile_sha256(profile_envelope),
+        "request_key": remote_request.request_key,
+        "request_sha256": remote_request.request_sha256,
+        "project_id": remote_request.project_id,
+        "scheduler": profile.scheduler,
+        "resources": asdict(resources),
+        "source_ids": source_ids,
+        "task_ids": task_ids,
+        "transfer_scope": TRANSFER_SCOPE,
+    }
+
+
+def _prepared_run(binding, profile_envelope, encoded, automation):
+    """Construct a recoverable transfer record without any network writes."""
+    now = timestamp()
+    return {
+        "schema": RUN_SCHEMA,
+        **binding,
+        "app_target": _app_target(profile_envelope["data"].get("app_target")),
+        "private_request_b64": base64.b64encode(encoded).decode("ascii"),
+        "state": "prepared",
+        "remote_job_id": None,
+        "remote_state": "reserved",
+        "status_detail": None,
+        "cancel_requested": False,
+        "staging_manifest_sha256": None,
+        "script_sha256": None,
+        "private_retrieval_directory": None,
+        "outputs": None,
+        "attachment": None,
+        "cleanup_prepared_at": None,
+        "cleanup_authorized_at": None,
+        "remote_cleanup": None,
+        "transfer_authorized_at": now,
+        "retrieval_authorized_at": None,
+        "created_at": now,
+        "updated_at": now,
+        **({"automation": automation} if automation is not None else {}),
+        **(
+            {
+                "private_profile_snapshot": parse_json(
+                    canonical_json(
+                        {
+                            key: profile_envelope["data"][key]
+                            for key in ("alias", "scheduler", "resources", "private_profile")
+                        }
+                    )
+                )
+            }
+            if automation is not None
+            else {}
+        ),
+    }
+
+
+def _field_key(key: str, index: int) -> str:
+    if index == 0:
+        return key
+    identity = canonical_json(["loci.remote-field/v1", key, index]).encode()
+    return hashlib.sha256(identity).hexdigest()[:32]
+
+
+def _require_field_turn(project: ResearchProject, data: dict[str, Any]) -> None:
+    """A cancelled middle field must not unblock a later field before its predecessors."""
+    batch = data.get("private_batch")
+    if batch is None:
+        return
+    fields = [
+        item["data"]
+        for item in _runs(project)
+        if item["data"].get("private_batch", {}).get("id") == batch["id"]
+    ]
+    fields.sort(key=lambda item: item["private_batch"]["index"])
+    if len(fields) != batch["count"] or any(
+        field["private_batch"]["index"] != i
+        or field["request_key"] != _field_key(batch["id"], i)
+        or field["private_batch"]["analysis_sha256"] != batch["analysis_sha256"]
+        or field["private_batch"]["plan_sha256"] != batch["plan_sha256"]
+        or field["private_batch"]["count"] != len(fields)
+        or field["profile_sha256"] != data["profile_sha256"]
+        for i, field in enumerate(fields)
+    ):
+        raise ResearchRemoteError("The saved field batch is incomplete or inconsistent")
+    for previous in fields[: batch["index"]]:
+        if previous["state"] not in {"attached", "cleaned", "cancelled"} and not (
+            previous["state"] == "failed" and not previous["cancel_requested"]
+        ):
+            raise ResearchRemoteError("An earlier field must finish before this transfer")
+
+
 def _stage(
     workbench: Workbench, request: dict[str, Any], *, automation=None, expected_profile_sha256=None
 ) -> dict[str, Any]:
@@ -838,22 +945,13 @@ def _stage(
     remote_request, _worker, encoded, entries, source_ids = _build_remote_request(
         workbench, profile, resources, values
     )
-    task_ids = [item["task_id"] for item in values["tasks"]]
-    binding = {
-        "alias": profile.alias,
-        "profile_revision": profile_envelope["revision"],
-        "profile_sha256": _profile_sha256(profile_envelope),
-        "request_key": remote_request.request_key,
-        "request_sha256": remote_request.request_sha256,
-        "project_id": remote_request.project_id,
-        "scheduler": profile.scheduler,
-        "resources": asdict(resources),
-        "source_ids": source_ids,
-        "task_ids": task_ids,
-        "transfer_scope": TRANSFER_SCOPE,
-    }
+    binding = _run_binding(profile_envelope, remote_request, source_ids, values)
     if existing:
         current = existing[0]
+        if "private_batch" in current["data"]:
+            if automation is None:
+                raise ResearchRemoteError("Continue the authorized batch from Job Center")
+            _require_field_turn(workbench.project, current["data"])
         if (
             automation is not None
             and (current["data"].get("automation") or {}).get("plan_sha256")
@@ -874,45 +972,7 @@ def _stage(
             return {"run": _public_run(current)}
         prepared = current
     else:
-        now = timestamp()
-        data = {
-            "schema": RUN_SCHEMA,
-            **binding,
-            "app_target": _app_target(profile_envelope["data"].get("app_target")),
-            "private_request_b64": base64.b64encode(encoded).decode("ascii"),
-            "state": "prepared",
-            "remote_job_id": None,
-            "remote_state": "reserved",
-            "status_detail": None,
-            "cancel_requested": False,
-            "staging_manifest_sha256": None,
-            "script_sha256": None,
-            "private_retrieval_directory": None,
-            "outputs": None,
-            "attachment": None,
-            "cleanup_prepared_at": None,
-            "cleanup_authorized_at": None,
-            "remote_cleanup": None,
-            "transfer_authorized_at": now,
-            "retrieval_authorized_at": None,
-            "created_at": now,
-            "updated_at": now,
-            **({"automation": automation} if automation is not None else {}),
-            **(
-                {
-                    "private_profile_snapshot": parse_json(
-                        canonical_json(
-                            {
-                                key: profile_envelope["data"][key]
-                                for key in ("alias", "scheduler", "resources", "private_profile")
-                            }
-                        )
-                    )
-                }
-                if automation is not None
-                else {}
-            ),
-        }
+        data = _prepared_run(binding, profile_envelope, encoded, automation)
         prepared = _new_document(workbench.project, _run_id(values["request_key"]), data)
     if prepared["data"]["state"] == "staged":
         return {"run": _public_run(prepared)}
@@ -933,6 +993,7 @@ def _stage(
         {
             **prepared["data"],
             "state": "staged",
+            "submission_started_at": None,
             "staging_manifest_sha256": staging_sha,
             "script_sha256": script_sha,
             "updated_at": timestamp(),
@@ -949,16 +1010,30 @@ def _submit(workbench: Workbench, request: dict[str, Any]) -> dict[str, Any]:
         raise ResearchRemoteError("Remote run belongs to another saved profile")
     if data["state"] in {"submitted", "running", "finished", "retrieved", "attached"}:
         return {"run": _public_run(envelope)}
-    if data["state"] != "staged":
+    if data["state"] != "staged" or data["cancel_requested"]:
         raise ResearchRemoteError("Remote run must be fully staged before submission")
+    _require_field_turn(workbench.project, data)
     profile_envelope = _profile_for_run(workbench.project, data)
     profile = _profile_from_data(profile_envelope["data"])
     client = _reconnect(profile_envelope)
-    identity = client.submit(_remote_request_from_run(data, profile))
+    # A local cancellation before this revision wins without scheduler work.
+    # After this commit a lost acknowledgement must be treated as ambiguous.
+    request_record = _remote_request_from_run(data, profile)
+    envelope = _put(
+        workbench.project,
+        envelope,
+        {
+            **data,
+            "submission_started_at": data.get("submission_started_at") or timestamp(),
+            "updated_at": timestamp(),
+        },
+    )
+    data = envelope["data"]
+    identity = client.submit(request_record)
     _assert_identity(identity, data)
     if (
         identity.remote_job_id is None
-        or not _REMOTE_JOB_ID.fullmatch(identity.remote_job_id)
+        or not valid_remote_job_id(data["scheduler"], identity.remote_job_id)
         or identity.state == "unknown"
     ):
         raise ResearchRemoteError(
@@ -984,7 +1059,7 @@ def _status(workbench: Workbench, request: dict[str, Any]) -> dict[str, Any]:
     data = envelope["data"]
     if data["alias"] != alias:
         raise ResearchRemoteError("Remote run belongs to another saved profile")
-    if data["state"] == "cleaned":
+    if data["state"] in {"cleaned", "cancelled"}:
         return {"run": _public_run(envelope)}
     profile_envelope = _profile_for_run(workbench.project, data)
     client = _reconnect(profile_envelope)
@@ -1025,8 +1100,25 @@ def _cancel(workbench: Workbench, request: dict[str, Any]) -> dict[str, Any]:
     data = envelope["data"]
     if data["alias"] != alias:
         raise ResearchRemoteError("Remote run belongs to another saved profile")
-    if data["state"] in {"retrieved", "attached"}:
+    if data["state"] in {"retrieved", "attached", "cleaned"}:
         raise ResearchRemoteError("Published remote results cannot be cancelled")
+    if data["state"] == "cancelled":
+        return {"run": _public_run(envelope)}
+    if data["state"] == "prepared" or (
+        data["state"] == "staged" and data.get("submission_started_at", "legacy") is None
+    ):
+        cancelled = _put(
+            workbench.project,
+            envelope,
+            {
+                **data,
+                "cancel_requested": True,
+                "state": "cancelled",
+                "cancel_confirmed_at": timestamp(),
+                "updated_at": timestamp(),
+            },
+        )
+        return {"run": _public_run(cancelled)}
     profile_envelope = _profile_for_run(workbench.project, data)
     # Persist the user's intent before a connection or response can be lost.
     # Attachment checks this flag at its atomic publication boundary.
@@ -1041,6 +1133,31 @@ def _cancel(workbench: Workbench, request: dict[str, Any]) -> dict[str, Any]:
         },
     )
     client = _reconnect(profile_envelope)
+    if data["remote_job_id"] is None:
+        # Staged on an older worker or a reply lost during submission. Read
+        # only the owned receipt. Never submit a job in order to cancel it.
+        profile = _profile_from_data(profile_envelope["data"])
+        recovered = client.reconnect(_remote_request_from_run(data, profile))
+        _assert_identity(recovered, data)
+        if (
+            recovered.remote_job_id is None
+            or recovered.state != "submitted"
+            or not valid_remote_job_id(data["scheduler"], recovered.remote_job_id)
+        ):
+            raise ResearchRemoteError(
+                "Cancellation saved. Scheduler identity is still unknown. Check the connection."
+            )
+        updated = _put(
+            workbench.project,
+            updated,
+            {
+                **updated["data"],
+                "remote_job_id": recovered.remote_job_id,
+                "remote_state": recovered.state,
+                "updated_at": timestamp(),
+            },
+        )
+        data = updated["data"]
     client.cancel(_identity_from_run(data))
     current = _load_run(workbench.project, request_key)
     updated = _put(
@@ -1239,6 +1356,34 @@ def _attach(
             )
         _profile_for_run(workbench.project, current)
 
+    # The results, receipt and state are visible together, including after a
+    # power loss. An older worker may already have saved just the receipt.
+    published = None
+
+    def record_attachment(connection, receipt):
+        nonlocal published
+        if data["state"] != "retrieved":
+            raise ResearchRemoteError("The saved attachment receipt is missing")
+        now = timestamp()
+        published = {
+            **envelope,
+            "revision": envelope["revision"] + 1,
+            "updated_at": now,
+            "data": {**data, "state": "attached", "attachment": receipt, "updated_at": now},
+        }
+        changed = connection.execute(
+            "UPDATE documents SET revision=?,record=? WHERE kind=? AND id=? AND revision=?",
+            (
+                published["revision"],
+                canonical_json(published),
+                DOCUMENT_KIND,
+                envelope["id"],
+                envelope["revision"],
+            ),
+        )
+        if changed.rowcount != 1:
+            raise ResearchRemoteError("Remote workflow changed during attachment")
+
     receipt = attach_remote_results(
         workbench.project,
         encoded,
@@ -1249,8 +1394,11 @@ def _attach(
         local_job_id=values.get("local_job_id"),
         publication_guard=attachment_guard,
         max_decoded_bytes=max_decoded_bytes,
+        record_attachment=record_attachment,
     )
     guard()
+    if published is not None:
+        return {"run": _public_run(published), "attachment": receipt}
     if data["state"] in {"attached", "cleaned"}:
         if receipt != data["attachment"]:
             raise ResearchRemoteError("Stored workflow attachment receipt is mismatched")

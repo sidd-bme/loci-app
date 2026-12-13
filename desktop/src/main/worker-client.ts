@@ -80,6 +80,7 @@ const DURABLE_METHODS = new Set([
   "research_import_model",
   "research_review",
   "research_submit",
+  "research_submit_batch",
   "export",
   "export_view",
   "import_cellpose_model",

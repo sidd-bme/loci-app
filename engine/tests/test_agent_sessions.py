@@ -521,7 +521,13 @@ def test_grant_expiry_reconciles_live_clients_and_unconsumed_approvals(
         )
     before = activity_update(wb, policy.project_id, None)
     assert before["snapshot"]["agent_sessions"]["connected_count"] == 1
-    assert "private_expires_at" not in before["snapshot"]["agent_sessions"]["policies"][0]
+    shown = before["snapshot"]["agent_sessions"]["policies"][0]
+    assert "private_expires_at" not in shown
+    if legacy:
+        assert "expires_at" not in shown
+    else:
+        assert shown["expires_at"] == deadline.isoformat()
+    assert "expires_at" not in agent_sessions._public_policy({"private_expires_at": "invalid"})
 
     class AtDeadline(datetime):
         @classmethod

@@ -1,5 +1,6 @@
 import hashlib
 import json
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -244,3 +245,83 @@ def test_ngff_transforms_and_registered_store_are_protected(study, tmp_path):
         json.loads((third / "conversion.json").read_text())["coordinates"]["translation"]
         == translation
     )
+
+
+@pytest.mark.parametrize(("fmt", "block"), [("ome-tiff", [48, 256]), ("ome-zarr", [41, 256])])
+def test_plan_uses_the_registered_grid_without_opening_pixels(study, monkeypatch, fmt, block):
+    wb, _, source, pixels = study
+    monkeypatch.setattr(wb, "_session", lambda *_: pytest.fail("preflight opened source pixels"))
+    plan = image_conversion.plan_image_conversion(wb, source["id"], source["sha256"], fmt)
+    assert plan == {
+        "format": fmt,
+        "source_id": source["id"],
+        "source_sha256": source["sha256"],
+        "planes": 8,
+        "shape": list(pixels.shape),
+        "dtype": "int16",
+        "raw_bytes": pixels.nbytes,
+        "blocks": 16,
+        "block_yx": block,
+        "bigtiff": False,
+        "required_free_bytes": 16 * (25_088 if fmt == "ome-tiff" else 24_576) + 8 * 512 + 1024**2,
+    }
+    with pytest.raises(ValueError, match="current registered"):
+        image_conversion.plan_image_conversion(wb, source["id"], "0" * 64, fmt)
+
+
+@pytest.mark.parametrize("fmt", ["ome-tiff", "ome-zarr"])
+def test_presets_preserve_samples_and_reproduce_plan(study, tmp_path, fmt):
+    wb, _, src, pixels = study
+    args = wb, src["id"], src["sha256"], fmt
+    plan = image_conversion.plan_image_conversion(*args)
+    digests = set()
+    for preset, level in (("fast", 1), ("compact", 9)):
+        folder = tmp_path / preset
+        result = image_conversion.convert_image(*args, folder, compression=preset)
+        desc = json.loads((folder / "conversion.json").read_bytes())
+        for key in ("shape", "dtype", "block_yx", "raw_bytes", "blocks", "bigtiff"):
+            assert plan[key] == desc[key]
+        assert desc["compression"]["level"] == level
+        assert desc["compression"]["preset"] == preset
+        path = folder / result["artifact"]
+        if fmt == "ome-zarr":
+            assert json.loads((path / "0" / ".zarray").read_bytes())["compressor"]["level"] == level
+            decoded = zarr.open_array(path / "0", mode="r")[:]
+        else:
+            decoded = tifffile.imread(path)
+        np.testing.assert_array_equal(decoded, pixels)
+        digests.add(result["pixel_sha256"])
+    assert len(digests) == 1
+    with pytest.raises(ValueError, match="compression"):
+        image_conversion.convert_image(*args, tmp_path / "invalid", compression="jpg")
+    assert not (tmp_path / "invalid").exists()
+
+
+def test_plan_refuses_legacy_print_calibration_before_opening_pixels(study, monkeypatch):
+    wb, _, src, _ = study
+    record = wb.project.source(src["id"])
+    record["metadata"]["format"] = "TIFF"
+    record["metadata"]["physical_calibration"] = {"unit": "µm"}
+    monkeypatch.setattr(wb.project, "source", lambda _: record)
+    monkeypatch.setattr(wb, "_session", lambda *_: pytest.fail("opened pixels"))
+    with pytest.raises(ValueError, match="print DPI"):
+        image_conversion.plan_image_conversion(wb, src["id"], src["sha256"], "ome-tiff")
+
+
+def test_chunk_allocation_is_rechecked_on_target_volume(study, monkeypatch, tmp_path):
+    wb, _, src, _ = study
+    tiny = dict(src["metadata"], shape=[1000, 1, 1, 16, 16], channel_dtypes=["uint8"])
+    plan = image_conversion._layout(tiny, "ome-zarr")
+    assert plan["required_free_bytes"] == 1000 * (4096 + 512) + 1024**2
+    args = wb, src["id"], src["sha256"], "ome-zarr"
+    planned = image_conversion.plan_image_conversion(*args)["required_free_bytes"]
+    # Enough for the default plan, insufficient for a 128 KiB allocation unit.
+    monkeypatch.setattr(image_conversion.os, "statvfs", lambda _: SimpleNamespace(f_frsize=131072))
+    monkeypatch.setattr(
+        image_conversion.shutil, "disk_usage", lambda _: SimpleNamespace(free=planned)
+    )
+    dest = tmp_path / "new-store"
+    with pytest.raises(ValueError, match="Insufficient free disk space"):
+        image_conversion.convert_image(*args, dest)
+    assert not dest.exists()
+    assert not list(tmp_path.glob(".loci-convert-*"))

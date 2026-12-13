@@ -173,3 +173,46 @@ def test_cancellation_follows_job_claimed_after_lookup(task, monkeypatch):
     cancelled = cancel_job(wb.project, job["id"])
     assert cancelled["state"] == "running"
     assert cancelled["cancel_requested"] is True
+
+
+def test_atomic_plate_survives_disk_failure_replay_and_retry(task, tmp_path):
+    import sqlite3
+
+    from loci_engine.research_jobs import submit_batch
+
+    wb, request = task
+    path = tmp_path / "second.tif"
+    tifffile.imwrite(path, np.eye(32, dtype=np.uint16) * 150)
+    sources = [wb.project.source(request["source_id"]), wb.import_native(str(path))]
+    tasks = [
+        {
+            "operation": "run_recipe",
+            "source": {"id": s["id"], "sha256": s["sha256"]},
+            "request": {**request, "source_id": s["id"]},
+        }
+        for s in sources
+    ]
+    batch = "b" * 32
+    with wb.project.connection() as db:
+        db.execute("""CREATE TRIGGER no_space BEFORE INSERT ON jobs
+            WHEN NEW.request_key LIKE '%:00001' BEGIN SELECT RAISE(ABORT,'out of space'); END""")
+    with pytest.raises(sqlite3.Error, match="out of space"):
+        submit_batch(wb, batch, tasks)
+    assert not wb.project.list_jobs()
+    with wb.project.connection() as db:
+        db.execute("DROP TRIGGER no_space")
+    receipt = submit_batch(wb, batch, tasks)
+    assert submit_batch(wb, batch, tasks) == receipt
+    with pytest.raises(ValueError, match="different field plan"):
+        submit_batch(wb, batch, tasks[:1])
+    first, second = receipt["jobs"]
+    assert first["batch_field"]["plan_sha256"] == second["batch_field"]["plan_sha256"]
+    cancel_job(wb.project, second["id"])
+    key = f"loci-batch:{batch}:retry:{second['id']}"
+    with pytest.raises(ValueError, match="previous attempt"):
+        submit_job(wb, request, key)
+    retry = submit_job(wb, tasks[1]["request"], key)
+    assert retry["batch_field"] == second["batch_field"]
+    assert submit_job(wb, tasks[1]["request"], key) == retry
+    assert len(wb.project.list_jobs()) == 3
+    assert run_job(wb, retry["id"])["job"]["state"] == "succeeded"

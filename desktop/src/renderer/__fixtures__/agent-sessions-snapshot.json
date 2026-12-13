@@ -5,6 +5,7 @@
   "pending_approval_count": 1,
   "policies": [
     {
+      "expires_at": null,
       "actions": [
         "associate_results",
         "classical_run",

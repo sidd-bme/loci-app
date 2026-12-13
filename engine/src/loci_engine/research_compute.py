@@ -124,7 +124,7 @@ def _prepare(workbench, request, *, profile=None):
         },
     }
     connection = remote._profile_from_data(profile["data"])
-    identity, _, _, _, _ = remote._build_remote_request(
+    identity, _, encoded, _, source_ids = remote._build_remote_request(
         workbench, connection, remote._resource(profile["data"]["resources"]), stage
     )
     # The public plan contains exact source metadata and no machine paths.
@@ -157,11 +157,129 @@ def _prepare(workbench, request, *, profile=None):
     plan["plan_sha256"] = _digest(
         {key: value for key, value in plan.items() if key != "profile_revision"}
     )
-    return plan, stage
+    return plan, stage, (identity, encoded, source_ids)
+
+
+def _authority(analysis, plan, stage):
+    return {
+        "schema": AUTHORITY_SCHEMA,
+        "plan_sha256": plan["plan_sha256"],
+        "analysis": parse_json(canonical_json(analysis)),
+        "analysis_sha256": _digest(analysis),
+        "stage_request": stage,
+        "stage_sha256": _digest(stage),
+        "transfer_authorized": True,
+        "retrieval_authorized": True,
+        "attachment_authorized": True,
+        "granted_at": timestamp(),
+    }
+
+
+def _field_plan(workbench, analysis):
+    """Validate all independent fields before authorizing any network operation."""
+    exact_keys(analysis, REQUEST_KEYS | {"fieldwise"}, "field batch")
+    tasks = analysis.get("tasks")
+    if (
+        analysis.get("fieldwise") is not True
+        or not isinstance(tasks, list)
+        or not (2 <= len(tasks) <= remote.MAX_REMOTE_TASKS)
+    ):
+        raise ValueError("A field batch requires two or more independent fields")
+    key = checked_id(analysis.get("request_key"))
+    profile = remote._load_profile(workbench.project, analysis.get("alias"))
+    template = {k: v for k, v in analysis.items() if k != "fieldwise"}
+    plans, records = [], []
+    seen = set()
+    for index, task in enumerate(tasks):
+        child = {**template, "request_key": remote._field_key(key, index), "tasks": [task]}
+        plan, stage, (identity, encoded, sources) = _prepare(workbench, child, profile=profile)
+        if sources[0] in seen:
+            raise ValueError("A field batch requires distinct registered sources")
+        seen.add(sources[0])
+        plans.append(plan)
+        binding = remote._run_binding(profile, identity, sources, stage)
+        records.append(
+            remote._prepared_run(binding, profile, encoded, _authority(child, plan, stage))
+        )
+    combined = {
+        **plans[0],
+        "schema": "loci.compute-field-plan/v1",
+        "request_sha256": _digest(analysis),
+        "task_count": len(plans),
+        "sources": [plan["sources"][0] for plan in plans],
+        "transfer_bytes": sum(plan["transfer_bytes"] for plan in plans),
+        "models": [model for plan in plans for model in plan["models"]],
+        "fields": [plan["plan_sha256"] for plan in plans],
+    }
+    combined["plan_sha256"] = _digest(
+        {k: v for k, v in combined.items() if k not in {"profile_revision", "plan_sha256"}}
+    )
+    return combined, records, profile
+
+
+def _start_fields(workbench, analysis, approved_sha):
+    """Reserve the entire plate atomically. Only advance can transfer a prepared field."""
+    project = workbench.project
+    key = checked_id(analysis.get("request_key"))
+    existing = project.documents(remote.DOCUMENT_KIND, document_id=remote._run_id(key))
+    if existing:
+        first = existing[0]
+        batch = first["data"].get("private_batch", {})
+        if (
+            batch.get("id") != key
+            or batch.get("plan_sha256") != approved_sha
+            or batch.get("analysis_sha256") != _digest(analysis)
+        ):
+            raise PermissionError("This request key already binds another analysis")
+        remote._require_field_turn(project, first["data"])
+        return {"run": remote._public_run(first)}
+
+    plan, records, profile = _field_plan(workbench, analysis)
+    if approved_sha != plan["plan_sha256"]:
+        raise ValueError("The compute plan changed before the plate was saved")
+    with project.connection() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        current = connection.execute(
+            "SELECT record FROM documents WHERE kind=? AND id=?",
+            (remote.DOCUMENT_KIND, profile["id"]),
+        ).fetchone()
+        if not current or remote._profile_sha256(parse_json(current[0])) != plan["profile_sha256"]:
+            raise PermissionError("The compute target changed before the plate was saved")
+        for index, data in enumerate(records):
+            data["private_batch"] = {
+                "id": key,
+                "index": index,
+                "count": len(records),
+                "source_name": plan["sources"][index]["name"],
+                "analysis_sha256": plan["request_sha256"],
+                "plan_sha256": approved_sha,
+            }
+            doc_id = remote._run_id(data["request_key"])
+            envelope = {
+                "id": doc_id,
+                "kind": remote.DOCUMENT_KIND,
+                "revision": 1,
+                "updated_at": data["updated_at"],
+                "data": data,
+            }
+            inserted = connection.execute(
+                "INSERT OR IGNORE INTO documents(kind,id,revision,record) VALUES(?,?,?,?)",
+                (remote.DOCUMENT_KIND, doc_id, 1, canonical_json(envelope)),
+            )
+            if inserted.rowcount != 1:
+                raise remote.ResearchRemoteError(
+                    "A field request is already reserved. Reload the saved jobs."
+                )
+            if index == 0:
+                first = envelope
+    return {"run": remote._public_run(first)}
 
 
 def plan_analysis(workbench, request):
-    plan, _ = _prepare(workbench, request)
+    if isinstance(request, dict) and "fieldwise" in request:
+        plan, _, _ = _field_plan(workbench, request)
+    else:
+        plan, _, _ = _prepare(workbench, request)
     return {"plan": plan}
 
 
@@ -185,9 +303,11 @@ def start_analysis(workbench, request):
             "Starting a remote analysis requires transfer, retrieval and attachment authority"
         )
     analysis = request.get("analysis")
-    exact_keys(analysis, REQUEST_KEYS, "remote analysis")
+    exact_keys(analysis, REQUEST_KEYS | {"fieldwise"}, "remote analysis")
     if analysis.get("project_id") != workbench.project.meta["project_id"]:
         raise PermissionError("The analysis belongs to a different study")
+    if "fieldwise" in analysis:
+        return _start_fields(workbench, analysis, request.get("plan_sha256"))
     checked_id(analysis.get("request_key"))
     existing = [
         item
@@ -208,23 +328,12 @@ def start_analysis(workbench, request):
         profile = remote._profile_for_run(workbench.project, saved)
         if saved["state"] not in {"prepared", "staged"} or saved["cancel_requested"]:
             return {"run": remote._public_run(existing[0])}
-    plan, stage = _prepare(workbench, analysis, profile=profile)
+    plan, stage, _ = _prepare(workbench, analysis, profile=profile)
     if request.get("plan_sha256") != plan["plan_sha256"]:
         raise ValueError(
             "The compute plan changed; inspect the new source, target and method scope"
         )
-    authority = {
-        "schema": AUTHORITY_SCHEMA,
-        "plan_sha256": plan["plan_sha256"],
-        "analysis": parse_json(canonical_json(request["analysis"])),
-        "analysis_sha256": _digest(request["analysis"]),
-        "stage_request": stage,
-        "stage_sha256": _digest(stage),
-        "transfer_authorized": True,
-        "retrieval_authorized": True,
-        "attachment_authorized": True,
-        "granted_at": timestamp(),
-    }
+    authority = _authority(analysis, plan, stage)
     staged = remote._stage(
         workbench, stage, automation=authority, expected_profile_sha256=plan["profile_sha256"]
     )
@@ -268,6 +377,8 @@ def advance_analysis(workbench, request):
         # A cancellation request is not a scheduler outcome. Keep reconciling
         # the exact job, and retry a lost cancellation response without ever
         # restoring retrieval/attachment authority.
+        if data["remote_job_id"] is None:
+            return remote._cancel(workbench, request)
         if data["remote_state"] not in {"finished", "failed"}:
             remote._status(workbench, request)
         current = remote._load_run(workbench.project, key)
@@ -294,7 +405,7 @@ def advance_analysis(workbench, request):
         # Source bytes are checked again before replaying an unfinished transfer.
         # Once staged, status/recovery remains available with a detached source disk;
         # attachment independently verifies the original source before publication.
-        plan, stage = _prepare(workbench, authority["analysis"], profile=profile)
+        plan, stage, _ = _prepare(workbench, authority["analysis"], profile=profile)
         if (
             plan["plan_sha256"] != authority["plan_sha256"]
             or plan["request_sha256"] != data["request_sha256"]
@@ -328,6 +439,16 @@ def cancel_analysis(workbench, request):
     if data["state"] == "cancelled":
         return {"run": remote._public_run(envelope)}
     if data["state"] in {"prepared", "finished", "retrieved"}:
+        if data["state"] == "retrieved":
+            # Older versions published the receipt before updating the run.
+            # A late cancellation cannot undo an already committed result.
+            with workbench.project.connection() as connection:
+                published = connection.execute(
+                    "SELECT 1 FROM metadata WHERE key=?",
+                    ("remote-attachment:" + data["request_key"],),
+                ).fetchone()
+            if published:
+                return remote._attach(workbench, bound)
         # No active scheduler job needs terminating in these states. Retain
         # transferred/cache artifacts, but revoke further submission/attachment.
         updated = remote._put(
@@ -342,11 +463,6 @@ def cancel_analysis(workbench, request):
             },
         )
         return {"run": remote._public_run(updated)}
-    if data["state"] == "staged" and data["remote_job_id"] is None:
-        raise remote.ResearchRemoteError(
-            "Submission is being reconciled. "
-            "Cancel after the saved scheduler identity is recovered."
-        )
     return remote._cancel(workbench, bound)
 
 

@@ -4,6 +4,7 @@
  * Required pins: LOCI_QA_SOURCE_COMMIT, LOCI_QA_BIO_IMAGE_SHA256.
  * Optional LOCI_QA_SECONDARY_DISPLAY and LOCI_QA_IMAGING_ROUTES (JSON).
  * --detached-preprocess limits the journey to the native Preprocess inspector.
+ * --conversion-review checks lossless presets, Settings and the four-pane channel editor.
  * --model-zoo exercises the native catalog and its workbench destinations.
  * That mode uses numpy, tifffile and Pillow, and an existing external output root.
  * Run with Node 24.15.0. The harness substitutes only native picker responses
@@ -28,7 +29,8 @@ const desktop = path.resolve(import.meta.dirname, "..");
 const env = process.env;
 const detachedPreprocess = process.argv.includes("--detached-preprocess");
 const modelZooOnly = process.argv.includes("--model-zoo");
-assert.ok(!(modelZooOnly && detachedPreprocess), "Choose one focused journey");
+const conversionReview = process.argv.includes("--conversion-review");
+assert.ok([modelZooOnly, detachedPreprocess, conversionReview].filter(Boolean).length <= 1, "Choose one focused journey");
 const kidneySha256 = "83f9df040b58d0d4ee175730e3087216bb313cb4d450c59ac5d612525c6c9564";
 const paperUrl = "https://doi.org/10.1101/2025.04.28.651001";
 const formats = [
@@ -587,7 +589,8 @@ async function auditModelLibrary() {
 }
 
 async function convertBoth(sourceId, projectId) {
-  await selectOption(routes.conversionGroup, routes.conversionOption, routes.conversionSection);
+  if (conversionReview) await selectWorkbenchTool(page, "Vendor import");
+  else await selectOption(routes.conversionGroup, routes.conversionOption, routes.conversionSection);
   const input = page.getByRole("group", { name: "Conversion input", exact: true });
   await button("Study image", input).click();
   assert.equal(await button("Study image", input).getAttribute("aria-pressed"), "true");
@@ -599,6 +602,11 @@ async function convertBoth(sourceId, projectId) {
     report.stage = `convert-${format.id}`;
     const destination = path.join(output, format.id);
     await outputFormat.selectOption({ label: format.label });
+    const preset = format.id === "ome-tiff" ? "fast" : "compact";
+    if (conversionReview) {
+      await page.getByRole("combobox", { name: "Lossless compression" }).selectOption(preset);
+      await page.locator(".image-conversion__plan dl").waitFor();
+    }
     const success = page.getByRole("status").filter({ hasText: "Conversion verified" });
     assert.equal(await success.count(), 0, "The previous conversion receipt must clear when format changes");
     await timed(`conversion-${format.id}-ui`, async () => {
@@ -617,6 +625,13 @@ async function convertBoth(sourceId, projectId) {
       assert.equal(value.planes_compared, 48);
       return value;
     });
+    if (conversionReview) {
+      const metadata = JSON.parse(await fs.readFile(path.join(destination, "conversion.json"), "utf8"));
+      assert.equal(metadata.compression.preset, preset);
+      assert.equal(metadata.compression.level, preset === "fast" ? 1 : 9);
+      assert.equal(metadata.blocks, 192);
+      if (format.id === "ome-zarr") await success.getByText(/Pixel hashes match/).waitFor();
+    }
     report.conversions.push({ folder: format.id, ...proof });
     assert.equal(await sha256(source), kidneySha256);
     const snapshot = await page.evaluate(() => window.lociResearch.getSnapshot());
@@ -640,7 +655,7 @@ try {
   if (detachedPreprocess) {
     report.preprocess_driver_sha256 = await sha256(path.join(desktop, "tests/preprocessing-inspector-qa.mjs"));
   }
-  if (!detachedPreprocess) {
+  if (!detachedPreprocess && !conversionReview) {
     const mediaChecker = path.resolve(desktop, "../scripts/fixtures/model_zoo_media.py");
     const media = await exec(python, [mediaChecker]);
     report.model_zoo_source_media = JSON.parse(media.stdout);
@@ -692,6 +707,88 @@ try {
     };
   }, { source, output, formats: detachedPreprocess ? [] : formats.map(format => format.id), paperUrl });
 
+  async function assertStaticGears(page) {
+    const states = await page.locator("svg.settings-gear").evaluateAll(nodes => nodes.map(el => {
+      const style = getComputedStyle(el);
+      return [style.animationName, style.transform, style.rotate, el.getAnimations().length];
+    }));
+    assert.deepEqual(states, Array(2).fill(["none", "none", "none", 0]));
+  }
+
+  async function inspectSettings(surface, inStudy) {
+    const root = surface.dialog;
+    const tab = label => root.getByRole("tab", { name: label, exact: true }).click();
+    const inspect = async name => {
+      await paint();
+      const layout = await root.evaluate(el => {
+        const clip = [...el.querySelectorAll(".settings-pane, .settings-group, .settings-list, .settings-row, .compute-settings__row, .capability-heading")]
+          .filter(node => node.clientWidth > 0 && node.scrollWidth > node.clientWidth + 1)
+          .map(node => [node.className, node.clientWidth, node.scrollWidth]);
+        const rect = el.getBoundingClientRect();
+        return { clip, inside: rect.top >= -1 && rect.bottom <= innerHeight + 1 && rect.left >= -1 && rect.right <= innerWidth + 1 };
+      });
+      assert.ok(layout.inside, name + " should fit in the workbench");
+      assert.deepEqual(layout.clip, [], name + " should not require horizontal scrolling");
+      await capture(name, { nativeWindow: true });
+    };
+    await tab("External agents");
+    if (inStudy) {
+      await button("Check connection", root).click();
+      await root.getByText(/Checked locally/).waitFor();
+      await button("Open study permissions", root).waitFor();
+      await root.getByText("Connection diagnostics", {exact:true}).click();
+      const diagnostic = await root.getByRole("textbox", { name: "Redacted diagnostics" }).inputValue();
+      assert.ok(!diagnostic.includes(source) && !diagnostic.includes(output));
+    } else {
+      await root.getByText("No study open", {exact:true}).waitFor();
+      assert.equal(await button("Open study permissions", root).count(), 0);
+    }
+    const phase = inStudy ? "study" : "launcher";
+    await inspect("settings-" + phase + "-agents");
+    await tab("Capabilities");
+    const filter = root.getByRole("searchbox", {name:"Filter models"});
+    await filter.fill("LIVECell");
+    await root.getByRole("button", { name: /Open LIVECell .* in Model Zoo/ }).waitFor();
+    await inspect("settings-" + phase + "-inventory");
+    await button("Open Compute", root).click();
+    await root.getByRole("region", {name:"Local compute"}).waitFor();
+    await button("Add target", root).click();
+    await root.getByLabel("SSH alias", {exact:true}).waitFor();
+    await inspect("settings-" + phase + "-compute");
+    await tab("User guide");
+    await button("Open user guide",root).click();
+    const manual = dialog("User manual");
+    await manual.getByRole("navigation", {name:"Guide tasks"}).getByText("Connect an assistant", {exact:true}).click();
+    await manual.getByRole("heading", {name:"Connect an assistant", exact:true}).waitFor();
+    await capture("settings-" + phase + "-guide", {nativeWindow:true});
+    await button("Close user manual",manual).click();
+    await root.waitFor();
+    await requireFocus(button("Open user guide", root), "Returning to Settings restores focus");
+    await tab("Appearance");
+    report.checks.push({name:"settings-navigation-" + phase});
+  }
+
+  if (conversionReview) {
+    await button("Convert vendor image format").waitFor();
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    const gear = page.locator('button[aria-label="Open settings"] svg.settings-gear');
+    await gear.waitFor();
+    assert.equal(await gear.evaluate(el => getComputedStyle(el).animationName), "none");
+    await capture("00-launcher");
+    const settings = await openSettings(app, page);
+    await assertStaticGears(page);
+    await settings.dialog.getByRole("tab", { name: "Appearance", exact: true }).click();
+    const theme = settings.dialog.getByRole("combobox", { name: "Application theme", exact: true });
+    const inset = await theme.evaluate(el => parseFloat(getComputedStyle(el).paddingInlineEnd));
+    assert.ok(inset >= 24, "The Settings arrow needs space reserved after the selected label");
+    await capture("01-appearance");
+    await inspectSettings(settings, false);
+    await settings.dialog.getByRole("radio", { name: "Reduce motion" }).click();
+    await assertStaticGears(page);
+    await settings.dialog.getByRole("radio", { name: "Follow system" }).click();
+    await closeSettings(settings);
+    assert.equal(await gear.evaluate(el => getComputedStyle(el).animationName), "none");
+  }
   report.stage = "render-kidney";
   const snapshot = await timed("open-and-render-kidney", async () => {
     await button("Open images").click();
@@ -732,7 +829,89 @@ try {
   const entry = snapshot.sources[0];
   assert.match(entry.id, /^[a-f0-9]{32}$/u);
   assert.equal(entry.locator_state ?? null, null, "The original source must be linked");
-  if (modelZooOnly) {
+  if (conversionReview) {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const settings = await openSettings(app, page);
+    await assertStaticGears(page);
+    const settingsWindow = await app.browserWindow(page);
+    const priorBounds = await settingsWindow.evaluate(window => window.getBounds());
+    const appearance = settings.dialog;
+    const choose = label => appearance.getByRole("radio", { name: label, exact: true }).click();
+    const theme = appearance.getByRole("combobox", {name:"Application theme"});
+    const oldTheme = await theme.inputValue();
+    const oldDensity = await appearance.getByRole("radio", {name:"Compact"}).getAttribute("aria-checked");
+    try {
+      await settingsWindow.evaluate(window => window.setSize(1120,740));
+      await theme.selectOption("paper");
+      await choose("Comfortable");
+      await choose("Large");
+      await inspectSettings(settings, true);
+      await choose("Standard");
+      await choose(oldDensity === "true" ? "Compact" : "Comfortable");
+      await theme.selectOption(oldTheme);
+    } finally {
+      await settingsWindow.evaluate((window,bounds) => window.setBounds(bounds),priorBounds);
+      await settingsWindow.dispose();
+    }
+    await escapeSettings(settings);
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    report.checks.push({ name: "settings-gear-static-with-either-motion-preference" });
+    report.stage = "conversion";
+    await convertBoth(entry.id, snapshot.project.project_id);
+    report.stage = "channel-editor";
+    await selectWorkbenchTool(page, "Display");
+    await button("3D volume").click();
+    await page.locator(".raw-volume-stage canvas").waitFor();
+    await button("Four panes").click();
+    const tabs = page.locator("details.raw-volume-channel > summary");
+    await tabs.nth(2).waitFor();
+    const panes = page.locator(".raw-volume-panes");
+    const initial = await panes.boundingBox();
+    await tabs.first().click();
+    await tabs.first().focus();
+    const heights = [];
+    for (let i = 0; i < 3; i++) {
+      if (i) await page.keyboard.press("ArrowRight");
+      const active = page.locator(".raw-volume-channel[open]");
+      assert.equal(await active.count(), 1);
+      assert.equal(await tabs.nth(i).evaluate(el => document.activeElement === el && el.parentElement.open), true);
+      await active.getByRole("img", { name: /histogram/ }).waitFor();
+      const bounds = await panes.boundingBox();
+      assert.ok(bounds.height >= initial.height * .6);
+      heights.push(bounds.height);
+      const editor = active.locator(".raw-volume-channel-settings");
+      assert.ok(await editor.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    }
+    assert.deepEqual(heights, Array(3).fill(heights[0]));
+    report.channel_dock = { collapsed_height: initial.height, open_heights: heights };
+    const win = await app.browserWindow(page);
+    const originalBounds = await win.evaluate(window => window.getBounds());
+    try {
+      for (const [width, height] of [[1120, 740], [1280, 840]]) {
+        await win.evaluate((window, size) => window.setSize(...size), [width, height]);
+        await paint();
+        const sample = await page.locator(".raw-volume-channel[open] .raw-volume-channel-settings").evaluate(editor => {
+          const root = editor.closest(".raw-volume");
+          return { width: innerWidth, height: innerHeight, view: root.querySelector(".raw-volume-panes").clientHeight,
+            overflow: editor.scrollWidth - editor.clientWidth, scroll: root.scrollHeight - root.clientHeight,
+            rows: [...editor.querySelectorAll(".histogram-range")].map(label => label.clientHeight) };
+        });
+        assert.ok(sample.view >= 285 && sample.overflow <= 1 && sample.scroll <= 1 &&
+          sample.rows.length === 2 && sample.rows.every(h => h <= 28), JSON.stringify(sample));
+        report.checks.push({ channel_editor: sample });
+        await capture("12-channel-" + width);
+      }
+    } finally {
+      await win.evaluate((window, bounds) => window.setBounds(bounds), originalBounds);
+      await win.dispose();
+    }
+    await paint();
+    await capture("12-four-pane-channel");
+    await page.keyboard.press("Escape");
+    assert.equal(await page.locator(".raw-volume-channel[open]").count(), 0);
+    assert.equal((await panes.boundingBox()).height, initial.height);
+    await capture("13-four-pane-collapsed");
+  } else if (modelZooOnly) {
     report.stage = "model-library";
     await auditModelLibrary();
     const settings = await openSettings(app, page);
@@ -785,7 +964,7 @@ try {
     { type: "open", title: "Add microscopy or medical images" },
     ...(detachedPreprocess || modelZooOnly ? [] : formats.map(format => ({ type: "save", title: "Save converted image", folder: format.id }))),
   ]);
-  assert.deepEqual(report.native_actions.external, detachedPreprocess ? [] : [paperUrl]);
+  assert.deepEqual(report.native_actions.external, detachedPreprocess || conversionReview ? [] : [paperUrl]);
   assert.deepEqual(report.blocked_requests, [], "A local journey attempted HTTP(S) renderer requests");
   assert.deepEqual(report.renderer_errors, []);
   report.fixture.sha256_after = await sha256(source);

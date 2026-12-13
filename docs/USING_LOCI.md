@@ -94,7 +94,8 @@ decode, a smaller region does not lower that initial requirement.
    - **DICOM series** (**File → Open DICOM series**): choose one conventional CT or MR series explicitly. DICOM files inside an ordinary folder are not assembled silently across acquisitions.
    - **OME-Zarr store** (**File → Open OME-Zarr store**): open a local OME-NGFF 0.4 Zarr v2 directory store.
    - **Loci project** (**File → Open .loci-project**): import a legacy `.loci-project` file.
-   - **Convert image format**: open the conversion route for supported study or vendor images.
+
+Use **Convert vendor image format** on the opening screen to choose a new study for a vendor file. Cancelling the study picker returns you to the opening screen. With more than five recent studies, search by any words in the title. Press Escape in the search field to clear the filter.
 
 Choose **New empty study** beside **Open study** to start with a blank workspace.
 Select a new location in the save dialog. Cancelling returns to the opening screen.
@@ -118,8 +119,9 @@ Use the native format converter when you need a portable, pixel-verified copy of
 1. Open **View → Import & conversion → Convert image format → Study image**.
 2. Select the source series in the image list. The converter reads finite scalar pixels from supported sources such as TIFF/OME-TIFF, Imaris IMS, and OME-NGFF 0.4/Zarr v2. All channels must share one numeric type.
 3. Choose **OME-TIFF** or **OME-Zarr** under **Output format**. OME-TIFF supports 8-, 16-, and 32-bit integers and 32- or 64-bit floats. Choose OME-Zarr for other supported scalar types, including 64-bit integers.
-4. Select **Convert image…** and choose the destination in the **Save converted image** dialog.
-5. Confirm the **Conversion verified** status once writing and verification finish.
+4. Check **Channels and calibration** and **What the copy includes**. The plan uses the registered grid to show uncompressed size, estimated space needed for writing, tile or chunk count, and whether TIFF needs BigTIFF. Compressed size depends on the pixels. OME-Zarr stores each chunk in a separate file. Loci budgets in 4 KiB units and checks for larger allocation units on the selected drive. It rechecks the source and free space at export.
+5. Leave **Lossless compression** on **Automatic**, choose **Fast** for level 1 or **Compact** for level 9. TIFF uses Deflate and Zarr uses zlib. All three preserve the same samples.
+6. Select **Convert image…** and choose a new folder in the **Save converted image** dialog. Check **Conversion verified** and expand **Verification details**. Converting the same series again in this panel compares the two pixel hashes. File and store hashes can differ even for identical samples.
 
 Conversion exports the full-resolution native T, C, and Z planes with no resampling. Loci creates a new folder containing:
 
@@ -134,7 +136,7 @@ RGB and indexed-colour images, whole slides, and medical series have separate ex
 
 For standalone proprietary vendor microscopy files (`.czi`, `.lif`, or `.nd2`), Loci provides an optional local conversion boundary backed by an explicitly supplied Bio-Formats runtime.
 
-1. Open **View → Import & conversion → Convert image format → Vendor file** (or **More sources → Convert image format** on the opening screen).
+1. Open **View → Import & conversion → Convert image format → Vendor file**. From the opening screen, choose **Convert vendor image format** and create a destination study.
 2. Select the source file, the official Bio-Formats `8.5.0` `bioformats_package.jar`, and your local Java executable. For whole series or C/Z/T ranges, choose the `java` executable from a **JDK 11 or later**. Loci checks the supplied JAR and executable before running the reader.
 3. Inspect the series dimensions, channels, and spacing, then choose **Whole series**, **Selected C/Z/T range**, or **Single plane**. C/Z/T ranges in the UI are zero-based and **inclusive** on both endpoints. Optional **Crop XY** applies one source-pixel rectangle across all selected planes.
 4. Review the output preview and **Resource limits** (Java heap, timeout, and output cap up to **1 GiB**; stacks are capped at **4,096 planes**, and each plane is capped at 512 MiB).
@@ -285,7 +287,7 @@ Selecting a different image or entering **Compare A/B** closes the Display windo
 
 ### Batch channel colours and A/B comparison
 
-- **Propagate channel colours:** In **View → Image & channels**, select the **Copy colours to images…** button beside **Auto**. Choose target scope (**Selected images** or **All loaded images**) and channel matching (**Name, then index**, **Channel name**, or **Channel index**). Pick a standard palette preset (DAPI/GFP/TRITC/Cy5, DAPI/GFP/TRITC/Far-Red, RGB, CMY, or Greyscale) or customize hex colours. Inspect the preflight preview—which flags skipped interleaved RGB sources—before applying. Colour updates are display-only, leave raw values and reviews untouched, and can be reversed with **Undo colors**.
+- **Copy colours to images…** appears beside **Auto** in **View → Image & channels**. Check the reference image and select the channels that should supply colours. Choose a palette by colour or edit the swatches and hex values. Filter the targets and deselect images you want to keep unchanged. Select **Preview** to compare old and new colours. Use **Review** to inspect skipped images, unmatched channels or a fallback from names to indices. If channel order varies, check the names before applying. Index matching uses channel positions. Changing the selection invalidates the preview. Applying clears any RGB plane mapping on changed displays. Raw values and reviews stay intact. **Undo colors** restores prior colours.
 - **Side-by-side comparison:** With two or more images loaded, select **Compare A/B** in the canvas toolbar. Assign independent sources, T/Z planes, and channels to **Pane A** and **Pane B**. **Match display (A → B)** copies compatible display ranges and colours from A to B for visual comparison only (it does not standardize physical intensity). **Link pan/zoom** activates only when both panes share the same source identity and coordinate grid; matching pixel dimensions alone do not establish correspondence.
 
 ### Independent image windows
@@ -385,8 +387,20 @@ crosshair to its side of the same boundary. An ID filter narrows the table.
 
 For a scalar segmentation or imported volume, choose **Correct labels**. Enter
 the old and new IDs. Use 0 for background and an existing ID for foreground.
-**Use crosshair** starts a one-voxel box. Expand it with the six source
-coordinates, counted from zero. Starts are included and stops are excluded.
+Choose **Box** for a rectangular range. **Use crosshair** starts a one-voxel
+box. Expand it with the six source coordinates, counted from zero. Starts
+are included and stops are excluded.
+
+For calibrated data, choose **Sphere** and set a physical radius. **Use crosshair**
+sets its centre. **Go to center** brings all three slices to the specified
+source voxel and requests native detail if needed. Check the outline and
+the loaded bounds. A warning appears if some of the sphere is outside the
+loaded labels. Preview and save cover the full retained result. Only centres
+on or inside the sphere can change. A detail refresh retains the draft for
+the same grid and clears its preview. Direct model results keep their own
+editing restrictions.
+
+
 **Preview correction** checks the voxels that match the old ID. Review the
 count before choosing **Save new result**. The new revision has its own
 review state and freshly measured counts and volumes. Earlier measurements
@@ -401,7 +415,10 @@ limits](VIEW08_REGIONS.md#shared-faces-and-volume-corrections).
 
 ### Volume channels, histograms, and PNG figures
 
-Expand a volume channel to change colour, **Low**, **High**, **Gamma**, opacity, visibility, or **Reset channel**. Its histogram is a deterministic sample of the whole-volume context at the current T and display level—it stays stable when toggling **Whole** and **Focus**. **Trim 1–99%** remains binned display clipping only.
+The channel strip below the four panes has a visibility checkbox for each
+component. Click a channel name to open one shared editor. Use Left and Right
+on a channel heading to switch, Home and End to jump, or Escape to collapse.
+**Grid details** reveals the context and focus bounds. Expand a volume channel to change colour, **Low**, **High**, **Gamma**, opacity, visibility, or **Reset channel**. Its histogram is a deterministic sample of the whole-volume context at the current T and display level—it stays stable when toggling **Whole** and **Focus**. **Trim 1–99%** remains binned display clipping only.
 
 Choose **Rendering & detail → Export PNG…** to save a `.loci-figure` directory atomically (`image.png` and `manifest.json`).
 
@@ -650,9 +667,10 @@ Open **Settings** from the header or the application menu, or press `⌘,` on ma
 - **Appearance:** Choose from eight themes—**Graphite** (default), **Black** (pure black application ground and 2D image surround with neutral gray controls), **Midnight**, **Paper**, **Aurora**, **Ember**, **Lagoon**, and **FIJI**—plus interface font, control density, text size, and motion preference. Appearance persists locally across workspaces without altering source intensities, channel colours, or figure exports.
 - **Viewing & help:** Toggle the viewer scale bar (shown only when usable calibration exists), overview navigator, and contextual guidance tips (which also offer **Close tip** and `Escape` dismissal).
 - **Saving & export:** Configure default rendered-figure DPI (`72–1200`) and review the boundaries between rendered figures, derived results, and recoverable sessions.
-- **External agents:** Set default view-following and activity-expansion preferences for new workspaces (connection permissions stay per-session in the workspace).
-- **Capabilities & Compute:** Inspect supported format subsets under **Capabilities**, and manage trusted SSH/cluster targets under **Compute**.
-- **User guide:** Open this bundled offline manual or jump directly to a workflow topic. `F1` and **Help → User guide** open the manual directly from anywhere in Loci.
+- **External agents** shows the current study, grants, recent activity and any recorded expiry. Choose **Check connection** to read the local session record. This check sends no images and does not verify a provider account. Use **Open study permissions** to set up or change access in the Agent panel. Check whether a grant lets the client share previews with its provider. Following the agent changes the view only.
+- **Compute** shows this computer and saved targets. Expand a target to review its resources. **Check runtime** can create private working directories over SSH. It neither transfers an image nor submits a job. A successful check does not establish queue access or available GPU memory.
+- **Capabilities** lists built-in tools, readers and optional model profiles. Filter by task or model name. Choose **Check local models** to inspect installed files and runtimes. Open a profile to review its requirements before installing anything. Saved remote checks only describe the recorded target and check time.
+- **User guide** opens the offline manual. Press `F1` or choose **Help → User guide**. Search for a task, read its expected result and troubleshooting step, then open the corresponding tool when an image is active. Opening a tool does not run an analysis. The Back and Forward buttons return to your reading position.
 
 ### Check for updates
 

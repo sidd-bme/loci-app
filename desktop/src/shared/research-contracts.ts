@@ -480,6 +480,8 @@ export type ResearchTableAccessReceipt = Pick<ResearchAgentAccessReceipt,
 };
 // Wire records from agent_sessions_snapshot; private_* fields never cross RPC.
 export interface ResearchAgentPolicyRecord {
+  /** Missing on legacy grants. Null only when no expiry is recorded. */
+  expires_at?: string | null;
   saved_table_sha256?: string;
   policy_sha256: string;
   project_id: string;
@@ -675,6 +677,13 @@ export type ResearchJobState =
   | "cancelled"
   | "interrupted";
 export interface ResearchJob {
+  batch_field?: {
+    schema: "loci.batch-field/v1";
+    plan_sha256: string;
+    field_sha256: string;
+    index: number;
+    count: number;
+  };
   id: string;
   owner?: { policy_sha256: string; session_id: string | null };
   operation: string;
@@ -1143,6 +1152,7 @@ export interface ResearchDesktopApi extends SpotiflowApi, OrganoidPositionsApi {
   stardistInstallProgress?(): Promise<import("./tapenade").StarDistInstallProgress | null>;
   cancelStarDistInstall?(): Promise<boolean>;
   labelsImportPreview?(binding: ResearchLabelsImportBinding): Promise<ResearchLabelsImportPreview | null>;
+  planStudyImage?(request: import("./image-conversion").ImageConversionBinding): Promise<import("./image-conversion").ImageConversionPlan>;
   convertStudyImage?(request: import("./image-conversion").ImageConversionRequest): Promise<import("./image-conversion").ImageConversionReceipt | null>;
   exportUsamHandoff?(binding: ResearchLabelsImportBinding): Promise<ResearchUsamHandoffReceipt | null>;
   listUsamHandoffs?(): Promise<ResearchUsamHandoffRecord[]>;

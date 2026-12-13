@@ -49,7 +49,7 @@ import {
   type ObservationRow,
   type ObservationTablePage,
 } from "../shared/observation-contracts";
-import { resolveStudyResult, resolveStudySource } from "./study-sample-navigation";
+import { resolveReturnedResult, resolveStudyResult, resolveStudySource } from "./study-sample-navigation";
 import { ScientificDataExportPanel, type ScientificDataExportDraft, type ScientificDataExportDraftControl } from "./ScientificDataExportPanel";
 import { GroupCentroidOverlay } from "./GroupCentroidOverlay";
 import type { PopulationHighlight } from "./PopulationGroups";
@@ -94,7 +94,7 @@ import {
   Play,
   Plus,
   Save,
-  Settings2,
+  Settings,
   SlidersHorizontal,
   Trash2,
   Box,
@@ -155,6 +155,7 @@ import { SpatialSummary } from "./ResearchSpatialPanel";
 import { PerinuclearResultSummary } from "./ResearchPerinuclearPanel";
 import { AgentImagePanel } from "./AgentImagePanel";
 import { SourceDisplayFollower } from "./source-display-follower";
+import type { SettingsWorkbench } from "./WorkspaceSettings";
 import { ResearchAgentPanel } from "./ResearchAgentPanel";
 import { AgentSessionIndicator } from "./AgentSessionIndicator";
 import type { AgentWorkspaceNavigationRequest } from "../shared/agent-workspace-api";
@@ -243,6 +244,7 @@ type Props = {
   preferences?: UserPreferences;
   api: ResearchDesktopApi;
   onBack: () => void;
+  onSettingsContext?: (context: SettingsWorkbench | null) => void;
   onOpenSettings?: () => void;
   onOpenUpdates?: () => void;
   onOpenGuide?: () => void;
@@ -962,6 +964,7 @@ export default function ResearchWorkbench({
   returnRequest = null,
   api: desktopApi,
   onBack,
+  onSettingsContext,
   onOpenSettings,
   onOpenUpdates,
   onOpenGuide,
@@ -1853,13 +1856,16 @@ export default function ResearchWorkbench({
     emptyDropDepth.current = 0;
     setEmptyDropActive(false);
   }, []);
-  const createEmptyStudy = async () => {
+  const createEmptyStudy = async (destination?: "Vendor import") => {
     if (documentSwitch.current || busy !== null) return;
     resetEmptyDrop();
     setError(null);
     setBusy("creating study");
     try {
-      adopt(await api.createStudy());
+      const created = await api.createStudy();
+      if (!created) return;
+      adopt(created);
+      if (destination) await openWorkbenchTab(destination);
     } catch (caught) {
       setError(message(caught, "Could not create the study. Choose a new location or open a saved study."));
     } finally {
@@ -3357,17 +3363,17 @@ export default function ResearchWorkbench({
     setPendingResultNavigation(null);
     await loadResult(target.id, target, isCurrent, isCurrent === undefined, nextSection);
   };
-  const agentTargetNavigationReady = !busy && !documentSwitching && !sourceIsChanging && viewSettingsReady &&
+  const resultNavigationReady = !busy && !documentSwitching && !sourceIsChanging && viewSettingsReady &&
     !pendingResultNavigation && !pendingAgentSource && !pendingModel && !correctionPreview && !drawingAnalysisRegion &&
     correctionPoints.length === 0 && !annotationState.control.draft;
   const agentFollowContext = useRef({ followAgent, canNavigate: false, navigateExactResult });
   agentFollowContext.current = {
     followAgent, navigateExactResult,
-    canNavigate: agentTargetNavigationReady && !sharedPreview &&
+    canNavigate: resultNavigationReady && !sharedPreview &&
       (tab === "Display" || tab === "Agent" || (tab === "Info" && resultSection === "review")),
   };
   const openAgentSource = (target: ResearchAgentTargetReference, automatic = false) => {
-    if (!snapshot || !agentTargetNavigationReady || documentSwitch.current) {
+    if (!snapshot || !resultNavigationReady || documentSwitch.current) {
       if (!automatic) setError("Finish the current edit or operation before opening an agent target.");
       return false;
     }
@@ -3401,7 +3407,7 @@ export default function ResearchWorkbench({
     }
   }, [source?.id, source?.sha256, exportDraftStudy, sharedPreview]);
   const inspectAgentPreview = async (target: ResearchAgentTargetReference, approvalId?: string) => {
-    if (!snapshot || !agentTargetNavigationReady || documentSwitch.current) {
+    if (!snapshot || !resultNavigationReady || documentSwitch.current) {
       setError("Finish the current edit or operation before inspecting a preview."); return false;
     }
     const job = snapshot.jobs.find((item) => item.id === target.id && item.state === "succeeded");
@@ -4949,6 +4955,33 @@ export default function ResearchWorkbench({
   };
   const studyNavigation = useRef({ snapshot, busy: busy !== null || documentSwitching, scope: exportDraftStudy, navigateExactResult, openWorkbenchTab });
   studyNavigation.current = { snapshot, busy: busy !== null || documentSwitching, scope: exportDraftStudy, navigateExactResult, openWorkbenchTab };
+  // Publish only the current study summary and usable destinations. The image
+  // workbench never subscribes to the Settings route or dialog lifetime.
+  const settingsReady = presenting && !documentSwitching && !sourceIsChanging;
+  const canOpenTool = Boolean(source && dimensions && snapshot?.project.project_id && !busy);
+  const settingsOpenModels = useRef(openModelLibrary);
+  settingsOpenModels.current = openModelLibrary;
+  useEffect(() => {
+    if (!onSettingsContext || !settingsReady) return;
+    let active = true;
+    const current = () => active && !documentSwitch.current &&
+      studyNavigation.current.scope === exportDraftStudy &&
+      studyNavigation.current.snapshot?.project.project_id === snapshot?.project.project_id;
+    onSettingsContext({
+      study: snapshot ? { project: snapshot.project, agent_sessions: snapshot.agent_sessions } : null,
+      openModels: id => {
+        if (!current()) return false;
+        settingsOpenModels.current(id, "details");
+        return true;
+      },
+      openTool: canOpenTool ? tab => {
+        if (!current() || studyNavigation.current.busy) return false;
+        void studyNavigation.current.openWorkbenchTab(tab);
+        return true;
+      } : undefined,
+    });
+    return () => { active = false; onSettingsContext(null); };
+  }, [onSettingsContext, settingsReady, exportDraftStudy, canOpenTool, snapshot?.project, snapshot?.agent_sessions]);
   const studyNavigationContext = () => {
     const current = studyNavigation.current;
     if (documentSwitch.current || current.busy) throw new Error("Wait for the current operation before opening another study record.");
@@ -5003,7 +5036,7 @@ export default function ResearchWorkbench({
   agentNavigationView.current = { snapshot, scope: exportDraftStudy, sourceId, source, sourceIsChanging, viewSettingsReady,
     viewReadyKey, resultId, resultView, sourceResultOverlay, pendingResultNavigation, pendingAgentSource, sharedPreview, tab, resultSection, jobsOpen, busy };
   const navigateAgentWorkspace = async (request: AgentWorkspaceNavigationRequest, nativeCurrent: () => boolean) => {
-    if (!snapshot || !agentTargetNavigationReady || documentSwitch.current || !nativeCurrent())
+    if (!snapshot || !resultNavigationReady || documentSwitch.current || !nativeCurrent())
       throw new Error("Finish the current edit or operation before opening recorded evidence.");
     const scope = exportDraftStudy, intent = agentInteraction.current.generation;
     const current = () => nativeCurrent() && currentStudyScope.current === scope && !documentSwitch.current && agentInteraction.current.generation === intent;
@@ -5516,10 +5549,16 @@ export default function ResearchWorkbench({
           }
         }}>
         <header className="image-first-header"><div className="brand-lockup"><BrandMark /><span className="brand-name">Loci</span></div>
-          <span /><button type="button" className="model-library-header-btn" onClick={() => openModelLibrary()}>Model Zoo</button><UpdateAvailable onOpen={onOpenUpdates} />{onOpenSettings && <button title="Appearance and preferences" aria-label="Open settings" onClick={onOpenSettings}><Settings2 /></button>}</header>
+          <span />
+          <button type="button" className="model-library-header-btn" onClick={() => openModelLibrary()}>Model Zoo</button>
+          <UpdateAvailable onOpen={onOpenUpdates} />
+          {onOpenSettings && <button type="button" title="Appearance and preferences" aria-label="Open settings" onClick={onOpenSettings}>
+            <Settings className="settings-gear" aria-hidden="true" />
+          </button>}
+        </header>
         <ImageWelcome api={api} onOpen={(kind) => void openImages(kind)}
           onOpenVolumeImage={desktopApi.openVolumeImage ? () => void openVolumeImage() : undefined}
-          onConvert={() => openWorkbenchTab("Vendor import")}
+          onConvert={api.inspectVendor && api.convertVendor ? () => void createEmptyStudy("Vendor import") : undefined}
           onExample={api.tryExample ? () => { resetEmptyDrop(); void report(() => api.tryExample!().then(adopt), "Could not create the offline example."); } : undefined}
           onStudy={() => { resetEmptyDrop(); void report(() => api.openStudy().then(adopt), "Could not open this study."); }}
           onEmptyStudy={() => void createEmptyStudy()}
@@ -5668,7 +5707,7 @@ export default function ResearchWorkbench({
         <UpdateAvailable onOpen={onOpenUpdates} />
         {onOpenSettings && (
           <button className="shell-panel-toggle" title="Appearance and preferences" aria-label="Open settings" onClick={onOpenSettings}>
-            <Settings2 />
+            <Settings className="settings-gear" aria-hidden="true" />
           </button>
         )}
       </header>
@@ -6376,7 +6415,7 @@ export default function ResearchWorkbench({
             results={() => sourceResults.map(item => ({
               id: item.id, label: resultTitle(item),
               detail: ["Result", resultDiscriminators.get(item.id), resultSummary(item, false), resultReviewState(item)].filter(Boolean).join(" · "),
-              issue: !agentTargetNavigationReady || assistantFollowing || assistantFollowBusy
+              issue: !resultNavigationReady || assistantFollowing || assistantFollowBusy
                 ? "Finish the current edit or take control of the display first." : null,
               open: () => { void report(() => inspectStudyResult(item), "Could not open this result revision."); },
             }))}
@@ -7649,7 +7688,7 @@ export default function ResearchWorkbench({
           onInspectPreview={(target, approvalId) => void inspectAgentPreview(target, approvalId)}
           onOpenSource={openAgentSource}
           onReviewResult={(target) => {
-            if (!agentTargetNavigationReady || documentSwitch.current) {
+            if (!resultNavigationReady || documentSwitch.current) {
               setError("Finish the current edit or operation before reviewing an agent result."); return;
             }
             try {
@@ -7660,7 +7699,7 @@ export default function ResearchWorkbench({
             catch (caught) { setError(message(caught, "The recorded agent result is unavailable.")); }
           }}
           onOpenResult={(target) => {
-            if (!agentTargetNavigationReady || documentSwitch.current) {
+            if (!resultNavigationReady || documentSwitch.current) {
               setError("Finish the current edit or operation before opening an agent result."); return;
             }
             try {
@@ -7689,7 +7728,14 @@ export default function ResearchWorkbench({
           <button className="workbench-jobs__close" aria-label="Close Job Center" onClick={() => setJobsOpen(false)}><X size={16} aria-hidden="true" /></button>
         </header>
         <div className="workbench-jobs__content">
-          <ResearchComputeJobs compute={compute} onResult={loadResult} onError={setError} />
+          <ResearchComputeJobs compute={compute} onResult={async (receipt, sourceIds) => {
+            const current = studyNavigationContext();
+            const target = resolveReturnedResult(current.snapshot, receipt, sourceIds);
+            if (target.source_id !== sourceId && (!resultNavigationReady || sharedPreview)) {
+              throw new Error("Finish the current edit or operation before opening a result from another image.");
+            }
+            await inspectStudyResult(target);
+          }} onError={setError} />
           {!snapshot.jobs.length ? (compute.runs.length || compute.starting ? null : <p className="workbench-jobs__empty">Completed and running jobs appear here.</p>) : (
             <ul className="workbench-jobs__list">
               {[...snapshot.jobs].sort((a, b) => b.updated_at.localeCompare(a.updated_at) || a.id.localeCompare(b.id)).map((job) => {

@@ -28,7 +28,7 @@ import {
   RotateCcw,
   Save,
   Scissors,
-  Settings2,
+  Settings,
   ShieldCheck,
   Trash2,
   Undo2,
@@ -95,7 +95,7 @@ import ReviewInspector, {
   type ReviewSort,
   type ReviewSummary,
 } from "./ReviewInspector";
-import WorkspaceSettings, { type WorkspaceSettingsHandle } from "./WorkspaceSettings";
+import WorkspaceSettings, { type SettingsWorkbench, type WorkspaceSettingsHandle } from "./WorkspaceSettings";
 import WelcomeWorkspace from "./WelcomeWorkspace";
 import WorkspaceRecommendationPanel from "./WorkspaceRecommendationPanel";
 import { useUserPreferences } from "./use-user-preferences";
@@ -2344,6 +2344,7 @@ export default function App(): React.JSX.Element {
     return () => window.clearTimeout(timer);
   }, [isWorkspaceOrProjectBusy, projectStateSignature, saveCurrentProject]);
 
+  const publishSettingsContext = useCallback((context: SettingsWorkbench | null) => settingsSurface.current?.updateWorkbench(context), []);
   const openSettings = useCallback((page?: "compute") => settingsSurface.current?.open(page), []);
 
   useEffect(() => api?.onWorkspaceRequested?.(() => {
@@ -2750,7 +2751,7 @@ export default function App(): React.JSX.Element {
   </div>;
   const withSettings = (workspace: ReactNode) => <>
     {workspace}
-    <WorkspaceSettings ref={settingsSurface} api={api} computeApi={window.lociResearch} preferences={preferences}
+    <WorkspaceSettings ref={settingsSurface} api={api} agentApi={window.lociResearch} computeApi={window.lociResearch} preferences={preferences}
       onChange={setPreferences} preferenceError={preferenceError} />
   </>;
 
@@ -2765,6 +2766,7 @@ export default function App(): React.JSX.Element {
         api={window.lociResearch}
         preferences={preferences}
         onBack={() => setResearchOpen(false)}
+        onSettingsContext={publishSettingsContext}
         onOpenSettings={() => openSettings()}
         onOpenUpdates={() => settingsSurface.current?.open("updates")}
         onOpenGuide={() => settingsSurface.current?.openGuide()}
@@ -2824,7 +2826,7 @@ export default function App(): React.JSX.Element {
             aria-label="Open settings"
             onClick={() => openSettings()}
           >
-            <Settings2 size={14} />
+            <Settings className="settings-gear" size={14} aria-hidden="true" />
           </button>
         </div>
       </header>

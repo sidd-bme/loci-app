@@ -4,8 +4,14 @@ from __future__ import annotations
 
 OPERATION_CATALOG = {
     "volume_contacts": {"mutates": False, "summary": "Measure shared voxel faces by object ID"},
-    "volume_relabel_preview": {"mutates": False, "summary": "Preview a native box correction"},
-    "volume_relabel": {"mutates": True, "summary": "Save a verified native box correction"},
+    "volume_relabel_preview": {
+        "mutates": False,
+        "summary": "Preview a native box or calibrated sphere correction",
+    },
+    "volume_relabel": {
+        "mutates": True,
+        "summary": "Save a verified native box or calibrated sphere correction",
+    },
     "save_volume_view": {
         "mutates": True,
         "summary": "Save exact source-bound 3D presentation with view/display CAS",

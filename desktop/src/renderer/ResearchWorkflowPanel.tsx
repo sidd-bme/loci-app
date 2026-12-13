@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { assertAgentWorkflow, type AgentWorkflowNavigationProps } from "./agent-workspace-workflows";
 import { ArrowDown, ArrowUp, Check, Download, GitBranch, Image, Play, Plus, Save, Scan, SlidersHorizontal, Trash2 } from "lucide-react";
 import type { ResearchDesktopApi, ResearchRecipe, ResearchResult, ResearchSelection, ResearchSource, ResearchJob, ResearchBatchTask, ResearchSnapshot, ResearchBatchReceipt } from "../shared/research-contracts";
+import { researchBatchAction, researchBatchFields, researchBatchIdForJob } from "../shared/research-batch-fields";
 import { checkedWorkflow, connected, finiteDraft, nodeLabel, PROCESS_OPTIONS, reconnectProcess, workflowFromRecipe, type WorkflowDefinition, type WorkflowNode, type WorkflowRecord } from "./workflow-editor";
 import { channelLabel, mappingChannels, mappingSupport, recordedRoleLabels, roles, type ChannelChoices, type ChannelRoles } from "./workflow-channel-roles";
 import "./ResearchWorkflowPanel.css";
@@ -20,8 +21,10 @@ interface RunRecord { id: string; data: { result_id: string; revision_hash: stri
   source_id: string; source_sha256: string; selection: ResearchSelection; channel_roles?: ChannelRoles; population?: { total_count: number; filtered_count: number; membership_sha256: string; query_sha256: string } | null } }
 const taskRequest = (job: ResearchJob): Record<string, unknown> => { const value = job.request.task_request; return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {}; };
 interface RunResponse { result: ResearchResult; run: RunRecord }
-// Match the complete durable key accepted by the main-process batch ledger.
-const workflowBatchId = (job: ResearchJob): string | null => /^loci-batch:([a-f0-9]{32}):(initial|resume|retry):([a-f0-9]{5,32})$/u.exec(job.request_key)?.[1] ?? null;
+const fieldStatus: Record<ResearchJob["state"], string> = {
+  queued: "Waiting", running: "Running", succeeded: "Complete",
+  interrupted: "Interrupted", cancelled: "Cancelled", failed: "Failed",
+};
 const icon = (node: WorkflowNode) => node.type === "source" ? Image : node.type === "process" ? SlidersHorizontal : node.type === "segment" ? Scan : node.type === "export" ? Download : node.type === "review" ? Check : GitBranch;
 const stepLabel = (node: WorkflowNode) => node.type === "source" ? "Source" : node.type === "segment" ? "Segment" : node.type === "measure" ? "Measure" : node.type === "review" ? "Review" : node.type === "export" ? "Export" : nodeLabel(node);
 const failure = (error: unknown) => error instanceof Error ? error.message : "This workflow operation failed. Retry after checking the study.";
@@ -39,7 +42,7 @@ function WorkflowEditor({ configurationValid = true, api, source, sources, chann
   const [drafts, setDrafts] = useState<Record<string, string>>({}), [invalid, setInvalid] = useState<Record<string, string>>({});
   const [pending, setPending] = useState(""), [error, setError] = useState(""), [notice, setNotice] = useState("");
   const [previewScope, setPreviewScope] = useState<string | null>(null);
-  const [run, setRun] = useState<{ response: RunResponse; request: WorkflowBinding; scope: string; inspected?: boolean } | null>(null), [runState, setRunState] = useState("waiting_review");
+  const [run, setRun] = useState<{ response: RunResponse; request: WorkflowBinding; scope: string } | null>(null), [runState, setRunState] = useState("waiting_review");
   const [templateReferences, setTemplateReferences] = useState(Boolean(recipe.references && Object.keys(recipe.references).length));
   const [localTargets, setLocalTargets] = useState<string[]>([source.id]), [batchId, setBatchId] = useState<string | null>(null);
   const targets = selectedSourceIds ?? localTargets;
@@ -50,7 +53,8 @@ function WorkflowEditor({ configurationValid = true, api, source, sources, chann
   const referenceRoles = { segmentation: referenceChannels[selection.c], measurement: referenceChannels[raw?.[0]] };
   const mappingKey = exactJson([source.id, source.sha256, saved?.id, saved?.revision, referenceRoles]);
   const fieldKey = (target: ResearchSource) => exactJson([mappingKey, target.id, target.sha256]);
-  const selectedFields = targets.map(id => sources.find(item => item.id === id));
+  const sourcesById = new Map(sources.map(item => [item.id, item]));
+  const selectedFields = targets.map(id => sourcesById.get(id));
   const mappingIssue = mappingSupport(definition) ?? (
     [source, ...selectedFields].some(field => field?.source_kind !== "native" || field.metadata.sample_semantics !== "none")
       ? "Choose native scalar fields with acquisition channels." :
@@ -76,7 +80,7 @@ function WorkflowEditor({ configurationValid = true, api, source, sources, chann
   const generation = useRef(0), mounted = useRef(true), nextNode = useRef(0), lock = useRef(false), stop = useRef(false);
   const scope = exactJson({ definition, selection, source: [source.id, source.sha256], drafts, active,
     mapped, roleBindings: mapped ? selectedFields.map(field => field && mappedRoles(field)) : [],
-    targets: targets.map((id) => [id, sources.find((item) => item.id === id)?.sha256 ?? null]) });
+    targets: targets.map(id => [id, sourcesById.get(id)?.sha256 ?? null]) });
   const scopeRef = useRef(scope); if (scopeRef.current !== scope) generation.current++; scopeRef.current = scope;
   const sourceScope = exactJson({ source: [source.id, source.sha256], selection });
   const sourceMetrics = metricsBinding.current === sourceScope ? metrics : [];
@@ -216,24 +220,84 @@ function WorkflowEditor({ configurationValid = true, api, source, sources, chann
       }
     });
   };
-  const runJobs = async (receipt: ResearchBatchReceipt, current: () => boolean) => {
+  const workflowJobs = saved ? jobs.filter(job => job.operation === "workflow_run" && !job.owner &&
+    taskRequest(job).workflow_id === saved.id) : [];
+  const batches = new Map<string, string>();
+  for (const job of workflowJobs) {
+    const id = researchBatchIdForJob(job);
+    if (id && !batches.has(id)) batches.set(id, job.created_at);
+  }
+  const latestBatchId = batchId ?? [...batches.keys()].at(-1) ?? null;
+  const durableJobs = latestBatchId ? workflowJobs.filter(job => researchBatchIdForJob(job) === latestBatchId) : [];
+  const fields = latestBatchId ? researchBatchFields(durableJobs, latestBatchId) : [];
+  const completed = fields.filter(({ job }) => job.state === "succeeded").length;
+  const canRetry = fields.some(({ job }) => researchBatchAction(job) === "retry");
+  const staleRevision = fields.some(({ job }) => {
+    const request = taskRequest(job);
+    return request.channel_roles && (request.workflow_revision !== saved?.revision ||
+      request.definition_sha256 !== saved?.data.definition_sha256);
+  });
+  const runJobs = async (preparation: Promise<ResearchBatchReceipt>, current: () => boolean, phase?: "resume" | "retry") => {
+    let receipt: ResearchBatchReceipt;
+    try {
+      receipt = await preparation;
+    } catch (error) {
+      // The engine may have committed a job before its acknowledgement was lost.
+      if (current()) await onRefresh();
+      throw error;
+    }
     if (!api.runBatchJob) throw new Error("This build cannot execute durable workflow batches.");
-    setBatchId(receipt.batch_id); stop.current = false;
-    for (const job of receipt.jobs) {
-      if (job.state !== "queued" || stop.current || !current()) continue;
-      const value = await api.runBatchJob(receipt.batch_id, job.id) as RunResponse;
+    if (!current()) return;
+    if (phase && receipt.batch_id !== latestBatchId) throw new Error("Recovery returned a different batch. Refresh the study.");
+    const prior = new Map(fields.map(({ job }) => [job.request_hash, job]));
+    const queue = researchBatchFields(receipt.jobs, receipt.batch_id).map(field => field.job).filter(job => {
+      if (job.state !== "queued") return false;
+      const previous = prior.get(job.request_hash);
+      if (phase) {
+        // Even a history-shaped receipt cannot turn Retry into Resume, or
+        // silently extend this command to a newly discovered field.
+        if (!previous || researchBatchAction(previous) !== phase) return false;
+        if (previous.state === "queued" ? previous.id !== job.id :
+          !job.request_key.startsWith(`loci-batch:${receipt.batch_id}:${phase}:`)) return false;
+      }
       const request = taskRequest(job);
-      const response = checkedRun(value, request as ReturnType<typeof binding>);
-      await onRefresh();
-      if (current() && response.result.source_id === source.id) { setPreviewScope(null); setRun({ response, request: request as WorkflowBinding, scope: scopeRef.current }); setRunState("waiting_review"); setShowRunControls(false); await onResult(response.result); }
+      if (job.owner || job.operation !== "workflow_run" || request.workflow_id !== saved?.id ||
+          request.workflow_revision !== saved?.revision || request.definition_sha256 !== saved?.data.definition_sha256 ||
+          (phase && previous && exactJson(request) !== exactJson(taskRequest(previous))))
+        throw new Error("A queued field no longer matches this saved workflow. Check the batch before continuing.");
+      return true;
+    });
+    setBatchId(receipt.batch_id);
+    await onRefresh();
+    for (const job of queue) {
+      if (stop.current || !current()) break;
+      let value: RunResponse & { job?: ResearchJob };
+      try {
+        value = await api.runBatchJob(receipt.batch_id, job.id) as typeof value;
+      } finally {
+        await onRefresh();
+      }
+      if (!current() || stop.current || value.job?.state === "cancelled") break;
+      const request = taskRequest(job) as WorkflowBinding;
+      const response = checkedRun(value, request);
+      if (response.run.id !== job.id || (value.job && (value.job.id !== job.id ||
+          value.job.request_hash !== job.request_hash || value.job.state !== "succeeded" ||
+          value.job.result_ids.length !== 1 || value.job.result_ids[0] !== response.result.id)))
+        throw new Error("The returned result does not match this batch attempt. Refresh the study before review.");
+      if (request.source_id === source.id && request.source_sha256 === source.sha256 &&
+          exactJson({ ...request.selection, c: selection.c }) === exactJson(selection)) {
+        setPreviewScope(null); setRun({ response, request, scope: scopeRef.current }); setRunState("waiting_review");
+        setShowRunControls(false); await onResult(response.result);
+      }
     }
   };
   const batch = async () => {
     if (!saved || edited || draftBlocked || !api.submitBatch || !targets.length) return;
     await perform("Running batch", async (current) => {
+      stop.current = false;
       const tasks: ResearchBatchTask[] = [];
       for (const id of targets) {
-        const target = sources.find((item) => item.id === id); if (!target) throw new Error("A selected batch source is no longer available.");
+        const target = sourcesById.get(id); if (!target) throw new Error("A selected batch source is no longer available.");
         const request = { ...binding(saved), source_id: target.id, source_sha256: target.sha256 };
         if (mapped) {
           const roles = mappedRoles(target);
@@ -249,18 +313,10 @@ function WorkflowEditor({ configurationValid = true, api, source, sources, chann
         tasks.push({ operation: "workflow_run", source: { id: target.id, sha256: target.sha256 }, request } as ResearchBatchTask);
       }
       if (!current()) return;
-      await runJobs(await api.submitBatch!(tasks), current);
+      await runJobs(api.submitBatch!(tasks), current);
       if (current()) setNotice("Batch requests retained. Follow Jobs for exact status and recovery.");
     });
   };
-  const workflowJobs = jobs.filter((job) => job.operation === "workflow_run" && taskRequest(job).workflow_id === saved?.id);
-  const batches = new Map<string, string>();
-  for (const job of workflowJobs) {
-    const id = workflowBatchId(job);
-    if (id && !batches.has(id)) batches.set(id, job.created_at);
-  }
-  const latestBatchId = batchId ?? [...batches.keys()].at(-1) ?? null;
-  const durableJobs = latestBatchId ? workflowJobs.filter((job) => workflowBatchId(job) === latestBatchId) : [];
   const canInspectMappedJob = (job: ResearchJob) => {
     const request = taskRequest(job) as WorkflowBinding;
     return job.state === "succeeded" && request.channel_roles && request.source_id === source.id &&
@@ -275,10 +331,12 @@ function WorkflowEditor({ configurationValid = true, api, source, sources, chann
       if (!current()) return;
       const status = value as { run: RunRecord; state: string; workflow_outdated: boolean };
       const result = snapshot?.results.find(item => item.id === status.run?.data.result_id);
-      if (!result || status.workflow_outdated || status.run.id !== job.id) throw new Error("The mapped result is unavailable or outdated.");
+      if (!result || status.workflow_outdated || status.run.id !== job.id ||
+          job.result_ids.length !== 1 || job.result_ids[0] !== result.id)
+        throw new Error("The mapped result is unavailable or outdated.");
       const request = taskRequest(job) as WorkflowBinding;
       const response = checkedRun({ result, run: status.run }, request);
-      setPreviewScope(null); setRun({ response, request, scope: scopeRef.current, inspected: true });
+      setPreviewScope(null); setRun({ response, request, scope: scopeRef.current });
       setRunState(status.state); setShowRunControls(false); await onReview(result, job.id);
     });
   };
@@ -288,8 +346,12 @@ function WorkflowEditor({ configurationValid = true, api, source, sources, chann
     catch (caught) { setError(failure(caught)); }
   };
   const recoverBatch = async (retry: boolean) => {
-    if (!latestBatchId || !api.resumeBatch || !api.retryBatch) return;
-    await perform(retry ? "Retrying batch" : "Resuming batch", async (current) => { await runJobs(await (retry ? api.retryBatch!(latestBatchId) : api.resumeBatch!(latestBatchId)), current); await onRefresh(); });
+    if (!latestBatchId || blocked || edited || staleRevision || (retry ? !canRetry || !api.retryBatch : !api.resumeBatch)) return;
+    await perform(retry ? "Retrying batch" : "Resuming batch", async current => {
+      stop.current = false;
+      const preparation = retry ? api.retryBatch!(latestBatchId) : api.resumeBatch!(latestBatchId);
+      await runJobs(preparation, current, retry ? "retry" : "resume");
+    });
   };
   const numberInput = (key: string, value: number, minimum?: number, integer = false) => {
     const field = selected.id + ":" + key;
@@ -326,12 +388,14 @@ function WorkflowEditor({ configurationValid = true, api, source, sources, chann
   }, [api, saved, active, source.id, source.sha256, exactJson(selection)]);
   useEffect(() => {
     const token = ++restoreGeneration.current;
-    if (!saved || edited || !active || pending || (run?.inspected && run.scope === scopeRef.current)) return;
+    if (!saved || edited || !active || pending || (run?.request.channel_roles && run.scope === scopeRef.current)) return;
+    // A source and crop alone cannot select among different channel mappings.
+    // Historical mapped results are opened explicitly from their batch field.
     const job = [...jobs].reverse().find((item) => item.operation === "workflow_run" && item.state === "succeeded" &&
       taskRequest(item).workflow_id === saved.id && taskRequest(item).workflow_revision === saved.revision &&
       taskRequest(item).definition_sha256 === saved.data.definition_sha256 && taskRequest(item).source_id === source.id &&
       taskRequest(item).source_sha256 === source.sha256 && exactJson(taskRequest(item).selection) === exactJson(selection));
-    if (!job || run?.response.run.id === job.id) return;
+    if (!job || taskRequest(job).channel_roles || run?.response.run.id === job.id) return;
     const capturedScope = scopeRef.current;
     void Promise.all([api.execute("workflow_status", { run_id: job.id }), api.getSnapshot()]).then(([value, snapshot]) => {
       if (!mounted.current || token !== restoreGeneration.current || capturedScope !== scopeRef.current) return;
@@ -441,11 +505,29 @@ function WorkflowEditor({ configurationValid = true, api, source, sources, chann
         </fieldset>)}
       </div>}
       <div className="workflow-actions"><button disabled={draftBlocked || edited || !targets.length || (mapped && (!!mappingIssue || missingMapping))} onClick={() => void batch()}>{mapped ? "Run mapped batch" : "Check and run batch"}</button>
-      <button disabled={!durableJobs.some((job) => ["queued", "running"].includes(job.state))} onClick={() => void cancelBatch()}>Cancel batch</button>{latestBatchId && <><button disabled={blocked} onClick={() => void recoverBatch(false)}>Resume batch</button><button disabled={blocked} onClick={() => void recoverBatch(true)}>Retry failed batch</button></>}</div>
+      <button disabled={!durableJobs.some((job) => ["queued", "running"].includes(job.state))} onClick={() => void cancelBatch()}>Cancel batch</button>
+      {latestBatchId && <>
+        <button disabled={blocked || edited || staleRevision || !api.resumeBatch} onClick={() => void recoverBatch(false)}>Resume batch</button>
+        <button disabled={blocked || edited || staleRevision || !canRetry || !api.retryBatch} onClick={() => void recoverBatch(true)}>Retry failed batch</button>
+      </>}</div>
       {batches.size > 1 && <label>Batch history<select value={latestBatchId ?? ""} disabled={Boolean(pending)}
-        onChange={event => setBatchId(event.target.value)}>{[...batches.entries()].reverse().map(([id, created]) =>
+        onChange={event => { setBatchId(event.target.value); if (run?.request.channel_roles) setRun(null); }}>{[...batches.entries()].reverse().map(([id, created]) =>
           <option key={id} value={id}>{created}, {id.slice(0, 8)}</option>)}</select></label>}
-      {durableJobs.length > 0 && <ul className="workflow-job-list">{durableJobs.map((job) => <li key={job.id}><span>{sources.find((item) => item.id === job.request.source_id)?.name ?? "Source"}, {job.state}</span>{recordedRoleLabels(taskRequest(job).channel_roles).map(text => <span key={text}>{text}</span>)}{canInspectMappedJob(job) && <button disabled={draftBlocked} onClick={() => void inspectMappedJob(job)}>Inspect mapped result</button>}{job.error && <span className="workflow-error">{job.error}</span>}</li>)}</ul>}
+      {fields.length > 0 && <>
+        <p className="workflow-batch-progress" aria-live="polite">{completed} of {fields.length} {fields.length === 1 ? "field" : "fields"} complete</p>
+        {staleRevision ? <p className="workflow-outdated">This batch uses a different saved revision. Check the fields and plan a new batch.</p> :
+          completed < fields.length && <p className="workflow-help">Resume continues waiting and interrupted fields. Retry runs only failed or cancelled fields.</p>}
+        <ul className="workflow-job-list" aria-label="Batch fields">{fields.map(({ job, attempts }) =>
+          <li key={job.request_hash}>
+            <div className="workflow-field-heading">
+              <strong>{sourcesById.get(String(job.request.source_id))?.name ?? "Unavailable source"}</strong>
+              <span>{fieldStatus[job.state]} · {attempts} {attempts === 1 ? "attempt" : "attempts"}</span>
+            </div>
+            {recordedRoleLabels(taskRequest(job).channel_roles).map(text => <span key={text}>{text}</span>)}
+            {canInspectMappedJob(job) && <button disabled={draftBlocked} onClick={() => void inspectMappedJob(job)}>Inspect mapped result</button>}
+            {job.error && <span className="workflow-error">{job.error}</span>}
+          </li>)}</ul>
+      </>}
     </details>}
     </div>
     <footer className="workflow-footer" role="group" aria-label="Workflow actions and status">

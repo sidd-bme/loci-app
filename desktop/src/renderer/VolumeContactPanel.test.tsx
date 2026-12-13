@@ -227,3 +227,105 @@ it("rejects inconsistent geometry, out-of-order labels, impossible contact norma
     expect(() => checkSave({ ...saved, ...bad }, binding, preview)).toThrow();
   }
 });
+
+it("outlines a physical correction anchored at the crosshair and binds saving to the preview", async () => {
+  const props = fixture();
+  const onOutline = vi.fn();
+  const edit_sha256 = "6".repeat(64);
+  const { unmount } = render(<VolumeContactPanel {...props} onOutline={onOutline}/>);
+  await openPanel();
+  click("Correct labels");
+  click("Sphere");
+  expect(input("X center")).toBe("14");
+  expect(input("Radius (µm)")).toBe("3");
+  change("Radius (µm)", "0");
+  expect(onOutline).toHaveBeenLastCalledWith(null);
+  click("Preview correction");
+  expect(screen.getByRole("alert").textContent).toContain("positive physical radius");
+  expect(props.execute).toHaveBeenCalledTimes(1);
+  change("Radius (µm)", "1.25");
+  const sphere = { center_source_xyz: [14, 8, 8], radius: 1.25, unit: "um" };
+  expect(onOutline).toHaveBeenLastCalledWith({ payload, sphere });
+  click("Preview correction");
+  await screen.findByText(/missing a valid sphere identity/);
+  expect(button("Save new result")).toBeNull();
+  props.execute.mockResolvedValueOnce({ ...preview, edit_sha256 });
+  click("Preview correction");
+  await screen.findByRole("button", { name: "Save new result" });
+  expect(props.execute).toHaveBeenLastCalledWith("volume_relabel_preview", {
+    ...binding, from_label: 7, to_label: 0, ...sphere,
+  });
+  change("X center", "13");
+  expect(button("Save new result")).toBeNull();
+  click("Use crosshair");
+  expect(input("X center")).toBe("14");
+  expect(input("Radius (µm)")).toBe("1.25");
+  props.execute.mockResolvedValueOnce({ ...preview, edit_sha256 });
+  click("Preview correction");
+  await screen.findByRole("button", { name: "Save new result" });
+  click("Save new result");
+  await waitFor(() => expect(props.onCorrected).toHaveBeenCalledWith(saved.result_id, saved.revision_hash));
+  expect(props.execute).toHaveBeenLastCalledWith("volume_relabel", {
+    ...binding, from_label: 7, to_label: 0, ...sphere, edit_sha256, output_sha256: preview.output_sha256,
+  });
+  unmount();
+  expect(onOutline).toHaveBeenLastCalledWith(null);
+});
+
+it("withdraws the correction outline on collapse, box selection and grid change", async () => {
+  const props = fixture();
+  const onOutline = vi.fn();
+  const { rerender } = render(<VolumeContactPanel {...props} onOutline={onOutline}/>);
+  await openPanel();
+  click("Correct labels");
+  click("Sphere");
+  click("Box");
+  expect(onOutline).toHaveBeenLastCalledWith(null);
+  click("Sphere");
+  click("Object contacts");
+  expect(onOutline).toHaveBeenLastCalledWith(null);
+  click("Object contacts");
+  expect(onOutline.mock.lastCall?.[0].sphere.radius).toBe(3);
+  rerender(<VolumeContactPanel {...props} onOutline={onOutline} payload={{ ...payload, t: 2 }}/>);
+  expect(onOutline).toHaveBeenLastCalledWith(null);
+  expect(button("Preview correction")).toBeNull();
+});
+
+it("does not offer a physical radius on an uncalibrated grid", async () => {
+  const props = fixture();
+  props.execute.mockResolvedValueOnce({ ...measurements, unit: "pixel" });
+  render(<VolumeContactPanel {...props} payload={{ ...payload, unit: "pixel" }}/>);
+  await openPanel();
+  click("Correct labels");
+  expect(button("Sphere")).toBeNull();
+  expect(input("X start")).toBe("6");
+});
+
+it("reloads off-crop detail with the draft, never a preview or another revision's controls", async () => {
+  const props = fixture(), onCenter = vi.fn();
+  const region = { level: 0 as const, source_extent_xyzxyz: [6, 9, 2, 4, 4, 6], artifact_sha256: "a".repeat(64), result_offset_xyz: [0,0,0] };
+  const { unmount } = render(<VolumeContactPanel {...props} payload={{ ...payload, region }} onCenter={onCenter} />);
+  await openPanel();
+  click("Correct labels");
+  click("Sphere");
+  change("Radius (µm)", "1.25");
+  expect(screen.getByText(/outside the loaded labels/)).toBeTruthy();
+  props.execute.mockResolvedValueOnce({ ...preview, edit_sha256: "6".repeat(64) });
+  click("Preview correction");
+  await screen.findByRole("button", { name: "Save new result" });
+  click("Go to center");
+  expect(onCenter).toHaveBeenCalledWith([14, 8, 8], expect.anything(), true);
+  const resume = onCenter.mock.calls[0][1];
+  unmount();
+  const detail = { ...payload, region: { ...region, source_extent_xyzxyz: [12, 14, 7, 8, 7, 8] } };
+  const { rerender } = render(<VolumeContactPanel {...props} payload={detail} resume={resume} onCenter={onCenter} />);
+  expect(input("Radius (µm)")).toBe("1.25");
+  expect(input("X center")).toBe("14");
+  expect(screen.queryByText(/outside the loaded labels/)).toBeNull();
+  expect(button("Save new result")).toBeNull();
+  click("Go to center");
+  expect(onCenter).toHaveBeenLastCalledWith([14, 8, 8], expect.anything(), false);
+  rerender(<VolumeContactPanel {...props} payload={{...payload, t: 2}} resume={resume} />);
+  expect(button("Object contacts")?.getAttribute("aria-expanded")).toBe("false");
+  expect(screen.queryByLabelText("Radius (µm)")).toBeNull();
+});

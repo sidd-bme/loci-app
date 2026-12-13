@@ -15,7 +15,7 @@ function element(parent: HTMLElement, tag: string, className: string) {
 const styles = document.createElement("style");
 styles.textContent = [
   "styles", "OrganoidPositionsPanel", "SourceTree", "CompactChannelControls",
-  "ResearchWorkbench", "ResearchPropertyGrid",
+  "ResearchWorkbench", "ResearchPropertyGrid", "SettingsDialog", "ModelLibraryDialog",
 ].map(name => readFileSync(resolve("src/renderer", name + ".css"), "utf8")).join("\n");
 const root = document.createElement("main");
 beforeEach(() => {
@@ -65,5 +65,36 @@ it("leaves room for welcome feedback without covering opening actions", () => {
     const style = getComputedStyle(element(root, "div", feedback));
     expect(["absolute", "fixed"]).not.toContain(style.position);
     expect(style.flexShrink).toBe("0");
+  }
+});
+
+it("reserves the same chevron inset in the inspector, model picker and appearance settings", () => {
+  const panel = element(root, "div", "research-panel");
+  const dialog = element(root, "div", "settings-shell");
+  const zoo = element(element(root, "div", "model-library-backdrop"), "div", "model-library-dialog");
+  const theme = element(element(dialog, "div", "settings-theme-heading"), "select", "interface-field");
+  const font = element(element(dialog, "div", "settings-row"), "select", "interface-field");
+  for (const select of [theme, font, element(panel, "select", ""), element(zoo, "select", "model-zoo-task-filter")]) {
+    const style = getComputedStyle(select);
+    expect(style.appearance).toBe("none");
+    expect(style.paddingInlineEnd).toBe("var(--space-7)");
+    expect(style.getPropertyValue("--select-right-stroke")).toBe("right 9px");
+  }
+  expect(getComputedStyle(theme).minWidth).toBe(getComputedStyle(font).minWidth);
+  theme.dir = "rtl";
+  expect(getComputedStyle(theme).getPropertyValue("--select-left-stroke")).toBe("left 9px");
+  font.setAttribute("disabled", "");
+  expect(getComputedStyle(font).getPropertyValue("--select-chevron")).toBe("var(--ink-muted)");
+});
+
+it("leaves list boxes native and avoids a second chevron on legacy selects", () => {
+  for (const [attribute, value] of [["multiple", ""], ["size", "5"]]) {
+    const list = element(root, "select", "");
+    list.setAttribute(attribute, value);
+    expect(getComputedStyle(list).appearance).toBe("auto");
+  }
+  for (const wrapper of ["select-shell", "workspace-open-as"]) {
+    const select = element(element(root, "div", wrapper), "select", "");
+    expect(getComputedStyle(select).getPropertyValue("--select-chevron")).toBe("");
   }
 });

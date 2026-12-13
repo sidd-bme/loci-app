@@ -4,6 +4,7 @@
  * Set LOCI_QA_NATIVE_LABEL_PICKER=1 to retain the ordinary OS label dialog;
  * select the prepared labels.tif manually. Other pickers are declared simulations.
  * LOCI_QA_VOLUME_CONTACTS=1 adds an exact 3D correction and contact CSV to synthetic-large.
+ * Set LOCI_QA_VOLUME_CONTACTS=sphere for a calibrated spherical edit on that same parent.
  * Optional LOCI_QA_SECONDARY_DISPLAY selects an Electron display ID or exact label.
  * Otherwise prefer Sidecar/iPad; use primary if unavailable or below the live window
  * minimum. Missing explicit displays fail. Actual placement/fallback is receipted.
@@ -30,7 +31,8 @@ const membershipExport = env.LOCI_QA_VIEW08_EXPORT === '1';
 const fixturePath = required('LOCI_QA_VOLUME_FIXTURE'), fixture = JSON.parse(await fs.readFile(fixturePath, 'utf8'));
 assert.equal(fixture.schema, 'loci.volume-workspace-fixture/v1'); assert.equal(fixture.phase, 'prepared-not-executed');
 const isLarge = fixture.shape_zyx.reduce((bytes, n) => bytes * n, 4) > 32 * 1024 ** 2;
-const contactChecks = env.LOCI_QA_VOLUME_CONTACTS === '1';
+const spherical = env.LOCI_QA_VOLUME_CONTACTS === 'sphere';
+const contactChecks = spherical || env.LOCI_QA_VOLUME_CONTACTS === '1';
 if (contactChecks) assert.ok(isLarge && fixture.case === 'synthetic-large', 'Contact QA requires synthetic-large');
 const focusSpan = 32;
 assert.match(env.LOCI_QA_SOURCE_COMMIT ?? '', /^[a-f0-9]{40}$/u);
@@ -415,7 +417,7 @@ try {
     await openLargeVolumeDetail();
     await checkRegion(false);
     await checkRegion(false, 'sphere');
-    const contacts = () => checkVolumeContacts({ page, fixture, study, output, parent, child, hash, shot, report });
+    const contacts = () => checkVolumeContacts({ page, fixture, study, output, parent, child, hash, shot, report, spherical });
     if (contactChecks) child = await contacts();
     await close();
     await launch(2); await fileMenuAction(page, 'Open study'); await waitForSnapshot(page, s => s?.results.some(r => r.id === parent.id) === true, 'fresh profile reopen', 120000);

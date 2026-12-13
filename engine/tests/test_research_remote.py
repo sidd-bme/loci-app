@@ -140,7 +140,7 @@ class LocalTransport:
             request.request_key,
             digest,
             self.profile.scheduler,
-            "123.fixture",
+            "4321" if self.profile.scheduler == "direct" else "123.fixture",
             "submitted",
         )
 
@@ -779,7 +779,7 @@ def test_explicit_direct_profile_runs_the_same_durable_lifecycle(
     finished = execute_remote(workbench, "status", {"alias": "vanda", "request_key": key})
 
     assert submitted["run"]["scheduler"] == "direct"
-    assert submitted["run"]["remote_job_id"] == "123.fixture"
+    assert submitted["run"]["remote_job_id"] == "4321"
     assert finished["run"]["state"] == "finished"
     workbench.close()
 

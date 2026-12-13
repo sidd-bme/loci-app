@@ -102,8 +102,18 @@
 .workflow-batch summary { cursor: pointer; color: var(--ink-secondary); padding: 4px 0; }
 .workflow-batch[open] > :not(summary) { margin-top: 12px; }
 .workflow-batch-sources { display: flex; flex-direction: column; gap: 8px; max-height: 180px; overflow: auto; padding: 4px; }
+.workflow-panel .workflow-batch-progress { color: var(--ink); font-weight: 550; font-variant-numeric: tabular-nums; }
 .workflow-job-list { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.workflow-job-list li { display: flex; flex-direction: column; gap: 4px; font-size: var(--type-sm); color: var(--ink-secondary); }
+.workflow-job-list li {
+  display: flex; flex-direction: column; gap: 4px; padding-top: 8px; border-top: 1px solid var(--line);
+  font-size: var(--type-sm); color: var(--ink-secondary); line-height: 1.4; overflow-wrap: anywhere;
+}
+.workflow-field-heading {
+  display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px;
+  color: var(--ink); font-size: var(--type-md); font-variant-numeric: tabular-nums;
+}
+.workflow-field-heading strong { font-weight: 550; }
+.workflow-job-list button { align-self: flex-start; font-size: var(--type-md); margin-top: 4px; }
 @container (max-width: 700px) { .workflow-name, .workflow-toolbar > .workflow-actions { grid-column: 1 / -1; } }
 @container (max-width: 560px) { .workflow-toolbar { grid-template-columns: minmax(0, 1fr); } .workflow-library { max-width: none; } .workflow-inspector { grid-template-columns: minmax(0, 1fr); } }
 @media (prefers-reduced-motion: reduce) { .workflow-panel button { transition: none; } }

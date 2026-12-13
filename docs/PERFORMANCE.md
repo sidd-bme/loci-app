@@ -128,3 +128,72 @@ median Python-to-Node time was 36.19 ms with JSON and base64 and 9.88 ms with a
 length-prefixed header and raw bytes. This includes both hashes, pipe transfer
 and Node decoding. The production protocol remains unchanged. Electron IPC,
 end-to-end memory, cancellation and GPU rendering need separate measurements.
+
+## PlantSeg on fixed test crops
+
+**Coverage was three of six stacks.** Loci predicted boundaries on all six.
+The unchanged Multicut decoder declined N511, N593 and N441 because its
+exterior-background check failed. Those crops have no instance scores. The
+other three crops contain truncated labels. All 39 visible reference IDs
+touch a crop face. The measurements describe a difficult local crop task.
+They cannot establish whole-ovule accuracy, generalisation to other labs
+or human editing time.
+
+| Stack | Reference IDs | Predicted IDs | Matches | Missed | Extra | Object F1 | Mean face distance (µm) | Ignored voxels | Disagreeing voxels |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| N522 | 21 | 22 | 17 | 4 | 5 | 0.791 | 0.0716 | 1,256 | 11,978 |
+| N294 | 7 | 6 | 6 | 1 | 0 | 0.923 | 0.1588 | 0 | 1,368 |
+| N435 | 11 | 19 | 10 | 1 | 9 | 0.667 | 0.0913 | 1,274 | 6,920 |
+
+### Inputs and sampling
+
+[Wolny et al., eLife, 2020](https://doi.org/10.7554/eLife.57613) describe
+curated confocal Arabidopsis ovule labels and a 39 training, 2 validation,
+7 test split. We used all six remaining stacks from the [ds2 test node](https://osf.io/8jz7e/)
+after excluding N590, already used in the [model guide](MODEL_LIBRARY.md).
+Stack identities were distinct from the supplied training and validation
+lists. Different stacks do not establish independently sampled donor plants.
+No images, masks or weights are redistributed here.
+
+We fixed the crop rule before scoring. Use the floor-centred 64 × 112 × 112
+ZYX region from `raw`, then discard eight voxels per face to score 48 × 96 × 96
+native voxels. The working spacing of 0.235 × 0.150 × 0.150 µm follows the paper
+and the [Figure 3 downsampling data](https://cdn.elifesciences.org/articles/57613/elife-57613-fig3-data1-v2.zip).
+This is a derived calibration. Do not interpret the HDF5 unit grid as a
+measurement. Use the [ds1x weights](https://zenodo.org/records/7772553)
+and the registered Loci decoder unchanged. The CPU run used Torch 2.13.0,
+two threads, python-elf 0.9.3, bioimage-cpp 0.10.0 and scikit-image 0.26.0.
+No failed crops were shifted or replaced.
+
+### Scoring and replay
+
+Exclude `-1` from `label_with_ignore`. Zero is background. Include every
+positive ID with valid voxels, including fragments on crop faces. Maximise
+the number of one-to-one matches with IoU ≥ 0.50, using total IoU to break
+ties. Object F1 equals twice the matches divided by the sum of reference
+and prediction counts. Disagreements count all valid voxels outside shared
+background and matched-ID intersections. Editing time and human corrections
+were not measured.
+
+Following the [Metrics Reloaded recommendations](https://pmc.ncbi.nlm.nih.gov/articles/PMC11182665/),
+we report a separate boundary measure. For each internal six-neighbour label
+transition with two valid voxels, take its physical face centre and area.
+Pool nearest-face-centre distances in both directions, weighted by physical
+face area. This digital-grid measure includes cell-to-cell and background
+interfaces, excludes outside crop faces and does not require a matched
+instance. It differs from the interpolated surfaces used by
+[Nikolov et al.](https://www.jmir.org/2021/7/e26151/). A short distance can
+coexist with oversegmentation. N435 illustrates this with nine extra IDs.
+
+Use a local test file, the original checkpoint and an already configured
+decoder. Run from the repository root with the engine environment active.
+The [offline runner](../scripts/qa/plantseg_test_stacks.py) checks filenames
+and SHA-256 before opening the HDF5 file. It writes a new JSON receipt per
+stack. Use a separate output filename for each of the six listed inputs.
+No automatic downloads occur.
+
+```sh
+PYTHONPATH=engine/src python scripts/qa/plantseg_test_stacks.py \
+  --stack /path/to/N_522_final_crop_ds2.h5 \
+  --weights /path/to/ds1x.pytorch --output /path/to/N522.json
+```

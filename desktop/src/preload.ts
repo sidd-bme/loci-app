@@ -321,6 +321,7 @@ const researchApi: ResearchDesktopApi = {
   stardistInstallProgress: () => ipcRenderer.invoke("loci-research:stardist-install-progress"),
   cancelStarDistInstall: () => ipcRenderer.invoke("loci-research:stardist-install-cancel"),
   labelsImportPreview: (binding) => ipcRenderer.invoke("loci-research:labels-import-preview", binding),
+  planStudyImage: (request) => ipcRenderer.invoke("loci-research:plan-study-image", request),
   convertStudyImage: (request) => ipcRenderer.invoke("loci-research:convert-study-image", request),
   exportUsamHandoff: (binding) => ipcRenderer.invoke("loci-research:usam-handoff-export", binding),
   listUsamHandoffs: () => ipcRenderer.invoke("loci-research:usam-handoffs"),

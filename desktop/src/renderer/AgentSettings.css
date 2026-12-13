@@ -1,0 +1,82 @@
+.agent-settings {
+  container-type: inline-size;
+  overflow-wrap: anywhere;
+}
+
+.agent-settings .agent-settings-overview,
+.agent-settings-actions,
+.agent-settings-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.agent-settings .agent-settings-overview,
+.agent-settings-picker {
+  justify-content: space-between;
+}
+
+.agent-settings-overview .settings-row-copy { flex: 1 1 12em; }
+.agent-settings-actions .button { min-height: 32px; white-space: normal; }
+.agent-settings-picker { color: var(--ink); font-size: var(--type-md); font-weight: 590; }
+.agent-settings-picker select { max-width: 100%; font-weight: 400; }
+.agent-settings-help,
+.agent-settings-scope {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.agent-settings-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3) var(--space-5);
+  margin: 0;
+  font-size: var(--type-sm);
+  line-height: var(--leading-sm);
+}
+
+.agent-settings-facts dt,
+.agent-settings-help p {
+  color: var(--ink-secondary);
+  font-size: var(--type-sm);
+  line-height: var(--leading-sm);
+  margin: 0;
+}
+
+.agent-settings-facts dd {
+  color: var(--ink);
+  font-size: var(--type-md);
+  line-height: var(--leading-md);
+  font-variant-numeric: tabular-nums;
+  margin: var(--space-1) 0 0;
+}
+
+.agent-settings-help summary {
+  padding-block: var(--space-1);
+  font-size: var(--type-sm);
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.agent-settings-help details[open] summary { margin-bottom: var(--space-1); }
+.agent-settings-help textarea {
+  display: block;
+  width: 100%;
+  margin-top: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--surface-1);
+  color: var(--ink);
+  font-size: var(--type-sm);
+  font-variant-numeric: tabular-nums;
+  resize: vertical;
+}
+
+@container (width < 28rem) {
+  .agent-settings-facts { grid-template-columns: minmax(0, 1fr); }
+  .agent-settings-picker select { width: 100%; }
+}

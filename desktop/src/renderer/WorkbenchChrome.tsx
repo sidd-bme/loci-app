@@ -415,6 +415,8 @@ export function ImageWelcome({ api, onOpen, onOpenVolumeImage, onStudy, onLegacy
   const [undo, setUndo] = useState<string | null>(null);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [showAllRecent, setShowAllRecent] = useState(false);
+  const [recentQuery, setRecentQuery] = useState("");
+  const recentListId = useId();
 
   useEffect(() => {
     let current = true;
@@ -447,7 +449,16 @@ export function ImageWelcome({ api, onOpen, onOpenVolumeImage, onStudy, onLegacy
     try { if (api.recoveryKeep) onRecovery(await api.recoveryKeep(sessionId)); }
     catch (error) { onError(error instanceof Error ? error.message : "Could not reopen this session."); }
   };
-  const visibleRecent = showAllRecent ? recent.entries : recent.entries.slice(0, 5);
+  // Search all registry titles, including those beyond the initial five. No
+  // study is opened and no source metadata is requested to filter the list.
+  const terms = recentQuery.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  const filtering = terms.length > 0;
+  const visibleRecent = filtering
+    ? recent.entries.filter(item => {
+      const title = item.title.toLocaleLowerCase();
+      return terms.every(term => title.includes(term));
+    })
+    : showAllRecent ? recent.entries : recent.entries.slice(0, 5);
   return <div className={`image-welcome${dragActive ? " is-drag-active" : ""}`} aria-busy={busy || undefined}>
     <div className="welcome-heading"><WelcomeEmblem /><h1>{dragActive ? "Drop to open" : "Open data"}</h1></div>
     {dragActive && <p role="status">Release to let Loci validate and open the selected files.</p>}
@@ -475,27 +486,71 @@ export function ImageWelcome({ api, onOpen, onOpenVolumeImage, onStudy, onLegacy
         <button className="welcome-source-option" aria-label="DICOM series" disabled={busy} onClick={() => onOpen("dicom")}><ScanLine /><span><strong>DICOM series</strong><small>Medical image series</small></span></button>
         <button className="welcome-source-option" aria-label="OME-Zarr store" disabled={busy} onClick={() => onOpen("ome_zarr")}><Boxes /><span><strong>OME-Zarr store</strong><small>Multiscale array store</small></span></button>
         <button className="welcome-source-option" aria-label="Open .loci-project" disabled={busy} onClick={onLegacy}><ArchiveRestore /><span><strong>Loci project</strong><small>Import an earlier workspace</small></span></button>
-        {onConvert && <button className="welcome-source-option" aria-label="Convert vendor image format" disabled={busy} onClick={onConvert}><ArrowLeftRight /><span><strong>Convert image format</strong><small>Bio-Formats: CZI, ND2, LIF…</small></span></button>}
       </div></div>
     </div>
+    {onConvert && <button type="button" className="welcome-source-option welcome-convert" disabled={busy}
+      onClick={onConvert} aria-label="Convert vendor image format" aria-describedby="welcome-convert-study">
+      <ArrowLeftRight aria-hidden="true" />
+      <span><strong>Convert vendor image format</strong>
+        <small id="welcome-convert-study">Create a study for CZI, LIF or ND2 files</small></span>
+      <ChevronRight aria-hidden="true" />
+    </button>}
     </section>
     <div className="welcome-researcher-panels">
       <section className="recent-sessions" aria-labelledby="recent-work-heading">
-        <header><h2 id="recent-work-heading">Recent work</h2>{recent.entries.length > 5 && <button disabled={busy} onClick={() => setShowAllRecent((shown) => !shown)}>{showAllRecent ? "Show fewer" : "View all"}<ChevronRight /></button>}</header>
+        <header>
+          <h2 id="recent-work-heading">Recent work</h2>
+          {recent.status === "ready" && (filtering
+            ? <span className="recent-match-count" role="status">{visibleRecent.length} of {recent.entries.length}</span>
+            : recent.entries.length > 5 && <button type="button" disabled={busy} aria-expanded={showAllRecent}
+              aria-controls={recentListId} onClick={() => setShowAllRecent(shown => !shown)}>
+              {showAllRecent ? "Show fewer" : "View all"}<ChevronDown aria-hidden="true" />
+            </button>)}
+        </header>
+        {recent.status === "ready" && (recent.entries.length > 5 || recentQuery) &&
+          <label className="recent-search">
+            <Search aria-hidden="true" />
+            <input type="search" aria-label="Search recent work" placeholder="Search all recent titles"
+              className="interface-field" value={recentQuery} disabled={busy} aria-controls={recentListId}
+              onChange={event => setRecentQuery(event.target.value)}
+              onKeyDown={event => {
+                if (event.key === "Escape" && !event.nativeEvent.isComposing && recentQuery) {
+                  event.preventDefault();
+                  setRecentQuery("");
+                }
+              }} />
+          </label>}
         {recent.status === "loading" ? <div className="recent-empty" role="status">Loading recent work…</div>
           : recent.status === "unavailable" ? <div className="recent-empty"><span role={api.recoveryList ? "alert" : undefined}>{recent.message}</span>
             {api.recoveryList && <button type="button" disabled={busy} onClick={() => {
               setRecentAttempt(n => n + 1); onRetryRecent?.();
             }}>Retry Recent work</button>}
           </div>
-          : recent.entries.length === 0 ? <div className="recent-empty">No recent work yet</div>
-          : <div className="recent-list" data-help-group="side">{visibleRecent.map((item) => <div key={item.sessionId}>
-            <button aria-label={item.title} title={[item.title, updatedLabel(item.updatedAt)].filter(Boolean).join(", ")} disabled={busy || item.status !== "ready"} onClick={() => void keep(item.sessionId)}><span>{item.title}</span><small>{item.storage === "managed" ? "Autosaved session" : "Saved study"}{item.status === "recoverable" ? ", unavailable" : ""}</small></button>
-            {updatedLabel(item.updatedAt) && <time dateTime={item.updatedAt}>{updatedLabel(item.updatedAt)}</time>}
-            {item.canDiscard && <button className="recent-discard" disabled={busy} aria-label={`Discard ${item.title}`} title="Move this managed session aside; undo is available" onClick={() => {
-              void api.recoveryDiscard?.(item.sessionId).then((receipt) => setUndo(receipt.undoToken)).catch((error) => onError(error.message));
-            }}><X /></button>}
-          </div>)}</div>}
+          : recent.entries.length === 0 ? <div id={recentListId} className="recent-empty">
+            <span>No recent work yet</span>
+            {api.openDropped && <small>Drop image files anywhere in this window to begin.</small>}
+          </div>
+          : !visibleRecent.length ? <div className="recent-empty" id={recentListId}>No matching titles</div>
+          : <div className="recent-list" id={recentListId} data-help-group="side">
+            {visibleRecent.map((item, index) => {
+              const updated = updatedLabel(item.updatedAt);
+              const details = recentListId + "-" + index;
+              return <div key={item.sessionId}>
+                <button aria-label={item.title} aria-describedby={details} title={[item.title, updated].filter(Boolean).join(", ")}
+                  disabled={busy || item.status !== "ready" || !api.recoveryKeep} onClick={() => void keep(item.sessionId)}>
+                  <span>{item.title}</span>
+                  <small id={details}>
+                    <span>{item.storage === "managed" ? "Autosaved session" : "Saved study"}{item.status === "recoverable" ? ", unavailable" : ""}</span>
+                    {updated && <time dateTime={item.updatedAt}>{updated}</time>}
+                  </small>
+                </button>
+                {item.canDiscard && <button className="recent-discard" disabled={busy} aria-label={`Discard ${item.title}`}
+                  title="Discard this session. You can undo this." onClick={() => {
+                    void api.recoveryDiscard?.(item.sessionId).then(receipt => setUndo(receipt.undoToken)).catch(error => onError(error.message));
+                  }}><X /></button>}
+              </div>;
+            })}
+          </div>}
       </section>
     </div>
     </div>

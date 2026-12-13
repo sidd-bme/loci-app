@@ -54,13 +54,15 @@ test('uses the live minimum plus margins and caps preferred dimensions without u
   assert.throws(() => selectQaDisplay(inventory([exact], [1100, 720])), /No connected preferred or primary display fits/u);
 });
 
-function fakeApp({ actualBounds, actualDisplayId, finalDisplays } = {}) {
+function fakeApp({ actualBounds, actualDisplayId, finalDisplays, guarded = true, events = [] } = {}) {
   let bounds;
   let reads = 0;
   const window = {
+    [Symbol.for('loci.qa.sidecar')]: guarded ? String(sidecar.id) : undefined,
     getMinimumSize: () => [1024, 720],
     setBounds: value => { bounds = value; },
-    show() {},
+    show() { events.push('show'); },
+    hide() { events.push('hide'); },
     getBounds: () => actualBounds ?? bounds,
   };
   const electron = {
@@ -106,5 +108,34 @@ test('rejects actual offscreen, wrong-display, undersized, or disconnected place
     await assert.rejects(placeQaWindow(fakeApp(options), { launch: 1 }, report), message);
     assert.ok(report.display_placements[0].actual);
     assert.equal(report.display_placements[0].status, 'placing');
+  }
+});
+
+test('strict mode never substitutes primary, a different monitor or an ambiguous or undersized iPad', () => {
+  const strict = { sidecarOnly: true };
+  assert.equal(selectQaDisplay(inventory(), strict).selected_display, sidecar);
+  assert.equal(selectQaDisplay(inventory(), { ...strict, requestedDisplay: '42' }).selected_display, sidecar);
+  assert.throws(() => selectQaDisplay(inventory([primary]), strict), /exactly one/u);
+  assert.throws(() => selectQaDisplay(inventory([primary, sidecar, display(6, 'iPad')]), strict), /exactly one/u);
+  assert.throws(() => selectQaDisplay({ ...inventory(), primary_id: 42 }, strict), /non-primary/u);
+  assert.throws(() => selectQaDisplay(inventory(), { ...strict, requestedDisplay: '1' }), /non-primary/u);
+  assert.throws(() => selectQaDisplay(inventory([primary, display(9, 'TV')]), { ...strict, requestedDisplay: '9' }), /non-primary/u);
+  assert.throws(() => selectQaDisplay(inventory(undefined, [1340, 960]), strict), /cannot fit/u);
+});
+
+test('strict placement confirms the guard and actual bounds before showing or records a blocked case', async () => {
+  const events = [];
+  const strict = { sidecarOnly: true, launch: 1, requestedDisplay: sidecar.label };
+  const passed = await placeQaWindow(fakeApp({ events }), strict, {});
+  assert.equal(passed.status, 'placed');
+  assert.deepEqual(events, ['hide', 'show']);
+  for (const options of [{ guarded: false }, { finalDisplays: [primary] }, { actualDisplayId: primary.id },
+    { actualBounds: { x: -1351, y: -105, width: 1366, height: 970 } }]) {
+    const report = {};
+    events.length = 0;
+    await assert.rejects(placeQaWindow(fakeApp({ ...options, events }), strict, report), /Sidecar/u);
+    assert.equal(report.display_placements[0].status, 'blocked');
+    assert.ok(!events.includes('show'));
+    assert.equal(events.at(-1), 'hide');
   }
 });

@@ -146,8 +146,3 @@
 /* Opening choices stay distinct from optional sources and recent work. */
 .welcome-secondary-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-1); margin-top: var(--space-2); }
 .image-first-empty .welcome-secondary-actions > button { min-height: var(--control-height); background: transparent; border-color: transparent; color: var(--ink-secondary); }
-@media (max-width: 520px) {
-  .recent-list > div { grid-template-columns: minmax(0, 1fr) auto; }
-  .recent-list time { grid-column: 1; grid-row: 2; padding: 0 4px 8px; white-space: normal; }
-  .recent-list > div > .recent-discard { grid-column: 2; grid-row: 1 / span 2; }
-}

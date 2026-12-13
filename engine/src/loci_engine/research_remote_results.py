@@ -1276,6 +1276,7 @@ def attach_remote_results(
     local_job_id: str | None = None,
     publication_guard: Callable[[], None] | None = None,
     max_decoded_bytes: int | None = None,
+    record_attachment: Callable[[sqlite3.Connection, dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     """Verify and atomically attach one retrieved ``results.zip`` publication.
 
@@ -1568,6 +1569,8 @@ def attach_remote_results(
                 "INSERT INTO metadata VALUES(?,?)",
                 ("remote-attachment:" + contract.request_key, canonical_json(receipt)),
             )
+            if record_attachment is not None:
+                record_attachment(connection, receipt)
             guard()
     except (RemoteResultsError, PermissionError):
         raise

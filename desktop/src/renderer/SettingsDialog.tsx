@@ -1,12 +1,14 @@
-import { ArrowLeft, ArrowRight, BookOpen, Boxes, Check, ChevronRight, Eye, Palette, Power, RefreshCw, Save, Search, Server, Waypoints, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, BookOpen, Boxes, Check, ChevronRight, Eye, Palette, Power, RefreshCw, Save, Search, Server, Settings, Waypoints, X } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import type { InterfaceTextSize, LociTheme, UserPreferences } from "./preferences";
 import { ContextHelp } from "./ContextHelp";
+import AgentSettings, { type AgentSettingsProps } from "./AgentSettings";
 import CapabilityOverview from "./CapabilityOverview";
 import ComputeSettings from "./ComputeSettings";
 import UpdateSettings from "./UpdateSettings";
-import type { ResearchDesktopApi } from "../shared/research-contracts";
+import type { ComputeSettingsApi } from "./ComputeSettingsLocal";
+import type { ModelLibrarySelectionId } from "../shared/model-library";
 import type { LociDesktopApi } from "../shared/contracts";
 import "./SettingsDialog.css";
 
@@ -16,7 +18,9 @@ interface SettingsDialogProps {
   onClose: () => void;
   onQuit: () => void;
   onOpenGuide?: (sectionId?: string) => void;
-  computeApi?: Pick<ResearchDesktopApi, "computeTargets">;
+  agents?: AgentSettingsProps;
+  onOpenModel?: (id: ModelLibrarySelectionId) => void;
+  computeApi?: ComputeSettingsApi;
   onComputeStudyChanged?: LociDesktopApi["onComputeStudyChanged"];
   initialPage?: SettingsPage;
   active?: boolean;
@@ -29,7 +33,7 @@ const pages = {
   appearance: { label: "Appearance", icon: Palette, help: "Theme, font, text size, spacing and motion." },
   viewing: { label: "Viewing & help", icon: Eye, help: "Scale bar, overview navigator and contextual guidance." },
   saving: { label: "Saving & export", icon: Save, help: "Set the default resolution for rendered figures." },
-  agents: { label: "External agents", icon: Waypoints, help: "Choose how agent activity appears in the workspace." },
+  agents: { label: "External agents", icon: Waypoints, help: "Inspect access to this study and choose how activity appears." },
   capabilities: { label: "Capabilities", icon: Boxes, help: "Check supported image formats and analysis options." },
   compute: { label: "Compute", icon: Server, help: "Inspect configured local and remote compute targets." },
   updates: { label: "Updates", icon: RefreshCw, help: "Check for new Loci versions and choose a release channel." },
@@ -63,6 +67,7 @@ const settingIndex: Array<{ page: SettingsPage; target: string; title: string; d
   { page: "viewing", target: "navigator", title: "Overview navigator", description: "Show the full extent of large images.", keywords: "viewer navigation minimap" },
   { page: "viewing", target: "guidance", title: "Contextual guidance", description: "Explanations beside unfamiliar controls.", keywords: "help tooltips" },
   { page: "saving", target: "dpi", title: "Rendered figure resolution", description: "Default PNG and TIFF metadata resolution, 72–1200 DPI.", keywords: "export print image" },
+  { page: "agents", target: "agent-connection", title: "Agent connections", description: "Check access to this study and set up a client.", keywords: "assistant mcp codex gemini antigravity claude permissions expiry diagnostics" },
   { page: "agents", target: "agent-follow", title: "Follow agent by default", description: "Initial view-following behavior in a new workspace.", keywords: "assistant codex sessions" },
   { page: "agents", target: "agent-activity", title: "Expand activity records", description: "Show provenance when activity entries first appear.", keywords: "audit evidence assistant history" },
   { page: "capabilities", target: "capabilities", title: "Supported capabilities", description: "Source formats, dimensions and configured analysis options.", keywords: "2d 3d volume mpr medical microscopy pathology models limits" },
@@ -163,7 +168,7 @@ function ComputePage({ api, onStudyChanged }: {
     : <p role="status" className="settings-loading">Loading compute targets…</p>;
 }
 
-export default function SettingsDialog({ preferences, onChange, onClose, onQuit, onOpenGuide, computeApi, onComputeStudyChanged,
+export default function SettingsDialog({ preferences, onChange, onClose, onQuit, onOpenGuide, agents, onOpenModel, computeApi, onComputeStudyChanged,
   initialPage = "appearance", active = true, preferenceError, navigationRevision = 0 }: SettingsDialogProps): React.JSX.Element {
   const [history, setHistory] = useState<NavigationState>({ pages: [initialPage], index: 0 });
   const page = history.pages[history.index];
@@ -326,7 +331,9 @@ export default function SettingsDialog({ preferences, onChange, onClose, onQuit,
           <button type="button" className="settings-icon-button" aria-label="Next settings page" title="Next settings page"
             disabled={history.index === history.pages.length - 1} onClick={() => moveHistory(1)}><ArrowRight size={16} aria-hidden="true" /></button>
         </div>
-        <div className="settings-path"><h1 id={settingsTitleId}>Settings</h1>
+        <div className="settings-path">
+          <Settings className="settings-gear" size={16} aria-hidden="true" />
+          <h1 id={settingsTitleId}>Settings</h1>
           <ChevronRight size={13} aria-hidden="true" />
           <h2 id={searchTitleId}>{searching ? "Search results" : activeLabel}</h2>
         </div>
@@ -415,6 +422,7 @@ export default function SettingsDialog({ preferences, onChange, onClose, onQuit,
               </PreferenceGroup>
             </>}
             {page === "agents" && <>
+              <AgentSettings {...agents} active={active} />
               <PreferenceGroup title="Workspace defaults">
                 <ToggleRow checked={preferences.agent.followByDefault} label="Follow agent by default" target="agent-follow"
                   note="New workspaces follow inspected views. Change the current session in the agent drawer."
@@ -423,12 +431,11 @@ export default function SettingsDialog({ preferences, onChange, onClose, onQuit,
                   note="New activity entries open with their provenance visible."
                   onChange={value => onChange({ ...preferences, agent: { ...preferences.agent, expandActivityDetails: value } })} />
               </PreferenceGroup>
-              <p className="settings-boundary-note">Access to sources, actions and result review is granted per connection in the workspace.</p>
               <button type="button" className="button button-link settings-guide-link" disabled={!onOpenGuide} onClick={() => onOpenGuide?.("work-with-external-agents")}>
                 Read the agent workflow<ChevronRight size={15} aria-hidden="true" />
               </button>
             </>}
-            {page === "capabilities" && <div data-setting="capabilities"><CapabilityOverview /></div>}
+            {page === "capabilities" && <div data-setting="capabilities"><CapabilityOverview onOpenGuide={onOpenGuide} onOpenCompute={() => navigate("compute")} onOpenModel={onOpenModel} /></div>}
             {page === "compute" && <div data-setting="compute"><ComputePage api={computeApi} onStudyChanged={onComputeStudyChanged} /></div>}
             {page === "updates" && <div data-setting="updates"><UpdateSettings /></div>}
             {page === "guide" && <>

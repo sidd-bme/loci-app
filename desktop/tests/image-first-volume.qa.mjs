@@ -770,10 +770,14 @@ try {
 
   const volumeChannels = page.locator("details.raw-volume-channel");
   assert.equal(await volumeChannels.count(), 2, "The two native volume components are not exposed independently.");
-  for (let index = 0; index < 2; index += 1) {
+  const activateChannel = async index => {
     const channel = volumeChannels.nth(index);
     if (!await channel.evaluate((element) => element.open)) await channel.locator("summary").click();
-  }
+    assert.equal(await page.locator(".raw-volume-channel[open]").count(), 1);
+    assert.ok(await channel.locator(".raw-volume-histogram").isVisible());
+  };
+  await activateChannel(0);
+  await activateChannel(1);
   const histogramPanels = page.locator(".raw-volume-histogram");
   await waitFor(async () => await histogramPanels.count() === 2, "both native volume histograms", 10_000);
   const histogramBeforeNavigation = await histogramPanels.evaluateAll((panels) => panels.map((panel) => ({
@@ -820,8 +824,9 @@ try {
   })));
   const windowsBeforeTrim = await readTransferWindows();
   const beforeTrimCanvas = await canvasCapture("15-before-histogram-trim");
-  const trimButtons = page.getByRole("button", { name: "Trim 1–99%", exact: true });
+  const trimButtons = page.getByRole("button", { name: "Trim 1–99%", exact: true, includeHidden: true });
   assert.equal(await trimButtons.count(), 2, "Each native volume component needs its own percentile trim control.");
+  await activateChannel(0);
   await trimButtons.nth(0).evaluate((button) => button.scrollIntoView({ block: "center", inline: "nearest" }));
   await page.waitForTimeout(120);
   const [firstTrimBounds, workbenchFooterBounds, viewportSize] = await Promise.all([
@@ -836,6 +841,7 @@ try {
     firstTrimBounds.y + firstTrimBounds.height <= workbenchFooterBounds.y,
   "Ordinary centre scrolling could not place the first percentile control fully above the persistent footer.");
   await trimButtons.nth(0).click();
+  await activateChannel(1);
   await trimButtons.nth(1).focus();
   assert.equal(await trimButtons.nth(1).evaluate((button) => document.activeElement === button), true,
     "The second native percentile trim did not receive keyboard focus.");

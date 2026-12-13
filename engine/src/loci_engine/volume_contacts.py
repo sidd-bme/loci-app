@@ -1,4 +1,4 @@
-"""Verified whole-grid contacts and reversible, single-ID box edits for native volumes."""
+"""Whole-grid contacts and reversible single-ID box and sphere edits."""
 
 import csv
 import hashlib
@@ -14,23 +14,36 @@ from .research_result_extensions import refuse_edit
 from .research_review import review_sha256
 from .volume_contact_scan import measure_blocks, scan_contacts
 from .volume_labels import _retained_result, validate_volume_label_grid
-from .volume_regions import validate_box
+from .volume_regions import sphere_contains, sphere_scan_bounds, validate_box, validate_sphere
 
 _BINDING = ("source_id", "source_sha256", "result_id", "revision_hash", "label_sha256", "t")
-_EDIT = ("from_label", "to_label", "start_xyz", "stop_xyz")
+_LABELS = ("from_label", "to_label")
+_BOX = ("start_xyz", "stop_xyz")
+_SPHERE = ("center_source_xyz", "radius", "unit")
 _CSV_SCHEMA = "loci.volume-contacts/v1"
 
 
 def _resolve(wb, operation, request):
     fields = set(_BINDING)
     if operation != "volume_contacts":
-        fields.update(_EDIT)
+        fields.update(_LABELS)
+        fields.update(
+            _SPHERE if isinstance(request, dict) and "center_source_xyz" in request else _BOX
+        )
     if operation == "volume_relabel":
         fields.add("output_sha256")
+        if "center_source_xyz" in fields:
+            fields.add("edit_sha256")
     exact_keys(request, fields, operation)
     if set(request) != fields:
         raise ValueError("Choose a complete bound volume request")
-    for key in fields & {"source_sha256", "revision_hash", "label_sha256", "output_sha256"}:
+    for key in fields & {
+        "source_sha256",
+        "revision_hash",
+        "label_sha256",
+        "output_sha256",
+        "edit_sha256",
+    }:
         if not isinstance(request[key], str) or not SHA_PATTERN.fullmatch(request[key]):
             raise ValueError("Invalid volume fingerprint")
     result = _retained_result(wb, checked_id(request["result_id"]))
@@ -45,13 +58,20 @@ def _resolve(wb, operation, request):
     return result, [selection[k] for k in "xyz"], geometry
 
 
-def _rewrite(project, descriptor, offset, request, guard, visit_output, stream):
+def _rewrite(project, descriptor, offset, request, guard, visit_output, stream, geometry):
     """Visit C-order runs. A block can start and end in the middle of any row."""
     shape = descriptor["shape"]
     _, height, width = shape
     old, new = request["from_label"], request["to_label"]
-    x0, y0, z0 = (a - b for a, b in zip(request["start_xyz"], offset, strict=True))
-    x1, y1, z1 = (a - b for a, b in zip(request["stop_xyz"], offset, strict=True))
+    sphere = "center_source_xyz" in request
+    if sphere:
+        basis = np.asarray(geometry.affine, dtype=np.float64)[:3, :3]
+        center = np.subtract(request["center_source_xyz"], offset)
+        radius = float(request["radius"])
+        z0, z1 = sphere_scan_bounds(basis, center, radius, shape[0])
+    else:
+        x0, y0, z0 = (a - b for a, b in zip(request["start_xyz"], offset, strict=True))
+        x1, y1, z1 = (a - b for a, b in zip(request["stop_xyz"], offset, strict=True))
     changed = 0
     has_target = new == 0
     identity = canonical_json({"dtype": "<u4", "shape": shape}).encode()
@@ -68,7 +88,11 @@ def _rewrite(project, descriptor, offset, request, guard, visit_output, stream):
             absolute = indices + start
             row, x = np.divmod(absolute, width)
             z, y = np.divmod(row, height)
-            chosen = indices[(x >= x0) & (x < x1) & (y >= y0) & (y < y1) & (z >= z0) & (z < z1)]
+            if sphere:
+                mask = sphere_contains(basis, x - center[0], y - center[1], z - center[2], radius)
+            else:
+                mask = (x >= x0) & (x < x1) & (y >= y0) & (y < y1) & (z >= z0) & (z < z1)
+            chosen = indices[mask]
             if chosen.size:
                 values = values.copy()
                 values[chosen] = new
@@ -84,7 +108,9 @@ def _rewrite(project, descriptor, offset, request, guard, visit_output, stream):
     if not has_target:
         raise ValueError("Choose a destination label present on this grid or background")
     if not changed:
-        raise ValueError("No matching voxels in this box")
+        raise ValueError(
+            "No matching voxels in this sphere" if sphere else "No matching voxels in this box"
+        )
     if "output_sha256" in request and output.hexdigest() != request["output_sha256"]:
         raise ValueError("The corrected labels differ from the preview")
     return {"changed_voxels": changed, "output_sha256": output.hexdigest()}
@@ -128,25 +154,41 @@ def execute(wb, operation, request, guard=None):
             integer(request[key], key, 0, 2**32 - 1)
         if request["from_label"] == request["to_label"]:
             raise ValueError("Choose two different label IDs")
-        validate_box(
-            {
-                **{k: request[k] for k in ("start_xyz", "stop_xyz")},
-                "name": "Correction",
-                "rule": "any",
-            },
-            offset,
-            descriptor["shape"][::-1],
-        )
+        sphere = "center_source_xyz" in request
+        edit = {k: request[k] for k in (*_LABELS, *(_SPHERE if sphere else _BOX))}
+        region = {
+            "name": "Correction",
+            "rule": "any",
+            **{k: v for k, v in edit.items() if k not in _LABELS},
+        }
+        if sphere:
+            validate_sphere(region, offset, descriptor["shape"][::-1], geometry.to_dict())
+            # Two different radii can select identical voxels. Bind the physical
+            # operation to the preview as well as verifying the output bytes.
+            signature = hashlib.sha256(canonical_json({**binding, **edit}).encode()).hexdigest()
+            if operation == "volume_relabel" and request["edit_sha256"] != signature:
+                raise ValueError("The sphere differs from the preview")
+        else:
+            validate_box(region, offset, descriptor["shape"][::-1])
         from .workbench import runtime_record
 
         wb.project.verify_array(result["arrays"]["image"])
-        audit = {}
+        audit = {"edit_sha256": signature} if sphere else {}
         rows = []
 
         def transform(stream):
             def read(visit_output):
                 audit.update(
-                    _rewrite(wb.project, descriptor, offset, request, guard, visit_output, stream)
+                    _rewrite(
+                        wb.project,
+                        descriptor,
+                        offset,
+                        request,
+                        guard,
+                        visit_output,
+                        stream,
+                        geometry,
+                    )
                 )
                 return audit["output_sha256"]
 
@@ -185,8 +227,10 @@ def execute(wb, operation, request, guard=None):
             "volume_edit": {
                 "schema": "loci.volume-edit/v1",
                 "input_sha256": binding["label_sha256"],
-                "operation": "replace-id-in-half-open-source-box",
-                **{k: request[k] for k in _EDIT},
+                "operation": "replace-id-in-physical-sphere"
+                if sphere
+                else "replace-id-in-half-open-source-box",
+                **edit,
                 **audit,
             },
             "measurement_basis": "retained-voxel-count-and-volume",

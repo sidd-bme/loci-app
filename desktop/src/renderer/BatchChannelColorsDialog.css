@@ -1,0 +1,228 @@
+/* The modal is in the native top layer, independent of the scrolling inspector. */
+dialog.batch-colours {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  --control-height: var(--control-height-dialog);
+  width: min(920px, 94vw);
+  max-width: none;
+  height: min(580px, 90vh);
+  max-height: none;
+  margin: auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-overlay);
+  color: var(--ink);
+  background: var(--surface-2);
+  box-shadow: var(--shadow-elevated);
+  font-size: var(--type-md);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+}
+.batch-colours[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+.batch-colours::backdrop { background: var(--scrim); }
+.batch-colours > header, .batch-colours .batch-colour-bar, .batch-colours .batch-colour-actions {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: var(--space-2);
+}
+.batch-colours > header {
+  padding: var(--space-3) var(--space-5);
+  border-bottom: 1px solid var(--border-strong);
+  gap: var(--space-3);
+}
+.batch-colours > header h2 { margin: 0; font-size: var(--type-xl); }
+.batch-colours > header span { color: var(--ink-secondary); }
+.batch-colours > header button { margin-inline-start: auto; }
+.batch-colours .batch-colour-bar button, .batch-colours > header button {
+  background: transparent;
+  border-color: transparent;
+  color: var(--ink-secondary);
+  min-height: 32px;
+  flex: none;
+}
+.batch-colours .batch-colour-bar button:hover:not(:disabled),
+.batch-colours > header button:hover:not(:disabled) { background: var(--surface-hover); color: var(--ink); }
+.batch-colours .batch-colour-bar button[aria-pressed="true"] {
+  background: var(--accent-wash);
+  border-color: var(--accent);
+  color: var(--ink);
+}
+.batch-colours .batch-colour-body {
+  display: grid;
+  grid-template-columns: minmax(0, 44fr) minmax(0, 56fr);
+  min-height: 0;
+}
+.batch-colour-body > section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: 0;
+  padding: var(--space-4) var(--space-5);
+}
+.batch-colour-body > section + section {
+  border-inline-start: 1px solid var(--border-strong);
+  background: var(--surface-1);
+}
+.batch-colours .batch-colour-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--space-3);
+}
+.batch-colours .batch-colour-targets { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.batch-colours .batch-colour-controls label, .batch-colours .batch-colour-rows label {
+  min-width: 0;
+  margin: 0;
+  cursor: pointer;
+}
+.batch-colours .batch-colour-controls select { width: 100%; background-color: var(--surface-3); }
+.batch-colours .batch-colour-bar { justify-content: space-between; font-size: var(--type-sm); }
+.batch-colours .batch-colour-bar strong { font-weight: 600; }
+.batch-colours .batch-colour-bar > span, .batch-colours .batch-colour-rows label > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.batch-colours .batch-colour-bar > span { color: var(--ink-secondary); }
+.batch-colours .batch-colour-bar > span:first-child { margin-inline-end: auto; }
+.batch-colours .batch-colour-bar input[type="search"] {
+  width: 100%;
+  min-width: 0;
+  min-height: 32px;
+  font-size: var(--type-sm);
+  background: var(--surface-2);
+}
+.batch-colours .batch-colour-rows {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  scroll-padding-top: 32px;
+  border-block-start: 1px solid var(--border-strong);
+}
+.batch-colours .batch-colour-rows label {
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+  gap: var(--space-2);
+  color: var(--ink);
+}
+.batch-colours .batch-colour-rows input[type="checkbox"] {
+  margin: 0 var(--space-1);
+  width: 16px;
+  height: 16px;
+  flex: none;
+  accent-color: var(--action-background);
+}
+.batch-colour-channel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 36px 9ch;
+  align-items: center;
+  gap: var(--space-2);
+  padding-block: var(--space-2);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.batch-colours .batch-colour-channel input[type="color"] {
+  padding: 3px;
+  width: 36px;
+  height: 36px;
+  background: var(--surface-3);
+  cursor: pointer;
+}
+.batch-colour-channel input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+.batch-colour-channel input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 3px; }
+.batch-colours .batch-colour-channel input[type="text"] {
+  padding-inline: var(--space-1);
+  text-align: center;
+  font-family: ui-monospace, monospace;
+  font-size: var(--type-sm);
+}
+.batch-colours .batch-colour-channel input[aria-invalid="true"] { border-color: var(--error); }
+.batch-colours .batch-colour-channel[data-included="false"] label { color: var(--ink-secondary); }
+.batch-colour-channel[data-included="false"] input:disabled { opacity: .5; cursor: default; }
+.batch-colour-note { color: var(--ink-secondary); font-size: var(--type-sm); text-wrap: pretty; }
+.batch-colour-rows > .batch-colour-note { margin-top: var(--space-3); }
+.batch-colours .batch-colour-rows table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+  font-size: var(--type-md);
+  text-align: start;
+}
+.batch-colours .batch-colour-rows :is(td, th) {
+  padding: var(--space-1) 0;
+  text-align: start;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.batch-colours .batch-colour-rows th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface-1);
+  color: var(--ink-secondary);
+  font-weight: 500;
+  font-size: var(--type-sm);
+}
+.batch-colours .batch-colour-rows :is(th, td):last-child {
+  width: 12ch;
+  text-align: end;
+  color: var(--ink-secondary);
+  font-size: var(--type-sm);
+  vertical-align: top;
+}
+.batch-colours .batch-colour-rows td:last-child { line-height: 36px; }
+.batch-colours .batch-colour-rows td[data-status] { text-transform: lowercase; }
+.batch-colours .batch-colour-rows td[data-status]::first-letter { text-transform: uppercase; }
+.batch-colours .batch-colour-rows td[data-status="ready"]:last-child { color: var(--accent); }
+.batch-colours .batch-colour-rows td[data-status="skipped"]:last-child,
+.batch-colours .batch-colour-issue { color: var(--state-warning); }
+.batch-colour-issue, .batch-colour-delta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  column-gap: var(--space-2);
+  padding-block-end: var(--space-1);
+  color: var(--ink-secondary);
+  font-size: var(--type-sm);
+  overflow-wrap: anywhere;
+}
+.batch-colour-transition { display: inline-flex; align-items: center; gap: var(--space-1); }
+.batch-colour-transition i {
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px var(--border-control);
+}
+.batch-colours > footer {
+  padding: var(--space-3) var(--space-5) var(--space-4);
+  border-block-start: 1px solid var(--border-strong);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+.batch-colours > footer [role] { color: var(--ink-secondary); flex: 1 1 24ch; font-size: var(--type-sm); }
+.batch-colours > footer [role="alert"] { color: var(--error); }
+.batch-colours .batch-colour-actions { flex-wrap: wrap; margin-inline-start: auto; }
+.batch-colours .batch-colour-actions .research-primary { margin: 0; padding-inline: var(--space-4); }
+.batch-colours :is(button, input, select):focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .batch-colours[open] {
+    animation: batch-colours-open var(--motion-panel) var(--motion-ease);
+  }
+}
+@keyframes batch-colours-open {
+  from { opacity: .55; transform: translateY(4px) scale(.994); }
+  to { opacity: 1; transform: none; }
+}
+@media (max-width: 820px), (max-height: 540px) {
+  .batch-colours .batch-colour-body { display: block; overflow: auto; }
+  .batch-colours .batch-colour-rows { flex: auto; max-height: 40vh; }
+  .batch-colour-body > section + section { border-inline-start: 0; border-block-start: 1px solid var(--border-strong); }
+}

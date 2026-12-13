@@ -304,6 +304,21 @@ function durableJob({
   };
 }
 
+function batchReceipt(params: Record<string, unknown>,
+  create?: (request: Record<string, unknown>, key: string) => ResearchJob) {
+  const tasks = params.tasks as { operation: string; request: Record<string, unknown> }[];
+  const jobs = tasks.map(({operation, request}, index) => {
+    const requestKey = `loci-batch:${params.batch_id}:initial:${String(index).padStart(5, "0")}`;
+    const job = create?.(request, requestKey) ?? durableJob({
+      id: (101 + index).toString(16).padStart(32, "0"), operation, requestKey,
+      requestHash: (201 + index).toString(16).padStart(64, "0"), request,
+    });
+    job.batch_field = { schema: "loci.batch-field/v1", field_sha256: job.request_hash, plan_sha256: "f".repeat(64), count: tasks.length, index };
+    return job;
+  });
+  return {batch_id: params.batch_id, jobs};
+}
+
 async function createEngineStudy(project: string): Promise<void> {
   await fs.mkdir(project, { mode: 0o700 });
   await fs.writeFile(path.join(project, "study.sqlite3"), "engine-study");
@@ -1581,6 +1596,37 @@ describe("native research bridge", () => {
     expect(mocks.request).toHaveBeenCalledWith("research_method_input_export", { project, request: methodInput(), destination: "/selected/inputs.zip" }, 0);
   });
 
+  it("checks the planned grid, storage and source before a picker, limiting lossless presets", async () => {
+    const project = path.join(root, "Plan.loci-study");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+    await call("create");
+    mocks.save.mockClear();
+    mocks.request.mockClear();
+    const binding = { source_id: "a".repeat(32), source_sha256: sha, format: "ome-zarr" };
+    const plan = { ...binding, shape: [1, 2, 1, 3, 2], block_yx: [3, 2], dtype: "uint16",
+      raw_bytes: 24, required_free_bytes: 1024**2 + 2 * (4096 + 512), bigtiff: false, blocks: 2, planes: 2 };
+    for (const bad of [{ destination: "elsewhere" }, { compression: "fast" }]) {
+      await expect(call("plan-study-image", { ...binding, ...bad })).rejects.toThrow();
+    }
+    await expect(call("convert-study-image", { ...binding, compression: "lossy" })).rejects.toThrow();
+    expect(mocks.request).not.toHaveBeenCalled();
+    mocks.request.mockResolvedValueOnce({ ...plan, private_path: project });
+    expect(await call("plan-study-image", binding)).toEqual(plan);
+    expect(mocks.request).toHaveBeenCalledWith("research_image_conversion_plan", { ...binding, project });
+    for (const bad of [{ source_sha256: "f".repeat(64) }, { blocks: 3 }, { planes: 3 }, { raw_bytes: 0 },
+      { required_free_bytes: 1 }, { bigtiff: true }, { block_yx: [2,3] }]) {
+      mocks.request.mockResolvedValueOnce({ ...plan, ...bad });
+      await expect(call("plan-study-image", binding)).rejects.toThrow(/verify/);
+    }
+    expect(mocks.save).not.toHaveBeenCalled();
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: "/selected/image" });
+    mocks.request.mockResolvedValueOnce({ ...plan, artifact: "image.ome.zarr", axes: "TCZYX",
+      pixel_sha256: sha, output_sha256: sha, bytes: 123 });
+    await call("convert-study-image", { ...binding, compression: "compact" });
+    expect(mocks.request).toHaveBeenLastCalledWith("research_image_convert",
+      { ...binding, project, destination: "/selected/image", compression: "compact" }, 0);
+  });
+
   it("pins study image conversion to a native destination and returns only a verified receipt", async () => {
     const project = path.join(root, "Convert.loci-study");
     mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
@@ -1992,9 +2038,10 @@ describe("native research bridge", () => {
         if (rejectSecond && request.source_id === sources[1].id) throw new Error("Incompatible channel count");
         return {};
       }
-      if (method === "research_submit") {
-        events.push("submit");
-        return { id: "e".repeat(32) };
+      if (method === "research_submit_batch") {
+        events.push("submit-all");
+        expect(params.tasks).toEqual(tasks);
+        return batchReceipt(params);
       }
       return {};
     });
@@ -2004,7 +2051,7 @@ describe("native research bridge", () => {
     rejectSecond = false;
     events.length = 0;
     await call("batch-submit", tasks);
-    expect(events).toEqual([...sources.map((source) => `preflight:${source.id}`), "submit", "submit"]);
+    expect(events).toEqual([...sources.map((source) => `preflight:${source.id}`), "submit-all"]);
   });
 
   it("includes CytAssist originals only after an explicit choice and destination", async () => {
@@ -3335,6 +3382,11 @@ describe("native research bridge", () => {
     const jobs: ResearchJob[] = [];
     mocks.request.mockImplementation(async (method: string, params: Record<string, unknown>) => {
       if (method === "research_navigation_snapshot") return nativeSnapshot(sources, jobs);
+      if (method === "research_submit_batch") {
+        const saved = batchReceipt(params);
+        jobs.push(...saved.jobs);
+        return saved;
+      }
       if (method === "research_submit") {
         const created = durableJob({
           id: (jobs.length + 101).toString(16).padStart(32, "0"),
@@ -3363,8 +3415,9 @@ describe("native research bridge", () => {
 
     const submitted = await call("batch-submit", tasks) as { batch_id: string; jobs: ResearchJob[] };
     expect(submitted.jobs).toHaveLength(11);
-    expect(mocks.request.mock.calls.filter(([method]) => method === "research_submit"))
-      .toHaveLength(11);
+    expect(mocks.request.mock.calls.filter(([method]) => method === "research_submit_batch"))
+      .toHaveLength(1);
+    expect(submitted.jobs.map(job => job.batch_field?.index)).toEqual(tasks.map((_, index) => index));
     expect(mocks.request.mock.calls.some(([method]) => method === "research_run")).toBe(false);
 
     mocks.handlers.clear();
@@ -3373,8 +3426,9 @@ describe("native research bridge", () => {
     expect(reopened.jobs.map((job) => job.state)).toEqual(Array(11).fill("queued"));
     const resumed = await call("batch-resume", submitted.batch_id) as { jobs: ResearchJob[] };
     expect(resumed.jobs).toHaveLength(11);
-    expect(mocks.request.mock.calls.filter(([method]) => method === "research_submit"))
-      .toHaveLength(11);
+    expect(mocks.request.mock.calls.filter(([method]) => method === "research_submit_batch"))
+      .toHaveLength(1);
+    expect(mocks.request.mock.calls.filter(([method]) => method === "research_submit")).toHaveLength(0);
     await call("batch-run", submitted.batch_id, resumed.jobs[0].id);
     expect(jobs.filter((job) => job.state === "succeeded")).toHaveLength(1);
     expect(jobs.filter((job) => job.state === "queued")).toHaveLength(10);
@@ -3455,6 +3509,180 @@ describe("native research bridge", () => {
       ([method, params]) => method === "research_submit" &&
         ((params as Record<string, unknown>).request_key as string).includes(":retry:"),
     )).toHaveLength(2);
+  });
+
+  async function mappedBatchStudy() {
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: path.join(root, "Mapped.loci-study") });
+    await call("create");
+    const batchId = "a".repeat(32);
+    const sources = ["1", "2", "3", "4"].map(id => ({
+      id: id.repeat(32), name: `Field ${id}`, sha256: id.repeat(64), metadata: {},
+    }));
+    const channel = (index: number, name: string) => ({ index, name, acquisition_name: name });
+    const definition = { name: "Saved workflow" }, recipe_sha256 = "e".repeat(64);
+    const requests = sources.map((source, index) => ({
+      source_id: source.id, source_sha256: source.sha256, workflow_id: "b".repeat(32),
+      workflow_revision: 2, definition_sha256: "c".repeat(64),
+      selection: { c: index % 2, x: 0, y: 0, width: 32, height: 32, z: 0, t: 0, level: 0 },
+      channel_roles: {
+        reference_source_id: sources[0].id, reference_source_sha256: sources[0].sha256,
+        segmentation: { reference: channel(0, "Structure"), assigned: channel(index % 2, "Structure") },
+        measurement: { reference: channel(1, "Reporter"), assigned: channel(1 - index % 2, "Reporter") },
+      },
+    }));
+    const states = ["succeeded", "interrupted", "queued", "failed"] as const;
+    const jobs = requests.map((request, index) => durableJob({
+      id: String(index + 1).repeat(32), state: states[index], operation: "workflow_run",
+      requestHash: String(index + 1).repeat(64), requestKey: `loci-batch:${batchId}:initial:0000${index}`,
+      request: { source_id: request.source_id, task_request: request, workflow_context: { ...request, definition, recipe_sha256 } },
+    }));
+    const resolve = (request: typeof requests[number]) => ({
+      ...request, definition, recipe_sha256,
+      workflow: { id: request.workflow_id, revision: request.workflow_revision, definition_sha256: request.definition_sha256 },
+      recipe: { measurement_channels: [request.channel_roles.measurement.assigned.index] },
+    });
+    const preflight = vi.fn(resolve);
+    const submit = vi.fn((request: typeof requests[number], key: string) => {
+      const prior = jobs.find(job => job.request.source_id === request.source_id)!;
+      expect(request).toEqual(prior.request.task_request);
+      const created = durableJob({ id: (jobs.length + 10).toString(16).padStart(32, "0"),
+        operation: prior.operation, request: prior.request, requestHash: prior.request_hash, requestKey: key });
+      jobs.push(created);
+      return created;
+    });
+    const run = vi.fn((id: string) => {
+      const job = jobs.find(item => item.id === id)!;
+      job.state = "succeeded";
+      job.result_ids = ["9".repeat(32)];
+      return { job };
+    });
+    mocks.request.mockImplementation(async (method: string, params: Record<string, unknown>) => {
+      if (method === "research_navigation_snapshot") return nativeSnapshot(sources, jobs);
+      if (method === "research_execute") {
+        expect(params.operation).toBe("workflow_preflight");
+        return preflight(params.request as typeof requests[number]);
+      }
+      if (method === "research_submit_batch")
+        return batchReceipt(params, (request, key) => submit(request as typeof requests[number], key));
+      if (method === "research_submit") return submit(params.request as typeof requests[number], String(params.request_key));
+      if (method === "research_run") return run(String(params.job_id));
+      throw new Error("Unexpected batch operation " + method);
+    });
+    return { batchId, jobs, sources, requests, resolve, preflight, submit, run };
+  }
+
+  it("preflights interrupted and untouched mapped fields before replacing or executing any attempt", async () => {
+    const { batchId, jobs, requests, preflight, resolve, submit, run } = await mappedBatchStudy();
+    preflight.mockImplementation(request => {
+      if (request.source_id === requests[2].source_id) throw new Error("Assigned channel was renamed");
+      return resolve(request);
+    });
+    await expect(call("batch-resume", batchId)).rejects.toThrow("Assigned channel was renamed");
+    expect(preflight.mock.calls.map(([request]) => request)).toEqual([requests[1], requests[2]]);
+    preflight.mockImplementation(request => {
+      const resolved = resolve(request);
+      if (request.source_id === requests[2].source_id) resolved.recipe_sha256 = "f".repeat(64);
+      return resolved;
+    });
+    await expect(call("batch-resume", batchId)).rejects.toThrow("plan a new batch");
+    await expect(call("batch-run", batchId, jobs[2].id)).rejects.toThrow("check all remaining fields");
+    expect(submit).not.toHaveBeenCalled();
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("requires fresh mapped preflight after reopening and dispatches only the remaining field", async () => {
+    const { sources, requests, preflight, submit, run } = await mappedBatchStudy();
+    const tasks = requests.slice(0, 2).map((request, index) => ({
+      operation: "workflow_run", source: { id: sources[index].id, sha256: sources[index].sha256 },
+      request: { ...request, selection: { ...request.selection, z_stop: undefined } },
+    }));
+    const { batch_id, jobs } = await call("batch-submit", tasks) as { batch_id: string; jobs: ResearchJob[] };
+    expect(tasks[0].request.selection).toHaveProperty("z_stop");
+    expect(preflight.mock.calls[0][0].selection).not.toHaveProperty("z_stop");
+    await call("batch-run", batch_id, jobs[0].id);
+    mocks.handlers.clear();
+    new ResearchBridge().register(() => {});
+    await call("snapshot");
+    await expect(call("batch-run", batch_id, jobs[1].id)).rejects.toThrow("check all remaining fields");
+    preflight.mockClear();
+    const resumed = await call("batch-resume", batch_id) as { jobs: ResearchJob[] };
+    expect(resumed.jobs).toEqual([jobs[1]]);
+    expect(preflight).toHaveBeenCalledExactlyOnceWith(requests[1]);
+    await call("batch-run", batch_id, jobs[1].id);
+    expect(await call("batch-resume", batch_id)).toEqual({ batch_id, jobs: [] });
+    expect(submit).toHaveBeenCalledTimes(2);
+    expect(run.mock.calls).toEqual([[jobs[0].id], [jobs[1].id]]);
+  });
+
+  it("refuses a changed target or completed reference before mapped recovery", async () => {
+    const { batchId, sources, requests, preflight, submit, run } = await mappedBatchStudy();
+    sources[2].sha256 = "f".repeat(64);
+    await expect(call("batch-resume", batchId)).rejects.toThrow("workflow source changed");
+    sources[2].sha256 = requests[2].source_sha256;
+    sources[0].sha256 = "f".repeat(64);
+    await expect(call("batch-retry", batchId)).rejects.toThrow("reference source changed");
+    expect(preflight).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("returns only the command's queued fields and never revives a cancelled resume or repeats a result", async () => {
+    const { batchId, jobs, preflight, requests, submit, run } = await mappedBatchStudy();
+    const recover = async (phase: "resume" | "retry") =>
+      (await call("batch-" + phase, batchId) as { jobs: ResearchJob[] }).jobs;
+    const resumed = await recover("resume");
+    expect(resumed.map(job => job.request_hash)).toEqual([jobs[1].request_hash, jobs[2].request_hash]);
+    expect(resumed[1].id).toBe(jobs[2].id);
+    expect(resumed[0].request_key).toBe(`loci-batch:${batchId}:resume:${jobs[1].id}`);
+    expect(submit).toHaveBeenCalledOnce();
+    expect(await recover("resume")).toEqual(resumed);
+    resumed[0].state = "cancelled";
+    expect(await recover("resume")).toEqual([jobs[2]]);
+    preflight.mockClear();
+    const retried = await recover("retry");
+    expect(preflight.mock.calls.map(([request]) => request)).toEqual([requests[1], requests[3]]);
+    expect(retried.map(job => job.request_hash)).toEqual([jobs[1].request_hash, jobs[3].request_hash]);
+    await expect(call("batch-run", batchId, jobs[2].id)).rejects.toThrow("check all remaining fields");
+    expect(await recover("retry")).toEqual([]);
+    expect(submit).toHaveBeenCalledTimes(3);
+    const [first, duplicate] = await Promise.allSettled([
+      call("batch-run", batchId, retried[0].id), call("batch-run", batchId, retried[0].id),
+    ]);
+    expect(first.status).toBe("fulfilled");
+    expect(duplicate.status).toBe("rejected");
+    await call("batch-run", batchId, retried[0].id);
+    const stale = { ...retried[0], id: "d".repeat(32), state: "queued" as const, result_ids: [],
+      request_key: `loci-batch:${batchId}:retry:${"d".repeat(32)}` };
+    jobs.push(stale);
+    expect(await recover("resume")).toEqual([jobs[2], retried[1]]);
+    await expect(call("batch-run", batchId, stale.id)).rejects.toThrow("already owns");
+    expect(run).toHaveBeenCalledExactlyOnceWith(retried[0].id);
+  });
+
+  it("rejects a mapped replacement whose exact request hash changed after preflight", async () => {
+    const { batchId, submit, jobs, run } = await mappedBatchStudy();
+    submit.mockImplementationOnce((_request, key) => ({ ...jobs[3], request_key: key, request_hash: "f".repeat(64) }));
+    await expect(call("batch-retry", batchId)).rejects.toThrow("does not match the exact batch request");
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("recovers a queued mapped retry after losing its acknowledgement without submitting it twice", async () => {
+    const { batchId, submit, jobs, run } = await mappedBatchStudy();
+    const persist = submit.getMockImplementation()!;
+    submit.mockImplementationOnce((request, key) => {
+      persist(request, key);
+      throw new Error("Lost acknowledgement");
+    });
+    await expect(call("batch-retry", batchId)).rejects.toThrow("Lost acknowledgement");
+    const queued = jobs.at(-1)!;
+    expect(queued.request_hash).toBe(jobs[3].request_hash);
+    expect(await call("batch-retry", batchId)).toEqual({ batch_id: batchId, jobs: [] });
+    const resumed = await call("batch-resume", batchId) as { jobs: ResearchJob[] };
+    expect(resumed.jobs.filter(job => job.request_hash === queued.request_hash)).toEqual([queued]);
+    expect(submit.mock.calls.filter(([, key]) => key.includes(":retry:"))).toHaveLength(1);
+    await call("batch-run", batchId, queued.id);
+    await call("batch-run", batchId, queued.id);
+    expect(run).toHaveBeenCalledExactlyOnceWith(queued.id);
   });
 
   it("returns null plus structured recovery state when a remembered saved study moved", async () => {

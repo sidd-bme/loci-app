@@ -45,6 +45,9 @@ describe("image-first welcome", () => {
     expect(onStudy).toHaveBeenCalledOnce();
     const create = screen.getByRole("button", { name: "New empty study" });
     expect(region).not.toContainElement(create);
+    const conversion = screen.getByRole("button", { name: "Convert vendor image format" });
+    expect(region).not.toContainElement(conversion);
+    expect(conversion).toHaveAccessibleDescription("Create a study for CZI, LIF or ND2 files");
     fireEvent.click(create);
     expect(onEmptyStudy).toHaveBeenCalledOnce();
     fireEvent.click(options);
@@ -121,6 +124,7 @@ describe("image-first welcome", () => {
     const primary = screen.getByRole("button", { name: "Open images" });
     expect(primary).toBeDisabled();
     expect(screen.getByRole("button", { name: "Try a synthetic example" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Convert vendor image format" })).toBeDisabled();
     fireEvent.click(primary);
     expect(onOpen).not.toHaveBeenCalled();
   });
@@ -190,6 +194,33 @@ describe("image-first welcome", () => {
     await waitFor(() => expect(onRecovery).toHaveBeenCalled());
   });
 
+
+  it("filters all recent titles locally, preserving exact identities and the previous expansion on Escape", async () => {
+    const sessions = Array.from({ length: 8 }, (_, i) => ({
+      title: i < 6 ? "Stack " + i : "Ovary series " + i,
+      storage: "saved", status: i === 6 ? "recoverable" : "ready", sessionId: "id-" + i,
+    }));
+    const { api } = welcome(sessions);
+    const search = await screen.findByRole("searchbox", { name: "Search recent work" });
+    fireEvent.change(search, { target: { value: "  SERIES    ovary " } });
+    expect(screen.getByRole("status")).toHaveTextContent("2 of 8");
+    expect(screen.getByRole("button", { name: "Ovary series 6" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Ovary series 7" })).toHaveAccessibleDescription("Saved study");
+    fireEvent.change(search, { target: { value: "unknown" } });
+    expect(screen.getByText("No matching titles")).toBeVisible();
+    fireEvent.keyDown(search, { key: "Escape" });
+    expect(search).toHaveValue("");
+    expect(screen.queryByRole("button", { name: "Ovary series 7" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "View all" }));
+    fireEvent.change(search, { target: { value: "7" } });
+    fireEvent.keyDown(search, { key: "Escape" });
+    expect(screen.getByRole("button", { name: "Show fewer" })).toHaveAttribute("aria-expanded", "true");
+    fireEvent.change(search, { target: { value: "7" } });
+    expect(api.recoveryList).toHaveBeenCalledOnce();
+    expect(api.recoveryKeep).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Ovary series 7" }));
+    expect(api.recoveryKeep).toHaveBeenCalledWith("id-7");
+  });
 
   it("keeps unavailable sessions disabled and preserves discard with undo", async () => {
     const recent = [

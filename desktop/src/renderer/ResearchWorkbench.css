@@ -70,7 +70,7 @@
   font-size: var(--type-md);
   line-height: var(--leading-md);
 }
-/* Native chevrons follow color-scheme and stay visible in high contrast modes. */
+/* The shared single-select rule supplies the chevron and high-contrast fallback. */
 .research-workbench select,
 .research-panel select {
   text-overflow: ellipsis;
@@ -105,9 +105,6 @@
   background: color-mix(in srgb, var(--mineral-wash) 80%, transparent);
   font-weight: 600;
 }
-.batch-color-scope { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px; }
-.batch-color-scope label { display: flex; flex-direction: column; gap: 5px; font-size: var(--type-md); color: var(--ink-secondary); }
-.batch-color-scope select { width: 100%; }
 .research-sources-pane {
   position: relative;
   display: flex;
@@ -1086,8 +1083,9 @@
   font-size: var(--type-md);
   overflow-wrap: anywhere;
 }
-.image-first-workbench .research-panel > :where(:first-child) { margin-block-start: 0; }
-.image-first-workbench .research-panel > :where(:last-child) { margin-block-end: 0; }
+/* Top-layer dialogs need both auto margins for viewport centering. */
+.image-first-workbench .research-panel > :where(:first-child:not(dialog)) { margin-block-start: 0; }
+.image-first-workbench .research-panel > :where(:last-child:not(dialog)) { margin-block-end: 0; }
 .intensity-result-controls {
   display: flex;
   flex-wrap: wrap;
@@ -1473,8 +1471,13 @@
 .recent-sessions h2 { margin: 0; color: var(--ink); font-size: var(--type-xl); line-height: var(--leading-xl); font-weight: 600; }
 .image-first-empty .recent-sessions header button { min-height: 27px; padding: 3px 5px; border: 0; background: transparent; color: var(--ink-muted); font-size: var(--type-xs); }
 .recent-sessions header button svg { width: 13px; height: 13px; }
+.recent-sessions header button[aria-expanded="true"] svg { rotate: 180deg; }
+.recent-match-count { color: var(--ink-secondary); font-size: var(--type-sm); font-variant-numeric: tabular-nums; }
+.recent-search { position: relative; display: grid; align-items: center; margin-block: var(--space-3) var(--space-1); }
+.recent-search svg { position: absolute; inset-inline-start: var(--space-2); width: 15px; height: 15px; color: var(--ink-muted); pointer-events: none; }
+.recent-search input.interface-field { width: 100%; min-height: 32px; padding-inline-start: var(--space-8); }
 .recent-list { max-height: min(42vh, 320px); overflow: auto; scroll-padding-block: var(--space-1); }
-.recent-list > div { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: var(--space-1); min-height: 52px; border-bottom: 1px solid var(--border-subtle); }
+.recent-list > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-1); min-height: 52px; border-bottom: 1px solid var(--border-subtle); }
 .recent-list > div:last-child { border-bottom: 0; }
 .image-first-empty .recent-list button { background: transparent; border: 0; }
 .image-first-empty .recent-list > div > button:first-child {
@@ -1488,9 +1491,10 @@
 }
 .image-first-empty .recent-discard { padding: var(--space-1); min-width: 32px; color: var(--ink-muted); }
 .recent-list button > span { width: 100%; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.recent-list small, .recent-list time { color: var(--ink-muted); font-size: var(--type-xs); }
-.recent-list time { padding-inline: 4px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.recent-list small { display: flex; width: 100%; flex-wrap: wrap; justify-content: space-between; gap: 2px var(--space-3); color: var(--ink-muted); font-size: var(--type-xs); }
+.recent-list time { font-variant-numeric: tabular-nums; }
 .recent-empty { display: grid; justify-items: start; gap: var(--space-2); padding: var(--space-4) 0; color: var(--ink-secondary); font-size: var(--type-md); }
+.recent-empty small { color: var(--ink-muted); font-size: var(--type-sm); text-wrap: pretty; }
 .session-recovery { border: 1px solid var(--line-strong); border-radius: 9px; background: var(--graphite-900); padding: 14px; margin: 0 0 20px; text-align: left; }
 .session-recovery p, .session-recovery span { color: var(--ink-secondary); font-size: var(--type-md); line-height: 1.6; }
 .session-recovery span { display: block; margin-top: 10px; }
@@ -1774,12 +1778,22 @@
 .welcome-options-reveal > div { min-height: 0; overflow: hidden; }
 .welcome-options-content { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: 100%; margin: 0 auto; padding: 6px 0 8px; background: transparent; translate: 0 6px; transition: translate var(--motion-panel) var(--motion-ease); }
 .welcome-options-reveal.is-open .welcome-options-content { translate: 0 0; }
+.welcome-options-content > :last-child:nth-child(odd) { grid-column: 1 / -1; }
 .image-first-empty .welcome-options-content button { margin: 0; min-height: 56px; background: color-mix(in srgb, var(--graphite-850) 64%, transparent); border: 1px solid var(--line); border-radius: 6px; font-size: var(--type-md); }
 .image-first-empty .welcome-source-option { justify-content: flex-start; padding: 7px 10px; text-align: left; }
 .welcome-source-option > svg { flex: 0 0 auto; color: var(--ink-muted); stroke-width: 1.5; }
 .welcome-source-option > span { display: grid; min-width: 0; gap: 1px; }
 .welcome-source-option strong { color: var(--ink-secondary); font-size: var(--type-md); font-weight: 550; }
 .welcome-source-option small { color: var(--ink-muted); font-size: var(--type-xs); line-height: 1.4; }
+.image-first-empty .welcome-convert {
+  width: 100%;
+  margin-top: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  gap: var(--space-3);
+  background: transparent;
+  border-color: var(--border-subtle);
+}
+.welcome-convert > svg:last-child { margin-inline-start: auto; }
 .image-first-empty .welcome-source-option:hover:not(:disabled) { background: color-mix(in srgb, var(--mineral) 7%, transparent); border-color: transparent; }
 .image-first-empty .welcome-source-option:hover:not(:disabled) svg { color: var(--mineral); }
 @media (max-width: 759px) {

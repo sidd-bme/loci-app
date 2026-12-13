@@ -25,14 +25,14 @@ import vtkVolume from "@kitware/vtk.js/Rendering/Core/Volume";
 import vtkVolumeMapper from "@kitware/vtk.js/Rendering/Core/VolumeMapper";
 import { BlendMode } from "@kitware/vtk.js/Rendering/Core/VolumeMapper/Constants";
 import vtkGenericRenderWindow from "@kitware/vtk.js/Rendering/Misc/GenericRenderWindow";
-import { type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type RefObject, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { VolumeFigureExportReceipt, VolumeFigureExportRequest, VolumeFigurePayloadRecord, VolumeLevelZeroIndexTransform } from "../shared/research-contracts";
 import { validateVolumeFocusGeometry, validateVolumeLevelZeroSampling, volumeLevelZeroGeometry,
   worldAtVolumeIndex } from "../shared/volume-coordinate-mapping";
 import { HistogramPlot, type HistogramRecord } from "./DisplayHistogram";
 import { buildRawVolumeHistograms, type RawVolumeHistogramRecord } from "./raw-volume-histogram";
-import { ArrowLeftRight, Grid2X2, Maximize2, Minimize2, Box, RotateCcw, SlidersHorizontal } from "lucide-react";
-import { VolumeContactPanel } from "./VolumeContactPanel";
+import { ArrowLeftRight, ChevronDown, Grid2X2, Maximize2, Minimize2, Box, RotateCcw, SlidersHorizontal } from "lucide-react";
+import { VolumeContactPanel, type CorrectionOutline, type PendingCorrection } from "./VolumeContactPanel";
 import { VolumeRegionPanel, type RegionExecute } from "./VolumeRegionPanel";
 import type { VolumeRegion } from "./volume-region";
 import { MprSlicePane } from "./MprSlicePane";
@@ -667,6 +667,30 @@ function hexRgb(value: string): [number, number, number] | null {
   return [1, 3, 5].map((offset) => Number.parseInt(value.slice(offset, offset + 2), 16) / 255) as [number, number, number];
 }
 
+function channelKey(event: ReactKeyboardEvent<HTMLDivElement>) {
+  const target = event.target as HTMLElement;
+  const current = target.closest<HTMLDetailsElement>(".raw-volume-channel");
+  if (!current || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
+  if (event.key === "Escape" && current.open) {
+    event.preventDefault();
+    event.stopPropagation();
+    current.open = false;
+    current.querySelector("summary")?.focus();
+    return;
+  }
+  if (target.tagName !== "SUMMARY") return;
+  const items = Array.from(event.currentTarget.querySelectorAll<HTMLDetailsElement>(".raw-volume-channel"));
+  const i = items.indexOf(current);
+  const index = event.key === "ArrowRight" ? (i + 1) % items.length :
+    event.key === "ArrowLeft" ? (i + items.length - 1) % items.length :
+    event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 : -1;
+  if (index < 0) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (current.open) items[index].open = true;
+  items[index].querySelector("summary")?.focus();
+}
+
 function TransferNumber({ label, value, minimum, maximum, onCommit }: {
   label: string; value: number; minimum?: number; maximum?: number; onCommit: (value: number) => boolean;
 }) {
@@ -677,19 +701,20 @@ function TransferNumber({ label, value, minimum, maximum, onCommit }: {
     <input
       aria-label={label}
       value={text}
+      aria-invalid={invalid}
       className={invalid ? "invalid" : undefined}
       onChange={(event) => {
         setText(event.target.value);
         const parsed = Number(event.target.value);
         setInvalid(
-          !Number.isFinite(parsed) ||
+          !event.target.value.trim() || !Number.isFinite(parsed) ||
           (minimum !== undefined && parsed < minimum) ||
           (maximum !== undefined && parsed > maximum),
         );
       }}
       onBlur={() => {
         const parsed = Number(text);
-        if (Number.isFinite(parsed) && (minimum === undefined || parsed >= minimum) &&
+        if (text.trim() && Number.isFinite(parsed) && (minimum === undefined || parsed >= minimum) &&
             (maximum === undefined || parsed <= maximum) && onCommit(parsed)) {
           setInvalid(false);
         } else {
@@ -698,7 +723,7 @@ function TransferNumber({ label, value, minimum, maximum, onCommit }: {
       }}
       onKeyDown={(event) => {
         if (event.key === "Enter") (event.target as HTMLInputElement).blur();
-        if (event.key === "Escape") { setText(String(value)); setInvalid(false); }
+        if (event.key === "Escape") { event.stopPropagation(); setText(String(value)); setInvalid(false); }
       }}
     />
   );
@@ -718,9 +743,12 @@ export function RawVolumeViewport({
 }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const workspaceRef = useRef<HTMLElement | null>(null);
+  const channelGroup = useId();
   const settingsRef = useRef<HTMLDetailsElement>(null);
   const sceneRef = useRef<any>(null);
   const [checkedLabels, setVerifiedLabels] = useState<VerifiedVolumeLabels | null>(null);
+  const [pendingCorrection, setPendingCorrection] = useState<PendingCorrection | null>(null);
+  const [outline, setOutline] = useState<CorrectionOutline | null>(null);
   const [region, setRegion] = useState<{ payload: VolumeLabelPayload; box: VolumeRegion } | null>(null);
   const [labelError, setLabelError] = useState<string | null>(null);
   const [meshError, setMeshError] = useState<string | null>(null);
@@ -736,11 +764,19 @@ export function RawVolumeViewport({
     verifiedLabels && volume && !labelsLoading && !labelsError && !loading && !error
       ? wholeResultLabelPayload(verifiedLabels.payload, volume.context) : null
   ), [verifiedLabels, volume, labelsLoading, labelsError, loading, error]);
+  // A detail request temporarily unmounts the editor. Resume only on the same
+  // verified whole-grid identity, without carrying a preview across the reload.
+  useEffect(() => {
+    if (regionPayload || error || labelError || labelsError || !labelResult) setPendingCorrection(null);
+  }, [regionPayload, error, labelError, labelsError, labelResult?.result_id, labelResult?.revision_hash]);
   const sameRegionBinding = (a: VolumeLabelPayload, b: VolumeLabelPayload) =>
     a.source_id === b.source_id && a.source_sha256 === b.source_sha256 && a.t === b.t &&
     a.result.result_id === b.result.result_id && a.result.revision_hash === b.result.revision_hash &&
     a.result.label_sha256 === b.result.label_sha256;
-  const activeRegion = region && regionPayload && sameRegionBinding(region.payload, regionPayload) ? region.box : null;
+  // The correction outline temporarily takes precedence without replacing the saved region.
+  const activeRegion: VolumeRegion | null = outline && regionPayload && sameRegionBinding(outline.payload, regionPayload)
+    ? { ...outline.sphere, name: "Correction", rule: "any" }
+    : region && regionPayload && sameRegionBinding(region.payload, regionPayload) ? region.box : null;
   const firstCropIndex = useMemo(() => verifiedLabels?.payload.region && selectedLabel
     ? verifiedLabels.values.indexOf(selectedLabel) : -1, [verifiedLabels, selectedLabel]);
   const [labelStyle, setLabelStyle] = useState<VolumeLabelStyle>({ visible: true, opacity: 0.45, selected_only: false });
@@ -2318,47 +2354,18 @@ export function RawVolumeViewport({
           </>
         )}
       </div>
-      {verifiedLabels?.payload.region && <p role="status">Native label region with inclusive XYZ bounds {verifiedLabels.payload.region.source_extent_xyzxyz.join(", ")}, Objects may extend beyond these bounds.</p>}
-      {meshError ? <p className="raw-volume-export-status" role="status">{meshError}</p> : null}
-      {exportError ? <p className="raw-volume-export-status raw-volume-export-error" role="alert">{exportError}</p> : null}
-      {exportStatus ? <p className="raw-volume-export-status" role="status">{exportStatus}</p> : null}
-      {regionExecute && regionPayload && <VolumeContactPanel payload={regionPayload}
-        execute={regionExecute} onCorrected={onVolumeCorrected} selectedLabel={selectedLabel}
-        getCrosshair={() => sourcePoint}
-        onLocate={(label, point) => {
-          onSelectLabel?.(label);
-          setSourceCrosshair(point);
-          setLayout("four");
-          setExpandedPane(null);
-          const extent = verifiedLabels?.payload.region?.source_extent_xyzxyz;
-          if (extent && point.some((v, i) => v < extent[2*i] || v > extent[2*i+1])) requestFocus(point);
-        }} />}
-      {regionExecute && regionPayload && <VolumeRegionPanel key={regionPayload.result.revision_hash} execute={regionExecute} payload={regionPayload}
-        onLocate={box => {
-          setSourceCrosshair("center_source_xyz" in box ? box.center_source_xyz : box.start_xyz.map((n,i) => Math.floor((n + box.stop_xyz[i] - 1) / 2)) as Vec3);
-          setLayout("four"); setExpandedPane(null);
-        }}
-        onBox={box => setRegion(box ? {payload: regionPayload, box} : null)} />}
-      {onSelectLabel && (labelResult || labelsLoading || labelsError || labelError) ? <VolumeWorkspaceControls resultName={labelResult?.name} revisionShort={labelResult?.revision_hash.slice(0, 8)}
-        selectedObject={selectedLabel} readiness={labelsLoading ? "loading" : !labelResult ? "raw-only" : verifiedLabels ? "ready" : "unavailable"}
-        busy={sceneLocked} error={labelsError || labelError} labelsVisible={labelStyle.visible} labelOpacity={labelStyle.opacity} selectedOnly={labelStyle.selected_only}
-        canLocate={Boolean(verifiedLabels && selectedLabel && (!verifiedLabels.payload.region || firstCropIndex >= 0))} canCorrect={Boolean(verifiedLabels && !verifiedLabels.payload.region && selectedLabel && onCorrectLabel)}
-        correctionReason={verifiedLabels?.payload.region ? "Locate moves to the first matching voxel in this crop (ZYX order). Plane corrections require the complete result grid." : selectedLabel ? "Corrections open on an exact native source plane and create a new measured result." : null}
-        selectionHiddenReason={selectedLabel && clipEnabled ? "Clipping may hide the selected object. Locate object moves the crosshair; clipping stays unchanged." : undefined}
-        onVisibilityChange={(visible) => setLabelStyle(s => ({ ...s, visible }))} onOpacityChange={(opacity) => setLabelStyle(s => ({ ...s, opacity }))}
-        onSelectedOnlyChange={(selected_only) => setLabelStyle(s => ({ ...s, selected_only }))} onLocateObject={locateLabel}
-        onCorrectObject={() => { if (verifiedLabels && selectedLabel) onCorrectLabel?.(selectedLabel, Math.max(0, Math.min(verifiedLabels.payload.dimensions_xyz[2] - 1, (crosshair?.source[2] ?? verifiedLabels.payload.source_offset_xyz[2]) - verifiedLabels.payload.source_offset_xyz[2]))); }}
-        onClearSelection={() => onSelectLabel(null)} /> : null}
-      {transfers.length > 0 ? <div className="raw-volume-channels" aria-label="Volume channels">{transfers.map((component) => {
+      {transfers.length > 0 ? <div className="raw-volume-dock" role="group" aria-label="Volume channels" onKeyDown={channelKey}>
+        <div className="raw-volume-channels">{transfers.map((component) => {
         const defaults = volume?.context.components.find((item) => item.channel_index === component.channel_index);
         const histogram = contextHistograms.find((item) => item.channel_index === component.channel_index);
-        return <details className="raw-volume-channel" key={component.channel_index}>
-          <summary><input aria-label={`${component.name} visible`} type="checkbox" checked={component.visible}
+        return <details className="raw-volume-channel" name={channelGroup} key={component.channel_index}>
+          <summary title={component.name + " — Edit display range, colour and opacity"}><input aria-label={`${component.name} visible`} type="checkbox" checked={component.visible}
             onClick={(event) => event.stopPropagation()}
             onChange={(event) => updateTransfer(component.channel_index, (value) => ({ ...value, visible: event.target.checked }))} />
             <span className="raw-volume-swatch" style={{ backgroundColor: rgbHex(component.color_rgb) }} />
-            <span>{component.name}</span><small>{component.window.low.toLocaleString()}–{component.window.high.toLocaleString()}</small></summary>
-          <div className="raw-volume-channel-settings">
+            <span className="raw-volume-channel-name">{component.name}</span><small>{component.window.low.toLocaleString()}–{component.window.high.toLocaleString()}</small><ChevronDown aria-hidden="true" /></summary>
+          <div className="raw-volume-channel-settings" role="group" aria-label={component.name + " display settings"}>
+            <div className="raw-volume-adjustments">
             <label>Colour<input aria-label={`${component.name} colour`} type="color" value={rgbHex(component.color_rgb)}
               onChange={(event) => { const color = hexRgb(event.target.value); if (color) updateTransfer(component.channel_index, (value) => ({ ...value, color_rgb: color })); }} /></label>
             <label>Low<TransferNumber label={`${component.name} low`} value={component.window.low}
@@ -2370,6 +2377,7 @@ export function RawVolumeViewport({
             <label className="raw-volume-opacity">Opacity <output aria-label={`${component.name} opacity value`}>{component.opacity}</output><input aria-label={`${component.name} opacity`} type="range" min={0} max={1} step={0.01} value={component.opacity}
               onChange={(event) => updateTransfer(component.channel_index, (value) => ({ ...value, opacity: Number(event.target.value) }))} /></label>
             <button type="button" disabled={!defaults} onClick={() => defaults && updateTransfer(component.channel_index, () => ({ ...defaults }))}>Reset channel</button>
+            </div>
             {histogram ? <div className="raw-volume-histogram">
               <HistogramPlot records={[asHistogramRecord(histogram)]} low={component.window.low} high={component.window.high}
                 colors={[rgbHex(component.color_rgb)]} label={`${component.name} whole-context display volume`}
@@ -2378,7 +2386,56 @@ export function RawVolumeViewport({
             </div> : null}
           </div>
         </details>;
-      })}</div> : null}
+      })}</div>
+      </div> : null}
+      <div className="raw-volume-review">
+      {activeRegion && <p>Slice outline <strong>{outline ? "Correction sphere" : activeRegion.name}</strong></p>}
+      {verifiedLabels?.payload.region && <p role="status">Native label region with inclusive XYZ bounds {verifiedLabels.payload.region.source_extent_xyzxyz.join(", ")}, Objects may extend beyond these bounds.</p>}
+      {meshError ? <p className="raw-volume-export-status" role="status">{meshError}</p> : null}
+      {exportError ? <p className="raw-volume-export-status raw-volume-export-error" role="alert">{exportError}</p> : null}
+      {exportStatus ? <p className="raw-volume-export-status" role="status">{exportStatus}</p> : null}
+      {regionExecute && regionPayload && <VolumeContactPanel payload={regionPayload}
+        execute={regionExecute} onCorrected={onVolumeCorrected} selectedLabel={selectedLabel}
+        getCrosshair={() => sourcePoint} onOutline={setOutline}
+        resume={pendingCorrection}
+        onCenter={(point, resume, needsDetail) => {
+          setSourceCrosshair(point);
+          setLayout("four");
+          setExpandedPane(null);
+          if (needsDetail && onRequestRefinement) {
+            setPendingCorrection(resume);
+            requestFocus(point);
+          }
+        }}
+        onLocate={(label, point) => {
+          onSelectLabel?.(label);
+          setSourceCrosshair(point);
+          setLayout("four");
+          setExpandedPane(null);
+          const extent = verifiedLabels?.payload.region?.source_extent_xyzxyz;
+          if (extent && point.some((v, i) => v < extent[2*i] || v > extent[2*i+1])) requestFocus(point);
+        }} />}
+      {regionExecute && regionPayload && <VolumeRegionPanel key={regionPayload.result.revision_hash} execute={regionExecute} payload={regionPayload}
+        onLocate={box => {
+          setOutline(null);
+          setSourceCrosshair("center_source_xyz" in box ? box.center_source_xyz : box.start_xyz.map((n,i) => Math.floor((n + box.stop_xyz[i] - 1) / 2)) as Vec3);
+          setLayout("four"); setExpandedPane(null);
+        }}
+        onBox={box => {
+          if (box) setOutline(null);
+          setRegion(box ? {payload: regionPayload, box} : null);
+        }} />}
+      {onSelectLabel && (labelResult || labelsLoading || labelsError || labelError) ? <VolumeWorkspaceControls resultName={labelResult?.name} revisionShort={labelResult?.revision_hash.slice(0, 8)}
+        selectedObject={selectedLabel} readiness={labelsLoading ? "loading" : !labelResult ? "raw-only" : verifiedLabels ? "ready" : "unavailable"}
+        busy={sceneLocked} error={labelsError || labelError} labelsVisible={labelStyle.visible} labelOpacity={labelStyle.opacity} selectedOnly={labelStyle.selected_only}
+        canLocate={Boolean(verifiedLabels && selectedLabel && (!verifiedLabels.payload.region || firstCropIndex >= 0))} canCorrect={Boolean(verifiedLabels && !verifiedLabels.payload.region && selectedLabel && onCorrectLabel)}
+        correctionReason={verifiedLabels?.payload.region ? "Locate moves to the first matching voxel in this crop (ZYX order). Plane corrections require the complete result grid." : selectedLabel ? "Corrections open on an exact native source plane and create a new measured result." : null}
+        selectionHiddenReason={selectedLabel && clipEnabled ? "Clipping may hide the selected object. Locate object moves the crosshair; clipping stays unchanged." : undefined}
+        onVisibilityChange={(visible) => setLabelStyle(s => ({ ...s, visible }))} onOpacityChange={(opacity) => setLabelStyle(s => ({ ...s, opacity }))}
+        onSelectedOnlyChange={(selected_only) => setLabelStyle(s => ({ ...s, selected_only }))} onLocateObject={locateLabel}
+        onCorrectObject={() => { if (verifiedLabels && selectedLabel) onCorrectLabel?.(selectedLabel, Math.max(0, Math.min(verifiedLabels.payload.dimensions_xyz[2] - 1, (crosshair?.source[2] ?? verifiedLabels.payload.source_offset_xyz[2]) - verifiedLabels.payload.source_offset_xyz[2]))); }}
+        onClearSelection={() => onSelectLabel(null)} /> : null}
+      </div>
       <footer className="raw-volume-status" aria-live="polite">
         {volume?.focus ? <div className="raw-volume-segment" role="group" aria-label="Displayed volume extent">
           <button type="button" aria-pressed={detailView === "context"} onClick={() => { invalidateFigureCapture(); setDetailView("context"); }}>Whole</button>
@@ -2387,8 +2444,8 @@ export function RawVolumeViewport({
             onClick={() => { invalidateFigureCapture(); setDetailView("focus"); }}>Focus</button>
         </div> : null}
         <span>{error ?? renderError ?? (loading ? "Loading bounded whole-volume detail…" : (contextState === "ready" ? caption : contextState === "lost" ? "Graphics context lost. Waiting for restoration…" : "Restoring volume renderer…") ?? "Choose a 3D scalar source.")}</span>
-        {volume ? <small>Whole context, nearest whole extent, level {volume.context.level}, {volume.context.byte_length.toLocaleString()} bytes
-          {volume.focus ? `, Focus ${volume.focus.source_extent_xyzxyz.join(", ")} shown separately (${volume.focus.byte_length.toLocaleString()} bytes; ${focusUsesNativeSteps ? "native source steps" : "sampled source steps"})` : ""}</small> : null}
+        {volume ? <details className="raw-volume-grid-info"><summary>Grid details</summary><small>Whole context, nearest whole extent, level {volume.context.level}, {volume.context.byte_length.toLocaleString()} bytes
+          {volume.focus ? `, Focus ${volume.focus.source_extent_xyzxyz.join(", ")} shown separately (${volume.focus.byte_length.toLocaleString()} bytes; ${focusUsesNativeSteps ? "native source steps" : "sampled source steps"})` : ""}</small></details> : null}
       </footer>
     </section>
   );

@@ -109,6 +109,7 @@ import {
   validatedQuitProjectSaveRequestId,
   type QuitProjectSaveOutcome,
 } from "./main/quit-project-save";
+import { installSidecarGuard } from "./main/qa-sidecar";
 import { readWindowState, trackWindowState, WORKBENCH_MINIMUM } from "./main/window-state";
 import {
   assertCellposeStatusMatches,
@@ -195,7 +196,10 @@ import {
   releaseCompletedBatchProtection,
 } from "./main/batch-recovery";
 
-const ownsSingleInstanceLock = !started && app.requestSingleInstanceLock();
+const qaSidecar = process.env.LOCI_QA_SECONDARY_DISPLAY;
+// A profile-less QA launch must never activate the user's running instance.
+const ownsSingleInstanceLock = !started && (!qaSidecar || Boolean(app.commandLine.getSwitchValue("user-data-dir"))) &&
+  app.requestSingleInstanceLock();
 if (!ownsSingleInstanceLock) app.quit();
 
 const engine = new EngineWorkerClient();
@@ -4517,8 +4521,10 @@ async function createWindow(): Promise<void> {
   } else {
     await window.loadFile(path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`));
   }
-  if (maximized) window.maximize();
-  if (fullscreen) window.setFullScreen(true);
+  if (!qaSidecar) {
+    if (maximized) window.maximize();
+    if (fullscreen) window.setFullScreen(true);
+  }
 }
 
 if (ownsSingleInstanceLock) {
@@ -4532,6 +4538,7 @@ if (ownsSingleInstanceLock) {
 
 app.whenReady().then(async () => {
   if (!ownsSingleInstanceLock) return;
+  if (qaSidecar && !installSidecarGuard(qaSidecar, process.env.LOCI_QA_SECONDARY_DISPLAY_ID)) return;
   let installedBuild: number | null = null;
   try {
     if (app.isPackaged) installedBuild = parseDevelopmentBuildConfig(buildConfig).buildNumber;
@@ -4539,7 +4546,8 @@ app.whenReady().then(async () => {
       resourcesPath: process.resourcesPath, compatibilityVersion: app.getVersion(), compiledBuild: installedBuild ?? undefined });
     if (about) app.setAboutPanelOptions(about);
   } catch {
-    dialog.showErrorBox("Loci build identity is invalid", "This packaged build has missing or inconsistent identity metadata. Rebuild or use a verified application bundle.");
+    if (qaSidecar) console.error("Loci build identity is invalid");
+    else dialog.showErrorBox("Loci build identity is invalid", "This packaged build has missing or inconsistent identity metadata. Rebuild or use a verified application bundle.");
     app.exit(1);
     return;
   }

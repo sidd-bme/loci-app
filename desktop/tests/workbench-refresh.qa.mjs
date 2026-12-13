@@ -351,6 +351,13 @@ async function applyCmyPalette(sourceIds, captureName) {
     timeout: 120_000,
   });
   assert.equal(await dialog.locator("tbody tr").count(), sourceIds.length);
+  const placement = await dialog.evaluate(async element => {
+    await Promise.all(element.getAnimations().map(animation => animation.finished));
+    const box = element.getBoundingClientRect();
+    return { dx: box.left + box.width / 2 - innerWidth / 2, dy: box.top + box.height / 2 - innerHeight / 2 };
+  });
+  assert.ok(Math.abs(placement.dx) <= 1 && Math.abs(placement.dy) <= 1,
+    "The batch colour dialog must be centered in the workbench: " + JSON.stringify(placement));
   await capture(`${captureName}-preview`);
   const beforeApply = await sourcePalettes(sourceIds);
   assert.deepEqual(beforeApply, beforePreview,

@@ -6,7 +6,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ResearchWorkflowPanel, type ResearchWorkflowPanelProps } from "./ResearchWorkflowPanel";
 import { workflowFromRecipe, type WorkflowDefinition, type WorkflowRecord } from "./workflow-editor";
-import type { ResearchBatchTask, ResearchDesktopApi, ResearchJob, ResearchRecipe, ResearchResult, ResearchSelection, ResearchSource } from "../shared/research-contracts";
+import type { ResearchBatchReceipt, ResearchBatchTask, ResearchDesktopApi, ResearchJob, ResearchRecipe, ResearchResult, ResearchSelection, ResearchSource } from "../shared/research-contracts";
 const source: ResearchSource = { id: "1".repeat(32), sha256: "a".repeat(64), name: "Research field.tif", metadata: { dimensions: { x: 32, y: 32, c: 1, z: 1, t: 1 }, axes: "YX" } };
 const selection: ResearchSelection = { x: 0, y: 0, width: 32, height: 32, c: 0, z: 0, t: 0, level: 0 };
 const recipe: ResearchRecipe = { steps: [{ op: "gaussian", sigma: .5 }], segmentation: { method: "components", threshold: 100, min_size: 2, polarity: "bright", exclude_border: false }, measurement_channels: [0], gates: [], working_bytes: 512 * 1024 ** 2 };
@@ -539,6 +539,135 @@ it("checks every field and submits its current channel assignments in one action
   expect(tasks[1].request.channel_roles).toMatchObject({ reference_source_id: first.id,
     measurement: { reference: { index: 1, name: "Reporter" }, assigned: { index: 2, name: "Reporter" } } });
   expect(tasks[0].request.workflow_id).toBe(tasks[1].request.workflow_id);
+});
+
+async function mappedBatchPanel() {
+  const sources = ["1", "2", "3", "4", "5"].map((id, index) => ({
+    ...source, id: id.repeat(32), name: `Field ${id}`, sha256: id.repeat(64), source_kind: "native" as const,
+    metadata: { ...source.metadata, dimensions: { ...source.metadata.dimensions!, c: 2 }, sample_semantics: "none",
+      channel_names: index % 2 ? ["Reporter", "Structure"] : ["Structure", "Reporter"] },
+  }));
+  const view = setup({ source: sources[0], sources, recipe: { ...recipe, measurement_channels: [1] } });
+  const { props, getRecord, desktopApi, rerender } = view;
+  desktopApi.submitBatch = vi.fn();
+  await save();
+  const batchId = "d".repeat(32), previous = "e".repeat(32);
+  const channel = (index: number, name: string) => ({ index, name, acquisition_name: name });
+  let ordinal = 0;
+  const attempt = (index: number, state: ResearchJob["state"], phase = "initial", batch = batchId): ResearchJob => {
+    const target = sources[index], id = (++ordinal).toString(16).padStart(32, "0");
+    const request = {
+      source_id: target.id, source_sha256: target.sha256, workflow_id: getRecord()!.id,
+      workflow_revision: 1, definition_sha256: hash, selection: { ...selection, c: index % 2 },
+      channel_roles: { reference_source_id: sources[0].id, reference_source_sha256: sources[0].sha256,
+        segmentation: { reference: channel(0, "Structure"), assigned: channel(index % 2, "Structure") },
+        measurement: { reference: channel(1, "Reporter"), assigned: channel(1 - index % 2, "Reporter") } },
+    };
+    return { id, operation: "workflow_run", request: { source_id: target.id, task_request: request },
+      request_key: `loci-batch:${batch}:${phase}:${id}`, request_hash: target.sha256, state,
+      created_at: "2026-12-13", updated_at: "2026-12-13", progress: state === "succeeded" ? 1 : 0,
+      cancel_requested: state === "cancelled", result_ids: state === "succeeded" ? [result.id] : [],
+      error: state === "failed" ? "Earlier attempt failed." : null };
+  };
+  const jobs = [
+    attempt(1, "succeeded", "initial", previous),
+    attempt(0, "failed"), attempt(1, "interrupted"), attempt(2, "queued"), attempt(3, "failed"), attempt(4, "running"),
+    attempt(0, "succeeded", "retry"), attempt(1, "cancelled", "resume"), attempt(3, "interrupted", "retry"),
+  ];
+  const dispatch = (prepared: ResearchJob[]) => {
+    desktopApi.runBatchJob = vi.fn(async (_id, jobId) => {
+      const job = prepared.find(item => item.id === jobId)!;
+      const request = job.request.task_request as Record<string, unknown>;
+      return { job: { ...job, state: "succeeded", result_ids: [result.id] },
+        result: { ...result, source_id: request.source_id, source_sha256: request.source_sha256, selection: request.selection },
+        run: { id: job.id, data: { ...request, result_id: result.id, revision_hash: result.revision_hash } } };
+    });
+    return { batch_id: batchId, jobs: prepared };
+  };
+  const retry = attempt(1, "queued", "retry"), resume = attempt(3, "queued", "resume");
+  desktopApi.retryBatch = vi.fn(async () => dispatch([...jobs, retry]));
+  desktopApi.resumeBatch = vi.fn(async () => dispatch([...jobs, resume]));
+  rerender(<ResearchWorkflowPanel {...props} jobs={jobs} />);
+  return { ...view, batchId, previous, jobs, retry, resume };
+}
+
+it("counts exact mapped fields, keeps the current status and mapping, and isolates earlier batches", async () => {
+  const { previous, desktopApi } = await mappedBatchPanel();
+  const list = within(screen.getByRole("list", { name: "Batch fields" }));
+  expect(screen.getByText("1 of 5 fields complete")).toBeInTheDocument();
+  const rows = list.getAllByRole("listitem");
+  expect(rows).toHaveLength(5);
+  expect(rows[0]).toHaveTextContent("Complete · 2 attempts");
+  expect(rows[1]).toHaveTextContent("Cancelled · 2 attempts");
+  expect(rows[1]).toHaveTextContent("Raw measurement: Ch 2, Reporter → Ch 1, Reporter");
+  expect(rows[2]).toHaveTextContent("Waiting · 1 attempt");
+  expect(rows[3]).toHaveTextContent("Interrupted · 2 attempts");
+  expect(rows[4]).toHaveTextContent("Running · 1 attempt");
+  expect(list.queryByText("Earlier attempt failed.")).not.toBeInTheDocument();
+  expect(list.getAllByRole("button", { name: "Inspect mapped result" })).toHaveLength(1);
+  expect(desktopApi.execute).not.toHaveBeenCalledWith("workflow_status", expect.anything());
+  fireEvent.change(screen.getByLabelText("Batch history"), { target: { value: previous } });
+  expect(screen.getByText("1 of 1 field complete")).toBeInTheDocument();
+  expect(list.getAllByRole("listitem")).toHaveLength(1);
+  expect(list.getByText("Field 2")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Retry failed batch" })).toBeDisabled();
+});
+
+it("dispatches only the chosen recovery phase even if the receipt contains the full history", async () => {
+  const { desktopApi, batchId, jobs, retry, resume } = await mappedBatchPanel();
+  const retryButton = screen.getByRole("button", { name: "Retry failed batch" });
+  fireEvent.click(retryButton);
+  await waitFor(() => expect(retryButton).toBeEnabled());
+  expect(desktopApi.retryBatch).toHaveBeenCalledExactlyOnceWith(batchId);
+  expect(desktopApi.runBatchJob).toHaveBeenCalledExactlyOnceWith(batchId, retry.id);
+  fireEvent.click(screen.getByRole("button", { name: "Resume batch" }));
+  await waitFor(() => expect(retryButton).toBeEnabled());
+  expect(desktopApi.resumeBatch).toHaveBeenCalledExactlyOnceWith(batchId);
+  expect(vi.mocked(desktopApi.runBatchJob!).mock.calls).toEqual([[batchId, jobs[3].id], [batchId, resume.id]]);
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+it("does not dispatch a late mapped receipt after the image scope changes", async () => {
+  const { desktopApi, batchId, jobs, props, rerender } = await mappedBatchPanel();
+  let finish!: () => void;
+  desktopApi.runBatchJob = vi.fn();
+  desktopApi.resumeBatch = vi.fn(() => new Promise<ResearchBatchReceipt>(resolve => {
+    finish = () => resolve({ batch_id: batchId, jobs: [jobs[3]] });
+  }));
+  const resume = screen.getByRole("button", { name: "Resume batch" });
+  fireEvent.click(resume);
+  await waitFor(() => expect(desktopApi.resumeBatch).toHaveBeenCalledWith(batchId));
+  rerender(<ResearchWorkflowPanel {...props} jobs={jobs} selection={{ ...selection, width: 30 }} />);
+  finish();
+  await waitFor(() => expect(resume).toBeEnabled());
+  expect(desktopApi.runBatchJob).not.toHaveBeenCalled();
+});
+
+it("refreshes durable attempts when a retry acknowledgement is lost and leaves the new attempt waiting", async () => {
+  const { desktopApi, jobs, props, rerender, retry } = await mappedBatchPanel();
+  desktopApi.runBatchJob = vi.fn();
+  desktopApi.retryBatch = vi.fn(async () => { throw new Error("Lost acknowledgement"); });
+  vi.mocked(props.onRefresh).mockImplementationOnce(() => {
+    rerender(<ResearchWorkflowPanel {...props} jobs={[...jobs, retry]} />);
+  });
+  const retryButton = screen.getByRole("button", { name: "Retry failed batch" });
+  fireEvent.click(retryButton);
+  await screen.findByText("Lost acknowledgement");
+  expect(screen.getByText("Waiting · 3 attempts")).toBeInTheDocument();
+  expect(retryButton).toBeDisabled();
+  expect(desktopApi.runBatchJob).not.toHaveBeenCalled();
+});
+
+it("checks the whole recovery receipt before starting an earlier valid queued field", async () => {
+  const { desktopApi, batchId, jobs, resume } = await mappedBatchPanel();
+  const changed = { ...resume, request: { ...resume.request, task_request: {
+    ...(resume.request.task_request as object), selection: { ...selection, width: 31 },
+  } } };
+  desktopApi.runBatchJob = vi.fn();
+  desktopApi.resumeBatch = vi.fn(async () => ({ batch_id: batchId, jobs: [jobs[3], changed] }));
+  fireEvent.click(screen.getByRole("button", { name: "Resume batch" }));
+  await screen.findByText(/queued field no longer matches/);
+  expect(desktopApi.runBatchJob).not.toHaveBeenCalled();
 });
 
 it("inspects a reopened mapped job on its own segmentation channel and reviews the exact revision", async () => {
