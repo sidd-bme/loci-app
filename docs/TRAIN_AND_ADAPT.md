@@ -1,0 +1,85 @@
+# Train and adapt cell models
+
+**Development build 110.** Open a study and choose **Analyze → Train & adapt…**. The same workspace opens from Cells or Model Zoo. Use it to ask a concrete question such as “Will correcting a few fields reduce merged cells on the next acquisition?” You can train a private model, compare two methods on the same fields, inspect individual masks and keep the useful version with that study.
+
+The compact and large networks here are 2D instance models. Both start with a single scalar plane. A derived RGB intensity is available for colour images. A model learns the labelling rule in your examples, including its mistakes. You need independent reviewed masks and appropriate sampling before drawing conclusions about performance.
+
+## Before fitting
+
+1. **Prepare examples.** Save native-grid instance labels in the study. Include every object covered by the same counting rule in each field or crop. Use explicit empty negatives for fields you know contain no relevant objects. Incomplete annotation outside a few drawn cells would teach the model to suppress the other cells.
+2. In **Examples**, inspect the source and mask together. Select fields with the same assignment, give them an **acquisition group**, then set their partition and reference. Give related crops, time points, alternate channels and technical repeats the same group. Use an opaque group label without personal identifiers or file paths. Record correction time when known. Missing time and zero minutes have different meanings.
+3. Mark predictions from an earlier model as **Machine labels**. Choose **Human reviewed** only for a matching saved human review. Machine labels can support exploratory comparisons and training. A high score against them measures agreement with that method.
+4. **Review the set.** Check counts for each group. For a standard fit use separate training, validation and test groups with foreground, reviewed validation masks and reviewed test masks. For early work with one acquisition, choose **Exploratory training** and explain the narrower scope. Duplicate pixels, conflicting groups and repeated revisions can block a split. Loci cannot detect an unrecorded relationship between two acquisitions.
+5. **Freeze the set.** Record the permission basis and confirm you may train on every input. Transfer to another machine and weight export require separate choices. Keep both off when permission is local only. Freezing binds the exact revisions, grid, input and label hashes and split. Use **Copy to draft** for another round. Corrected labels belong in a new set.
+
+| Partition | Use |
+| --- | --- |
+| Training | Update the model. |
+| Validation | Select the epoch and compare settings, counting errors and correction priorities. Reusing these fields makes them development data. |
+| Sealed test | Evaluate one frozen choice at the end. The training payload omits these images and masks. |
+
+**Keep the next round independent.** A parent or earlier ancestor may already have learned from a field you are about to use for validation. Loci checks the training sets it can trace in this study, including matching weights imported again. Use a new validation acquisition or train from scratch. Known vendor conversions and virtual stains stay with their source acquisition.
+
+A source with a saved prediction from a private cell model cannot become a new test field, even if you edit its labels or choose another crop. Keep a separate record of previews you inspected without saving, earlier experiments, related specimens and work done outside the study. Loci cannot reconstruct that history from the masks.
+
+## Choose the worker and the budget
+
+**Local.** For fitting on CPU, enable the optional Torch worker in **Settings → Capabilities** and restart Loci. Local prediction and comparison use the fixed CPU graph. The core Mac build includes the inference runtime. Reopening a study for prediction does not require the trainer or a copy of its environment.
+
+**Another computer.** Follow [worker setup](#prepare-a-linux-worker) and save a training target. Match the GPU request to the worker and use a queue your site permits. The reviewed payload includes the prepared training and validation fields, label masks and any starting weights. Resampling reduces size but does not de-identify the images. Review the destination, transfer estimate, quotas and retention policy first.
+
+In **Train**, start from scratch or select a compatible private parent through **My models → Fine-tune a copy**. Compact has 164,780 parameters. Large has 5,940,412. Start compact for a quick correction cycle, then compare on the same groups before choosing the larger network. Fine-tuning starts a new optimizer and retains the original. A general ONNX model from the library cannot be trained just because it supports inference.
+
+- Set typical cell diameter in **original pixels** and minimum area in **original square pixels**. A half- or quarter-resolution training grid preserves the original measurement grid. Choose a finer setting if thin objects vanish or a cell would span fewer than six training pixels.
+- In **Sampling and optimization**, choose patch side, patches per field, batch size, learning rate, geometric augmentation and seed. Increasing patches adds views of the same field. It does not add specimens. Set a maximum epoch count and optional early stopping. Use zero patience to disable early stopping.
+- **Review plan** estimates sampling, optimizer steps, memory, disk and any transfer. Actual use depends on the runtime and device. Reduce batch size or patch side when memory is tight. Check the scheduler’s allocation too. Review again after any change, then explicitly approve and start.
+
+### Prepare a Linux worker
+
+For a computer you control with working OpenSSH access, open **Settings → Compute → Set up a new worker**. Import the SSH alias, confirm the trusted host fingerprint and choose **Inspect host**. This checks Python, platform, scheduler commands and candidate private workspaces. It does not install software or send study images.
+
+Choose home or scratch, the scheduler, queue or partition and resources. For a standalone VM use direct computing only when you control that VM. On a cluster, run work through its scheduler. Confirm the storage quota, scratch expiry, GPU drivers, local policy and costs. Loci does not request a new cloud machine.
+
+| Worker | Target |
+| --- | --- |
+| Image analysis | Linux x86-64, Python 3.11–3.13, glibc 2.28 or newer, with venv. |
+| Cell training on CPU | Linux x86-64, Python 3.13, glibc 2.34 or newer, with venv. |
+| Cell training on NVIDIA GPU | Same training platform with one assigned NVIDIA GPU and a driver compatible with the CUDA 12.6 runtime. |
+
+On a compatible packaged Mac, **Prepare on this Mac** reads a local catalog. Check the size and choose **Download and verify** to fetch pinned upstream packages from PyPI and, for training, PyTorch. A pause takes effect between parts. Returning to the same download rechecks saved files. For offline use, choose **Use a lab folder** with a matching bundle and its independently verified manifest SHA-256. Loci leaves the lab folder alone.
+
+**Review setup** checks the workspace and prepares a separate transfer plan. Only **Approve and install** or an explicitly delegated setup grant can apply that plan. The training worker runs an optimizer step and checks a CPU prediction on a synthetic field. This verifies execution on that allocation. It cannot reserve a future GPU or guarantee space later. After the setup finishes or is cancelled, **Manage local download** can clear the Mac copy. Check with the site about retained remote files.
+
+## Follow a run and recover
+
+**Runs** shows progress, the most recently saved epoch, loss curves and available runtime measurements. Inspect the graph with arrow keys, Home or End, or enter an epoch. A gap means a measurement was unavailable. The selected epoch can precede the last epoch when validation loss rises.
+
+- After a local interruption, review the matching run. Resume uses the last complete checkpoint including optimizer and random state. Unfinished work within an epoch may repeat.
+- If SSH drops, check the existing job before starting another. A lost upload and a cancelled scheduler job require different recovery steps. Reconnecting to an existing submission retains the scheduler identity. Resuming after a stopped job creates a new attempt bound to the previous checkpoint. A mismatched plan, device environment or checkpoint blocks reuse.
+- Retrieve and verify remote results before cleaning up the run. Remote training cleanup is scoped to that run’s owned files. It leaves the installed worker and source images in place. In **Settings → Compute**, inspect study storage to distinguish retained weights, checkpoints and working files.
+
+## Compare methods and keep a model
+
+In **Compare**, choose validation when available. Pick a brightfield or Otsu baseline with the appropriate polarity, or the parent of an adapted network. Run the comparison, then select a field. Use **Inspect native detail** to move the inspection area and slide the divider across registered layers. Check border cells, dense regions and empty fields as well as the largest count differences.
+
+The count difference is predicted minus reference. One merged pair and one extra cell can cancel in a count. Check split and merge counts and the one-to-one object matches at intersection-over-union thresholds of 0.50 and 0.75. The thresholds are inclusive. F1 balances missed and extra objects. Object Jaccard is matches divided by matches, misses and extras together. Foreground overlap ignores instance identity. Undefined ratios stay blank, with contributing field counts. Keep machine-labelled and human-reviewed fields separate. Group summaries prevent a large acquisition from dominating a group average.
+
+The suggested correction list uses disagreement, appearance novelty when available, and group coverage. Compare it with the random list from the same development pool. These are heuristics. Verify the counting rule and save corrections, record elapsed time, then freeze a new revision. Compare methods at similar review time and on the same validation groups.
+
+After inspection, name the candidate and choose **Keep model in study**. **My models** retains that version for comparison or another fit. Preview predictions on a plane or crop, inspect native detail and explicitly save masks and measurements. Measurements come from the selected acquisition plane or named RGB derivation. The training normalization is limited to model input.
+
+### Final test
+
+Use this only after choosing the model, baseline and decoder. Loci checks saved reviews and channel declarations before locking the choice to the test cohort. Evaluation reads test pixels only after that lock. If evaluation stops, resume the same choice. Another model cannot reuse an overlapping cohort through this study’s training workspace. The lock cannot prevent someone from independently reading the source images. Document prior exposure and any non-independence.
+
+### Model files
+
+With explicit permission, export a **.locicells** package. It contains weights, model metadata, permission text and a numerical reference for a generated probe. It omits training images, annotated examples, optimizer state and executable model code. Check the model name and permission text for identifiers before sharing. Weights may also encode information about the training examples. Verify the original publisher, licence and intended use separately. Matching a checksum cannot establish those rights.
+
+On import, check the model card, confirm the permissions you hold and verify the package. Loci reconstructs a fixed graph and compares logits and decoded labels on CPU. The probe checks compatibility. It cannot validate an acquisition domain. Save a full study separately when the recipient needs result history or resumable training.
+
+## Ask an assistant about the plan
+
+Choose a trusted assistant session with [the required permissions](AGENT_ACCESS.md#suggest-training-settings). Review the plan, use **Find sessions**, select the session and choose **Share plan summary**. Check the session’s existing access first. The invitation lasts up to 30 minutes. The assistant receives the settings, budget, location category and summary counts for that plan. It can estimate a change and propose epochs, patience, learning rate, patch size, patches per field, batch size or augmentation. It receives no pixels, paths, account or weight files through this invitation.
+
+Choose **Check suggestion** to inspect the proposal. Applying settings requires another review and approval before training. Choose **Stop sharing** to revoke the invitation. Setup grants, other image permissions and training advice are separate. The training invitation cannot start a job, transfer data, open the sealed test or keep a model.

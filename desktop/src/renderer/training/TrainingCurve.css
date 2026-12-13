@@ -1,0 +1,229 @@
+.training-curve {
+  width: 100%;
+  min-width: 0;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.training-curve--pending {
+  padding-block: var(--space-2, 8px);
+}
+
+.training-curve-pending {
+  margin: 0;
+  color: var(--ink-secondary);
+  font-size: var(--type-sm, 12px);
+  line-height: var(--leading-sm, 1.42);
+  text-wrap: pretty;
+}
+
+.training-curve-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1, 4px) var(--space-4, 16px);
+  list-style: none;
+  margin: 0 0 var(--space-2, 8px);
+  padding: 0;
+  font-size: var(--type-xs, 11px);
+  line-height: var(--leading-xs, 1.45);
+  color: var(--ink-secondary);
+}
+
+.training-curve-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.training-curve-legend-item--muted {
+  color: var(--ink-muted);
+}
+
+.training-curve-swatch {
+  flex: 0 0 auto;
+  display: block;
+}
+
+.training-curve-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  cursor: crosshair;
+  border-radius: var(--radius-badge, 4px);
+}
+
+.training-curve-svg:focus-visible {
+  outline: 2px solid var(--focus, var(--mineral-bright));
+  outline-offset: 2px;
+}
+
+.training-curve-grid {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
+.training-curve-grid--zero {
+  stroke: var(--line-strong);
+}
+
+.training-curve-axis {
+  fill: none;
+  stroke: var(--line-strong);
+  stroke-width: 1;
+}
+
+.training-curve-tick-label {
+  fill: var(--ink-secondary);
+  font-family: var(--font-ui, inherit);
+  font-size: var(--type-xs, 11px);
+  font-variant-numeric: tabular-nums;
+}
+
+.training-curve-axis-title {
+  fill: var(--ink);
+  font-family: var(--font-ui, inherit);
+  font-size: var(--type-xs, 11px);
+  font-weight: 500;
+}
+
+.training-curve-line {
+  fill: none;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.training-curve-line--train {
+  stroke: var(--accent, var(--mineral-bright));
+  stroke-width: 1.85;
+  stroke-linecap: round;
+}
+
+.training-curve-line--validation {
+  stroke: var(--warning);
+  stroke-width: 1.75;
+  stroke-dasharray: 5 3;
+  stroke-linecap: butt;
+}
+
+.training-curve-selected-marker {
+  stroke: var(--ink-secondary);
+  stroke-width: 1.25;
+  stroke-dasharray: 2 2;
+  pointer-events: none;
+}
+
+.training-curve-cursor-line {
+  stroke: var(--ink-muted);
+  stroke-width: 1;
+  pointer-events: none;
+}
+
+.training-curve-point,
+.training-curve-point-focus {
+  pointer-events: none;
+}
+
+.training-curve-point--train,
+.training-curve-point-focus--train {
+  fill: var(--accent, var(--mineral-bright));
+  stroke: var(--graphite-900, var(--surface-2));
+  stroke-width: 1.25;
+}
+
+.training-curve-point--validation,
+.training-curve-point-focus--validation {
+  fill: var(--graphite-900, var(--surface-2));
+  stroke: var(--warning);
+  stroke-width: 1.75;
+}
+
+.training-curve-readout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1, 4px) var(--space-3, 12px);
+  margin-top: var(--space-2, 8px);
+  font-size: var(--type-xs, 11px);
+  line-height: var(--leading-xs, 1.45);
+  color: var(--ink-secondary);
+}
+
+.training-curve-epoch-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--ink-secondary);
+}
+
+.training-curve-epoch-picker input {
+  width: 7.5ch;
+  min-width: 68px;
+  height: var(--row-height, 24px);
+  min-height: var(--row-height, 24px);
+  padding: 2px 6px;
+  border: 1px solid var(--border-control, var(--line-strong));
+  border-radius: var(--radius-control, 6px);
+  background: var(--surface-2, var(--graphite-900));
+  color: var(--ink);
+  font-family: inherit;
+  font-size: var(--type-xs, 11px);
+  font-variant-numeric: tabular-nums;
+}
+
+.training-curve-epoch-picker input:focus-visible {
+  outline: 2px solid var(--focus, var(--mineral-bright));
+  outline-offset: 2px;
+  border-color: var(--focus, var(--mineral-bright));
+}
+
+.training-curve-epoch-static {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.training-curve-readout-values {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1, 4px) var(--space-3, 12px);
+  min-width: 0;
+}
+
+.training-curve-value {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.training-curve-missing {
+  color: var(--ink-muted);
+}
+
+.training-curve-tag {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+@media (forced-colors: active) {
+  .training-curve-line--train,
+  .training-curve-point--train,
+  .training-curve-point-focus--train {
+    stroke: Highlight;
+  }
+
+  .training-curve-line--validation,
+  .training-curve-point--validation,
+  .training-curve-point-focus--validation {
+    stroke: CanvasText;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .training-curve,
+  .training-curve * {
+    transition: none;
+  }
+}

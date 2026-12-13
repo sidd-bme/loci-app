@@ -53,7 +53,7 @@ If a result was already committed, cancelling cannot undo it.
 
 ## Set up a new CPU worker
 
-Use **Settings → Compute** on macOS or Linux with a working OpenSSH alias. For a centrally maintained installation choose **Add target**. If your lab supplies an offline worker bundle, choose **Set up a new worker**. Neither path creates accounts, purchases a VM or holds cloud credentials.
+Use **Settings → Compute** on macOS or Linux with a working OpenSSH alias. For a centrally maintained installation choose **Add target**. To prepare an environment on an accessible Linux host, choose **Set up a new worker**. Neither path creates accounts, purchases a VM or holds cloud credentials.
 
 1. Follow the site's SSH and VPN instructions. Confirm the destination and host key through the site before importing its alias. Loci uses noninteractive OpenSSH with a pinned key. Complete sign-in in the site's normal tools first. Do not put passwords or key contents in Loci.
 2. **Import alias** reads local SSH configuration. **Inspect host** connects to read platform, Python, scheduler commands and available filesystem space. These steps do not stage files or schedule work. A detected scheduler does not establish entitlement to any queue.
@@ -62,6 +62,14 @@ Use **Settings → Compute** on macOS or Linux with a working OpenSSH alias. For
 5. **Approve and install** stages missing software under the selected workspace. Loci installs in a private environment, with no global changes, shell profile edits or package-index downloads on the compute node. The first job starts the worker and decodes a synthetic 64 × 64 uint16 TIFF. Loci checks the input hash, worker version and every histogram bin, then rechecks the installed inventory. A successful receipt establishes this CPU path only. It has no model, GPU or biological validation.
 6. Close Settings and return to **Resume setup** to check a job. After lost contact, use **Check setup status** first. An incomplete upload can continue from a verified byte prefix while the approval is current. A submission with uncertain identity cannot automatically submit again. Ask the scheduler operator to reconcile an unresolved reservation before starting a different setup. A saved target changes only when verification and registration commit together.
 7. Choose the saved target in **Analyze**. Review the separate image transfer and job plan. A small region may still require the full source. For an already staged file in an approved input root, use the advanced Remote compute tool with the locally registered file and matching size and hash. Never assume images were uploaded during setup.
+
+### Guided download and training workers
+
+The [worker setup guide](TRAIN_AND_ADAPT.md#prepare-a-linux-worker) covers the Mac catalog and offline folder routes. Choose the image analysis worker, a CPU training worker or the CUDA 12.6 training worker before preparing a bundle. Training requires CPython 3.13, x86-64 Linux and glibc 2.34 or later. A GPU worker also needs a compatible NVIDIA driver and one allocated GPU. Scheduler requests must match local rules. Loci never creates a billable instance.
+
+The Mac catalog binds the local engine wheel to exact dependency filenames, lengths and digests. After **Download and verify**, check the host and workspace with **Review setup**. A completed download does not create a setup grant, submit a job or transfer data. Pause retains the verified parts. **Clear download** removes this Mac’s local copy when no pending setup needs it. It leaves remote installs and study images intact.
+
+Installation runs a separate synthetic check. For training this includes optimization on the requested device and a CPU prediction check. After a pass, review the target and transfer in **Cell models → Train**. A setup grant never authorizes study transfer or fitting. See [training and recovery](TRAIN_AND_ADAPT.md#follow-a-run-and-recover) before cancelling a job or cleaning remote storage.
 
 ### Keep and retire installations
 
@@ -83,7 +91,7 @@ engine/.venv/bin/python scripts/build_compute_bundle.py \
   --python 3.13 --glibc 2.34 --download --output "$out/bundle"
 ```
 
-The explicit download option selects the core wheels from the frozen engine lock and checks filenames, bounds and SHA-256. Substitute `--wheelhouse /path/to/reviewed/wheels` for `--download` to use local original wheels. Give the recipient the bundle directory and send the printed manifest digest separately through a trusted channel. The desktop checks an independent dependency-set pin as well as this digest. For a dependency update, review the full frozen export and each platform set before updating the constants with the aid of `--print-pins`. The local engine wheel is separately bound by the provider's manifest digest. This core bundle does not include optional inference backends or model weights.
+With no training option the explicit download selects the core wheels from the frozen engine lock. For the Python 3.13 and glibc 2.34 baseline add `--training cpu` or `--training cu126` for the matching Torch runtime. The builder checks the selected dependency set, filenames, bounds and SHA-256. Substitute `--wheelhouse /path/to/reviewed/wheels` for `--download` to use local original wheels. Give the recipient the bundle directory and send the printed manifest digest separately through a trusted channel. The desktop checks an independent dependency-set pin as well as this digest. For a dependency update, review the full frozen export and each platform set before updating the constants with the aid of `--print-pins`. The local engine wheel is separately bound by the provider's manifest digest. This core bundle does not include optional inference backends or model weights.
 
 ### Ask an assistant to perform setup
 

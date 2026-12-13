@@ -67,10 +67,12 @@ def test_native_storage_counts_owned_paths_and_offline_registrations(tmp_path, m
         "result_indices": 0,
         "database": db_size,
         "models": 19,
+        "training": 0,
         "remote_cache": 13,
         "staging": 17,
         "other": artifact_bytes,
     }
+    assert report["training_breakdown"] == {"weights": 0, "checkpoints": 0, "other": 0}
     assert report["study_bytes"] == sum(report["categories"].values())
     assert report["scan_incomplete"] and report["skipped_entries"] == 1
     assert report["artifact_reconciliation"] == {
@@ -400,3 +402,189 @@ def test_idle_wal_study_never_gains_journal_files(tmp_path):
         assert report["artifact_reconciliation"]["declared"]["files"] == 0
     assert set(project.root.iterdir()) == before
     assert project.database.read_bytes() == original
+
+
+def test_training_v1_breakdown_separates_weights_checkpoints_and_working_without_double_count(
+    tmp_path, monkeypatch, capsys
+):
+    project = ResearchProject.create(tmp_path / "training.loci-study", "Training")
+    source_path = tmp_path / "generated.tif"
+    source_path.write_bytes(b"synth")
+    source = project.register_source(
+        source_path, hashlib.sha256(b"synth").hexdigest(), {}, name=str(source_path)
+    )
+    array = np.ones((3, 3), dtype=np.uint16)
+    project.save_result(source_id=source["id"], kind="test", arrays={"image": array}, provenance={})
+    artifact_bytes = next(project.arrays.iterdir()).stat().st_size
+
+    run_a = "a" * 32
+    run_b = "b" * 32
+    ckpt_key = "c" * 32
+    field_key = "d" * 32
+    train_root = project.root / "training-v1"
+    files = {
+        # Retained model weights across two runs/imports.
+        train_root / run_a / "output" / "weights.safetensors": bytes(101),
+        train_root / run_b / "output" / "weights.safetensors": bytes(103),
+        # Checkpoints inside output/.
+        train_root / run_a / "output" / f"checkpoint-{ckpt_key}.safetensors": bytes(211),
+        # Working, receipts, staged inputs, locks, remote return staging, and non-matching paths.
+        train_root / run_a / "output" / "last.json": bytes(11),
+        train_root / run_a / "output" / "worker.json": bytes(13),
+        train_root / run_a / "output" / "progress.json": bytes(17),
+        train_root / run_a / "output" / "complete.json": bytes(19),
+        train_root / run_a / "output" / "training.lock": bytes(0),
+        train_root / run_a / "output" / ("e" * 64 + ".npy"): bytes(23),
+        train_root / run_a / "worker-plan.json": bytes(29),
+        train_root / run_a / "remote.json": bytes(31),
+        train_root / run_a / "fields.bin": bytes(37),
+        train_root / run_a / f"error-{field_key}.json": bytes(41),
+        train_root / run_a / "inputs" / "plan.json": bytes(43),
+        train_root / run_a / "inputs" / "base.safetensors": bytes(47),
+        train_root / run_a / "inputs" / f"{field_key}.safetensors": bytes(53),
+        train_root / run_a / ".return-temp" / "return" / "weights.safetensors": bytes(59),
+        train_root / run_b / "output" / "checkpoint-not-hex.safetensors": bytes(61),
+        train_root / "not-a-run" / "output" / "weights.safetensors": bytes(67),
+        train_root / "private-training-note.txt": bytes(71),
+    }
+    for path, content in files.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+
+    expected_weights = 101 + 103
+    expected_checkpoints = 211
+    expected_other = sum(
+        (11, 13, 17, 19, 0, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71)
+    )
+    expected_training = expected_weights + expected_checkpoints + expected_other
+    before = {p: p.read_bytes() for p in project.root.rglob("*") if p.is_file()}
+    db_size = project.database.stat().st_size
+
+    def unexpected(*_args, **_kwargs):
+        pytest.fail("The inventory opened the native project or loaded an array")
+
+    monkeypatch.setattr(ResearchProject, "__init__", unexpected)
+    monkeypatch.setattr(ResearchProject, "load_array", unexpected)
+
+    report = dispatch_research(
+        "research_study_storage",
+        {"project": str(project.root), "project_id": project.meta["project_id"]},
+    )
+    assert not report["scan_incomplete"] and report["skipped_entries"] == 0
+    assert report["categories"] == {
+        "originals": 0,
+        "arrays": artifact_bytes,
+        "result_indices": 0,
+        "database": db_size,
+        "models": 0,
+        "training": expected_training,
+        "remote_cache": 0,
+        "staging": 0,
+        "other": 0,
+    }
+    assert report["training_breakdown"] == {
+        "weights": expected_weights,
+        "checkpoints": expected_checkpoints,
+        "other": expected_other,
+    }
+    assert sum(report["training_breakdown"].values()) == report["categories"]["training"]
+    assert report["study_bytes"] == sum(report["categories"].values())
+    assert report["study_bytes"] == sum(map(len, before.values()))
+    assert report["artifact_reconciliation"]["status"] == "compared"
+    assert report["artifact_reconciliation"]["outside_results"] == {"files": 0, "bytes": 0}
+
+    assert main(["storage", "--project", str(project.root), "--json"]) == 0
+    raw_json = capsys.readouterr().out
+    assert json.loads(raw_json) == report
+    assert main(["storage", "--project", str(project.root), "--plain"]) == 0
+    plain = capsys.readouterr().out
+    assert "training" in plain and str(expected_training) in plain
+    for secret in (
+        str(tmp_path),
+        run_a,
+        run_b,
+        ckpt_key,
+        field_key,
+        "weights.safetensors",
+        "private-training-note",
+        "not-a-run",
+    ):
+        assert secret not in raw_json + plain
+    assert before == {p: p.read_bytes() for p in project.root.rglob("*") if p.is_file()}
+
+
+def test_training_v1_rejects_symlinks_detects_races_and_keeps_root_file_as_other(
+    tmp_path, monkeypatch
+):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    secret_file = outside / "secret-weights.safetensors"
+    secret_file.write_bytes(b"x" * 500)
+
+    # A root-level regular file named training-v1 is not a training directory.
+    plain_study = ResearchProject.create(tmp_path / "plain.loci-study", "Plain")
+    (plain_study.root / "training-v1").write_bytes(b"stray")
+    plain_report = study_storage.inventory(plain_study.root)
+    assert plain_report["categories"]["training"] == 0
+    assert plain_report["training_breakdown"] == {"weights": 0, "checkpoints": 0, "other": 0}
+    assert plain_report["categories"]["other"] == 5
+
+    # A symlinked training-v1 directory is skipped and never followed.
+    linked_root = ResearchProject.create(tmp_path / "linked-root.loci-study", "LinkedRoot")
+    (linked_root.root / "training-v1").symlink_to(outside, target_is_directory=True)
+    linked_report = study_storage.inventory(linked_root.root)
+    assert linked_report["scan_incomplete"] and linked_report["skipped_entries"] == 1
+    assert linked_report["categories"]["training"] == 0
+    assert linked_report["training_breakdown"] == {"weights": 0, "checkpoints": 0, "other": 0}
+    assert "secret-weights" not in json.dumps(linked_report)
+
+    # A symlinked weights file inside training-v1/<run>/output is skipped.
+    linked_file = ResearchProject.create(tmp_path / "linked-file.loci-study", "LinkedFile")
+    out_dir = linked_file.root / "training-v1" / ("1" * 32) / "output"
+    out_dir.mkdir(parents=True)
+    (out_dir / "weights.safetensors").symlink_to(secret_file)
+    (out_dir / "complete.json").write_bytes(b"{}")
+    file_report = study_storage.inventory(linked_file.root)
+    assert file_report["scan_incomplete"] and file_report["skipped_entries"] == 1
+    assert file_report["categories"]["training"] == 2
+    assert file_report["training_breakdown"] == {"weights": 0, "checkpoints": 0, "other": 2}
+    assert file_report["artifact_reconciliation"] == {
+        "status": "unavailable",
+        "reason": "scan_incomplete",
+    }
+
+    # Entry limits keep the partial training breakdown consistent with totals.
+    monkeypatch.setattr(study_storage, "MAX_ENTRIES", 4)
+    bounded = study_storage.inventory(linked_file.root)
+    assert bounded["scan_incomplete"]
+    assert sum(bounded["training_breakdown"].values()) == bounded["categories"]["training"]
+    assert bounded["study_bytes"] == sum(bounded["categories"].values())
+    assert secret_file.read_bytes() == b"x" * 500
+
+
+def test_training_v1_detects_concurrent_directory_change_during_walk(tmp_path, monkeypatch):
+    project = ResearchProject.create(tmp_path / "race.loci-study", "Race")
+    out_dir = project.root / "training-v1" / ("2" * 32) / "output"
+    out_dir.mkdir(parents=True)
+    (out_dir / "weights.safetensors").write_bytes(b"abcd")
+
+    original_entries = study_storage._PosixStorageDirectory.entries
+    mutated = False
+
+    def racing_entries(self):
+        nonlocal mutated
+        if not mutated and os.path.samestat(self.info(), out_dir.lstat()):
+            mutated = True
+            (out_dir / f"checkpoint-{'3' * 32}.safetensors").write_bytes(b"efghij")
+        return original_entries(self)
+
+    monkeypatch.setattr(study_storage._PosixStorageDirectory, "entries", racing_entries)
+    report = study_storage.inventory(project.root)
+    assert mutated
+    assert report["scan_incomplete"]
+    assert report["artifact_reconciliation"] == {
+        "status": "unavailable",
+        "reason": "scan_incomplete",
+    }
+    assert sum(report["training_breakdown"].values()) == report["categories"]["training"]
+    assert report["study_bytes"] == sum(report["categories"].values())

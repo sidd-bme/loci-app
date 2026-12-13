@@ -44,6 +44,12 @@ esac
 "${uv_run[@]}" python -c 'import sys; assert sys.version_info[:2] == (3, 12), sys.version'
 "${uv_run[@]}" python -c 'import cv2, SimpleITK, mcp, numcodecs, onnx, onnxruntime, openslide, roifile, yaml, zarr'
 onnxruntime_root="$("${uv_run[@]}" python -c 'from importlib.util import find_spec; spec = find_spec("onnxruntime"); assert spec and spec.submodule_search_locations; print(next(iter(spec.submodule_search_locations)))')"
+# Generate outside the source tree. Freeze the matching pure-Python wheel and
+# reviewed dependency index, never platform wheels, credentials or a live venv.
+uv build --offline --wheel --out-dir "$qa_root/compute-engine"
+"${uv_run[@]}" python "$script_dir/embed_compute_catalog.py" \
+  --wheel "$qa_root"/compute-engine/loci_engine-*.whl \
+  --output "$qa_root/_loci_compute_catalog.py"
 # imagecodecs discovers codec extension modules lazily at decode time. PyInstaller's
 # static import analysis otherwise keeps only _shared, which makes compressed TIFFs
 # fail in the packaged app (for example, LZW requires imagecodecs._imcd).
@@ -59,6 +65,7 @@ onnxruntime_root="$("${uv_run[@]}" python -c 'from importlib.util import find_sp
   --onedir \
   --name loci-engine \
   --paths "$engine_root/src" \
+  --paths "$qa_root" --hidden-import _loci_compute_catalog \
   --distpath "$engine_root/dist" \
   --workpath "$engine_root/build/pyinstaller" \
   --specpath "$engine_root/build/pyinstaller" \
@@ -118,6 +125,8 @@ ims_fixture="$qa_root/modern-overview.ims"
   --profile "$profile" \
   "$engine_root/dist/loci-engine/loci-engine" \
   "$ims_fixture"
+"${uv_run[@]}" python "$script_dir/qa/verify_training_worker.py" \
+  --profile "$profile" "$engine_root/dist/loci-engine/loci-engine"
 
 # QA may cause Finder to revisit an open build directory. Sanitize once more at
 # the handoff boundary; the desktop packager performs the same check on its copy.

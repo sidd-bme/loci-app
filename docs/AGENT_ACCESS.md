@@ -18,6 +18,20 @@ Use a fresh 32-character lowercase hexadecimal `request_id` for each action. A r
 
 Pause blocks subsequent effects and resume restores the remaining time. Revocation ends the permission. An in-flight transfer window may finish and a job already submitted may continue. A grant lasts at most 15 minutes and cannot outlive the plan. It cannot choose a different bundle, run shell commands, access a study, send images, install a model, run analysis or review a result. Other MCP servers and existing study access cannot acquire this permission.
 
+## Suggest training settings
+
+A [training plan](TRAIN_AND_ADAPT.md#ask-an-assistant-about-the-plan) can be shared with one connected study session for up to 30 minutes. The existing policy must permit task reads and writes, all disclosure categories and every input source. Review those existing permissions first. They can allow the client to see considerably more of the study than this summary contains. If those permissions are inappropriate, work locally without an invitation.
+
+In **Cell models → Train**, choose **Review plan**, then **Find sessions**, select the client and **Share plan summary**. The client uses the following operations within its policy.
+
+| Tool | Operation | Input and effect |
+| --- | --- | --- |
+| `agent_task_read` | `training_offer` | Send an empty object. Returns the current offer or no offer. The offer gives settings, summary counts, local or remote placement and resource estimates. |
+| `agent_task_read` | `estimate_training` | Send the exact `offer_sha256` and an `adjustments` object containing only listed options. Read the recomputed estimate and `authorization_sha256`. |
+| `agent_task_write` | `propose_training` | Send both hashes and the same adjustments to save a single suggestion. This action never starts a run. |
+
+The proposal keeps the target, parent, split and memory limit fixed. The epoch and update ceilings cannot increase. Changes to the inputs or plan can invalidate the proposal. Check any suggestion and use **Copy settings and stop sharing** to bring the settings back for review. The researcher still approves the exact run, any transfer, final testing and retention of the candidate. **Stop sharing** revokes this invitation. To remove other permissions, pause or revoke the underlying session too.
+
 ## Compare two segmentation methods with your assistant
 
 1. Open a study and select one native Z plane of a scalar fluorescence image. In **Model Zoo**, install the **BioImage.IO 2D Nuclei Boundary ONNX** model for that study. Select the channel and region you want to compare.

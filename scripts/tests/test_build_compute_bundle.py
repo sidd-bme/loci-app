@@ -239,3 +239,20 @@ def test_no_redirect_or_arbitrary_url():
         )
     with pytest.raises(bundle.BundleError, match="URL"):
         builder._download("file:///untrusted.whl")
+
+
+@pytest.mark.parametrize(("profile", "count"), [("cpu", 13), ("cu126", 32)])
+def test_training_dependencies_are_explicit_and_platform_pinned(profile, count):
+    wheels = builder.training_wheels(profile, "3.13", "2.34")
+    assert len(wheels) == count
+    assert len({w.record["name"] for w in wheels}) == count
+    assert {
+        w.url for w in wheels if not w.url.startswith("https://files.pythonhosted.org/")
+    } == {
+        f"https://download-r2.pytorch.org/whl/{profile}/torch-2.13.0%2B{profile}-cp313-cp313-manylinux_2_28_x86_64.whl"
+    }
+    for python, glibc in [("3.12", "2.34"), ("3.13", "2.28")]:
+        with pytest.raises(bundle.BundleError, match="3.13"):
+            builder.training_wheels(profile, python, glibc)
+    with pytest.raises(bundle.BundleError, match="URL"):
+        builder._download(next(iter(builder.TORCH_URLS.values())) + "?fake=1")

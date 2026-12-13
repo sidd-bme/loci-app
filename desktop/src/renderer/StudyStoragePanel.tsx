@@ -1,6 +1,12 @@
 import { useEffect, useState } from "react";
 import type { ResearchDesktopApi } from "../shared/research-contracts";
-import { comparedResultFiles, storageCategories, type StudyStorageInventory } from "../shared/study-storage";
+import {
+  comparedResultFiles,
+  storageCategories,
+  trainingBreakdown,
+  trainingSubcategories,
+  type StudyStorageInventory,
+} from "../shared/study-storage";
 import "./StudyStoragePanel.css";
 
 const roleLabels: Record<string, string> = {
@@ -104,6 +110,7 @@ export function StudyStoragePanel({ api, projectId, active }: {
 
 function StorageDetails({ inventory }: { inventory: StudyStorageInventory }) {
   const linked = inventory.linked_inputs;
+  const training = trainingBreakdown(inventory);
   return <>
     {inventory.scan_incomplete && <p role="status">
       The folder scan is partial. It may have reached a scan limit, skipped inaccessible or linked entries,
@@ -118,9 +125,22 @@ function StorageDetails({ inventory }: { inventory: StudyStorageInventory }) {
     <dl className="study-storage-totals">
       <div className="study-storage-total"><dt>{inventory.scan_incomplete ? "Observed total" : "Total"}</dt>
         <dd><Bytes value={inventory.study_bytes} /></dd></div>
-      {(Object.keys(storageCategories) as Array<keyof typeof storageCategories>).map(category => (
-        <div key={category}><dt>{storageCategories[category]}</dt><dd><Bytes value={inventory.categories[category]} /></dd></div>
-      ))}
+      {(Object.keys(storageCategories) as Array<keyof typeof storageCategories>).map(category => {
+        const value = inventory.categories[category];
+        if (typeof value !== "number") return null;
+        if (category === "training" && (!Number.isSafeInteger(value) || value < 0)) return null;
+        return <div key={category}>
+          <dt>
+            {storageCategories[category]}
+            {category === "training" && training && value > 0 && (
+              (Object.keys(trainingSubcategories) as Array<keyof typeof trainingSubcategories>).map(part => (
+                <small key={part}>{trainingSubcategories[part]} · <Bytes value={training[part]} /></small>
+              ))
+            )}
+          </dt>
+          <dd><Bytes value={value} /></dd>
+        </div>;
+      })}
     </dl>
     <p>Logical bytes are file lengths. Hard-linked names count separately. Filesystem free space can differ.</p>
     <p>The database includes its internal indexes and {inventory.job_records.toLocaleString()} job records.

@@ -19,11 +19,11 @@ import hashlib
 import importlib.util
 import json
 import math
+import os
 from pathlib import Path
 from typing import Any
 
 import numpy as np
-import onnxruntime as ort
 import tifffile
 from PIL import Image
 from scipy import ndimage as ndi
@@ -64,6 +64,10 @@ def independent_tiled_onnx(package_dir: Path, raw_yx: np.ndarray) -> dict[str, A
     assert sha256_file(package_dir / manifest["reference"]["input"]["source"]) == manifest["reference"]["input"]["sha256"]
     assert sha256_file(package_dir / manifest["reference"]["output"]["source"]) == manifest["reference"]["output"]["sha256"]
 
+    os.environ["ORT_DISABLE_TELEMETRY"] = "1"
+    import onnxruntime as ort
+
+    ort.disable_telemetry_events()
     opts = ort.SessionOptions()
     opts.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
     opts.intra_op_num_threads = 1

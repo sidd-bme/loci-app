@@ -5,13 +5,15 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import guideMarkdown from "../../../docs/USING_LOCI.md?raw";
+import guide from "../../../docs/USING_LOCI.md?raw";
+import trainingGuide from "../../../docs/TRAIN_AND_ADAPT.md?raw";
 import UserGuideDialog, { GuideBody } from "./UserGuideDialog";
 import {
-  isPublicManualDocUrl, parseGuide, resolveGuideTarget, safeLink, searchGuide, taskGroups, taskSections,
+  isPublicManualDocUrl, parseGuide, resolveGuideTarget, safeLink, searchGuide, taskGroups, taskSections, withTrainingGuide,
 } from "./user-guide-model";
 import { taskIndex } from "./user-guide-tasks";
 
+const guideMarkdown = withTrainingGuide(guide, trainingGuide);
 const originalMatchMedia = window.matchMedia;
 
 afterEach(() => {
@@ -81,6 +83,20 @@ describe("bundled user manual", () => {
       expect(task.details.length, task.id).toBeGreaterThan(0);
       for (const id of task.details) expect(resolveGuideTarget(sections, id), id).not.toBeNull();
     }
+  });
+
+  it("opens fitting and Linux worker instructions from segmentation without leaving the guide", () => {
+    render(<UserGuideDialog onClose={vi.fn()} />);
+    fireEvent.click(screen.getByRole("link", { name: "Segmentation methods" }));
+    fireEvent.click(screen.getByRole("link", { name: "Train and adapt cell models" }));
+    const training = screen.getByRole("link", {name: "training guide"});
+    expect(training).toHaveAttribute("href", "#manual-cell-model-training");
+    fireEvent.click(training);
+    expect(screen.getByRole("heading", {name: "Cell model training"})).toHaveFocus();
+    fireEvent.click(screen.getByRole("link", {name: "worker setup"}));
+    expect(screen.getByRole("heading", {name: "Prepare a Linux worker"})).toHaveFocus();
+    expect(searchGuide(parseGuide(guideMarkdown).sections, "checkpoints")
+      .map(match => match.section.id)).toContain("cell-model-training");
   });
 
   it("shows the installed identity from a local snapshot without checking or offering a release", async () => {

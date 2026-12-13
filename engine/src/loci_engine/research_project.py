@@ -779,6 +779,16 @@ class ResearchProject:
             "policy",
             "model",
             "model_preview",
+            "training_dataset",
+            "training_run",
+            "training_result",
+            "training_model",
+            "training_review",
+            "training_offer",
+            "training_proposal",
+            "training_selection",
+            "training_evaluation",
+            "training_calibration",
             "comparison",
             "workspace",
             "large_exchange_grant",
@@ -808,6 +818,22 @@ class ResearchProject:
         }:
             raise ValueError("Unsupported study document kind")
         checked_id(document_id)
+        if kind in {
+            "training_dataset",
+            "training_run",
+            "training_result",
+            "training_model",
+            "training_review",
+            "training_proposal",
+            "training_selection",
+            "training_evaluation",
+            "training_calibration",
+        } and (type(expected_revision) is not int or expected_revision != 0):
+            raise ValueError("Training records are immutable")
+        if kind == "training_dataset":
+            from .training_dataset import verify_dataset
+
+            verify_dataset({"kind": kind, "revision": 1, "data": record})
         if kind == "spotiflow_points":
             from .spotiflow import validate
 

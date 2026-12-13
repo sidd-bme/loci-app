@@ -253,6 +253,7 @@ def _runtime() -> tuple[Any, Any]:
         raise RuntimeError(
             "The optional ONNX runtime is unavailable; install the engine 'onnx' dependency group"
         ) from exc
+    onnxruntime.disable_telemetry_events()
     return onnx, onnxruntime
 
 

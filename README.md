@@ -92,6 +92,12 @@ The [Mac Preview and current source](docs/CAPABILITY_MATRIX.md) offer **15 local
 
 [Browse the model directory](https://sidd-bme.github.io/loci-app/models.html) · [Inputs, setup and licences](docs/MODEL_LIBRARY.md) · [Check the source version against your download](docs/CAPABILITY_MATRIX.md)
 
+### Can my corrections improve the next image?
+
+In the **development source**, [Train & adapt](docs/TRAIN_AND_ADAPT.md) lets you freeze reviewed image and mask pairs, train a compact or large cell model, and compare its predictions with a baseline on the same fields. Keep acquisitions together when splitting the data. Zoom into a missed cell, switch between the two masks and the reference, and save the model with the study.
+
+Run locally with the optional training worker or [connect a Linux computer or cluster](docs/REMOTE_WORKFLOW.md). Review the transfer and resource estimates before sending images. Published downloads have their own [feature and version guide](docs/CAPABILITY_MATRIX.md).
+
 ## Assistant connection
 
 You can give an assistant a specific task and watch it work beside the image. For example, after selecting the source, channels and installed model, try this request.

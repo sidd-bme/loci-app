@@ -1,0 +1,528 @@
+// @vitest-environment jsdom
+import "@testing-library/jest-dom/vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ResearchDesktopApi, ResearchResult, ResearchSnapshot } from "../../shared/research-contracts";
+import type { ComputeProfile } from "../ResearchCompute";
+import type { Config, Library, Page, Plan, Run, Spec } from "./contracts";
+import { TrainingWorkspace } from "./TrainingWorkspace";
+
+afterEach(cleanup);
+
+const k = (n: number) => n.toString(16).padStart(32,"0");
+const hash = (n: number) => n.toString(16).padStart(64,"0");
+const source = { id: k(1), name: "Untreated B01.tif", sha256: hash(1), metadata: {
+  dimensions:{ x: 128, y: 96, z: 2, c: 2, t: 1 }, channel_names: ["Phase", "DNA"],
+} };
+const result = (id: number) => ({
+  id: k(id), revision_hash: hash(id), source_id: source.id, source_sha256: source.sha256, object_count: 4,
+  kind: "segmentation", created_at: "2026-01-10T21:00:00Z",
+}) as ResearchResult;
+const snapshot = { project: { project_id: k(100), title: "Culture" }, sources: [source],
+  jobs: [], results: [result(2)] } as unknown as ResearchSnapshot;
+const selection = { x: 12, y: 5, width: 96, height: 80, level: 0, t: 0, c: 0, z: 1 };
+const png = "data:image/png;base64,AAAA";
+const field = (id = 2) => ({ raw: png, image: png, human_reviewed: false, field: {
+  id: k(id), revision_hash: hash(id), review_sha256: hash(10), source_id: source.id, source_sha256: source.sha256,
+  objects: 4, border_objects: 1, width: 96, height: 80, mapping: {mode:"channel", channel:0},
+  selection, geometry: { unit:"µm" }, saturation: null, minutes: null,
+} });
+const config: Config = { architecture:"compact", device:"cpu", diameter_px:32, min_area_px:40, epochs:10, patience:3,
+  learning_rate:0.001, patch_size:128, patches_per_field:2, batch_size:2, seed:450, augment:true, downsample:1, working_bytes:2**30 };
+const rights = { private_training:true, remote_training:false, export_weights:false, basis:"Lab permit" };
+const ds = { id:k(3), name:"Cells in wells", created_at:result(2).created_at, digest:hash(3),
+  counts:{train:1,validation:1,test:0}, rights, exploratory:true, warnings:[] };
+const runId = k(4);
+const weights = hash(5);
+const trial = { foreground_threshold:0.75, min_area_px:120 };
+const model = { id:k(6), created_at:ds.created_at, run_id:runId, review_id:k(7), review_sha256:hash(7), origin:"study" as const,
+  card: { name:"Field model", config:{ ...config, ...trial }, parent_sha256:null, split_sha256:hash(3), epoch:1,
+    weights_sha256:weights, rights, plan_sha256:hash(4), runtime_sha256:hash(18), train_fields:1,
+    validation_fields:1, teacher_fields:2, exploratory:true } };
+const runRow = { id:runId, dataset_id:ds.id, created_at:ds.created_at, target:null, architecture:config.architecture };
+const spec: Spec = { dataset_id:ds.id, dataset_sha256:ds.digest, config, target:null, base_model_id:null };
+const plan: Plan = { spec, base_sha256:null, authorization_sha256:hash(4), split_sha256:hash(3), counts:ds.counts,
+  rights, exploratory:true, target:null, warnings:[],
+  estimate:{ peak_estimate_bytes:1024**2, disk_upper_bytes:1024**3, target_disk_upper_bytes:0,
+    transfer_upper_bytes:0, parameters:164780, samples_per_epoch:2, steps_per_epoch:1, max_steps:10 } };
+const curve = [{ epoch:1, train_loss:0.61, validation_loss:0.69 }];
+const run: Run = { id:runId, plan, curve, checkpoint_epoch:1, progress:null, remote:null, error:null, job:null,
+  receipt:{ result:{ curve, model:{bytes:5000,sha256:weights,epoch:1}, selection:"minimum_validation_loss",
+    steps:1, stopped:"epoch_limit", runtime:{ accelerator:null,torch:"2.13.0",platform:"Mac",device:"cpu" } } } };
+const score = { reference_count:4, prediction_count:5, count_delta:1, f1_50:8/9, f1_75:4/9,
+  object_jaccard_50:0.8, object_jaccard_75:2/7, foreground_iou:0.654, splits:1,merges:0 };
+const comparison = {
+  id:k(7), digest:hash(7), run_id:runId, request:{ baseline:"dark",scope:"validation",weights_sha256:weights },
+  priorities:{ suggested:[],random:[],eligible_count:0,seed:2026 },
+  fields:[{id:k(2),group:"Plate A",split:"validation",reference:"teacher",minutes:null,metrics:score,baseline:score}],
+};
+const lib = (patch: Partial<Library> = {}): Library => ({
+  datasets:[ds],models:[],runs:[runRow],defaults:config,local_training:true,local_inference:true,...patch,
+});
+type Handler = (data: Record<string, unknown>) => unknown;
+function setup(page: Page, library: Library, handlers:Record<string, Handler> = {}, profiles: ComputeProfile[] = [],
+  study = snapshot, rgb = false) {
+  const actions: Record<string, Handler> = {
+    library: () => library, field: () => field(), plan: () => plan, status: () => run,
+    reviews: () => ({reviews:[]}), calibration: () => ({calibration:null}), holdout: () => ({state:"unavailable"}),
+    ...handlers,
+  };
+  const execute = vi.fn(async (op: string, data: Record<string, unknown>, _options?: { request_key:string }) => {
+    expect(op.startsWith("training_")).toBe(true);
+    const action = actions[op.slice("training_".length)];
+    if (!action) throw new Error("Unexpected command " + op);
+    return action(data);
+  });
+  const onResult = vi.fn(async () => {});
+  const props = { api:{execute,cancelJob:vi.fn()} as unknown as ResearchDesktopApi, entry:{page},
+    snapshot:study, source, selection, rgb, profiles, onResult, onActivity:vi.fn(), onClose:vi.fn(),
+    onSetup:vi.fn(), onInspect:vi.fn(), onLabels:vi.fn(), onAnalyze:vi.fn() };
+  const { rerender } = render(<TrainingWorkspace {...props} />);
+  return {execute,props,rerender};
+}
+const button = (name: string | RegExp) => screen.getByRole("button",{name});
+const click = (name: string | RegExp) => fireEvent.click(button(name));
+const change = (name: string | RegExp, value: string) => fireEvent.change(screen.getByLabelText(name), {target:{value}});
+const shown = (name: string | RegExp) => screen.findByRole("button",{name});
+
+describe("Cell models in a study", () => {
+  it("describes the study inventory and only budgets uploads for a remote target", async () => {
+    setup("Runs",lib({models:[model]}),{status:()=>run});
+    expect(await screen.findByText("1 frozen set · 1 run · 1 private model")).toBeVisible();
+    await screen.findByText("Local disk budget");
+    expect(screen.queryByText(/Maximum upload|Data sent/)).toBeNull();
+    expect(button("Runs")).toHaveAttribute("aria-current","page");
+  });
+
+  it("checks native fields and explicitly records machine labels and missing correction time", async () => {
+    const library = lib({datasets:[],runs:[]});
+    const freeze = vi.fn(() => { library.datasets.push(ds); return {dataset:ds}; });
+    setup("Examples",library,{freeze});
+    await screen.findByText(/4 objects/);
+    change("Acquisition group","Plate 1");
+    fireEvent.click(screen.getByLabelText(/Labels cover/));
+    click("Add to set");
+    expect(await screen.findByRole("alert")).toHaveTextContent(/needs human review/);
+    change("Reference","teacher");
+    expect(button("Add to set")).toBeDisabled();
+    fireEvent.click(screen.getByLabelText(/Labels cover/));
+    click("Add to set");
+    await shown("Review set (1)");
+    click("Review set (1)");
+    change("Set name",ds.name);
+    expect(button("Freeze 1 field")).toBeDisabled();
+    fireEvent.click(screen.getByLabelText(/I may train/));
+    expect(screen.getByLabelText("Permission basis")).toHaveAttribute("rows","3");
+    change("Permission basis","Lab\npermit");
+    expect(screen.getByLabelText("Permission basis")).toHaveValue("Lab permit");
+    click("Freeze 1 field");
+    expect(await shown("Review plan")).toBeEnabled();
+    expect(freeze).toHaveBeenCalledExactlyOnceWith({
+      name:ds.name, rights, exploratory:true, fields:[{
+        result_id:k(2),revision_hash:hash(2),review_sha256:hash(10),group:"Plate 1",reference:"teacher",
+        split:"train",coverage:"complete",minutes:null,
+      }],
+    });
+  });
+
+  it("preserves the assignment across pages and discards an out-of-order preview", async () => {
+    const study = { ...snapshot, results:Array.from({length:27}, (_,i) => result(i + 2)) };
+    let deliver!: (value: ReturnType<typeof field>) => void;
+    const delayed = new Promise<ReturnType<typeof field>>(resolve => { deliver = resolve; });
+    setup("Examples",lib(),{field:req => req.result_id === k(28) ? delayed : field(parseInt(String(req.result_id),16))},[],study);
+    await shown("Next");
+    fireEvent.click(screen.getAllByRole("checkbox",{name:/Select Untreated/})[0]);
+    click("Next");
+    await screen.findByText(/4 objects/);
+    await act(async () => deliver({ ...field(28), field:{...field(28).field, objects:888} }));
+    expect(screen.queryByText(/888 objects/)).not.toBeInTheDocument();
+    expect(screen.getByText("Assign 1 selected field")).toBeVisible();
+    click("Previous");
+    expect(screen.getAllByRole("checkbox",{name:/Select Untreated/})[0]).toBeChecked();
+  });
+
+  it.each(["Train","My models"] as const)("carries parent scale and decoder from %s without copying another device", async page => {
+    const tuned = { ...model, card:{ ...model.card, config:{ ...model.card.config, architecture:"large" as const,
+      diameter_px:48, downsample:2, patch_size:256, epochs:80, device:"cuda" as const } } };
+    const check = vi.fn((data: Spec) => ({ ...plan, spec:data, base_sha256:weights }));
+    setup(page, lib({models:[tuned]}), {plan: data => check(data as Spec)});
+    if (page === "My models") fireEvent.click(await screen.findByRole("button",{name:"Fine-tune a copy"}));
+    else {
+      await screen.findByLabelText("Starting weights");
+      change("Starting weights",model.id);
+    }
+    expect(screen.getByLabelText("Typical diameter (px)")).toHaveValue(48);
+    expect(screen.getByLabelText("Training resolution")).toHaveValue("2");
+    expect(screen.getByLabelText("Learning rate")).toHaveValue(0.0001);
+    change("Typical diameter (px)","92");
+    click("Reset settings");
+    click("Review plan");
+    await waitFor(() => expect(check).toHaveBeenCalledTimes(1));
+    expect(check.mock.calls[0][0]).toMatchObject({base_model_id:model.id,config:{...config,...trial,
+      architecture:"large",diameter_px:48,downsample:2,patch_size:256,learning_rate:0.0001}});
+    await screen.findByText(/I approve training/);
+    change("Starting weights","");
+    expect(screen.queryByText(/I approve training/)).toBeNull();
+    expect(screen.getByLabelText("Learning rate")).toHaveValue(config.learning_rate);
+    expect(screen.getByLabelText("Typical diameter (px)")).toHaveValue(config.diameter_px);
+    click("Review plan");
+    await waitFor(() => expect(check).toHaveBeenCalledTimes(2));
+    expect(check.mock.calls[1][0]).toEqual(spec);
+  });
+
+  it("invalidates budget consent on edit, then submits exactly the last reviewed spec", async () => {
+    const library = lib({runs:[]});
+    let launched: Run | undefined;
+    const {execute} = setup("Train",library,{
+      plan:data => ({...plan,spec:data}),
+      start:data => {
+        launched = {...run, id:String(data.run_id)};
+        library.runs.push({...runRow,id:launched.id});
+        return {run_id:launched.id};
+      }, status:() => launched,
+    });
+    await shown("Review plan");
+    click("Review plan");
+    await shown("Start training");
+    expect(button("Start training")).toBeDisabled();
+    fireEvent.click(screen.getByLabelText(/I approve training/));
+    change("Maximum epochs","8");
+    expect(screen.queryByRole("button",{name:"Start training"})).not.toBeInTheDocument();
+    expect(execute.mock.calls.filter(([name]) => name === "training_start")).toHaveLength(0);
+    click("Review plan");
+    await shown("Start training");
+    fireEvent.click(screen.getByLabelText(/I approve training/));
+    click("Start training");
+    await shown("Compare results");
+    const starts = execute.mock.calls.filter(([op]) => op === "training_start");
+    expect(starts).toHaveLength(1);
+    expect(starts[0][1]).toEqual({ run_id:expect.stringMatching(/^[a-f0-9]{32}$/), spec:{ ...spec, config:{...config,epochs:8} },
+      train:true,transfer:false,retrieve:false,authorization_sha256:hash(4) });
+    expect(starts[0][2]?.request_key).toMatch(/^training-start:[a-f0-9-]{36}$/);
+  });
+
+  it("cannot start against a changed worker or use a target without transfer rights", async () => {
+    const {execute} = setup("Train",lib(),{
+      plan:() => ({...plan,spec:{...spec,config:{...config,batch_size:8}}}),
+    },[{alias:"cluster",resources:{gpus:1},runtime_ready:true} as ComputeProfile]);
+    await shown("Review plan");
+    click("Review plan");
+    expect(await screen.findByRole("alert")).toHaveTextContent(/settings changed/i);
+    expect(screen.queryByRole("button",{name:"Start training"})).not.toBeInTheDocument();
+    change("Compute target","cluster");
+    expect(button("Review plan")).toBeDisabled();
+    expect(screen.getByText(/only permits local/)).toBeVisible();
+    expect(execute.mock.calls.filter(([op])=>op === "training_plan")).toHaveLength(1);
+  });
+
+  it("shows the stopped scheduler checkpoint instead of stale running progress", async () => {
+    const remote = {state:"failed",job_id:"234.pbs",request_sha256:hash(9),attempt:1, checked_at:ds.created_at,
+      progress:{epoch:3,stage:"training",total:20,examples:15,last:null},bytes:2048,error:null,
+      has_checkpoint:true,checkpoint_epoch:8,cancel_requested:true};
+    setup("Runs",lib(),{status:()=>({...run,receipt:null,remote,curve:[],checkpoint_epoch:null})});
+    await shown("Resume training…");
+    expect(screen.getByText("Stopped after cancellation request")).toBeVisible();
+    expect(screen.getByText("Epoch 8")).toBeVisible();
+    expect(screen.queryByText(/Epoch 3 of/)).toBeNull();
+  });
+
+  it("does not contact a remote computer on reopen and requires confirmation to cancel the pinned job", async () => {
+    const remote = {state:"running",job_id:"234.pbs",request_sha256:hash(9),attempt:1, checked_at:ds.created_at,
+      progress:null,bytes:2048,error:null,has_checkpoint:false};
+    const {execute} = setup("Runs",lib(),{
+      status:() => ({...run,receipt:null,remote,curve:[],checkpoint_epoch:null}),
+      remote:() => ({run_id:runId}),
+    });
+    await shown("Check and retrieve");
+    expect(execute.mock.calls.some(([op]) => op === "training_remote")).toBe(false);
+    expect(screen.queryByRole("button",{name:"Resume training…"})).toBeNull();
+    click("Cancel job…");
+    expect(execute.mock.calls.some(([op]) => op === "training_remote")).toBe(false);
+    click("Cancel remote job");
+    await waitFor(() => expect(execute).toHaveBeenCalledWith("training_remote",{
+      run_id:runId,job_id:"234.pbs",request_sha256:hash(9),action:"cancel",
+    },undefined));
+  });
+
+  it("checks the selected decoder, exact field and candidate before human adoption", async () => {
+    const library = lib();
+    const calibration = {groups:1,reference:"teacher",field_ids:[k(2)],objective:"Training objective",
+      trials:[{...trial, f1_50:0.65,f1_75:0.5,mean_absolute_count_error:10}]};
+    let recorded = false;
+    const {execute} = setup("Compare",library,{
+      calibration:() => ({calibration:recorded ? calibration : null}),
+      calibrate:() => { recorded = true; return {calibration}; },
+      compare:req => ({...comparison,request:req}),
+      view:() => ({id:k(2),image:png,reference:png,candidate:png,baseline:png,inspection_sha256:hash(9)}),
+      adopt:() => { library.models.push(model); return {model}; },
+    });
+    await shown("Suggest settings");
+    click("Suggest settings");
+    await shown("Use these settings");
+    expect(screen.getByLabelText("Cutoff")).toHaveValue(0.5);
+    click("Use these settings");
+    expect(screen.getByLabelText("Cutoff")).toHaveValue(0.75);
+    click("Run comparison");
+    await shown(/Untreated B01/);
+    expect(execute).toHaveBeenCalledWith("training_compare",{scope:"validation",baseline:"dark",run_id:runId,
+      weights_sha256:weights,decoder:trial},expect.objectContaining({request_key:expect.stringMatching(/^training-compare:/)}));
+    expect(screen.queryByRole("button",{name:"Keep model in study"})).toBeNull();
+    click(/Untreated B01/);
+    await shown("Keep model in study");
+    expect(execute).toHaveBeenCalledWith("training_view",{review_id:k(7),review_sha256:hash(7),field_id:k(2),include_detail:true},undefined);
+    change("Private model name","Field model");
+    expect(button("Keep model in study")).toBeDisabled();
+    fireEvent.click(screen.getByLabelText(/I inspected the masks/));
+    click("Keep model in study");
+    await shown("Preview cells");
+    expect(execute).toHaveBeenCalledWith("training_adopt",{review_id:k(7),review_sha256:hash(7),field_id:k(2),
+      name:"Field model",inspection_sha256:hash(9),adopt:true},undefined);
+    expect(screen.getByText(/Export was withheld/)).toBeVisible();
+  });
+
+  it("keeps a failed library read recoverable while changing pages", async () => {
+    const library = vi.fn().mockRejectedValueOnce(new Error("Library unavailable")).mockResolvedValue(lib());
+    setup("Examples",lib(),{library});
+    await screen.findByRole("alert");
+    click("Runs");
+    expect(screen.queryByRole("button",{name:"Dismiss message"})).toBeNull();
+    expect(screen.queryByText("Reading saved models…")).toBeNull();
+    click("Retry");
+    await screen.findByText("Local disk budget");
+    expect(library).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows indeterminate progress until the matching worker job can be stopped", async () => {
+    let finish!: (data: unknown) => void;
+    const comparing = new Promise(resolve => { finish = resolve; });
+    const {props,execute,rerender} = setup("Compare", lib(), {compare:() => comparing});
+    await shown("Run comparison");
+    click("Run comparison");
+    await waitFor(() => expect(execute.mock.calls.some(([name]) => name === "training_compare")).toBe(true));
+    const key = execute.mock.calls.find(([name]) => name === "training_compare")![2]!.request_key;
+    const progress = () => screen.getByRole("progressbar", {name:"Task progress"});
+    expect(progress()).not.toHaveAttribute("value");
+    expect(screen.queryByRole("button", {name:"Stop task"})).toBeNull();
+    const job = {id:k(701),request_key:key,state:"running",progress:0.25};
+    rerender(<TrainingWorkspace {...props} snapshot={{...props.snapshot,jobs:[
+      {...job,id:k(702),owner:"agent"}, {...job,id:k(703),request_key:"other"}, job,
+    ]} as ResearchSnapshot} />);
+    expect(progress()).toHaveAttribute("value","0.25");
+    vi.mocked(props.api.cancelJob).mockResolvedValue(undefined);
+    click("Stop task");
+    expect(props.api.cancelJob).toHaveBeenCalledWith(job.id);
+    expect(button("Stop task")).toBeDisabled();
+    await act(async () => { finish(comparison); });
+    expect(screen.queryByRole("progressbar",{name:"Task progress"})).toBeNull();
+  });
+
+  it("refuses a comparison from a different run", async () => {
+    setup("Compare",lib(),{compare:() => ({...comparison,run_id:k(30)})});
+    await shown("Run comparison");
+    click("Run comparison");
+    expect(await screen.findByRole("alert")).toHaveTextContent(/does not match/);
+    expect(screen.queryByRole("button",{name:/Untreated B01/})).toBeNull();
+  });
+
+  it("discards a prediction when measurements change and saves only the exact second preview", async () => {
+    let index = 10;
+    const {execute,props} = setup("My models",lib({models:[model]}),{
+      predict:() => ({image:png,overlay:png,objects:8,basis:"raw-selected-channel-values-on-result-grid",
+        estimated_bytes:2**20,labels_sha256:hash(45),preview_sha256:hash(++index)}),
+      save:() => ({result:result(15)}),
+    });
+    await shown("Preview cells");
+    click("Preview cells");
+    await shown("Save masks and measurements");
+    fireEvent.click(screen.getByLabelText("2 DNA"));
+    expect(screen.queryByRole("button",{name:"Save masks and measurements"})).toBeNull();
+    click("Preview cells");
+    await shown("Save masks and measurements");
+    click("Save masks and measurements");
+    await waitFor(() => expect(props.onResult).toHaveBeenCalledWith(result(15)));
+    expect(execute).toHaveBeenCalledWith("training_save",{
+      source_id:source.id, source_sha256:source.sha256, selection, working_bytes:2**31, measurement_channels:[0,1],
+      weights_sha256:weights,model_id:model.id,preview_sha256:hash(12),
+    },expect.objectContaining({request_key:expect.stringMatching(/^training-save:/)}));
+  });
+
+  it("keeps RGB intensity distinct and drops a stale preview after a plane change", async () => {
+    const {execute,props,rerender} = setup("My models",lib({models:[model]}), {
+      predict:() => ({image:png,overlay:png,objects:8,basis:"derived-rgb-intensity",
+        estimated_bytes:2**20,labels_sha256:hash(45),preview_sha256:hash(111)}),
+    },[],snapshot,true);
+    await shown("Preview cells");
+    click("Preview cells");
+    await shown("Save masks and measurements");
+    expect(execute).toHaveBeenCalledWith("training_predict",expect.objectContaining({measurement_channels:[]}),undefined);
+    rerender(<TrainingWorkspace {...props} selection={{ ...selection,z:0 }} />);
+    expect(screen.queryByRole("button",{name:"Save masks and measurements"})).toBeNull();
+    rerender(<TrainingWorkspace {...props} selection={{ ...selection,level:1 }} />);
+    expect(screen.queryByRole("button",{name:"Preview cells"})).toBeNull();
+  });
+
+  it("passes only an inspected grant and narrowed permission basis to the native importer", async () => {
+    const token = "native-grant";
+    const imported = {...model,origin:"import" as const,package_sha256:hash(8)};
+    const library = lib();
+    const {execute} = setup("My models",library,{
+      package_choose:() => ({bytes:1728,token,card:model.card,sha256:hash(8)}),
+      package_import:() => { library.models.push(imported); return {model:imported}; },
+    });
+    await shown("Import .locicells…");
+    click("Import .locicells…");
+    await shown("Verify and import");
+    expect(screen.getByLabelText(/Allow export/)).toBeDisabled();
+    expect(screen.getByLabelText(/Allow training on/)).toBeDisabled();
+    expect(button("Verify and import")).toBeDisabled();
+    change("Permission basis","Lab permit");
+    fireEvent.click(screen.getByLabelText(/I trust/));
+    click("Verify and import");
+    await shown("Preview cells");
+    expect(execute).toHaveBeenCalledWith("training_package_import",{token,sha256:hash(8),confirm:true,rights},undefined);
+  });
+
+  it("locks one held-out selection only after explicit final approval", async () => {
+    const {execute} = setup("My models",lib({models:[model]}),{
+      holdout:() => ({state:"ready",choice_sha256:hash(40),fields:1,groups:1,baseline:"dark"}),
+      evaluate:() => ({}),
+    });
+    fireEvent.click(await screen.findByText(/Held-out test/));
+    expect(button("Freeze choice and evaluate")).toBeDisabled();
+    fireEvent.click(screen.getByLabelText(/finished selecting/));
+    click("Freeze choice and evaluate");
+    await waitFor(() => expect(execute).toHaveBeenCalledWith("training_evaluate",{
+      model_id:model.id,weights_sha256:weights,choice_sha256:hash(40),freeze:true,
+    },expect.objectContaining({request_key:expect.stringMatching(/^training-evaluate:/)})));
+  });
+});
+
+describe("Session-bound training suggestions", () => {
+  const client = { session_id:k(900), policy_sha256:hash(900), client_id:"Codex" };
+  const candidate = { ...config, epochs:6, augment:false };
+  const proposal = { authorization_sha256:hash(9), config:candidate, estimate:{...plan.estimate,max_steps:6},
+    created_at:ds.created_at };
+  const offer = { session_id:client.session_id, expires_at:new Date(Date.now()+1_800_000).toISOString(), digest:hash(8),
+    authorization_sha256:plan.authorization_sha256, active:true, proposal };
+  const current = {clients:[client],offer};
+  const copyLabel = "Copy settings and stop sharing";
+  async function open() {
+    await shown("Review plan"); click("Review plan");
+    await shown("Start training");
+    fireEvent.click(screen.getByText("Ask a connected assistant"));
+    click("Find sessions");
+  }
+  it("shares only the checked plan and copies a reverified suggestion without carrying over approval", async () => {
+    let calls = 0;
+    const share = vi.fn(() => ({clients:[client],offer:{...offer,proposal:null}}));
+    const unshare = vi.fn(() => ({active:false}));
+    const {execute} = setup("Train",lib(),{
+      advisors:()=>calls++ ? current : {clients:[client],offer:null}, share, unshare,
+      plan:data => ({...plan,spec:data,authorization_sha256:(data.config as Config).epochs === 6 ? hash(9) : hash(4)}),
+    });
+    await shown("Review plan");
+    expect(execute.mock.calls.map(c => c[0])).not.toContain("training_advisors");
+    await open();
+    await shown("Share plan summary");
+    expect(button("Share plan summary")).toBeDisabled();
+    change("Assistant session",client.session_id);
+    fireEvent.click(screen.getByLabelText(/I approve training/));
+    click("Share plan summary");
+    await shown("Check suggestion");
+    expect(share).toHaveBeenCalledExactlyOnceWith({session_id:client.session_id,policy_sha256:client.policy_sha256,
+      spec,authorization_sha256:hash(4),confirm:true});
+    expect(button("Start training")).toBeDisabled();
+    click("Check suggestion");
+    await shown(copyLabel);
+    expect(screen.getByText("10 → 6")).toBeVisible();
+    expect(screen.getByText("On → Off")).toBeVisible();
+    click(copyLabel);
+    await shown("Review plan");
+    expect(unshare).toHaveBeenCalledExactlyOnceWith({offer_sha256:offer.digest});
+    expect(screen.getByLabelText("Maximum epochs")).toHaveValue(6);
+    click("Review plan");
+    expect(await shown("Start training")).toBeDisabled();
+    expect(execute.mock.calls.map(c => c[0])).not.toContain("training_start");
+  });
+
+  it.each(["replaced","paused","drift"] as const)("refuses a %s proposal on final read",async change => {
+    let seen = false;
+    const unshare = vi.fn();
+    setup("Train",lib(),{
+      advisors:()=>{
+        if (!seen) { seen = true; return current; }
+        return { clients:[client], offer:{ ...offer, active:change !== "paused",
+          digest:change === "replaced" ? hash(85) : offer.digest } };
+      },
+      plan:data => ({...plan,spec:data,authorization_sha256:hash(4)}),unshare,
+    });
+    await open();
+    await shown(copyLabel); click(copyLabel);
+    expect(await screen.findByRole("alert")).toHaveTextContent("invitation or plan changed");
+    expect(unshare).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Maximum epochs")).toHaveValue(10);
+  });
+  it("can revoke a stale offer when the form has no matching plan",async () => {
+    const unshare = vi.fn(() => ({active:false}));
+    setup("Train",lib(),{advisors:()=>({clients:[],offer:{...offer,stale:true}}),unshare});
+    await shown("Review plan");
+    fireEvent.click(screen.getByText("Ask a connected assistant"));
+    click("Find sessions"); await shown("Stop sharing");
+    expect(screen.queryByRole("button",{name:copyLabel})).not.toBeInTheDocument();
+    click("Stop sharing");
+    await screen.findByText("Invitation withdrawn.");
+    expect(unshare).toHaveBeenCalledExactlyOnceWith({offer_sha256:offer.digest});
+  });
+});
+
+describe("Registered native cell inspection", () => {
+  const details = { token:k(55), width:900, height:800, side:512 };
+  const predict = () => ({image:png,overlay:png,objects:4,basis:"raw-selected-channel-values-on-result-grid",
+    estimated_bytes:2**20,labels_sha256:hash(45),preview_sha256:hash(49),detail:details });
+  const tile = { token:k(55),width:512,height:512,x:194,y:144,layers:[png,png] };
+  it("checks explicit whole-plane selection and invalidates the old save",async () => {
+    const {execute} = setup("My models",lib({models:[model]}),{predict,release:() => ({released:true})});
+    await shown("Preview cells"); click("Preview cells");
+    await shown("Save masks and measurements");
+    click("Whole plane");
+    expect(screen.queryByRole("button",{name:"Save masks and measurements"})).toBeNull();
+    click("Preview cells");
+    await shown("Inspect native detail");
+    expect(execute).toHaveBeenCalledWith("training_predict",expect.objectContaining({
+      selection:{...selection,x:0,y:0,width:128,height:96},include_detail:true,
+    }),undefined);
+  });
+  it("links the same crop across layers and discards out-of-order crops on keyboard pan",async () => {
+    let delayed!: (v:typeof tile) => void;
+    const first = new Promise<typeof tile>(resolve => { delayed = resolve; });
+    const detail = vi.fn((data:Record<string,unknown>) => data.x === 450 ? first :
+      { ...tile,x:388,layers:[png,png.replace("AAAA","BBBB")] });
+    const release = vi.fn(() => ({released:true}));
+    setup("My models",lib({models:[model]}),{predict,detail,release});
+    await shown("Preview cells"); click("Preview cells");
+    await shown("Inspect native detail"); click("Inspect native detail");
+    await waitFor(() => expect(detail).toHaveBeenCalledWith({token:k(55),x:450,y:400}));
+    fireEvent.keyDown(button("Position inspection area"),{key:"ArrowRight"});
+    const prediction = await screen.findByAltText("Prediction at native resolution");
+    expect(detail).toHaveBeenLastCalledWith({token:k(55),x:644,y:400});
+    expect(prediction.getAttribute("src")).toContain("BBBB");
+    await act(async () => { delayed(tile); await first; });
+    expect(prediction.getAttribute("src")).toContain("BBBB");
+    fireEvent.click(screen.getByLabelText("Compare with a second layer"));
+    const slider = screen.getByRole("slider",{name:"Layer divider"});
+    fireEvent.change(slider,{target:{value:"37"}});
+    expect(screen.getByAltText("Image at native resolution")).toHaveStyle({clipPath:"inset(0 0 0 37%)"});
+    expect(detail).toHaveBeenCalledTimes(2);
+    fireEvent.keyDown(button("Position inspection area"),{key:"1"});
+    expect(slider).toHaveAttribute("aria-valuetext","Image 37 percent, Prediction 63 percent");
+    click("Done"); click("Whole plane");
+    await waitFor(() => expect(release).toHaveBeenCalledExactlyOnceWith({token:k(55)}));
+  });
+  it("does not display another region under the current coordinates",async () => {
+    setup("My models",lib({models:[model]}),{predict,detail:()=>({...tile,y:0}),release:()=>({released:true})});
+    await shown("Preview cells"); click("Preview cells");
+    await shown("Inspect native detail"); click("Inspect native detail");
+    expect(await screen.findByRole("alert")).toHaveTextContent("different region");
+    expect(screen.queryByAltText(/at native resolution/)).toBeNull();
+  });
+});

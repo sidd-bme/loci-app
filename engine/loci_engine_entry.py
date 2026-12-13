@@ -1,6 +1,10 @@
 """PyInstaller entry point for the isolated Loci analysis worker."""
 
+import os
 import sys
+
+# Include direct launches, frozen MCP servers and spawned training workers.
+os.environ["ORT_DISABLE_TELEMETRY"] = "1"
 
 _TRACKER_FLAGS = ["-B", "-S", "-I", "-c"]
 
@@ -42,7 +46,7 @@ if __name__ == "__main__":
     if (
         getattr(sys, "frozen", False)
         and arguments
-        and arguments[0] not in {"--cli", "--loci", "--compute-setup-mcp"}
+        and arguments[0] not in {"--cli", "--loci", "--compute-setup-mcp", "--fit-training-v1"}
     ):
         _run_resource_tracker(arguments)
         raise SystemExit(0)

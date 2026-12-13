@@ -1,4 +1,4 @@
-"""Prepare a pinned Linux CPU wheelhouse for offline installation.
+"""Prepare a pinned Linux core or training wheelhouse for offline installation.
 
 Run with engine/.venv/bin/python and uv on PATH. Supply a separately built,
 trusted engine wheel. Give recipients the printed SHA-256 over an independent
@@ -143,8 +143,36 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         raise bundle.BundleError("PyPI download unexpectedly redirected.")
 
 
+TORCH_URLS = {
+    f"torch-2.13.0+{build}-cp313-cp313-manylinux_2_28_x86_64.whl": f"https://download-r2.pytorch.org/whl/{build}/torch-2.13.0%2B{build}-cp313-cp313-manylinux_2_28_x86_64.whl"
+    for build in bundle.TRAINING_PINS
+}
+
+
+def training_wheels(training: str, python: str, glibc: str) -> list[LockedWheel]:
+    if training not in bundle.TRAINING_PINS or (python, glibc) != ("3.13", "2.34"):
+        raise bundle.BundleError(
+            "Training workers require Linux x86-64, CPython 3.13 and glibc 2.34 or newer."
+        )
+    path = (
+        Path(__file__).with_name("locks") / "compute-training-cp313-linux-x86_64.json"
+    )
+    records = []
+    for entry in json.loads(path.read_bytes()):
+        if entry["profile"] not in ("both", training):
+            continue
+        name, url = entry["name"], entry["url"]
+        match = PYPI_WHEEL.fullmatch(url)
+        if not ((match and match[1] == name) or TORCH_URLS.get(name) == url):
+            raise bundle.BundleError("Unexpected training wheel origin.")
+        records.append(
+            LockedWheel(url, {k: entry[k] for k in ("name", "sha256", "size")})
+        )
+    return records
+
+
 def _download(url: str):
-    if not PYPI_WHEEL.fullmatch(url):
+    if not PYPI_WHEEL.fullmatch(url) and url not in TORCH_URLS.values():
         raise bundle.BundleError("Unexpected wheel download URL.")
     return urllib.request.build_opener(_NoRedirect()).open(url, timeout=60)
 
@@ -170,6 +198,7 @@ def build(
     *,
     wheelhouse: Path | None,
     download: bool,
+    training: str | None = None,
 ) -> str:
     if download == (wheelhouse is not None):
         raise bundle.BundleError("Choose exactly one source for dependencies.")
@@ -180,8 +209,13 @@ def build(
     if os.path.lexists(output):
         raise bundle.BundleError("Output directory already exists.")
     wheels = select_wheels(export_core(), python, glibc)
+    if training is not None:
+        wheels += training_wheels(training, python, glibc)
+        pin = bundle.TRAINING_PINS[training]
+    else:
+        pin = bundle.DEPENDENCY_PINS[python, glibc]
     records = [w.record for w in wheels]
-    if bundle.dependency_pin(records) != bundle.DEPENDENCY_PINS[python, glibc]:
+    if bundle.dependency_pin(records) != pin:
         raise bundle.BundleError("Lock and reviewed dependency pin disagree.")
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         stage = Path(tmp)
@@ -209,6 +243,8 @@ def build(
             "engine_version": bundle.ENGINE_VERSION,
             "wheels": sorted(records, key=lambda record: record["name"]),
         }
+        if training is not None:
+            manifest.update(schema=bundle.TRAINING_SCHEMA, training=training)
         raw = (json.dumps(manifest, sort_keys=True, indent=2) + "\n").encode("utf-8")
         (stage / "manifest.json").write_bytes(raw)
         digest = hashlib.sha256(raw).hexdigest()
@@ -224,7 +260,9 @@ def main(argv: list[str] | None = None) -> int:
         "--wheelhouse", type=Path, help="Local directory of original wheels"
     )
     source.add_argument(
-        "--download", action="store_true", help="Fetch locked PyPI wheels"
+        "--download",
+        action="store_true",
+        help="Fetch locked PyPI wheels and, for training, the selected PyTorch build",
     )
     source.add_argument(
         "--print-pins", action="store_true", help="Print pins for review only"
@@ -235,10 +273,21 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--python", choices=PYTHONS, default="3.13")
     parser.add_argument("--glibc", choices=GLIBCS, default="2.34")
+    parser.add_argument(
+        "--training",
+        choices=tuple(bundle.TRAINING_PINS),
+        help="Include the locked CPU or CUDA 12.6 cell training runtime (CPython 3.13, glibc 2.34)",
+    )
     args = parser.parse_args(argv)
     try:
         if args.print_pins:
             packages = export_core()
+            if args.training:
+                build_wheels = select_wheels(
+                    packages, args.python, args.glibc
+                ) + training_wheels(args.training, args.python, args.glibc)
+                print(bundle.dependency_pin([w.record for w in build_wheels]))
+                return 0
             print("DEPENDENCY_PINS = {")
             for python in PYTHONS:
                 for glibc in GLIBCS:
@@ -259,6 +308,7 @@ def main(argv: list[str] | None = None) -> int:
                     args.glibc,
                     wheelhouse=args.wheelhouse,
                     download=args.download,
+                    training=args.training,
                 )
             )
     except bundle.BundleError as error:

@@ -106,7 +106,10 @@ export default function ComputeProvisionGrant({ service, perform, blocked, plan,
       </div>
       {confirm && <>
         <p>For up to 15 minutes, a local assistant can inspect this plan, transfer the bundle, install the worker on {plan.alias}
-          and check the result. It can request installation once. Site charges may apply.</p>
+          and check the result. It can request installation once. Site charges may apply.
+          {plan.training && (plan.training === "cu126"
+            ? " This includes one GPU allocation for a synthetic training check."
+            : " This includes a synthetic CPU training check.")}</p>
         <p>This grants no study, image or analysis access. Keep the assistant command private.</p>
         <div className="compute-settings__actions">
           <button type="button" disabled={blocked} onClick={() => request("setup_grant")}>Confirm assistant setup</button>

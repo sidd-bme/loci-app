@@ -733,8 +733,44 @@ OPERATION_CATALOG.update(
     }
 )
 
+for _name, _mutates, _summary in (
+    ("training_library", False, "List saved cell training sets, runs and private models"),
+    ("training_detail", False, "Inspect the exact native pixel grid of a current preview"),
+    ("training_release", False, "Discard one ephemeral preview in this worker"),
+    ("training_field", False, "Check one native label field and its human review"),
+    ("training_freeze", True, "Freeze approved fields and group-level partitions"),
+    ("training_dataset", False, "Read one exact frozen training set"),
+    ("training_advisors", False, "Check planning sessions and the shared training proposal"),
+    ("training_share", True, "Invite one active assistant to propose bounded training settings"),
+    ("training_unshare", True, "Withdraw one training invitation"),
+    ("training_plan", False, "Estimate an explicit cell training budget and scope"),
+    ("training_start", True, "Start an approved private training run"),
+    ("training_resume", True, "Resume verified cell training without changing its plan"),
+    ("training_compare", True, "Compare paired predictions on development fields"),
+    ("training_reviews", False, "List saved development comparisons"),
+    ("training_review", False, "Inspect one comparison and ranked correction candidates"),
+    ("training_view", False, "Reproduce one linked field from a saved comparison"),
+    ("training_adopt", True, "Add the inspected private checkpoint to My models"),
+    ("training_predict", False, "Preview one adopted cell model on an exact native plane"),
+    ("training_save", True, "Reproduce the preview and measure raw channels"),
+    ("training_calibration", False, "Read measured detection settings on training fields"),
+    ("training_calibrate", True, "Measure operating points using only training examples"),
+    ("training_holdout", False, "Check eligibility and read a saved final evaluation"),
+    ("training_evaluate", True, "Lock one adopted model and score reviewed test fields"),
+    ("training_remote", True, "Reconnect, cancel, retrieve or clean an exact scheduler attempt"),
+    ("training_status", False, "Inspect saved training progress without contacting a target"),
+):
+    OPERATION_CATALOG[_name] = {"mutates": _mutates, "summary": _summary}
+
+
 TASK_OPERATIONS = frozenset(
     {
+        "training_start",
+        "training_resume",
+        "training_compare",
+        "training_evaluate",
+        "training_calibrate",
+        "training_save",
         "tissue_model_preview",
         "tissue_model_run",
         "workflow_run",

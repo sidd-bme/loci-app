@@ -51,6 +51,7 @@ const SECTION_GROUP_MAP: Record<string, GuideGroupId> = {
   "inspect-scalar-volumes-and-mpr": "view",
   "annotate-and-define-analysis-scope": "analyze",
   "run-practical-analysis-workflows": "analyze",
+  "cell-model-training": "analyze",
   "medical-temporal-and-registration-work": "analyze",
   "review-batch-and-export-results": "results",
   "export-rendered-figures": "results",
@@ -143,6 +144,16 @@ export function safeLink(target: string): string | null {
     return isPublicManualDocUrl(candidate) ? candidate : null;
   }
   return isPublicManualDocUrl(target) ? target : null;
+}
+
+/** The standalone training guide is also a chapter of the installed offline manual.
+ * Keep subsection targets at the level indexed by the guide's reading history. */
+export function withTrainingGuide(manual: string, training: string): string {
+  const local = manual.replace(/\]\(TRAIN_AND_ADAPT\.md(#[a-z0-9-]+)?\)/g,
+    (_, anchor?: string) => "](" + (anchor ?? "#cell-model-training") + ")");
+  const chapter = training.replace(/^#{2,3} /gm, "### ")
+    .replace(/^# .+$/m, "## Cell model training");
+  return local.trimEnd() + "\n\n" + chapter;
 }
 
 export function parseGuide(markdown: string): { sections: GuideSection[]; groups: GuideGroup[] } {

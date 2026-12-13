@@ -341,7 +341,16 @@ def _load_request(path: Path) -> _ValidatedRequest:
     request_sha256 = hashlib.sha256(encoded).hexdigest()
     if marker["request_sha256"] != request_sha256:
         raise RemoteWorkerError("Remote request does not match its reserved SHA-256")
-    resources, sources, tasks = _validated_contract(document)
+    if document.get("schema") == "loci.remote-training/v1":
+        from .training_transport import validate_request
+
+        try:
+            resources = validate_request(document)
+        except (KeyError, ValueError, TypeError) as exc:
+            raise RemoteWorkerError("Invalid remote training request") from exc
+        sources, tasks = (), ()
+    else:
+        resources, sources, tasks = _validated_contract(document)
     if document["request_key"] != marker["request_key"]:
         raise RemoteWorkerError("Remote request and reservation key disagree")
     raw_output = document["output_root"]
@@ -904,6 +913,10 @@ def run_manifest(path: str | Path) -> dict[str, Any]:
 
     request_path = Path(path)
     request = _load_request(request_path)
+    if request.document["schema"] == "loci.remote-training/v1":
+        from .training_transport import run_remote
+
+        return run_remote(request, request_path)
     source_paths = _verify_sources(request)
     final_archive = request.output_root / "results.zip"
     final_manifest = request.output_root / "output-manifest.json"

@@ -168,7 +168,7 @@ def location(rec):
     name = rec["name"]
     require(
         digest(rec["sha256"])
-        and 0 < rec["size"] <= 128 << 20
+        and 0 < rec["size"] <= (896 if cfg.get("training") in ("cpu", "cu126") else 128) << 20
         and Path(name).name == name
         and (name == "manifest.json" or name.endswith(".whl"))
     )
@@ -405,7 +405,43 @@ with tempfile.TemporaryDirectory(dir=".") as tmp:
         or [(i, n) for i, n in enumerate(bins) if n] != [(0, 3999), (19, 49), (95, 48)]
     ):
         sys.exit(53)
-    print(json.dumps(dict(device="cpu", shape=[64, 64], histogram=bins)))
+    smoke = dict(device="cpu", shape=[64, 64], histogram=bins)
+    if len(sys.argv) == 3:
+        import torch
+        from loci_engine.training_network import CellNetwork
+        from loci_engine.training_graph import create_session
+
+        profile = sys.argv[2]
+        device = "cuda" if profile == "cu126" else "cpu"
+        if profile not in ("cpu", "cu126") or torch.__version__ != "2.13.0+" + profile:
+            sys.exit(54)
+        if device == "cuda" and (torch.version.cuda != "12.6" or not torch.cuda.is_available()):
+            sys.exit(55)
+        torch.manual_seed(37)
+        torch.set_num_threads(1)
+        model = CellNetwork("compact").to(device)
+        value = torch.from_numpy(img.astype(np.float32).reshape(1,1,64,64)/1000).to(device)
+        optimizer = torch.optim.AdamW(model.parameters(), lr=0.001)
+        before = model.head[-1].weight.detach().clone()
+        loss = model(value).square().mean()
+        loss.backward()
+        if not bool(torch.isfinite(loss)) or not all(
+            p.grad is not None and bool(torch.isfinite(p.grad).all()) for p in model.parameters()
+        ):
+            sys.exit(56)
+        optimizer.step()
+        if torch.equal(before, model.head[-1].weight.detach()):
+            sys.exit(57)
+        model = model.cpu().eval()
+        reference = model(value.cpu()).detach().numpy()
+        session = create_session("compact", {k:x.numpy() for k,x in model.state_dict().items()},
+                                 patch_size=64)
+        actual = session.run(["logits"], {"image":value.cpu().numpy()})[0]
+        if not (np.isfinite(actual).all() and np.allclose(
+                actual, reference, rtol=5e-4, atol=5e-5)):
+            sys.exit(58)
+        smoke.update(training=profile, optimizer="adamw", target=device, cpu_parity=True)
+    print(json.dumps(smoke))
 """
 
 ALLOCATED = (
@@ -460,7 +496,21 @@ try:
         or installed["runtime_sha256"] == cfg["approved_runtime"]
     )
     answer["stage"] = "check"
-    smoke = execute(root / "runtime/bin/python", CHECK, [cfg["engine_version"]], 90)
+    args = [cfg["engine_version"]]
+    training = cfg.get("training")
+    if training:
+        require(training in ("cpu", "cu126"))
+        args.append(training)
+        # Preserve scheduler device isolation. An explicitly empty set must
+        # never be reinterpreted as permission to use all physical GPUs.
+        if training == "cu126":
+            if "CUDA_VISIBLE_DEVICES" in os.environ:
+                env["CUDA_VISIBLE_DEVICES"] = os.environ["CUDA_VISIBLE_DEVICES"]
+            else:
+                del env["CUDA_VISIBLE_DEVICES"]
+        env["HOME"] = str(job)
+        env["XDG_CACHE_HOME"] = str(job)
+    smoke = execute(root / "runtime/bin/python", CHECK, args, 180 if training else 90)
     answer.update(ok=True, installed=installed, smoke=smoke)
 finally:
     atomic(job / "receipt.json", json.dumps(answer).encode())

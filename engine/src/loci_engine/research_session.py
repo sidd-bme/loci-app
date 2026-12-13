@@ -136,7 +136,7 @@ def clone_study(
     staging_identity = None
     model_packages: list[tuple[Path, dict]] = []
 
-    def copy_tree(source: Path, output: Path) -> None:
+    def copy_tree(source: Path, output: Path, *, training=False) -> None:
         nonlocal files, copied
         before, entries, before_entries = _plain_directory_snapshot(source)
         output.mkdir(mode=0o700)
@@ -147,9 +147,9 @@ def clone_study(
             if stat.S_ISDIR(status.st_mode):
                 if _plain_entry_identity(item.lstat()) != _plain_entry_identity(status):
                     raise ValueError("Study data changed during Save as")
-                copy_tree(item, output / item.name)
+                copy_tree(item, output / item.name, training=training)
                 continue
-            if not stat.S_ISREG(status.st_mode):
+            if not stat.S_ISREG(status.st_mode) or (training and status.st_nlink != 1):
                 raise ValueError("Study data contains a linked or non-plain entry")
             copied += status.st_size
             if files > MAX_FILES or copied > budget:
@@ -176,7 +176,9 @@ def clone_study(
                 item.lstat()
             ) != _plain_file_identity(status):
                 raise ValueError("Study data changed during Save as")
-            if upgrade_v1 and _sha256_file_stable(output / item.name, reject_symlink=True) != (
+            if (upgrade_v1 or training) and _sha256_file_stable(
+                output / item.name, reject_symlink=True
+            ) != (
                 digest.hexdigest(),
                 status.st_size,
             ):
@@ -224,6 +226,9 @@ def clone_study(
                 writer.execute("BEGIN IMMEDIATE")
                 if upgrade_v1:
                     _upgrade_database(writer, project.meta["project_id"])
+                # An invitation belongs to the original study session, even though
+                # Save as retains the scientific project ID and historical records.
+                writer.execute("DELETE FROM documents WHERE kind='training_offer'")
                 # Only managed model package roots relocate. External source
                 # locators, provenance, identities and revisions stay exact.
                 for row in writer.execute(
@@ -261,6 +266,9 @@ def clone_study(
             copy_tree(project.arrays, staging / "artifacts")
             if (project.root / "models").exists() or (project.root / "models").is_symlink():
                 copy_tree(project.root / "models", staging / "models")
+            training = project.root / "training-v1"
+            if training.exists() or training.is_symlink():
+                copy_tree(training, staging / "training-v1", training=True)
             if model_packages:
                 from .research_models import inspect_model_package
 
@@ -271,6 +279,12 @@ def clone_study(
             from .cytassist_portability import copy_managed
 
             with clone.connection() as verification:
+                if verification.execute(
+                    "SELECT 1 FROM documents WHERE kind GLOB 'training_*' LIMIT 1"
+                ).fetchone():
+                    from .training_runs import verify_saved_copy
+
+                    verify_saved_copy(clone)
                 copy_managed(
                     project,
                     staging,

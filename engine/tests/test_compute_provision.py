@@ -1,6 +1,7 @@
 """Desktop provisioning protocol and durable authorization. No live connections."""
 
 import hashlib
+import io
 import json
 import os
 import subprocess
@@ -13,6 +14,7 @@ from test_compute_targets import ssh_fixture
 
 from loci_engine import compute_bootstrap as boot
 from loci_engine import compute_provision as setup
+from loci_engine import compute_setup_mcp as assistant
 from loci_engine import compute_targets as targets
 from loci_engine import research_remote
 from loci_engine.remote_compute import RemoteComputeClient, RemoteComputeError
@@ -84,6 +86,7 @@ class Session:
                 )
             ],
         )
+        self.manifest = manifest
         monkeypatch.setattr(setup.compute_bundle, "read_bundle", lambda *args: manifest)
         monkeypatch.setattr(setup, "_call", self.transport)
         monkeypatch.setattr(setup, "_verify_return", lambda *args: self.defect != "inventory")
@@ -188,6 +191,13 @@ class Session:
                     smoke=dict(shape=[64, 64], device="cpu", histogram=hist),
                 ),
             )
+            if cfg.get("training") and self.defect != "training":
+                result["receipt"]["smoke"].update(
+                    training=cfg["training"],
+                    optimizer="adamw",
+                    target="cuda" if cfg["training"] == "cu126" else "cpu",
+                    cpu_parity=True,
+                )
             if self.defect == "pixels":
                 hist[19] -= 1
             if self.defect == "job":
@@ -421,3 +431,66 @@ def test_managed_reconnect_uses_only_base_and_job_verifies_inventory(tmp_path):
     subprocess.run(["/bin/sh", "-n"], input=script, text=True, check=True)
     with pytest.raises(RemoteComputeError, match="overridden"):
         client.build_script(_request(), "/usr/bin/python3")
+
+
+@pytest.mark.parametrize(("profile", "gpus"), [("cpu", 0), ("cu126", 1)])
+def test_training_setup_is_a_distinct_explicit_allocation(session, profile, gpus):
+    session.manifest["training"] = profile
+    session.manifest["glibc"] = "2.34"
+    with pytest.raises(ValueError, match="type and bundle"):
+        session.plan()
+    with pytest.raises(ValueError, match="one GPU"):
+        session.plan(training=profile, resources=session.opts["resources"] | {"gpus": 1 - gpus})
+    assert not session.sent
+    plan = session.plan(training=profile, resources=session.opts["resources"] | {"gpus": gpus})
+    assert plan["training"] == profile
+    safe = assistant._agent_plan(plan)
+    assert safe["training"] == profile and safe["resources"]["gpus"] == gpus
+    assert not ({"queue", "account", "python_sha256", "host_key_sha256", "alias"} & safe.keys())
+    with pytest.raises(ValueError):
+        assistant._agent_plan({**plan, "training": "cu126" if not gpus else "cpu"})
+    cfg = {"binary": "/opt/private/bin"}
+    for scheduler, expected in [("pbspro", ":ngpus=1"), ("pbs", ",ngpus=1"), ("slurm", "--gpus=1")]:
+        assert (
+            expected in " ".join(setup._submission(plan | {"scheduler": scheduler}, cfg))
+        ) == bool(gpus)
+    assert session.apply()["state"] == "queued"
+    session.done = True
+    assert session.status()["state"] == "verified"
+    assert session.submitted == 1
+
+
+def test_training_requires_optimizer_probe_as_well_as_pixel_check(session):
+    session.manifest["training"] = "cpu"
+    session.plan(training="cpu")
+    session.apply()
+    session.defect = "training"
+    session.done = True
+    with pytest.raises(ValueError):
+        session.status()
+    assert not session.rpc("list")["targets"]
+
+
+def test_streamed_resumed_upload_authenticates_first_and_second_pass(monkeypatch):
+    monkeypatch.setattr(setup, "_WINDOW", 7)
+    data = bytes(range(35))
+    record = dict(size=len(data), sha256=digest(data))
+    source = io.BytesIO(data)
+    blocks = setup._approved_blocks(source, record, 2, digest(data[:2]), 5)
+    assert next(blocks) == (digest(data[:2]), data[2:7])
+    assert next(blocks) == (digest(data[:7]), data[7:14])
+    source.getbuffer()[20] ^= 1
+    with pytest.raises(ValueError, match="changed"):
+        next(blocks)
+    # Even a changed last byte blocks the first send.
+    with pytest.raises(ValueError, match="changed"):
+        next(setup._approved_blocks(io.BytesIO(source.getvalue()), record, 0, None, 7))
+    with pytest.raises(ValueError, match="changed"):
+        next(setup._approved_blocks(io.BytesIO(data), record, 2, digest(data[:1]), 7))
+
+
+def test_missing_or_mismatched_profile_never_transfers(session):
+    for profile in ("cpu", "cu126", "cuda", False, None):
+        with pytest.raises(ValueError):
+            session.plan(training=profile)
+    assert not session.sent and not session.submitted

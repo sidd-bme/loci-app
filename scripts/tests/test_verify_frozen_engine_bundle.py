@@ -46,7 +46,7 @@ def test_both_builders_exclude_the_optional_runtime_from_core():
             == verify_frozen_engine_bundle.CORE_EXCLUDED_MODULES
         )
         assert "--copy-metadata" not in flags and "--collect-all" not in flags
-        assert script.count("--profile") == 2
+        assert script.count("--profile") == 3
 
 
 @pytest.fixture
