@@ -7,7 +7,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 
 import { _electron as electron } from "playwright";
-import { closeSettings, openSettings } from "./settings-qa-helpers.mjs";
+import { closeSettings, openSettings, skipFreshSetup } from "./settings-qa-helpers.mjs";
 import { savedStudyLabel, fileMenuAction, selectResultSection, selectWorkbenchTool, waitForSnapshot } from "./workbench-qa-helpers.mjs";
 
 const run = promisify(execFile);
@@ -93,11 +93,13 @@ const cellposeStatus = await workerStatus("cellpose_status").then(status => ({
 })).catch(() => null);
 
 const exported = path.join(runRoot, "reviewed-export");
+const setup = {};
 let app, page, graphics;
 let stage = "launch";
 async function launch(profile) {
   const env = { ...process.env };
   delete env.ELECTRON_RUN_AS_NODE;
+  delete env.LOCI_QA_SKIP_SETUP;
   app = await electron.launch({
     env,
     executablePath: executable,
@@ -153,6 +155,8 @@ async function checkCell(page, snapshot) {
 
 try {
   await launch(userData);
+  stage = "first launch setup";
+  setup.initial = await skipFreshSetup(page, "full");
   graphics = await app.evaluate(async ({ app }) => {
     const info = await app.getGPUInfo("basic").catch(() => null);
     return { devices: info?.gpuDevice?.map(({ active, vendorId, deviceId, vendorString, deviceString }) =>
@@ -251,6 +255,9 @@ try {
   app = undefined;
   stage = "cold reopen";
   await launch(path.join(runRoot, "reopen-profile"));
+  stage = "fresh profile setup before reopen";
+  setup.reopen = await skipFreshSetup(page, "full");
+  stage = "cold reopen";
   await fileMenuAction(page, "Open study");
   const reopened = await waitForSnapshot(page, s => s?.results?.length === 1, "cold reopen");
   assert.equal(reopened.sources[0].sha256, fixtureHash);
@@ -260,7 +267,7 @@ try {
     assert.equal(reopened.results[0].review?.disposition, "reviewed");
     assert.deepEqual(await checkCell(page, reopened), measurements);
   }
-  const report = { status: "passed", bundle, identity, source_sha256: fixtureHash, graphics, hardware, cellpose_status: cellposeStatus,
+  const report = { status: "passed", bundle, identity, setup, source_sha256: fixtureHash, graphics, hardware, cellpose_status: cellposeStatus,
     fixture: isCell ? { original: "scikit-image data/cell.png", license: "CC0-1.0",
       original_sha256: "8d23a7fb81f7cc877cd09f330357fc7f595651306e84e17252f6e0a1b3f61515" } : undefined,
     inference_device: null, recipe: isCell ? "classical connected components" : "default",
@@ -273,7 +280,7 @@ try {
     await page.screenshot({ path: path.join(runRoot, "failure.png"), timeout: 5000 }).catch(() => {});
   }
   await fs.writeFile(path.join(runRoot, "journey.json"), JSON.stringify({
-    status: "failed", stage, error: String(error), identity, source_sha256: fixtureHash, graphics, hardware, cellpose_status: cellposeStatus,
+    status: "failed", stage, error: String(error), identity, setup, source_sha256: fixtureHash, graphics, hardware, cellpose_status: cellposeStatus,
   }, null, 2));
   throw error;
 } finally {

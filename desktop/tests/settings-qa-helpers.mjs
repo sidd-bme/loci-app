@@ -3,6 +3,27 @@ import path from "node:path";
 
 const dialogIn = (page) => page.getByRole("dialog", { name: "Settings", exact: true });
 
+/** The launcher can paint before the first worker inventory resolves. Wait for
+ * the real wizard and confirm the saved choice before interacting behind it. */
+export async function skipFreshSetup(page, variant) {
+  const dialog = page.getByTestId("setup-dialog");
+  await dialog.waitFor({ state: "visible" });
+  const read = () => page.evaluate(() => window.lociSetup.read());
+  const before = await read();
+  assert.equal(before.entry, "first");
+  assert.equal(before.saved, null);
+  assert.equal(before.inventory?.variant, variant);
+  assert.equal(before.runtime.bundled, variant === "full");
+  const name = before.runtime.bundled ? "Skip setup" : "Skip and install core";
+  await dialog.getByRole("button", { name, exact: true }).click();
+  await dialog.waitFor({ state: "detached" });
+  const after = await read();
+  assert.equal(after.entry, "configured");
+  assert.deepEqual(after.saved, { schema: "loci.setup/v1", mode: "skip", profiles: [], tools: [], execution: "local" });
+  assert.equal(after.inventory?.variant, variant);
+  return { entry: before.entry, choice: after.saved.mode, worker: variant };
+}
+
 /** Settings belongs to the triggering workbench and blocks interaction in that document. */
 export async function resolveSettings(app, workspace) {
   const dialog = dialogIn(workspace).and(workspace.locator("dialog.settings-shell:modal"));

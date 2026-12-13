@@ -105,6 +105,19 @@ describe("Setup preferences", () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
+  it.each([
+    { bundled: true, label: "Skip setup" },
+    { bundled: false, label: "Skip and install core" },
+  ])("offers $label on first launch without acquiring a worker or weights", async ({ bundled, label }) => {
+    const { api, expectNoInstalls, onClose } = openSetup({
+      runtime: { bundled, installed: bundled, enabled: bundled, running: bundled, online: false },
+    });
+    fireEvent.click(button(label));
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+    expect(api.save.mock.calls).toEqual([[skipped]]);
+    expectNoInstalls();
+  });
+
   it("skips a pending custom install with only an empty skip preference", async () => {
     const { api, expectNoInstalls, onClose } = openSetup();
     click("custom");

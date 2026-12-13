@@ -16,7 +16,7 @@ import { readRuntimeRelease } from "../src/main/runtime-catalog.ts";
 import {
   desktopRoot, executableFile, inside, packageIdentity, plainFile, projectRoot, requiredPath, run, sha256,
 } from "./research-model-workbench.qa.mjs";
-import { openSettings } from "./settings-qa-helpers.mjs";
+import { openSettings, skipFreshSetup } from "./settings-qa-helpers.mjs";
 
 const generator = path.join(projectRoot, "scripts/qa/setup_model_fixture.py");
 const loader = path.join(projectRoot, "scripts/qa/secondary-display-loader.mjs");
@@ -414,8 +414,7 @@ async function main() {
     await control("tool-scientific-volumes").waitFor();
     await displayed("Optional");
     assert.equal(await control("offline").getAttribute("aria-pressed"), "false");
-    await control("skip").click();
-    await control("dialog").waitFor({ state: "detached" });
+    await skipFreshSetup(page, "core");
     await launcher();
     const skipped = await phase("02-skipped", "core", "configured");
     assert.deepEqual(skipped.saved, { schema: "loci.setup/v1", mode: "skip", profiles: [], tools: [], execution: "local" });
