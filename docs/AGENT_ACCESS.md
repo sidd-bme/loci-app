@@ -28,6 +28,14 @@ Pause blocks subsequent effects and resume restores the remaining time. Revocati
 
 The chat runs in your chosen assistant. Loci executes the granted operations in the study and records their inputs, outputs and review state. [Host setup](CLI.md#vision-assistants-and-local-mcp-access)
 
+## Review a transmitted light preview
+
+**Source builds only.** In **Analyze**, choose **Transmitted light**, preview a native plane and update any seed changes. Close the preview, then choose **Set up Agent with this preview**. Check the source, axes, region and displayed recipe. Connection and access still require the normal grant. **Approved recipe only** pins the method settings. For seed edits, keep the original source, crop, channel, Z and T. Broader delegated analysis can propose other settings within the granted scope.
+
+Ask the assistant to compare the outlines with the image and flag likely misses or splits for you to inspect. To send the transparent contour plane alongside the image, enable **Previews**, **Geometry** and **Measurements**. For vision use a crop up to 2048 pixels per side. Image-only grants do not include the contour plane. The assistant must use the granted source and axes. No preview saves a result.
+
+The local `transmitted_light` recipe accepts an unprocessed level-zero 2D selection without gates or reference images. Seed edits use integer [x, y] pairs relative to that crop. Select at most 16 raw measurement channels. For RGB, use `input_transform` set to `rgb_intensity` and an empty measurement channel list. See [the workbench guide](USING_LOCI.md#brightfield-and-phase-contrast) for controls and limitations.
+
 ## Find cells in one channel and measure another
 
 1. Open a multichannel image. Select a native plane, the region to inspect and the channel that defines the cell boundaries. Install the checkpoint you intend to use through **Model Zoo**.

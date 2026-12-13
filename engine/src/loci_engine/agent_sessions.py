@@ -1244,7 +1244,39 @@ def _extract_binding(
         }
     if isinstance(inner.get("recipe"), dict):
         seg = inner["recipe"].get("segmentation")
-        if isinstance(seg, dict):
+        if isinstance(seg, dict) and (
+            seg.get("method") == "transmitted_light"
+            or {"modality", "diameter_px", "sensitivity", "add_seeds", "remove_seeds"} & seg.keys()
+        ):
+            from .agent_actions import check_transmitted_light_request
+
+            if action_name not in {
+                "run_recipe",
+                "preview_recipe",
+                "submit_recipe",
+                "validate_recipe",
+            }:
+                raise ValueError("Transmitted light requires a local recipe request")
+            check_transmitted_light_request(inner)
+            edits = {key: seg[key] for key in ("add_seeds", "remove_seeds")}
+            params_summary["segmentation"] = {
+                "method": seg["method"],
+                "modality": seg["modality"],
+                "polarity": seg["polarity"],
+                "diameter_px": seg["diameter_px"],
+                "sensitivity": seg["sensitivity"],
+                "exclude_border": seg["exclude_border"],
+                "add_seeds_count": len(edits["add_seeds"]),
+                "remove_seeds_count": len(edits["remove_seeds"]),
+            }
+            if any(edits.values()):
+                params_summary["seed_edits_sha256"] = hashlib.sha256(
+                    canonical_json(edits).encode()
+                ).hexdigest()
+            for key in ("measurement_channels", "input_transform", "working_bytes"):
+                if key in inner["recipe"]:
+                    params_summary[key] = inner["recipe"][key]
+        elif isinstance(seg, dict):
             params_summary["segmentation"] = {
                 k: seg[k] for k in ("method", "threshold", "min_size") if k in seg
             }
@@ -1390,6 +1422,15 @@ def _extract_binding(
         target_parts.append(f"file '{destination_name}'")
     target_desc = ", ".join(target_parts) if target_parts else "study scope"
     summary = f"{action_name} on {target_desc}"
+    segment = params_summary.get("segmentation", {})
+    if segment.get("method") == "transmitted_light":
+        summary += (
+            f" — transmitted light, {segment['modality'].replace('_', ' ')}, "
+            f"{segment['polarity']}, diameter {segment['diameter_px']} px, "
+            f"sensitivity {segment['sensitivity']}, "
+            f"{'exclude' if segment['exclude_border'] else 'keep'} borders, "
+            f"seeds +{segment['add_seeds_count']} / −{segment['remove_seeds_count']}"
+        )
     if operation == "request_model_setup":
         summary = "Set up the verified Cellpose-SAM v2 checkpoint"
 
@@ -1617,6 +1658,18 @@ def check_or_await_approval(
         ).encode("utf-8")
     ).hexdigest()
 
+    def check_transmitted_light_approval(record):
+        if (
+            binding["parameters_summary"].get("segmentation", {}).get("method")
+            != "transmitted_light"
+        ):
+            return
+        if record.get("request_hash") != request_hash or any(
+            canonical_json(record.get(key)) != canonical_json(binding[key])
+            for key in ("parameters_summary", "summary", "source_id", "source_sha256")
+        ):
+            raise AgentSessionApprovalError("Transmitted-light approval parameters changed.")
+
     approval_id: str | None = None
     now_dt = datetime.now(UTC)
     now = now_dt.isoformat()
@@ -1650,6 +1703,8 @@ def check_or_await_approval(
                 raise AgentSessionApprovalError("The researcher denied this model setup request.")
             if _expire_approval(connection, key, existing):
                 continue
+            if existing.get("state") in {"approved", "pending"}:
+                check_transmitted_light_approval(existing)
             if existing.get("state") == "approved":
                 if _target_is_stale(project, existing, verify_sources=True):
                     existing["state"] = "stale"
@@ -1784,6 +1839,7 @@ def check_or_await_approval(
                 raise AgentSessionApprovalError("Approval record is no longer available.")
             pol_rec = parse_json(pol_row[0])
             app_rec = parse_json(app_row[0])
+            check_transmitted_light_approval(app_rec)
             _expire_approval(connection, _approval_key(approval_id), app_rec)
 
             if pol_rec.get("revoked"):

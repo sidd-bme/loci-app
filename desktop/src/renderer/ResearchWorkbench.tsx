@@ -65,6 +65,8 @@ import type { PreprocessInspectorEdit, PreprocessInspectorSnapshot } from "../sh
 import { ResearchLabelsImportPanel, atlasLabelTarget } from "./ResearchLabelsImportPanel";
 import { ResearchCorrectionEffectPanel, type CorrectionEffectSeed } from "./ResearchCorrectionEffectPanel";
 import { SegmentationInputControl } from "./SegmentationInputControl";
+import { selectionKey as transmittedPlaneKey } from "./TransmittedLightPreview";
+import { TransmittedLightPanel } from "./TransmittedLightPanel";
 import { ResearchAdaptivePanel, type ResearchAdaptiveBatchConfiguration } from "./ResearchAdaptivePanel";
 import { ResultHistoryPage } from "./ResultHistoryPage";
 import { WorkspaceRecordActions } from "./WorkspaceRecordActions";
@@ -341,6 +343,13 @@ const DEFAULT_SELECTION: ResearchSelection = {
   z: 0,
   level: 0,
 };
+// Imported study documents can predate the reusable recipe checks. Keep
+// plane-specific edits out of forms that can retarget their source or crop.
+function reusablePreset(item: unknown) {
+  const data = (item as { data?: { recipe?: { segmentation?: { method?: unknown } } } } | null)?.data;
+  return data?.recipe?.segmentation?.method !== "transmitted_light";
+}
+
 const DEFAULT_RECIPE: ResearchRecipe = {
   steps: [] as Array<Record<string, unknown>>,
   segmentation: {
@@ -1013,7 +1022,8 @@ export default function ResearchWorkbench({
     "plane",
   );
   const [recipe, setRecipe] = useState(DEFAULT_RECIPE);
-  const [segmentationFamily, setSegmentationFamily] = useState<"classical" | "stain" | "adaptive" | "cellpose-sam" | "cellpose-sam-v2" | "large-components">("classical");
+  const [transmittedGrant, setTransmittedGrant] = useState<{ scope: string; recipe: ResearchRecipe } | null>(null);
+  const [segmentationFamily, setSegmentationFamily] = useState<"classical" | "stain" | "adaptive" | "transmitted-light" | "cellpose-sam" | "cellpose-sam-v2" | "large-components">("classical");
   const [adaptiveBatchConfiguration, setAdaptiveBatchConfiguration] = useState<ResearchAdaptiveBatchConfiguration | null>(null);
   const [resultId, setResultId] = useState<string | null>(null);
   const workspaceSelection = useRef({ sourceId, resultId });
@@ -1897,6 +1907,17 @@ export default function ResearchWorkbench({
     },
     [selection, dimensions, maxViewPixels, sourceIsChanging],
   );
+  const transmittedScope = source && segmentationFamily === "transmitted-light" && viewSettingsReady &&
+    !documentSwitching && !sourceIsChanging && source.locator_state !== "relink-required"
+    ? JSON.stringify([exportDraftStudy, source.id, source.sha256, transmittedPlaneKey(shownSelection), recipe.working_bytes])
+    : null;
+  const rememberTransmitted = useCallback((checked: ResearchRecipe | null) => {
+    setTransmittedGrant(checked && transmittedScope ? { scope: transmittedScope, recipe: checked } : null);
+  }, [transmittedScope]);
+  useLayoutEffect(() => {
+    if (transmittedGrant && transmittedGrant.scope !== transmittedScope) setTransmittedGrant(null);
+  }, [transmittedGrant, transmittedScope]);
+  const transmittedRecipe = transmittedGrant?.scope === transmittedScope ? transmittedGrant.recipe : null;
   const channels = useMemo(() => rgbChannelsForPlane(channelSettings, isRgb, shownSelection.c),
     [channelSettings, isRgb, shownSelection.c]);
   const defaultChannels = useMemo(() => rgbChannelsForPlane(sourceDefaultChannels, isRgb, shownSelection.c),
@@ -6684,7 +6705,7 @@ export default function ResearchWorkbench({
         {source && dimensions && tab === "Analyze" && (
           <>
           <label className="segmentation-family">Segment with<select aria-label="Segmentation model" value={segmentationFamily} onChange={(event) => setSegmentationFamily(event.target.value as typeof segmentationFamily)}>
-            <option value="classical">Classical methods</option><option value="large-components">Threshold components for large images</option><option value="adaptive">Loci Adaptive Watershed</option>{isRgb && <option value="stain">Declared stain separation</option>}<option value="cellpose-sam">Cellpose-SAM</option><option value="cellpose-sam-v2">Cellpose-SAM v2</option>
+            <option value="classical">Classical methods</option><option value="large-components">Threshold components for large images</option><option value="adaptive">Loci Adaptive Watershed</option><option value="transmitted-light">Transmitted light</option>{isRgb && <option value="stain">Declared stain separation</option>}<option value="cellpose-sam">Cellpose-SAM</option><option value="cellpose-sam-v2">Cellpose-SAM v2</option>
           </select></label>
           <ResearchComputeControl compute={compute} sources={[source]} learned={segmentationFamily.startsWith("cellpose")}
             supported={segmentationFamily === "classical" || segmentationFamily.startsWith("cellpose")}
@@ -6729,12 +6750,21 @@ export default function ResearchWorkbench({
             stainAreaUnit={`${source.metadata.physical_calibration?.unit?.trim() || "pixel"}²`}
             onHistologyPreview={previewHistology}
             onHistologyRun={runHistology}
-            snapshotRecipes={snapshot.recipes}
+            snapshotRecipes={snapshot.recipes.filter(reusablePreset)}
             onRestoreRecipe={restoreRecipePreset}
             activeResult={selectedResult && selectedResult.source_id === source.id ? selectedResult : null}
             onOpenPopulation={() => openWorkbenchTab("Population")}
             onOpenReviewExport={() => { setResultSection("review"); openWorkbenchTab("Info"); }}
-          /> : segmentationFamily === "adaptive" ? <ResearchAdaptivePanel api={api} source={source} selection={shownSelection}
+          /> : segmentationFamily === "transmitted-light" ? <TransmittedLightPanel
+            onVerifiedRecipe={rememberTransmitted} onOpenAgent={() => openWorkbenchTab("Agent")}
+            api={api} source={source} selection={shownSelection}
+            onSegmentationChannel={changeSegmentationChannel} channelNames={segmentationChannelNames}
+            inputUnavailable={documentSwitching || sourceIsChanging || !viewSettingsReady || source.locator_state === "relink-required"}
+            busy={busy !== null} onBusy={(message) => { if (message) setError(null); setBusy(message); }} onError={setError}
+            workingBytes={recipe.working_bytes}
+            onWorkingBytesChange={(bytes) => setRecipe((old) => ({ ...old, working_bytes: bytes }))}
+            onResult={async (result) => { await loadResult(result.id, result); await api.getSnapshot().then(adopt); }} />
+          : segmentationFamily === "adaptive" ? <ResearchAdaptivePanel api={api} source={source} selection={shownSelection}
             onSegmentationChannel={changeSegmentationChannel} channelNames={segmentationChannelNames}
             inputUnavailable={documentSwitching || sourceIsChanging || !viewSettingsReady || source.locator_state === "relink-required"}
             busy={busy !== null} onBusy={(message) => { if (message) setError(null); setBusy(message); }} onError={setError} onBatchConfiguration={setAdaptiveBatchConfiguration}
@@ -7029,8 +7059,15 @@ export default function ResearchWorkbench({
           />
         )}
         {source && dimensions && tab === "Agent" && (
-          <>
-          {!configurationValid && <p role="status">Finish numeric fields before connecting with this recipe. {invalidNumberForms[`${numberScope}:quantify`] && <button onClick={() => openWorkbenchTab("Quantify")}>Review marker gates</button>}</p>}
+          segmentationFamily === "transmitted-light" && !transmittedRecipe ? (
+            <div className="research-panel">
+              <h2>Check this plane first</h2>
+              <p>Preview the transmitted light settings in Analyze before connecting an assistant. Seed edits apply only to the selected crop.</p>
+              <button onClick={() => openWorkbenchTab("Analyze")}>Open Analyze</button>
+              <button onClick={() => setSegmentationFamily("classical")}>Use classical settings instead</button>
+            </div>
+          ) : <>
+          {!transmittedRecipe && !configurationValid && <p role="status">Finish numeric fields before connecting with this recipe. {invalidNumberForms[`${numberScope}:quantify`] && <button onClick={() => openWorkbenchTab("Quantify")}>Review marker gates</button>}</p>}
           <ResearchAgentPanel
             api={api}
             source={source}
@@ -7038,9 +7075,9 @@ export default function ResearchWorkbench({
             operations={snapshot.operations}
             agentSessions={snapshot.agent_sessions}
             selection={shownSelection}
-            recipe={recipe}
+            recipe={transmittedRecipe ?? recipe}
             report={report}
-            configurationValid={configurationValid}
+            configurationValid={!!transmittedRecipe || configurationValid}
             busy={busy !== null}
             imageTools={fileOnly => <AgentImagePanel api={api} source={source} selection={shownSelection}
               channels={channels} projection={resolvedProjection} following={assistantFollowing}
@@ -8676,7 +8713,7 @@ function StudyPanel({
       }>
     >
   >;
-  batchFamily: "classical" | "stain" | "adaptive" | "cellpose-sam" | "cellpose-sam-v2" | "large-components";
+  batchFamily: "classical" | "stain" | "adaptive" | "transmitted-light" | "cellpose-sam" | "cellpose-sam-v2" | "large-components";
   cellposeBatchConfiguration: ResearchCellposeBatchConfiguration | null;
   adaptiveBatchConfiguration?: ResearchAdaptiveBatchConfiguration | null;
   resultIds: string[];
@@ -8811,6 +8848,7 @@ function StudyPanel({
     }
   };
   const frozenBatchTasks = (): ResearchBatchTask[] => {
+    if (batchFamily === "transmitted-light") throw new Error("Transmitted light uses one native crop at a time. Use Analyze.");
     if (batchFamily === "large-components") throw new Error("Large image analysis currently runs one explicit image scope at a time. Use Analyze.");
     const frozenSelection = structuredClone(selection);
     const cellpose = batchFamily === "cellpose-sam" || batchFamily === "cellpose-sam-v2";
@@ -9044,7 +9082,8 @@ function StudyPanel({
     : Boolean(cellposeBatchConfiguration);
   return (
     <div className="research-panel">
-      <h2>Reusable study recipe</h2>
+      {batchFamily === "transmitted-light" && <p role="status">Transmitted light runs on one plane in Analyze. Seed edits belong to that crop. Choose another method in Analyze to start a batch.</p>}
+      <h2>{batchFamily === "transmitted-light" ? "Saved classical recipes" : "Reusable study recipe"}</h2>
       <label>
         Recipe name{" "}
         <input
@@ -9054,10 +9093,10 @@ function StudyPanel({
           onChange={(e) => setRecipeName(e.target.value)}
         />
       </label>
-      <button disabled={busy || !configurationValid} onClick={() => void perform(saveRecipe)}>
+      <button disabled={busy || !configurationValid || batchFamily === "transmitted-light"} onClick={() => void perform(saveRecipe)}>
         Save validated recipe
       </button>
-      {snapshot.recipes.map((item, index) => (
+      {snapshot.recipes.filter(reusablePreset).map((item, index) => (
         <button
           key={index}
           disabled={busy}
@@ -9083,14 +9122,14 @@ function StudyPanel({
       )}
       <BatchSourcePicker sources={snapshot.sources} selectedSourceIds={selectedSourceIds}
         onSelection={setSelectedSourceIds} busy={busy} previewSourceId={previewSourceId}
-        previewDisabled={!configurationValid || profileBatch}
+        previewDisabled={!configurationValid || profileBatch || batchFamily === "transmitted-light"}
         onPreview={(id) => void perform(() => preview(id))} />
       <ResearchComputeControl compute={compute} sources={snapshot.sources.filter(item => selectedSourceIdSet.has(item.id))}
         learned={batchFamily.startsWith("cellpose")} supported={batchFamily === "classical" || batchFamily.startsWith("cellpose")}
         busy={busy} onSetup={onComputeSetup} />
       <div className="study-batch-actions" role="group" aria-label="Batch actions"><button
         className="research-primary"
-        disabled={busy || !configurationValid || batchFamily === "large-components" || !selectedSourceIds.length ||
+        disabled={busy || !configurationValid || batchFamily === "large-components" || batchFamily === "transmitted-light" || !selectedSourceIds.length ||
           (profileBatch && !profileBatchConfigurationReady)}
         onClick={() => void perform(run)}
       >

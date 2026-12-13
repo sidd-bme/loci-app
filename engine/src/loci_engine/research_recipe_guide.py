@@ -9,6 +9,59 @@ from __future__ import annotations
 
 from typing import Any
 
+TRANSMITTED_LIGHT_VERSION = "loci.transmitted-light/v1"
+
+
+def require_reusable_recipe(recipe: dict[str, Any]) -> None:
+    """Even an unedited native-plane method is outside the reusable template contract."""
+    if (recipe.get("segmentation") or {}).get("method") == "transmitted_light":
+        raise ValueError("Transmitted light is bound to one native crop. Use a standalone recipe.")
+
+
+def transmitted_light_schema() -> dict[str, Any]:
+    def edits():
+        return {
+            "type": "array",
+            "maxItems": 128,
+            "uniqueItems": True,
+            "items": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 2,
+                "items": {"type": "integer", "minimum": 0},
+            },
+            "description": "Zero-based [x, y] pixels relative to the selected crop.",
+        }
+
+    fields = {
+        "method": {"const": "transmitted_light"},
+        "modality": {"enum": ["brightfield", "phase_contrast"]},
+        "polarity": {"enum": ["dark", "bright"]},
+        "diameter_px": {"type": "number", "minimum": 6, "maximum": 256},
+        "sensitivity": {"type": "number", "minimum": -1, "maximum": 1},
+        "exclude_border": {"type": "boolean"},
+        "add_seeds": edits(),
+        "remove_seeds": edits(),
+    }
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "required": list(fields),
+        "properties": fields,
+        "examples": [
+            {
+                "method": "transmitted_light",
+                "modality": "brightfield",
+                "polarity": "dark",
+                "diameter_px": 12,
+                "sensitivity": 0,
+                "exclude_border": False,
+                "add_seeds": [],
+                "remove_seeds": [],
+            }
+        ],
+    }
+
 
 def recipe_guide(*, experimental: bool = False) -> dict[str, Any]:
     """Return fresh, source-independent documentation; never normalize or run."""
@@ -90,6 +143,7 @@ def recipe_guide(*, experimental: bool = False) -> dict[str, Any]:
                                     "exclude_border": {"type": "boolean"},
                                 },
                             },
+                            transmitted_light_schema(),
                         ]
                     },
                     "measurement_channels": {
@@ -179,6 +233,15 @@ def recipe_guide(*, experimental: bool = False) -> dict[str, Any]:
             "crop ends and z_stop are exclusive.",
             "sigma, radius and split_height use the source geometry length unit; min_size uses "
             "area in 2D or volume in 3D. Uncalibrated units remain pixels.",
+            "For transmitted_light, use one local native 2D crop at level 0 without steps, "
+            "references or gates. Declare brightfield or phase_contrast and polarity. "
+            "Use pixels for diameter_px and crop-relative [x, y] for seed edits. "
+            "Use empty lists for no edits. Use up to 16 measurement channels, or "
+            "input_transform rgb_intensity and no raw channels for RGB. An exact approval "
+            "with seed edits requires one matching source, plane and crop. The optional "
+            "label_image is a transparent contour image aligned to image and requires "
+            "previews, geometry and measurements. Use a crop up to 2048 px per side for "
+            "vision. Workflow graphs, reusable templates and remote runs are unsupported.",
             "Declare biological channels explicitly; RGB samples are not biological channels. "
             "rgb_intensity is an explicit conversion and forbids references and marker gates.",
             "Use validate_recipe to resolve defaults, calculate memory estimates and read "

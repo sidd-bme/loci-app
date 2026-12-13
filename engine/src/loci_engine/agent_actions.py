@@ -18,13 +18,17 @@ MAX_REQUEST_BYTES = 1024**2
 
 def _schema_check(value, schema, path="action request"):
     """Enforce the advertised structural boundary before native validation."""
-    if "oneOf" in schema:
+    for union in ("oneOf", "anyOf"):
+        if union not in schema:
+            continue
         matches = 0
-        for candidate in schema["oneOf"]:
+        for candidate in schema[union]:
             try:
                 _schema_check(value, candidate, path)
             except ValueError:
                 continue
+            if union == "anyOf":
+                return
             matches += 1
         if matches != 1:
             raise ValueError(f"{path} must match one declared request shape")
@@ -34,11 +38,17 @@ def _schema_check(value, schema, path="action request"):
     if "enum" in schema and value not in schema["enum"]:
         raise ValueError(f"{path} must be a declared value")
     kind = schema.get("type")
+    if kind == "null" and value is not None:
+        raise ValueError(f"{path} must be null")
     types = {"object": dict, "array": list, "string": str, "integer": int, "boolean": bool}
     if kind in types and type(value) is not types[kind]:
         raise ValueError(f"{path} must be {kind}")
     if kind in {"number", "integer"}:
-        if type(value) not in (int, float) or not math.isfinite(value):
+        try:
+            finite = type(value) in (int, float) and math.isfinite(value)
+        except OverflowError:
+            finite = False
+        if not finite:
             raise ValueError(f"{path} must be a finite number")
         if (
             "minimum" in schema
@@ -63,6 +73,8 @@ def _schema_check(value, schema, path="action request"):
             raise ValueError(f"{path} exceeds its declared item bound")
         for item in value:
             _schema_check(item, schema.get("items", {}), path)
+        if schema.get("uniqueItems") and len({canonical_json(v) for v in value}) != len(value):
+            raise ValueError(f"{path} must contain unique items")
     if kind == "object":
         if not set(schema.get("required", [])) <= set(value):
             raise ValueError(f"{path} is missing declared fields")
@@ -78,6 +90,32 @@ def _schema_check(value, schema, path="action request"):
                 raise ValueError(f"{path} contains an undeclared field")
             elif isinstance(schema.get("additionalProperties"), dict):
                 _schema_check(item, schema["additionalProperties"], path)
+
+
+def check_transmitted_light_request(request):
+    """Check the wire grammar without running preflight or granting source access."""
+    _schema_check(request, REQUESTS["run_recipe"])
+    recipe = request.get("recipe", {})
+    segment = recipe.get("segmentation")
+    if not isinstance(segment, dict) or segment.get("method") != "transmitted_light":
+        raise ValueError("Expected a transmitted-light recipe")
+    selection = request.get("selection", {})
+    if (
+        selection.get("level", 0) != 0
+        or "z_stop" in selection
+        or recipe.get("steps")
+        or recipe.get("references")
+        or recipe.get("gates")
+    ):
+        raise ValueError("Transmitted light requires an unprocessed level-zero 2D crop")
+    if len(recipe.get("measurement_channels", [])) > 16:
+        raise ValueError("Transmitted light accepts up to 16 raw measurement channels")
+    if set(map(tuple, segment["add_seeds"])).intersection(map(tuple, segment["remove_seeds"])):
+        raise ValueError("Duplicate or conflicting seed edits")
+    for key in ("add_seeds", "remove_seeds"):
+        for x, y in segment[key]:
+            if x >= selection.get("width", math.inf) or y >= selection.get("height", math.inf):
+                raise ValueError("Seed coordinates must lie inside the selected crop")
 
 
 def source_scope(policy, workbench, source_id, selection, channels):
@@ -96,6 +134,9 @@ def recipe_scope(policy: AgentPolicy, workbench: Workbench, request: dict[str, A
     raw_recipe = request.get("recipe", {})
     if not isinstance(raw_recipe, dict):
         raise ValueError("Action recipe must be an object")
+    segment = raw_recipe.get("segmentation")
+    if isinstance(segment, dict) and segment.get("method") == "transmitted_light":
+        check_transmitted_light_request(request)
     references = raw_recipe.get("references", {})
     if not isinstance(references, dict):
         raise ValueError("Recipe references must be explicit bindings")

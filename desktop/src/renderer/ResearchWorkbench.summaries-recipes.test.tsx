@@ -912,7 +912,11 @@ describe("Recipe restoration validation (WP B2)", () => {
       results: [],
       samples: [],
       selections: [],
-      recipes: [samplePreset],
+      recipes: [
+        { ...samplePreset, data: { ...samplePreset.data, name: "Other field seeds",
+          recipe: { segmentation: { method: "transmitted_light", add_seeds: [[5, 8]] } } } },
+        samplePreset,
+      ],
       displays: [],
       jobs: [],
       operations: {},
@@ -931,6 +935,7 @@ describe("Recipe restoration validation (WP B2)", () => {
 
     // Find the preset picker and select the preset (index 0)
     const presetSelect = await screen.findByRole("combobox", { name: /Load saved recipe/i });
+    expect(screen.queryByRole("option", { name: "Other field seeds" })).toBeNull();
     fireEvent.change(presetSelect, { target: { value: "0" } });
 
     await waitFor(() => {

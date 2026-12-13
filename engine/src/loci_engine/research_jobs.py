@@ -14,6 +14,7 @@ from .models import ENGINE_VERSION
 from .quantitative import exact_keys
 from .research_operations import PREVIEW_OPERATIONS, TASK_OPERATIONS
 from .research_project import ResearchProject, canonical_json, checked_id, timestamp
+from .research_recipe_guide import require_reusable_recipe
 from .resource_limits import process_alive
 from .workbench import Workbench
 
@@ -127,8 +128,14 @@ def _normalize_field(workbench, operation, request):
             "workflow_context": workflow_context(resolved),
         }
     elif operation in {"run_recipe", "preview_recipe"}:
-        validated = workbench.validate_recipe(request)
+        validated = (
+            workbench.validate_preview(request)
+            if operation == "preview_recipe"
+            else workbench.validate_recipe(request)
+        )
         normalized = {k: validated[k] for k in ("source_id", "selection", "recipe")}
+        if validated.get("include_overlay"):
+            normalized["include_overlay"] = True
     else:
         if not isinstance(request, dict):
             raise ValueError("Task request must be an object")
@@ -187,6 +194,8 @@ def submit_batch(workbench: Workbench, batch_id, tasks):
         if workbench.project.source(source_id)["sha256"] != source.get("sha256"):
             raise ValueError("Batch source fingerprint changed")
         normalized = _normalize_field(workbench, operation, task.get("request"))
+        if operation == "run_recipe":
+            require_reusable_recipe(normalized["recipe"])
         if source_id != normalized["source_id"]:
             raise ValueError("The batch task does not match its field")
         fields.append(

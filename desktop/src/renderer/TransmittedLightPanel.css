@@ -1,0 +1,163 @@
+.transmitted-light {
+  font-variant-numeric: tabular-nums;
+}
+
+.transmitted-light > p,
+.transmitted-light .research-property-grid > p {
+  margin: 0 0 var(--space-2);
+  font-size: var(--type-sm);
+}
+
+.transmitted-light > .tl-scope {
+  margin-bottom: var(--space-3);
+}
+
+.transmitted-light .tl-scale {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  color: var(--ink-secondary);
+  font-size: var(--type-sm);
+}
+
+.transmitted-light .recipe-resources {
+  margin-block: var(--space-2) var(--space-3);
+  padding: 0 0 var(--space-3);
+}
+
+.transmitted-light .recipe-resources label {
+  margin: 0 0 var(--space-1);
+}
+
+.transmitted-light > .research-actions > button {
+  flex: 1 1 max-content;
+}
+
+.tl-dialog {
+  box-sizing: border-box;
+  width: min(1280px, 96vw);
+  height: min(960px, 94vh);
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-overlay);
+  background: var(--surface-2);
+  color: var(--ink);
+  font: inherit;
+  box-shadow: var(--shadow-elevated);
+}
+
+.tl-dialog[open] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(160px, 1fr) auto;
+  overflow: auto;
+}
+
+.tl-dialog::backdrop { background: var(--scrim); }
+.tl-dialog :is(header, .tl-tools, .tl-readout, [role="group"]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}
+
+.tl-dialog header,
+.tl-dialog > .tl-tools,
+.tl-dialog footer {
+  padding: var(--space-3) var(--space-4);
+}
+
+.tl-dialog header {
+  border-bottom: 1px solid var(--line);
+  color: var(--ink-secondary);
+}
+
+.tl-dialog h2 { margin: 0; color: var(--ink); font-size: var(--type-xl); }
+.tl-dialog header button { margin-inline-start: auto; }
+.tl-dialog [role="group"] { gap: var(--space-1); }
+.tl-dialog .tl-tools { justify-content: space-between; }
+.tl-dialog button { max-width: 100%; justify-content: center; }
+.tl-dialog button[aria-pressed="true"] {
+  border-color: var(--mineral);
+  color: var(--ink);
+  background: var(--mineral-wash);
+}
+
+.tl-viewport {
+  container-type: size;
+  display: flex;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--image-stage-background);
+}
+
+.tl-frame {
+  position: relative;
+  flex: none;
+  margin: auto;
+  user-select: none;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.tl-frame[data-tool="pan"] { cursor: grab; }
+.tl-frame[data-tool="pan"]:active { cursor: grabbing; }
+.tl-frame:focus-visible { outline-offset: -2px; }
+.tl-frame > :is(img, svg) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.tl-frame img[hidden] { display: none; }
+
+/* A one-pixel contour loses opacity when downsampled. Reinforce its alpha
+   at the same position, then add contrast against light backgrounds. */
+.tl-frame[data-zoom="fit"] img:is([data-layer="outlines"], [data-layer="otsu"]) {
+  filter: drop-shadow(0 0 0 #26d7c3) drop-shadow(0 0 0 #26d7c3) drop-shadow(0 0 .75px #051c20);
+}
+
+.tl-frame svg {
+  fill: none;
+  stroke: #ffdf52;
+  filter: drop-shadow(0 0 1px #000);
+}
+
+.tl-mark {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px #000;
+}
+
+.tl-add, .tl-remove {
+  width: 14px;
+  height: 14px;
+  text-align: center;
+  color: #000;
+  background: #7df5dc;
+  font: bold 14px/14px var(--font-mono);
+}
+
+.tl-remove { background: #ff9883; }
+.tl-end { width: 7px; height: 7px; background: #ffdf52; }
+.tl-cursor { width: 16px; height: 16px; border: 2px solid #fff; }
+
+.tl-readout { margin-bottom: var(--space-2); color: var(--ink-secondary); }
+.tl-readout strong { color: var(--ink); }
+.tl-dialog footer p { flex: 1 1 20em; margin: 0; font-size: var(--type-sm); }
+.tl-dialog footer .research-primary { margin: 0; }
+.tl-dialog footer [role="alert"] { margin-top: var(--space-2); color: var(--state-error); }
+
+@media (max-width: 680px), (max-height: 560px) {
+  .tl-dialog { width: 100vw; height: 100vh; border-radius: 0; }
+  .tl-dialog :is(header, .tl-tools, .tl-readout) { gap: var(--space-1) var(--space-2); }
+  .tl-dialog > :is(header, .tl-tools, footer) { padding: var(--space-2); }
+}

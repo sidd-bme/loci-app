@@ -512,6 +512,18 @@ def _source_access(workbench, request, export_root):
             specification["sources"] = _whole_source_grants(
                 workbench, request["source_scope"], source["id"]
             )
+    segment = validated["recipe"].get("segmentation") or {}
+    if (
+        segment.get("method") == "transmitted_light"
+        and (segment["add_seeds"] or segment["remove_seeds"])
+        and "run_recipe" not in actions
+        and (
+            len(specification["sources"]) != 1
+            or specification["sources"][0]["c"] != [selection["c"]]
+            or "source_scope" in request
+        )
+    ):
+        raise ValueError("For a recipe with seed edits, grant just the selected source and channel")
     if "permission_mode" in request:
         specification["permission_mode"] = request["permission_mode"]
     if "volume_views" in request:
