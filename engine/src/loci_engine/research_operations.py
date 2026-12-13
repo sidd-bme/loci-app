@@ -734,6 +734,7 @@ OPERATION_CATALOG.update(
 )
 
 for _name, _mutates, _summary in (
+    ("training_original", False, "Verify the local April 2025 weights for private adaptation"),
     ("training_library", False, "List saved cell training sets, runs and private models"),
     ("training_detail", False, "Inspect the exact native pixel grid of a current preview"),
     ("training_release", False, "Discard one ephemeral preview in this worker"),

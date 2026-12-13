@@ -6,7 +6,6 @@ from . import training_dataset as ds
 from . import training_models as models
 from . import training_runs as runs
 from .quantitative import MAX_WORKING_BYTES
-from .research_annotation_evaluation import _geometry
 from .research_project import timestamp
 from .research_review import review_sha256
 from .training_comparison import summarize_final
@@ -204,8 +203,9 @@ def evaluate(wb, request, job_id, guard):
     key = choice["model_id"]
     run, _, _, weights = models._context(wb, choice["run_id"])
     config = runs.model_record(project, key)["card"]["config"]
-    predict = models.create_predictor(config, weights)
-    baseline = models._baseline(wb, run, choice["baseline"])
+    predict, baseline = models.comparison_predictors(
+        wb, run, config, weights, choice["baseline"], check
+    )
     if _overlap(project, choice) is None:
 
         def lock_guard():
@@ -235,8 +235,7 @@ def evaluate(wb, request, job_id, guard):
         x, y = ds.bound_pair(wb, dataset, row, check=check)
         binding = dataset["bindings"][row["id"]]
         models._require_inference_budget(config, x.shape, MAX_WORKING_BYTES)
-        pred = predict(x, check)
-        base = baseline(x, _geometry(binding["geometry"]), check)
+        pred, base = models.compare_masks(predict, baseline, x, binding, check)
         hashes[row["id"]] = [pixel_hash(pred), pixel_hash(base)]
         scored.append(
             {
@@ -256,7 +255,7 @@ def evaluate(wb, request, job_id, guard):
             "lock_sha256": locked["digest"],
             "rows": scored,
             "hashes": hashes,
-            "engine": runtime_record(),
+            "engine": {**runtime_record(), **models.transfer_identity(config)},
             "evaluated_at": timestamp(),
             "note": NOTE,
         }

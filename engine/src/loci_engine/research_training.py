@@ -23,6 +23,13 @@ def execute(wb, operation, request, *, job_id=None, guard=None):
         detail = request.pop("include_detail")
         if type(detail) is not bool:
             raise ValueError("Choose whether to prepare native inspection")
+    if operation == "training_original":
+        # This explicit check must work even in Core, without locating a GPU,
+        # loading Cellpose or invoking an optional training runtime.
+        exact_keys(request, set(), "Local original weights")
+        from .training_cpsam_data import original_status
+
+        return original_status(check=guard)
     if operation == "training_library":
         exact_keys(request, set(), "Training library")
         return runs.library(project)

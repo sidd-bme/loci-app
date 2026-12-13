@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Info } from "./Common";
-import { type Config, type Desk, type Plan, bytes, isDigest, request, when } from "./contracts";
+import { type Config, type Desk, type Plan, bytes, isDigest, request, sameSettings, when } from "./contracts";
 
 type Client = { session_id: string; policy_sha256: string; client_id: string };
 type Offer = {
@@ -16,9 +16,7 @@ const labels = {
 };
 const format = (v: Config[keyof Config]) => typeof v === "boolean" ? v ? "On" : "Off" : String(v);
 function compatible(original: Config, suggestion: Config) {
-  const keys = Object.keys(original) as (keyof Config)[];
-  return keys.length === Object.keys(suggestion).length &&
-    keys.every(k => Object.hasOwn(suggestion, k) && (Object.hasOwn(labels, k) || original[k] === suggestion[k]));
+  return sameSettings(original, suggestion, labels);
 }
 const changed = "The invitation or plan changed. Check the suggestion again.";
 function open(offer: Offer) {
@@ -90,7 +88,7 @@ export function TrainingAdvice({ desk, plan, copy, clearApproval }: {
           next.spec.target !== plan.spec.target || next.spec.base_model_id !== plan.spec.base_model_id ||
           next.target?.profile_sha256 !== plan.target?.profile_sha256 ||
           !compatible(plan.spec.config, next.spec.config) || !open(fresh) ||
-          (Object.keys(proposal.config) as (keyof Config)[]).some(k => next.spec.config[k] !== proposal.config[k]))
+          !sameSettings(proposal.config, next.spec.config))
         throw new Error(changed);
       await stop(fresh);
       return next.spec.config;

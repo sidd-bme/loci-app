@@ -2,6 +2,9 @@
  * macOS packaged QA. Run only with an operator-approved offline runtime, a
  * disposable copy of a 3 train + 1 validation teacher study and a separate
  * one-plane candidate study with two precomputed whole-field predictions.
+ * Alternatively supply LOCI_QA_ADAPT_ORIGINAL with the licensed April 2025
+ * file and four disposable 512-square crops. The adaptation uses that study
+ * for both training and prediction. No study path is written to the report.
  * Only file pickers are replaced. This exercises adoption on the disposable
  * study. It confers no review, export or validation status on the originals.
  */
@@ -17,14 +20,17 @@ const bundle = await fs.realpath(requiredPath("LOCI_PACKAGED_APP"));
 const resources = path.join(bundle, "Contents/Resources");
 const pack = await fs.realpath(requiredPath("LOCI_QA_RUNTIME_PACK"));
 const fields = await fs.realpath(requiredPath("LOCI_QA_FIELDS_COPY"));
-const candidates = await fs.realpath(requiredPath("LOCI_QA_CANDIDATES_COPY"));
+const originalFile = process.env.LOCI_QA_ADAPT_ORIGINAL;
+const candidates = originalFile ? fields : await fs.realpath(requiredPath("LOCI_QA_CANDIDATES_COPY"));
 const profile = path.join(root, "user");
+// WorkerClient always isolates managed models under Electron's actual userData.
+const checkpoint = path.join(profile, "models/cellpose/4.2.1.1/cpsam");
 const build = JSON.parse(await fs.readFile(path.join(resources, "loci-build-identity.json"), "utf8"));
 assert.match(process.env.LOCI_QA_SOURCE_COMMIT ?? "", /^[a-f0-9]{40}$/);
 assert.equal(build.sourceRevision, process.env.LOCI_QA_SOURCE_COMMIT);
 assert.equal(build.sourceDirty, false);
 assert.equal(process.env.LOCI_QA_DISPOSABLE, "1");
-assert.notEqual(fields, candidates);
+if (!originalFile) assert.notEqual(fields, candidates);
 for (const study of [fields, candidates]) assert.match(study, /\.loci-study$/);
 await fs.mkdir(root, { mode: 0o700 });
 const report = {
@@ -58,8 +64,9 @@ const capture = async name => {
 async function start(picks) {
   ({ app, page } = await launch(profile, [], {
     executablePath: path.join(bundle, "Contents/MacOS/Loci"),
-    env: { ...process.env, LOCI_MODEL_HOME: path.join(root, "models") },
+    env: { ...process.env, LOCI_MODEL_HOME: path.join(profile, "models") },
   }));
+  assert.equal(await app.evaluate(({ app }) => app.getPath("userData")), profile);
   page.setDefaultTimeout(45_000);
   page.on("pageerror", err => errors.push(err.name));
   studio = page.getByTestId("training-workspace");
@@ -96,7 +103,12 @@ async function inspect(name, right) {
   const read = () => dlg.locator(".cs-origin").textContent();
   const coords = await read();
   await map.press("Shift+ArrowRight");
-  await page.waitForFunction(text => document.querySelector(".cs-native[open] .cs-origin")?.textContent !== text, coords);
+  if (originalFile) {
+    assert.match(coords, /X 0–511\s+Y 0–511/);
+    assert.equal(await read(), coords, "The whole crop already fits at native resolution");
+  } else {
+    await page.waitForFunction(text => document.querySelector(".cs-native[open] .cs-origin")?.textContent !== text, coords);
+  }
   await grid.waitFor();
   await label("Compare with a second layer", dlg).check();
   const side = combo("Right side", dlg);
@@ -113,27 +125,40 @@ async function inspect(name, right) {
 
 async function train(name, adapting) {
   report.stage = "review budget and consent " + name;
+  if (originalFile) {
+    await combo("Starting weights").selectOption("cellpose-sam-original");
+    await button("Check local weights").click();
+    const status = studio.locator('.cs-original-weights [role="status"]');
+    await status.filter({ hasText: /\S/ }).waitFor();
+    assert.equal(await status.textContent(), "Original weights verified on this computer.");
+    await button("Set 4 GiB working limit").click();
+  }
   await label("Maximum epochs").fill("3");
   await label("Typical diameter (px)").fill("42");
   await combo("Training resolution").selectOption("2");
   await label("Minimum area (px²)").fill("300");
   const advanced = studio.locator("details").filter({ has: studio.page().getByText("Sampling and optimization", { exact: true }) });
   if (!await advanced.evaluate(el => el.open)) await advanced.locator("summary").click();
-  await combo("Patch side (px)").selectOption("128");
-  await label("Patches per field").fill("4");
+  if (originalFile) {
+    assert.equal(await combo("Patch side (px)").isDisabled(), true);
+    assert.equal(await combo("Patch side (px)").inputValue(), "256");
+    assert.equal(Number(await label("Learning rate").inputValue()), 0.00005);
+  } else await combo("Patch side (px)").selectOption("128");
+  await label("Patches per field").fill(originalFile ? "2" : "4");
   await label("Patches per batch").fill("2");
   await label("Epochs without improvement").fill("0");
   if (adapting) {
     assert.match(await combo("Starting weights").inputValue(), /^[a-f0-9]{32}$/);
     assert.equal(Number(await label("Learning rate").inputValue()), 0.0001);
-  } else assert.equal(await combo("Starting weights").inputValue(), "");
+  } else assert.equal(await combo("Starting weights").inputValue(), originalFile ? "cellpose-sam-original" : "");
   await advanced.locator("summary").click();
   await button("Review plan").click();
   const start = studio.getByTestId("training-start");
   await start.waitFor();
   assert.equal(await start.isEnabled(), false);
-  assert.equal((await start.innerText()).trim(), adapting ? "Start fine-tuning" : "Start training");
-  const approve = label("I approve training this model within the reviewed budget.");
+  assert.equal((await start.innerText()).trim(), originalFile ? "Start adaptation" : adapting ? "Start fine-tuning" : "Start training");
+  const approve = label((originalFile ? "Use the original Cellpose-SAM weights for private research. " : "") +
+    "I approve training this model within the reviewed budget.");
   await approve.check();
   if (!adapting) {
     await label("Maximum epochs").fill("4");
@@ -163,6 +188,11 @@ async function train(name, adapting) {
   report.stage = "inspect " + name;
   await combo("Fields").selectOption("validation");
   if (adapting) await combo("Compare against").selectOption("parent");
+  if (originalFile) {
+    assert.equal(await combo("Compare against").inputValue(), "unadapted");
+    await label("Cutoff").fill("0.75");
+    await label("Min area (px²)").fill("564");
+  }
   await button("Run comparison").click();
   const choice = studio.locator(".cs-scores tbody th button");
   await choice.first().waitFor({ timeout: 180_000 });
@@ -170,9 +200,18 @@ async function train(name, adapting) {
   await choice.click();
   await button("Inspect native detail").waitFor();
   await capture(name + "-comparison");
-  await inspect(name + "-detail", adapting ? "Baseline" : "Reference");
+  await inspect(name + "-detail", (adapting || originalFile) ? "Baseline" : "Reference");
 }
 try {
+  if (originalFile) {
+    report.stage = "verify original weights";
+    const info = await fs.lstat(originalFile);
+    assert.ok(info.isFile() && info.size === 1233587898);
+    await fs.mkdir(path.dirname(checkpoint), { recursive:true, mode:0o700 });
+    await fs.copyFile(originalFile, checkpoint, fs.constants.COPYFILE_EXCL | fs.constants.COPYFILE_FICLONE);
+    report.original_sha256 = await sha256(checkpoint);
+    assert.equal(report.original_sha256, "e1440429eb384f95afe32bcba6510f90d518eaedc917ede549bed6804004abe2");
+  }
   report.stage = "install offline worker";
   await start([{ title: "Choose a Loci runtime pack", file: pack }]);
   const installed = await page.evaluate(async () => {
@@ -197,42 +236,49 @@ try {
   await label("I may train on all of these images and masks").check();
   await capture("02-groups");
   await button("Freeze 4 fields").click();
-  await train("03-scratch", false);
+  await train(originalFile ? "03-original" : "03-scratch", false);
   report.stage = "save test-only candidate for adaptation";
   const keep = button("Keep model in study");
   await label("Private model name").fill("Disposable QA parent");
   assert.equal(await keep.isEnabled(), false);
   await label("I inspected the masks and want to keep this version with these settings.").check();
   await keep.click();
-  await button("Fine-tune a copy").waitFor();
+  await button(originalFile ? "New correction round" : "Fine-tune a copy").waitFor();
   assert.equal(await button("Export .locicells…").count(), 0);
   await capture("04-model");
-  await button("Fine-tune a copy").click();
-  assert.equal(await combo("Training resolution").inputValue(), "2");
-  await train("05-adapt", true);
+  if (originalFile) {
+    assert.equal(await button("Fine-tune a copy").count(), 0);
+    await button("New correction round").click();
+    assert.equal(await combo("Starting weights").inputValue(), "cellpose-sam-original");
+  } else {
+    await button("Fine-tune a copy").click();
+    assert.equal(await combo("Training resolution").inputValue(), "2");
+    await train("05-adapt", true);
+  }
   await stop();
   report.stage = "predict from independent worker and inspect original grid";
-  const original = await open(candidates, 2);
+  const original = await open(candidates, originalFile ? 4 : 2);
   await button("My models").click();
   const selector = combo("Private model");
-  const id = await selector.locator("option").filter({ hasText: /compact/i }).getAttribute("value");
+  const id = await selector.locator("option").filter({ hasText: originalFile ? /Disposable QA parent/ : /compact/i }).getAttribute("value");
   assert.match(id, /^[0-9a-f]{32}$/);
   await selector.selectOption(id);
   assert.equal(await button("Export .locicells…").count(), 0);
   if (await button("Whole plane").isVisible()) await button("Whole plane").click();
+  if (originalFile) await button("Set 4 GiB working limit").click();
   await button("Preview cells").click();
   await button("Inspect native detail").waitFor();
   await capture("06-whole");
   await inspect("07-prediction", "Image");
   await button("Save masks and measurements").click();
   await studio.waitFor({ state: "hidden" });
-  const saved = await waitForSnapshot(page, s => s?.results.length === 3, "new prediction");
+  const saved = await waitForSnapshot(page, s => s?.results.length === (originalFile ? 5 : 3), "new prediction");
   const result = saved.results.find(row => !original.results.some(old => old.id === row.id));
   assert.match(result.revision_hash, /^[0-9a-f]{64}$/);
   report.revisions = saved.results.map(r => [r.id, r.revision_hash]).sort();
   await stop();
   report.stage = "cold reopen";
-  const reopened = await open(candidates, 3);
+  const reopened = await open(candidates, originalFile ? 5 : 3);
   assert.deepEqual(reopened.results.map(r => [r.id, r.revision_hash]).sort(), report.revisions);
   await button("My models").click();
   await combo("Private model").selectOption(id);
@@ -248,4 +294,5 @@ try {
 } finally {
   await fs.writeFile(path.join(root, "journey.json"), JSON.stringify({ ...report, errors }, null, 2));
   await stop();
+  if (originalFile) await fs.rm(checkpoint, { force:true });
 }

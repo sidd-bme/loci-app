@@ -1,3 +1,4 @@
+import { CELLPOSE_SAM_SHA256, CELLPOSE_SAM_SIZE_BYTES } from "../../shared/model-registry";
 import type { ResearchDesktopApi, ResearchResult, ResearchSelection, ResearchSource } from "../../shared/research-contracts";
 import type { ComputeProfile } from "../ResearchCompute";
 import { sanitizeRendererError } from "../ContextHelp";
@@ -6,18 +7,46 @@ export type Page = "Examples" | "Train" | "Runs" | "Compare" | "My models";
 export const pages: readonly Page[] = ["Examples", "Train", "Runs", "Compare", "My models"];
 export type Partition = "train" | "validation" | "test";
 export type Reference = "teacher" | "reviewed";
-export type Architecture = "compact" | "large";
-export type Baseline = "dark" | "bright" | "brightfield_dark" | "brightfield_bright" | "parent";
+export type Architecture = "compact" | "large" | "cpsam_neck";
+export const modelNames: Record<Architecture, string> = {
+  compact: "Compact", large: "Large", cpsam_neck: "Cellpose-SAM adaptation",
+};
+// A form choice only. Never pass this value as a model ID to the worker.
+export const ORIGINAL = "cellpose-sam-original";
+export const originalProfile = {
+  profile: "cellpose-sam", bytes: CELLPOSE_SAM_SIZE_BYTES, sha256: CELLPOSE_SAM_SHA256,
+  fixed: "encoder.patch_embed+encoder.pos_embed+encoder.blocks[0:24]",
+  trainable: "encoder.neck+instance-head", use: "private-research",
+} as const;
+export type Pretrained = typeof originalProfile;
+export function knownOriginal(v: unknown): v is Pretrained {
+  if (typeof v !== "object" || !v || Array.isArray(v)) return false;
+  const keys = Object.keys(originalProfile) as (keyof Pretrained)[];
+  return Object.keys(v).length === keys.length &&
+    keys.every(k => Object.hasOwn(v, k) && (v as Partial<Pretrained>)[k] === originalProfile[k]);
+}
+// A round-trip across IPC changes object identity and may change key order.
+export function sameSettings(a: Config, b: Config, adjustable: object = {}): boolean {
+  if (!a || !b || Object.keys(a).length !== Object.keys(b).length) return false;
+  const transfer = a.architecture === "cpsam_neck";
+  if (transfer ? !knownOriginal(a.pretrained) || !knownOriginal(b.pretrained) ||
+      a.patch_size !== 256 || b.patch_size !== 256 : Object.hasOwn(a, "pretrained") || Object.hasOwn(b, "pretrained"))
+    return false;
+  return (Object.keys(a) as (keyof Config)[]).every(k => Object.hasOwn(b, k) &&
+    (k === "pretrained" || Object.hasOwn(adjustable, k) || a[k] === b[k]));
+}
+export type Baseline = "dark" | "bright" | "brightfield_dark" | "brightfield_bright" | "parent" | "unadapted";
 export const baselines: Record<Baseline, string> = {
   brightfield_dark: "Brightfield · dark interior",
   brightfield_bright: "Brightfield · bright interior",
   dark: "Otsu · dark objects",
   bright: "Otsu · bright objects",
   parent: "Parent model",
+  unadapted: "Original readout",
 };
 export type Rights = { private_training: boolean; remote_training: boolean; export_weights: boolean; basis: string };
 export type Config = {
-  architecture: Architecture; device: "cpu" | "cuda"; diameter_px: number; min_area_px: number;
+  architecture: Architecture; pretrained?: Pretrained; device: "cpu" | "cuda"; diameter_px: number; min_area_px: number;
   foreground_threshold?: number; epochs: number; patience: number; learning_rate: number; patch_size: number; patches_per_field: number;
   batch_size: number; seed: number; augment: boolean; downsample: number; working_bytes: number;
 };
@@ -55,7 +84,7 @@ export type Model = { id: string; run_id: string; card: Card; created_at: string
 export type PackageChoice = { card: Card; token: string; sha256: string; bytes: number };
 export type RunRow = { id: string; dataset_id: string; architecture: Architecture; created_at: string; target: string | null };
 export type Library = { datasets: Dataset[]; models: Model[]; runs: RunRow[]; defaults: Config; local_training: boolean;
-  local_inference: boolean };
+  local_inference: boolean; pretrained?: Pretrained };
 export type Spec = { dataset_id: string; dataset_sha256: string; config: Config; target: string | null; base_model_id: string | null };
 export type Plan = {
   spec: Spec; authorization_sha256: string; base_sha256: string | null; split_sha256: string; counts: Counts;
@@ -108,7 +137,7 @@ export type Desk = {
   error: (text: string) => void; refresh: () => void; navigate: (page: Page) => void;
   openDataset: (id: string) => void; openRun: (id: string) => void; openModel: (id: string) => void;
   openComparison: (runId: string, data?: Comparison) => void;
-  onInspect: (id: string) => void; onSetup: () => void;
+  onInspect: (id: string) => void; onSetup: () => void; onOriginal?: () => void;
 };
 export const prettyError = (error: unknown) => sanitizeRendererError(error instanceof Error ? error.message : String(error));
 export const isDigest = (v: unknown) => typeof v === "string" && /^[0-9a-f]{64}$/u.test(v);

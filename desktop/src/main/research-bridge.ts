@@ -1351,7 +1351,7 @@ export class ResearchBridge {
       } finally { this.switching = false; }
     }
     if (operation.startsWith("remote_") || [
-      "training_remote", "training_view", "training_field", "training_freeze",
+      "training_remote", "training_view", "training_field", "training_freeze", "training_original",
       "training_predict", "training_adopt", "training_review", "training_detail", "training_release",
     ].includes(operation)) {
       const epoch = this.viewDocumentEpoch;

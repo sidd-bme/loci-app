@@ -1678,6 +1678,29 @@ class RemoteComputeClient:
                 "This target needs the Loci training worker with Torch 2.13.0. No images sent."
             )
 
+    def check_training_base(self, expected: str) -> None:
+        """Verify the existing fixed checkpoint before staging any study bytes."""
+        from .training_cpsam_data import ORIGINAL
+
+        if expected != ORIGINAL.sha256:
+            raise RemoteComputeError("Training requires the approved Cellpose-SAM original")
+        self._require_tested_connection()
+        self._verify_managed_worker()
+        # The command and path policy are fixed. This runs on the login host
+        # without loading Torch, initializing a GPU or downloading a model.
+        probe = (
+            "from loci_engine.training_cpsam_data import ORIGINAL,original,remote_checkpoint; "
+            "original(path=remote_checkpoint(),verify_only=True); print(ORIGINAL.sha256)"
+        )
+        result = self._ssh(
+            (self.profile.runtime_python, "-I", "-B", "-c", probe), check=False, output_limit=8192
+        )
+        if result.returncode or result.stdout.strip() != expected:
+            raise RemoteComputeError(
+                "Check the training worker and the original Cellpose-SAM file at "
+                "~/.cellpose/models/cpsam on this target. No images sent."
+            )
+
     def training_record(self, identity: RemoteJobIdentity, name: str) -> dict | None:
         self._require_tested_connection()
         self._validate_identity(identity, require_job=True)

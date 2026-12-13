@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { type Desk, type Run, bytes, jobKey, launch, prettyError, request, validateRun, when } from "./contracts";
+import { type Desk, type Run, bytes, jobKey, launch, modelNames, prettyError, request, validateRun, when } from "./contracts";
 import { Empty, Info, useRunChoice } from "./Common";
 import { PlanDetails } from "./TrainingSetup";
 import { TrainingCurve } from "./TrainingCurve";
@@ -19,7 +19,7 @@ export function RunPicker({ desk, runId, setRunId }: Omit<RunProps, "active">) {
     <select value={runId} onChange={e => setRunId(e.currentTarget.value)} disabled={!!desk.pending}>
       {!runs.some(r => r.id === runId) && <option value={runId}>{runId ? "Preparing run…" : "Choose a run"}</option>}
       {[...runs].reverse().map(r => <option key={r.id} value={r.id}>
-        {names.get(r.dataset_id)} · {r.architecture} · {r.target ?? "local"} · {when(r.created_at)} · {r.id.slice(0, 6)}
+        {names.get(r.dataset_id)} · {modelNames[r.architecture]} · {r.target ?? "local"} · {when(r.created_at)} · {r.id.slice(0, 6)}
       </option>)}
     </select>
   </label>;

@@ -17,7 +17,17 @@ from .quantitative import (
 )
 from .research_project import checked_id, timestamp
 from .training_comparison import rank_fields, summarize_fields
-from .training_config import ADAPTER, DECODER, TRANSFORM, budget, digest, exact_keys, settings
+from .training_config import (
+    CPSAM,
+    DECODER,
+    TRANSFORM,
+    adapter,
+    budget,
+    digest,
+    exact_keys,
+    pretrained_contract,
+    settings,
+)
 from .training_dataset import (
     bound_pair,
     checked,
@@ -48,11 +58,47 @@ APPLY = {
 }
 
 
-def create_predictor(config, weights):
+def transfer_identity(config):
+    """Bind the exact frozen backbone and CPU readout to masks and comparisons."""
+    if config["architecture"] != CPSAM:
+        return {}
+    from . import training_cpsam_ort as ort
+
+    pinned = pretrained_contract()
+    if digest(config.get("pretrained")) != digest(pinned):
+        raise ValueError("The selected starting checkpoint changed")
+    return {
+        "pretrained": pinned,
+        "inference": {
+            "provider": "CPUExecutionProvider",
+            "onnx": ort._import_onnx().__version__,
+            "onnxruntime": ort._import_onnxruntime().__version__,
+            "opset": ort.ONNX_OPSET_VERSION,
+            "intra_threads": ort.INTRA_THREADS,
+            "patch_size": config["patch_size"],
+            "downsample": config["downsample"],
+            "diameter_px": config["diameter_px"],
+        },
+    }
+
+
+def tile_predictor(config, weights, *, check=None):
+    if config["architecture"] == CPSAM:
+        from .training_cpsam_data import original
+        from .training_cpsam_ort import create_predictor as transfer_predictor
+
+        if config.get("pretrained") != pretrained_contract():
+            raise ValueError("Check the Cellpose-SAM identity before inference")
+        return transfer_predictor(original(check=check), weights, check=check)
     session = create_session(config["architecture"], weights, patch_size=config["patch_size"])
+    return lambda x: session.run(["logits"], {"image": x})[0]
+
+
+def create_predictor(config, weights, *, check=None):
+    forward = tile_predictor(config, weights, check=check)
 
     def predict(image, check=None):
-        return infer(image, config, lambda x: session.run(["logits"], {"image": x})[0], check)
+        return infer(image, config, forward, check)
 
     return predict
 
@@ -74,10 +120,17 @@ def _context(wb, run_id):
 
 def _require_inference_budget(config, shape, allowance, channels=0):
     pixels = math.prod(shape)
-    inference = budget({**config, "batch_size": 1}, *shape, 1)["peak_estimate_bytes"]
+    # Predictions always use the local CPU adapter, including for CUDA-trained
+    # weights. Reserve the encoder plus one tile, not a second device copy.
+    inference = budget({**config, "batch_size": 1, "device": "cpu"}, *shape, 1)[
+        "peak_estimate_bytes"
+    ]
     needed = max(inference, pixels * (192 + 8 * channels))
     if needed > allowance:
-        raise ValueError("Increase the inference allowance or select a smaller native region")
+        raise ValueError(
+            f"This preview needs an estimated {math.ceil(needed / 1024**2)} MiB. "
+            "Increase the inference allowance or select a smaller native region."
+        )
     return needed
 
 
@@ -138,16 +191,32 @@ def _baseline(wb, run, option):
     return otsu
 
 
-def _field_score(wb, dataset, row, config, predict, baseline, check):
+def compare_masks(predict, baseline, x, binding, check):
     from .research_annotation_evaluation import _geometry
+
+    if baseline is None:
+        return predict(x, check)
+    return predict(x, check), baseline(x, _geometry(binding["geometry"]), check)
+
+
+def comparison_predictors(wb, run, config, weights, option, check=None):
+    if option == "unadapted":
+        if config["architecture"] != CPSAM:
+            raise ValueError("Choose a Cellpose-SAM adaptation to compare the original readout")
+        from .training_cpsam_comparison import pair
+
+        return pair(config, weights, check), None
+    return create_predictor(config, weights, check=check), _baseline(wb, run, option)
+
+
+def _field_score(wb, dataset, row, config, predict, baseline, check):
 
     if row["split"] == "test":
         raise ValueError("Sealed test images are unavailable during development")
     x, y = bound_pair(wb, dataset, row, check=check)
     _require_inference_budget(config, x.shape, MAX_WORKING_BYTES)
-    current = predict(x, check)
     binding = dataset["bindings"][row["id"]]
-    previous = baseline(x, _geometry(binding["geometry"]), check)
+    current, previous = compare_masks(predict, baseline, x, binding, check)
     descriptor = np.histogram(normalize(x, 1), bins=8, range=(0.0, 1.0))[0].astype(np.float64)
     scored = {k: row[k] for k in ("id", "group", "split", "reference")} | {
         "metrics": field_scores(y, current, check=check),
@@ -180,8 +249,7 @@ def compare(wb, request, job_id, guard):
     if receipt["result"]["model"]["sha256"] != request["weights_sha256"]:
         raise ValueError("This comparison requires the exact selected weights")
     config = comparison_config(run, request)
-    predict = create_predictor(config, weights)
-    baseline = _baseline(wb, run, request["baseline"])
+    predict, baseline = comparison_predictors(wb, run, config, weights, request["baseline"], check)
     if request["scope"] not in ("development", "validation"):
         raise ValueError("Choose development or validation fields")
     rows = [
@@ -211,7 +279,7 @@ def compare(wb, request, job_id, guard):
             "rows": scored,
             "hashes": hashes,
             "scored_at": timestamp(),
-            "engine": runtime_record(),
+            "engine": {**runtime_record(), **transfer_identity(config)},
         }
     )
 
@@ -264,8 +332,7 @@ def review_view(wb, request, *, detail=False):
         data,
         row,
         config,
-        create_predictor(config, weights),
-        _baseline(wb, run, record["request"]["baseline"]),
+        *comparison_predictors(wb, run, config, weights, record["request"]["baseline"]),
         None,
     )
     if record["hashes"][key] != [pixel_hash(a) for a in (current, previous)] or score != next(
@@ -381,7 +448,7 @@ def prediction(wb, request, *, job_id=None, guard=None, detail=False):
     from .training_holdout import preview_hash
 
     expected = preview_hash(wb, model, identity)
-    labels = create_predictor(config, weights)(image, check)
+    labels = create_predictor(config, weights, check=check)(image, check)
     label_hash = pixel_hash(labels)
     if expected is not None and expected != label_hash:
         raise ValueError("The prediction differs from this field's frozen evaluation")
@@ -405,7 +472,8 @@ def prediction(wb, request, *, job_id=None, guard=None, detail=False):
         "weights_sha256": card["weights_sha256"],
         "model_sha256": model["digest"],
         "plan_sha256": card["plan_sha256"],
-        "adapter": ADAPTER,
+        "adapter": adapter(config["architecture"]),
+        **transfer_identity(config),
         "transform": TRANSFORM,
         "decoder": DECODER,
         "detection": {

@@ -27,9 +27,44 @@ from .training_checkpoint import (
     selected_weights,
     validate_state,
 )
-from .training_config import OPTIMIZER, digest
+from .training_config import CPSAM, OPTIMIZER, digest
 from .training_files import load_json, load_pair, save_json, validate_directory, validate_plan
 from .training_pixels import sample_patches
+
+
+def _windows_peak_resident_bytes() -> int | None:
+    """Peak working set for the current worker, the Windows counterpart to ru_maxrss."""
+    import ctypes
+    from ctypes import wintypes
+
+    class ProcessMemoryCounters(ctypes.Structure):
+        _fields_ = [
+            ("cb", wintypes.DWORD),
+            ("page_faults", wintypes.DWORD),
+            ("peak_working_set", ctypes.c_size_t),
+            ("working_set", ctypes.c_size_t),
+            ("peak_paged_pool", ctypes.c_size_t),
+            ("paged_pool", ctypes.c_size_t),
+            ("peak_nonpaged_pool", ctypes.c_size_t),
+            ("nonpaged_pool", ctypes.c_size_t),
+            ("pagefile", ctypes.c_size_t),
+            ("peak_pagefile", ctypes.c_size_t),
+        ]
+
+    try:
+        kernel = ctypes.WinDLL("kernel32")
+        current = kernel.GetCurrentProcess
+        current.argtypes = []
+        current.restype = wintypes.HANDLE
+        query = kernel.K32GetProcessMemoryInfo
+        query.argtypes = [wintypes.HANDLE, ctypes.POINTER(ProcessMemoryCounters), wintypes.DWORD]
+        query.restype = wintypes.BOOL
+        counters = ProcessMemoryCounters(cb=ctypes.sizeof(ProcessMemoryCounters))
+        if query(current(), ctypes.byref(counters), counters.cb):
+            return int(counters.peak_working_set) or None
+    except (AttributeError, OSError):
+        pass  # Resource telemetry must not stop the job.
+    return None
 
 
 def _memory(device):
@@ -40,6 +75,8 @@ def _memory(device):
         resident = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
         if sys.platform == "linux":
             resident *= 1024
+    elif sys.platform == "win32":
+        resident = _windows_peak_resident_bytes()
     cuda = None
     if device == "cuda":
         import torch
@@ -190,7 +227,16 @@ def _epoch(model, optimizer, config, batches, *, training, report, check):
     return loss_sum / count if count else None
 
 
-def fit(root: Path, output: Path, expected_digest: str, *, resume=False, check=None, progress=None):
+def fit(
+    root: Path,
+    output: Path,
+    expected_digest: str,
+    *,
+    resume=False,
+    check=None,
+    progress=None,
+    remote=False,
+):
     """Run a fixed plan on one worker. Resume always requires an explicit request."""
     check = check or (lambda: None)
     check()
@@ -205,10 +251,10 @@ def fit(root: Path, output: Path, expected_digest: str, *, resume=False, check=N
             (output / p).exists() for p in ("last.json", "weights.safetensors", "complete.json")
         ):
             raise ValueError("This training folder already has a checkpoint. Resume it explicitly")
-        return _run(root, output, plan, estimate, config, resume, check, progress)
+        return _run(root, output, plan, estimate, config, resume, check, progress, remote)
 
 
-def _run(root, output, plan, estimate, config, resume, check, progress):
+def _run(root, output, plan, estimate, config, resume, check, progress, remote):
     try:
         runtime = _initialize(config)
         import torch
@@ -277,7 +323,16 @@ def _run(root, output, plan, estimate, config, resume, check, progress):
         del pair
         emit("checking", 0, i, len(plan["fields"]))
 
-    model = CellNetwork(config["architecture"])
+    if config["architecture"] == CPSAM:
+        from .training_cpsam_data import remote_checkpoint
+        from .training_cpsam_torch import AdaptedCells
+
+        # The remote worker can only use the researcher's existing original
+        # in its standard location. An RPC cannot designate any file or URL.
+        path = remote_checkpoint() if remote else None
+        model = AdaptedCells(path=path, check=check)
+    else:
+        model = CellNetwork(config["architecture"])
     if plan["base"]:
         _install(model, base)
         del base

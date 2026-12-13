@@ -112,8 +112,15 @@ def _suggestion(project, item):
     return result
 
 
+def _adjustable(plan):
+    # The frozen encoder can only consume original 256-pixel patches.
+    if "pretrained" in plan["spec"]["config"]:
+        return ADJUSTABLE - {"patch_size"}
+    return ADJUSTABLE
+
+
 def _candidate(wb, plan, adjustments):
-    if type(adjustments) is not dict or not set(adjustments).issubset(ADJUSTABLE):
+    if type(adjustments) is not dict or not set(adjustments).issubset(_adjustable(plan)):
         raise ValueError("Change only the listed training options")
     cfg = settings({**plan["spec"]["config"], **adjustments})
     new = runs.plan_for(wb, {**plan["spec"], "config": cfg})
@@ -245,7 +252,9 @@ def _view(plan):
         "authorization_sha256": plan["authorization_sha256"],
         "estimate": plan["estimate"],
         "location": "remote" if plan["target"] else "local",
-        "starting_weights": "parent" if plan["base_sha256"] else "scratch",
+        "starting_weights": "parent"
+        if plan["base_sha256"]
+        else ("cellpose-sam" if "pretrained" in plan["spec"]["config"] else "scratch"),
         "exploratory": plan["exploratory"],
     }
 
@@ -308,7 +317,7 @@ def assist(agent, wb, operation, request):
             **_view(plan),
             "offer_sha256": item["digest"],
             "expires_at": item["expires_at"],
-            "adjustable": sorted(ADJUSTABLE),
+            "adjustable": sorted(_adjustable(plan)),
             "counts": summary,
             "guidance": GUIDANCE,
             "already_proposed": _suggestion(project, item) is not None,

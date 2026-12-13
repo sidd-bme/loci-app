@@ -205,6 +205,28 @@ dialog.cell-studio {
 .cs-pair { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px 16px; }
 .cs-aside .cs-pair { gap: 8px; }
 .cs-pair > label { align-content: space-between; }
+.cs-frozen-model {
+  display: grid;
+  align-content: space-between;
+  gap: 5px;
+  font-size: var(--type-xs);
+  color: var(--ink-secondary);
+}
+.cs-frozen-model strong {
+  padding-block: 7px;
+  color: var(--ink-primary);
+  font-variant-numeric: tabular-nums;
+}
+.cs-adapter-note {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  background: var(--mineral-wash);
+  border-radius: var(--radius-panel);
+}
+.cs-adapter-note code { overflow-wrap: anywhere; }
+.cs-original-weights p:empty { display: none; }
+.cs-original-weights p:not(:empty) { margin: 6px 0 0; }
 .cs-empty {
   display: grid;
   align-content: center;

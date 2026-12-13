@@ -18,13 +18,13 @@ type Props = {
   api: ResearchDesktopApi; snapshot: ResearchSnapshot; profiles: ComputeProfile[];
   source?: ResearchSource | null; selection?: ResearchSelection | null; rgb: boolean;
   entry: TrainingEntry | null;
-  onClose: () => void; onSetup: () => void; onInspect: (r: ResearchResult) => void;
+  onClose: () => void; onSetup: () => void; onOriginal?: () => void; onInspect: (r: ResearchResult) => void;
   onLabels: () => void; onAnalyze: () => void;
   onResult: (r: ResearchResult) => Promise<void>; onActivity: (label: string | null) => void;
 };
 
 export function TrainingWorkspace({ api, snapshot, profiles, source, selection, rgb, entry, onClose,
-  onInspect, onSetup, onLabels, onAnalyze, onResult, onActivity }: Props) {
+  onInspect, onSetup, onOriginal, onLabels, onAnalyze, onResult, onActivity }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const mounted = useRef(true);
   const active = useRef(false);
@@ -109,6 +109,7 @@ export function TrainingWorkspace({ api, snapshot, profiles, source, selection, 
       onClose(); onInspect(row);
     },
     onSetup() { onClose(); onSetup(); },
+    onOriginal: onOriginal ? () => { onClose(); onOriginal(); } : undefined,
   };
   const changeRun = (id: string) => {
     setRunId(id);

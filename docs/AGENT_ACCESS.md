@@ -30,7 +30,7 @@ In **Cell models → Train**, choose **Review plan**, then **Find sessions**, se
 | `agent_task_read` | `estimate_training` | Send the exact `offer_sha256` and an `adjustments` object containing only listed options. Read the recomputed estimate and `authorization_sha256`. |
 | `agent_task_write` | `propose_training` | Send both hashes and the same adjustments to save a single suggestion. This action never starts a run. |
 
-The proposal keeps the target, parent, split and memory limit fixed. The epoch and update ceilings cannot increase. Changes to the inputs or plan can invalidate the proposal. Check any suggestion and use **Copy settings and stop sharing** to bring the settings back for review. The researcher still approves the exact run, any transfer, final testing and retention of the candidate. **Stop sharing** revokes this invitation. To remove other permissions, pause or revoke the underlying session too.
+The proposal keeps the target, parent, split and memory limit fixed. A Cellpose-SAM offer fixes the original identity, layers and 256-pixel patch size. Inspecting a saved adapted prediction requires both the private weights and the original checkpoint in the policy. The epoch and update ceilings cannot increase. Changes to the inputs or plan can invalidate the proposal. Check any suggestion and use **Copy settings and stop sharing** to bring the settings back for review. The researcher still approves the exact run, any transfer, final testing and retention of the candidate. **Stop sharing** revokes this invitation. To remove other permissions, pause or revoke the underlying session too.
 
 ## Compare two segmentation methods with your assistant
 

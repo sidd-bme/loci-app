@@ -139,7 +139,9 @@ def sample_patches(image, labels, config, rng, *, training=True):
         yield x[None].astype(np.float32, copy=True), t.copy(), valid.copy()
 
 
-def tiled_logits(image: np.ndarray, size: int, forward: Callable, check=None) -> np.ndarray:
+def tiled_logits(
+    image: np.ndarray, size: int, forward: Callable, check=None, *, paired=False
+) -> np.ndarray:
     """Accumulate smoothly weighted overlapping patches before any threshold or split."""
     if (
         image.dtype != np.float32
@@ -159,7 +161,8 @@ def tiled_logits(image: np.ndarray, size: int, forward: Callable, check=None) ->
     xs, ys = starts(w), starts(h)
     if h < size or w < size:
         image = np.pad(image, ((0, max(size - h, 0)), (0, max(size - w, 0))), mode="reflect")
-    total = np.zeros((4, h, w), np.float32)
+    channels = 8 if paired else 4
+    total = np.zeros((channels, h, w), np.float32)
     weights = np.zeros((h, w), np.float32)
     axis = np.minimum(1.0, (np.minimum(np.arange(size), np.arange(size)[::-1]) + 1) / (2 * pad))
     window = np.outer(axis, axis).astype(np.float32)[:h, :w]
@@ -171,7 +174,7 @@ def tiled_logits(image: np.ndarray, size: int, forward: Callable, check=None) ->
             pred = forward(batch)
             if (
                 not isinstance(pred, np.ndarray)
-                or pred.shape != (1, 4, size, size)
+                or pred.shape != (1, channels, size, size)
                 or pred.dtype != np.float32
                 or not np.isfinite(pred).all()
             ):
