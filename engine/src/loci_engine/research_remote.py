@@ -272,6 +272,7 @@ def _profile_from_data(data: dict[str, Any]) -> ConnectionProfile:
             allow_direct_compute=profile["allow_direct_compute"],
             remote_input_roots=tuple(profile["remote_input_roots"]),
             connect_timeout_seconds=profile["connect_timeout_seconds"],
+            managed=profile.get("managed"),
         )
         result.validate()
         return result
@@ -368,7 +369,12 @@ def _public_run(envelope: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _save_profile(workbench: Workbench, request: dict[str, Any]) -> dict[str, Any]:
+def _prepare_profile(
+    workbench: Workbench,
+    request: dict[str, Any],
+    *,
+    setup: tuple[dict[str, str], str, str] | None = None,
+) -> dict[str, Any]:
     values = _exact(request, _PROFILE_SAVE_KEYS, "Remote profile")
     resources = _resource(values["resources"])
     try:
@@ -440,12 +446,37 @@ def _save_profile(workbench: Workbench, request: dict[str, Any]) -> dict[str, An
         "created_at": existing[0]["data"]["created_at"] if existing else now,
         "updated_at": now,
     }
+    if setup:
+        pin, setup_id, version = setup
+        data["private_profile"]["managed"] = pin
+        _profile_from_data(data)
+        data.update(
+            setup_id=setup_id,
+            runtime_ready=True,
+            tested_at=now,
+            readiness_checked_at=now,
+            connection=asdict(
+                ConnectionReceipt(
+                    profile.alias,
+                    profile.host_key_sha256,
+                    "Linux",
+                    "Python " + version,
+                    profile.scheduler,
+                    None,
+                )
+            ),
+        )
+    return data
+
+
+def _save_profile(workbench: Workbench, request: dict[str, Any]) -> dict[str, Any]:
+    data = _prepare_profile(workbench, request)
     try:
         envelope = workbench.project.put_document(
             DOCUMENT_KIND,
-            _profile_id(profile.alias),
+            _profile_id(data["alias"]),
             data,
-            expected_revision=expected_revision,
+            expected_revision=request["expected_revision"],
         )
     except (TypeError, ValueError) as exc:
         raise ResearchRemoteError("Remote profile revision changed; reload before saving") from exc

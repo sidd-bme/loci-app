@@ -2249,13 +2249,45 @@ export class ResearchBridge {
 
   async computeTargets(operation: unknown, request: unknown): Promise<unknown> {
     if (typeof operation !== "string" ||
-        !["list", "import_ssh", "save", "test", "resources", "remember", "use", "forget"].includes(operation) ||
+        !["list", "import_ssh", "save", "test", "resources", "remember", "use", "forget",
+          "inspect_host", "plan_setup", "apply_setup", "setup_status", "cancel_setup",
+          "setup_grant", "setup_pause", "setup_resume", "setup_revoke", "copy_setup_command"].includes(operation) ||
         !request || typeof request !== "object" || Array.isArray(request))
       throw new Error("Invalid compute settings request.");
     assertResearchRequestBound("compute-targets", request);
     if (this.switching) throw new Error("Wait for the study to finish opening.");
     const project = this.project, epoch = this.viewDocumentEpoch;
     let workerRequest = request;
+    const directory = path.join(app.getPath("userData"), "compute-targets-v1.loci-study");
+    if (operation === "copy_setup_command") {
+      const { id, plan_sha256, grant_id } = request as Record<string, unknown>;
+      if (process.platform === "win32" || Object.keys(request).length !== 3 ||
+          typeof grant_id !== "string" || !/^[0-9a-f]{32}$/.test(grant_id))
+        throw new Error("Select the current setup permission.");
+      const state = await this.compute.request<{ setup_grants?: import("../shared/compute-provision").SetupGrant[];
+        setup_plans?: import("../shared/compute-provision").ProvisionPlan[] }>("research_compute_targets",
+        { directory, operation: "list", request: {}, project: null }, 0);
+      const grant = state.setup_grants?.find(g => g.id === id && g.grant_id === grant_id &&
+        g.plan_sha256 === plan_sha256 && g.state === "active" && Date.parse(g.expires_at) > Date.now());
+      if (!grant || !state.setup_plans?.some(p => p.id === id && p.plan_sha256 === plan_sha256))
+        throw new Error("The assistant setup permission is no longer active.");
+      const args = this.compute.computeSetupServer(path.join(directory, "setup-agent-" + grant_id + ".json"));
+      if (args.some(arg => CONTROL_CHARACTER.test(arg))) throw new Error("Unsupported setup location.");
+      clipboard.writeText(args.map(arg => "'" + arg.replaceAll("'", "'\\''") + "'").join(" "));
+      return { copied: true };
+    }
+    if (Object.hasOwn(request, "bundle_directory")) throw new Error("Choose a worker bundle in Loci.");
+    if (operation === "plan_setup") {
+      const data = request as Record<string, unknown>;
+      if (typeof data.bundle_sha256 !== "string" || !/^[0-9a-f]{64}$/.test(data.bundle_sha256))
+        throw new Error("Enter the SHA-256 from the bundle provider.");
+      const picked = await dialog.showOpenDialog({
+        title: "Choose the verified Loci worker bundle", properties: ["openDirectory"],
+        buttonLabel: "Review bundle",
+      });
+      if (picked.canceled || picked.filePaths.length !== 1) return null;
+      workerRequest = { ...data, bundle_directory: picked.filePaths[0] };
+    }
     if (operation === "remember") {
       const { study_binding, ...profile } = request as Record<string, unknown>;
       if (!project || study_binding !== this.computeStudyBinding)
@@ -2264,8 +2296,8 @@ export class ResearchBridge {
     }
     if (operation === "use") this.requireProject();
     const output = await this.compute.request<Record<string, unknown>>("research_compute_targets", {
-      directory: path.join(app.getPath("userData"), "compute-targets-v1.loci-study"),
-      operation, request: workerRequest, project,
+      directory, operation, request: workerRequest,
+      project: ["list", "use", "remember"].includes(operation) ? project : null,
     }, 0);
     if (["use", "list"].includes(operation) &&
         (this.project !== project || this.viewDocumentEpoch !== epoch))

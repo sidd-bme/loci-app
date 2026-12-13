@@ -445,6 +445,12 @@ def handle_request(request: dict[str, Any]) -> dict[str, Any]:
 
 
 def main() -> None:
+    if sys.argv[1:2] == ["--compute-setup-mcp"]:
+        from .compute_setup_mcp import serve
+
+        if len(sys.argv) != 3:
+            raise SystemExit("Choose one private compute setup grant.")
+        return serve(sys.argv[2])
     if os.environ.pop("LOCI_SETUP_MODEL_CHILD", None) == "1":
         from .setup_models import qualification_child
 

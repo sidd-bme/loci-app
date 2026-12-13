@@ -1110,7 +1110,7 @@ export interface ResearchDesktopApi extends SpotiflowApi, OrganoidPositionsApi {
   previewVolumeModel?(model: import("./volume-model-preview").VolumePreviewModel, request: import("./volume-model-preview").VolumePreviewRequest, key: string): Promise<import("./volume-model-preview").NativeVolumePreview | null>;
   runVirtualStain?(request: import("./dynacell").VirtualStainRequest): Promise<{ snapshot: ResearchSnapshot; source: ResearchSource } | null>;
   /** Application-private targets; paths and credentials are never returned. */
-  computeTargets?(operation: "list" | "import_ssh" | "save" | "test" | "resources" | "remember" | "use" | "forget",
+  computeTargets?(operation: import("./compute-provision").ProvisionOperation | "list" | "import_ssh" | "save" | "test" | "resources" | "remember" | "use" | "forget",
     request: Record<string, unknown>): Promise<unknown>;
   /** Native TIFF picker; the external file path never enters renderer state. */
   importControlledMethod?(): Promise<import("./controlled-method-contracts").ControlledMethodInfo | null>;

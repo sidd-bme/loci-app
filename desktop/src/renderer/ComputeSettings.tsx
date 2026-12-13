@@ -1,12 +1,20 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { ChevronDown, Plus, Server } from "lucide-react";
+import type { ProvisionPlan, SetupGrant } from "../shared/compute-provision";
 import { sanitizeRendererError } from "./ContextHelp";
 import { notifyComputeTargetsChanged, subscribeComputeTargetsChanged } from "./compute-target-events";
 import ComputeSettingsLocal, { CheckTime, type ComputeSettingsApi } from "./ComputeSettingsLocal";
-import { NewTarget, ResourceEditor, resourceSummary, validTarget, type Target } from "./ComputeSettingsSetup";
+import { NewTarget, ResourceEditor, resourceSummary, validTarget, type Draft, type Target } from "./ComputeSettingsSetup";
+import ComputeProvision, { stateNames, validPlan } from "./ComputeProvision";
+import { AssistantAccessNote, grantMatches, validGrant } from "./ComputeProvisionGrant";
+import ComputeProvisionReview, { samePlan } from "./ComputeProvisionReview";
 import "./ComputeSettings.css";
 
-type TargetList = { targets: Target[]; study_profiles: Target[]; study_binding: string | null };
+type TargetList = {
+  targets: Target[]; study_profiles: Target[]; study_binding: string | null;
+  setup_plans?: ProvisionPlan[]; setup_grants?: SetupGrant[];
+};
+type Editor = Target | "new" | "guide" | { draft: Draft } | { plan: ProvisionPlan };
 type Failure = { revision: number; at: string; workerMissing: boolean; help: string };
 
 function checkFailure(target: Target, value: unknown): Failure {
@@ -14,7 +22,7 @@ function checkFailure(target: Target, value: unknown): Failure {
   const workerMissing = /does not expose the fixed remote worker|No module named ['"]?loci_engine\b/i.test(error);
   // SSH diagnostics can include a hostname, user or private path. Show only
   // actionable categories here, never the remote command's raw output.
-  const help = workerMissing ? "Ask your administrator for a prepared Loci runtime, then update the alias setup."
+  const help = workerMissing ? "Set up a new worker from your lab’s offline bundle or ask your administrator for a prepared runtime."
     : /host key|host identity|fingerprint|OpenSSH/i.test(error) ? "Verify the host key with your site in OpenSSH before importing this alias again."
     : /revision|target changed|profile changed/i.test(error) ? "The target changed. Review the refreshed settings before checking again."
     : "Check SSH access, the runtime path and workspace permissions. Open Analyze → Remote compute for diagnostics.";
@@ -26,7 +34,7 @@ function validDate(value?: string | null): value is string {
     && Number.isFinite(Date.parse(value));
 }
 
-function Readiness({ target, failure }: { target: Target; failure?: Failure }) {
+function Readiness({ target, failure, verified }: { target: Target; failure?: Failure; verified?: ProvisionPlan }) {
   const runtime = target.runtime_ready && validDate(target.readiness_checked_at) ? target.readiness_checked_at : null;
   const connection = target.connection?.alias === target.alias && target.connection.scheduler === target.scheduler
     && validDate(target.tested_at) ? target.tested_at : null;
@@ -35,12 +43,13 @@ function Readiness({ target, failure }: { target: Target; failure?: Failure }) {
   return <>
     <p className="compute-settings__readiness">
       {failure ? <strong className="compute-settings__failure">Last check failed{failure.workerMissing && " · Worker missing"}</strong>
+        : verified ? <strong>CPU check passed</strong>
         : latest ? <><strong>{newerConnection ? "Connected at last check" : "Worker checked"}</strong>
           {runtime && target.scheduler !== "direct" && <span>Needs queue test</span>}
           {!runtime && <span>Worker unchecked</span>}</> : <span>Runtime unchecked</span>}
       {target.resources.gpus > 0 && <span>GPU unverified</span>}
     </p>
-    <p>{failure ? <>Failed <CheckTime value={failure.at} /></> : latest
+    <p>{failure ? <>Failed <CheckTime value={failure.at} /></> : verified ? <>Verified <CheckTime value={verified.verified_at!} /></> : latest
       ? <>Last check <CheckTime value={latest} /></> : "No recorded check"}
       {runtime && (failure || newerConnection) && <> · Worker last passed <CheckTime value={runtime} /></>}
     </p>
@@ -54,7 +63,7 @@ export default function ComputeSettings({ api, onStudyChanged }: {
 }) {
   const service = api?.computeTargets;
   const [listing, setListing] = useState<TargetList>({ targets: [], study_profiles: [], study_binding: null });
-  const { targets, study_profiles: studyProfiles, study_binding: studyBinding } = listing;
+  const { targets, study_profiles: studyProfiles, study_binding: studyBinding, setup_plans: plans = [] } = listing;
   const [listingPending, setListingPending] = useState(Boolean(service));
   const [changingStudy, setChangingStudy] = useState(false);
   const [hasListed, setHasListed] = useState(false);
@@ -63,7 +72,7 @@ export default function ComputeSettings({ api, onStudyChanged }: {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const [failures, setFailures] = useState<Record<string, Failure>>({});
-  const [editor, setEditor] = useState<Target | "new" | null>(null);
+  const [editor, setEditor] = useState<Editor | null>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
   const mounted = useRef(false);
   const listSequence = useRef(0);
@@ -89,10 +98,19 @@ export default function ComputeSettings({ api, onStudyChanged }: {
       if (sequence !== listSequence.current) return;
       if (!result || !Array.isArray(result.targets) || !Array.isArray(result.study_profiles) ||
           !result.targets.every(validTarget) || !result.study_profiles.every(validTarget) ||
+          (result.setup_plans !== undefined && (!Array.isArray(result.setup_plans) || !result.setup_plans.every(validPlan))) ||
+          (result.setup_grants !== undefined && (!Array.isArray(result.setup_grants) || !result.setup_grants.every(validGrant)
+            || new Set(result.setup_grants.map(item => item.id)).size !== result.setup_grants.length)) ||
           ((result.study_profiles.length || result.study_binding != null) &&
             (typeof result.study_binding !== "string" || !result.study_binding)))
         throw new Error("Compute settings could not be read.");
       setListing(result);
+      // An assistant can advance this exact setup while the review stays open.
+      if (result.setup_grants?.length) setEditor(current => {
+        if (!current || typeof current !== "object" || !("plan" in current)) return current;
+        const updated = result.setup_plans?.find(item => samePlan(item, current.plan));
+        return updated && result.setup_grants?.some(item => grantMatches(item, updated)) ? { plan: updated } : current;
+      });
       setListError(null);
       setHasListed(true);
     } catch (value) {
@@ -168,7 +186,20 @@ export default function ComputeSettings({ api, onStudyChanged }: {
     }
   }, [editor, blocked]);
 
-  const editing = editor && editor !== "new" ? editor : null;
+  const editing = editor && typeof editor === "object" && "id" in editor ? editor : null;
+  const guide = editor && typeof editor === "object" && "draft" in editor ? editor.draft : null;
+  const review = editor && typeof editor === "object" && "plan" in editor ? editor.plan : null;
+  const saved = review && plans.find(item => samePlan(review, item));
+  const permission = (plan: ProvisionPlan) => listing.setup_grants?.find(item => grantMatches(item, plan));
+  const stale = Boolean(review && !busy && !listingPending && (!saved || saved.state !== review.state ||
+    (targets.find(target => target.alias === review.alias)?.revision ?? 0) !==
+      (review.state === "verified" ? review.profile_revision : review.expected_revision)));
+  const onReview = (plan: ProvisionPlan) => { if (mounted.current) setEditor({ plan }); };
+  const openEditor = (button: HTMLButtonElement, selection: Editor) => {
+    opener.current = button;
+    setEditor(selection); setError(null); setMessage("");
+  };
+  const pending = plans.filter(plan => plan.state !== "verified" && plan.state !== "cancelled");
   const retired = editing && !targets.some(target => target.id === editing.id);
   const waitingForStudy = changingStudy || (listingPending && !hasListed);
   const studyOnly = studyProfiles.filter(profile => !targets.some(target => target.alias === profile.alias));
@@ -184,10 +215,12 @@ export default function ComputeSettings({ api, onStudyChanged }: {
     <section className="compute-settings__saved" aria-label="Remote compute">
       <div className="compute-settings__heading">
         <h3>Saved targets</h3>
-        {service && <button type="button" disabled={blocked || Boolean(editor)} ref={addButton} onClick={event => {
-          opener.current = event.currentTarget;
-          setEditor("new"); setError(null); setMessage("");
-        }}><Plus size={15} aria-hidden="true" />Add target</button>}
+        {service && <div className="compute-settings__actions">
+          <button type="button" disabled={blocked || Boolean(editor)} ref={addButton}
+            onClick={event => openEditor(event.currentTarget, "new")}><Plus size={15} aria-hidden="true" />Add target</button>
+          <button type="button" disabled={blocked || Boolean(editor)}
+            onClick={event => openEditor(event.currentTarget, "guide")}>Set up a new worker</button>
+        </div>}
       </div>
       {!service ? <p>Compute settings require the desktop app.</p> : <>
         {listingPending && !hasListed && <p role="status">Loading compute targets…</p>}
@@ -196,27 +229,48 @@ export default function ComputeSettings({ api, onStudyChanged }: {
           {targets.length > 0 && <p>Showing the last saved list. Refresh before making changes.</p>}
           <button type="button" disabled={listingPending} onClick={() => void refresh()}>Refresh targets</button>
         </div>}
-        {editor === "new" && <>
+        {typeof editor === "string" &&
           <NewTarget service={service} targets={targets} busy={Boolean(busy)} blocked={blocked} perform={perform} onCancel={cancel}
+            onImported={editor === "guide" ? draft => setEditor({ draft }) : undefined}
             onSave={async request => {
               await updateTarget("save", request);
               if (mounted.current) { setEditor(null); setMessage("Target saved. Check its runtime before the first run."); }
-            }} />
-          {feedback}
-        </>}
+            }} />}
+        {guide && <ComputeProvision service={service} draft={guide} busy={Boolean(busy)} blocked={blocked}
+          perform={perform} onCancel={cancel} onReview={onReview} />}
+        {review && <ComputeProvisionReview service={service} plan={review} busy={Boolean(busy)} blocked={blocked} stale={stale}
+          grant={permission(review)}
+          onRefresh={() => { setError(null); void refresh(); }}
+          perform={perform} onCancel={cancel} onReview={onReview} />}
+        {!editing && feedback}
+        {pending.length > 0 && <ul hidden={Boolean(editor)} className="compute-settings__targets" aria-label="Worker setups">
+          {pending.map(plan => <li key={plan.id} className="compute-settings__row">
+            <div id={`${checkHelp}-setup-${plan.id}`}>
+              <h4>{plan.alias}</h4>
+              <p>{stateNames[plan.state]}{plan.job_id && ` · Job ${plan.job_id}`}</p>
+              {!editor && <AssistantAccessNote grant={permission(plan)} />}
+            </div>
+            <button type="button" aria-describedby={`${checkHelp}-setup-${plan.id}`} disabled={blocked}
+              onClick={event => openEditor(event.currentTarget, { plan })}>
+              {plan.state === "failed" ? "Review failure" : "Resume setup"}
+            </button>
+          </li>)}
+        </ul>}
         {targets.length > 0 ? <p id={checkHelp}>Check runtime connects over SSH and may create private Loci folders in both workspaces.
           It sends no images, installs nothing and submits no jobs.</p>
-          : hasListed && !listError && !editor && <p>No saved targets. Add a prepared Linux cluster to use it under Run on in any study.</p>}
-        {!editor && feedback}
+          : hasListed && !listError && !editor && <p>No saved targets. Add a prepared server or set up a new worker from an offline bundle.</p>}
         <ul className="compute-settings__targets" aria-label="Saved compute targets">
           {targets.map(target => {
             const selected = editing?.id === target.id;
             const identity = `${checkHelp}-${target.id}`;
+            const verified = plans.find(plan => plan.state === "verified" && plan.alias === target.alias
+              && plan.profile_revision === target.revision && plan.scheduler === target.scheduler);
             return <li key={target.id} data-target-id={target.id}>
               <div className="compute-settings__row">
                 <div className="compute-settings__copy">
                   <h4 id={identity}><Server size={16} aria-hidden="true" />{target.alias}</h4>
-                  <Readiness target={target} failure={failures[target.id]?.revision === target.revision ? failures[target.id] : undefined} />
+                  <Readiness target={target} verified={verified} failure={failures[target.id]?.revision === target.revision ? failures[target.id] : undefined} />
+                  {verified && !editor && <AssistantAccessNote grant={permission(verified)} />}
                 </div>
                 <button type="button" aria-describedby={`${identity} ${checkHelp}`} disabled={blocked || Boolean(editor)}
                   onClick={event => { opener.current = event.currentTarget; void checkRuntime(target); }}>Check runtime</button>
@@ -229,6 +283,8 @@ export default function ComputeSettings({ api, onStudyChanged }: {
                     setEditor(target); setMessage(""); setError(null);
                   }}>Resources<ChevronDown size={14} aria-hidden="true" /></button>
                 <span>Requested · <span>{resourceSummary(target)}</span></span>
+                {verified && <button type="button" aria-describedby={identity} disabled={blocked || Boolean(editor)}
+                  onClick={event => openEditor(event.currentTarget, { plan: verified })}>View setup receipt</button>}
               </div>
               {selected && <ResourceEditor target={editing} busy={Boolean(busy)} blocked={blocked} onCancel={cancel}
                 onSave={resources => void perform("Saving resources…", async () => {

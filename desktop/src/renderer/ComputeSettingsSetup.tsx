@@ -7,21 +7,24 @@ export type Target = {
   runtime_ready: boolean; readiness_checked_at: string | null; tested_at?: string | null;
   connection?: { alias: string; scheduler: string } | null;
 };
-type Draft = Pick<Target, "id" | "alias" | "revision"> & { host_key_sha256: string; expectedRevision: number };
-type Perform = (label: string, action: () => Promise<void>) => Promise<void>;
+export type Draft = Pick<Target, "id" | "alias" | "revision"> & { host_key_sha256: string; expectedRevision: number };
+export type Perform = (label: string, action: () => Promise<void>) => Promise<void>;
 
 const CPU: Resources = { cpus: 2, memory_mb: 4096, wall_minutes: 30, gpus: 0 };
 const GPU: Resources = { cpus: 4, memory_mb: 16384, wall_minutes: 30, gpus: 1 };
 
 export function validTarget(value: Target) {
-  const resources = value?.resources;
   return typeof value?.alias === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(value.alias)
     && typeof value.id === "string" && /^[a-f0-9]{32}$/.test(value.id)
     && Number.isSafeInteger(value.revision) && value.revision > 0
     && ["direct", "pbs", "pbspro", "slurm"].includes(value.scheduler)
     && typeof value.runtime_ready === "boolean"
     && (!value.connection || (value.connection.alias === value.alias && value.connection.scheduler === value.scheduler))
-    && Number.isSafeInteger(resources?.cpus) && resources.cpus > 0 && resources.cpus <= 256
+    && validResources(value.resources);
+}
+
+export function validResources(resources: Resources) {
+  return Number.isSafeInteger(resources?.cpus) && resources.cpus > 0 && resources.cpus <= 256
     && Number.isSafeInteger(resources.memory_mb) && resources.memory_mb >= 256 && resources.memory_mb <= 2_097_152
     && Number.isSafeInteger(resources.wall_minutes) && resources.wall_minutes > 0 && resources.wall_minutes <= 10080
     && Number.isSafeInteger(resources.gpus) && resources.gpus >= 0 && resources.gpus <= 16;
@@ -34,14 +37,14 @@ export function resourceSummary({ scheduler, resources: { cpus, memory_mb, gpus,
   ].join(", ");
 }
 
-function resourcesFrom(form: FormData): Resources {
+export function resourcesFrom(form: FormData): Resources {
   return {
     cpus: Number(form.get("cpus")), memory_mb: Number(form.get("memory")) * 1024,
     wall_minutes: Number(form.get("minutes")), gpus: Number(form.get("gpus")),
   };
 }
 
-function ResourceFields({ initial = CPU }: { initial?: Resources }) {
+export function ResourceFields({ initial = CPU, setup = false }: { initial?: Resources; setup?: boolean }) {
   const [preset, setPreset] = useState(initial);
   const resetNumber = (event: KeyboardEvent<HTMLInputElement>) => {
     const field = event.currentTarget;
@@ -52,24 +55,24 @@ function ResourceFields({ initial = CPU }: { initial?: Resources }) {
   };
   return <>
     <div className="compute-settings__fields">
-      <label>Resource preset<select aria-label="Resource preset" value={preset.gpus > 1 ? "custom" : preset.gpus ? "gpu" : "cpu"}
+      {!setup && <label>Resource preset<select aria-label="Resource preset" value={preset.gpus > 1 ? "custom" : preset.gpus ? "gpu" : "cpu"}
         onChange={event => setPreset(event.target.value === "gpu" ? GPU : event.target.value === "cpu" ? CPU : initial)}>
         <option value="cpu">CPU</option><option value="gpu">Single GPU</option>
         {initial.gpus > 1 && <option value="custom">{initial.gpus} GPUs</option>}
-      </select></label>
+      </select></label>}
       <input type="hidden" name="gpus" value={preset.gpus} />
       <label>CPU cores<input key={`cores-${preset.gpus}`} name="cpus" type="number" required min="1" max="256"
         defaultValue={preset.cpus} onKeyDown={resetNumber} /></label>
       <label>Host RAM (GiB)<input key={`memory-${preset.gpus}`} name="memory" type="number" required min="0.25" max="2048"
         step={1 / 1024} defaultValue={preset.memory_mb / 1024} onKeyDown={resetNumber} /></label>
-      <label>Time limit (min)<input key={`time-${preset.gpus}`} name="minutes" type="number" required min="1" max="10080"
+      <label>Time limit (min)<input key={`time-${preset.gpus}`} name="minutes" type="number" required min={setup ? 5 : 1} max="10080"
         defaultValue={preset.wall_minutes} onKeyDown={resetNumber} /></label>
     </div>
     {preset.gpus > 0 && <p>GPU requested. Only a run on the intended device can verify GPU access.</p>}
   </>;
 }
 
-function cancelOnEscape(event: KeyboardEvent, cancel: () => void) {
+export function cancelOnEscape(event: KeyboardEvent, cancel: () => void) {
   if (event.key === "Escape" && !event.defaultPrevented && !event.nativeEvent.isComposing) {
     event.preventDefault();
     cancel();
@@ -98,9 +101,10 @@ export function ResourceEditor({ target, busy, blocked, onSave, onCancel, onForg
   </form>;
 }
 
-export function NewTarget({ service, targets, busy, blocked, perform, onSave, onCancel }: {
+export function NewTarget({ service, targets, busy, blocked, perform, onSave, onCancel, onImported }: {
   service: NonNullable<ResearchDesktopApi["computeTargets"]>; targets: Target[]; busy: boolean; blocked: boolean;
   perform: Perform; onSave: (request: Record<string, unknown>) => Promise<void>; onCancel: () => void;
+  onImported?: (draft: Draft) => void;
 }) {
   const [alias, setAlias] = useState("");
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -114,11 +118,13 @@ export function NewTarget({ service, targets, busy, blocked, perform, onSave, on
     if (!name || blocked) return;
     const expectedRevision = targets.find(target => target.alias === name)?.revision ?? 0;
     void perform("Importing SSH alias…", async () => {
-      const response = await service("import_ssh", { alias: name }) as { draft: Draft };
+      const response = await service("import_ssh", { alias: name }).catch(() => {
+        throw new Error("Check this alias in OpenSSH. Verify its host key with your site and complete any required sign-in, then import it again.");
+      }) as { draft: Draft };
       if (response?.draft?.alias !== name || !/^SHA256:[A-Za-z0-9+/]+={0,2}$/.test(response.draft.host_key_sha256)
           || !/^[a-f0-9]{32}$/.test(response.draft.id) || !Number.isSafeInteger(response.draft.revision) || response.draft.revision < 1)
         throw new Error("The imported host identity did not match this alias. Check your OpenSSH configuration.");
-      setDraft({ ...response.draft, expectedRevision });
+      (onImported ?? setDraft)({ ...response.draft, expectedRevision });
     });
   };
 
@@ -136,7 +142,9 @@ export function NewTarget({ service, targets, busy, blocked, perform, onSave, on
     }));
   }}>
     <fieldset disabled={busy}>
-      <legend>Add compute target</legend>
+      <legend>{onImported ? "Set up a new worker" : "Add compute target"}</legend>
+      {onImported && <p>Use an existing Linux server or virtual machine. Ask your administrator for an offline worker bundle
+        and its manifest checksum, sent separately.</p>}
       <div className="compute-settings__alias">
         <label>SSH alias<input aria-label="SSH alias" value={alias} autoFocus required placeholder="Saved OpenSSH alias"
           spellCheck={false} maxLength={128} aria-describedby={help}
@@ -149,7 +157,7 @@ export function NewTarget({ service, targets, busy, blocked, perform, onSave, on
         <summary>What do I need?</summary>
         <p>Set up the alias and verify its host key with your site in OpenSSH first. Loci needs key or agent authentication.
           Complete any interactive sign-in outside Loci.</p>
-        <p>Ask your administrator for a prepared Linux worker, two separate workspaces and the scheduler settings.</p>
+        {!onImported && <p>Ask your administrator for a prepared Linux worker, two separate workspaces and the scheduler settings.</p>}
       </details>}
       {draft && <>
         <details><summary ref={identity}>Trusted host identity</summary><code>{draft.host_key_sha256}</code></details>

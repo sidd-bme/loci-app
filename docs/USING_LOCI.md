@@ -75,7 +75,7 @@ Modular setup is available in development builds that include it. Existing insta
 
 1. In a fresh profile, choose **Guide me** to start from one or more research areas, **Choose features myself** for a manual selection or **Skip and install core** for the bundled workbench. The Mac setup app opens the same wizard after copying and verifying Loci. Full builds already include the local worker and can skip setup too.
 2. Under **Features and models**, check the shortcuts you want near the top of command search. Recent tools come first. Other tools stay searchable. Readers, annotations, basic measurements and classical segmentation stay in core. Changing a shortcut changes no files or analysis settings.
-3. Choose a compute preference. **Remote only** suggests remote tools and removes pending local installations. It preserves installed workers. Configure a prepared target separately in **Settings → Compute**. Setup never connects to a host, sends a study or grants agent access.
+3. Choose a compute preference. **Remote only** suggests remote tools and removes pending local installations. It preserves installed workers. Choose a server later in **Settings → Compute**. The first-launch wizard never contacts a server, sends a study or grants agent access.
 4. For local Cellpose, select **Local Torch**. Choose **Install from file** if you have a matching offline pack. Network installation is shown only with a configured distribution. Select the original or v2 checkpoint separately, or both. Loci checks existing files before downloading an exact checkpoint. Other workflows have their own requirements in the Model Zoo. You can also [bring your own supported ONNX package](MODEL_PACKAGE_FORMAT.md#private-model-library).
 5. Review the device, required space, source and licences. **Apply** starts the selected operations. For offline setup, choose the matching `.locipack` when prompted. Quit and reopen Loci to switch workers. Confirm the active worker in **Capabilities**. A model still needs its own compatible weights and scientific review.
 
@@ -483,7 +483,22 @@ Distance is computed as calibrated Euclidean length (`sqrt((dx * pixel_size_x)^2
 
 - **Working-memory allowances:** **Recipe resources** shows the engine's working-memory estimate for the selected scope. The default **Recipe memory allowance** is 512 MiB and can be raised up to 8 GiB (or set via the hardware recommendation, which reads installed RAM and neither measures free memory nor reserves RAM). Estimates never execute analysis, and over-budget refusals publish no result. Cellpose-SAM, Cellpose-SAM v2, and Loci Adaptive Watershed expose a shared **Memory allowance** (256 MiB–8 GiB) that persists when switching methods; imported ONNX models use **Working memory**. Accepted allowances travel with saved recipes and results (label corrections record their own budget). Larger allowances never alter resolution or scientific settings, and separate GPU, checkpoint, decoder, and export caps remain in force.
 - **Explore before committing:** Choose **Try settings on regions** to compare bounded classical previews across representative ROIs without saving results; adopting a preview creates an unreviewed result. See [exploration and groups](EXPLORATION_AND_GROUPS.md).
-- **Run locally or remotely:** Choose **Run on: This Mac** or a configured remote target for supported classical and Cellpose runs. **Compute setup** opens **Settings → Compute** to import a trusted SSH alias, configure a prepared Linux runtime and workspaces, and select CPU or Single GPU resources. **Check runtime** records a dated check without installing runtimes or models. Submitting a remote run authorizes the displayed whole-file transfer, execution, retrieval, and attachment (even for a cropped region). Job Center preserves progress across disconnects and reopens; cancellation stops attachment while scheduler confirmation is pending. See [remote workflow](REMOTE_WORKFLOW.md).
+- **Run locally or remotely.** In **Run on**, choose this computer or a saved target for supported classical and Cellpose runs. Check the transfer before submitting. Even a cropped region may send the whole source file. A run authorizes the displayed transfer, execution, retrieval and attachment. Job Center keeps progress across disconnects and reopens. Cancellation blocks attachment while Loci waits for the scheduler to confirm.
+
+### Set up a Linux worker for HPC or a cloud VM
+
+Choose **Compute setup** in Analyze or open **Settings → Compute**. On Mac or Linux, start with a working SSH alias for an existing server. Confirm the host key and approved queue with your site. Complete any VPN or institutional sign-in outside Loci.
+
+- **Add target** connects to a prepared runtime. Enter its workspaces and select CPU or Single GPU resources. **Check runtime** records a dated check. Cellpose needs its own runtime and model files.
+- **Set up a new worker** installs a core CPU worker. Ask your lab for a matching offline bundle and a separate, trusted manifest SHA-256. This route requires no internet access on the compute node.
+
+1. Choose **Import alias**, then **Inspect host**. Check the system details. Select a workspace shared with compute nodes. Free space can exceed your personal quota and scratch files can expire.
+2. Choose the scheduler, queue or partition and resources your site allows. Check charges before continuing. Use **Standalone VM** only for an approved machine without a scheduler. Never run directly on a cluster login node.
+3. Enter the checksum and **Choose bundle folder**. Review the destination, upload size and resource request. Inspecting the plan sends no images or software.
+4. Choose **Approve and install** or grant a trusted assistant permission for this one setup via **Allow assistant setup…**. The assistant cannot choose another server or access studies through this grant.
+5. Return to **Compute → Resume setup** and choose **Check setup status**. If the connection drops, check the same job before trying again. An uncertain job identity needs confirmation from your site. Cancelling setup can leave files or a running job on the server.
+
+After the synthetic CPU check passes, choose the target under **Run on**. GPU and model readiness require separate checks. See the [remote workflow guide](REMOTE_WORKFLOW.md#set-up-a-new-cpu-worker) for prerequisites, offline bundle preparation and cleanup.
 
 ### Loci Adaptive Watershed, Model Zoo, and provisioned models
 

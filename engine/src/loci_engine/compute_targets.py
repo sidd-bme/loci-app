@@ -85,7 +85,7 @@ def _target(project: ResearchProject, request: dict[str, Any]) -> dict[str, Any]
     return matches[0]
 
 
-def _import_ssh(project: ResearchProject, request: dict[str, Any]) -> dict[str, Any]:
+def _resolve_ssh(project: ResearchProject, request: dict[str, Any]) -> dict[str, Any]:
     remote._exact(request, {"alias"}, "SSH alias import")
     alias = request["alias"]
     if not isinstance(alias, str) or not _ALIAS.fullmatch(alias):
@@ -153,6 +153,18 @@ def _import_ssh(project: ResearchProject, request: dict[str, Any]) -> dict[str, 
         ),
         None,
     )
+    return {
+        "known_host": lookup,
+        "known_hosts_file": str(pinned),
+        "host_key_sha256": fingerprint,
+        "identity_file": str(identity) if identity else None,
+    }
+
+
+def _import_ssh(project: ResearchProject, request: dict[str, Any]) -> dict[str, Any]:
+    connection = _resolve_ssh(project, request)
+    alias = request["alias"]
+    fingerprint = connection["host_key_sha256"]
     draft_id = remote._document_id("compute-ssh-import", alias)
     drafts = [
         item
@@ -162,20 +174,16 @@ def _import_ssh(project: ResearchProject, request: dict[str, Any]) -> dict[str, 
     existing = next((item for item in drafts if item["id"] == draft_id), None)
     if existing is None and len(drafts) >= remote.MAX_REMOTE_PROFILES:
         raise ValueError("The saved SSH alias limit has been reached")
-    draft = project.put_document(
-        "policy",
-        draft_id,
-        {
-            "schema": DRAFT_SCHEMA,
-            "alias": alias,
-            "private_connection": {
-                "known_host": lookup,
-                "known_hosts_file": str(pinned),
-                "host_key_sha256": fingerprint,
-                "identity_file": str(identity) if identity else None,
-            },
-        },
-        expected_revision=existing["revision"] if existing else 0,
+    # Reopening the same alias must not strand an in-flight installation.
+    draft = (
+        existing
+        if existing and existing["data"]["private_connection"] == connection
+        else project.put_document(
+            "policy",
+            draft_id,
+            {"schema": DRAFT_SCHEMA, "alias": alias, "private_connection": connection},
+            expected_revision=existing["revision"] if existing else 0,
+        )
     )
     return {
         "draft": {
@@ -237,7 +245,12 @@ def _remember(
 def dispatch(
     directory: str, operation: str, request: dict[str, Any], study: ResearchProject | None = None
 ) -> dict[str, Any]:
+    from . import compute_provision as setup
+    from . import compute_setup_mcp as agent
+
     if operation not in {
+        *setup.OPERATIONS,
+        *agent.OPERATIONS,
         "list",
         "import_ssh",
         "save",
@@ -251,10 +264,18 @@ def dispatch(
     if not isinstance(request, dict):
         raise ValueError("Compute settings request must be an object")
     project = _store(directory)
+    if operation in agent.OPERATIONS:
+        return agent.dispatch(project, operation, request)
+    if operation in setup.OPERATIONS:
+        return setup.dispatch(project, operation, request)
     holder = SimpleNamespace(project=project)
     if operation == "list":
         remote._exact(request, set(), "Compute target list")
+        plans = setup.public_plans(project)
+        grants = agent.public_grants(project)
         return {
+            **({"setup_grants": grants} if grants else {}),
+            **({"setup_plans": plans} if plans else {}),
             "targets": [remote._public_profile(item) for item in remote._profiles(project)],
             "study_profiles": [remote._public_profile(item) for item in remote._profiles(study)]
             if study is not None

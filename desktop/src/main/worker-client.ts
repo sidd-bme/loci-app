@@ -195,6 +195,11 @@ export class EngineWorkerClient {
     return { executable, args: ["-m", "loci_engine.worker"], cwd: engineRoot };
   }
 
+  computeSetupServer(configPath: string): string[] {
+    const { executable, args } = this.command();
+    return [executable, ...args, "--compute-setup-mcp", configPath];
+  }
+
   private ensureStarted(): WorkerInstance {
     if (this.instance && !this.instance.child.killed) return this.instance;
 
