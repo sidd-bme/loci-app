@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { ResearchBatchTask, ResearchDesktopApi } from "../shared/research-contracts";
 import ComputeSettings from "./ComputeSettings";
 import { notifyComputeTargetsChanged } from "./compute-target-events";
-import { activeComputeRun, computeState, ResearchComputeControl, ResearchComputeJobs, useResearchCompute, type ResearchComputeController } from "./ResearchCompute";
+import { activeComputeRun, computeState, ResearchComputeControl, ResearchComputeJobs, useResearchCompute, type ComputeRun, type ResearchComputeController } from "./ResearchCompute";
 
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 const source = { id: "a".repeat(32), sha256: "b".repeat(64), name: "Synthetic field", size_bytes: 1024, metadata: {} };
@@ -330,4 +330,672 @@ it("continues a saved cancellation through reconnection and stops only after con
   expect(advance).toHaveBeenCalledTimes(2);
   expect(onAttached).not.toHaveBeenCalled();
   expect(execute).not.toHaveBeenCalledWith("remote_analysis_start", expect.anything());
+});
+
+const otherSource = { ...source, id: "c".repeat(32), sha256: "4".repeat(64), name: "Field B" };
+const fieldTasks: ResearchBatchTask[] = [tasks[0], {
+  ...tasks[0], source: { id: otherSource.id, sha256: otherSource.sha256 },
+  request: { ...tasks[0].request, source_id: otherSource.id },
+}];
+const plan = { plan_sha256: "f".repeat(64) };
+const fields = (id = "9".repeat(32), count = 2) => Array.from({ length: count }, (_, index) => ({
+  ...run, state: "prepared", request_key: (index + 1).toString().repeat(32),
+  batch: { id, index, count, source_name: `Image ${index + 1}.tif` },
+  source_ids: [fieldTasks[index]?.source.id ?? (index + 1).toString().repeat(32)],
+}));
+const flush = async () => { await act(async () => { await Promise.resolve(); }); };
+const tick = async (ms: number) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
+
+it("discloses the sequential per-field resource request before authorizing one exact multi-source plan", async () => {
+  const target = { ...profile, resources: { ...profile.resources, gpus: 1 } };
+  const execute = vi.fn(async (operation: string, _request: Record<string, unknown>) => {
+    if (operation === "remote_profile_list") return { profiles: [target] };
+    if (operation === "remote_run_list") return { runs: [] };
+    if (operation === "remote_analysis_plan") return { plan };
+    return {};
+  });
+  const bridge = api(execute);
+  const { result } = renderHook(() => useResearchCompute({ ...base, api: bridge }));
+  await flush();
+  act(() => result.current.setAlias(profile.alias));
+  render(<ResearchComputeControl compute={result.current} sources={[source, otherSource]} learned busy={false} onSetup={vi.fn()} />);
+  expect(screen.getByText(/Run sends 2 source files in full/)).toHaveTextContent("to cluster-demo");
+  expect(screen.getByText(/One scheduler job per field/).parentElement).toHaveTextContent("2 jobs run sequentially");
+  expect(screen.getByText(/Each job requests 2 CPUs, 1 GPU/)).toHaveTextContent(/4.?096 MiB host RAM, 30 min limit, CUDA required/);
+  expect(execute).not.toHaveBeenCalledWith("remote_analysis_plan", expect.anything());
+  const learned = fieldTasks.map(task => ({ ...task, operation: "cellpose_run" as const }));
+  await act(async () => { await result.current.target!.start(learned); });
+  const analysis = execute.mock.calls.find(([op]) => op === "remote_analysis_plan")![1];
+  expect(analysis).toEqual({ project_id: base.projectId, alias: "cluster-demo", request_key: expect.stringMatching(/^[a-f0-9]{32}$/),
+    tasks: learned, fieldwise: true, device: "cuda", rights_basis: "noncommercial-research", allow_cpu_fallback: false });
+  expect(execute.mock.calls.filter(([op]) => op === "remote_analysis_start")).toEqual([["remote_analysis_start",
+    { analysis, ...plan, transfer_authorized: true, retrieval_authorized: true, attachment_authorized: true }]]);
+});
+
+it("keeps repeated-source and mixed-multiplicity tasks on the original single-run contract", async () => {
+  const execute = vi.fn(async (operation: string, _request: Record<string, unknown>) => {
+    if (operation === "remote_profile_list") return { profiles: [profile] };
+    if (operation === "remote_run_list") return { runs: [] };
+    return { plan };
+  });
+  const bridge = api(execute);
+  const { result } = renderHook(() => useResearchCompute({ ...base, api: bridge }));
+  await flush();
+  act(() => result.current.setAlias(profile.alias));
+  for (const inputs of [[...tasks, ...tasks], [...fieldTasks, ...tasks]]) {
+    execute.mockClear();
+    await act(async () => { await result.current.target!.start(inputs); });
+    const analysis = execute.mock.calls.find(([op]) => op === "remote_analysis_plan")![1];
+    expect(analysis).not.toHaveProperty("fieldwise");
+    expect(analysis.tasks).toEqual(inputs);
+    expect(execute).toHaveBeenCalledWith("remote_analysis_start", expect.objectContaining({ analysis }));
+  }
+});
+
+it("loads on first activation, retries failed reads and preserves the selection only within this study", async () => {
+  vi.useFakeTimers();
+  const saved = fields();
+  const load = vi.fn().mockRejectedValueOnce(new Error("Jobs offline")).mockResolvedValue({ runs: [...saved].reverse() });
+  const profiles = vi.fn().mockRejectedValueOnce(new Error("Targets offline")).mockResolvedValue({ profiles: [profile] });
+  const execute = vi.fn(async (operation: string) => {
+    if (operation === "remote_profile_list") return profiles();
+    if (operation === "remote_run_list") return load();
+    return { run: { ...saved[0], state: "staged" } };
+  });
+  const bridge = api(execute);
+  const { result, rerender } = renderHook(({ suspended, scope }) =>
+    useResearchCompute({ ...base, api: bridge, suspended, scope }), { initialProps: { suspended: true, scope: 0 } });
+  await flush();
+  expect(execute).not.toHaveBeenCalled();
+  rerender({ suspended: false, scope: 0 });
+  await flush();
+  expect(result.current.runError).toEqual("Jobs offline");
+  await tick(1500);
+  expect(result.current.connectionError).toBeNull();
+  expect(result.current.runs.find(item => item.batch?.index === 0)?.state).toBe("staged");
+  expect(result.current.profiles).toEqual([profile]);
+  act(() => result.current.setAlias(profile.alias));
+  rerender({ suspended: true, scope: 0 });
+  execute.mockClear();
+  await tick(60_000);
+  expect(execute).not.toHaveBeenCalled();
+  rerender({ suspended: false, scope: 0 });
+  await flush();
+  expect(result.current.target?.alias).toBe("cluster-demo");
+  expect(load).toHaveBeenCalledTimes(3);
+  rerender({ suspended: false, scope: 1 });
+  await flush();
+  expect(result.current.alias).toBe("");
+  expect(result.current.target).toBeUndefined();
+});
+
+it("reopens an unordered batch, reconciles cancellation, then advances just one eligible field per poll", async () => {
+  vi.useFakeTimers();
+  const [first, second, third, fourth] = fields(undefined, 4);
+  const cancelling = { ...first, state: "cancel_requested", cancel_requested: true };
+  const advance = vi.fn().mockResolvedValueOnce({ run: cancelling })
+    .mockResolvedValueOnce({ run: { ...cancelling, state: "cancelled" } })
+    .mockResolvedValueOnce({ run: { ...second, state: "failed" } })
+    .mockResolvedValueOnce({ run: { ...fourth, state: "attached" } });
+  const execute = vi.fn(async (operation: string, request: Record<string, unknown>) => {
+    if (operation === "remote_profile_list") return { profiles: [profile] };
+    if (operation === "remote_run_list") return { runs: [fourth, { ...third, state: "attached" }, second, cancelling] };
+    if (operation === "remote_analysis_advance") return advance(request.request_key);
+    throw new Error("Unexpected operation");
+  });
+  const bridge = api(execute);
+  const onAttached = vi.fn().mockResolvedValue(undefined);
+  renderHook(() => useResearchCompute({ ...base, api: bridge, onAttached }));
+  await flush();
+  for (const [i, item] of [first, first, second, fourth].entries()) {
+    await tick(i === 0 ? 1500 : 10_000);
+    expect(advance).toHaveBeenCalledTimes(i + 1);
+    expect(advance).toHaveBeenLastCalledWith(item.request_key);
+  }
+  await tick(60_000);
+  expect(advance).toHaveBeenCalledTimes(4);
+  expect(onAttached).toHaveBeenCalledOnce();
+  expect(execute).not.toHaveBeenCalledWith("remote_analysis_start", expect.anything());
+});
+
+it("shows ordered field outcomes, retries the disconnected field and cancels only the chosen waiting field", async () => {
+  vi.useFakeTimers();
+  const [first, second, third, fourth] = fields(undefined, 4);
+  const saved = [fourth, { ...first, state: "failed", status_detail: "Queue rejected" }, third,
+    { ...second, state: "attached", attachment: { task_results: [{ local_result_id: "saved-result", local_revision_hash: "d".repeat(64) }] } }];
+  const advance = vi.fn().mockRejectedValueOnce(new Error("Offline"))
+    .mockResolvedValueOnce({ run: { ...third, state: "running" } });
+  const execute = vi.fn(async (operation: string, request: Record<string, unknown>) => {
+    if (operation === "remote_profile_list") return { profiles: [profile] };
+    if (operation === "remote_run_list") return { runs: saved };
+    if (operation === "remote_analysis_advance") return advance(request.request_key);
+    if (operation === "remote_analysis_cancel") return { run: { ...fourth, state: "cancelled", cancel_requested: true } };
+    throw new Error("Unexpected operation");
+  });
+  const bridge = api(execute);
+  const onResult = vi.fn().mockResolvedValue(undefined);
+  const onError = vi.fn();
+  function Harness() {
+    const compute = useResearchCompute({ ...base, api: bridge });
+    return <ResearchComputeJobs compute={compute} onResult={onResult} onError={onError} />;
+  }
+  render(<Harness />);
+  await flush();
+  expect(screen.getAllByText(/^Field \d of 4/).map(item => item.textContent)).toEqual(
+    [1, 2, 3, 4].map(i => `Field ${i} of 4 · Image ${i}.tif`));
+  expect(screen.getByText("Waiting for earlier fields")).toBeVisible();
+  expect(screen.getByText("2 of 4 finished")).toBeVisible();
+  expect(screen.getByText("Failure details")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: /View result for field 2/ }));
+  expect(onResult).toHaveBeenCalledWith({ local_result_id: "saved-result", local_revision_hash: "d".repeat(64) }, second.source_ids);
+  await tick(1500);
+  expect(screen.getByText(/Offline/)).toHaveTextContent("retry automatically");
+  fireEvent.click(screen.getByRole("button", { name: "Retry now" }));
+  await flush();
+  expect(screen.getByText("Running")).toBeVisible();
+  expect(advance.mock.calls).toEqual([[third.request_key], [third.request_key]]);
+  fireEvent.click(screen.getByRole("button", { name: /Cancel field 4/ }));
+  await flush();
+  expect(execute).toHaveBeenCalledWith("remote_analysis_cancel", {
+    project_id: base.projectId, alias: profile.alias, request_key: fourth.request_key });
+  expect(screen.getByText("3 of 4 finished")).toBeVisible();
+  expect(screen.getByText("1 completed · 1 failed · 1 cancelled")).toBeVisible();
+  expect(screen.queryByRole("button", { name: /Cancel field 4/ })).not.toBeInTheDocument();
+  expect(onError).not.toHaveBeenCalled();
+});
+
+it("coalesces double clicks, ignores a late initial list and refreshes a pending batch instead of resubmitting", async () => {
+  let finishList!: (value: unknown) => void;
+  let finishStart!: () => void;
+  let saved: ReturnType<typeof fields> = [];
+  const initial = new Promise(resolve => { finishList = resolve; });
+  const blocked = new Promise<void>(resolve => { finishStart = resolve; });
+  const load = vi.fn().mockReturnValueOnce(initial).mockImplementation(() => ({ runs: saved }));
+  const execute = vi.fn(async (operation: string, request: Record<string, unknown>) => {
+    if (operation === "remote_profile_list") return { profiles: [profile] };
+    if (operation === "remote_run_list") return load();
+    if (operation === "remote_analysis_plan") return { plan };
+    if (operation === "remote_analysis_start") {
+      await blocked;
+      saved = fields((request.analysis as { request_key: string }).request_key);
+      return { runs: saved };
+    }
+    throw new Error("Unexpected operation");
+  });
+  const bridge = api(execute);
+  const { result } = renderHook(() => useResearchCompute({ ...base, api: bridge }));
+  await flush();
+  act(() => result.current.setAlias(profile.alias));
+  const callerTasks = structuredClone(fieldTasks);
+  let first!: Promise<void>, second!: Promise<void>;
+  await act(async () => {
+    first = result.current.target!.start(callerTasks);
+    second = result.current.target!.start(callerTasks);
+    callerTasks[0].source.sha256 = "0".repeat(64);
+    await expect(result.current.target!.start(callerTasks)).rejects.toThrow("already starting");
+  });
+  expect(result.current.starting).toBe(true);
+  expect(load).toHaveBeenCalledOnce();
+  await act(async () => { finishStart(); await Promise.all([first, second]); });
+  expect(result.current.runs).toEqual(saved);
+  await act(async () => { finishList({ runs: [] }); });
+  expect(result.current.runs).toEqual(saved);
+  await act(async () => { await result.current.target!.start(fieldTasks); });
+  expect(load).toHaveBeenCalledTimes(3);
+  expect(execute.mock.calls.filter(([op]) => op === "remote_analysis_plan")).toHaveLength(1);
+  const starts = execute.mock.calls.filter(([op]) => op === "remote_analysis_start");
+  expect(starts).toHaveLength(1);
+  expect(starts[0][1].analysis).toMatchObject({ tasks: fieldTasks, fieldwise: true });
+});
+
+it("reconciles a lost start response by batch ID even when no child has the parent request key", async () => {
+  vi.useFakeTimers();
+  let saved: ReturnType<typeof fields> = [];
+  const load = vi.fn().mockResolvedValueOnce({ runs: [] }).mockRejectedValueOnce(new Error("Offline"))
+    .mockRejectedValueOnce(new Error("Still offline")).mockImplementation(() => ({ runs: saved }));
+  const execute = vi.fn(async (operation: string, request: Record<string, unknown>) => {
+    if (operation === "remote_profile_list") return { profiles: [profile] };
+    if (operation === "remote_run_list") return load();
+    if (operation === "remote_analysis_plan") return { plan };
+    if (operation === "remote_analysis_start") {
+      saved = fields((request.analysis as { request_key: string }).request_key);
+      throw new Error("Acknowledgement lost");
+    }
+    if (operation === "remote_analysis_advance") return { run: { ...saved[0], state: "staged" } };
+    throw new Error("Unexpected operation");
+  });
+  const bridge = api(execute);
+  const { result } = renderHook(() => useResearchCompute({ ...base, api: bridge }));
+  await flush();
+  act(() => result.current.setAlias(profile.alias));
+  await act(async () => { await expect(result.current.target!.start(fieldTasks)).rejects.toThrow("Acknowledgement lost"); });
+  expect(result.current.starting).toBe(false);
+  expect(result.current.unconfirmed).toBe(profile.alias);
+  expect(result.current.runError).toBe("Offline");
+  await act(async () => { await expect(result.current.target!.start(fieldTasks)).rejects.toThrow("Check saved jobs"); });
+  expect(result.current.runError).toBe("Still offline");
+  await act(async () => { await result.current.target!.start(fieldTasks); });
+  expect(result.current.runs).toEqual(saved);
+  expect(result.current.unconfirmed).toBeNull();
+  expect(result.current.connectionError).toBeNull();
+  await tick(1500);
+  expect(execute).toHaveBeenCalledWith("remote_analysis_advance", {
+    project_id: base.projectId, alias: profile.alias, request_key: saved[0].request_key });
+  expect(execute.mock.calls.filter(([op]) => op === "remote_analysis_start")).toHaveLength(1);
+});
+
+it("retries only the identical unconfirmed request after a fresh list, including across transient suspension", async () => {
+  const other = { ...profile, alias: "unrelated" };
+  const start = vi.fn().mockRejectedValueOnce(new Error("Connection lost")).mockResolvedValue({});
+  const makePlan = vi.fn().mockResolvedValue({ plan });
+  const execute = vi.fn(async (operation: string, request: Record<string, unknown>) => {
+    if (operation === "remote_profile_list") return { profiles: [profile, other] };
+    if (operation === "remote_run_list") return { runs: [] };
+    if (operation === "remote_analysis_plan") return makePlan();
+    if (operation === "remote_analysis_start") return start(request);
+    throw new Error("Unexpected operation");
+  });
+  const bridge = api(execute);
+  const { result, rerender } = renderHook(({ suspended }) => useResearchCompute({ ...base, api: bridge, suspended }),
+    { initialProps: { suspended: false } });
+  await flush();
+  act(() => result.current.setAlias(profile.alias));
+  await act(async () => { await expect(result.current.target!.start(fieldTasks)).rejects.toThrow("Connection lost"); });
+  rerender({ suspended: true });
+  rerender({ suspended: false });
+  await flush();
+  expect(result.current.unconfirmed).toBe(profile.alias);
+  await act(async () => { await expect(result.current.target!.start([...fieldTasks].reverse())).rejects.toThrow("different data"); });
+  act(() => result.current.setAlias(other.alias));
+  await act(async () => { await expect(result.current.target!.start(fieldTasks)).rejects.toThrow("different target"); });
+  expect(makePlan).toHaveBeenCalledOnce();
+  act(() => result.current.setAlias(profile.alias));
+  makePlan.mockResolvedValueOnce({ plan: { plan_sha256: "e".repeat(64) } });
+  await act(async () => { await expect(result.current.target!.start(fieldTasks)).rejects.toThrow("plan changed"); });
+  expect(start).toHaveBeenCalledOnce();
+  execute.mockClear();
+  await act(async () => { await result.current.target!.start(structuredClone(fieldTasks)); });
+  expect(execute.mock.calls.map(([op]) => op)).toEqual(["remote_run_list", "remote_analysis_plan", "remote_analysis_start", "remote_run_list"]);
+  expect(start).toHaveBeenCalledTimes(2);
+  expect(start.mock.calls[1][0]).toEqual(start.mock.calls[0][0]);
+});
+
+it("does not change the chosen application target to a same-alias study profile after a transient suspension", async () => {
+  let available = true;
+  const execute = vi.fn(async (operation: string) =>
+    operation === "remote_profile_list" ? { profiles: [profile] } : { runs: [] });
+  const bridge = { ...api(execute), computeTargets: vi.fn(async () =>
+    ({ targets: available ? [{ ...profile, id: "a".repeat(32) }] : [] })) };
+  const { result, rerender } = renderHook(({ suspended }) => useResearchCompute({ ...base, api: bridge, suspended }),
+    { initialProps: { suspended: false } });
+  await flush();
+  act(() => result.current.setAlias(profile.alias));
+  rerender({ suspended: true });
+  available = false;
+  rerender({ suspended: false });
+  await flush();
+  expect(result.current.alias).toBe(profile.alias);
+  expect(result.current.selected).toBeUndefined();
+  await expect(result.current.target!.start(tasks)).rejects.toThrow("Choose a saved compute target");
+  expect(execute).not.toHaveBeenCalledWith("remote_analysis_plan", expect.anything());
+});
+
+it("refuses a plan whose per-job resources changed before start", async () => {
+  const execute = vi.fn(async (operation: string) => {
+    if (operation === "remote_profile_list") return { profiles: [profile] };
+    if (operation === "remote_run_list") return { runs: [] };
+    return { plan: { ...plan, resources: { ...profile.resources, memory_mb: 8192 } } };
+  });
+  const bridge = api(execute);
+  const { result } = renderHook(() => useResearchCompute({ ...base, api: bridge }));
+  await flush();
+  act(() => result.current.setAlias(profile.alias));
+  await act(async () => { await expect(result.current.target!.start(fieldTasks)).rejects.toThrow("compute target changed"); });
+  expect(execute).not.toHaveBeenCalledWith("remote_analysis_start", expect.anything());
+  expect(result.current.starting).toBe(false);
+  expect(result.current.unconfirmed).toBeNull();
+});
+
+it("preserves an unconfirmed start on failed checks and adopts any saved job before dismissing", async () => {
+  let saved: typeof run[] = [];
+  let offline = false;
+  const execute = vi.fn(async (operation: string, request: Record<string, unknown>) => {
+    if (operation === "remote_profile_list") return { profiles: [profile] };
+    if (operation === "remote_run_list") {
+      if (offline) throw new Error("Worker offline");
+      return { runs: saved };
+    }
+    if (operation === "remote_analysis_plan") return { plan };
+    if (operation === "remote_analysis_start") {
+      saved = [{ ...run, request_key: (request.analysis as { request_key: string }).request_key }];
+      offline = true;
+      throw new Error("Acknowledgement lost");
+    }
+    throw new Error("Unexpected operation");
+  });
+  const bridge = api(execute);
+  let compute!: ResearchComputeController;
+  function Harness() {
+    compute = useResearchCompute({ ...base, api: bridge });
+    return <ResearchComputeJobs compute={compute} onResult={vi.fn()} onError={vi.fn()} />;
+  }
+  render(<Harness />);
+  await flush();
+  act(() => compute.setAlias(profile.alias));
+  await act(async () => { await expect(compute.target!.start(tasks)).rejects.toThrow("Acknowledgement lost"); });
+  const dismiss = screen.getByRole("button", { name: "Dismiss if unsaved" });
+  fireEvent.click(dismiss);
+  await flush();
+  expect(screen.getByText(/Start on cluster-demo is unconfirmed/)).toBeVisible();
+  expect(screen.getByText(/Worker offline/)).toBeVisible();
+  offline = false;
+  fireEvent.click(dismiss);
+  await flush();
+  expect(screen.queryByText(/unconfirmed/)).not.toBeInTheDocument();
+  expect(screen.getByText("Submitted")).toBeVisible();
+  await act(async () => { await compute.target!.start(tasks); });
+  expect(execute.mock.calls.filter(([op]) => op === "remote_analysis_start")).toHaveLength(1);
+});
+
+it("refreshes newly attached results across suspension and retries a failed snapshot without re-advancing", async () => {
+  vi.useFakeTimers();
+  let finish!: (response: unknown) => void;
+  let saved = run;
+  const execute = vi.fn(async (operation: string) => {
+    if (operation === "remote_profile_list") return { profiles: [profile] };
+    if (operation === "remote_run_list") return { runs: [saved] };
+    if (operation === "remote_analysis_advance") return new Promise(resolve => { finish = resolve; });
+    throw new Error("Unexpected operation");
+  });
+  const onAttached = vi.fn().mockRejectedValueOnce(new Error("Snapshot unavailable")).mockResolvedValue(undefined);
+  const bridge = api(execute);
+  const { result, rerender } = renderHook(({ suspended }) =>
+    useResearchCompute({ ...base, api: bridge, suspended, onAttached }), { initialProps: { suspended: false } });
+  await flush();
+  await tick(1500);
+  rerender({ suspended: true });
+  saved = { ...run, state: "attached" };
+  await act(async () => { finish({ run: saved }); });
+  expect(onAttached).not.toHaveBeenCalled();
+  rerender({ suspended: false });
+  await flush();
+  expect(result.current.runs).toEqual([saved]);
+  expect(result.current.runError).toBe("Snapshot unavailable");
+  await tick(1500);
+  expect(result.current.runError).toBeNull();
+  expect(onAttached).toHaveBeenCalledTimes(2);
+  expect(execute.mock.calls.filter(([op]) => op === "remote_analysis_advance")).toHaveLength(1);
+});
+
+it("waits for acknowledged rows to become visible and advances one field in each independent batch", async () => {
+  vi.useFakeTimers();
+  const other = fields("7".repeat(32)).map((item, i) => ({ ...item, request_key: (i + 5).toString().repeat(32) }));
+  let saved: ReturnType<typeof fields> = [];
+  let visible = false;
+  const execute = vi.fn(async (operation: string, request: Record<string, unknown>) => {
+    if (operation === "remote_profile_list") return { profiles: [profile] };
+    if (operation === "remote_run_list") return { runs: visible ? [...other, ...saved].reverse() : other };
+    if (operation === "remote_analysis_plan") return { plan };
+    if (operation === "remote_analysis_start") {
+      saved = fields((request.analysis as { request_key: string }).request_key);
+      return { runs: saved };
+    }
+    if (operation === "remote_analysis_advance")
+      return { run: [...other, ...saved].find(item => item.request_key === request.request_key) };
+    throw new Error("Unexpected operation");
+  });
+  const bridge = api(execute);
+  const { result } = renderHook(() => useResearchCompute({ ...base, api: bridge }));
+  await flush();
+  act(() => result.current.setAlias(profile.alias));
+  await act(async () => { await result.current.target!.start(fieldTasks); });
+  expect(result.current.runError).toContain("Waiting for an accepted job");
+  await act(async () => { await expect(result.current.target!.start(fieldTasks)).rejects.toThrow("pending analysis"); });
+  visible = true;
+  await tick(1500);
+  expect(result.current.runError).toBeNull();
+  const advanced = execute.mock.calls.filter(([op]) => op === "remote_analysis_advance").map(([, request]) => request.request_key);
+  expect(advanced.sort()).toEqual([saved[0].request_key, other[0].request_key]);
+  expect(execute.mock.calls.filter(([op]) => op === "remote_analysis_start")).toHaveLength(1);
+});
+
+const profileSha = "6".repeat(64);
+function boundFields(key = "9".repeat(32)): ComputeRun[] {
+  return fields(key).map((field, index) => ({
+    ...field, project_id: base.projectId, profile_sha256: profileSha,
+    request_key: index ? field.request_key : key, request_sha256: String(index + 1).repeat(64),
+    revision: 1, remote_job_id: null, remote_state: "reserved",
+  }));
+}
+function attachedField(field: ComputeRun): ComputeRun {
+  return { ...field, revision: 8, state: "attached", remote_state: "finished", remote_job_id: "11.fixture",
+    attachment: { request_key: field.request_key, request_sha256: field.request_sha256,
+      task_results: [{ local_result_id: "7".repeat(32) }] } };
+}
+
+it("keeps the verified plate and reservation through partial, mixed and stale lists", async () => {
+  vi.useFakeTimers();
+  let saved: ComputeRun[] = [];
+  const execute = vi.fn(async (op: string, request: Record<string, unknown>) => {
+    if (op === "remote_profile_list") return { profiles: [profile] };
+    if (op === "remote_run_list") return { runs: saved };
+    if (op === "remote_analysis_plan") return { plan: { ...plan, request_key: request.request_key, profile_sha256: profileSha } };
+    if (op === "remote_analysis_start") {
+      const [a, b] = boundFields((request.analysis as { request_key: string }).request_key);
+      saved = [attachedField(a), b];
+      return { run: a };
+    }
+    if (op === "remote_analysis_advance") return { run: saved[1] };
+    throw new Error("Unexpected operation");
+  });
+  const bridge = api(execute);
+  const onAttached = vi.fn().mockResolvedValue(undefined);
+  const { result } = renderHook(() => useResearchCompute({ ...base, api: bridge, onAttached }));
+  await flush();
+  act(() => result.current.setAlias(profile.alias));
+  await act(async () => { await result.current.target!.start(fieldTasks); });
+  const [a, b] = saved;
+  expect(onAttached).toHaveBeenCalledOnce();
+  for (const incomplete of [
+    [a], [a, a], [a, { ...b, batch: { ...b.batch!, index: 0 } }], [a, { ...b, batch: undefined }],
+    [a, { ...b, alias: "another" }], [a, { ...b, profile_sha256: "0".repeat(64) }],
+    [a, { ...b, project_id: "0".repeat(32) }], [a, { ...b, request_sha256: "0".repeat(64) }],
+    [a, { ...b, remote_job_id: "wrong.fixture" }], [a, { ...b, state: "failed" }],
+    [{ ...a, attachment: { ...a.attachment!, task_results: [{ local_result_id: "8".repeat(32) }] } }, b],
+    [{ ...a, revision: 7 }, b], [{ ...a, attachment: { ...a.attachment!, task_results: [] } }, b],
+  ]) {
+    saved = incomplete;
+    await act(async () => { await result.current.refreshRuns(); });
+    expect(result.current.runError).toMatch(/incomplete or out of date/);
+    expect(result.current.runs).toEqual([a, b]);
+  }
+  saved = [a];
+  await tick(1500);
+  await act(async () => { await expect(result.current.target!.start(fieldTasks)).rejects.toThrow("Check saved jobs"); });
+  expect(execute).not.toHaveBeenCalledWith("remote_analysis_advance", expect.anything());
+  saved = [a, b];
+  await act(async () => { await result.current.target!.start(fieldTasks); });
+  expect(result.current.runError).toBeNull();
+  await tick(3000);
+  expect(execute).toHaveBeenLastCalledWith("remote_analysis_advance", expect.objectContaining({ request_key: b.request_key }));
+  expect(execute.mock.calls.filter(([op]) => op === "remote_analysis_start")).toHaveLength(1);
+  expect(onAttached).toHaveBeenCalledOnce();
+});
+
+it("reserves the acknowledged plate even when the first reads fail or omit fields", async () => {
+  const load = vi.fn().mockResolvedValueOnce({ runs: [] }).mockRejectedValueOnce(new Error("Worker disconnected"))
+    .mockResolvedValueOnce({ runs: [] });
+  const execute = vi.fn(async (op: string, request: Record<string, unknown>) => {
+    if (op === "remote_profile_list") return { profiles: [profile] };
+    if (op === "remote_run_list") return load();
+    if (op === "remote_analysis_plan") return { plan: { ...plan, request_key: request.request_key } };
+    if (op === "remote_analysis_start") {
+      const [a, b] = boundFields((request.analysis as { request_key: string }).request_key);
+      load.mockResolvedValueOnce({ runs: [attachedField(a)] }).mockResolvedValue({ runs: [attachedField(a), b] });
+      return { run: a };
+    }
+    throw new Error("Unexpected operation");
+  });
+  const bridge = api(execute);
+  const { result } = renderHook(() => useResearchCompute({ ...base, api: bridge }));
+  await flush();
+  act(() => result.current.setAlias(profile.alias));
+  await act(async () => { await result.current.target!.start(fieldTasks); });
+  expect(result.current.unconfirmed).toBeNull();
+  expect(result.current.runError).toBe("Worker disconnected");
+  await act(async () => { await expect(result.current.target!.start(fieldTasks)).rejects.toThrow("pending analysis"); });
+  await act(async () => { await expect(result.current.target!.start(fieldTasks)).rejects.toThrow("Check saved jobs"); });
+  expect(result.current.runs).toHaveLength(0);
+  await act(async () => { await result.current.target!.start(fieldTasks); });
+  expect(result.current.runs.map(item => item.state)).toEqual(["attached", "prepared"]);
+  expect(execute.mock.calls.filter(([op]) => op === "remote_analysis_start")).toHaveLength(1);
+});
+
+it("rejects a start acknowledgement for a different key and retains the original for reconciliation", async () => {
+  let saved: ComputeRun[] = [];
+  const execute = vi.fn(async (op: string, request: Record<string, unknown>) => {
+    if (op === "remote_profile_list") return { profiles: [profile] };
+    if (op === "remote_run_list") return { runs: [] };
+    if (op === "remote_analysis_plan") return { plan: { ...plan, request_key: request.request_key } };
+    if (op === "remote_analysis_start") {
+      saved = boundFields((request.analysis as { request_key: string }).request_key);
+      return { run: saved[1] };
+    }
+    throw new Error("Unexpected operation");
+  });
+  const bridge = api(execute);
+  const { result } = renderHook(() => useResearchCompute({ ...base, api: bridge }));
+  await flush();
+  act(() => result.current.setAlias(profile.alias));
+  await act(async () => { await expect(result.current.target!.start(fieldTasks)).rejects.toThrow("incomplete or out of date"); });
+  expect(result.current.unconfirmed).toBe(profile.alias);
+  const original = saved[0].request_key;
+  await act(async () => { await expect(result.current.target!.start(fieldTasks)).rejects.toThrow("incomplete or out of date"); });
+  expect(saved[0].request_key).toBe(original);
+});
+
+it("does not overwrite a newer cancellation with an older reply to an in-flight step", async () => {
+  const [a, b] = boundFields();
+  const submitted = { ...a, remote_job_id: "11.fixture", state: "submitted", revision: 3 };
+  const cancellation = { ...submitted, cancel_requested: true, state: "cancel_requested", revision: 5 };
+  let current = submitted;
+  let finish!: (response: unknown) => void;
+  const execute = vi.fn(async (op: string) => {
+    if (op === "remote_profile_list") return { profiles: [profile] };
+    if (op === "remote_run_list") return { runs: [current, b] };
+    if (op === "remote_analysis_advance") return new Promise(resolve => { finish = resolve; });
+    throw new Error("Unexpected operation");
+  });
+  const bridge = api(execute);
+  const { result } = renderHook(() => useResearchCompute({ ...base, api: bridge }));
+  await flush();
+  let pending!: Promise<boolean>;
+  await act(async () => { pending = result.current.advance(submitted); });
+  current = cancellation;
+  await act(async () => { await result.current.refreshRuns(); });
+  await act(async () => {
+    finish({ run: { ...submitted, revision: 4, state: "running" } });
+    await expect(pending).resolves.toBe(false);
+  });
+  expect(result.current.runs[0]).toEqual(cancellation);
+  expect(computeState(result.current.runs[0])).toBe("Cancellation requested");
+});
+
+function renderRemoteJobs(execute: ResearchDesktopApi["execute"]) {
+  const bridge = api(execute);
+  const onError = vi.fn();
+  function Harness() {
+    const compute = useResearchCompute({ ...base, api: bridge });
+    return <ResearchComputeJobs compute={compute} onResult={vi.fn()} onError={onError} />;
+  }
+  render(<Harness />);
+  return onError;
+}
+
+it("holds a staged field after a lost cancellation until the worker confirms the intent", async () => {
+  vi.useFakeTimers();
+  const [a, b] = boundFields();
+  const staged = { ...a, revision: 2, state: "staged" };
+  const cancel = vi.fn().mockRejectedValueOnce(new Error("Worker disconnected"))
+    .mockResolvedValueOnce({ run: { ...staged, revision: 3, state: "cancelled", cancel_requested: true } });
+  const execute = vi.fn(async (op: string) => {
+    if (op === "remote_profile_list") return { profiles: [profile] };
+    if (op === "remote_run_list") return { runs: [staged, b] };
+    if (op === "remote_analysis_cancel") return cancel();
+    if (op === "remote_analysis_advance") return { run: b };
+    throw new Error("Unexpected operation");
+  });
+  const onError = renderRemoteJobs(execute);
+  await flush();
+  fireEvent.click(screen.getByRole("button", { name: /Cancel field 1/ }));
+  await flush();
+  expect(onError).toHaveBeenCalledWith("Worker disconnected");
+  expect(screen.getByText("Cancellation unconfirmed")).toBeVisible();
+  await tick(11_500);
+  expect(execute).not.toHaveBeenCalledWith("remote_analysis_advance", expect.anything());
+  fireEvent.click(screen.getByRole("button", { name: /Retry cancellation for field 1/ }));
+  await flush();
+  expect(screen.getByText("Cancelled")).toBeVisible();
+  expect(cancel).toHaveBeenCalledTimes(2);
+  await tick(10_000);
+  expect(execute).toHaveBeenLastCalledWith("remote_analysis_advance", expect.objectContaining({ request_key: b.request_key }));
+});
+
+it("keeps an ambiguous submission visibly pending cancellation, backs off and checks only that field", async () => {
+  vi.useFakeTimers();
+  const [a, b] = boundFields();
+  let current = { ...a, revision: 2, state: "staged" };
+  const advance = vi.fn().mockRejectedValueOnce(new Error("No reply"))
+    .mockImplementation(() => ({ run: current }));
+  const execute = vi.fn(async (op: string, request: Record<string, unknown>) => {
+    if (op === "remote_profile_list") return { profiles: [profile] };
+    if (op === "remote_run_list") return { runs: [current, b] };
+    if (op === "remote_analysis_cancel") {
+      current = { ...current, revision: 3, state: "cancel_requested", remote_state: "unknown", cancel_requested: true };
+      throw new Error("Lost cancellation response");
+    }
+    if (op === "remote_analysis_advance") return advance(request.request_key);
+    throw new Error("Unexpected operation");
+  });
+  const onError = renderRemoteJobs(execute);
+  await flush();
+  fireEvent.click(screen.getByRole("button", { name: /Cancel field 1/ }));
+  await flush();
+  expect(onError).not.toHaveBeenCalled();
+  expect(screen.getByText(/Waiting for the scheduler to identify the original job/)).toBeVisible();
+  expect(screen.getByText("Waiting for earlier fields")).toBeVisible();
+  expect(screen.queryByRole("button", { name: /Cancel field 1/ })).not.toBeInTheDocument();
+  await tick(1500);
+  expect(screen.getByText("Cancellation requested")).toBeVisible();
+  expect(screen.getByText(/No reply/)).toBeVisible();
+  await tick(3000);
+  expect(screen.getByText("Cancellation requested")).toBeVisible();
+  await tick(5999);
+  expect(advance).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByRole("button", { name: "Check status" }));
+  await flush();
+  expect(advance.mock.calls).toEqual([[a.request_key], [a.request_key], [a.request_key]]);
+  expect(execute).not.toHaveBeenCalledWith("remote_analysis_start", expect.anything());
+});
+
+it("offers a status check for a live unknown job and leaves imported history disconnected", async () => {
+  vi.useFakeTimers();
+  const unknown = { ...run, state: "unknown", remote_state: "unknown", remote_job_id: "14.fixture" };
+  const historical = { ...run, request_key: "8".repeat(32), state: "interrupted", remote_state: "not-connected-after-interchange",
+    automatic: false, cancel_requested: true, project_id: "2".repeat(32) };
+  const execute = vi.fn(async (op: string) => {
+    if (op === "remote_profile_list") return { profiles: [profile] };
+    if (op === "remote_run_list") return { runs: [historical, unknown] };
+    if (op === "remote_analysis_advance") return { run: { ...unknown, state: "running", remote_state: "running" } };
+    throw new Error("Unexpected operation");
+  });
+  renderRemoteJobs(execute);
+  await flush();
+  expect(screen.getByText("Imported history")).toBeVisible();
+  expect(screen.getByText("Status unavailable")).toBeVisible();
+  expect(screen.queryByText("Cancellation requested")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Check status" }));
+  await flush();
+  expect(screen.getByText("Running")).toBeVisible();
+  expect(execute).toHaveBeenLastCalledWith("remote_analysis_advance", expect.objectContaining({ request_key: unknown.request_key }));
 });

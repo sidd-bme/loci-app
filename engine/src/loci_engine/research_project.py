@@ -2133,40 +2133,101 @@ class ResearchProject:
         ).hexdigest()
         with self.connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
-            existing = connection.execute(
-                "SELECT request_hash,record FROM jobs WHERE request_key=?", (request_key,)
-            ).fetchone()
-            if existing:
-                if existing[0] != fingerprint:
-                    raise ValueError("Repeated submission key has different parameters")
-                existing_record = parse_json(existing[1])
-                if existing_record.get("owner") != owner:
-                    raise PermissionError("Repeated submission key belongs to a different owner")
-                return existing_record
-            if owner is not None:
-                from .agent_sessions import require_session_authority
-
-                require_session_authority(self, **owner, connection=connection)
-            record = {
-                "id": uuid.uuid4().hex,
-                "operation": operation,
-                "request": request,
-                "request_key": request_key,
-                "request_hash": fingerprint,
-                "state": "queued",
-                "created_at": timestamp(),
-                "updated_at": timestamp(),
-                "progress": 0,
-                "cancel_requested": False,
-                "result_ids": [],
-                "error": None,
-            }
-            if owner is not None:
-                record["owner"] = dict(owner)
-            connection.execute(
-                "INSERT INTO jobs VALUES(?,?,?,?)",
-                (record["id"], request_key, fingerprint, canonical_json(record)),
+            field = None
+            retry = re.fullmatch(
+                r"loci-batch:([0-9a-f]{32}):(retry|resume):([0-9a-f]{32})", request_key
             )
+            if retry:
+                # A replacement is a new attempt of the exact same field.
+                # An already acknowledged retry is resolved idempotently.
+                prior = connection.execute(
+                    "SELECT record FROM jobs WHERE id=?", (retry[3],)
+                ).fetchone()
+                if prior:
+                    previous = parse_json(prior[0])
+                    field = previous.get("batch_field")
+                    if field is not None and (
+                        owner is not None
+                        or previous.get("owner") is not None
+                        or previous["request_hash"] != fingerprint
+                        or not previous["request_key"].startswith(f"loci-batch:{retry[1]}:")
+                        or previous["state"]
+                        not in ({"failed", "cancelled"} if retry[2] == "retry" else {"interrupted"})
+                    ):
+                        raise ValueError("The previous attempt does not match the requested field")
+            return self._insert_job(
+                connection, operation, request, request_key, fingerprint, owner, field
+            )
+
+    def submit_fields(self, batch_id, fields):
+        """Publish all preflighted manual fields in a single durable transaction."""
+        checked_id(batch_id)
+        identity = hashlib.sha256(
+            canonical_json(
+                ["loci.field-plan/v1", self.meta["project_id"], [item[2] for item in fields]]
+            ).encode()
+        ).hexdigest()
+        jobs = []
+        with self.connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            for index, (operation, request, field_sha) in enumerate(fields):
+                key = f"loci-batch:{batch_id}:initial:{index:05d}"
+                fingerprint = hashlib.sha256(
+                    canonical_json({"operation": operation, "request": request}).encode()
+                ).hexdigest()
+                field = {
+                    "schema": "loci.batch-field/v1",
+                    "plan_sha256": identity,
+                    "field_sha256": field_sha,
+                    "index": index,
+                    "count": len(fields),
+                }
+                jobs.append(
+                    self._insert_job(connection, operation, request, key, fingerprint, None, field)
+                )
+        return jobs
+
+    def _insert_job(
+        self, connection, operation, request, request_key, fingerprint, owner, field=None
+    ):
+        existing = connection.execute(
+            "SELECT request_hash,record FROM jobs WHERE request_key=?", (request_key,)
+        ).fetchone()
+        if existing:
+            if existing[0] != fingerprint:
+                raise ValueError("Repeated submission key has different parameters")
+            existing_record = parse_json(existing[1])
+            if existing_record.get("owner") != owner:
+                raise PermissionError("Repeated submission key belongs to a different owner")
+            if field is not None and existing_record.get("batch_field") != field:
+                raise ValueError("The saved plate has a different field plan")
+            return existing_record
+        if owner is not None:
+            from .agent_sessions import require_session_authority
+
+            require_session_authority(self, **owner, connection=connection)
+        record = {
+            "id": uuid.uuid4().hex,
+            "operation": operation,
+            "request": request,
+            "request_key": request_key,
+            "request_hash": fingerprint,
+            "state": "queued",
+            "created_at": timestamp(),
+            "updated_at": timestamp(),
+            "progress": 0,
+            "cancel_requested": False,
+            "result_ids": [],
+            "error": None,
+        }
+        if field is not None:
+            record["batch_field"] = field
+        if owner is not None:
+            record["owner"] = dict(owner)
+        connection.execute(
+            "INSERT INTO jobs VALUES(?,?,?,?)",
+            (record["id"], request_key, fingerprint, canonical_json(record)),
+        )
         return record
 
     def job(self, job_id: str) -> dict[str, Any]:

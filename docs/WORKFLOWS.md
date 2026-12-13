@@ -81,11 +81,20 @@ Ravkin, CC BY 3.0](https://bbbc.broadinstitute.org/BBBC013)
 
 Run `python scripts/qa/bbbc013_plate_channels.py --help` for the original image
 archive, plate map, macOS app Resources directory, expected source commit and
-new output directory. The command writes a study and reviewed exports for both wells.
+new output directory. The command compares uninterrupted processing with a second study in which
+the worker is stopped after A01. It reopens the queued A12 field, then checks
+the original job identities, masks and raw reporter values against the
+uninterrupted exports and an independent reader.
 
-Jobs are durable and visible in the existing job tray. Cancellation, interruption
-and failure retain exact requests. Resume continues untouched queued work and
-explicitly retries interrupted work; retry handles failed or cancelled requests.
+The complete initial batch is saved together before execution. Each field
+retains its place in that plan and its own input, method and runtime digest.
+After an interruption reopen the same study, select the saved workflow
+revision and check **Batch history**. The completion count uses unique
+fields, even after several attempts. **Resume batch** continues queued and
+interrupted fields. **Retry failed batch** handles failed and cancelled
+fields only. Neither repeats a successful field. If inputs or channel names
+changed, check them and make a new plan. When reporting a partial plate,
+give the number of fields that contributed and the full planned count.
 The analysis sequence is one execution unit. Processing nodes do not claim
 independent persistent checkpoints or cached intermediate outputs. Result
 publication and successful job state are atomic, and a missing workflow receipt

@@ -6,7 +6,14 @@ from pathlib import Path
 from typing import Any
 
 from .quantitative import exact_keys
-from .research_jobs import TASK_OPERATIONS, cancel_job, reconcile_jobs, run_job, submit_job
+from .research_jobs import (
+    TASK_OPERATIONS,
+    cancel_job,
+    reconcile_jobs,
+    run_job,
+    submit_batch,
+    submit_job,
+)
 from .research_project import ResearchProject, parse_json
 from .workbench import Workbench
 
@@ -438,11 +445,20 @@ def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
             handoff_id=params.get("handoff_id"),
             handoff_manifest_path=params.get("handoff_manifest_path"),
         )
+    if method == "research_image_conversion_plan":
+        from .image_conversion import plan_image_conversion
+
+        exact_keys(params, {"project", "source_id", "source_sha256", "format"}, method)
+        return plan_image_conversion(
+            _open(params["project"]), params["source_id"], params["source_sha256"], params["format"]
+        )
     if method == "research_image_convert":
         from .image_conversion import convert_image
 
         exact_keys(
-            params, {"project", "source_id", "source_sha256", "format", "destination"}, method
+            params,
+            {"project", "source_id", "source_sha256", "format", "destination", "compression"},
+            method,
         )
         return convert_image(
             _open(params["project"]),
@@ -450,6 +466,7 @@ def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
             params["source_sha256"],
             params["format"],
             params["destination"],
+            compression=params.get("compression"),
         )
     if method == "research_usam_handoff_export":
         from .research_usam_handoff import export_usam_handoff
@@ -900,6 +917,7 @@ def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
         return {"items": items}
     fields = {
         "research_execute": {"project", "operation", "request"},
+        "research_submit_batch": {"project", "batch_id", "tasks"},
         "research_submit": {"project", "request", "request_key", "operation"},
         "research_run": {"project", "job_id"},
         "research_cancel": {"project", "job_id"},
@@ -927,6 +945,8 @@ def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
         if params["operation"] in TASK_OPERATIONS:
             raise ValueError("Submit a durable task before execution")
         return workbench.execute(params["operation"], params["request"])
+    if method == "research_submit_batch":
+        return submit_batch(workbench, params["batch_id"], params["tasks"])
     if method == "research_submit":
         return submit_job(
             workbench,

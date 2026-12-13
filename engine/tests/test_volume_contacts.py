@@ -169,3 +169,88 @@ def test_rejected_contact_scan_cleans_staged_correction(scene, monkeypatch):  # 
     assert not list(wb.project.root.glob(".array-*"))
     assert wb.project.artifact_bytes_used() == before
     assert len(wb.project.list_results()) == 1
+
+
+def test_sphere_relabels_exact_native_centres_across_reopen(scene, monkeypatch):  # noqa: F811
+    wb, _, _, parent, labels, _, affine = scene
+    binding = binding_for(scene)
+    unit = parent["provenance"]["geometry"]["unit"]
+    center = [4, 3, 2]
+    radius = float(np.linalg.norm(affine[:3, 2]))
+    request = {
+        **binding,
+        "from_label": 0,
+        "to_label": 17,
+        "center_source_xyz": center,
+        "unit": unit,
+        "radius": radius,
+    }
+    expected = labels.copy()
+    for z, y, x in np.ndindex(labels.shape):
+        delta = np.array([x + 2, y + 1, z + 1]) - center
+        if np.linalg.norm(affine[:3, :3] @ delta) <= radius and labels[z, y, x] == 0:
+            expected[z, y, x] = 17
+    changed = int(np.count_nonzero(expected != labels))
+    digest = label_array_sha256(expected)
+    assert changed > 0
+    before = wb.project.artifact_bytes_used()
+    with monkeypatch.context() as patch:
+        patch.setattr(wb.project, "load_array", lambda *_: pytest.fail("unexpected full read"))
+        checked = wb.execute("volume_relabel_preview", request)
+        assert checked["changed_voxels"] == changed and checked["output_sha256"] == digest
+        assert wb.project.artifact_bytes_used() == before
+        save = {**request, "output_sha256": digest, "edit_sha256": checked["edit_sha256"]}
+        with pytest.raises(ValueError, match="sphere differs"):
+            wb.execute("volume_relabel", {**save, "radius": radius + 1e-10})
+        with pytest.raises(ValueError, match="differ from"):
+            wb.execute("volume_relabel", {**save, "output_sha256": "0" * 64})
+        assert wb.project.artifact_bytes_used() == before
+        saved = wb.execute("volume_relabel", save)
+    with reopened_study(wb.project.root) as cold:
+        child = cold.project.result(saved["result_id"])
+        assert child["parent_id"] == parent["id"]
+        np.testing.assert_array_equal(cold.project.load_array(parent["arrays"]["labels"]), labels)
+        np.testing.assert_array_equal(cold.project.load_array(child["arrays"]["labels"]), expected)
+        fields = cold.execute(
+            "describe_result",
+            {"result_id": child["id"], "revision_hash": child["revision_hash"]},
+        )["correction"]
+        description = {r["name"]: r["value"] for r in fields}
+        for key in ("center_source_xyz", "radius", "unit", "edit_sha256", "output_sha256"):
+            assert description[key] == save[key]
+        assert description["operation"] == "replace-id-in-physical-sphere"
+
+
+def test_sphere_rejects_incomplete_ambiguous_and_invalid_shapes(scene):  # noqa: F811
+    wb, _, _, parent, _, _, _ = scene
+    request = {
+        **binding_for(scene),
+        "from_label": 65536,
+        "to_label": 0,
+        "center_source_xyz": [3, 2, 1],
+        "radius": 0.01,
+        "unit": parent["provenance"]["geometry"]["unit"],
+    }
+    assert wb.execute("volume_relabel_preview", request)["changed_voxels"] == 1
+    before = wb.project.artifact_bytes_used()
+    for key, value in (
+        ("center_source_xyz", [1, 2, 1]),
+        ("center_source_xyz", [3, True, 1]),
+        ("unit", "pixel"),
+        ("unit", "cm"),
+        ("radius", False),
+        ("radius", "2"),
+        ("radius", 0),
+        ("radius", -1.0),
+        ("radius", float("nan")),
+        ("radius", float("inf")),
+        ("start_xyz", [2, 1, 1]),
+        ("stop_xyz", [4, 3, 2]),
+    ):
+        with pytest.raises(ValueError):
+            wb.execute("volume_relabel_preview", {**request, key: value})
+    with pytest.raises(ValueError, match="No matching"):
+        wb.execute("volume_relabel_preview", {**request, "from_label": 17})
+    with pytest.raises(ValueError):
+        wb.execute("volume_relabel", {**request, "output_sha256": "0" * 64})
+    assert wb.project.artifact_bytes_used() == before

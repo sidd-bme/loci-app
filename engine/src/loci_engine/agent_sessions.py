@@ -2451,7 +2451,17 @@ def reconcile_agent_activity(project):
 
 
 def _public_policy(record: dict[str, Any]) -> dict[str, Any]:
-    return {key: value for key, value in record.items() if not key.startswith("private_")}
+    public = {key: value for key, value in record.items() if not key.startswith("private_")}
+    # Expiry is useful to the operator. Never forward the private document,
+    # invalid raw text, or infer an unlimited grant from legacy missing data.
+    public.pop("expires_at", None)
+    if "private_expires_at" in record:
+        value = record["private_expires_at"]
+        if value is None:
+            public["expires_at"] = None
+        elif (deadline := _parse_iso(value)) is not None:
+            public["expires_at"] = deadline.isoformat()
+    return public
 
 
 def _public_session(record: dict[str, Any]) -> dict[str, Any]:

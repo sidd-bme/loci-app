@@ -84,12 +84,19 @@ The slabs run serially. The input, mask and output remain dense and the
 existing memory estimate applies. Small, very deep or highly fragmented grids
 use the original SciPy path.
 
-A manual edit replaces one ID inside a half-open native XYZ box. It can join
+A manual edit replaces one ID inside a half-open native XYZ box or a
+calibrated sphere centred on a source voxel. The sphere shares the membership
+predicate used for quantitative regions. The native affine basis maps
+displacements to physical coordinates. Translation cancels. The radius
+includes its boundary. Only in-grid voxels bearing the specified old ID
+change, even if a different ID passes through the shape. It can join
 disconnected pieces under one ID and can remove the last voxel of a label.
 Preview hashes the proposed output without writing an artifact. Save repeats
 the transform, verifies that hash and publishes an immutable child. The
 image is shared. One additional label file is needed unless an identical file
-already exists. The result records the box, ID mapping, changed count, parent
+already exists. Sphere saves also bind the exact physical edit to the preview
+so two radii yielding identical output bytes remain distinguishable.
+The result records the geometry, ID mapping, changed count, parent
 revision, input and output hashes and newly measured volumes. Intensity values,
 region collections and review decisions remain on the earlier revision.
 
@@ -106,3 +113,12 @@ journey above with `LOCI_QA_VOLUME_CONTACTS=1` and `LOCI_QA_VIEW08_EXPORT=1`.
 The independent oracle paints 48 voxels across four planes and expects 24
 X faces of 1.5 × 2.5 µm² each. It checks both files and both sides of the
 90 µm² interface in the viewer before and after a cold reopen.
+
+With the same fixture, use `LOCI_QA_VOLUME_CONTACTS=sphere` in a fresh
+output directory. The independent oracle tests squared distances in half
+micrometre units around source XYZ (56, 42, 5). A radius of 2.5 µm changes
+18 background voxels to ID 65536. The corrected ID occupies 162 voxels
+(303.75 µm³) and shares five X faces (18.75 µm²) with ID 17. The journey
+checks native detail, three slice outlines, the parent and child bytes,
+the statistics table, the contact CSV and both adjacent positions after
+reopening. These constructed labels test software behaviour only.

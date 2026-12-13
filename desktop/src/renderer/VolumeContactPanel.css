@@ -90,6 +90,8 @@
   max-width: 40ch;
 }
 .volume-contact-labels { grid-template-columns: minmax(0, 1fr); flex: 0 1 14ch; }
+.volume-contact-radius { grid-column: 1 / -1; }
+.volume-contact-editor .raw-volume-segment { flex-wrap: wrap; }
 .volume-contact-actions { flex: 1 1 20ch; max-width: 26ch; }
 @container raw-volume (max-width: 34rem) {
   .volume-contact-labels { grid-template-columns: repeat(2, minmax(0, 1fr)); flex-basis: 100%; }

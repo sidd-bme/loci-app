@@ -1,70 +1,76 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { ResearchDesktopApi } from "../shared/research-contracts";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { ChevronDown, Plus, Server } from "lucide-react";
 import { sanitizeRendererError } from "./ContextHelp";
 import { notifyComputeTargetsChanged, subscribeComputeTargetsChanged } from "./compute-target-events";
+import ComputeSettingsLocal, { CheckTime, type ComputeSettingsApi } from "./ComputeSettingsLocal";
+import { NewTarget, ResourceEditor, resourceSummary, validTarget, type Target } from "./ComputeSettingsSetup";
 import "./ComputeSettings.css";
 
-type Resources = { cpus: number; memory_mb: number; wall_minutes: number; gpus: number };
-type Target = {
-  id: string; alias: string; revision: number; scheduler: string; resources: Resources;
-  runtime_ready: boolean; readiness_checked_at: string | null;
-};
-type Draft = { id: string; revision: number; alias: string; host_key_sha256: string };
 type TargetList = { targets: Target[]; study_profiles: Target[]; study_binding: string | null };
-const CPU: Resources = { cpus: 2, memory_mb: 4096, wall_minutes: 30, gpus: 0 };
-const GPU: Resources = { cpus: 4, memory_mb: 16384, wall_minutes: 30, gpus: 1 };
+type Failure = { revision: number; at: string; workerMissing: boolean; help: string };
 
-function resourceSummary({ scheduler, resources: { cpus, memory_mb, gpus, wall_minutes } }: Target) {
-  return [
-    scheduler.toUpperCase(), `${cpus} CPU`, `${memory_mb / 1024} GiB`,
-    ...(gpus > 0 ? [`${gpus} GPU`] : []), `${wall_minutes} min`,
-  ].join(", ");
+function checkFailure(target: Target, value: unknown): Failure {
+  const error = value instanceof Error ? value.message : String(value);
+  const workerMissing = /does not expose the fixed remote worker|No module named ['"]?loci_engine\b/i.test(error);
+  // SSH diagnostics can include a hostname, user or private path. Show only
+  // actionable categories here, never the remote command's raw output.
+  const help = workerMissing ? "Ask your administrator for a prepared Loci runtime, then update the alias setup."
+    : /host key|host identity|fingerprint|OpenSSH/i.test(error) ? "Verify the host key with your site in OpenSSH before importing this alias again."
+    : /revision|target changed|profile changed/i.test(error) ? "The target changed. Review the refreshed settings before checking again."
+    : "Check SSH access, the runtime path and workspace permissions. Open Analyze → Remote compute for diagnostics.";
+  return { revision: target.revision, at: new Date().toISOString(), workerMissing, help };
 }
 
-function ResourceFields({ value, onChange }: { value: Resources; onChange: (value: Resources) => void }) {
+function validDate(value?: string | null): value is string {
+  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/.test(value)
+    && Number.isFinite(Date.parse(value));
+}
+
+function Readiness({ target, failure }: { target: Target; failure?: Failure }) {
+  const runtime = target.runtime_ready && validDate(target.readiness_checked_at) ? target.readiness_checked_at : null;
+  const connection = target.connection?.alias === target.alias && target.connection.scheduler === target.scheduler
+    && validDate(target.tested_at) ? target.tested_at : null;
+  const newerConnection = connection && (!runtime || Date.parse(connection) > Date.parse(runtime));
+  const latest = newerConnection ? connection : runtime;
   return <>
-    <label>Resource preset<select aria-label="Resource preset" value={value.gpus ? "gpu" : "cpu"}
-      onChange={event => onChange({ ...(event.target.value === "gpu" ? GPU : CPU) })}>
-      <option value="cpu">CPU</option><option value="gpu">Single GPU</option></select></label>
-    <div className="compute-settings__resources">
-      <label>CPU cores<input aria-label="CPU cores" type="number" min="1" step="1" value={value.cpus}
-        onChange={event => onChange({ ...value, cpus: Number(event.target.value) })} /></label>
-      <label>Host RAM (GiB)<input aria-label="Host RAM (GiB)" type="number" min="1" step="1" value={value.memory_mb / 1024}
-        onChange={event => onChange({ ...value, memory_mb: Number(event.target.value) * 1024 })} /></label>
-      <label>Time limit (min)<input aria-label="Time limit (min)" type="number" min="1" step="1" value={value.wall_minutes}
-        onChange={event => onChange({ ...value, wall_minutes: Number(event.target.value) })} /></label>
-    </div>
+    <p className="compute-settings__readiness">
+      {failure ? <strong className="compute-settings__failure">Last check failed{failure.workerMissing && " · Worker missing"}</strong>
+        : latest ? <><strong>{newerConnection ? "Connected at last check" : "Worker checked"}</strong>
+          {runtime && target.scheduler !== "direct" && <span>Needs queue test</span>}
+          {!runtime && <span>Worker unchecked</span>}</> : <span>Runtime unchecked</span>}
+      {target.resources.gpus > 0 && <span>GPU unverified</span>}
+    </p>
+    <p>{failure ? <>Failed <CheckTime value={failure.at} /></> : latest
+      ? <>Last check <CheckTime value={latest} /></> : "No recorded check"}
+      {runtime && (failure || newerConnection) && <> · Worker last passed <CheckTime value={runtime} /></>}
+    </p>
+    {failure && <p className="compute-settings__failure" role="alert">{failure.help}</p>}
   </>;
 }
 
 export default function ComputeSettings({ api, onStudyChanged }: {
-  api?: Pick<ResearchDesktopApi, "computeTargets">;
+  api?: ComputeSettingsApi;
   onStudyChanged?: (listener: () => void) => () => void;
 }) {
   const service = api?.computeTargets;
   const [listing, setListing] = useState<TargetList>({ targets: [], study_profiles: [], study_binding: null });
   const { targets, study_profiles: studyProfiles, study_binding: studyBinding } = listing;
   const [listingPending, setListingPending] = useState(Boolean(service));
+  const [changingStudy, setChangingStudy] = useState(false);
   const [hasListed, setHasListed] = useState(false);
   const [listError, setListError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState("");
-  const [adding, setAdding] = useState(false);
-  const [alias, setAlias] = useState("");
-  const [draft, setDraft] = useState<Draft | null>(null);
-  const [runtime, setRuntime] = useState("");
-  const [projectRoot, setProjectRoot] = useState("");
-  const [outputRoot, setOutputRoot] = useState("");
-  const [scheduler, setScheduler] = useState("pbspro");
-  const [schedulerBin, setSchedulerBin] = useState("");
-  const [queue, setQueue] = useState("");
-  const [account, setAccount] = useState("");
-  const [resources, setResources] = useState<Resources>({ ...CPU });
-  const [editing, setEditing] = useState<Target | null>(null);
+  const [failures, setFailures] = useState<Record<string, Failure>>({});
+  const [editor, setEditor] = useState<Target | "new" | null>(null);
+  const opener = useRef<HTMLButtonElement | null>(null);
   const mounted = useRef(false);
   const listSequence = useRef(0);
   const performing = useRef(false);
+  const checkHelp = useId();
+  const addButton = useRef<HTMLButtonElement>(null);
+
   const updateTarget = async (
     operation: "save" | "test" | "resources" | "remember" | "forget",
     request: Record<string, unknown>,
@@ -82,7 +88,9 @@ export default function ComputeSettings({ api, onStudyChanged }: {
       const result = await service("list", {}) as TargetList;
       if (sequence !== listSequence.current) return;
       if (!result || !Array.isArray(result.targets) || !Array.isArray(result.study_profiles) ||
-          (result.study_profiles.length && (typeof result.study_binding !== "string" || !result.study_binding)))
+          !result.targets.every(validTarget) || !result.study_profiles.every(validTarget) ||
+          ((result.study_profiles.length || result.study_binding != null) &&
+            (typeof result.study_binding !== "string" || !result.study_binding)))
         throw new Error("Compute settings could not be read.");
       setListing(result);
       setListError(null);
@@ -92,7 +100,10 @@ export default function ComputeSettings({ api, onStudyChanged }: {
       setListing(previous => ({ ...previous, study_profiles: [], study_binding: null }));
       setListError(sanitizeRendererError(value instanceof Error ? value.message : String(value)));
     } finally {
-      if (sequence === listSequence.current) setListingPending(false);
+      if (sequence === listSequence.current) {
+        setListingPending(false);
+        setChangingStudy(false);
+      }
     }
   }, [service]);
   useEffect(() => {
@@ -101,7 +112,11 @@ export default function ComputeSettings({ api, onStudyChanged }: {
     // A write can finish after its Settings pane unmounts. Refresh a newer pane
     // when that happens; an operation in this pane refreshes in its finally block.
     const stopTargets = subscribeComputeTargetsChanged(() => { if (!performing.current) void refresh(); });
-    const stopStudy = onStudyChanged?.(refresh);
+    const stopStudy = onStudyChanged?.(() => {
+      // Retire pending job and folder reads immediately, even if the target list stalls.
+      if (service) setChangingStudy(true);
+      void refresh();
+    });
     window.addEventListener("focus", refresh);
     return () => {
       mounted.current = false;
@@ -110,7 +125,8 @@ export default function ComputeSettings({ api, onStudyChanged }: {
       stopStudy?.();
       window.removeEventListener("focus", refresh);
     };
-  }, [onStudyChanged, refresh]);
+  }, [onStudyChanged, refresh, service]);
+
   const perform = async (label: string, action: () => Promise<void>) => {
     if (!service || busy || performing.current) return;
     performing.current = true;
@@ -123,99 +139,139 @@ export default function ComputeSettings({ api, onStudyChanged }: {
       if (mounted.current) setBusy(null);
     }
   };
+  const checkRuntime = (target: Target) => perform(`Checking ${target.alias}…`, async () => {
+    try {
+      const response = await updateTarget("test", { id: target.id, revision: target.revision }) as { profile: Target };
+      const checked = response?.profile;
+      if (!validTarget(checked) || checked.id !== target.id || checked.alias !== target.alias ||
+          checked.revision <= target.revision || checked.scheduler !== target.scheduler ||
+          !checked.runtime_ready || !validDate(checked.readiness_checked_at))
+        throw new Error("No matching runtime check.");
+      if (mounted.current) {
+        setFailures(previous => { const next = { ...previous }; delete next[target.id]; return next; });
+        setMessage(target.scheduler === "direct" ? `${target.alias}: connection and worker checked.`
+          : `${target.alias}: connection, scheduler and worker checked.`);
+      }
+    } catch (value) {
+      const failure = checkFailure(target, value);
+      if (mounted.current) setFailures(previous => ({ ...previous, [target.id]: failure }));
+    }
+  });
+
+  const blocked = Boolean(busy || listingPending || listError);
+  const cancel = () => { if (!busy) { setEditor(null); setError(null); } };
+  useEffect(() => {
+    if (!editor && !blocked && opener.current) {
+      if (document.activeElement === document.body || document.activeElement === opener.current)
+        (opener.current.isConnected ? opener.current : addButton.current)?.focus();
+      opener.current = null;
+    }
+  }, [editor, blocked]);
+
+  const editing = editor && editor !== "new" ? editor : null;
+  const retired = editing && !targets.some(target => target.id === editing.id);
+  const waitingForStudy = changingStudy || (listingPending && !hasListed);
   const studyOnly = studyProfiles.filter(profile => !targets.some(target => target.alias === profile.alias));
+  const feedback = <>
+    {(busy || message) && <p role="status">{busy || message}</p>}
+    {error && <p className="settings-field-error" role="alert">{error}</p>}
+  </>;
+
   return <div className="compute-settings">
-    <p>Save a cluster once, then choose it under Run on in any study.</p>
-    {!service ? <p>Compute settings require the desktop app.</p> : <>
-      {listingPending && !hasListed && <p role="status">Loading compute targets…</p>}
-      <ul className="compute-settings__targets" aria-label="Saved compute targets">
-        {targets.map(target => <li key={target.id} data-target-id={target.id}>
-          <div className="compute-settings__target-heading"><strong>{target.alias}</strong><span>
-            {target.runtime_ready ? "Runtime checked" : "Not checked"}</span></div>
-          <p>{resourceSummary(target)}</p>
-          {target.readiness_checked_at && <small>Last check: {new Date(target.readiness_checked_at).toLocaleString()}</small>}
-          <div className="compute-settings__actions">
-            <button disabled={busy !== null} onClick={() => void perform(`Checking ${target.alias}…`, async () => {
-              await updateTarget("test", { id: target.id, revision: target.revision });
-              if (mounted.current) setMessage(`${target.alias}: connection, scheduler and worker checked.`);
-            })}>Check runtime</button>
-            <button disabled={busy !== null} onClick={() => { setEditing(target); setResources({ ...target.resources }); setAdding(false); }}>Resources</button>
-            <button disabled={busy !== null} onClick={() => void perform("Removing saved target…", async () => {
-              await updateTarget("forget", { id: target.id, revision: target.revision });
-              if (mounted.current) { setEditing(null); setMessage("Removed from Settings. Existing study runs remain saved."); }
-            })}>Forget target</button>
-          </div>
-        </li>)}
-      </ul>
-      {editing && <form onSubmit={event => { event.preventDefault(); void perform("Saving resources…", async () => {
-        await updateTarget("resources", { id: editing.id, revision: editing.revision, resources });
-        if (mounted.current) { setEditing(null); setMessage("Resources saved for future runs."); }
-      }); }}><fieldset disabled={busy !== null}><legend>{editing.alias} resources</legend>
-        <ResourceFields value={resources} onChange={setResources} />
-        <div className="compute-settings__actions"><button type="submit">Save resources</button>
-          <button type="button" onClick={() => setEditing(null)}>Cancel</button></div>
-      </fieldset></form>}
-      {studyOnly.length > 0 && <div className="compute-settings__study"><h4>From this study</h4>
-        {studyOnly.map(target => <div key={`${studyBinding}-${target.id}`}>
-          <div><strong>{target.alias}</strong><br /><small>{resourceSummary(target)}</small></div>
-          <button disabled={busy !== null || listingPending}
-          onClick={() => void perform("Saving target for other studies…", async () => {
-            await updateTarget("remember", { study_binding: studyBinding, id: target.id, revision: target.revision, expected_revision: 0 });
-            if (mounted.current) setMessage(`${target.alias} is now available in every study.`);
-          })}>Save for all studies</button></div>)}
-      </div>}
-      {!adding && <button disabled={busy !== null || listingPending || listError !== null} onClick={() => {
-        setAdding(true); setEditing(null); setDraft(null); setAlias(""); setResources({ ...CPU });
-        setRuntime(""); setProjectRoot(""); setOutputRoot(""); setScheduler("pbspro");
-        setSchedulerBin(""); setQueue(""); setAccount("");
-      }}>Add target</button>}
-      {adding && <form onSubmit={event => { event.preventDefault(); if (!draft) return;
-        void perform("Saving compute target…", async () => {
-          await updateTarget("save", { draft_id: draft.id, draft_revision: draft.revision,
-            expected_revision: targets.find(target => target.alias === draft.alias)?.revision ?? 0,
-            runtime_python: runtime.trim(), remote_project_root: projectRoot.trim(), remote_output_root: outputRoot.trim(),
-            scheduler, scheduler_bin_dir: schedulerBin.trim() || null, queue: queue.trim() || null,
-            account: account.trim() || null, resources });
-          if (mounted.current) { setAdding(false); setDraft(null); setMessage("Target saved. Check its runtime before the first run."); }
-        });
-      }}><fieldset disabled={busy !== null}><legend>Add compute target</legend>
-        <label>SSH alias<input aria-label="SSH alias" value={alias} placeholder="Your saved SSH alias" autoComplete="off"
-          onChange={event => { setAlias(event.target.value); setDraft(null); }} /></label>
-        <button type="button" disabled={!alias.trim()} onClick={() => void perform("Importing SSH alias…", async () => {
-          const response = await service("import_ssh", { alias: alias.trim() }) as { draft: Draft };
-          if (mounted.current) setDraft(response.draft);
-        })}>Import alias</button>
-        {!draft && <small>Uses your OpenSSH configuration and a host key already trusted on this Mac. Key or agent authentication is required.</small>}
-        {draft && <>
-          <details><summary>Trusted host identity</summary><code>{draft.host_key_sha256}</code></details>
-          <label>Scheduler<select aria-label="Scheduler" value={scheduler} onChange={event => setScheduler(event.target.value)}>
-            <option value="pbspro">PBS Pro</option><option value="pbs">PBS</option><option value="slurm">Slurm</option>
-          </select></label>
-          <label>Loci runtime executable<input aria-label="Loci runtime executable" value={runtime} required
-            placeholder="/path/to/runtime/bin/python" onChange={event => setRuntime(event.target.value)} /></label>
-          <small>Use a prepared Linux Loci runtime. Models must be installed there before running a learned method.</small>
-          <label>Input workspace<input aria-label="Input workspace" value={projectRoot} required
-            placeholder="Existing remote directory" onChange={event => setProjectRoot(event.target.value)} /></label>
-          <label>Result workspace<input aria-label="Result workspace" value={outputRoot} required
-            placeholder="Separate existing remote directory" onChange={event => setOutputRoot(event.target.value)} /></label>
-          <div className="compute-settings__resources">
-            <label>Queue<input aria-label="Queue" value={queue} onChange={event => setQueue(event.target.value)} /></label>
-            <label>Account (optional)<input aria-label="Scheduler account" value={account} onChange={event => setAccount(event.target.value)} /></label>
-          </div>
-          <details><summary>Scheduler location</summary><label>Executable directory (optional)
-            <input aria-label="Scheduler executable directory" value={schedulerBin} placeholder="Use the remote PATH"
-              onChange={event => setSchedulerBin(event.target.value)} /></label></details>
-          <ResourceFields value={resources} onChange={setResources} />
+    <ComputeSettingsLocal key={waitingForStudy ? "unbound" : studyBinding ?? "unbound"}
+      api={waitingForStudy ? undefined : api} hasStudy={!waitingForStudy && Boolean(studyBinding)}
+      pending={listingPending} />
+    <section className="compute-settings__saved" aria-label="Remote compute">
+      <div className="compute-settings__heading">
+        <h3>Saved targets</h3>
+        {service && <button type="button" disabled={blocked || Boolean(editor)} ref={addButton} onClick={event => {
+          opener.current = event.currentTarget;
+          setEditor("new"); setError(null); setMessage("");
+        }}><Plus size={15} aria-hidden="true" />Add target</button>}
+      </div>
+      {!service ? <p>Compute settings require the desktop app.</p> : <>
+        {listingPending && !hasListed && <p role="status">Loading compute targets…</p>}
+        {listError && <div className="settings-field-error" role="alert">
+          {listError !== error && <p>{listError}</p>}
+          {targets.length > 0 && <p>Showing the last saved list. Refresh before making changes.</p>}
+          <button type="button" disabled={listingPending} onClick={() => void refresh()}>Refresh targets</button>
+        </div>}
+        {editor === "new" && <>
+          <NewTarget service={service} targets={targets} busy={Boolean(busy)} blocked={blocked} perform={perform} onCancel={cancel}
+            onSave={async request => {
+              await updateTarget("save", request);
+              if (mounted.current) { setEditor(null); setMessage("Target saved. Check its runtime before the first run."); }
+            }} />
+          {feedback}
         </>}
-        <div className="compute-settings__actions">{draft && <button type="submit">Save target</button>}
-          <button type="button" onClick={() => { setAdding(false); setDraft(null); }}>Cancel</button></div>
-      </fieldset></form>}
-      {busy && <p role="status">{busy}</p>}{message && <p role="status">{message}</p>}
-      {(error || listError) && <div className="settings-field-error" role="alert">
-        {error && <p>{error}</p>}
-        {listError && listError !== error && <p>{listError}</p>}
-        {listError && <button disabled={listingPending} onClick={() => void refresh()}>Refresh targets</button>}
-      </div>}
-    </>}
+        {targets.length > 0 ? <p id={checkHelp}>Check runtime connects over SSH and may create private Loci folders in both workspaces.
+          It sends no images, installs nothing and submits no jobs.</p>
+          : hasListed && !listError && !editor && <p>No saved targets. Add a prepared Linux cluster to use it under Run on in any study.</p>}
+        {!editor && feedback}
+        <ul className="compute-settings__targets" aria-label="Saved compute targets">
+          {targets.map(target => {
+            const selected = editing?.id === target.id;
+            const identity = `${checkHelp}-${target.id}`;
+            return <li key={target.id} data-target-id={target.id}>
+              <div className="compute-settings__row">
+                <div className="compute-settings__copy">
+                  <h4 id={identity}><Server size={16} aria-hidden="true" />{target.alias}</h4>
+                  <Readiness target={target} failure={failures[target.id]?.revision === target.revision ? failures[target.id] : undefined} />
+                </div>
+                <button type="button" aria-describedby={`${identity} ${checkHelp}`} disabled={blocked || Boolean(editor)}
+                  onClick={event => { opener.current = event.currentTarget; void checkRuntime(target); }}>Check runtime</button>
+              </div>
+              <div className="compute-settings__policy">
+                <button type="button" aria-expanded={selected} aria-describedby={identity} disabled={blocked || Boolean(editor && !selected)}
+                  onClick={event => {
+                    if (selected) { cancel(); return; }
+                    opener.current = event.currentTarget;
+                    setEditor(target); setMessage(""); setError(null);
+                  }}>Resources<ChevronDown size={14} aria-hidden="true" /></button>
+                <span>Requested · <span>{resourceSummary(target)}</span></span>
+              </div>
+              {selected && <ResourceEditor target={editing} busy={Boolean(busy)} blocked={blocked} onCancel={cancel}
+                onSave={resources => void perform("Saving resources…", async () => {
+                  const { profile } = await updateTarget("resources", {
+                    id: editing.id, revision: editing.revision, resources,
+                  }) as { profile: Target };
+                  if (!mounted.current) return;
+                  if (!validTarget(profile) || profile.id !== editing.id || profile.revision <= editing.revision)
+                    throw new Error("The saved resource changes could not be confirmed. Refresh the target list.");
+                  // Resource edits keep the old runtime receipt. They cannot clear a later failed attempt.
+                  const failure = failures[editing.id];
+                  if (failure?.revision === editing.revision)
+                    setFailures(previous => ({ ...previous, [editing.id]: { ...failure, revision: profile.revision } }));
+                  setEditor(null); setMessage("Resources saved for future runs.");
+                })}
+                onForget={() => void perform("Removing saved target…", async () => {
+                  await updateTarget("forget", { id: editing.id, revision: editing.revision });
+                  if (mounted.current) { setEditor(null); setMessage("Removed from Settings. Existing study runs remain saved."); }
+                })} />}
+              {selected && feedback}
+            </li>;
+          })}
+        </ul>
+        {retired && <>
+          <p role="alert">This target is no longer saved. Reopen Resources from the updated list.</p>
+          <button type="button" disabled={Boolean(busy)} onClick={cancel}>Close resource editor</button>
+        </>}
+        {targets.length > 0 && <p>Choose a target under Run on. Queue access, GPU availability and remote free space require separate checks at your site.</p>}
+        {studyOnly.length > 0 && <div className="compute-settings__study"><h3>From this study</h3>
+          {studyOnly.map(target => <div className="compute-settings__row" key={`${studyBinding}-${target.id}`}>
+            <div className="compute-settings__copy">
+              <h4 id={`${checkHelp}-study-${target.id}`}><Server size={16} aria-hidden="true" />{target.alias}</h4>
+              <Readiness target={target} />
+              <p>Requested · <span>{resourceSummary(target)}</span></p>
+            </div>
+            <button type="button" aria-describedby={`${checkHelp}-study-${target.id}`} disabled={blocked || Boolean(editor)}
+              onClick={() => void perform("Saving target for other studies…", async () => {
+                await updateTarget("remember", { study_binding: studyBinding, id: target.id, revision: target.revision, expected_revision: 0 });
+                if (mounted.current) setMessage(`${target.alias} is now available in every study.`);
+              })}>Save for all studies</button>
+          </div>)}
+        </div>}
+      </>}
+    </section>
   </div>;
 }

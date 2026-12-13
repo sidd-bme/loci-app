@@ -1,12 +1,16 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
+import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import guideMarkdown from "../../../docs/USING_LOCI.md?raw";
 import UserGuideDialog, { GuideBody } from "./UserGuideDialog";
-import { isPublicManualDocUrl, parseGuide, resolveGuideTarget, safeLink } from "./user-guide-model";
+import {
+  isPublicManualDocUrl, parseGuide, resolveGuideTarget, safeLink, searchGuide, taskGroups, taskSections,
+} from "./user-guide-model";
+import { taskIndex } from "./user-guide-tasks";
 
 const originalMatchMedia = window.matchMedia;
 
@@ -18,6 +22,7 @@ afterEach(() => {
     value: originalMatchMedia,
   });
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 function mockCompactViewport(matches: boolean) {
@@ -41,6 +46,150 @@ function mockCompactViewport(matches: boolean) {
 }
 
 describe("bundled user manual", () => {
+  it("shares versioned website task names and destinations while keeping install advice on the site", () => {
+    const generator = path.resolve(__dirname, "../../scripts/export-user-guide-navigation.mjs");
+    const generate = () => execFileSync(process.execPath, [generator], { encoding: "utf8" });
+    const html = generate();
+    expect(generate()).toBe(html);
+    const web = new DOMParser().parseFromString(html, "text/html");
+    const sidebar = [...web.querySelectorAll(".docs-nav-list a")];
+    const siteLinks = sidebar.map((link) => [link.getAttribute("href")!.slice(1), link.textContent]);
+    expect(taskIndex.schema).toBe("loci.user-guide-tasks/v1");
+    expect(siteLinks.slice(0, 2)).toEqual([
+      ["install", "Install on Mac or Windows"], ["windows-notes", "Windows x64 notes"],
+    ]);
+    expect(web.querySelector(".docs-mobile-current")?.textContent).toBe(siteLinks[0][1]);
+    expect([...web.querySelectorAll("#docs-chapter-toc a")].map((a) => a.outerHTML))
+      .toEqual(sidebar.slice(0, 6).map((a) => a.outerHTML));
+    expect(taskGroups.map((group) => group.title)).toEqual([
+      "Start a study", "Inspect the image", "Analyze and measure", "Review and share",
+    ]);
+    expect(siteLinks.slice(2)).toEqual(taskSections.map((task) => [task.id, task.title]));
+    expect(taskSections.map(({ id }) => id)).toEqual([
+      "first-study", "open-images", "save-study", "workspace", "channels", "calibration", "volumes", "regions",
+      "segmentation", "measure-channels", "cell-tables", "spatial", "time-registration", "correct-labels",
+      "exports", "assistant",
+    ]);
+    const { sections } = parseGuide(guideMarkdown);
+    for (const section of taskSections) {
+      const task = section.task!;
+      expect(resolveGuideTarget(sections, task.id), task.id).toBeNull();
+      expect(searchGuide([...taskSections, ...sections], task.title)[0]?.section.id).toBe(task.id);
+      for (const text of [task.start, task.result, task.problem, task.recovery]) {
+        expect(text.trim().length, task.id).toBeGreaterThan(0);
+      }
+      expect(task.details.length, task.id).toBeGreaterThan(0);
+      for (const id of task.details) expect(resolveGuideTarget(sections, id), id).not.toBeNull();
+    }
+  });
+
+  it("shows the installed identity from a local snapshot without checking or offering a release", async () => {
+    const getState = vi.fn().mockResolvedValue({
+      installedVersion: "0.2.0", installedBuild: 107, release: { tag: "v0.9.0", build: 999 },
+    });
+    const check = vi.fn();
+    vi.stubGlobal("lociUpdates", { getState, check });
+    render(<UserGuideDialog onClose={vi.fn()} />);
+    expect(await screen.findByText("Loci 0.2.0 · build 107")).toBeVisible();
+    expect(getState).toHaveBeenCalledOnce();
+    expect(check).not.toHaveBeenCalled();
+    expect(screen.queryByText(/999|v0\.9\.0/)).not.toBeInTheDocument();
+  });
+
+  it("opens one task at a time and returns from detailed offline steps to that task", () => {
+    render(<UserGuideDialog onClose={vi.fn()} />);
+    const directory = screen.getByRole("navigation", { name: "Guide tasks" });
+    expect(within(directory).getAllByRole("link")).toHaveLength(taskSections.length);
+    expect(screen.getByText("Bundled with this installation")).toBeVisible();
+    expect(screen.queryByText("Windows x64 notes")).not.toBeInTheDocument();
+    fireEvent.click(within(directory).getByRole("link", { name: "First measurement" }));
+    expect(screen.getByRole("heading", { name: "First measurement" })).toHaveFocus();
+    expect(screen.getByText("Try a synthetic example")).toBeVisible();
+    expect(screen.getByText(/320, 768 and 512/)).toBeVisible();
+    expect(screen.getByRole("heading", { name: "If the counts differ" })).toBeVisible();
+    expect(screen.queryByRole("navigation", { name: "Guide tasks" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("link", { name: "Walkthrough steps" }));
+    expect(screen.getByRole("heading", { name: "Walkthrough steps" })).toHaveFocus();
+    fireEvent.keyDown(window, { key: "ArrowLeft", altKey: true });
+    expect(screen.getByRole("heading", { name: "First measurement" })).toHaveFocus();
+    fireEvent.click(screen.getByRole("button", { name: "Next Open images & stores" }));
+    expect(screen.getByRole("heading", { name: "Open images & stores" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Forward to next topic" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "All tasks" }));
+    expect(screen.getByRole("navigation", { name: "Guide tasks" })).toBeVisible();
+  });
+
+  it("keeps the compact task directory keyboard-accessible when local version lookup fails", async () => {
+    mockCompactViewport(true);
+    const getState = vi.fn().mockRejectedValue(new Error("Unavailable"));
+    vi.stubGlobal("lociUpdates", { getState });
+    const close = vi.fn();
+    render(<UserGuideDialog onClose={close} />);
+    const task = screen.getByRole("link", { name: "Save & relink a study" });
+    task.focus();
+    const article = screen.getByRole("article");
+    article.scrollTop = 172;
+    fireEvent.click(task);
+    expect(screen.getByRole("heading", { name: "Save & relink a study" })).toHaveFocus();
+    expect(screen.getByText("Relink exact source")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Show manual contents" }));
+    expect(article).toHaveAttribute("inert");
+    fireEvent.keyDown(window, { key: "ArrowLeft", altKey: true });
+    expect(article).not.toHaveAttribute("inert");
+    expect(screen.getByRole("link", { name: "Save & relink a study" })).toHaveFocus();
+    expect(article.scrollTop).toBe(172);
+    expect(await screen.findByText("Bundled with this installation")).toBeVisible();
+    expect(getState).toHaveBeenCalledOnce();
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it("restores the search position and highlighted result on Back, then the reading position on Escape", () => {
+    const close = vi.fn();
+    render(<UserGuideDialog onClose={close} initialSection="read-the-workspace" />);
+    const article = screen.getByRole("article");
+    const search = screen.getByRole("searchbox");
+    article.scrollTop = 237;
+    fireEvent.change(search, { target: { value: "histogram" } });
+    expect(article.scrollTop).toBe(0);
+    expect(screen.getByRole("button", { name: "Back to previous topic" })).toBeDisabled();
+    fireEvent.keyDown(search, { key: "ArrowDown" });
+    expect(screen.getByRole("status")).toHaveTextContent("Channels & histograms");
+    fireEvent.keyDown(search, { key: "ArrowDown" });
+    const selected = article.querySelector(".is-highlighted strong")!.textContent!;
+    article.scrollTop = 108;
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(screen.getByRole("heading", { level: 2, name: selected })).toHaveFocus();
+    expect(article.scrollTop).toBe(0);
+    article.scrollTop = 93;
+    fireEvent.keyDown(window, { key: "ArrowLeft", altKey: true });
+    expect(search).toHaveFocus();
+    expect(search).toHaveValue("histogram");
+    expect(article.querySelector(".is-highlighted strong")).toHaveTextContent(selected);
+    expect(article.scrollTop).toBe(108);
+    fireEvent.keyDown(window, { key: "ArrowRight", altKey: true });
+    expect(article.scrollTop).toBe(93);
+    fireEvent.keyDown(window, { key: "ArrowLeft", altKey: true });
+    fireEvent.keyDown(search, { key: "Escape" });
+    expect(search).toHaveValue("");
+    expect(screen.getByRole("heading", { name: "Read the workspace" })).toBeVisible();
+    expect(article.scrollTop).toBe(237);
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it("opens the requested tool only on explicit action in a host that provides navigation", () => {
+    const onClose = vi.fn();
+    const onOpenTool = vi.fn();
+    const view = render(<UserGuideDialog onClose={onClose} initialSection="measure-channels" />);
+    expect(screen.getByRole("heading", { name: "Cross-channel intensity" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Open Segment & measure" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Classical segmentation/ })).toBeVisible();
+    view.rerender(<UserGuideDialog onClose={onClose} initialSection="measure-channels" onOpenTool={onOpenTool} />);
+    expect(onOpenTool).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Open Segment & measure" }));
+    expect(onOpenTool).toHaveBeenCalledExactlyOnceWith("Analyze");
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
   it("synchronizes a changed entry point while open and clears search for the requested topic", () => {
     const onClose = vi.fn();
     const view = render(<UserGuideDialog onClose={onClose} initialSection="work-with-external-agents" />);

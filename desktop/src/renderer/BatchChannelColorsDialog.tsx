@@ -1,11 +1,14 @@
-import { useEffect, useId, useState } from "react";
-import { Eye, EyeOff, Palette, X } from "lucide-react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ArrowRight, ChevronLeft, ChevronRight, Eye, EyeOff, RotateCcw, X } from "lucide-react";
 import type {
+  BatchChannelColorSource,
   BatchChannelColorsResponse,
   ResearchDesktopApi,
   ResearchSource,
 } from "../shared/research-contracts";
+import { checkColorPreview, describeMatches, planColors, validColor, type ColorDraft, type MatchMode } from "./batch-color-mapping";
 import type { ViewerChannel } from "./ImageViewport";
+import "./BatchChannelColorsDialog.css";
 
 export interface BatchChannelColorsDialogProps {
   open: boolean;
@@ -19,563 +22,360 @@ export interface BatchChannelColorsDialogProps {
   onApplied?: (response: BatchChannelColorsResponse, activeChannels: ViewerChannel[] | null) => void;
 }
 
-const PRESETS: Record<string, string[]> = {
-  "fluorescence-4": ["#0000ff", "#00ff00", "#ff0000", "#00ffff"], // DAPI / GFP / TRITC / Cy5
-  "fluorescence-far-red": ["#0000ff", "#00ff00", "#ff0000", "#ff00ff"], // DAPI / GFP / TRITC / Far-Red
-  "rgb-primary": ["#ff0000", "#00ff00", "#0000ff"], // Red / Green / Blue
-  "cmy-subtractive": ["#00ffff", "#ffff00", "#ff00ff"], // Cyan / Yellow / Magenta
-  "greyscale": ["#ffffff", "#ffffff", "#ffffff", "#ffffff"],
-};
+const presets = [
+  { id: "fluorescence-4", name: "Blue, green, red, cyan", colors: ["#0000ff", "#00ff00", "#ff0000", "#00ffff"] },
+  { id: "fluorescence-far-red", name: "Blue, green, red, magenta", colors: ["#0000ff", "#00ff00", "#ff0000", "#ff00ff"] },
+  { id: "rgb-primary", name: "Red, green, blue", colors: ["#ff0000", "#00ff00", "#0000ff"] },
+  { id: "cmy-subtractive", name: "Cyan, yellow, magenta", colors: ["#00ffff", "#ffff00", "#ff00ff"] },
+  { id: "greyscale", name: "Greyscale", colors: ["#ffffff"] },
+];
+const pageSize = 25;
+type Matches = ReturnType<typeof describeMatches>;
 
-export function BatchChannelColorsDialog({
-  open,
-  onClose,
-  api,
-  activeSource,
-  sources,
-  selectedSourceIds,
-  activeChannels,
-  onBeforeRequest,
-  onApplied,
-}: BatchChannelColorsDialogProps) {
-  const dialogId = useId();
-  const [colorMap, setColorMap] = useState<Record<string, string>>({});
-  const [preset, setPreset] = useState<string>("custom");
+function Changes({ row, matches }: { row: BatchChannelColorSource; matches: Matches }) {
+  if (row.status === "skipped") return <span className="batch-colour-issue">{row.reason}</span>;
+  return <>
+    {row.changes.map(change => <div key={change.channel} className="batch-colour-delta">
+      <span>Ch {change.channel + 1}{change.channel_name && `, ${change.channel_name}`}</span>
+      <span className="batch-colour-transition">
+        <i style={{ backgroundColor: change.old_color }} /><span>{change.old_color}</span>
+        <ArrowRight size={13} aria-label="to" />
+        <i style={{ backgroundColor: change.new_color }} /><span>{change.new_color}</span>
+      </span>
+    </div>)}
+    {matches.fallback.size > 0 && <span className="batch-colour-issue">
+      Matched by index on target {matches.fallback.size === 1 ? "channel" : "channels"} {[...matches.fallback].map(i => i + 1).join(", ")}
+    </span>}
+    {matches.missing.length > 0 && <span className="batch-colour-issue">
+      No match for reference {matches.missing.length === 1 ? "channel" : "channels"} {matches.missing.map(i => i + 1).join(", ")}
+    </span>}
+  </>;
+}
+
+function sourceKey(source: ResearchSource) {
+  return [source.id, source.sha256, source.metadata.channel_names, source.metadata.dimensions?.c, source.metadata.sample_semantics];
+}
+
+export function BatchChannelColorsDialog(props: BatchChannelColorsDialogProps) {
+  return props.open ? <BatchEditor {...props} /> : null;
+}
+
+function BatchEditor({ onClose, api, activeSource, sources, selectedSourceIds, activeChannels,
+  onBeforeRequest, onApplied }: BatchChannelColorsDialogProps) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  const [initial] = useState<ColorDraft[]>(() => activeChannels.map(ch => ({
+    channel: ch.channel, color: ch.color, included: true,
+    name: activeSource.metadata.channel_names?.[ch.channel] ?? "",
+  })));
+  const [drafts, setDrafts] = useState(initial);
+  const [preset, setPreset] = useState("original");
   const [scope, setScope] = useState<"selected" | "all">("selected");
-  const [mappingMode, setMappingMode] = useState<"auto" | "index" | "name">("auto");
+  const [mode, setMode] = useState<MatchMode>("auto");
+  const [excluded, setExcluded] = useState(new Set<string>());
+  const [preview, setPreview] = useState<BatchChannelColorsResponse>();
   const [showPreview, setShowPreview] = useState(false);
-  const [previewRecords, setPreviewRecords] = useState<BatchChannelColorsResponse["affected_sources"] | null>(null);
-  const [previewError, setPreviewError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [resultMessage, setResultMessage] = useState<string | null>(null);
-  const [previewBinding, setPreviewBinding] = useState<{
-    requestKey: string;
-    response: BatchChannelColorsResponse;
-  } | null>(null);
-
-  const targetSourceIds = scope === "all" ? sources.map((source) => source.id)
-    : selectedSourceIds.length > 0 ? selectedSourceIds : [activeSource.id];
-
-  // Initialize colors from active channels with smart auto-mapping (both index and metadata name)
+  const [busy, setBusy] = useState<"preview" | "apply" | null>(null);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+  const [query, setQuery] = useState("");
+  const [issuesOnly, setIssuesOnly] = useState(false);
+  const [page, setPage] = useState(0);
+  const [reference] = useState(activeSource);
+  const [selected] = useState(() => selectedSourceIds.length ? selectedSourceIds : [activeSource.id]);
+  const [loaded] = useState(sources);
+  const images = useMemo(() => {
+    const byId = new Map(loaded.map(source => [source.id, source]));
+    return scope === "all" ? loaded : selected.flatMap(id => byId.get(id) ?? []);
+  }, [loaded, scope, selected]);
+  const targets = useMemo(() => images.filter(source => !excluded.has(source.id)), [images, excluded]);
+  const planned = useMemo(() => planColors(drafts, mode, targets), [targets, drafts, mode]);
+  // Keep the dialog's audience fixed as snapshots arrive. Never broaden a pending request.
+  const identity = useMemo(() => JSON.stringify([
+    sourceKey(activeSource), activeChannels.map(ch => ch.channel), sources.map(sourceKey), selectedSourceIds,
+  ]), [activeSource, activeChannels, sources, selectedSourceIds]);
+  const [openedOn] = useState(identity);
+  const stale = identity !== openedOn || (scope === "selected" && selected.length !== images.length);
+  const issue = stale ? "The available images changed. Reopen this dialog to review the current selection." : planned.error;
+  const locked = Boolean(busy || success || stale);
+  const current = useRef(0);
+  const close = useRef(onClose);
+  useLayoutEffect(() => { close.current = onClose; });
+  useLayoutEffect(() => {
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const node = dialog.current!;
+    if (typeof node.showModal === "function") node.showModal();
+    else node.setAttribute("open", "");
+    return () => {
+      current.current++;
+      if (node.open && typeof node.close === "function") node.close();
+      if (previous?.isConnected) previous.focus();
+    };
+  }, []);
+  useLayoutEffect(() => {
+    if (stale) {
+      current.current++;
+      setPreview(undefined);
+      setBusy(null);
+    }
+  }, [stale]);
   useEffect(() => {
-    if (!open) return;
-    const initial: Record<string, string> = {};
-    activeChannels.forEach((ch) => {
-      const hex = ch.color || "#ffffff";
-      initial[String(ch.channel)] = hex;
-      const chName = activeSource.metadata?.channel_names?.[ch.channel];
-      if (chName) {
-        initial[chName] = hex;
-      }
-    });
-    setColorMap(initial);
-    setPreset("custom");
-    setScope("selected");
-    setMappingMode("auto");
+    if (!success) return;
+    const timeout = window.setTimeout(() => close.current(), 900);
+    return () => window.clearTimeout(timeout);
+  }, [success]);
+
+  const byId = useMemo(() => new Map(targets.map(source => [source.id, source])), [targets]);
+  const review = useMemo(() => {
+    const records = new Map<string, { row: BatchChannelColorSource; matches: Matches; flagged: boolean }>();
+    let warnings = 0;
+    for (const row of preview?.affected_sources ?? []) {
+      const source = byId.get(row.source_id);
+      if (!source) continue;
+      const matches = describeMatches(drafts, mode, source);
+      const flagged = row.status === "skipped" || Boolean(matches.fallback.size || matches.missing.length);
+      if (flagged) warnings++;
+      records.set(source.id, { row, matches, flagged });
+    }
+    return { records, warnings };
+  }, [preview, byId, drafts, mode]);
+  const needle = query.trim().toLowerCase();
+  const filtered = useMemo(() => images.filter(source =>
+    (!issuesOnly || review.records.get(source.id)?.flagged) &&
+    (!needle || source.name.toLowerCase().includes(needle))), [images, issuesOnly, needle, review]);
+  const imageNames = useMemo(() => {
+    const counts = new Map<string, number>(), sequence = new Map<string, number>();
+    for (const image of loaded) counts.set(image.name, (counts.get(image.name) ?? 0) + 1);
+    return new Map(loaded.map(image => {
+      const index = (sequence.get(image.name) ?? 0) + 1;
+      sequence.set(image.name, index);
+      const label = counts.get(image.name) === 1 ? image.name : `${image.name} (${index} of ${counts.get(image.name)})`;
+      return [image.id, label];
+    }));
+  }, [loaded]);
+  const hasPreview = showPreview && preview;
+  const count = targets.length;
+  const filtering = Boolean(needle || issuesOnly);
+  const allListed = filtered.every(image => !excluded.has(image.id));
+  const channelCount = drafts.filter(item => item.included).length;
+  const actionLabel = count === 1 ? "Apply colour to 1 image" : `Apply colour to all ${count} images`;
+
+  function invalidate() {
+    setError("");
+    setPreview(undefined);
     setShowPreview(false);
-    setPreviewRecords(null);
-    setPreviewError(null);
-    setResultMessage(null);
-    setPreviewBinding(null);
-  // The dialog is mounted anew for each opening. Do not reset its result when
-  // onApplied updates the parent channel array while the dialog is still open.
-  }, [open, activeSource.id, activeSource.sha256]);
+    if (issuesOnly) setPage(0);
+    setIssuesOnly(false);
+  }
 
-  if (!open) return null;
-  const requestedColorMap = mappingMode === "auto" ? colorMap : Object.fromEntries(
-    activeChannels.flatMap((channel) => {
-      const key = mappingMode === "index" ? String(channel.channel)
-        : activeSource.metadata.channel_names?.[channel.channel];
-      return key ? [[key, colorMap[String(channel.channel)] ?? channel.color ?? "#ffffff"]] : [];
-    }),
-  );
+  function choosePreset(id: string) {
+    const palette = presets.find(option => option.id === id);
+    invalidate();
+    setPreset(id);
+    setDrafts(rows => rows.map((row, i) => !row.included ? row : {
+      ...row, color: palette ? palette.colors[i % palette.colors.length] : initial[i].color,
+    }));
+  }
 
-  const applyPreset = (presetKey: string) => {
-    setPreset(presetKey);
-    if (presetKey === "custom" || !PRESETS[presetKey]) return;
-    setPreviewBinding(null);
-    const palette = PRESETS[presetKey];
-    setColorMap((prev) => {
-      const next: Record<string, string> = { ...prev };
-      activeChannels.forEach((ch, idx) => {
-        const hex = palette[idx % palette.length];
-        next[String(ch.channel)] = hex;
-        const chName = activeSource.metadata?.channel_names?.[ch.channel];
-        if (chName) next[chName] = hex;
-      });
-      return next;
-    });
-  };
-
-  const handleColorChange = (channelIndex: number, hex: string) => {
+  function changeChannel(index: number, change: Partial<Pick<ColorDraft, "color" | "included">>) {
+    invalidate();
     setPreset("custom");
-    setPreviewBinding(null);
-    setColorMap((prev) => {
-      const next: Record<string, string> = { ...prev, [String(channelIndex)]: hex };
-      const chName = activeSource.metadata?.channel_names?.[channelIndex];
-      if (chName) next[chName] = hex;
-      return next;
-    });
-  };
+    setDrafts(rows => rows.with(index, { ...rows[index], ...change }));
+  }
 
-  const runPreview = async () => {
-    setBusy(true);
-    setPreviewError(null);
-    setResultMessage(null);
-
+  async function request(apply: boolean) {
+    if (locked || issue || !planned.map) return;
+    const ticket = ++current.current;
+    setBusy(apply ? "apply" : "preview");
+    setError("");
     try {
       await onBeforeRequest?.();
-      const resp = (await api.execute("batch_channel_colors", {
-        source_ids: targetSourceIds,
-        preview_only: true,
-        mapping_mode: mappingMode,
-        color_map: requestedColorMap,
-      })) as BatchChannelColorsResponse;
-
-      setPreviewRecords(resp.affected_sources);
-      setPreviewBinding({ requestKey: JSON.stringify([targetSourceIds, colorMap, mappingMode]), response: resp });
-      setShowPreview(true);
-    } catch (err) {
-      setPreviewError(err instanceof Error ? err.message : "Failed to generate preview");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const runApply = async () => {
-    setBusy(true);
-    setPreviewError(null);
-    setResultMessage(null);
-
-    try {
-      await onBeforeRequest?.();
-      const requestKey = JSON.stringify([targetSourceIds, colorMap, mappingMode]);
-      const preflight = previewBinding?.requestKey === requestKey
-        ? previewBinding.response
-        : (await api.execute("batch_channel_colors", {
-            source_ids: targetSourceIds,
-            preview_only: true,
-            mapping_mode: mappingMode,
-            color_map: requestedColorMap,
-          })) as BatchChannelColorsResponse;
-      const resp = (await api.execute("batch_channel_colors", {
-        source_ids: targetSourceIds,
-        preview_only: false,
-        mapping_mode: mappingMode,
-        color_map: requestedColorMap,
-        expected_revisions: preflight.new_revisions,
-      })) as BatchChannelColorsResponse;
-
-      // If active source was updated, update local channels state
-      const activeAffected = resp.affected_sources.find(
-        (s) => s.source_id === activeSource.id && s.status === "applied"
+      if (current.current !== ticket) return;
+      const ids = targets.map(image => image.id);
+      const args = { source_ids: ids, mapping_mode: mode, color_map: planned.map };
+      const checked = apply && preview ? preview : checkColorPreview(
+        await api.execute("batch_channel_colors", { ...args, preview_only: true }) as BatchChannelColorsResponse, ids,
       );
-      let updatedChannels: ViewerChannel[] | null = null;
-      if (activeAffected) {
-        const colorLookup = new Map(activeAffected.changes.map((c) => [c.channel, c.new_color]));
-        updatedChannels = activeChannels.map((ch) =>
-          colorLookup.has(ch.channel) ? { ...ch, color: colorLookup.get(ch.channel)! } : ch
-        );
+      if (current.current !== ticket) return;
+      if (!apply || !checked.applicable_count || (!preview && checked.affected_sources.some(row => {
+        if (row.status === "skipped") return true;
+        const matches = describeMatches(drafts, mode, byId.get(row.source_id)!);
+        return matches.missing.length || matches.fallback.size;
+      }))) {
+        setPreview(checked);
+        setShowPreview(true);
+        setPage(0);
+        setQuery("");
+        setIssuesOnly(false);
+        return;
       }
-      onApplied?.(resp, updatedChannels);
-
-      setResultMessage(
-        `Applied channel colors to ${resp.applied_count} image(s)${
-          resp.skipped_count > 0 ? ` (${resp.skipped_count} skipped)` : ""
-        }.`
-      );
-      setPreviewRecords(resp.affected_sources);
-      setTimeout(() => {
-        onClose();
-      }, 900);
-    } catch (err) {
-      setPreviewError(err instanceof Error ? err.message : "Failed to apply channel colors");
+      const response = await api.execute("batch_channel_colors", {
+        ...args, preview_only: false, expected_revisions: checked.new_revisions,
+      }) as BatchChannelColorsResponse;
+      if (current.current !== ticket) return;
+      const active = response.affected_sources.find(row => row.source_id === reference.id && row.status === "applied");
+      const colors = new Map(active?.changes.map(item => [item.channel, item.new_color]));
+      onApplied?.(response, active ? activeChannels.map(channel =>
+        colors.has(channel.channel) ? { ...channel, color: colors.get(channel.channel)! } : channel,
+      ) : null);
+      setSuccess(`Applied channel colors to ${response.applied_count} ${response.applied_count === 1 ? "image" : "images"}.`);
+      setPreview(response);
+    } catch (reason) {
+      if (current.current !== ticket) return;
+      invalidate();
+      setError(reason instanceof Error ? reason.message : "Could not verify the saved display settings. Preview again.");
     } finally {
-      setBusy(false);
+      if (current.current === ticket) setBusy(null);
     }
-  };
+  }
 
-  const actionLabel =
-    targetSourceIds.length === 1
-      ? "Apply colour to 1 image"
-      : `Apply colour to all ${targetSourceIds.length} images`;
-
-  return (
-    <div
-      className="research-modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={`${dialogId}-title`}
-      onKeyDown={(e) => {
-        if (e.key === "Escape") onClose();
-      }}
-    >
-      <div
-        className="research-modal-card"
-        style={{
-          maxWidth: "460px",
-          width: "92%",
-          maxHeight: "88vh",
-          overflowY: "auto",
-          padding: "16px 18px",
-          background: "var(--graphite-900, #141414)",
-          border: "1px solid var(--graphite-divider, #2d2d2d)",
-          borderRadius: "10px",
-          boxShadow: "0 16px 40px rgba(0, 0, 0, 0.6)",
-        }}
-      >
-        {/* Header */}
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            paddingBottom: "10px",
-            borderBottom: "1px solid var(--graphite-divider, #2d2d2d)",
-            marginBottom: "12px",
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-            <Palette size={16} style={{ color: "var(--mineral, #76c5b2)" }} />
-            <h2 id={`${dialogId}-title`} style={{ margin: 0, fontSize: "0.95rem", fontWeight: 600 }}>
-              Apply channel colours
-            </h2>
-            <span
-              style={{
-                fontSize: "0.72rem",
-                fontWeight: 600,
-                color: "var(--mineral, #76c5b2)",
-                background: "color-mix(in srgb, var(--mineral, #76c5b2) 15%, transparent)",
-                padding: "2px 8px",
-                borderRadius: "10px",
-                border: "1px solid color-mix(in srgb, var(--mineral, #76c5b2) 30%, transparent)",
-              }}
-            >
-              {targetSourceIds.length} {scope === "all" ? "loaded" : "selected"}
-            </span>
-          </div>
-          <button
-            type="button"
-            aria-label="Close dialog"
-            onClick={onClose}
-            style={{
-              background: "transparent",
-              border: "none",
-              cursor: "pointer",
-              color: "var(--ink-muted, #888)",
-              padding: "4px",
-              borderRadius: "4px",
-              display: "flex",
-              alignItems: "center",
-            }}
-          >
-            <X size={16} />
-          </button>
+  return <dialog ref={dialog} className="batch-colours" aria-modal="true" aria-labelledby={titleId}
+    onCancel={event => { event.preventDefault(); if (busy !== "apply") onClose(); }}
+    onKeyDown={event => {
+      event.stopPropagation();
+      if (event.key === "Escape") {
+        event.preventDefault();
+        if (busy !== "apply") onClose();
+      }
+    }}>
+    <header>
+      <h2 id={titleId}>Apply channel colours</h2>
+      <span>{count} {scope === "all" && !excluded.size ? "loaded" : "selected"}</span>
+      <button type="button" aria-label="Close dialog" onClick={onClose} disabled={busy === "apply"}><X /></button>
+    </header>
+    <div className="batch-colour-body">
+      <section aria-label="Reference palette">
+        <div className="batch-colour-bar">
+          <strong>Reference</strong>
+          <span title={reference.name}>{imageNames.get(reference.id) ?? reference.name}</span>
         </div>
-
-        {/* Notifications */}
-        {resultMessage && (
-          <div
-            role="status"
-            style={{
-              padding: "6px 10px",
-              background: "rgba(118, 197, 178, 0.15)",
-              border: "1px solid var(--mineral, #76c5b2)",
-              borderRadius: "6px",
-              marginBottom: "10px",
-              fontSize: "0.8rem",
-              color: "var(--mineral, #76c5b2)",
-            }}
-          >
-            {resultMessage}
-          </div>
-        )}
-
-        {previewError && (
-          <div
-            role="alert"
-            style={{
-              padding: "6px 10px",
-              background: "rgba(244, 125, 125, 0.15)",
-              border: "1px solid #f47d7d",
-              borderRadius: "6px",
-              marginBottom: "10px",
-              fontSize: "0.8rem",
-              color: "#f47d7d",
-            }}
-          >
-            {previewError}
-          </div>
-        )}
-
-        <div className="batch-color-scope">
-          <label>Apply to<select aria-label="Target images" value={scope} disabled={busy}
-            onChange={(event) => { setScope(event.target.value as typeof scope); setPreviewBinding(null); setPreviewRecords(null); }}>
+        <div className="batch-colour-controls">
+          <label>Palette preset
+            <select aria-label="Palette preset" value={preset} disabled={locked} onChange={e => choosePreset(e.target.value)}>
+              <option value="original">Current image colours</option>
+              {presets.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}
+              {preset === "custom" && <option value="custom" disabled>Custom</option>}
+            </select>
+          </label>
+          <button type="button" className="batch-colour-reset" disabled={locked || drafts === initial}
+            title="Restore reference colours and include every channel"
+            onClick={() => { invalidate(); setDrafts(initial); setPreset("original"); }}><RotateCcw />Reset</button>
+        </div>
+        <div className="batch-colour-bar">
+          <strong>{channelCount} of {drafts.length} channels</strong>
+          <button type="button" disabled={locked} onClick={() => {
+            invalidate();
+            setPreset("custom");
+            setDrafts(drafts.map(row => ({ ...row, included: channelCount !== drafts.length })));
+          }}>{channelCount === drafts.length ? "Clear channels" : "All channels"}</button>
+        </div>
+        <datalist id={titleId + "-hues"}>
+          {["#0000ff", "#00ff00", "#ff0000", "#00ffff", "#ff00ff", "#ffff00", "#ff8000", "#ffffff"].map(value =>
+            <option key={value} value={value} />)}
+        </datalist>
+        <div className="batch-colour-rows">
+          {drafts.map(({ channel, name, color, included }, index) => {
+            const label = name ? `Ch ${channel + 1}, ${name}` : `Channel ${channel + 1}`;
+            return <div key={channel} className="batch-colour-channel" data-included={included}>
+              <label title={label}>
+                <input type="checkbox" aria-label={`Include ${label}`} checked={included} disabled={locked}
+                  onChange={e => changeChannel(index, { included: e.target.checked })} />
+                <span>{label}</span>
+              </label>
+              <input type="color" list={titleId + "-hues"} aria-label={`Color for ${label}`} value={validColor(color) ? color : initial[index].color}
+                disabled={locked || !included} onChange={e => changeChannel(index, { color: e.target.value })} />
+              <input type="text" aria-label={`Hex code for ${label}`} value={color} maxLength={32} spellCheck={false}
+                aria-invalid={included && !validColor(color)} disabled={locked || !included}
+                onChange={e => changeChannel(index, { color: e.target.value })} />
+            </div>;
+          })}
+        </div>
+        <div className="batch-colour-note">
+          Only checked channels supply colours. Applying a palette changes the display and clears RGB plane mapping on changed images. Raw values stay intact.
+        </div>
+      </section>
+      <section aria-label="Image selection and preview">
+        <div className="batch-colour-controls batch-colour-targets">
+          <label>Apply to<select aria-label="Target images" value={scope} disabled={locked}
+            onChange={e => {
+              invalidate(); setScope(e.target.value as typeof scope); setExcluded(new Set()); setPage(0); setQuery("");
+            }}>
             <option value="selected">Selected images</option><option value="all">All loaded images</option>
           </select></label>
-          <label>Match channels<select aria-label="Channel mapping" value={mappingMode} disabled={busy}
-            onChange={(event) => { setMappingMode(event.target.value as typeof mappingMode); setPreviewBinding(null); setPreviewRecords(null); }}>
+          <label>Match channels<select aria-label="Channel mapping" value={mode} disabled={locked}
+            onChange={e => { invalidate(); setMode(e.target.value as MatchMode); }}>
             <option value="auto">Name, then index</option><option value="name">Channel name</option><option value="index">Channel index</option>
           </select></label>
         </div>
-        {/* Preset Selector */}
-        <div style={{ marginBottom: "12px" }}>
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              marginBottom: "6px",
-            }}
-          >
-            <span style={{ fontSize: "0.8rem", color: "var(--ink-muted, #888)", fontWeight: 500 }}>
-              Palette preset
-            </span>
-            <select
-              aria-label="Palette preset"
-              value={preset}
-              onChange={(e) => applyPreset(e.target.value)}
-              style={{
-                fontSize: "0.82rem",
-                padding: "4px 28px 4px 10px",
-                background: "var(--graphite-850, #1b1b1b)",
-                color: "var(--ink, #e0e0e0)",
-                border: "1px solid var(--graphite-divider, #333)",
-                borderRadius: "5px",
-                cursor: "pointer",
-                appearance: "none",
-                WebkitAppearance: "none",
-                backgroundImage:
-                  "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E\")",
-                backgroundRepeat: "no-repeat",
-                backgroundPosition: "right 8px center",
-                backgroundSize: "10px 10px",
-                outline: "none",
-              }}
-            >
-              <option value="custom">Custom</option>
-              <option value="fluorescence-4">DAPI / GFP / TRITC / Cy5</option>
-              <option value="fluorescence-far-red">Blue / Green / Red / Far-Red</option>
-              <option value="rgb-primary">RGB Primary (Red / Green / Blue)</option>
-              <option value="cmy-subtractive">CMY (Cyan / Yellow / Magenta)</option>
-              <option value="greyscale">Greyscale (White)</option>
-            </select>
-          </div>
+        <div className="batch-colour-bar">
+          {images.length > 5 ? <input type="search" aria-label="Find images" placeholder="Find images" value={query}
+            onChange={e => { setQuery(e.target.value); setPage(0); }} /> : <strong>Images</strong>}
+          {hasPreview && review.warnings > 0 && <button type="button" aria-pressed={issuesOnly}
+            onClick={() => { setIssuesOnly(!issuesOnly); setPage(0); }}>Review {review.warnings}</button>}
+          <button type="button" disabled={locked || !filtered.length} onClick={() => {
+            invalidate();
+            const next = new Set(excluded);
+            for (const image of filtered) {
+              if (allListed) next.add(image.id); else next.delete(image.id);
+            }
+            setExcluded(next);
+          }}>{filtering ? (allListed ? "Clear matches" : "Select matches") : (allListed ? "Clear images" : "All images")}</button>
         </div>
-
-        {/* Channels List */}
-        <div
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            gap: "6px",
-            marginBottom: "14px",
-          }}
-        >
-          {activeChannels.map((ch) => {
-            const rawName = activeSource.metadata?.channel_names?.[ch.channel];
-            const displayName = rawName ? `Ch ${ch.channel + 1}, ${rawName}` : `Channel ${ch.channel + 1}`;
-            const color = colorMap[String(ch.channel)] || ch.color || "#ffffff";
-
-            return (
-              <div
-                key={ch.channel}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  padding: "5px 10px",
-                  background: "var(--graphite-850, #1a1a1a)",
-                  borderRadius: "6px",
-                  border: "1px solid var(--graphite-divider, #282828)",
-                }}
-              >
-                <span
-                  style={{
-                    fontSize: "0.82rem",
-                    fontWeight: 500,
-                    color: "var(--ink, #e0e0e0)",
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                    whiteSpace: "nowrap",
-                    maxWidth: "210px",
-                  }}
-                  title={displayName}
-                >
-                  {displayName}
-                </span>
-                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                  <input
-                    type="color"
-                    aria-label={`Color for ${displayName}`}
-                    value={color}
-                    onChange={(e) => handleColorChange(ch.channel, e.target.value)}
-                    style={{
-                      width: "24px",
-                      height: "22px",
-                      padding: 0,
-                      border: "1px solid rgba(255, 255, 255, 0.2)",
-                      borderRadius: "4px",
-                      cursor: "pointer",
-                      background: "none",
-                    }}
-                  />
-                  <input
-                    type="text"
-                    aria-label={`Hex code for ${displayName}`}
-                    value={color}
-                    maxLength={7}
-                    onChange={(e) => handleColorChange(ch.channel, e.target.value)}
-                    style={{
-                      width: "70px",
-                      padding: "2px 5px",
-                      fontSize: "0.76rem",
-                      background: "var(--graphite-900, #121212)",
-                      color: "var(--ink, #e0e0e0)",
-                      border: "1px solid var(--graphite-divider, #333)",
-                      borderRadius: "4px",
-                      fontFamily: "monospace",
-                      textAlign: "center",
-                    }}
-                  />
-                </div>
-              </div>
-            );
-          })}
+        <div key={page} className="batch-colour-rows" aria-busy={Boolean(busy)}>
+          <table aria-label={hasPreview ? "Colour changes" : "Images in scope"}>
+            <thead><tr><th>Image</th><th>{hasPreview ? "Status" : "Channels"}</th></tr></thead>
+            <tbody>
+              {filtered.slice(page * pageSize, (page + 1) * pageSize).map(image => {
+                const detail = hasPreview ? review.records.get(image.id) : undefined;
+                const displayName = imageNames.get(image.id) ?? image.name;
+                const included = !excluded.has(image.id);
+                const rgb = ["RGB", "RGBA"].includes(image.metadata.sample_semantics ?? "");
+                return <tr key={image.id}>
+                  <td><label title={image.browser_location?.relative_path ?? displayName}>
+                    <input type="checkbox" aria-label={`Include ${displayName}`} checked={included} disabled={locked}
+                      onChange={() => {
+                        invalidate();
+                        const next = new Set(excluded);
+                        if (included) next.add(image.id); else next.delete(image.id);
+                        setExcluded(next);
+                      }}/>
+                    <span>{displayName}</span>
+                  </label>
+                  {detail && <Changes {...detail} />}</td>
+                  <td data-status={detail?.row.status}>
+                    {!included ? "Excluded" : detail ? detail.row.status.toUpperCase() :
+                      rgb ? "RGB skip" : image.metadata.dimensions?.c ?? 1}
+                  </td>
+                </tr>;
+              })}
+            </tbody>
+          </table>
+          {!filtered.length && <div className="batch-colour-note">No images match this filter.</div>}
         </div>
-
-        {/* Action Controls */}
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: "8px",
-            borderTop: "1px solid var(--graphite-divider, #2d2d2d)",
-            paddingTop: "12px",
-          }}
-        >
-          <button
-            type="button"
-            onClick={() => (showPreview ? setShowPreview(false) : void runPreview())}
-            disabled={busy}
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: "5px",
-              padding: "5px 10px",
-              fontSize: "0.78rem",
-              background: "transparent",
-              border: "1px solid var(--graphite-divider, #333)",
-              borderRadius: "5px",
-              color: "var(--ink-muted, #aaa)",
-              cursor: "pointer",
-            }}
-          >
-            {showPreview ? <EyeOff size={13} /> : <Eye size={13} />}
-            <span>{showPreview ? "Hide preview" : "Preview"}</span>
-          </button>
-
-          <div style={{ display: "flex", gap: "8px" }}>
-            <button
-              type="button"
-              onClick={onClose}
-              style={{
-                padding: "5px 12px",
-                fontSize: "0.82rem",
-                background: "transparent",
-                border: "1px solid var(--graphite-divider, #333)",
-                borderRadius: "5px",
-                color: "var(--ink, #ccc)",
-                cursor: "pointer",
-              }}
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              className="research-primary"
-              disabled={busy || targetSourceIds.length === 0}
-              onClick={() => void runApply()}
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "6px",
-                padding: "5px 15px",
-                fontSize: "0.82rem",
-                fontWeight: 600,
-                cursor: "pointer",
-                borderRadius: "5px",
-                background: "var(--mineral, #76c5b2)",
-                color: "#0b1c16",
-                border: "none",
-              }}
-            >
-              <span>{busy ? "Applying…" : actionLabel}</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Optional Collapsible Preview */}
-        {showPreview && previewRecords && (
-          <div
-            style={{
-              marginTop: "12px",
-              paddingTop: "10px",
-              borderTop: "1px solid var(--graphite-divider, #2d2d2d)",
-            }}
-          >
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.76rem" }}>
-              <thead>
-                <tr style={{ borderBottom: "1px solid var(--graphite-divider, #333)", textAlign: "left" }}>
-                  <th style={{ padding: "4px 6px" }}>Image</th>
-                  <th style={{ padding: "4px 6px" }}>Status</th>
-                  <th style={{ padding: "4px 6px" }}>Changes</th>
-                </tr>
-              </thead>
-              <tbody>
-                {previewRecords.map((rec) => (
-                  <tr key={rec.source_id} style={{ borderBottom: "1px solid var(--graphite-divider, #222)" }}>
-                    <td style={{ padding: "4px 6px", color: "var(--ink, #ccc)" }}>{rec.source_name}</td>
-                    <td style={{ padding: "4px 6px" }}>
-                      <span
-                        style={{
-                          padding: "1px 5px",
-                          borderRadius: "3px",
-                          fontSize: "0.7rem",
-                          fontWeight: 600,
-                          background:
-                            rec.status === "skipped"
-                              ? "rgba(244, 125, 125, 0.2)"
-                              : "rgba(118, 197, 178, 0.2)",
-                          color: rec.status === "skipped" ? "#f47d7d" : "var(--mineral, #76c5b2)",
-                        }}
-                      >
-                        {rec.status.toUpperCase()}
-                      </span>
-                    </td>
-                    <td style={{ padding: "4px 6px" }}>
-                      {rec.status === "skipped" ? (
-                        <span style={{ color: "#f47d7d" }}>{rec.reason}</span>
-                      ) : rec.changes.length === 0 ? (
-                        <span style={{ color: "var(--ink-muted, #777)" }}>No change</span>
-                      ) : (
-                        rec.changes.map((c) => (
-                          <div key={c.channel} style={{ display: "flex", alignItems: "center", gap: "4px", margin: "1px 0" }}>
-                            <span>{c.channel_name || `Ch ${c.channel + 1}`}:</span>
-                            <span style={{ display: "inline-block", width: "9px", height: "9px", background: c.new_color, borderRadius: "2px" }} />
-                            <span>{c.new_color}</span>
-                          </div>
-                        ))
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+        {filtered.length > pageSize && <div className="batch-colour-bar">
+          <span>{page * pageSize + 1}–{Math.min(filtered.length, (page + 1) * pageSize)} of {filtered.length}</span>
+          <button type="button" aria-label="Previous images" disabled={!page} onClick={() => setPage(page - 1)}><ChevronLeft /></button>
+          <button type="button" aria-label="Next images" disabled={(page + 1) * pageSize >= filtered.length}
+            onClick={() => setPage(page + 1)}><ChevronRight /></button>
+        </div>}
+      </section>
     </div>
-  );
+    <footer>
+      {issue || error ? <div role="alert">{issue || error}</div> :
+        <div role="status">{success || (busy === "preview" ? "Checking saved displays…" : busy === "apply" ? "Preparing batch…" :
+          preview ? `${preview.applicable_count} to change, ${count - preview.applicable_count - preview.skipped_count} unchanged, ${preview.skipped_count} skipped${review.warnings ? `. Review ${review.warnings} before applying.` : "."}` :
+            "Preview to check each image before applying.")}</div>}
+      <div className="batch-colour-actions">
+        <button type="button" onClick={() => {
+          if (preview) { setShowPreview(!showPreview); setIssuesOnly(false); setPage(0); }
+          else void request(false);
+        }} disabled={locked || Boolean(issue)}>
+          {hasPreview ? <EyeOff /> : <Eye />}{hasPreview ? "Hide preview" : "Preview"}
+        </button>
+        <button type="button" onClick={onClose} disabled={busy === "apply"}>Cancel</button>
+        <button type="button" className="research-primary" disabled={locked || Boolean(issue) || preview?.applicable_count === 0}
+          onClick={() => void request(true)}>{busy === "apply" ? "Applying…" : actionLabel}</button>
+      </div>
+    </footer>
+  </dialog>;
 }

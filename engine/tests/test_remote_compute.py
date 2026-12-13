@@ -30,6 +30,7 @@ from loci_engine.remote_compute import (
     StageEntry,
     StagingManifest,
     SubprocessRunner,
+    valid_remote_job_id,
     verify_output_manifest,
 )
 
@@ -670,6 +671,63 @@ def test_direct_status_accepts_only_a_verified_manifest_after_process_exit(
     assert "verified" in status.detail
 
 
+@pytest.mark.parametrize(
+    ("checks", "expected"),
+    [
+        ([CommandResult(255, "", "connection lost")], "unknown"),
+        ([CommandResult(1, "", "invalid argument")], "unknown"),
+        ([CommandResult(1, "", ""), CommandResult(255, "", "connection lost")], "unknown"),
+        ([CommandResult(1, "", ""), CommandResult(51, "", "wrong owner")], "unknown"),
+        ([CommandResult(1, "", ""), CommandResult(1, "", "read error")], "unknown"),
+        (
+            [CommandResult(1, "", ""), CommandResult(58, "", ""), CommandResult(255, "error", "")],
+            "unknown",
+        ),
+        (
+            [CommandResult(1, "", ""), CommandResult(58, "", ""), CommandResult(0, "", "")],
+            "unknown",
+        ),
+        (
+            [CommandResult(1, "", ""), CommandResult(58, "", ""), CommandResult(0, "error", "")],
+            "failed",
+        ),
+    ],
+)
+def test_direct_status_requires_exit_missing_manifest_and_owned_diagnostic(
+    tmp_path: Path, checks: list[CommandResult], expected: str
+) -> None:
+    runner = FakeRunner([CommandResult(0, "BOUND\n", ""), *checks])
+    client = _ready_client(_profile(tmp_path, "direct", allow_direct_compute=True), runner)
+    status = client.status(_submitted("direct", "123"))
+    assert status.state == expected
+    assert len(runner.calls) == 1 + len(checks)
+
+
+def test_manifest_helper_distinguishes_missing_output_from_unverified_directory(tmp_path: Path):
+    command = [
+        sys.executable,
+        "-c",
+        remote_module._READ_OWNED_FILE_SCRIPT,
+        str(tmp_path),
+        "output-manifest.json",
+        KEY,
+        REQUEST_SHA,
+        "4096",
+    ]
+    (tmp_path / ".loci-owned.json").write_text(
+        json.dumps(
+            {
+                "schema": "loci.remote-run/v1",
+                "request_key": KEY,
+                "request_sha256": REQUEST_SHA,
+            }
+        )
+    )
+    assert subprocess.run(command, capture_output=True).returncode == 58
+    (tmp_path / ".loci-owned.json").write_text("{}")
+    assert subprocess.run(command, capture_output=True).returncode == 51
+
+
 def test_remote_mutation_requires_successful_connection_test(tmp_path: Path) -> None:
     runner = FakeRunner()
     client = RemoteComputeClient(_profile(tmp_path), runner)
@@ -807,7 +865,9 @@ def test_staging_rejects_symlinks_hash_changes_and_destination_traversal(tmp_pat
         _ready_client(_profile(tmp_path), FakeRunner()).stage(bad)
 
 
-def test_atomic_remote_submit_reservation_runs_scheduler_once_after_retry(tmp_path: Path) -> None:
+def _local_submit_command(
+    tmp_path: Path, response: str = "123.server", exit_code: int = 0, scheduler: str = "pbspro"
+) -> list[str]:
     root = tmp_path / "run"
     log_root = tmp_path / "output"
     root.mkdir()
@@ -830,28 +890,141 @@ def test_atomic_remote_submit_reservation_runs_scheduler_once_after_retry(tmp_pa
         "from pathlib import Path\n"
         "import sys\n"
         "p=Path(sys.argv[1]); p.write_text(p.read_text()+'x' if p.exists() else 'x')\n"
-        "print('123.server')\n"
+        f"print({response!r})\n"
+        f"sys.exit({exit_code})\n"
     )
-    command = [
+    return [
         sys.executable,
+        "-u",
         "-c",
         remote_module._SUBMIT_SCRIPT,
         str(root),
         str(log_root),
         KEY,
         REQUEST_SHA,
-        "pbspro",
+        scheduler,
         sys.executable,
         str(fake_qsub),
         str(counter),
     ]
 
+
+def test_atomic_remote_submit_reservation_runs_scheduler_once_after_retry(tmp_path: Path) -> None:
+    command = _local_submit_command(tmp_path)
     first = subprocess.run(command, check=True, capture_output=True, text=True)
     second = subprocess.run(command, check=True, capture_output=True, text=True)
 
     assert json.loads(first.stdout)["remote_job_id"] == "123.server"
     assert json.loads(second.stdout)["remote_job_id"] == "123.server"
-    assert counter.read_text() == "x"
+    assert (tmp_path / "counter").read_text() == "x"
+
+
+def test_lost_submit_response_preserves_committed_job_on_retry(tmp_path: Path) -> None:
+    command = _local_submit_command(tmp_path)
+    # With unbuffered stdout the helper sees the broken pipe during print, before exit.
+    reader, writer = os.pipe()
+    os.close(reader)
+    with os.fdopen(writer, "wb") as disconnected:
+        first = subprocess.run(command, stdout=disconnected, stderr=subprocess.PIPE, text=True)
+    assert first.returncode != 0 and "BrokenPipeError" in first.stderr
+    saved = (tmp_path / "run" / "submit.json").read_text()
+    assert json.loads(saved)["state"] == "submitted"
+
+    retry = subprocess.run(command, check=True, capture_output=True, text=True)
+    assert retry.stdout.strip() == saved
+    client = _ready_client(_profile(tmp_path), FakeRunner([CommandResult(0, retry.stdout, "")]))
+    assert client.submit(_request()) == _submitted()
+    assert (tmp_path / "counter").read_text() == "x"
+
+
+@pytest.mark.parametrize(
+    ("scheduler", "response", "expected"),
+    [
+        ("pbs", "123", "123"),
+        ("pbspro", "123[].vanda-1.example", "123[].vanda-1.example"),
+        ("slurm", "456;compute-1", "456"),
+    ],
+)
+def test_valid_scheduler_job_responses(
+    tmp_path: Path, scheduler: str, response: str, expected: str
+):
+    command = _local_submit_command(tmp_path, response, scheduler=scheduler)
+    result = subprocess.run(command, check=True, capture_output=True, text=True)
+    assert json.loads(result.stdout)["remote_job_id"] == expected
+    client = _ready_client(
+        _profile(tmp_path, scheduler), FakeRunner([CommandResult(0, result.stdout, "")])
+    )
+    assert client.reconnect(_request()) == _submitted(scheduler, expected)
+
+
+@pytest.mark.parametrize(
+    ("scheduler", "response", "exit_code"),
+    [
+        ("pbspro", "invalid id", 0),
+        ("pbspro", "123.server", 1),
+        ("pbspro", "unknown", 0),
+        ("pbs", "123.foo;ignored", 0),
+        ("pbs", "123..server", 0),
+        ("slurm", "unknown;compute", 0),
+        ("slurm", "123.server", 0),
+        ("slurm", "123;compute;ignored", 0),
+    ],
+)
+def test_ambiguous_submit_keeps_reservation_without_resubmitting(
+    tmp_path: Path, scheduler: str, response: str, exit_code: int
+) -> None:
+    command = _local_submit_command(tmp_path, response, exit_code, scheduler)
+    first = subprocess.run(command, capture_output=True, text=True)
+    assert first.returncode != 0
+
+    retry = subprocess.run(command, check=True, capture_output=True, text=True)
+    assert json.loads(retry.stdout)["remote_job_id"] is None
+    client = _ready_client(
+        _profile(tmp_path, scheduler), FakeRunner([CommandResult(0, retry.stdout, "")])
+    )
+    assert client.submit(_request()).state == "unknown"
+    assert (tmp_path / "counter").read_text() == "x"
+
+
+@pytest.mark.parametrize(
+    ("scheduler", "job_id"),
+    [
+        ("pbspro", "unknown"),
+        ("pbs", "123[foo].server"),
+        ("slurm", "unknown"),
+        ("slurm", "123;bad"),
+        ("direct", "unknown"),
+        ("direct", "123.server"),
+        ("direct", "0"),
+        ("direct", "-123"),
+    ],
+)
+def test_invalid_persisted_identity_refused_before_use(tmp_path: Path, scheduler: str, job_id: str):
+    saved = json.dumps(
+        {
+            "schema": "loci.remote-submit/v1",
+            "request_key": KEY,
+            "request_sha256": REQUEST_SHA,
+            "scheduler": scheduler,
+            "state": "submitted",
+            "remote_job_id": job_id,
+        }
+    )
+    runner = FakeRunner([CommandResult(0, saved, "")])
+    client = _ready_client(_profile(tmp_path, scheduler), runner)
+    assert not valid_remote_job_id(scheduler, job_id)
+    with pytest.raises(RemoteComputeError, match="invalid job identity"):
+        client.reconnect(_request())
+    for operation in (
+        client.cancel,
+        client.status,
+        client.logs,
+        client.fetch_output_manifest,
+        client.cleanup,
+    ):
+        with pytest.raises(ValueError, match="valid job id"):
+            operation(_submitted(scheduler, job_id))
+    assert len(runner.calls) == 1
 
 
 def test_submit_reconnect_unknown_state_never_constructs_second_qsub(tmp_path: Path) -> None:
@@ -899,6 +1072,25 @@ def test_pbs_terminal_nonzero_exit_is_failed(tmp_path, pbs_state, exit_status, e
     status = client.status(_submitted())
     assert status.state == expected
     assert f"Exit_status = {exit_status}" in status.detail
+
+
+@pytest.mark.parametrize(
+    ("scheduler", "checks"),
+    [
+        ("pbspro", [CommandResult(255, "job_state = F\nExit_status = 1", "lost")]),
+        ("pbs", [CommandResult(1, "", "job_state = F\nExit_status = 1")]),
+        ("slurm", [CommandResult(255, "FAILED", "lost")]),
+        ("slurm", [CommandResult(255, "", "")]),
+        ("slurm", [CommandResult(0, "", ""), CommandResult(255, "FAILED", "lost")]),
+    ],
+)
+def test_failed_scheduler_queries_never_report_terminal_status(
+    tmp_path: Path, scheduler: str, checks: list[CommandResult]
+) -> None:
+    runner = FakeRunner([CommandResult(0, "BOUND\n", ""), *checks])
+    client = _ready_client(_profile(tmp_path, scheduler), runner)
+    assert client.status(_submitted(scheduler, "123")).state == "unknown"
+    assert len(runner.calls) == 1 + len(checks)
 
 
 def test_pbs_and_slurm_status_and_cancel_use_exact_job_identity(tmp_path: Path) -> None:

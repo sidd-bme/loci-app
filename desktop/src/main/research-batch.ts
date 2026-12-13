@@ -4,28 +4,19 @@ import { isDeepStrictEqual } from "node:util";
 import type {
   ResearchBatchTask,
   ResearchJob,
-  ResearchJobState,
   ResearchSource,
 } from "../shared/research-contracts";
+import { researchBatchAction, researchBatchFields, researchBatchIdForJob } from "../shared/research-batch-fields";
+
+export { researchBatchIdForJob };
 
 const HEX_32 = /^[a-f0-9]{32}$/u;
 const SHA_256 = /^[a-f0-9]{64}$/u;
-const BATCH_KEY = /^loci-batch:([a-f0-9]{32}):(initial|resume|retry):([a-f0-9]{5,32})$/u;
 const OPERATIONS = new Set<ResearchBatchTask["operation"]>([
   "run_recipe",
   "classical_run",
   "cellpose_run",
   "workflow_run",
-]);
-const RETRYABLE_STATES = new Set<ResearchJobState>([
-  "failed",
-  "cancelled",
-]);
-const RESUMABLE_STATES = new Set<ResearchJobState>(["interrupted"]);
-const ACTIVE_OR_COMPLETE_STATES = new Set<ResearchJobState>([
-  "queued",
-  "running",
-  "succeeded",
 ]);
 
 export const MAX_RESEARCH_BATCH_TASKS = 10_000;
@@ -65,21 +56,17 @@ export function createResearchBatchId(): string {
 export function createResearchBatchKey(
   batchIdValue: unknown,
   phase: "initial" | "resume" | "retry",
-  ordinal?: number,
+  positionOrPriorJobId: number | string,
 ): string {
   const batchId = requireResearchBatchId(batchIdValue);
-  const suffix = phase === "initial"
-    ? String(ordinal ?? -1).padStart(5, "0")
-    : randomUUID().replaceAll("-", "");
-  if (phase === "initial" &&
-      (!Number.isSafeInteger(ordinal) || (ordinal as number) < 0 || (ordinal as number) >= MAX_RESEARCH_BATCH_TASKS)) {
+  // Repeating a submission after a lost acknowledgement must resolve to the
+  // same durable key. A subsequent failure has its own, new job ID.
+  if (phase !== "initial") return `loci-batch:${batchId}:${phase}:${requireResearchJobId(positionOrPriorJobId)}`;
+  if (typeof positionOrPriorJobId !== "number" || !Number.isSafeInteger(positionOrPriorJobId) ||
+      positionOrPriorJobId < 0 || positionOrPriorJobId >= MAX_RESEARCH_BATCH_TASKS) {
     throw new Error("The durable batch item position is invalid.");
   }
-  return `loci-batch:${batchId}:${phase}:${suffix}`;
-}
-
-export function researchBatchIdForJob(job: Pick<ResearchJob, "request_key">): string | null {
-  return BATCH_KEY.exec(job.request_key)?.[1] ?? null;
+  return `loci-batch:${batchId}:initial:${String(positionOrPriorJobId).padStart(5, "0")}`;
 }
 
 export function researchJobsForBatch(
@@ -144,7 +131,13 @@ export function validateResearchBatchTasks(
       if (task.operation !== "workflow_run" || !task.request.channel_roles)
         throw new Error("Every field in a mapped batch requires explicit workflow channel assignments.");
       const roles = record(task.request.channel_roles, "Workflow channel roles");
+      const reference = typeof roles.reference_source_id === "string" && available.get(roles.reference_source_id);
+      if (!reference || roles.reference_source_sha256 !== reference.sha256)
+        throw new Error("The mapping reference source changed or is unavailable. Check the fields and plan a new batch.");
       const selection = record(task.request.selection, "Workflow selection");
+      // A plane can arrive over Electron IPC with an explicit undefined end.
+      // The JSON worker protocol omits it. Preserve every supplied numeric bound.
+      if (selection.z_stop === undefined) delete selection.z_stop;
       return {
         workflow: [task.request.workflow_id, task.request.workflow_revision, task.request.definition_sha256],
         reference: [roles.reference_source_id, roles.reference_source_sha256],
@@ -159,11 +152,14 @@ export function validateResearchBatchTasks(
   return checked;
 }
 
-export function originalResearchBatchTask(
+function storedTask(
   job: ResearchJob,
-  sources: readonly ResearchSource[],
+  sources: ReadonlyMap<string, ResearchSource>,
 ): ResearchBatchTask {
-  if (!OPERATIONS.has(job.operation as ResearchBatchTask["operation"])) {
+  if (job.owner || !SHA_256.test(job.request_hash))
+    throw new Error("The job does not have a valid local batch binding.");
+  const operation = job.operation as ResearchBatchTask["operation"];
+  if (!OPERATIONS.has(operation)) {
     throw new Error("The durable batch contains an unsupported operation.");
   }
   const normalized = record(job.request, "Stored durable batch request");
@@ -171,15 +167,58 @@ export function originalResearchBatchTask(
   const request = job.operation === "run_recipe"
     ? normalized
     : record(normalized.task_request, "Stored durable task request");
-  const source = sources.find((candidate) => candidate.id === sourceId);
+  const source = typeof sourceId === "string" && sources.get(sourceId);
   if (!source || request.source_id !== source.id || !SHA_256.test(source.sha256)) {
     throw new Error("The durable batch source cannot be rebound to the current study.");
   }
-  return validateResearchBatchTasks([{
-    operation: job.operation,
-    source: { id: source.id, sha256: source.sha256 },
-    request,
-  }], sources)[0];
+  if (job.operation === "workflow_run" && request.source_sha256 !== source.sha256) {
+    throw new Error("The workflow source changed. Check the fields and plan a new batch.");
+  }
+  if (job.operation === "workflow_run" && normalized.workflow_context !== undefined &&
+      !isDeepStrictEqual(record(normalized.workflow_context, "Stored workflow context").channel_roles, request.channel_roles))
+    throw new Error("The stored workflow channel assignments disagree. Check the fields and plan a new batch.");
+  return { operation, source: { id: source.id, sha256: source.sha256 }, request };
+}
+
+export function originalResearchBatchTasks(
+  jobs: readonly ResearchJob[],
+  sources: readonly ResearchSource[],
+): ResearchBatchTask[] {
+  const available = new Map(sources.map(source => [source.id, source]));
+  const tasks = jobs.map(job => storedTask(job, available));
+  // Recheck the common reference, scope and role intent across the entire
+  // recovery set. Other batch families keep their per-request validation.
+  if (tasks.some(task => "channel_roles" in task.request))
+    return validateResearchBatchTasks(tasks, sources);
+  return tasks.map(task => validateResearchBatchTasks([task], [available.get(task.source.id)!])[0]);
+}
+
+export function originalResearchBatchTask(job: ResearchJob, sources: readonly ResearchSource[]): ResearchBatchTask {
+  return originalResearchBatchTasks([job], sources)[0];
+}
+
+export function assertMappedBatchPreflight(task: ResearchBatchTask, value: unknown, prior?: ResearchJob): void {
+  if (!("channel_roles" in task.request)) return;
+  const resolved = record(value, "Mapped workflow preflight");
+  const workflow = record(resolved.workflow, "Preflight workflow");
+  const recipe = record(resolved.recipe, "Preflight recipe");
+  const roles = record(task.request.channel_roles, "Workflow channel roles");
+  const measurement = record(record(roles.measurement, "Measurement assignment").assigned, "Assigned channel");
+  const binding = {
+    workflow_id: workflow.id, workflow_revision: workflow.revision, definition_sha256: workflow.definition_sha256,
+    source_id: resolved.source_id, source_sha256: resolved.source_sha256,
+    selection: resolved.selection, channel_roles: resolved.channel_roles,
+  };
+  // Mirror the engine's persisted workflow_context, including the resolved
+  // recipe. The saved workflow alone does not pin a field's executed channels.
+  const context = { ...binding, definition: resolved.definition, recipe_sha256: resolved.recipe_sha256 };
+  if (resolved.source_sha256 !== task.source.sha256 ||
+      !isDeepStrictEqual(binding, task.request) ||
+      !isDeepStrictEqual(recipe.measurement_channels, [measurement.index]) ||
+      typeof resolved.recipe_sha256 !== "string" || !SHA_256.test(resolved.recipe_sha256) ||
+      (prior && !isDeepStrictEqual(context, prior.request.workflow_context))) {
+    throw new Error("The mapped workflow or its inputs changed. Check the fields and plan a new batch.");
+  }
 }
 
 export function researchBatchRetryCandidates(
@@ -187,20 +226,7 @@ export function researchBatchRetryCandidates(
   batchIdValue: unknown,
   phase: "resume" | "retry",
 ): ResearchJob[] {
-  const batch = researchJobsForBatch(jobs, batchIdValue);
-  const targetStates = phase === "resume" ? RESUMABLE_STATES : RETRYABLE_STATES;
-  const byRequest = new Map<string, ResearchJob[]>();
-  for (const job of batch) {
-    const group = byRequest.get(job.request_hash) ?? [];
-    group.push(job);
-    byRequest.set(job.request_hash, group);
-  }
-  const candidates: ResearchJob[] = [];
-  for (const group of byRequest.values()) {
-    if (group.some((job) => ACTIVE_OR_COMPLETE_STATES.has(job.state))) continue;
-    const candidate = [...group].reverse().find((job) => targetStates.has(job.state));
-    if (candidate) candidates.push(candidate);
-  }
-  return candidates.sort((left, right) =>
-    left.created_at.localeCompare(right.created_at) || left.id.localeCompare(right.id));
+  return researchBatchFields(jobs, requireResearchBatchId(batchIdValue))
+    .map(field => field.job)
+    .filter(job => job.state !== "queued" && researchBatchAction(job) === phase);
 }

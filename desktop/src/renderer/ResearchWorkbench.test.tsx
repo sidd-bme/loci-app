@@ -3348,6 +3348,25 @@ describe("ResearchWorkbench", () => {
     );
   });
 
+  it("opens vendor conversion from welcome only after the user chooses a new study", async () => {
+    const empty = { ...snapshot, sources: [], results: [] };
+    const createStudy = vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(empty);
+    const bridge = api({ getSnapshot: vi.fn().mockResolvedValue(null), createStudy,
+      inspectVendor: vi.fn(), convertVendor: vi.fn() });
+    render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />);
+    const action = await screen.findByRole("button", { name: "Convert vendor image format" });
+    fireEvent.click(action);
+    await waitFor(() => expect(createStudy).toHaveBeenCalledOnce());
+    await waitFor(() => expect(action).toBeEnabled());
+    expect(screen.getByRole("heading", { name: "Open data" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Choose vendor image…" })).toBeNull();
+    fireEvent.click(action);
+    expect(await screen.findByRole("button", { name: "Choose vendor image…" })).toBeEnabled();
+    expect(createStudy).toHaveBeenCalledTimes(2);
+    expect(bridge.inspectVendor).not.toHaveBeenCalled();
+    expect(bridge.convertVendor).not.toHaveBeenCalled();
+  });
+
   it("opens the offline example as a normal source-only study and shows bound guidance", async () => {
     const practice = {
       ...snapshot,

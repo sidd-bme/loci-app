@@ -107,20 +107,34 @@ try {
   const jobsBeforeBatch = new Set((await page.evaluate(() => window.lociResearch.getSnapshot())).jobs.map((item) => item.id));
   await panel.getByRole('button', { name: 'Check and run batch', exact: true }).click();
   await panel.getByText('Batch requests retained. Follow Jobs for exact status and recovery.', { exact: true }).waitFor({ timeout: 120000 });
-  const batchJobs = (await page.evaluate(() => window.lociResearch.getSnapshot())).jobs.filter((item) => !jobsBeforeBatch.has(item.id));
+  const completed = await page.evaluate(() => window.lociResearch.getSnapshot());
+  const batchJobs = completed.jobs.filter((item) => !jobsBeforeBatch.has(item.id));
   assert.equal(batchJobs.length, 2);
   assert.ok(batchJobs.every((item) => item.operation === 'workflow_run' && item.state === 'succeeded'));
   for (const item of batchJobs) {
     const batchStatus = await page.evaluate((id) => window.lociResearch.execute('workflow_status', { run_id: id }), item.id);
     assert.equal(batchStatus.state, 'waiting_review');
   }
+  const reviewBindings = value => value.results.map(item => ({ id: item.id, revision_hash: item.revision_hash, review: item.review ?? null })).sort((a, b) => a.id.localeCompare(b.id));
+  const activeResult = await panel.locator('.workflow-save-state').innerText();
+  assert.match(activeResult, /objects, review required$/);
   await panel.getByRole('button', { name: 'Resume batch', exact: true }).click();
-  await page.waitForFunction(() => document.querySelector('.workflow-save-state')?.textContent === 'Saved revision 2');
-  assert.equal((await page.evaluate(() => window.lociResearch.getSnapshot())).jobs.length, jobsBeforeBatch.size + 2);
+  await panel.getByText('Batch requests retained. Follow Jobs for exact status and recovery.', { exact: true }).waitFor({ state: 'hidden' });
+  await page.waitForFunction(expected => document.querySelector('.workflow-save-state')?.textContent === expected, activeResult);
+  assert.equal(await panel.getByRole('alert').count(), 0);
+  assert.equal(await panel.locator('.workflow-batch-progress').innerText(), '2 of 2 fields complete');
+  assert.equal(await panel.getByRole('list', { name: 'Batch fields' }).getByText('Complete · 1 attempt', { exact: true }).count(), 2);
+  const resumed = await page.evaluate(() => window.lociResearch.getSnapshot());
+  assert.equal(resumed.jobs.length, jobsBeforeBatch.size + 2);
+  assert.deepEqual(resumed.jobs.filter(item => !jobsBeforeBatch.has(item.id)), batchJobs);
+  assert.deepEqual(reviewBindings(resumed), reviewBindings(completed));
+  const definition = await page.evaluate(async id =>
+    (await window.lociResearch.execute('workflow_list', {})).workflows.find(item => item.id === id), saved.id);
+  assert.equal(definition.revision, 2);
+  assert.equal(definition.data.definition_sha256, saved.data.definition_sha256);
   receipt.checks.push({ name: 'two-source-batch-and-completed-resume-no-duplicate', jobs: batchJobs.map((item) => item.id) });
   await panel.locator('.workflow-batch summary').click();
-  const reviewBindings = value => value.results.map(item => ({ id: item.id, revision_hash: item.revision_hash, review: item.review ?? null })).sort((a, b) => a.id.localeCompare(b.id));
-  const beforeOutdatedReview = reviewBindings(await page.evaluate(() => window.lociResearch.getSnapshot()));
+  const beforeOutdatedReview = reviewBindings(resumed);
   await panel.getByLabel('Workflow sigma', { exact: true }).fill('2');
   await panel.getByText(/Parameters or image scope changed since execution/).waitFor();
   assert.equal(await panel.getByRole('button', { name: 'Mark reviewed', exact: true }).count(), 0, 'Outdated executions expose no review action.');

@@ -103,6 +103,19 @@ def _sphere_half_extents(basis, radius):
     return tuple(extents)
 
 
+def sphere_contains(basis, x, y, z, radius):
+    """Test voxel-centre displacements in world units, with the boundary included."""
+    dx, dy, dz = (row[0] * x + row[1] * y + row[2] * z for row in basis)
+    return np.hypot(np.hypot(dx, dy), dz) <= radius
+
+
+def sphere_scan_bounds(basis, center, radius, depth):
+    extents = _sphere_half_extents(basis, radius)
+    if extents is None:
+        return 0, depth
+    return max(0, int(center[2]) - extents[2]), min(depth, int(center[2]) + extents[2] + 1)
+
+
 def _sphere_counts(labels, sphere, offset, geometry):
     # Evaluate the affine displacement from the anchor. Translation cancels,
     # so large physical origins cannot erase small voxel-to-voxel distances.
@@ -130,9 +143,6 @@ def _sphere_counts(labels, sphere, offset, geometry):
         dx_off = x0 - center[0]
         dy_off = y0 - center[1]
         dz_off = z0 - center[2]
-        b00, b01, b02 = basis[0, 0], basis[0, 1], basis[0, 2]
-        b10, b11, b12 = basis[1, 0], basis[1, 1], basis[1, 2]
-        b20, b21, b22 = basis[2, 0], basis[2, 1], basis[2, 2]
         for start in range(0, nz_pos.size, _STREAM_BLOCK_VOXELS):
             stop = min(start + _STREAM_BLOCK_VOXELS, nz_pos.size)
             idx = nz_pos[start:stop]
@@ -140,10 +150,7 @@ def _sphere_counts(labels, sphere, offset, geometry):
             rem = idx // sub_x
             y = rem % sub_y + dy_off
             z = rem // sub_y + dz_off
-            dx = b00 * x + b01 * y + b02 * z
-            dy = b10 * x + b11 * y + b12 * z
-            dz = b20 * x + b21 * y + b22 * z
-            mask = np.hypot(np.hypot(dx, dy), dz) <= radius
+            mask = sphere_contains(basis, x, y, z, radius)
             _accumulate_nonzero_counts(sub_flat[idx[mask]], counts)
         return counts
     flat = labels.reshape(-1)
@@ -153,8 +160,7 @@ def _sphere_counts(labels, sphere, offset, geometry):
         x = indices % nx - center[0]
         y = (indices // nx) % ny - center[1]
         z = indices // (nx * ny) - center[2]
-        dx, dy, dz = (row[0] * x + row[1] * y + row[2] * z for row in basis)
-        mask = np.hypot(np.hypot(dx, dy), dz) <= radius
+        mask = sphere_contains(basis, x, y, z, radius)
         _accumulate_nonzero_counts(flat[start:stop][mask], counts)
     return counts
 
@@ -216,12 +222,7 @@ def _stream_measure(project, descriptor, regions, offset, geometry=None, guard=N
         if "center_source_xyz" in region:
             center = np.subtract(region["center_source_xyz"], offset)
             radius = float(region["radius"])
-            extents = _sphere_half_extents(basis, radius) if basis is not None else None
-            if extents is not None:
-                z_lo = max(0, int(center[2]) - extents[2])
-                z_hi = min(nz_dim, int(center[2]) + extents[2] + 1)
-            else:
-                z_lo, z_hi = 0, nz_dim
+            z_lo, z_hi = sphere_scan_bounds(basis, center, radius, nz_dim)
             specs.append(("sphere", basis, center, radius, z_lo, z_hi))
         else:
             x0, y0, z0 = (a - o for a, o in zip(region["start_xyz"], offset, strict=True))
@@ -260,10 +261,7 @@ def _stream_measure(project, descriptor, regions, offset, geometry=None, guard=N
                     rx = x - center[0]
                     ry = y - center[1]
                     rz = z - center[2]
-                    dx = mat[0, 0] * rx + mat[0, 1] * ry + mat[0, 2] * rz
-                    dy = mat[1, 0] * rx + mat[1, 1] * ry + mat[1, 2] * rz
-                    dz = mat[2, 0] * rx + mat[2, 1] * ry + mat[2, 2] * rz
-                    mask = np.hypot(np.hypot(dx, dy), dz) <= radius
+                    mask = sphere_contains(mat, rx, ry, rz, radius)
                 _accumulate_nonzero_counts(block_vals[mask], inside)
 
     digest = project.scan_label_volume(descriptor, visit if regions else None, guard=guard)

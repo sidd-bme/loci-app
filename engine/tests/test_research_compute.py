@@ -15,6 +15,7 @@ from loci_engine import research_remote as remote
 from loci_engine.models import CellposeSettings
 from loci_engine.remote_compute import RemoteJobStatus
 from loci_engine.research_project import ResearchProject
+from loci_engine.research_remote_results import RemoteResultsError
 from loci_engine.workbench import Workbench
 
 
@@ -353,3 +354,183 @@ def test_cellpose_plan_binds_registered_identity_and_explicit_remote_device(tmp_
     request["rights_basis"] = "unverified"
     with pytest.raises((ValueError, remote.ResearchRemoteError)):
         workbench.execute("remote_analysis_plan", request)
+
+
+def field_batch(tmp_path, monkeypatch, count=2):
+    import numpy as np
+    import tifffile
+
+    project, workbench, _, state, _, _, auth = setup(tmp_path, monkeypatch)
+    analysis = auth["analysis"]
+    analysis["fieldwise"] = True
+    for index in range(1, count):
+        path = tmp_path / f"field-{index}.ome.tif"
+        pixels = np.zeros((16, 16), dtype=np.uint16)
+        pixels[1 : 1 + index, 3:9] = 150
+        tifffile.imwrite(path, pixels, ome=True, metadata={"axes": "YX"})
+        source = workbench.import_native(str(path), name=f"Field {index}")
+        task = copy.deepcopy(analysis["tasks"][0])
+        task["source"] = {"id": source["id"], "sha256": source["sha256"]}
+        task["request"]["source_id"] = source["id"]
+        analysis["tasks"].append(task)
+    plan = workbench.execute("remote_analysis_plan", analysis)["plan"]
+    assert plan["transfer_bytes"] == sum(s["size_bytes"] for s in plan["sources"])
+    assert len(set(plan["fields"])) == plan["task_count"] == count
+    assert str(tmp_path) not in json.dumps(plan)
+    auth["plan_sha256"] = plan["plan_sha256"]
+    return project, workbench, state, auth
+
+
+def field_step(workbench, index, action="advance"):
+    return workbench.execute(
+        "remote_analysis_" + action,
+        {
+            "project_id": workbench.project.meta["project_id"],
+            "alias": "vanda",
+            "request_key": remote._field_key("a" * 32, index),
+        },
+    )["run"]
+
+
+def test_field_plan_reopens_without_replaying_completed_or_cancelled_work(tmp_path, monkeypatch):
+    project, workbench, state, auth = field_batch(tmp_path, monkeypatch, 3)
+    assert remote._runs(project) == []
+    first = workbench.execute("remote_analysis_start", auth)["run"]
+    assert first["batch"] == {"id": "a" * 32, "count": 3, "index": 0, "source_name": "Exact source"}
+    assert "private_batch" not in json.dumps(first) and str(tmp_path) not in json.dumps(first)
+    assert first["state"] == "prepared" and state.submit_calls == 0
+    assert len(remote._runs(project)) == 3
+    assert field_step(workbench, 1, "cancel")["state"] == "cancelled"
+    with pytest.raises(remote.ResearchRemoteError, match="earlier field"):
+        field_step(workbench, 2)
+    for expected in ["staged", "submitted", "finished", "retrieved", "attached"]:
+        completed = field_step(workbench, 0)
+        assert completed["state"] == expected
+    assert len(project.list_results()) == state.submit_calls == 1
+    workbench.close()
+    reopened = Workbench(ResearchProject(project.root))
+    assert reopened.execute("remote_analysis_start", auth)["run"] == completed
+    assert field_step(reopened, 0) == completed
+    assert field_step(reopened, 1)["state"] == "cancelled"
+    for expected in ["staged", "submitted", "finished", "retrieved", "attached"]:
+        second = field_step(reopened, 2)
+        assert second["state"] == expected
+    assert field_step(reopened, 2) == second
+    assert len(reopened.project.list_results()) == state.submit_calls == 2
+    for run, area in [(completed, 18), (second, 12)]:
+        result = reopened.project.result(run["attachment"]["task_results"][0]["local_result_id"])
+        assert result["source_id"] == run["source_ids"][0]
+        assert sum(x["measure"] for x in result["provenance"]["measurements"]) == area
+    reopened.close()
+
+
+def test_field_batch_rolls_back_when_later_key_reserved(tmp_path, monkeypatch):
+    project, workbench, state, auth = field_batch(tmp_path, monkeypatch)
+    remote._new_document(
+        project, remote._run_id(remote._field_key("a" * 32, 1)), {"reserved": True}
+    )
+    with pytest.raises(remote.ResearchRemoteError, match="already reserved"):
+        workbench.execute("remote_analysis_start", auth)
+    assert not remote._runs(project) and state.submit_calls == 0
+
+
+def test_field_batch_binds_full_plan_and_rechecks_bytes_before_each_transfer(tmp_path, monkeypatch):
+    project, workbench, state, auth = field_batch(tmp_path, monkeypatch)
+    analysis = auth["analysis"]
+    with pytest.raises(ValueError, match="distinct"):
+        workbench.execute("remote_analysis_plan", {**analysis, "tasks": [analysis["tasks"][0]] * 2})
+    with pytest.raises(ValueError, match="plan changed"):
+        workbench.execute("remote_analysis_start", {**auth, "plan_sha256": "0" * 64})
+    assert remote._runs(project) == []
+    workbench.execute("remote_analysis_start", auth)
+    altered = copy.deepcopy(auth)
+    altered["analysis"]["tasks"].reverse()
+    with pytest.raises(PermissionError):
+        workbench.execute("remote_analysis_start", altered)
+    assert field_step(workbench, 0, "cancel")["state"] == "cancelled"
+    (tmp_path / "field-1.ome.tif").write_bytes(b"mutated")
+    with pytest.raises(ValueError, match="changed"):
+        field_step(workbench, 1)
+    assert state.submit_calls == 0 and project.list_results() == []
+
+
+def test_result_and_run_state_roll_back_together_on_journal_failure(tmp_path, monkeypatch):
+    project, workbench, _, state, _, _, auth = setup(tmp_path, monkeypatch)
+    workbench.execute("remote_analysis_start", auth)
+    assert advance(workbench)["state"] == "finished"
+    assert advance(workbench)["state"] == "retrieved"
+    with project.connection() as conn:
+        conn.execute("""CREATE TRIGGER reject_journal BEFORE UPDATE ON documents
+                     BEGIN SELECT RAISE(ABORT,'simulated full disk'); END""")
+    with pytest.raises(RemoteResultsError, match="atomically published"):
+        advance(workbench)
+    with project.connection() as conn:
+        assert not conn.execute(
+            "SELECT 1 FROM metadata WHERE key LIKE 'remote-attachment:%'"
+        ).fetchall()
+        conn.execute("DROP TRIGGER reject_journal")
+    assert project.list_results() == []
+    assert advance(workbench)["state"] == "attached"
+    assert len(project.list_results()) == state.submit_calls == 1
+
+
+def test_previously_committed_attachment_is_reconciled_before_cancel(tmp_path, monkeypatch):
+    project, workbench, _, state, _, _, auth = setup(tmp_path, monkeypatch)
+    workbench.execute("remote_analysis_start", auth)
+    advance(workbench)
+    assert advance(workbench)["state"] == "retrieved"
+    before = remote._runs(project)[0]
+    attached = advance(workbench)
+    # Simulate a study left by an older worker between its two commits.
+    remote._put(project, remote._runs(project)[0], before["data"])
+    reconciled = field_step(workbench, 0, "cancel")
+    assert reconciled["state"] == "attached" and reconciled["attachment"] == attached["attachment"]
+    assert len(project.list_results()) == state.submit_calls == 1
+
+
+def test_untouched_staged_field_can_be_cancelled_without_scheduler_work(tmp_path, monkeypatch):
+    project, workbench, state, auth = field_batch(tmp_path, monkeypatch)
+    workbench.execute("remote_analysis_start", auth)
+    assert field_step(workbench, 0)["state"] == "staged"
+    assert field_step(workbench, 0, "cancel")["state"] == "cancelled"
+    assert field_step(workbench, 0)["state"] == "cancelled"
+    assert field_step(workbench, 1)["state"] == "staged"
+    assert state.submit_calls == 0 and not state.cancelled
+    assert project.list_results() == []
+
+
+def test_cancel_after_lost_reply_reconnects_read_only_without_resubmission(tmp_path, monkeypatch):
+    from loci_engine.remote_compute import RemoteJobIdentity
+
+    project, workbench, state, auth = field_batch(tmp_path, monkeypatch)
+    workbench.execute("remote_analysis_start", auth)
+    assert field_step(workbench, 0)["state"] == "staged"
+    state.fail_submit_once = True
+    with pytest.raises(RuntimeError, match="lost submission"):
+        field_step(workbench, 0)
+    replies = iter([None, "123.fixture"])
+
+    def reconnect(self, request):
+        job = next(replies)
+        return RemoteJobIdentity(
+            request.request_key,
+            request.request_sha256,
+            self.profile.scheduler,
+            job,
+            "submitted" if job else "unknown",
+        )
+
+    monkeypatch.setattr(LocalTransport, "reconnect", reconnect, raising=False)
+    with pytest.raises(remote.ResearchRemoteError, match="Cancellation saved"):
+        field_step(workbench, 0, "cancel")
+    assert remote._load_run(project, "a" * 32)["data"]["cancel_requested"] is True
+    with pytest.raises(remote.ResearchRemoteError, match="earlier field"):
+        field_step(workbench, 1)
+    workbench.close()
+    reopened = Workbench(ResearchProject(project.root))
+    cancelled = field_step(reopened, 0)
+    assert cancelled["remote_job_id"] == "123.fixture" and state.cancelled
+    assert field_step(reopened, 0)["state"] == "cancelled"
+    assert field_step(reopened, 1)["state"] == "staged"
+    assert state.submit_calls == 1 and reopened.project.list_results() == []
+    reopened.close()

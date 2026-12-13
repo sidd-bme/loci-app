@@ -36,13 +36,32 @@ _TOKEN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _REQUEST_KEY = re.compile(r"^[a-f0-9]{32}$")
 _SHA256 = re.compile(r"^[a-f0-9]{64}$")
 _HOST_FINGERPRINT = re.compile(r"^SHA256:[A-Za-z0-9+/]{20,100}={0,2}$")
-_JOB_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._\[\]-]{0,127}$")
+_PBS_JOB_ID = (
+    r"[0-9]{1,10}(?:\[[0-9]{0,10}\])?"
+    r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?)*"
+)
+_JOB_ID_PATTERNS = {
+    "pbs": _PBS_JOB_ID,
+    "pbspro": _PBS_JOB_ID,
+    "slurm": r"[1-9][0-9]{0,9}(?:_[0-9]{1,10})?",
+    "direct": r"(?!1$)[1-9][0-9]{0,9}",
+}
 _MEDIA_TYPE = re.compile(r"^[a-z][a-z0-9.+-]{0,63}/[A-Za-z0-9][A-Za-z0-9.+-]{0,127}$")
 _REMOTE_PATH = re.compile(r"^/[A-Za-z0-9._/-]+$")
 _RELATIVE_PATH = re.compile(r"^[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*$")
 
 Scheduler = Literal["direct", "pbs", "pbspro", "slurm"]
 JobState = Literal["reserved", "submitted", "queued", "running", "finished", "failed", "unknown"]
+
+
+def valid_remote_job_id(scheduler: str, job_id: object) -> bool:
+    """Check a persisted identity against the same grammar used before remote commit."""
+    return (
+        isinstance(job_id, str)
+        and len(job_id) <= 128
+        and scheduler in _JOB_ID_PATTERNS
+        and re.fullmatch(_JOB_ID_PATTERNS[scheduler], job_id) is not None
+    )
 
 
 class RemoteComputeError(RuntimeError):
@@ -1084,35 +1103,34 @@ except FileExistsError:
  s=os.lstat(state_path)
  if not stat.S_ISREG(s.st_mode) or s.st_size>8192: raise SystemExit(55)
  with open(state_path) as f: print(f.read(8193)); raise SystemExit(0)
-try:
- if scheduler=='direct':
-  out=open(os.path.join(log_root,'stdout.log'),'ab',buffering=0)
-  err=open(os.path.join(log_root,'stderr.log'),'ab',buffering=0)
-  process=subprocess.Popen(
-   command,cwd=root,stdin=subprocess.DEVNULL,stdout=out,stderr=err,start_new_session=True
-  )
-  job_id=str(process.pid)
- else:
-  result=subprocess.run(command,cwd=root,stdin=subprocess.DEVNULL,capture_output=True,text=True,timeout=120,check=False)
-  if result.returncode: raise RuntimeError(result.stderr[:1000])
-  job_id=result.stdout.strip().split(';',1)[0]
-  if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._\[\]-]{0,127}',job_id):
-   raise RuntimeError('invalid job id')
- reservation.update(state='submitted',remote_job_id=job_id)
- fd,temp=tempfile.mkstemp(prefix='.submit-',dir=root)
- with os.fdopen(fd,'w') as f:
-  json.dump(reservation,f,sort_keys=True,separators=(',',':'))
-  f.flush(); os.fsync(f.fileno())
- os.replace(temp,state_path); print(json.dumps(reservation,sort_keys=True,separators=(',',':')))
-except Exception as e:
- reservation.update(state='failed',error=str(e)[:1000])
- fd,temp=tempfile.mkstemp(prefix='.submit-',dir=root)
- with os.fdopen(fd,'w') as f:
-  json.dump(reservation,f,sort_keys=True,separators=(',',':'))
-  f.flush(); os.fsync(f.fileno())
- os.replace(temp,state_path)
- raise
-""".strip()
+# An error after dispatch cannot rule out acceptance. Leave the reservation
+# in place until a validated identity replaces it, even if the reply is lost.
+if scheduler=='direct':
+ out=open(os.path.join(log_root,'stdout.log'),'ab',buffering=0)
+ err=open(os.path.join(log_root,'stderr.log'),'ab',buffering=0)
+ process=subprocess.Popen(
+  command,cwd=root,stdin=subprocess.DEVNULL,stdout=out,stderr=err,start_new_session=True
+ )
+ job_id=str(process.pid)
+else:
+ result=subprocess.run(command,cwd=root,stdin=subprocess.DEVNULL,capture_output=True,text=True,timeout=120,check=False)
+ if result.returncode: raise RuntimeError(result.stderr[:1000])
+ job_id=result.stdout.strip()
+ if scheduler=='slurm' and ';' in job_id:
+  job_id,cluster=job_id.split(';',1)
+  if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,127}',cluster):
+   raise RuntimeError('invalid Slurm cluster')
+patterns=__JOB_ID_PATTERNS__
+if scheduler not in patterns or len(job_id)>128 or not re.fullmatch(patterns[scheduler],job_id):
+ raise RuntimeError('invalid job id')
+reservation.update(state='submitted',remote_job_id=job_id)
+fd,temp=tempfile.mkstemp(prefix='.submit-',dir=root)
+with os.fdopen(fd,'w') as f:
+ json.dump(reservation,f,sort_keys=True,separators=(',',':'))
+ f.flush(); os.fsync(f.fileno())
+os.replace(temp,state_path)
+print(json.dumps(reservation,sort_keys=True,separators=(',',':')))
+""".strip().replace("__JOB_ID_PATTERNS__", repr(_JOB_ID_PATTERNS))
 
 _CLEANUP_SCRIPT = r"""
 import json,os,shutil,stat,sys,tempfile
@@ -1156,7 +1174,7 @@ def validate_submission(root):
  with os.fdopen(fd) as f: submit=json.load(f)
  if (submit.get('schema')!='loci.remote-submit/v1'
      or submit.get('request_key')!=key or submit.get('request_sha256')!=request_sha
-     or submit.get('scheduler')!=scheduler or str(submit.get('remote_job_id'))!=job_id
+     or submit.get('scheduler')!=scheduler or submit.get('remote_job_id')!=job_id
      or submit.get('state')!='submitted'):
   raise SystemExit(54)
 def write_receipt(record):
@@ -1234,7 +1252,9 @@ if not stat.S_ISREG(fs.st_mode) or (fs.st_dev,fs.st_ino)!=(ms.st_dev,ms.st_ino):
 with os.fdopen(fd) as f: marker=json.load(f)
 owned={'schema':'loci.remote-run/v1','request_key':key,'request_sha256':request_sha}
 if marker!=owned: raise SystemExit(51)
-path=os.path.join(root,name); s=os.lstat(path)
+path=os.path.join(root,name)
+try: s=os.lstat(path)
+except FileNotFoundError: raise SystemExit(58)
 if not stat.S_ISREG(s.st_mode) or s.st_size>limit: raise SystemExit(55)
 with open(path,'rb') as f: sys.stdout.buffer.write(f.read(limit+1))
 """.strip()
@@ -1255,8 +1275,9 @@ path=os.path.join(root,'submit.json'); s=os.lstat(path)
 if not stat.S_ISREG(s.st_mode) or s.st_size>8192: raise SystemExit(55)
 with open(path) as f: submit=json.load(f)
 if submit.get('request_key')!=key or submit.get('request_sha256')!=request_sha: raise SystemExit(56)
-if submit.get('scheduler')!=scheduler: raise SystemExit(56)
-if str(submit.get('remote_job_id'))!=job_id: raise SystemExit(56)
+if submit.get('schema')!='loci.remote-submit/v1' or submit.get('state')!='submitted':
+ raise SystemExit(56)
+if submit.get('scheduler')!=scheduler or submit.get('remote_job_id')!=job_id: raise SystemExit(56)
 if scheduler=='direct':
  try:
   path='/proc/'+job_id+'/cmdline'; s=os.lstat(path)
@@ -1817,7 +1838,7 @@ class RemoteComputeClient:
         if state == "failed":
             raise RemoteComputeError("The reserved remote submission failed")
         job_id = record.get("remote_job_id")
-        if state != "submitted" or not isinstance(job_id, str) or not _JOB_ID.fullmatch(job_id):
+        if state != "submitted" or not valid_remote_job_id(self.profile.scheduler, job_id):
             raise RemoteComputeError("Remote submission state contains an invalid job identity")
         return RemoteJobIdentity(
             request.request_key, request.request_sha256, self.profile.scheduler, job_id, "submitted"
@@ -1854,7 +1875,9 @@ class RemoteComputeClient:
                 output_limit=256 * 1024,
                 check=False,
             )
-            detail = (result.stdout or result.stderr).strip()
+            if result.returncode != 0:
+                return RemoteJobStatus(identity, "unknown", "PBS status query failed")
+            detail = result.stdout.strip()
             match = re.search(r"\bjob_state\s*=\s*([A-Z])\b", detail)
             mapping: dict[str, JobState] = {
                 "Q": "queued",
@@ -1880,7 +1903,9 @@ class RemoteComputeClient:
                 output_limit=64 * 1024,
                 check=False,
             )
-            detail = (result.stdout or result.stderr).strip()
+            if result.returncode != 0:
+                return RemoteJobStatus(identity, "unknown", "Slurm queue query failed")
+            detail = result.stdout.strip()
             if not detail:
                 result = self._ssh(
                     (
@@ -1894,7 +1919,9 @@ class RemoteComputeClient:
                     output_limit=64 * 1024,
                     check=False,
                 )
-                detail = (result.stdout or result.stderr).strip()
+                if result.returncode != 0:
+                    return RemoteJobStatus(identity, "unknown", "Slurm accounting query failed")
+                detail = result.stdout.strip()
             token = detail.splitlines()[0].strip().upper() if detail else ""
             token = token.split("|", 1)[0].split("+", 1)[0]
             if token in {"PENDING", "CONFIGURING"}:
@@ -1909,10 +1936,12 @@ class RemoteComputeClient:
                 state = "unknown"
         else:
             result = self._ssh(("ps", "-p", identity.remote_job_id, "-o", "stat="), check=False)
-            detail = (result.stdout or result.stderr).strip()
+            detail = result.stdout.strip()
             if result.returncode == 0 and detail:
                 state = "running"
-            else:
+            elif result.returncode == 1 and not detail and not result.stderr.strip():
+                # Only a clean ps miss indicates process exit. A failed remote read
+                # cannot distinguish an unavailable host from an absent manifest.
                 manifest_result = self._ssh(
                     (
                         self.profile.runtime_python,
@@ -1931,7 +1960,8 @@ class RemoteComputeClient:
                     verify_output_manifest(manifest_result.stdout, identity)
                     state = "finished"
                     detail = "Direct process exited and its output manifest is verified"
-                else:
+                elif manifest_result.returncode == 58:
+                    # The helper checked the ownership marker before reporting ENOENT.
                     error_result = self._ssh(
                         (
                             self.profile.runtime_python,
@@ -1946,10 +1976,18 @@ class RemoteComputeClient:
                         output_limit=64 * 1024,
                         check=False,
                     )
-                    state = "failed"
-                    detail = error_result.stdout.strip() or (
-                        "Direct process exited without a verified output manifest"
-                    )
+                    if error_result.returncode == 0 and error_result.stdout.strip():
+                        state = "failed"
+                        detail = error_result.stdout.strip()
+                    else:
+                        state = "unknown"
+                        detail = "Direct process exited without a confirmed result or diagnostic"
+                else:
+                    state = "unknown"
+                    detail = "Direct process output could not be checked"
+            else:
+                state = "unknown"
+                detail = "Direct process status could not be checked"
         return RemoteJobStatus(identity, state, detail[:MAX_COMMAND_OUTPUT_BYTES])
 
     def logs(
@@ -1999,8 +2037,8 @@ class RemoteComputeClient:
         _sha(identity.request_sha256, "remote identity request SHA-256")
         if identity.scheduler != self.profile.scheduler:
             raise ValueError("Remote identity belongs to another scheduler profile")
-        if require_job and (
-            identity.remote_job_id is None or not _JOB_ID.fullmatch(identity.remote_job_id)
+        if (require_job or identity.remote_job_id is not None) and not valid_remote_job_id(
+            identity.scheduler, identity.remote_job_id
         ):
             raise ValueError("Remote identity does not contain a valid job id")
 

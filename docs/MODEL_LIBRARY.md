@@ -161,6 +161,8 @@ To bring in externally produced labels, choose **Open volume label importer** an
 
 On a held-out 48 × 96 × 96 crop from ovule N590, Loci preserved all 442,368 imported label voxels and the raw-channel measurements for all 38 predicted cells. With Multicut, 18 of 24 reference cells matched at IoU ≥ 0.50 (object F1 0.581). All six missed references touched a crop face. This check covers one crop, with limited evidence for whole-ovule accuracy. [Publisher benchmark data for Figure 3](https://cdn.elifesciences.org/articles/57613/elife-57613-fig3-data1-v2.zip)
 
+In a separate [six-stack test](PERFORMANCE.md#plantseg-on-fixed-test-crops), the decoder returned labels on three of the six preselected crops. It could not identify exterior background on the other three. Check the crop context and the boundaries of individual cells before using the measurements.
+
 ### InstanSeg fluorescence
 
 Open a scalar fluorescence image and choose **Model Zoo → InstanSeg → Segment nuclei and cells**. Install the 18.3 MiB checkpoint from the publisher or choose its ZIP on disk. The local CPU worker runs offline after setup. Select a native region from 32 to 1,024 pixels per side and choose which registered channels to use. Acquisition spacing, when available, controls resampling to the model’s 0.5 µm working grid. The saved masks always use the native grid.

@@ -120,6 +120,18 @@ html:has(.user-guide-dialog[open]) :is(body, #root) {
   flex-shrink: 0;
 }
 
+.manual-title {
+  display: grid;
+  gap: 2px;
+}
+
+.manual-version {
+  font-size: var(--type-xs);
+  color: var(--ink-secondary);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
 .manual-search {
   display: flex;
   align-items: center;
@@ -338,6 +350,59 @@ html:has(.user-guide-dialog[open]) :is(body, #root) {
 .manual-article-body {
   grid-area: body;
   min-width: 0;
+}
+
+.manual-article-shell.has-outline:has(.manual-task-directory) {
+  grid-template-areas:
+    "header header"
+    "tasks tasks"
+    "body outline";
+}
+
+.manual-task-directory {
+  grid-area: tasks;
+  min-width: 0;
+  padding-bottom: 24px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.manual-task-directory nav {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(40%, 26ch)), 1fr));
+  gap: 20px 32px;
+  margin-top: 24px;
+}
+
+.manual-article .manual-task-directory h3 {
+  border: 0;
+  margin: 0 0 6px;
+  padding: 0;
+  font-size: var(--manual-body-size);
+}
+
+.manual-article .manual-task-directory > p {
+  margin-top: 0;
+}
+
+.manual-task-details,
+.manual-task-directory nav > div {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+}
+
+.manual-task-details {
+  margin-block: 24px;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+
+.manual-article :is(.manual-task-directory, .manual-task-details) a {
+  padding-block: 4px;
+  font-size: calc(var(--manual-body-size) - 1px);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 /* Breadcrumbs */
@@ -835,6 +900,14 @@ html:has(.user-guide-dialog[open]) :is(body, #root) {
     max-width: 74ch;
   }
 
+  .manual-article-shell.has-outline:has(.manual-task-directory) {
+    grid-template-areas:
+      "header"
+      "tasks"
+      "outline"
+      "body";
+  }
+
   .manual-on-page {
     position: static;
     gap: 8px;
@@ -897,6 +970,14 @@ html:has(.user-guide-dialog[open]) :is(body, #root) {
     flex-wrap: wrap;
     gap: 8px;
     padding: 8px 10px;
+  }
+
+  .manual-header-left {
+    flex: 1;
+  }
+
+  .user-guide-dialog #user-guide-title {
+    white-space: normal;
   }
 
   .manual-search {

@@ -170,7 +170,9 @@ html:has(.settings-shell[open]) :is(body, #root) {
 .settings-row-copy strong, .settings-explainers dt { color: var(--ink); font-size: var(--type-md); font-weight: 590; overflow-wrap: anywhere; }
 .settings-row-copy small, .settings-explainers dd { color: var(--ink-secondary); font-size: var(--type-sm); line-height: var(--leading-sm); text-wrap: pretty; overflow-wrap: anywhere; }
 .settings-shell .interface-field { min-width: 0; min-height: var(--settings-field-height); max-width: 100%; color: var(--ink); }
-.settings-shell .settings-row select { min-width: 120px; }
+.settings-shell :is(.settings-row, .settings-theme-heading) select {
+  min-width: min(100%, max(120px, 8.5em));
+}
 .settings-number-field input { width: 100px; font-variant-numeric: tabular-nums; }
 .settings-field-error { grid-column: 1 / -1; margin: 0; color: var(--state-error); font-size: var(--type-sm); line-height: var(--leading-sm); }
 .settings-choices { display: flex; flex-wrap: wrap; gap: var(--space-1); justify-content: flex-end; max-width: 100%; }
@@ -210,7 +212,6 @@ html:has(.settings-shell[open]) :is(body, #root) {
 
 .settings-theme-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-3); }
 .settings-theme-heading h3 { margin: 0; }
-.settings-theme-heading select { width: auto; min-width: 108px; }
 .settings-theme-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-3); }
 .settings-theme-option {
   display: grid;

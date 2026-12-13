@@ -185,11 +185,12 @@ async function auditWelcomeGeometry(label) {
     const heading = welcome?.querySelector("h1");
     const primary = welcome?.querySelector(".welcome-open");
     const options = welcome?.querySelector(".welcome-options-toggle");
+    const conversion = welcome?.querySelector(".welcome-convert");
     const recent = welcome?.querySelector(".recent-sessions");
     const secondary = welcome?.querySelector(".welcome-secondary-actions");
     const opening = welcome?.querySelector(".welcome-open-section");
     const actions = [...(welcome?.querySelectorAll(".welcome-main-actions > button") ?? [])];
-    const boxes = [welcome, heading, primary, options, recent, secondary, opening, ...actions].map((element) => {
+    const boxes = [welcome, heading, primary, options, conversion, recent, secondary, opening, ...actions].map((element) => {
       const box = element?.getBoundingClientRect();
       return box ? { left: box.left, top: box.top, right: box.right, bottom: box.bottom,
         width: box.width, height: box.height } : null;
@@ -225,7 +226,7 @@ async function auditWelcomeGeometry(label) {
   });
   assert.ok(geometry.main_width > 0, `${label}: welcome main is absent.`);
   assert.equal(geometry.heading_text, "Open data", `${label}: welcome heading is not functional.`);
-  assert.equal(geometry.action_count, 3, `${label}: main opening choices are incomplete.`);
+  assert.equal(geometry.action_count, 5, `${label}: main opening choices are incomplete.`);
   for (const [index, row] of geometry.action_boxes.entries()) {
     assert.ok(Math.abs(row.left - geometry.action_boxes[0].left) <= 1 &&
       Math.abs(row.right - geometry.action_boxes[0].right) <= 1,
@@ -233,11 +234,11 @@ async function auditWelcomeGeometry(label) {
     if (index) assert.ok(row.top >= geometry.action_boxes[index - 1].bottom,
       `${label}: stacked opening choices overlap.`);
   }
-  assert.deepEqual(geometry.action_labels, ["Open images", "Open folder", "Open study"],
+  assert.deepEqual(geometry.action_labels, ["Open images", "Open image in 3D…", "Open folder", "Open study", "New empty study"],
     `${label}: opening choices no longer name their native actions.`);
-  assert.deepEqual(geometry.action_shortcuts.map(hint => hint.text), ["⌘O", "⌘⇧O", "⌘⇧P"],
+  assert.deepEqual(geometry.action_shortcuts.map(hint => hint.text), ["⌘O", undefined, "⌘⇧O", "⌘⇧P", undefined],
     `${label}: opening shortcuts do not match their macOS native commands.`);
-  assert.ok(geometry.action_shortcuts.every(hint => hint.visible && hint.aria_hidden === "true"),
+  assert.ok(geometry.action_shortcuts.filter(hint => hint.text).every(hint => hint.visible && hint.aria_hidden === "true"),
     `${label}: shortcut hints must be visible without changing action names.`);
   assert.equal(geometry.action_subtitle_count, 0, `${label}: redundant opening subtitles returned.`);
   assert.equal(geometry.tip_count, 0, `${label}: the duplicate opening tip panel returned.`);
@@ -327,6 +328,8 @@ try {
   const regionId = await options.getAttribute("aria-controls");
   assert.ok(regionId);
   assert.equal(await page.locator(`#${regionId}`).getAttribute("inert"), "");
+  assert.equal(await page.getByRole("button", { name: "Convert vendor image format", exact: true }).isVisible(), true,
+    "Conversion must remain accessible while More sources is closed.");
   await options.click();
   assert.equal(await options.getAttribute("aria-expanded"), "true");
   assert.equal(await page.locator(`#${regionId}`).getAttribute("inert"), null);
@@ -452,6 +455,19 @@ try {
         const settings = await openSettings(app, page);
         const { dialog } = settings;
         await dialog.getByRole("tab", { name: "Appearance", exact: true }).click();
+        for (const name of ["Application theme", "Interface font"]) {
+          const style = await dialog.getByRole("combobox", { name, exact: true }).evaluate(element => {
+            const css = getComputedStyle(element);
+            return { nativeContrast: matchMedia("(forced-colors: active)").matches,
+              appearance: css.appearance, end: parseFloat(css.paddingInlineEnd), icon: css.backgroundImage };
+          });
+          if (style.nativeContrast) assert.equal(style.appearance, "auto");
+          else {
+            assert.equal(style.appearance, "none");
+            assert.ok(style.end >= 28, `${name} must reserve space for the chevron.`);
+            assert.match(style.icon, /linear-gradient/u, `${name} lost its chevron.`);
+          }
+        }
         await dialog.getByRole("combobox", { name: "Application theme" }).selectOption(theme.toLowerCase());
         await dialog.getByRole("radio", { name: new RegExp(`^${textSize}`) }).click();
         await closeSettings(settings);

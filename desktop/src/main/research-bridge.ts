@@ -27,7 +27,7 @@ import { StarDist2DDownloads } from "./stardist2d-downloads";
 import { MINDGRAB_DOWNLOAD, checkedMindGrabReceipt, isMindGrabSelection, mindGrabUnavailable } from "../shared/mindgrab";
 import { checkContrastExportBinding, checkContrastExportReceipt, checkContrastRequest, contrastPrefix } from "../shared/paired-replicate-contracts";
 import { isDeepStrictEqual } from "node:util";
-import { checkedImageConversion, checkedImageConversionReceipt } from "../shared/image-conversion";
+import { checkedImageConversion, checkedImageConversionPlan, checkedImageConversionReceipt } from "../shared/image-conversion";
 import {
   checkedCytAssistFeatures,
   checkedCytAssistGenePage,
@@ -105,10 +105,13 @@ import {
   isLociExportBundleDirectory,
 } from "./batch-safety";
 import { serializeCountSummaryCsv } from "./count-csv";
+import { researchBatchFields } from "../shared/research-batch-fields";
 import {
+  assertMappedBatchPreflight,
   createResearchBatchId,
   createResearchBatchKey,
   originalResearchBatchTask,
+  originalResearchBatchTasks,
   requireResearchBatchId,
   requireResearchJobId,
   researchBatchRetryCandidates,
@@ -133,6 +136,7 @@ import {
 import type {
   ResearchActivity,
   ResearchBatchReceipt,
+  ResearchBatchTask,
   ResearchImageImportReceipt,
   ResearchJob,
   ResearchResult,
@@ -1626,6 +1630,31 @@ export class ResearchBridge {
     return this.control.request<ResearchSnapshot>("research_navigation_snapshot", { project });
   }
 
+  // A queued ID alone cannot prove that all remaining mapped fields passed
+  // preflight in this open study. Keep only the active command's identities.
+  private preparedMappedBatch: { epoch: number; batchId: string; attempts: Map<string, string> } | null = null;
+
+  private batchReceipt(batchId: string, jobs: ResearchJob[], tasks: ResearchBatchTask[]): ResearchBatchReceipt {
+    if (tasks.some(task => "channel_roles" in task.request)) {
+      this.preparedMappedBatch = {
+        epoch: this.viewDocumentEpoch, batchId,
+        attempts: new Map(jobs.map(job => [job.id, job.request_hash])),
+      };
+    }
+    return { batch_id: batchId, jobs };
+  }
+
+  private async preflightBatch(project: string, tasks: ResearchBatchTask[], prior?: ResearchJob[]): Promise<void> {
+    for (const task of tasks) assertResearchRequestBound(task.operation, task.request);
+    for (const [index, task] of tasks.entries()) {
+      if (task.operation !== "workflow_run") continue;
+      const resolved = await this.control.request("research_execute", {
+        project, operation: "workflow_preflight", request: task.request,
+      });
+      assertMappedBatchPreflight(task, resolved, prior?.[index]);
+    }
+  }
+
   private async submitBatch(value: unknown): Promise<ResearchBatchReceipt> {
     if (this.running || this.switching) {
       throw new Error("Finish or cancel the active study operation first.");
@@ -1635,31 +1664,32 @@ export class ResearchBridge {
     try {
       const snapshot = await this.engineSnapshot(project);
       const tasks = validateResearchBatchTasks(value, snapshot.sources);
-      for (const task of tasks) assertResearchRequestBound(task.operation, task.request);
-
       // Validate every workflow target before publishing any queued job. A
       // later incompatible image must not leave a partially submitted batch.
-      for (const task of tasks) {
-        if (task.operation === "workflow_run") {
-          await this.control.request("research_execute", {
-            project, operation: "workflow_preflight", request: task.request,
-          });
-        }
-      }
+      await this.preflightBatch(project, tasks);
 
       const batchId = createResearchBatchId();
-      const jobs: ResearchJob[] = [];
-      // Every exact task is durably submitted before the renderer may start
-      // the first item. A restart can therefore recover all untouched queued work.
+      // Register the entire preflighted set in one SQLite transaction. A
+      // broken reply can leave a full recoverable plate, never a short one.
+      const receipt = await this.control.request<ResearchBatchReceipt>("research_submit_batch", {
+        project, batch_id: batchId, tasks,
+      });
+      const jobs = receipt?.jobs;
+      if (receipt?.batch_id !== batchId || !Array.isArray(jobs) || jobs.length !== tasks.length ||
+          new Set(jobs.map(job => job.id)).size !== tasks.length)
+        throw new Error("The saved batch is incomplete. Check the study before continuing.");
       for (const [index, task] of tasks.entries()) {
-        jobs.push(await this.control.request<ResearchJob>("research_submit", {
-          project,
-          request: task.request,
-          request_key: createResearchBatchKey(batchId, "initial", index),
-          operation: task.operation,
-        }));
+        const job = jobs[index];
+        const field = job.batch_field;
+        if (job.request_key !== createResearchBatchKey(batchId, "initial", index) || job.owner ||
+            job.operation !== task.operation || job.request.source_id !== task.source.id ||
+            field?.schema !== "loci.batch-field/v1" || field.index !== index || field.count !== tasks.length ||
+            !/^[0-9a-f]{64}$/u.test(field.field_sha256) || !/^[0-9a-f]{64}$/u.test(field.plan_sha256) ||
+            field.plan_sha256 !== jobs[0].batch_field?.plan_sha256 ||
+            ("channel_roles" in task.request && !isDeepStrictEqual(job.request.task_request, task.request)))
+          throw new Error("The queued field does not match its mapped request. Check the study before continuing.");
       }
-      return { batch_id: batchId, jobs };
+      return this.batchReceipt(batchId, jobs, tasks);
     } finally {
       this.switching = false;
     }
@@ -1678,29 +1708,39 @@ export class ResearchBridge {
     try {
       // Snapshot reconciliation turns a lost executor into an honest
       // interrupted state before a researcher explicitly resumes it.
-      let snapshot = await this.engineSnapshot(project);
-      const existing = researchJobsForBatch(snapshot.jobs, batchId);
-      if (!existing.length) throw new Error("The durable batch is not part of this study.");
-      const candidates = researchBatchRetryCandidates(snapshot.jobs, batchId, phase);
-      const tasks = candidates.map((candidate) => originalResearchBatchTask(candidate, snapshot.sources));
-      for (const task of tasks) {
-        assertResearchRequestBound(task.operation, task.request);
-        if (task.operation === "workflow_run") {
-          await this.control.request("research_execute", {
-            project, operation: "workflow_preflight", request: task.request,
-          });
-        }
-      }
-      for (const task of tasks) {
-        await this.control.request<ResearchJob>("research_submit", {
-          project,
-          request: task.request,
-          request_key: createResearchBatchKey(batchId, phase),
-          operation: task.operation,
+      const snapshot = await this.engineSnapshot(project);
+      const fields = researchBatchFields(snapshot.jobs, batchId);
+      if (!fields.length) throw new Error("The durable batch is not part of this study.");
+      const replacements = researchBatchRetryCandidates(snapshot.jobs, batchId, phase);
+      const waiting = phase === "resume" ? fields.map(field => field.job).filter(job => job.state === "queued") : [];
+      // An untouched field may have changed since submission. Check all fields
+      // this command may execute before creating even the first replacement.
+      const plan = [...replacements, ...waiting];
+      if (!plan.length) return { batch_id: batchId, jobs: [] };
+      if (this.preparedMappedBatch?.batchId === batchId) this.preparedMappedBatch = null;
+      const tasks = originalResearchBatchTasks(plan, snapshot.sources);
+      await this.preflightBatch(project, tasks, plan);
+
+      const expected = new Map(waiting.map(job => [job.request_hash, job.id]));
+      for (const [index, prior] of replacements.entries()) {
+        const task = tasks[index];
+        const key = createResearchBatchKey(batchId, phase, prior.id);
+        const submitted = await this.control.request<ResearchJob>("research_submit", {
+          project, request: task.request, request_key: key, operation: task.operation,
         });
+        if (submitted.request_key !== key || submitted.request_hash !== prior.request_hash ||
+            submitted.operation !== prior.operation || submitted.owner ||
+            !isDeepStrictEqual(submitted.batch_field, prior.batch_field) ||
+            ("channel_roles" in task.request && !isDeepStrictEqual(submitted.request, prior.request)))
+          throw new Error("The replacement does not match the exact batch request. Check the study before continuing.");
+        expected.set(prior.request_hash, submitted.id);
       }
-      snapshot = await this.engineSnapshot(project);
-      return { batch_id: batchId, jobs: researchJobsForBatch(snapshot.jobs, batchId) };
+      // History stays in the snapshot. A receipt only grants this command's
+      // exact queued attempts, even if other jobs arrived during preflight.
+      const refreshed = await this.engineSnapshot(project);
+      const jobs = researchBatchFields(refreshed.jobs, batchId).map(field => field.job)
+        .filter(job => job.state === "queued" && expected.get(job.request_hash) === job.id);
+      return this.batchReceipt(batchId, jobs, tasks);
     } finally {
       this.switching = false;
     }
@@ -1713,13 +1753,23 @@ export class ResearchBridge {
     const batchId = requireResearchBatchId(batchIdValue);
     const jobId = requireResearchJobId(jobIdValue);
     const project = this.requireProject();
-    const snapshot = await this.engineSnapshot(project);
-    const job = researchJobsForBatch(snapshot.jobs, batchId).find((item) => item.id === jobId);
-    if (!job) throw new Error("The selected job does not belong to this durable batch.");
-    if (job.state !== "queued") return { job };
-
-    this.running = { id: job.id, project };
+    // Reserve before the first await so concurrent deliveries cannot both
+    // observe a queued attempt and start the same worker.
+    this.running = { id: jobId, project };
     try {
+      const snapshot = await this.engineSnapshot(project);
+      const batch = researchJobsForBatch(snapshot.jobs, batchId);
+      const job = batch.find(item => item.id === jobId);
+      if (!job || job.owner) throw new Error("The selected job does not belong to this local batch.");
+      if (job.state !== "queued") return { job };
+      if (!researchBatchFields(batch, batchId).some(field => field.job.id === jobId))
+        throw new Error("Another attempt already owns this batch field. Refresh the study before continuing.");
+      if (job.operation === "workflow_run" && "channel_roles" in originalResearchBatchTask(job, snapshot.sources).request) {
+        const prepared = this.preparedMappedBatch;
+        if (prepared?.epoch !== this.viewDocumentEpoch || prepared.batchId !== batchId ||
+            prepared.attempts.get(job.id) !== job.request_hash)
+          throw new Error("Resume the mapped batch to check all remaining fields before execution.");
+      }
       return await this.worker.request(
         "research_run",
         { project, job_id: job.id },
@@ -3841,6 +3891,17 @@ export class ResearchBridge {
       } finally {
         this.switching = false;
       }
+    });
+    handle("plan-study-image", async (binding, ...extra) => {
+      if (extra.length) throw new Error("Invalid conversion request.");
+      const project = this.requireProject();
+      if (this.switching) throw new Error("Finish the active study operation first.");
+      const input = checkedImageConversion(binding, true);
+      const epoch = this.viewDocumentEpoch;
+      const output = await this.control.request("research_image_conversion_plan", { ...input, project });
+      if (this.project !== project || this.viewDocumentEpoch !== epoch)
+        throw new Error("The study changed while preparing this conversion.");
+      return checkedImageConversionPlan(output, input);
     });
     handle("convert-study-image", async (binding, ...extra) => {
       if (extra.length) throw new Error("Invalid conversion request.");

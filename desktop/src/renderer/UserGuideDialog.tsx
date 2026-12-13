@@ -10,6 +10,10 @@ import {
 } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import guide from "../../../docs/USING_LOCI.md?raw";
+import workbench from "../../../engine/src/loci_engine/workbench_guide.json";
+import type { UpdateState } from "../shared/update-api";
+import type { WorkbenchTab } from "./workbench-discovery";
+import type { GuideTask } from "./user-guide-tasks";
 import {
   parseGuide,
   resolveGuideTarget,
@@ -17,10 +21,13 @@ import {
   searchGuide,
   slug,
   splitHighlight,
+  taskGroups,
+  taskSections,
 } from "./user-guide-model";
 import "./UserGuideDialog.css";
 
-const { sections, groups } = parseGuide(guide);
+const { sections: chapters, groups } = parseGuide(guide);
+const sections = [...taskSections, ...chapters];
 const COMPACT_BREAKPOINT = "(max-width: 820px)";
 
 function readIsCompact(): boolean {
@@ -217,7 +224,72 @@ export function GuideBody({ text }: { text: string }) {
   return <>{blocks}</>;
 }
 
-type HistoryEntry = { sectionId: string; headingId: string | null };
+function ManualVersion() {
+  const [installed, setInstalled] = useState("");
+  useEffect(() => {
+    let mounted = true;
+    // Only the local snapshot. Opening the manual never initiates an update check.
+    window.lociUpdates?.getState().then(({ installedVersion, installedBuild }: UpdateState) => {
+      if (mounted) setInstalled(`Loci ${installedVersion}${installedBuild === null ? "" : ` · build ${installedBuild}`}`);
+    }).catch(() => { /* The guide is also available in windows without update access. */ });
+    return () => { mounted = false; };
+  }, []);
+  return <span className="manual-version">{installed || "Bundled with this installation"}</span>;
+}
+
+function TaskDirectory() {
+  return (
+    <div className="manual-task-directory manual-prose">
+      <p>Choose a task for a short walkthrough, or search for a tool, shortcut or problem.</p>
+      <nav aria-label="Guide tasks">
+        {taskGroups.map((group) => (
+          <div key={group.id}>
+            <h3>{group.title}</h3>
+            {group.tasks.map((task) => (
+              <a key={task.id} href={`#manual-${task.id}`}>{task.title}</a>
+            ))}
+          </div>
+        ))}
+      </nav>
+    </div>
+  );
+}
+
+type OpenTool = (tab: WorkbenchTab) => void;
+
+function TaskInstructions({ task, onOpenTool }: { task: GuideTask; onOpenTool?: OpenTool }) {
+  const tab = task.tool;
+  return (
+    <>
+      <p>{guideInline(task.start)}</p>
+      {tab && onOpenTool && (
+        <button type="button" className="button" onClick={() => onOpenTool(tab)}>
+          Open {workbench.tools[tab].label} <ArrowRight size={15} aria-hidden="true" />
+        </button>
+      )}
+      <h3>What to expect</h3>
+      <p>{guideInline(task.result)}</p>
+      <h3>{task.problem}</h3>
+      <p>{guideInline(task.recovery)}</p>
+      <nav className="manual-task-details" aria-label="Detailed instructions">
+        {task.details.map((target) => {
+          const resolved = resolveGuideTarget(chapters, target);
+          if (!resolved) return null;
+          const heading = resolved.section.headings.find((item) => item.id === target);
+          return <a key={target} href={`#manual-${target}`}>{heading?.title ?? resolved.section.title}</a>;
+        })}
+      </nav>
+    </>
+  );
+}
+
+type HistoryEntry = {
+  sectionId: string;
+  headingId: string | null;
+  scrollTop?: number;
+  returnLink?: string;
+  search?: { query: string; index: number; scrollTop: number };
+};
 
 function resolveInitialEntry(initialSection?: string): HistoryEntry {
   const resolved = resolveGuideTarget(sections, initialSection);
@@ -228,16 +300,22 @@ function resolveInitialEntry(initialSection?: string): HistoryEntry {
 export default function UserGuideDialog({
   onClose,
   initialSection,
+  onOpenTool,
 }: {
   onClose: () => void;
   initialSection?: string;
+  /** Supply only where the host can navigate the active workbench. No tool runs automatically. */
+  onOpenTool?: OpenTool;
 }) {
   const [query, setQuery] = useState("");
   const [history, setHistory] = useState<{ entries: HistoryEntry[]; index: number }>(() => ({
     entries: [resolveInitialEntry(initialSection)],
     index: 0,
   }));
-  const [destination, setDestination] = useState<string | null>(null);
+  const [destination, setDestination] = useState<HistoryEntry | null>(() => {
+    const entry = resolveInitialEntry(initialSection);
+    return entry.headingId ? entry : null;
+  });
   const [activeHeadingId, setActiveHeadingId] = useState<string | null>(
     () => resolveInitialEntry(initialSection).headingId,
   );
@@ -250,6 +328,7 @@ export default function UserGuideDialog({
   close.current = onClose;
   const search = useRef<HTMLInputElement>(null);
   const article = useRef<HTMLElement>(null);
+  const readingPosition = useRef(0);
   const contentsToggle = useRef<HTMLButtonElement>(null);
   const contentsNavId = useId();
   const searchResultsId = useId();
@@ -258,8 +337,9 @@ export default function UserGuideDialog({
   const active = currentEntry.sectionId;
   const terms = useMemo(() => query.trim().toLowerCase().split(/\s+/).filter(Boolean), [query]);
   const searchMatches = useMemo(() => searchGuide(sections, query), [query]);
-  const currentIndex = Math.max(0, sections.findIndex((section) => section.id === active));
-  const current = sections[currentIndex] ?? sections[0];
+  const current = sections.find((section) => section.id === active) ?? chapters[0];
+  const sequence = current.task ? taskSections : chapters;
+  const currentIndex = sequence.indexOf(current);
   const headings = current.headings;
   const canGoBack = history.index > 0;
   const canGoForward = history.index < history.entries.length - 1;
@@ -276,43 +356,60 @@ export default function UserGuideDialog({
     return () => media.removeEventListener?.("change", update);
   }, []);
 
-  const openTopic = (id: string, options?: { recordHistory?: boolean }) => {
-    const resolved = resolveGuideTarget(sections, id);
-    if (!resolved) return;
-    const nextEntry: HistoryEntry = {
-      sectionId: resolved.section.id,
-      headingId: resolved.headingId,
-    };
-    const recordHistory = options?.recordHistory ?? true;
-    setHistory((prev) => {
-      const currentTop = prev.entries[prev.index];
-      if (
-        !recordHistory ||
-        (currentTop &&
-          currentTop.sectionId === nextEntry.sectionId &&
-          currentTop.headingId === nextEntry.headingId)
-      ) {
-        return prev;
-      }
-      const nextEntries = [...prev.entries.slice(0, prev.index + 1), nextEntry].slice(-40);
-      return { entries: nextEntries, index: nextEntries.length - 1 };
-    });
-    setActiveHeadingId(nextEntry.headingId);
-    setQuery("");
+  // A search is a temporary view over the current article. Only choosing a
+  // destination records it, so typing never fills the reading history.
+  const changeQuery = (value: string) => {
+    if (!terms.length) readingPosition.current = article.current?.scrollTop ?? 0;
+    setDestination(null);
+    setQuery(value);
     setActiveSearchIndex(-1);
-    setDestination(nextEntry.headingId ?? nextEntry.sectionId);
+    if (isCompact && value.trim()) setContentsOpen(false);
+  };
+
+  const snapshot = (chosenId?: string): HistoryEntry => {
+    const scrollTop = article.current?.scrollTop ?? 0;
+    const focused = document.activeElement;
+    const returnLink = focused instanceof HTMLAnchorElement && article.current?.contains(focused)
+      ? focused.getAttribute("href") ?? undefined
+      : undefined;
+    const index = chosenId ? searchMatches.findIndex((match) => match.section.id === chosenId) : -1;
+    return {
+      sectionId: active,
+      headingId: currentEntry.headingId,
+      returnLink,
+      scrollTop: terms.length ? readingPosition.current : scrollTop,
+      search: terms.length ? { query, index: index < 0 ? activeSearchIndex : index, scrollTop } : undefined,
+    };
+  };
+
+  const visit = (entry: HistoryEntry) => {
+    if (entry.search) readingPosition.current = entry.scrollTop ?? 0;
+    setQuery(entry.search?.query ?? "");
+    setActiveSearchIndex(entry.search?.index ?? -1);
+    setActiveHeadingId(entry.headingId);
+    setDestination(entry);
     if (isCompact) setContentsOpen(false);
   };
 
+  const openTopic = (id: string) => {
+    const resolved = resolveGuideTarget(sections, id);
+    if (!resolved) return;
+    const next = { sectionId: resolved.section.id, headingId: resolved.headingId };
+    if (terms.length || active !== next.sectionId || currentEntry.headingId !== next.headingId) {
+      const entries = [...history.entries.slice(0, history.index), snapshot(next.sectionId), next].slice(-40);
+      setHistory({ entries, index: entries.length - 1 });
+    }
+    visit(next);
+  };
+
   const stepHistory = (direction: -1 | 1) => {
-    const nextIndex = history.index + direction;
-    if (nextIndex < 0 || nextIndex >= history.entries.length) return;
-    const target = history.entries[nextIndex];
-    setHistory((prev) => ({ ...prev, index: nextIndex }));
-    setQuery("");
-    setActiveSearchIndex(-1);
-    setActiveHeadingId(target.headingId);
-    setDestination(target.headingId ?? target.sectionId);
+    const index = history.index + direction;
+    const target = history.entries[index];
+    if (!target) return;
+    const entries = history.entries.slice();
+    entries[history.index] = snapshot();
+    setHistory({ entries, index });
+    visit(target);
   };
 
   const priorEntry = useRef(initialSection);
@@ -320,28 +417,8 @@ export default function UserGuideDialog({
     if (priorEntry.current === initialSection) return;
     priorEntry.current = initialSection;
     const entry = resolveInitialEntry(initialSection);
-    setHistory((prev) => {
-      const nextEntries = [...prev.entries.slice(0, prev.index + 1), entry].slice(-40);
-      return { entries: nextEntries, index: nextEntries.length - 1 };
-    });
-    setActiveHeadingId(entry.headingId);
-    setQuery("");
-    setActiveSearchIndex(-1);
-    setDestination(entry.headingId ?? entry.sectionId);
-    if (isCompact) setContentsOpen(false);
-  }, [initialSection, isCompact]);
-
-  useEffect(() => {
-    if (!destination) return;
-    const heading = document.getElementById(`manual-${destination}`);
-    if (destination === active) {
-      if (article.current) article.current.scrollTop = 0;
-    } else {
-      heading?.scrollIntoView?.({ block: "start" });
-    }
-    heading?.focus({ preventScroll: true });
-    setDestination(null);
-  }, [active, destination]);
+    openTopic(entry.headingId ?? entry.sectionId);
+  }, [initialSection, openTopic]);
 
   useEffect(() => {
     const scroller = article.current;
@@ -359,19 +436,14 @@ export default function UserGuideDialog({
     return () => scroller.removeEventListener("scroll", syncOutline);
   }, [active, headings, terms.length]);
 
-  const queryRef = useRef(query);
-  queryRef.current = query;
-  const compactDrawerOpenRef = useRef(false);
-  compactDrawerOpenRef.current = isCompact && contentsOpen;
   const historyNavRef = useRef(stepHistory);
   historyNavRef.current = stepHistory;
 
   const dismissStep = () => {
-    if (queryRef.current) {
-      setQuery("");
-      setActiveSearchIndex(-1);
+    if (query) {
+      changeQuery("");
       search.current?.focus({ preventScroll: true });
-    } else if (compactDrawerOpenRef.current) {
+    } else if (isCompact && contentsOpen) {
       setContentsOpen(false);
       contentsToggle.current?.focus({ preventScroll: true });
     } else {
@@ -400,6 +472,30 @@ export default function UserGuideDialog({
       if (prior?.isConnected) prior.focus({ preventScroll: true });
     };
   }, []);
+
+  useLayoutEffect(() => {
+    const scroller = article.current;
+    if (!scroller) return;
+    if (!destination) {
+      scroller.scrollTop = query.trim() ? 0 : readingPosition.current;
+      return;
+    }
+    if (destination.search) {
+      scroller.scrollTop = destination.search.scrollTop;
+      search.current?.focus({ preventScroll: true });
+    } else {
+      const heading = document.getElementById(`manual-${destination.headingId ?? destination.sectionId}`);
+      const returnLink = destination.returnLink
+        ? [...scroller.querySelectorAll("a")].find((a) => a.getAttribute("href") === destination.returnLink)
+        : null;
+      if (destination.scrollTop !== undefined || !destination.headingId) {
+        scroller.scrollTop = destination.scrollTop ?? 0;
+      } else {
+        heading?.scrollIntoView?.({ block: "start" });
+      }
+      (returnLink ?? heading)?.focus({ preventScroll: true });
+    }
+  }, [query, destination]);
 
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
@@ -475,20 +571,18 @@ export default function UserGuideDialog({
     if (event.key === "Escape" && query) {
       event.preventDefault();
       event.stopPropagation();
-      setQuery("");
-      setActiveSearchIndex(-1);
+      changeQuery("");
       return;
     }
     if (!terms.length || !searchMatches.length) return;
-    if (event.key === "ArrowDown") {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
-      setActiveSearchIndex((currentIdx) => (currentIdx + 1) % searchMatches.length);
-    } else if (event.key === "ArrowUp") {
-      event.preventDefault();
-      setActiveSearchIndex((currentIdx) =>
-        currentIdx <= 0 ? searchMatches.length - 1 : currentIdx - 1,
-      );
-    } else if (event.key === "Enter") {
+      const index = event.key === "ArrowDown"
+        ? (activeSearchIndex + 1) % searchMatches.length
+        : activeSearchIndex <= 0 ? searchMatches.length - 1 : activeSearchIndex - 1;
+      setActiveSearchIndex(index);
+      document.getElementById(`${searchResultsId}-${index}`)?.scrollIntoView?.({ block: "nearest" });
+    } else if (event.key === "Enter" && !event.nativeEvent.isComposing) {
       const chosen = searchMatches[activeSearchIndex >= 0 ? activeSearchIndex : 0];
       if (chosen) {
         event.preventDefault();
@@ -535,6 +629,7 @@ export default function UserGuideDialog({
                 type="button"
                 className="manual-icon-btn"
                 aria-label="Back to previous topic"
+                aria-keyshortcuts="Alt+ArrowLeft"
                 title="Back (Alt+←)"
                 disabled={!canGoBack}
                 onClick={() => stepHistory(-1)}
@@ -545,6 +640,7 @@ export default function UserGuideDialog({
                 type="button"
                 className="manual-icon-btn"
                 aria-label="Forward to next topic"
+                aria-keyshortcuts="Alt+ArrowRight"
                 title="Forward (Alt+→)"
                 disabled={!canGoForward}
                 onClick={() => stepHistory(1)}
@@ -552,10 +648,13 @@ export default function UserGuideDialog({
                 <ArrowRight size={15} strokeWidth={1.75} aria-hidden="true" />
               </button>
             </div>
-            <h2 id="user-guide-title">
-              <BookOpen size={18} strokeWidth={1.65} aria-hidden="true" />
-              User manual
-            </h2>
+            <div className="manual-title">
+              <h2 id="user-guide-title">
+                <BookOpen size={18} strokeWidth={1.65} aria-hidden="true" />
+                User manual
+              </h2>
+              <ManualVersion />
+            </div>
           </div>
 
           <label className="manual-search">
@@ -564,13 +663,11 @@ export default function UserGuideDialog({
               ref={search}
               type="search"
               aria-label="Search user manual"
+              aria-description="Use the up and down arrows to choose a result, Enter to open it and Escape to clear the search."
               aria-controls={terms.length ? searchResultsId : undefined}
               placeholder="Search topics, tools, or shortcuts…"
               value={query}
-              onChange={(event) => {
-                setQuery(event.target.value);
-                setActiveSearchIndex(-1);
-              }}
+              onChange={(event) => changeQuery(event.target.value)}
               onKeyDown={onSearchKeyDown}
             />
             {query ? (
@@ -579,8 +676,7 @@ export default function UserGuideDialog({
                 className="manual-search-clear"
                 aria-label="Clear manual search"
                 onClick={() => {
-                  setQuery("");
-                  setActiveSearchIndex(-1);
+                  changeQuery("");
                   search.current?.focus();
                 }}
               >
@@ -629,7 +725,7 @@ export default function UserGuideDialog({
                         aria-current={!terms.length && active === section.id ? "page" : undefined}
                         onClick={() => openTopic(section.id)}
                       >
-                        {section.title}
+                        {section.id === "welcome" ? "Welcome & task index" : section.title}
                       </button>
                     ))}
                   </div>
@@ -643,6 +739,7 @@ export default function UserGuideDialog({
             ref={article}
             className="manual-article"
             aria-label="Loci user manual"
+            inert={isCompact && sidebarVisible}
             tabIndex={0}
             onClick={(event) => {
               const target =
@@ -662,11 +759,13 @@ export default function UserGuideDialog({
                   {searchMatches.length
                     ? `${searchMatches.length} matching ${searchMatches.length === 1 ? "topic" : "topics"}`
                     : "No matching section. Try a tool name such as “histogram”, “batch”, “MPR”, or “recovery”."}
+                  {activeSearchIndex >= 0 && ` · ${activeSearchIndex + 1}. ${searchMatches[activeSearchIndex].section.title}`}
                 </p>
                 <ul className="manual-result-list">
                   {searchMatches.map((match, index) => (
                     <li
                       key={match.section.id}
+                      id={`${searchResultsId}-${index}`}
                       className={index === activeSearchIndex ? "is-highlighted" : undefined}
                     >
                       <button
@@ -682,7 +781,7 @@ export default function UserGuideDialog({
                           <HighlightText text={match.excerpt} terms={terms} />
                         </span>
                         <span className="manual-result-action">
-                          Read topic
+                          {match.section.task ? "View task" : "Read topic"}
                           <ArrowRight size={14} aria-hidden="true" />
                         </span>
                       </button>
@@ -713,7 +812,7 @@ export default function UserGuideDialog({
                       onClick={() => openTopic("welcome")}
                       disabled={current.id === "welcome" && !activeHeading}
                     >
-                      User manual
+                      {current.task ? "All tasks" : "User manual"}
                     </button>
                     <ChevronRight size={13} aria-hidden="true" />
                     <span className="manual-breadcrumb-group">{current.groupLabel}</span>
@@ -741,6 +840,7 @@ export default function UserGuideDialog({
                   </h2>
                 </div>
 
+                {active === "welcome" && <TaskDirectory />}
                 {hasOutline && (
                   <nav className="manual-on-page" aria-label="On this page">
                     <span>On this page</span>
@@ -760,7 +860,12 @@ export default function UserGuideDialog({
 
                 <div className="manual-article-body">
                   <section aria-labelledby={`manual-${current.id}`} className="manual-prose">
-                    <GuideBody text={current.body} />
+                    {current.task ? (
+                      <TaskInstructions
+                        task={current.task}
+                        onOpenTool={onOpenTool && ((tab) => { onClose(); onOpenTool(tab); })}
+                      />
+                    ) : <GuideBody text={current.body} />}
                   </section>
 
                   <nav className="manual-pagination" aria-label="Adjacent topics">
@@ -768,23 +873,23 @@ export default function UserGuideDialog({
                       {currentIndex > 0 && (
                         <button
                           type="button"
-                          onClick={() => openTopic(sections[currentIndex - 1].id)}
+                          onClick={() => openTopic(sequence[currentIndex - 1].id)}
                         >
                           <ArrowLeft size={16} aria-hidden="true" />
                           <span>
-                            <small>Previous</small> {sections[currentIndex - 1].title}
+                            <small>Previous</small> {sequence[currentIndex - 1].title}
                           </span>
                         </button>
                       )}
                     </div>
                     <div>
-                      {currentIndex < sections.length - 1 && (
+                      {currentIndex < sequence.length - 1 && (
                         <button
                           type="button"
-                          onClick={() => openTopic(sections[currentIndex + 1].id)}
+                          onClick={() => openTopic(sequence[currentIndex + 1].id)}
                         >
                           <span>
-                            <small>Next</small> {sections[currentIndex + 1].title}
+                            <small>Next</small> {sequence[currentIndex + 1].title}
                           </span>
                           <ArrowRight size={16} aria-hidden="true" />
                         </button>

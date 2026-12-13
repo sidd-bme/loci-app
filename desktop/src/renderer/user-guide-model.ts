@@ -1,3 +1,5 @@
+import { taskIndex, type GuideTask, type TaskChapter } from "./user-guide-tasks";
+
 export type GuideGroupId = "start" | "view" | "analyze" | "results" | "reference";
 
 export interface GuideHeading {
@@ -8,11 +10,12 @@ export interface GuideHeading {
 export interface GuideSection {
   id: string;
   title: string;
-  group: GuideGroupId;
+  group: GuideGroupId | TaskChapter["id"];
   groupLabel: string;
   body: string;
   headings: GuideHeading[];
   searchText: string;
+  task?: GuideTask;
 }
 
 export interface GuideGroup {
@@ -73,6 +76,24 @@ export function plainText(text: string): string {
     .replace(/\s+/g, " ")
     .trim();
 }
+
+export const taskGroups = taskIndex.chapters.map((chapter) => ({
+  ...chapter,
+  tasks: chapter.tasks.filter((task): task is GuideTask => !("websiteOnly" in task)),
+}));
+
+export const taskSections: GuideSection[] = taskGroups.flatMap((chapter) =>
+  chapter.tasks.map((task) => ({
+    id: task.id,
+    title: task.title,
+    group: chapter.id,
+    groupLabel: chapter.title,
+    body: task.start,
+    headings: [],
+    searchText: plainText([task.start, task.result, task.problem, task.recovery].join(" ")),
+    task,
+  })),
+);
 
 export function sectionHeadings(body: string): GuideHeading[] {
   return [...body.matchAll(/^### (.+)$/gm)].map((match) => ({
@@ -210,12 +231,15 @@ export function searchGuide(sections: GuideSection[], rawQuery: string): GuideSe
     const titleLower = section.title.toLowerCase();
     const groupLower = section.groupLabel.toLowerCase();
     const bodyLower = section.searchText.toLowerCase();
-    const combined = `${titleLower} ${groupLower} ${bodyLower}`;
+    const aliases = section.task?.keywords.toLowerCase() ?? "";
+    const combined = `${titleLower} ${groupLower} ${bodyLower} ${aliases}`;
     if (!terms.every((term) => combined.includes(term))) continue;
 
     let score = 0;
     const phrase = terms.join(" ");
     if (titleLower.includes(phrase)) score += 100;
+    // Surface a focused task ahead of passing mentions in long reference chapters.
+    if (section.task && (titleLower.includes(phrase) || aliases.includes(phrase))) score += 40;
     for (const term of terms) {
       if (titleLower.includes(term)) score += 40;
       if (bodyLower.includes(term)) score += 10;

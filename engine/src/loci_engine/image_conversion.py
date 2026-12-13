@@ -27,11 +27,12 @@ from .ome_zarr import (
     _inventory,
 )
 from .research_data_export import _capability, _destination
-from .research_project import canonical_json, parse_json
+from .research_project import canonical_json, parse_json, validate_source_calibration
 from .working_result import _sha256_file_stable
 
 AXES = "TCZYX"
 TILE = 256
+PLAN_ALLOCATION = 4096
 FORMATS = {"ome-tiff": "image.ome.tif", "ome-zarr": "image.ome.zarr"}
 BIGTIFF_THRESHOLD = 2**32 - 32 * 1024**2
 NGFF_SECONDS = {
@@ -192,7 +193,9 @@ def _ngff_attributes(meta, coordinates, ranges):
     }
 
 
-def _write_image(session, meta, target, image_format, shape, dtype, coordinates, bigtiff):
+def _write_image(
+    session, meta, target, image_format, shape, dtype, coordinates, bigtiff, compression
+):
     digest = hashlib.sha256()
     regions = _regions(shape)
 
@@ -215,6 +218,7 @@ def _write_image(session, meta, target, image_format, shape, dtype, coordinates,
                 tile=tile_size,
                 photometric="minisblack",
                 compression="deflate",
+                compressionargs={"level": compression} if compression else None,
                 maxworkers=1,
                 metadata=_ome_attributes(meta, coordinates),
             )
@@ -225,7 +229,7 @@ def _write_image(session, meta, target, image_format, shape, dtype, coordinates,
             shape=shape,
             chunks=(1, 1, 1, min(TILE, shape[3]), min(TILE, shape[4])),
             dtype=dtype,
-            compressor=Zlib(level=3),
+            compressor=Zlib(level=compression or 3),
             fill_value=0,
             config={"write_empty_chunks": True},
         )
@@ -335,16 +339,88 @@ def _sync_directory_tree(folder):
         os.fsync(fd)
 
 
-def convert_image(workbench, source_id, source_sha256, image_format, destination):
-    """Publish one verified series and a metadata receipt together into a new directory."""
-    _capability()
+def _source(workbench, source_id, source_sha256, image_format):
     if not isinstance(image_format, str) or image_format not in FORMATS:
         raise ValueError("Choose OME-TIFF or OME-Zarr")
     project = workbench.project
-    target = _destination(project, destination)
     source = project.source(source_id)
     if source["sha256"] != source_sha256 or source.get("source_kind") not in {"native", "ome_zarr"}:
         raise ValueError("Select the current registered native image or OME-Zarr series")
+    if source.get("locator_state") == "relink-required":
+        raise ValueError("Relink the original image before conversion")
+    validate_source_calibration(source)
+    return source
+
+
+def _layout(metadata, image_format, allocation=PLAN_ALLOCATION):
+    if (
+        metadata["axes"] != AXES
+        or metadata["sample_semantics"] != "none"
+        or metadata.get("palette") is not None
+    ):
+        raise ValueError(
+            "Choose a scalar series. RGB and indexed palettes need a color-aware export."
+        )
+    types = {np.dtype(d).name for d in metadata["channel_dtypes"]}
+    if len(types) != 1 or (image_format == "ome-tiff" and not types <= OME_DTYPES):
+        raise ValueError("The destination cannot represent the source channel dtypes losslessly")
+    dtype = np.dtype(next(iter(types))).newbyteorder("<")
+    if dtype.kind not in "uif":
+        raise ValueError("Unsupported scalar pixel type")
+    shape = tuple(metadata["shape"])
+    if len(shape) != 5 or any(type(n) is not int or n <= 0 for n in shape):
+        raise ValueError("Invalid conversion dimensions")
+    planes = math.prod(shape[:3])
+    blocks = planes * math.ceil(shape[3] / TILE) * math.ceil(shape[4] / TILE)
+    if image_format == "ome-zarr" and blocks + 8 > MAX_STORE_ENTRIES:
+        raise ValueError("This series exceeds the supported OME-Zarr chunk count; choose OME-TIFF")
+    if image_format == "ome-tiff" and planes > 1_000_000:
+        raise ValueError("This series exceeds the OME-TIFF plane budget; choose OME-Zarr")
+    raw_bytes = math.prod(shape) * dtype.itemsize
+    chunk_dims = [
+        min(TILE, 16 * math.ceil(s / 16)) if image_format == "ome-tiff" else min(TILE, s)
+        for s in shape[-2:]
+    ]
+    block_bytes = math.prod(chunk_dims) * dtype.itemsize + 512
+    if image_format == "ome-zarr":
+        # Each chunk occupies a separate file, even for a tiny time-series plane.
+        block_bytes = (block_bytes + allocation - 1) // allocation * allocation
+    bound = blocks * block_bytes + planes * 512 + 1024**2
+    if max(bound, raw_bytes) > 2**53 - 1:
+        raise ValueError("The conversion size exceeds the supported range")
+    return {
+        "shape": list(shape),
+        "dtype": dtype.name,
+        "raw_bytes": raw_bytes,
+        "planes": planes,
+        "blocks": blocks,
+        "block_yx": chunk_dims,
+        "required_free_bytes": bound,
+        "bigtiff": image_format == "ome-tiff" and bound >= BIGTIFF_THRESHOLD,
+    }
+
+
+def plan_image_conversion(workbench, source_id, source_sha256, image_format):
+    """Estimate from the registered grid without opening an image or destination."""
+    _capability()
+    source = _source(workbench, source_id, source_sha256, image_format)
+    return {
+        "source_id": source_id,
+        "source_sha256": source_sha256,
+        "format": image_format,
+        **_layout(source["metadata"], image_format),
+    }
+
+
+def convert_image(workbench, source_id, source_sha256, image_format, destination, compression=None):
+    """Publish one verified series and a metadata receipt together into a new directory."""
+    _capability()
+    if compression is not None and compression not in ("fast", "compact"):
+        raise ValueError("Choose a supported lossless compression setting")
+    level = {"fast": 1, "compact": 9}.get(compression)
+    project = workbench.project
+    source = _source(workbench, source_id, source_sha256, image_format)
+    target = _destination(project, destination)
     # Protect every registered source store, including closed images in the study.
     with project.connection() as db:
         for row in db.execute("SELECT record FROM sources"):
@@ -358,32 +434,29 @@ def convert_image(workbench, source_id, source_sha256, image_format, destination
     if hasattr(session, "store") and session.store.metadata.channel_labels:
         # Use labels on disk even if an older study registered generic display names.
         meta = replace(meta, channel_names=session.store.metadata.channel_labels)
-    if meta.axes != AXES or meta.sample_semantics != "none" or meta.palette is not None:
-        raise ValueError(
-            "Choose a scalar series. RGB and indexed palettes need a color-aware export."
-        )
-    types = {np.dtype(d).name for d in meta.channel_dtypes}
-    if len(types) != 1 or (image_format == "ome-tiff" and not types <= OME_DTYPES):
-        raise ValueError("The destination cannot represent the source channel dtypes losslessly")
-    dtype = np.dtype(next(iter(types))).newbyteorder("<")
-    if dtype.kind not in "uif":
-        raise ValueError("Unsupported scalar pixel type")
-    shape = tuple(meta.shape)
-    planes = math.prod(shape[:3])
-    blocks = planes * math.ceil(shape[3] / TILE) * math.ceil(shape[4] / TILE)
-    if image_format == "ome-zarr" and blocks + 8 > MAX_STORE_ENTRIES:
-        raise ValueError("This series exceeds the supported OME-Zarr chunk count; choose OME-TIFF")
-    if image_format == "ome-tiff" and planes > 1_000_000:
-        raise ValueError("This series exceeds the OME-TIFF plane budget; choose OME-Zarr")
-    raw_bytes = math.prod(shape) * dtype.itemsize
-    chunk_dims = [
-        min(TILE, 16 * math.ceil(s / 16)) if image_format == "ome-tiff" else min(TILE, s)
-        for s in shape[-2:]
-    ]
-    bound = blocks * (math.prod(chunk_dims) * dtype.itemsize + 512) + planes * 512 + 1024**2
+    layout = _layout(
+        {
+            "axes": meta.axes,
+            "shape": meta.shape,
+            "sample_semantics": meta.sample_semantics,
+            "palette": meta.palette,
+            "channel_dtypes": meta.channel_dtypes,
+        },
+        image_format,
+    )
+    if layout != _layout(source["metadata"], image_format):
+        raise ValueError("Registered series dimensions or type changed before conversion")
+    shape = tuple(layout["shape"])
+    dtype = np.dtype(layout["dtype"]).newbyteorder("<")
+    bound = layout["required_free_bytes"]
+    if image_format == "ome-zarr":
+        volume = os.statvfs(target.parent)
+        unit = volume.f_frsize or volume.f_bsize
+        if unit > PLAN_ALLOCATION:
+            bound = _layout(source["metadata"], image_format, unit)["required_free_bytes"]
     if shutil.disk_usage(target.parent).free < bound:
-        raise ValueError("Insufficient free disk space for a verified lossless conversion")
-    bigtiff = image_format == "ome-tiff" and bound >= BIGTIFF_THRESHOLD
+        raise ValueError(f"Insufficient free disk space. Allow {bound:,} bytes on this drive.")
+    bigtiff = layout["bigtiff"]
     coordinates = _coordinates(session)
     session.verify_strict()
     stage = Path(tempfile.mkdtemp(prefix=".loci-convert-", dir=target.parent))
@@ -406,7 +479,7 @@ def convert_image(workbench, source_id, source_sha256, image_format, destination
             verify_directory()
             path = stage / FORMATS[image_format]
             pixels = _write_image(
-                session, meta, path, image_format, shape, dtype, coordinates, bigtiff
+                session, meta, path, image_format, shape, dtype, coordinates, bigtiff, level
             )
             written = _artifact_inventory(path, image_format)
             if set(os.listdir(stage)) != {path.name}:
@@ -436,7 +509,14 @@ def convert_image(workbench, source_id, source_sha256, image_format, destination
                     "pyramid levels, vendor tags, display edits and study results are excluded."
                 ),
                 "exported_level": 0,
-                "raw_bytes": raw_bytes,
+                "raw_bytes": layout["raw_bytes"],
+                "block_yx": layout["block_yx"],
+                "blocks": layout["blocks"],
+                "compression": {
+                    "codec": "deflate" if image_format == "ome-tiff" else "zlib",
+                    "preset": compression or "default",
+                    "level": level if image_format == "ome-tiff" else (level or 3),
+                },
                 "bigtiff": bigtiff,
                 "pixel_hash_order": (
                     "TCZ, clipped 256x256 YX tiles, row-major little-endian samples"

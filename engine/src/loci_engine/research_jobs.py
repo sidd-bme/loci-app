@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import stat
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from .models import ENGINE_VERSION
+from .quantitative import exact_keys
 from .research_operations import PREVIEW_OPERATIONS, TASK_OPERATIONS
-from .research_project import ResearchProject, timestamp
+from .research_project import ResearchProject, canonical_json, checked_id, timestamp
 from .resource_limits import process_alive
 from .workbench import Workbench
 
@@ -101,6 +105,95 @@ def reconcile_jobs(project: ResearchProject) -> list[dict[str, Any]]:
                 if project.job(job["id"])["state"] == "running":
                     raise
     return [public_job(job) for job in project.list_jobs()]
+
+
+def _normalize_field(workbench, operation, request):
+    if operation in {"workflow_run", "workflow_preview"}:
+        from .research_workflow import BINDING_KEYS, preflight, workflow_context
+
+        exact_keys(
+            request,
+            BINDING_KEYS
+            | ({"target_node_id"} if operation == "workflow_preview" else {"channel_roles"}),
+            "workflow task",
+        )
+        resolved = preflight(
+            workbench, {key: value for key, value in request.items() if key != "target_node_id"}
+        )
+        request = {**request, "selection": resolved["selection"]}
+        normalized = {
+            "source_id": resolved["source_id"],
+            "task_request": request,
+            "workflow_context": workflow_context(resolved),
+        }
+    elif operation in {"run_recipe", "preview_recipe"}:
+        validated = workbench.validate_recipe(request)
+        normalized = {k: validated[k] for k in ("source_id", "selection", "recipe")}
+    else:
+        if not isinstance(request, dict):
+            raise ValueError("Task request must be an object")
+        workbench.project.source(request.get("source_id"), verify=True)
+        normalized = {"source_id": request["source_id"], "task_request": request}
+    return normalized
+
+
+def _field_digest(project, operation, normalized):
+    # Include the registered reading context rather than the path, display name
+    # or mutable job state. A relink to the exact same image remains valid.
+    import numpy
+    import scipy
+    import tifffile
+
+    source = project.source(normalized["source_id"])
+    binding = {
+        "schema": "loci.field/v1",
+        "operation": operation,
+        "request": normalized,
+        "study": project.meta["project_id"],
+        "source": {
+            k: source.get(k) for k in ("id", "sha256", "source_kind", "metadata", "derivation")
+        },
+        "runtime": {
+            "engine": ENGINE_VERSION,
+            "python": list(sys.version_info[:3]),
+            "numpy": numpy.__version__,
+            "scipy": scipy.__version__,
+            "tifffile": tifffile.__version__,
+        },
+    }
+    return hashlib.sha256(canonical_json(binding).encode()).hexdigest()
+
+
+def submit_batch(workbench: Workbench, batch_id, tasks):
+    """Manual desktop batches use the same validators as individual tasks."""
+    checked_id(batch_id)
+    if not isinstance(tasks, list) or not 1 <= len(tasks) <= 10000:
+        raise ValueError("A batch requires between 1 and 10,000 fields")
+    if len(canonical_json(tasks).encode()) > 32 * 1024 * 1024:
+        raise ValueError("The batch is too large")
+    fields = []
+    seen = set()
+    for task in tasks:
+        exact_keys(task, {"operation", "source", "request"}, "batch task")
+        operation = task.get("operation")
+        if operation not in ("workflow_run", "run_recipe", "classical_run", "cellpose_run"):
+            raise ValueError("Invalid batch operation")
+        source = task.get("source")
+        exact_keys(source, {"id", "sha256"}, "batch source")
+        source_id = checked_id(source.get("id"))
+        if source_id in seen:
+            raise ValueError("A plate requires distinct source fields")
+        seen.add(source_id)
+        if workbench.project.source(source_id)["sha256"] != source.get("sha256"):
+            raise ValueError("Batch source fingerprint changed")
+        normalized = _normalize_field(workbench, operation, task.get("request"))
+        if source_id != normalized["source_id"]:
+            raise ValueError("The batch task does not match its field")
+        fields.append(
+            (operation, normalized, _field_digest(workbench.project, operation, normalized))
+        )
+    jobs = workbench.project.submit_fields(batch_id, fields)
+    return {"batch_id": batch_id, "jobs": [public_job(job) for job in jobs]}
 
 
 def submit_job(
@@ -243,28 +336,15 @@ def submit_job(
         grant = validate_request(workbench, request)
         workbench.project.source(grant["source_id"], verify=True)
         normalized = {"source_id": grant["source_id"], "task_request": request}
-    elif operation in {"workflow_run", "workflow_preview"}:
-        from .quantitative import exact_keys
-        from .research_workflow import BINDING_KEYS, preflight, workflow_context
-
-        exact_keys(
-            request,
-            BINDING_KEYS
-            | ({"target_node_id"} if operation == "workflow_preview" else {"channel_roles"}),
-            "workflow task",
-        )
-        resolved = preflight(
-            workbench, {key: value for key, value in request.items() if key != "target_node_id"}
-        )
-        request = {**request, "selection": resolved["selection"]}
-        normalized = {
-            "source_id": resolved["source_id"],
-            "task_request": request,
-            "workflow_context": workflow_context(resolved),
-        }
-    elif operation in {"run_recipe", "preview_recipe"}:
-        validated = workbench.validate_recipe(request)
-        normalized = {k: validated[k] for k in ("source_id", "selection", "recipe")}
+    elif operation in {
+        "workflow_run",
+        "workflow_preview",
+        "run_recipe",
+        "preview_recipe",
+        "classical_run",
+        "cellpose_run",
+    }:
+        normalized = _normalize_field(workbench, operation, request)
     else:
         # Full numerical validation remains in the shared operation; only a
         # registered source can be bound to a durable task before it starts.
@@ -511,6 +591,10 @@ def run_job(
         # Another caller claimed or cancelled this exact submission.
         return {"job": public_job(project.job(job_id))}
     try:
+        if "batch_field" in job and job["batch_field"]["field_sha256"] != _field_digest(
+            project, job["operation"], job["request"]
+        ):
+            raise ValueError("The field source, method or runtime changed. Plan the batch again.")
         preview = job["operation"] in PREVIEW_OPERATIONS
         if job["operation"] in {"run_recipe", "preview_recipe"}:
             output = workbench.run_recipe(

@@ -1436,6 +1436,10 @@ describe("RawVolumeViewport lifecycle", () => {
     const low = screen.getByLabelText("C1 low") as HTMLInputElement;
     fireEvent.change(low, { target: { value: "12" } });
     fireEvent.blur(low);
+    fireEvent.change(low, { target: { value: " " } });
+    expect(low.getAttribute("aria-invalid")).toBe("true");
+    fireEvent.blur(low);
+    expect(low.value).toBe("12");
     const gamma = screen.getByLabelText("C1 gamma") as HTMLInputElement;
     fireEvent.change(gamma, { target: { value: "1.7" } });
     fireEvent.blur(gamma);

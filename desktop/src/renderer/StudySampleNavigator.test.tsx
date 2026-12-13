@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ResearchResult, ResearchSnapshot, ResearchSource } from "../shared/research-contracts";
 import { StudySampleNavigator, studyResultReviewState } from "./StudySampleNavigator";
 import { plateLocation } from "./StudyPlateMap";
-import { resolveStudyResult, resolveStudySource } from "./study-sample-navigation";
+import { resolveReturnedResult, resolveStudyResult, resolveStudySource } from "./study-sample-navigation";
 
 afterEach(cleanup);
 const source = (id: number, name = `Image ${id}`): ResearchSource => ({ id: String(id).padStart(32, "0"),
@@ -212,6 +212,18 @@ describe("StudySampleNavigator", () => {
 });
 
 describe("exact study navigation resolution", () => {
+  it("opens the returned field instead of the current image and rejects stale remote bindings", () => {
+    const study = fixture(), target = study.results[4];
+    const receipt = { local_result_id: target.id, local_revision_hash: target.revision_hash };
+    const sources = [target.source_id];
+    expect(target.source_id).toBe(study.sources[1].id);
+    expect(resolveReturnedResult(study, receipt, sources)).toBe(target);
+    expect(() => resolveReturnedResult(study, receipt, [study.sources[0].id])).toThrow(/field and revision/);
+    expect(() => resolveReturnedResult(study, { local_result_id: target.id }, sources)).toThrow(/field and revision/);
+    expect(() => resolveReturnedResult(study, { ...receipt, local_revision_hash: "a".repeat(64) }, sources)).toThrow(/field and revision/);
+    expect(() => resolveReturnedResult({ ...study, sources: [study.sources[0]] }, receipt, sources)).toThrow(/source fingerprint/);
+  });
+
   it("requires the complete current result/source binding and rejects removed or replaced records", () => {
     const study = fixture(), target = study.results[0];
     expect(resolveStudyResult(study, target)).toBe(target);

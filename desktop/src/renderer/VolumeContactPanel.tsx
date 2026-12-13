@@ -5,9 +5,13 @@ import type { RegionExecute } from "./VolumeRegionPanel";
 import type { VolumeLabelPayload } from "./volume-label-display";
 import {
   checkMeasurements, checkPreview, checkSave, contactBinding, inside,
-  type Edit, type Measurements, type Preview,
+  type Edit, type Measurements, type Preview, type SphereEdit,
 } from "./volume-contact-data";
 import "./VolumeContactPanel.css";
+
+export type CorrectionOutline = { payload: VolumeLabelPayload; sphere: SphereEdit };
+
+export type PendingCorrection = { identity: string; draft: Draft; data: Measurements };
 
 type Props = {
   payload: VolumeLabelPayload;
@@ -16,8 +20,11 @@ type Props = {
   onLocate: (label: number, sourceXYZ: Vec3) => void;
   onCorrected?: (id: string, revision: string) => void;
   getCrosshair?: () => Vec3 | null;
+  onCenter?: (point: Vec3, resume: PendingCorrection, needsDetail: boolean) => void;
+  resume?: PendingCorrection | null;
+  onOutline?: (outline: CorrectionOutline | null) => void;
 };
-type Draft = { from: string; to: string; start: string[]; stop: string[] };
+type Draft = { from: string; to: string; start: string[]; stop: string[]; sphere: boolean; radius: string };
 type Mode = "Contacts" | "Objects" | "Correct labels";
 const pageSize = 20;
 const axes = ["X", "Y", "Z"];
@@ -27,6 +34,14 @@ function voxelBox(point: Vec3) {
   return { start: point.map(String), stop: point.map(v => String(v + 1)) };
 }
 
+function readSphere(draft: Draft, payload: VolumeLabelPayload): SphereEdit | null {
+  const center = draft.start.map(value => /^\d+$/.test(value) ? Number(value) : NaN);
+  const radius = Number(draft.radius);
+  if (payload.unit === "pixel" || !inside(center, payload) || !Number.isFinite(radius) || radius <= 0 ||
+      !/^(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(draft.radius)) return null;
+  return { center_source_xyz: center, radius, unit: payload.unit };
+}
+
 function parseEdit(draft: Draft, payload: VolumeLabelPayload, data: Measurements): Edit {
   const parse = (value: string) => /^\d+$/.test(value) ? Number(value) : NaN;
   const from_label = parse(draft.from), to_label = parse(draft.to);
@@ -34,6 +49,11 @@ function parseEdit(draft: Draft, payload: VolumeLabelPayload, data: Measurements
     throw new Error("Enter two existing label IDs or use 0 for background.");
   }
   if (from_label === to_label) throw new Error("Choose two different labels.");
+  if (draft.sphere) {
+    const sphere = readSphere(draft, payload);
+    if (!sphere) throw new Error("Choose a voxel center inside the result and a positive physical radius.");
+    return { from_label, to_label, ...sphere };
+  }
   const start_xyz = draft.start.map(parse) as Vec3, stop_xyz = draft.stop.map(parse) as Vec3;
   if (!inside(start_xyz, payload) || !inside(stop_xyz.map(v => v - 1), payload) ||
       start_xyz.some((v, i) => v >= stop_xyz[i])) {
@@ -42,21 +62,36 @@ function parseEdit(draft: Draft, payload: VolumeLabelPayload, data: Measurements
   return { from_label, to_label, start_xyz, stop_xyz };
 }
 
-export function VolumeContactPanel(props: Props) {
-  const { payload } = props;
+function gridIdentity(payload: VolumeLabelPayload) {
   // A crop may move while the same complete retained grid stays selected.
   const identity = [contactBinding(payload), payload.unit, payload.source_offset_xyz, payload.dimensions_xyz, payload.affine_4x4];
-  return <BoundContacts key={JSON.stringify(identity)} {...props} />;
+  return JSON.stringify(identity);
 }
 
-function BoundContacts({ payload, execute, onLocate, onCorrected, selectedLabel, getCrosshair }: Props) {
+function outsideDetail(sphere: SphereEdit, payload: VolumeLabelPayload) {
+  const bounds = payload.region?.source_extent_xyzxyz;
+  if (!bounds) return false;
+  return sphere.center_source_xyz.some((v, i) => {
+    const start = payload.source_offset_xyz[i];
+    const end = start + payload.dimensions_xyz[i] - 1;
+    const reach = Math.floor(sphere.radius / payload.spacing_xyz[i] * (1 + 1e-6));
+    return Math.max(start, v - reach) < bounds[2*i] || Math.min(end, v + reach) > bounds[2*i+1];
+  });
+}
+
+export function VolumeContactPanel(props: Props) {
+  const identity = gridIdentity(props.payload);
+  return <BoundContacts key={identity} {...props} resume={props.resume?.identity === identity ? props.resume : null} />;
+}
+
+function BoundContacts({ payload, resume, execute, onLocate, onCorrected, selectedLabel, getCrosshair, onCenter, onOutline }: Props) {
   const panelId = useId();
-  const [open, setOpen] = useState(false);
-  const [data, setData] = useState<Measurements>();
-  const [mode, setMode] = useState<Mode>("Contacts");
+  const [open, setOpen] = useState(Boolean(resume));
+  const [data, setData] = useState<Measurements | undefined>(resume?.data);
+  const [mode, setMode] = useState<Mode>(resume ? "Correct labels" : "Contacts");
   const [filter, setFilter] = useState("");
   const [page, setPage] = useState(0);
-  const [draft, setDraft] = useState<Draft>();
+  const [draft, setDraft] = useState<Draft | undefined>(resume?.draft);
   const [preview, setPreview] = useState<Preview>();
   const [busy, setBusy] = useState("");
   const [feedback, setFeedback] = useState("");
@@ -71,6 +106,14 @@ function BoundContacts({ payload, execute, onLocate, onCorrected, selectedLabel,
       setBusy("");
     }
   }, [selectedLabel]);
+
+  useLayoutEffect(() => {
+    if (!onOutline || !open || mode !== "Correct labels" || !draft?.sphere) return;
+    const sphere = readSphere(draft, payload);
+    if (!sphere) return;
+    onOutline({ payload, sphere });
+    return () => onOutline(null);
+  }, [open, draft, mode, payload, onOutline]);
 
   function clear() {
     setPreview(undefined);
@@ -119,13 +162,20 @@ function BoundContacts({ payload, execute, onLocate, onCorrected, selectedLabel,
     setPage(0);
     if (next === "Correct labels" && data?.objects.length) {
       const obj = data.objects.find(row => row.label === selectedLabel) ?? data.objects[0];
-      setDraft({ from: String(obj.label), to: "0", ...voxelBox(obj.anchor_xyz) });
+      setDraft({ from: String(obj.label), to: "0", ...voxelBox(obj.anchor_xyz),
+        sphere: false, radius: String(Math.max(...payload.spacing_xyz)) });
     }
   }
 
   function edit(change: Partial<Draft>) {
     clear();
     if (draft) setDraft({ ...draft, ...change });
+  }
+
+  function chooseShape(sphere: boolean) {
+    if (!draft || draft.sphere === sphere) return;
+    const point = sphere ? getCrosshair?.() : draft.start.map(v => /^\d+$/.test(v) ? Number(v) : NaN);
+    edit({ sphere, ...(inside(point, payload) ? voxelBox(point) : {}) });
   }
 
   function usePoint() {
@@ -135,11 +185,22 @@ function BoundContacts({ payload, execute, onLocate, onCorrected, selectedLabel,
     else setError("Move the crosshair to a source voxel inside this result.");
   }
 
+  function jumpToCenter() {
+    if (!draft || !data) return;
+    const region = readSphere(draft, payload);
+    if (!region) setError("Choose a voxel center inside the result and a positive physical radius.");
+    else {
+      onOutline?.({ payload, sphere: region });
+      onCenter?.(region.center_source_xyz, { identity: gridIdentity(payload), draft, data }, outsideDetail(region, payload));
+    }
+  }
+
   function correct(save: boolean) {
     if (!data || !draft || !onCorrected || busy) return;
     let change: Edit;
     try {
       change = parseEdit(draft, payload, data);
+      if ("center_source_xyz" in change) onOutline?.({ payload, sphere: change });
     } catch (reason) {
       setPreview(undefined);
       setError((reason as Error).message);
@@ -147,14 +208,17 @@ function BoundContacts({ payload, execute, onLocate, onCorrected, selectedLabel,
     }
     if (save) {
       if (!preview) return;
-      void request("Saving a new result…", "volume_relabel", { ...change, output_sha256: preview.output_sha256 }, value => {
+      void request("Saving a new result…", "volume_relabel", {
+        ...change, output_sha256: preview.output_sha256,
+        ...(preview.edit_sha256 && { edit_sha256: preview.edit_sha256 }),
+      }, value => {
         const saved = checkSave(value, data.binding, preview);
         setFeedback("Saved revision " + saved.revision_hash.slice(0, 8));
         onCorrected(saved.result_id, saved.revision_hash);
       });
     } else {
       void request("Checking the correction…", "volume_relabel_preview", change, value => {
-        setPreview(checkPreview(value, data, change));
+        setPreview(checkPreview(value, data, change, payload));
       });
     }
   }
@@ -164,6 +228,7 @@ function BoundContacts({ payload, execute, onLocate, onCorrected, selectedLabel,
   const rows = mode === "Contacts"
     ? (filter ? data?.contacts.filter(row => row.a === id || row.b === id) : data?.contacts)
     : (filter ? data?.objects.filter(row => row.label === id) : data?.objects);
+  const sphere = draft?.sphere ? readSphere(draft, payload) : null;
   const removesLabel = preview && draft && data?.objects.some(row =>
     row.label === Number(draft.from) && row.voxels === preview.changed_voxels);
   const start = page * pageSize;
@@ -209,24 +274,40 @@ function BoundContacts({ payload, execute, onLocate, onCorrected, selectedLabel,
         </fieldset>
         {mode === "Correct labels" && draft ? <>
           <p>Only voxels matching the first label change. Use 0 for background. The original result stays intact.</p>
-          <fieldset disabled={Boolean(busy)} className="volume-contact-editor" aria-label="Correction box">
+          <fieldset disabled={Boolean(busy)} className="volume-contact-editor" aria-label={draft.sphere ? "Correction sphere" : "Correction box"}>
+            {payload.unit !== "pixel" && <div role="group" aria-label="Correction shape" className="raw-volume-segment">
+              <button type="button" aria-pressed={!draft.sphere} onClick={() => chooseShape(false)}>Box</button>
+              <button type="button" aria-pressed={draft.sphere} onClick={() => chooseShape(true)}>Sphere</button>
+            </div>}
             <div className="volume-contact-labels">
               <label>From label<input inputMode="numeric" value={draft.from} onChange={e => edit({ from: e.target.value })} /></label>
               <label>To label<input inputMode="numeric" value={draft.to} onChange={e => edit({ to: e.target.value })} /></label>
             </div>
-            <div className="volume-contact-coordinates">
+            {draft.sphere ? <div className="volume-contact-coordinates">
+              {axes.map((axis, i) => <label key={axis}>{axis} center<input inputMode="numeric" value={draft.start[i]}
+                onChange={e => edit({ start: draft.start.with(i, e.target.value) })} /></label>)}
+              <label className="volume-contact-radius">Radius ({unit})<input inputMode="decimal" value={draft.radius}
+                onChange={e => edit({ radius: e.target.value })} /></label>
+            </div> : <div className="volume-contact-coordinates">
               {(["start", "stop"] as const).map(edge => axes.map((axis, i) =>
                 <label key={axis + edge}>{axis} {edge}<input inputMode="numeric" value={draft[edge][i]}
                   onChange={e => edit({ [edge]: draft[edge].with(i, e.target.value) })} /></label>
               ))}
-            </div>
+            </div>}
             <div className="volume-contact-actions">
               {getCrosshair && <button type="button" onClick={usePoint}>Use crosshair</button>}
+              {draft.sphere && onCenter && <button type="button" onClick={jumpToCenter}>Go to center</button>}
               <button type="button" onClick={() => correct(false)}>Preview correction</button>
               {preview && <button type="button" className="volume-contact-save" onClick={() => correct(true)}>Save new result</button>}
             </div>
           </fieldset>
-          <p>Source voxel indices, zero-based, stops excluded. {axes.map((name, i) =>
+          {sphere && outsideDetail(sphere, payload) && <p role="status">
+            <strong>Part of this sphere is outside the loaded labels.</strong> Use Go to center to load detail.
+            Preview and save include matching voxels beyond the view.
+          </p>}
+          <p>{draft.sphere
+            ? "Only voxel centers inside or on the sphere count. Center coordinates start at zero."
+            : "Source voxel indices, zero-based, stops excluded."} {axes.map((name, i) =>
             name + " " + payload.source_offset_xyz[i] + " to " + (payload.source_offset_xyz[i] + payload.dimensions_xyz[i] - 1)).join(", ")}.</p>
           {preview && <p role="status">
             <strong>{preview.changed_voxels.toLocaleString()} {preview.changed_voxels === 1 ? "voxel" : "voxels"}</strong> will change from {draft.from} to {draft.to}.

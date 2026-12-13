@@ -34,6 +34,21 @@ Run authorizes the displayed whole-file transfer, execution, retrieval and attac
 
 Job Center records preparation, queue wait, execution, attachment and connection errors. Reopening recovers the same run; bounded polling and backoff resume its authorized lifecycle. Cancellation intent immediately prevents attachment and persists until scheduler confirmation. Closing Loci does not terminate scheduler work. These mechanisms do not establish live-cluster readiness: check the exact deployed runtime and site resources.
 
+For a supported batch with one task per distinct source, the desktop sets
+`fieldwise` to true. The plan covers the complete source list, requested
+resources **per field** and one scheduler job per field. All reservations
+are saved in one transaction before the first transfer. Job Center advances
+one field at a time. Repeated-source tasks retain the single-job contract.
+A whole workflow graph cannot run on the remote worker.
+
+Each invocation of `remote_analysis_advance` replays one authorized lifecycle
+step. For staged work, **Cancel** prevents submission if dispatch has not
+started. After an ambiguous submission Loci saves the cancellation first and
+reads the existing remote reservation. It will never submit a new job to
+cancel an old one. A missing or uncertain scheduler ID can keep the field
+unresolved. Check the target and the scheduler before starting another run.
+If a result was already committed, cancelling cannot undo it.
+
 ## Set up remote compute and choose resources
 
 Open **Remote compute** and save a pinned SSH profile for an approved compute
@@ -65,6 +80,15 @@ A larger scheduler reservation does not bypass these decoder, computation or
 attachment bounds. A successful remote calculation must still produce locally
 reviewable, source-bound results. Site readiness and scheduler qualification
 need checks against the exact deployed worker, not an older runtime receipt.
+
+### Check a batch after reconnecting
+
+Open the original study and look in Job Center for the field number and
+source name. Leave the study open to continue. Check the connection on an
+unresolved field before moving on. A finished count can include cancellations
+and failures. Review the actual attached results and report missing fields.
+Each returned result, its receipt and its saved completion state commit
+together. A portable copy keeps history without the ability to resume.
 
 ### One-job packaged CPU recovery check
 
@@ -111,6 +135,37 @@ behavior on this fixture.
 Resume a stopped attempt with the same approved profile and output root so
 the driver retains the saved request and scheduler identity. Keep the profile,
 roots, host information and raw receipts private.
+
+### Check field recovery and keyboard navigation
+
+Use the same verified image, private profile, prepared worker, and approved
+free CPU queue as above. Set `LOCI_REMOTE_QA_APPROVED_QUEUE` independently of
+the profile. From the repository root, set `LOCI_QA_REMOTE_PLATE` to a fresh
+absolute directory. The following **submits two CPU jobs** and cancels a
+third field before transfer. It sends three related crops through the local
+plan, with only the first two transferred. Each crop is a separate TIFF
+made from the same training image. Do not count them as biological replicates.
+
+```sh
+"$LOCI_QA_PYTHON" scripts/qa/remote_plate.py \
+  --resources "$LOCI_PACKAGED_APP/Contents/Resources" \
+  --source-commit "$LOCI_QA_SOURCE_COMMIT" \
+  --output "$LOCI_QA_REMOTE_PLATE" --submit
+```
+
+The driver stops the local worker after submission and after each verified
+return. It checks the resumed identities, native labels, raw measurements,
+and the saved results and receipts in SQLite. To recover this exact case,
+keep the files and arguments and append `--resume`. Do not start a fresh case
+to recover an earlier one.
+
+After the case passes, set `LOCI_QA_OUTPUT_ROOT` to a separate private evidence
+directory. Run `node desktop/tests/remote-plate-return.qa.mjs` on macOS with
+Node 24. The check opens a local copy through a simulated picker and uses
+Enter to select each result in Job Center. It checks the active image, result
+revision, review status, and absence of a result action for the cancelled
+field. It records both source commits so a new desktop can check the previous
+return with the identical worker. No new submission is needed.
 
 ## Save and test a fixed profile
 

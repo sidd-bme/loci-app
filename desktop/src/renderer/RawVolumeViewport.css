@@ -99,28 +99,147 @@
 .raw-volume-slices input { min-width: 0; width: 100%; margin: 0; }
 .raw-volume-slices output { min-width: 4ch; color: var(--ink); font-variant-numeric: tabular-nums; text-align: right; }
 .raw-volume-world { color: var(--ink-muted); font-size: var(--type-xs); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.raw-volume-channels { display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: start; gap: 0 var(--space-2); padding: 0 var(--space-2); border-top: 1px solid var(--line); }
-.raw-volume-channel { min-width: 0; max-width: 100%; }
-.raw-volume-channel[open] { flex: 1 1 100%; }
-.raw-volume-channel summary { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; align-items: center; gap: 7px; min-height: var(--control-height); padding: 0 10px 0 2px; cursor: pointer; list-style-position: outside; }
-.raw-volume-channel summary > span { overflow-wrap: anywhere; }
-.raw-volume-channel summary small { color: var(--ink-muted); font-size: var(--type-3xs); font-variant-numeric: tabular-nums; }
-.raw-volume-channel-settings { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; box-sizing: border-box; width: min(32rem, 100%); padding: 8px 10px 10px; border-top: 1px solid var(--line); }
-.raw-volume-channel-settings label { align-items: stretch; flex-direction: column; }
-.raw-volume-channel-settings input:not([type="range"]):not([type="color"]) { min-width: 0; width: 100%; border: 1px solid var(--line); border-radius: 4px; padding: 6px; color: var(--ink); background: var(--graphite-900); font: inherit; font-variant-numeric: tabular-nums; }
-.raw-volume-channel-settings input[type="color"] { width: 100%; min-height: 30px; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: transparent; }
-.raw-volume-channel-settings .raw-volume-opacity { grid-column: 1 / span 3; display: grid; grid-template-columns: 1fr auto; }
-.raw-volume-channel-settings .raw-volume-opacity input { grid-column: 1 / -1; width: 100%; min-width: 0; }
-.raw-volume-opacity output { font-variant-numeric: tabular-nums; }
-.raw-volume-channel-settings button { align-self: end; }
-.raw-volume-histogram { grid-column: 1 / -1; min-width: 0; padding-top: 2px; }
-.raw-volume-histogram > small { display: block; margin-top: 6px; color: var(--ink-muted); font-size: var(--type-xs); line-height: 1.35; }
-.raw-volume-swatch { width: 8px; height: 8px; border-radius: 50%; box-shadow: 0 0 0 1px rgb(255 255 255 / 18%); }
+/* The channel strip stays one row high. The exclusive disclosure group shares
+   a single editing area below it, independent of how many channels are loaded. */
+.raw-volume-dock {
+  --editor-height: clamp(9.5rem, 21vh, 11.75rem);
+  flex: 0 0 auto;
+  position: relative;
+  min-width: 0;
+  border-top: 1px solid var(--line);
+  background: var(--surface-2);
+}
+.raw-volume-dock:has(.raw-volume-channel[open]) { padding-block-end: var(--editor-height); }
+.raw-volume-channels {
+  display: flex;
+  align-items: stretch;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: thin;
+}
+.raw-volume-channel { flex: 1 0 7rem; min-width: 0; max-width: 100%; }
+.raw-volume-channel + .raw-volume-channel { border-inline-start: 1px solid var(--line); }
+.raw-volume-channel > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: max(34px, var(--control-height));
+  padding: 2px 10px;
+  box-sizing: border-box;
+  cursor: pointer;
+  list-style: none;
+  color: var(--ink-secondary);
+  font-size: var(--type-sm);
+}
+.raw-volume-channel > summary:focus-visible { outline-offset: -2px; }
+.raw-volume-channel > summary:hover { background: var(--surface-hover); }
+.raw-volume-channel[open] > summary { color: var(--ink); background: var(--accent-wash); box-shadow: inset 0 2px var(--accent); }
+.raw-volume-channel > summary > input { flex: none; margin: 0; width: 14px; height: 14px; }
+.raw-volume-channel-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.raw-volume-channel summary small { max-width: 46%; overflow: hidden; text-overflow: ellipsis; color: var(--ink-muted); font-size: var(--type-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.raw-volume-channel summary svg { flex: none; width: 14px; height: 14px; }
+.raw-volume-channel[open] summary svg { transform: rotate(180deg); }
+.raw-volume-channel-settings {
+  position: absolute;
+  inset: auto 0 0;
+  height: var(--editor-height);
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(14rem, 2fr) minmax(0, 3fr);
+  gap: var(--space-3);
+  padding: 10px 12px;
+  border-top: 1px solid var(--line);
+  align-items: start;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  background: var(--surface-2);
+  font-variant-numeric: tabular-nums;
+}
+.raw-volume-adjustments {
+  display: grid;
+  grid-template-columns: minmax(36px, .65fr) repeat(3, minmax(0, 1fr));
+  gap: var(--space-3) var(--space-2);
+  min-width: 0;
+}
+.raw-volume-adjustments > label { display: grid; min-width: 0; gap: var(--space-1); color: var(--ink-secondary); }
+.raw-volume-adjustments input:not([type="range"]) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: max(30px, var(--control-height));
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  padding: var(--space-1);
+  color: var(--ink);
+  background: var(--surface-1);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+.raw-volume-adjustments input[type="color"] { cursor: pointer; padding: 2px; }
+.raw-volume-adjustments input[aria-invalid="true"] { border-color: var(--error); }
+.raw-volume-adjustments .raw-volume-opacity { grid-column: 1 / span 2; grid-template-columns: 1fr auto; }
+.raw-volume-adjustments .raw-volume-opacity input { grid-column: 1 / -1; width: 100%; min-width: 0; margin: 0; }
+.raw-volume-adjustments button { grid-column: 3 / -1; align-self: end; }
+.raw-volume-histogram { min-width: 0; color: var(--ink-secondary); }
+.raw-volume-histogram svg { height: 44px; box-sizing: border-box; }
+.raw-volume-histogram .histogram-axis { margin: 1px 0; }
+.raw-volume-histogram .histogram-range {
+  display: grid;
+  grid-template-columns: 6.5em minmax(0, 1fr);
+  margin: 0;
+  min-height: 22px;
+  white-space: nowrap;
+}
+.raw-volume-histogram .histogram-range input { width: 100%; min-width: 0; margin: 0; }
+.raw-volume-histogram .histogram-actions { margin: 3px 0; }
+.raw-volume-histogram small { display: block; color: var(--ink-muted); font-size: var(--type-xs); line-height: 1.35; }
+.raw-volume-swatch { width: 9px; height: 9px; flex: none; border-radius: 50%; box-shadow: 0 0 0 1px var(--line); }
+.raw-volume-review {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 34%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.raw-volume-review:has(section) { min-height: min(6.5rem, 16%); }
+.raw-volume-review > p:not(.raw-volume-export-status) { margin: 0; padding: 4px 10px; color: var(--ink-secondary); font-size: var(--type-xs); line-height: 1.4; }
+.raw-volume-review .volume-region-panel > div { max-height: none; overflow: visible; }
+.raw-volume-status .raw-volume-grid-info summary { cursor: pointer; color: var(--ink-secondary); }
+.raw-volume-grid-info[open] { flex-basis: 100%; }
+@container raw-volume (min-width: 760px) {
+  .raw-volume-dock { --editor-height: 10rem; }
+  .raw-volume-histogram .display-histogram {
+    display: grid;
+    grid-template-columns: minmax(7rem, 2fr) minmax(13rem, 3fr);
+    column-gap: 12px;
+  }
+  .raw-volume-histogram svg { grid-row: 1 / 4; height: 100%; min-height: 70px; }
+  .raw-volume-histogram .histogram-axis { grid-column: 1; grid-row: 4; }
+  .raw-volume-histogram :is(.histogram-range, .histogram-actions, .display-histogram > small) { grid-column: 2; }
+}
+@container raw-volume (max-width: 880px) {
+  .raw-volume-channels:has(.raw-volume-channel:nth-child(3)) summary small { display: none; }
+}
+@container raw-volume (max-width: 560px) {
+  .raw-volume-channel summary small { display: none; }
+  .raw-volume-channel-settings { padding: 8px; gap: 8px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .raw-volume-adjustments { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+  .raw-volume-adjustments button { grid-column: 1 / -1; }
+}
+@container raw-volume (max-width: 400px) {
+  .raw-volume-channel-settings { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .raw-volume-channel > summary { transition: background-color 120ms ease-out, color 120ms ease-out; }
+  .raw-volume-channel summary svg { transition: transform 140ms cubic-bezier(.2,0,0,1); }
+}
 .raw-volume-status { background: var(--graphite-900); display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 12px; min-height: 16px; padding: 3px 8px; border-top: 1px solid var(--line); color: var(--ink-muted); font-size: var(--type-sm); font-variant-numeric: tabular-nums; }
 .raw-volume-status small { color: var(--ink-muted); font-size: var(--type-3xs); }
 .raw-volume button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer; }
 .raw-volume button svg { width: 16px; height: 16px; stroke-width: 1.5; flex-shrink: 0; }
-.raw-volume-panes { display: grid; flex: 1 0 20rem; min-height: 0; gap: 1px; background: var(--line); }
+.raw-volume-panes { display: grid; flex: 1 0 18rem; min-height: 0; gap: 1px; background: var(--line); }
 .raw-volume-panes-four {
   position: relative;
   /* Retain the saved split preferences as space changes. Constrain the
@@ -274,12 +393,12 @@
 }
 @container raw-volume (max-width: 320px) {
   .raw-volume-toolbar { padding-inline: 4px; }
-  .raw-volume-channel-settings { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .raw-volume-channel-settings .raw-volume-opacity { grid-column: 1 / -1; }
+}
+@container mpr-pane (max-width: 360px) {
+  .raw-volume-axis-detail { display: none; }
 }
 @container mpr-pane (max-width: 245px) {
   .mpr-plane-position { display: none; }
-  .raw-volume-axis-detail { display: none; }
   .raw-volume-camera-tools button { min-width: 24px; padding-inline: 3px; }
 }
 @container mpr-pane (max-width: 185px) {

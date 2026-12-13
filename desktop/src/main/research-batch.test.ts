@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ResearchJob, ResearchSource } from "../shared/research-contracts";
+import { researchBatchFields } from "../shared/research-batch-fields";
 import {
   createResearchBatchKey,
   originalResearchBatchTask,
@@ -62,6 +63,11 @@ describe("research durable batch contracts", () => {
     expect(key).toBe(`loci-batch:${batchId}:initial:00007`);
     expect(researchBatchIdForJob(job({ request_key: key }))).toBe(batchId);
     expect(() => createResearchBatchKey(batchId, "initial", 10_000)).toThrow("position");
+    const prior = job();
+    const retryKey = createResearchBatchKey(batchId, "retry", prior.id);
+    expect(retryKey).toBe(createResearchBatchKey(batchId, "retry", prior.id));
+    expect(retryKey).not.toBe(createResearchBatchKey(batchId, "retry", "f".repeat(32)));
+    expect(researchBatchIdForJob({ request_key: retryKey })).toBe(batchId);
   });
 
   it("resumes interrupted requests but leaves failed and cancelled requests for retry", () => {
@@ -80,7 +86,34 @@ describe("research durable batch contracts", () => {
     for (const state of ["queued", "running", "succeeded"] as const) {
       const sibling = job({ id: state.padEnd(32, "0"), state });
       expect(researchBatchRetryCandidates([failed, sibling], batchId, "retry")).toEqual([]);
+      expect(researchBatchRetryCandidates([sibling, failed], batchId, "retry")).toEqual([]);
+      expect(researchBatchRetryCandidates([sibling, job({ state: "interrupted" })], batchId, "resume")).toEqual([]);
     }
+  });
+
+  it("uses the last terminal attempt in row order within one batch and exact request", () => {
+    const interrupted = job({ state: "interrupted" });
+    const cancelled = job({ id: "1".repeat(32), state: "cancelled",
+      request_key: createResearchBatchKey(batchId, "resume", interrupted.id) });
+    const otherBatch = job({ state: "succeeded", request_key: createResearchBatchKey("b".repeat(32), "initial", 0) });
+    const different = job({ id: "2".repeat(32), state: "failed", request_hash: "2".repeat(64) });
+    const jobs = [interrupted, different, cancelled, otherBatch];
+    expect(researchBatchFields(jobs, batchId)).toEqual([{ job: cancelled, attempts: 2 }, { job: different, attempts: 1 }]);
+    expect(researchBatchRetryCandidates(jobs, batchId, "resume")).toEqual([]);
+    expect(researchBatchRetryCandidates(jobs, batchId, "retry")).toEqual([cancelled, different]);
+
+    const stopped = job({ id: "0".repeat(32), state: "interrupted",
+      request_key: createResearchBatchKey(batchId, "retry", cancelled.id) });
+    expect(researchBatchRetryCandidates([...jobs, stopped], batchId, "retry")).toEqual([different]);
+    expect(researchBatchRetryCandidates([...jobs, stopped], batchId, "resume")).toEqual([stopped]);
+  });
+
+  it("keeps a published result ahead of any active sibling and running ahead of waiting", () => {
+    const succeeded = job({ state: "succeeded", result_ids: ["9".repeat(32)] });
+    const running = job({ id: "2".repeat(32), state: "running" });
+    const waiting = job({ id: "1".repeat(32) });
+    expect(researchBatchFields([succeeded, waiting, running], batchId)).toEqual([{ job: succeeded, attempts: 3 }]);
+    expect(researchBatchFields([running, waiting], batchId)).toEqual([{ job: running, attempts: 2 }]);
   });
 
   it("reconstructs the exact original Cellpose task instead of its normalized wrapper", () => {
