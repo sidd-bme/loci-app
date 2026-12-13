@@ -87,3 +87,9 @@ def test_normal_frozen_worker_and_cli_routes_are_preserved():
     cli = _frozen("--cli", "discover")
     assert cli.returncode == 0, cli.stderr
     assert "tissue_run" in json.loads(cli.stdout)["operations"]
+
+
+def test_frozen_setup_server_reaches_scoped_worker_without_rpc_fallback():
+    result = _frozen("--compute-setup-mcp")
+    assert result.returncode != 0 and not result.stdout
+    assert b"Choose one private compute setup grant" in result.stderr

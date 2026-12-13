@@ -2,6 +2,22 @@
 
 This guide follows the current source. The [beta 3 downloads](RELEASE_STATUS.md) have a narrower set of grants. In beta 3, assistant access to Cellpose uses v2, and sharing a saved Cells table requires a source-based grant.
 
+## One worker setup
+
+**Settings → Compute → Set up a new worker** has a separate permission for a local MCP client. Start with the [offline setup guide](REMOTE_WORKFLOW.md#set-up-a-new-cpu-worker). Only the researcher can select the alias, workspace, limits, queue and trusted bundle in Loci. Review the destination, changes, digests, potential charges and planned transfer before choosing **Allow assistant setup… → Confirm assistant setup**.
+
+**Copy assistant command** copies the quoted local stdio command. Use it only in a trusted local MCP client. If the client has separate command and arguments fields, the first quoted word is the executable. Each following word is a separate argument. Keep the grant file and command private. The executable validates its app-private configuration and current permission on the same computer. This server has three tools.
+
+| Tool | Permitted action |
+| --- | --- |
+| `inspect_setup` | Read the one approved plan, software size, resource request and local state. |
+| `apply_setup` | Transfer and start that setup once, using the exact returned `id` and `plan_sha256`. |
+| `setup_status` | Reconcile the same installation and register the target after the worker check succeeds. |
+
+Use a fresh 32-character lowercase hexadecimal `request_id` for each action. A retry with the same ID reads current local state. Poll with a fresh ID. A lost reply never authorizes a second submission. If the assistant disconnects, reopen **Compute** and inspect the saved setup before taking over. **Refresh assistant progress** reads only local state.
+
+Pause blocks subsequent effects and resume restores the remaining time. Revocation ends the permission. An in-flight transfer window may finish and a job already submitted may continue. A grant lasts at most 15 minutes and cannot outlive the plan. It cannot choose a different bundle, run shell commands, access a study, send images, install a model, run analysis or review a result. Other MCP servers and existing study access cannot acquire this permission.
+
 ## Compare two segmentation methods with your assistant
 
 1. Open a study and select one native Z plane of a scalar fluorescence image. In **Model Zoo**, install the **BioImage.IO 2D Nuclei Boundary ONNX** model for that study. Select the channel and region you want to compare.

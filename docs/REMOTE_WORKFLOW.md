@@ -26,7 +26,9 @@ The operation catalog is available as `REMOTE_OPERATION_CATALOG`:
 
 ## Run on a saved compute target
 
-Supported classical and Cellpose analyses and Study batches offer **Run on: This Mac / saved target**. **Settings → Compute** imports an existing trusted OpenSSH alias and host key, then saves a prepared Linux runtime, separate existing input/result workspaces, scheduler and CPU or Single GPU resources. Import reads local configuration; **Check runtime** contacts the target and may create Loci namespaces under approved roots. Password/MFA sign-in and runtime/model installation are outside this setup path.
+The new CPU worker setup below describes the current source. Check the [download status](RELEASE_STATUS.md) for packaged features.
+
+Supported classical and Cellpose analyses and Study batches offer **Run on: This Mac / saved target**. For an existing installation use **Settings → Compute → Add target**. Import a trusted OpenSSH alias and host key, then save the prepared Linux runtime, separate existing input and result workspaces, scheduler and CPU or Single GPU resources. Import reads local configuration. **Check runtime** contacts the target and may create Loci namespaces under approved roots. To install a new CPU runtime instead, follow [Set up a new CPU worker](#set-up-a-new-cpu-worker). Sign in through your site's SSH tools. Models need separate installation.
 
 Targets can be saved for all studies. Connection paths and credential references remain private; secret key bytes are never copied. Selecting a target binds its exact revision and settings to the study. Edits affect future runs; existing runs retain their immutable target snapshot. Forgetting an application target preserves studies and jobs. Application targets and private connection snapshots are excluded from portable archives; imported historical runs cannot reconnect.
 
@@ -49,9 +51,47 @@ cancel an old one. A missing or uncertain scheduler ID can keep the field
 unresolved. Check the target and the scheduler before starting another run.
 If a result was already committed, cancelling cannot undo it.
 
+## Set up a new CPU worker
+
+Use **Settings → Compute** on macOS or Linux with a working OpenSSH alias. For a centrally maintained installation choose **Add target**. If your lab supplies an offline worker bundle, choose **Set up a new worker**. Neither path creates accounts, purchases a VM or holds cloud credentials.
+
+1. Follow the site's SSH and VPN instructions. Confirm the destination and host key through the site before importing its alias. Loci uses noninteractive OpenSSH with a pinned key. Complete sign-in in the site's normal tools first. Do not put passwords or key contents in Loci.
+2. **Import alias** reads local SSH configuration. **Inspect host** connects to read platform, Python, scheduler commands and available filesystem space. These steps do not stage files or schedule work. A detected scheduler does not establish entitlement to any queue.
+3. Choose a private workspace, scheduler, approved queue or partition, account if needed, CPU count, RAM and time. Use a persistent filesystem shared by login and compute nodes. Scratch can expire. The displayed free space may exceed your quota. **Direct** is restricted to an explicitly approved standalone VM without detected scheduler tools. Never select it on a login node. Resource requests for batch jobs go to the scheduler. For a standalone VM the researcher is responsible for host capacity and external billing.
+4. Get the bundle directory and its manifest SHA-256 from a trusted provider. Verify the digest independently. Choose the directory containing `manifest.json` and the original wheels. The chooser and plan inspection do not upload files. Review the host fingerprint, Python and bundle digests, destination, exact transfer, allocation and storage estimate. A matching hash alone does not establish trust in a new provider.
+5. **Approve and install** stages missing software under the selected workspace. Loci installs in a private environment, with no global changes, shell profile edits or package-index downloads on the compute node. The first job starts the worker and decodes a synthetic 64 × 64 uint16 TIFF. Loci checks the input hash, worker version and every histogram bin, then rechecks the installed inventory. A successful receipt establishes this CPU path only. It has no model, GPU or biological validation.
+6. Close Settings and return to **Resume setup** to check a job. After lost contact, use **Check setup status** first. An incomplete upload can continue from a verified byte prefix while the approval is current. A submission with uncertain identity cannot automatically submit again. Ask the scheduler operator to reconcile an unresolved reservation before starting a different setup. A saved target changes only when verification and registration commit together.
+7. Choose the saved target in **Analyze**. Review the separate image transfer and job plan. A small region may still require the full source. For an already staged file in an approved input root, use the advanced Remote compute tool with the locally registered file and matching size and hash. Never assume images were uploaded during setup.
+
+### Keep and retire installations
+
+The selected home or scratch directory contains a private `.loci-compute-v1` folder. The worker slot contains `manifest.json`, `wheels/`, and `runtime/inventory.json` with the installed file inventory. Each setup has a separate job record. Input and output trees are separate. A recheck of the same installation reuses verified files. If a prior installation cannot be matched to an independent pin, Loci leaves it alone and plans a fresh location. Planning includes space for an expanded installation even if the worker might be reusable.
+
+Cancel stops registration. A submitted job may finish and its files may remain. Forgetting a saved target leaves existing study bindings and remote data intact. Before manual retirement, check the scheduler and every study still using the old target. Preserve results, manifests and recovery records. Have the site owner remove only unused, identified Loci files. There is no automatic remote garbage collection.
+
+### Prepare an offline bundle
+
+An administrator needs a reviewed source revision, uv, the engine development environment and permission to share the selected software. This route supports x86-64 Linux, CPython 3.11 through 3.13, venv, ensurepip and glibc 2.28 or 2.34 baselines. Choose a baseline no newer than the host. The base Python must be accessible under the same absolute path on the allocation. The controlled VM and Slurm routes require separate site testing.
+
+From the repository root, the following example builds for CPython 3.13 with glibc 2.34. The output directory must be new.
+
+```sh
+out="$(mktemp -d)"
+(cd engine && uv build --wheel --out-dir "$out/engine")
+engine/.venv/bin/python scripts/build_compute_bundle.py \
+  --engine-wheel "$out"/engine/loci_engine-*.whl \
+  --python 3.13 --glibc 2.34 --download --output "$out/bundle"
+```
+
+The explicit download option selects the core wheels from the frozen engine lock and checks filenames, bounds and SHA-256. Substitute `--wheelhouse /path/to/reviewed/wheels` for `--download` to use local original wheels. Give the recipient the bundle directory and send the printed manifest digest separately through a trusted channel. The desktop checks an independent dependency-set pin as well as this digest. For a dependency update, review the full frozen export and each platform set before updating the constants with the aid of `--print-pins`. The local engine wheel is separately bound by the provider's manifest digest. This core bundle does not include optional inference backends or model weights.
+
+### Ask an assistant to perform setup
+
+Choose **Allow assistant setup…** only after reviewing the plan. Confirm and copy the command to a trusted local MCP client configured for stdio. Keep it private. The [setup-only permission](AGENT_ACCESS.md#one-worker-setup) lasts at most 15 minutes. Study grants do not include this permission.
+
 ## Set up remote compute and choose resources
 
-Open **Remote compute** and save a pinned SSH profile for an approved compute
+For advanced or preinstalled systems, open **Remote compute** and save a pinned SSH profile for an approved compute
 host. A working SSH connection alone does not install Loci's worker or configure
 its runtime, roots or scheduler. Obtain the scheduler type, allowed queue/account,
 resource rules and trusted host-key fingerprint from the site administrator.

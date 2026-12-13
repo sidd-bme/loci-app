@@ -33,6 +33,18 @@ MAX_STAGE_FILE_BYTES = 512 * 1024 * 1024 * 1024
 _ALIAS = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _HOST_LOOKUP = re.compile(r"^(?:[A-Za-z0-9._-]+|\[[A-Za-z0-9:._-]+\]:[1-9][0-9]{0,4})$")
 _TOKEN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+PINNED_SSH_OPTIONS = (
+    "-o",
+    "GlobalKnownHostsFile=/dev/null",
+    "-o",
+    "UpdateHostKeys=no",
+    "-o",
+    "ControlPath=none",
+    "-o",
+    "ClearAllForwardings=yes",
+    "-o",
+    "ForwardAgent=no",
+)
 _REQUEST_KEY = re.compile(r"^[a-f0-9]{32}$")
 _SHA256 = re.compile(r"^[a-f0-9]{64}$")
 _HOST_FINGERPRINT = re.compile(r"^SHA256:[A-Za-z0-9+/]{20,100}={0,2}$")
@@ -209,6 +221,7 @@ class ConnectionProfile:
     allow_direct_compute: bool = False
     remote_input_roots: tuple[str, ...] = ()
     connect_timeout_seconds: int = 10
+    managed: dict[str, str] | None = None
 
     def validate(self) -> None:
         if not _ALIAS.fullmatch(self.alias):
@@ -223,6 +236,22 @@ class ConnectionProfile:
         if not _HOST_FINGERPRINT.fullmatch(self.host_key_sha256):
             raise ValueError("host_key_sha256 must be an OpenSSH SHA256 fingerprint")
         _plain_absolute_path(self.runtime_python, "runtime_python")
+        if self.managed is not None:
+            pin = self.managed
+            if not isinstance(pin, dict) or set(pin) != {
+                "root",
+                "base",
+                "python_sha256",
+                "bundle_sha256",
+                "runtime_sha256",
+            }:
+                raise ValueError("Invalid managed worker identity")
+            root = _plain_absolute_path(pin["root"], "worker root")
+            _plain_absolute_path(pin["base"], "base interpreter")
+            for name in ("bundle_sha256", "python_sha256", "runtime_sha256"):
+                _sha(pin[name], name)
+            if self.runtime_python != root + "/runtime/bin/python":
+                raise ValueError("Managed runtime path changed")
         project = _plain_absolute_path(self.remote_project_root, "remote_project_root")
         output = _plain_absolute_path(self.remote_output_root, "remote_output_root")
         if (
@@ -869,6 +898,14 @@ def _parse_json(
         raise RemoteComputeError("Remote JSON is malformed") from exc
 
 
+_BASE_CHECK = r"""
+import hashlib, os, sys
+expected = sys.argv.pop(1)
+with os.fdopen(os.open(sys.executable, os.O_RDONLY | os.O_NOFOLLOW), "rb") as base:
+    if hashlib.file_digest(base, "sha256").hexdigest() != expected:
+        raise SystemExit("The configured base Python has changed")
+"""
+
 _DISCOVERY_SCRIPT = r"""
 import json,os,select,signal,subprocess,sys,time
 runtime,scheduler,scheduler_binary,*roots=sys.argv[1:]
@@ -1339,6 +1376,7 @@ class RemoteComputeClient:
             _known_hosts_option(profile.known_hosts_file),
             "-o",
             f"ConnectTimeout={profile.connect_timeout_seconds}",
+            *PINNED_SSH_OPTIONS,
         ]
         if profile.identity_file is not None:
             arguments.extend(("-o", "IdentitiesOnly=yes", "-i", str(profile.identity_file)))
@@ -1358,6 +1396,7 @@ class RemoteComputeClient:
             _known_hosts_option(profile.known_hosts_file),
             "-o",
             f"ConnectTimeout={profile.connect_timeout_seconds}",
+            *PINNED_SSH_OPTIONS,
         ]
         if profile.identity_file is not None:
             arguments.extend(("-o", "IdentitiesOnly=yes", "-i", str(profile.identity_file)))
@@ -1437,6 +1476,48 @@ class RemoteComputeClient:
             raise RemoteComputeError("The configured host-key fingerprint is not in known_hosts")
         return self.profile.host_key_sha256
 
+    def _verify_managed_worker(self) -> None:
+        if self.profile.managed is not None:
+            from .compute_installer import VERIFY_SCRIPT
+
+            pin = self.profile.managed
+            verified = self._ssh(
+                (
+                    pin["base"],
+                    "-I",
+                    "-B",
+                    "-c",
+                    VERIFY_SCRIPT,
+                    pin["root"],
+                    pin["bundle_sha256"],
+                    pin["python_sha256"],
+                    pin["runtime_sha256"],
+                ),
+                timeout=180,
+                check=False,
+            )
+            if (
+                verified.returncode
+                or _parse_json(verified.stdout, maximum=4096, name="Worker inventory").get(
+                    "runtime_sha256"
+                )
+                != pin["runtime_sha256"]
+            ):
+                raise RemoteComputeError(
+                    "The installed worker changed. Check setup again before using this target."
+                )
+
+    def _control(self, script: str) -> tuple[str, ...]:
+        """Use only the base interpreter for managed file and scheduler I/O.
+
+        Polling must remain possible even if the installed worker has disappeared.
+        No code from that installation executes until the full check succeeds.
+        """
+        pin = self.profile.managed
+        if not pin:
+            return (self.profile.runtime_python, "-c", script)
+        return (pin["base"], "-I", "-B", "-c", _BASE_CHECK + script, pin["python_sha256"])
+
     def discover(self) -> ConnectionReceipt:
         self._connection_receipt = None
         fingerprint = self.verify_host_identity()
@@ -1456,10 +1537,10 @@ class RemoteComputeClient:
         # facts. One fixed read-only probe avoids paying SSH startup for each fact.
         result = self._ssh(
             (
-                self.profile.runtime_python,
-                "-c",
-                _DISCOVERY_SCRIPT,
-                self.profile.runtime_python,
+                *self._control(_DISCOVERY_SCRIPT),
+                self.profile.managed["base"]
+                if self.profile.managed
+                else self.profile.runtime_python,
                 self.profile.scheduler,
                 scheduler_binary,
                 *roots,
@@ -1518,9 +1599,7 @@ class RemoteComputeClient:
         self._require_tested_connection()
         self._ssh(
             (
-                self.profile.runtime_python,
-                "-c",
-                _SETUP_SCRIPT,
+                *self._control(_SETUP_SCRIPT),
                 self.profile.remote_project_root,
                 self.profile.remote_output_root,
             )
@@ -1530,6 +1609,7 @@ class RemoteComputeClient:
         """Require the configured runtime to expose the fixed remote-worker contract."""
 
         self._require_tested_connection()
+        self._verify_managed_worker()
         result = self._ssh(
             (
                 self.profile.runtime_python,
@@ -1550,6 +1630,8 @@ class RemoteComputeClient:
         """
 
         self._require_tested_connection()
+        if self.profile.managed:
+            raise RemoteComputeError("Use the offline setup plan to change a managed worker")
         _sha(expected_sha256, "wheel SHA-256")
         if not wheel.is_absolute() or wheel.is_symlink() or not wheel.is_file():
             raise ValueError("Runtime wheel must be an absolute plain local file")
@@ -1559,9 +1641,7 @@ class RemoteComputeClient:
         runtime_root = f"{self.profile.remote_project_root}/.loci-runtime/{expected_sha256}"
         self._ssh(
             (
-                self.profile.runtime_python,
-                "-c",
-                _RUNTIME_SETUP_SCRIPT,
+                *self._control(_RUNTIME_SETUP_SCRIPT),
                 self.profile.remote_project_root,
                 expected_sha256,
             )
@@ -1575,9 +1655,7 @@ class RemoteComputeClient:
             raise RemoteComputeError("Secure copy failed while staging the runtime wheel")
         self._ssh(
             (
-                self.profile.runtime_python,
-                "-c",
-                _RUNTIME_RECEIVE_SCRIPT,
+                *self._control(_RUNTIME_RECEIVE_SCRIPT),
                 f"{self.profile.remote_project_root}/.loci-runtime",
                 expected_sha256,
                 str(size),
@@ -1606,9 +1684,7 @@ class RemoteComputeClient:
         request.validate()
         self._ssh(
             (
-                self.profile.runtime_python,
-                "-c",
-                _RESERVE_SCRIPT,
+                *self._control(_RESERVE_SCRIPT),
                 request.request_key,
                 request.request_sha256,
                 self.profile.remote_project_root,
@@ -1644,9 +1720,7 @@ class RemoteComputeClient:
                 raise RemoteComputeError("Secure copy failed while staging an input")
             self._ssh(
                 (
-                    self.profile.runtime_python,
-                    "-c",
-                    _RECEIVE_SCRIPT,
+                    *self._control(_RECEIVE_SCRIPT),
                     run_root,
                     entry.remote_relative_path,
                     entry.sha256,
@@ -1661,9 +1735,7 @@ class RemoteComputeClient:
         manifest_sha = hashlib.sha256(encoded).hexdigest()
         self._ssh(
             (
-                self.profile.runtime_python,
-                "-c",
-                _STDIN_FILE_SCRIPT,
+                *self._control(_STDIN_FILE_SCRIPT),
                 run_root,
                 "staging-manifest.json",
                 manifest_sha,
@@ -1739,7 +1811,29 @@ class RemoteComputeClient:
                 lines.append(f"#SBATCH --partition={self.profile.queue}")
             if self.profile.account:
                 lines.append(f"#SBATCH --account={self.profile.account}")
-        lines.extend(("set -eu", "umask 077", f"exec {worker}"))
+        lines.extend(("set -eu", "umask 077"))
+        if self.profile.managed:
+            from .compute_installer import VERIFY_SCRIPT
+
+            pin = self.profile.managed
+            if runtime != self.profile.runtime_python:
+                raise RemoteComputeError("A managed worker cannot be overridden")
+            # Validate on the allocated node, after queueing, immediately before
+            # executing worker code. The scheduler reads the script at submission.
+            command = shlex.join(
+                [
+                    pin["base"],
+                    "-I",
+                    "-B",
+                    "-",
+                    pin["root"],
+                    pin["bundle_sha256"],
+                    pin["python_sha256"],
+                    pin["runtime_sha256"],
+                ]
+            )
+            lines.extend((command + " > /dev/null <<'LOCI_VERIFY'", VERIFY_SCRIPT, "LOCI_VERIFY"))
+        lines.append(f"exec {worker}")
         return ("\n".join(lines) + "\n").encode()
 
     def stage_request_and_script(
@@ -1759,9 +1853,7 @@ class RemoteComputeClient:
             digest = hashlib.sha256(payload).hexdigest()
             self._ssh(
                 (
-                    self.profile.runtime_python,
-                    "-c",
-                    _STDIN_FILE_SCRIPT,
+                    *self._control(_STDIN_FILE_SCRIPT),
                     run_root,
                     name,
                     digest,
@@ -1801,12 +1893,15 @@ class RemoteComputeClient:
         self._require_tested_connection()
         request.validate()
         run_root = self.profile.run_root(request.request_key)
+        if self.profile.managed:
+            if runtime_python and runtime_python != self.profile.runtime_python:
+                raise RemoteComputeError("A managed worker cannot be overridden")
+            if self.profile.scheduler == "direct":
+                self._verify_managed_worker()
         command = self._submission_command(request, runtime_python)
         result = self._ssh(
             (
-                self.profile.runtime_python,
-                "-c",
-                _SUBMIT_SCRIPT,
+                *self._control(_SUBMIT_SCRIPT),
                 run_root,
                 self.profile.output_root(request.request_key),
                 request.request_key,
@@ -1850,9 +1945,7 @@ class RemoteComputeClient:
         run_root = self.profile.run_root(request.request_key)
         result = self._ssh(
             (
-                self.profile.runtime_python,
-                "-c",
-                _READ_OWNED_FILE_SCRIPT,
+                *self._control(_READ_OWNED_FILE_SCRIPT),
                 run_root,
                 "submit.json",
                 request.request_key,
@@ -1944,9 +2037,7 @@ class RemoteComputeClient:
                 # cannot distinguish an unavailable host from an absent manifest.
                 manifest_result = self._ssh(
                     (
-                        self.profile.runtime_python,
-                        "-c",
-                        _READ_OWNED_FILE_SCRIPT,
+                        *self._control(_READ_OWNED_FILE_SCRIPT),
                         self.profile.output_root(identity.request_key),
                         "output-manifest.json",
                         identity.request_key,
@@ -1964,9 +2055,7 @@ class RemoteComputeClient:
                     # The helper checked the ownership marker before reporting ENOENT.
                     error_result = self._ssh(
                         (
-                            self.profile.runtime_python,
-                            "-c",
-                            _TAIL_OWNED_FILE_SCRIPT,
+                            *self._control(_TAIL_OWNED_FILE_SCRIPT),
                             self.profile.output_root(identity.request_key),
                             "stderr.log",
                             identity.request_key,
@@ -2002,9 +2091,7 @@ class RemoteComputeClient:
         name = "stderr.log" if stderr else "stdout.log"
         result = self._ssh(
             (
-                self.profile.runtime_python,
-                "-c",
-                _TAIL_OWNED_FILE_SCRIPT,
+                *self._control(_TAIL_OWNED_FILE_SCRIPT),
                 self.profile.output_root(identity.request_key),
                 name,
                 identity.request_key,
@@ -2048,9 +2135,7 @@ class RemoteComputeClient:
         assert identity.remote_job_id is not None
         self._ssh(
             (
-                self.profile.runtime_python,
-                "-c",
-                _ASSERT_JOB_SCRIPT,
+                *self._control(_ASSERT_JOB_SCRIPT),
                 self.profile.run_root(identity.request_key),
                 identity.request_key,
                 identity.request_sha256,
@@ -2067,9 +2152,7 @@ class RemoteComputeClient:
         output_root = self.profile.output_root(identity.request_key)
         result = self._ssh(
             (
-                self.profile.runtime_python,
-                "-c",
-                _READ_OWNED_FILE_SCRIPT,
+                *self._control(_READ_OWNED_FILE_SCRIPT),
                 output_root,
                 "output-manifest.json",
                 identity.request_key,
@@ -2113,9 +2196,7 @@ class RemoteComputeClient:
             remote_root = self.profile.output_root(identity.request_key)
             for index, entry in enumerate(manifest.entries):
                 verify_command = (
-                    self.profile.runtime_python,
-                    "-c",
-                    _VERIFY_OUTPUT_SCRIPT,
+                    *self._control(_VERIFY_OUTPUT_SCRIPT),
                     remote_root,
                     entry.relative_path,
                     entry.sha256,
@@ -2168,9 +2249,7 @@ class RemoteComputeClient:
         output_root = self.profile.output_root(identity.request_key)
         result = self._ssh(
             (
-                self.profile.runtime_python,
-                "-c",
-                _CLEANUP_SCRIPT,
+                *self._control(_CLEANUP_SCRIPT),
                 identity.request_key,
                 identity.request_sha256,
                 identity.scheduler,

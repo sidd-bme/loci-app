@@ -55,7 +55,7 @@
 }
 .compute-settings__study { margin-top: var(--space-3); }
 .compute-settings__copy { display: grid; gap: var(--space-1); }
-.compute-settings__local dl {
+.compute-settings__local dl, .compute-settings__facts {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 12em), 1fr));
   gap: var(--space-3);
@@ -139,6 +139,20 @@
   gap: var(--space-2);
 }
 .compute-settings label { display: grid; gap: var(--space-1); }
+.compute-settings label.compute-settings__confirm {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-height-dialog);
+  cursor: pointer;
+}
+.compute-settings__confirm input[type="checkbox"] {
+  width: 1.2em;
+  min-height: 0;
+  height: 1.2em;
+  margin: 0;
+  accent-color: var(--accent);
+}
 .compute-settings :is(input, select) { width: 100%; }
 .compute-settings input::placeholder { color: var(--ink-muted); }
 .compute-settings__alias { align-items: end; row-gap: var(--space-2); }
@@ -161,4 +175,18 @@
   .compute-settings :is(.compute-settings__row, .compute-settings__heading) > button { justify-self: start; }
   .compute-settings__local, .compute-settings__targets > li, .compute-settings__study > .compute-settings__row,
   .compute-settings fieldset { padding-inline: var(--space-3); }
+}
+
+.compute-settings fieldset.compute-settings__provision { gap: var(--space-2); }
+.compute-settings__facts.compute-settings__plan {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14em), 1fr));
+}
+.compute-settings__decision {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  flex-wrap: wrap;
+}
+.compute-settings__decision > .compute-settings__setup:has([role="status"], [aria-expanded="true"]) {
+  flex-basis: 100%;
 }

@@ -17,9 +17,9 @@ def exec_bounded_scp(file_size_limit: int, arguments: list[str]) -> None:
         or not 1 <= file_size_limit <= 512 * 1024**3
     ):
         raise ValueError("This host cannot enforce the bounded SCP file-size contract")
-    if not isinstance(arguments, list) or arguments[:7] != prefix or len(arguments) not in {13, 17}:
+    if not isinstance(arguments, list) or arguments[:7] != prefix or len(arguments) < 13:
         raise ValueError("Bounded transfer requires the fixed SCP argument vector")
-    from .remote_compute import _ALIAS, _REMOTE_PATH, _known_hosts_option
+    from .remote_compute import _ALIAS, _REMOTE_PATH, PINNED_SSH_OPTIONS, _known_hosts_option
 
     try:
         paths = shlex.split(arguments[7].split("=", 1)[1])
@@ -38,7 +38,10 @@ def exec_bounded_scp(file_size_limit: int, arguments: list[str]) -> None:
     timeout = arguments[9].split("=", 1)[1]
     if not timeout.isdecimal() or not 1 <= int(timeout) <= 120:
         raise ValueError("Bounded SCP connection timeout is invalid")
-    tail = arguments[10:]
+    end = 10 + len(PINNED_SSH_OPTIONS)
+    if tuple(arguments[10:end]) != PINNED_SSH_OPTIONS:
+        raise ValueError("Bounded SCP requires the pinned transport options")
+    tail = arguments[end:]
     if len(tail) == 7:
         if tail[:3] != ["-o", "IdentitiesOnly=yes", "-i"] or not Path(tail[3]).is_absolute():
             raise ValueError("Bounded SCP identity option is invalid")

@@ -45,6 +45,7 @@ vi.mock("./worker-client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./worker-client")>()),
   EngineWorkerClient: class {
     request = vi.fn((...args: unknown[]) => mocks.request(...args));
+    computeSetupServer = (config: string) => ["/Applications/Loci's engine", "--compute-setup-mcp", config];
     cancelCurrent = vi.fn(() => true);
     dispose = vi.fn(async () => undefined);
     forceDispose = vi.fn();
@@ -1472,6 +1473,37 @@ describe("native research bridge", () => {
 
   const labelBinding = () => ({ source_id: "b".repeat(32), source_sha256: sha,
     selection: { x: 0, y: 0, width: 8, height: 4, t: 0, c: 1, z: 0, level: 0 }, working_bytes: 64 * 1024 ** 2 });
+
+  it("binds plan creation to a native directory without accepting a supplied path", async () => {
+    const plan = { bundle_sha256: "a".repeat(64) };
+    await expect(call("compute-targets", "plan_setup", { ...plan, bundle_directory: "/private" }))
+      .rejects.toThrow("Choose a worker bundle");
+    mocks.open.mockResolvedValueOnce({ canceled: true, filePaths: [] });
+    expect(await call("compute-targets", "plan_setup", plan)).toBeNull();
+    expect(mocks.request).not.toHaveBeenCalled();
+    mocks.open.mockResolvedValueOnce({ canceled: false, filePaths: ["/picked"] });
+    await call("compute-targets", "plan_setup", plan);
+    expect(mocks.request).toHaveBeenCalledWith("research_compute_targets", {
+      directory: path.join(root, "compute-targets-v1.loci-study"), operation: "plan_setup",
+      request: { ...plan, bundle_directory: "/picked" }, project: null,
+    }, 0);
+  });
+
+  it("copies a quoted server command only for the displayed active setup grant", async () => {
+    const request = { id: "a".repeat(32), plan_sha256: "b".repeat(64), grant_id: "c".repeat(32) };
+    const grant = { ...request, expires_at: new Date(Date.now() + 60000).toISOString() };
+    const copy = () => call("compute-targets", "copy_setup_command", request);
+    mocks.request.mockResolvedValueOnce({ setup_plans: [request], setup_grants: [{ ...grant, state: "paused" }] });
+    await expect(copy()).rejects.toThrow(/no longer active|current setup permission/);
+    expect(mocks.writeClipboard).not.toHaveBeenCalled();
+    if (process.platform === "win32") return;
+    mocks.request.mockResolvedValueOnce({ setup_plans: [request], setup_grants: [{ ...grant, state: "active" }] });
+    expect(await copy()).toEqual({ copied: true });
+    expect(mocks.writeClipboard).toHaveBeenCalledWith(
+      "'/Applications/Loci'\\''s engine' '--compute-setup-mcp' '" +
+        path.join(root, "compute-targets-v1.loci-study", "setup-agent-" + request.grant_id + ".json") + "'",
+    );
+  });
 
   it("keeps compute settings in the main-owned application directory and restricts operations", async () => {
     expect(await call("compute-targets", "list", {})).toMatchObject({ study_binding: null });

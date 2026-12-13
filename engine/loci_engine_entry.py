@@ -39,7 +39,11 @@ def _run_resource_tracker(arguments: list[str]) -> None:
 
 if __name__ == "__main__":
     arguments = sys.argv[1:]
-    if getattr(sys, "frozen", False) and arguments and arguments[0] not in {"--cli", "--loci"}:
+    if (
+        getattr(sys, "frozen", False)
+        and arguments
+        and arguments[0] not in {"--cli", "--loci", "--compute-setup-mcp"}
+    ):
         _run_resource_tracker(arguments)
         raise SystemExit(0)
     if arguments and arguments[0] == "--cli":
