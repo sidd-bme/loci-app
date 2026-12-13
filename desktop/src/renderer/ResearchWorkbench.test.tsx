@@ -3772,8 +3772,7 @@ describe("ResearchWorkbench", () => {
     await waitFor(() => expect(bridge.execute).toHaveBeenCalledWith("run_recipe",
       expect.objectContaining({ recipe: expect.objectContaining({ segmentation: expect.objectContaining({ threshold: -0.123456789, min_size: 0.75 }) }) })));
   });
-  it("previews ordered edits without adopting them and preserves the parameter", async () => {
-    const bridge = api();
+  function holdSourceView(bridge: ResearchDesktopApi) {
     const execute = bridge.execute;
     let releaseSourceView!: () => void;
     const sourceView = new Promise<void>((resolve) => { releaseSourceView = resolve; });
@@ -3781,6 +3780,12 @@ describe("ResearchWorkbench", () => {
       if (operation === "source_view") await sourceView;
       return execute(operation, request, options);
     });
+    return releaseSourceView;
+  }
+
+  it("previews ordered edits without adopting them and preserves the parameter", async () => {
+    const bridge = api();
+    const releaseSourceView = holdSourceView(bridge);
     render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />);
     await openTool("Analyze", "Process");
     fireEvent.click(screen.getByRole("button", { name: "Add processing step" }));
@@ -5602,15 +5607,30 @@ describe("ResearchWorkbench", () => {
         throw new Error("Recipe estimate exceeds its allowance");
       return {};
     });
-    render(<ResearchWorkbench api={api({ execute })} onBack={vi.fn()} />);
+    const bridge = api({ execute });
+    const releaseSourceView = holdSourceView(bridge);
+    render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />);
     await openTool("Analyze", "Analyze");
-    fireEvent.click(screen.getByRole("button", { name: "Run recipe" }));
+    const run = screen.getByRole("button", { name: "Run recipe" });
+    expect(run).toBeDisabled();
+    fireEvent.click(run);
+    await act(async () => { releaseSourceView(); });
+    expect(run).toBeEnabled();
+    expect(attempts).toBe(0);
+    await act(async () => { fireEvent.click(run); });
     expect(await screen.findByRole("alert")).toHaveTextContent("Recipe estimate exceeds its allowance");
+    expect(attempts).toBe(1);
+    expect(execute).toHaveBeenCalledWith("run_recipe", expect.objectContaining({
+      recipe: expect.objectContaining({ working_bytes: 512 * 1024 ** 2 }),
+    }));
     fireEvent.change(screen.getByLabelText("Recipe memory allowance"), { target: { value: String(1024 ** 3) } });
-    fireEvent.click(screen.getByRole("button", { name: "Run recipe" }));
-    await waitFor(() => expect(execute).toHaveBeenCalledWith("run_recipe", expect.objectContaining({
+    expect(run).toBeEnabled();
+    await act(async () => { fireEvent.click(run); });
+    expect(execute).toHaveBeenCalledWith("run_recipe", expect.objectContaining({
       recipe: expect.objectContaining({ working_bytes: 1024 ** 3 }),
-    })));
+    }));
+    expect(attempts).toBe(2);
+    expect(run).toBeEnabled();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
