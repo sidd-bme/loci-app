@@ -262,6 +262,18 @@ function copyPackagedEngineResource({ buildPath, platform }: HookFunctionArgs): 
     throw new Error("The engine resource destination escapes the packaging directory.");
   }
   copyEngineResource(packagedEngineResource, path.join(resources, "loci-engine"));
+  // Only the trust root and signed catalog travel in the core app. Never embed
+  // the pack or any signing material from the surrounding directory.
+  const distribution = process.env.LOCI_RUNTIME_CATALOG_DIR;
+  if (distribution) {
+    for (const name of ["runtime-trust.json", "runtime-catalog.json"]) {
+      const source = path.join(distribution, name);
+      const stat = lstatSync(source);
+      if (!stat.isFile() || !stat.size || stat.size > (name === "runtime-trust.json" ? 16384 : 12 * 1024 ** 2))
+        throw new Error("Invalid modular worker catalog resource.");
+      copyFileSync(source, path.join(resources, name), fsConstants.COPYFILE_EXCL);
+    }
+  }
 }
 
 const localAdHocSign: FailClosedOsxSignOptions = {

@@ -19,23 +19,49 @@ $Bundle = Join-Path $EngineRoot "dist\loci-engine"
 $Executable = Join-Path $Bundle "loci-engine.exe"
 $QaRoot = Join-Path ([IO.Path]::GetTempPath()) ("loci-frozen-qa-" + [guid]::NewGuid().ToString("N"))
 $ImsFixture = Join-Path $QaRoot "modern-overview.ims"
-$UvRun = @("run", "--frozen", "--extra", "dev", "--extra", "bundle", "--extra", "cellpose", "--extra", "onnx")
+$EngineProfile = $env:LOCI_ENGINE_PROFILE
+if ($null -eq $EngineProfile) { $EngineProfile = "full" }
+if ($EngineProfile -ceq "full") {
+    $Extras = @("--extra", "dev", "--extra", "bundle", "--extra", "cellpose", "--extra", "onnx")
+    $UvRun = @("run", "--frozen") + $Extras
+    $ProfileArguments = @(
+        "--copy-metadata", "cellpose", "--copy-metadata", "torch",
+        "--copy-metadata", "segment-anything", "--copy-metadata", "torchvision"
+    )
+} elseif ($EngineProfile -ceq "core") {
+    # Keep existing developer extras. Even on a full build host the core
+    # executable and its companion files must omit the optional runtime.
+    $Extras = @("--extra", "dev", "--extra", "bundle", "--extra", "onnx")
+    $UvRun = @("run", "--frozen", "--no-sync")
+    $ProfileArguments = @(
+        "--exclude-module", "torch", "--exclude-module", "torchgen", "--exclude-module", "functorch",
+        "--exclude-module", "torchvision", "--exclude-module", "cellpose",
+        "--exclude-module", "segment_anything", "--exclude-module", "bioimage_cpp",
+        "--exclude-module", "fastremap", "--exclude-module", "fill_voids",
+        "--exclude-module", "sympy", "--exclude-module", "mpmath",
+        "--exclude-module", "natsort", "--exclude-module", "tqdm"
+    )
+} else {
+    throw "LOCI_ENGINE_PROFILE must be full or core"
+}
 
+$PreviousEnvironment = $env:UV_PROJECT_ENVIRONMENT
 Push-Location $EngineRoot
 try {
+    New-Item -ItemType Directory -Path $QaRoot | Out-Null
+    if ($EngineProfile -ceq "core") {
+        $env:UV_PROJECT_ENVIRONMENT = Join-Path $QaRoot "venv"
+    }
     # Keep developer verification tools available after the build; PyInstaller
     # includes only the runtime imports and explicitly collected package data.
-    Invoke-Native uv @(
-        "sync", "--python", "3.12", "--frozen",
-        "--extra", "dev", "--extra", "bundle", "--extra", "cellpose", "--extra", "onnx"
-    )
+    Invoke-Native uv @(@("sync", "--python", "3.12", "--frozen") + $Extras)
     Invoke-Native uv @($UvRun + @(
         "python", "-c",
         "import platform,sys; assert sys.version_info[:2] == (3, 12), sys.version; assert platform.machine().lower() in {'amd64','x86_64'}, platform.machine()"
     ))
     Invoke-Native uv @($UvRun + @(
         "python", "-c",
-        "import SimpleITK, mcp, numcodecs, onnx, onnxruntime, openslide, roifile, yaml, zarr"
+        "import cv2, SimpleITK, mcp, numcodecs, onnx, onnxruntime, openslide, roifile, yaml, zarr"
     ))
     $OnnxRuntimeRoot = & uv @($UvRun + @(
         "python", "-c",
@@ -64,7 +90,8 @@ try {
         "--distpath", (Join-Path $EngineRoot "dist"),
         "--workpath", (Join-Path $EngineRoot "build\pyinstaller"),
         "--specpath", (Join-Path $EngineRoot "build\pyinstaller"),
-        "--additional-hooks-dir", (Join-Path $ScriptDirectory "pyinstaller_hooks"),
+        "--additional-hooks-dir", (Join-Path $ScriptDirectory "pyinstaller_hooks")
+        ) + $ProfileArguments + @(
         "--collect-all", "imagecodecs",
         "--collect-all", "SimpleITK",
         "--collect-all", "openslide",
@@ -84,12 +111,8 @@ try {
         "--add-data", "$OnnxRuntimeNotices;onnxruntime",
         "--collect-all", "yaml",
         "--collect-all", "roifile",
-        "--copy-metadata", "cellpose",
-        "--copy-metadata", "torch",
         "--copy-metadata", "scipy",
         "--copy-metadata", "scikit-image",
-        "--copy-metadata", "segment-anything",
-        "--copy-metadata", "torchvision",
         "--copy-metadata", "h5py",
         "--copy-metadata", "SimpleITK",
         "--copy-metadata", "openslide-python",
@@ -111,7 +134,6 @@ try {
         throw "Frozen Windows worker is missing: $Executable"
     }
 
-    New-Item -ItemType Directory -Path $QaRoot | Out-Null
     Invoke-Native uv @($UvRun + @(
         "python",
         (Join-Path $ScriptDirectory "create-ims-qa-fixture.py"), $ImsFixture
@@ -120,6 +142,7 @@ try {
         "python",
         (Join-Path $ScriptDirectory "verify_frozen_engine_bundle.py"),
         "--bundle", $Bundle,
+        "--profile", $EngineProfile,
         "--lock", (Join-Path $EngineRoot "uv.lock"),
         "--platform", "win32",
         "--arch", "x64"
@@ -127,10 +150,12 @@ try {
     Invoke-Native uv @($UvRun + @(
         "python",
         (Join-Path $ScriptDirectory "qa-frozen-engine.py"),
+        "--profile", $EngineProfile,
         $Executable, $ImsFixture
     ))
 }
 finally {
+    $env:UV_PROJECT_ENVIRONMENT = $PreviousEnvironment
     Pop-Location
     if (Test-Path -LiteralPath $QaRoot) {
         Remove-Item -LiteralPath $QaRoot -Recurse -Force

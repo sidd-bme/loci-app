@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Smoke-test the frozen engine, including its optional Cellpose runtime."""
+"""Exercise the full or core frozen engine with isolated synthetic fixtures."""
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import os
@@ -146,9 +147,12 @@ def _write_onnx_package(root: Path) -> Path:
     return package
 
 
-def _run_cli(executable: Path, arguments: list[str]) -> dict[str, object]:
+def _run_cli(
+    executable: Path, environment: dict[str, str], arguments: list[str]
+) -> dict[str, object]:
     completed = subprocess.run(
         [os.fspath(executable), "--cli", *arguments],
+        env=environment,
         text=True,
         capture_output=True,
         timeout=180,
@@ -161,6 +165,107 @@ def _run_cli(executable: Path, arguments: list[str]) -> dict[str, object]:
     value = json.loads(completed.stdout)
     _require(isinstance(value, dict), "Frozen engine CLI returned a non-object receipt")
     return value
+
+
+def _verify_native_reopen(
+    executable: Path, environment: dict[str, str], study: Path, image: Path
+) -> dict[str, object]:
+    """Each CLI call is a fresh process opening the same disposable study."""
+
+    def run(command: str, *args: str) -> dict:
+        return _run_cli(executable, environment, [command, "--project", str(study), *args])
+
+    digest = _sha256(image.read_bytes())
+    (source,) = run("import", str(image))["sources"]
+    _require(source["sha256"] == digest, "Native import changed the source fingerprint")
+    request = {
+        "source_id": source["id"],
+        "selection": {"t": 0, "c": 0, "z": 0, "level": 0},
+        "recipe": {
+            "segmentation": {"method": "components", "threshold": 128},
+            "measurement_channels": [0],
+        },
+    }
+    saved = run(
+        "submit", "--request", json.dumps(request), "--request-key", "frozen-native", "--run"
+    )
+    result = saved["result"]
+    _require(
+        saved["job"]["result_ids"] == [result["id"]]
+        and result["source_id"] == source["id"]
+        and result["source_sha256"] == digest
+        and result["arrays"]["labels"]["shape"] == [96, 128]
+        and result["object_count"] == 5,
+        "Native CPU segmentation lost its source, grid or result binding",
+    )
+    # Independent integer disk areas and centroids in row, column order.
+    expected = {(25, 28): 377, (25, 68): 441, (28, 105): 317, (68, 48): 377, (67, 92): 441}
+    rows = saved["measurements"]
+    _require(
+        len(rows) == len(expected)
+        and {tuple(row["centroid_index"]): row["voxel_count"] for row in rows} == expected
+        and all(
+            row["index_axes"] == "YX"
+            and row["measure_unit"] == "pixel^2"
+            and row["measure"] == row["voxel_count"]
+            and row["intensity"]["1: Channel 1"]["sum"] == 236 * row["voxel_count"]
+            for row in rows
+        ),
+        "Native CPU measurements disagree with the synthetic pixel geometry or raw intensities",
+    )
+    binding = {"result_id": result["id"]}
+    reopened = run("execute", "result", "--request", json.dumps(binding))
+    _require(
+        reopened["result"] == result and reopened["measurements"] == rows,
+        "Cold reopen changed the saved revision, array identity or measurements",
+    )
+    view = run("execute", "result_view", "--request", json.dumps(binding))
+    _require(
+        view["result_id"] == result["id"]
+        and view["revision_hash"] == result["revision_hash"]
+        and view["shape"] == [96, 128]
+        and view["label_image"].startswith("data:image/png;base64,")
+        and _sha256(image.read_bytes()) == digest,
+        "Cold reopen could not render the native labels with the unchanged source",
+    )
+    return {"objects": len(rows), "foreground_pixels": sum(expected.values()), "reopen": "passed"}
+
+
+def _verify_cellpose_status(profile: str, profile_id: str, cellpose: dict) -> None:
+    expected_artifacts = {"cellpose-sam": "cpsam", "cellpose-sam-v2": "cpsam_v2"}
+    package = cellpose.get("package", {})
+    model = cellpose.get("model", {})
+    _require(cellpose.get("profile_id") == profile_id, "Wrong Cellpose profile status")
+    _require(
+        package.get("required_version") == CELLPOSE_VERSION,
+        "Wrong required Cellpose version",
+    )
+    _require(
+        model.get("artifact_id") == expected_artifacts[profile_id],
+        "Wrong Cellpose checkpoint identity",
+    )
+    _require(
+        cellpose.get("ready") is False
+        and model.get("present") is False
+        and model.get("verified") is False,
+        "The intentionally empty model home must have no ready checkpoint",
+    )
+    if profile == "core":
+        _require(
+            cellpose.get("code") == "package-missing"
+            and "installed_version" in package
+            and package["installed_version"] is None
+            and package.get("exact") is False
+            and cellpose.get("devices") == {"cpu": None, "mps": None, "cuda": None},
+            "Core must report the missing Cellpose runtime and no detected devices",
+        )
+    else:
+        _require(
+            package.get("installed_version") == CELLPOSE_VERSION and package.get("exact") is True,
+            "Cellpose is not frozen at its exact version",
+        )
+        _require(cellpose.get("code") == "model-missing", "QA model home should be unprovisioned")
+        _require(cellpose.get("devices", {}).get("cpu") is True, "Cellpose/Torch did not import")
 
 
 def _require_isolated_resource_tracker(executable: Path) -> None:
@@ -192,23 +297,18 @@ def _require_isolated_resource_tracker(executable: Path) -> None:
 
 
 def main() -> int:
-    if len(sys.argv) != 3:
-        print(
-            "usage: qa-frozen-engine.py /absolute/path/to/loci-engine "
-            "/absolute/path/to/modern-overview.ims",
-            file=sys.stderr,
-        )
-        return 2
-
-    executable = Path(sys.argv[1]).resolve()
-    ims_fixture = Path(sys.argv[2]).resolve()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--profile", choices=("full", "core"), default="full")
+    parser.add_argument("executable", type=Path)
+    parser.add_argument("ims_fixture", type=Path)
+    arguments = parser.parse_args()
+    executable = arguments.executable.resolve()
+    ims_fixture = arguments.ims_fixture.resolve()
     _require(executable.is_file(), f"Frozen engine does not exist: {executable}")
     _require(ims_fixture.is_file(), f"Frozen IMS fixture does not exist: {ims_fixture}")
     if sys.platform == "darwin":
         _require_isolated_resource_tracker(executable)
-    h5py_metadata = list(
-        (executable.parent / "_internal").glob("h5py-*.dist-info")
-    )
+    h5py_metadata = list((executable.parent / "_internal").glob("h5py-*.dist-info"))
     _require(
         len(h5py_metadata) == 1,
         "Frozen engine must contain exactly one h5py distribution metadata directory",
@@ -285,7 +385,9 @@ def main() -> int:
         responses = [json.loads(line) for line in completed.stdout.splitlines() if line.strip()]
         by_id = {response.get("id"): response for response in responses}
         _require(
-            set(by_id) == {
+            len(responses) == len(requests)
+            and set(by_id)
+            == {
                 "health",
                 "lzw-tiff",
                 "modern-ims",
@@ -347,39 +449,8 @@ def main() -> int:
             "cellpose-sam": by_id["cellpose-cpsam"]["result"],
             "cellpose-sam-v2": by_id["cellpose-cpsam-v2"]["result"],
         }
-        expected_artifacts = {
-            "cellpose-sam": "cpsam",
-            "cellpose-sam-v2": "cpsam_v2",
-        }
         for profile_id, cellpose in cellpose_results.items():
-            package = cellpose.get("package", {})
-            model = cellpose.get("model", {})
-            _require(cellpose.get("profile_id") == profile_id, "Wrong Cellpose profile status")
-            _require(
-                package.get("required_version") == CELLPOSE_VERSION,
-                "Wrong required Cellpose version",
-            )
-            _require(
-                package.get("installed_version") == CELLPOSE_VERSION,
-                "Cellpose is not frozen",
-            )
-            _require(package.get("exact") is True, "Frozen Cellpose version is not exact")
-            _require(
-                cellpose.get("code") == "model-missing",
-                "QA model home should be unprovisioned",
-            )
-            _require(
-                model.get("artifact_id") == expected_artifacts[profile_id],
-                "Wrong Cellpose checkpoint identity",
-            )
-            _require(
-                model.get("present") is False,
-                "The intentionally empty managed model home unexpectedly contains a checkpoint",
-            )
-            _require(
-                cellpose.get("devices", {}).get("cpu") is True,
-                "Cellpose/Torch did not import",
-            )
+            _verify_cellpose_status(arguments.profile, profile_id, cellpose)
 
         classical = by_id["classical"]["result"]
         _require(
@@ -389,17 +460,20 @@ def main() -> int:
         _require(classical.get("cell_count", 0) > 0, "Frozen classical segmentation found no cells")
 
         onnx_package = _write_onnx_package(root)
-        onnx_study = root / "onnx-qa.loci-study"
+        study = root / "frozen-qa.loci-study"
         _run_cli(
             executable,
-            ["create", "--project", os.fspath(onnx_study), "--title", "Frozen ONNX QA"],
+            environment,
+            ["create", "--project", os.fspath(study), "--title", "Frozen worker QA"],
         )
+        native = _verify_native_reopen(executable, environment, study, image_path)
         onnx_model = _run_cli(
             executable,
+            environment,
             [
                 "import-model",
                 "--project",
-                os.fspath(onnx_study),
+                os.fspath(study),
                 "--path",
                 os.fspath(onnx_package),
                 "--working-bytes",
@@ -426,8 +500,12 @@ def main() -> int:
             json.dumps(
                 {
                     "status": "passed",
+                    "profile": arguments.profile,
                     "engine_version": health.get("engine_version"),
-                    "cellpose_version": CELLPOSE_VERSION,
+                    "cellpose_version": cellpose_results["cellpose-sam"]["package"][
+                        "installed_version"
+                    ],
+                    "cellpose_required_version": CELLPOSE_VERSION,
                     "cellpose_status": {
                         profile_id: result.get("code")
                         for profile_id, result in cellpose_results.items()
@@ -441,6 +519,7 @@ def main() -> int:
                         for profile_id, result in cellpose_results.items()
                     },
                     "classical_cell_count": classical.get("cell_count"),
+                    "native_cpu": native,
                     "onnx_reference_inference": "exact-cpu",
                     "lzw_tiff": "decoded",
                     "modern_ims": "overview-decoded",

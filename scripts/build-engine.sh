@@ -6,12 +6,43 @@ project_root="$(cd "$script_dir/.." && pwd)"
 engine_root="$project_root/engine"
 
 cd "$engine_root"
+qa_root="$(mktemp -d "${TMPDIR:-/tmp}/loci-frozen-qa.XXXXXX")"
+trap 'rm -rf -- "$qa_root"' EXIT
+
 # Keep the developer verification tools available after a local bundle build.
-# PyInstaller traces only runtime imports, so these tools do not enter the app.
-uv sync --python 3.12 --frozen --extra dev --extra bundle --extra cellpose --extra onnx --extra livecell
-uv_run=(uv run --frozen --extra dev --extra bundle --extra cellpose --extra onnx --extra livecell)
+profile="${LOCI_ENGINE_PROFILE-full}"
+case "$profile" in
+  full)
+    uv sync --python 3.12 --frozen --extra dev --extra bundle --extra cellpose --extra onnx --extra livecell
+    uv_run=(uv run --frozen --extra dev --extra bundle --extra cellpose --extra onnx --extra livecell)
+    profile_args=(
+      --collect-all bioimage_cpp --copy-metadata bioimage-cpp
+      --copy-metadata cellpose --copy-metadata segment-anything
+      --copy-metadata torchvision --copy-metadata torch
+    )
+    ;;
+  core)
+    # PyInstaller can collect distribution metadata even for excluded modules.
+    # Keep the developer environment intact and freeze an isolated core instead.
+    export UV_PROJECT_ENVIRONMENT="$qa_root/venv"
+    uv sync --python 3.12 --frozen --extra dev --extra bundle --extra onnx
+    uv_run=(uv run --frozen --no-sync)
+    profile_args=(
+      --exclude-module torch --exclude-module torchgen --exclude-module functorch
+      --exclude-module torchvision --exclude-module cellpose
+      --exclude-module segment_anything --exclude-module bioimage_cpp
+      --exclude-module fastremap --exclude-module fill_voids
+      --exclude-module sympy --exclude-module mpmath
+      --exclude-module natsort --exclude-module tqdm
+    )
+    ;;
+  *)
+    echo "LOCI_ENGINE_PROFILE must be full or core" >&2
+    exit 2
+    ;;
+esac
 "${uv_run[@]}" python -c 'import sys; assert sys.version_info[:2] == (3, 12), sys.version'
-"${uv_run[@]}" python -c 'import SimpleITK, mcp, numcodecs, onnx, onnxruntime, openslide, roifile, yaml, zarr'
+"${uv_run[@]}" python -c 'import cv2, SimpleITK, mcp, numcodecs, onnx, onnxruntime, openslide, roifile, yaml, zarr'
 onnxruntime_root="$("${uv_run[@]}" python -c 'from importlib.util import find_spec; spec = find_spec("onnxruntime"); assert spec and spec.submodule_search_locations; print(next(iter(spec.submodule_search_locations)))')"
 # imagecodecs discovers codec extension modules lazily at decode time. PyInstaller's
 # static import analysis otherwise keeps only _shared, which makes compressed TIFFs
@@ -32,8 +63,7 @@ onnxruntime_root="$("${uv_run[@]}" python -c 'from importlib.util import find_sp
   --workpath "$engine_root/build/pyinstaller" \
   --specpath "$engine_root/build/pyinstaller" \
   --additional-hooks-dir "$script_dir/pyinstaller_hooks" \
-  --collect-all bioimage_cpp \
-  --copy-metadata bioimage-cpp \
+  "${profile_args[@]}" \
   --collect-all imagecodecs \
   --collect-all SimpleITK \
   --collect-all openslide \
@@ -53,10 +83,6 @@ onnxruntime_root="$("${uv_run[@]}" python -c 'from importlib.util import find_sp
   --add-data "$onnxruntime_root/ThirdPartyNotices.txt:onnxruntime" \
   --collect-all yaml \
   --collect-all roifile \
-  --copy-metadata cellpose \
-  --copy-metadata segment-anything \
-  --copy-metadata torchvision \
-  --copy-metadata torch \
   --copy-metadata scipy \
   --copy-metadata scikit-image \
   --copy-metadata h5py \
@@ -80,16 +106,16 @@ onnxruntime_root="$("${uv_run[@]}" python -c 'from importlib.util import find_sp
 # must never become part of the frozen worker or the signed application bundle.
 find "$engine_root/dist/loci-engine" -type f -name .DS_Store -delete
 
-qa_root="$(mktemp -d "${TMPDIR:-/tmp}/loci-frozen-qa.XXXXXX")"
-trap 'rm -rf -- "$qa_root"' EXIT
 ims_fixture="$qa_root/modern-overview.ims"
 "${uv_run[@]}" python "$script_dir/create-ims-qa-fixture.py" "$ims_fixture"
 "${uv_run[@]}" python "$script_dir/verify_frozen_engine_bundle.py" \
   --bundle "$engine_root/dist/loci-engine" \
+  --profile "$profile" \
   --lock "$engine_root/uv.lock" \
   --platform darwin \
   --arch arm64
 "${uv_run[@]}" python "$script_dir/qa-frozen-engine.py" \
+  --profile "$profile" \
   "$engine_root/dist/loci-engine/loci-engine" \
   "$ims_fixture"
 

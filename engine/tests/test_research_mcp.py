@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import time
@@ -213,7 +214,16 @@ def test_context_and_guide_resources_use_same_permissions_and_sanitized_errors(
 def test_actual_stdio_sdk_context_pagination_resources_and_revocation(tmp_path):
     from mcp.shared.exceptions import MCPError
 
+    from loci_engine.capabilities import capability_inventory
+
     agent, _, path = make_context_agent(tmp_path, multiple=True)
+    # The frozen MCP worker can have a different module set from this test process.
+    if executable := os.environ.get("LOCI_TEST_ENGINE_EXECUTABLE"):
+        inventory = json.loads(
+            subprocess.check_output([executable, "--loci", "capabilities", "--json"], timeout=30)
+        )
+    else:
+        inventory = capability_inventory()
 
     async def exercise(errlog):
         async with (
@@ -221,6 +231,18 @@ def test_actual_stdio_sdk_context_pagination_resources_and_revocation(tmp_path):
             ClientSession(*streams) as session,
         ):
             await session.initialize()
+            catalog = (await session.call_tool("catalog")).structured_content
+            summary = catalog["local_capabilities"]
+            assert summary == {
+                "scope": "module-discovery",
+                "grants_authority": False,
+                "items": [
+                    {key: item[key] for key in ("id", "installed", "execution")}
+                    for item in inventory["capabilities"]
+                ],
+            }
+            assert len(json.dumps(summary).encode()) < 1024
+            assert catalog["policy"]["operations"] == sorted(agent.policy.operations)
             first = await session.call_tool("analysis_context", {"limit": 1})
             assert not first.is_error
             assert first.structured_content == agent.analysis_context(limit=1)
@@ -619,6 +641,7 @@ def test_actual_python_sdk_client_uses_stdio_and_sees_only_static_catalog(tmp_pa
             }
             catalog = await session.call_tool("catalog")
             assert catalog.is_error is not True
+            assert "local_capabilities" not in catalog.structured_content
             encoded = json.dumps(catalog.model_dump(by_alias=True))
             assert "untrusted source name" not in encoded
             guide = await session.call_tool("recipe_guide")

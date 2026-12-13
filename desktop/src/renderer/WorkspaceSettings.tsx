@@ -3,6 +3,8 @@ import type { LociDesktopApi } from "../shared/contracts";
 import type { ComputeSettingsApi } from "./ComputeSettingsLocal";
 import type { ModelLibrarySelectionId } from "../shared/model-library";
 import SettingsDialog, { type SettingsPage } from "./SettingsDialog";
+import SetupDialog from "./SetupDialog";
+import type { SetupSnapshot } from "../shared/setup";
 import UserGuideDialog from "./UserGuideDialog";
 import type { AgentSettingsProps } from "./AgentSettings";
 import type { WorkbenchTab } from "./workbench-discovery";
@@ -36,6 +38,16 @@ export default function WorkspaceSettings({ ref, api, computeApi, agentApi, pref
   const [route, setRoute] = useState<{ page: SettingsPage; revision: number } | null>(null);
   const [guide, setGuide] = useState<{ sectionId?: string } | null>(null);
 
+  const [setup, setSetup] = useState<{ snapshot: SetupSnapshot | null; manage: boolean } | null>(null);
+  useEffect(() => {
+    let current = true;
+    void window.lociSetup?.read().then(snapshot => {
+      if (current && ["first", "installer"].includes(snapshot.entry))
+        setSetup(previous => previous ?? { snapshot, manage: false });
+    }).catch(() => { /* Setup remains accessible in Settings if the first read fails. */ });
+    return () => { current = false; };
+  }, []);
+
   const open = useCallback((page?: SettingsPage) => {
     setGuide(null);
     setRoute(current => current && !page ? current : {
@@ -43,14 +55,14 @@ export default function WorkspaceSettings({ ref, api, computeApi, agentApi, pref
     });
   }, []);
   const openGuide = useCallback((sectionId?: string) => setGuide({ sectionId }), []);
-  useImperativeHandle(ref, () => ({ open, openGuide, updateWorkbench, isOpen: () => route !== null || guide !== null }), [open, openGuide, route, guide]);
+  useImperativeHandle(ref, () => ({ open, openGuide, updateWorkbench, isOpen: () => route !== null || guide !== null || setup !== null }), [open, openGuide, route, guide, setup]);
 
   useEffect(() => api?.onSettingsRequested(open), [api, open]);
   useEffect(() => window.lociUpdates?.onRequested(() => open("updates")), [open]);
   useEffect(() => api?.onGuideRequested?.(() => openGuide()), [api, openGuide]);
   useEffect(() => {
     const handleShortcut = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.repeat || event.isComposing) return;
+      if (setup || event.defaultPrevented || event.repeat || event.isComposing) return;
       if ((event.metaKey || event.ctrlKey) && event.key === ",") {
         event.preventDefault();
         open();
@@ -61,7 +73,7 @@ export default function WorkspaceSettings({ ref, api, computeApi, agentApi, pref
     };
     window.addEventListener("keydown", handleShortcut);
     return () => window.removeEventListener("keydown", handleShortcut);
-  }, [open, openGuide]);
+  }, [open, openGuide, setup]);
 
   const openTool = workbench?.openTool;
   const visitTool = openTool && ((tab: WorkbenchTab) => {
@@ -69,15 +81,18 @@ export default function WorkspaceSettings({ ref, api, computeApi, agentApi, pref
   });
 
   return <>
-    {route && <SettingsDialog active={!guide} preferences={preferences} computeApi={computeApi}
+    {route && <SettingsDialog active={!guide && !setup} preferences={preferences} computeApi={computeApi}
       agents={{ study: workbench?.study, api: agentApi, onOpenPermissions: visitTool && (projectId => {
         if (projectId === workbench?.study?.project.project_id) visitTool("Agent");
       }) }}
+      onManageSetup={window.lociSetup ? () => setSetup({ snapshot: null, manage: true }) : undefined}
       onOpenModel={workbench ? id => { if (workbench.openModels(id)) setRoute(null); } : undefined}
       onComputeStudyChanged={api?.onComputeStudyChanged}
       initialPage={route.page} navigationRevision={route.revision} preferenceError={preferenceError}
       onChange={onChange} onClose={() => setRoute(null)} onOpenGuide={openGuide}
       onQuit={() => api?.requestQuit()} />}
-    {guide && <UserGuideDialog initialSection={guide.sectionId} onOpenTool={visitTool} onClose={() => setGuide(null)} />}
+    {setup && window.lociSetup && <SetupDialog api={window.lociSetup} desktop={api} initial={setup.snapshot}
+      manage={setup.manage} inStudy={!!workbench?.study} onClose={() => setSetup(null)} />}
+    {guide && !setup && <UserGuideDialog initialSection={guide.sectionId} onOpenTool={visitTool} onClose={() => setGuide(null)} />}
   </>;
 }

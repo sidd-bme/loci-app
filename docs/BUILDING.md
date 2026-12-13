@@ -87,6 +87,34 @@ invocation, terminal launchers and machine output, and [agent access](AGENT_ACCE
 for explicit grants and revocation. A CLI smoke check does not qualify MCP client
 interoperability; retain separate protocol and packaged-worker evidence.
 
+## Modular development build
+
+The default build still includes the full worker. To test an Apple silicon core app and an optional local Torch worker, use a clean checkout, Node 24 and the normal Mac build prerequisites. Use a fresh private scratch directory on a local filesystem that supports Unix modes and symbolic links. The two worker builds share one output directory. Run them sequentially. Keep any existing staged app safe before starting.
+
+```bash
+set -e
+scratch="$(mktemp -d)"
+LOCI_ENGINE_PROFILE=full ./scripts/build-engine.sh
+mv engine/dist/loci-engine "$scratch/loci-engine"
+node desktop/scripts/pack-runtime.mjs --worker "$scratch/loci-engine" --output "$scratch/distribution"
+LOCI_ENGINE_PROFILE=core ./scripts/build-engine.sh
+(cd desktop && LOCI_RUNTIME_CATALOG_DIR="$scratch/distribution" npm run package:mac:local)
+app="$PWD/.loci/builds/staging/Loci-darwin-arm64/Loci.app"
+codesign --verify --strict --deep "$app"
+desktop/scripts/setup-mac/test.sh
+desktop/scripts/setup-mac/build.sh --app "$app" --output "$scratch/installer"
+```
+
+The local Mac setup app targets arm64 on macOS 13 and newer. It checks the included app, its signature and the chosen destination. It refuses to replace a different installation. Its default is the user's Applications folder. The standalone core app supports the same skippable first-run flow. Test the native installer in a new account or with an empty private destination. Keep the generated `local-torch.locipack` beside the installer for offline selection. Do not modify the signed app. For Windows, the PowerShell worker builder accepts the same `LOCI_ENGINE_PROFILE` selection. Build separate Windows artifacts on Windows.
+
+The packer compresses bounded frames with a manifest of paths, lengths, modes, link targets and SHA-256 digests. It creates a one-use Ed25519 development key in memory and places a trust root and signed catalog beside the pack. Only the root and catalog enter the app. Never copy them from a user-selected archive. They pin a particular catalog, platform, architecture, worker protocol and build. The default catalog has no network URL. The optional `--url` must point to the exact pack on HTTPS. This development flow has no production key service, automatic pack updates or publishing step. Apple distribution signing, notices, licensing, notarization and release approval are separate requirements.
+
+Loci verifies an installed tree and probes its inventory before selecting the executable at startup. Installation stages a complete worker alongside core, checks the archive and expanded files, and saves the selection only after the probe. No running job changes workers. Reuse of a complete verified cache supports repair. Cancelled transfers restart from the beginning. Expiry blocks fresh installs and repairs. Old, pinned or unrecognized trees are never automatically deleted to free space. A CLI invocation describes the executable it actually launches. An independently installed command can report different modules from the desktop.
+
+For matched worker checks, run the [comparison driver](../scripts/qa/compare_worker_profiles.py) from the Python 3.12 bundle environment. Use only trusted local build outputs. The driver compares compiled application code, a synthetic two-channel OME-TIFF, raw measurements, pixel labels and first-tile RGB. Its size projection uses a replacement worker. Measure both signed bundles separately for actual installed sizes. Health and first-tile timing use separate processes. These timings do not measure interactive latency.
+
+The [packaged setup journey](../desktop/tests/modular-setup.qa.mjs) requires a named secondary iPad display, an isolated output directory and the matching local pack. See the script for environment variables. It simulates native pickers, blocks network requests, verifies skip and setup independently and checks model persistence after worker activation. Other packaged journeys use disposable profiles with `LOCI_QA_SKIP_SETUP=1` to begin at the launcher. This option never persists a choice.
+
 ## Proportionate verification
 
 During a repair, run the affected test files and lint checks first. Run the

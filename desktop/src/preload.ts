@@ -526,6 +526,22 @@ contextBridge.exposeInMainWorld("lociImageWindows", imageWindows);
 contextBridge.exposeInMainWorld("lociAgentWorkspace", createAgentWorkspaceApi(ipcRenderer));
 
 if (process.argv.includes("--loci-main-workspace")) {
+  const setup: import("./shared/setup").SetupApi = {
+    read: () => ipcRenderer.invoke("loci:setup:read"),
+    save: choice => ipcRenderer.invoke("loci:setup:save", choice),
+    runtime: action => ipcRenderer.invoke("loci:setup:runtime", action),
+    cancel: () => ipcRenderer.invoke("loci:setup:cancel"),
+    models: () => ipcRenderer.invoke("loci:setup:models"),
+    importModel: notes => ipcRenderer.invoke("loci:setup:import", notes),
+    checkModel: digest => ipcRenderer.invoke("loci:setup:check", digest),
+    useModel: digest => ipcRenderer.invoke("loci:setup:use", digest),
+    onProgress: callback => {
+      const listener = (_event: Electron.IpcRendererEvent, progress: Parameters<typeof callback>[0]) => callback(progress);
+      ipcRenderer.on("loci:setup:progress", listener);
+      return () => { ipcRenderer.removeListener("loci:setup:progress", listener); };
+    },
+  };
+  contextBridge.exposeInMainWorld("lociSetup", setup);
   contextBridge.exposeInMainWorld("lociDisplayInspectorOwner", createDisplayInspectorOwnerApi(ipcRenderer));
   contextBridge.exposeInMainWorld("lociStudyNavigatorOwner", createStudyNavigatorOwnerApi(ipcRenderer));
   const updates: UpdateApi = {

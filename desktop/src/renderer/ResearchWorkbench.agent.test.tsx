@@ -85,7 +85,9 @@ function harness() {
     if (operation === "source_annotations") return { source_id: target!.id, source_sha256: target!.sha256,
       revision: 0, annotations: [], can_undo: false, can_redo: false };
     if (operation === "viewer_tile") return { image: png, source_sha256: target!.sha256,
-      source_extent: [512, 512], selection: request.selection ?? { t: 0, z: 2, c: 0, z_stop: null },
+      source_extent: [512, 512], selection: request.selection ?? {
+        t: request.t, z: request.z, c: request.c, z_stop: request.z_stop ?? null,
+      },
       projection: request.projection ?? null, width: 512, height: 512 };
     if (operation === "result") return new Promise((resolve) => { resultPage = resolve; });
     if (operation === "result_view") return new Promise((resolve) => { resultView = resolve; });
@@ -167,7 +169,15 @@ async function poll() {
 function viewer() { return screen.getByLabelText(/^Image viewer:/); }
 
 describe("Agent navigation integration", () => {
-  it("paints live progress without replacing the human view and reconciles pending approvals", async () => {
+  it("paints live progress without replacing the human view and reconciles pending approvals", async ({ onTestFinished }) => {
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+    onTestFinished(() => { vi.useRealTimers(); });
+    const paintPlane = async () => {
+      // One frame requests tiles. The next paints the decoded image.
+      await act(async () => { vi.advanceTimersToNextFrame(); });
+      await act(async () => { vi.advanceTimersToNextFrame(); });
+      expect(viewer()).toHaveAttribute("data-prepared", "true");
+    };
     pollInterval = 250;
     const state = harness();
     const initial = (await state.api.getSnapshot())!;
@@ -184,17 +194,24 @@ describe("Agent navigation integration", () => {
         changes: [{ id: job.id, request_hash: job.request_hash, progress: 0.42, updated_at: stamp }] })
       .mockResolvedValueOnce({ kind: "snapshot", project_id, cursor: RESULT_ID,
         snapshot: { ...snapshot, jobs: [{ ...job, state: "cancelled" }], agent_sessions: wire } });
-    render(<ResearchWorkbench api={state.api} onBack={vi.fn()} />);
-    await waitFor(() => expect(viewer()).toHaveAttribute("data-prepared", "true"));
+    await act(async () => { render(<ResearchWorkbench api={state.api} onBack={vi.fn()} />); });
+    expect(viewer()).toHaveAttribute("data-prepared", "false");
+    await paintPlane();
     fireEvent.input(screen.getByLabelText("Z plane"), { target: { value: "1" } });
+    expect(viewer()).toHaveAttribute("data-prepared", "false");
     userClick(screen.getByRole("button", { name: /^Jobs/ }));
     await poll(); await poll();
     expect(state.api.getActivity).toHaveBeenLastCalledWith(project_id, ID_A);
     expect(within(screen.getByLabelText("Job center")).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "42");
+    await paintPlane();
+    expect(state.execute).toHaveBeenCalledWith("viewer_tile", expect.objectContaining({
+      source_id: ID_A, overview: true, z: 1, t: 0, c: 0,
+    }), expect.anything());
     await poll();
     expect(within(screen.getByLabelText("Job center")).getByText("Cancelled")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Agent session status" })).toHaveAccessibleDescription(/1 pending approval/);
     expect(screen.getByLabelText("Z plane")).toHaveValue("1");
+    expect(viewer()).toHaveAttribute("data-prepared", "true");
   });
 
   it("initializes following from preferences and preserves an explicit user choice on later preference changes", async () => {

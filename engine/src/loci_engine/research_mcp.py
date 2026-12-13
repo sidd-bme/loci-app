@@ -86,7 +86,11 @@ from .workbench import Workbench, runtime_record
 _APPROVAL_BOUNDS = metadata_prefix_bounds("agent-approval:")
 
 _TOOL_CATALOG = (
-    ("catalog", "Describe the static policy-bound Loci tool surface without study data."),
+    (
+        "catalog",
+        "List policy-bound tools and, with agent_metadata, local module availability. "
+        "This grants no permission to run or install tools.",
+    ),
     (
         "recipe_guide",
         "Read static recipe request structure, units and source-independent examples.",
@@ -1377,6 +1381,17 @@ class PolicyAgent:
             "dataset_contents_included": False,
         }
         if "agent_metadata" in self.policy.disclosures:
+            from .capabilities import capability_inventory
+
+            inventory = capability_inventory()
+            output["local_capabilities"] = {
+                "scope": "module-discovery",
+                "grants_authority": False,
+                "items": [
+                    {key: item[key] for key in ("id", "installed", "execution")}
+                    for item in inventory["capabilities"]
+                ],
+            }
             output["policy"] = {
                 "sha256": self.policy.content_sha256,
                 "project_id": self.policy.project_id,

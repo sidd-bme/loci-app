@@ -626,6 +626,33 @@ def render(
         )
         sections.extend(safe_text(item["invocation"]) for item in output["examples"])
         sections.extend(["", safe_text(output["guidance"])])
+    elif command == "capabilities":
+        section(
+            f"Local worker · {output['variant']} · engine {output['engine_version']}",
+            ["Capability", "Modules", "Execution"],
+            [
+                [
+                    item["name"],
+                    "Installed" if item["installed"] else "Missing",
+                    item["execution"].replace("-", " ").capitalize(),
+                ]
+                for item in output["capabilities"]
+            ],
+        )
+        missing = [
+            [item["name"], ", ".join(item["missing_modules"])]
+            for item in output["capabilities"]
+            if item["missing_modules"]
+        ]
+        if missing:
+            section("Missing modules", ["Capability", "Module names"], missing)
+        sections.extend(
+            textwrap.wrap(
+                "Module discovery only. Check runtime compatibility, model weights, remote "
+                "targets, workspace settings and task permissions separately.",
+                width,
+            )
+        )
     elif command == "doctor":
         sections.extend(
             [

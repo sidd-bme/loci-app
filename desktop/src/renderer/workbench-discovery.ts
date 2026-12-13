@@ -3,6 +3,7 @@ import { CELLPOSE_ZOO_FAMILY } from "../shared/cellpose-zoo-family";
 import {
   MODEL_LIBRARY_ENTRIES, type ModelLibrarySelectionId, type ModelLibraryWorkbenchRouteKind,
 } from "../shared/model-library";
+import type { SetupChoice, ToolGroup } from "../shared/setup";
 
 export type WorkbenchTab = keyof typeof guide.tools;
 export const GROUPS = ["View", "Annotate", "Analyze", "Results"] as const;
@@ -91,6 +92,14 @@ const tasks = TOOLS.map(tool => ({
   ...tool,
   index: searchIndex(tool.label, [tool.tab, tool.group, tool.keywords, tool.description, ...tool.operations, ...tool.models].join(" ")),
 }));
+// These are navigation shortcuts only. The active image still determines prerequisites.
+const workspaceTasks: Record<ToolGroup, WorkbenchTab[]> = {
+  "cell-analysis": ["Analyze", "Phase-contrast cells", "Temporal", "Study"],
+  "pathology-large-2d": ["Annotate", "Epidermis", "Tissue model"],
+  "scientific-volumes": ["Registration", "3D nuclei", "3D restoration", "Brain extraction"],
+  "remote-compute": ["Remote"],
+  spatial: ["Spatial expression"],
+};
 const models = MODEL_LIBRARY_ENTRIES.flatMap(entry => {
   const options: { id: ModelLibrarySelectionId; label: string; route: ModelLibraryWorkbenchRouteKind; checkpoint: string }[] =
     entry.id === "cellpose-sam-v2"
@@ -116,8 +125,11 @@ export function findDestinations(
   select: (tab: WorkbenchTab) => void,
   actions: DiscoveryActions,
   recent: readonly WorkbenchTab[] = [],
+  setup: SetupChoice | null = null,
 ): SearchEntry[] {
   const words = tokens(query);
+  const workspace = !query.trim() && setup && setup.mode !== "skip"
+    ? setup.tools.flatMap(group => workspaceTasks[group]) : [];
   const matches: { score: number; item: SearchEntry }[] = [];
   const score = ({ title, terms }: ReturnType<typeof searchIndex>) => {
     if (!query.trim()) return 0;
@@ -129,9 +141,14 @@ export function findDestinations(
     const rank = score(tool.index);
     if (rank < 0) continue;
     const recentIndex = query.trim() ? -1 : recent.indexOf(tool.tab);
-    const detail = recentIndex < 0 ? tool.group : "Recent · " + tool.group;
-    matches.push({ score: recentIndex < 0 ? rank : recent.length - recentIndex, item: {
-      id: tool.tab, label: tool.label, detail, description: tool.description, issue: issue(tool.tab),
+    const reason = issue(tool.tab);
+    const workspaceIndex = reason ? -1 : workspace.indexOf(tool.tab);
+    const detail = recentIndex >= 0 ? "Recent · " + tool.group
+      : workspaceIndex >= 0 ? "Workspace · " + tool.group : tool.group;
+    const priority = recentIndex >= 0 ? workspace.length + recent.length - recentIndex
+      : workspaceIndex >= 0 ? workspace.length - workspaceIndex : rank;
+    matches.push({ score: priority, item: {
+      id: tool.tab, label: tool.label, detail, description: tool.description, issue: reason,
       open: () => select(tool.tab),
     } });
   }

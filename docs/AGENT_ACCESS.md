@@ -316,13 +316,17 @@ verification hashes in its [table contract](#read-a-saved-cells-table-with-an-as
 | `previews` | rendered image content |
 | `measurements` | object counts and measurement rows |
 | `provenance` | recipe, processing, runtime, and execution provenance |
-| `agent_metadata` | policy hash, project ID, granted-operation summary, source handles/fingerprints, recipe grants, resource limits, and extra record metadata |
+| `agent_metadata` | policy hash, project ID, granted-operation summary, local worker capability summary, source handles/fingerprints, recipe grants, resource limits, and extra record metadata |
 
 For source-based grants, `catalog` lists static tool names and descriptions.
-Its policy and project identity summary requires `agent_metadata`. The
-[table-only catalog](#read-a-saved-cells-table-with-an-assistant) returns the
-policy and table hashes for verification, without a project ID or study listing.
-Listing a tool grants no permission to use it.
+With `agent_metadata`, it also returns policy and project identity and a
+`local_capabilities` summary from the same worker query as `loci capabilities --json`.
+Each item reports a capability ID, whether its modules were found, and any
+execution requirement. Discovery leaves model weights, runtime compatibility,
+workspace settings and remote targets unchecked. It grants no installation or
+execution authority. The [table-only catalog](#read-a-saved-cells-table-with-an-assistant)
+returns the policy and table hashes for verification and omits the project ID,
+worker inventory and study listing.
 
 `preview_recipe` and `result_view` require `previews`. Measurement and
 provenance fields in a preview or result are independently omitted unless their
@@ -338,7 +342,7 @@ registers just the three tools in the [saved Cells table workflow](#read-a-saved
 
 | Tool | Boundary |
 | --- | --- |
-| `catalog` | Static catalog only; no study enumeration |
+| `catalog` | Tool descriptions and metadata permitted by the policy, without study enumeration |
 | `recipe_guide` | Static request schema, units and source-independent examples; no study content or execution |
 | `analysis_context` | Paginated pinned source/recipe grants and limits; requires both its operation grant and `agent_metadata` |
 | `inspect_source` | Verify one supplied permitted source ID; names and geometry require independent disclosures |

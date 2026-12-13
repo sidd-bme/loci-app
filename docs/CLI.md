@@ -31,6 +31,7 @@ In this development checkout, the launcher selects the designated current app:
 ./scripts/loci discover
 ./scripts/loci discover "physical transform"
 ./scripts/loci operation registration_preview
+./scripts/loci capabilities --json
 ./scripts/loci doctor
 ./scripts/loci --version
 ```
@@ -291,6 +292,15 @@ It does not manufacture generic requests for catalog entries. Their documented
 contracts and source-dependent validators remain authoritative.
 
 ## Diagnose and complete
+
+`loci capabilities` lists the modules found by the local worker, missing
+dependencies and what each feature still requires. Use `--json` for the
+path-free `loci.capability-inventory/v1` report. The worker reports `core`
+without local Torch, `full` with Torch, torchvision and Cellpose, or
+`incomplete` if required modules are missing or the Torch stack is partial.
+The LIVECell decoder appears separately. This check never loads weights,
+tests a remote target or installs anything. Workspace enablement and agent
+permission are `null` because they depend on the specific task.
 
 `loci doctor` reports engine version, Python/platform facts and whether a few
 backend packages are discoverable. It imports no numerical backend, opens no

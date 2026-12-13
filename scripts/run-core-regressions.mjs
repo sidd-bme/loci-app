@@ -586,6 +586,7 @@ export async function runCoreRegressions(options, dependencies = {}) {
       const env = {
         ...process.env,
         LOCI_PACKAGED_APP: appVerification.paths.appPath,
+        LOCI_QA_SKIP_SETUP: "1",
         LOCI_QA_OUTPUT_ROOT: checkOutputDir,
         LOCI_QA_RESEARCH_FIXTURES: fixtureDir,
       };

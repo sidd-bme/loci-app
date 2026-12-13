@@ -69,6 +69,18 @@ Use the [capability matrix](CAPABILITY_MATRIX.md#which-application-can-i-get) to
 
 ## Start, save, and return
 
+### Choose your setup
+
+Modular setup is available in development builds that include it. Existing installations open normally. To change an installation later, open **Settings → Capabilities → Manage setup**.
+
+1. In a fresh profile, choose **Guide me** to start from one or more research areas, **Choose features myself** for a manual selection or **Skip and install core** for the bundled workbench. The Mac setup app opens the same wizard after copying and verifying Loci. Full builds already include the local worker and can skip setup too.
+2. Under **Features and models**, check the shortcuts you want near the top of command search. Recent tools come first. Other tools stay searchable. Readers, annotations, basic measurements and classical segmentation stay in core. Changing a shortcut changes no files or analysis settings.
+3. Choose a compute preference. **Remote only** suggests remote tools and removes pending local installations. It preserves installed workers. Configure a prepared target separately in **Settings → Compute**. Setup never connects to a host, sends a study or grants agent access.
+4. For local Cellpose, select **Local Torch**. Choose **Install from file** if you have a matching offline pack. Network installation is shown only with a configured distribution. Select the original or v2 checkpoint separately, or both. Loci checks existing files before downloading an exact checkpoint. Other workflows have their own requirements in the Model Zoo. You can also [bring your own supported ONNX package](MODEL_PACKAGE_FORMAT.md#private-model-library).
+5. Review the device, required space, source and licences. **Apply** starts the selected operations. For offline setup, choose the matching `.locipack` when prompted. Quit and reopen Loci to switch workers. Confirm the active worker in **Capabilities**. A model still needs its own compatible weights and scientific review.
+
+**Recovery.** Cancel stops pending work. Completed imports and verified items remain. If a worker fails verification, Loci keeps the bundled worker available. Try **Recheck and repair from cache** or select a fresh matching pack. **Clear cached pack** recovers the archive space. To remove an optional worker, unpin it, disable it, reopen Loci, then select **Remove worker**. Review and apply each change. Installed weights, private models, studies and results stay in place. Unknown files and prior worker directories are preserved for manual review. Core stays on disk when Local Torch is active, so a computer using both needs more space than a full-only build.
+
 ### Choose an input route
 
 - **Open images** for supported PNG/JPEG, TIFF/OME-TIFF/BigTIFF, modern HDF5 IMS, Aperio SVS, Hamamatsu NDPI and scalar NIfTI/NRRD. Use **Open OME-Zarr store** for a local OME-NGFF 0.4 / Zarr v2 store, or **Open DICOM series** for a supported conventional CT or MR series. Check the [reader matrix](CAPABILITY_MATRIX.md#source-and-pixel-contracts) for series, codecs, dimensionality and platform evidence.

@@ -113,6 +113,13 @@ export function sanitizedWorkerErrorMessage(value: unknown): string {
 /** A request was outstanding when its worker transport stopped without a reply. */
 export class EngineWorkerInterruptedError extends Error {}
 
+// Chosen once by the main process, before startup recovery or any worker request.
+let verifiedWorker: string | null = null;
+export function selectPackagedWorker(executable: string) {
+  if (!app.isPackaged || verifiedWorker || !path.isAbsolute(executable)) throw new Error("Invalid worker selection.");
+  verifiedWorker = executable;
+}
+
 export class EngineWorkerClient {
   private instance: WorkerInstance | null = null;
   private pending = new Map<string, PendingRequest>();
@@ -165,7 +172,7 @@ export class EngineWorkerClient {
   private command(): { executable: string; args: string[]; cwd?: string } {
     if (app.isPackaged) {
       const executableName = process.platform === "win32" ? "loci-engine.exe" : "loci-engine";
-      const executable = path.join(process.resourcesPath, "loci-engine", executableName);
+      const executable = verifiedWorker ?? path.join(process.resourcesPath, "loci-engine", executableName);
       if (!existsSync(executable)) {
         throw new Error(
           "The packaged Loci analysis engine is missing. Reinstall Loci or contact support.",

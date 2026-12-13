@@ -77,6 +77,7 @@ import {
   isLociExportBundleDirectory,
   sanitizeBatchFailureMessage,
 } from "./main/batch-safety";
+import { registerSetupBridge } from "./main/setup-bridge";
 import { EngineWorkerClient, sanitizedWorkerErrorMessage } from "./main/worker-client";
 import {
   rememberedDialogDirectory,
@@ -3820,7 +3821,9 @@ function registerIpc(): void {
     }), profileId));
   ipcMain.handle("loci:download-cellpose-model", async (event, profileIdValue: unknown) => {
     assertTrustedSender(event);
-    return cellposeDownloads.install(profileIdValue);
+    return cellposeDownloads.install(profileIdValue, (received, total) => {
+      if (!event.sender.isDestroyed()) event.sender.send("loci:setup:progress", { phase: "downloading", received, total });
+    });
   });
   ipcMain.handle("loci:cancel-cellpose-download", (event, profileIdValue: unknown) => {
     assertTrustedSender(event);
@@ -4552,6 +4555,7 @@ app.whenReady().then(async () => {
     return;
   }
   installContentSecurityPolicy();
+  await registerSetupBridge(() => mainWindow, assertTrustedSender, installedBuild, researchBridge);
   workingResultRetentionStore = await openWorkingResultRetentionStore(
     path.join(app.getPath("userData"), "working-results"),
   );
