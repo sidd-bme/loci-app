@@ -7,6 +7,7 @@ import json
 import math
 
 ADAPTER = "loci.cells-resunet/v1"
+CPSAM = "cpsam_neck"
 ARCHITECTURES = {"compact": (8, 3), "large": (24, 4)}
 DEFAULTS = {
     "architecture": "compact",
@@ -52,18 +53,51 @@ def digest(value) -> str:
     ).hexdigest()
 
 
+def adapter(architecture):
+    if architecture == CPSAM:
+        from .training_cpsam_data import ADAPTER as transfer
+
+        return transfer
+    if architecture not in tuple(ARCHITECTURES):
+        raise ValueError("Unknown training architecture")
+    return ADAPTER
+
+
+def pretrained_contract():
+    """Use only the original April 2025 checkpoint and a private adaptation."""
+    from .training_cpsam_data import FROZEN, LAYERS, ORIGINAL
+
+    return {
+        "profile": ORIGINAL.profile_id,
+        "sha256": ORIGINAL.sha256,
+        "bytes": ORIGINAL.size_bytes,
+        "fixed": FROZEN,
+        "trainable": LAYERS,
+        "use": "private-research",
+    }
+
+
 def settings(value: object) -> dict:
     """Require a fully resolved recipe. Missing fields must not pick up future defaults."""
+    transfer = type(value) is dict and value.get("architecture") == CPSAM
+    expected = set(DEFAULTS) | ({"pretrained"} if transfer else set())
     if type(value) is not dict or set(value) not in (
-        set(DEFAULTS),
-        set(DEFAULTS) | {"foreground_threshold"},
+        expected,
+        expected | {"foreground_threshold"},
     ):
         raise ValueError("Review all training settings")
     if "foreground_threshold" in value:
         cut = value["foreground_threshold"]
         if type(cut) not in (int, float) or not 0.05 <= cut <= 0.95:
             raise ValueError("Choose a foreground threshold between 0.05 and 0.95")
-    if value["architecture"] not in tuple(ARCHITECTURES) or value["device"] not in ("cpu", "cuda"):
+    if transfer and (
+        digest(value["pretrained"]) != digest(pretrained_contract()) or value["patch_size"] != 256
+    ):
+        raise ValueError("Confirm the original Cellpose-SAM checkpoint and 256-pixel patches")
+    if value["architecture"] not in (*ARCHITECTURES, CPSAM) or value["device"] not in (
+        "cpu",
+        "cuda",
+    ):
         raise ValueError("Choose a supported cell architecture and target")
     for key, low, high in (
         ("seed", 0, 2**31 - 1),
@@ -93,12 +127,18 @@ def settings(value: object) -> dict:
 def budget(config: dict, height: int, width: int, fields: int) -> dict:
     """Planning estimate. Device availability is advisory, explicit caps are binding."""
     config = settings(config)
-    width0, _ = ARCHITECTURES[config["architecture"]]
     p = height * width
     grid = math.ceil(width / config["downsample"]) * math.ceil(height / config["downsample"])
     batch = config["batch_size"] * config["patch_size"] ** 2
-    fixed = (32 if width0 == 8 else 256) * 1024**2
-    activations = batch * width0 * 160
+    if config["architecture"] == CPSAM:
+        # One verified encoder plus trainable neck and Adam state. Bound
+        # attention to one tile. Include staging for CPU to GPU transfer.
+        fixed = (2560 if config["device"] == "cuda" else 1280) * 1024**2
+        activations = 512 * 1024**2 + batch * 640
+    else:
+        width0, _ = ARCHITECTURES[config["architecture"]]
+        fixed = (32 if width0 == 8 else 256) * 1024**2
+        activations = batch * width0 * 160
     workspace = p * 24 + grid * 128 + fixed + activations
     samples = fields * config["patches_per_field"]
     steps = math.ceil(samples / config["batch_size"])

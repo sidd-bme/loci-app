@@ -7836,6 +7836,7 @@ export default function ResearchWorkbench({
               setTrainingActivity(message);
               setBusy(message);
             }}
+            onOriginal={() => openModelLibrary("cellpose-sam", "details")}
             onSetup={onOpenCompute ?? (() => { void openWorkbenchTab("Remote"); })}
             onInspect={item => { void report(() => inspectStudyResult(item), "Could not open this result revision."); }}
             onAnalyze={() => { void openWorkbenchTab("Analyze"); }}

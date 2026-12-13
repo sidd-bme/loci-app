@@ -14,11 +14,12 @@ from pathlib import Path
 import numpy as np
 
 from .training_config import (
-    ADAPTER,
+    CPSAM,
     DECODER,
     OPTIMIZER,
     SAMPLER,
     TRANSFORM,
+    adapter,
     digest,
     require_budget,
     settings,
@@ -220,7 +221,7 @@ def make_plan(config, split_digest, fields, *, base=None):
         "config": settings(config),
         "split_digest": identifier(split_digest, 64),
         "fields": sorted(fields, key=lambda row: row["id"]),
-        "adapter": ADAPTER,
+        "adapter": adapter(config["architecture"]),
         "base": base,
         "transform": TRANSFORM,
         "optimizer": dict(OPTIMIZER),
@@ -234,9 +235,10 @@ def make_plan(config, split_digest, fields, *, base=None):
 def validate_plan(plan: dict, expected_digest: str):
     if type(plan) is not dict or digest(plan) != identifier(expected_digest, 64):
         raise ValueError("The authorized training plan changed")
+    config = settings(plan.get("config"))
     fixed = {
         "schema": SCHEMA,
-        "adapter": ADAPTER,
+        "adapter": adapter(config["architecture"]),
         "transform": TRANSFORM,
         "optimizer": OPTIMIZER,
         "decoder": DECODER,
@@ -246,9 +248,10 @@ def validate_plan(plan: dict, expected_digest: str):
         digest(plan[k]) != digest(v) for k, v in fixed.items()
     ):
         raise ValueError("Unsupported training adapter or optimizer")
-    config = settings(plan["config"])
     identifier(plan["split_digest"], 64)
     if plan["base"] is not None:
+        if config["architecture"] == CPSAM:
+            raise ValueError("Start each new round from the verified original Cellpose-SAM")
         identifier(plan["base"], 64)
     fields = plan["fields"]
     if type(fields) is not list or not 1 <= len(fields) <= 4096:

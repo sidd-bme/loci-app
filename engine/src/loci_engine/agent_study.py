@@ -13,6 +13,28 @@ from .research_project import checked_id
 from .workbench import Workbench
 
 
+def _require_private_model(policy, provenance):
+    from .training_config import ADAPTER, digest, pretrained_contract
+    from .training_cpsam_data import ADAPTER as TRANSFER
+    from .training_cpsam_data import ORIGINAL
+
+    binding = provenance["cell_model"]
+    model = provenance.get("model")
+    if (
+        not isinstance(binding, dict)
+        or not isinstance(model, dict)
+        or model != {"id": binding.get("model_id"), "sha256": binding.get("weights_sha256")}
+    ):
+        raise PermissionError("Private training model identity changed")
+    policy.require_model(model)
+    if binding.get("adapter") == TRANSFER:
+        if digest(binding.get("pretrained")) != digest(pretrained_contract()):
+            raise PermissionError("The original training checkpoint changed")
+        policy.require_model({"id": ORIGINAL.artifact_id, "sha256": ORIGINAL.sha256})
+    elif binding.get("adapter") != ADAPTER or "pretrained" in binding:
+        raise PermissionError("Unsupported private cell model identity")
+
+
 def authorize_result(
     policy: AgentPolicy, workbench: Workbench, result_id: str, *, verify_scientific_arrays=True
 ) -> dict[str, Any]:
@@ -128,15 +150,7 @@ def _check_result_graph(
         if "channel_roles" in provenance.get("workflow", {}):
             raise PermissionError("Mapped workflow results require native inspection")
         if "cell_model" in provenance:
-            model = provenance.get("model")
-            binding = provenance["cell_model"]
-            if (
-                not isinstance(binding, dict)
-                or not isinstance(model, dict)
-                or model != {"id": binding.get("model_id"), "sha256": binding.get("weights_sha256")}
-            ):
-                raise PermissionError("Private training model identity changed")
-            policy.require_model(model)
+            _require_private_model(policy, provenance)
         if "tissue_model" in provenance:
             from .research_tissue_integration import authorize_retained
 

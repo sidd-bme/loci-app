@@ -1,7 +1,8 @@
+import { OriginalWeights } from "./OriginalWeights";
 import { useEffect, useState } from "react";
 import type { ResearchResult, ResearchSelection, ResearchSource } from "../../shared/research-contracts";
 import { type Card, type Desk, type FinalTest, type Model, type PackageChoice, type Prediction, type ResultReply,
-  baselines, bytes, isDigest, isId, jobKey, prettyError, request, safeImage, when } from "./contracts";
+  baselines, modelNames, ORIGINAL, bytes, isDigest, isId, jobKey, prettyError, request, safeImage, when } from "./contracts";
 import { Empty, ImageSwitch, Info, Numeric, Permissions, ScopeNote, noRights } from "./Common";
 import { ScoreReview } from "./ScoreReview";
 
@@ -89,14 +90,18 @@ export function PrivateModels(props: Props) {
     <aside className="cs-aside cs-pad cs-scroll">
       {!library.local_inference && <><p className="cs-advisory">Model verification and predictions require the local ONNX runtime.</p>
         <button onClick={desk.onSetup}>Open Compute</button></>}
-      {(choice || model) && <ModelInfo card={choice?.card ?? model!.card} />}
+      {(choice || model) && <ModelInfo desk={desk} card={choice?.card ?? model!.card} />}
       {!choice && model && <>
         {model.origin === "worker" && <p>Private worker candidate. Review predictions on your own images before use. This study contains no claim of independent validation.</p>}
         <div className="cs-actions">
-          <button disabled={!!pending} onClick={() => onAdapt(model.id)}>Fine-tune a copy</button>
+          {model.card.config.architecture === "cpsam_neck" ?
+            <button disabled={!!pending} onClick={() => onAdapt(ORIGINAL)}>New correction round</button> :
+            <button disabled={!!pending} onClick={() => onAdapt(model.id)}>Fine-tune a copy</button>}
           {model.origin === "study" && <button onClick={() => desk.openRun(model.run_id)}>View run</button>}
         </div>
-        {model.card.rights.export_weights ?
+        {model.card.config.architecture === "cpsam_neck" ?
+          <p>New rounds restart from the original with your accumulated corrections. Use Runs to resume interrupted training. Private adaptations stay in this study.</p> :
+          model.card.rights.export_weights ?
           exporting ? <div className="cs-confirm">
             <p>The file includes the model name, settings, permission basis, weights and a mathematical test. Check that you may export them. It contains no study images.</p>
             <div className="cs-actions"><button onClick={() => setExporting(false)}>Cancel</button>
@@ -109,11 +114,15 @@ export function PrivateModels(props: Props) {
   </section>;
 }
 
-function ModelInfo({ card }: { card: Card }) {
+function ModelInfo({ card, desk }: { card: Card; desk: Desk }) {
   const cfg = card.config;
   return <>
     <h3>{card.name}</h3>
-    <p>{cfg.architecture === "compact" ? "Compact" : "Large"} residual U-Net · {card.parent_sha256 ? "Fine-tuned" : "Trained from scratch"}</p>
+    {cfg.architecture === "cpsam_neck" ? <>
+      <p>Cellpose-SAM adaptation · experimental</p>
+      <p>Requires the original April 2025 checkpoint from Model Zoo. Loci combines its fixed encoder with this model’s fitted layers for each prediction.</p>
+      <OriginalWeights desk={desk} />
+    </> : <p>{modelNames[cfg.architecture]} residual U-Net · {card.parent_sha256 ? "Fine-tuned" : "Trained from scratch"}</p>}
     <ScopeNote teacher={card.teacher_fields} exploratory={card.exploratory} />
     <Info values={[
       ["Training fields", card.train_fields],["Validation fields",card.validation_fields],
@@ -125,7 +134,7 @@ function ModelInfo({ card }: { card: Card }) {
       <Info values={[
         ["Basis",card.rights.basis],["Remote training",card.rights.remote_training ? "Allowed" : "Withheld"],
         ["Export weights",card.rights.export_weights ? "Allowed" : "Withheld"],
-        ["Weights SHA-256",card.weights_sha256],["Parent",card.parent_sha256 ?? "None"],
+        ["Weights SHA-256",card.weights_sha256],["Starting weights",cfg.pretrained?.sha256 ?? card.parent_sha256 ?? "None"],
         ["Data split",card.split_sha256],["Worker plan",card.plan_sha256],["Runtime",card.runtime_sha256],
       ]} />
     </details>
@@ -134,6 +143,7 @@ function ModelInfo({ card }: { card: Card }) {
 
 function ApplyModel({ desk, model, source, selection, rgb, onResult }: Props & { model: Model }) {
   const [whole, setWhole] = useState(false);
+  const adaptation = model.card.config.architecture === "cpsam_neck";
   const [limit, setLimit] = useState(2048);
   const [channels, setChannels] = useState<number[]>(!rgb && selection ? [selection.c] : []);
   const [preview, setPreview] = useState<Prediction>();
@@ -156,6 +166,8 @@ function ApplyModel({ desk, model, source, selection, rgb, onResult }: Props & {
       width * height > 64 * 1024**2 || Math.max(width,height) > 65536 || Math.min(width,height) < 8)
     return <p className="cs-advisory">Choose one native plane at level zero and a region of 8 to 65,536 pixels per side, up to 64 Mi pixels.</p>;
   const c = rgb ? 0 : selection.c;
+  const tileCount = (n: number) => 1 + Math.max(0, Math.ceil((Math.ceil(n / model.card.config.downsample) - 256) / 192));
+  const tiles = tileCount(width) * tileCount(height);
   const args = { ...identity(model), source_id: source.id, source_sha256: source.sha256,
     selection: { x, y, width, height, t, z, c, level }, measurement_channels: rgb ? [] : channels,
     working_bytes: limit * 2**20 };
@@ -207,6 +219,12 @@ function ApplyModel({ desk, model, source, selection, rgb, onResult }: Props & {
               {index + 1} {meta?.channel_names?.[index]}
             </label>)}</div>
         </details>}
+      {adaptation && <p>{tiles.toLocaleString()} {tiles === 1 ? "patch" : "overlapping patches"} on the CPU.
+        {tiles > 4 && " For a faster preview, start with a smaller region."}
+        {" "}Saving repeats the prediction to verify your preview.
+        {limit < 4096 && <>{" "}<button className="cs-inline" onClick={() => {
+          setLimit(4096); setPreview(undefined); setSaved(false);
+        }}>Set 4 GiB working limit</button></>}</p>}
       <div className="cs-actions">
         <Numeric label="Working memory limit (MiB)" value={limit} min={1} max={8192}
           change={v => { setLimit(v); setPreview(undefined); setSaved(false); }} />

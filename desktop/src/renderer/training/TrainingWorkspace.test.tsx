@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ResearchDesktopApi, ResearchResult, ResearchSnapshot } from "../../shared/research-contracts";
 import type { ComputeProfile } from "../ResearchCompute";
 import type { Config, Library, Page, Plan, Run, Spec } from "./contracts";
+import { ORIGINAL, originalProfile, sameSettings } from "./contracts";
 import { TrainingWorkspace } from "./TrainingWorkspace";
 
 afterEach(cleanup);
@@ -76,7 +77,7 @@ function setup(page: Page, library: Library, handlers:Record<string, Handler> = 
   const onResult = vi.fn(async () => {});
   const props = { api:{execute,cancelJob:vi.fn()} as unknown as ResearchDesktopApi, entry:{page},
     snapshot:study, source, selection, rgb, profiles, onResult, onActivity:vi.fn(), onClose:vi.fn(),
-    onSetup:vi.fn(), onInspect:vi.fn(), onLabels:vi.fn(), onAnalyze:vi.fn() };
+    onSetup:vi.fn(), onOriginal:vi.fn(), onInspect:vi.fn(), onLabels:vi.fn(), onAnalyze:vi.fn() };
   const { rerender } = render(<TrainingWorkspace {...props} />);
   return {execute,props,rerender};
 }
@@ -168,6 +169,120 @@ describe("Cell models in a study", () => {
     click("Review plan");
     await waitFor(() => expect(check).toHaveBeenCalledTimes(2));
     expect(check.mock.calls[1][0]).toEqual(spec);
+  });
+
+  it("checks the original file on demand and leaves setup and inference to the user", async () => {
+    const check = vi.fn()
+      .mockResolvedValueOnce({ profile:{...originalProfile,profile:"cellpose-sam-v2"},state:"verified" })
+      .mockResolvedValueOnce({ profile:{...originalProfile,sha256:hash(1)},state:"verified" })
+      .mockResolvedValueOnce({ profile:{...originalProfile,bytes:1},state:"verified" })
+      .mockResolvedValueOnce({ profile:originalProfile,state:"ready" })
+      .mockResolvedValueOnce({ profile:originalProfile,state:"missing" })
+      .mockResolvedValueOnce({ profile:originalProfile,state:"invalid" })
+      .mockResolvedValueOnce({ profile:originalProfile,state:"verified" });
+    const {props,execute} = setup("Train",lib({pretrained:originalProfile}),{original:check});
+    await shown("Review plan");
+    change("Starting weights", ORIGINAL);
+    expect(check).not.toHaveBeenCalled();
+    for (const answer of [/could not confirm/,/could not confirm/,/could not confirm/,/could not confirm/,
+        /Original weights missing/,/copy failed verification/,/Original weights verified on this computer/]) {
+      click("Check local weights");
+      expect(await screen.findByText(answer)).toBeInTheDocument();
+      await waitFor(() => expect(button("Check local weights")).toBeEnabled());
+    }
+    expect(check.mock.calls).toEqual(Array(7).fill([{}]));
+    expect(execute.mock.calls.map(([name])=>name)).not.toContain("training_start");
+    click("Open in Model Zoo");
+    expect(props.onClose).toHaveBeenCalledOnce();
+    expect(props.onOriginal).toHaveBeenCalledOnce();
+  });
+
+  it("adapts only the pinned original after a separate review, preserving the resource limit", async () => {
+    const {execute} = setup("Train",lib({pretrained:originalProfile}),{
+      plan:data => ({...plan,spec:JSON.parse(JSON.stringify(data))}),
+      start:data => ({run_id:data.run_id}),
+    });
+    await shown("Review plan");
+    change("Starting weights", ORIGINAL);
+    expect(screen.getByLabelText("Patch side (px)")).toBeDisabled();
+    expect(screen.getByLabelText("Patch side (px)")).toHaveValue("256");
+    expect(screen.getByLabelText("Working memory limit (MiB)")).toHaveValue(1024);
+    click("Set 4 GiB working limit");
+    click("Review plan");
+    await shown("Start adaptation");
+    expect(button("Start adaptation")).toBeDisabled();
+    expect(execute.mock.calls.map(([name]) => name)).not.toContain("training_start");
+    fireEvent.click(screen.getByLabelText(/I approve training/));
+    click("Start adaptation");
+    await waitFor(() => expect(execute.mock.calls.map(([name]) => name)).toContain("training_start"));
+    expect(execute.mock.calls.find(([name]) => name === "training_start")![1]).toMatchObject({
+      spec:{base_model_id:null,config:{architecture:"cpsam_neck",patch_size:256,working_bytes:4*2**30,
+        pretrained:originalProfile,learning_rate:0.00005}},
+    });
+  });
+
+  it("refuses a worker that replaces the approved original, then clears the layer contract on switching", async () => {
+    const {execute} = setup("Train",lib({pretrained:originalProfile}),{
+      plan:data => ({...plan,spec:{...data,config:{...(data.config as Config),pretrained:{...originalProfile,sha256:hash(1)}}}}),
+    });
+    await shown("Review plan");
+    change("Starting weights", ORIGINAL);
+    click("Review plan");
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Training settings changed/);
+    expect(screen.queryByRole("button",{name:"Start adaptation"})).not.toBeInTheDocument();
+    change("Starting weights", "");
+    expect(screen.getByLabelText("Residual U-Net")).toHaveValue("compact");
+    expect(screen.getByLabelText("Patch side (px)")).toHaveValue("128");
+    click("Review plan");
+    await waitFor(() => expect(execute.mock.calls.filter(([name])=>name==="training_plan")).toHaveLength(2));
+    expect(execute.mock.calls.filter(([name])=>name==="training_plan")[1][1]).toEqual(spec);
+  });
+
+  it("supports ordinary plans on older workers without offering an unverifiable adaptation",async () => {
+    setup("Train",lib());
+    await shown("Review plan");
+    expect(screen.queryByRole("option",{name:/Cellpose-SAM/})).toBeNull();
+    expect(screen.getByLabelText("Residual U-Net")).toHaveValue("compact");
+  });
+
+  it("checks every frozen layer property after transport even for adjustable advice", () => {
+    const a = {...config, architecture:"cpsam_neck" as const, patch_size:256,pretrained:originalProfile};
+    const flexible = {batch_size:true,patch_size:true};
+    expect(sameSettings(a,{...a,pretrained:{...originalProfile},batch_size:3},flexible)).toBe(true);
+    expect(sameSettings(a,{...a,patch_size:512},flexible)).toBe(false);
+    for (const key of Object.keys(originalProfile)) {
+      const next = JSON.parse(JSON.stringify(a));
+      next.pretrained[key] = "changed";
+      expect(sameSettings(a,next,flexible)).toBe(false);
+    }
+    expect(sameSettings(a,{...a,pretrained:Object.assign({extra:true},originalProfile)},flexible)).toBe(false);
+  });
+
+  it("starts correction rounds with the original and never reuses the adapted model ID",async () => {
+    const cfg:Config={...config,architecture:"cpsam_neck",pretrained:originalProfile,patch_size:256};
+    const {execute}=setup("My models",lib({pretrained:originalProfile,
+      models:[{...model,card:{...model.card,config:cfg}}]}),{plan:data=>({...plan,spec:data})});
+    await shown("New correction round");
+    expect(screen.queryByRole("button",{name:/Export .locicells/})).toBeNull();
+    click("New correction round");
+    await shown("Review plan");
+    expect(screen.getByLabelText("Starting weights")).toHaveValue(ORIGINAL);
+    expect(screen.queryByRole("option",{name:/Fine-tune Field model/})).toBeNull();
+    click("Review plan");
+    await shown("Start adaptation");
+    expect(execute.mock.calls.find(([name])=>name==="training_plan")![1]).toMatchObject({
+      base_model_id:null,config:{pretrained:originalProfile},
+    });
+  });
+
+  it("uses a paired original readout by default only with the compatible architecture",async () => {
+    const cfg:Config={...config,architecture:"cpsam_neck",pretrained:originalProfile,patch_size:256};
+    setup("Compare",lib({pretrained:originalProfile,runs:[{...runRow,architecture:"cpsam_neck"}]}),{
+      status:()=>({...run,plan:{...plan,spec:{...spec,config:cfg}}}),
+    });
+    await shown("Run comparison");
+    expect(screen.getByLabelText("Compare against")).toHaveValue("unadapted");
+    expect(screen.getByText(/without Cellpose flow tracking/)).toBeVisible();
   });
 
   it("invalidates budget consent on edit, then submits exactly the last reviewed spec", async () => {

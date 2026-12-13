@@ -505,7 +505,7 @@ After the synthetic check passes, choose the saved target under **Run on** or in
 Choose **Analyze → Train & adapt…** in a study with saved 2D cell masks. This workspace is for experimental research. See the [training guide](TRAIN_AND_ADAPT.md) for coverage, permissions, resource planning, recovery and model exchange.
 
 1. In **Examples**, check the labels against the whole field. Mark predicted masks as **Machine labels**. Keep related fields from one acquisition together and reserve separate groups for validation and testing.
-2. Freeze the set, choose **Train** and review a compact or large model on this computer or a saved target. Local training requires the optional Torch worker. An installed model for inference may have no compatible training method.
+2. Freeze the set and choose **Train**. Fit a compact or large Loci network, fine-tune a compatible parent or [adapt the original Cellpose-SAM readout](TRAIN_AND_ADAPT.md#adapt-the-cellpose-sam-readout) for private research. Local training requires the optional Torch worker. An installed model for inference may have no compatible training method.
 3. In **Runs** inspect the loss curve. In **Compare**, inspect errors on the original grid before keeping a candidate. Agreement with a model’s predictions does not establish accuracy.
 4. In **My models**, select a version, preview it on another field, and save the masks and measurements explicitly. A new fine-tuning run leaves its parent unchanged.
 

@@ -16,7 +16,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .training_config import ADAPTER, TRANSFORM, digest
+from .training_config import CPSAM, TRANSFORM, adapter, digest
 from .training_files import (
     WEIGHT_LIMIT,
     identifier,
@@ -64,8 +64,16 @@ def exclusive_run(root: Path):
         os.close(fd)
 
 
+def _shapes(architecture):
+    if architecture == CPSAM:
+        from .training_cpsam_data import TRAINABLE
+
+        return TRAINABLE
+    return expected_weight_shapes(architecture)
+
+
 def validate_weights(arrays: dict, architecture: str):
-    shapes = expected_weight_shapes(architecture)
+    shapes = _shapes(architecture)
     if set(arrays) != set(shapes):
         raise ValueError("Weights do not match the selected architecture")
     for key, shape in shapes.items():
@@ -84,7 +92,7 @@ def load_weights(path: Path, sha256: str, architecture: str):
     validate_weights(arrays, architecture)
     fixed = {
         "role": "weights",
-        "adapter": ADAPTER,
+        "adapter": adapter(architecture),
         "architecture": architecture,
         "transform": TRANSFORM,
     }
@@ -111,7 +119,7 @@ def selected_weights(root: Path, state: dict, weights: dict) -> dict:
     architecture = state["architecture"]
     header = {
         "role": "weights",
-        "adapter": ADAPTER,
+        "adapter": adapter(architecture),
         "architecture": architecture,
         "transform": TRANSFORM,
         "plan_sha256": state["plan_sha256"],
@@ -207,7 +215,7 @@ def validate_history(state, plan, runtime_digest, steps_per_epoch):
 
 def _unpack(arrays, config):
     rng = set(RNG if config["device"] == "cuda" else RNG[:1])
-    names = expected_weight_shapes(config["architecture"])
+    names = _shapes(config["architecture"])
     if set(arrays) != rng | {family + "/" + k for family in FAMILIES for k in names}:
         raise ValueError("Incomplete training state")
     result = {}

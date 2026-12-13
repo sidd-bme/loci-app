@@ -1,6 +1,6 @@
 # Train and adapt cell models
 
-**Development build 110.** Open a study and choose **Analyze → Train & adapt…**. The same workspace opens from Cells or Model Zoo. Use it to ask a concrete question such as “Will correcting a few fields reduce merged cells on the next acquisition?” You can train a private model, compare two methods on the same fields, inspect individual masks and keep the useful version with that study.
+**Development build 111.** Open a study and choose **Analyze → Train & adapt…**. The same workspace opens from Cells or Model Zoo. Use it to ask a concrete question such as “Will correcting a few fields reduce merged cells on the next acquisition?” You can train a private model, compare two methods on the same fields, inspect individual masks and keep the useful version with that study.
 
 The compact and large networks here are 2D instance models. Both start with a single scalar plane. A derived RGB intensity is available for colour images. A model learns the labelling rule in your examples, including its mistakes. You need independent reviewed masks and appropriate sampling before drawing conclusions about performance.
 
@@ -26,13 +26,25 @@ A source with a saved prediction from a private cell model cannot become a new t
 
 **Local.** For fitting on CPU, enable the optional Torch worker in **Settings → Capabilities** and restart Loci. Local prediction and comparison use the fixed CPU graph. The core Mac build includes the inference runtime. Reopening a study for prediction does not require the trainer or a copy of its environment.
 
-**Another computer.** Follow [worker setup](#prepare-a-linux-worker) and save a training target. Match the GPU request to the worker and use a queue your site permits. The reviewed payload includes the prepared training and validation fields, label masks and any starting weights. Resampling reduces size but does not de-identify the images. Review the destination, transfer estimate, quotas and retention policy first.
+**Another computer.** Follow [worker setup](#prepare-a-linux-worker) and save a training target. Match the GPU request to the worker and use a queue your site permits. The reviewed payload includes the prepared training and validation fields, label masks and any permitted private Loci parent weights. A Cellpose-SAM run requires its original weights to be installed separately on the target. Resampling reduces size but does not de-identify the images. Review the destination, transfer estimate, quotas and retention policy first.
 
 In **Train**, start from scratch or select a compatible private parent through **My models → Fine-tune a copy**. Compact has 164,780 parameters. Large has 5,940,412. Start compact for a quick correction cycle, then compare on the same groups before choosing the larger network. Fine-tuning starts a new optimizer and retains the original. A general ONNX model from the library cannot be trained just because it supports inference.
 
 - Set typical cell diameter in **original pixels** and minimum area in **original square pixels**. A half- or quarter-resolution training grid preserves the original measurement grid. Choose a finer setting if thin objects vanish or a cell would span fewer than six training pixels.
 - In **Sampling and optimization**, choose patch side, patches per field, batch size, learning rate, geometric augmentation and seed. Increasing patches adds views of the same field. It does not add specimens. Set a maximum epoch count and optional early stopping. Use zero patience to disable early stopping.
 - **Review plan** estimates sampling, optimizer steps, memory, disk and any transfer. Actual use depends on the runtime and device. Reduce batch size or patch side when memory is tight. Check the scheduler’s allocation too. Review again after any change, then explicitly approve and start.
+
+### Adapt the Cellpose-SAM readout
+
+Use this experimental option to test whether a small change to an existing feature extractor helps with your counting rule. Try the compact network first if CPU time is scarce. A matching label set can still favour a model trained from scratch.
+
+1. Select **Starting weights → Adapt Cellpose-SAM**. Use **Open in Model Zoo** for the April 2025 original. Check permission for your data and intended use against the [weight and training-data terms](CELLPOSE_COMPATIBILITY.md#packaging-and-rights-boundary). Choose **Check local weights** to verify your copy. This is a file check only.
+2. For a remote fit, have the same original on the worker at `~/.cellpose/models/cpsam`. The login host and allocated compute node need access. Loci verifies it on the login host before uploading images, and on the compute node before use. The original stays in place. Version 2 and arbitrary PyTorch files are incompatible.
+3. Choose the resolution and diameter, then review the plan. Patches are 256 × 256 at the training resolution. The patch embedding, positions and 24 encoder blocks stay fixed. Loci fits 918,784 parameters in the neck and a four-output layer for foreground, boundary and two offsets. The initial learning rate is 0.00005. Fitting on CPU is possible. Compare memory estimates with your machine, then choose the limit yourself.
+4. In **Compare**, select the original readout. Both predictions use identical image features, grid, Loci decoder and cutoffs. The original foreground and scaled flow outputs initialize a Loci readout with a constant initial boundary logit of −2. This comparison isolates the fitted layers. To compare with Cellpose flow tracking, run the original Model Zoo method separately on the same fields.
+5. Keep an inspected adaptation in the study. Predictions use the verified original and the private fitted layers on the local ONNX CPU worker. The model remains private even if the dataset permits package export. **New correction round** starts again from the original. Include all the earlier examples you still need. **Resume** continues an interrupted run from its own checkpoint.
+
+If a model appears to improve, check the actual boundaries and count errors across acquisitions. A higher score at one overlap threshold can coincide with a lower score at another. Do not count adjacent tiles as independent examples or use a test field to select a cutoff. The original model’s training history can also overlap public benchmarks.
 
 ### Prepare a Linux worker
 
@@ -74,12 +86,12 @@ Use this only after choosing the model, baseline and decoder. Loci checks saved 
 
 ### Model files
 
-With explicit permission, export a **.locicells** package. It contains weights, model metadata, permission text and a numerical reference for a generated probe. It omits training images, annotated examples, optimizer state and executable model code. Check the model name and permission text for identifiers before sharing. Weights may also encode information about the training examples. Verify the original publisher, licence and intended use separately. Matching a checksum cannot establish those rights.
+With explicit permission, export a compact or large Loci model as a **.locicells** package. It contains weights, model metadata, permission text and a numerical reference for a generated probe. It omits training images, annotated examples, optimizer state and executable model code. Check the model name and permission text for identifiers before sharing. Weights may also encode information about the training examples. Verify the original publisher, licence and intended use separately. Matching a checksum cannot establish those rights.
 
 On import, check the model card, confirm the permissions you hold and verify the package. Loci reconstructs a fixed graph and compares logits and decoded labels on CPU. The probe checks compatibility. It cannot validate an acquisition domain. Save a full study separately when the recipient needs result history or resumable training.
 
 ## Ask an assistant about the plan
 
-Choose a trusted assistant session with [the required permissions](AGENT_ACCESS.md#suggest-training-settings). Review the plan, use **Find sessions**, select the session and choose **Share plan summary**. Check the session’s existing access first. The invitation lasts up to 30 minutes. The assistant receives the settings, budget, location category and summary counts for that plan. It can estimate a change and propose epochs, patience, learning rate, patch size, patches per field, batch size or augmentation. It receives no pixels, paths, account or weight files through this invitation.
+Choose a trusted assistant session with [the required permissions](AGENT_ACCESS.md#suggest-training-settings). Review the plan, use **Find sessions**, select the session and choose **Share plan summary**. Check the session’s existing access first. The invitation lasts up to 30 minutes. The assistant receives the settings, budget, location category and summary counts for that plan. It can estimate a change and propose epochs, patience, learning rate, patch size, patches per field, batch size or augmentation, when listed. For a pretrained run the original identity, trainable layers and patch size stay fixed. It receives no pixels, paths, account or weight files through this invitation.
 
 Choose **Check suggestion** to inspect the proposal. Applying settings requires another review and approval before training. Choose **Stop sharing** to revoke the invitation. Setup grants, other image permissions and training advice are separate. The training invitation cannot start a job, transfer data, open the sealed test or keep a model.

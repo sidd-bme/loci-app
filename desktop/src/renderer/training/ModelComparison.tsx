@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { type Baseline, type Calibration, type Comparison, type Config, type Decoder, type Desk, type Model,
-  type Overlay, type ReviewItem, type Run, baselines, fieldName, isDigest, isId, jobKey, prettyError, request,
+  type Overlay, type ReviewItem, type Run, baselines, modelNames, fieldName, isDigest, isId, jobKey, prettyError, request,
   safeImage, when } from "./contracts";
 import { Empty, ImageSwitch, Info, Numeric } from "./Common";
 import { type RunProps, RunPicker, useRun } from "./TrainingRuns";
@@ -53,9 +53,10 @@ function checked(data: Comparison, run: Run, saved?: ReviewItem) {
 function ComparisonSetup({ desk, run, comparison, setComparison }: ReviewProps) {
   const { api } = desk;
   const { spec, counts, base_sha256 } = run.plan;
+  const adaptation = spec.config.architecture === "cpsam_neck";
   const original = detection(spec.config);
   const weights = run.receipt!.result.model.sha256;
-  const [baseline, setBaseline] = useState<Baseline>(base_sha256 ? "parent" : "dark");
+  const [baseline, setBaseline] = useState<Baseline>(base_sha256 ? "parent" : adaptation ? "unadapted" : "dark");
   const [scope, setScope] = useState(counts.validation ? "validation" : "development");
   const [reviews, setReviews] = useState<ReviewItem[]>([]);
   const [calibration, setCalibration] = useState<Calibration | null>();
@@ -118,9 +119,10 @@ function ComparisonSetup({ desk, run, comparison, setComparison }: ReviewProps) 
       <h3>New comparison</h3>
       <label>Compare against<select value={baseline} onChange={e => setBaseline(e.target.value as Baseline)}>
         {(Object.keys(baselines) as Baseline[]).filter(b =>
-          b === "parent" ? !!base_sha256 : !b.startsWith("brightfield") || spec.config.diameter_px <= 256
+          b === "unadapted" ? adaptation : b === "parent" ? !!base_sha256 : !b.startsWith("brightfield") || spec.config.diameter_px <= 256
         ).map(b => <option key={b} value={b}>{baselines[b]}</option>)}
       </select></label>
+      {baseline === "unadapted" && <p>Compare the fitted layers with the original Cellpose-SAM readout. Both share one encoder pass and use the same Loci decoder and cutoffs. This measures the change in readout, without Cellpose flow tracking.</p>}
       <label>Fields<select value={scope} onChange={e => setScope(e.target.value)}>
         {counts.validation > 0 && <option value="validation">Validation ({counts.validation})</option>}
         <option value="development">Training and validation ({counts.train + counts.validation})</option>
@@ -205,7 +207,7 @@ function Inspection({ desk, run, comparison: review }: Omit<ReviewProps, "setCom
   }
   return <>
     <div ref={top} tabIndex={-1}>
-      <h3>{run.plan.spec.config.architecture === "compact" ? "Compact" : "Large"} compared with {baseline}</h3>
+      <h3>{modelNames[run.plan.spec.config.architecture]} compared with {baseline}</h3>
       <p>Cutoff {decoder.foreground_threshold} · minimum {decoder.min_area_px} px² · saved comparison {review.id.slice(0,8)}</p>
     </div>
     {view && current ? <>

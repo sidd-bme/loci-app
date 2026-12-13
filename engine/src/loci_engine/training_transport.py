@@ -244,6 +244,7 @@ def run_remote(request, path):
                 root,
                 doc["plan_sha256"],
                 resume=doc["previous"] is not None,
+                remote=True,
                 progress=TrainingProgress(root, doc["plan_sha256"]),
             )
         verify_return(plan, result, root / "weights.safetensors")

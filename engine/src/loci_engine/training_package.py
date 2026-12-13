@@ -177,6 +177,8 @@ def _validate_card(card: object) -> dict[str, Any]:
     except ValueError as exc:
         raise TrainingPackageError(str(exc)) from exc
 
+    if "pretrained" in clean_config:
+        raise TrainingPackageError("Private adaptations need the original and cannot be exchanged")
     weights_sha = _checked_sha256(card["weights_sha256"], "weights_sha256")
     plan_sha = _checked_sha256(card["plan_sha256"], "plan_sha256")
     runtime_sha = _checked_sha256(card["runtime_sha256"], "runtime_sha256")

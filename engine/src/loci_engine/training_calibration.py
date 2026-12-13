@@ -17,7 +17,6 @@ from .quantitative import MAX_WORKING_BYTES
 from .research_project import timestamp
 from .training_config import digest, exact_keys
 from .training_dataset import bound_pair, checked, seal
-from .training_graph import create_session
 from .training_metrics import field_scores
 from .training_pixels import decode, normalize, tiled_logits
 from .training_splits import _validate_group
@@ -111,10 +110,7 @@ def suggest(wb, request, job_id, guard):
         return old
     config = run["plan"]["spec"]["config"]
     rows = sample_training_rows(data["split"]["rows"])
-    session = create_session(config["architecture"], weights, patch_size=config["patch_size"])
-
-    def forward(x):
-        return session.run(["logits"], {"image": x})[0]
+    forward = models.tile_predictor(config, weights, check=check)
 
     scores = {key: [] for key in grid(config)}
     for i, row in enumerate(rows):
@@ -155,7 +151,7 @@ def suggest(wb, request, job_id, guard):
             "groups": len({_validate_group(row["group"])[1] for row in rows}),
             "objective": OBJECTIVE,
             "trials": trials,
-            "engine": runtime_record(),
+            "engine": {**runtime_record(), **models.transfer_identity(config)},
             "created_at": timestamp(),
         }
     )

@@ -18,15 +18,17 @@ from .training_checkpoint import (
     validate_state,
 )
 from .training_config import (
-    ADAPTER,
     ARCHITECTURES,
+    CPSAM,
     DECODER,
     DEFAULTS,
     OPTIMIZER,
     SAMPLER,
     TRANSFORM,
+    adapter,
     digest,
     exact_keys,
+    pretrained_contract,
     require_budget,
     settings,
 )
@@ -135,6 +137,13 @@ def plan_for(wb, request):
     remote = _target(wb.project, request["target"], config)
     rights = split["rights"].copy()
     base = None
+    transfer = config["architecture"] == CPSAM
+    if transfer:
+        if request["base_model_id"] is not None:
+            raise ValueError("Start each new round from the original Cellpose-SAM checkpoint")
+        # A private adaptation can be kept and revisited in this study.
+        # It is not a stand-alone network and has no model export grant.
+        rights["export_weights"] = False
     if request["base_model_id"] is not None:
         model = model_record(wb.project, request["base_model_id"])
         card = model["card"]
@@ -156,7 +165,7 @@ def plan_for(wb, request):
     f = config["downsample"]
     active = [r for r in split["rows"] if r["split"] != "test"]
     payload = sum(8 * math.ceil(r["height"] / f) * math.ceil(r["width"] / f) + 4096 for r in active)
-    params = 164780 if config["architecture"] == "compact" else 5940412
+    params = {"compact": 164780, "large": 5940412, CPSAM: 918784}[config["architecture"]]
     if base:
         payload += params * 4 + 1024**2
     estimate = {
@@ -175,12 +184,12 @@ def plan_for(wb, request):
         "rights": rights,
         "split_sha256": split["digest"],
         "base_sha256": base,
-        "adapter": ADAPTER,
+        "adapter": adapter(config["architecture"]),
         "sampler": SAMPLER,
         "transform": TRANSFORM,
         "decoder": DECODER,
         "optimizer": OPTIMIZER,
-        "layers": "all",
+        "layers": config["pretrained"]["trainable"] if transfer else "all",
         "estimate": estimate,
         "counts": split["counts"],
         "exploratory": split["exploratory"],
@@ -474,6 +483,13 @@ def run_fit(wb, request, job_id, guard, *, resume=False):
     key = checked_id(request["run_id"])
     plan = _authorized(wb, request, resume)
     spec = plan["spec"]
+    if spec["config"]["architecture"] == CPSAM:
+        # Local prediction and review need the installed original, including
+        # after a remote run. Fail before creating a run or staging any pixels.
+        from .training_cpsam_data import original
+
+        original(verify_only=True, check=check)
+        check()
     dataset = load_dataset(project, spec["dataset_id"], spec["dataset_sha256"])
     if not resume:
         if (project.root / "training-v1" / key).exists():
@@ -624,7 +640,8 @@ def library(project):
         "models": models,
         "runs": runs,
         "defaults": dict(DEFAULTS),
-        "architectures": list(ARCHITECTURES),
+        "architectures": [*ARCHITECTURES, CPSAM],
+        "pretrained": pretrained_contract(),
         "local_training": importlib.util.find_spec("torch") is not None,
         "local_inference": all(
             importlib.util.find_spec(k) is not None for k in ("onnx", "onnxruntime")

@@ -216,6 +216,10 @@ def start(wb, run, worker, root, job_id, check, progress, *, resume):
     client = _client(record)
     check()
     client.check_training_runtime()
+    if "pretrained" in worker["config"]:
+        check()
+        client.check_training_base(worker["config"]["pretrained"]["sha256"])
+        check()
     client.setup_roots()
     check()
     if last and last["state"] == "failed":
