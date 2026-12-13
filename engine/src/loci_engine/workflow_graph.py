@@ -13,6 +13,7 @@ import hashlib
 import json
 import math
 import re
+from copy import deepcopy
 from typing import Any
 
 import numpy as np
@@ -55,6 +56,16 @@ ADAPTER_VERSIONS = dict.fromkeys(ADAPTERS, 1)
 OUTPUT_TYPES = {operation: "label-result" for operation in ADAPTERS}
 OUTPUT_TYPES["annotation_evaluation_run"] = "agreement-report"
 _BINDING = {"result_id": "0" * 32, "revision_hash": "0" * 64}
+
+# The graph's v1 recipe adapter estimates memory only for components and watershed.
+# Keep its discoverable contract separate from local, standalone recipe execution.
+GRAPH_RECIPE_SCHEMA = deepcopy(REQUESTS["run_recipe"]["properties"]["recipe"])
+_SEGMENTATION = GRAPH_RECIPE_SCHEMA["properties"]["segmentation"]
+_SEGMENTATION["anyOf"] = [
+    variant
+    for variant in _SEGMENTATION["anyOf"]
+    if variant.get("properties", {}).get("method", {}).get("const") != "transmitted_light"
+]
 
 
 def _exact(value, keys, name):
@@ -168,7 +179,10 @@ def _settings(operation, settings, budget):
     if operation == "run_recipe":
         _exact(settings, {"recipe"}, "recipe adapter settings")
         recipe = settings["recipe"]
-        _schema(recipe, REQUESTS[operation]["properties"]["recipe"])
+        segment = recipe.get("segmentation") if isinstance(recipe, dict) else None
+        if isinstance(segment, dict) and segment.get("method") == "transmitted_light":
+            raise ValueError("Workflow graphs do not support transmitted-light segmentation")
+        _schema(recipe, GRAPH_RECIPE_SCHEMA)
         if not isinstance(recipe.get("segmentation"), dict):
             raise ValueError("Workflow recipe must produce a label-result through segmentation")
         recipe = _copy(recipe)

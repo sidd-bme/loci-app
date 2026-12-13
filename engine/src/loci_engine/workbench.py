@@ -46,6 +46,7 @@ from .research_project import (
     checked_text,
     validate_source_calibration,
 )
+from .research_recipe_guide import require_reusable_recipe
 from .study_analysis import validate_sample_metadata
 
 if TYPE_CHECKING:
@@ -1168,7 +1169,31 @@ class Workbench:
                 "selection": self.selection(ref_id, reference.get("selection")),
             }
         validate_processing_steps(steps, geometry=processing_geometry)
-        if segmentation is not None:
+        transmitted = (
+            isinstance(segmentation, dict) and segmentation.get("method") == "transmitted_light"
+        )
+        if transmitted:
+            from .transmitted_light import BYTES_PER_PIXEL, validate_settings
+
+            if (
+                dimensions != 2
+                or selected["level"] != 0
+                or steps
+                or references
+                or recipe.get("gates")
+            ):
+                raise ValueError(
+                    "Transmitted light requires one unprocessed level-zero 2D plane without gates"
+                )
+            if (
+                not rgb_intensity
+                and source.get("source_kind") != "medical"
+                and self._session(source_id).metadata.dimensions.s > 1
+            ):
+                raise ValueError("Transmitted light on RGB samples requires explicit rgb_intensity")
+            processing_geometry.orthogonal_spacing()
+            validate_settings(segmentation, selected["height"], selected["width"])
+        elif segmentation is not None:
             segment_scalar(probe, probe_geometry, segmentation)
         channel_list = recipe.get("measurement_channels", [] if rgb_intensity else [selected["c"]])
         if (
@@ -1177,6 +1202,8 @@ class Workbench:
             or len(set(channel_list)) != len(channel_list)
         ):
             raise ValueError("Measurement channels must be a unique list of 1-32 channel indices")
+        if transmitted and len(channel_list) > 16:
+            raise ValueError("Transmitted light accepts up to 16 raw measurement channels")
         if rgb_intensity and channel_list:
             raise ValueError("RGB intensity measurements are derived, not biological channels")
         for channel in channel_list:
@@ -1199,7 +1226,10 @@ class Workbench:
             * (selected.get("z_stop", selected["z"] + 1) - selected["z"])
         )
         estimated = voxels * (
-            96 + 8 * len(channel_list) + 16 * len(references) + (32 if rgb_intensity else 0)
+            (BYTES_PER_PIXEL if transmitted else 96)
+            + 8 * len(channel_list)
+            + 16 * len(references)
+            + (32 if rgb_intensity else 0)
         )
         normalized = {
             "steps": steps,
@@ -1259,6 +1289,28 @@ class Workbench:
             "scientific_validation": normalized["scientific_validation"],
         }
 
+    def validate_preview(self, request: dict[str, Any]) -> dict[str, Any]:
+        """Accept an explicit overlay only on a native plane in a desktop preview."""
+        if not isinstance(request, dict) or "include_overlay" not in request:
+            return self.validate_recipe(request)
+        if request["include_overlay"] is not True:
+            raise ValueError("include_overlay must be true when supplied")
+        validated = self.validate_recipe(
+            {k: v for k, v in request.items() if k != "include_overlay"}
+        )
+        selection, recipe = validated["selection"], validated["recipe"]
+        segmentation = recipe["segmentation"] or {}
+        if (
+            "z_stop" in selection
+            or selection["level"] != 0
+            or recipe["steps"]
+            or recipe["gates"]
+            or segmentation.get("method") != "components"
+            or segmentation.get("threshold") != "otsu"
+        ):
+            raise ValueError("Comparison requires Otsu components on one native 2D plane")
+        return {**validated, "include_overlay": True}
+
     def run_recipe(
         self,
         request: dict[str, Any],
@@ -1270,7 +1322,7 @@ class Workbench:
         exploration_context: dict[str, Any] | None = None,
         exploration_details: bool = False,
     ) -> dict[str, Any]:
-        validated = self.validate_recipe(request)
+        validated = self.validate_preview(request) if preview else self.validate_recipe(request)
         source_id, recipe, selection = (
             validated["source_id"],
             validated["recipe"],
@@ -1335,27 +1387,47 @@ class Workbench:
             arrays["rgb_intensity"] = array
         segment_record = None
         rows: list[dict[str, Any]] = []
+        seed_points = None
         if recipe["segmentation"] is not None:
-            labels, segment_record = segment_scalar(
-                processed, geometry, recipe["segmentation"], working_bytes=recipe["working_bytes"]
-            )
-            arrays["labels"] = labels
-            names = [item["name"] for item in declarations["channels"]]
-            channels = {"RGB-DERIVED:rgb_intensity": array} if rgb_intensity else {}
-            for channel in recipe["measurement_channels"]:
-                raw_channel, _, _ = self.load_scalar(
-                    source_id,
-                    {**selection, "c": channel},
-                    strict=False,
+            if recipe["segmentation"].get("method") == "transmitted_light":
+                from .transmitted_light import segment_transmitted
+
+                labels, segment_record, seed_points = segment_transmitted(
+                    processed,
+                    geometry,
+                    recipe["segmentation"],
                     working_bytes=recipe["working_bytes"],
                 )
-                # Channel index makes duplicate biological names unambiguous.
-                name = f"{channel + 1}: {names[channel]}"
-                channels[name] = raw_channel
-            rows = apply_marker_gates(
-                measure_objects(labels, geometry, channels, working_bytes=recipe["working_bytes"]),
-                recipe["gates"],
-            )
+            else:
+                labels, segment_record = segment_scalar(
+                    processed,
+                    geometry,
+                    recipe["segmentation"],
+                    working_bytes=recipe["working_bytes"],
+                )
+            arrays["labels"] = labels
+            # The count-and-outline comparator never saves a result. A noisy field
+            # can have tens of thousands of Otsu speckles. Avoid constructing
+            # measurement rows for each or reading additional raw channels.
+            if not validated.get("include_overlay"):
+                names = [item["name"] for item in declarations["channels"]]
+                channels = {"RGB-DERIVED:rgb_intensity": array} if rgb_intensity else {}
+                for channel in recipe["measurement_channels"]:
+                    raw_channel, _, _ = self.load_scalar(
+                        source_id,
+                        {**selection, "c": channel},
+                        strict=False,
+                        working_bytes=recipe["working_bytes"],
+                    )
+                    # Channel index makes duplicate biological names unambiguous.
+                    name = f"{channel + 1}: {names[channel]}"
+                    channels[name] = raw_channel
+                rows = apply_marker_gates(
+                    measure_objects(
+                        labels, geometry, channels, working_bytes=recipe["working_bytes"]
+                    ),
+                    recipe["gates"],
+                )
         provenance = {
             "geometry": geometry.to_dict(),
             "selection": selection,
@@ -1424,8 +1496,33 @@ class Workbench:
         if preview:
             plane = processed[processed.shape[0] // 2] if processed.ndim == 3 else processed
             rgb, display = display_scalar(plane, working_bytes=recipe["working_bytes"])
-            image = _png(np.round(rgb * 255).astype(np.uint8))
             details = {}
+            preview_count = len(rows)
+            if validated.get("include_overlay"):
+                preview_count = segment_record["count"]
+                provenance["measurement_basis"] = "comparison-only-no-measurements"
+            if seed_points is not None or validated.get("include_overlay"):
+                from skimage.segmentation import find_boundaries
+
+                # The original image and overlay share geometry and display mapping.
+                # Avoid a second full-colour copy in the bounded preview cache.
+                # An opaque grayscale source and transparent contour plane allow
+                # comparison and blinking on exactly the same native pixel grid.
+                image = _png(np.round(rgb[..., 0] * 255).astype(np.uint8))
+                edges = find_boundaries(arrays["labels"], mode="inner")
+                outlines = Image.fromarray(edges.astype(np.uint8))
+                outlines.putpalette([0, 0, 0, 38, 215, 195])
+                buf = io.BytesIO()
+                outlines.save(buf, format="PNG", bits=1, transparency=0)
+                details["label_image"] = "data:image/png;base64," + base64.b64encode(
+                    buf.getvalue()
+                ).decode("ascii")
+                details["source_id"] = source_id
+                details["source_sha256"] = self.project.source(source_id)["sha256"]
+                if seed_points is not None:
+                    details["seed_points"] = seed_points
+            else:
+                image = _png(np.round(rgb * 255).astype(np.uint8))
             if exploration_details:
                 label_image = image
                 if "labels" in arrays:
@@ -1476,7 +1573,7 @@ class Workbench:
                 "image": image,
                 **details,
                 "display": display,
-                "object_count": len(rows),
+                "object_count": preview_count,
                 "measurements": rows[:1000],
                 "provenance": {k: v for k, v in provenance.items() if k != "measurements"},
                 "adopted": False,
@@ -2461,6 +2558,7 @@ class Workbench:
                         "recipe": data["recipe"],
                     }
                 )
+                require_reusable_recipe(validation["recipe"])
                 data = {
                     **data,
                     "recipe": validation["recipe"],

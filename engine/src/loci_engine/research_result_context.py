@@ -34,6 +34,7 @@ from .quantitative import (
 )
 from .research_channels import validate_declarations
 from .research_project import ResearchProject, canonical_json, checked_id
+from .research_recipe_guide import TRANSMITTED_LIGHT_VERSION, transmitted_light_schema
 
 if TYPE_CHECKING:
     from .workbench import Workbench
@@ -262,6 +263,7 @@ def method_label(result: dict[str, Any]) -> str:
             {
                 "components": "Threshold segmentation",
                 "watershed": "Watershed segmentation",
+                "transmitted_light": "Transmitted-light segmentation",
                 "loci-adaptive-watershed": "Adaptive watershed segmentation",
             }.get(method, "Segmentation")
             if isinstance(method, str)
@@ -437,6 +439,44 @@ def _channels(provenance: dict[str, Any]) -> dict[str, Any]:
     return {"segmentation": selection.get("c"), "measurement": indices, "names": names}
 
 
+def _transmitted_light_fields(record, output, *, corrected: bool):
+    from .agent_actions import _schema_check
+
+    schema = transmitted_light_schema()
+    settings = {key: record[key] for key in schema["required"] if key in record}
+    _schema_check(settings, schema, "transmitted-light settings")
+    if (
+        record.get("algorithm_version") != TRANSMITTED_LIGHT_VERSION
+        or type(record.get("count")) is not int
+        or not 0 <= record["count"] <= MAX_OBJECTS
+    ):
+        raise ValueError("Invalid transmitted-light version or object count")
+    path = "provenance.segmentation"
+    # This exact version token contains a slash. Keep the general path filter intact.
+    output.append(
+        {
+            "name": "algorithm_version",
+            "value": TRANSMITTED_LIGHT_VERSION,
+            "source": f"{path}.algorithm_version",
+        }
+    )
+    for key in ("add_seeds", "remove_seeds"):
+        output.append(
+            {
+                "name": f"{key}_count",
+                "value": len(settings[key]),
+                "source": f"{path}.{key}",
+            }
+        )
+    _fields(
+        record,
+        ("method", "modality", "polarity", "diameter_px", "sensitivity", "exclude_border")
+        + (() if corrected else ("count",)),
+        path,
+        output,
+    )
+
+
 def _safe_recipe(recipe: Any) -> bool:
     """Whitelist the original request grammar; never copy an arbitrary JSON tree."""
     if not isinstance(recipe, dict) or not {
@@ -543,8 +583,35 @@ def _replay(workbench: Workbench, result: dict[str, Any]) -> dict[str, Any]:
     runtime = provenance.get("runtime")
     if selection is None or not isinstance(runtime, dict) or not runtime:
         return unsupported
-    if result["kind"] in {"segmentation", "processed"} and _safe_recipe(provenance.get("recipe")):
-        recipe = provenance["recipe"]
+    recipe = provenance.get("recipe")
+    segment = recipe.get("segmentation") if isinstance(recipe, dict) else None
+    recorded = provenance.get("segmentation")
+    if any(
+        isinstance(item, dict) and item.get("method") == "transmitted_light"
+        for item in (segment, recorded)
+    ):
+        from .agent_actions import check_transmitted_light_request
+
+        if (
+            result["kind"] != "segmentation"
+            or not isinstance(recorded, dict)
+            or recorded.get("algorithm_version") != TRANSMITTED_LIGHT_VERSION
+            or not isinstance(recipe, dict)
+            or not {"steps", "gates", "working_bytes", "measurement_channels"} <= recipe.keys()
+            or set(selection) != {"x", "y", "width", "height", "c", "t", "z", "level"}
+            or provenance.get("remote_attachment") is not None
+            or provenance.get("processing")
+            or provenance.get("references")
+        ):
+            return unsupported
+        check_transmitted_light_request(
+            {"source_id": result["source_id"], "selection": selection, "recipe": recipe}
+        )
+        if any(recorded.get(key) != value for key, value in segment.items()):
+            raise ValueError("Transmitted-light settings disagree with the producing recipe")
+    elif result["kind"] not in {"segmentation", "processed"} or not _safe_recipe(recipe):
+        recipe = None
+    if recipe is not None:
         if hashlib.sha256(canonical_json(recipe).encode()).hexdigest() != provenance.get(
             "recipe_sha256"
         ):
@@ -1239,7 +1306,11 @@ def describe_result(workbench: Workbench, request: dict[str, Any]) -> dict[str, 
         "provenance.perinuclear",
         settings,
     )
-    _fields(provenance.get("segmentation"), _SEGMENTATION, "provenance.segmentation", settings)
+    segment = provenance.get("segmentation")
+    if isinstance(segment, dict) and segment.get("method") == "transmitted_light":
+        _transmitted_light_fields(segment, settings, corrected=bool(result.get("parent_id")))
+    else:
+        _fields(segment, _SEGMENTATION, "provenance.segmentation", settings)
     _fields(provenance, ("working_bytes", "estimated_working_bytes"), "provenance", settings)
     _fields(
         provenance.get("recipe"),

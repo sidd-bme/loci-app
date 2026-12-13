@@ -308,6 +308,7 @@ export function ResearchAgentPanel({
     if (!next.references || Object.keys(next.references).length === 0) delete next.references;
     return next;
   }, [recipe]);
+  const transmitted = agentRecipe.segmentation?.method === "transmitted_light" ? agentRecipe.segmentation : null;
   const hasReferences = Boolean(agentRecipe.references && Object.keys(agentRecipe.references).length);
   const validationFingerprint = JSON.stringify([source.id, source.sha256, selection, agentRecipe]);
   const canCheckScope = !tableOnly && configurationValid && client !== "web" && !hasReferences && Boolean(api.createAgentAccess);
@@ -407,10 +408,14 @@ export function ResearchAgentPanel({
     : selection.z_stop !== undefined || selection.level !== 0 ||
       ["RGB", "RGBA"].includes(source.metadata.sample_semantics?.toUpperCase() ?? "") || (source.metadata.dimensions?.s ?? 1) !== 1
       ? "Select one native plane and an acquisition channel for Cellpose." : null;
+  const seedCount = (Array.isArray(transmitted?.add_seeds) ? transmitted.add_seeds.length : 0)
+    + (Array.isArray(transmitted?.remove_seeds) ? transmitted.remove_seeds.length : 0);
+  const incompatibleSeedScope = seedCount > 0 && !actions.includes("run_recipe")
+    && (sourceMode === "study" || (imageScope && displayChannels.some(c => c !== selection.c)));
   const canCreate = tableOnly ? Boolean(
     tableDigest && api.createAgentAccess && limitsValid && !busy && !localBusy,
   ) : Boolean(
-    validation &&
+    validation && !incompatibleSeedScope &&
     limitsValid && exportValid && operationValid && interactiveValid && delegationValid && volumeValid &&
     (!grantModel || !modelUnavailable) && (!allowCellpose || (grantCellpose && !cellposeUnavailable)) && !busy && !localBusy,
   );
@@ -658,10 +663,12 @@ export function ResearchAgentPanel({
       {grantCellpose && !cellposeUnavailable && <p>Cellpose uses {sourceChannelLabel(source, selection.c)} on Z {selection.z + 1}, T {selection.t + 1} of {source.name}. Inspect the outlines before saving.</p>}
       <section className="research-agent-card" aria-label="Exact agent source and scope">
         <h3>Source and scope</h3>
+        {transmitted && <p>Transmitted light · {transmitted.modality === "brightfield" ? "Brightfield" : "Phase contrast"} · {String(transmitted.polarity)} interiors · {String(transmitted.diameter_px)} px · {seedCount} seed {seedCount === 1 ? "edit" : "edits"}</p>}
+        {incompatibleSeedScope && <p role="alert">For this seed correction, select just the original source region and channel.</p>}
         <dl className="research-kv">
           <div><dt>Display name</dt><dd>{source.name}</dd></div>
           <div><dt>Crop and axes</dt><dd>{sourceMode === "study" ? `All pixels, channels, Z planes and timepoints in ${scopedSources.length} current sources` : researcherScopeLabel(source, selection)}</dd></div>
-          <div><dt>Measurement channels</dt><dd>{sourceMode === "study" ? "All acquisition channels" : agentRecipe.measurement_channels.map((channel) => sourceChannelLabel(source, channel)).join(", ")}</dd></div>
+          <div><dt>Measurement channels</dt><dd>{sourceMode === "study" ? "All acquisition channels" : agentRecipe.input_transform === "rgb_intensity" ? "RGB-derived intensity" : agentRecipe.measurement_channels.map((channel) => sourceChannelLabel(source, channel)).join(", ")}</dd></div>
         </dl>
         {sourceMode === "study" && <details><summary>Included sources ({scopedSources.length})</summary><ul>{scopedSources.map(item => <li key={item.id}>{item.name}</li>)}</ul><p>Sources added later require a new grant.</p></details>}
         <details><summary>Technical record</summary><dl className="research-kv">
@@ -790,7 +797,7 @@ export function ResearchAgentPanel({
 
       <section className="research-agent-card" aria-label="Experimental recipe grants">
         <h3>Experimental analysis</h3>
-        <label className="research-check"><input type="checkbox" checked={experiment} onChange={(event) => setExperiment(event.target.checked)} /> Allow bounded recipe exploration</label>
+        {!transmitted && <label className="research-check"><input type="checkbox" checked={experiment} onChange={(event) => setExperiment(event.target.checked)} /> Allow bounded recipe exploration</label>}
         {experiment && <>
           <p>Allow a numeric range for either setting below. Leave both fields blank to keep that setting fixed. Each range must contain the displayed recipe value; all other recipe fields and the source region stay fixed.</p>
           <div className="research-grid">

@@ -159,6 +159,24 @@ identity across different GPU architectures is not promised. Release export
 compares PyTorch and ONNX Runtime numerically on two dynamic shapes and also
 requires identical postprocessed counts.
 
+## Per-image instance agreement
+
+Use `loci_modeling.instance_agreement.score_instances(reference, prediction)`
+for new comparisons on an already verified, aligned YX grid. Record the returned
+`loci.instance-agreement/v1` schema. Inputs are nonempty integer arrays with
+IDs in the uint32 range. Zero is background. Each positive ID denotes one
+instance even when disconnected. The default working budget is 1 GiB.
+
+At each inclusive IoU threshold (default 0.50 and 0.75), matching maximizes
+eligible pair count, then summed matched IoU, using sorted IDs. The
+[engine agreement rules](../docs/ANNOTATION_EVALUATION.md) apply to counts,
+any-overlap splits and merges, matches and undefined denominators. Two empty
+masks yield zero counts and null ratios with reasons. Each score adds
+`object_jaccard`, the fixed-set ratio TP / (TP + FP + FN). Historical
+`instance_ap` fields use that ratio under their original matching and empty
+rules. Ranked average precision requires confidence-ranked detections and
+remains unevaluated here. Existing training reports and gates are unchanged.
+
 ## Cluster training
 
 The included PBS launchers are disabled. Their former CUDA environment uses

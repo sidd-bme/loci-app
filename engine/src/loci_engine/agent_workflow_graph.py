@@ -24,7 +24,7 @@ from .research_workflow_graph import (
     execute_workflow_graph,
 )
 from .workbench import runtime_record
-from .workflow_graph import ADAPTERS, NAME, validate_definition
+from .workflow_graph import ADAPTERS, GRAPH_RECIPE_SCHEMA, NAME, validate_definition
 
 CONTROL_TOOL = "workflow_graph_control"
 INSPECT_TOOL = "workflow_graph_inspect"
@@ -76,7 +76,7 @@ def _definition_schema():
         if operation == "tissue_model_run":
             settings = _object({})
         elif operation == "run_recipe":
-            settings = _object({"recipe": REQUESTS[operation]["properties"]["recipe"]})
+            settings = _object({"recipe": GRAPH_RECIPE_SCHEMA})
         else:
             fields = set(REQUESTS[operation]["properties"]) - {
                 "source_id",

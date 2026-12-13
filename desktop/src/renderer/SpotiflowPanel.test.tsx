@@ -208,8 +208,11 @@ it("inspects the preview numerically and saves only the preview the user selecte
   const coordinates = await screen.findByRole("table", { name: "Spotiflow preview coordinates" });
   const first = within(coordinates).getAllByRole("row")[1];
   expect(within(first).getAllByRole("cell").map(cell => cell.textContent)).toEqual(["1", "0.5", "0.25", "0", "0.75"]);
-  expect(props.onOverlay).toHaveBeenLastCalledWith(null);
-  expect(props.onPreviewOverlay).toHaveBeenLastCalledWith(preview);
+  // The preview table can mount before the passive overlay callbacks run.
+  await waitFor(() => {
+    expect(props.onOverlay).toHaveBeenLastCalledWith(null);
+    expect(props.onPreviewOverlay).toHaveBeenLastCalledWith(preview);
+  });
   expect(native.preview).toHaveBeenCalledExactlyOnceWith(binding);
   expect(native.save).not.toHaveBeenCalled();
   fireEvent.click(within(screen.getByRole("navigation", { name: "Spotiflow preview" })).getByRole("button", { name: "Next" }));
@@ -230,8 +233,10 @@ it("shows the draft overlay alone and restores the prior point table when discar
   fireEvent.click(await screen.findByRole("button", { name: "Preview detections" }));
   const discard = await screen.findByRole("button", { name: "Discard preview" });
   expect(screen.queryByRole("table", { name: "Detected point coordinates" })).toBeNull();
-  expect(props.onOverlay).toHaveBeenLastCalledWith(null);
-  expect(props.onPreviewOverlay).toHaveBeenLastCalledWith(preview);
+  await waitFor(() => {
+    expect(props.onOverlay).toHaveBeenLastCalledWith(null);
+    expect(props.onPreviewOverlay).toHaveBeenLastCalledWith(preview);
+  });
   fireEvent.click(discard);
   expect(props.onPreviewOverlay).toHaveBeenLastCalledWith(null);
   expect(props.onOverlay).toHaveBeenLastCalledWith({ table, rows, selected: 4 });

@@ -333,6 +333,9 @@ def protocol_image_result(value, *, required=True, retained_preview=False):
             }
     elif "image" in value:
         extract(value, "image", "/image")
+        if value.get("preview") is True and "label_image" in value:
+            extract(value, "label_image", "/label_image")
+            value["image_transport"] = {"schema": "loci.mcp-preview-images/v1", "images": mapping}
     elif isinstance(value.get("response"), dict) and "image" in value["response"]:
         extract(value["response"], "image", "/response/image")
     elif required:
@@ -981,6 +984,25 @@ class PolicyAgent:
                 value["channel_metadata"].pop("source_sha256", None)
         if "agent_metadata" not in self.policy.disclosures:
             value.pop("job_id", None)
+        # Crop-relative markers disclose geometry. Image-derived thresholds
+        # and automatic centre counts are measurements even without a table.
+        for container in (value, value.get("recipe")):
+            if not isinstance(container, dict):
+                continue
+            settings = container.get("segmentation")
+            if not isinstance(settings, dict) or settings.get("method") != "transmitted_light":
+                continue
+            filtered = dict(settings)
+            if "geometry" not in self.policy.disclosures:
+                filtered.pop("add_seeds", None)
+                filtered.pop("remove_seeds", None)
+            if "measurements" not in self.policy.disclosures:
+                filtered.pop("diagnostics", None)
+                filtered.pop("count", None)
+            if container is value:
+                value["segmentation"] = filtered
+            else:
+                value["recipe"] = {**container, "segmentation": filtered}
         if "measurements" not in self.policy.disclosures and isinstance(
             value.get("segmentation"), dict
         ):
@@ -1042,6 +1064,19 @@ class PolicyAgent:
         if validation["recipe"]["working_bytes"] > self.policy.memory_bytes:
             raise PermissionError("The recipe working-memory budget exceeds the policy")
         if purpose is not None:
+            # Exact approvals pin normalized settings. Crop-relative corrections
+            # also require a single matching grid, even within a larger grant.
+            segment = validation["recipe"].get("segmentation") or {}
+            if segment.get("method") == "transmitted_light" and (
+                segment["add_seeds"] or segment["remove_seeds"]
+            ):
+                selected = validation["selection"]
+                if (
+                    len(self.policy.sources) != 1
+                    or grant.crop != tuple(selected[k] for k in ("x", "y", "width", "height"))
+                    or any(getattr(grant, k) != (selected[k],) for k in ("c", "t", "z", "level"))
+                ):
+                    raise PermissionError("Seed edits require the exact approved source and plane")
             recipe = self.policy.recipes.get(validation["recipe_sha256"])
             if (recipe is None or not getattr(recipe, purpose)) and not matching_templates(
                 self.policy, validation, purpose
@@ -1653,6 +1688,10 @@ class PolicyAgent:
                 "display": preview["display"],
             }
             if "measurements" in self.policy.disclosures:
+                # A contour plane can disclose both spatial coordinates and
+                # counts. Keep it out of image-only and geometry-only grants.
+                if "geometry" in self.policy.disclosures and "label_image" in preview:
+                    output["label_image"] = preview["label_image"]
                 output.update(
                     object_count=preview["object_count"],
                     measurements=self._measurements(preview["measurements"]),

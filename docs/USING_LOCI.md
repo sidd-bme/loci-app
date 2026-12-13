@@ -500,6 +500,22 @@ Choose **Compute setup** in Analyze or open **Settings → Compute**. On Mac or 
 
 After the synthetic CPU check passes, choose the target under **Run on**. GPU and model readiness require separate checks. See the [remote workflow guide](REMOTE_WORKFLOW.md#set-up-a-new-cpu-worker) for prerequisites, offline bundle preparation and cleanup.
 
+### Brightfield and phase contrast
+
+**Source builds only.** Choose **Analyze → Segment & measure → Transmitted light** for an experimental CPU method that needs no weights. Work on one level-zero 2D region. Use a field containing background and a few representative cells, then check harder fields with the same counting rule. The existing Loci Adaptive Watershed method is unchanged.
+
+1. Choose the acquisition modality from your records and the cell interior polarity relative to the surrounding medium. Choose a scalar input channel. For RGB images Loci explicitly uses derived intensity for both detection and measurement.
+2. Enter the expected diameter in native pixels (6–256), or use physical units when the in-plane spacing is calibrated and equal on both axes. Open **Preview → Measure diameter** and mark two opposite edges of a typical cell. You can also focus the image, move with the arrow keys and mark with Enter. Shift moves ten pixels.
+3. Choose **Update preview**. Switch between **Raw**, **Outlines** and **Compare Otsu** without changing the view. Otsu counts connected components using the same polarity and border rule. Small speckles can produce very large count differences. A difference alone cannot tell you which method is correct.
+4. Inspect at **1:1**, including dense clusters and edges. A seed is a proposed centre. Add a seed inside detected foreground to separate touching cells or remove an automatic seed to address a split. Check the updated preview. **Undo** reverses the last edit. If an added seed would produce a region that fails the size or border filter, move it or undo the edit before saving. A seed cannot recover missing foreground. Try changing sensitivity or polarity first. Changing the field, plane or detection settings clears the relevant edits.
+5. Close the preview and choose **Save result**. Saving reruns at native resolution. Only a saved result has a persistent label grid, measurements and review history. Use [label editing](#edit-segmentation-labels) for boundary changes and review before exporting. Preview edits are local to this inspector until saved.
+
+Automatic seeds divide the foreground before size and border filters run. More centres can appear than counted objects. Even a centre without an outline can influence a neighbouring boundary.
+
+The method corrects local shading and suppresses isolated intensity spikes for detection. It measures the original selected channel or declared RGB-derived intensity. The diameter estimates the scale used for detection. Too small a diameter can split a single cell. Noise or debris can give false detections. Uneven focus, halos, saturation, dense texture or confluence can hide or merge cells. Inspect an empty field acquired with the same settings as a control. This method has no general accuracy claim.
+
+For a large field, increase the processing allowance or choose a smaller crop. A native preview must also fit the shared display cache. Crop boundaries can change detections and the border rule. The method does not support batch templates, workflow graphs or remote execution. See [Agent setup](AGENT_ACCESS.md#review-a-transmitted-light-preview) for use with an assistant.
+
 ### Loci Adaptive Watershed, Model Zoo, and provisioned models
 
 - **Built-in baseline** (**Loci Adaptive Watershed**): Runs on one 2D plane using the selected scalar channel or RGB-derived grayscale. Its editable, resettable default profile uses Auto image mode and polarity, expected diameter `34 px`, minimum area `80 px`, sensitivity `0`, smoothing `1.2 px`, touching-object splitting enabled, and border exclusion disabled. It normalizes the selected plane at the 1st and 99th percentiles while measuring original scalar intensities (independent of display range). Defaults are starting recommendations, not cell-type inference or assay validation. For supported 3D segmentation, use **Classical methods**.

@@ -44,6 +44,7 @@ from .research_project import (
     parse_json,
     timestamp,
 )
+from .research_recipe_guide import require_reusable_recipe
 from .research_review import (
     MAX_REVIEW_EVENTS,
     REVIEW_SCHEMA,
@@ -162,6 +163,7 @@ def _source_binding(source: dict[str, Any]) -> dict[str, Any]:
 
 
 def _portable_recipe(validated: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    require_reusable_recipe(validated["recipe"])
     recipe = {key: value for key, value in validated["recipe"].items() if key != "references"}
     bindings = {"primary": validated["source_id"]}
     portable_references = {}

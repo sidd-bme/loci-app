@@ -105,7 +105,7 @@ export function SegmentationAllowanceControl({
           <div className="recipe-resources-body">
             <small>{current.availableBytes === null ? "Available RAM unknown." :
               `${memorySize(current.availableBytes)} RAM available at last check.`} Memory availability can change.</small>
-            <small>The allowance covers image processing. The model file is {memorySize(current.checkpointBytes)}. Loading and running it requires additional memory.</small>
+            <small>The allowance covers image processing.{current.checkpointBytes > 0 && <> The model file is {memorySize(current.checkpointBytes)}. Loading and running it requires additional memory.</>}</small>
             {current.acceleratorBytes !== null && <small>Estimated GPU requirement {memorySize(current.acceleratorBytes)}, including model copies and batch buffers. Loci checks the device at run time and can fall back to CPU.</small>}
             {onRecheck && <button type="button" disabled={busy} onClick={onRecheck}>Refresh estimate</button>}
           </div>
