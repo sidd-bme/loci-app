@@ -159,6 +159,49 @@ def test_full_roundtrip_all_dtypes_scalars_names_and_metadata(tmp_path: Path) ->
     assert loaded["optimizer/adam/step"].item() == 123456789
 
 
+def test_checkpoint_survives_creation_and_change_time_difference(tmp_path: Path) -> None:
+    # NTFS rename updates ChangeTime without resetting CreationTime.
+    staged = tmp_path / "staged.safetensors"
+    final = tmp_path / "retained.safetensors"
+    arr = np.arange(10, dtype=np.int64)
+    sha = write_tensors(staged, {"step": arr}, metadata={})
+    staged.rename(final)
+    np.testing.assert_array_equal(read_tensors(final, sha256=sha)[0]["step"], arr)
+
+
+def test_windows_clock_comparison_keeps_both_views_and_all_stable_fields(monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(tt, "sys", SimpleNamespace(platform="win32"))
+    fields = dict(
+        st_dev=1,
+        st_ino=9,
+        st_mode=stat.S_IFREG | 0o600,
+        st_size=100,
+        st_mtime_ns=7,
+        st_ctime_ns=4,
+        st_birthtime_ns=4,
+        st_nlink=1,
+    )
+    path = SimpleNamespace(**fields)
+    descriptor = SimpleNamespace(**{**fields, "st_ctime_ns": 9})
+
+    def key(st):
+        return tt._file_identity(st, cross_view=True)
+
+    assert key(path) == key(descriptor)
+    assert tt._file_identity(path) != tt._file_identity(descriptor)
+    for k in fields.keys() - {"st_ctime_ns"}:
+        changed = SimpleNamespace(**{**vars(descriptor), k: fields[k] + 1})
+        assert key(path) != key(changed)
+    # A Windows descriptor change after the opening check remains detectable.
+    assert tt._file_identity(descriptor) != tt._file_identity(
+        SimpleNamespace(**{**vars(descriptor), "st_ctime_ns": 10})
+    )
+    monkeypatch.setattr(tt, "sys", SimpleNamespace(platform="darwin"))
+    assert key(path) != key(descriptor)
+
+
 def test_non_contiguous_big_endian_and_readonly_inputs_roundtrip(tmp_path: Path) -> None:
     base = np.arange(12, dtype=np.float32).reshape(3, 4)
     fortran = np.asfortranarray(base)

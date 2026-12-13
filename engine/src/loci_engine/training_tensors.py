@@ -192,23 +192,33 @@ def _rename_noreplace(
 
 
 def _fsync_fd(fd: int) -> None:
-    if os.name == "nt":
-        return
-    os.fsync(fd)
+    # Windows has no portable directory flush, but regular files support _commit.
+    if os.name != "nt" or stat.S_ISREG(os.fstat(fd).st_mode):
+        os.fsync(fd)
 
 
 def _inode(st: os.stat_result) -> tuple[int, int]:
     return (st.st_dev, st.st_ino)
 
 
-def _file_identity(st: os.stat_result) -> tuple[int, int, int, int, int, int, int]:
+def _file_identity(
+    st: os.stat_result, *, cross_view: bool = False
+) -> tuple[int, int, int, int, int, int, int]:
+    # CPython 3.12 on Windows exposes creation time as path st_ctime but
+    # ChangeTime on fstat. Use the explicit creation time when comparing
+    # across APIs. Still compare each view's own change time across the read.
+    stamp = (
+        getattr(st, "st_birthtime_ns", st.st_ctime_ns)
+        if cross_view and sys.platform == "win32"
+        else st.st_ctime_ns
+    )
     return (
         st.st_dev,
         st.st_ino,
         st.st_mode,
         st.st_size,
         st.st_mtime_ns,
-        st.st_ctime_ns,
+        stamp,
         st.st_nlink,
     )
 
@@ -890,7 +900,7 @@ def read_tensors(
             if opened.st_nlink != 1:
                 raise TrainingTensorError("Refusing to read hard-linked tensor file.")
             opened_identity = _file_identity(opened)
-            if opened_identity != _file_identity(before):
+            if _file_identity(opened, cross_view=True) != _file_identity(before, cross_view=True):
                 raise TrainingTensorError("Tensor file changed while being opened.")
 
             file_size = opened.st_size
@@ -909,10 +919,9 @@ def read_tensors(
                     )
                 except FileNotFoundError as exc:
                     raise TrainingTensorError("Tensor file was removed during read.") from exc
-                if (
-                    _file_identity(after_fd) != opened_identity
-                    or _file_identity(after_path) != opened_identity
-                ):
+                if _file_identity(after_fd) != opened_identity or _file_identity(
+                    after_path
+                ) != _file_identity(before):
                     raise TrainingTensorError("Tensor file changed during read.")
                 if anchor is not None:
                     anchor.verify()

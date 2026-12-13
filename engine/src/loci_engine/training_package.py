@@ -512,7 +512,9 @@ def _open_verified_regular_file(path: Path, *, max_bytes: int, label: str):
                 if opened.st_nlink != 1:
                     raise TrainingPackageError(f"Refusing to read hard-linked {label} file.")
                 opened_identity = _file_identity(opened)
-                if opened_identity != _file_identity(before):
+                if _file_identity(opened, cross_view=True) != _file_identity(
+                    before, cross_view=True
+                ):
                     raise TrainingPackageError(f"{label.capitalize()} file changed during open.")
                 if opened.st_size > max_bytes:
                     raise TrainingPackageError(
@@ -532,10 +534,9 @@ def _open_verified_regular_file(path: Path, *, max_bytes: int, label: str):
                         raise TrainingPackageError(
                             f"{label.capitalize()} file was removed during read."
                         ) from exc
-                    if (
-                        _file_identity(after_fd) != opened_identity
-                        or _file_identity(after_path) != opened_identity
-                    ):
+                    if _file_identity(after_fd) != opened_identity or _file_identity(
+                        after_path
+                    ) != _file_identity(before):
                         raise TrainingPackageError(
                             f"{label.capitalize()} file changed during read."
                         )
@@ -705,7 +706,7 @@ def _staged_output(target_path: Path, *, prefix: str):
                     or written_stat.st_size != expected_bytes
                 ):
                     raise TrainingPackageError(f"Staged {label} file integrity check failed.")
-                state["identity"] = _file_identity(written_stat)
+                state["identity"] = _file_identity(written_stat, cross_view=True)
                 os.close(fd)
                 state["fd"] = None
                 if anchor is not None:
@@ -717,7 +718,7 @@ def _staged_output(target_path: Path, *, prefix: str):
                     if parent_fd is not None
                     else os.lstat(tmp_path)
                 )
-                if _file_identity(staged_stat) != state["identity"]:
+                if _file_identity(staged_stat, cross_view=True) != state["identity"]:
                     raise TrainingPackageError(f"Staged {label} file changed before publish.")
                 if anchor is not None:
                     anchor.verify()
