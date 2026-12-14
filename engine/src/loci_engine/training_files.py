@@ -18,6 +18,7 @@ from .training_config import (
     DECODER,
     OPTIMIZER,
     SAMPLER,
+    SAMPLERS,
     TRANSFORM,
     adapter,
     digest,
@@ -214,7 +215,7 @@ def load_pair(root: Path, row: dict, config: dict):
     return x, y.view(np.uint32)
 
 
-def make_plan(config, split_digest, fields, *, base=None):
+def make_plan(config, split_digest, fields, *, base=None, sampler=SAMPLER):
     """No filenames, source metadata, group names, rights text or test IDs on the worker."""
     plan = {
         "schema": SCHEMA,
@@ -226,7 +227,7 @@ def make_plan(config, split_digest, fields, *, base=None):
         "transform": TRANSFORM,
         "optimizer": dict(OPTIMIZER),
         "decoder": DECODER,
-        "sampler": SAMPLER,
+        "sampler": sampler,
     }
     validate_plan(plan, digest(plan))
     return plan
@@ -236,13 +237,15 @@ def validate_plan(plan: dict, expected_digest: str):
     if type(plan) is not dict or digest(plan) != identifier(expected_digest, 64):
         raise ValueError("The authorized training plan changed")
     config = settings(plan.get("config"))
+    if plan.get("sampler") not in SAMPLERS:
+        raise ValueError("Unsupported training sampler")
     fixed = {
         "schema": SCHEMA,
         "adapter": adapter(config["architecture"]),
         "transform": TRANSFORM,
         "optimizer": OPTIMIZER,
         "decoder": DECODER,
-        "sampler": SAMPLER,
+        "sampler": plan["sampler"],
     }
     if set(plan) != set(fixed) | {"config", "split_digest", "fields", "base"} or any(
         digest(plan[k]) != digest(v) for k, v in fixed.items()

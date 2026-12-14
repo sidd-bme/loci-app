@@ -914,7 +914,14 @@ class PolicyAgent:
         # Model packages and training data have independent rights. Do not disclose
         # study-private training references, statistics or the frozen input grid.
         value.pop("cell_model", None)
-        for marker in ("controlled_method", "annotation_evaluation", "annotation_reference"):
+        # Volume edits jointly reveal label identities, counts, source
+        # coordinates and the parent's fingerprints. Keep the audit together.
+        for marker in (
+            "controlled_method",
+            "annotation_evaluation",
+            "annotation_reference",
+            "volume_edit",
+        ):
             if marker not in value:
                 continue
             if not self.policy.disclosures >= DISCLOSURES:

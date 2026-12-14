@@ -6,11 +6,11 @@ OPERATION_CATALOG = {
     "volume_contacts": {"mutates": False, "summary": "Measure shared voxel faces by object ID"},
     "volume_relabel_preview": {
         "mutates": False,
-        "summary": "Preview a native box or calibrated sphere correction",
+        "summary": "Preview a native box, calibrated sphere or physical brush correction",
     },
     "volume_relabel": {
         "mutates": True,
-        "summary": "Save a verified native box or calibrated sphere correction",
+        "summary": "Save a verified native box, calibrated sphere or physical brush correction",
     },
     "save_volume_view": {
         "mutates": True,

@@ -200,6 +200,28 @@ def _new_attempt(record, run, worker, client, payload):
     return item
 
 
+# Milestones in the local submit job. These are phase boundaries, never a
+# prediction of transfer duration or of scheduler / training progress.
+_LAUNCH = {
+    "connecting": 0.09,
+    "checking-worker": 0.12,
+    "checking-original": 0.15,
+    "preparing-space": 0.18,
+    "checking-attempt": 0.20,
+    "packing": 0.22,
+    "reserving": 0.25,
+    "uploading": 0.32,
+    "installing-request": 0.85,
+    "submitting": 0.94,
+}
+
+
+def launch_stage(amount):
+    if amount is None or 0 <= amount <= 0.07:
+        return "preparing-inputs"
+    return next((key for key, value in _LAUNCH.items() if value == amount), None)
+
+
 def _client(record):
     client, _ = remote._tested_client({"data": record["profile"]})
     return client
@@ -213,16 +235,24 @@ def start(wb, run, worker, root, job_id, check, progress, *, resume):
     last = record["attempts"][-1] if existing else None
     if last and last["state"] not in {"preparing", "submitting", "failed"}:
         raise ValueError("Reconnect to the saved job instead of resubmitting")
+
+    def enter(stage):
+        check()
+        progress(_LAUNCH[stage])
+        check()
+
+    enter("connecting")
     client = _client(record)
-    check()
-    client.check_training_runtime()
+    enter("checking-worker")
+    client.check_training_runtime(sampler=worker["sampler"])
     if "pretrained" in worker["config"]:
-        check()
+        enter("checking-original")
         client.check_training_base(worker["config"]["pretrained"]["sha256"])
-        check()
+    enter("preparing-space")
     client.setup_roots()
     check()
     if last and last["state"] == "failed":
+        enter("checking-attempt")
         previous, _ = _request(run, worker, client.profile, last)
         identity = client.reconnect(previous)
         if not _bind(client, last, identity) or client.status(identity).state != "failed":
@@ -232,6 +262,7 @@ def start(wb, run, worker, root, job_id, check, progress, *, resume):
         _failed(client, identity, last, worker, run)
         _save(root, record)
 
+    enter("packing")
     archive = root / wire.INPUT
     if archive.exists():
         meta = archive.lstat()
@@ -248,21 +279,20 @@ def start(wb, run, worker, root, job_id, check, progress, *, resume):
         else:
             item = last
         request, encoded = _request(run, worker, client.profile, item)
-        check()
-        progress(0.25)
         if item["state"] == "preparing":
+            enter("reserving")
             client.reserve(request)
-            check()
+            enter("uploading")
             entry = StageEntry(archive, wire.INPUT, payload["sha256"], payload["size"])
             client.stage(StagingManifest(item["key"], item["sha256"], (entry,)), check=check)
-            check()
-            progress(0.85)
+            enter("installing-request")
             client.stage_request_and_script(request, encoded)
             check()
             item["state"] = "submitting"
             _save(root, record)
         # submit.json is exclusively reserved before the scheduler command.
         # If the reply is lost, replay only with this exact request key.
+        enter("submitting")
         identity = client.submit(request)
         item["state"] = "submitted" if _bind(client, item, identity) else "unknown"
         _save(root, record)

@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from loci_engine.training_checkpoint import exclusive_run, load_weights, restore
-from loci_engine.training_config import DEFAULTS, OPTIMIZER, digest
+from loci_engine.training_config import DEFAULTS, LEGACY_SAMPLER, OPTIMIZER, SAMPLER, digest
 from loci_engine.training_files import load_json, make_plan, save_json, write_pair
 from loci_engine.training_fit import _AdamW, fit
 from loci_engine.training_pixels import pixel_hash
@@ -20,7 +20,7 @@ if torch.__version__.split("+")[0] != "2.13.0":
     pytest.skip("Requires optional pinned training worker", allow_module_level=True)
 
 
-def tiny_plan(root, *, base=None, validation=True, **options):
+def tiny_plan(root, *, base=None, validation=True, sampler=SAMPLER, reverse_ids=False, **options):
     root.mkdir(mode=0o700)
     config = {
         **DEFAULTS,
@@ -42,7 +42,7 @@ def tiny_plan(root, *, base=None, validation=True, **options):
             500 + (labels > 0) * 200 + np.random.default_rng(i).integers(0, 20, x.shape)
         ).astype(np.uint16)
         row = {
-            "id": f"{i:032x}",
+            "id": f"{(7 - i if reverse_ids else i):032x}",
             "group": str(i),
             "split": split,
             "reference": "reviewed",
@@ -53,7 +53,9 @@ def tiny_plan(root, *, base=None, validation=True, **options):
             "labels_sha256": pixel_hash(labels),
         }
         fields.append(write_pair(root, row, config, image, labels))
-    plan = make_plan(config, digest(["fixed split", validation]), fields, base=base)
+    plan = make_plan(
+        config, digest(["fixed split", validation]), fields, base=base, sampler=sampler
+    )
     save_json(root / "plan.json", plan)
     return plan
 
@@ -61,6 +63,32 @@ def tiny_plan(root, *, base=None, validation=True, **options):
 def work(path: Path):
     path.mkdir()
     return path
+
+
+def test_reimported_pixels_preserve_draw_order_but_not_study_bindings(tmp_path):
+    def train(name, sampler, reverse=False):
+        source = tmp_path / name
+        plan = tiny_plan(source, sampler=sampler, reverse_ids=reverse, epochs=2)
+        out = work(tmp_path / (name + "-out"))
+        result = fit(source, out, digest(plan))
+        weights, header = load_weights(
+            out / "weights.safetensors", result["model"]["sha256"], "compact"
+        )
+        assert header["plan_sha256"] == result["plan_sha256"] == digest(plan)
+        return result, weights
+
+    first, a = train("first", SAMPLER)
+    second, b = train("second", SAMPLER, True)
+    assert first["plan_sha256"] != second["plan_sha256"]
+    assert first["model"]["sha256"] != second["model"]["sha256"]
+    assert first["curve"] == second["curve"]
+    assert a.keys() == b.keys()
+    for key in a:
+        np.testing.assert_array_equal(a[key], b[key])
+    # The old sampler genuinely did depend on the unrelated study-local IDs.
+    legacy, _ = train("legacy", LEGACY_SAMPLER)
+    changed, _ = train("legacy-reordered", LEGACY_SAMPLER, True)
+    assert legacy["curve"] != changed["curve"]
 
 
 def test_resume_and_rollback_never_mix_optimizers(tmp_path):

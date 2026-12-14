@@ -404,6 +404,12 @@ class RemoteRequest:
         self.resources.validate()
 
 
+class TrainingRequest(RemoteRequest):
+    """Local launch policy. No extra wire fields or user-provided command flags."""
+
+    __slots__ = ()
+
+
 @dataclass(frozen=True, slots=True)
 class StageEntry:
     local_path: Path
@@ -1661,13 +1667,19 @@ class RemoteComputeClient:
         )
         return result.stdout.strip()
 
-    def check_training_runtime(self) -> None:
+    def check_training_runtime(self, *, sampler: str) -> None:
         """Probe availability without loading Torch, touching a GPU or installing on login."""
+        from .training_config import SAMPLERS
+
+        if type(sampler) is not str or sampler not in SAMPLERS:
+            raise RemoteComputeError("Unsupported training sampler. No images sent.")
         self._require_tested_connection()
         self._verify_managed_worker()
         probe = (
             "from importlib.util import find_spec; from importlib.metadata import version; "
-            "print('READY' if find_spec('loci_engine.training_transport') and "
+            "import loci_engine.training_config as cfg; "
+            f"print('READY' if {sampler!r} in getattr(cfg, 'SAMPLERS', (cfg.SAMPLER,)) and "
+            "find_spec('loci_engine.training_transport') and "
             "find_spec('torch') and version('torch').split('+')[0]=='2.13.0' else 'UNAVAILABLE')"
         )
         result = self._ssh(
@@ -1675,7 +1687,7 @@ class RemoteComputeClient:
         )
         if result.returncode or result.stdout.strip() != "READY":
             raise RemoteComputeError(
-                "This target needs the Loci training worker with Torch 2.13.0. No images sent."
+                "Update the Loci training worker and check Torch 2.13.0. No images sent."
             )
 
     def check_training_base(self, expected: str) -> None:
@@ -1859,18 +1871,30 @@ class RemoteComputeClient:
         )
         return manifest_sha
 
+    def _worker_command(self, request: RemoteRequest, runtime: str) -> list[str]:
+        # Resolve training modules exactly as the pre-transfer sampler and base
+        # checks do, even on sites with global PYTHONPATH or user packages.
+        isolated = isinstance(request, TrainingRequest)
+        if isolated and runtime != self.profile.runtime_python:
+            raise RemoteComputeError("Use the training interpreter that passed the worker check")
+        return [
+            runtime,
+            *(("-I", "-B") if isolated else ()),
+            "-m",
+            "loci_engine.research_cli",
+            "remote-worker",
+            "--request",
+            f"{self.profile.run_root(request.request_key)}/request.json",
+        ]
+
     def build_script(self, request: RemoteRequest, runtime_python: str | None = None) -> bytes:
         request.validate()
         runtime = _plain_absolute_path(
             runtime_python or self.profile.runtime_python, "remote worker runtime"
         )
-        run_root = self.profile.run_root(request.request_key)
-        request_path = f"{run_root}/request.json"
         output = f"{self.profile.output_root(request.request_key)}/stdout.log"
         error = f"{self.profile.output_root(request.request_key)}/stderr.log"
-        worker = shlex.join(
-            (runtime, "-m", "loci_engine.research_cli", "remote-worker", "--request", request_path)
-        )
+        worker = shlex.join(self._worker_command(request, runtime))
         lines = ["#!/bin/sh"]
         if self.profile.scheduler in {"pbs", "pbspro"}:
             lines.extend(
@@ -1991,14 +2015,7 @@ class RemoteComputeClient:
         runtime = _plain_absolute_path(
             runtime_python or self.profile.runtime_python, "remote worker runtime"
         )
-        return [
-            runtime,
-            "-m",
-            "loci_engine.research_cli",
-            "remote-worker",
-            "--request",
-            f"{run_root}/request.json",
-        ]
+        return self._worker_command(request, runtime)
 
     def submit(
         self, request: RemoteRequest, *, runtime_python: str | None = None

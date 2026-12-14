@@ -875,21 +875,21 @@ describe("RawVolumeViewport lifecycle", () => {
       onExportFigure={exportFigure} />);
     const canvas = await screen.findByLabelText("XY plane resliced image");
     expect(screen.getByLabelText("X source index").textContent).toBe("3");
-    expect(screen.getByText(/World 11.200, 20.000, 32.500 um/)).toBeTruthy();
+    expect(screen.getByText("World 11.200, 20.000, 32.500 µm")).toBeTruthy();
 
     vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 100, 100));
     const pick = new MouseEvent("pointerdown", { bubbles: true, button: 0, clientX: 50, clientY: 50 });
     fireEvent(canvas, pick);
     fireEvent.pointerUp(canvas);
     expect(screen.getByLabelText("X source index").textContent).toBe("2");
-    expect(screen.getByText(/World 10.800, 20.000, 32.500 um/)).toBeTruthy();
+    expect(screen.getByText("World 10.800, 20.000, 32.500 µm")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "MPR" }));
     openRenderingDetails();
     fireEvent.click(screen.getByRole("button", { name: "Export PNG…" }));
     await waitFor(() => expect(exportFigure).toHaveBeenCalledOnce());
     expect(exportFigure.mock.calls[0][0].manifest).toMatchObject({
-      payloads: { context: { sampling: { level_zero_index_transform: coarse.sampling.level_zero_index_transform } } },
+      payloads: { context: { unit: "um", sampling: { level_zero_index_transform: coarse.sampling.level_zero_index_transform } } },
       mpr: {
         context_display_indices_xyz: [0, 0, 1],
         active_payload_indices_xyz: [0, 0, 1],
@@ -1357,7 +1357,7 @@ describe("RawVolumeViewport lifecycle", () => {
     await expectCrosshair([3, 0, 3]);
     mounted.rerender(viewport(refined));
     await expectCrosshair([3, 0, 3]);
-    expect(screen.getByText(/World 11.200, 20.000, 37.500 um/)).toBeTruthy();
+    expect(screen.getByText("World 11.200, 20.000, 37.500 µm")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "MPR" }));
     openRenderingDetails();

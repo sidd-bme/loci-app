@@ -7,7 +7,7 @@ import pytest
 import tifffile
 
 from loci_engine import training_dataset as ds
-from loci_engine.research_project import ResearchProject
+from loci_engine.research_project import ResearchProject, canonical_json
 from loci_engine.workbench import Workbench
 
 RIGHTS = {
@@ -337,7 +337,8 @@ def test_compare_adopt_predict_raw_measure_and_adapt(bench, tmp_path):
         new.close()
 
 
-def test_cancel_then_cold_resume_matches_fresh_worker(bench, tmp_path, monkeypatch):
+@pytest.mark.parametrize("legacy", [False, True])
+def test_cancel_then_cold_resume_matches_fresh_worker(bench, tmp_path, monkeypatch, legacy):
     import uuid
 
     from loci_engine import training_runs
@@ -346,7 +347,17 @@ def test_cancel_then_cold_resume_matches_fresh_worker(bench, tmp_path, monkeypat
     a = field(bench, tmp_path, 81)
     dataset = bench.execute("training_freeze", examples(a))["dataset"]
     request = training_request(bench, dataset, epochs=8, patch_size=128, patches_per_field=4)
-    job = submit_job(bench, request, uuid.uuid4().hex, "training_start")
+    from loci_engine.training_config import LEGACY_SAMPLER
+
+    def historical_request():
+        plan = training_runs.plan_for(bench, request["spec"], sampler=LEGACY_SAMPLER)
+        return {**request, "authorization_sha256": plan["authorization_sha256"]}
+
+    if legacy:
+        request = historical_request()
+        # Previously issued approval cannot authorize an unrelated new fit.
+        with pytest.raises(ValueError, match="plan changed"):
+            training_runs.preflight_job(bench, "training_start", request)
     original = training_runs.launch
 
     def stop_after_epoch(*args, **kwargs):
@@ -360,6 +371,9 @@ def test_cancel_then_cold_resume_matches_fresh_worker(bench, tmp_path, monkeypat
         return original(*args, **{**kwargs, "on_progress": stop})
 
     with monkeypatch.context() as mp:
+        if legacy:
+            mp.setattr(training_runs, "SAMPLER", LEGACY_SAMPLER)
+        job = submit_job(bench, request, uuid.uuid4().hex, "training_start")
         mp.setattr(training_runs, "launch", stop_after_epoch)
         with pytest.raises(InterruptedError):
             run_job(bench, job["id"])
@@ -372,8 +386,39 @@ def test_cancel_then_cold_resume_matches_fresh_worker(bench, tmp_path, monkeypat
         assert len(state["curve"]) == state["checkpoint_epoch"]
         resumed = start(new, request, "training_resume")["receipt"]["result"]
         duplicate = {**request, "run_id": uuid.uuid4().hex}
-        uninterrupted = start(new, duplicate)["receipt"]["result"]
+        with monkeypatch.context() as mp:
+            if legacy:
+                mp.setattr(training_runs, "SAMPLER", LEGACY_SAMPLER)
+            uninterrupted = start(new, duplicate)["receipt"]["result"]
         assert resumed == uninterrupted
+        training_runs.verify_saved_copy(new.project)
+        from loci_engine import training_models
+
+        rid = request["run_id"]
+        assert training_models._context(new, rid)[2]["result"] == resumed
+        if legacy:
+            # A valid v1 receipt still cannot stand in for a v2 approval. Reseal
+            # the outer records so that only the worker-plan binding detects it.
+            run = training_runs.get_run(new.project, rid)
+            returned = training_runs.return_record(new.project, run)
+            del run["digest"], returned["digest"]
+            approved = run["plan"]
+            del approved["authorization_sha256"]
+            approved["sampler"] = training_runs.SAMPLER
+            approved["authorization_sha256"] = training_runs.digest(approved)
+            run = training_runs.seal(run)
+            returned = training_runs.seal({**returned, "run_sha256": run["digest"]})
+            # Simulate a modified study on disk. Normal put_document refuses
+            # either replacement, as required for immutable training records.
+            for kind, data in ((training_runs.RUN, run), (training_runs.RESULT, returned)):
+                record = training_runs.get_document(new.project, kind, rid)
+                with new.project.connection() as db:
+                    db.execute(
+                        "UPDATE documents SET record=? WHERE kind=? AND id=?",
+                        (canonical_json({**record, "data": data}), kind, rid),
+                    )
+            with pytest.raises(ValueError, match="approved field sampling order"):
+                training_models._context(new, rid)
     finally:
         new.close()
 

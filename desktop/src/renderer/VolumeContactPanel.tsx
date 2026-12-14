@@ -1,19 +1,30 @@
 import { ChevronDown, Crosshair, Download } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { Vec3 } from "./mpr-reslice";
 import type { RegionExecute } from "./VolumeRegionPanel";
 import type { VolumeLabelPayload } from "./volume-label-display";
 import {
-  checkMeasurements, checkPreview, checkSave, contactBinding, inside,
+  checkMeasurements, checkPreview, checkSave, contactBinding, inside, MAX_BRUSH_POINTS,
   type Edit, type Measurements, type Preview, type SphereEdit,
 } from "./volume-contact-data";
 import "./VolumeContactPanel.css";
+
+export type StrokeController = {
+  payload: VolumeLabelPayload;
+  points: Vec3[];
+  from: number;
+  radius: number;
+  drawing: boolean;
+  finish: (points: Vec3[] | null, reason?: string) => void;
+};
 
 export type CorrectionOutline = { payload: VolumeLabelPayload; sphere: SphereEdit };
 
 export type PendingCorrection = { identity: string; draft: Draft; data: Measurements };
 
 type Props = {
+  host?: HTMLElement | null;
   payload: VolumeLabelPayload;
   execute: RegionExecute;
   selectedLabel: number | null;
@@ -22,9 +33,12 @@ type Props = {
   getCrosshair?: () => Vec3 | null;
   onCenter?: (point: Vec3, resume: PendingCorrection, needsDetail: boolean) => void;
   resume?: PendingCorrection | null;
+  onBrush?: (brush: StrokeController | null) => void;
+  onShowSlices?: () => void;
+  slicesVisible?: boolean;
   onOutline?: (outline: CorrectionOutline | null) => void;
 };
-type Draft = { from: string; to: string; start: string[]; stop: string[]; sphere: boolean; radius: string };
+type Draft = { from: string; to: string; start: string[]; stop: string[]; sphere: boolean; brush?: Vec3[]; radius: string };
 type Mode = "Contacts" | "Objects" | "Correct labels";
 const pageSize = 20;
 const axes = ["X", "Y", "Z"];
@@ -34,11 +48,16 @@ function voxelBox(point: Vec3) {
   return { start: point.map(String), stop: point.map(v => String(v + 1)) };
 }
 
+function physicalRadius(text: string) {
+  const radius = Number(text);
+  return Number.isFinite(radius) && radius > 0 && /^(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(text)
+    ? radius : null;
+}
+
 function readSphere(draft: Draft, payload: VolumeLabelPayload): SphereEdit | null {
   const center = draft.start.map(value => /^\d+$/.test(value) ? Number(value) : NaN);
-  const radius = Number(draft.radius);
-  if (payload.unit === "pixel" || !inside(center, payload) || !Number.isFinite(radius) || radius <= 0 ||
-      !/^(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(draft.radius)) return null;
+  const radius = physicalRadius(draft.radius);
+  if (payload.unit === "pixel" || !inside(center, payload) || radius === null) return null;
   return { center_source_xyz: center, radius, unit: payload.unit };
 }
 
@@ -49,6 +68,14 @@ function parseEdit(draft: Draft, payload: VolumeLabelPayload, data: Measurements
     throw new Error("Enter two existing label IDs or use 0 for background.");
   }
   if (from_label === to_label) throw new Error("Choose two different labels.");
+  if (draft.brush) {
+    const radius = physicalRadius(draft.radius);
+    if (payload.unit === "pixel" || radius === null) throw new Error("Choose a positive physical radius.");
+    if (!draft.brush.length || draft.brush.length > MAX_BRUSH_POINTS || !draft.brush.every(point => inside(point, payload))) {
+      throw new Error("Draw a stroke or add a crosshair point inside the result.");
+    }
+    return { from_label, to_label, points_source_xyz: draft.brush, radius, unit: payload.unit };
+  }
   if (draft.sphere) {
     const sphere = readSphere(draft, payload);
     if (!sphere) throw new Error("Choose a voxel center inside the result and a positive physical radius.");
@@ -84,7 +111,8 @@ export function VolumeContactPanel(props: Props) {
   return <BoundContacts key={identity} {...props} resume={props.resume?.identity === identity ? props.resume : null} />;
 }
 
-function BoundContacts({ payload, resume, execute, onLocate, onCorrected, selectedLabel, getCrosshair, onCenter, onOutline }: Props) {
+function BoundContacts({ host, payload, resume, execute, onLocate, onCorrected, selectedLabel, getCrosshair, onCenter, onOutline,
+  onBrush, onShowSlices, slicesVisible = true }: Props) {
   const panelId = useId();
   const [open, setOpen] = useState(Boolean(resume));
   const [data, setData] = useState<Measurements | undefined>(resume?.data);
@@ -92,6 +120,7 @@ function BoundContacts({ payload, resume, execute, onLocate, onCorrected, select
   const [filter, setFilter] = useState("");
   const [page, setPage] = useState(0);
   const [draft, setDraft] = useState<Draft | undefined>(resume?.draft);
+  const [drawing, setDrawing] = useState(false);
   const [preview, setPreview] = useState<Preview>();
   const [busy, setBusy] = useState("");
   const [feedback, setFeedback] = useState("");
@@ -100,6 +129,7 @@ function BoundContacts({ payload, resume, execute, onLocate, onCorrected, select
   const previewTicket = useRef<number | undefined>(undefined);
   useLayoutEffect(() => () => { ticket.current++; }, []);
   useLayoutEffect(() => {
+    setDrawing(false);
     setPreview(undefined);
     if (previewTicket.current === ticket.current) {
       ticket.current++;
@@ -114,6 +144,34 @@ function BoundContacts({ payload, resume, execute, onLocate, onCorrected, select
     onOutline({ payload, sphere });
     return () => onOutline(null);
   }, [open, draft, mode, payload, onOutline]);
+
+  // A preview belongs to one exact stroke. Stop listening before accepting
+  // another gesture, switching revisions, or publishing a pending correction.
+  useLayoutEffect(() => {
+    if (!open || mode !== "Correct labels" || !draft?.brush || !slicesVisible || busy) {
+      setDrawing(false);
+    }
+  }, [open, mode, draft, slicesVisible, busy]);
+  useLayoutEffect(() => {
+    if (!onBrush || !open || mode !== "Correct labels" || !draft?.brush || !slicesVisible) return;
+    let current = true;
+    onBrush({
+      payload, points: draft.brush, radius: physicalRadius(draft.radius) ?? 0,
+      from: /^\d+$/.test(draft.from) ? Number(draft.from) : -1,
+      drawing: drawing && !busy,
+      finish(points, reason) {
+        if (!current || !drawing || busy) return;
+        current = false;
+        setDrawing(false);
+        if (points) {
+          if (points.length && points.length <= MAX_BRUSH_POINTS && points.every(point => inside(point, payload))) {
+            edit({ brush: points });
+          } else setError("The stroke must stay inside the loaded labels.");
+        } else if (reason) setError(reason);
+      },
+    });
+    return () => { current = false; onBrush(null); };
+  }, [onBrush, payload, open, mode, draft, drawing, slicesVisible, busy]);
 
   function clear() {
     setPreview(undefined);
@@ -168,14 +226,40 @@ function BoundContacts({ payload, resume, execute, onLocate, onCorrected, select
   }
 
   function edit(change: Partial<Draft>) {
+    setDrawing(false);
     clear();
     if (draft) setDraft({ ...draft, ...change });
   }
 
   function chooseShape(sphere: boolean) {
-    if (!draft || draft.sphere === sphere) return;
+    if (!draft || (!draft.brush && draft.sphere === sphere)) return;
     const point = sphere ? getCrosshair?.() : draft.start.map(v => /^\d+$/.test(v) ? Number(v) : NaN);
-    edit({ sphere, ...(inside(point, payload) ? voxelBox(point) : {}) });
+    edit({ sphere, brush: undefined, ...(inside(point, payload) ? voxelBox(point) : {}) });
+  }
+
+  function draw() {
+    if (!draft || !physicalRadius(draft.radius)) {
+      setError("Choose a positive physical radius.");
+      return;
+    }
+    clear();
+    onShowSlices?.();
+    setDrawing(true);
+  }
+
+  function appendPoint() {
+    if (!draft?.brush) return;
+    const point = getCrosshair?.();
+    if (!inside(point, payload)) {
+      setError("Position the crosshair inside the label result.");
+      return;
+    }
+    if (draft.brush.at(-1)?.every((n, i) => n === point[i])) {
+      setError("Move the crosshair before adding another point.");
+      return;
+    }
+    setDrawing(false);
+    edit({ brush: [...draft.brush, point] });
   }
 
   function usePoint() {
@@ -239,7 +323,9 @@ function BoundContacts({ payload, resume, execute, onLocate, onCorrected, select
       <Crosshair aria-hidden="true" />{label}
     </button>;
   };
-  return <section className="volume-contact-panel" aria-label="Object contacts">
+  // Keep the draft and request guards in one component even when the user
+  // switches inspector tabs, hides the inspector, or moves it off this window.
+  const panel = <section className="volume-contact-panel" aria-label="Object contacts">
     <button type="button" className="volume-contact-toggle" aria-expanded={open} aria-controls={panelId}
       disabled={Boolean(busy)} onClick={() => {
         clear();
@@ -273,17 +359,37 @@ function BoundContacts({ payload, resume, execute, onLocate, onCorrected, select
           </>}
         </fieldset>
         {mode === "Correct labels" && draft ? <>
-          <p>Only voxels matching the first label change. Use 0 for background. The original result stays intact.</p>
-          <fieldset disabled={Boolean(busy)} className="volume-contact-editor" aria-label={draft.sphere ? "Correction sphere" : "Correction box"}>
+          <p>Only the source label changes in a new result. Use 0 for background.</p>
+          <fieldset disabled={Boolean(busy)} className="volume-contact-editor" aria-label={draft.brush ? "Correction brush" : draft.sphere ? "Correction sphere" : "Correction box"}>
             {payload.unit !== "pixel" && <div role="group" aria-label="Correction shape" className="raw-volume-segment">
-              <button type="button" aria-pressed={!draft.sphere} onClick={() => chooseShape(false)}>Box</button>
+              <button type="button" aria-pressed={!draft.sphere && !draft.brush} onClick={() => chooseShape(false)}>Box</button>
               <button type="button" aria-pressed={draft.sphere} onClick={() => chooseShape(true)}>Sphere</button>
+              {onBrush && <button type="button" aria-pressed={Boolean(draft.brush)} onClick={() => {
+                if (!draft.brush) edit({ sphere: false, brush: [] });
+              }}>Brush</button>}
             </div>}
             <div className="volume-contact-labels">
               <label>From label<input inputMode="numeric" value={draft.from} onChange={e => edit({ from: e.target.value })} /></label>
               <label>To label<input inputMode="numeric" value={draft.to} onChange={e => edit({ to: e.target.value })} /></label>
             </div>
-            {draft.sphere ? <div className="volume-contact-coordinates">
+            {draft.brush ? <div className="volume-contact-brush">
+              <label>Radius ({unit})<input inputMode="decimal" value={draft.radius}
+                onChange={e => edit({ radius: e.target.value })} /></label>
+              <button type="button" aria-pressed={drawing} onClick={() => drawing ? setDrawing(false) : draw()}>
+                {drawing ? "Cancel drawing" : draft.brush.length ? "Redraw stroke" : "Draw on slices"}
+              </button>
+              <div className="volume-contact-actions volume-stroke-actions">
+                {getCrosshair && <button type="button" className="volume-contact-add" disabled={drawing || draft.brush.length >= MAX_BRUSH_POINTS}
+                  onClick={appendPoint}>Add crosshair point</button>}
+                <button type="button" disabled={drawing || !draft.brush.length}
+                  onClick={() => edit({ brush: draft.brush!.slice(0, -1) })}>Undo point</button>
+                <button type="button" disabled={drawing || !draft.brush.length}
+                  onClick={() => edit({ brush: [] })}>Clear stroke</button>
+              </div>
+              <output>{drawing ? "Drag on a slice, then release. Escape cancels." : draft.brush.length
+                ? `${draft.brush.length} ${draft.brush.length === 1 ? "point" : "points"} · Last XYZ ${draft.brush.at(-1)!.join(", ")}`
+                : "Start a stroke or add a point at the crosshair."}</output>
+            </div> : draft.sphere ? <div className="volume-contact-coordinates">
               {axes.map((axis, i) => <label key={axis}>{axis} center<input inputMode="numeric" value={draft.start[i]}
                 onChange={e => edit({ start: draft.start.with(i, e.target.value) })} /></label>)}
               <label className="volume-contact-radius">Radius ({unit})<input inputMode="decimal" value={draft.radius}
@@ -295,24 +401,29 @@ function BoundContacts({ payload, resume, execute, onLocate, onCorrected, select
               ))}
             </div>}
             <div className="volume-contact-actions">
-              {getCrosshair && <button type="button" onClick={usePoint}>Use crosshair</button>}
+              {getCrosshair && !draft.brush && <button type="button" onClick={usePoint}>Use crosshair</button>}
               {draft.sphere && onCenter && <button type="button" onClick={jumpToCenter}>Go to center</button>}
-              <button type="button" onClick={() => correct(false)}>Preview correction</button>
+              <button type="button" className="volume-contact-preview" disabled={Boolean(draft.brush && (drawing || !draft.brush.length))} onClick={() => correct(false)}>Preview correction</button>
               {preview && <button type="button" className="volume-contact-save" onClick={() => correct(true)}>Save new result</button>}
             </div>
           </fieldset>
-          {sphere && outsideDetail(sphere, payload) && <p role="status">
-            <strong>Part of this sphere is outside the loaded labels.</strong> Use Go to center to load detail.
-            Preview and save include matching voxels beyond the view.
-          </p>}
-          <p>{draft.sphere
-            ? "Only voxel centers inside or on the sphere count. Center coordinates start at zero."
-            : "Source voxel indices, zero-based, stops excluded."} {axes.map((name, i) =>
-            name + " " + payload.source_offset_xyz[i] + " to " + (payload.source_offset_xyz[i] + payload.dimensions_xyz[i] - 1)).join(", ")}.</p>
           {preview && <p role="status">
             <strong>{preview.changed_voxels.toLocaleString()} {preview.changed_voxels === 1 ? "voxel" : "voxels"}</strong> will change from {draft.from} to {draft.to}.
             {removesLabel && <strong> This removes label {draft.from} from the new result.</strong>}
           </p>}
+          {sphere && outsideDetail(sphere, payload) && <p role="status">
+            <strong>Part of this sphere is outside the loaded labels.</strong> Use Go to center to load detail.
+            Preview and save include matching voxels beyond the view.
+          </p>}
+          {draft.brush && payload.region && draft.brush.some(point => outsideDetail({
+            center_source_xyz: point, radius: physicalRadius(draft.radius) ?? 0, unit: payload.unit,
+          }, payload)) && <p role="status"><strong>This stroke may reach beyond the loaded detail.</strong> Preview and save cover the entire label result.</p>}
+          <p>{draft.brush
+            ? "Gold marks matching samples. The brush extends through adjacent slices. Preview counts native voxels in 3D."
+            : draft.sphere
+            ? "Only voxel centers inside or on the sphere count. Center coordinates start at zero."
+            : "Source voxel indices, zero-based, stops excluded."} {axes.map((name, i) =>
+            name + " " + payload.source_offset_xyz[i] + " to " + (payload.source_offset_xyz[i] + payload.dimensions_xyz[i] - 1)).join(", ")}.</p>
         </> : rows && <>
           {mode === "Contacts" && <p>Area sums shared voxel faces. Choose a label to locate its side of the contact.</p>}
           {mode === "Objects" && data.objects.length > 0 && <p>Each label ID counts once, including disconnected pieces.</p>}
@@ -350,4 +461,5 @@ function BoundContacts({ payload, resume, execute, onLocate, onCorrected, select
       {error && <p role="alert">{error} {!data && <button type="button" onClick={scan}>Retry</button>}</p>}
     </div>
   </section>;
+  return host ? createPortal(panel, host) : panel;
 }

@@ -32,7 +32,7 @@ import { validateVolumeFocusGeometry, validateVolumeLevelZeroSampling, volumeLev
 import { HistogramPlot, type HistogramRecord } from "./DisplayHistogram";
 import { buildRawVolumeHistograms, type RawVolumeHistogramRecord } from "./raw-volume-histogram";
 import { ArrowLeftRight, ChevronDown, Grid2X2, Maximize2, Minimize2, Box, RotateCcw, SlidersHorizontal } from "lucide-react";
-import { VolumeContactPanel, type CorrectionOutline, type PendingCorrection } from "./VolumeContactPanel";
+import { VolumeContactPanel, type CorrectionOutline, type PendingCorrection, type StrokeController } from "./VolumeContactPanel";
 import { VolumeRegionPanel, type RegionExecute } from "./VolumeRegionPanel";
 import type { VolumeRegion } from "./volume-region";
 import { MprSlicePane } from "./MprSlicePane";
@@ -186,6 +186,7 @@ function displayMemory(bytes: number): string {
 }
 
 type Props = {
+  contactHost?: HTMLElement | null;
   regionExecute?: RegionExecute;
   onVolumeCorrected?: (id: string, revision: string) => void;
   externalDisplay?: VolumeDisplayControls;
@@ -739,7 +740,7 @@ export function RawVolumeViewport({
   onExportFigure,
   labelPayload = null, labelResult = null, labelsLoading = false, labelsError = null,
   selectedLabel = null, onSelectLabel, onCorrectLabel, sceneHandleRef, onSceneChange, onOpeningVolumeRender,
-  locateRequest = 0, regionExecute, onVolumeCorrected,
+  locateRequest = 0, regionExecute, onVolumeCorrected, contactHost,
 }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const workspaceRef = useRef<HTMLElement | null>(null);
@@ -748,6 +749,7 @@ export function RawVolumeViewport({
   const sceneRef = useRef<any>(null);
   const [checkedLabels, setVerifiedLabels] = useState<VerifiedVolumeLabels | null>(null);
   const [pendingCorrection, setPendingCorrection] = useState<PendingCorrection | null>(null);
+  const [stroke, setStroke] = useState<StrokeController | null>(null);
   const [outline, setOutline] = useState<CorrectionOutline | null>(null);
   const [region, setRegion] = useState<{ payload: VolumeLabelPayload; box: VolumeRegion } | null>(null);
   const [labelError, setLabelError] = useState<string | null>(null);
@@ -1546,7 +1548,7 @@ export function RawVolumeViewport({
   const caption = useMemo(() => {
     if (!activePayload) return null;
     const extent = activePayload.role === "whole-volume-context" ? "" : "focus ";
-    return `${activePayload.source_dimensions_xyz.join(" × ")} source voxels, ${activePayload.dimensions_xyz.join(" × ")} ${extent}display, ${activePayload.unit}, ${activePayload.frame}`;
+    return `${activePayload.source_dimensions_xyz.join(" × ")} source voxels, ${activePayload.dimensions_xyz.join(" × ")} ${extent}display, ${activePayload.unit === "um" ? "µm" : activePayload.unit}, ${activePayload.frame}`;
   }, [activePayload]);
 
   const crosshair = useMemo(() => {
@@ -2180,7 +2182,7 @@ export function RawVolumeViewport({
                       setSourceCrosshair(point);
                     }} /><output aria-label={`${label} source index`}>{crosshair.source[axis]}</output>
                 </label>)}
-                <span className="raw-volume-world">World {crosshair.world.map(value => value.toFixed(3)).join(", ")} {volume.context.unit}</span>
+                <span className="raw-volume-world">World {crosshair.world.map(value => value.toFixed(3)).join(", ")} {volume.context.unit === "um" ? "µm" : volume.context.unit}</span>
               </div>
             </fieldset>}
             <fieldset><legend>Rendering &amp; sampling</legend>
@@ -2263,6 +2265,7 @@ export function RawVolumeViewport({
                 onExpand={() => togglePane(plane.id)}
                 onCrosshair={moveCrosshair}
                 onSwap={() => swapWithNext(plane.id)}
+                stroke={!sceneLocked && stroke?.payload === regionPayload ? stroke : null}
                 region={activeRegion}
                 regionPayload={activeRegion ? regionPayload : null}
                 labels={verifiedLabels} labelStyle={labelStyle} selectedLabel={selectedLabel} onSelectLabel={onSelectLabel}
@@ -2394,9 +2397,15 @@ export function RawVolumeViewport({
       {meshError ? <p className="raw-volume-export-status" role="status">{meshError}</p> : null}
       {exportError ? <p className="raw-volume-export-status raw-volume-export-error" role="alert">{exportError}</p> : null}
       {exportStatus ? <p className="raw-volume-export-status" role="status">{exportStatus}</p> : null}
-      {regionExecute && regionPayload && <VolumeContactPanel payload={regionPayload}
+      {regionExecute && regionPayload && <VolumeContactPanel host={contactHost} payload={regionPayload}
         execute={regionExecute} onCorrected={onVolumeCorrected} selectedLabel={selectedLabel}
         getCrosshair={() => sourcePoint} onOutline={setOutline}
+        onBrush={setStroke} slicesVisible={showFour && expandedPane !== "volume" && !sceneLocked}
+        onShowSlices={() => {
+          invalidateFigureCapture();
+          setLayout("four");
+          if (expandedPane === "volume") setExpandedPane(null);
+        }}
         resume={pendingCorrection}
         onCenter={(point, resume, needsDetail) => {
           setSourceCrosshair(point);

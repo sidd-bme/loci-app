@@ -5,7 +5,11 @@ import { dot, planeGrid, planePoint, renderMpr, type MprPlane, type MprScalars, 
 import { boxSection, sphereSection, type VolumeRegion } from "./volume-region";
 import { compositeLabelPlane, labelAtWorld, mprCanvasSignature, type VerifiedVolumeLabels, type VolumeLabelPayload, type VolumeLabelStyle } from "./volume-label-display";
 
+import type { StrokeController } from "./VolumeContactPanel";
+import { VolumeBrushLayer } from "./VolumeBrushLayer";
+
 type Props = {
+  stroke?: StrokeController | null;
   payload: RawVolumePayload; values: MprScalars; plane: MprPlane; crosshair: Vec3;
   transfers: RawVolumeComponent[]; expanded: boolean; onExpand: () => void;
   visible?: boolean;
@@ -20,7 +24,7 @@ type Props = {
 };
 
 export function MprSlicePane({ payload, values, plane, crosshair, transfers, expanded, visible = true, onExpand, onCrosshair, onSwap,
-  region, regionPayload, labels, labelStyle, selectedLabel = null, onSelectLabel }: Props) {
+  stroke, region, regionPayload, labels, labelStyle, selectedLabel = null, onSelectLabel }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const imageDataRef = useRef<{ width: number; height: number; frame: ImageData } | null>(null);
@@ -103,9 +107,11 @@ export function MprSlicePane({ payload, values, plane, crosshair, transfers, exp
       }
     }
   };
-  return <section className={`mpr-pane mpr-pane-${plane.id}`} aria-label={`${plane.label} view`} data-pane={plane.id}>
+  return <section className={`mpr-pane mpr-pane-${plane.id}`} aria-label={`${plane.label} view`} data-pane={plane.id}
+    data-brush={visible && !error && labels && stroke?.drawing ? "armed" : undefined}>
     <header className="mpr-pane-header"><span className="mpr-plane-mark" /><strong>{plane.label}</strong>
-      <span className="mpr-plane-position">{grid.normalPosition.toFixed(2)} {payload.unit}</span>
+      {visible && !error && labels && stroke?.drawing && <span className="mpr-draw-status">Draw</span>}
+      <span className="mpr-plane-position">{grid.normalPosition.toFixed(2)} {payload.unit === "um" ? "µm" : payload.unit}</span>
       {onSwap ? (
         <button
           type="button"
@@ -131,6 +137,8 @@ export function MprSlicePane({ payload, values, plane, crosshair, transfers, exp
           stageRef.current?.focus({ preventScroll: true });
           event.currentTarget.setPointerCapture?.(event.pointerId); position(event, true);
         }} onPointerMove={(event) => { if (event.buttons === 1) position(event); }} />
+        {visible && !error && labels && stroke && <VolumeBrushLayer
+          labels={labels} plane={plane} grid={grid} stroke={stroke} />}
         {sphere && <svg className="mpr-region-section" aria-label={region!.name + " sphere section"} viewBox="0 0 1 1" preserveAspectRatio="none">
           <defs><clipPath id={clipId}><path d={"M" + sphere.extent.map(p => p.join(",")).join(" L") + " Z"} /></clipPath></defs>
           <g clipPath={`url(#${clipId})`}>{sphere.rx > 0

@@ -113,6 +113,8 @@ def _context(wb, run_id):
     weights = runs.verify_return(
         plan, receipt["result"], runs.output(project, run_id) / "weights.safetensors"
     )
+    if plan["sampler"] != run["plan"]["sampler"]:
+        raise ValueError("The model does not match the approved field sampling order")
     if plan["config"] != spec["config"] or plan["split_digest"] != data["split"]["digest"]:
         raise ValueError("The model no longer matches its dataset")
     return run, data, receipt, weights

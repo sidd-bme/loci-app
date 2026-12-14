@@ -1,4 +1,4 @@
-"""Whole-grid contacts and reversible single-ID box and sphere edits."""
+"""Whole-grid contacts and reversible single-ID box, sphere and brush edits."""
 
 import csv
 import hashlib
@@ -20,19 +20,41 @@ _BINDING = ("source_id", "source_sha256", "result_id", "revision_hash", "label_s
 _LABELS = ("from_label", "to_label")
 _BOX = ("start_xyz", "stop_xyz")
 _SPHERE = ("center_source_xyz", "radius", "unit")
+_BRUSH = ("points_source_xyz", "radius", "unit")
+_VARIANTS = {"box": _BOX, "sphere": _SPHERE, "brush": _BRUSH}
+_OPERATIONS = {
+    "box": "replace-id-in-half-open-source-box",
+    "sphere": "replace-id-in-physical-sphere",
+    "brush": "replace-id-in-physical-brush",
+}
 _CSV_SCHEMA = "loci.volume-contacts/v1"
+
+
+def _edit_variant(request):
+    if not isinstance(request, dict):
+        return "box"
+    has_box = "start_xyz" in request or "stop_xyz" in request
+    has_sphere = "center_source_xyz" in request
+    has_brush = "points_source_xyz" in request
+    if sum((has_box, has_sphere, has_brush)) > 1:
+        raise ValueError("Choose exactly one of box, sphere or brush edit geometry")
+    if has_brush:
+        return "brush"
+    if has_sphere:
+        return "sphere"
+    return "box"
 
 
 def _resolve(wb, operation, request):
     fields = set(_BINDING)
+    variant = None
     if operation != "volume_contacts":
+        variant = _edit_variant(request)
         fields.update(_LABELS)
-        fields.update(
-            _SPHERE if isinstance(request, dict) and "center_source_xyz" in request else _BOX
-        )
+        fields.update(_VARIANTS[variant])
     if operation == "volume_relabel":
         fields.add("output_sha256")
-        if "center_source_xyz" in fields:
+        if variant in {"sphere", "brush"}:
             fields.add("edit_sha256")
     exact_keys(request, fields, operation)
     if set(request) != fields:
@@ -55,16 +77,28 @@ def _resolve(wb, operation, request):
         or integer(request["t"], "volume time", 0, 2**31 - 1) != selection["t"]
     ):
         raise ValueError("The volume source, time or revision changed")
-    return result, [selection[k] for k in "xyz"], geometry
+    return result, [selection[k] for k in "xyz"], geometry, variant
 
 
-def _rewrite(project, descriptor, offset, request, guard, visit_output, stream, geometry):
+def _rewrite(
+    project,
+    descriptor,
+    offset,
+    request,
+    guard,
+    visit_output,
+    stream,
+    geometry,
+    variant="box",
+    brush=None,
+):
     """Visit C-order runs. A block can start and end in the middle of any row."""
     shape = descriptor["shape"]
     _, height, width = shape
     old, new = request["from_label"], request["to_label"]
-    sphere = "center_source_xyz" in request
-    if sphere:
+    if variant == "brush":
+        z0, z1 = brush.z_bounds
+    elif variant == "sphere":
         basis = np.asarray(geometry.affine, dtype=np.float64)[:3, :3]
         center = np.subtract(request["center_source_xyz"], offset)
         radius = float(request["radius"])
@@ -85,18 +119,23 @@ def _rewrite(project, descriptor, offset, request, guard, visit_output, stream, 
         if start < z1 * height * width and stop > z0 * height * width:
             # Vectorize bounds only within the current block. Never build grid-sized indices.
             indices = np.flatnonzero(values == old)
-            absolute = indices + start
-            row, x = np.divmod(absolute, width)
-            z, y = np.divmod(row, height)
-            if sphere:
-                mask = sphere_contains(basis, x - center[0], y - center[1], z - center[2], radius)
-            else:
-                mask = (x >= x0) & (x < x1) & (y >= y0) & (y < y1) & (z >= z0) & (z < z1)
-            chosen = indices[mask]
-            if chosen.size:
-                values = values.copy()
-                values[chosen] = new
-                changed += int(chosen.size)
+            if indices.size:
+                absolute = indices + start
+                row, x = np.divmod(absolute, width)
+                z, y = np.divmod(row, height)
+                if variant == "brush":
+                    mask = brush.contains(x, y, z, check=guard)
+                elif variant == "sphere":
+                    mask = sphere_contains(
+                        basis, x - center[0], y - center[1], z - center[2], radius
+                    )
+                else:
+                    mask = (x >= x0) & (x < x1) & (y >= y0) & (y < y1) & (z >= z0) & (z < z1)
+                chosen = indices[mask]
+                if chosen.size:
+                    values = values.copy()
+                    values[chosen] = new
+                    changed += int(chosen.size)
         visit_output(start, values)
         output.update(values)
         if stream is not None:
@@ -108,9 +147,7 @@ def _rewrite(project, descriptor, offset, request, guard, visit_output, stream, 
     if not has_target:
         raise ValueError("Choose a destination label present on this grid or background")
     if not changed:
-        raise ValueError(
-            "No matching voxels in this sphere" if sphere else "No matching voxels in this box"
-        )
+        raise ValueError(f"No matching voxels in this {variant}")
     if "output_sha256" in request and output.hexdigest() != request["output_sha256"]:
         raise ValueError("The corrected labels differ from the preview")
     return {"changed_voxels": changed, "output_sha256": output.hexdigest()}
@@ -118,7 +155,7 @@ def _rewrite(project, descriptor, offset, request, guard, visit_output, stream, 
 
 def execute(wb, operation, request, guard=None):
     try:
-        result, offset, geometry = _resolve(wb, operation, request)
+        result, offset, geometry, variant = _resolve(wb, operation, request)
         binding = {key: request[key] for key in _BINDING}
         descriptor = result["arrays"]["labels"]
         if operation == "volume_contacts":
@@ -132,6 +169,8 @@ def execute(wb, operation, request, guard=None):
             ):
                 raise ValueError("Source or revision changed during contact measurement")
             return {"binding": binding, **report}
+        if operation not in {"volume_relabel_preview", "volume_relabel"}:
+            raise ValueError("Unsupported volume correction")
         refuse_edit(result)
         if (
             result["kind"]
@@ -154,14 +193,26 @@ def execute(wb, operation, request, guard=None):
             integer(request[key], key, 0, 2**32 - 1)
         if request["from_label"] == request["to_label"]:
             raise ValueError("Choose two different label IDs")
-        sphere = "center_source_xyz" in request
-        edit = {k: request[k] for k in (*_LABELS, *(_SPHERE if sphere else _BOX))}
-        region = {
-            "name": "Correction",
-            "rule": "any",
-            **{k: v for k, v in edit.items() if k not in _LABELS},
-        }
-        if sphere:
+        edit = {k: request[k] for k in (*_LABELS, *_VARIANTS[variant])}
+        brush = None
+        signature = None
+        if variant == "brush":
+            from .volume_brush import prepare_brush
+
+            stroke = {k: request[k] for k in _BRUSH}
+            brush = prepare_brush(stroke, offset, descriptor["shape"][::-1], geometry.to_dict())
+            edit["points_source_xyz"] = [list(pt) for pt in request["points_source_xyz"]]
+            # Different strokes or radii can select identical voxels. Bind the
+            # physical operation to the preview as well as verifying the output bytes.
+            signature = hashlib.sha256(canonical_json({**binding, **edit}).encode()).hexdigest()
+            if operation == "volume_relabel" and request["edit_sha256"] != signature:
+                raise ValueError("The brush differs from the preview")
+        elif variant == "sphere":
+            region = {
+                "name": "Correction",
+                "rule": "any",
+                **{k: v for k, v in edit.items() if k not in _LABELS},
+            }
             validate_sphere(region, offset, descriptor["shape"][::-1], geometry.to_dict())
             # Two different radii can select identical voxels. Bind the physical
             # operation to the preview as well as verifying the output bytes.
@@ -169,11 +220,18 @@ def execute(wb, operation, request, guard=None):
             if operation == "volume_relabel" and request["edit_sha256"] != signature:
                 raise ValueError("The sphere differs from the preview")
         else:
+            region = {
+                "name": "Correction",
+                "rule": "any",
+                **{k: v for k, v in edit.items() if k not in _LABELS},
+            }
             validate_box(region, offset, descriptor["shape"][::-1])
         from .workbench import runtime_record
 
+        if guard is not None:
+            guard()
         wb.project.verify_array(result["arrays"]["image"])
-        audit = {"edit_sha256": signature} if sphere else {}
+        audit = {"edit_sha256": signature} if signature is not None else {}
         rows = []
 
         def transform(stream):
@@ -188,6 +246,8 @@ def execute(wb, operation, request, guard=None):
                         visit_output,
                         stream,
                         geometry,
+                        variant=variant,
+                        brush=brush,
                     )
                 )
                 return audit["output_sha256"]
@@ -202,8 +262,6 @@ def execute(wb, operation, request, guard=None):
         if operation == "volume_relabel_preview":
             transform(None)
             return {"binding": binding, **audit}
-        if operation != "volume_relabel":
-            raise ValueError("Unsupported volume correction")
         corrected = wb.project.store_label_volume(descriptor["shape"], transform)
         parent = result["provenance"]
         # Inherit only static grid/channel identities. Never attach an old intensity,
@@ -227,9 +285,7 @@ def execute(wb, operation, request, guard=None):
             "volume_edit": {
                 "schema": "loci.volume-edit/v1",
                 "input_sha256": binding["label_sha256"],
-                "operation": "replace-id-in-physical-sphere"
-                if sphere
-                else "replace-id-in-half-open-source-box",
+                "operation": _OPERATIONS[variant],
                 **edit,
                 **audit,
             },

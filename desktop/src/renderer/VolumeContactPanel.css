@@ -99,3 +99,115 @@
   .volume-contact-export { margin-inline-start: 0; }
   .volume-contact-summary { display: block; margin: var(--space-1) 0 0; }
 }
+
+.volume-contact-brush {
+  display: flex;
+  flex: 1 1 22rem;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.volume-contact-brush label { flex: 0 1 12ch; }
+.volume-contact-brush output { flex-basis: 100%; font-variant-numeric: tabular-nums; }
+.volume-contact-brush button[aria-pressed="true"] {
+  color: var(--ink);
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.mpr-slice-image .volume-brush-layer { position: absolute; inset: 0; image-rendering: pixelated; }
+.mpr-pane[data-brush="armed"] .mpr-slice-stage {
+  outline: 1px solid #ffd354;
+  outline-offset: -1px;
+}
+.mpr-pane[data-brush="armed"] .mpr-slice-stage:focus-visible {
+  outline-width: 2px;
+  outline-offset: -2px;
+}
+.mpr-draw-status { color: var(--warning); font-weight: 550; font-size: var(--type-xs); }
+@container mpr-pane (width < 18rem) {
+  .mpr-draw-status { display: none; }
+}
+
+/* Dock beside the slices when the View inspector is open. Reuse the same
+   controls inline if this window only contains the image. */
+.volume-inspector-tools:empty { display: none; }
+.volume-inspector-tools { flex: none; min-width: 0; container: volume-tools / inline-size; }
+.volume-inspector-tools .volume-contact-panel {
+  padding: var(--space-3) 12px;
+  color: var(--ink);
+}
+.volume-inspector-tools .volume-contact-panel :is(input, button) {
+  min-width: 0;
+  min-height: max(30px, var(--control-height));
+  font: inherit;
+  line-height: 1.25;
+}
+.volume-inspector-tools button {
+  box-sizing: border-box;
+  padding: 4px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface-4);
+  color: var(--ink);
+  cursor: pointer;
+  white-space: normal;
+}
+.volume-inspector-tools button > svg { width: 15px; height: 15px; flex: none; }
+.volume-inspector-tools button:hover:enabled { background: var(--surface-hover); }
+.volume-inspector-tools button:disabled { opacity: .55; cursor: not-allowed; }
+.volume-inspector-tools button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-wash);
+  color: var(--accent);
+}
+.volume-inspector-tools :is(button, input):focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.volume-inspector-tools .volume-contact-toggle {
+  width: 100%;
+  padding-inline: 0;
+  justify-content: start;
+  font-size: var(--type-md);
+  background: transparent;
+  border-color: transparent;
+  font-weight: 550;
+}
+.volume-inspector-tools .volume-contact-summary {
+  display: block;
+  margin: 0 0 var(--space-1);
+}
+.volume-inspector-tools .raw-volume-segment { flex: 1 1 100%; flex-wrap: nowrap; }
+.volume-inspector-tools .raw-volume-segment button { flex: 1 1 auto; }
+.volume-inspector-tools .volume-contact-tools input { flex: 1 1 7ch; }
+.volume-inspector-tools .volume-contact-table {
+  max-height: min(42vh, 26rem);
+  border-block: 1px solid var(--line);
+}
+.volume-inspector-tools .volume-contact-table :is(td, th) { padding: 3px; }
+.volume-inspector-tools .volume-contact-table th { white-space: normal; overflow-wrap: normal; }
+.volume-inspector-tools .volume-contact-table button { padding-inline: 2px; white-space: nowrap; }
+.volume-inspector-tools .volume-contact-pages { justify-content: space-between; }
+.volume-inspector-tools .volume-contact-panel .volume-contact-editor { display: grid; grid-template-columns: minmax(0, 1fr); }
+.volume-inspector-tools .volume-contact-editor label { color: var(--ink-secondary); }
+.volume-inspector-tools .volume-contact-labels,
+.volume-inspector-tools .volume-contact-brush,
+.volume-inspector-tools .volume-contact-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  max-width: none;
+  align-items: stretch;
+}
+.volume-inspector-tools .volume-contact-coordinates { max-width: none; }
+.volume-inspector-tools .volume-contact-brush { align-items: end; }
+.volume-inspector-tools .volume-contact-brush :is(output, .volume-stroke-actions, .volume-contact-add),
+.volume-inspector-tools .volume-contact-actions > :only-child,
+.volume-inspector-tools .volume-contact-preview:last-child { grid-column: 1 / -1; }
+.volume-inspector-tools .volume-contact-editor > .volume-contact-actions {
+  padding-block-start: var(--space-3);
+  border-block-start: 1px solid var(--line);
+}
+.volume-inspector-tools .volume-contact-preview:enabled:last-child { color: var(--accent); border-color: var(--accent); }
+.volume-inspector-tools .volume-contact-panel p[role="status"] strong { color: var(--ink); }
+@container volume-tools (max-width: 19rem) {
+  .volume-contact-tools .raw-volume-segment button { padding-inline: 3px; }
+  .volume-contact-tools .volume-contact-export { margin-inline-start: 0; }
+}

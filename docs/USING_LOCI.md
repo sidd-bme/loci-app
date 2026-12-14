@@ -391,7 +391,9 @@ Crop inspection supports C-order little-endian uint32 NPY 1.0 study arrays. Each
 
 ### Inspect a contact and correct a 3D label
 
-Open **Object contacts** below the 3D panes. The measurements cover the entire
+Open **Object contacts** in the **View** inspector. If you hide the inspector
+or switch to a different tab, these controls move below the 3D panes. The
+same draft follows you between the two locations. Measurements cover the entire
 retained result at its saved time, even in a detail crop. **Objects** lists the
 voxel count and volume for each label ID, including disconnected pieces.
 **Contacts** lists IDs that share a voxel face. Click either ID to take the
@@ -412,6 +414,20 @@ on or inside the sphere can change. A detail refresh retains the draft for
 the same grid and clears its preview. Direct model results keep their own
 editing restrictions.
 
+For an irregular edge, choose **Brush**. Enter the old and new label IDs and
+a radius in the displayed unit. Choose **Draw on slices**, drag once across
+a section, then release. The line follows source voxel centres. The radius
+also reaches through the stack, including slices above and below the line.
+Gold shows matching samples in the three slice views. Change the slice to
+inspect the depth. Small features can fall between displayed samples.
+
+For precise points across slices, open **Rendering & detail** to move the
+source crosshair with the arrow keys. **Add crosshair point** joins the
+current position to the last point. Use **Undo point** to shorten the stroke.
+**Redraw stroke** replaces it on release. Escape cancels a redraw and keeps
+the previous stroke. Changes to the label IDs or radius end drawing. Preview
+again after any edit. If the brush extends outside the loaded detail, check
+the full change count before saving.
 
 **Preview correction** checks the voxels that match the old ID. Review the
 count before choosing **Save new result**. The new revision has its own

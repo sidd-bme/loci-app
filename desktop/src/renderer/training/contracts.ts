@@ -106,7 +106,7 @@ export type RemoteStatus = {
 };
 export type Run = {
   id: string; plan: Plan; curve: Epoch[]; progress: Progress | null; remote: RemoteStatus | null; checkpoint_epoch: number | null;
-  error: string | null; job: { id: string; progress: number; state: string; cancel_requested: boolean } | null;
+  error: string | null; job: { id: string; progress: number; state: string; cancel_requested: boolean; launch_stage?: string } | null;
   receipt: null | { result: { curve: Epoch[]; model: { bytes: number; sha256: string; epoch: number };
     selection: string; steps: number; stopped: string; runtime: { accelerator: string | null; torch: string; platform: string; device: string } } };
 };

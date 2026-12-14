@@ -355,6 +355,33 @@ def test_provenance_does_not_bypass_channel_name_or_agent_metadata_disclosure(tm
     assert "job_id" not in with_names
 
 
+@pytest.mark.parametrize("withhold", ["geometry", "measurements", "agent_metadata", None])
+def test_correction_coordinates_counts_and_parent_need_full_disclosure(tmp_path, withhold):
+    from loci_engine.research_mcp import DISCLOSURES
+
+    agent, wb, *_ = make_agent(tmp_path, disclosures=sorted(DISCLOSURES - {withhold}))
+    try:
+        retained = {
+            "parent_result": {"source_id": "private-source", "source_sha256": "private-hash"},
+            "volume_edit": {
+                "operation": "replace-id-in-physical-brush",
+                "from_label": 11,
+                "to_label": 20,
+                "changed_voxels": 34,
+                "points_source_xyz": [[71, 48, 29], [84, 48, 29]],
+            },
+        }
+        previous = json.dumps(retained)
+        exposed = agent._provenance(retained)
+        assert json.dumps(retained) == previous
+        if withhold is None:
+            assert exposed == retained
+        else:
+            assert "volume_edit" not in exposed and "parent_result" not in exposed
+    finally:
+        wb.close()
+
+
 def test_crop_channel_and_project_isolation_are_checked_before_execution(tmp_path):
     agent, workbench, _, request, _, _ = make_agent(tmp_path, disclosures=["previews"])
     outside = json.loads(json.dumps(request))

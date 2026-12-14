@@ -2,14 +2,14 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { waitForSnapshot } from '../../desktop/tests/workbench-qa-helpers.mjs';
+import { setVolumeDetailsOpen, waitForSnapshot } from '../../desktop/tests/workbench-qa-helpers.mjs';
 
 const start = [56, 40, 4], stop = [58, 46, 8];
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
 // Change the fixture oracle's in-memory copy only. Its NPY header is the same
 // canonical little-endian C-order v1.0 used by this study's label artifacts.
-async function correctedOracle(fixture, spherical) {
+async function correctedOracle(fixture, spherical, brush) {
   assert.deepEqual(fixture.shape_zyx, [34, 512, 512]);
   assert.deepEqual(fixture.affine, [[.5,0,0,0],[0,1.5,0,0],[0,0,2.5,5],[0,0,0,1]]);
   const buffer = await readFile(path.join(fixture.output, 'expected-labels.npy'));
@@ -19,7 +19,20 @@ async function correctedOracle(fixture, spherical) {
   assert.equal(digest(labels), fixture.data_sha256);
   const offset = (x, y, z) => 4 * (((z - 2) * 512 + y) * 512 + x);
   let changed = 0;
-  if (spherical) {
+  if (brush) {
+    // A straight capsule down Z through four sections. The two lateral
+    // samples at ±1 X lie exactly on its 0.5 µm boundary. The brush edits
+    // background only, so the entire left rail of label 17 must survive.
+    for (let z = 4; z <= 7; z++) {
+      assert.equal(labels.readUInt32LE(offset(55, 42, z)), 17);
+      for (const x of [56, 57]) {
+        assert.equal(labels.readUInt32LE(offset(x, 42, z)), 0);
+        labels.writeUInt32LE(65536, offset(x, 42, z));
+        changed++;
+      }
+    }
+    assert.equal(changed, 8);
+  } else if (spherical) {
     // Independent integer oracle in half-micrometre units, including the exact boundary.
     for (let z = 4; z <= 6; z++) for (let y = 40; y <= 44; y++) for (let x = 51; x <= 61; x++) {
       if ((x - 56)**2 + 9*(y - 42)**2 + 25*(z - 5)**2 > 25) continue;
@@ -49,11 +62,12 @@ async function correctedOracle(fixture, spherical) {
   return { labelHash, artifactHash: digest(buffer), regionHash, changed };
 }
 
-function verifyCsv(text, fixture, child, labelHash, spherical) {
+function verifyCsv(text, fixture, child, labelHash, spherical, brush) {
   const [header, ...lines] = text.trimEnd().split(/\r?\n/u);
   assert.equal(header, 'label_a,label_b,a_x,a_y,a_z,b_x,b_y,b_z,voxels_a,voxels_b,volume_a,volume_b,volume_unit,x_faces,y_faces,z_faces,shared_face_area,area_unit,source_id,source_sha256,result_id,revision_hash,label_sha256,t,channel,level,coordinate_basis,offset_x,offset_y,offset_z,affine_local_xyz,review,review_sha256,schema,engine_version');
   assert.equal(lines.length, 3, 'one pair and two isolated labels');
   const expected = [
+    brush ? [17,65536,55,42,4,56,42,4,145,152,4,0,0,15] :
     spherical ? [17,65536,55,42,4,56,42,4,145,162,5,0,0,18.75] : [17,65536,55,40,4,56,40,4,145,192,24,0,0,90],
     [70001,'',48,38,4,'','','',5,'','','','',''],
     [4294967295,'',240,220,14,'','','',108,'','','','',''],
@@ -82,9 +96,10 @@ function verifyCsv(text, fixture, child, labelHash, spherical) {
 }
 
 /** Run after the original box and sphere checks on each launch. */
-export async function checkVolumeContacts({ page, fixture, study, output, parent, child, hash, shot, report, spherical = false }) {
+export async function checkVolumeContacts({ page, fixture, study, output, parent, child, hash, shot, report, spherical = false, brush = false }) {
+  assert.ok(!(spherical && brush));
   const reopen = Boolean(child);
-  const oracle = await correctedOracle(fixture, spherical);
+  const oracle = await correctedOracle(fixture, spherical, brush);
   const panel = page.getByRole('region', { name: 'Object contacts', exact: true });
   const button = name => panel.getByRole('button', { name, exact: true });
   const open = async () => {
@@ -100,7 +115,7 @@ export async function checkVolumeContacts({ page, fixture, study, output, parent
     await button('Correct labels').click();
     await fill('From label', 0);
     await fill('To label', 65536);
-    if (spherical) {
+    if (spherical || brush) {
       await button('Sphere').click();
       await fill('X center', 56);
       await fill('Y center', 42);
@@ -118,6 +133,25 @@ export async function checkVolumeContacts({ page, fixture, study, output, parent
       assert.equal(await panel.getByLabel('Radius (µm)', { exact: true }).inputValue(), '2.5');
       await page.waitForFunction(() => document.querySelectorAll('svg[aria-label="Correction sphere section"] ellipse').length === 3);
       assert.deepEqual((await page.locator('.raw-volume-slices output').allTextContents()).map(Number), [56,42,5]);
+      if (brush) {
+        await button('Brush').click();
+        await fill('Radius (µm)', .5);
+        const addPoint = async (keys, expected) => {
+          await setVolumeDetailsOpen(page);
+          const z = page.getByLabel('Z slice', { exact: true });
+          for (const key of keys) await z.press(key);
+          assert.equal(Number(await z.inputValue()), expected);
+          await setVolumeDetailsOpen(page, false);
+          await button('Add crosshair point').click();
+          await panel.getByText('Last XYZ 56, 42, ' + expected, { exact: false }).waitFor();
+        };
+        await addPoint(['ArrowLeft'], 4);
+        await addPoint(['ArrowRight', 'ArrowRight', 'ArrowRight'], 7);
+        await page.waitForFunction(() => {
+          const guides = [...document.querySelectorAll('.mpr-pane canvas.volume-brush-layer')];
+          return guides.length === 3 && guides.every(canvas => canvas.style.pointerEvents === 'none');
+        });
+      }
     } else for (const [i, axis] of ['X','Y','Z'].entries()) {
       await fill(axis + ' start', start[i]);
       await fill(axis + ' stop', stop[i]);
@@ -156,19 +190,20 @@ export async function checkVolumeContacts({ page, fixture, study, output, parent
   const table = page.locator('.population-explorer');
   await table.locator('tr[data-label="65536"]').waitFor();
   assert.equal(await table.locator('tr[data-label]').count(), 4);
-  assert.ok((await table.locator('tr[data-label="65536"] td').allTextContents()).includes(spherical ? '303.75' : '360'),
+  assert.ok((await table.locator('tr[data-label="65536"] td').allTextContents()).includes(brush ? '285' : spherical ? '303.75' : '360'),
     'the statistics table must contain the corrected volume in cubic micrometres');
   assert.equal(await table.getByRole('button', {name: 'Retry population'}).count(), 0);
   const go = table.getByRole('button', {name: 'Go', exact: true});
   assert.ok(await go.evaluate(b => b.scrollWidth <= b.clientWidth && b.getBoundingClientRect().height <= 42));
   await open();
   const pair = panel.getByRole('table', { name: 'Shared faces' });
-  assert.deepEqual(await pair.locator('tbody td').allTextContents(), spherical ? ['17', '65536', '5, 0, 0', '18.75'] : ['17', '65536', '24, 0, 0', '90']);
+  assert.deepEqual(await pair.locator('tbody td').allTextContents(), brush ? ['17', '65536', '4, 0, 0', '15']
+    : spherical ? ['17', '65536', '5, 0, 0', '18.75'] : ['17', '65536', '24, 0, 0', '90']);
   await button('Export CSV…').click();
   const filename = (reopen ? '2-' : '1-') + 'Loci-object-contacts.csv';
   await panel.getByText('Exported ' + filename, { exact: true }).waitFor();
   const csv = await readFile(path.join(output, filename));
-  const row = verifyCsv(csv.toString('utf8'), fixture, saved, oracle.labelHash, spherical);
+  const row = verifyCsv(csv.toString('utf8'), fixture, saved, oracle.labelHash, spherical, brush);
   if (reopen) assert.equal(digest(csv), await hash(path.join(output, '1-Loci-object-contacts.csv')));
 
   const locations = [];
@@ -199,7 +234,7 @@ export async function checkVolumeContacts({ page, fixture, study, output, parent
     locations.push({ label, point, extent, cropHash });
   }
   report.checks.push({ route: 'whole-grid contact correction', reopen, parent_id: original.id, child_id: saved.id,
-    revision_hash: saved.revision_hash, label_sha256: oracle.labelHash, changed_voxels: oracle.changed, shape: spherical ? "sphere" : "box",
-    x_faces: spherical ? 5 : 24, area_um2: spherical ? 18.75 : 90, csv_sha256: digest(csv), locations });
+    revision_hash: saved.revision_hash, label_sha256: oracle.labelHash, changed_voxels: oracle.changed, shape: brush ? "brush" : spherical ? "sphere" : "box",
+    x_faces: brush ? 4 : spherical ? 5 : 24, area_um2: brush ? 15 : spherical ? 18.75 : 90, csv_sha256: digest(csv), locations });
   return saved;
 }

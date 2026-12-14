@@ -134,7 +134,7 @@ def _check_binding(binding, result):
             raise ValueError("Density result dependency is stale or mismatched")
 
 
-def _resolve_results(project, identities, check, *, verify_sources=True):
+def _resolve_results(project, identities, check, *, verify_sources=True, record_hashes=None):
     results, sources, visiting = {}, {}, set()
     used_bytes = 0
 
@@ -150,9 +150,15 @@ def _resolve_results(project, identities, check, *, verify_sources=True):
             raise ValueError("Density dependencies exceed the bounded input graph")
         visiting.add(identity)
         result = project.result(identity)
-        used_bytes += len(canonical_json(result).encode())
+        # The byte budget and v2 binding cover exactly the same canonical record.
+        # Keep only its digest, scoped to this resolution of this field's graph.
+        encoded = canonical_json(result).encode()
+        used_bytes += len(encoded)
         if used_bytes > MAX_REPORT_BYTES:
             raise ValueError("Density dependencies exceed the bounded snapshot byte limit")
+        if record_hashes is not None:
+            record_hashes[identity] = hashlib.sha256(encoded).hexdigest()
+        del encoded
         if result.get("schema") != "loci.research-result/v1":
             raise ValueError("Spatial density supports bounded v1 results only")
         for source_id in _sources_for_result(result):
@@ -513,7 +519,7 @@ def _legacy_preview(project, request, check=None):
     return report
 
 
-def load(project, report_id, *, verify_sources=False, verify_arrays=True, check=None):
+def load(project, report_id, *, verify_sources=False, verify_arrays=True, check=None, _replay=None):
     documents = project.documents(DOCUMENT_KIND, document_id=checked_id(report_id))
     if len(documents) != 1:
         raise ValueError("Choose an exact saved spatial density report")
@@ -528,6 +534,7 @@ def load(project, report_id, *, verify_sources=False, verify_arrays=True, check=
         verify_sources=verify_sources,
         verify_arrays=verify_arrays,
         check=check,
+        _replay=_replay,
     )
     if (
         type(document["revision"]) is not int
@@ -556,7 +563,10 @@ def save_task_source(project, request):
 
 def save_job(project, request, job_id, check=None):
     """Publish the immutable report and its exact child job completion atomically."""
-    report = references(project, _candidate(project, request), verify_sources=True, check=check)
+    replay = _ProjectionReplay()
+    report = references(
+        project, _candidate(project, request), verify_sources=True, check=check, _replay=replay
+    )
     report_id = report["report_hash"][:32]
     checked_id(job_id)
 
@@ -565,7 +575,7 @@ def save_job(project, request, job_id, check=None):
             check()
         if not _same(report["software"], _software()):
             raise ValueError("Density software changed; preview again before saving")
-        references(project, report, verify_sources=True, check=check)
+        references(project, report, verify_sources=True, check=check, _replay=replay)
         if not current_status(project, report, check)["current"]:
             raise ValueError("Density inputs changed; preview again before saving")
 
@@ -658,7 +668,10 @@ def execute(project, operation, request, check=None, *, job_id=None):
     if operation == "spatial_density_save":
         if job_id is not None:
             return save_job(project, request, job_id, check)
-        report = references(project, _candidate(project, request), verify_sources=True, check=check)
+        replay = _ProjectionReplay()
+        report = references(
+            project, _candidate(project, request), verify_sources=True, check=check, _replay=replay
+        )
         report_id = report["report_hash"][:32]
 
         def guard():
@@ -666,7 +679,7 @@ def execute(project, operation, request, check=None, *, job_id=None):
                 check()
             if not _same(report["software"], _software()):
                 raise ValueError("Density software changed; preview again before saving")
-            references(project, report, verify_sources=True, check=check)
+            references(project, report, verify_sources=True, check=check, _replay=replay)
             if not current_status(project, report, check)["current"]:
                 raise ValueError("Density inputs changed; preview again before saving")
 
@@ -714,8 +727,8 @@ def execute(project, operation, request, check=None, *, job_id=None):
     raise ValueError("Unknown spatial density report operation")
 
 
-def plan(project, report_id, check=None):
-    report = load(project, report_id, verify_sources=True, check=check)
+def plan(project, report_id, check=None, *, _replay=None):
+    report = load(project, report_id, verify_sources=True, check=check, _replay=_replay)
     value = {
         "schema": "loci.spatial-density-export-plan/v1",
         "report_id": report_id,
@@ -888,15 +901,16 @@ def _contents(report, status):
 
 def publish(project, report_id, expected_plan, destination, check=None):
     _capability()
+    replay = _ProjectionReplay()
 
     def bound():
         if check:
             check()
-        if plan(project, report_id, check=check) != expected_plan:
+        if plan(project, report_id, check=check, _replay=replay) != expected_plan:
             raise ValueError("Spatial density export inputs changed; prepare a new preview")
 
     bound()
-    report = load(project, report_id, verify_sources=True, check=check)
+    report = load(project, report_id, verify_sources=True, check=check, _replay=replay)
     contents = _contents(report, expected_plan["status"])
     records = {
         name: {
@@ -1067,10 +1081,10 @@ def execute_export(workbench, request, job_id=None, publication_guard=None):
 
 # Compact v2: immutable originals remain in the normal result/group store.
 # These are endpoint projections, never replacement or rehashed result records.
-def _result_binding(record):
+def _result_binding(record, *, record_sha256=None):
     return {
         **{k: record[k] for k in ("id", "revision_hash", "source_id", "source_sha256")},
-        "record_sha256": _hash(record),
+        "record_sha256": _hash(record) if record_sha256 is None else record_sha256,
         "arrays": copy.deepcopy(record["arrays"]),
         "dependency_result_ids": sorted({b["result_id"] for b in _bindings(record)}),
         "source_ids": sorted(_sources_for_result(record)),
@@ -1316,7 +1330,10 @@ def preview(project, request, check=None):
     sources = {}
     groups = {}
     for field in requested:
-        results, actual_sources = _resolve_results(project, [field["result_id"]], check)
+        hashes = {}
+        results, actual_sources = _resolve_results(
+            project, [field["result_id"]], check, record_hashes=hashes
+        )
         result = results[field["result_id"]]
         if result["revision_hash"] != field["revision_hash"]:
             raise ValueError("Spatial density field revision is stale")
@@ -1345,7 +1362,7 @@ def preview(project, request, check=None):
             )
         )
         for record in results.values():
-            binding = _result_binding(record)
+            binding = _result_binding(record, record_sha256=hashes[record["id"]])
             if record["id"] in bindings and not _same(bindings[record["id"]], binding):
                 raise ValueError("Density dependencies changed during preview")
             bindings[record["id"]] = binding
@@ -1438,7 +1455,31 @@ def validate_portable_references(report, results_by_id, sources_by_id, documents
 validate_references = validate_portable_references
 
 
-def references(project, report, *, verify_sources=False, verify_arrays=True, check=None):
+class _ProjectionReplay:
+    """Remember only exact successful pure comparisons during one save or export."""
+
+    def __init__(self):
+        self._matches = {}
+
+    def verify(self, field, result, record_hash, phenotype):
+        from .spatial_density import project_spatial_density_field
+
+        # The field includes the saved sample and the entire expected projection.
+        # Both omitted originals are freshly resolved and hashed on every guard.
+        key = (_hash(field), record_hash, _hash(phenotype))
+        if self._matches.get(result["id"]) == key:
+            return
+        expected = project_spatial_density_field(
+            {"result": result, "sample": field["sample"], "phenotype": phenotype}
+        )
+        if not _same(expected, field):
+            raise ValueError("Density endpoint projection differs from exact original records")
+        self._matches[result["id"]] = key
+
+
+def references(
+    project, report, *, verify_sources=False, verify_arrays=True, check=None, _replay=None
+):
     report = validate_report(report)
     if report["schema"] == LEGACY_SCHEMA:
         return _legacy_references(
@@ -1446,7 +1487,7 @@ def references(project, report, *, verify_sources=False, verify_arrays=True, che
         )
     from .research_groups import validate_group_document
     from .research_interchange import _validate_result_crossrefs
-    from .spatial_density import phenotype_binding, project_spatial_density_field
+    from .spatial_density import phenotype_binding
 
     if not verify_arrays:
         # Project-open/policy identity checks bind exact canonical stored bytes,
@@ -1484,9 +1525,15 @@ def references(project, report, *, verify_sources=False, verify_arrays=True, che
     actual_bindings = {}
     actual_sources = {}
     actual_groups = {}
+    replay = _ProjectionReplay() if _replay is None else _replay
     for field in report["aggregation"]["input_snapshots"]:
+        hashes = {}
         results, sources = _resolve_results(
-            project, [field["result"]["id"]], check, verify_sources=verify_sources
+            project,
+            [field["result"]["id"]],
+            check,
+            verify_sources=verify_sources,
+            record_hashes=hashes,
         )
         groups = (
             _groups(project, [field["phenotype"]["id"]]) if field["phenotype"] is not None else {}
@@ -1497,18 +1544,12 @@ def references(project, report, *, verify_sources=False, verify_arrays=True, che
             validate_group_document(d, sources, results, list(groups.values()))
             actual_groups[d["id"]] = phenotype_binding(d)
         phenotype = groups[field["phenotype"]["id"]] if field["phenotype"] is not None else None
-        expected = project_spatial_density_field(
-            {
-                "result": results[field["result"]["id"]],
-                "sample": field["sample"],
-                "phenotype": phenotype,
-            }
-        )
-        if not _same(expected, field):
-            raise ValueError("Density endpoint projection differs from exact original records")
+        identity = field["result"]["id"]
+        replay.verify(field, results[identity], hashes[identity], phenotype)
         if verify_arrays:
             _verify_arrays(project, list(results.values()), check)
-        actual_bindings.update({r["id"]: _result_binding(r) for r in results.values()})
+        for identity, record in results.items():
+            actual_bindings[identity] = _result_binding(record, record_sha256=hashes[identity])
         actual_sources.update(sources)
     if not _same([actual_bindings[k] for k in sorted(actual_bindings)], report["result_bindings"]):
         raise ValueError("Density retained result bindings changed or are unavailable")
@@ -1728,7 +1769,7 @@ def _iter_cells(project, report, field_result_id=None, check=None):
         result = project.result(binding["id"])
         if result["revision_hash"] != binding["revision_hash"]:
             raise ValueError("Density cell result revision changed")
-        expected = binding.get("record_sha256", _hash(binding))
+        expected = binding["record_sha256"] if "record_sha256" in binding else _hash(binding)
         if _hash(result) != expected:
             raise ValueError("Density cell original record hash changed")
         phenotype = field["phenotype"]
@@ -1841,8 +1882,27 @@ def _cell_chunks(project, report, check=None):
     writer = csv.writer(buffer, lineterminator="\n")
     writer.writerow(CELL_COLUMNS)
     yield buffer.getvalue().encode()
+    # Each pass still reads and verifies the originals. Adjacent cells share
+    # immutable field strings (IDs, hashes, units, sample names) and JSON literals.
+    # Identity, not equality, distinguishes e.g. False from 0. Never retain rows.
+    previous = {}
     for row in _iter_cells(project, report, check=check):
         buffer.seek(0)
         buffer.truncate(0)
-        writer.writerow(canonical_json(row[column]) for column in CELL_COLUMNS)
+        values = []
+        for column in CELL_COLUMNS:
+            value = row[column]
+            prior = previous.get(column)
+            if prior is not None and prior[0] is value:
+                values.append(prior[1])
+            else:
+                text = canonical_json(value)
+                if (
+                    value is None
+                    or type(value) is bool
+                    or (type(value) is str and len(value) <= 256)
+                ):
+                    previous[column] = (value, text)
+                values.append(text)
+        writer.writerow(values)
         yield buffer.getvalue().encode()

@@ -80,19 +80,39 @@ export function TrainingRuns(props: RunProps) {
   </section>;
 }
 
+const launchStages = new Map([
+  ["preparing-inputs", "Checking local images and masks"],
+  ["connecting", "Connecting to the target"],
+  ["checking-worker", "Checking the training worker"],
+  ["checking-original", "Verifying the original model on the target"],
+  ["preparing-space", "Preparing remote storage"],
+  ["checking-attempt", "Checking the previous attempt"],
+  ["packing", "Packing the approved training fields"],
+  ["reserving", "Reserving a remote run folder"],
+  ["uploading", "Transferring images and masks"],
+  ["installing-request", "Preparing the scheduler request"],
+  ["submitting", "Waiting for the scheduler ID"],
+]);
+
 function RunHistory({ run, desk }: { run: Run; desk: Desk }) {
   const result = run.receipt?.result;
   const stopped = run.remote?.state === "failed";
-  const p = stopped ? null : run.remote?.progress ?? run.progress;
+  const launch = !result && run.plan.target && run.job?.state === "running" &&
+    launchStages.get(run.job.launch_stage ?? "");
+  const p = stopped || launch ? null : run.remote?.progress ?? run.progress;
   const curve = result?.curve ?? (run.curve.length ? run.curve : p?.last ? [p.last] : []);
   const selected = result?.model.epoch ?? p?.best_epoch;
-  const state = result ? "Complete" : stopped && run.remote?.cancel_requested ? "Stopped after cancellation request" :
+  const state = result ? "Complete" : launch ? "Sending to " + run.plan.target?.alias : stopped && run.remote?.cancel_requested ? "Stopped after cancellation request" :
     run.remote?.state ?? run.job?.state ?? "Preparing";
   return <>
     <div className="cs-title">
       <h3>{state.charAt(0).toUpperCase() + state.slice(1)}{p && !result && " · " + p.stage}</h3>
       {result && <button className="cs-primary" onClick={() => desk.openComparison(run.id)}>Compare results</button>}
     </div>
+    {launch && <div className="cs-actions" role="status" aria-atomic="true">
+      <progress aria-label="Remote submission" />
+      <span>{run.job?.cancel_requested ? "Stopping submission…" : launch}</span>
+    </div>}
     {p && !result && <div className="cs-actions">
       <span>Epoch {p.epoch} of {p.epochs}</span>
       <progress max={Math.max(1,p.total)} value={p.examples} aria-label="Current stage" />
@@ -100,7 +120,7 @@ function RunHistory({ run, desk }: { run: Run; desk: Desk }) {
     </div>}
     {(run.error || run.remote?.error) && <p className="cs-advisory">{run.remote?.error ?? run.error}</p>}
     <TrainingCurve curve={curve} selectedEpoch={selected} />
-    {!result && run.remote && !stopped && <p>Only the latest reported epoch is available until retrieval.</p>}
+    {!result && !launch && run.remote && !stopped && <p>Only the latest reported epoch is available until retrieval.</p>}
     {result && <><p>Epoch {result.model.epoch} of {result.curve.length} was selected
       {result.selection === "minimum_validation_loss" ? " for the lowest validation loss." : " as the final epoch without validation."}
       {result.stopped === "early_stopping" && " Training stopped early."} Compare object masks and counts before keeping this version.</p>
@@ -127,7 +147,13 @@ function RunActions({ run, desk, reload }: { run: Run; desk: Desk; reload: () =>
   function act(action: RemoteAction) {
     if (!remote || (action === "cancel" || action === "cleanup") && confirm !== action) return;
     setConfirm(undefined);
-    desk.run("Contacting " + plan.target?.alias + "…",
+    const message = {
+      refresh: "Checking the job and retrieving finished weights",
+      retrieve: "Retrieving archived weights",
+      cancel: "Requesting scheduler cancellation",
+      cleanup: "Removing verified remote run files",
+    }[action];
+    desk.run(message + (plan.target ? " · " + plan.target.alias : "") + "…",
       () => request(desk.api, "remote", { run_id: run.id, request_sha256: remote.request_sha256,
         job_id: remote.job_id, action }),
       () => { reload(); desk.refresh(); });

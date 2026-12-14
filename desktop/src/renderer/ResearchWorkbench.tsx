@@ -1194,6 +1194,7 @@ export default function ResearchWorkbench({
   const [surfaceOpen, setSurfaceOpen] = useState(false);
   const [rawVolumeOpen, setRawVolumeOpen] = useState(false);
   const [volumeDisplay, setVolumeDisplay] = useState<NonNullable<ImageWindowPresentation["volumeDisplay"]>>({ renderMode: "blend", quality: 50 });
+  const [volumeTools, setVolumeTools] = useState<HTMLDivElement | null>(null);
   const [rawVolume, setRawVolume] = useState<RawVolumeResponse | null>(null);
   const [rawVolumeLoading, setRawVolumeLoading] = useState(false);
   const [rawVolumeError, setRawVolumeError] = useState<string | null>(null);
@@ -6051,7 +6052,7 @@ export default function ResearchWorkbench({
               } else if (tab !== "Population") setTab("Info");
             }} />
         ) : source && rawVolumeOpen && canOpenRawVolume ? (
-          <><RawVolumeViewport regionExecute={api.execute} volume={rawVolume} loading={rawVolumeLoading} error={rawVolumeError}
+          <><RawVolumeViewport contactHost={toolsPanelHidden ? null : volumeTools} regionExecute={api.execute} volume={rawVolume} loading={rawVolumeLoading} error={rawVolumeError}
             onOpeningVolumeRender={keepOpeningPreview && openingVolumeReady ? handleOpeningVolumeRender : undefined}
             onRequestRefinement={requestRawVolume} onExportFigure={api.exportVolumeFigure}
             labelPayload={volumeLabels} labelResult={volumeLabelResult} labelsLoading={volumeLabelsLoading} labelsError={volumeLabelsError}
@@ -6584,11 +6585,12 @@ export default function ResearchWorkbench({
             if (!target) throw new Error("This exact annotation input revision is unavailable. Restore it before inspection.");
             await navigateExactResult(target); openWorkbenchTab("Info");
           }, "Could not inspect the annotation input."); }} />}
+        {source && dimensions && tab === "Display" && rawVolumeOpen && <div className="volume-inspector-tools" ref={setVolumeTools} />}
         {source && dimensions && tab === "Display" && rawVolumeOpen && <section className="volume-inspector" aria-label="Volume workspace information">
           <h2>Volume</h2>
           <dl><dt>Source grid</dt><dd>{dimensions.x} × {dimensions.y} × {dimensions.z}</dd>
             <dt>Coordinates</dt><dd>{rawVolume?.context.frame === "image" ? "Source image axes" : rawVolume?.context.frame ?? "Loading…"}</dd>
-            <dt>Units</dt><dd>{rawVolume?.context.unit ?? "Loading…"}</dd></dl>
+            <dt>Units</dt><dd>{rawVolume?.context.unit === "um" ? "µm" : rawVolume?.context.unit ?? "Loading…"}</dd></dl>
           {dimensions.t > 1 && <label>Time <output>{shownSelection.t + 1} / {dimensions.t}</output>
             <input aria-label="Volume time frame" type="range" min={0} max={dimensions.t - 1} value={shownSelection.t}
               onChange={(event) => setSelection((previous) => ({ ...previous, t: Number(event.target.value) }))} /></label>}

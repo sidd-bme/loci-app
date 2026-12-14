@@ -84,8 +84,8 @@ The slabs run serially. The input, mask and output remain dense and the
 existing memory estimate applies. Small, very deep or highly fragmented grids
 use the original SciPy path.
 
-A manual edit replaces one ID inside a half-open native XYZ box or a
-calibrated sphere centred on a source voxel. The sphere shares the membership
+A manual edit replaces one ID inside a half-open native XYZ box, a
+calibrated sphere centred on a source voxel or a calibrated brush stroke. The sphere shares the membership
 predicate used for quantitative regions. The native affine basis maps
 displacements to physical coordinates. Translation cancels. The radius
 includes its boundary. Only in-grid voxels bearing the specified old ID
@@ -94,11 +94,28 @@ disconnected pieces under one ID and can remove the last voxel of a label.
 Preview hashes the proposed output without writing an artifact. Save repeats
 the transform, verifies that hash and publishes an immutable child. The
 image is shared. One additional label file is needed unless an identical file
-already exists. Sphere saves also bind the exact physical edit to the preview
-so two radii yielding identical output bytes remain distinguishable.
+already exists. Sphere and brush saves bind the exact physical edit to the
+preview. Two radii or two different paths yielding identical output bytes
+remain distinguishable.
 The result records the geometry, ID mapping, changed count, parent
 revision, input and output hashes and newly measured volumes. Intensity values,
 region collections and review decisions remain on the earlier revision.
+
+For a brush, pass 1 to 2,048 absolute, zero-based source voxel centres as
+`points_source_xyz` in drawing order, plus a finite positive `radius` and
+the calibrated `unit`. The stroke covers all retained voxel centres whose
+shortest Euclidean distance to any segment in physical space is at most
+the radius. One point makes a sphere. Repeated points are allowed. A
+coarser Z step changes the number of affected planes. Endpoints must be in
+the retained grid. Sheared grids and uncalibrated pixel units are unsupported.
+
+`volume_relabel_preview` takes the exact source, result, time and label
+bindings and both label IDs. `volume_relabel` requires the same request plus
+`edit_sha256` and `output_sha256` from that preview for physical edits.
+Separate display guides sample the current slice and can miss small regions.
+The worker scans the full retained labels in bounded chunks. The saved edit
+keeps the ordered path. The desktop summary shows its length in points and
+the change count. No agent action can draw or commit the edit.
 
 The CSV contains one row per unordered pair and a row for every isolated ID.
 A blank second ID, second volume or area indicates no pair. Object volumes
@@ -122,3 +139,27 @@ micrometre units around source XYZ (56, 42, 5). A radius of 2.5 µm changes
 checks native detail, three slice outlines, the parent and child bytes,
 the statistics table, the contact CSV and both adjacent positions after
 reopening. These constructed labels test software behaviour only.
+
+Use `LOCI_QA_VOLUME_CONTACTS=brush` on a fresh `synthetic-large` fixture
+to join positions at source Z indices 4 and 7, covering four sections. The 0.5 µm radius includes neighbours exactly on the
+boundary. Eight background voxels change to ID 65536. Four X faces share
+15 µm² with ID 17. The journey checks the full artifact, CSV and contact
+locations after a cold reopen.
+
+For a real-image interaction check, use only the pinned PlantSeg N590 files
+described in [the reference verifier](../scripts/qa/verify_plantseg_ovules.py).
+Choose new absolute paths for `LOCI_QA_BRUSH_FIXTURE` and `LOCI_QA_OUTPUT_ROOT`.
+The 0.28 µm stroke was selected using the published annotations. It checks
+coordinate handling, label preservation, undo and measurement consistency.
+Exclude it from model tuning and held-out evaluation.
+
+```sh
+export LOCI_QA_BRUSH_FIXTURE LOCI_QA_OUTPUT_ROOT LOCI_QA_SOURCE_COMMIT LOCI_PACKAGED_APP
+WORKER="$LOCI_PACKAGED_APP/Contents/Resources/loci-engine/loci-engine"
+PYTHONPATH=engine/src:. "$LOCI_QA_PYTHON" -m scripts.qa.plantseg_brush \
+  --reference "$N590_REFERENCE" --worker "$WORKER" --output "$LOCI_QA_BRUSH_FIXTURE"
+LOCI_QA_DISPOSABLE=1 node --import ./scripts/qa/secondary-display-loader.mjs \
+  desktop/tests/plantseg-brush.qa.mjs
+PYTHONPATH=engine/src:. "$LOCI_QA_PYTHON" -m scripts.qa.plantseg_brush \
+  --reference "$N590_REFERENCE" --worker "$WORKER" --output "$LOCI_QA_BRUSH_FIXTURE" --verify
+```

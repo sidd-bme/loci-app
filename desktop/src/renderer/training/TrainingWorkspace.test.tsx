@@ -330,6 +330,28 @@ describe("Cell models in a study", () => {
     expect(execute.mock.calls.filter(([op])=>op === "training_plan")).toHaveLength(1);
   });
 
+  it.each([
+    ["checking-worker", "Checking the training worker"],
+    ["checking-original", "Verifying the original model on the target"],
+    ["uploading", "Transferring images and masks"],
+    ["submitting", "Waiting for the scheduler ID"],
+  ])("distinguishes %s from the remote fit without contacting the target", async (launch_stage, stage) => {
+    const remote = {state:"preparing",job_id:null,request_sha256:hash(9),attempt:1, checked_at:ds.created_at,
+      progress:{epoch:3,stage:"training",total:20,examples:15,last:null},bytes:2048,error:null,
+      has_checkpoint:false,checkpoint_epoch:null,cancel_requested:false};
+    const job = { id:k(22), progress:0.32, state:"running", cancel_requested:false, launch_stage };
+    const {execute} = setup("Runs",lib(),{
+      status:() => ({...run,plan:{...plan,target:{alias:"Lab GPU",scheduler:"pbs",
+        resources:{cpus:2,gpus:1,memory_mb:4096,wall_minutes:30},profile_sha256:hash(9)}},job,receipt:null,remote,curve:[],checkpoint_epoch:null}),
+    });
+    await screen.findByText(stage);
+    expect(screen.getByText("Sending to Lab GPU")).toBeTruthy();
+    expect(screen.getByRole("progressbar",{name:"Remote submission"}).hasAttribute("value")).toBe(false);
+    expect(screen.queryByRole("progressbar",{name:"Current stage"})).toBeNull();
+    expect(screen.queryByText("Check and retrieve")).toBeNull();
+    expect(execute.mock.calls.some(([op]) => op === "training_remote")).toBe(false);
+  });
+
   it("shows the stopped scheduler checkpoint instead of stale running progress", async () => {
     const remote = {state:"failed",job_id:"234.pbs",request_sha256:hash(9),attempt:1, checked_at:ds.created_at,
       progress:{epoch:3,stage:"training",total:20,examples:15,last:null},bytes:2048,error:null,
