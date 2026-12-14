@@ -928,6 +928,96 @@ describe("native research bridge", () => {
     }, 0);
   });
 
+  it("binds manual lineage review to the active graph and confirms exact edits and audit receipts", async () => {
+    const project = path.join(root, "History.loci-study");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+    await call("create");
+    const source = { id: "b".repeat(32), sha256: sha, name: "cells.ome.tif", metadata: {} };
+    const binding = { source_id: source.id, source_sha256: source.sha256,
+      graph_id: "c".repeat(32), graph_sha256: "c".repeat(64) };
+    const tip = { revision: 0, history_sha256: "d".repeat(64) };
+    const action = { request_id: "e".repeat(32), review_ms: 0, edit: { op: "accept", from: 0, to: 1 } };
+    const initial = { ...binding, ...tip, schema: "loci.lineage-review/v1", events: [],
+      active: [], redo: [], edges: [[0,1,0,null]], accepted: [], gaps: [], divisions: [] };
+    const next = { ...initial, revision: 1, history_sha256: "f".repeat(64),
+      events: [{ ...action, before: tip.history_sha256, recorded_at: "2026-12-14T07:50:42+00:00" }],
+      active: [0], accepted: [[0,1]] };
+    const receipt = { sha256: sha, bytes: 2048, history_sha256: tip.history_sha256 };
+    let read: unknown = initial, updated: unknown = next, audit: unknown = receipt;
+    let linked = true;
+    mocks.request.mockImplementation(async (method: string) => {
+      if (method === "research_navigation_snapshot") return nativeSnapshot(linked ? [source] : []);
+      if (method === "research_lineage_review") return read;
+      if (method === "research_lineage_append") return updated;
+      if (method === "research_execute") return {};
+      if (method === "research_lineage_export") return audit;
+      throw new Error("Unexpected request " + method);
+    });
+    await expect(call("lineage-review", binding)).resolves.toEqual(initial);
+    await expect(call("lineage-review", { ...binding, graph_id: source.id })).rejects.toThrow(/exact saved graph/);
+    await expect(call("lineage-review", binding, "extra")).rejects.toThrow(/arguments/);
+    read = { ...initial, private_path: "/private/image.tif" };
+    await expect(call("lineage-review", binding)).rejects.toThrow(/invalid or mismatched/);
+    read = { ...initial, edges: [[0, 1, null, Number.POSITIVE_INFINITY]] };
+    await expect(call("lineage-review", binding)).rejects.toThrow(/invalid or mismatched/);
+    read = { ...initial, graph_sha256: sha };
+    await expect(call("lineage-review", binding)).rejects.toThrow(/invalid or mismatched/);
+    await expect(call("lineage-append", binding, { ...tip, revision: -1 }, action)).rejects.toThrow(/revision/);
+    await expect(call("lineage-append", binding, tip, { ...action, review_ms: false })).rejects.toThrow(/valid lineage/);
+    for (const edit of [
+      { op: "link", from: true, to: 3 }, { op: "break", from: 2, to: 2 },
+      { op: "division", parent: 0, daughters: [2,2] }, { op: "division", parent: 0, daughters: [0,1] },
+      { op: "reroute", from: 1, to: 2, new_from: 1, new_to: 50000 },
+      { op: "redo", hidden: true }, { op: "arbitrary" },
+    ]) {
+      await expect(call("lineage-append", binding, tip, { ...action, edit })).rejects.toThrow(/valid lineage/);
+    }
+    expect(mocks.request.mock.calls.filter(([m]) => m === "research_lineage_append")).toHaveLength(0);
+    // A keyboard jump may still be painting the selected plane and autosaving
+    // its exact view when the reviewer immediately accepts the link.
+    let finishAppend!: (reply: unknown) => void;
+    updated = new Promise(resolve => { finishAppend = resolve; });
+    const publishing = call("lineage-append", binding, tip, action);
+    await vi.waitFor(() => expect(mocks.request).toHaveBeenCalledWith(
+      "research_lineage_append", { project, binding, expected: tip, action }, 0,
+    ));
+    try {
+      const exactView = { source_id: source.id, source_sha256: source.sha256 };
+      await call("execute", "viewer_tile", { source_id: source.id });
+      await call("execute", "save_source_view", exactView);
+      await expect(call("execute", "save_source_view", { ...exactView, source_sha256: "1".repeat(64) }))
+        .rejects.toThrow("finish opening");
+      await expect(call("execute", "viewer_tile", { source_id: "1".repeat(32) })).rejects.toThrow("finish opening");
+      await expect(call("execute", "classical_run", exactView)).rejects.toThrow("finish opening");
+      await expect(call("open")).rejects.toThrow("active study operation");
+    } finally {
+      finishAppend(next);
+    }
+    await expect(publishing).resolves.toEqual(next);
+    expect(mocks.request).toHaveBeenCalledWith("research_lineage_append", { project, binding, expected: tip, action }, 0);
+    updated = { ...next, events: [{ ...next.events[0], request_id: "9".repeat(32) }] };
+    await expect(call("lineage-append", binding, tip, action)).rejects.toThrow(/whether the lineage action/);
+    updated = { ...next, events: [{ ...next.events[0], edit: { ...action.edit, op: "break" } }] };
+    await expect(call("lineage-append", binding, tip, action)).rejects.toThrow(/whether the lineage action/);
+    await expect(call("lineage-export", binding, tip, "/forged.json")).rejects.toThrow(/arguments/);
+    mocks.save.mockResolvedValueOnce({ canceled:true });
+    await expect(call("lineage-export", binding, tip)).resolves.toBeNull();
+    const destination = path.join(root,"private-audit.json");
+    mocks.save.mockResolvedValueOnce({ canceled:false, filePath:destination });
+    await expect(call("lineage-export", binding, tip)).resolves.toEqual(receipt);
+    expect(mocks.request).toHaveBeenCalledWith("research_lineage_export", { project, binding, expected:tip, destination }, 0);
+    mocks.save.mockResolvedValueOnce({ canceled:false, filePath:destination });
+    audit = { ...receipt, history_sha256: sha };
+    await expect(call("lineage-export", binding, tip)).rejects.toThrow(/export receipt/);
+    mocks.save.mockImplementationOnce(async () => {
+      linked = false;
+      return { canceled:false, filePath:destination };
+    });
+    await expect(call("lineage-export", binding, tip)).rejects.toThrow(/no longer open and linked/);
+    expect(mocks.request.mock.calls.filter(([m]) => m === "research_lineage_export")).toHaveLength(2);
+    await expect(call("lineage-append", binding, tip, action)).rejects.toThrow(/no longer open and linked/);
+  });
+
   it("binds the spatial relink folder to a private, single-use plan and study epoch", async () => {
     const project = path.join(root, "Recovery.loci-study");
     mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });

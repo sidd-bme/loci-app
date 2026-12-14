@@ -773,6 +773,7 @@ class ResearchProject:
             "annotations",
             "spotiflow_points",
             "organoidtracker_graph",
+            "lineage_review",
             "organoidtracker_positions",
             "tracks",
             "selection",
@@ -916,7 +917,13 @@ class ResearchProject:
             raise ValueError("Expected document revision must be a non-negative integer")
         with self.connection() as connection:
             if (
-                kind in {"observation_table", "spotiflow_points", "organoidtracker_positions"}
+                kind
+                in {
+                    "observation_table",
+                    "spotiflow_points",
+                    "organoidtracker_positions",
+                    "lineage_review",
+                }
                 and publication_guard is not None
             ):
                 # Keep bounded table pages until commit so
@@ -929,6 +936,10 @@ class ResearchProject:
             revision = existing[0] if existing else 0
             if revision != expected_revision:
                 raise ValueError("Study document changed; reload before editing")
+            if kind == "lineage_review":
+                from .lineage_review import validate_append
+
+                validate_append(connection, record, document_id, expected_revision)
             envelope = {
                 "id": document_id,
                 "kind": kind,

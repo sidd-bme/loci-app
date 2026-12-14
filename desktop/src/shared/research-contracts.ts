@@ -1,3 +1,4 @@
+import type { LineageBinding, LineageReview, ReviewAction, ReviewTip, LineageReceipt } from "./lineage-review";
 import type { OrganoidPositionsApi } from "./organoid-positions";
 import type { CellposeProfileId } from "./contracts";
 import type { SpotiflowApi } from "./spotiflow";
@@ -1088,6 +1089,9 @@ export interface ResearchDesktopApi extends SpotiflowApi, OrganoidPositionsApi {
   importOrganoidGraph?(binding: Pick<ResearchSource, "id" | "sha256">, first: number, origin: string): Promise<import("./organoidtracker").OrganoidGraph | null>;
   listOrganoidGraphs?(binding: Pick<ResearchSource, "id" | "sha256">): Promise<string[]>;
   loadOrganoidGraph?(binding: Pick<ResearchSource, "id" | "sha256">, id: string): Promise<import("./organoidtracker").OrganoidGraph>;
+  lineageReview?(binding: LineageBinding): Promise<LineageReview>;
+  appendLineageEdit?(binding: LineageBinding, expected: ReviewTip, action: ReviewAction): Promise<LineageReview>;
+  exportLineageAudit?(binding: LineageBinding, expected: ReviewTip): Promise<LineageReceipt | null>;
   listCytAssistSections?(): Promise<import("./cytassist").CytAssistSection[]>;
   getCytAssistView?(): Promise<import("./cytassist").CytAssistViewDocument>;
   saveCytAssistView?(request: { expected_revision: number; view: import("./cytassist").CytAssistView }): Promise<import("./cytassist").CytAssistViewDocument>;

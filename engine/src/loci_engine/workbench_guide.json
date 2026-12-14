@@ -343,8 +343,8 @@
     "Temporal": {
       "label": "Track over time",
       "group": "Analyze",
-      "description": "Detect nuclear positions, link reviewed objects across time and inspect lineage graphs.",
-      "keywords": "OrganoidTracker nuclear centers positions lineage tracking time lapse series movie timepoints",
+      "description": "Follow tracked cells on the image, inspect divisions and correct lineage links over time.",
+      "keywords": "OrganoidTracker nuclear centers positions lineage family tree divisions review links gaps tracking time lapse series movie timepoints",
       "requires": "time-series-or-results",
       "operations": [
         "organoid_positions_preview",

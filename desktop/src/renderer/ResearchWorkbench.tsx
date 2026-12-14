@@ -1194,6 +1194,7 @@ export default function ResearchWorkbench({
   const [surfaceOpen, setSurfaceOpen] = useState(false);
   const [rawVolumeOpen, setRawVolumeOpen] = useState(false);
   const [volumeDisplay, setVolumeDisplay] = useState<NonNullable<ImageWindowPresentation["volumeDisplay"]>>({ renderMode: "blend", quality: 50 });
+  const [lineageHost, setLineageHost] = useState<HTMLDivElement | null>(null);
   const [volumeTools, setVolumeTools] = useState<HTMLDivElement | null>(null);
   const [rawVolume, setRawVolume] = useState<RawVolumeResponse | null>(null);
   const [rawVolumeLoading, setRawVolumeLoading] = useState(false);
@@ -6438,6 +6439,8 @@ export default function ResearchWorkbench({
             onCrosshair={(crosshair) => void openVolume(crosshair)}
           />
         </div>}
+        {tab === "Temporal" && !rawVolumeOpen && !surfaceOpen && !abCompareMode &&
+          <div className="lineage-image-dock" ref={setLineageHost} />}
       </section>}
       <ReactActivity mode={presenting ? "visible" : "hidden"}>
       <div id="research-tools-pane" className="research-inspector-shell" hidden={toolsPanelHidden}>
@@ -7029,6 +7032,7 @@ export default function ResearchWorkbench({
         {tab === "Temporal" && source && dimensions && api.importOrganoidGraph && (
           <OrganoidTrackerPanel key={JSON.stringify([exportDraftStudy, source.id, source.sha256])}
             source={source} api={api} busy={busy !== null || sourceIsChanging || documentSwitching}
+            treeHost={imageStageHidden || toolsPanelHidden ? null : lineageHost}
             canNavigate={sourcePlaneReady} onClearFocus={clearLineageFocus}
             onPlane={(t, [, x, y, z]) => {
               if (!sourcePlaneReady) return;

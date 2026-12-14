@@ -1,22 +1,20 @@
+import { probabilityValue } from "./lineage/probability";
+import { ReviewWorkspace } from "./lineage/ReviewWorkspace";
 import { useEffect, useId, useMemo, useState } from "react";
 import type { ResearchDesktopApi, ResearchSource } from "../shared/research-contracts";
 import type { OrganoidGraph, OrganoidNode } from "../shared/organoidtracker";
 
-function probabilityValue(value: number | null, label: string) {
-  if (value === null) return "unavailable";
-  const exact = Object.is(value, -0) ? "-0" : String(value);
-  return <data value={exact} title={`${label} (full precision): ${exact}`}>{Number(value.toPrecision(4))}</data>;
-}
-
-export function OrganoidTrackerPanel({ api, source, busy, canNavigate, onPlane, onClearFocus }: {
+export function OrganoidTrackerPanel({ api, source, busy, canNavigate, onPlane, onClearFocus, treeHost = null }: {
   api: ResearchDesktopApi;
   source: ResearchSource;
   busy: boolean;
   canNavigate: boolean;
+  treeHost?: HTMLElement | null;
   onClearFocus?: () => void;
   onPlane: (t: number, node: OrganoidNode) => void;
 }) {
   const binding = useMemo(() => ({ id: source.id, sha256: source.sha256 }), [source.id, source.sha256]);
+  const [reviewing, setReviewing] = useState(false);
   const [first, setFirst] = useState("");
   const [origin, setOrigin] = useState("unspecified");
   const graphDescriptionId = useId();
@@ -66,8 +64,16 @@ export function OrganoidTrackerPanel({ api, source, busy, canNavigate, onPlane, 
   useEffect(() => () => onClearFocus?.(), [edge, graph, onClearFocus]);
   const unavailable = busy || pending || source.locator_state === "relink-required";
   const eligible = source.metadata.format === "OME-TIFF" && (source.metadata.dimensions?.t ?? 0) > 1 &&
-    source.metadata.physical_calibration?.spacing?.length === 3 && source.metadata.timing?.source === "ome-time-increment";
+    source.metadata.physical_calibration?.spacing?.length === 3 && ["ome-time-increment", "ome-plane-delta-t"].includes(source.metadata.timing?.source ?? "");
   const canImport = eligible && Boolean(api.importOrganoidGraph) && first.trim() !== "" && Number.isSafeInteger(Number(first));
+  const reviewAvailable = api.lineageReview && api.appendLineageEdit && api.exportLineageAudit;
+  if (graph && reviewing && reviewAvailable) {
+    return <section className="research-panel lineage-panel" aria-label="OrganoidTracker lineage">
+      <ReviewWorkspace key={graph.graph_sha256} graph={graph} api={api} busy={unavailable}
+        host={treeHost} start={edge ? graph.edges.indexOf(edge) : 0} canNavigate={canNavigate}
+        onPlane={onPlane} onClearFocus={onClearFocus} onClose={() => { setReviewing(false); onClearFocus?.(); }} />
+    </section>;
+  }
   return <section className="research-panel" aria-label="OrganoidTracker lineage">
     <h3>OrganoidTracker lineage</h3>
     <p>Inspect an external v1 .aut graph against {source.name}.</p>
@@ -82,7 +88,7 @@ export function OrganoidTrackerPanel({ api, source, busy, canNavigate, onPlane, 
       <p id={graphDescriptionId}>Choose a graph for this image series, frame numbering and native pixel grid.</p>
       <button className="research-primary" aria-describedby={graphDescriptionId} disabled={unavailable || !canImport}
         onClick={() => void inspect(false)}>Choose .aut graph…</button>
-    </> : <p>Select a 3D OME-TIFF time series with physical spacing and uniform OME timing.</p>}
+    </> : <p>Select a 3D OME-TIFF time series with physical spacing and an OME time interval or measured frame times.</p>}
     {ids.length > 0 && <><label>Saved graph <select value={saved || ids[0]} onChange={e => setSaved(e.target.value)}>
       {ids.map(id => <option key={id} value={id}>{id.slice(0, 12)}</option>)}</select></label>
       <button disabled={unavailable} onClick={() => void inspect(true)}>Inspect saved graph</button></>}
@@ -90,6 +96,9 @@ export function OrganoidTrackerPanel({ api, source, busy, canNavigate, onPlane, 
     {graph && <>
       <p>{graph.nodes.length} positions, {graph.edges.length} links, {[...children.values()].filter(d => d.length === 2).length} branch parents</p>
       <p>Declared origin {graph.origin}, Graph {graph.id.slice(0, 12)}</p>
+      {reviewAvailable && <><button type="button" className="research-primary" disabled={unavailable}
+        onClick={() => { onClearFocus?.(); setReviewing(true); }}>Review lineage tree</button>
+        <p>Links below are the original import. Open the tree for saved edits and history.</p></>}
       <details><summary>Graph identity</summary>
         <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{JSON.stringify({
           source_id: graph.source_id, source_sha256: graph.source_sha256,
@@ -105,7 +114,7 @@ export function OrganoidTrackerPanel({ api, source, busy, canNavigate, onPlane, 
         <p>Link {index + 1} of {edges.length}, Reported link probability {probabilityValue(edge[2], "Reported link probability")}, Marginal probability {probabilityValue(edge[3], "Marginal probability")}</p>
         {[edge[0], edge[1]].map((id, i) => {
           const node = graph.nodes[id], t = node[0] - graph.first;
-          return <div key={id}><p>{i === 0 ? "From" : "To"} upstream time {node[0]}, {t * graph.interval_s} s, XYZ {node.slice(1).join(", ")} px
+          return <div key={id}><p>{i === 0 ? "From" : "To"} upstream time {node[0]}, {graph.elapsed_s?.[t] ?? t * graph.interval_s} s, XYZ {node.slice(1).join(", ")} px
             {", "}{node.slice(1).map((v, axis) => Number((v * graph.spacing_xyz_um[axis]).toPrecision(6))).join(", ")} µm</p>
             <button disabled={unavailable || !canNavigate} onClick={() => onPlane(t, node)}>View {i === 0 ? "earlier" : "later"} source plane</button></div>;
         })}

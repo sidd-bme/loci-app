@@ -1,0 +1,330 @@
+.lineage-tree {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle, var(--line));
+  border-radius: var(--radius-panel, 8px);
+  background: var(--surface-1, var(--graphite-925));
+  color: var(--ink);
+  font-family: var(--font-ui);
+  container-type: inline-size;
+}
+
+.lineage-tree-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2, 8px);
+  flex-shrink: 0;
+  min-height: 30px;
+  padding: 3px var(--space-2, 8px);
+  border-bottom: 1px solid var(--border-subtle, var(--line));
+  background: var(--surface-2, var(--graphite-900));
+}
+
+.lineage-tree-summary {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2, 8px);
+  min-width: 0;
+  overflow: hidden;
+}
+
+.lineage-tree-title {
+  font-size: var(--type-sm, 12px);
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.lineage-tree-counts {
+  font-size: var(--type-xs, 11px);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lineage-tree-toolbar {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1, 4px);
+  flex-shrink: 0;
+}
+
+.lineage-tree-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--border-control, var(--line-strong));
+  border-radius: var(--radius-control, 6px);
+  background: var(--surface-3, var(--graphite-850));
+  color: var(--ink-secondary);
+  font-family: var(--font-ui);
+  font-size: var(--type-xs, 11px);
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color var(--motion-press, 90ms) var(--motion-ease, ease),
+    border-color var(--motion-press, 90ms) var(--motion-ease, ease),
+    color var(--motion-press, 90ms) var(--motion-ease, ease);
+}
+
+.lineage-tree-btn--label {
+  padding: 0 8px;
+}
+
+.lineage-tree-btn:hover:not(:disabled) {
+  background: var(--surface-hover, var(--graphite-750));
+  border-color: var(--border-strong, var(--line-strong));
+  color: var(--ink);
+}
+
+.lineage-tree-btn:active:not(:disabled) {
+  background: var(--surface-pressed, var(--graphite-700));
+}
+
+.lineage-tree-btn:focus-visible {
+  outline: 2px solid var(--focus, var(--mineral-bright));
+  outline-offset: 1px;
+}
+
+.lineage-tree-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.lineage-tree-axis {
+  position: relative;
+  flex-shrink: 0;
+  height: 22px;
+  border-bottom: 1px solid var(--border-subtle, var(--line));
+  background: var(--surface-2, var(--graphite-900));
+  overflow: hidden;
+  user-select: none;
+}
+
+.lineage-tree-tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  pointer-events: none;
+}
+
+.lineage-tree-tick-mark {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 1px;
+  height: 5px;
+  background: var(--border-strong, var(--line-strong));
+}
+
+.lineage-tree-tick-label {
+  position: absolute;
+  top: 3px;
+  left: 0;
+  transform: translateX(-50%);
+  font-size: var(--type-xs, 11px);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+.lineage-tree-tick[data-align="start"] .lineage-tree-tick-label {
+  transform: translateX(0);
+}
+
+.lineage-tree-tick[data-align="end"] .lineage-tree-tick-label {
+  transform: translateX(-100%);
+}
+
+.lineage-tree-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--surface-1, var(--graphite-925));
+  touch-action: none;
+  user-select: none;
+}
+
+.lineage-tree-stage:focus-visible {
+  outline: 2px solid var(--focus, var(--mineral-bright));
+  outline-offset: -2px;
+}
+
+.lineage-tree-stage--grab {
+  cursor: grab;
+}
+
+.lineage-tree-stage--grabbing {
+  cursor: grabbing;
+}
+
+.lineage-tree-stage--pointer {
+  cursor: pointer;
+}
+
+.lineage-tree-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.lineage-tree-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-3, 12px);
+  pointer-events: none;
+}
+
+.lineage-tree-empty p {
+  margin: 0;
+  font-size: var(--type-sm, 12px);
+  color: var(--ink-muted);
+  text-align: center;
+}
+
+.lineage-tree-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2, 8px);
+  flex-shrink: 0;
+  min-height: 24px;
+  padding: 3px var(--space-2, 8px);
+  border-top: 1px solid var(--border-subtle, var(--line));
+  background: var(--surface-2, var(--graphite-900));
+  font-size: var(--type-xs, 11px);
+  color: var(--ink-secondary);
+}
+
+.lineage-tree-status {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lineage-tree-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2, 8px);
+  flex-shrink: 0;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  color: var(--ink-muted);
+}
+
+.lineage-tree-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.lineage-legend-division {
+  fill: var(--processing);
+  stroke: var(--surface-2, var(--graphite-900));
+  stroke-width: 1;
+}
+
+.lineage-legend-gap {
+  stroke: var(--warning);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
+}
+
+.lineage-legend-gap-slash {
+  stroke: var(--warning);
+  stroke-width: 1.3;
+}
+
+.lineage-legend-accepted {
+  stroke: var(--mineral-bright, var(--mineral));
+  stroke-width: 2.2;
+}
+
+.lineage-legend-check {
+  fill: none;
+  stroke: var(--mineral-bright, var(--mineral));
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.lineage-legend-uncertain {
+  stroke: var(--warning);
+  stroke-width: 1.5;
+  stroke-dasharray: 3.5 2;
+}
+
+.lineage-legend-uncertain-mark {
+  fill: var(--surface-2, var(--graphite-900));
+  stroke: var(--warning);
+  stroke-width: 1.3;
+}
+
+.lineage-legend-missing {
+  stroke: var(--warning);
+  stroke-width: 1.5;
+  stroke-dasharray: 1.5 2.5;
+}
+
+.lineage-legend-missing-mark {
+  fill: var(--surface-2, var(--graphite-900));
+  stroke: var(--warning);
+  stroke-width: 1.3;
+}
+
+.lineage-tree-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+@container (max-width: 520px) {
+  .lineage-tree-counts { display: none; }
+}
+
+@container (max-width: 690px) {
+  .lineage-tree-legend span {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lineage-tree-btn {
+    transition: none;
+  }
+}
+
+:root[data-reduced-motion="true"] .lineage-tree-btn,
+[data-reduced-motion="true"] .lineage-tree-btn {
+  transition: none;
+}
