@@ -84,6 +84,7 @@ import {
   FolderOpen,
   LayoutGrid,
   PanelsTopLeft,
+  Search as FindResults,
   MonitorUp,
   PanelLeft,
   PanelRight,
@@ -1139,6 +1140,7 @@ export default function ResearchWorkbench({
   const [sourcesHidden, setSourcesHidden] = useState(false);
   const [toolsHidden, setToolsHidden] = useState(false);
   const [layersOpen, setLayersOpen] = useState(true);
+  const [resultSearch, setResultSearch] = useState<number | null>(null);
   const sourcesToggle = useRef<HTMLButtonElement>(null);
   const toolsToggle = useRef<HTMLButtonElement>(null);
   const toggleWorkbenchTools = useRef(() => setToolsHidden((hidden) => !hidden));
@@ -1535,6 +1537,18 @@ export default function ResearchWorkbench({
     return () => observer.disconnect();
   }, [presenting, source?.id, tab, preferences.textSize, preferences.font]);
   const resultDiscriminators = useMemo(() => resultRowDiscriminators(sourceResults), [sourceResults]);
+  const canFindResults = Boolean(api.searchResults && snapshot?.project.project_id && presenting);
+  useEffect(() => {
+    if (!canFindResults || documentSwitching) return;
+    const find = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.repeat || event.isComposing || !(event.metaKey || event.ctrlKey) ||
+          event.altKey || !event.shiftKey || event.key.toLowerCase() !== "f" || document.querySelector("dialog[open], [aria-modal=true]")) return;
+      event.preventDefault();
+      setResultSearch(studyEpoch);
+    };
+    window.addEventListener("keydown", find);
+    return () => window.removeEventListener("keydown", find);
+  }, [canFindResults, studyEpoch, documentSwitching]);
   const resultsById = useMemo(() => new Map(snapshot?.results.map((item) => [item.id, item])), [snapshot?.results]);
   const numberScope = `${documentEpoch}:${source?.id}:${source?.sha256}`;
   const reportSourceViewportSize = useCallback((size: { width: number; height: number }) => {
@@ -5814,7 +5828,11 @@ export default function ResearchWorkbench({
           )}
           <div className="research-layers-heading"><h2><button type="button" aria-controls="research-layer-stack" aria-expanded={layersOpen}
             onClick={() => setLayersOpen(open => !open)}><ChevronRight aria-hidden="true" />Layers &amp; results</button></h2>
-          {source && window.lociImageWindows && <div className="research-window-actions"><button aria-label="Restore image windows" title="Restore image windows" disabled={Boolean(busy) || documentSwitching}
+          <div className="research-window-actions">
+          {canFindResults && <button className="research-find-results" aria-label="Find saved results" title="Find saved results (Ctrl or ⌘ Shift F)"
+            aria-keyshortcuts="Meta+Shift+F Control+Shift+F" aria-haspopup="dialog" disabled={documentSwitching}
+            onClick={() => setResultSearch(studyEpoch)}><FindResults aria-hidden="true" /></button>}
+          {source && window.lociImageWindows && <><button aria-label="Restore image windows" title="Restore image windows" disabled={Boolean(busy) || documentSwitching}
             onClick={() => void report(async () => {
               await viewStore.current?.flush();
               await window.lociImageWindows!.restore();
@@ -5822,7 +5840,8 @@ export default function ResearchWorkbench({
           {imageStageHidden && sendToDisplay}
           {imageStageHidden && <DetachablePanelHandle key={imageDetachKey} label="Detach image" iconOnly
             disabled={imageDetachDisabled} title={imageDetachTitle}
-            onDetach={() => detachImage()} onDropOutside={dropPoint => detachImage({ atPointer: true, dropPoint })} />}</div>}
+            onDetach={() => detachImage()} onDropOutside={dropPoint => detachImage({ atPointer: true, dropPoint })} />}</>}
+          </div>
           </div>
           <div id="research-layer-stack" className="research-layer-stack" data-help-group="side" hidden={!layersOpen}>
           {source && <button className={!resultId ? "selected original-layer" : "original-layer"} aria-pressed={!resultId}
@@ -5868,7 +5887,10 @@ export default function ResearchWorkbench({
             }} />
           </div>
           <WorkspaceRecordActions key={studyEpoch} api={api} snapshot={snapshot} source={source}
-            busy={busy !== null} onBusy={setBusy} onError={setError} onChange={(next) => {
+            finder={canFindResults && resultSearch === studyEpoch && !documentSwitching ? {
+              onInspect: inspectStudyResult, onRefresh: refreshLargeHistory, onClose: () => setResultSearch(null),
+            } : undefined}
+            busy={busy !== null || documentSwitching} onBusy={setBusy} onError={setError} onChange={(next) => {
               if (resultId && !next.results.some((item) => item.id === resultId)) {
                 setResultId(null); setResultView(null); setImage(null); setRows([]); setSelectedRow(null);
                 setCorrectionPoints([]); setRedoStack([]);

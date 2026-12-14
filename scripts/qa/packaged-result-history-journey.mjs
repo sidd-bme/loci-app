@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { placeQaWindow } from "./display-placement.mjs";
 import { selectStudySection, selectWorkbenchTool } from "../../desktop/tests/workbench-qa-helpers.mjs";
 
 const repo = path.resolve(import.meta.dirname, "../..");
@@ -93,6 +94,93 @@ async function inspectChoices(page, entry) {
   return { export_selections: [older, newest], intensity_blocked: older, comparison };
 }
 
+async function inspectSearch(page, entry) {
+  const finder = page.locator("dialog.result-finder");
+  const button = name => finder.getByRole("button", { name, exact: true });
+  const input = finder.getByLabel("Search saved results", { exact: true });
+  const results = finder.locator(".finder-row");
+  if (entry === "Open study") {
+    await page.getByRole("button", { name: "Find saved results" }).click();
+  } else {
+    await page.keyboard.press("Meta+Shift+f");
+  }
+  await results.nth(49).waitFor();
+  assert.equal(await results.count(), 50);
+  assert.match(await results.first().getAttribute("aria-label"), new RegExp(fixture.results.at(-1).revision_hash.slice(0, 12)));
+  await input.press("ArrowDown");
+  await page.keyboard.press("End");
+  assert(await results.last().evaluate(node => node === document.activeElement));
+  await page.screenshot({ path: path.join(output, entry + "-finder.png") });
+  await button("Next result page").click();
+  await finder.getByText("Page 2", { exact: true }).waitFor();
+  await results.nth(49).waitFor();
+  assert.equal(await results.count(), 50);
+  assert.match(await results.last().getAttribute("aria-label"), new RegExp(older.revision_hash.slice(0, 12)));
+  await button("Previous result page").click();
+  await finder.getByText("Page 1", { exact: true }).waitFor();
+  await results.nth(49).waitFor();
+  await finder.getByLabel("Review state").selectOption("reviewed");
+  await results.first().and(finder.getByRole("button", { name: /Reviewed, revision /u })).waitFor();
+  assert.equal(await results.count(), 1);
+  await finder.getByLabel("Working list").selectOption("hidden");
+  await finder.getByText("No cleared results match these filters.").waitFor();
+  await finder.getByLabel("Working list").selectOption("visible");
+  await input.fill("no-result-under-this-identifier");
+  await finder.getByText("No saved results match these filters.").waitFor();
+  await input.fill(older.revision_hash);
+  await results.first().waitFor();
+  assert.equal(await results.count(), 1);
+  await button("Record").click();
+  const record = finder.locator(".finder-binding");
+  for (const text of [fixture.source_id, older.id, older.revision_hash]) {
+    await record.getByText(text, { exact: true }).waitFor();
+  }
+  await page.screenshot({ path: path.join(output, entry + "-revision.png") });
+  await button("Open result").click();
+  await finder.waitFor({ state: "hidden" });
+  await page.locator(`#research-layer-stack button[data-result-id="${older.id}"][aria-pressed="true"]`).waitFor();
+  return { opened: older, order: "newest first", page_size: 50, search_entry: entry === "Open study" ? "button" : "keyboard" };
+}
+
+// Changes only the working list, and only in an explicitly disposable fixture.
+async function inspectRecovery(page) {
+  assert.equal(process.env.LOCI_QA_DISPOSABLE, "1");
+  const actions = page.locator(".workspace-record-actions");
+  await actions.getByText("Manage images & results", { exact: true }).click();
+  const clear = actions.getByRole("button", { name: "Clear image results", exact: true });
+  await clear.click();
+  const pages = actions.getByRole("group", { name: "Cleared result pages" });
+  await pages.waitFor();
+  const countHidden = async () => {
+    const view = await page.evaluate(() => window.lociResearch.getSnapshot());
+    assert.equal(view.project.counts.results, count);
+    return view.workspace.hidden_results.length;
+  };
+  assert.equal(await countHidden(), count);
+  assert.equal(await actions.locator(".workspace-restorable button[aria-label^=Restore]").count(), 50);
+  await pages.getByRole("button", { name: "Previous" }).click();
+  assert.equal(await actions.locator(".workspace-restorable button[aria-label^=Restore]").count(), 50);
+  await page.keyboard.press("Meta+Shift+f");
+  const finder = page.locator("dialog.result-finder");
+  await finder.getByLabel("Working list").selectOption("hidden");
+  await finder.getByLabel("Search saved results", { exact: true }).fill(older.revision_hash);
+  const restore = finder.getByRole("button", { name: "Restore result", exact: true });
+  await finder.getByRole("button", { name: "Record", exact: true }).click();
+  await finder.locator(".finder-binding").getByText(older.revision_hash, { exact: true }).waitFor();
+  assert.equal(await finder.locator(".finder-row").count(), 1);
+  await page.screenshot({ path: path.join(output, "restore.png") });
+  await restore.click();
+  await finder.waitFor({ state: "hidden" });
+  const after = await page.evaluate(() => window.lociResearch.getSnapshot());
+  assert.equal(after.workspace.hidden_results.length, count - 1);
+  assert.deepEqual(after.results.map(({ id, revision_hash }) => ({ id, revision_hash })), [older]);
+  assert.equal(after.results[0].review.disposition, "reviewed");
+  await actions.locator(".workspace-change-receipt").getByRole("button", { name: "Undo" }).click();
+  await actions.locator(".workspace-change-receipt").waitFor({ state: "hidden" });
+  assert.equal(await countHidden(), count);
+  return { restored: older, after_undo: count };
+}
+
 async function inspect(page) {
   const layerStack = page.locator("#research-layer-stack");
   const pager = layerStack.getByRole("group", { name: "Result history pages" });
@@ -147,6 +235,9 @@ try {
     try {
       const page = await app.firstWindow();
       page.setDefaultTimeout(45_000);
+      if (process.env.LOCI_QA_SECONDARY_DISPLAY) {
+        await placeQaWindow(app, { requestedDisplay: process.env.LOCI_QA_SECONDARY_DISPLAY, launch: report.checks.length + 1 }, report);
+      }
       page.on("pageerror", (error) => report.page_errors.push(error.message));
       await page.locator("main.image-first-empty").waitFor();
       if (entry === "Open study") {
@@ -167,8 +258,19 @@ try {
       await page.locator("#research-layer-stack").getByText(initialRange, { exact: true }).waitFor();
       const entryMs = performance.now() - started;
       const refreshMs = await inspect(page);
+      const search = await inspectSearch(page, entry);
       const choices = await inspectChoices(page, entry);
-      report.checks.push({ entry, entry_ms: entryMs, refresh_ms: refreshMs, inspected: older, choices });
+      if (entry === "Recent work" && process.env.LOCI_QA_DISPOSABLE === "1") {
+        report.recovery = await inspectRecovery(page);
+      }
+      report.checks.push({ entry, entry_ms: entryMs, refresh_ms: refreshMs, inspected: older, search, choices });
+    } catch (error) {
+      const page = app.windows()[0];
+      if (page) {
+        await page.screenshot({ path: path.join(output, "failure.png") }).catch(() => {});
+        report.last_search = await page.locator(".result-finder").allTextContents().catch(() => []);
+      }
+      throw error;
     } finally {
       const closed = app.waitForEvent("close", { timeout: 30_000 });
       await app.evaluate(({ app }) => { setImmediate(() => app.quit()); });

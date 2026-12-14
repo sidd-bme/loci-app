@@ -366,6 +366,31 @@ def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
             params["destination"],
             params["application_version"],
         )
+    if method == "research_zarr_display_tiles":
+        from .research_project import checked_id
+        from .viewer_image import zarr_display_tiles
+
+        if set(params) != {"project", "request"} or not isinstance(params["request"], dict):
+            raise ValueError("Choose a study and exact tile request")
+        request = params["request"]
+        source_id = checked_id(request.get("source_id"))
+        workbench = _open(params["project"])
+        source = workbench.project.source(source_id)
+        if source.get("source_kind") != "ome_zarr" or source["sha256"] != request.get(
+            "source_sha256"
+        ):
+            raise ValueError("The displayed OME-Zarr source has changed")
+        return {"tiles": zarr_display_tiles(workbench._session(source_id), request)}
+    if method == "research_result_search":
+        from .research_result_search import cancellation_check
+
+        exact_keys(params, {"project", "request", "_cancel_marker"}, method)
+        check = cancellation_check(params["_cancel_marker"]) if "_cancel_marker" in params else None
+        if check:
+            check()
+        return ResearchProject.search_saved_results(
+            params["project"], params["request"], check=check
+        )
     if method == "research_result_metadata_page":
         if set(params) != {"project", "request"} or not isinstance(params["request"], dict):
             raise ValueError("Result metadata page requires a project and request")

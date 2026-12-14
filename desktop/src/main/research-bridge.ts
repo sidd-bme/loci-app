@@ -1,3 +1,5 @@
+import { checkZarrGroup, checkedTileImages } from "../shared/zarr-display-tiles";
+import { ResultSearchReader } from "./result-search-reader";
 import { checkedReceipt as checkedLineageReceipt, checkedReview as checkedLineageReview,
   reviewAction, reviewBinding, reviewTip } from "../shared/lineage-review";
 import {
@@ -434,6 +436,7 @@ async function collectImageFolder(rootPath: string): Promise<string[]> {
 export class ResearchBridge {
   private readonly worker = new EngineWorkerClient();
   private readonly control = new EngineWorkerClient();
+  private readonly resultSearch = new ResultSearchReader();
   private readonly spotiflowInstaller = new SpotiflowInstaller(this.control, () => app.getPath("temp"));
   private readonly plantsegInstaller = new ManagedRuntimeInstaller(this.control, () => app.getPath("temp"), {
     label: "PlantSeg", modelId: PLANTSEG_ID, planRpc: "research_plantseg_provision_plan",
@@ -579,12 +582,18 @@ export class ResearchBridge {
   private createViewerQueue(): ViewerRequestQueue {
     const viewer = this.viewer;
     return new ViewerRequestQueue(async (operation, params) => {
-      const { project, epoch, request } = params as { project: string; epoch: number; request: object };
+      const { project, epoch, request, grouped } = params as { project: string; epoch: number; request: object; grouped?: boolean };
       const assertCurrent = () => {
         if (this.closing || this.viewer !== viewer || this.project !== project || this.viewDocumentEpoch !== epoch)
           throw new Error("The image view is no longer current.");
       };
       assertCurrent();
+      if (grouped) {
+        checkZarrGroup(request);
+        const batch = await viewer.request("research_zarr_display_tiles", { project, request }, 0);
+        assertCurrent();
+        return checkedTileImages(batch, request);
+      }
       const output = await viewer.request("research_execute", { project, operation, request }, 0);
       assertCurrent();
       return output;
@@ -627,6 +636,7 @@ export class ResearchBridge {
     this.directVolumeSource = null;
     this.viewerQueue.cancelPending(new Error("The image study changed."));
     this.cancelCytAssistReads();
+    this.resultSearch.reset();
     this.cytAssistRelink.clear();
     this.viewDocumentEpoch += 1;
     this.trainingPackages.reset();
@@ -3037,6 +3047,29 @@ export class ResearchBridge {
     handle("compute-targets", (operation, request) => this.computeTargets(operation, request));
     handle("create", () => this.choose(true));
     handle("open", () => this.choose(false));
+    handle("zarr-display-tiles", async (group, lane, ...extra) => {
+      if (this.closing || this.switching) throw new Error("Wait for the study to finish opening.");
+      if (extra.length || typeof lane !== "string" || !/^[a-z0-9][a-z0-9_-]{0,63}$/u.test(lane))
+        throw new Error("Invalid display tile lane.");
+      checkZarrGroup(group);
+      assertResearchRequestBound("viewer_tile", group);
+      return this.viewerQueue.request("viewer_tile", {
+        project: this.requireProject(), epoch: this.viewDocumentEpoch, request: group, grouped: true,
+      }, lane);
+    });
+    handle("result-search", async (id, request, ...extra) => {
+      if (extra.length) throw new Error("Unexpected result search arguments.");
+      if (this.closing || this.switching) throw new Error("Wait for the study to finish opening.");
+      const project = this.requireProject();
+      const epoch = this.viewDocumentEpoch;
+      return this.resultSearch.read(project, id, request, () =>
+        !this.closing && this.project === project && this.viewDocumentEpoch === epoch,
+      );
+    });
+    handle("result-search-cancel", async (id, ...extra) => {
+      if (extra.length) throw new Error("Unexpected result search arguments.");
+      this.resultSearch.cancel(id);
+    });
     handle("snapshot", () => this.snapshot());
     handle("activity", async (projectId, cursor, ...extra) => {
       const validId = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9]{32}$/.test(value);
@@ -4288,6 +4321,7 @@ export class ResearchBridge {
     const stardistShutdown = this.stardistInstaller.dispose();
     this.cytassistImport?.cancel();
     this.cancelCytAssistReads();
+    this.resultSearch.reset();
     this.volumePreview?.stop();
     this.viewerQueue.cancelPending(new Error("Loci is closing."));
     if (this.dynacellInstall) {
@@ -4342,6 +4376,7 @@ export class ResearchBridge {
     this.plantsegInstaller.forceDispose();
     this.cytassistImport?.cancel();
     this.cancelCytAssistReads();
+    this.resultSearch.reset();
     this.dynacell.cancel();
     this.stardist2dDownloads.cancel();
     this.checkpointSetup?.cancel();

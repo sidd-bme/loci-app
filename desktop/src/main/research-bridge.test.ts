@@ -928,6 +928,82 @@ describe("native research bridge", () => {
     }, 0);
   });
 
+  it("keeps Zarr grouping on the queued image lane and binds every tile before returning pixels", async () => {
+    const project = path.join(root, "Large.loci-study");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+    await call("create");
+    const selections = [0, 512].map(x => ({ x, y: 0, level: 0, z: 0, c: 0, t: 0, width: 512, height: 11 }));
+    const group = { source_id: "a".repeat(32), source_sha256: sha, selections,
+      channels: [{ channel: 0, low: 0, high: 42, visible: true, gamma: 1, color: "#fefefe" }] };
+    const tiles = selections.map((selection, i) => ({
+      source_sha256: sha, selection, projection: null, image: "data:image/png;base64," + i,
+    }));
+    const before = mocks.request.mock.calls.length;
+    for (const update of [{ path: "/unsupported" }, { selections: Array(9).fill(selections[0]) },
+      { selections: [selections[0], { ...selections[1], t: 1 }] }, { source_sha256: "old" }]) {
+      await expect(call("zarr-display-tiles", { ...group, ...update }, "main")).rejects.toThrow(/tiles/);
+    }
+    await expect(call("zarr-display-tiles", group, " / ")).rejects.toThrow(/lane/);
+    expect(mocks.request.mock.calls.length).toBe(before);
+    mocks.request.mockResolvedValueOnce({ tiles });
+    await expect(call("zarr-display-tiles", group, "main")).resolves.toEqual(tiles.map(tile => tile.image));
+    expect(mocks.request).toHaveBeenLastCalledWith("research_zarr_display_tiles", { project, request: group }, 0);
+    for (const bad of [[...tiles].reverse(), tiles.slice(0, 1),
+      [tiles[0], { ...tiles[1], source_sha256: "changed" }],
+      [tiles[0], { ...tiles[1], image: "file:///unexpected" }],
+      [tiles[0], { ...tiles[1], projection: "mean" }]]) {
+      mocks.request.mockResolvedValueOnce({ tiles: bad });
+      await expect(call("zarr-display-tiles", group, "main")).rejects.toThrow(/coordinates/);
+    }
+  });
+
+  it("reads one exact result page on a separate worker and cancels only its own lease", async () => {
+    const project = path.join(root, "Catalog.loci-study");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+    await call("create");
+    const originalWorkers = mocks.clients.length;
+    const id = "a".repeat(32), other = "b".repeat(32);
+    const q = {
+      project_id: id, source_id: null, visibility: "visible", disposition: "all", query: "", limit: 2, cursor: null,
+    };
+    const empty = { project_id: id, workspace_revision: 0, window: sha, items: [], next_cursor: null };
+    const hit = { id: other, revision_hash: sha, source_id: id, source_sha256: sha, kind: "segmentation",
+      method_label: "Threshold segmentation", parent_id: null, created_at: "2026-11-17T00:00:00+00:00", disposition: "pending" };
+    const full = { ...empty, items: [hit] };
+    await expect(call("result-search", id, { ...q, path: "/wrong" })).rejects.toThrow(/valid result search/);
+    await expect(call("result-search", id, { ...q, limit: 51 })).rejects.toThrow(/valid result search/);
+    await expect(call("result-search", id, q, 1)).rejects.toThrow(/arguments/);
+    expect(mocks.clients).toHaveLength(originalWorkers);
+    let finish!: (value: unknown) => void;
+    let marker = "";
+    mocks.request.mockImplementationOnce((method: string, params: Record<string, unknown>) => {
+      expect(method).toBe("research_result_search");
+      marker = String(params._cancel_marker);
+      expect(params).toEqual({ project, request:q, _cancel_marker:marker });
+      return new Promise(resolve => { finish = resolve; });
+    });
+    const pending = call("result-search", id, q);
+    await vi.waitFor(() => expect(marker).toBeTruthy());
+    expect(mocks.clients).toHaveLength(originalWorkers + 1);
+    expect(mocks.clients.at(-1)?.request).toHaveBeenCalledTimes(1);
+    await call("result-search-cancel", other);
+    expect((await fs.stat(marker)).isDirectory()).toBe(true);
+    await call("result-search-cancel", id);
+    await expect(fs.stat(marker)).rejects.toMatchObject({ code: "ENOENT" });
+    finish(full);
+    await expect(pending).rejects.toThrow(/canceled/);
+    mocks.request.mockResolvedValueOnce(full);
+    await expect(call("result-search", other, q)).resolves.toEqual(full);
+    for (const invalid of [
+      { ...full, project_id: other }, { ...full, items: [{ ...hit, path: "/wrong" }] },
+      { ...full, items: [hit, hit] }, { ...full, items: [{ ...hit, revision_hash: "bad" }] },
+      { ...full, next_cursor: { before: other, scope:sha, window:sha } },
+    ]) {
+      mocks.request.mockResolvedValueOnce(invalid);
+      await expect(call("result-search", other, q)).rejects.toThrow(/incomplete page/);
+    }
+  });
+
   it("binds manual lineage review to the active graph and confirms exact edits and audit receipts", async () => {
     const project = path.join(root, "History.loci-study");
     mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });

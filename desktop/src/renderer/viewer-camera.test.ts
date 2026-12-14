@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ResearchSource } from "../shared/research-contracts";
-import { boundedCamera, fitCamera, imageExtent, screenToSource, sourceToScreen, visibleTiles, zoomCamera } from "./viewer-camera";
+import { alignPixelGrid, boundedCamera, displayTileStack, fitCamera, imageExtent, screenToSource, sourceToScreen, visibleTiles, zoomCamera } from "./viewer-camera";
 
 const source: ResearchSource = { id: "a", name: "fixture", sha256: "b", metadata: {
   dimensions: { x: 8998, y: 10121, c: 3, z: 1, t: 1 },
@@ -106,3 +106,50 @@ describe("image camera independent of analysis scope", () => {
   });
 });
 
+
+describe("physical display pixel registration", () => {
+  it("removes an exact half-pixel ambiguity for odd image widths on a Retina display", () => {
+    const extent = { width: 2169, height: 2048, aspectY: 1 };
+    const size = { width: 666, height: 764 };
+    const saved = Object.freeze({ x: 1084.5, y: 1024, scale: .5 });
+    const draw = alignPixelGrid(saved, size, extent, 2);
+    expect(draw).toEqual({ x: 1084, y: 1024, scale: .5 });
+    expect(saved.x).toBe(1084.5);
+    const edge = sourceToScreen(draw, size, extent, 512, 512);
+    expect(Number.isInteger(edge.x * 2)).toBe(true);
+    expect(screenToSource(draw, size, extent, edge.x + .25, edge.y + .25)).toEqual({ x: 512.5, y: 512.5 });
+    expect(alignPixelGrid(draw, size, extent, 2)).toBe(draw);
+  });
+  it("keeps unequal physical spacing and leaves subpixel sampling alone", () => {
+    for (const dpr of [1, 1.25, 1.5, 2, 3]) {
+      const extent = { width: 511, height: 728, aspectY: 1.37 };
+      const size = { width: 731, height: 499 };
+      const c = { x: 43.125, y: 72.75, scale: 2 / dpr };
+      const next = alignPixelGrid(c, size, extent, dpr);
+      expect(next.y).toBe(c.y);
+      expect(next.scale).toBe(c.scale);
+      expect(Math.abs(next.x - c.x) * c.scale * dpr).toBeLessThanOrEqual(.5);
+      const edge = sourceToScreen(next, size, extent, 34, 9);
+      expect(edge.x * dpr).toBeCloseTo(Math.round(edge.x * dpr), 10);
+      const fractional = { ...c, scale: 1.25 / dpr };
+      expect(alignPixelGrid(fractional, size, extent, dpr)).toBe(fractional);
+    }
+  });
+});
+
+it("uses the requested complete level even with sharper tiles from a previous zoom", () => {
+  const item = (key: string, level: number, x = 0) => ({
+    tile: { key, level, x, y: 0, left: x * 2, top: 0, width: 256, height: 256,
+      sourceWidth: level === 0 ? 256 : 512, sourceHeight: level === 0 ? 256 : 512 },
+  });
+  const base = item("overview", -1), preview = item("preview", -1);
+  const left = item("1:0:0", 1), right = item("1:256:0", 1, 256), fine = item("0:0:0", 0);
+  const needed = [right.tile, left.tile];
+  const cache = new Map([preview, fine, right, base].map(entry => [entry.tile.key, entry]));
+  expect(displayTileStack(cache, needed, "overview")).toEqual([base, right, fine, preview]);
+  cache.set(left.tile.key, left);
+  expect(displayTileStack(cache, needed, "overview")).toEqual([base, left, right, preview]);
+  expect(displayTileStack(cache, [fine.tile], "overview")).toEqual([base, fine, preview]);
+  expect(displayTileStack(cache, [], "overview")).toEqual([base, preview]);
+  expect(cache.size).toBe(5);
+});
