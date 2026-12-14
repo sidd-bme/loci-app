@@ -11,6 +11,9 @@ from .research_large_exchange import _read_bounded_bytes
 from .research_project import SHA_PATTERN, canonical_json, checked_id, parse_json
 
 KIND = "organoidtracker_graph"
+SOURCE_FIELDS = ("dimensions", "timing", "plane_times", "plane_positions", "format")
+UNIFORM_SCHEMA = "loci.organoidtracker-aut-v1/1"
+MEASURED_SCHEMA = "loci.organoidtracker-aut-v1/2"
 MAX_NODES = 50_000
 ORIGINS = ("unspecified", "model-output", "manually-annotated", "synthetic")
 
@@ -39,7 +42,7 @@ def identity(raw):
     return (integer(raw["_time_point_number"]), *(number(raw[a]) for a in "xyz"))
 
 
-def grid(source):
+def _calibration(source, timing_source):
     meta = source["metadata"]
     cal = meta.get("physical_calibration") or {}
     timing = meta.get("timing") or {}
@@ -50,23 +53,99 @@ def grid(source):
         or meta.get("plane_positions")
         or cal.get("axes") != "ZYX"
         or cal.get("unit") != "µm"
-        or timing.get("source") != "ome-time-increment"
+        or timing.get("source") != timing_source
         or timing.get("interval_unit") != "s"
     ):
         raise ValueError(
-            "Select a calibrated native ZYX OME-TIFF time series with uniform OME timing "
+            "Select a calibrated native ZYX OME-TIFF time series with compatible OME timing "
             "and no stage transform"
         )
     spacing = list(reversed(cal["spacing"]))
+    if len(spacing) != 3 or min(map(number, spacing)) <= 0 or meta["dimensions"]["t"] < 2:
+        raise ValueError("A positive 3D calibration and time series are required")
+    return spacing, timing
+
+
+def grid(source):
+    """Uniform grid shared with the position detector, which requires TimeIncrement."""
+    spacing, timing = _calibration(source, "ome-time-increment")
     interval = number(timing["uniform_interval"])
-    if (
-        len(spacing) != 3
-        or min(map(number, spacing)) <= 0
-        or interval <= 0
-        or meta["dimensions"]["t"] < 2
-    ):
+    if interval <= 0:
         raise ValueError("A positive 3D calibration and time series are required")
     return spacing, interval
+
+
+def _measured_clock(meta, nominal):
+    timing = meta["timing"]
+    times = timing.get("elapsed_times")
+    intervals = timing.get("frame_intervals")
+    if (
+        not isinstance(times, (list, tuple))
+        or len(times) != meta["dimensions"]["t"]
+        or len(times) < 2
+        or not isinstance(intervals, (list, tuple))
+        or len(intervals) != len(times) - 1
+        or timing.get("timestamps")
+    ):
+        raise ValueError("Complete, unambiguous OME Plane DeltaT values are required")
+
+    origin = number(times[0])
+    if origin < 0 or number(nominal) <= 0:
+        raise ValueError("Invalid OME DeltaT origin or nominal .aut interval")
+    elapsed = [number(value) - origin for value in times]
+    increment = timing.get("uniform_interval")
+    if increment is not None and not math.isclose(number(increment), nominal, rel_tol=1e-8):
+        raise ValueError("OME TimeIncrement conflicts with the .aut interval")
+    for i, interval in enumerate(intervals):
+        if number(interval) != times[i + 1] - times[i] or elapsed[i + 1] <= elapsed[i]:
+            raise ValueError("OME Plane DeltaT must increase strictly at each frame")
+        if increment is not None:
+            # Absolute DeltaT values can be days apart from zero. Subtraction
+            # inherits the rounding of both endpoints, even for short exposures.
+            # Never tolerate more relative error than the nominal clock check.
+            rounding = min(math.ulp(times[i]) + math.ulp(times[i + 1]), interval * 1e-8)
+            if not math.isclose(increment, interval, rel_tol=1e-12, abs_tol=rounding):
+                raise ValueError("OME TimeIncrement conflicts with Plane DeltaT")
+    return {"delta_t_origin_s": origin, "elapsed_s": elapsed}
+
+
+def _verify_planes(meta):
+    from .native_image import _time_in_seconds
+
+    # The native reader normalizes units. Require complete coverage and one
+    # value per frame, including for a portable study before relink.
+    dims = meta["dimensions"]
+    times = meta["timing"]["elapsed_times"]
+    planes = meta.get("plane_times")
+    if (
+        not isinstance(planes, (list, tuple))
+        or any(integer(dims.get(a)) <= 0 for a in "tczs")
+        or len(planes) != math.prod(dims[a] for a in "tczs")
+    ):
+        raise ValueError("Incomplete OME Plane DeltaT values")
+    seen = set()
+    for plane in planes:
+        if not isinstance(plane, dict):
+            raise ValueError("Invalid OME Plane DeltaT record")
+        t, c, z = (integer(plane.get(a)) for a in "tcz")
+        sample = plane.get("sample")
+        key = (t, c, z, sample)
+        unit = plane.get("delta_t_unit")
+        if not isinstance(unit, str) or _time_in_seconds(
+            number(plane.get("delta_t")), unit, context="OME Plane DeltaT"
+        ) != plane.get("delta_t_seconds"):
+            raise ValueError("Saved native image Plane DeltaT disagrees with normalized seconds")
+        if (
+            not 0 <= t < dims["t"]
+            or not 0 <= c < dims["c"]
+            or not 0 <= z < dims["z"]
+            or (dims["s"] == 1 and sample is not None)
+            or (dims["s"] > 1 and not 0 <= integer(sample) < dims["s"])
+            or key in seen
+            or number(plane.get("delta_t_seconds")) != times[t]
+        ):
+            raise ValueError("Ambiguous OME Plane DeltaT values")
+        seen.add(key)
 
 
 def validate(data, source, document_id):
@@ -83,9 +162,27 @@ def validate(data, source, document_id):
         "nodes",
         "edges",
     }
-    if set(data) != keys or data["schema"] != "loci.organoidtracker-aut-v1/1":
+    measured = data.get("schema") == MEASURED_SCHEMA
+    if measured:
+        keys.update(("elapsed_s", "delta_t_origin_s"))
+    if set(data) != keys or data["schema"] not in (UNIFORM_SCHEMA, MEASURED_SCHEMA):
         raise ValueError("Unknown OrganoidTracker study graph")
-    spacing, interval = grid(source)
+    meta = source["metadata"]
+    dims = meta["dimensions"]
+    if measured:
+        spacing, _ = _calibration(source, "ome-plane-delta-t")
+        clock = _measured_clock(meta, data["interval_s"])
+        _verify_planes(meta)
+        if not isinstance(data["elapsed_s"], list) or any(
+            canonical_json(data[k]) != canonical_json(v) for k, v in clock.items()
+        ):
+            raise ValueError("OrganoidTracker graph and OME Plane DeltaT disagree")
+        time_extent = clock["elapsed_s"][-1]
+    else:
+        spacing, interval = grid(source)
+        if not math.isclose(number(data["interval_s"]), interval, rel_tol=1e-8):
+            raise ValueError("OrganoidTracker and source calibration disagree")
+        time_extent = (dims["t"] - 1) * interval
     if (
         data["source_id"] != source["id"]
         or data["source_sha256"] != source["sha256"]
@@ -98,9 +195,7 @@ def validate(data, source, document_id):
         raise ValueError("OrganoidTracker graph or source identity changed")
     if len(data["spacing_xyz_um"]) != 3 or not all(
         math.isclose(number(a), b, rel_tol=1e-8)
-        for a, b in zip(
-            [*data["spacing_xyz_um"], data["interval_s"]], [*spacing, interval], strict=True
-        )
+        for a, b in zip(data["spacing_xyz_um"], spacing, strict=True)
     ):
         raise ValueError("OrganoidTracker and source calibration disagree")
     first = integer(data["first"])
@@ -108,10 +203,8 @@ def validate(data, source, document_id):
     edges = data["edges"]
     if not 1 <= len(nodes) <= MAX_NODES or not 1 <= len(edges) <= MAX_NODES:
         raise ValueError("Select a linked graph within the 50,000 node and link limits")
-    dims = source["metadata"]["dimensions"]
-    if not all(
-        math.isfinite((dims[a] - 1) * scale)
-        for a, scale in zip("xyzt", [*spacing, interval], strict=True)
+    if not math.isfinite(time_extent) or not all(
+        math.isfinite((dims[a] - 1) * scale) for a, scale in zip("xyz", spacing, strict=True)
     ):
         raise ValueError("Physical extent of the source is not finite")
     for t, x, y, z in nodes:
@@ -210,7 +303,7 @@ def decode(raw, source, first, origin):
     if set(resolution) != {"x_um", "y_um", "z_um", "t_m"}:
         raise ValueError("An explicit XYZ and time calibration is required in the .aut")
     data = dict(
-        schema="loci.organoidtracker-aut-v1/1",
+        schema=UNIFORM_SCHEMA,
         source_id=source["id"],
         source_sha256=source["sha256"],
         series=source["metadata"]["selected_series"],
@@ -222,6 +315,10 @@ def decode(raw, source, first, origin):
         nodes=[list(n) for n in nodes],
         edges=edges,
     )
+    if (source["metadata"].get("timing") or {}).get("source") == "ome-plane-delta-t":
+        data.update(
+            schema=MEASURED_SCHEMA, **_measured_clock(source["metadata"], data["interval_s"])
+        )
     validate(data, source, digest(data)[:32])
     return data
 
@@ -232,7 +329,7 @@ def bound_source(project, binding):
     source = project.source(
         binding["source_id"],
         verify=True,
-        native_metadata_fields=("dimensions", "timing", "plane_positions", "format"),
+        native_metadata_fields=SOURCE_FIELDS,
     )
     if source["sha256"] != binding["source_sha256"]:
         raise ValueError("Selected source fingerprint changed")

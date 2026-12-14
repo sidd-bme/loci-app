@@ -1,3 +1,5 @@
+import { checkedReceipt as checkedLineageReceipt, checkedReview as checkedLineageReview,
+  reviewAction, reviewBinding, reviewTip } from "../shared/lineage-review";
 import {
   checkedOrganoidPositionsBinding, checkedOrganoidPositionsList, checkedOrganoidPositionsPreview,
   checkedOrganoidPositionsRequest, checkedOrganoidPositionsSet, checkedOrganoidPositionsStatus,
@@ -157,7 +159,7 @@ const MAX_FOLDER_SOURCES = 10_000;
 const MAX_FOLDER_ENTRIES = 50_000;
 const MAX_FOLDER_DEPTH = 64;
 const MAX_FOLDER_PATH_BYTES = 4 * 1024 * 1024;
-const CYTASSIST_IMAGE_OPERATIONS = new Set([
+const BOUND_VIEW_OPERATIONS = new Set([
   "viewer_defaults", "viewer_tile", "viewer_histogram", "source_annotations", "source_view", "save_source_view",
 ]);
 // Only operations whose UI follows and cancels a particular job may supply its key.
@@ -458,7 +460,7 @@ export class ResearchBridge {
   private agentPolicyRevocation = 0;
   private running: { id: string; project: string; graphRunId?: string } | null = null;
   private switching = false;
-  private cytAssistImage: { project: string; epoch: number; id: string; sha256: string } | null = null;
+  private pinnedViewerImage: { project: string; epoch: number; id: string; sha256: string } | null = null;
   private closing = false;
   private directVolumeImport: Promise<unknown> | null = null;
   private directVolumeSource: { project: string; epoch: number; id: string; sha256: string } | null = null;
@@ -1262,16 +1264,16 @@ export class ResearchBridge {
       throw new Error("Invalid research operation.");
     }
     if (this.switching) {
-      // These two pickers keep the current study open. Tile reads and revision-
-      // checked display autosaves can finish while its CytAssist index is built.
+      // Some publications reserve the study but keep its image in view. Let
+      // only that image finish painting and saving its revision-checked display.
       const exportViewSave = operation === "save_source_view" &&
         this.dataExportActive?.stage === "export" && this.dataExportActive.project === project;
-      const image = this.cytAssistImage;
+      const image = this.pinnedViewerImage;
       const binding = request as Record<string, unknown>;
-      const spatialView = image?.project === project && image.epoch === this.viewDocumentEpoch &&
-        image.id === binding.source_id && CYTASSIST_IMAGE_OPERATIONS.has(operation) &&
+      const pinnedView = image?.project === project && image.epoch === this.viewDocumentEpoch &&
+        image.id === binding.source_id && BOUND_VIEW_OPERATIONS.has(operation) &&
         (operation !== "save_source_view" || image.sha256 === binding.source_sha256);
-      if (!exportViewSave && !spatialView) throw new Error("Wait for the study to finish opening.");
+      if (!exportViewSave && !pinnedView) throw new Error("Wait for the study to finish opening.");
     }
     let viewerLane = "default";
     let taskKey: string | undefined;
@@ -2544,6 +2546,53 @@ export class ResearchBridge {
         return result;
       });
     }
+    for (const op of ["review", "append", "export"] as const) {
+      handle("lineage-" + op, async (...args) => {
+        const [binding, expected, action] = args;
+        reviewBinding(binding);
+        if (args.length !== ({ review: 1, append: 3, export: 2 })[op])
+          throw new Error("Unexpected lineage review arguments.");
+        if (this.closing || this.switching || (op !== "review" && this.running))
+          throw new Error("Finish the active study operation before reviewing links.");
+        const project = this.requireProject();
+        const epoch = this.viewDocumentEpoch;
+        const check = () => this.requireOrganoidSource(project, epoch, {
+          source_id: binding.source_id, source_sha256: binding.source_sha256,
+        });
+        if (op === "review") {
+          await check();
+          const value = await this.control.request("research_lineage_review", { project, binding }, 0);
+          await check();
+          return checkedLineageReview(value, binding);
+        }
+        reviewTip(expected);
+        this.pinnedViewerImage = { project, epoch, id: binding.source_id, sha256: binding.source_sha256 };
+        this.switching = true;
+        try {
+          await check();
+          if (op === "append") {
+            reviewAction(action);
+            const value = await this.control.request("research_lineage_append", { project, binding, expected, action }, 0);
+            await check();
+            return checkedLineageReview(value, binding, expected, action);
+          }
+          const pick = await dialog.showSaveDialog({
+            title: "Export lineage audit", defaultPath: "lineage-review.json",
+            filters: [{ name: "Lineage history and graph", extensions: ["json"] }],
+          });
+          if (pick.canceled || !pick.filePath) return null;
+          await check();
+          const receipt = await this.control.request("research_lineage_export", {
+            project, binding, expected, destination: pick.filePath,
+          }, 0);
+          await check();
+          return checkedLineageReceipt(receipt, expected);
+        } finally {
+          this.pinnedViewerImage = null;
+          this.switching = false;
+        }
+      });
+    }
     const assertCytAssistPngSource = async (
       project: string,
       epoch: number,
@@ -2621,7 +2670,7 @@ export class ResearchBridge {
           throw new Error(`The active study changed ${stage}.`);
         }
       };
-      this.cytAssistImage = { project, epoch, id: validated.source_id, sha256: validated.source_sha256 };
+      this.pinnedViewerImage = { project, epoch, id: validated.source_id, sha256: validated.source_sha256 };
       this.cytassistImport = operation;
       this.switching = true;
       try {
@@ -2680,7 +2729,7 @@ export class ResearchBridge {
         if (error instanceof Error && error.message === CYTASSIST_CANCELED) return null;
         throw error;
       } finally {
-        this.cytAssistImage = null;
+        this.pinnedViewerImage = null;
         this.cytassistImport = null;
         this.switching = false;
       }

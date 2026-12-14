@@ -4,6 +4,7 @@
  * (the prepared publisher pair), LOCI_QA_SOURCE_COMMIT, LOCI_QA_SECONDARY_DISPLAY.
  */
 import assert from "node:assert/strict";
+import { AUDIT, auditPath, exerciseReview } from "./lineage-review.qa.mjs";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { close, dialogCalls, fileIdentity, launch, plainFile, requiredPath, visible, waitFor } from "./research-model-workbench.qa.mjs";
@@ -92,8 +93,12 @@ async function journey() {
         { kind: "save", title: CREATE, file: path.join(out, "initial.loci-study") },
         { kind: "open", title: ADD, property: "openFile", file: source },
         { kind: "open", title: GRAPH, property: "openFile", file: aut },
+        { kind: "save", title: AUDIT, file: auditPath(out,phase) },
         { kind: "save", title: SAVE, file: saved },
-      ] : [{ kind: "open", title: OPEN, property: "openDirectory", file: saved }];
+      ] : [
+        { kind: "open", title: OPEN, property: "openDirectory", file: saved },
+        { kind: "save", title: AUDIT, file: auditPath(out,phase) },
+      ];
       await installPickers(app, pickers);
 
       stage = `${phase}: open publisher image`;
@@ -194,6 +199,8 @@ async function journey() {
       await visible(page, viewport.locator("canvas"), "exact source plane", 120_000);
       await page.screenshot({ path: path.join(out, `${phase}.png`) });
 
+      const review = await exerciseReview({page, panel, workspace, graph, firstLink, binding, out, phase,
+        mark: name => { stage = name; }});
       if (importing) {
         stage = `${phase}: save a study copy`;
         const database = path.join(saved, "study.sqlite3");
@@ -207,7 +214,7 @@ async function journey() {
       }
       const calls = await dialogCalls(app);
       assert.deepEqual(calls, pickers.map(({ kind, title }) => ({ kind, title })));
-      report.phases.push({ phase, binding, endpoint, earlier, link_probability: firstLink.link_probability ?? null,
+      report.phases.push({ phase, binding, review, endpoint, earlier, link_probability: firstLink.link_probability ?? null,
         marginal_probability: firstLink.marginal_probability, pickers: calls });
       await close(app);
       app = null;

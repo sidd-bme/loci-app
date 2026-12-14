@@ -1,4 +1,4 @@
-# Inspect OrganoidTracker 2.0 tracks
+# Inspect and correct OrganoidTracker 2.0 tracks
 
 Open the matching 3D OME-TIFF time series and choose **Analyze → Track over time → OrganoidTracker lineage**. Enter the OrganoidTracker time point corresponding to the first image frame. Declare the graph’s origin, then use **Choose .aut graph…** to select the file for that image series and native pixel grid. The upstream graph has no image fingerprint. The user supplies the correspondence and Loci checks compatible calibration, frame range and coordinate bounds. It binds the imported record to the study source ID, source SHA-256 and series number and retains the SHA-256 of the selected file.
 
@@ -6,9 +6,26 @@ The inspector reads the explicit `version: "v1"` D3 node-link format distributed
 
 Choose either endpoint to center the native viewer and mark its XY location on the nearest source Z section. Position readouts preserve fractional Z. Physical coordinates use a local image origin with diagonal XYZ spacing in µm. Elapsed seconds start at the first source frame. Save the study and choose **Inspect saved graph** to revisit an immutable import. The dropdown lists the latest 100 graph records for the selected source.
 
+## Follow a family through the movie
+
+Choose **Review lineage tree**. The image stays above the tree. The inspector controls the selection, correction and history. A branch in an imported graph is a hypothesis to check against the movie. Each lane holds a trajectory. The horizontal distance between observations follows elapsed time, including irregular frame intervals. **Fit family** focuses on the selected family. **Fit all** restores the overview.
+
+Click a node to center its source plane or select a line to examine its two endpoints. With the tree focused, use the left and right arrows to follow a parent or daughter. Up and down move between siblings or neighboring families. Enter switches between a node and its link. Home visits the root, F fits the family, + and − zoom and 0 fits all. To return to a position directly, enter its **Node number**. Display numbers start at one. File indices and assistant queries start at zero. The upstream time point retains the publisher’s numbering.
+
+Use **Links to review** to find unreviewed links, daughters, gaps, low marginal values or absent marginal scores. A zero probability is a recorded value. The 0.99 filter is an inspection priority inspired by [Betjes et al., Fig. 4](https://www.nature.com/articles/s41592-025-02845-6). Its usefulness depends on calibration and the source model. A low value does not establish an error.
+
+1. **Accept link** keeps its original scores. **Break link** removes it from the review copy. **New link** joins two existing observations in forward time.
+2. To relocate one connection, choose **Reroute**, find the new node in the tree or by number and assign its role. Check the parent, child and intervening frames before choosing **Save edit**. Rerouting changes the connection in one step.
+3. **Set division** replaces that parent’s outgoing links. Assign two different daughters in later frames. To move a daughter with another parent, break or reroute that earlier connection first. A gap leaves the intervening positions unknown. Loci does not interpolate them. New human links have no model probabilities.
+4. **Undo** and **Redo** cover link, division and review changes. Editing after undo preserves the former branch in **History** and ends redo for that branch. **Original graph** always shows the unchanged import.
+
+Each explicit change saves a study revision. A position assignment stays provisional until you save it. **Time next edit** optionally records focused time for one action. Blur pauses it. Resume to continue or discard it before saving. A measured zero differs from an untimed action. These are individual interaction times, not estimates of total labor. The history holds up to 10,000 events including undo and redo.
+
+**Export audit…** writes a new JSON file with the original graph, time axis, event chain, reviewed links and timing records. It includes coordinates, exact source identities, timestamps and any recorded effort. Share it deliberately. Arrays use the zero-based indices and columns declared in the file. The audit contains no image pixels or source path. Use a saved study copy for continued editing. If the image changes, relink the exact original. After an interrupted save, reload the review and inspect the last event before retrying.
+
 ## Supported inputs
 
-The graph requires a declared XYZ calibration and time interval in minutes. Loci compares them with the source ZYX calibration and OME time increment in seconds. This reader accepts an unshifted image grid, at most 50,000 positions and 50,000 links, and a file up to 16 MiB. It rejects v2 tracklets, time gaps, merges, multiway branches, offset images, variable timing, stage transforms, missing endpoints and conflicting position lists. The study graph stores explicit positions, links and their two probability fields. Other upstream metadata such as penalties and display colors stays in the original file.
+The graph requires a declared XYZ calibration and time interval in minutes. Loci compares them with the source ZYX calibration and OME timing in seconds. A uniform TimeIncrement keeps the original graph schema. When the source instead reports Plane DeltaT, all Z sections and channels must cover every frame exactly once and agree within each frame. The measured graph stores the first DeltaT separately and uses the increasing frame times relative to that origin. The declared .aut interval remains nominal. A conflicting OME time increment, incomplete timing or inconsistent plane times blocks import. This reader accepts an unshifted image grid, at most 50,000 positions and 50,000 links, and a file up to 16 MiB. Import rejects v2 tracklets, skipped frames in supplied links, merges, multiway branches, offset images, stage transforms, missing endpoints and conflicting position lists. A human correction can explicitly span a gap after import. The study graph stores explicit positions, links and their two probability fields. Other upstream metadata such as penalties and display colors stays in the original file.
 
 ## Publisher example
 
@@ -21,3 +38,7 @@ After Save As and reopen, the native graph matched all 6,802 upstream position t
 Under **Graph identity**, Loci shows the exact source ID and fingerprint, graph ID and full content SHA-256 needed by the read-only `organoidtracker_links` inspection action. Grant the action on the entire native source with granted-source result access. The file omits the generating channels and the neighborhood used for each marginalized score, so a cropped, channel-limited or plane-limited grant cannot cover its evidence.
 
 Use `inspect_action` with that binding, a filter of `all`, `branch` or `low-marginal`, a zero-based offset and a page limit of 1–100. For `low-marginal` specify the exclusive `marginal_below` cutoff. Optional `source_t` selects links starting at that source frame. Rows preserve missing scores, both endpoint identities, XYZ coordinates in pixels and image-local µm, upstream time points and elapsed seconds. Edge and node indices are stable within the pinned graph.
+
+The default response always reads the original import. To inspect the current saved corrections, copy **History SHA-256** into the optional `review_history_sha256` field of the same request. The full source and graph binding remains required. This also enables the `gap` filter. The response identifies the review revision, reviewed status, frame difference and duration. If the history moves, refresh the hash before reading another page. The read action cannot edit links, retrieve human timers or export the audit.
+
+See the [lineage evaluation](LINEAGE_EVIDENCE.md) for the original movies, annotation coverage, matching rules and limits of the comparisons.

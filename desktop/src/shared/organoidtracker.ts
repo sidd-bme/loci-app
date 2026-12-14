@@ -10,6 +10,9 @@ export interface OrganoidGraph {
   origin: string;
   spacing_xyz_um: number[];
   interval_s: number;
+  schema?: "loci.organoidtracker-aut-v1/1" | "loci.organoidtracker-aut-v1/2";
+  elapsed_s?: number[];
+  delta_t_origin_s?: number;
   nodes: OrganoidNode[];
   edges: OrganoidEdge[];
 }

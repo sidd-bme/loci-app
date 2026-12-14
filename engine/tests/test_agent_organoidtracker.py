@@ -6,7 +6,7 @@ import pytest
 from mcp.client.session import ClientSession
 from mcp.client.stdio import stdio_client
 from test_agent_policy import specification
-from test_organoidtracker import experiment  # noqa: F401
+from test_organoidtracker import MEASURED, experiment  # noqa: F401
 from test_research_mcp import stdio_parameters
 
 from loci_engine.agent_actions import inspect_action
@@ -51,7 +51,7 @@ def authorized(tmp_path, experiment):  # noqa: F811
     )
     spec["sources"][0].update(
         crop={"x": 0, "y": 0, "width": 10, "height": 8},
-        t=[0, 1],
+        t=list(range(source["metadata"]["dimensions"]["t"])),
         c=[0, 1],
         measurement_channels=[0, 1],
     )
@@ -113,6 +113,28 @@ def test_stdio_link_evidence_and_page(authorized):
     assert wb.project.list_jobs() == []
 
 
+@pytest.mark.parametrize("experiment", [MEASURED], indirect=True)
+def test_link_endpoints_use_measured_source_frames(authorized):
+    wb, request, path, _ = authorized
+    agent = PolicyAgent(load_policy(path))
+    query = dict(request, filter="low-marginal", marginal_below=0.1, source_t=1)
+    result = inspect_action(agent, wb, "organoidtracker_links", query)
+    assert result["matching_link_count"] == 1
+    (row,) = result["rows"]
+    assert row["earlier"]["elapsed_s"] == 12.5
+    assert row["later"]["elapsed_s"] == 53.5
+    assert row["link_probability"] is None and row["marginal_probability"] == 0
+    for private in ("interval_s", "delta_t_origin_s", "plane_times", "stack.ome.tif", "manual.aut"):
+        assert private not in json.dumps(result)
+    altered = wb.project.source(request["source_id"])
+    altered["metadata"]["plane_times"][0]["delta_t"] = 2222
+    with wb.project.connection() as db:
+        db.execute("UPDATE sources SET record=? WHERE id=?", (json.dumps(altered), altered["id"]))
+    with pytest.raises(ValueError, match="native image"):
+        inspect_action(agent, wb, "organoidtracker_links", query)
+
+
+@pytest.mark.parametrize("experiment", [None, MEASURED], indirect=True)
 @pytest.mark.parametrize(
     "invalid",
     [
@@ -161,3 +183,55 @@ def test_query_fails_closed(authorized, invalid):
         write_policy(path, wb.project, spec)
         agent = PolicyAgent(load_policy(path))
         inspect_action(agent, wb, "organoidtracker_links", request)
+
+
+@pytest.mark.parametrize("experiment", [MEASURED], indirect=True)
+def test_reviewed_lineage_read_requires_exact_history_and_complete_grant(authorized):
+    from test_organoidtracker import _edit, _pin
+
+    from loci_engine import lineage_review
+
+    wb, request, path, spec = authorized
+    agent = PolicyAgent(load_policy(path))
+    binding = {k: request[k] for k in ("source_id", "source_sha256", "graph_id", "graph_sha256")}
+
+    def query(**extra):
+        return inspect_action(agent, wb, "organoidtracker_links", {**request, **extra})
+
+    project = wb.project
+    before = query(filter="all", limit=5)
+    state = lineage_review.current(project, binding)
+    with pytest.raises(ValueError, match="gaps require"):
+        query(filter="gap")
+    with pytest.raises(PermissionError):
+        query(review_history_sha256=state["history_sha256"])
+    for change in (_edit(1, "break", 0, 2, 1005), _edit(2, "break", 1, 3), _edit(3, "link", 0, 3)):
+        state = lineage_review.append(project, binding, _pin(state), change)
+
+    pin = state["history_sha256"]
+    assert query(filter="all", limit=5) == before
+    assert query(filter="branch", review_history_sha256=pin)["matching_link_count"] == 2
+    gap = query(filter="gap", review_history_sha256=pin)
+    assert gap["review_revision"] == 3
+    (row,) = gap["rows"]
+    assert row["reviewed"] is True
+    assert row["link_probability"] is row["marginal_probability"] is None
+    assert row["earlier"]["node_index"] == 0 and row["later"]["node_index"] == 3
+    assert row["frame_delta"] == 2 and row["duration_s"] == 53.5
+    for key in ("review_ms", "events", "request_id", "recorded_at", "before", "stack.ome.tif"):
+        assert key not in json.dumps(gap)
+    with pytest.raises((PermissionError, ValueError)):
+        query(review_history_sha256="z" * 64)
+    with pytest.raises(PermissionError):
+        query(review_history_sha256="3" * 64)
+    with pytest.raises((PermissionError, ValueError)):
+        query(review_history_sha256=pin, edit={"op": "undo"})
+    latest = lineage_review.append(project, binding, _pin(state), _edit(4, "undo"))
+    with pytest.raises(PermissionError):
+        query(review_history_sha256=pin)
+    assert not query(filter="gap", review_history_sha256=latest["history_sha256"])["rows"]
+    spec["sources"][0]["t"] = [0, 1]
+    write_policy(path, wb.project, spec)
+    agent = PolicyAgent(load_policy(path))
+    with pytest.raises(PermissionError):
+        query(filter="all", review_history_sha256=latest["history_sha256"])

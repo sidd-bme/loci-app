@@ -460,7 +460,7 @@ OPERATION_CATALOG = {
     },
     "organoidtracker_links": {
         "mutates": False,
-        "summary": "Page explicit imported OrganoidTracker links on a fully granted source",
+        "summary": "Read original or pinned reviewed OrganoidTracker links with full source access",
     },
     "tracking_result": {
         "mutates": False,

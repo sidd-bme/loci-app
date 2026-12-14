@@ -73,6 +73,7 @@ _RECORD_KINDS = frozenset(
         "annotations",
         "spotiflow_points",
         "organoidtracker_graph",
+        "lineage_review",
         "organoidtracker_positions",
         "tracks",
         "selection",
@@ -521,10 +522,22 @@ def _database_snapshot(project: ResearchProject, include_cytassist=False) -> dic
             parse_json(row[0])
             for row in connection.execute("SELECT record FROM sources ORDER BY id")
         ]
-        documents = [
-            parse_json(row[0])
-            for row in connection.execute("SELECT record FROM documents ORDER BY kind,id")
-        ]
+        documents = []
+        for kind, document_id, revision, raw in connection.execute(
+            "SELECT kind,id,revision,record FROM documents ORDER BY kind,id"
+        ):
+            envelope = parse_json(raw)
+            # Import reconstructs the indexed columns from the envelope alone.
+            # Never turn inconsistent records into apparently healthy copies.
+            if (
+                not isinstance(envelope, dict)
+                or type(revision) is not int
+                or type(envelope.get("revision")) is not int
+                or (kind, document_id, revision)
+                != (envelope.get("kind"), envelope.get("id"), envelope["revision"])
+            ):
+                raise ValueError("Stored document envelope disagrees with study index")
+            documents.append(envelope)
         results = [
             parse_json(row[0])
             for row in connection.execute("SELECT record FROM results ORDER BY id")
@@ -644,6 +657,12 @@ def _archive_records(project: ResearchProject, snapshot: dict[str, Any]) -> dict
             if envelope["revision"] != 1:
                 raise ValueError("Invalid OrganoidTracker position set revision")
             validate(data, project.source(data["source_id"]), envelope["id"])
+        if envelope["kind"] == "lineage_review":
+            from .lineage_review import validate_portable
+
+            validate_portable(
+                envelope, snapshot["documents"], {s["id"]: s for s in snapshot["sources"]}
+            )
         if envelope["kind"] == "organoidtracker_graph":
             from .organoidtracker import validate
 
@@ -738,6 +757,25 @@ def _archive_records(project: ResearchProject, snapshot: dict[str, Any]) -> dict
     return records
 
 
+def _verify_portable_sources(project: ResearchProject, snapshot: dict[str, Any]) -> None:
+    from .organoidtracker import KIND as graph_kind
+    from .organoidtracker import SOURCE_FIELDS
+
+    graph_sources = {
+        item["data"]["source_id"] for item in snapshot["documents"] if item["kind"] == graph_kind
+    }
+    for source in snapshot["sources"]:
+        if source.get("locator_state") != "relink-required":
+            if source["id"] not in graph_sources:
+                project.source(source["id"], verify=True)
+                continue
+            verified = project.source(
+                source["id"], verify=True, native_metadata_fields=SOURCE_FIELDS
+            )
+            if canonical_json(verified) != canonical_json(source):
+                raise ValueError("Lineage source changed during portable export")
+
+
 def export_project(
     project: ResearchProject,
     destination: str | Path,
@@ -772,9 +810,7 @@ def export_project(
         raise ValueError(
             "Select Include indexed result crops to export the raw crops, labels and measurements"
         )
-    for source in snapshot["sources"]:
-        if source.get("locator_state") != "relink-required":
-            project.source(source["id"], verify=True)
+    _verify_portable_sources(project, snapshot)
     parents = {r["id"]: r for r in snapshot["results"]}
     records = _archive_records(project, snapshot)
     if tables and sum(map(len, records.values())) > MAX_INDEXED_METADATA_BYTES:
@@ -946,9 +982,7 @@ def export_project(
         for digest, path in artifacts.items():
             if _sha256_file_stable(path, reject_symlink=True)[0] != digest:
                 raise ValueError("A study artifact changed before interchange publication")
-        for source in snapshot["sources"]:
-            if source.get("locator_state") != "relink-required":
-                project.source(source["id"], verify=True)
+        _verify_portable_sources(project, snapshot)
         for table in tables.values():
             indexed.validate_object_table(project, table)
         if originals and cyt_port.originals(project, snapshot["documents"]) != originals:
@@ -1400,6 +1434,10 @@ def _validate_document_crossrefs(
         if document["revision"] != 1 or data.get("source_id") not in sources:
             raise ValueError("Portable OrganoidTracker position set binding is invalid")
         validate(data, sources[data["source_id"]], document["id"])
+    if kind == "lineage_review":
+        from .lineage_review import validate_portable
+
+        validate_portable(document, documents, sources)
     if kind == "organoidtracker_graph":
         from .organoidtracker import validate
 

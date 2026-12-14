@@ -550,6 +550,31 @@ def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
 
         exact_keys(params, {"project", "binding", "id"}, method)
         return load(_open(params["project"]).project, params["binding"], params["id"])
+    if method == "research_lineage_review":
+        from .lineage_review import current
+
+        exact_keys(params, {"project", "binding"}, method)
+        return current(_open(params["project"]).project, params["binding"])
+    if method == "research_lineage_append":
+        from .lineage_review import append
+
+        exact_keys(params, {"project", "binding", "expected", "action"}, method)
+        return append(
+            _open(params["project"]).project,
+            params["binding"],
+            params["expected"],
+            params["action"],
+        )
+    if method == "research_lineage_export":
+        from .lineage_review import export_audit
+
+        exact_keys(params, {"project", "binding", "expected", "destination"}, method)
+        return export_audit(
+            _open(params["project"]).project,
+            params["binding"],
+            params["expected"],
+            params["destination"],
+        )
     if method == "research_organoidtracker_import":
         from .organoidtracker import import_graph
 

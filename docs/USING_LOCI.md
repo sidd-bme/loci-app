@@ -636,6 +636,8 @@ Loci imports documented scalar subsets of NIfTI, NRRD, and explicitly selected c
 
 ### Track over time
 
+To inspect a published or locally generated OrganoidTracker v1 graph, choose **Analyze → Track over time → OrganoidTracker lineage** with its calibrated 3D OME-TIFF movie. Select the matching `.aut` file, then choose **Review lineage tree**. Follow a family on its actual time axis, visit both ends of a link on the image, correct a division and export the full history. The [lineage guide](ORGANOIDTRACKER.md) explains supported clocks, gap handling and revision-bound assistant access.
+
 To find nuclear centers in a calibrated 3D organoid movie, open **Model Zoo → OrganoidTracker 2.0 → Detect nuclear positions**. Select the nuclear channel, time point and region, then choose **Preview positions**. Inspect the marked section and choose **Save positions** to keep the coordinates and original fluorescence at each center. After reopening, choose **Open saved positions** and select a row to return to that nucleus. [Model setup and supported sampling](MODEL_LIBRARY.md#organoidtracker-20)
 
 Select the target Time frame in **Image & channels** and create or select exact timed result revisions. Open **Analyze → Track over time** to link objects across timepoints and review ambiguous associations before publishing. Tracking records preserve selected timepoints and settings; repeated frames, planes, patches, or objects do not become independent biological samples simply by being numerous. See [assay measurements](ASSAY_MEASUREMENTS.md).

@@ -1,0 +1,132 @@
+.lineage-image-dock {
+  height: clamp(210px, 29vh, 350px);
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.lineage-image-dock:empty { display: none; }
+
+/* Preserve draft detections and tracking choices while the inspector has a
+   single job. Returning to the original graph brings both panels back. */
+.organoid-positions-panel:has(~ .lineage-panel),
+.lineage-panel ~ .research-temporal { display: none; }
+
+.lineage-probability {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+  font-size: var(--type-sm, 12px);
+}
+.lineage-probability data { color: var(--ink); font-weight: 560; cursor: help; }
+.lineage-accepted { display: inline-flex; align-items: center; gap: 3px; color: var(--ink); }
+.lineage-accepted svg { width: 13px; height: 13px; }
+.lineage-image-dock .lineage-tree {
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+}
+
+.lineage-embedded {
+  height: clamp(270px, 38vh, 460px);
+  min-width: 0;
+  overflow: hidden;
+}
+
+.lineage-review {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding-block: 4px 8px;
+  font-size: var(--type-sm, 12px);
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  color: var(--ink-secondary);
+}
+
+.lineage-review :is(h4, p, fieldset, ol) { margin: 0; }
+.lineage-review :is(h4, strong, legend) { color: var(--ink); font-weight: 580; }
+.lineage-review h4 { font-size: var(--type-md, 13px); }
+.lineage-review :is(fieldset, .lineage-selection) {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+
+.lineage-review :is(.lineage-selection, .lineage-clock, .lineage-history) {
+  border-top: 1px solid var(--line);
+  padding-top: 9px;
+  margin-top: 2px;
+}
+
+.lineage-review legend { padding: 0 0 6px; }
+.lineage-review [role="alert"] { color: var(--danger, var(--warning)); }
+.lineage-review [role="status"] { color: var(--ink); }
+.lineage-review button {
+  align-items: center;
+  justify-content: center;
+  display: inline-flex;
+  min-height: 28px;
+  height: auto;
+  padding: 4px 7px;
+  gap: 4px;
+  line-height: 1.35;
+  white-space: normal;
+  font: inherit;
+}
+.lineage-review button svg { width: 14px; height: 14px; flex: none; }
+.lineage-review :is(button, input, select, summary):focus-visible {
+  outline: 2px solid var(--focus, var(--accent));
+  outline-offset: 1px;
+}
+.lineage-head, .lineage-slot, .lineage-clock, .lineage-actions {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.lineage-head, .lineage-slot { justify-content: space-between; gap: 8px; }
+.lineage-slot strong { display: block; }
+.lineage-head span, .lineage-clock p, .lineage-history time { font-size: var(--type-xs, 11px); }
+.lineage-clock > p { width: 100%; }
+.lineage-actions :is(select, input) { flex: 1 1 98px; min-width: 0; width: 0; }
+.lineage-navigate .lineage-actions > button:has(> svg:only-child) { min-width: 29px; }
+.lineage-review .lineage-counts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px 8px;
+}
+.lineage-review .lineage-selection > .lineage-location {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 6px;
+  padding: 6px 8px;
+  justify-items: start;
+  text-align: left;
+}
+.lineage-location span:last-child {
+  grid-column: 1/-1;
+  font-size: var(--type-xs, 11px);
+  color: var(--ink-secondary);
+}
+.lineage-review .lineage-change {
+  border-inline-start: 2px solid var(--accent);
+  padding-inline-start: 9px;
+}
+.lineage-change .lineage-actions button:first-child, .lineage-selection button:has(> svg) {
+  border-color: var(--accent);
+  background: var(--accent-wash);
+  color: var(--ink);
+}
+.lineage-history summary { cursor: pointer; color: var(--ink); font-weight: 560; }
+.lineage-history ol { padding-inline-start: 26px; }
+.lineage-history time { display: block; }
+.lineage-history :is(li, p) { margin-block: 7px; }
+.lineage-history code { user-select: text; }
