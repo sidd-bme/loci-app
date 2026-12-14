@@ -1,3 +1,4 @@
+import type { ResultQuery, ResultPage } from "./result-search";
 import type { LineageBinding, LineageReview, ReviewAction, ReviewTip, LineageReceipt } from "./lineage-review";
 import type { OrganoidPositionsApi } from "./organoid-positions";
 import type { CellposeProfileId } from "./contracts";
@@ -1089,6 +1090,9 @@ export interface ResearchDesktopApi extends SpotiflowApi, OrganoidPositionsApi {
   importOrganoidGraph?(binding: Pick<ResearchSource, "id" | "sha256">, first: number, origin: string): Promise<import("./organoidtracker").OrganoidGraph | null>;
   listOrganoidGraphs?(binding: Pick<ResearchSource, "id" | "sha256">): Promise<string[]>;
   loadOrganoidGraph?(binding: Pick<ResearchSource, "id" | "sha256">, id: string): Promise<import("./organoidtracker").OrganoidGraph>;
+  readZarrTiles?(group: import("./zarr-display-tiles").ZarrTileGroup, viewerLane: string): Promise<string[]>;
+  searchResults?(id: string, request: ResultQuery): Promise<ResultPage>;
+  cancelResultSearch?(id: string): Promise<void>;
   lineageReview?(binding: LineageBinding): Promise<LineageReview>;
   appendLineageEdit?(binding: LineageBinding, expected: ReviewTip, action: ReviewAction): Promise<LineageReview>;
   exportLineageAudit?(binding: LineageBinding, expected: ReviewTip): Promise<LineageReceipt | null>;

@@ -1,12 +1,15 @@
 import { useState } from "react";
 import type { ResearchDesktopApi, ResearchSnapshot, ResearchSource, ResearchWorkspaceChange } from "../shared/research-contracts";
 
+import { RecordPage } from "./ResultHistoryPage";
+import { ResultSearchDialog, type SearchNavigation } from "./ResultSearchDialog";
 import { resultSummary } from "./result-presentation";
 import { resultTitle } from "./result-title";
 
 /** Closing/clearing changes the working list; original files and history remain. */
-export function WorkspaceRecordActions({ api, snapshot, source, busy, onBusy, onChange, onError }: {
-  api: Pick<ResearchDesktopApi, "updateWorkspace">; snapshot: ResearchSnapshot; source: ResearchSource | null; busy: boolean;
+export function WorkspaceRecordActions({ api, snapshot, source, busy, onBusy, onChange, onError, finder }: {
+  finder?: SearchNavigation;
+  api: Pick<ResearchDesktopApi, "updateWorkspace" | "searchResults" | "cancelResultSearch">; snapshot: ResearchSnapshot; source: ResearchSource | null; busy: boolean;
   onBusy: (value: string | null) => void; onChange: (snapshot: ResearchSnapshot) => void;
   onError: (message: string) => void;
 }) {
@@ -17,7 +20,7 @@ export function WorkspaceRecordActions({ api, snapshot, source, busy, onBusy, on
   const hidden = workspace.hidden_results.filter((item) => item.source_id === source?.id);
   const disabled = busy || working || !api.updateWorkspace;
   const change = async (request: ResearchWorkspaceChange, message: string, isUndo = false) => {
-    if (disabled || !api.updateWorkspace) return;
+    if (disabled || !api.updateWorkspace) return false;
     setWorking(true); onBusy("Updating working list");
     try {
       const next = await api.updateWorkspace(request);
@@ -27,10 +30,14 @@ export function WorkspaceRecordActions({ api, snapshot, source, busy, onBusy, on
       setUndo(isUndo ? null : { message, request: { expected_revision: next.workspace.revision,
         sources: request.sources.map((item) => ({ ...item, visible: !item.visible })),
         results: request.results.map((item) => ({ ...item, visible: !item.visible })) } });
-    } catch (error) { onError(error instanceof Error ? error.message : "Could not update the working list."); }
+      return true;
+    } catch (error) { onError(error instanceof Error ? error.message : "Could not update the working list."); return false; }
     finally { setWorking(false); onBusy(null); }
   };
   return <div className="workspace-record-actions">
+    {finder && <ResultSearchDialog {...finder} api={api} sourceId={source?.id ?? null}
+      snapshot={snapshot} disabled={busy || working}
+      restore={api.updateWorkspace && (request => change(request, request.sources.length ? "Image reopened and result restored." : "Result restored."))} />}
     <details><summary>Manage images & results</summary><div>
       {source && <>
         <button disabled={disabled} onClick={() => void change({ expected_revision: workspace.revision,
@@ -38,17 +45,36 @@ export function WorkspaceRecordActions({ api, snapshot, source, busy, onBusy, on
         <button disabled={disabled || !results.length} onClick={() => void change({ expected_revision: workspace.revision,
           sources: [], results: results.map((item) => ({ id: item.id, revision_hash: item.revision_hash, visible: false })) }, "Results cleared from the working list.")}>Clear image results</button>
       </>}
-      <small>Close or clear from this list; restore here when needed. Original files and history are kept.</small>
+      <small>Closing an image or clearing a result keeps the original files and history. Restore them here.</small>
       {workspace.closed_sources.length > 0 && <div className="workspace-restorable"><span>Closed images</span>
-        {workspace.closed_sources.map((item) => <button key={item.id} disabled={disabled} title={item.name}
-          aria-label={`Reopen ${item.name}`} onClick={() => void change({ expected_revision: workspace.revision,
-            sources: [{ id: item.id, sha256: item.sha256, visible: true }], results: [] }, "Image reopened.")}>{item.name}</button>)}
+        <RecordPage records={workspace.closed_sources} key={snapshot.project.project_id} label="Closed image pages" noun="Images">
+          {items => items.map(item => <button key={item.id} disabled={disabled} title={item.name}
+            aria-label={`Reopen ${item.name}`} onClick={() => void change({ expected_revision: workspace.revision,
+              sources: [{ id: item.id, sha256: item.sha256, visible: true }], results: [] }, "Image reopened.")}>
+            {item.name}
+          </button>)}
+        </RecordPage>
       </div>}
       {hidden.length > 0 && <div className="workspace-restorable"><span>Cleared results for this image</span>
-        {hidden.map((item, index) => <button key={item.id} disabled={disabled}
-          aria-label={`Restore ${source?.name ?? "image"}, ${resultTitle(item)}, ${resultSummary(item, false)}, Run ${index + 1}`} onClick={() => void change({ expected_revision: workspace.revision,
-            sources: [], results: [{ id: item.id, revision_hash: item.revision_hash, visible: true }] }, "Result restored.")}>{resultTitle(item)}<small>{resultSummary(item)}, Run {index + 1}</small></button>)}
-        <details><summary>Technical record</summary><div>{hidden.map((item, index) => <p key={item.id}>Run {index + 1}, {resultTitle(item)}<br />Result <code style={{ overflowWrap: "anywhere" }}>{item.id}</code><br />Revision <code style={{ overflowWrap: "anywhere" }}>{item.revision_hash}</code></p>)}</div></details>
+        <RecordPage records={hidden} key={source?.id} label="Cleared result pages" noun="Results">
+          {(items, start) => <>
+            {items.map((item, index) => <button key={item.id} disabled={disabled}
+              aria-label={`Restore ${source?.name ?? "image"}, ${resultTitle(item)}, ${resultSummary(item, false)}, Run ${start + index + 1}`}
+              onClick={() => void change({
+                expected_revision: workspace.revision, sources: [],
+                results: [{ id: item.id, revision_hash: item.revision_hash, visible: true }],
+              }, "Result restored.")}>
+              {resultTitle(item)}<small>{resultSummary(item)}, Run {start + index + 1}</small>
+            </button>)}
+            <details><summary>Technical record</summary><div>
+              {items.map((item, index) => <p key={item.id}>
+                Run {start + index + 1}, {resultTitle(item)}
+                <br />Result <code style={{ overflowWrap: "anywhere" }}>{item.id}</code>
+                <br />Revision <code style={{ overflowWrap: "anywhere" }}>{item.revision_hash}</code>
+              </p>)}
+            </div></details>
+          </>}
+        </RecordPage>
       </div>}
     </div></details>
     {undo && <div className="workspace-change-receipt" role="status"><span>{undo.message}</span>

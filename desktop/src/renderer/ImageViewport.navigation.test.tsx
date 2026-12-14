@@ -913,3 +913,46 @@ describe("M4 integration boundaries", () => {
     expect(error).not.toHaveBeenCalled();
   });
 });
+
+describe("Zarr plane reads", () => {
+  const dimensions = { x: 1024, y: 768, z: 8, t: 1, c: 1 };
+  const zarr: ResearchSource = { ...source, id: "a".repeat(32), source_kind: "ome_zarr",
+    metadata: { dimensions, levels: [{ index: 0, dimensions }] } };
+  const selection: ResearchSelection = { x: 0, y: 0, width: 512, height: 512, t: 0, c: 0, z: 2, level: 0 };
+  const overview = () => vi.fn(async () => ({ image: "data:image/png;base64,o#viewer-1024x768",
+    source_sha256: zarr.sha256, source_extent: [1024, 768], selection, projection: null }));
+  const uri = (s: ResearchSelection) => `data:image/png;base64,tile#viewer-${s.width}x${s.height}`;
+  it("draws the overview first, then admits one bounded group with shorter edge tiles", async () => {
+    const execute = overview();
+    const group = vi.fn<NonNullable<ResearchDesktopApi["readZarrTiles"]>>(async req => req.selections.map(uri));
+    const onError = vi.fn();
+    const api = { execute, readZarrTiles: group } as unknown as ResearchDesktopApi;
+    const { container } = render(<ImageViewport api={api} source={zarr} selection={selection}
+      channels={channels} requestLane="main" onError={onError} />);
+    const viewer = container.querySelector(".image-viewport")!;
+    await waitFor(() => expect(group).toHaveBeenCalledOnce());
+    expect(execute).toHaveBeenCalledOnce();
+    const [request, lane] = group.mock.calls[0];
+    expect(lane).toBe("main");
+    expect(request.source_sha256).toBe(zarr.sha256);
+    expect(request.channels).toEqual(channels);
+    expect(request.selections).toHaveLength(4);
+    expect(request.selections).toEqual(expect.arrayContaining([
+      { ...selection }, { ...selection, x: 512 }, { ...selection, y: 512, height: 256 },
+      { ...selection, x: 512, y: 512, height: 256 },
+    ]));
+    await waitFor(() => expect(viewer).toHaveAttribute("data-cache-bytes", String(2 * 1024 * 768 * 4)));
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it("admits none of a grouped reply when the last tile decodes at the wrong dimensions", async () => {
+    const execute = overview();
+    const group = vi.fn<NonNullable<ResearchDesktopApi["readZarrTiles"]>>(async req =>
+      req.selections.map((s, i) => uri(i === req.selections.length - 1 ? { ...s, width: 1 } : s)));
+    const onError = vi.fn();
+    const api = { execute, readZarrTiles: group } as unknown as ResearchDesktopApi;
+    const { container } = render(<ImageViewport api={api} source={zarr} selection={selection} channels={channels} onError={onError} />);
+    await waitFor(() => expect(onError).toHaveBeenCalledWith(expect.stringMatching(/dimensions/)));
+    expect(container.querySelector(".image-viewport")).toHaveAttribute("data-cache-bytes", String(1024 * 768 * 4));
+  });
+});

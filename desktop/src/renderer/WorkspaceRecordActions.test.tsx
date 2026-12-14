@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ResearchResult, ResearchSnapshot, ResearchSource, ResearchWorkspaceChange } from "../shared/research-contracts";
 import { WorkspaceRecordActions } from "./WorkspaceRecordActions";
@@ -82,5 +82,33 @@ it("restores duplicate method runs through human labels while retaining their ex
   fireEvent.click(second);
   await waitFor(() => expect(view.api.updateWorkspace).toHaveBeenLastCalledWith({
     expected_revision: 3, sources: [], results: [{ id: runs[1].id, revision_hash: runs[1].revision_hash, visible: true }],
+  }));
+});
+
+it("bounds both recovery lists and their technical records while retaining global run numbers", async () => {
+  const view = mount();
+  const images = Array.from({ length: 151 }, (_, i) => ({
+    ...source, id: (i + 1).toString(16).padStart(32, "0"), name: `Field ${i + 1}.tif`,
+  }));
+  const runs = images.map(item => ({
+    ...result, id: item.id, revision_hash: item.id.repeat(2), method_label: "Watershed segmentation",
+  }));
+  const cleared = { ...initial, results: [], workspace: { revision: 11, closed_sources: images, hidden_results: runs } };
+  view.rerender(<WorkspaceRecordActions {...view.props} snapshot={cleared} />);
+  const previous = (name: string) => fireEvent.click(
+    within(screen.getByRole("group", { name })).getByRole("button", { name: "Previous" })
+  );
+  expect(screen.getAllByRole("button", { name: /^Restore Source/ })).toHaveLength(1);
+  expect(screen.getByText(runs[150].revision_hash)).toBeTruthy();
+  previous("Closed image pages");
+  expect(screen.getAllByRole("button", { name: /^Reopen Field/ })).toHaveLength(50);
+  expect(screen.getByText(runs[150].revision_hash)).toBeTruthy();
+  previous("Cleared result pages");
+  expect(screen.getAllByRole("button", { name: /^Restore Source/ })).toHaveLength(50);
+  expect(screen.queryByText(runs[150].revision_hash)).toBeNull();
+  expect(screen.getByText(runs[100].revision_hash)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /Restore Source.*Run 101$/ }));
+  await waitFor(() => expect(view.api.updateWorkspace).toHaveBeenCalledWith({
+    expected_revision: 11, sources: [], results: [{ id: runs[100].id, revision_hash: runs[100].revision_hash, visible: true }],
   }));
 });

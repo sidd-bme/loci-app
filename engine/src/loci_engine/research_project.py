@@ -229,6 +229,20 @@ class ResearchProject:
             load_wound_closure(self, document["id"], verify_arrays=False)
 
     @classmethod
+    def search_saved_results(cls, directory, request, *, check=None):
+        """Read just the identity-checked catalog in an isolated desktop reader.
+
+        A search hit locates a revision. It cannot authorize a read, publication,
+        model or review. Do not cache or return the partially opened project.
+        A native open and all scientific readers keep their full validation.
+        """
+        from .research_result_search import search_page
+
+        candidate = cls.__new__(cls)
+        candidate._locate_study(directory)
+        return search_page(candidate, request, check=check)
+
+    @classmethod
     def _policy_project_id(cls, directory: str | Path) -> str:
         """Check identity for repeated authority guards without reading reports.
 
@@ -239,7 +253,7 @@ class ResearchProject:
         candidate._read_identity(directory)
         return candidate.meta["project_id"]
 
-    def _read_identity(self, directory: str | Path) -> None:
+    def _locate_study(self, directory: str | Path) -> None:
         requested = Path(directory).expanduser()
         if not requested.is_absolute():
             raise ValueError("Research project location must be absolute")
@@ -250,6 +264,9 @@ class ResearchProject:
         self.database = self.root / "study.sqlite3"
         self.arrays = self.root / "artifacts"
         self._check_layout()
+
+    def _read_identity(self, directory: str | Path) -> None:
+        self._locate_study(directory)
         with self.connection() as connection:
             version = connection.execute("PRAGMA user_version").fetchone()[0]
             if version not in SUPPORTED_SCHEMAS:

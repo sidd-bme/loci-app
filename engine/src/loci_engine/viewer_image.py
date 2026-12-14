@@ -1333,13 +1333,17 @@ def _read_scalar_selection_arrays(
     settings: Sequence[ResolvedChannelDisplay],
     *,
     cancellation_check: Callable[[], None] | None,
+    transaction_reader: Callable[[NativeSelection], NativeRegion] | None = None,
 ) -> dict[int, np.ndarray]:
     z = selection["z"]
     z_stop = selection.get("z_stop", z + 1)
     use_transaction = len(settings) > 1 or (z_stop - z) > 1
-    with _session_reader(
-        session, cancellation_check, use_transaction=use_transaction
-    ) as read_region:
+    reader = (
+        _session_reader(session, cancellation_check, use_transaction=use_transaction)
+        if transaction_reader is None
+        else nullcontext(transaction_reader)
+    )
+    with reader as read_region:
         return {
             display.channel: _read_plane_or_projection(
                 session,
@@ -1369,6 +1373,7 @@ def _normal_tile(
     *,
     embedded_icc: bytes | None,
     cancellation_check: Callable[[], None] | None,
+    transaction_reader: Callable[[NativeSelection], NativeRegion] | None = None,
 ) -> dict[str, Any]:
     resolved_selection, projection = _normal_tile_plan(metadata, request, settings)
     _require_working_budget(
@@ -1386,6 +1391,7 @@ def _normal_tile(
             projection,
             settings,
             cancellation_check=cancellation_check,
+            transaction_reader=transaction_reader,
         )
         pixels = _render_scalar(arrays, settings)
     else:
@@ -1941,3 +1947,75 @@ def viewer_tile(
         embedded_icc=embedded_icc,
         cancellation_check=cancellation_check,
     )
+
+
+def zarr_display_tiles(session: Any, request: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Render one bounded set of level tiles in one verified local store transaction.
+
+    The output has the usual per-tile identity, display, geometry and PNG. This
+    path is for scalar Zarr planes only. Each read checks all accessed chunks.
+    Nothing escapes the transaction before the final store inventory check.
+    """
+    from .zarr_adapter import ZarrAdapter
+
+    if not isinstance(request, dict) or set(request) != {
+        "source_id",
+        "source_sha256",
+        "selections",
+        "channels",
+    }:
+        raise ViewerImageError("Choose a single Zarr display and its requested tiles.")
+    if not isinstance(session, ZarrAdapter):
+        raise ViewerImageError("Grouped tiles require an OME-Zarr source.")
+    _source_id(request["source_id"])
+    metadata = _metadata(session)
+    if (
+        request["source_sha256"] != metadata.sha256
+        or metadata.sample_semantics != "none"
+        or len(metadata.channel_dtypes) != metadata.dimensions.c
+    ):
+        raise ViewerImageError("The grouped display does not match this scalar OME-Zarr image.")
+    selections = request["selections"]
+    if not isinstance(selections, list) or not 1 <= len(selections) <= 8:
+        raise ViewerImageError("Choose one to eight display tiles.")
+    settings = _request_settings(request["channels"], metadata)
+    rects = []
+    planes = set()
+    for selection in selections:
+        if not isinstance(selection, dict) or set(selection) != {
+            "level",
+            "x",
+            "y",
+            "width",
+            "height",
+            "t",
+            "z",
+            "c",
+        }:
+            raise ViewerImageError("Select exact 2D tile coordinates.")
+        pos, _ = _normal_tile_plan(metadata, {"selection": selection}, settings)
+        planes.add(tuple(pos[key] for key in ("level", "t", "z", "c")))
+        if len(planes) != 1:
+            raise ViewerImageError("All requested tiles must use the same plane.")
+        x, y, w, h = (pos[key] for key in ("x", "y", "width", "height"))
+        if max(w, h) > 512:
+            raise ViewerImageError("A grouped tile may be at most 512 pixels on each edge.")
+        if any(x < x1 and x + w > x0 and y < y1 and y + h > y0 for x0, y0, x1, y1 in rects):
+            raise ViewerImageError("Choose nonoverlapping display tiles.")
+        rects.append((x, y, x + w, y + h))
+        _require_working_budget(metadata, settings, w, h, projection=None)
+
+    with session.region_reader() as read:
+        results = [
+            _normal_tile(
+                session,
+                metadata,
+                {"selection": selection},
+                settings,
+                embedded_icc=None,
+                cancellation_check=None,
+                transaction_reader=read,
+            )
+            for selection in selections
+        ]
+    return results

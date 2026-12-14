@@ -648,6 +648,17 @@ Open **Analyze → Register & resample** when an explicit transform or resamplin
 
 ## Review, batch, and export results
 
+### Find an earlier result
+
+Choose the magnifying glass beside **Layers & results**, or press **⌘ Shift F** on Mac or **Ctrl Shift F** on Windows. Search across the study or restrict the list to the current image. For example, enter a filename fragment and `watershed`, then choose **Reviewed**. Every search word must match. Results are in reverse save order, up to 50 per page.
+
+- Search by image name, method, result kind, saved date (`YYYY-MM-DD`), image ID, result ID or part of the revision hash. **Record** shows the complete identifiers and saved timestamp. Check the revision when two runs look alike.
+- From the search field, press **Down** to move into the list. Use the arrow keys or **Home** and **End** to move between results. Press **Enter** on the result to inspect it. **Escape** closes search.
+- For a result removed from the working list, choose **Cleared results**. Select the row, check **Record**, then choose **Restore result**. If its image is closed, Loci offers to reopen the image and restore the result together. **Undo** reverses that change. **Manage images & results** also lists closed images and cleared results in pages.
+- If a saved revision, review or working list changes during paging, refresh the search. A result can still be found while the original image drive is disconnected. To inspect original pixels, reconnect the drive or relink the matching file.
+
+Search reads saved metadata. It does not inspect the values in a measurement table, rerun a method, or change any review.
+
 ### Inspect provenance, review, and export one result
 
 For sources with more than 50 results, use **Previous** and **Next** in **Layers & results** or **Review & export**. The newest page opens by default, and selecting an exact revision brings its page into view. Open the selected result to verify its object table or image data. Open a saved annotation agreement to retrieve metrics for that exact revision. If an artifact is missing or corrupt, the history entry can still be visible and the relevant detail read reports the failure. [Saved result history](RESULT_HISTORY.md)

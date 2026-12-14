@@ -1,9 +1,10 @@
 import { sameSpotPlane, spotPlane, type SpotiflowPreview, type SpotPointOverlay } from "../shared/spotiflow";
 import { GripVertical, Maximize, Minus, PanelBottom, PanelTop, Plus, RotateCcw, Scan } from "lucide-react";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { TILE_GROUP_LIMIT } from "../shared/zarr-display-tiles";
 import type { DisplayChannel } from "../shared/display-inspector-api";
 import type { ResearchDesktopApi, ResearchSelection, ResearchSource } from "../shared/research-contracts";
-import { boundedCamera, fitCamera, imageExtent, screenToSource, sourceLevels,
+import { alignPixelGrid, boundedCamera, displayTileStack, fitCamera, imageExtent, screenToSource, sourceLevels,
   sourceToScreen, viewerPlaneKey, visibleTiles, zoomCamera, type Camera, type Tile } from "./viewer-camera";
 import { sourcePointToResultPixel, type ResolvedResultPlaneOverlay } from "./result-plane-overlay";
 import {
@@ -143,9 +144,9 @@ export function ImageViewport({ api, source, selection, channels, projection = "
   const extent = useMemo(() => imageExtent(source), [source]);
   const insets = useMemo(() => ({ right: overlayRight }), [overlayRight]);
   const [size, setSize] = useState({ width: 0, height: 0 });
-  const [camera, setCamera] = useState<Camera>(initialCamera ?? { x: extent.width / 2, y: extent.height / 2, scale: 1 });
+  const [navigationCamera, setCamera] = useState<Camera>(initialCamera ?? { x: extent.width / 2, y: extent.height / 2, scale: 1 });
   const [fitted, setFitted] = useState(!initialCamera);
-  const latestCamera = useRef(camera);
+  const latestCamera = useRef(navigationCamera);
   const applyCamera = useCallback((next: Camera) => {
     const previous = latestCamera.current;
     if (previous.x === next.x && previous.y === next.y && previous.scale === next.scale) return;
@@ -252,7 +253,7 @@ export function ImageViewport({ api, source, selection, channels, projection = "
   };
   const resultOverlayImage = useRef<{ key: string; image: HTMLImageElement } | null>(null);
   const request = useRef<{ scope: string; queue: Tile[]; overview: boolean; running: boolean; generation: number }>({ scope: "", queue: [], overview: true, running: false, generation: 0 });
-  const drag = useRef<{ pointerId: number; x: number; y: number; camera: Camera; moved: boolean;
+  const drag = useRef<{ pointerId: number; x: number; y: number; camera: Camera; navigationCamera: Camera; moved: boolean;
     button: number; region?: typeof onRegion; scientificScope?: string; vertex?: number; annotation?: { mode: "rectangle" | "freehand";
       start: ImagePoint; points: ImagePoint[]; previous: ImagePoint[]; lastClientX: number; lastClientY: number } } | null>(null);
   const drawFrame = useRef(0);
@@ -260,14 +261,18 @@ export function ImageViewport({ api, source, selection, channels, projection = "
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
   const dpr = window.devicePixelRatio || 1;
+  const camera = useMemo(() => smoothSource(activeDisplaySampling, navigationCamera.scale * dpr)
+    ? navigationCamera : alignPixelGrid(navigationCamera, size, extent, dpr),
+    [activeDisplaySampling, navigationCamera, size, extent, dpr]);
   const scope = JSON.stringify([source.id, source.sha256, source.locator_state, selection.t,
     selection.z, selection.c, projection, projection === "plane" ? null : selection.z_stop, channels]);
   const registeredPlane = detectedPoints ? spotPlane(source, selection, projection) : null;
   const pointPlane = detectedPoints && ("preview" in detectedPoints ? detectedPoints.preview.binding : detectedPoints.table);
   const planePoints = registeredPlane && typeof registeredPlane !== "string" && pointPlane && sameSpotPlane(registeredPlane, pointPlane) ? detectedPoints : null;
-  const current = useRef({ camera, size, extent, scope, displaySampling: activeDisplaySampling, annotations, draft, regionDraft,
+  const plan = useMemo(() => visibleTiles(source, camera, size, dpr, { projection }), [source, camera, size, dpr, projection]);
+  const current = useRef({ plan, camera, size, extent, scope, displaySampling: activeDisplaySampling, annotations, draft, regionDraft,
     draftClosed, drawingMode, selection, showRegion, nativeRegion, nativeRegionLabel, resultOverlay, resultDrawing, resultCentroid, resultGroupCentroids, spotOverlay, planePoints });
-  current.current = { camera, size, extent, scope, displaySampling: activeDisplaySampling, annotations, draft, regionDraft,
+  current.current = { plan, camera, size, extent, scope, displaySampling: activeDisplaySampling, annotations, draft, regionDraft,
     draftClosed, drawingMode, selection, showRegion, nativeRegion, nativeRegionLabel, resultOverlay, resultDrawing, resultCentroid, resultGroupCentroids, spotOverlay, planePoints };
 
   const draw = useCallback(() => {
@@ -356,9 +361,7 @@ export function ImageViewport({ api, source, selection, channels, projection = "
       );
 
       let analysisPreviewDrawn = false;
-      const tiles = [...displayedTiles.values()].sort((a, b) =>
-        a.tile.key === "preview" ? 1 : b.tile.key === "preview" ? -1 :
-          b.tile.sourceWidth / b.tile.width - a.tile.sourceWidth / a.tile.width);
+      const tiles = displayTileStack(displayedTiles, state.plan.tiles, OVERVIEW_KEY);
       for (const item of tiles) {
         const { tile, image } = item;
         const point = sourceToScreen(state.camera, state.size, state.extent, tile.left, tile.top);
@@ -834,7 +837,7 @@ export function ImageViewport({ api, source, selection, channels, projection = "
     }
     draw();
   }, [scope, sourceScope, draw, onViewReady, onDraftChange, selection.z, selection.t, projection, source.id, channels]);
-  useEffect(() => { if (size.width > 0 && size.height > 0) onCamera?.(camera); }, [camera, size, onCamera]);
+  useEffect(() => { if (size.width > 0 && size.height > 0) onCamera?.(navigationCamera); }, [navigationCamera, size, onCamera]);
   useEffect(() => { if (size.width > 0 && size.height > 0) onViewportSize?.(size); }, [size, onViewportSize]);
   useEffect(() => {
     const element = dockedControls ? canvas.current : frame.current;
@@ -888,7 +891,6 @@ export function ImageViewport({ api, source, selection, channels, projection = "
     };
   }, [resultOverlay, source.id, source.sha256, draw, onError]);
 
-  const plan = useMemo(() => visibleTiles(source, camera, size, dpr, { projection }), [source, camera, size, dpr, projection]);
   useLayoutEffect(() => {
     if (!paused) return;
     const previous = request.current;
@@ -936,6 +938,36 @@ export function ImageViewport({ api, source, selection, channels, projection = "
         }
         if (projection === "plane") delete native.z_stop;
 
+        // Keep the overview first. Group only missing tiles of this exact scalar
+        // plane so the Zarr reader can verify the store once around their reads.
+        if (!shouldFetchOverview && projection === "plane" && source.source_kind === "ome_zarr" && api.readZarrTiles) {
+          const group = [tile, ...work.queue.filter(item =>
+            item.level === tile.level && !cache.current.tiles.has(item.key)).slice(0, TILE_GROUP_LIMIT - 1)];
+          if (group.length > 1) {
+            const reserved = new Set(group.map(item => item.key));
+            work.queue = work.queue.filter(item => !reserved.has(item.key));
+            const images = await api.readZarrTiles({
+              source_id: source.id, source_sha256: source.sha256, channels,
+              selections: group.map(({ x, y, width, height }) => ({
+                x, y, width, height, t: native.t, z: native.z, c: native.c, level: native.level,
+              })),
+            }, viewerLane);
+            if (!alive.current || pausedRef.current || request.current !== work || cache.current.scope !== scope) break;
+            if (!Array.isArray(images) || images.length !== group.length) throw new Error("The tile group is incomplete.");
+            const decoded = await Promise.all(images.map(loadedImage));
+            if (!alive.current || pausedRef.current || request.current !== work || cache.current.scope !== scope) break;
+            if (decoded.some((im, i) => im.naturalWidth !== group[i].width || im.naturalHeight !== group[i].height))
+              throw new Error("The decoded tile dimensions are inconsistent.");
+            const visible = new Set(work.queue.map(item => item.key));
+            for (const key of reserved) visible.add(key);
+            for (const item of plan.tiles) visible.add(item.key);
+            group.forEach((part, i) => admitTile(scope, part.key, {
+              tile: part, image: decoded[i], bytes: part.width * part.height * 4,
+            }, visible));
+            draw();
+            continue;
+          }
+        }
         const maxEdgeTier = (settledRef.current || projection !== "plane") ? 1024 : policyState.current.currentTier;
         const requestStart = performance.now();
         const output = await api.execute("viewer_tile", shouldFetchOverview ? {
@@ -1161,7 +1193,7 @@ export function ImageViewport({ api, source, selection, channels, projection = "
     data-spot-region-revision={spotOverlay?.regionRevision != null ? String(spotOverlay.regionRevision) : undefined}
     data-spot-region-selected-count={spotOverlay?.regionSelectedCount !== undefined ? String(spotOverlay.regionSelectedCount) : undefined}
     data-group-highlight-count={resultGroupCentroids.length}
-    data-camera={JSON.stringify(camera)} data-auto-level={plan.level} data-cache-bytes={cache.current.bytes}
+    data-camera={JSON.stringify(navigationCamera)} data-raster-camera={JSON.stringify(camera)} data-auto-level={plan.level} data-cache-bytes={cache.current.bytes}
     data-prepared={isCurrentPlaneReady ? "true" : "false"}
     onContextMenu={(event) => event.preventDefault()}
     onPointerDown={(event) => {
@@ -1172,7 +1204,7 @@ export function ImageViewport({ api, source, selection, channels, projection = "
       if (event.button === 0 && draftClosed && (drawingMode === "polygon" || drawingMode === "freehand")) return;
       event.currentTarget.setPointerCapture?.(event.pointerId);
       drag.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY,
-        camera, moved: false, button: event.button, region: isCurrentPlaneReady && event.button === 0 ? onRegion : undefined,
+        camera, navigationCamera, moved: false, button: event.button, region: isCurrentPlaneReady && event.button === 0 ? onRegion : undefined,
         scientificScope: isCurrentPlaneReady ? scope : undefined };
       if (isCurrentPlaneReady && event.button === 0 && resultDrawing?.kind === "vertices" && resultOverlay) {
         const bounds = fieldBounds(event.currentTarget);
@@ -1243,9 +1275,9 @@ export function ImageViewport({ api, source, selection, channels, projection = "
         setRegionDraft([a, { x: b.x, y: a.y }, b, { x: a.x, y: b.y }]); return;
       }
       if ((onPoint || onResultPoint) && state.button === 0) return;
-      navigate(() => boundedCamera({ ...state.camera,
-        x: state.camera.x - dx / state.camera.scale,
-        y: state.camera.y - dy / (state.camera.scale * extent.aspectY) }, extent, size, insets));
+      const origin = state.navigationCamera;
+      navigate(() => boundedCamera({ ...origin, x: origin.x - dx / origin.scale,
+        y: origin.y - dy / (origin.scale * extent.aspectY) }, extent, size, insets));
     }} onPointerUp={(event) => {
       const state = drag.current;
       if (!state || state.pointerId !== event.pointerId) return;

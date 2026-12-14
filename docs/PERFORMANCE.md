@@ -197,3 +197,28 @@ PYTHONPATH=engine/src python scripts/qa/plantseg_test_stacks.py \
   --stack /path/to/N_522_final_crop_ds2.h5 \
   --weights /path/to/ds1x.pytorch --output /path/to/N522.json
 ```
+
+## Larger-than-memory navigation and result lookup
+
+Use the same local multiscale OME-Zarr store, its verified Loci manifest SHA-256, the same display and the same test driver for both runs. Use a separate, absent output directory per run. This macOS journey requires a store with an initial reduced level and a native 1:1 view that can pan horizontally.
+
+```sh
+LOCI_PACKAGED_APP="/path/to/Loci.app" \
+LOCI_QA_SOURCE_COMMIT="<full clean revision of that app>" \
+LOCI_QA_ZARR="/path/to/image.ome.zarr" \
+LOCI_QA_ZARR_SHA256="<64-character content manifest digest>" \
+LOCI_QA_OUTPUT_ROOT="/path/to/new/output" \
+node desktop/tests/large-store-navigation.qa.mjs
+```
+
+The [driver](../desktop/tests/large-store-navigation.qa.mjs) records separate first-draw and settled times, distinct decoded images drawn again, process-tree RSS and profile bytes. It checks the canvas on three return pans, a return to Fit and a second 1:1 view. The picker response is simulated. First draw can reuse cached pixels while finer detail is loading. Settled time includes input handling, the level transition and confirmation frames. Neither is a measurement of physical display latency. Summed RSS can include shared pages more than once. A fresh profile does not flush the operating system's file cache.
+
+To exercise [catalog search](../engine/tests/benchmark_result_search.py) independently of the renderer, run this command with the engine environment active at the repository root.
+
+```sh
+PYTHONPATH=engine/src python -B engine/tests/benchmark_result_search.py
+```
+
+The benchmark creates a disposable study with four synthetic fields. It saves ten records through Loci and replicates 9,990 more with distinct IDs and recomputed revision hashes. Replicas share stored artifacts. It removes the generated source files before seeking through the records, cancels a scan, rejects an incorrect relink and verifies the original measurements and labels after an exact relink and cold reopen. A sparse query can still scan the full catalog. Each search response is capped at 50 records and 96 KiB. Other workbench tools still use the study-wide navigation summary. These timings do not represent opening 10,000 independent acquisitions.
+
+For a packaged search and recovery run, use [prepare-result-history.py](../scripts/qa/prepare-result-history.py) with `--count 1000` in a new test folder. Give [the journey](../scripts/qa/packaged-result-history-journey.mjs) the absolute `LOCI_QA_HISTORY_FIXTURE` path to its `fixture.json`, an existing output root, and the same app and commit variables. Set `LOCI_QA_SKIP_SETUP=1` to start in the workbench. Set `LOCI_QA_DISPOSABLE=1` only on a fresh generated fixture. That additional step clears the working list, restores one revision and checks Undo. It leaves the test study with the results cleared.

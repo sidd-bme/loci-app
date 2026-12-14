@@ -59,6 +59,23 @@ export function sourceToScreen(camera: Camera, size: ViewportSize, extent: Image
     y: size.height / 2 + (y - camera.y) * camera.scale * extent.aspectY };
 }
 
+/** Align the displayed grid, overlays and hit testing to one transform.
+ * An exact half-device-pixel origin can select opposite texels across canvas
+ * backends. Only quantize axes with an integral number of physical pixels per
+ * source pixel. The linked and persisted camera keeps its requested center.
+ */
+export function alignPixelGrid(camera: Camera, size: ViewportSize, extent: ImageExtent, dpr: number): Camera {
+  const center = (requested: number, span: number, pitch: number) => {
+    if (!Number.isSafeInteger(pitch) || pitch < 1 || span <= 0) return requested;
+    const half = span * dpr / 2;
+    const origin = half - requested * pitch;
+    return Number.isFinite(origin) ? (half - Math.round(origin)) / pitch : requested;
+  };
+  const x = center(camera.x, size.width, camera.scale * dpr);
+  const y = center(camera.y, size.height, camera.scale * dpr * extent.aspectY);
+  return x === camera.x && y === camera.y ? camera : { x, y, scale: camera.scale };
+}
+
 export function boundedCamera(camera: Camera, extent: ImageExtent, size: ViewportSize, insets?: ViewportInsets): Camera {
   const minimum = fitCamera(extent, size, insets).scale * 0.2;
   const scale = Math.max(minimum, Math.min(MAX_CAMERA_SCALE, camera.scale));
@@ -147,4 +164,22 @@ export function visibleTiles(source: ResearchSource, camera: Camera, size: Viewp
   // zoom exposes a bounded native tile set. It never replaces native data.
   return { tiles: tiles.length > MAX_VISIBLE_TILES ? [] : tiles,
     level: chosen.index, undersampled: chosen.index !== desired || tiles.length > MAX_VISIBLE_TILES };
+}
+
+/** Paint a complete requested level consistently after zooming both in and out.
+ * While it loads, older levels can still fill gaps. Once coverage is complete,
+ * retained native tiles must not replace just part of a lower-resolution view.
+ * Keep the overview behind translucent pixels and the analysis preview on top.
+ */
+export function displayTileStack<T extends { tile: Tile }>(
+  cache: ReadonlyMap<string, T>, needed: readonly Tile[], overviewKey: string,
+): T[] {
+  const complete = needed.length ? needed.every(tile => cache.has(tile.key)) : cache.has(overviewKey);
+  const level = needed[0]?.level;
+  const items = [...cache.values()].filter(({ tile }) => !complete ||
+    tile.key === "preview" || tile.key === overviewKey || tile.level === level);
+  return items.sort(({ tile: a }, { tile: b }) =>
+    Number(a.key === "preview") - Number(b.key === "preview") ||
+    Number(b.key === overviewKey) - Number(a.key === overviewKey) ||
+    b.sourceWidth / b.width - a.sourceWidth / a.width || a.top - b.top || a.left - b.left);
 }
