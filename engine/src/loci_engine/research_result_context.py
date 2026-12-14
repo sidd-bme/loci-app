@@ -1797,6 +1797,32 @@ def describe_result(workbench: Workbench, request: dict[str, Any]) -> dict[str, 
             "provenance.volume_edit",
             correction_fields,
         )
+        # The retained edit hash binds the exact path, including point order.
+        # Show its size without sending the potentially 2,048 source locations.
+        volume_edit = provenance.get("volume_edit")
+        if isinstance(volume_edit, dict) and "points_source_xyz" in volume_edit:
+            from .volume_brush import MAX_BRUSH_POINTS
+
+            points = volume_edit["points_source_xyz"]
+            if (
+                volume_edit.get("operation") != "replace-id-in-physical-brush"
+                or not isinstance(points, list)
+                or not 1 <= len(points) <= MAX_BRUSH_POINTS
+                or not all(
+                    isinstance(point, list)
+                    and len(point) == 3
+                    and all(type(n) is int and n >= 0 for n in point)
+                    for point in points
+                )
+            ):
+                raise ValueError("Invalid saved 3D brush stroke")
+            correction_fields.append(
+                {
+                    "name": "point_count",
+                    "value": len(points),
+                    "source": "provenance.volume_edit.points_source_xyz",
+                }
+            )
     _fields(
         provenance.get("correction"),
         (

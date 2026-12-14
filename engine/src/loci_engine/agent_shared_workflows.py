@@ -137,7 +137,7 @@ def _view(workbench, documents, source_ids=()):
     return view
 
 
-def _result(agent, workbench, identity, revision=None, *, _seen=None):
+def _result(agent, workbench, identity, revision=None, *, _seen=None, _density_leaves=None):
     identity = checked_id(identity)
     seen = {} if _seen is None else _seen
     if identity in seen:
@@ -198,12 +198,21 @@ def _result(agent, workbench, identity, revision=None, *, _seen=None):
         dependencies.append({"result_id": result["parent_id"]})
     for dependency in dependencies:
         if not dependency.get("missing_reason"):
+            child = checked_id(dependency.get("result_id"))
+            expected = dependency.get("revision_hash")
+            # Spatial objects are also named by parent_result and parent_id.
+            # Only coalesce completed leaves within this one field walk.
+            if _density_leaves is not None and child in _density_leaves:
+                if expected is not None and expected != _density_leaves[child]:
+                    raise PermissionError("Action result revision changed; inspect it again")
+                continue
             _result(
                 agent,
                 workbench,
-                dependency.get("result_id"),
-                dependency.get("revision_hash"),
+                child,
+                expected,
                 _seen=seen,
+                _density_leaves=_density_leaves,
             )
     # Measurements can be embedded in provenance rather than separately loaded
     # arrays. Account for both before a native aggregation builds another copy.
@@ -211,6 +220,8 @@ def _result(agent, workbench, identity, revision=None, *, _seen=None):
     seen[identity] = size
     if sum(seen.values()) > agent.policy.memory_bytes // 8:
         raise PermissionError("Result measurements exceed the delegated inspection budget")
+    if _density_leaves is not None and not dependencies and "spatial" not in provenance:
+        _density_leaves[identity] = result["revision_hash"]
     return result
 
 
@@ -240,10 +251,10 @@ def _report_scope(agent, workbench, document):
             _result(agent, workbench, reference.get("result_id"), reference.get("revision_hash"))
 
 
-def _density_result(agent, workbench, identity, revision, seen):
+def _density_result(agent, workbench, identity, revision, seen, *, leaves=None):
     from .spatial_measurements import estimated_working_bytes
 
-    result = _result(agent, workbench, identity, revision, _seen=seen)
+    result = _result(agent, workbench, identity, revision, _seen=seen, _density_leaves=leaves)
     if "spatial" in result["provenance"]:
         shape = result["arrays"]["labels"]["shape"]
         retained = sum(d["bytes"] for d in result["arrays"].values())
@@ -288,7 +299,7 @@ def _density_selection_scope(agent, workbench, fields):
     if not isinstance(fields, list) or not 1 <= len(fields) <= 256:
         raise ValueError("Choose 1-256 exact density fields")
     for field in fields:
-        _density_result(agent, workbench, field["result_id"], field["revision_hash"], {})
+        _density_result(agent, workbench, field["result_id"], field["revision_hash"], {}, leaves={})
         if "phenotype_group_id" in field:
             document = group(field["phenotype_group_id"])
             if document["data"]["record_sha256"] != field["phenotype_record_sha256"]:
@@ -301,18 +312,32 @@ def _density_report_scope(agent, workbench, report):
 
     # Authorize each retained result BEFORE pure report reproduction/disclosure.
     # The source SQL filter is only a candidate filter, never the grant itself.
-    seen = {}
     snapshots = report.get("result_bindings", report.get("result_snapshots"))
     if not isinstance(snapshots, list) or not 1 <= len(snapshots) <= 1024:
         raise ValueError("Density report requires bounded retained result snapshots")
-    for result in snapshots:
-        _density_result(
-            agent,
-            workbench,
-            result["id"],
-            result["revision_hash"],
-            {} if "result_bindings" in report else seen,
-        )
+    if "result_bindings" in report:
+        # Compact reports also list each parent separately. Use the reported
+        # edges only for ordering. Only a fully authorized live leaf can satisfy
+        # its exact binding here. Every field gets its own graph and byte budget.
+        revisions = {checked_id(row["id"]): row["revision_hash"] for row in snapshots}
+        if len(revisions) != len(snapshots):
+            raise ValueError("Duplicate density result binding")
+        covered = set()
+        for row in sorted(snapshots, key=lambda item: not item.get("dependency_result_ids")):
+            identity = row["id"]
+            if identity in covered:
+                continue
+            leaves = {}
+            _density_result(agent, workbench, identity, revisions[identity], {}, leaves=leaves)
+            for child, revision in leaves.items():
+                if child in revisions:
+                    if revisions[child] != revision:
+                        raise PermissionError("Action result revision changed; inspect it again")
+                    covered.add(child)
+    else:
+        seen = {}
+        for result in snapshots:
+            _density_result(agent, workbench, result["id"], result["revision_hash"], seen)
     validate_report(report)
 
 

@@ -35,7 +35,11 @@ OPTIMIZER = {
     "schedule": "constant",
 }
 TRANSFORM = "scalar-p1-p99-area-nearest/v1"
-SAMPLER = "uniform-field-cell-and-background-dihedral/v1"
+# V1 used study-local result IDs. V2 fixes the pre-shuffle order from the
+# exact prepared image and instance arrays, irrespective of study identity.
+LEGACY_SAMPLER = "uniform-field-cell-and-background-dihedral/v1"
+SAMPLER = "uniform-field-cell-and-background-dihedral/v2"
+SAMPLERS = (LEGACY_SAMPLER, SAMPLER)
 DECODER = "loci.boundary-centroid-watershed/v1"
 
 

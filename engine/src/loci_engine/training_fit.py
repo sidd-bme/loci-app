@@ -27,9 +27,9 @@ from .training_checkpoint import (
     selected_weights,
     validate_state,
 )
-from .training_config import CPSAM, OPTIMIZER, digest
+from .training_config import CPSAM, OPTIMIZER, SAMPLER, digest
 from .training_files import load_json, load_pair, save_json, validate_directory, validate_plan
-from .training_pixels import sample_patches
+from .training_pixels import pixel_hash, sample_patches
 
 
 def _windows_peak_resident_bytes() -> int | None:
@@ -314,14 +314,24 @@ def _run(root, output, plan, estimate, config, resume, check, progress, remote):
 
     if plan["base"]:
         base, _ = load_weights(root / "base.safetensors", plan["base"], config["architecture"])
+    # Build the order during mandatory verification. No extra image reads,
+    # retained arrays or hash values in the remote manifest. Exact ties have
+    # identical tensors and are interchangeable for sampling and reduction.
+    order_keys = {}
     # Fail before the first update on any broken validation or training input.
     for i, row in enumerate(plan["fields"], 1):
         check()
         pair = load_pair(root, row, config)
+        if plan["sampler"] == SAMPLER:
+            order_keys[row["id"]] = (pixel_hash(pair[0]), pixel_hash(pair[1]))
         if cache_enabled:
             cache[row["id"]] = pair
         del pair
         emit("checking", 0, i, len(plan["fields"]))
+    if order_keys:
+        for partition in (train, validation):
+            partition.sort(key=lambda row: order_keys[row["id"]])
+        del order_keys
 
     if config["architecture"] == CPSAM:
         from .training_cpsam_data import remote_checkpoint

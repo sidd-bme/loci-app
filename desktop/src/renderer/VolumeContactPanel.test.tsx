@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { VolumeContactPanel } from "./VolumeContactPanel";
+import { VolumeContactPanel, type StrokeController } from "./VolumeContactPanel";
 import type { VolumeLabelPayload } from "./volume-label-display";
 import { checkMeasurements, checkPreview, checkSave, type Edit, type Measurements } from "./volume-contact-data";
 
@@ -328,4 +328,124 @@ it("reloads off-crop detail with the draft, never a preview or another revision'
   rerender(<VolumeContactPanel {...props} payload={{...payload, t: 2}} resume={resume} />);
   expect(button("Object contacts")?.getAttribute("aria-expanded")).toBe("false");
   expect(screen.queryByLabelText("Radius (µm)")).toBeNull();
+});
+
+it("draws one calibrated stroke and binds the previewed path to the new revision", async () => {
+  const base = fixture();
+  const onBrush = vi.fn<(stroke: StrokeController | null) => void>();
+  const controller = () => onBrush.mock.calls.at(-1)?.[0];
+  const onShowSlices = vi.fn();
+  const edit_sha256 = "6".repeat(64);
+  render(<VolumeContactPanel {...base} onBrush={onBrush} onShowSlices={onShowSlices} />);
+  await openPanel();
+  click("Correct labels"); click("Brush");
+  expect(button("Preview correction")?.hasAttribute("disabled")).toBe(true);
+  click("Draw on slices");
+  expect(onShowSlices).toHaveBeenCalledOnce();
+  const first = controller()!;
+  expect(first.drawing).toBe(true);
+  act(() => first.finish([[6,2,4], [7,2,4]]));
+  expect(controller()?.points).toEqual([[6,2,4], [7,2,4]]);
+  expect(controller()?.drawing).toBe(false);
+  act(() => first.finish([[8,2,4]]));
+  expect(controller()?.points).toEqual([[6,2,4], [7,2,4]]);
+  base.execute.mockResolvedValueOnce({ ...preview, edit_sha256 });
+  click("Preview correction");
+  await screen.findByText("Save new result");
+  click("Add crosshair point");
+  expect(controller()?.points.at(-1)).toEqual([14,8,8]);
+  expect(button("Save new result")).toBeNull();
+  click("Undo point");
+  click("Preview correction");
+  await screen.findByText(/missing a valid brush identity/);
+  expect(button("Save new result")).toBeNull();
+  base.execute.mockResolvedValueOnce({ ...preview, edit_sha256 });
+  click("Preview correction");
+  await screen.findByText("Save new result");
+  click("Save new result");
+  await waitFor(() => expect(base.onCorrected).toHaveBeenCalledWith(saved.result_id, saved.revision_hash));
+  expect(base.execute).toHaveBeenLastCalledWith("volume_relabel", {
+    ...binding, points_source_xyz: [[6,2,4], [7,2,4]], radius: 3, unit: "um", from_label: 7,
+    to_label: 0, edit_sha256, output_sha256: preview.output_sha256,
+  });
+});
+
+it("disarms the brush on navigation, ignores late strokes, and keeps manual points after cancelling a redraw", async () => {
+  const base = fixture();
+  const onBrush = vi.fn<(stroke: StrokeController | null) => void>();
+  const controller = () => onBrush.mock.calls.at(-1)?.[0];
+  const props = { ...base, onBrush };
+  const tree = render(<VolumeContactPanel {...props} />);
+  await openPanel();
+  click("Correct labels"); click("Brush"); click("Add crosshair point"); click("Redraw stroke");
+  act(() => controller()!.finish(null));
+  expect(controller()?.points).toEqual([[14,8,8]]);
+  click("Redraw stroke");
+  const beforeResize = controller()!;
+  change("Radius (µm)", "1.37");
+  expect(controller()?.drawing).toBe(false);
+  expect(controller()?.radius).toBe(1.37);
+  act(() => beforeResize.finish([[6,2,4]]));
+  expect(controller()?.points).toEqual([[14,8,8]]);
+  click("Redraw stroke");
+  const previousSource = controller()!;
+  change("From label", "2");
+  expect(controller()?.drawing).toBe(false);
+  act(() => previousSource.finish([[6,2,4]]));
+  expect(controller()?.points).toEqual([[14,8,8]]);
+  click("Redraw stroke");
+  const old = controller()!;
+  tree.rerender(<VolumeContactPanel {...props} slicesVisible={false} />);
+  expect(controller()).toBeNull();
+  act(() => old.finish([[6,2,4]]));
+  tree.rerender(<VolumeContactPanel {...props} />);
+  expect(controller()?.points).toEqual([[14,8,8]]);
+  expect(controller()?.drawing).toBe(false);
+  click("Clear stroke");
+  click("Draw on slices");
+  const late = controller()!;
+  click("Box");
+  expect(controller()).toBeNull();
+  act(() => late.finish([[6,2,4]]));
+  expect(screen.queryByText("Draw on slices")).toBeNull();
+  click("Brush");
+  expect(controller()?.points).toEqual([]);
+  tree.rerender(<VolumeContactPanel {...props} payload={{ ...payload, t: 2 }} />);
+  expect(controller()).toBeNull();
+});
+
+it("checks every brush vertex in absolute source space and bounds claims by the clipped brush extent", () => {
+  const edit: Edit = { from_label: 0, to_label: 7, points_source_xyz: [[6,2,4],[7,2,4]], unit: "um", radius: 0.1 };
+  const data = { ...preview, edit_sha256: "d".repeat(64) };
+  expect(checkPreview(data, measurements, edit, payload)).toMatchObject({ edit_sha256: data.edit_sha256 });
+  for (const points of [[], [[5,2,4]], [[6,2,4],[7,2,9]], [[7.5,2,4]], Array(2049).fill([6,2,4])]) {
+    expect(() => checkPreview(data, measurements, { ...edit, points_source_xyz: points as [number, number, number][] }, payload)).toThrow();
+  }
+  expect(() => checkPreview({ ...data, changed_voxels: 13 }, measurements, edit, payload)).toThrow();
+  expect(() => checkPreview(data, measurements, { ...edit, radius: NaN }, payload)).toThrow();
+});
+
+it("keeps one live brush draft between the View inspector and the image-only dock", async () => {
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const onBrush = vi.fn<(stroke: StrokeController | null) => void>();
+  const props = { ...fixture(), onBrush };
+  const tree = render(<VolumeContactPanel {...props} host={host} />);
+  try {
+    await openPanel();
+    click("Correct labels"); click("Brush"); click("Add crosshair point");
+    change("Radius (µm)", "1.37");
+    for (const target of [host, null, host]) {
+      tree.rerender(<VolumeContactPanel {...props} host={target} />);
+      const control = screen.getByRole("button", { name: "Redraw stroke" });
+      expect((target ?? tree.container).contains(control)).toBe(true);
+      expect((screen.getByLabelText("Radius (µm)") as HTMLInputElement).value).toBe("1.37");
+      expect(onBrush.mock.calls.at(-1)?.[0]?.points).toEqual([[14,8,8]]);
+    }
+    click("Undo point");
+    expect(screen.queryByText("Redraw stroke")).toBeNull();
+  } finally {
+    tree.unmount();
+    host.remove();
+  }
 });

@@ -24,6 +24,7 @@ from .training_config import (
     DEFAULTS,
     OPTIMIZER,
     SAMPLER,
+    SAMPLERS,
     TRANSFORM,
     adapter,
     digest,
@@ -129,7 +130,9 @@ def _target(project, target, config):
     }
 
 
-def plan_for(wb, request):
+def plan_for(wb, request, *, sampler=SAMPLER):
+    if sampler not in SAMPLERS:
+        raise ValueError("Unsupported training sampler")
     exact_keys(request, SPEC, "Cell training setup")
     config = settings(request["config"])
     dataset = load_dataset(wb.project, request["dataset_id"], request["dataset_sha256"])
@@ -185,7 +188,7 @@ def plan_for(wb, request):
         "split_sha256": split["digest"],
         "base_sha256": base,
         "adapter": adapter(config["architecture"]),
-        "sampler": SAMPLER,
+        "sampler": sampler,
         "transform": TRANSFORM,
         "decoder": DECODER,
         "optimizer": OPTIMIZER,
@@ -214,7 +217,12 @@ def get_run(project, run_id):
 def _authorized(wb, request, resume):
     exact_keys(request, APPROVAL, "Training approval")
     key = checked_id(request["run_id"])
-    plan = plan_for(wb, request["spec"])
+    # Only an existing, explicitly approved run can resume using v1.
+    # A new request cannot choose the historical ordering through its spec.
+    previous = get_run(wb.project, key)["plan"] if resume else None
+    plan = plan_for(
+        wb, request["spec"], sampler=previous.get("sampler") if previous is not None else SAMPLER
+    )
     if request["authorization_sha256"] != plan["authorization_sha256"]:
         raise ValueError("The training plan changed. Check the data, resources and permissions")
     remote = bool(plan["target"])
@@ -225,8 +233,7 @@ def _authorized(wb, request, resume):
     ):
         raise ValueError("Approve this exact training budget and any transfers before starting")
     if resume:
-        run = get_run(wb.project, key)
-        if run["plan"] != plan:
+        if previous != plan:
             raise ValueError("Resume requires the original training plan")
         if wb.project.documents(RESULT, document_id=key):
             raise ValueError("Training already finished. Inspect the saved return")
@@ -402,7 +409,9 @@ def _stage(wb, root, dataset, plan, check, progress):
         sha = write_tensors(inputs / "base.safetensors", weights, metadata=header)
         if sha != plan["base_sha256"]:
             raise ValueError("Parent weights changed before training")
-    worker = make_plan(config, plan["split_sha256"], fields, base=plan["base_sha256"])
+    worker = make_plan(
+        config, plan["split_sha256"], fields, base=plan["base_sha256"], sampler=plan["sampler"]
+    )
     save_json(inputs / "plan.json", worker)
     return worker
 
@@ -447,6 +456,7 @@ def accept_return(wb, run, worker, result, check, *, job_id=None):
         worker["split_digest"] != plan["split_sha256"]
         or worker["config"] != spec["config"]
         or worker["base"] != plan["base_sha256"]
+        or worker["sampler"] != plan["sampler"]
     ):
         raise ValueError("The worker's training plan differs from the approved plan")
     verify_return(worker, result, output(project, key) / "weights.safetensors")
@@ -506,7 +516,7 @@ def run_fit(wb, request, job_id, guard, *, resume=False):
 
     def progress(amount):
         nonlocal last_update
-        if time.monotonic() - last_update >= 0.25:
+        if (plan["target"] and amount > 0.07) or time.monotonic() - last_update >= 0.25:
             project.update_job(job_id, expected_state="running", progress=min(0.99, amount))
             last_update = time.monotonic()
 
@@ -579,6 +589,11 @@ def status(project, run_id):
     if row:
         job = parse_json(row[0])
         last_job = {k: job[k] for k in ("id", "state", "progress", "cancel_requested")}
+        if run["plan"]["target"] and job["state"] == "running":
+            from .training_remote import launch_stage
+
+            if stage := launch_stage(job["progress"]):
+                last_job["launch_stage"] = stage
     try:
         root = location(project, run_id)
         out = output(project, run_id)
@@ -689,6 +704,7 @@ def verify_saved_copy(project):
             worker["split_digest"] != approved["split_sha256"]
             or worker["config"] != spec["config"]
             or worker["base"] != approved["base_sha256"]
+            or worker["sampler"] != approved["sampler"]
         ):
             raise ValueError("Saved training plan differs from the approved run")
         target = output(project, key)

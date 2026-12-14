@@ -16,7 +16,12 @@ import tempfile
 from dataclasses import asdict
 from pathlib import Path
 
-from .remote_compute import MAX_MANIFEST_BYTES, MAX_STAGE_FILE_BYTES, RemoteRequest, ResourceRequest
+from .remote_compute import (
+    MAX_MANIFEST_BYTES,
+    MAX_STAGE_FILE_BYTES,
+    ResourceRequest,
+    TrainingRequest,
+)
 from .training_config import digest, exact_keys
 from .training_files import WEIGHT_LIMIT, identifier, load_json, save_json, validate_plan
 
@@ -163,7 +168,7 @@ def encode(project_id, key, profile, worker, resources, payload, approval, previ
     raw = json.dumps(doc, sort_keys=True, allow_nan=False, separators=(",", ":")).encode()
     if len(raw) > MAX_MANIFEST_BYTES:
         raise ValueError("Remote training request exceeds manifest limit")
-    return RemoteRequest(key, hashlib.sha256(raw).hexdigest(), project_id, resources), raw
+    return TrainingRequest(key, hashlib.sha256(raw).hexdigest(), project_id, resources), raw
 
 
 def _restore_previous(request):

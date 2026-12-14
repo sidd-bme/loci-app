@@ -30,7 +30,10 @@ class Scheduler(LocalTransport):
     current = None
     training_ready = True
 
-    def check_training_runtime(self):
+    def check_training_runtime(self, *, sampler):
+        from loci_engine.training_config import SAMPLERS
+
+        assert sampler in SAMPLERS
         if not self.training_ready:
             raise RuntimeError("training worker missing")
 
@@ -130,6 +133,107 @@ def control(wb, request, action="refresh"):
             "action": action,
         },
     )
+
+
+def test_launch_stage_precedes_each_transfer_and_disappears_after_submission(target, monkeypatch):
+    wb, request, client, _ = target
+    observed = []
+
+    def inspect(name):
+        original = getattr(client, name)
+
+        def checking(*args, **kwargs):
+            # The renderer polls the local study during a potentially slow call.
+            current = status(wb, request)
+            observed.append((name, current["job"]["launch_stage"]))
+            assert current["job"]["state"] == "running"
+            return original(*args, **kwargs)
+
+        monkeypatch.setattr(client, name, checking)
+
+    for method in (
+        "check_training_runtime",
+        "setup_roots",
+        "reserve",
+        "stage",
+        "stage_request_and_script",
+        "submit",
+    ):
+        inspect(method)
+    examples.start(wb, request)
+    assert observed == [
+        ("check_training_runtime", "checking-worker"),
+        ("setup_roots", "preparing-space"),
+        ("reserve", "reserving"),
+        ("stage", "uploading"),
+        ("stage_request_and_script", "installing-request"),
+        ("submit", "submitting"),
+    ]
+    final = status(wb, request)
+    assert "launch_stage" not in final["job"]
+    assert final["remote"]["state"] == "submitted"
+
+
+def test_training_launch_uses_probed_worker_despite_user_pythonpath(target, tmp_path):
+    import shlex
+    import subprocess
+    import venv
+
+    from test_remote_compute import FakeRunner, _profile
+
+    from loci_engine.remote_compute import RemoteComputeClient, RemoteComputeError
+
+    wb, request, transport, _ = target
+    examples.start(wb, request)
+    submitted = transport.current
+    assert submitted is not None
+    scheduled = []
+    for scheduler in ("pbs", "pbspro", "slurm", "direct"):
+        profile = _profile(tmp_path, scheduler, allow_direct_compute=scheduler == "direct")
+        client = RemoteComputeClient(profile, FakeRunner())
+        tokens = shlex.split(client.build_script(submitted).decode().splitlines()[-1])
+        assert tokens[:6] == [
+            "exec",
+            profile.runtime_python,
+            "-I",
+            "-B",
+            "-m",
+            "loci_engine.research_cli",
+        ]
+        scheduled.append(tokens[1:])
+        with pytest.raises(RemoteComputeError, match="training interpreter"):
+            client.build_script(submitted, "/home/other/runtime/python")
+        if scheduler == "direct":
+            assert client._submission_command(submitted, None) == tokens[1:]
+            with pytest.raises(RemoteComputeError, match="training interpreter"):
+                client._submission_command(submitted, "/home/other/runtime/python")
+    # Stand in for the remote interpreter and scheduler working directory. No
+    # pip, network or installed user packages. A v1 shadow would print 1.
+    base = tmp_path / "interpreter"
+    venv.EnvBuilder(with_pip=False, symlinks=os.name != "nt").create(base)
+    python = base / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    path = subprocess.check_output(
+        [str(python), "-I", "-B", "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"],
+        text=True,
+    )
+    shadow = tmp_path / "old"
+    for version, folder in [(1, shadow), (2, Path(path.strip()))]:
+        package = folder / "loci_engine"
+        package.mkdir(parents=True)
+        (package / "__init__.py").write_text("")
+        (package / "research_cli.py").write_text(f"print({version})")
+
+    def launch(args):
+        return subprocess.check_output(
+            [str(python), *args],
+            cwd=tmp_path,
+            env={**os.environ, "PYTHONPATH": str(shadow), "PYTHONSAFEPATH": "1"},
+            text=True,
+        ).strip()
+
+    assert launch(scheduled[0][3:]) == "1"
+    for command in scheduled:
+        assert launch(command[1:]) == "2"
 
 
 def test_reconnect_after_lost_submission_without_duplicate_or_test_data(target):
@@ -303,3 +407,56 @@ def test_upload_poll_can_cancel_the_owned_process():
             timeout_seconds=4,
         )
     assert n == 2
+
+
+def test_remote_worker_advertises_accepted_sampling_versions_without_loading_torch(tmp_path):
+    import subprocess
+    from types import SimpleNamespace
+
+    from loci_engine.remote_compute import CommandResult, RemoteComputeClient, RemoteComputeError
+    from loci_engine.training_config import LEGACY_SAMPLER, SAMPLER
+
+    # Run the exact -c probe against both generations of training_config.
+    # This process must never initialize Torch or the training runtime.
+    root = tmp_path / "loci_engine"
+    root.mkdir()
+    (root / "__init__.py").touch()
+    for target in (tmp_path / "torch.py", root / "training_transport.py"):
+        target.write_text("raise RuntimeError('must not import')")
+    cfg = root / "training_config.py"
+    cfg.write_text(f"SAMPLER = {LEGACY_SAMPLER!r}\n")
+    calls = []
+
+    def ssh(command, **options):
+        assert command[:4] == ("python", "-I", "-B", "-c")
+        assert options["check"] is False
+        calls.append(command)
+        prefix = (
+            f"import sys; sys.path.insert(0, {str(tmp_path)!r}); "
+            "import importlib.metadata; importlib.metadata.version=lambda name:'2.13.0+cu126'; "
+        )
+        run = subprocess.run(
+            [sys.executable, "-I", "-B", "-c", prefix + command[-1]],
+            text=True,
+            capture_output=True,
+            check=True,
+        )
+        return CommandResult(run.returncode, run.stdout, run.stderr)
+
+    client = SimpleNamespace(
+        _require_tested_connection=lambda: calls.append("checked"),
+        _verify_managed_worker=lambda: calls.append("managed"),
+        profile=SimpleNamespace(runtime_python="python"),
+        _ssh=ssh,
+    )
+    probe = RemoteComputeClient.check_training_runtime
+    with pytest.raises(RemoteComputeError, match="No images sent"):
+        probe(client, sampler="unknown")
+    assert not calls
+    probe(client, sampler=LEGACY_SAMPLER)
+    assert calls[:2] == ["checked", "managed"]
+    with pytest.raises(RemoteComputeError, match="No images sent"):
+        probe(client, sampler=SAMPLER)
+    cfg.write_text(f"SAMPLER = {SAMPLER!r}\nSAMPLERS = ({LEGACY_SAMPLER!r}, SAMPLER)\n")
+    for sampler in (SAMPLER, LEGACY_SAMPLER):
+        probe(client, sampler=sampler)

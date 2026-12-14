@@ -10,7 +10,9 @@ type MeasuredObject = { label: number; voxels: number; volume: number; anchor_xy
 type Contact = { a: number; b: number; area: number; faces_xyz: Vec3; anchor_a_xyz: Vec3; anchor_b_xyz: Vec3 };
 export type Measurements = { binding: Binding; unit: string; objects: MeasuredObject[]; contacts: Contact[] };
 export type SphereEdit = { center_source_xyz: Vec3; radius: number; unit: VolumeLabelPayload["unit"] };
-export type Edit = { from_label: number; to_label: number } & ({ start_xyz: Vec3; stop_xyz: Vec3 } | SphereEdit);
+export const MAX_BRUSH_POINTS = 2048;
+export type BrushEdit = { points_source_xyz: Vec3[]; radius: number; unit: VolumeLabelPayload["unit"] };
+export type Edit = { from_label: number; to_label: number } & ({ start_xyz: Vec3; stop_xyz: Vec3 } | SphereEdit | BrushEdit);
 export type Preview = { changed_voxels: number; output_sha256: string; edit_sha256?: string };
 
 function checkBinding(actual: Binding, expected: Binding) {
@@ -84,17 +86,22 @@ export function checkPreview(response: unknown, data: Measurements, edit: Edit, 
   const preview = response as Preview & { binding: Binding };
   checkBinding(preview?.binding, data.binding);
   let boxSize: number;
-  if ("center_source_xyz" in edit) {
-    if (!grid || !inside(edit.center_source_xyz, grid) || edit.unit !== grid.unit || grid.unit === "pixel" ||
+  if ("radius" in edit) {
+    const brush = "points_source_xyz" in edit;
+    const points = brush ? edit.points_source_xyz : [edit.center_source_xyz];
+    if (!grid || !Array.isArray(points) || !points.length || points.length > MAX_BRUSH_POINTS ||
+        !points.every(p => inside(p, grid)) || edit.unit !== grid.unit || grid.unit === "pixel" ||
         !Number.isFinite(edit.radius) || edit.radius <= 0 ||
         typeof preview.edit_sha256 !== "string" || !/^[a-f0-9]{64}$/.test(preview.edit_sha256)) {
-      throw new Error("The preview is missing a valid sphere identity.");
+      throw new Error(brush ? "The preview is missing a valid brush identity." : "The preview is missing a valid sphere identity.");
     }
     // Conservative upper bound, including clipped edges and rounded affine spacings.
     boxSize = grid.dimensions_xyz.reduce((n, size, i) => {
       const extent = Math.ceil(edit.radius / grid.spacing_xyz[i] * (1 + 1e-6));
-      const center = edit.center_source_xyz[i] - grid.source_offset_xyz[i];
-      return n * (Math.min(size - 1, center + extent) - Math.max(0, center - extent) + 1);
+      const centers = points.map(point => point[i] - grid.source_offset_xyz[i]);
+      const high = Math.min(size - 1, Math.max(...centers) + extent);
+      const low = Math.max(0, Math.min(...centers) - extent);
+      return n * (high - low + 1);
     }, 1);
   } else {
     boxSize = edit.start_xyz.reduce((n, start, i) => n * (edit.stop_xyz[i] - start), 1);
@@ -106,7 +113,7 @@ export function checkPreview(response: unknown, data: Measurements, edit: Edit, 
     throw new Error("The preview does not describe a valid change to these labels.");
   }
   return { changed_voxels: preview.changed_voxels, output_sha256: preview.output_sha256,
-    ...("center_source_xyz" in edit && { edit_sha256: preview.edit_sha256 }) };
+    ...("radius" in edit && { edit_sha256: preview.edit_sha256 }) };
 }
 
 export function checkSave(response: unknown, binding: Binding, preview: Preview) {

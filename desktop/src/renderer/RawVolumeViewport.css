@@ -206,6 +206,29 @@
 .raw-volume-review:has(section) { min-height: min(6.5rem, 16%); }
 .raw-volume-review > p:not(.raw-volume-export-status) { margin: 0; padding: 4px 10px; color: var(--ink-secondary); font-size: var(--type-xs); line-height: 1.4; }
 .raw-volume-review .volume-region-panel > div { max-height: none; overflow: visible; }
+/* Share the collapsed region row with label display. An expanded region or
+   a narrow image column keeps the normal, vertically scrollable flow. */
+@container raw-volume (min-width: 34rem) {
+  .raw-volume-review:has(> .volume-region-panel > button[aria-expanded="false"]):has(> .volume-workspace-controls) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    min-height: min(4.5rem, 14%);
+  }
+  .raw-volume-review > :not(.volume-region-panel, .volume-workspace-controls) { grid-column: 1 / -1; }
+  .raw-volume-review > .volume-region-panel:has(> button[aria-expanded="false"]) { padding: 6px 0 6px var(--space-2); }
+  .raw-volume-review .volume-workspace-controls { padding: 5px 10px; }
+  .raw-volume-review .volume-workspace-controls :is(.volume-workspace-toggle, .volume-workspace-opacity) {
+    min-height: max(32px, var(--control-height));
+  }
+  .raw-volume-review .volume-workspace-controls-row { gap: 4px 12px; }
+  .raw-volume-review .volume-workspace-result,
+  .raw-volume-review .volume-workspace-message:not([role]) {
+    display: inline;
+    font-size: var(--type-xs);
+    line-height: 1.5;
+    margin-inline-end: var(--space-3);
+  }
+}
 .raw-volume-status .raw-volume-grid-info summary { cursor: pointer; color: var(--ink-secondary); }
 .raw-volume-grid-info[open] { flex-basis: 100%; }
 @container raw-volume (min-width: 760px) {

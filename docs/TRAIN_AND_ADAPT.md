@@ -34,6 +34,8 @@ In **Train**, start from scratch or select a compatible private parent through *
 - In **Sampling and optimization**, choose patch side, patches per field, batch size, learning rate, geometric augmentation and seed. Increasing patches adds views of the same field. It does not add specimens. Set a maximum epoch count and optional early stopping. Use zero patience to disable early stopping.
 - **Review plan** estimates sampling, optimizer steps, memory, disk and any transfer. Actual use depends on the runtime and device. Reduce batch size or patch side when memory is tight. Check the scheduler’s allocation too. Review again after any change, then explicitly approve and start.
 
+New runs use sampler v2. Within training and validation separately, Loci orders the prepared image and mask pairs by pixel hashes before using the seed. Reimporting the same pixels under new study IDs no longer changes the order. Resuming a v1 run preserves its original order. To compare fits, also match the configuration, base weights, runtime and device. A seed alone cannot guarantee identical results across hardware. Study-specific approvals and identities remain distinct even when learned tensors agree.
+
 ### Adapt the Cellpose-SAM readout
 
 Use this experimental option to test whether a small change to an existing feature extractor helps with your counting rule. Try the compact network first if CPU time is scarce. A matching label set can still favour a model trained from scratch.
@@ -65,6 +67,8 @@ On a compatible packaged Mac, **Prepare on this Mac** reads a local catalog. Che
 ## Follow a run and recover
 
 **Runs** shows progress, the most recently saved epoch, loss curves and available runtime measurements. Inspect the graph with arrow keys, Home or End, or enter an epoch. A gap means a measurement was unavailable. The selected epoch can precede the last epoch when validation loss rises.
+
+For remote training, follow the submission in **Runs**. Loci shows the worker check, original model check when needed, transfer and scheduler request separately. The moving bar indicates the current step. Queue time and training start only after the scheduler accepts the request. An older worker that cannot use this run’s sampler stops the launch before the image upload. Update the worker in **Settings → Compute** and retry. Reopening the run reads the saved local status. Choose **Check and retrieve** to contact the target again.
 
 - After a local interruption, review the matching run. Resume uses the last complete checkpoint including optimizer and random state. Unfinished work within an epoch may repeat.
 - If SSH drops, check the existing job before starting another. A lost upload and a cancelled scheduler job require different recovery steps. Reconnecting to an existing submission retains the scheduler identity. Resuming after a stopped job creates a new attempt bound to the previous checkpoint. A mismatched plan, device environment or checkpoint blocks reuse.
