@@ -27,6 +27,9 @@ await fs.mkdir(root);
 const profile = path.join(root, "profile");
 const { env, directories } = modelQaEnvironment(profile, process.platform);
 for (const dir of directories) await fs.mkdir(dir, { recursive: true });
+// Windows OpenSSH requires ProgramData even with an explicit test config.
+// Point it at the disposable profile so the host configuration stays isolated.
+env.ProgramData = env.LOCALAPPDATA;
 const ssh = path.join(env.USERPROFILE, ".ssh");
 assert.ok(isPathInside(root, ssh));
 await fs.mkdir(ssh);

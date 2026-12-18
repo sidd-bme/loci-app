@@ -627,12 +627,9 @@ def staged_file(
             delete_pending = True
         yield fd
         os.fsync(fd)
-        info = os.fstat(fd)
-        if info.st_nlink != 1:
-            raise ValueError("Staged file acquired another link")
         if expected is not None:
             size, digest = expected
-            if info.st_size != size:
+            if os.fstat(fd).st_size != size:
                 raise ValueError("Staged file has an unexpected size")
             os.lseek(fd, 0, os.SEEK_SET)
             sha = hashlib.sha256()
@@ -643,8 +640,12 @@ def staged_file(
             if sha.hexdigest() != digest:
                 raise ValueError("Staged file checksum changed")
         if delete_pending:
+            # NTFS can report zero links while deletion is pending. Keep that
+            # protection through verification, then check the same held handle.
             _set_file_info(fd, ct.c_ubyte(0), 13)  # Clear FileDispositionInformation for rename.
             delete_pending = False
+        if os.fstat(fd).st_nlink != 1:
+            raise ValueError("Staged file acquired another link")
         # Never accept a directory, reparse point or hard-linked destination
         # for intentional repair. NtSetInformationFile does not follow a link.
         _publish_file(

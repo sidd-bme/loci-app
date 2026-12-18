@@ -82,10 +82,19 @@ with assets._stage(file, asset, lambda: None) as dst:
     asset = assets.Asset(
         target.name, len(data), hashlib.sha256(data).hexdigest(), "https://example.invalid"
     )
+    with (
+        pytest.raises(ValueError, match="checksum"),
+        assets._stage(target, asset, lambda: None) as dst,
+    ):
+        dst.write(b"X" * len(data))
+    assert list(cache.iterdir()) == [target]
+    assert target.read_bytes() == b"previous"
+
     monkeypatch.setattr(assets, "_open", lambda _: io.BytesIO(data))
     assets.acquire(asset, cache, lambda: None, lambda _: None)
     assert list(cache.iterdir()) == [target]
     assert target.read_bytes() == data
+    assert target.stat().st_nlink == 1
 
 
 @windows
