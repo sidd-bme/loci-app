@@ -1,3 +1,4 @@
+import ast
 import copy
 import hashlib
 import json
@@ -240,6 +241,22 @@ def test_cache_tampering_and_study_receipt_rejected(scene, worker, monkeypatch):
         db.execute("UPDATE metadata SET value=? WHERE key=?", (canonical_json(cached), key))
     with pytest.raises(ValueError, match="preview content changed"):
         dispatch_research("research_spotiflow_adopt", req)
+
+
+def test_worker_csv_uses_canonical_line_endings_on_windows(tmp_path):
+    # Inspect the fixed program without importing the optional pandas runtime.
+    (writer,) = [
+        node
+        for node in ast.walk(ast.parse(backend.CPU_PROGRAM))
+        if isinstance(node, ast.Call) and getattr(node.func, "attr", None) == "to_csv"
+    ]
+    options = {kw.arg: ast.literal_eval(kw.value) for kw in writer.keywords}
+    terminator = options.get("lineterminator", "\r\n").encode("ascii")
+    header = b"y,x,intensity,probability" + terminator
+    (tmp_path / "points.raw").write_bytes(b"")
+    (tmp_path / "points.csv").write_bytes(header)
+    table, count, _ = backend._outputs(tmp_path, (64, 80), lambda: None)
+    assert table == backend.CSV_HEADER and count == 0
 
 
 def test_empty_valid_result_and_malformed_rows(worker, monkeypatch):
