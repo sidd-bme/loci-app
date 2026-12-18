@@ -2944,9 +2944,11 @@ describe("ResearchWorkbench", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add images…" }));
     await waitFor(() => expect(openImages).toHaveBeenCalledOnce());
     expect(main).toHaveAttribute("inert");
-    rejectDefaults(new Error("Wait for the study to finish opening."));
-    await Promise.resolve();
-    finishPicker(null);
+    await act(async () => {
+      rejectDefaults(new Error("Wait for the study to finish opening."));
+    });
+    expect(main).toHaveAttribute("inert");
+    await act(async () => { finishPicker(null); });
     const viewer = await screen.findByLabelText("Image viewer: Specimen");
     await waitFor(() => expect(Number(viewer.getAttribute("data-cache-bytes"))).toBeGreaterThan(0));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
