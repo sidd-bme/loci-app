@@ -1,7 +1,8 @@
-"""Exercise per-user storage with user-owned files on the hosted Windows runner."""
+"""Use account-owned files for storage and packaged checks on hosted Windows."""
 
 import ctypes as ct
 import os
+import subprocess
 import sys
 from contextlib import contextmanager
 
@@ -50,8 +51,16 @@ def user_owned_files():
         kernel.CloseHandle(token)
 
 
-if __name__ == "__main__":
-    import pytest
-
+def main(args):
     with user_owned_files():
-        raise SystemExit(pytest.main(sys.argv[1:]))
+        # Child workers also create private stores during frozen compute
+        # discovery and the installed ONNX journey. Keep their real checks.
+        if args in (["./scripts/build-engine.ps1"], ["./tests/windows-installed-journey.ps1"]):
+            return subprocess.call(["pwsh", "-NoProfile", "-NonInteractive", "-File", *args])
+        import pytest
+
+        return pytest.main(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

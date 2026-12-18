@@ -344,7 +344,12 @@ jobs:
           cache-dependency-path: desktop/package-lock.json
       - name: Build and smoke-test frozen Windows engine
         shell: pwsh
-        run: ./scripts/build-engine.ps1
+        env:
+          LOCI_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          $Python = uv python find 3.12
+          if ($LASTEXITCODE -ne 0) { throw 'Python 3.12 unavailable' }
+          & $Python -B scripts/qa/windows_user_tests.py ./scripts/build-engine.ps1
       - name: Exercise Windows process resource limits
         working-directory: engine
         shell: pwsh
@@ -441,7 +446,7 @@ jobs:
         shell: pwsh
         env:
           LOCI_RUNNER_ENVIRONMENT: ${{ runner.environment }}
-        run: ./tests/windows-installed-journey.ps1
+        run: ../engine/.venv/Scripts/python.exe -B ../scripts/qa/windows_user_tests.py ./tests/windows-installed-journey.ps1
       - name: Retain native installer and installed-app receipts
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
