@@ -294,8 +294,10 @@ jobs:
           cache-dependency-glob: engine/uv.lock
       - name: Verify native microscopy reads, study storage, derived volumes and recovery
         working-directory: engine
+        env:
+          LOCI_RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: >-
-          uv run --frozen --extra dev --extra onnx pytest -q
+          uv run --frozen --extra dev --extra onnx python ../scripts/qa/windows_user_tests.py -q
           tests/test_native_image.py tests/test_research_virtual_stain.py
           tests/test_research_session.py::test_save_as_reopens_exact_results_annotations_and_original_locator
           tests/test_research_session.py::test_save_as_rejects_windows_directory_junction
