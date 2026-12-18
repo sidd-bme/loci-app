@@ -3,6 +3,7 @@
  * Set LOCI_PACKAGED_APP, LOCI_QA_OUTPUT_ROOT (absent) and LOCI_QA_SOURCE_COMMIT.
  */
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -27,7 +28,17 @@ const profile = path.join(root, "profile");
 const { env, directories } = modelQaEnvironment(profile, process.platform);
 for (const dir of directories) await fs.mkdir(dir, { recursive: true });
 const ssh = path.join(env.USERPROFILE, ".ssh");
+assert.ok(isPathInside(root, ssh));
 await fs.mkdir(ssh);
+// Only the new, empty test directory is ours. A shared QA volume may grant
+// read access to other accounts, which the real import correctly rejects.
+const system = path.join(process.env.SystemRoot, "System32");
+const user = execFileSync(path.join(system, "whoami.exe"), ["/user", "/fo", "csv", "/nh"],
+  { encoding: "utf8", windowsHide: true });
+const sid = /"(S-1-[0-9-]+)"\s*$/.exec(user)?.[1];
+assert.ok(sid);
+execFileSync(path.join(system, "icacls.exe"), [ssh, "/inheritance:r", "/grant:r", `*${sid}:(OI)(CI)(F)`],
+  { windowsHide: true, stdio: "pipe" });
 const hosts = path.join(ssh, "known_hosts");
 const alias = "loci-offline";
 const server = "example.invalid";

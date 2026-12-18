@@ -119,6 +119,9 @@ export function NewTarget({ service, targets, busy, blocked, perform, onSave, on
     const expectedRevision = targets.find(target => target.alias === name)?.revision ?? 0;
     void perform("Importing SSH alias…", async () => {
       const response = await service("import_ssh", { alias: name }).catch(() => {
+        if (window.loci?.platform === "win32") {
+          throw new Error("Check this alias in OpenSSH and verify the host key with your site. On Windows, other users must not have access to your SSH config, known_hosts or private key.");
+        }
         throw new Error("Check this alias in OpenSSH. Verify its host key with your site and complete any required sign-in, then import it again.");
       }) as { draft: Draft };
       if (response?.draft?.alias !== name || !/^SHA256:[A-Za-z0-9+/]+={0,2}$/.test(response.draft.host_key_sha256)

@@ -57,7 +57,11 @@ Use **Settings → Compute** on Windows x64, macOS or Linux with a working OpenS
 
 On Windows, use the OpenSSH client with a direct alias in
 `%USERPROFILE%\.ssh\config` on a fixed local NTFS drive. Save the file as
-UTF-8. Loci checks the entire file before opening a connection. It rejects
+UTF-8. Your account must own the config, known_hosts and any selected private
+key. Loci rejects files that grant access to other ordinary accounts, including
+permissions inherited from a shared folder. If import fails, check **Properties
+→ Security → Advanced** with your administrator. Keep the files private.
+Loci checks the entire file before opening a connection. It rejects
 instructions that select external commands, included files, jump hosts or
 connection sharing, even under a different alias. If your institution requires
 those settings, ask your administrator for a supported route. Keep the site's

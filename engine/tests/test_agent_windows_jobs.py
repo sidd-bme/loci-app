@@ -34,6 +34,17 @@ def windows(monkeypatch):
     return spawn, process, job
 
 
+def test_vision_child_limits_numeric_threads_before_import_without_changing_parent(windows):
+    spawn, _, _ = windows
+    limits = ("OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "OMP_NUM_THREADS")
+    remote.os.environ.update(dict.fromkeys(limits, "22"))
+    with tempfile.TemporaryFile() as output:
+        remote.start_owned_child(["venv.exe", "--cli", "vision-render"], vision_output=output)
+    child = spawn.call_args.kwargs["env"]
+    assert all(child[name] == "1" for name in limits)
+    assert all(remote.os.environ[name] == "22" for name in limits)
+
+
 @pytest.mark.parametrize("failure", ["spawn", "assign", "write"])
 def test_failed_launch_closes_job_without_releasing_unassigned_child(windows, failure):
     spawn, process, job = windows

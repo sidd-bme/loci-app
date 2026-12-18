@@ -653,6 +653,9 @@ def agent_child_options():
 
     env = os.environ.copy()
     env.pop("__PYVENV_LAUNCHER__", None)
+    # BLAS pools allocate per-core workspaces while SciPy imports, before
+    # even a small preview runs. Keep them inside the child policy's RAM cap.
+    env.update(OPENBLAS_NUM_THREADS="1", MKL_NUM_THREADS="1", OMP_NUM_THREADS="1")
     executable = sys.executable
     base = getattr(sys, "_base_executable", executable)
     if not getattr(sys, "frozen", False) and os.path.normcase(base) != os.path.normcase(executable):

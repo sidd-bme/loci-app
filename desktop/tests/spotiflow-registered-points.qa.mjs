@@ -36,12 +36,17 @@ const crossChannel = process.argv.includes("--cross-channel");
 const native = process.argv.includes("--native");
 const installDetector = process.argv.includes("--install-detector");
 const cancelFirst = process.argv.includes("--cancel-first");
+const windowsNative = native && process.platform === "win32";
+const windowsCsv = "fa3fbc05395972284b76222c9dc4ee13e4c4f5c99204c1692b3c8dcbd7a9acc5";
+const expectedCsv = windowsNative ? windowsCsv : pinned.points;
 assert.ok(!installDetector || native, "--install-detector requires --native");
 assert.ok(!cancelFirst || native, "--cancel-first requires --native");
 const nativePin = {
   archive_sha256: "4d29f6874bc6ecbcacf760e2fb34d3547c0ec899ad449415fcbfd8637f32e729",
   input_plane_sha256: "41f9adfbb4a54d76eb4174c07ff15f30c82e60dc8c6c6420a37b3dbb57ba6280",
-  full_precision_sha256: "bb2a1bf09fc784f76668e1cde52e668cc06aaf6b2791f4caf59d04b7dfed8148",
+  full_precision_sha256: windowsNative
+    ? "474bd8b6d3edad642d3bb0f5effbcc7231add29a2d3e12f3fe4a3398bc2b8d6d"
+    : "bb2a1bf09fc784f76668e1cde52e668cc06aaf6b2791f4caf59d04b7dfed8148",
   runtime_files_sha256: process.platform === "win32"
     ? "5b6065bca98af3605ce274bdcb853281f2b90b064f32515698507f8286d31603" : "d756ebb96003f98fab9d88b92de58a3b72a980e5fa80f2d0e1f860d43393f279",
   python_sha256: process.platform === "win32"
@@ -68,7 +73,23 @@ if (native && !installDetector) {
 if (native) {
   const [header, ...lines] = (await fs.readFile(oracle.points, "utf8")).trimEnd().split(/\r?\n/u);
   assert.equal(header, "y,x,intensity,probability");
-  detectorRows = lines.map((line, index) => {
+  // Two Windows CPU runs agreed at full precision. Exactly three coordinates
+  // round differently from the Mac CLI. Reconstruct and hash the entire table
+  // on both hosts, preserving every sampled pixel and the external CSV test.
+  const windowsLines = [...lines];
+  for (const [id, axis, before, after] of [
+    [202, 0, "48.2288", "48.2289"],
+    [672, 0, "925.736", "925.7359"],
+    [828, 1, "622.2388", "622.2389"],
+  ]) {
+    const values = windowsLines[id - 1].split(",");
+    assert.equal(values[axis], before);
+    assert.equal(Math.round(Number(before)), Math.round(Number(after)));
+    values[axis] = after;
+    windowsLines[id - 1] = values.join(",");
+  }
+  assert.equal(createHash("sha256").update([header, ...windowsLines, ""].join("\n")).digest("hex"), windowsCsv);
+  detectorRows = (windowsNative ? windowsLines : lines).map((line, index) => {
     const fields = line.split(",");
     assert.equal(fields.length, 4);
     assert.ok(fields.every(field => field.length > 0 && Number.isFinite(Number(field))));
@@ -275,7 +296,7 @@ async function verifyAllNativeRows(page, table, preview) {
   assert.equal(table.native_receipt.model_id, "spotiflow-fluo-live");
   assert.equal(table.native_receipt.runtime_platform, process.platform === "win32" ? "Windows-x64" : "macOS-arm64");
   assert.equal(table.native_receipt.parameters.device, "cpu");
-  assert.equal(table.native_receipt.output_sha256, pinned.points);
+  assert.equal(table.native_receipt.output_sha256, expectedCsv);
   for (const field of ["archive_sha256", "input_plane_sha256", "full_precision_sha256",
     "runtime_files_sha256", "python_sha256", "base_libraries_sha256"])
     assert.equal(table.native_receipt[field], nativePin[field]);
@@ -308,7 +329,7 @@ async function inspectRows(page, sourceId, ids) {
   const table = tables.tables[0];
   for (const [key, value] of Object.entries(b)) assert.equal(table[key], value);
   assert.equal(table.model, native ? "fluo_live 0.6.0 best" : "fluo_live");
-  assert.equal(table.file_sha256, pinned.points);
+  assert.equal(table.file_sha256, expectedCsv);
   assert.equal(table.point_count, 921);
   const view = page.locator(`.image-viewport[data-viewer-source="${sourceId}"][data-prepared="true"]`);
   await view.locator(`canvas[data-detected-table="${table.id}"][data-detected-count="921"]`).waitFor();
