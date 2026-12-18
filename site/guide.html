@@ -188,30 +188,30 @@
 
       <div class="manual-body">
         <section class="manual-chapter" aria-labelledby="start"><h2 id="start">Start a study</h2>
-          <article class="guide-topic" id="install" data-terms="Mac Apple silicon macOS download checksum SHA256 ZIP signing Gatekeeper Windows x64 alpha installer Setup PowerShell Get-FileHash"><h3>Install Loci on Mac or Windows</h3>
+          <article class="guide-topic" id="install" data-terms="Mac Apple silicon macOS download checksum SHA256 ZIP signing Gatekeeper Windows x64 beta installer Setup PowerShell Get-FileHash"><h3>Install Loci on Mac or Windows</h3>
             <p><strong>Apple silicon Mac (beta 3):</strong> Requires macOS 14 or later. Download the 462 MB ZIP, compare its SHA-256 checksum with the release record, then unzip it and move Loci to Applications. The app is ad-hoc signed and unnotarized. If macOS blocks the verified copy, use <strong>System Settings → Privacy &amp; Security → Open Anyway</strong> for Loci.</p>
             <p><strong>Optional Mac Preview (build 99)</strong> · Use a copy of your study. This ad-hoc signed, unnotarized build requires Apple silicon and macOS 14 or later. <a href="https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.4">Download and verify the Preview</a>. Beta 3 remains recommended.</p>
-            <p><strong>Windows x64 (alpha, unsigned):</strong> Download the 474 MB per-user Setup executable and verify its SHA-256 checksum in PowerShell before running it:</p>
-            <pre><code>Get-FileHash -Algorithm SHA256 .\Loci-0.2.0-beta.3-win32-x64-alpha-Setup.exe</code></pre>
-            <p>Confirm the hash matches <code>cd884c81e0eb7065724525699de6f19b16a2a300d7e3e5bbad002b9e5f816b88</code> and <a href="https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/SHA256SUMS.txt">SHA256SUMS.txt</a>, then run Setup from your normal Windows user account (no administrator installation is required). Loci installs under <code>%LOCALAPPDATA%\Loci</code> and adds a Start Menu entry. <a href="./#download">Get the downloads and checksums</a>.</p>
+            <p><strong>Windows x64 beta 5 · build 116</strong> · Download the <a href="https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.5/Loci-0.2.0-beta.5-win32-x64-Setup.exe">506 MB installer</a>. Open PowerShell in your download folder and check the file before running it.</p>
+            <pre><code>Get-FileHash -Algorithm SHA256 .\Loci-0.2.0-beta.5-win32-x64-Setup.exe</code></pre>
+            <p>Compare the full hash with <code>e7592c468f98eb0c02632e7ad7ecacd0e44a8488104f23ede4da3cb6c0d6770c</code> and the Setup entry in <a href="https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.5/SHA256SUMS.txt">SHA256SUMS.txt</a>. If the values match, run Setup from your normal Windows account. Otherwise, discard the file.</p>
             <div class="guide-callout">
-              <p><strong>Unsigned Windows alpha notice:</strong> Because the Windows x64 alpha is unsigned, Windows may display an unknown-publisher warning before Setup runs. On organization-managed PCs, your IT team may need to approve the installer. Uninstall at any time through <strong>Settings → Apps → Installed apps → Loci → Uninstall</strong>.</p>
+              <p><strong>Unsigned installer.</strong> Windows may show an unknown-publisher warning. If your organisation requires signed software, ask your IT team to review the installer.</p>
             </div>
           </article>
 
-          <article class="guide-topic" id="windows-source" data-terms="Windows x64 development CPU memory disk CUDA NVIDIA Cellpose PUMA model setup">
-            <h3>Windows source build 116</h3>
-            <p>These features are for people <a href="https://github.com/sidd-bme/loci-app/blob/main/docs/BUILDING.md#local-windows-x64-qualification-package">building from source</a>. The downloadable Windows alpha is build 96.</p>
+          <article class="guide-topic" id="windows-source" data-terms="Windows x64 build 116 CPU memory disk CUDA NVIDIA Cellpose PUMA model setup">
+            <h3>Windows x64 · build 116</h3>
+            <p>Try <strong>File → Model Zoo</strong> to find a local model. Each profile lists the images it accepts, the files it needs and the results it produces. Choose a small region before running a larger field.</p>
             <p>Use the resource meter in the bottom bar to check CPU, memory and disk usage. In Cellpose or PUMA, choose a memory allowance for the job. A higher limit can accommodate a larger image. It does not reserve RAM or increase GPU memory.</p>
             <p>For Cellpose, start with a small region and preview on CPU. To run on a compatible NVIDIA GPU, choose <strong>CUDA</strong> for direct segmentation and review the separate runtime download. Allow 12 GiB of free disk space for setup, plus room for the checkpoint. Check the device recorded in the saved result. <a href="https://github.com/sidd-bme/loci-app/blob/main/docs/MODEL_LIBRARY.md#nvidia-setup-on-windows-x64">NVIDIA setup and verification</a></p>
           </article>
 
-          <article class="guide-topic" id="windows-notes" data-terms="Windows x64 alpha NTFS shortcuts Ctrl PyTorch CPU uninstall LocalAppData OpenSlide junctions"><h3>Windows x64 user notes</h3>
+          <article class="guide-topic" id="windows-notes" data-terms="Windows x64 beta NTFS shortcuts Ctrl PyTorch CPU uninstall LocalAppData OpenSlide junctions"><h3>Windows x64 user notes</h3>
             <ul>
               <li><strong>Keyboard shortcuts:</strong> Use <kbd>Ctrl</kbd>+<kbd>K</kbd> for command search, <kbd>Ctrl</kbd>+<kbd>,</kbd> for Settings, and <kbd>F1</kbd> for the offline user manual.</li>
               <li><strong>Local NTFS study folders:</strong> Save <code>.loci-study</code> directories and exports on a local NTFS drive. Avoid saving across Windows directory junctions or unreliable network shares; Loci rejects unsafe symlink and junction destinations to protect study integrity.</li>
-              <li><strong>Model runtime on Windows:</strong> The Windows x64 alpha bundles PyTorch <code>2.13.0+cpu</code> for local Cellpose inference and uses your graphics driver for interactive image display. GPU CUDA inference and optional macOS-only runtimes (MindGrab, StarDist, Spotiflow and PlantSeg setups) are outside this alpha.</li>
-              <li><strong>Updating from build 96.</strong> This alpha predates in-app update checks. Look for Windows installers on the <a href="https://github.com/sidd-bme/loci-app/releases">release page</a>. Close Loci, back up the whole study folder and keep the original images. Try a new version on a copy first.</li>
+              <li><strong>Model setup.</strong> The installer includes PyTorch <code>2.13.0+cpu</code> for Cellpose. Download checkpoints separately. Open the <a href="https://github.com/sidd-bme/loci-app/blob/main/docs/MODEL_LIBRARY.md#workflow-and-platform-coverage">model guide</a> for profiles that need extra software.</li>
+              <li><strong>Updating from build 96.</strong> Save your work and close Loci. Back up each study folder and keep the original images. Download <a href="https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.5">build 116</a> manually and open a copy first. To go back, uninstall build 116, reinstall the <a href="https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.3">earlier alpha</a> and open your backup.</li>
               <li><strong>Uninstalling.</strong> Use <strong>Settings → Apps → Installed apps → Loci</strong> to remove the program and shortcuts. Keep your studies, original images and any model files you need for older analyses.</li>
             </ul>
           </article>

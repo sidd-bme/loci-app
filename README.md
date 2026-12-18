@@ -13,13 +13,13 @@
 | Platform | Package | Before you install |
 | --- | --- | --- |
 | Apple silicon · macOS 14+ | [Recommended beta 3 · build 96 · 462 MB ZIP](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/Loci-0.2.0-beta.3-darwin-arm64.zip) | Ad-hoc signed, unnotarized |
-| Windows x64 | [Alpha · 474 MB installer](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/Loci-0.2.0-beta.3-win32-x64-alpha-Setup.exe) | Unsigned, installs for the current user |
+| Windows x64 | [Beta 5 · build 116 · 506 MB installer](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.5/Loci-0.2.0-beta.5-win32-x64-Setup.exe) | Unsigned, installs for the current user |
 
-[Verify the download and open Loci](docs/INSTALLATION.md) · [Release notes and checksums](https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.3) · [Source and platform coverage](docs/RELEASE_STATUS.md)
+[Verify the download and open Loci](docs/INSTALLATION.md) · [Mac release notes](https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.3) · [Windows release notes](https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.5) · [Source and platform coverage](docs/RELEASE_STATUS.md)
 
 **[Mac Preview · build 99](https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.4)** is an optional Apple silicon download for trying the grouped tools, list view and saved-table permissions. It is ad-hoc signed and unnotarized. Use a copy of your study. [Verify the Preview ZIP](docs/INSTALLATION.md#mac-preview-build-99)
 
-**Building for Windows?** [Source build 116](docs/BUILDING.md#local-windows-x64-qualification-package) adds local CPU models, optional NVIDIA acceleration for Cellpose, and a resource meter. [Check which features ship with each download](docs/CAPABILITY_MATRIX.md). The Windows installer above remains the older unsigned alpha.
+**[Windows x64 · build 116](docs/INSTALLATION.md#windows-x64-beta-5-unsigned)** includes local CPU inference, optional NVIDIA acceleration for Cellpose, and a resource meter. If you have build 96, back up your study and download the new installer manually. [Compare the downloads](docs/CAPABILITY_MATRIX.md).
 
 **Try it offline.** Choose **Try a synthetic example** on the opening screen. The [first study](docs/workflows/FIRST_STUDY.md) walks through measuring three rectangles with known areas, correcting one label, reviewing a revision and reopening the saved study. No model or assistant account is needed.
 

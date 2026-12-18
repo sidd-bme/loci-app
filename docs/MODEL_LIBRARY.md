@@ -1,10 +1,10 @@
 # Model Zoo
 
-Open **File → Model Zoo…** and search by task, specimen or modality. The [Mac Preview (build 99)](RELEASE_STATUS.md) and current source have **17 profiles**. The 15 under **Runs in Loci** support local inference with the required runtime and weights. The two under **Import results** open externally generated Mesmer labels or an N2V2 restoration. Every profile has an offline example.
+Open **File → Model Zoo…** and search by task, specimen or modality. The [Mac Preview (build 99)](RELEASE_STATUS.md), [Windows beta 5 (build 116)](INSTALLATION.md#windows-x64-beta-5-unsigned) and current source have **17 profiles**. The 15 under **Runs in Loci** support local inference with the required runtime and weights. The two under **Import results** open externally generated Mesmer labels or an N2V2 restoration. Every profile has an offline example.
 
 For an imported result, run the named model in its supported application, then use the card’s import action. Once registered to the original image, the result can be inspected in Loci. For instance labels, you can also measure the objects and save them with the study.
 
-**Published downloads.** [Beta 3 (build 96)](RELEASE_STATUS.md) has 11 in-app profiles and four external workflows. Mesmer, CARE Planaria, OrganoidTracker and N2V2 use external prediction tools in that release. The Mac app requires Apple silicon and macOS 14 or later. The unsigned Windows x64 installer is an alpha with different runtime support. [Install and choose a model](INSTALLATION.md)
+**Published downloads.** [Beta 3 (build 96)](RELEASE_STATUS.md) has 11 in-app profiles and four external workflows. Mesmer, CARE Planaria, OrganoidTracker and N2V2 use external prediction tools in that release. The Mac app requires Apple silicon and macOS 14 or later. The unsigned Windows x64 beta includes the CPU runtime for Cellpose. NVIDIA setup is optional. [Install and choose a model](INSTALLATION.md)
 
 ## Choose a model
 
@@ -44,7 +44,7 @@ For an offline method with no learned weights, **Analyze → Segment & measure**
 
 ## Workflow and platform coverage
 
-These options describe the current Apple silicon and Windows x64 source builds. Check the [release status](RELEASE_STATUS.md) for the features in each download. A **preview** displays a prediction for inspection. A **direct run** saves a result or writes derived images. Check runtime support before downloading weights. A model card can describe an example even when the computer can only import an existing result.
+These options describe Windows x64 build 116 and the current Apple silicon and Windows x64 source builds. Check the [release status](RELEASE_STATUS.md) for the features in each download. A **preview** displays a prediction for inspection. A **direct run** saves a result or writes derived images. Check runtime support before downloading weights. A model card can describe an example even when the computer can only import an existing result.
 
 | Workflow | Local inference and alternatives |
 | --- | --- |

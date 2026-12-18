@@ -7,11 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Windows x64 and model setup in source build 116
+## [v0.2.0-beta.5](https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.5) - 2026-12-18
+
+### Windows x64 · build 116
+
+- [Install the unsigned Windows beta](docs/INSTALLATION.md#windows-x64-beta-5-unsigned) from your normal user account. The Mac downloads are unchanged.
 
 - Run both Cellpose-SAM checkpoints on CPU or choose the optional NVIDIA runtime for a direct segmentation. Inspect the device in the saved result. CPU previews stay on CPU.
 - Choose Tiny, Base or Large for the same µSAM box. Each size has its own verified checkpoint. Windows also gains local setup for the [supported models](docs/MODEL_LIBRARY.md#workflow-and-platform-coverage).
-- Check CPU, memory and disk in the status bar on Mac and Windows. The Cellpose and PUMA panels offer higher memory limits on machines with enough RAM.
+- Check CPU, memory and disk in the status bar. The Cellpose and PUMA panels offer higher memory limits on machines with enough RAM.
 - Save studies and exports on local NTFS drives. Long generated filenames and non-English folder names now survive more Windows workflows. Use the [Windows build guide](docs/BUILDING.md#local-windows-x64-qualification-package) to check a package.
 
 

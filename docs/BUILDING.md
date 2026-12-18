@@ -2,10 +2,7 @@
 
 ## Build identity and verification
 
-The [published downloads](RELEASE_STATUS.md) for `v0.2.0-beta.3` (build 96)
-are an ad-hoc signed, unnotarized Mac app for Apple silicon on macOS 14 or later
-and an unsigned Windows x64 alpha installer. A build from the current source
-can include features beyond those downloads.
+The [published downloads](RELEASE_STATUS.md) include the recommended Mac beta 3 (build 96), the Mac Preview (build 99) and Windows beta 5 (build 116). The Mac apps are ad-hoc signed and unnotarized. The Windows installer is unsigned. A build from the current source can include features beyond those downloads.
 
 Record the source
 commit/tree, working-tree changes, Node/Python versions, lockfile identities,
@@ -668,7 +665,7 @@ The Store can [sign a certified MSIX](https://learn.microsoft.com/en-us/windows/
 and [deliver updates](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/choose-distribution-path).
 Loci has no Store listing in this release. The test package uses
 `Loci.Workbench.Qualification` and `CN=Loci Test Only`. These values do
-not identify a verified publisher. The public Windows alpha remains a
+not identify a verified publisher. The Windows beta uses a
 separate Squirrel installation.
 
 On Windows x64, install the Windows 10 or 11 SDK including
