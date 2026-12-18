@@ -21,6 +21,7 @@ from typing import Any
 
 import numpy as np
 
+from . import cpu_torch
 from .research_project import canonical_json
 
 MODEL_ID = "instanseg-fluorescence"
@@ -29,17 +30,14 @@ MODEL_RELEASE_TAG = "instanseg_models_v0.1.1"
 MODEL_RELEASE_VERSION = "0.1.1"
 MODEL_ORIGIN_ID = "1827669"
 MODEL_VERSION = f"{ARTIFACT_ID} {MODEL_RELEASE_VERSION} · model {MODEL_ORIGIN_ID}"
-MODEL_SOURCE_URL = (
-    "https://github.com/instanseg/instanseg/releases/tag/instanseg_models_v0.1.1"
-)
+MODEL_SOURCE_URL = "https://github.com/instanseg/instanseg/releases/tag/instanseg_models_v0.1.1"
 MODEL_ARCHIVE_URL = (
     "https://github.com/instanseg/instanseg/releases/download/"
     "instanseg_models_v0.1.1/fluorescence_nuclei_and_cells.zip"
 )
 MODEL_LICENSE = "Apache-2.0"
 MODEL_LICENSE_URL = (
-    "https://github.com/instanseg/instanseg/blob/"
-    "414fbc9e8039c1d049cc27871d66409084ded21c/LICENSE"
+    "https://github.com/instanseg/instanseg/blob/414fbc9e8039c1d049cc27871d66409084ded21c/LICENSE"
 )
 TRAINING_DATA_LINEAGE = "CPDMI 2023 (CC BY 4.0, DOI 10.1038/s41597-023-02108-z)"
 PUBLICATION_DOI = "10.1101/2024.09.04.611150"
@@ -94,8 +92,8 @@ ARCHIVE_MEMBERS: Mapping[str, tuple[int, str]] = MappingProxyType(
 # Frozen engine locked runtime versions (see engine/uv.lock).
 REQUIRED_RUNTIME_VERSIONS: Mapping[str, str] = MappingProxyType(
     {
-        "torch": "2.13.0",
-        "torchvision": "0.28.0",
+        "torch": cpu_torch.BASE[0],
+        "torchvision": cpu_torch.BASE[1],
         "numpy": "2.4.6",
     }
 )
@@ -161,11 +159,10 @@ def runtime_metadata_status() -> dict[str, Any]:
         except importlib.metadata.PackageNotFoundError:
             installed[package] = None
     unsafe_override = "TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD" in os.environ
-    exact = all(
-        installed[pkg] == expected for pkg, expected in REQUIRED_RUNTIME_VERSIONS.items()
-    )
+    required = dict(REQUIRED_RUNTIME_VERSIONS)
+    exact = installed == required
     return {
-        "required": dict(REQUIRED_RUNTIME_VERSIONS),
+        "required": required,
         "installed": installed,
         "exact": exact,
         "unsafe_override_present": unsafe_override,
@@ -563,7 +560,10 @@ def validate_receipt_metadata(
     runtime = receipt["runtime"]
     if (
         not isinstance(runtime, Mapping)
-        or runtime.get("versions") != dict(REQUIRED_RUNTIME_VERSIONS)
+        or not any(
+            runtime.get("versions") == cpu_torch.versions(REQUIRED_RUNTIME_VERSIONS, pair)
+            for pair in cpu_torch.PAIRS
+        )
         or runtime.get("torch_git_version") != EXPECTED_TORCH_GIT_VERSION
         or runtime.get("device") != "cpu"
         or runtime.get("intra_op_threads") != 1

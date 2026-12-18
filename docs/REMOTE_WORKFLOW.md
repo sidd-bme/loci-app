@@ -53,7 +53,15 @@ If a result was already committed, cancelling cannot undo it.
 
 ## Set up a new CPU worker
 
-Use **Settings → Compute** on macOS or Linux with a working OpenSSH alias. For a centrally maintained installation choose **Add target**. To prepare an environment on an accessible Linux host, choose **Set up a new worker**. Neither path creates accounts, purchases a VM or holds cloud credentials.
+Use **Settings → Compute** on Windows x64, macOS or Linux with a working OpenSSH alias. For a centrally maintained installation choose **Add target**. To prepare an environment on an accessible Linux host, choose **Set up a new worker**. Neither path creates accounts, purchases a VM or holds cloud credentials.
+
+On Windows, use the OpenSSH client with a direct alias in
+`%USERPROFILE%\.ssh\config` on a fixed local NTFS drive. Save the file as
+UTF-8. Loci checks the entire file before opening a connection. It rejects
+instructions that select external commands, included files, jump hosts or
+connection sharing, even under a different alias. If your institution requires
+those settings, ask your administrator for a supported route. Keep the site's
+key and connection requirements intact.
 
 1. Follow the site's SSH and VPN instructions. Confirm the destination and host key through the site before importing its alias. Loci uses noninteractive OpenSSH with a pinned key. Complete sign-in in the site's normal tools first. Do not put passwords or key contents in Loci.
 2. **Import alias** reads local SSH configuration. **Inspect host** connects to read platform, Python, scheduler commands and available filesystem space. These steps do not stage files or schedule work. A detected scheduler does not establish entitlement to any queue.
@@ -65,9 +73,9 @@ Use **Settings → Compute** on macOS or Linux with a working OpenSSH alias. For
 
 ### Guided download and training workers
 
-The [worker setup guide](TRAIN_AND_ADAPT.md#prepare-a-linux-worker) covers the Mac catalog and offline folder routes. Choose the image analysis worker, a CPU training worker or the CUDA 12.6 training worker before preparing a bundle. Training requires CPython 3.13, x86-64 Linux and glibc 2.34 or later. A GPU worker also needs a compatible NVIDIA driver and one allocated GPU. Scheduler requests must match local rules. Loci never creates a billable instance.
+The [worker setup guide](TRAIN_AND_ADAPT.md#prepare-a-linux-worker) covers the Windows and Mac catalogs and offline folder routes. Choose the image analysis worker, a CPU training worker or the CUDA 12.6 training worker before preparing a bundle. Training requires CPython 3.13, x86-64 Linux and glibc 2.34 or later. A GPU worker also needs a compatible NVIDIA driver and one allocated GPU. Scheduler requests must match local rules. Loci never creates a billable instance.
 
-The Mac catalog binds the local engine wheel to exact dependency filenames, lengths and digests. After **Download and verify**, check the host and workspace with **Review setup**. A completed download does not create a setup grant, submit a job or transfer data. Pause retains the verified parts. **Clear download** removes this Mac’s local copy when no pending setup needs it. It leaves remote installs and study images intact.
+The catalog binds the local engine wheel to exact dependency filenames, lengths and digests. After **Download and verify**, check the host and workspace with **Review setup**. A completed download does not create a setup grant, submit a job or transfer data. Pause retains the verified parts. **Clear download** removes the local copy when no pending setup needs it. It leaves remote installs and study images intact.
 
 Installation runs a separate synthetic check. For training this includes optimization on the requested device and a CPU prediction check. After a pass, review the target and transfer in **Cell models → Train**. A setup grant never authorizes study transfer or fitting. See [training and recovery](TRAIN_AND_ADAPT.md#follow-a-run-and-recover) before cancelling a job or cleaning remote storage.
 
@@ -113,21 +121,103 @@ Readiness may create Loci-owned namespaces under those approved roots.
 
 Before **Stage & transfer**, check the displayed image count, destination, source
 scope, settings and rights declaration. Submission, retrieval and cleanup refer
-to that exact run; editing settings does not approve a new request. Keep CPU
+to that exact run. Editing settings does not approve a new request. Keep CPU
 fallback disabled when the protocol requires a GPU run.
 
 Application working allowance, scheduler host RAM and accelerator VRAM are
 separate limits. A 64 GiB host reservation does not supply 64 GiB VRAM, and two
 GPUs do not automatically combine their VRAM for one inference. GPU batch size
-is a separate explicit setting; preserve changes in provenance.
+is a separate setting. Preserve changes in provenance.
 
-The remote Cellpose task currently allows at most 2 GiB working allowance;
-some source reads remain capped at 512 MiB and attached output arrays at 512 MiB
-each. The local numerical pipeline permits an explicit allowance up to 8 GiB.
+Remote Cellpose has a 2 GiB working limit. Some source reads and each attached
+output array have a 512 MiB limit. Raising the local memory allowance only
+affects runs on this computer.
 A larger scheduler reservation does not bypass these decoder, computation or
 attachment bounds. A successful remote calculation must still produce locally
 reviewable, source-bound results. Site readiness and scheduler qualification
 need checks against the exact deployed worker, not an older runtime receipt.
+
+## Normal analysis on a saved target
+
+In Analyze and supported Study batches, set **Run on** to **This computer** or a saved target.
+The initial route supports native classical recipes and the two registered
+Cellpose profiles. **Settings → Compute** saves private application-wide targets;
+the existing Remote compute tool remains available for advanced setup, manual
+lifecycle steps and diagnostics. Use the setup path above for a core CPU worker. Workflow-graph execution
+remains separate. Model runs require a prepared target with the exact runtime
+and model. Local checkpoint availability does not gate remote Cellpose execution.
+
+The prepared-target path imports one OpenSSH alias and an already trusted host key, then accepts
+the prepared runtime, separate existing input/result workspaces, scheduler and
+CPU or Single GPU resources. Import reads local SSH configuration only. It does
+not connect, accept an unknown host key, install software or transfer images.
+**Check runtime** verifies the connection, scheduler and fixed worker contract;
+it may create Loci namespaces under the approved roots. The dated check is not
+a guarantee of current queue capacity or GPU availability. Key/agent authentication
+is supported; password, MFA and interactive sign-in are not implemented in this
+setup path.
+
+An existing study target can be saved for all studies. Private connection paths,
+trusted host records and credential references stay in the application store;
+secret key bytes are never copied. Choosing a target for a run copies its exact
+settings into that study, records the application target ID/revision, and binds
+the normal transfer plan. A stale target revision is rejected before planning.
+Successful settings/resource and runtime-check changes refresh the open study
+automatically, preserving its selected target and rights declaration. They apply
+to future runs, while existing runs keep their immutable execution snapshot. Forgetting a target removes the Settings
+entry and preserves studies and jobs. Application targets are excluded from
+portable study archives; normal remote-history redaction still applies.
+
+The Run button authorizes the displayed whole-file source transfer, execution,
+retrieval and attachment. The selected image region bounds the analysis, while
+the current transport sends the complete registered file. The interface states
+this distinction and shows source sizes and requested host resources. GPU targets
+request CUDA for Cellpose with CPU fallback disabled. Classical recipes require
+a CPU target. Model rights are an explicit operator declaration.
+
+`remote_analysis_plan` accepts an exact project ID, saved alias, hex request key,
+native task list (operation, source ID/fingerprint, native request), device,
+fallback choice and rights basis. It performs no network write and returns the
+canonical request hash, profile hash, source bytes, model identities and plan hash.
+`remote_analysis_start` checks that hash and explicit transfer/retrieval/attachment
+authority. A single run saves its request before staging and submission.
+For a supported batch with one task per distinct source, the desktop sets
+`fieldwise` to true. The plan covers the complete source list, requested
+resources **per field** and one scheduler job per field. All reservations
+are saved in one transaction before the first transfer. Job Center advances
+one field at a time. Repeated-source tasks retain the single-job contract.
+A whole workflow graph cannot run on the remote worker.
+
+Each invocation of `remote_analysis_advance` replays one authorized lifecycle
+step. For staged work, **Cancel** prevents submission if dispatch has not
+started. After an ambiguous submission Loci saves the cancellation first and
+reads the existing remote reservation. It will never submit a new job to
+cancel an old one. A missing or uncertain scheduler ID can keep the field
+unresolved. Check the target and the scheduler before starting another run.
+If a result was already committed, cancelling cannot undo it.
+
+Job Center shows preparation while a new remote request is being staged, then
+saved remote state, queue wait, execution, result attachment and connection errors. While the study is open, automatic runs advance with bounded
+polling and connection backoff. Reopening the study recovers the same request key.
+Cancellation intent is saved before contacting the scheduler and immediately
+prevents result attachment. Job Center continues polling until the scheduler
+confirms a terminal outcome, retrying a cancellation whose response was lost.
+The analysis then shows Cancelled while retaining the actual remote outcome;
+a job that already finished is not described as having been killed. PBS terminal
+records with a nonzero exit status are failures, not successful computations.
+Closing Loci leaves scheduler execution independent; retrieval resumes when the
+study opens again. Normal analyses retain a private, hash-bound snapshot of the
+original target, so later profile edits cannot redirect or strand an existing run.
+The snapshot is omitted from public payloads and portable archives; imported
+historical runs cannot reconnect. Manual runs never acquire automatic transfer
+authority merely because they appear in Job Center and retain their original
+strict current-profile binding. Status remains available with a detached source disk; attachment
+requires the exact source and verifies cancellation at atomic publication.
+
+The packaged worker uses a separate transport process so remote calls do not
+block local control or image viewing. Late responses cannot replace another
+study's UI. These changes require current packaged and live-cluster qualification;
+the earlier qualification records below remain bound to their original builds.
 
 ### Check a batch after reconnecting
 

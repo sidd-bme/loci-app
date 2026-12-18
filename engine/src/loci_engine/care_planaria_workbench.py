@@ -8,6 +8,7 @@ import time
 import numpy as np
 
 from . import care_planaria_spec as spec
+from . import runtime_windows
 from .native_image import native_geometry
 from .quantitative import integer
 from .research_channels import validate_declarations
@@ -276,8 +277,13 @@ def _validate_receipt(receipt, sample):
         "region receipt",
     )
     runtime = receipt["runtime"]
-    _match_fields(runtime, _RUNTIME, {"base_libraries_sha256"}, "runtime identity")
-    if runtime["base_libraries_sha256"] not in APPROVED_BASES:
+    base_sha = runtime.get("base_libraries_sha256") if isinstance(runtime, dict) else None
+    expected = {
+        **_RUNTIME,
+        **runtime_windows.identity("stardist", base_sha, SITE_SHA256, PYTHON_SHA256),
+    }
+    _match_fields(runtime, expected, {"base_libraries_sha256"}, "runtime identity")
+    if not runtime_windows.approved("stardist", base_sha, APPROVED_BASES):
         raise ValueError("CARE result has an unapproved CPU runtime identity")
     if canonical_json(receipt["sample"]) != canonical_json(sample):
         raise ValueError("CARE receipt differs from its registered native crop")

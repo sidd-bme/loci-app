@@ -17,7 +17,11 @@ export const DEFAULT_WINDOW_STATE: PersistedWindowState = {
   height: 900,
 };
 
-export const WORKBENCH_MINIMUM = { minWidth: 1024, minHeight: 720 };
+// Leave room for the Windows non-client frame in a half-width Snap zone on
+// a 1920 by 1080 panel at 150% scale. The renderer keeps one panel at a time.
+export const WORKBENCH_MINIMUM = process.platform === "win32"
+  ? { minWidth: 600, minHeight: 520 }
+  : { minWidth: 1024, minHeight: 720 };
 const statePath = () => path.join(app.getPath("userData"), "window-state.json");
 
 function workAreas() {

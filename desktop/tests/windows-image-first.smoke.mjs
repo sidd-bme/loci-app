@@ -7,6 +7,8 @@ import path from "node:path";
 import { promisify } from "node:util";
 
 import { _electron as electron } from "playwright";
+import { modelQaEnvironment } from "../../scripts/packaged-qa-platform.mjs";
+import { checkSystemUsage } from "./system-usage.qa.mjs";
 import { closeSettings, openSettings, skipFreshSetup } from "./settings-qa-helpers.mjs";
 import { savedStudyLabel, fileMenuAction, selectResultSection, selectWorkbenchTool, waitForSnapshot } from "./workbench-qa-helpers.mjs";
 
@@ -43,10 +45,18 @@ const cellHash = "4ca900e6f671854437bdf57ed298aacd2b4e55205edcfe2a242fd5b08447e2
 if (process.env.LOCI_QA_CELL_ORACLE === "1") assert.equal(fixtureHash, cellHash);
 const isCell = fixtureHash === cellHash;
 const identity = { executable_sha256: await sha256(executable), worker_sha256: await sha256(worker) };
+// Isolate both the worker probes and the wizard. Squirrel itself still
+// requires the real shell folders to exercise shortcut creation and removal.
+async function isolatedEnvironment(profile) {
+  const { env, directories } = modelQaEnvironment(profile, "win32");
+  delete env.LOCI_QA_SKIP_SETUP;
+  env.LOCI_MODEL_HOME = env.CELLPOSE_LOCAL_MODELS_PATH = path.join(profile, "models");
+  await Promise.all([...directories, env.LOCI_MODEL_HOME].map(dir => fs.mkdir(dir, { recursive: true })));
+  return env;
+}
+const workerEnv = await isolatedEnvironment(path.join(runRoot, "probe"));
 async function workerStatus(method) {
-  const request = run(worker, [], { windowsHide: true, timeout: 30_000, env: {
-    ...process.env, LOCI_MODEL_HOME: path.join(runRoot, "models"), CELLPOSE_LOCAL_MODELS_PATH: path.join(runRoot, "models"),
-  } });
+  const request = run(worker, [], { windowsHide: true, timeout: 30_000, env: workerEnv });
   // Launch errors are delivered by execFile; an early exit can also close stdin.
   request.child.stdin.on("error", () => {});
   request.child.stdin.end(JSON.stringify({ id: method, method, params: {} }) + "\n");
@@ -57,7 +67,7 @@ async function workerStatus(method) {
 }
 const health = await workerStatus("health");
 assert.equal(health.status, "ready", "Packaged frozen worker health failed.");
-const discovery = JSON.parse((await run(worker, ["--cli", "discover"], { windowsHide: true })).stdout);
+const discovery = JSON.parse((await run(worker, ["--cli", "discover"], { windowsHide: true, env: workerEnv })).stdout);
 assert.equal(discovery.schema, "loci.operations/v1", "Packaged frozen worker discovery contract failed.");
 
 async function queryWindowsHardware() {
@@ -94,20 +104,22 @@ const cellposeStatus = await workerStatus("cellpose_status").then(status => ({
 
 const exported = path.join(runRoot, "reviewed-export");
 const setup = {};
-let app, page, graphics;
+let app, page, graphics, layout;
 let stage = "launch";
 async function launch(profile) {
-  const env = { ...process.env };
-  delete env.ELECTRON_RUN_AS_NODE;
-  delete env.LOCI_QA_SKIP_SETUP;
   app = await electron.launch({
-    env,
+    env: await isolatedEnvironment(profile),
     executablePath: executable,
     args: ["--user-data-dir=" + profile],
     cwd: desktopRoot,
     timeout: 120_000,
   });
   page = await app.firstWindow();
+  const actual = await app.evaluate(({ app }) => [app.getPath("userData"), app.getPath("sessionData")]);
+  const expected = await fs.realpath(profile);
+  for (const dir of actual) {
+    assert.ok(path.relative(expected, await fs.realpath(dir)) === "", "Electron must use the isolated QA profile");
+  }
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setBounds({ width: 1100, height: 760 }));
   await app.evaluate(({ dialog }, values) => {
     dialog.showOpenDialog = async (...args) => {
@@ -153,6 +165,74 @@ async function checkCell(page, snapshot) {
   return { dimensions, calibration, pixels: row.voxel_count, area_um2: row.measure, raw_sum: channels[0].sum };
 }
 
+// Exercise real client bounds and DPI in the packaged app. This is a resized
+// window on the current monitor, not a claim about a second physical display.
+async function exerciseSmallWindow() {
+  const metrics = await app.evaluate(({ BrowserWindow, screen }) => {
+    const win = BrowserWindow.getAllWindows()[0];
+    const bounds = win.getBounds();
+    const display = screen.getDisplayMatching(bounds);
+    return { bounds, work_area: display.workArea, scale_factor: display.scaleFactor };
+  });
+  async function resize(bounds) {
+    await app.evaluate(({ BrowserWindow }, next) => {
+      BrowserWindow.getAllWindows()[0].setBounds(next);
+    }, bounds);
+    await page.waitForFunction(width => window.outerWidth <= width + 2 && window.outerWidth >= width - 2, bounds.width);
+  }
+  const main = page.locator("main.image-first-workbench");
+  const samples = [];
+  const measure = async (width, open) => {
+    const sample = await main.evaluate(async node => {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const view = node.querySelector(".image-viewport");
+      const header = node.querySelector(":scope > header");
+      const box = view.getBoundingClientRect();
+      const pane = node.querySelector(":scope > .research-inspector-shell:not([hidden]), :scope > .research-sources-pane:not([hidden])");
+      const panel = pane?.getBoundingClientRect();
+      return { width: innerWidth, height: innerHeight, viewport: [box.width, box.height],
+        dpr: devicePixelRatio, header_overflow: header.scrollWidth - header.clientWidth,
+        panel_overlap: panel ? Math.max(0, Math.min(box.right, panel.right) - Math.max(box.left, panel.left)) : 0,
+        offscreen: Math.max(0, -box.top, -box.left, box.bottom - innerHeight, box.right - innerWidth) };
+    });
+    samples.push({ requested: width, open, ...sample });
+    assert.ok(sample.viewport[0] >= 220 && sample.viewport[1] >= 200, JSON.stringify(sample));
+    assert.ok(sample.offscreen <= 1 && sample.panel_overlap <= 1 && sample.header_overflow <= 1, JSON.stringify(sample));
+  };
+  try {
+    for (const [width, height] of [[720, 760], [640, 640]]) {
+      await resize({ width, height });
+      await page.locator('main[data-compact-panels="true"][data-sources-hidden="true"][data-tools-hidden="true"]').waitFor();
+      await measure(width, "image");
+      if (isCell) await checkSystemUsage(page, () =>
+        page.screenshot({ path: path.join(runRoot, "usage-" + width + ".png") }));
+      await page.getByRole("button", { name: "1:1", exact: true }).click();
+      await page.waitForFunction(() => {
+        const view = document.querySelector(".image-viewport");
+        const camera = JSON.parse(view?.dataset.rasterCamera ?? "null");
+        const canvas = view?.querySelector("canvas");
+        return camera && canvas?.clientWidth && Math.abs(camera.scale * devicePixelRatio - 1) < 1e-6 &&
+          Math.abs(canvas.width - canvas.clientWidth * devicePixelRatio) <= 2;
+      });
+      await page.keyboard.press("Control+[");
+      await page.getByRole("button", { name: "Hide image list" }).waitFor();
+      await measure(width, "images");
+      await page.keyboard.press("Control+]");
+      await page.getByRole("button", { name: "Hide tools panel" }).waitFor();
+      await page.getByRole("button", { name: "Show image list" }).waitFor();
+      await measure(width, "tools");
+      if (isCell) await page.screenshot({ path: path.join(runRoot, "narrow-" + width + ".png") });
+      await page.keyboard.press("Control+]");
+      await page.getByRole("button", { name: "Show tools panel" }).waitFor();
+    }
+  } finally {
+    await resize(metrics.bounds);
+  }
+  await page.locator('main[data-sources-hidden="false"][data-tools-hidden="false"]').waitFor();
+  await page.getByRole("button", { name: "Fit image", exact: true }).click();
+  return { ...metrics, samples };
+}
+
 try {
   await launch(userData);
   stage = "first launch setup";
@@ -190,6 +270,8 @@ try {
     displayedCell = await samples.jsonValue();
     await samples.dispose();
   }
+  stage = "narrow windows and native pixel scale";
+  layout = await exerciseSmallWindow();
   stage = "analysis";
   await selectWorkbenchTool(page, "Analyze");
   if (isCell) {
@@ -267,7 +349,7 @@ try {
     assert.equal(reopened.results[0].review?.disposition, "reviewed");
     assert.deepEqual(await checkCell(page, reopened), measurements);
   }
-  const report = { status: "passed", bundle, identity, setup, source_sha256: fixtureHash, graphics, hardware, cellpose_status: cellposeStatus,
+  const report = { status: "passed", bundle, identity, setup, source_sha256: fixtureHash, graphics, layout, hardware, cellpose_status: cellposeStatus,
     fixture: isCell ? { original: "scikit-image data/cell.png", license: "CC0-1.0",
       original_sha256: "8d23a7fb81f7cc877cd09f330357fc7f595651306e84e17252f6e0a1b3f61515" } : undefined,
     inference_device: null, recipe: isCell ? "classical connected components" : "default",
@@ -280,7 +362,7 @@ try {
     await page.screenshot({ path: path.join(runRoot, "failure.png"), timeout: 5000 }).catch(() => {});
   }
   await fs.writeFile(path.join(runRoot, "journey.json"), JSON.stringify({
-    status: "failed", stage, error: String(error), identity, setup, source_sha256: fixtureHash, graphics, hardware, cellpose_status: cellposeStatus,
+    status: "failed", stage, error: String(error), identity, setup, source_sha256: fixtureHash, graphics, layout, hardware, cellpose_status: cellposeStatus,
   }, null, 2));
   throw error;
 } finally {

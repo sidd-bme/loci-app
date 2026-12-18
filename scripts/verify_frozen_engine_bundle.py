@@ -516,8 +516,8 @@ def _verify_sam_source(internal: Path) -> None:
         )
 
 
-def _verify_runtime_locks(internal: Path) -> None:
-    for filename, size, digest in (
+def _verify_runtime_locks(internal: Path, *, windows: bool = False) -> None:
+    common = (
         (
             "puma-conversion-receipt.json",
             150_198,
@@ -540,10 +540,28 @@ def _verify_runtime_locks(internal: Path) -> None:
         ),
         (
             "plantseg_decoder_worker.py",
-            4878,
-            "17f843a90062753c9bec888befd02ac9748659661a160e687cd166192c35fefd",
+            4915,
+            "962c1f0a96dfcb402b76f020df8d4815d9c67551b909a18854f73f7060f6a352",
         ),
-    ):
+    )
+    windows_locks = (
+        (
+            "plantseg-windows-x64.txt",
+            12145,
+            "e5382ea5707d36863440ff333dff6bc70aac1bc58669fac80417a48e0d98b62c",
+        ),
+        (
+            "spotiflow-windows-x64.txt",
+            23478,
+            "0cf59fcc9ff7faaacdaeba7a42c03ed71107f18e5bb21fed8a66d452294d9681",
+        ),
+        (
+            "stardist-windows-x64.txt",
+            14885,
+            "eabc3b3fd08da01c7bb45cc74f11cc7f5a20f3a93f170fb2ff0f336cad025845",
+        ),
+    )
+    for filename, size, digest in common + (windows_locks if windows else ()):
         resource = internal / "loci_engine" / filename
         _require_regular_nonempty(resource, f"Frozen {filename} is missing")
         if (
@@ -571,6 +589,42 @@ def _frozen_json(executable: Path, *args: str, request: dict | None = None) -> d
     if not isinstance(document, dict):
         raise BundleVerificationError("Expected a worker discovery object")
     return document
+
+
+def _verify_compute_catalog(executable: Path) -> str:
+    """Check first-use settings and a real offer, without SSH or a download."""
+    selection = {"profile": "core", "python": "3.12", "glibc": "2.34"}
+    with tempfile.TemporaryDirectory(prefix="loci-compute-") as root:
+        directory = Path(root).resolve() / "compute-targets-v1.loci-study"
+        reply = _frozen_json(
+            executable,
+            request={
+                "id": "offer",
+                "method": "research_compute_targets",
+                "params": {
+                    "directory": str(directory),
+                    "operation": "worker_offer",
+                    "request": selection,
+                    "project": None,
+                },
+            },
+        )
+        offer = reply.get("result")
+        if (
+            set(reply) != {"id", "result"}
+            or reply["id"] != "offer"
+            or not isinstance(offer, dict)
+            or offer.get("available") is not True
+            or any(offer.get(key) != value for key, value in selection.items())
+            or not re.fullmatch("[0-9a-f]{64}", str(offer.get("manifest_sha256")))
+            or offer.get("cached_bytes") != 0
+            or type(offer.get("total_bytes")) is not int
+            or offer["total_bytes"] <= 0
+            or not (directory / "study.sqlite3").is_file()
+            or any(directory.glob("local-bundle-*"))
+        ):
+            raise BundleVerificationError("Frozen compute catalog preflight failed")
+        return offer["manifest_sha256"]
 
 
 def _verify_cli_doctor(executable: Path, profile: str) -> str:
@@ -621,7 +675,7 @@ def _verify_capabilities(executable: Path, profile: str, platform_name: str) -> 
         "onnx": "model-required",
         "local-torch": "model-required" if profile == "full" else "unavailable",
         "livecell": "model-required"
-        if profile == "full" and platform_name == "darwin"
+        if profile == "full" and platform_name in {"darwin", "win32"}
         else "unavailable",
     }
     if (
@@ -669,7 +723,7 @@ def verify_bundle(
         raise BundleVerificationError(
             f"Frozen worker has no _internal directory: {internal}"
         )
-    _verify_runtime_locks(internal)
+    _verify_runtime_locks(internal, windows=platform_name == "win32")
     locked = _locked_versions(lock_path)
     metadata = _distribution_metadata(internal)
     verified_versions: dict[str, str] = {}
@@ -679,12 +733,15 @@ def verify_bundle(
     else:
         _verify_sam_source(internal)
         notices.update(FULL_DISTRIBUTION_NOTICES)
-        if platform_name == "darwin":
+        if platform_name in {"darwin", "win32"}:
             notices["bioimage-cpp"] = ("licenses/LICENSE",)
-            if not any((internal / "bioimage_cpp").glob("_core*.so")):
+            extension = "_core*.pyd" if platform_name == "win32" else "_core*.so"
+            if not any((internal / "bioimage_cpp").glob(extension)):
                 raise BundleVerificationError(
                     "Frozen worker is missing the LIVECell watershed decoder"
                 )
+        if platform_name == "win32":
+            notices["torch"] += ("licenses/third_party/index.json",)
     for name, notice_paths in notices.items():
         if name not in metadata:
             raise BundleVerificationError(
@@ -755,6 +812,7 @@ def verify_bundle(
         )
     doctor = _verify_cli_doctor(executable, profile)
     capabilities = _verify_capabilities(executable, profile, platform_name)
+    catalog_sha256 = _verify_compute_catalog(executable)
     mcp = _verify_frozen_mcp(executable, capabilities)
     return {
         "status": "passed",
@@ -765,6 +823,7 @@ def verify_bundle(
         "loci_cli": "passed",
         "doctor_cellpose": doctor,
         "capabilities": capabilities,
+        "compute_manifest_sha256": catalog_sha256,
         "operation_count": len(operations),
         "mcp": mcp,
         "distributions": verified_versions,

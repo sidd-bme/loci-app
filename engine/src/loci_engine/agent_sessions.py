@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .agent_activity import MAX_TARGETS, collect_targets, response_targets, targets_stale
-from .agent_policy import TABLE_ONLY_SCHEMA, _read_plain_policy
+from .agent_policy import MAX_POLICY_BYTES, TABLE_ONLY_SCHEMA, _read_plain_policy
 from .quantitative import exact_keys
 from .research_action_registry import ACTION_NAMES, ADOPTION_PREVIEWS, READ_ACTIONS, TASK_ACTIONS
 from .research_jobs import cancel_job
@@ -926,11 +926,37 @@ def _target_is_stale(
     return False
 
 
+def _discard_revoked_policy(path: Path, expected: str) -> None:
+    # Revocation is durable before this best-effort cleanup. Never follow an
+    # alias or remove a replacement encountered while checking the digest.
+    if os.name == "nt":
+        from . import windows_files as files
+
+        with files.directory(path.parent) as parent:
+            fd = files.open_regular(parent.fd, path.name, remove=True)
+            try:
+                files.check_confidential(fd)
+                with os.fdopen(fd, "rb", closefd=False) as stream:
+                    data = stream.read(MAX_POLICY_BYTES + 1)
+                if len(data) <= MAX_POLICY_BYTES and hashlib.sha256(data).hexdigest() == expected:
+                    parent.verify()
+                    files._delete_on_close(fd)
+            finally:
+                os.close(fd)
+    else:
+        encoded, identity = _read_plain_policy(path)
+        info = path.lstat()
+        if (info.st_dev, info.st_ino) == identity and hashlib.sha256(
+            encoded
+        ).hexdigest() == expected:
+            path.unlink()
+
+
 def _policy_end_reason(record: dict[str, Any], now: datetime) -> str | None:
     """Check the pinned file and delegation without reopening a study or issuing authority."""
     path = Path(record["private_policy_path"])
     try:
-        if path.is_file() and not path.is_symlink():
+        if os.name == "nt" or (path.is_file() and not path.is_symlink()):
             encoded, _ = _read_plain_policy(path)
             if hashlib.sha256(encoded).hexdigest() == record["policy_sha256"]:
                 if "private_expires_at" in record:
@@ -2375,16 +2401,8 @@ def control_agent_session(workbench: Workbench, request: dict[str, Any]) -> dict
                 actor="human",
             )
         if isinstance(private_path, str):
-            try:
-                path = Path(private_path)
-                if (
-                    path.is_file()
-                    and not path.is_symlink()
-                    and hashlib.sha256(path.read_bytes()).hexdigest() == policy_sha
-                ):
-                    path.unlink()
-            except OSError:
-                pass
+            with suppress(OSError, ValueError):
+                _discard_revoked_policy(Path(private_path), policy_sha)
         for job in project.list_jobs():
             if job.get("owner", {}).get("policy_sha256") == policy_sha and job.get("state") in {
                 "queued",

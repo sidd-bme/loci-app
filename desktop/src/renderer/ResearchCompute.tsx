@@ -532,7 +532,7 @@ export function ResearchComputeControl({ compute, sources, learned, supported = 
   return <div className="research-compute" aria-label="Analysis compute target">
     <div className="research-compute__choice"><label>Run on<select aria-label="Run on" disabled={locked || !supported}
       value={supported ? compute.alias : ""} onFocus={() => void compute.refresh()} onChange={event => compute.setAlias(event.target.value)}>
-      <option value="">This Mac</option>
+      <option value="">This computer</option>
       {compute.alias && !compute.selected && <option value={compute.alias} disabled>{compute.alias}, unavailable</option>}
       {compute.profiles.filter(profile => profile.alias !== compute.alias || compute.selected).map(profile => <option key={profile.alias} value={profile.alias}
         disabled={!learned && profile.resources.gpus > 0}>{profile.alias}, {profile.resources.gpus ? `${profile.resources.gpus} GPU` : `${profile.resources.cpus} CPU`}</option>)}

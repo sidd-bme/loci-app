@@ -4,6 +4,7 @@ import hashlib
 import os
 
 import pytest
+from local_links import directory_link, file_link
 
 from loci_engine import statistics_figure_publication as publication
 
@@ -58,7 +59,7 @@ def test_artifact_links_never_publish(tmp_path, kind):
     target.write_bytes((stage / "figure.png").read_bytes())
     (stage / "figure.png").unlink()
     if kind == "symlink":
-        (stage / "figure.png").symlink_to(target)
+        file_link(stage / "figure.png", target)
     else:
         os.link(target, stage / "figure.png")
     with pytest.raises((ValueError, OSError)):
@@ -87,14 +88,18 @@ def test_no_replace_even_when_destination_races_native_rename(tmp_path, monkeypa
         if kind == "directory":
             destination.mkdir()
         else:
-            destination.symlink_to(target)
+            directory_link(destination, target)
         return original(source, dest, **kwargs)
 
     monkeypatch.setattr(publication, "_rename_noreplace", race)
     with pytest.raises(FileExistsError):
         publication.publish_statistics_figure(request, lambda: None)
     assert stage.exists()
-    assert destination.is_dir() if kind == "directory" else destination.is_symlink()
+    if kind == "directory":
+        assert destination.is_dir()
+    else:
+        assert destination.is_symlink() or destination.is_junction()
+        assert destination.samefile(target)
 
 
 @pytest.mark.parametrize("mutation", ["artifact", "extra", "staging", "parent"])
@@ -138,7 +143,7 @@ def test_stage_symlink_and_parent_identity_rejected(tmp_path):
     request, stage, destination = setup(tmp_path)
     moved = tmp_path / "moved"
     stage.rename(moved)
-    stage.symlink_to(moved)
+    directory_link(stage, moved)
     with pytest.raises((ValueError, OSError)):
         publication.publish_statistics_figure(request, lambda: None)
     assert not destination.exists()

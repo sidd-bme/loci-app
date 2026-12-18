@@ -40,6 +40,16 @@ describe("preload Cellpose bridge", () => {
     expect(electronMocks.exposeInMainWorld).toHaveBeenCalledWith("loci", expect.any(Object));
   });
 
+  it("exposes the argument-free Windows CUDA setup methods", async () => {
+    for (const [method, channel] of [
+      ["windowsCudaStatus", "status"], ["windowsCudaPlan", "plan"], ["installWindowsCuda", "install"],
+      ["windowsCudaProgress", "progress"], ["cancelWindowsCuda", "cancel"],
+    ] as const) {
+      await researchApi[method]!();
+      expect(electronMocks.invoke).toHaveBeenLastCalledWith("loci-research:windows-cuda-" + channel);
+    }
+  });
+
   it("limits update commands to the main workspace without exposing native events or local paths", async () => {
     const argv = process.argv;
     try {
@@ -70,8 +80,9 @@ describe("preload Cellpose bridge", () => {
     } finally { process.argv = argv; }
   });
 
-  it("offers compute study notifications only in the main workspace preload", async () => {
+  it("keeps system readings and compute notifications in the main workspace preload", async () => {
     expect(api.onComputeStudyChanged).toBeUndefined();
+    expect(api.readSystemUsage).toBeUndefined();
     const argv = process.argv;
     try {
       process.argv = [...argv, "--loci-main-workspace"];
@@ -79,6 +90,8 @@ describe("preload Cellpose bridge", () => {
       const before = electronMocks.exposeInMainWorld.mock.calls.length;
       await import("./preload");
       const main = electronMocks.exposeInMainWorld.mock.calls.slice(before).find(([name]) => name === "loci")![1] as LociDesktopApi;
+      await main.readSystemUsage!();
+      expect(electronMocks.invoke).toHaveBeenLastCalledWith("loci:system-usage");
       const callback = vi.fn(), unsubscribe = main.onComputeStudyChanged!(callback);
       const [channel, listener] = electronMocks.on.mock.calls.at(-1)!;
       expect(channel).toBe("loci:compute-study-changed");
@@ -570,6 +583,18 @@ describe("preload research batch bridge", () => {
     }
     await researchApi.setupMicrosam!("weights");
     expect(electronMocks.invoke).toHaveBeenLastCalledWith("loci-research:microsam-setup", "weights");
+    await researchApi.microsamStatus!(undefined);
+    expect(electronMocks.invoke).toHaveBeenLastCalledWith("loci-research:microsam-status");
+    await researchApi.microsamStatus!("micro-sam-vit-t-lm");
+    expect(electronMocks.invoke).toHaveBeenLastCalledWith("loci-research:microsam-status", "micro-sam-vit-t-lm");
+    await researchApi.setupMicrosam!("download", "micro-sam-vit-l-lm");
+    expect(electronMocks.invoke).toHaveBeenLastCalledWith("loci-research:microsam-setup", "download", "micro-sam-vit-l-lm");
+    await researchApi.setupMicrosam!("weights", undefined);
+    expect(electronMocks.invoke).toHaveBeenLastCalledWith("loci-research:microsam-setup", "weights");
+    await researchApi.cancelMicrosamDownload!("micro-sam-vit-l-lm");
+    expect(electronMocks.invoke).toHaveBeenLastCalledWith("loci-research:microsam-cancel-download", "micro-sam-vit-l-lm");
+    await researchApi.cancelMicrosamDownload!(undefined);
+    expect(electronMocks.invoke).toHaveBeenLastCalledWith("loci-research:microsam-cancel-download");
     await researchApi.setupPlantSeg!("weights");
     expect(electronMocks.invoke).toHaveBeenLastCalledWith("loci-research:plantseg-setup", "weights");
     await researchApi.stardistInstallPlan!();

@@ -14,17 +14,18 @@ from PIL import Image, ImageChops
 EXAMPLES = (
     Path(__file__).resolve().parents[2] / "desktop/src/renderer/model-zoo/examples"
 )
+MICROSAM_IDS = {"micro-sam-vit-b-lm", "micro-sam-vit-l-lm", "micro-sam-vit-t-lm"}
 PROFILE_IDS = {
     "cellpose-sam",
     "cellpose-sam-v2",
-    "micro-sam-vit-b-lm",
+    *MICROSAM_IDS,
     "stardist-2d-versatile-fluo",
     "bioimageio-nuclei-boundary-onnx",
     "puma-tissue-cpu",
 }
 RENDERED_PROFILE_IDS = {
     "bioimageio-nuclei-boundary-onnx",
-    "micro-sam-vit-b-lm",
+    *MICROSAM_IDS,
     "puma-tissue-cpu",
     "stardist-2d-versatile-fluo",
 }
@@ -104,7 +105,7 @@ def render_thumbnail(
 
 def verify_microsam_source(directory: Path, credit: dict) -> None:
     with (
-        Image.open(directory / "source.png") as source,
+        Image.open(EXAMPLES / "micro-sam-vit-b-lm" / "source.png") as source,
         Image.open(directory / "original.webp") as display,
     ):
         raw = np.asarray(source)
@@ -264,7 +265,7 @@ def verify_example(directory: Path) -> dict:
     }
     if directory.name in {"cellpose-sam", "cellpose-sam-v2"}:
         verify_cellpose_contours(directory, credit)
-    if directory.name == "micro-sam-vit-b-lm":
+    if directory.name in MICROSAM_IDS:
         verify_microsam_source(directory, credit)
     if directory.name in RENDERED_PROFILE_IDS:
         expected_overlay, target = render_overlay(directory, credit)
@@ -292,10 +293,11 @@ if __name__ == "__main__":
         "--regenerate-overlay", action="append", choices=sorted(RENDERED_PROFILE_IDS)
     )
     parser.add_argument("--microsam-reference-mask", type=Path)
+    parser.add_argument("--microsam-profile", choices=sorted(MICROSAM_IDS), default="micro-sam-vit-b-lm")
     args = parser.parse_args()
     if args.microsam_reference_mask:
         import_microsam_prediction(
-            EXAMPLES / "micro-sam-vit-b-lm", args.microsam_reference_mask
+            EXAMPLES / args.microsam_profile, args.microsam_reference_mask
         )
     for model_id in args.regenerate_overlay or ():
         regenerate_overlay(EXAMPLES / model_id)

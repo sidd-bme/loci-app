@@ -502,7 +502,7 @@ def _task_record(
     for name, descriptor in sorted(result["arrays"].items()):
         relative = relative_task / "arrays" / f"{name}.npy"
         copied = _copy_array(
-            project.arrays / f"{descriptor['sha256']}.npy",
+            project._artifact_file_path(f"{descriptor['sha256']}.npy"),
             publication_root.joinpath(*relative.parts),
             descriptor,
         )

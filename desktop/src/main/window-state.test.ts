@@ -2,7 +2,7 @@
 import { EventEmitter } from "node:events";
 import { type BrowserWindow, screen } from "electron";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_WINDOW_STATE, readWindowState, trackWindowState } from "./window-state";
+import { DEFAULT_WINDOW_STATE, readWindowState, trackWindowState, WORKBENCH_MINIMUM } from "./window-state";
 
 const profile = vi.hoisted(() => ({
   readFile: vi.fn(),
@@ -59,7 +59,7 @@ describe("restoring the workbench", () => {
     expect(await readWindowState()).toEqual(fit);
     profile.readFile.mockResolvedValueOnce("{");
     expect(await readWindowState()).toEqual(fit);
-    for (const width of [1023, 1080.5, Number.MAX_SAFE_INTEGER, "1050"]) {
+    for (const width of [WORKBENCH_MINIMUM.minWidth - 1, 1080.5, Number.MAX_SAFE_INTEGER, "1050"]) {
       expect(await restore({ ...onTablet, width, maximized: true })).toEqual(fit);
     }
     for (const x of [undefined, -0.25, Number.MAX_SAFE_INTEGER]) {
@@ -69,13 +69,33 @@ describe("restoring the workbench", () => {
     expect(await restore(onTablet)).toEqual(DEFAULT_WINDOW_STATE);
   });
 
+  it("preserves a snapped Windows rectangle when the screen and scale change", async () => {
+    vi.stubGlobal("process", { ...process, platform: "win32" });
+    try {
+      vi.resetModules();
+      const win = await import("./window-state");
+      expect(win.WORKBENCH_MINIMUM).toEqual({ minWidth: 600, minHeight: 520 });
+      const half = { x: 720, y: 0, width: 720, height: 852 };
+      profile.displays = [{ id: 1, workArea: { ...half, x: 0, width: 1440 } }];
+      profile.readFile.mockResolvedValueOnce(JSON.stringify(half));
+      expect(await win.readWindowState()).toEqual(half);
+      profile.displays = [{ id: 1, workArea: { x: 0, y: 0, width: 1280, height: 672 } }];
+      profile.readFile.mockResolvedValueOnce(JSON.stringify(half));
+      expect(await win.readWindowState()).toEqual({ x: 560, y: 0, width: 720, height: 672 });
+    } finally {
+      vi.unstubAllGlobals();
+      vi.resetModules();
+    }
+  });
+
   it("prefers an eligible display and never undershoots the native minimum", async () => {
-    const small = { id: 1, workArea: { x: 0, y: 25, width: 950, height: 685 } };
+    const { minWidth, minHeight } = WORKBENCH_MINIMUM;
+    const small = { id: 1, workArea: { x: 0, y: 25, width: minWidth - 74, height: minHeight - 35 } };
     profile.displays = [small, tablet];
     expect(await restore(null)).toEqual({ x: -1366, y: -3, width: 1366, height: 900 });
     expect(await restore({ ...onTablet, x: 25, y: 45 })).toEqual({ ...onTablet, x: -1150, y: 45 });
     profile.displays = [small];
-    expect(await restore(onTablet)).toEqual({ x: 0, y: 25, width: 1024, height: 720 });
+    expect(await restore(onTablet)).toEqual({ x: 0, y: 25, width: minWidth, height: minHeight });
   });
 });
 

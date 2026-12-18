@@ -19,6 +19,7 @@ from typing import Any
 
 from .export import _fsync_directory
 from .research_project import ResearchProject, canonical_json, checked_id, parse_json
+from .windows_paths import local_io_path, validate_windows_path
 
 POLICY_SCHEMA = "loci.agent-policy/v1"
 REMOTE_POLICY_SCHEMA = "loci.agent-policy/v2"
@@ -200,15 +201,36 @@ def _unique_integers(value: Any, label: str, maximum: int = 1_000_000) -> tuple[
     return checked
 
 
+def _directory_id(path: Path) -> tuple[int, int]:
+    if os.name == "nt":
+        from .windows_files import directory
+
+        # Never resolve a junction before checking the user's exact grant.
+        with directory(path) as pinned:
+            details = os.fstat(pinned.fd)
+    else:
+        details = path.lstat()
+    if not stat.S_ISDIR(details.st_mode):
+        raise ValueError("The authorized path must be a plain directory")
+    return details.st_dev, details.st_ino
+
+
+def _same_directory(path: Path, expected: tuple[int, int] | None) -> bool:
+    try:
+        return _directory_id(path) == expected
+    except (OSError, ValueError):
+        return False
+
+
 def _plain_directory(value: Any, label: str) -> tuple[Path, tuple[int, int]]:
     path = Path(_text(value, label, 4096)).expanduser()
-    if not path.is_absolute() or path.is_symlink() or not path.is_dir():
+    if not path.is_absolute():
         raise ValueError(f"{label} must be an existing absolute plain directory")
-    path = path.resolve(strict=True)
-    details = path.stat()
-    if not stat.S_ISDIR(details.st_mode):
-        raise ValueError(f"{label} must be a plain directory")
-    return path, (details.st_dev, details.st_ino)
+    if os.name != "nt":
+        if path.is_symlink() or not path.is_dir():
+            raise ValueError(f"{label} must be an existing absolute plain directory")
+        path = path.resolve(strict=True)
+    return path, _directory_id(path)
 
 
 class MissingPolicyFile(ValueError):
@@ -220,7 +242,12 @@ def _read_plain_policy(path: Path) -> tuple[bytes, tuple[int, int]]:
         raise ValueError("Policy path must be absolute")
     flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
     try:
-        descriptor = os.open(path, flags)
+        if os.name == "nt":
+            from .windows_files import open_path
+
+            descriptor = open_path(path)
+        else:
+            descriptor = os.open(path, flags | getattr(os, "O_NONBLOCK", 0))
     except FileNotFoundError as exc:
         raise MissingPolicyFile("Policy must be an accessible plain file") from exc
     except OSError as exc:
@@ -229,7 +256,11 @@ def _read_plain_policy(path: Path) -> tuple[bytes, tuple[int, int]]:
         before = os.fstat(descriptor)
         if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
             raise ValueError("Policy must be one plain, non-linked file")
-        if os.name == "posix" and stat.S_IMODE(before.st_mode) != 0o600:
+        if os.name == "nt":
+            from .windows_files import check_confidential
+
+            check_confidential(descriptor)
+        elif stat.S_IMODE(before.st_mode) != 0o600:
             raise ValueError("Policy file permissions must be 0600")
         if hasattr(os, "getuid") and before.st_uid != os.getuid():
             raise ValueError("Policy file must be owned by the current user")
@@ -252,7 +283,7 @@ def _read_plain_policy(path: Path) -> tuple[bytes, tuple[int, int]]:
             before.st_mtime_ns,
         ) != (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns):
             raise ValueError("Policy changed while it was being read")
-        current = path.lstat()
+        current = local_io_path(path).lstat()
         if (current.st_dev, current.st_ino) != (after.st_dev, after.st_ino):
             raise ValueError("Policy path changed while it was being read")
         return data, (after.st_dev, after.st_ino)
@@ -358,22 +389,14 @@ class AgentPolicy:
             or hashlib.sha256(encoded).hexdigest() != self.content_sha256
         ):
             raise PermissionError("The pinned policy was changed or replaced; restart is required")
-        current_project = self.project_path.lstat()
-        if (
-            not stat.S_ISDIR(current_project.st_mode)
-            or (current_project.st_dev, current_project.st_ino) != self.project_directory_identity
-        ):
+        if not _same_directory(self.project_path, self.project_directory_identity):
             raise PermissionError("The authorized project directory changed")
         if ResearchProject._policy_project_id(self.project_path) != self.project_id:
             raise PermissionError("The policy project identity no longer matches")
-        if self.export_root is not None:
-            current = self.export_root.lstat()
-            if (
-                self.export_root.is_symlink()
-                or not stat.S_ISDIR(current.st_mode)
-                or (current.st_dev, current.st_ino) != self.export_root_identity
-            ):
-                raise PermissionError("The authorized export root changed")
+        if self.export_root is not None and not _same_directory(
+            self.export_root, self.export_root_identity
+        ):
+            raise PermissionError("The authorized export root changed")
 
     def require_operation(self, operation: str) -> None:
         if operation not in self.operations:
@@ -803,6 +826,30 @@ def load_policy(path: str | Path) -> AgentPolicy:
     )
 
 
+def _write_posix_policy(destination: Path, encoded: bytes) -> Path:
+    parent = destination.parent.resolve(strict=True)
+    target = parent / destination.name
+    if target.is_symlink() or (target.exists() and not target.is_file()):
+        raise ValueError("Policy destination must be absent or a plain file")
+    descriptor, temporary_name = tempfile.mkstemp(prefix=".loci-policy-", dir=parent)
+    temporary = Path(temporary_name)
+    try:
+        os.fchmod(descriptor, 0o600)
+        with os.fdopen(descriptor, "wb") as stream:
+            descriptor = -1
+            stream.write(encoded)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, target)
+        _fsync_directory(parent)
+    finally:
+        if descriptor >= 0:
+            os.close(descriptor)
+        if temporary.exists():
+            temporary.unlink()
+    return target
+
+
 def write_policy(
     path: str | Path, project: str | Path | ResearchProject, specification: dict[str, Any]
 ) -> dict[str, Any]:
@@ -878,32 +925,29 @@ def write_policy(
     destination = Path(path).expanduser()
     if not destination.is_absolute():
         raise ValueError("Policy destination must be absolute")
-    parent = destination.parent.resolve(strict=True)
-    target = parent / destination.name
-    if target.is_symlink() or (target.exists() and not target.is_file()):
-        raise ValueError("Policy destination must be absent or a plain file")
-    descriptor, temporary_name = tempfile.mkstemp(prefix=".loci-policy-", dir=parent)
-    temporary = Path(temporary_name)
-    try:
-        if hasattr(os, "fchmod"):
-            os.fchmod(descriptor, 0o600)
-        else:
-            # Windows has no descriptor chmod; mkstemp created this owned path
-            # exclusively, so apply its closest supported permission mode.
-            os.chmod(temporary, 0o600)
-        with os.fdopen(descriptor, "wb") as stream:
-            descriptor = -1
-            stream.write(encoded)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, target)
-        _fsync_directory(parent)
-    finally:
-        if descriptor >= 0:
-            os.close(descriptor)
-        if temporary.exists():
-            temporary.unlink()
+    if os.name == "nt":
+        from .windows_files import check_confidential, directory, staged_file
+
+        validate_windows_path(destination)
+        target = destination
+        with (
+            directory(target.parent) as parent,
+            staged_file(
+                parent.fd,
+                target.name,
+                replace=True,
+                check=parent.verify,
+                expected=(len(encoded), hashlib.sha256(encoded).hexdigest()),
+            ) as fd,
+        ):
+            check_confidential(fd)
+            with os.fdopen(fd, "wb", closefd=False) as stream:
+                stream.write(encoded)
+    else:
+        target = _write_posix_policy(destination, encoded)
     loaded = load_policy(target)
+    if loaded.content_sha256 != hashlib.sha256(encoded).hexdigest():
+        raise ValueError("Policy changed during publication")
     return {
         "schema": document["schema"],
         "policy_sha256": loaded.content_sha256,

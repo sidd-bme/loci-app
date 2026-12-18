@@ -10,11 +10,12 @@ import stat
 import subprocess
 import sys
 import time
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager, nullcontext, suppress
 from pathlib import Path
 
 from . import research_tissue_models as tissue
 from . import tissue_model_store as store
+from .local_memory import require_local_allowance
 from .research_project import parse_json, timestamp
 from .tissue_model_profiles import PUMA_PROFILE_ID, puma_profile, runtime_metadata_status
 
@@ -37,6 +38,7 @@ def profiles():
         "profiles": [
             {
                 "profile": puma_profile(),
+                "extended_profile_contract_sha256": puma_profile(extended=True)["contract_sha256"],
                 "store": store.inspect_store(model_root(), check=lambda: None, verify=False),
                 "runtime": runtime_metadata_status(),
                 "runtime_policy_identity": policy_runtime(),
@@ -124,9 +126,10 @@ def preflight(workbench, operation, request, *, policy=None):
 
 
 def execute(workbench, operation, request, *, job_id=None, publication_guard=None):
+    supervisor = getattr(workbench, "_tissue_supervisor_pid", None)
+
     def guard():
-        supervisor = getattr(workbench, "_tissue_supervisor_pid", None)
-        if supervisor is not None and os.getppid() != supervisor:
+        if supervisor is not None and not alive():
             raise ValueError("The native tissue supervisor exited before publication")
         if publication_guard is not None:
             publication_guard()
@@ -147,6 +150,17 @@ def execute(workbench, operation, request, *, job_id=None, publication_guard=Non
             ):
                 raise ValueError("Tissue operation requires its exact running job")
 
+    # Windows retains the creating PID even after exit. Pin the process object
+    # across the entire operation, including the last publication check.
+    with (
+        _windows_parent_alive(supervisor)
+        if os.name == "nt" and supervisor is not None
+        else nullcontext(lambda: os.getppid() == supervisor)
+    ) as alive:
+        return _execute_guarded(workbench, operation, request, job_id, guard)
+
+
+def _execute_guarded(workbench, operation, request, job_id, guard):
     guard()
     if operation == "tissue_model_status":
         output = tissue.execute(workbench, operation, request, check=guard)
@@ -219,27 +233,53 @@ def project_records(project, result, *, check=None, arrays=False, working_bytes=
 
 
 @contextmanager
-def _native_lifetime():
-    """Catch native termination without throwing inside Popen's spawn window.
+def _windows_parent_alive(pid):
+    import _winapi
 
-    The child owns a new session. Graceful supervisor loss must unwind through
-    its group cleanup; SIGKILL cannot run this code and is covered separately by
-    the child's pinned-parent publication guard and independent resource limits.
-    """
-    terminated, disconnected = None, False
-    parent_pid = os.getppid()
-    previous = {}
-    pipe_watch = None
+    # Only wait access, never inherit the handle or reopen a potentially reused PID.
+    handle = _winapi.OpenProcess(_winapi.SYNCHRONIZE, False, pid)
+    try:
+        yield lambda: _winapi.WaitForSingleObject(handle, 0) == _winapi.WAIT_TIMEOUT
+    finally:
+        _winapi.CloseHandle(handle)
 
-    def capture(signum, _frame):
-        nonlocal terminated
-        terminated = signum
+
+def _windows_input_pipe():
+    import msvcrt
 
     try:
-        # Native JSON dispatch is serial on the main thread. Failure to install
-        # these handlers refuses before any inference child can be created.
-        for signum in (signal.SIGTERM, signal.SIGINT):
-            previous[signum] = signal.signal(signum, capture)
+        fd = sys.stdin.fileno()
+    except (AttributeError, OSError):
+        return None  # In-process callers can have a stream without a descriptor.
+    return msvcrt.get_osfhandle(fd) if stat.S_ISFIFO(os.fstat(fd).st_mode) else None
+
+
+@contextmanager
+def _native_connection():
+    parent_pid = os.getppid()
+    if os.name == "nt":
+        import _winapi
+
+        # Peek only the read end. No probe bytes, reads or mode changes on
+        # the worker protocol. Windows stdout can be a write-only pipe.
+        pipe = _windows_input_pipe()
+        with _windows_parent_alive(parent_pid) as alive:
+
+            def disconnected():
+                try:
+                    if not alive():
+                        return True
+                    if pipe is not None:
+                        _winapi.PeekNamedPipe(pipe)
+                except OSError:
+                    return True
+                return False
+
+            yield disconnected
+        return
+
+    pipe_watch = None
+    try:
         pipes = []
         for stream, output in ((sys.stdin, False), (sys.stdout, True)):
             try:
@@ -277,16 +317,37 @@ def _native_lifetime():
         else:
             raise ValueError("Native tissue supervision requires POSIX pipe-disconnect detection")
 
-        def check():
-            nonlocal disconnected
-            disconnected = os.getppid() != parent_pid or pipe_closed()
-            if terminated is not None or disconnected:
-                raise ValueError("Native tissue supervisor was terminated or disconnected")
-
-        yield check
+        yield lambda: os.getppid() != parent_pid or pipe_closed()
     finally:
         if pipe_watch is not None and hasattr(pipe_watch, "close"):
             pipe_watch.close()
+
+
+@contextmanager
+def _native_lifetime():
+    """Defer termination until the child group or Windows job can be cleaned up."""
+    terminated, disconnected = None, False
+    previous = {}
+
+    def capture(signum, _frame):
+        nonlocal terminated
+        terminated = signum
+
+    try:
+        # Native JSON dispatch is serial on the main thread. Failure to install
+        # these handlers refuses before any inference child can be created.
+        for signum in (signal.SIGTERM, signal.SIGINT):
+            previous[signum] = signal.signal(signum, capture)
+        with _native_connection() as lost:
+
+            def check():
+                nonlocal disconnected
+                disconnected = disconnected or lost()
+                if terminated is not None or disconnected:
+                    raise ValueError("Native tissue supervisor was terminated or disconnected")
+
+            yield check
+    finally:
         for signum, handler in previous.items():
             signal.signal(signum, handler)
         if terminated is not None or disconnected:
@@ -311,6 +372,7 @@ def _run_disposable(project, job_id, check):
         return {"job": public_job(job)}
     check()
     request = accepted(project, job["operation"], job["request"]["task_request"])
+    require_local_allowance(request["working_bytes"])
     command = research_command(
         [
             "run",
@@ -326,6 +388,68 @@ def _run_disposable(project, job_id, check):
             str(os.getpid()),
         ]
     )
+
+    def poll():
+        check()
+        if project.job(job_id)["cancel_requested"]:
+            raise ValueError("Tissue task was cancelled or exceeded its wall deadline")
+
+    try:
+        run = _windows_child if os.name == "nt" else _posix_child
+        returncode, output = run(command, poll)
+        check()
+        if returncode != 0:
+            state = project.job(job_id)["state"]
+            raise ValueError(
+                f"Tissue worker exited unsuccessfully; durable job state is {state}. "
+                "Inspect the job and its retained result IDs before retrying."
+            )
+        value = parse_json(output.decode())
+        if not isinstance(value, dict) or value.get("job") != public_job(project.job(job_id)):
+            raise ValueError("Tissue task reply does not match its durable job")
+        return value
+    finally:
+        current = project.job(job_id)
+        if current["state"] in {"queued", "running"}:
+            project.update_job(
+                job_id,
+                expected_state=current["state"],
+                state="cancelled" if current["cancel_requested"] else "failed",
+                finished_at=timestamp(),
+                error="Tissue child stopped before publication",
+            )
+
+
+def _windows_child(command, poll):
+    from .remote_compute_windows import OutputLimitExceededError, run_windows_subprocess
+
+    # Like multiprocessing.popen_spawn_win32, bypass a venv's intermediate
+    # launcher so the CLI sees our actual PID as its direct supervisor.
+    frozen = getattr(sys, "frozen", False)
+    environ = os.environ.copy()
+    base = getattr(sys, "_base_executable", sys.executable)
+    if not frozen and os.path.normcase(base) != os.path.normcase(sys.executable):
+        command = [base, *command[1:]]
+        environ["__PYVENV_LAUNCHER__"] = sys.executable
+    try:
+        code, output, _ = run_windows_subprocess(
+            command,
+            environ=environ,
+            cwd=Path(sys.executable).parent if frozen else Path(__file__).resolve().parents[1],
+            executable_resolver=lambda path: path,
+            timeout_seconds=1200,
+            output_limit=9 * 1024**2,
+            stderr_limit=8192,
+            transfer_check=poll,
+        )
+    except OutputLimitExceededError:
+        raise ValueError("Tissue task exceeded its bounded response size") from None
+    except subprocess.TimeoutExpired:
+        raise ValueError("Tissue task was cancelled or exceeded its wall deadline") from None
+    return code, output
+
+
+def _posix_child(command, poll):
     child = subprocess.Popen(
         command,
         stdin=subprocess.DEVNULL,
@@ -342,9 +466,8 @@ def _run_disposable(project, job_id, check):
             selector.register(stream, selectors.EVENT_READ, name)
         deadline = time.monotonic() + 1200
         while selector.get_map():
-            check()
-            current = project.job(job_id)
-            if current["cancel_requested"] or time.monotonic() >= deadline:
+            poll()
+            if time.monotonic() >= deadline:
                 raise ValueError("Tissue task was cancelled or exceeded its wall deadline")
             for key, _ in selector.select(0.05):
                 chunk = os.read(key.fileobj.fileno(), 65536)
@@ -357,17 +480,7 @@ def _run_disposable(project, job_id, check):
                     raise ValueError("Tissue task exceeded its bounded response size")
                 target.extend(chunk)
         child.wait(timeout=2)
-        check()
-        if child.returncode != 0:
-            state = project.job(job_id)["state"]
-            raise ValueError(
-                f"Tissue worker exited unsuccessfully; durable job state is {state}. "
-                "Inspect the job and its retained result IDs before retrying."
-            )
-        value = parse_json(output.decode())
-        if not isinstance(value, dict) or value.get("job") != public_job(project.job(job_id)):
-            raise ValueError("Tissue task reply does not match its durable job")
-        return value
+        return child.returncode, output
     finally:
         selector.close()
         with suppress(ProcessLookupError):
@@ -375,12 +488,3 @@ def _run_disposable(project, job_id, check):
         child.wait(timeout=2)
         child.stdout.close()
         child.stderr.close()
-        current = project.job(job_id)
-        if current["state"] in {"queued", "running"}:
-            project.update_job(
-                job_id,
-                expected_state=current["state"],
-                state="cancelled" if current["cancel_requested"] else "failed",
-                finished_at=timestamp(),
-                error="Tissue child stopped before publication",
-            )

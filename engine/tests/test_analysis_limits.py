@@ -120,6 +120,21 @@ def test_cellpose_analysis_budget_honors_working_bytes_override() -> None:
     )
 
 
+def test_explicit_cellpose_allowance_checks_the_exact_larger_working_set() -> None:
+    source = np.broadcast_to(np.zeros((1, 1), dtype=np.uint16), (9_000, 9_000))
+    required = source.size * (2 + 32 + 96)
+    assert required > 8 * 1024**3
+    with pytest.raises(AnalysisResourceError, match="exceeding the requested allowance"):
+        validate_analysis_budget(
+            source, "cellpose", cellpose_max_edge_px=9_000, working_bytes=required - 1
+        )
+    validate_analysis_budget(source, "cellpose", cellpose_max_edge_px=9_000, working_bytes=required)
+    with pytest.raises(ValueError, match="working_bytes must be an integer"):
+        validate_analysis_budget(
+            source, "cellpose", cellpose_max_edge_px=9_000, working_bytes=(1 << 40) + 1
+        )
+
+
 @pytest.mark.parametrize(
     "invalid_budget",
     [True, False, "2GiB", -1, 0, 1024, 9 * 1024**3, 1024**2 - 1],

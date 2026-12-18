@@ -1,6 +1,7 @@
 import copy
 import hashlib
 import json
+import os
 import stat
 import zipfile
 from pathlib import Path
@@ -65,8 +66,11 @@ def test_recipe_roundtrip_explicitly_remaps_and_records_new_sources(tmp_path):
             },
         },
     )
-    package = tmp_path / "recipe.loci-recipe.json"
+    package = tmp_path / "méthode 样本.loci-recipe.json"
     receipt = export_recipe(workbench, saved["id"], source["id"], package)
+    assert hashlib.sha256(package.read_bytes()).hexdigest() == receipt["package_sha256"]
+    with pytest.raises(ValueError, match="absent"):
+        export_recipe(workbench, saved["id"], source["id"], package)
     imported = import_recipe(
         workbench,
         package,
@@ -108,6 +112,40 @@ def test_recipe_import_rejects_missing_primary_and_a_file_changed_during_read(
     missing_primary.write_text(canonical_json(value))
     with pytest.raises(ValueError, match="primary source"):
         import_recipe(workbench, missing_primary, {})
+
+    if os.name == "nt":
+        # On NTFS the stream stays locked, so the replacement itself must fail.
+        original_hash = interchange_module._sha256_bytes
+        encoded = package.read_bytes()
+        blocked = []
+
+        def try_change(data):
+            if data == encoded:
+                with pytest.raises(PermissionError):
+                    package.write_text("{}")
+                with pytest.raises(PermissionError):
+                    package.rename(tmp_path / "moved.json")
+                blocked.append(True)
+            return original_hash(data)
+
+        monkeypatch.setattr(interchange_module, "_sha256_bytes", try_change)
+        import_recipe(
+            workbench,
+            package,
+            {"primary": source["id"]},
+            recipe_id="b" * 32,
+            expected_package_sha256=receipt["package_sha256"],
+        )
+        assert blocked and package.read_bytes() == encoded
+        package.write_text("{}")
+        with pytest.raises(ValueError, match="expected SHA-256"):
+            import_recipe(
+                workbench,
+                package,
+                {"primary": source["id"]},
+                expected_package_sha256=receipt["package_sha256"],
+            )
+        return
 
     real_open = interchange_module.os.open
     package_opens = 0
@@ -172,13 +210,23 @@ def test_project_roundtrip_preserves_scientific_records_but_requires_relink(tmp_
     workbench.project.update_job(
         job["id"], expected_state="queued", state="running", pid=31415, progress=0.5
     )
-    archive = tmp_path / "portable.loci-study.zip"
+    transfer = tmp_path / "Étude 样本"
+    transfer.mkdir()
+    archive = transfer / "portable étude.loci-study.zip"
     receipt = export_project(workbench.project, archive)
-    restored = import_project(
-        archive,
-        tmp_path / "restored.loci-study",
-        expected_archive_sha256=receipt["archive_sha256"],
-    )
+    assert hashlib.sha256(archive.read_bytes()).hexdigest() == receipt["archive_sha256"]
+    assert archive.stat().st_size == receipt["archive_bytes"]
+    target = transfer / "restored 样本.loci-study"
+    with pytest.raises(ValueError, match="expected SHA-256"):
+        import_project(archive, target, expected_archive_sha256="0" * 64)
+    assert list(transfer.iterdir()) == [archive]
+    restored = import_project(archive, target, expected_archive_sha256=receipt["archive_sha256"])
+    assert restored.meta == workbench.project.meta
+    with pytest.raises(ValueError, match="absent"):
+        import_project(archive, target)
+    with pytest.raises(ValueError, match="absent"):
+        export_project(workbench.project, archive)
+    restored = ResearchProject(target)
     assert restored.meta == workbench.project.meta
     assert restored.list_sources()[0]["sha256"] == source["sha256"]
     assert restored.list_sources()[0]["locator_state"] == "relink-required"
@@ -281,6 +329,7 @@ def test_project_export_rechecks_source_before_atomic_publication(tmp_path, monk
     with pytest.raises(ValueError, match="changed before publication"):
         export_project(workbench.project, destination)
     assert not destination.exists()
+    assert not list(tmp_path.glob(".loci-*"))
 
 
 def test_project_import_rejects_stale_review_even_with_rewritten_manifest(tmp_path):
@@ -447,3 +496,88 @@ def test_design_assignments_survive_portable_roundtrip(tmp_path):
     )
     assert restored.documents("study_design") == workbench.project.documents("study_design")
     assert restored.documents("sample") == workbench.project.documents("sample")
+
+
+@pytest.mark.parametrize("path", ["/Users/example/private.tif", r"C:\Users\example\private.tif"])
+def test_portable_study_rejects_absolute_locators_from_either_platform(tmp_path, path):
+    wb, _, source = _workbench(tmp_path)
+    try:
+        wb.project.put_document("sample", source["id"], {"note": path}, expected_revision=0)
+        with pytest.raises(ValueError, match="absolute path"):
+            export_project(wb.project, tmp_path / "leak.zip")
+        assert not (tmp_path / "leak.zip").exists()
+    finally:
+        wb.close()
+
+
+def test_failed_numerical_check_releases_mapping_before_rollback(tmp_path, monkeypatch):
+    wb, _, source = _workbench(tmp_path)
+    try:
+        wb.execute(
+            "run_recipe",
+            {"source_id": source["id"], "recipe": {"segmentation": {"threshold": 20}}},
+        )
+        archive = tmp_path / "valid.zip"
+        export_project(wb.project, archive)
+    finally:
+        wb.close()
+    validate = interchange_module._load_npy_file
+
+    def mismatched_geometry(path, descriptor):
+        validate(path, {**descriptor, "shape": [999]})
+
+    monkeypatch.setattr(interchange_module, "_load_npy_file", mismatched_geometry)
+    target = tmp_path / "refused.loci-study"
+    with pytest.raises(ValueError, match="numerical contract"):
+        import_project(archive, target)
+    assert not target.exists()
+    assert not list(tmp_path.glob(".loci-*"))
+
+
+def test_portable_reopen_restores_history_instead_of_lexical_zip_order(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from loci_engine import research_project
+
+    # The first source and its results must sort *after* the latest by raw UUID.
+    ids = iter(range(1000, 0, -1))
+    monkeypatch.setattr(
+        research_project,
+        "uuid",
+        SimpleNamespace(uuid4=lambda: SimpleNamespace(hex=f"{next(ids):032x}")),
+    )
+    wb, _, first = _workbench(tmp_path)
+    try:
+        path = tmp_path / "second.tif"
+        tifffile.imwrite(path, np.arange(64, dtype=np.uint16).reshape(8, 8) + 10)
+        second = wb.import_native(str(path))
+        results = []
+        for source in (first, second, first):
+            saved = wb.execute(
+                "run_recipe",
+                {"source_id": source["id"], "recipe": {"segmentation": {"threshold": 20}}},
+            )
+            results.append(saved["result"]["id"])
+        assert results == sorted(results, reverse=True)
+        archive = tmp_path / "history.zip"
+        export_project(wb.project, archive)
+        reopened = import_project(archive, tmp_path / "copy.loci-study")
+        assert [row["id"] for row in reopened.list_sources()] == [first["id"], second["id"]]
+        assert [row["id"] for row in reopened.iter_results()] == results
+        assert [row["id"] for row in reopened.list_jobs()] == [
+            row["id"] for row in wb.project.list_jobs()
+        ]
+    finally:
+        wb.close()
+
+
+def test_imported_history_keeps_ancestors_first_across_clock_drift_and_rejects_cycles():
+    rows = {
+        "a": {"id": "a", "created_at": "2026-12-01", "parent_id": "b"},
+        "b": {"id": "b", "created_at": "2026-12-02", "parent_id": "c"},
+        "c": {"id": "c", "created_at": "2026-12-02", "parent_id": None},
+    }
+    assert [row["id"] for row in interchange_module._result_history(rows)] == ["c", "b", "a"]
+    rows["c"]["parent_id"] = "a"
+    with pytest.raises(ValueError, match="cycle"):
+        list(interchange_module._result_history(rows))

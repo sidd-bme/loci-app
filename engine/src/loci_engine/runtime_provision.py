@@ -1,4 +1,4 @@
-"""Install explicitly selected, hash-locked Apple silicon CPU runtimes."""
+"""Install explicitly selected, hash-locked local runtimes."""
 
 import hashlib
 import io
@@ -18,6 +18,7 @@ from pathlib import Path
 from types import ModuleType
 
 from . import runtime_provision_assets as assets
+from . import runtime_windows
 from .cellpose_backend import _default_model_home
 from .method_runtime import _stop_child
 from .tapenade_backend import _bounded_read
@@ -25,6 +26,8 @@ from .tapenade_runtime import PUBLISHER_BASE_SHA256, PYTHON_SHA256, file_digest,
 
 
 def _directory(path):
+    if os.name == "nt":
+        return runtime_windows.store(path, create=True)
     path.mkdir(mode=0o700, exist_ok=True)
     if path.is_symlink() or not path.is_dir():
         raise ValueError("Runtime setup requires private regular storage directories.")
@@ -38,6 +41,11 @@ def _ticket(install_id):
 
 
 def _write_state(operation, state):
+    if os.name == "nt":
+        # A separate status worker can briefly pin the previous progress file.
+        return runtime_windows.publish(
+            operation, "state.json", json.dumps(state).encode(), wait_for_readers=True
+        )
     path = None
     try:
         with tempfile.NamedTemporaryFile(dir=operation, delete=False) as f:
@@ -51,6 +59,31 @@ def _write_state(operation, state):
 
 @contextmanager
 def _lock(path, *, wait=True):
+    if os.name == "nt":
+        import msvcrt
+
+        from .windows_files import directory, open_regular, staged_file
+
+        with directory(path.parent, private_leaf=True) as parent:
+            try:
+                fd = open_regular(parent.fd, path.name)
+            except FileNotFoundError:
+                with (
+                    suppress(FileExistsError),
+                    staged_file(parent.fd, path.name, check=parent.verify),
+                ):
+                    pass
+                fd = open_regular(parent.fd, path.name)
+            try:
+                parent.verify()
+                try:
+                    msvcrt.locking(fd, msvcrt.LK_LOCK if wait else msvcrt.LK_NBLCK, 1)
+                except OSError:
+                    raise ValueError("Another runtime installation is in progress.") from None
+                yield fd
+            finally:
+                os.close(fd)
+        return
     import fcntl
 
     fd = os.open(path, os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CREAT, 0o600)
@@ -151,18 +184,30 @@ def _run_uv(stage, args, check, leases):
             raise
 
 
+def _remove_build(path):
+    if os.name == "nt":
+        from .windows_paths import extended_local_path
+
+        if path.is_junction() or path.is_symlink():
+            raise ValueError("Invalid runtime setup staging directory.")
+        path = extended_local_path(path)
+    shutil.rmtree(path)
+
+
 def _recover(root, registered):
     # Only directories created by this installer carry these names and marker.
     for path in root.glob("build-*"):
-        if path.is_symlink() or not (path / ".incomplete").is_file():
+        if path.is_symlink() or (os.name == "nt" and path.is_junction()):
+            continue
+        if not (path / ".incomplete").is_file():
             continue
         if registered == path / "env":
             (path / ".incomplete").unlink()
         else:
-            shutil.rmtree(path)
+            _remove_build(path)
     for path in root.glob("stage-*"):
         if path.is_dir() and not path.is_symlink() and (path / ".provision-stage").is_file():
-            shutil.rmtree(path)
+            _remove_build(path)
 
 
 @dataclass(frozen=True)
@@ -177,9 +222,17 @@ class RuntimeInstaller:
     total_bytes: int
     required_free_bytes: int
 
+    def __post_init__(self):
+        if os.name == "nt":
+            profile = runtime_windows.PROFILES[self.name]
+            for field in ("lock_sha256", "wheel_count", "total_bytes", "required_free_bytes"):
+                object.__setattr__(self, field, getattr(profile, field))
+
     def _root(self, create=False):
         home = _default_model_home()
         root = home / f"{self.name}-provision-v1"
+        if os.name == "nt":
+            return runtime_windows.store(root, create)
         if create:
             home.mkdir(parents=True, exist_ok=True)
             return _directory(root)
@@ -207,11 +260,18 @@ class RuntimeInstaller:
             "total_bytes": self.total_bytes,
         }
 
+    def _require_supported(self):
+        if not self.backend.supported():
+            if self.name == "cuda":
+                raise ValueError(
+                    "CUDA requires a compatible NVIDIA adapter and driver on Windows x64."
+                )
+            raise ValueError("This CPU runtime needs Apple silicon macOS or Windows x64.")
+
     def progress(self, install_id):
         op = self._root() / _ticket(install_id)
-        if not self.backend.supported():
-            raise ValueError("Runtime setup requires Apple silicon macOS.")
-        if op.is_symlink():
+        self._require_supported()
+        if op.is_symlink() or (os.name == "nt" and op.is_junction()):
             raise ValueError("Invalid runtime setup identifier.")
         try:
             record = json.loads(_bounded_read(op / "state.json", 512))
@@ -234,13 +294,15 @@ class RuntimeInstaller:
 
     def cancel(self, install_id):
         name = _ticket(install_id)
-        if not self.backend.supported():
-            raise ValueError("Runtime setup requires Apple silicon macOS.")
+        self._require_supported()
         root = self._root(create=True)
         op = _directory(root / name)
         with _lock(op / "commit.lock"):
             if self.progress(install_id)["state"] in {"succeeded", "failed"}:
                 return {"cancel_requested": False}
+            if os.name == "nt":
+                runtime_windows.publish(op, "cancel", b"")
+                return {"cancel_requested": True}
             fd = os.open(
                 op / "cancel", os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600
             )
@@ -257,8 +319,7 @@ class RuntimeInstaller:
         from .research_tissue_integration import _native_lifetime
 
         name = _ticket(install_id)
-        if not self.backend.supported():
-            raise ValueError("Runtime setup requires Apple silicon macOS.")
+        self._require_supported()
         root = self._root(create=True)
         op = _directory(root / name)
         deadline = time.monotonic() + 1800
@@ -328,37 +389,47 @@ class RuntimeInstaller:
                 _write_state(op, self._state("running", phase, completed))
                 candidate = Path(tempfile.mkdtemp(prefix="build-", dir=root))
                 (candidate / ".incomplete").touch()
-                with tempfile.TemporaryDirectory(prefix="stage-", dir=root) as temp:
-                    stage = Path(temp)
-                    (stage / ".provision-stage").touch()
-                    python = _unpack(cache, stage, candidate, check)
+                env = candidate / "env"
+
+                def installing():
+                    nonlocal phase
                     phase = "install"
                     _write_state(op, self._state("running", phase, completed))
-                    lock = stage / "requirements.txt"
-                    lock.write_bytes(raw)
-                    env = candidate / "env"
-                    _run_uv(stage, ["venv", "--offline", "--python", python, env], check, leases)
-                    _run_uv(
-                        stage,
-                        [
-                            "pip",
-                            "install",
-                            "--offline",
-                            "--no-index",
-                            "--no-deps",
-                            "--only-binary",
-                            ":all:",
-                            "--require-hashes",
-                            "--find-links",
-                            cache,
-                            "--python",
-                            env / "bin/python",
-                            "-r",
-                            lock,
-                        ],
-                        check,
-                        leases,
-                    )
+
+                if os.name == "nt":
+                    runtime_windows.build_site(self.name, cache, env, check, on_install=installing)
+                else:
+                    with tempfile.TemporaryDirectory(prefix="stage-", dir=root) as temp:
+                        stage = Path(temp)
+                        (stage / ".provision-stage").touch()
+                        python = _unpack(cache, stage, candidate, check)
+                        installing()
+                        lock = stage / "requirements.txt"
+                        lock.write_bytes(raw)
+                        _run_uv(
+                            stage, ["venv", "--offline", "--python", python, env], check, leases
+                        )
+                        _run_uv(
+                            stage,
+                            [
+                                "pip",
+                                "install",
+                                "--offline",
+                                "--no-index",
+                                "--no-deps",
+                                "--only-binary",
+                                ":all:",
+                                "--require-hashes",
+                                "--find-links",
+                                cache,
+                                "--python",
+                                env / "bin/python",
+                                "-r",
+                                lock,
+                            ],
+                            check,
+                            leases,
+                        )
                 phase = "verify"
                 _write_state(op, self._state("running", phase, completed))
                 self.backend.validate_runtime(env, check)
@@ -367,7 +438,12 @@ class RuntimeInstaller:
                     self.backend._publish(
                         "runtime.json",
                         json.dumps(
-                            {"runtime": self.backend.SITE_SHA256, "directory": str(env)}
+                            {
+                                "runtime": runtime_windows.local_site(
+                                    self.name, self.backend.SITE_SHA256
+                                ),
+                                "directory": str(env),
+                            }
                         ).encode(),
                     )
                     published = True
@@ -395,7 +471,9 @@ class RuntimeInstaller:
                 raise
             finally:
                 if candidate is not None and not published:
-                    shutil.rmtree(candidate)
+                    _remove_build(candidate)
 
     def manifest(self):
+        if os.name == "nt":
+            return runtime_windows.manifest(self.name)
         return assets.manifest(self.name, self.lock_sha256, self.wheel_count)

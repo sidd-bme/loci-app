@@ -1,3 +1,4 @@
+import { MICROSAM_OPTIONS } from "../../shared/microsam-zoo-family";
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
@@ -120,4 +121,25 @@ it("registers both Cellpose outputs on the same source with checkpoint-specific 
   expect(original.files["overlay.webp"].sha256).not.toBe(v2.files["overlay.webp"].sha256);
   expect(original.predictedLabelArraySha256).not.toBe(v2.predictedLabelArraySha256);
   expect([original.predictedInstanceCount, v2.predictedInstanceCount]).toEqual([35, 38]);
+});
+
+it("shows three independently bound µSAM predictions on the same DAPI plane and box", () => {
+  const masks = new Set<string>(), sources = new Set<string>();
+  for (const variant of MICROSAM_OPTIONS) {
+    const root = resolve("src/renderer/model-zoo/examples", variant.id);
+    const example = BUNDLED_MODEL_ZOO_EXAMPLES[variant.id];
+    expect(example).toMatchObject({ kind: "prediction", modelId: variant.id });
+    const credit = JSON.parse(readFileSync(resolve(root, "credit.json"), "utf8"));
+    expect(credit.modelIdentity).toMatchObject({ encoderSha256: variant.sha256, encoderFile: variant.file,
+      encoderBytes: variant.sizeBytes, bioimageioArtifact: variant.artifact });
+    expect(credit.prompt.boxXYXYInclusive).toEqual([414,820,555,995]);
+    expect(credit.comparison).toMatchObject({comparedNativePixels: 1_387_200, differentPixels: 0});
+    for (const file of ["original.webp", "overlay.webp", "thumbnail.webp", "prediction.png"]) {
+      expect(createHash("sha256").update(readFileSync(resolve(root,file))).digest("hex")).toBe(credit.files[file].sha256);
+    }
+    sources.add(credit.files["original.webp"].sha256);
+    masks.add(credit.predictedLabelArraySha256);
+  }
+  expect(sources.size).toBe(1);
+  expect(masks.size).toBe(3);
 });

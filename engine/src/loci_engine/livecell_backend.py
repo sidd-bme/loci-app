@@ -10,6 +10,7 @@ import threading
 
 import numpy as np
 
+from . import cpu_torch
 from .pinned_checkpoint import PinnedCheckpoint
 
 MODEL_ID = "livecell-phase-contrast"
@@ -64,7 +65,11 @@ def runtime_ready():
 
 
 def status():
-    supported = platform.system() == "Darwin" and platform.machine() == "arm64"
+    supported = (platform.system(), platform.machine().lower()) in {
+        ("Darwin", "arm64"),
+        ("Windows", "amd64"),
+        ("Windows", "x86_64"),
+    }
     runtime = runtime_ready()
     ready = CHECKPOINT.ready()
     return {
@@ -123,7 +128,11 @@ def predict(image, cancel_check=None):
 def _predict(image, cancel_check):
     import torch
 
-    if torch.version.git_version != TORCH_COMMIT:
+    if (
+        torch.version.git_version != TORCH_COMMIT
+        or torch.version.cuda is not None
+        or str(torch.__version__) != cpu_torch.local_pair()[0]
+    ):
         raise ValueError("Unexpected PyTorch build for LIVECell")
     content = CHECKPOINT.read(cancel_check=cancel_check)
     with io.BytesIO(content) as payload:
@@ -154,7 +163,7 @@ def _predict(image, cancel_check):
         **IDENTITY,
         "schema": "loci.livecell-phase-contrast/v1",
         "parameters": PARAMETERS,
-        "runtime": VERSIONS,
+        "runtime": {**VERSIONS, "torch": str(torch.__version__)},
         "torch_git_version": TORCH_COMMIT,
         "shape_yx": list(image.shape),
         "padded_shape_yx": list(tensor.shape),

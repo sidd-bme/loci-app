@@ -1,6 +1,9 @@
 /**
- * Packaged arm64 Mac. Supply LOCI_QA_SECONDARY_DISPLAY, LOCI_PACKAGED_APP,
- * LOCI_QA_SOURCE_COMMIT, LOCI_QA_PYTHON, LOCI_QA_RUNTIME_PACK and LOCI_QA_OUTPUT_ROOT.
+ * Supply LOCI_PACKAGED_APP (the exact core app directory), LOCI_QA_SOURCE_COMMIT,
+ * LOCI_QA_PYTHON, LOCI_QA_RUNTIME_PACK and LOCI_QA_OUTPUT_ROOT.
+ * Windows x64: non-elevated, single 2880 × 1800 panel at 200%, output outside checkout.
+ * node desktop/tests/modular-setup.qa.mjs
+ * Mac arm64: also supply LOCI_QA_SECONDARY_DISPLAY.
  * node --import ./scripts/qa/secondary-display-loader.mjs desktop/tests/modular-setup.qa.mjs
  *
  * Simulated native file pickers. Browser and network requests fail the run.
@@ -11,15 +14,19 @@ import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { _electron as electron } from "playwright";
+import {
+  assertSupportedQaPlatform, isPathInside, modelQaEnvironment, resolvePackagedAppLayout,
+} from "../../scripts/packaged-qa-platform.mjs";
 import { parseDevelopmentBuildIdentity } from "../src/main/build-identity.ts";
 import { readRuntimeRelease } from "../src/main/runtime-catalog.ts";
 import {
-  desktopRoot, executableFile, inside, packageIdentity, plainFile, projectRoot, requiredPath, run, sha256,
+  desktopRoot, executableFile, packageIdentity, plainDirectory, plainFile, projectRoot, requiredPath, run, sha256,
 } from "./research-model-workbench.qa.mjs";
 import { openSettings, skipFreshSetup } from "./settings-qa-helpers.mjs";
 
 const generator = path.join(projectRoot, "scripts/qa/setup_model_fixture.py");
 const loader = path.join(projectRoot, "scripts/qa/secondary-display-loader.mjs");
+const windows = process.platform === "win32";
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 const json = async file => JSON.parse(await fs.readFile(file, "utf8"));
 const picker = {
@@ -33,9 +40,67 @@ const notes = {
   rights: "Synthetic fixture only",
 };
 
+export function setupEnvironment(profile, platform = process.platform, base = process.env) {
+  const isolated = modelQaEnvironment(profile, platform, base);
+  // Other model journeys skip setup. This one must exercise actual first launch.
+  delete isolated.env.LOCI_QA_SKIP_SETUP;
+  isolated.env.LOCI_QA_WITH_SETUP = "1";
+  return isolated;
+}
+
+async function prepareEnvironment(profile) {
+  const { env, directories } = setupEnvironment(profile);
+  for (const dir of directories) {
+    await fs.mkdir(dir, { recursive: true, mode: 0o700 });
+    assert.equal(await fs.realpath(dir), dir);
+  }
+  return env;
+}
+
+// Node's POSIX mode bits cannot establish a private Windows directory. Give
+// only this run's new profile root an inheritable user-only ACL, then inspect
+// the actual model directories on each readback. No account names in receipts.
+async function checkWindowsProfile(profile, directories) {
+  const env = await prepareEnvironment(directories ? path.join(profile, "qa-environment")
+    : path.join(path.dirname(profile), "fixture-environment"));
+  const powershell = path.join(env.SystemRoot, "System32/WindowsPowerShell/v1.0/powershell.exe");
+  const script = `
+    $ErrorActionPreference = 'Stop'
+    $user = [Security.Principal.WindowsIdentity]::GetCurrent()
+    if ([Security.Principal.WindowsPrincipal]::new($user).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+      throw 'Run setup QA without elevation.'
+    }
+    if ($env:CREATE_PROFILE) {
+      $acl = [Security.AccessControl.DirectorySecurity]::new()
+      $acl.SetAccessRuleProtection($true, $false)
+      $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+        $user.User, 'FullControl', 'ContainerInherit, ObjectInherit', 'None', 'Allow'))
+      [void][IO.Directory]::CreateDirectory($env:CREATE_PROFILE, $acl)
+    }
+    foreach ($dir in (ConvertFrom-Json $env:CHECK_DIRS)) {
+      $acl = [IO.Directory]::GetAccessControl($dir)
+      $rules = $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])
+      if (!$rules.Count) { throw 'Missing profile permissions.' }
+      foreach ($rule in $rules) {
+        if ($rule.AccessControlType -eq 'Allow' -and $rule.IdentityReference.Value -notin @($user.User.Value, 'S-1-5-18', 'S-1-5-32-544')) {
+          throw 'Profile directory grants another account access.'
+        }
+      }
+    }
+  `;
+  await run(powershell, ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script], {
+    windowsHide: true, timeout: 15_000,
+    env: {
+      ...env, PSModuleAnalysisCachePath: path.join(env.TEMP, "ModuleAnalysisCache"),
+      CREATE_PROFILE: directories ? "" : profile, CHECK_DIRS: JSON.stringify(directories ?? [profile]),
+    },
+  });
+}
+
 export async function setupFixture(python, directory) {
   await executableFile(python, "Fixture Python");
-  await run(python, ["-I", "-B", generator, directory], { timeout: 15_000 });
+  const env = await prepareEnvironment(path.join(path.dirname(directory), "fixture-environment"));
+  await run(python, ["-I", "-B", "-S", generator, directory], { timeout: 15_000, env, windowsHide: true });
   const model = path.join(directory, "onnx-package");
   const thumbnail = path.join(directory, "thumbnail.png");
   const { package_sha256, files } = await packageIdentity(model);
@@ -74,8 +139,10 @@ export async function verifyPrivateCopy(profile, model) {
   const copy = path.join(folder, "package");
   assert.equal(await fs.realpath(copy), copy);
   for (const directory of [library, folder, copy]) {
-    assert.equal((await fs.lstat(directory)).mode & 0o077, 0, "Model directory must be private");
+    const stat = await plainDirectory(directory, "Private model directory");
+    if (!windows) assert.equal(stat.mode & 0o077, 0, "Model directory must be private");
   }
+  if (windows) await checkWindowsProfile(profile, [library, folder, copy]);
   assert.equal((await packageIdentity(copy)).package_sha256, model.package_sha256);
   assert.equal(await sha256(path.join(folder, "thumbnail.png")), model.thumbnail_sha256);
   const { record } = await json(path.join(folder, "entry.json"));
@@ -90,7 +157,8 @@ export async function verifyPrivateCopy(profile, model) {
   return { provider: runtime.session_providers[0], mismatches: comparison.mismatched_elements };
 }
 
-export function verifyProgress(events, artifact) {
+export function verifyProgress(events, artifact, action = "offline") {
+  assert.ok(action === "offline" || action === "repair");
   const stages = [];
   for (const { phase, received, total } of events) {
     assert.ok(Number.isSafeInteger(received) && received >= 0 && received <= total);
@@ -101,27 +169,26 @@ export function verifyProgress(events, artifact) {
     stage.received = received;
   }
   assert.deepEqual(stages, [
-    ["reading", artifact.sizeBytes], ["checking", artifact.sizeBytes],
+    ...(action === "offline" ? [["reading", artifact.sizeBytes]] : []), ["checking", artifact.sizeBytes],
     ["installing", artifact.installedBytes], ["checking", artifact.installedBytes],
   ].map(([phase, total]) => ({ phase, received: total, total })), "Offline stages must reach their declared byte totals");
   return stages;
 }
 
-async function identify(bundle, pack, source) {
-  const executablePath = path.join(bundle, "Contents/MacOS/Loci");
-  const resources = path.join(bundle, "Contents/Resources");
-  const asar = path.join(resources, "app.asar");
-  const worker = path.join(resources, "loci-engine/loci-engine");
-  await plainFile(executablePath, "Packaged Mac app", true);
+export async function identify(bundle, pack, source, target = {}) {
+  const { executable: executablePath, resourcesDir: resources, asar, worker, platform, arch } =
+    resolvePackagedAppLayout(bundle, target);
+  await plainFile(executablePath, "Packaged app", true);
   await plainFile(worker, "Bundled worker", true);
   await plainFile(asar, "Application archive");
+  for (const file of [executablePath, worker, asar]) assert.equal(await fs.realpath(file), file);
   const identity = parseDevelopmentBuildIdentity(await json(path.join(resources, "loci-build-identity.json")));
   assert.equal(identity.sourceRevision, source);
   assert.equal(identity.sourceDirty, false);
   const trust = await fs.readFile(path.join(resources, "runtime-trust.json"), "utf8");
   const catalog = await fs.readFile(path.join(resources, "runtime-catalog.json"), "utf8");
   const release = readRuntimeRelease(trust, catalog, {
-    build: identity.buildNumber, platform: process.platform, arch: process.arch,
+    build: identity.buildNumber, platform, arch,
   });
   assert.ok(Date.parse(release.expires) > Date.now(), "Expired offline catalog");
   const stat = await plainFile(pack, "Offline runtime pack");
@@ -136,7 +203,7 @@ async function identify(bundle, pack, source) {
   return { executablePath, release, build };
 }
 
-export async function verifySlot(profile, release) {
+async function inspectSlot(profile, release) {
   const folder = path.join(profile, "components-v1");
   const state = await json(path.join(folder, "selection.json"));
   assert.equal(state.schema, "loci.runtime-selection/v1");
@@ -144,19 +211,24 @@ export async function verifySlot(profile, release) {
   assert.equal(state.digest, release.artifact.sha256);
   assert.equal(state.enabled, true);
   assert.match(state.slot, /^[a-f0-9-]{36}$/);
-  const worker = path.join(folder, "worker-" + state.slot, "loci-engine");
-  await plainFile(worker, "Installed optional worker", true);
+  const binary = release.platform === "win32" ? "loci-engine.exe" : "loci-engine";
+  const worker = path.join(folder, "worker-" + state.slot, binary);
+  assert.equal((await plainFile(worker, "Installed optional worker", true)).nlink, 1);
   assert.equal(await fs.realpath(worker), worker, "Installed worker left its private slot");
   const digest = await sha256(worker);
-  assert.equal(digest, release.entries.find(file => file.path === "loci-engine").sha256);
-  return digest;
+  assert.equal(digest, release.entries.find(file => file.path === binary).sha256);
+  return { digest, name: "worker-" + state.slot, worker };
+}
+
+export async function verifySlot(profile, release) {
+  return (await inspectSlot(profile, release)).digest;
 }
 
 export function verifySnapshot(snapshot, release, state) {
   const { runtime, inventory } = snapshot;
-  assert.ok(["core", "staged", "active"].includes(state));
-  const active = state === "active";
-  const installed = state !== "core";
+  assert.ok(["core", "staged", "active", "broken", "disabling", "disabled", "removed"].includes(state));
+  const active = state === "active" || state === "disabling";
+  const installed = active || state === "staged" || state === "disabled";
   assert.equal(inventory?.schema, "loci.capability-inventory/v1");
   assert.equal(inventory.variant, active ? "full" : "core");
   for (const id of ["core", "cell-analysis", "pathology-large-2d", "scientific-volumes", "onnx", "remote-compute", "local-torch", "livecell"]) {
@@ -165,14 +237,15 @@ export function verifySnapshot(snapshot, release, state) {
     assert.equal(item?.installed, !optional || active, id);
     if (optional) assert.equal(item.execution, active ? "model-required" : "unavailable");
   }
-  assert.equal(runtime.issue, null);
+  assert.equal(runtime.issue, state === "broken"
+    ? "The optional worker could not be verified. Core is active. Repair the installation." : null);
   assert.equal(runtime.bundled, false);
   assert.equal(runtime.version, release.generation);
   assert.equal(runtime.downloadBytes, release.artifact.sizeBytes);
   assert.equal(runtime.installedBytes, release.artifact.installedBytes);
   assert.equal(runtime.installed, installed);
-  assert.equal(runtime.cached, installed);
-  assert.equal(runtime.enabled, installed);
+  assert.equal(runtime.cached, state !== "core");
+  assert.equal(runtime.enabled, state === "staged" || state === "active");
   assert.equal(runtime.running, active);
   assert.deepEqual(runtime.licenses, release.licenses);
 }
@@ -200,14 +273,36 @@ async function intercept(session, profile, executablePath) {
       qa.blocked.push("network or browser");
       throw new Error("Offline setup cannot use the network or browser");
     };
-    return { userData: app.getPath("userData"), executable: process.execPath, packaged: app.isPackaged };
+    return { userData: app.getPath("userData"), sessionData: app.getPath("sessionData"),
+      executable: process.execPath, packaged: app.isPackaged };
   });
   assert.equal(actual.packaged, true);
   assert.equal(await fs.realpath(actual.userData), profile);
+  if (windows) assert.equal(await fs.realpath(actual.sessionData), profile);
   assert.equal(await fs.realpath(actual.executable), executablePath);
 }
 
-async function confirmSidecar(session) {
+export function verifyWindowsDisplay(display) {
+  assert.deepEqual(display, {
+    screens: 1, windows: 1, primary: true, width: 1440, height: 900,
+    scale: 2, workWidth: 1440, workHeight: 852,
+  }, "Expected one 2880 × 1800 primary panel at 200% with a 1440 × 852 work area");
+  return display;
+}
+
+async function confirmDisplay(session) {
+  if (windows) {
+    return verifyWindowsDisplay(await session.evaluate(({ BrowserWindow, screen }) => {
+      const windows = BrowserWindow.getAllWindows();
+      const display = screen.getPrimaryDisplay();
+      return {
+        screens: screen.getAllDisplays().length, windows: windows.length,
+        primary: windows.length === 1 && screen.getDisplayMatching(windows[0].getBounds()).id === display.id,
+        width: display.bounds.width, height: display.bounds.height, scale: display.scaleFactor,
+        workWidth: display.workArea.width, workHeight: display.workArea.height,
+      };
+    }));
+  }
   const guarded = await session.evaluate(({ BrowserWindow, screen }) => {
     const windows = BrowserWindow.getAllWindows();
     if (windows.length !== 1) return false;
@@ -252,36 +347,67 @@ async function modelLibrary(page, fixture, importing) {
   return result;
 }
 
+export function checkOutput(bundle, output, checkout = projectRoot, platform = process.platform) {
+  const options = { platform, pathApi: platform === "win32" ? path.win32 : path.posix };
+  assert.ok(!isPathInside(bundle, output, options), "Keep QA evidence outside the packaged app");
+  if (platform === "win32") {
+    for (const value of [bundle, output]) {
+      assert.match(value, /^[A-Za-z]:[\\/]/, "Expected a local drive path");
+      // Playwright invokes Windows Electron through cmd.exe, which expands %
+      // and may expand ! even in a quoted path.
+      assert.doesNotMatch(value, /[%!"\r\n]/, "Use literal Windows launch paths");
+    }
+    assert.ok(!isPathInside(checkout, output, options), "Keep Windows QA evidence outside the checkout");
+  }
+}
+
 async function main() {
-  assert.equal(process.platform + "-" + process.arch, "darwin-arm64");
-  assert.match(process.env.LOCI_QA_SECONDARY_DISPLAY ?? "", /sidecar|ipad/i);
+  assertSupportedQaPlatform();
   assert.match(process.env.LOCI_QA_SOURCE_COMMIT ?? "", /^[a-f0-9]{40}$/);
-  // The preload consults the driver process when deciding whether to bypass setup.
-  process.env.LOCI_QA_WITH_SETUP = "1";
-  // Also require the loader in-process so omission of --import cannot bypass it.
-  await import(loader);
-  const bundle = await fs.realpath(requiredPath("LOCI_PACKAGED_APP"));
+  if (!windows) {
+    assert.equal(process.arch, "arm64");
+    assert.match(process.env.LOCI_QA_SECONDARY_DISPLAY ?? "", /sidecar|ipad/i);
+    // The loader consults the driver process when deciding whether to bypass setup.
+    process.env.LOCI_QA_WITH_SETUP = "1";
+    await import(loader);
+  }
+  const app = requiredPath("LOCI_PACKAGED_APP");
   const python = requiredPath("LOCI_QA_PYTHON");
   const pack = requiredPath("LOCI_QA_RUNTIME_PACK");
   const output = requiredPath("LOCI_QA_OUTPUT_ROOT");
-  assert.ok(!inside(bundle, output), "Keep QA evidence outside the packaged app");
+  checkOutput(app, output);
+  if (windows) {
+    for (const value of [python, pack]) assert.match(value, /^[A-Za-z]:\\/, "Expected a local drive path");
+    assert.match(python, /\.exe$/i);
+  }
+  const bundle = await fs.realpath(app);
+  checkOutput(bundle, output);
   await fs.mkdir(output, { recursive: true });
   const evidence = await fs.realpath(output);
-  assert.ok(!inside(bundle, evidence), "Keep QA evidence outside the packaged app");
+  checkOutput(bundle, evidence);
   const root = await fs.mkdtemp(path.join(evidence, "modular-setup-"));
   const profiles = path.join(root, "profiles");
-  await fs.mkdir(profiles, { mode: 0o700 });
   const report = {
     schema: "loci.modular-setup-qa/v1", status: "failed", started: new Date().toISOString(),
-    scope: "Guarded Sidecar. Simulated native pickers. Offline local pack. Synthetic CPU test only.",
+    platform: process.platform, arch: process.arch,
+    scope: (windows ? "Standard-user Windows." : "Guarded Sidecar.") +
+      " Simulated native pickers. Offline local pack. Synthetic CPU test only.",
     phases: [], launches: [], errors: [],
   };
   let page, session, launchRecord, release, build, executablePath;
   const control = name => page.getByTestId("setup-" + name);
   const displayed = text => control("dialog").getByText(text, { exact: true }).waitFor();
   const read = () => page.evaluate(() => window.lociSetup.read());
+  const watchProgress = () => page.evaluate(() => {
+    const events = [];
+    const off = window.lociSetup.onProgress(event => events.push(event));
+    window.__finishProgressCheck = () => { off(); return events; };
+  });
+  const progress = async action =>
+    verifyProgress(await page.evaluate(() => window.__finishProgressCheck()), release.artifact, action);
   const problems = error => {
-    const message = String(error?.message ?? error).split("\n")[0].replace(/(?:file:)?\/\S+/g, "<path>");
+    const message = String(error?.message ?? error).split("\n")[0]
+      .replace(/(?:[A-Za-z]:[\\/]|\\\\|(?:file:)?\/).*/g, "<path>");
     report.errors.push(message.slice(0, 350));
   };
   const arm = entries => session.evaluate((_, items) => {
@@ -300,16 +426,11 @@ async function main() {
     if (expected) assert.deepEqual(calls.calls, expected);
   }
   async function launch(name, profile, installer = false) {
-    const env = { ...process.env };
-    for (const key of Object.keys(env)) {
-      if (key.startsWith("LOCI_") || ["ELECTRON_RUN_AS_NODE", "PYTHONPATH", "VIRTUAL_ENV"].includes(key)) delete env[key];
-    }
-    env.LOCI_QA_WITH_SETUP = "1";
-    env.LOCI_QA_SECONDARY_DISPLAY = process.env.LOCI_QA_SECONDARY_DISPLAY;
+    const env = await prepareEnvironment(path.join(profile, "qa-environment"));
     launchRecord = { name, installer, pickers: [] };
     report.launches.push(launchRecord);
     session = await electron.launch({
-      executablePath, cwd: desktopRoot, env, timeout: 120_000,
+      executablePath, cwd: desktopRoot, env, artifactsDir: env.TEMP, timeout: 120_000,
       args: ["--user-data-dir=" + profile, "--disable-background-networking", "--host-resolver-rules=MAP * ~NOTFOUND",
         ...(installer ? ["--loci-setup"] : [])],
     });
@@ -322,7 +443,7 @@ async function main() {
     });
     page = await session.firstWindow();
     page.setDefaultTimeout(30_000);
-    await confirmSidecar(session);
+    launchRecord.display = await confirmDisplay(session);
     await page.waitForFunction(() => typeof window.lociSetup?.read === "function");
     assert.deepEqual(await page.pageErrors(), []);
   }
@@ -340,7 +461,7 @@ async function main() {
     assert.deepEqual(report.errors, []);
   }
   async function capture(name) {
-    await confirmSidecar(session);
+    await confirmDisplay(session);
     const data = await page.screenshot({ path: path.join(root, name + ".png"), scale: "css", animations: "disabled" });
     return hash(data);
   }
@@ -361,10 +482,10 @@ async function main() {
       assert.equal(layout.overflow, 0, "Wizard content must fit the available width");
       assert.ok(layout.footerVisible, "Wizard actions must stay in the viewport");
     }
-    const { version, installed, cached, enabled, running } = snapshot.runtime;
+    const { version, installed, cached, enabled, running, issue, retained } = snapshot.runtime;
     report.phases.push({
       name, layout, entry: snapshot.entry, choice: snapshot.saved, worker: snapshot.inventory.variant,
-      runtime: { version, installed, cached, enabled, running }, screenshot_sha256: await capture(name),
+      runtime: { version, installed, cached, enabled, running, issue, retained }, screenshot_sha256: await capture(name),
     });
     return snapshot;
   }
@@ -393,11 +514,118 @@ async function main() {
     await dialog.getByRole("searchbox", { name: "Filter models" }).waitFor();
     launchRecord.capabilities_inspected = true;
   }
+  async function windowsRecovery(profile, saved, fixture) {
+    const components = path.join(profile, "components-v1");
+    const selection = path.join(components, "selection.json");
+    const cache = build.archive + ".locipack";
+    const files = async (...names) =>
+      assert.deepEqual((await fs.readdir(components)).sort(), ["selection.json", ...names].sort());
+    const checkpoint = async (name, state, retained) => {
+      const snapshot = await phase(name, state, "configured");
+      assert.deepEqual(snapshot.saved, saved);
+      assert.equal(snapshot.runtime.retained, retained);
+      assert.deepEqual(await json(path.join(profile, "setup-choice.json")), saved);
+      await checkDialogs([]);
+    };
+    async function manage(name) {
+      await launch(name, profile);
+      await launcher();
+      await capabilities();
+      await control("manage").click();
+      await control("tool-scientific-volumes").waitFor();
+    }
+    async function review(action, label) {
+      await control(action).click();
+      assert.equal(await control(action).getAttribute("aria-pressed"), "true");
+      await control("next").click();
+      await displayed(label);
+      if (action === "repair") {
+        assert.equal(await control("apply").isEnabled(), false);
+        await displayed(release.licenses.join(". "));
+        await control("terms").check();
+      } else {
+        assert.equal(await control("terms").count(), 0);
+      }
+    }
+    async function apply() {
+      await control("apply").click();
+      await expectResult(control("dialog"), control("done"), 180_000);
+    }
+
+    // The app is closed. Simulate a missing file only in its disposable slot.
+    const { name: old, worker: missing, digest } = await inspectSlot(profile, release);
+    assert.equal(digest, report.installed_worker_sha256);
+    const originalSelection = await sha256(selection);
+    await files(old, cache);
+    assert.equal(await sha256(path.join(components, cache)), build.archive);
+    const held = path.join(profiles, "held-worker.exe");
+    assert.equal(await fs.realpath(missing), missing);
+    await fs.rename(missing, held);
+    await manage("missing-worker");
+    await checkpoint("13-core-fallback", "broken", 0);
+    await review("repair", "Recheck and repair from cache");
+    await control("apply").click();
+    await control("dialog").getByRole("status").filter({ hasText: "Installing the worker" }).waitFor();
+    await control("dialog").getByRole("button", { name: "Cancel installation" }).click();
+    await displayed("Stopped. You can retry or return to the workbench.");
+    await checkpoint("14-repair-cancelled", "broken", 0);
+    await files(old, cache);
+    assert.equal(await sha256(selection), originalSelection);
+    assert.equal(await control("apply").isEnabled(), false);
+    await control("terms").check();
+    await watchProgress();
+    await apply();
+    report.repair_progress = await progress("repair");
+    await checkpoint("15-repaired", "staged", 1);
+    const replacement = await inspectSlot(profile, release);
+    const repaired = replacement.name;
+    assert.equal(replacement.digest, digest);
+    assert.notEqual(repaired, old);
+    await files(old, repaired, cache);
+    await close();
+
+    await manage("repaired-reopen");
+    await checkpoint("16-repaired-active", "active", 1);
+    assert.deepEqual(await inspectSlot(profile, release), replacement);
+    assert.equal(await control("remove").count(), 0);
+    await review("disable", "Disable");
+    await apply();
+    await checkpoint("17-disable-pending", "disabling", 1);
+    await close();
+
+    await manage("disabled-reopen");
+    await checkpoint("18-disabled", "disabled", 1);
+    await review("remove", "Remove worker");
+    await displayed("Only the disabled worker will be removed. Your models, studies and results will remain.");
+    await apply();
+    await checkpoint("19-worker-removed", "removed", 1);
+    await files(old, cache);
+    assert.equal((await json(selection)).slot, null);
+    await control("done").click();
+    await control("manage").click();
+    await review("clear-cache", "Clear cached pack");
+    await apply();
+    await checkpoint("20-cache-cleared", "core", 1);
+    await files(old);
+    await close();
+
+    await manage("removed-reopen");
+    assert.deepEqual(await modelLibrary(page, fixture, false), report.model);
+    assert.deepEqual(await verifyPrivateCopy(profile, report.model), report.reference);
+    assert.equal(await sha256(held), report.installed_worker_sha256);
+    await checkpoint("21-core-preserved-model", "core", 1);
+    await files(old);
+    await close();
+  }
   try {
+    if (windows) await checkWindowsProfile(profiles);
+    else await fs.mkdir(profiles, { mode: 0o700 });
+    assert.equal(await fs.realpath(profiles), profiles);
     ({ executablePath, release, build } = await identify(bundle, pack, process.env.LOCI_QA_SOURCE_COMMIT));
     report.build = build;
     report.harness = {
-      driver: await sha256(import.meta.filename), loader: await sha256(loader),
+      driver: await sha256(import.meta.filename), loader: windows ? null : await sha256(loader),
+      platform: await sha256(path.join(projectRoot, "scripts/packaged-qa-platform.mjs")),
       generator: await sha256(generator), synthetic_source: await sha256(path.join(projectRoot, "scripts/qa-frozen-engine.py")),
     };
     const fixture = await setupFixture(python, path.join(root, "fixture"));
@@ -462,15 +690,11 @@ async function main() {
     assert.equal((await phase("06-review", "core")).saved, null);
     await checkDialogs([picker.model, picker.thumbnail]);
     await control("terms").check();
-    await page.evaluate(() => {
-      const events = [];
-      const off = window.lociSetup.onProgress(event => events.push(event));
-      window.__finishProgressCheck = () => { off(); return events; };
-    });
+    await watchProgress();
     await arm([{ title: picker.pack, path: pack, kind: "openFile" }]);
     await control("apply").click();
     await expectResult(control("dialog"), control("done"), 180_000);
-    report.progress = verifyProgress(await page.evaluate(() => window.__finishProgressCheck()), release.artifact);
+    report.progress = await progress("offline");
     await checkDialogs([picker.model, picker.thumbnail, picker.pack]);
     await control("dialog").getByText(/Quit and reopen Loci to activate Local Torch/).waitFor();
     const staged = await phase("07-installed", "staged", "configured");
@@ -514,7 +738,7 @@ async function main() {
       const { x, y } = current.getBounds();
       current.setBounds({ x, y, width: 1120, height: 740 });
     });
-    await confirmSidecar(session);
+    await confirmDisplay(session);
     await capabilities(true);
     await control("manage").click();
     await control("tool-scientific-volumes").waitFor();
@@ -540,6 +764,7 @@ async function main() {
     await checkDialogs([]);
     await close();
 
+    if (windows) await windowsRecovery(guided, staged.saved, fixture);
     assert.equal((await packageIdentity(fixture.model)).package_sha256, fixture.identity.package_sha256);
     assert.equal(await sha256(fixture.thumbnail), fixture.identity.thumbnail_sha256);
     assert.deepEqual((await identify(bundle, pack, process.env.LOCI_QA_SOURCE_COMMIT)).build, build);

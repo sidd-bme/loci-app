@@ -29,6 +29,18 @@ function clampSplit(value: number): number {
   return Math.max(0, Math.min(100, Math.round(value)));
 }
 
+// Overlay is on the right. A centred divider can hide an entire prompted object.
+function openingSplit({ credit }: ModelZooResolvedExample): number {
+  const { prompt, cropAndIntensity } = credit.extraMetadata;
+  if (!prompt || typeof prompt !== "object" || !("boxXYXYInclusive" in prompt) ||
+      !cropAndIntensity || typeof cropAndIntensity !== "object" || !("nativeCropWidth" in cropAndIntensity)) return 50;
+  const box = prompt.boxXYXYInclusive, width = cropAndIntensity.nativeCropWidth;
+  if (typeof width !== "number" || !Number.isSafeInteger(width) || width < 1 ||
+      !Array.isArray(box) || box.length !== 4 || !box.every(Number.isSafeInteger) ||
+      box[0] < 0 || box[0] > box[2] || box[2] >= width) return 50;
+  return Math.min(50, clampSplit(100 * box[0] / width - 5));
+}
+
 export default function ModelZooComparison({
   entry,
   example,
@@ -36,7 +48,8 @@ export default function ModelZooComparison({
 }: ModelZooComparisonProps): React.JSX.Element {
   const sliderId = useId();
   const [viewMode, setViewMode] = useState<ComparisonViewMode>("compare");
-  const [split, setSplit] = useState(50);
+  const initialSplit = openingSplit(example);
+  const [split, setSplit] = useState(initialSplit);
   const [originalDims, setOriginalDims] = useState<ImageDimensions | null>(null);
   const [overlayDims, setOverlayDims] = useState<ImageDimensions | null>(null);
   const [originalError, setOriginalError] = useState(false);
@@ -46,13 +59,13 @@ export default function ModelZooComparison({
 
   useEffect(() => {
     setViewMode("compare");
-    setSplit(50);
+    setSplit(initialSplit);
     setOriginalDims(null);
     setOverlayDims(null);
     setOriginalError(false);
     setOverlayError(false);
     draggingRef.current = false;
-  }, [entry.id, example.originalUrl, example.overlayUrl]);
+  }, [entry.id, example.originalUrl, example.overlayUrl, initialSplit]);
 
   const isPrediction = example.kind === "prediction";
   const resultLabel = exampleResultLabel(entry.taskCategory, entry.id);

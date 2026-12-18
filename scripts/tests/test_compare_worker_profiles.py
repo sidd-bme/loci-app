@@ -15,6 +15,77 @@ comparison = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(comparison)
 
 
+@pytest.fixture
+def windows_pipe(monkeypatch, tmp_path):
+    """Exercise the Windows I/O branch over actual anonymous pipes on any test host."""
+    monkeypatch.setattr(comparison, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setenv("SYSTEMROOT", os.environ.get("SYSTEMROOT", r"C:\Windows"))
+    monkeypatch.setenv("HF_TOKEN", "private")
+    monkeypatch.setenv("HTTPS_PROXY", "https://private.invalid")
+    monkeypatch.setenv("LOCI_MODEL_HOME", "unrelated")
+
+    def start(script):
+        return comparison.worker([sys.executable, "-I", "-S", "-u", "-c", script], tmp_path)
+
+    return start
+
+
+def test_windows_rpc_persistent_worker_and_isolated_environment(windows_pipe, tmp_path):
+    script = """
+import json, os, sys
+for line in sys.stdin:
+    request = json.loads(line)
+    data = {key: os.environ.get(key) for key in request["params"]["keys"]}
+    data["text"] = "x" * 100_000
+    print(json.dumps({"id": request["id"], "result": data}))
+"""
+    with windows_pipe(script) as (process, _):
+        keys = ["USERPROFILE", "TEMP", "LOCI_MODEL_HOME", "HF_HUB_OFFLINE", "ORT_DISABLE_TELEMETRY"]
+        result = comparison.rpc(process, "first", keys=keys)
+        assert result.pop("text") == "x" * 100_000
+        profile = Path(result["USERPROFILE"])
+        assert profile.parent == tmp_path
+        assert Path(result["TEMP"]) == profile / "tmp"
+        assert Path(result["LOCI_MODEL_HOME"]) == profile / "models"
+        assert result["HF_HUB_OFFLINE"] == result["ORT_DISABLE_TELEMETRY"] == "1"
+        forbidden = ["HF_TOKEN", "HTTPS_PROXY", "PYTHONPATH"]
+        after = comparison.rpc(process, "second", keys=forbidden)
+        assert all(after[key] is None for key in forbidden)
+    assert process.returncode == 0
+    assert not profile.exists()
+
+
+@pytest.mark.parametrize(
+    "script, error",
+    [
+        ("print('x' * 1024)", "Invalid response"),
+        ("sys.stdout.write('{}')", "Invalid response"),
+        ('print(\'{"id":"other","result":{}}\')', "Worker failed"),
+    ],
+)
+def test_windows_rpc_rejects_oversize_partial_and_wrong_id(
+    windows_pipe, monkeypatch, script, error
+):
+    monkeypatch.setattr(comparison, "MAX_REPLY", 128)
+    with (
+        pytest.raises(ValueError, match=error),
+        windows_pipe("import sys; sys.stdin.readline(); " + script) as (process, _),
+    ):
+        comparison.rpc(process, "first")
+    assert process.returncode is not None
+
+
+def test_windows_rpc_reaps_stalled_worker_and_removes_profile(windows_pipe, monkeypatch, tmp_path):
+    monkeypatch.setattr(comparison, "RPC_TIMEOUT", 0.1)
+    with (
+        pytest.raises(TimeoutError, match="did not complete stalled"),
+        windows_pipe("import sys; sys.stdin.readline(); sys.stdin.readline()") as (process, _),
+    ):
+        comparison.rpc(process, "stalled")
+    assert process.returncode is not None
+    assert not list(tmp_path.iterdir())
+
+
 def test_code_digest_ignores_reference_sharing_but_retains_identity_and_logic():
     base = compile("def f(): return 51", "example.py", "exec")
     digest = comparison.code_digest

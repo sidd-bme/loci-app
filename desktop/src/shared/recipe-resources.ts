@@ -1,6 +1,23 @@
 /** Advisory capacity policy; neither a reservation nor a process-RSS limit. */
 export const RECIPE_BUDGETS = [256 * 1024 ** 2, 512 * 1024 ** 2,
   1024 ** 3, 2 * 1024 ** 3, 4 * 1024 ** 3, 8 * 1024 ** 3];
+const GiB = 1024 ** 3;
+export const STANDARD_ALLOWANCE = 8 * GiB;
+
+/** Only for local model paths with an extended contract. Match local_memory.py. */
+export function localModelBudgets(total?: number): number[] {
+  const options = [...RECIPE_BUDGETS];
+  if (!total || !Number.isSafeInteger(total) || total <= STANDARD_ALLOWANCE) return options;
+  const limit = Math.min(1024, Math.floor(Math.min(total - 2 * GiB, total * 0.9) / GiB));
+  // Add intermediate choices without making a long menu on a workstation.
+  for (let size = 8; size < limit; size *= 2) {
+    for (const multiple of [1.5, 2]) {
+      if (size * multiple < limit) options.push(size * multiple * GiB);
+    }
+  }
+  if (limit > 8) options.push(limit * GiB);
+  return options;
+}
 export interface RecipeResources {
   total_memory_bytes: number;
   /** A point-in-time OS observation. Reclaimable cache can make this conservative. */

@@ -3,12 +3,14 @@
 import copy
 import hashlib
 import json
+import os
 import shutil
 import zipfile
 
 import numpy as np
 import pytest
 import tifffile
+from local_links import directory_link
 
 from loci_engine.research_jobs import cancel_job, run_job, submit_job
 from loci_engine.research_labels_import import ALIGNMENT, create_import_grant
@@ -364,8 +366,16 @@ def test_resource_bounds_selection_and_symlink(scene, tmp_path):
     ):
         with pytest.raises(ValueError):
             create_import_grant(wb, str(file), source["id"], source["sha256"], selection)
-    link = tmp_path / "label-link.tif"
-    link.symlink_to(file)
+    if os.name == "nt":
+        source_dir = tmp_path / "selected"
+        source_dir.mkdir()
+        shutil.copyfile(file, source_dir / file.name)
+        alias = tmp_path / "label-alias"
+        directory_link(alias, source_dir)
+        link = alias / file.name
+    else:
+        link = tmp_path / "label-link.tif"
+        link.symlink_to(file)
     with pytest.raises(ValueError, match="symlink"):
         create_import_grant(
             wb, str(link), source["id"], source["sha256"], {"t": 0, "c": 1, "z": 0, "level": 0}

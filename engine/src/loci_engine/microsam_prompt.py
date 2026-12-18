@@ -1,9 +1,7 @@
-"""Offline scalar-plane box prompting with the µSAM SAM1 ViT-B LM generalist.
+"""Offline scalar-plane box prompting with pinned µSAM SAM1 light-microscopy models.
 
-Archit et al., Nat Methods (10.1038/s41592-024-02580-4). The CC BY 4.0
-diplomatic-bug v3 numerical file matches the µSAM v2.0.1 registry. The older
-v0 deposit has different weights. Only the interactive decoder is used.
-µSAM code is MIT-licensed. Meta SAM code is Apache-2.0.
+Archit et al., Nat Methods (10.1038/s41592-024-02580-4). Only the interactive
+decoder is used. The published automatic-instance decoders are separate assets.
 """
 
 from __future__ import annotations
@@ -20,15 +18,18 @@ from types import MethodType
 
 import numpy as np
 
-MODEL_ID = "micro-sam-vit-b-lm"
-MICROSAM_COMMIT = "d45ab70ece93a9eb3ca1e237b9067767b0a18263"
-WEIGHTS_SHA256 = "ffe862fa5b58d78375506041faf0eb3927ced5b5391e8be383e6d7ac07aed924"
-WEIGHTS_BYTES = 375_023_499
-WEIGHTS_XXH128 = "fe9252a29f3f4ea53c15a06de471e186"
-WEIGHTS_URL = (
-    "https://hypha.aicell.io/bioimage-io/artifacts/diplomatic-bug/files/vit_b.pt?version=v3"
-)
-RDF_SHA256 = "4501e9b7931a69fe734f21fb9bd5f8b92b60b495e61a83d78b960414bcd4bb58"
+from . import cpu_torch
+from .microsam_variants import DEFAULT_MODEL_ID, Variant, variant
+
+# Preserve the original API and every field of an archived ViT-B receipt.
+_BASE = variant()
+MODEL_ID = DEFAULT_MODEL_ID
+MICROSAM_COMMIT = _BASE.microsam_commit
+WEIGHTS_SHA256 = _BASE.weights_sha256
+WEIGHTS_BYTES = _BASE.weights_bytes
+WEIGHTS_XXH128 = _BASE.weights_xxh128
+WEIGHTS_URL = _BASE.weights_url
+RDF_SHA256 = _BASE.rdf_sha256
 META_COMMIT = "dca509fe793f601edb92606367a655c15ac00fdf"
 SAM_SOURCES = {
     "dd5cd74cf67e207661012b61b3989fb8c585cca494b1da29f08e1629087fdb40": "segment-anything 1.0",
@@ -36,6 +37,7 @@ SAM_SOURCES = {
 }
 TORCH_GIT = "cf30153c4c131c8164ee7798e5022d810682e2cb"
 _LOCK = threading.Lock()
+_MANAGED = object()
 
 
 @dataclass(frozen=True)
@@ -130,65 +132,143 @@ def _headwise_attention(module, x):
     return module.proj(output.transpose(1, 2).reshape(batch, h, w, channels))
 
 
-def _model(checkpoint, cancel_check):
+def _model(checkpoint, cancel_check, spec: Variant = _BASE):
     import torch
     from segment_anything import sam_model_registry
 
     # Use the verified immutable bytes for restricted loading, without reopening a selected path.
     state = torch.load(io.BytesIO(checkpoint), map_location="cpu", weights_only=True)
-    with torch.device("meta"):
-        model = sam_model_registry["vit_b"](checkpoint=None)
+    _cancel(cancel_check)
+    if spec.architecture == "vit_t":
+        from .microsam_tiny import build_tiny_sam
+
+        model = build_tiny_sam()
+    else:
+        with torch.device("meta"):
+            model = sam_model_registry[spec.architecture](checkpoint=None)
     model.load_state_dict(state, strict=True, assign=True)
     if any(buffer.device.type != "cpu" for buffer in model.buffers()):
         raise ValueError("µSAM numerical buffers must reside on the CPU")
-    for block in model.image_encoder.blocks:
+    if spec.architecture == "vit_t":
+        blocks = model.image_encoder.layers
+    else:
+        blocks = model.image_encoder.blocks
+        for block in blocks:
+            if block.window_size == 0:
+                block.attn.forward = MethodType(_headwise_attention, block.attn)
+    for block in blocks:
         block.register_forward_pre_hook(lambda *_: _cancel(cancel_check))
-        if block.window_size == 0:
-            block.attn.forward = MethodType(_headwise_attention, block.attn)
     return model.eval()
 
 
-def _predict(model, plane, boxes):
-    """diplomatic-bug v3 torch float resize and box contract, finite native-grid outputs."""
+@dataclass(frozen=True, slots=True)
+class _Encoded:
+    # Keep only the small decoder, prompt encoder and one 4 MiB feature plane.
+    # No source pixels, image encoder, checkpoint bytes, file handles or job callbacks.
+    prompt_encoder: object
+    mask_decoder: object
+    features: object
+    size: tuple[int, int]
+    side: int
+    threshold: float
+
+
+@dataclass(slots=True)
+class PromptSession:
+    """One in-memory entry scoped to an open study's private worker."""
+
+    entry: tuple[tuple, _Encoded] | None = None
+
+
+def _encode(model, plane):
     import torch
     import torch.nn.functional as f
     from segment_anything.utils.transforms import ResizeLongestSide
 
     h, w = plane.shape
-    size = ResizeLongestSide.get_preprocess_shape(h, w, model.image_encoder.img_size)
+    side = model.image_encoder.img_size
+    size = ResizeLongestSide.get_preprocess_shape(h, w, side)
     image = torch.from_numpy(plane).float()[None, None].expand(1, 3, h, w)
     resized = f.interpolate(image, size=size, mode="bilinear", align_corners=False, antialias=True)
-    embeddings = model.image_encoder(model.preprocess(resized))
+    features = model.image_encoder(model.preprocess(resized))
+    if (
+        features.shape != (1, 256, 64, 64)
+        or features.dtype != torch.float32
+        or not torch.isfinite(features).all()
+        or side != 1024
+        or model.mask_threshold != 0.0
+    ):
+        raise ValueError("µSAM produced an invalid embedding")
+    return _Encoded(
+        model.prompt_encoder, model.mask_decoder, features, size, side, model.mask_threshold
+    )
+
+
+def _decode(encoded, shape, boxes):
+    import torch
+    import torch.nn.functional as f
+
+    h, w = shape
+    size = encoded.size
     prompts = torch.as_tensor(boxes, dtype=torch.float32).reshape(-1, 2, 2).clone()
     prompts[..., 0] *= size[1] / w
     prompts[..., 1] *= size[0] / h
-    sparse, dense = model.prompt_encoder(points=None, boxes=prompts.reshape(-1, 4), masks=None)
-    low, scores = model.mask_decoder(
-        image_embeddings=embeddings,
-        image_pe=model.prompt_encoder.get_dense_pe(),
+    sparse, dense = encoded.prompt_encoder(points=None, boxes=prompts.reshape(-1, 4), masks=None)
+    low, scores = encoded.mask_decoder(
+        image_embeddings=encoded.features,
+        image_pe=encoded.prompt_encoder.get_dense_pe(),
         sparse_prompt_embeddings=sparse,
         dense_prompt_embeddings=dense,
         multimask_output=False,
     )
-    logits = model.postprocess_masks(low, size, (h, w))
+    # Meta SAM Sam.postprocess_masks (Apache-2.0), without keeping the encoder alive.
+    full = f.interpolate(low, (encoded.side, encoded.side), mode="bilinear", align_corners=False)
+    logits = f.interpolate(
+        full[..., : size[0], : size[1]], (h, w), mode="bilinear", align_corners=False
+    )
     if not torch.isfinite(logits).all() or not torch.isfinite(scores).all():
         raise ValueError("µSAM produced a non-finite output")
-    return (
-        (logits[:, 0] > model.mask_threshold).numpy(),
-        scores[:, 0].numpy(),
-        embeddings.numpy(),
-        size,
-    )
+    return (logits[:, 0] > encoded.threshold).numpy(), scores[:, 0].numpy()
+
+
+def _predict(model, plane, boxes):
+    """Uncached numerical replay for the publisher's single-image tensor fixtures."""
+    encoded = _encode(model, plane)
+    masks, scores = _decode(encoded, plane.shape, boxes)
+    return masks, scores, encoded.features.numpy(), encoded.size
+
+
+def receipt_identity(spec: Variant) -> dict:
+    identity = {
+        "schema": "loci.microsam-box/v1"
+        if spec.model_id == DEFAULT_MODEL_ID
+        else "loci.microsam-box/v2",
+        "model": spec.model_id,
+        "microsam_commit": spec.microsam_commit,
+        "bioimageio_artifact": spec.repository + "/v3",
+        "method_doi": "10.1038/s41592-024-02580-4",
+        "weights_source": spec.weights_url,
+        "rdf_sha256": spec.rdf_sha256,
+        "weights_sha256": spec.weights_sha256,
+        "registry_xxh128": spec.weights_xxh128,
+        "weights_license": "CC-BY-4.0",
+    }
+    if spec.architecture == "vit_t":
+        identity.update(
+            mobilesam_commit="f706ad9c4eb7f219c00d9050e46328518ffb65d2",
+            tinyvit_source_sha256="e6432ce8eee4727e921ab5b0530631fd71453f760247734f8fe63604cff4d303",
+            tinyvit_implementation="loci.tinyvit-5m-lm/v1",
+        )
+    return identity
 
 
 def runtime_installed() -> bool:
     """Check the installed CPU package metadata without loading the numerical libraries."""
     try:
         versions_match = (
-            importlib.metadata.version("torch") == "2.13.0"
-            and importlib.metadata.version("torchvision").split("+")[0] == "0.28.0"
-            and np.__version__ == "2.4.6"
-        )
+            importlib.metadata.version("torch"),
+            importlib.metadata.version("torchvision"),
+        ) == cpu_torch.BASE and np.__version__ == "2.4.6"
         return versions_match and _sam_source() in SAM_SOURCES
     except (importlib.metadata.PackageNotFoundError, OSError, ValueError):
         return False
@@ -204,37 +284,122 @@ def check_runtime() -> str:
         raise ValueError("µSAM needs the verified optional PyTorch CPU runtime") from exc
 
     if (
-        torch.__version__ != "2.13.0"
+        (str(torch.__version__), str(torchvision.__version__)) != cpu_torch.local_pair()
+        or torch.version.cuda is not None
         or torch.version.git_version != TORCH_GIT
-        or torchvision.__version__.split("+")[0] != "0.28.0"
         or np.__version__ != "2.4.6"
     ):
         raise ValueError("µSAM needs its verified numerical CPU runtime")
     return source_code
 
 
-def predict_microsam_box(raw_yx, *, box_xyxy, checkpoint: bytes, cancel_check=None):
+def predict_microsam_box(
+    raw_yx, *, box_xyxy, checkpoint: bytes, cancel_check=None, model_id: str = DEFAULT_MODEL_ID
+):
+    """Verify and use explicitly supplied checkpoint bytes without a study cache."""
+    if type(checkpoint) is not bytes:
+        raise ValueError("Expected immutable µSAM checkpoint bytes")
+    return _predict_box(
+        raw_yx,
+        box_xyxy=box_xyxy,
+        checkpoint=checkpoint,
+        cancel_check=cancel_check,
+        model_id=model_id,
+    )
+
+
+def predict_study_box(
+    raw_yx, *, box_xyxy, cancel_check, model_id: str, session: PromptSession, plane_binding: str
+):
+    """Recheck the managed checkpoint on every prompt, including embedding hits."""
+    return _predict_box(
+        raw_yx,
+        box_xyxy=box_xyxy,
+        checkpoint=_MANAGED,
+        cancel_check=cancel_check,
+        model_id=model_id,
+        session=session,
+        plane_binding=plane_binding,
+    )
+
+
+def _predict_box(
+    raw_yx,
+    *,
+    box_xyxy,
+    checkpoint,
+    cancel_check=None,
+    model_id: str = DEFAULT_MODEL_ID,
+    session: PromptSession | None = None,
+    plane_binding: str | None = None,
+):
     """Return one boolean mask in raw_yx pixel centres for one ordered native box."""
     _cancel(cancel_check)
-    source, plane, box, intensity = _prepare(raw_yx, box_xyxy)
-    if (
-        type(checkpoint) is not bytes
-        or len(checkpoint) != WEIGHTS_BYTES
-        or hashlib.sha256(checkpoint).hexdigest() != WEIGHTS_SHA256
+    spec = variant(model_id)
+    if session is not None and (
+        type(plane_binding) is not str
+        or len(plane_binding) != 64
+        or any(c not in "0123456789abcdef" for c in plane_binding)
     ):
-        raise ValueError("Select the exact diplomatic-bug v3 ViT-B LM interactive checkpoint")
+        raise ValueError("A reusable µSAM embedding needs the registered source and plane identity")
+    source, plane, box, intensity = _prepare(raw_yx, box_xyxy)
+    if checkpoint is not _MANAGED and (
+        type(checkpoint) is not bytes
+        or len(checkpoint) != spec.weights_bytes
+        or hashlib.sha256(checkpoint).hexdigest() != spec.weights_sha256
+    ):
+        raise ValueError(f"Select the exact {spec.repository} v3 µSAM interactive checkpoint")
     source_code = check_runtime()
     import torch
     import torchvision
 
+    raw_sha, encoded_sha = _hash(source), _hash(plane)
+    key = (
+        plane_binding,
+        source.shape,
+        source.dtype.str,
+        raw_sha,
+        encoded_sha,
+        spec.model_id,
+        spec.weights_sha256,
+        source_code,
+        TORCH_GIT,
+        str(torch.__version__),
+        str(torchvision.__version__),
+        np.__version__,
+    )
     with _LOCK:
         _cancel(cancel_check)
         previous = torch.get_num_threads()
         try:
             torch.set_num_threads(1)
             with torch.inference_mode(), torch.autocast("cpu", enabled=False):
-                model = _model(checkpoint, cancel_check)
-                masks, scores, _, size = _predict(model, plane, box[None])
+                entry = session.entry if session is not None else None
+                if entry is not None and entry[0] == key:
+                    from .microsam_setup import verify_checkpoint
+
+                    verify_checkpoint(model_id=model_id, cancel_check=cancel_check)
+                    encoded = entry[1]
+                else:
+                    if session is not None:
+                        session.entry = None
+                    del entry
+                    if checkpoint is _MANAGED:
+                        from .microsam_setup import require_checkpoint
+
+                        checkpoint = require_checkpoint(
+                            model_id=model_id, cancel_check=cancel_check
+                        )
+                    model = _model(checkpoint, cancel_check, spec)
+                    del checkpoint
+                    encoded = _encode(model, plane)
+                    del model
+                _cancel(cancel_check)
+                masks, scores = _decode(encoded, plane.shape, box[None])
+                size = encoded.size
+                _cancel(cancel_check)
+                if session is not None:
+                    session.entry = key, encoded
         finally:
             torch.set_num_threads(previous)
     _cancel(cancel_check)
@@ -243,22 +408,13 @@ def predict_microsam_box(raw_yx, *, box_xyxy, checkpoint: bytes, cancel_check=No
     return PromptMask(
         mask,
         {
-            "schema": "loci.microsam-box/v1",
-            "model": MODEL_ID,
-            "microsam_commit": MICROSAM_COMMIT,
-            "bioimageio_artifact": "diplomatic-bug/v3",
-            "method_doi": "10.1038/s41592-024-02580-4",
-            "weights_source": WEIGHTS_URL,
-            "rdf_sha256": RDF_SHA256,
-            "weights_sha256": WEIGHTS_SHA256,
-            "registry_xxh128": WEIGHTS_XXH128,
-            "weights_license": "CC-BY-4.0",
+            **receipt_identity(spec),
             "axes": "YX",
             "shape_yx": list(source.shape),
             "source_dtype": source.dtype.str,
-            "source_sha256": _hash(source),
+            "source_sha256": raw_sha,
             "input_min_max": list(intensity),
-            "uint8_sha256": _hash(plane),
+            "uint8_sha256": encoded_sha,
             "normalization": "float32 min-max over YX, epsilon 1e-7, truncate uint8, repeat RGB",
             "resized_yx": list(size),
             "encoder_canvas_yx": [1024, 1024],
@@ -277,7 +433,7 @@ def predict_microsam_box(raw_yx, *, box_xyxy, checkpoint: bytes, cancel_check=No
             "runtime": {
                 "torch": str(torch.__version__),
                 "torch_git": TORCH_GIT,
-                "torchvision": torchvision.__version__.split("+")[0],
+                "torchvision": str(torchvision.__version__),
                 "numpy": np.__version__,
                 "sam_source_sha256": source_code,
                 "device": "cpu",

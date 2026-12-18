@@ -10,9 +10,19 @@ from contextlib import ExitStack, contextmanager, suppress
 from pathlib import Path
 
 from . import care_planaria_spec as spec
+from . import runtime_windows
 from . import tapenade_backend as shared
 from .cellpose_backend import MODEL_HOME_ENV, _default_model_home
-from .tissue_model_store import CHUNK_BYTES, _directory, _file, _flags, _identity, _path, _write
+from .tissue_model_store import (
+    CHUNK_BYTES,
+    _directory,
+    _file,
+    _flags,
+    _identity,
+    _path,
+    _regular_info,
+    _write,
+)
 
 _NAMESPACE = "care-planaria-csbdeep-v1"
 _FILENAME = "model-planaria.zip"
@@ -87,7 +97,7 @@ def _runtime():
         directory = shared._registered()
         home.verify()
     with _directory(directory):
-        if (directory / "bin/python").is_file():
+        if runtime_windows.present(directory):
             return directory
     raise ValueError("Choose or install the verified shared StarDist CPU runtime.")
 
@@ -119,7 +129,7 @@ def status():
 
 def _existing(store):
     try:
-        info = os.stat(_FILENAME, dir_fd=store.fd, follow_symlinks=False)
+        info = _regular_info(store.fd, _FILENAME)
     except FileNotFoundError:
         return None
     if not stat.S_ISREG(info.st_mode):
@@ -128,6 +138,22 @@ def _existing(store):
 
 
 def _publish(store, data, check):
+    if os.name == "nt":
+        from .windows_files import staged_file
+
+        def guard():
+            store.verify()
+            _check(check)
+
+        with staged_file(
+            store.fd,
+            _FILENAME,
+            replace=True,
+            check=guard,
+            expected=(spec.ARCHIVE_SIZE, spec.ARCHIVE_SHA256),
+        ) as fd:
+            _write(fd, data)
+        return
     name = f".care-{uuid.uuid4().hex}.part"
     fd = os.open(name, _flags(write=True), 0o600, dir_fd=store.fd)
     try:
@@ -188,7 +214,9 @@ def installed_inputs(*, cancel_check=None):
         try:
             _check(cancel_check)
             if not shared.supported():
-                raise ValueError("The shared CARE CPU runtime requires Apple silicon macOS.")
+                raise ValueError(
+                    "The shared CARE CPU runtime needs Apple silicon macOS or Windows x64."
+                )
             runtime = _runtime()
             with _store() as store:
                 data = _read_archive(store, _FILENAME, cancel_check)

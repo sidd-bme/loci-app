@@ -87,6 +87,19 @@ const change = (name: string | RegExp, value: string) => fireEvent.change(screen
 const shown = (name: string | RegExp) => screen.findByRole("button",{name});
 
 describe("Cell models in a study", () => {
+  it("requires the local Windows GPU setup before training approval and keeps CPU selectable", async () => {
+    vi.stubGlobal("loci", {platform:"win32"});
+    try {
+      const {execute} = setup("Train",lib());
+      await shown("Review plan");
+      change("Device", "cuda");
+      await screen.findByText(/CUDA setup is unavailable/);
+      expect(button("Review plan")).toBeDisabled();
+      expect(execute.mock.calls.map(([op]) => op)).not.toContain("training_plan");
+      change("Device", "cpu");
+      expect(button("Review plan")).toBeEnabled();
+    } finally { vi.unstubAllGlobals(); }
+  });
   it("describes the study inventory and only budgets uploads for a remote target", async () => {
     setup("Runs",lib({models:[model]}),{status:()=>run});
     expect(await screen.findByText("1 frozen set · 1 run · 1 private model")).toBeVisible();

@@ -1004,7 +1004,9 @@ def _node_watch_spec(workbench, job):
                     return None
                 references(record)
                 for artifact in record.get("arrays", {}).values():
-                    files.add(project.arrays / (_sha(artifact["sha256"], "Artifact") + ".npy"))
+                    files.add(
+                        project._artifact_file_path(_sha(artifact["sha256"], "Artifact") + ".npy")
+                    )
             if len(sources) > 256:
                 return None
             for identity in sources:

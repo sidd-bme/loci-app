@@ -12,7 +12,7 @@ import pytest
 from PIL import Image, ImageDraw
 
 import loci_engine.cellpose_backend as backend
-from loci_engine.models import ENGINE_VERSION
+from loci_engine.models import ENGINE_VERSION, CellposeSettings
 from loci_engine.profiles import (
     CELLPOSE_PROFILE_ID,
     CELLPOSE_WEBSITE_PROFILE_ID,
@@ -78,6 +78,14 @@ def _image() -> np.ndarray:
 
 
 class _FakeTorch:
+    threads = 9
+
+    def get_num_threads(self) -> int:
+        return self.threads
+
+    def set_num_threads(self, n: int) -> None:
+        self.threads = n
+
     def __init__(self, *, mps: bool, cuda: bool = False) -> None:
         self.backends = SimpleNamespace(mps=SimpleNamespace(is_available=lambda: mps))
         self.cuda = SimpleNamespace(
@@ -111,7 +119,7 @@ class _FakeCellposeModels:
                 assert Path(pretrained_model).is_absolute()
                 assert Path(pretrained_model).is_file()
                 assert Path(pretrained_model).name == expected_artifact_id
-                assert use_bfloat16 is True
+                assert use_bfloat16 is (device != "cpu" or backend.sys.platform != "win32")
                 self.device = device
 
             def eval(self, image: np.ndarray, **kwargs: object) -> tuple[np.ndarray, list, list]:
@@ -746,6 +754,69 @@ def test_model_cache_never_reuses_a_checkpoint_across_profiles(
     assert constructions == ["cpsam", "cpsam_v2"]
     assert website_model is not v2_model
     assert cached_v2_model is v2_model
+
+
+def test_cpu_arithmetic_scopes_threads_and_cache_to_the_selected_runtime(monkeypatch):
+    _fake_checkpoint(monkeypatch)
+    monkeypatch.setattr(
+        backend, "_installed_cellpose_version", lambda: backend.CELLPOSE_PACKAGE_VERSION
+    )
+    torch = _FakeTorch(mps=False)
+    models = _FakeCellposeModels([])
+    monkeypatch.setattr(backend, "_import_runtime", lambda: (models, torch))
+    seen = []
+    evaluate = backend._evaluate
+
+    def checked(model, *args):
+        seen.append((model, torch.get_num_threads()))
+        return evaluate(model, *args)
+
+    monkeypatch.setattr(backend, "_evaluate", checked)
+    settings = CellposeSettings(device="cpu", batch_size=1)
+    monkeypatch.setattr(backend, "sys", SimpleNamespace(platform="darwin"))
+    original = backend.segment_cellpose(_image(), settings)
+    assert "cpu_threads" not in original.runtime and "use_bfloat16" not in original.runtime
+    monkeypatch.setattr(backend, "sys", SimpleNamespace(platform="win32"))
+    windows = backend.segment_cellpose(_image(), settings)
+    assert windows.runtime["use_bfloat16"] is False
+    assert windows.runtime["cpu_threads"] == backend.WINDOWS_CPU_THREADS
+    assert seen[0][0] is not seen[1][0]
+    assert [n for _, n in seen] == [9, backend.WINDOWS_CPU_THREADS]
+    assert torch.get_num_threads() == 9
+
+    def abort(*_args):
+        assert torch.get_num_threads() == backend.WINDOWS_CPU_THREADS
+        raise InterruptedError("canceled")
+
+    monkeypatch.setattr(backend, "_evaluate", abort)
+    with pytest.raises(InterruptedError, match="canceled"):
+        backend.segment_cellpose(_image(), settings)
+    assert torch.get_num_threads() == 9
+
+
+def test_in_place_normalization_cannot_change_source_or_retry_pixels():
+    source = np.arange(40 * 36 * 3, dtype=np.float32).reshape(40, 36, 3)
+    original = source.copy()
+    prepared, scale, _ = backend._prepare_for_model(source, 256)
+    assert np.shares_memory(prepared, source)
+    source.setflags(write=False)
+    prepared.setflags(write=False)
+    seen = []
+
+    def normalize(image, **_):
+        seen.append(image.copy())
+        image /= 255
+        if len(seen) == 1:
+            raise RuntimeError("first device failed")
+        return np.zeros(image.shape[:2], dtype=np.uint32), [], []
+
+    model = SimpleNamespace(eval=normalize)
+    with pytest.raises(RuntimeError, match="first device failed"):
+        backend._evaluate(model, prepared, CellposeSettings(), scale)
+    backend._evaluate(model, prepared, CellposeSettings(), scale)
+    np.testing.assert_array_equal(source, original)
+    np.testing.assert_array_equal(seen[0], original)
+    np.testing.assert_array_equal(seen[1], original)
 
 
 def test_mps_runtime_failure_retries_once_on_cpu(

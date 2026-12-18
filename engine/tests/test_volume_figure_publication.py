@@ -74,13 +74,19 @@ def test_native_publish_refuses_raced_empty_destination(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     request, staging, destination = _request(tmp_path)
-    original = publication._rename_noreplace
+    if os.name == "nt":
+        from loci_engine import windows_files as backend
+
+        hook = "rename"
+    else:
+        backend, hook = publication, "_rename_noreplace"
+    original = getattr(backend, hook)
 
     def race(source: str, target: str, **kwargs: object) -> None:
         destination.mkdir()
         original(source, target, **kwargs)
 
-    monkeypatch.setattr(publication, "_rename_noreplace", race)
+    monkeypatch.setattr(backend, hook, race)
     with pytest.raises(FileExistsError):
         publication.publish_volume_figure(request)
     assert staging.is_dir()
@@ -93,14 +99,76 @@ def test_native_publish_refuses_raced_symlink_destination(
     request, staging, destination = _request(tmp_path)
     redirect = tmp_path / "redirect"
     redirect.mkdir()
-    original = publication._rename_noreplace
+    if os.name == "nt":
+        from loci_engine import windows_files as backend
+
+        hook = "rename"
+    else:
+        backend, hook = publication, "_rename_noreplace"
+    original = getattr(backend, hook)
 
     def race(source: str, target: str, **kwargs: object) -> None:
-        os.symlink(redirect, destination)
+        if os.name == "nt":
+            import _winapi
+
+            _winapi.CreateJunction(str(redirect), str(destination))
+        else:
+            os.symlink(redirect, destination)
         original(source, target, **kwargs)
 
-    monkeypatch.setattr(publication, "_rename_noreplace", race)
+    monkeypatch.setattr(backend, hook, race)
     with pytest.raises(FileExistsError):
         publication.publish_volume_figure(request)
     assert staging.is_dir()
-    assert destination.is_symlink()
+    if os.name == "nt":
+        assert destination.is_junction()
+        destination.rmdir()
+    else:
+        assert destination.is_symlink()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows NTFS volume serial and file index")
+def test_node_and_worker_pin_same_export_folder(tmp_path: Path) -> None:
+    import ctypes as ct
+    from ctypes import wintypes
+
+    parent = tmp_path / "助手"
+    parent.mkdir()
+    request, staging, target = _request(parent)
+    # Independently obtain the DWORD volume serial used by libuv. A Python
+    # caller also retains its full-width ID and must match it at publication.
+    serial = wintypes.DWORD()
+    volume = ct.WinDLL("kernel32", use_last_error=True).GetVolumeInformationW
+    assert volume(parent.anchor, None, 0, ct.byref(serial), None, None, None, 0)
+    for path, key in ((parent, "parent_identity"), (staging, "staging_identity")):
+        info = path.stat()
+        args = {"directory": str(path), "device": str(serial.value), "inode": str(info.st_ino)}
+        assert dispatch("windows_export_directory_identity", args) == request[key]
+        for field, value in (("device", serial.value ^ 1), ("inode", info.st_ino ^ 1)):
+            with pytest.raises(ValueError, match="changed"):
+                dispatch("windows_export_directory_identity", {**args, field: str(value)})
+        with pytest.raises(ValueError):
+            dispatch("windows_export_directory_identity", {**args, "device": "0" + args["device"]})
+        with pytest.raises(ValueError, match="identity changed"):
+            publication.publish_volume_figure(
+                {**request, key: {"device": str(info.st_dev ^ (1 << 32)), "inode": args["inode"]}}
+            )
+        assert not target.exists()
+    assert publication.publish_volume_figure(request) == {"published": True}
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows NTFS directory binding")
+def test_replaced_staging_directory_is_not_published(tmp_path: Path) -> None:
+    import _winapi
+
+    request, staging, target = _request(tmp_path)
+    other = tmp_path / "moved"
+    staging.rename(other)
+    _winapi.CreateJunction(str(other), str(staging))
+    try:
+        with pytest.raises((ValueError, OSError)):
+            publication.publish_volume_figure(request)
+        assert not target.exists()
+        assert (other / "image.png").read_bytes() == b"png"
+    finally:
+        staging.rmdir()

@@ -145,6 +145,23 @@ describe("recorded analysis details", () => {
     fireEvent(techDetails, new Event("toggle"));
     expect(screen.getByText("e".repeat(64))).toBeVisible();
   });
+  it("uses PowerShell literals and the bundled Windows worker without exposing a local path", async () => {
+    vi.stubGlobal("loci", { platform: "win32" });
+    try {
+      const { container } = render(<ResultContextPanel api={api(vi.fn().mockResolvedValue(cliContext()))} result={result} />);
+      open(container);
+      const details = (await screen.findByText("Run from CLI")).closest("details")!;
+      expect(details).toHaveTextContent("PowerShell");
+      expect(details).toHaveTextContent("resources\\loci-engine\\loci-engine.exe");
+      expect(details).not.toHaveTextContent("macOS");
+      const commands = details.querySelector("pre")!.textContent;
+      expect(commands).toContain("& $LOCI_ENGINE --loci execute --project $LOCI_STUDY recipe_preflight --request '@recipe.json' --json");
+      expect(commands).toContain("--request-key $NEW_KEY --run --json");
+      expect(commands).not.toContain(result.id);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
   it("keeps generic copy when cli_recipe is unsupported and explains why in technical record", async () => {
     const unsupported: ResearchResultContext = {
       ...cliContext(),

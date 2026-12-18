@@ -19,16 +19,20 @@ import numpy as np
 from .cellpose_backend import (
     CELLPOSE_PACKAGE_VERSION,
     CELLPOSE_PROFILE_ID,
+    WINDOWS_CPU_THREADS,
     _import_runtime,
+    cpu_execution_options,
     get_cellpose_status,
     resolve_cellpose_model_spec,
 )
+from .local_memory import MAX_LOCAL_WORKING_BYTES, require_local_allowance
 from .models import ENGINE_VERSION, CellposeSettings
 from .profiles import resolve_profile
 from .quantitative import MAX_WORKING_BYTES, Geometry, exact_keys, integer, measure_objects
 from .quantitative import measurement_channels as _measurement_channels
 from .render import _display_bounds, png_data_url, render_overlay_rgb
 from .research_project import (
+    MAX_ARTIFACT_BYTES,
     ResearchProject,
     canonical_json,
     checked_id,
@@ -285,6 +289,19 @@ def estimate_cellpose_memory_bytes(
     }
 
 
+def _check_result_grid(selection: dict[str, Any]) -> None:
+    # _validated_labels always returns a native-grid float64 image, even if
+    # the network runs at a smaller resolution. A preview must be saveable.
+    pixels = integer(selection["width"], "width", 1, 1_000_000) * integer(
+        selection["height"], "height", 1, 1_000_000
+    )
+    if pixels * np.dtype(np.float64).itemsize > MAX_ARTIFACT_BYTES:
+        raise ValueError(
+            "The normalized Cellpose image exceeds the fixed 512 MiB per-plane storage limit. "
+            "Choose a smaller crop."
+        )
+
+
 def _cellpose_preflight(workbench: Workbench, request: dict[str, Any]) -> dict[str, Any]:
     """Estimate from registered metadata only. Execution still verifies the source and runtime."""
     from .compute_resources import available_host_memory
@@ -316,6 +333,7 @@ def _cellpose_preflight(workbench: Workbench, request: dict[str, Any]) -> dict[s
         dims = NativeDimensions(**levels[level]["dimensions"])
         dtype = metadata["channel_dtypes"][integer(selection["c"], "c", 0, dims.c - 1)]
     _validate_selection(NativeSelection(**selection), dims)
+    _check_result_grid(selection)
     channels = _measurement_channels(request["measurement_channels"], dims.c)
     if dims.s > 1 and (dims.s not in (3, 4) or selection["c"] != 0 or channels):
         raise ValueError("RGB samples cannot be treated as raw measurement channels")
@@ -323,7 +341,7 @@ def _cellpose_preflight(workbench: Workbench, request: dict[str, Any]) -> dict[s
         raise ValueError("Unknown Cellpose source data type")
     spec = resolve_cellpose_model_spec(request["profile_id"])
     settings = _settings(request["settings"]) if "settings" in request else CellposeSettings()
-    budget = integer(request["working_bytes"], "working_bytes", 1024**2, MAX_WORKING_BYTES)
+    budget = integer(request["working_bytes"], "working_bytes", 1024**2, MAX_LOCAL_WORKING_BYTES)
     estimate = estimate_cellpose_memory_bytes(
         selection["width"],
         selection["height"],
@@ -333,6 +351,11 @@ def _cellpose_preflight(workbench: Workbench, request: dict[str, Any]) -> dict[s
         sample_count=dims.s,
         profile_id=spec.profile_id,
     )
+    if estimate["load_scalar_required_bytes"] > MAX_WORKING_BYTES:
+        raise ValueError(
+            "This Cellpose selection exceeds the fixed per-plane read allowance. "
+            "Choose a smaller crop."
+        )
     return {
         "schema": "loci.cellpose-preflight/v1",
         "source_id": source["id"],
@@ -352,8 +375,12 @@ def _cellpose_preflight(workbench: Workbench, request: dict[str, Any]) -> dict[s
     }
 
 
-def _cellpose_cpu_runtime_contract(cellpose_version: str, torch_version: str) -> dict[str, Any]:
-    return {
+def _cellpose_cpu_runtime_contract(
+    cellpose_version: str, torch_version: str, execution: dict[str, Any]
+) -> dict[str, Any]:
+    # Older records and the Mac/Linux CPU workers use the original BFloat16
+    # contract. Verify recorded arithmetic independently of the reading host.
+    contract: dict[str, Any] = {
         "backend": "cellpose",
         "cellpose_version": cellpose_version,
         "torch_version": torch_version,
@@ -361,6 +388,15 @@ def _cellpose_cpu_runtime_contract(cellpose_version: str, torch_version: str) ->
         "resolved_device": "cpu",
         "use_bfloat16": True,
     }
+    if "use_bfloat16" in execution or "cpu_threads" in execution:
+        if (
+            execution.get("use_bfloat16") is not False
+            or type(execution.get("cpu_threads")) is not int
+            or execution["cpu_threads"] != WINDOWS_CPU_THREADS
+        ):
+            raise PermissionError("The result Cellpose CPU arithmetic is outside the pinned policy")
+        contract.update(use_bfloat16=False, cpu_threads=WINDOWS_CPU_THREADS)
+    return contract
 
 
 def installed_cellpose_pins(
@@ -386,7 +422,9 @@ def installed_cellpose_pins(
             f"The verified local {spec.artifact_id} CPU runtime could not be imported"
         ) from exc
     torch_version = _safe_version_string(getattr(torch, "__version__", None), "PyTorch version")
-    contract = _cellpose_cpu_runtime_contract(CELLPOSE_PACKAGE_VERSION, torch_version)
+    contract = _cellpose_cpu_runtime_contract(
+        CELLPOSE_PACKAGE_VERSION, torch_version, cpu_execution_options()
+    )
     digest = hashlib.sha256(canonical_json(contract).encode()).hexdigest()
     host = runtime_record()
     host_pins = {
@@ -435,7 +473,9 @@ def cellpose_runtime_identity_from_record(
         key: _safe_version_string(host_source.get(key), f"Result {key} version")
         for key in _POLICY_RUNTIME_KEYS
     }
-    contract = _cellpose_cpu_runtime_contract(CELLPOSE_PACKAGE_VERSION, torch_version)
+    contract = _cellpose_cpu_runtime_contract(
+        CELLPOSE_PACKAGE_VERSION, torch_version, cellpose_info
+    )
     expected_backend = (
         f"cellpose-cpu:{hashlib.sha256(canonical_json(contract).encode()).hexdigest()}"
     )
@@ -658,7 +698,7 @@ def _request_from_receipt(receipt: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(selection, dict) or set(selection) != _SELECTION_KEYS:
         raise ValueError("Stored Cellpose preview selection is invalid")
     working_bytes = integer(
-        receipt.get("working_bytes"), "working_bytes", 1024**2, MAX_WORKING_BYTES
+        receipt.get("working_bytes"), "working_bytes", 1024**2, MAX_LOCAL_WORKING_BYTES
     )
     raw_channels = source.get("measurement_channels")
     if (
@@ -776,6 +816,7 @@ def _run_cellpose_core(
     request: dict[str, Any],
     *,
     preview_cpu: bool,
+    job_id: str | None = None,
 ) -> dict[str, Any]:
     if not isinstance(request, dict) or set(request) != _REQUEST_KEYS:
         raise ValueError("Cellpose run requires one exact project-scoped request")
@@ -783,7 +824,13 @@ def _run_cellpose_core(
     selection_value = request["selection"]
     if not isinstance(selection_value, dict) or set(selection_value) != _SELECTION_KEYS:
         raise ValueError("Cellpose requires one fully resolved 2D source selection")
-    working_bytes = integer(request["working_bytes"], "working_bytes", 1024**2, MAX_WORKING_BYTES)
+    _check_result_grid(selection_value)
+    working_bytes = integer(
+        request["working_bytes"], "working_bytes", 1024**2, MAX_LOCAL_WORKING_BYTES
+    )
+    require_local_allowance(working_bytes)
+    # The aggregate inference allowance does not expand individual array guards.
+    array_budget = min(working_bytes, MAX_WORKING_BYTES)
     settings = _settings(request["settings"])
     if preview_cpu:
         if settings.device != "cpu":
@@ -810,7 +857,7 @@ def _run_cellpose_core(
     image, geometry, selection = workbench.load_scalar(
         source_id,
         selection_value,
-        working_bytes=working_bytes,
+        working_bytes=array_budget,
         allow_rgb=True,
     )
     is_rgb = image.ndim == 3 and image.shape[-1] in {3, 4}
@@ -844,7 +891,14 @@ def _run_cellpose_core(
 
     from .cellpose_backend import segment_cellpose
 
-    inference = segment_cellpose(image, settings, profile.id, working_bytes=working_bytes)
+    def check():
+        if job_id and workbench.project.job(job_id)["cancel_requested"]:
+            raise InterruptedError("Cellpose inference cancelled")
+
+    options = {"check": check} if job_id and settings.device == "cuda" else {}
+    inference = segment_cellpose(
+        image, settings, profile.id, working_bytes=working_bytes, **options
+    )
     inference_runtime = dict(inference.runtime)
     expected_model = profile.model.to_dict()
     if (
@@ -870,7 +924,7 @@ def _run_cellpose_core(
             source_id,
             {**selection, "c": channel},
             strict=preview_cpu,
-            working_bytes=working_bytes,
+            working_bytes=array_budget,
         )
         if raw.ndim != 2 or raw.shape != labels.shape or raw_geometry != geometry:
             raise ValueError("A raw measurement channel disagrees with the Cellpose label grid")
@@ -881,7 +935,7 @@ def _run_cellpose_core(
         labels,
         geometry,
         raw_channels,
-        working_bytes=working_bytes,
+        working_bytes=array_budget,
     )
 
     if preview_cpu:
@@ -1308,7 +1362,7 @@ def execute_cellpose(
 ) -> dict[str, Any]:
     """Run one explicitly selected 2D plane with an already provisioned profile."""
 
-    computed = _run_cellpose_core(workbench, request, preview_cpu=False)
+    computed = _run_cellpose_core(workbench, request, preview_cpu=False, job_id=job_id)
     profile: SegmentationProfile = computed["profile"]
     measurements = computed["measurements"]
     engine_runtime = runtime_record()
@@ -1317,19 +1371,28 @@ def execute_cellpose(
         "cellpose": computed["inference_runtime"],
         "python_version": platform.python_version(),
     }
-    try:
-        import torch
-
+    accelerator = runtime["cellpose"].get("windows_cuda")
+    if accelerator is not None:
         runtime.update(
-            torch_version=str(torch.__version__),
-            cuda_runtime=(str(torch.version.cuda) if torch.version.cuda is not None else None),
-            cudnn_version=torch.backends.cudnn.version(),
+            python_version=accelerator["python"],
+            torch_version=accelerator["torch"],
+            cuda_runtime=accelerator["cuda"],
+            cudnn_version=accelerator["cudnn"],
         )
-    except (AttributeError, ImportError, RuntimeError):
-        # Successful inference already records the verified Cellpose package,
-        # checkpoint and resolved device. Optional accelerator diagnostics do
-        # not change or invalidate those exact execution facts.
-        runtime.update(torch_version=None, cuda_runtime=None, cudnn_version=None)
+    else:
+        try:
+            import torch
+
+            runtime.update(
+                torch_version=str(torch.__version__),
+                cuda_runtime=(str(torch.version.cuda) if torch.version.cuda is not None else None),
+                cudnn_version=torch.backends.cudnn.version(),
+            )
+        except (AttributeError, ImportError, RuntimeError):
+            # Successful inference already records the verified Cellpose package,
+            # checkpoint and resolved device. Optional accelerator diagnostics do
+            # not change or invalidate those exact execution facts.
+            runtime.update(torch_version=None, cuda_runtime=None, cudnn_version=None)
     segmentation = {
         "method": "cellpose",
         "dimensions": 2,

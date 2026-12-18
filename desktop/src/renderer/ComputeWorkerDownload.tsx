@@ -58,7 +58,7 @@ function release(actions: Actions, worker: Worker, digest: string, onClear: (off
 function ClearDownload({ blocked, clear }: { blocked: boolean; clear: () => void }) {
   return <details className="compute-settings__cleanup">
     <summary>Manage local download</summary>
-    <p>Remove this worker’s cached files from this Mac. Installed workers, studies and lab folders are unaffected.</p>
+    <p>Remove this worker’s cached files from this computer. Installed workers, studies and lab folders are unaffected.</p>
     <button type="button" disabled={blocked} onClick={clear}>Clear download</button>
   </details>;
 }
@@ -99,7 +99,7 @@ export default function ComputeWorkerDownload({ worker, onVerified, ...actions }
   const prepare = () => {
     if (blocked || working || !offer || state === "verified") return;
     stop.current = false;
-    void perform("Preparing the worker on this Mac…", async () => {
+    void perform("Preparing the worker on this computer…", async () => {
       setState("working");
       let item = { ...offer, index: 0 };
       try {
@@ -131,10 +131,10 @@ export default function ComputeWorkerDownload({ worker, onVerified, ...actions }
   const rechecking = remaining === 0 && !ready;
   return <div className="compute-settings__download">
     <div className="compute-settings__row">
-      <strong>{ready ? "Worker verified" : rechecking ? "Saved on this Mac" : memorySize(remaining) + " to download"}</strong>
+      <strong>{ready ? "Worker verified" : rechecking ? "Saved on this computer" : memorySize(remaining) + " to download"}</strong>
       <span>{memorySize(offer.available_bytes)} free</span>
     </div>
-    {!ready && <p>Download Linux packages from PyPI{profile !== "core" && " and PyTorch"} to this Mac.
+    {!ready && <p>Download Linux packages from PyPI{profile !== "core" && " and PyTorch"} to this computer.
       {profile === "cu126" && " Includes NVIDIA libraries subject to their licence terms."} This step sends no images or files to the server.</p>}
     <details>
       <summary>Worker contents and checksum</summary>
@@ -148,7 +148,7 @@ export default function ComputeWorkerDownload({ worker, onVerified, ...actions }
       <p>{memorySize(offer.cached_bytes)} of {memorySize(offer.total_bytes)} saved · {offer.index} of {offer.files} files checked</p>
     </>}
     {!enough && !ready && !working && <p className="settings-field-error" role="alert">
-      Free {memorySize(offer.required_bytes - offer.available_bytes)} more on this Mac, then check again.</p>}
+      Free {memorySize(offer.required_bytes - offer.available_bytes)} more on this computer, then check again.</p>}
     {state === "paused" && <p role="status">Paused. Resume here or return to this worker later.</p>}
     {state === "failed" && <p role="alert">Preparation stopped. Retry to verify saved files or clear this download.</p>}
     {ready && <p role="status">Review the workspace and transfer before installing. Nothing has been uploaded.</p>}

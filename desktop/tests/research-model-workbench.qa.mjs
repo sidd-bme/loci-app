@@ -8,6 +8,7 @@ import { promisify } from "node:util";
 
 import { pathToFileURL } from "node:url";
 
+import { modelQaEnvironment } from "../../scripts/packaged-qa-platform.mjs";
 import { _electron as electron } from "playwright";
 
 export const run = promisify(execFile);
@@ -138,7 +139,7 @@ export async function screenshot(page, name, screenshotsDir = defaultScreenshots
 
 export async function close(app) {
   const closed = app.waitForEvent("close", { timeout: 30_000 });
-  await app.evaluate(({ app }) => app.quit());
+  await app.evaluate(({ app }) => { setTimeout(() => app.quit(), 0); });
   await closed;
 }
 
@@ -214,13 +215,30 @@ export async function dialogCalls(app) {
 
 export async function launch(userDataPath, messages, options = {}) {
   const executablePath = options.executablePath ?? defaultExecutablePath;
+  let env = options.env;
+  if (process.platform === "win32") {
+    assert.ok(path.isAbsolute(userDataPath) && !inside(projectRoot, userDataPath));
+    assert.ok(!inside(path.dirname(executablePath), userDataPath));
+    const isolated = modelQaEnvironment(userDataPath, process.platform, env);
+    await Promise.all(isolated.directories.map(dir => fs.mkdir(dir, { recursive: true, mode: 0o700 })));
+    env = isolated.env;
+  }
   const app = await electron.launch({
     executablePath,
     args: [`--user-data-dir=${userDataPath}`],
     cwd: options.cwd ?? desktopRoot,
-    env: options.env,
+    env,
     timeout: 120_000,
   });
+  if (process.platform === "win32") {
+    try {
+      const actual = await app.evaluate(({ app }) => app.getPath("userData"));
+      assert.equal(await fs.realpath(actual), await fs.realpath(userDataPath));
+    } catch (error) {
+      await app.close();
+      throw error;
+    }
+  }
   const page = await app.firstWindow();
   page.on("console", (message) =>
     messages.push({ type: message.type(), text: message.text() }),

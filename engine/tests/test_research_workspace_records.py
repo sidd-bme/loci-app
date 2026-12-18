@@ -45,6 +45,35 @@ def request(source=None, result=None, visible=False, revision=0):
     }
 
 
+def test_binding_batch_reuses_one_connection_but_verifies_each_read(study, monkeypatch):
+    project, _, result, _, _ = study
+    connection = project.connection
+    opens = 0
+
+    def count_open():
+        nonlocal opens
+        opens += 1
+        return connection()
+
+    monkeypatch.setattr(project, "connection", count_open)
+    with project.result_binding_reader() as resolve:
+        for _ in range(32):
+            assert resolve(result["id"]) == {
+                "id": result["id"],
+                "revision_hash": result["revision_hash"],
+            }
+        # Querying each binding releases the read lock. An independent writer can
+        # commit and a changed record must never be served from an ID cache.
+        with connection() as writer:
+            writer.execute(
+                "UPDATE results SET record=replace(record, ?, ?) WHERE id=?",
+                (result["revision_hash"], "0" * 64, result["id"]),
+            )
+        with pytest.raises(ValueError, match="integrity"):
+            resolve(result["id"])
+    assert opens == 1
+
+
 def test_clear_results_is_durable_reversible_and_keeps_review_artifacts_jobs(study, tmp_path):
     project, source, result, job, path = study
     before = project.result(result["id"])

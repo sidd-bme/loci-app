@@ -96,7 +96,7 @@ def indexes(results, disk_budget):
 def write_rows(project, table, stream=None):
     """A bounded header and one canonical public measurement per line, including empty tables."""
     validate_object_table(project, table)
-    with (project.arrays / (table["sha256"] + ".sqlite3")).open("rb") as src:
+    with project._artifact_file_path(table["sha256"] + ".sqlite3").open("rb") as src:
         header = src.read(100)
     page = int.from_bytes(header[16:18], "big")
     header = {

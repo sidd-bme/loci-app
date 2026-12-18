@@ -1,5 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { recipeResources } from "./recipe-resources";
+import { localModelBudgets, recipeResources, RECIPE_BUDGETS } from "./recipe-resources";
+
+it("uses installed RAM only for eligible local models and leaves room for the OS", () => {
+  const gib = 1024 ** 3;
+  for (const total of [undefined, 0, NaN, 8 * gib]) expect(localModelBudgets(total)).toEqual(RECIPE_BUDGETS);
+  for (const [installed, maximum] of [[12, 10], [16, 14], [31.4, 28], [64, 57], [2048, 1024]]) {
+    const options = localModelBudgets(Math.floor(installed * gib));
+    expect(options.at(-1)).toBe(maximum * gib);
+    expect([...new Set(options)].sort((a, b) => a - b)).toEqual(options);
+  }
+  expect(localModelBudgets(32 * gib).slice(RECIPE_BUDGETS.length)).toEqual([12, 16, 24, 28].map(n => n * gib));
+  expect(recipeResources(128 * gib).maximum_working_bytes).toBe(8 * gib);
+});
 
 describe("advisory recipe capacity", () => {
   it("keeps observed free memory separate from the allowance and from unknown values", () => {

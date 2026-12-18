@@ -185,6 +185,33 @@ The three-channel stem-cell field is BBBC034v1, Thirstrup et al. (2018), from th
 
 The μSAM example is a cropped DAPI optical section from the dataset by Mariusz Marzec, Adam Piórkowski and Arkadiusz Gertych. Loci extracted the section from the upstream sample volume, windowed its intensities for display and resized the thumbnail. [Dataset](https://doi.org/10.5281/zenodo.4462097) · [Publication](https://doi.org/10.1186/s12859-022-04737-4) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) · [μSAM image credit](desktop/src/renderer/model-zoo/examples/micro-sam-vit-b-lm/credit.json)
 
+The [Tiny](desktop/src/renderer/model-zoo/examples/micro-sam-vit-t-lm/credit.json), [Base](desktop/src/renderer/model-zoo/examples/micro-sam-vit-b-lm/credit.json) and [Large](desktop/src/renderer/model-zoo/examples/micro-sam-vit-l-lm/credit.json) masks were generated individually using the same source and prompt. The v3 descriptors for [faithful-chicken](https://bioimage.io/#/artifacts/faithful-chicken/v3), [diplomatic-bug](https://bioimage.io/#/artifacts/diplomatic-bug/v3) and [idealistic-rat](https://bioimage.io/#/artifacts/idealistic-rat/v3) identify CC BY 4.0 weights. Loci does not bundle those checkpoints.
+
+Loci adapts [MobileSAM](https://github.com/ChaoningZhang/MobileSAM/tree/f706ad9c4eb7f219c00d9050e46328518ffb65d2) and Meta Segment Anything under Apache-2.0. Copyright (c) Meta Platforms, Inc. and affiliates. All rights reserved. The [fixed inference implementation](engine/src/loci_engine/microsam_tiny.py) removes training utilities and registry access and computes attention biases from the loaded checkpoint. The TinyViT architecture includes the following MIT notice.
+
+    Copyright (c) 2022 Microsoft
+    Copyright (c) Microsoft Corporation.
+    Adapted from LeViT (https://github.com/facebookresearch/levit, Apache-2.0)
+    and Swin Transformer (https://github.com/microsoft/swin-transformer, MIT).
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE.
+
 The StarDist field comes from the 2018 Data Science Bowl contributors through the Broad Bioimage Benchmark Collection, released under CC0. Loci contributors ran the released StarDist weights in a separate CPU environment and overlaid the predicted contours on the authors' example field. [BBBC038](https://bbbc.broadinstitute.org/BBBC038) · [StarDist image credit](desktop/src/renderer/model-zoo/examples/stardist-2d-versatile-fluo/credit.json)
 
 The boundary-model field is Constantin Pape's example in Zenodo record 6647674, supplied under CC BY 4.0. Loci rendered the contours from its recorded ONNX inference. Both displays use an intensity window. The credits record the changes, and the source pixels and predicted instance IDs are retained at native resolution. [Zenodo model deposit](https://doi.org/10.5281/zenodo.6647674) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) · [ONNX image credit](desktop/src/renderer/model-zoo/examples/bioimageio-nuclei-boundary-onnx/credit.json)

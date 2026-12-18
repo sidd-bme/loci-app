@@ -36,14 +36,21 @@ def test_unconfigured_model_is_offline_and_path_free(tmp_path, monkeypatch):
 def test_registration_rejects_unverified_interpreter_without_executing_it(tmp_path, monkeypatch):
     monkeypatch.setenv("LOCI_MODEL_HOME", str(tmp_path / "models"))
     env = tmp_path / "venv"
-    (env / "bin").mkdir(parents=True)
-    python = env / "bin/python3.12"
-    python.write_text("not an interpreter")
-    (env / "bin/python").symlink_to(python)
+    if os.name == "nt":
+        (env / "python").mkdir(parents=True)
+        (env / "site").mkdir()
+        (env / "python/python.exe").write_text("not an interpreter")
+    else:
+        (env / "bin").mkdir(parents=True)
+        python = env / "bin/python3.12"
+        python.write_text("not an interpreter")
+        (env / "bin/python").symlink_to(python)
     monkeypatch.setattr(
         backend.subprocess, "Popen", lambda *a, **kw: pytest.fail("launched a runtime")
     )
-    with pytest.raises(ValueError, match="supported|qualified"):
+    with pytest.raises(
+        ValueError, match="reviewed CPython" if os.name == "nt" else "supported|qualified"
+    ):
         backend.register_tapenade_runtime(env)
     assert not (tmp_path / "models").exists()
 
@@ -61,7 +68,9 @@ def test_runtime_integrity_includes_changed_code_and_extra_files(tmp_path):
     rogue.write_bytes(b"x")
     assert runtime.tree_digest(tmp_path) != original
     rogue.unlink()
-    rogue.symlink_to(module)
+    from local_links import file_link
+
+    file_link(rogue, module)
     with pytest.raises(ValueError, match="storage"):
         runtime.tree_digest(tmp_path)
 
@@ -108,6 +117,28 @@ def test_flat_nonfinite_and_pre_cancelled_do_not_launch(tmp_path, monkeypatch):
 
 
 def test_cancellation_terminates_child_and_uses_isolated_interpreter(tmp_path, monkeypatch):
+    if os.name == "nt":
+        import sys
+
+        children = []
+        original = backend.subprocess.Popen
+
+        def launch(*args, **kwargs):
+            child = original(*args, **kwargs)
+            children.append((child, args[0], kwargs))
+            return child
+
+        monkeypatch.setattr(backend, "CPU_PROGRAM", "import time; time.sleep(30)")
+        monkeypatch.setattr(backend.subprocess, "Popen", launch)
+        monkeypatch.setenv("PYTHONPATH", "untrusted-location")
+        with pytest.raises(InterruptedError):
+            backend._execute(Path(sys.executable), tmp_path, tmp_path, lambda: bool(children))
+        [(child, argv, kwargs)] = children
+        assert child.poll() is not None
+        assert argv[1:6] == ["-X", "utf8", "-I", "-B", "-S"]
+        assert "PYTHONPATH" not in kwargs["env"]
+        assert not kwargs["shell"] and kwargs["creationflags"] & 0x08000000
+        return
     process = MagicMock()
     process.__enter__.return_value = process
     process.poll.return_value = None

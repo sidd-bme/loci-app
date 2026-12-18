@@ -61,6 +61,11 @@ archive. It contains:
 - terminal historical job records with request fingerprints; and
 - content-addressed numeric NPY artifacts with hashes, shapes and dtypes.
 
+ZIP members are sorted by filename. On import, Loci reconstructs browsing
+order from the recorded UTC creation times and places each corrected
+revision after its parent. Ties between unrelated records use their IDs.
+Earlier archives do not store the original database row order.
+
 Version 2 adds review history. Both profiles omit raw images. Choosing **Export with all CytAssist originals** writes version 3 with content-addressed originals for each registered Space Ranger 2 section. Import rebuilds the section indexes before publishing the study. All three profiles omit original source locators. [CytAssist portable workflow](CYTASSIST_RESOURCES.md#taking-registered-sections-to-another-computer)
 
 Managed model packages are not

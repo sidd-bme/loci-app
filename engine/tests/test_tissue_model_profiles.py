@@ -12,6 +12,7 @@ from loci_engine import tissue_model_profiles as profiles
 
 
 def _runtime_metadata(monkeypatch: pytest.MonkeyPatch, versions: dict[str, str | None]) -> None:
+    monkeypatch.setattr(profiles.cpu_torch, "sys", SimpleNamespace(platform="darwin"))
     monkeypatch.setattr(profiles, "sys", SimpleNamespace(version_info=(3, 12, 1)))
 
     def version(name: str) -> str:

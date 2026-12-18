@@ -9,6 +9,8 @@ export function assertResearchRequestBound(operation: string, request: object): 
   // Allow the PNG's base64 expansion in this JSON transport envelope.
   const maximum = operation === "volume_view_request_complete" ? 12 * 1024 ** 2 :
     operation === "roi_import" ? 12 * 1024 ** 2 :
+    // Clearing or restoring 10,000 exact revision bindings takes about 1.35 MiB.
+    operation === "workspace-visibility" ? 2 * 1024 ** 2 :
     operation === "intensity_save" ? (reportJson === undefined ? 8 : 16) * 1024 ** 2 + 1024 :
     operation === "sample_sheet_preview" || operation === "sample_sheet_apply" || operation === "training_freeze" ? 4 * 1024 ** 2 : 1024 ** 2;
   if (Buffer.byteLength(JSON.stringify(request), "utf8") > maximum)

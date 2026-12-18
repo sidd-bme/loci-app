@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { useLayoutEffect, useState } from "react";
 import { createHash, webcrypto } from "node:crypto";
 import { CELLPOSE_SAM_SHA256, CELLPOSE_SAM_V2_SHA256 } from "../shared/model-registry";
+import { recipeResources } from "../shared/recipe-resources";
 import type {
   CellposeProfileId,
   CellposeSettings,
@@ -18,6 +19,7 @@ import type {
   ResearchSelection,
   ResearchSource,
 } from "../shared/research-contracts";
+import { WINDOWS_CUDA_ID, WINDOWS_CUDA_SITE_SHA256 } from "../shared/windows-cuda";
 import { ResearchCellposePanel, Setting } from "./ResearchCellposePanel";
 
 afterEach(() => {
@@ -218,7 +220,178 @@ function renderPanel({
   return { api, onBusy, onError, onResult, onBatchConfiguration };
 }
 
+const gpu = { model_id: WINDOWS_CUDA_ID, site_sha256: WINDOWS_CUDA_SITE_SHA256, platform_supported: true,
+  driver_supported: true, runtime_ready: false } as const;
+
+function windowsSetup() {
+  const device = { key: "device", label: "Compute device", section: "Performance",
+    valueType: "choice", help: "Select the requested backend", minimum: null, maximum: null, step: null,
+    choices: ["auto", "cpu", "mps", "cuda"] };
+  installNative({ platform: "win32", listProfiles: vi.fn().mockResolvedValue([{
+    ...profile, settingsContract: [...profile.settingsContract, device],
+  }]) });
+  return {
+    ...researchApi(), windowsCudaStatus: vi.fn().mockResolvedValue(gpu),
+    windowsCudaPlan: vi.fn().mockResolvedValue({ platform_supported: true, download_bytes: 2281907144,
+      required_free_bytes: 12 * 2 ** 30, available_bytes: 25 * 2 ** 30 }),
+    windowsCudaProgress: vi.fn().mockResolvedValue(null),
+    installWindowsCuda: vi.fn().mockResolvedValue({ ...gpu, runtime_ready: true }),
+    cancelWindowsCuda: vi.fn().mockResolvedValue(true),
+  };
+}
+
 describe("ResearchCellposePanel", () => {
+  it("allows explicit repair after a registration check, without claiming the files were verified", async () => {
+    const api = windowsSetup();
+    api.windowsCudaStatus.mockResolvedValue({ ...gpu, runtime_ready: true });
+    renderPanel({ api });
+    fireEvent.change(await screen.findByLabelText("Compute device"), { target: { value: "cuda" } });
+    expect(await screen.findByText(/NVIDIA CUDA installed/)).toBeVisible();
+    expect(screen.queryByText(/NVIDIA CUDA ready/)).toBeNull();
+    expect(api.windowsCudaPlan).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Check or repair setup…" }));
+    expect(await screen.findByText(/may fetch up to 2.28 GB/)).toBeVisible();
+    expect(api.installWindowsCuda).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Segment image" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(screen.getByRole("button", { name: "Segment image" })).toBeEnabled();
+    expect(api.installWindowsCuda).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Check or repair setup…" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Verify and repair NVIDIA runtime" }));
+    expect(await screen.findByText(/NVIDIA CUDA ready/)).toBeVisible();
+    expect(api.installWindowsCuda).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers local NVIDIA setup only after selection and gates batch and direct execution, leaving CPU preview available", async () => {
+    const api = windowsSetup();
+    const { onBatchConfiguration } = renderPanel({ api });
+    const device = await screen.findByLabelText("Compute device");
+    expect(api.windowsCudaStatus).not.toHaveBeenCalled();
+    fireEvent.change(device, { target: { value: "cuda" } });
+    const install = await screen.findByRole("button", { name: "Install NVIDIA runtime" });
+    expect(screen.getByText(/Download 2.28 GB/)).toBeVisible();
+    expect(screen.getByText(/12 GiB free space/)).toBeVisible();
+    expect(api.installWindowsCuda).not.toHaveBeenCalled();
+    expect(onBatchConfiguration).toHaveBeenLastCalledWith(null);
+    const start = screen.getByRole("button", { name: "Segment image" });
+    expect(start).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Preview on CPU" })).toBeEnabled();
+    fireEvent.click(install);
+    await screen.findByText(/NVIDIA CUDA ready/);
+    expect(api.installWindowsCuda).toHaveBeenCalledTimes(1);
+    expect(start).toBeEnabled();
+    await waitFor(() => expect(onBatchConfiguration).toHaveBeenLastCalledWith(expect.objectContaining({
+      settings: expect.objectContaining({device:"cuda"}),
+    })));
+    fireEvent.click(start);
+    expect(api.execute).toHaveBeenCalledWith("cellpose_run", expect.objectContaining({
+      settings: expect.objectContaining({device:"cuda"}),
+    }));
+  });
+
+  it("keeps incomplete and incompatible CUDA setups out of local jobs and recovers on CPU", async () => {
+    const api = windowsSetup();
+    api.windowsCudaStatus.mockResolvedValueOnce({ ...gpu, driver_supported: false });
+    api.windowsCudaPlan.mockResolvedValueOnce({platform_supported:true, download_bytes:2281907144,
+      required_free_bytes:12*2**30, available_bytes:1});
+    renderPanel({api});
+    const device = await screen.findByLabelText("Compute device");
+    fireEvent.change(device, {target:{value:"cuda"}});
+    await screen.findByText(/compute capability/);
+    expect(api.windowsCudaPlan).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", {name:"Check again"}));
+    await screen.findByText(/Free up space/);
+    expect(screen.queryByRole("button", {name:"Install NVIDIA runtime"})).toBeNull();
+    expect(screen.getByRole("button", {name:"Segment image"})).toBeDisabled();
+    fireEvent.change(device, {target:{value:"cpu"}});
+    expect(screen.queryByRole("group", {name:"NVIDIA CUDA setup"})).toBeNull();
+    expect(screen.getByRole("button", {name:"Segment image"})).toBeEnabled();
+  });
+
+  it("reattaches to an existing install and cancels without starting a second operation", async () => {
+    const api = windowsSetup();
+    api.windowsCudaProgress.mockResolvedValue({state:"running",phase:"download",completed_bytes:100,total_bytes:400});
+    renderPanel({api});
+    fireEvent.change(await screen.findByLabelText("Compute device"), { target: { value: "cuda" } });
+    const cancel = await screen.findByRole("button", {name:"Cancel NVIDIA setup"});
+    expect(screen.getByRole("progressbar")).toHaveAttribute("value", "100");
+    expect(api.installWindowsCuda).not.toHaveBeenCalled();
+    expect(api.windowsCudaPlan).not.toHaveBeenCalled();
+    await act(async () => {fireEvent.click(cancel);});
+    expect(api.cancelWindowsCuda).toHaveBeenCalledTimes(1);
+    expect(cancel).toBeDisabled();
+    expect(screen.getByRole("button", {name:"Segment image"})).toBeDisabled();
+  });
+
+  it("drops a late installer success after switching devices and checks the new selection again", async () => {
+    const api = windowsSetup();
+    let finish!: (result: unknown) => void;
+    api.installWindowsCuda.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+    renderPanel({api});
+    const device = await screen.findByLabelText("Compute device");
+    fireEvent.change(device, {target:{value:"cuda"}});
+    fireEvent.click(await screen.findByRole("button", {name:"Install NVIDIA runtime"}));
+    fireEvent.change(device, {target:{value:"cpu"}});
+    await act(async () => {finish({...gpu, runtime_ready:true});});
+    fireEvent.change(device, {target:{value:"cuda"}});
+    await screen.findByRole("button", {name:"Install NVIDIA runtime"});
+    expect(api.windowsCudaStatus).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("button", {name:"Segment image"})).toBeDisabled();
+  });
+  it.each([8193, 8500, 10000])("asks for a smaller crop instead of offering more RAM for a %i square", async size => {
+    installNative();
+    const api = researchApi();
+    api.recipeResources = vi.fn().mockResolvedValue(recipeResources(32 * 1024 ** 3));
+    const { onBatchConfiguration } = renderPanel({
+      api, activeSelection: { ...selection, x: 0, y: 0, width: size, height: size },
+    });
+    expect(await screen.findByText(/Choose a smaller crop in Analysis region/)).toBeVisible();
+    expect(screen.queryByLabelText("Cellpose memory allowance")).toBeNull();
+    expect(screen.getByRole("button", { name: "Segment image" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Preview on CPU" })).toBeDisabled();
+    expect(onBatchConfiguration).toHaveBeenLastCalledWith(null);
+    expect(api.execute).not.toHaveBeenCalled();
+  });
+  it("allows a normalized image exactly at the 512 MiB storage boundary", async () => {
+    installNative();
+    renderPanel({ activeSelection: { ...selection, x: 0, y: 0, width: 8192, height: 8192 } });
+    expect(await screen.findByLabelText("Cellpose memory allowance")).toBeEnabled();
+    expect(screen.queryByText(/Choose a smaller crop/)).toBeNull();
+  });
+  it("explains local Windows precision and omits Apple-only acceleration", async () => {
+    const device = { key: "device", label: "Compute device", section: "Performance",
+      valueType: "choice", help: "Select the requested backend", minimum: null, maximum: null, step: null,
+      choices: ["auto", "cpu", "mps", "cuda"] };
+    installNative({ platform: "win32", listProfiles: vi.fn().mockResolvedValue([{
+      ...profile, settingsContract: [...profile.settingsContract, device],
+    }]) });
+    renderPanel();
+    const selector = await screen.findByLabelText("Compute device");
+    expect(Array.from(selector.querySelectorAll("option"), option => option.value)).toEqual(["auto", "cpu", "cuda"]);
+    expect(screen.getByText(/Windows CPU previews use Float32/)).toBeTruthy();
+  });
+
+  it("uses an extended local Cellpose allowance without changing a shared recipe", async () => {
+    installNative();
+    const gib = 1024 ** 3;
+    const execute = vi.fn(async (_op, request) => estimateFor(request, 10 * gib, 20 * gib));
+    const api = researchApi(execute);
+    api.recipeResources = async () => recipeResources(32 * gib, 20 * gib);
+    const onWorkingBytesChange = vi.fn(), onBatchConfiguration = vi.fn();
+    render(<ResearchCellposePanel api={api} source={source} selection={selection}
+      profileId="cellpose-sam-v2" busy={false} onBusy={vi.fn()} onError={vi.fn()} onResult={vi.fn()}
+      onBatchConfiguration={onBatchConfiguration} workingBytes={4 * gib} onWorkingBytesChange={onWorkingBytesChange} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Use 12 GiB" }));
+    await waitFor(() => expect(execute).toHaveBeenCalledWith("cellpose_preflight",
+      expect.objectContaining({ working_bytes: 12 * gib })));
+    expect(onBatchConfiguration).toHaveBeenCalledWith(expect.objectContaining({ workingBytes: 12 * gib }));
+    expect(onWorkingBytesChange).not.toHaveBeenCalled();
+    const select = screen.getByLabelText("Cellpose memory allowance");
+    expect(select).toHaveValue(String(12 * gib));
+    fireEvent.change(select, { target: { value: String(2 * gib) } });
+    expect(onWorkingBytesChange).toHaveBeenCalledWith(2 * gib);
+  });
+
   it("separates the selected image allowance from changing host RAM and accelerator requirements", async () => {
     installNative();
     const gib = 1024 ** 3;

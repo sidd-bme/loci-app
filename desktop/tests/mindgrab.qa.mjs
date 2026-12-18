@@ -1,43 +1,45 @@
-// Packaged Apple silicon journey using the licensed, public TemplateFlow MNI152NLin2009cAsym 2 mm
+// Packaged Apple silicon and Windows x64 journey using the licensed, public TemplateFlow MNI152NLin2009cAsym 2 mm
 // population template and BrainChop Core 1.1.3. Set LOCI_PACKAGED_APP, LOCI_QA_SOURCE_COMMIT,
-// LOCI_QA_OUTPUT_ROOT (fresh), LOCI_QA_MINDGRAB_INPUTS (directory) and LOCI_QA_PYTHON (SimpleITK, NumPy).
+// LOCI_QA_OUTPUT_ROOT (fresh, fixed local NTFS on Windows), LOCI_QA_MINDGRAB_INPUTS (directory)
+// and LOCI_QA_PYTHON (SimpleITK, NumPy, Pillow). Run node desktop/tests/mindgrab.qa.mjs.
 import { inspectNativePreview, compareNativePreview } from "./native-model-preview-qa.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import {
-  close, fileIdentity, launch, plainFile, projectRoot, waitForSavedStudyCopy, requiredPath, run, sha256, visible, waitFor,
+  close, fileIdentity, launch, plainDirectory, plainFile, projectRoot, waitForSavedStudyCopy, requiredPath, run, sha256, visible,
 } from "./research-model-workbench.qa.mjs";
 import { createEmptyStudy, fileMenuAction, sourceRowByName, waitForSnapshot } from "./workbench-qa-helpers.mjs";
+import { resolvePackagedAppLayout } from "../../scripts/packaged-qa-platform.mjs";
+import { mindGrabQaEnvironment, mindGrabQaRuntime } from "./mindgrab-qa-helpers.mjs";
 
-assert.equal(process.platform, "darwin");
-assert.equal(process.arch, "arm64");
-const appBundle = requiredPath("LOCI_PACKAGED_APP");
-const root = requiredPath("LOCI_QA_OUTPUT_ROOT");
-const inputs = requiredPath("LOCI_QA_MINDGRAB_INPUTS");
+const runtimeSpec = mindGrabQaRuntime();
+const windows = process.platform === "win32";
+const layout = resolvePackagedAppLayout(requiredPath("LOCI_PACKAGED_APP"));
+const output = requiredPath("LOCI_QA_OUTPUT_ROOT");
+const root = path.join(await fs.realpath(path.dirname(output)), path.basename(output));
+const inputs = await fs.realpath(requiredPath("LOCI_QA_MINDGRAB_INPUTS"));
 const python = requiredPath("LOCI_QA_PYTHON");
 const pin = process.env.LOCI_QA_SOURCE_COMMIT;
 assert.match(pin ?? "", /^[0-9a-f]{40}$/);
 const source = path.join(inputs, "tpl-MNI152NLin2009cAsym_res-02_T1w.nii.gz");
 const reference = path.join(inputs, "tpl-MNI152NLin2009cAsym_res-02_desc-brain_mask.nii.gz");
-const runtime = path.join(inputs, "brainchop-1.1.3-macos-arm64.tar.gz");
+const runtime = path.join(inputs, runtimeSpec.archiveName);
 const maskName = "brain-mask.nii.gz", strippedName = "brain-stripped.nii.gz";
 const exported = path.join(root, "brain-extraction");
 const initial = path.join(root, "initial.loci-study"), saved = path.join(root, "saved.loci-study");
 const fixtureHashes = {
   source: "7c4e551ae8150ac1f468595bd62074aa15aed747cd334fce6d177182972b6220",
   reference: "7a71e9ce99d2af7b68bb5c163908c8e25f4c7a198806fb0893a5c1759b480ecd",
-  archive: "8eaa48ae5db22215dd26fd5a75ede993a5b5f678ee7fa48b07cbf48f3a79a69d",
-  executable: "e089402bc1559235d74df886ee62762ee0a41254fe00fcfbe92c7dc0bf9a163a",
+  archive: runtimeSpec.provenance.archive_sha256,
+  executable: runtimeSpec.provenance.executable_sha256,
 };
-const resources = path.join(appBundle, "Contents", "Resources");
-const executable = path.join(appBundle, "Contents", "MacOS", "Loci");
 const report = { schema: "loci.mindgrab-packaged-qa/v1", started_at: new Date().toISOString(), status: "running",
-  stage: "preflight", dialogs: [], displays: [], refusals: [], fixture: fixtureHashes };
+  stage: "preflight", platform: runtimeSpec.provenance.platform, dialogs: [], displays: [], refusals: [], fixture: fixtureHashes };
 const names = {
   create: "Create research study", add: "Add microscopy or medical images", save: "Save research study as",
-  reopen: "Open research study", archive: "Choose the BrainChop Core 1.1.3 Apple silicon archive",
+  reopen: "Open research study", archive: runtimeSpec.archiveTitle,
   destination: "Choose a new folder for the brain mask and stripped MRI",
 };
 async function medicalIdentity(file) {
@@ -60,25 +62,36 @@ async function setPickers(app, open, save) {
   }, { open, save });
 }
 async function cleanLaunch(profile) {
-  const isolated = await launch(path.join(root, profile), [], { executablePath: executable });
-  const displays = await isolated.app.evaluate(({ BrowserWindow, screen, session }, inactiveSidecar) => {
-    session.defaultSession.enableNetworkEmulation({ offline: true });
-    return BrowserWindow.getAllWindows().map(w => {
-      const display = screen.getDisplayMatching(w.getBounds()).id;
-      const primary = screen.getPrimaryDisplay().id;
-      if (inactiveSidecar && display !== primary) {
-        w.setFocusable(false);
-        w.blur();
-      }
-      return { display, primary, focused: w.isFocused(), visible: w.isVisible() };
-    });
-  }, Boolean(process.env.LOCI_QA_SECONDARY_DISPLAY));
-  report.displays.push(displays);
-  if (process.env.LOCI_QA_SECONDARY_DISPLAY) {
-    assert.ok(displays.length && displays.every(d => d.visible && d.display !== d.primary && !d.focused),
-      "The inactive Sidecar policy must be armed before launching this QA.");
+  const profileRoot = path.join(root, profile);
+  const userData = path.join(profileRoot, "data");
+  const { env, directories } = mindGrabQaEnvironment(profileRoot, process.platform);
+  await Promise.all([userData, ...directories].map(dir => fs.mkdir(dir, { recursive: true, mode: 0o700 })));
+  const isolated = await launch(userData, [], { executablePath: layout.executable, env, cwd: root });
+  try {
+    const actual = await isolated.app.evaluate(({ app }) => app.getPath("userData"));
+    assert.equal(await fs.realpath(actual), await fs.realpath(userData), "Expected an isolated Electron profile");
+    const displays = await isolated.app.evaluate(({ BrowserWindow, screen, session }, inactiveSidecar) => {
+      session.defaultSession.enableNetworkEmulation({ offline: true });
+      return BrowserWindow.getAllWindows().map(w => {
+        const display = screen.getDisplayMatching(w.getBounds()).id;
+        const primary = screen.getPrimaryDisplay().id;
+        if (inactiveSidecar && display !== primary) {
+          w.setFocusable(false);
+          w.blur();
+        }
+        return { display, primary, focused: w.isFocused(), visible: w.isVisible() };
+      });
+    }, Boolean(env.LOCI_QA_SECONDARY_DISPLAY));
+    report.displays.push(displays);
+    if (env.LOCI_QA_SECONDARY_DISPLAY) {
+      assert.ok(displays.length && displays.every(d => d.visible && d.display !== d.primary && !d.focused),
+        "The inactive Sidecar policy must be armed before launching this QA.");
+    }
+    return isolated;
+  } catch (error) {
+    await close(isolated.app);
+    throw error;
   }
-  return isolated;
 }
 async function expectSourceCanvas(page, sourceRecord) {
   const row = await sourceRowByName(page, sourceRecord.name);
@@ -101,76 +114,35 @@ async function rejectExtraction(page, app, archive, destination, pattern) {
   await alert.waitFor({ state: "hidden" });
 }
 
-// Read every voxel independently of the Loci loader and compute physical transforms through ITK.
-const verifyVolumes = String.raw`
-import gzip,hashlib,json,struct,sys
-import numpy as np, SimpleITK as sitk
-def nifti_frames(path):
-    with gzip.open(path, "rb") as f:
-        h=f.read(348)
-    assert len(h)==348 and h[344:348]==b"n+1\0"
-    endian="<" if struct.unpack_from("<i",h)[0]==348 else ">"
-    assert struct.unpack_from(endian+"i",h)[0]==348
-    # NIfTI-1: qform is fully defined by qfac, the three pixdims, quaternion and offset.
-    return dict(spatial_unit=h[123]&7, qform_code=struct.unpack_from(endian+"h",h,252)[0],
-        sform_code=struct.unpack_from(endian+"h",h,254)[0],
-        qfac_pixdims=list(struct.unpack_from(endian+"4f",h,76)),
-        quaternion_xyz=list(struct.unpack_from(endian+"3f",h,256)),
-        qoffset_xyz=list(struct.unpack_from(endian+"3f",h,268)),
-        srow_xyz=np.asarray(struct.unpack_from(endian+"12f",h,280)).reshape(3,4).tolist())
-paths=sys.argv[1:]
-native_frame=nifti_frames(paths[0])
-assert (native_frame["spatial_unit"],native_frame["qform_code"],native_frame["sform_code"])==(2,4,4)
-for output_path in paths[2:]:
-    output_frame=nifti_frames(output_path)
-    for field, expected in native_frame.items():
-        assert output_frame[field]==expected,(output_path,field,output_frame[field],expected)
-source, reference, mask, stripped = [sitk.ReadImage(p) for p in paths]
-def affine(image):
-    a=np.eye(4)
-    a[:3,:3]=np.asarray(image.GetDirection()).reshape(3,3) @ np.diag(image.GetSpacing())
-    a[:3,3]=image.GetOrigin()
-    return a
-assert source.GetSize()==(97,115,97)
-for image in [reference,mask,stripped]:
-    assert image.GetSize()==source.GetSize() and np.array_equal(affine(image),affine(source))
-original, ref, labels, output = [sitk.GetArrayFromImage(im) for im in (source,reference,mask,stripped)]
-assert original.dtype==output.dtype==np.int16 and labels.dtype==np.uint8
-assert set(np.unique(labels))=={0,1}
-assert hashlib.sha256(output.tobytes()).hexdigest()=="8523af04fe3fe8dbf4144406f6f0610c76985b4d54627ea84352f428c7c9c4d8"
-keep=labels.astype(bool)
-assert int(keep.sum())==253784
-assert np.array_equal(output[keep],original[keep]) and (output[~keep]==0).all()
-assert hashlib.sha256(labels.tobytes()).hexdigest()=="25e970919c711a06abf546f662ce23736c66dbc6c8cbb5453c89e0b488127a4c"
-ref=ref!=0
-overlap=int(np.count_nonzero(keep & ref))
-dice=2*overlap/(int(keep.sum())+int(ref.sum()))
-assert abs(dice-.9533397055699884)<1e-14
-print(json.dumps(dict(shape_zyx=list(original.shape),affine_lps=affine(source).tolist(),nifti1_frames=native_frame,source_dtype=str(original.dtype),
-    voxel_count=original.size,brain_voxels=int(keep.sum()),reference_voxels=int(ref.sum()),intersection_voxels=overlap,
-    dice=dice,volume_mm3=int(keep.sum())*np.prod(source.GetSpacing()),all_voxels_equal_inside=True,all_voxels_zero_outside=True)))
-`;
 const exportedFiles = [maskName, strippedName].map(name => path.join(exported, name));
+const verifier = path.join(import.meta.dirname, "verify-mindgrab-qa.py");
 const sourceStamp = record => ({ id: record.id, name: record.name, sha256: record.sha256, size_bytes: record.size_bytes, metadata: record.metadata });
 const readJson = async file => JSON.parse(await fs.readFile(file, "utf8"));
 await fs.mkdir(root, { mode: 0o700 });
 let app;
 try {
-  const identity = await readJson(path.join(resources, "loci-build-identity.json"));
+  await plainDirectory(layout.appPath, "Packaged app");
+  await plainFile(layout.executable, "Packaged Loci", true);
+  await plainFile(layout.worker, "Packaged worker", true);
+  await plainFile(layout.asar, "Packaged app.asar");
+  const identity = await readJson(path.join(layout.resourcesDir, "loci-build-identity.json"));
   assert.equal(identity.sourceDirty, false);
   assert.equal(identity.sourceRevision, pin);
   assert.equal(identity.sourceTree, (await run("git", ["rev-parse", pin + "^{tree}"], { cwd: projectRoot })).stdout.trim());
-  report.build = { ...identity, shell_sha256: await sha256(executable), asar_sha256: await sha256(path.join(resources, "app.asar")),
-    worker_sha256: await sha256(path.join(resources, "loci-engine", "loci-engine")), qa_sha256: await sha256(import.meta.filename) };
+  report.build = { ...identity, shell_sha256: await sha256(layout.executable), asar_sha256: await sha256(layout.asar),
+    worker_sha256: await sha256(layout.worker), qa_sha256: await sha256(import.meta.filename),
+    verifier_sha256: await sha256(verifier) };
   for (const [key, file] of [["source", source], ["reference", reference], ["archive", runtime]]) {
-    await plainFile(file, key);
+    const stat = await plainFile(file, key);
+    if (key === "archive") assert.equal(stat.size, runtimeSpec.archiveBytes);
     assert.equal(await sha256(file), fixtureHashes[key], "Unexpected " + key + " identity");
   }
+  await run(python, ["-I", "-B", "-c", "import numpy, SimpleITK, PIL"], { timeout: 30_000 });
   const originalSource = await fileIdentity(source);
   const originalMode = (await fs.stat(source)).mode & 0o777;
   const stagedSource = path.join(root, path.basename(source));
   await fs.copyFile(source, stagedSource, fs.constants.COPYFILE_EXCL);
-  await fs.chmod(stagedSource, 0o600);
+  if (!windows) await fs.chmod(stagedSource, 0o600);
   const launchResult = await cleanLaunch("initial-profile");
   app = launchResult.app;
   const page = launchResult.page;
@@ -193,6 +165,8 @@ try {
   const panel = page.getByTestId("mindgrab-panel");
   await visible(page, panel, "MindGrab controls");
   const runButton = panel.getByTestId("mindgrab-extract");
+  assert.equal(await runButton.innerText(), "Choose runtime and extract brain…");
+  await visible(page, panel.getByRole("button", { name: runtimeSpec.downloadLabel, exact: true }), "platform runtime setup");
   await runButton.and(panel.locator("button:enabled")).waitFor();
 
   report.stage = "modified-archive";
@@ -228,23 +202,44 @@ try {
   const downloadRuntime = process.argv.includes("--download");
   if (downloadRuntime) {
     report.stage = "install publisher runtime in Loci";
-    await panel.getByRole("button", { name: "Download BrainChop (2.8 MB)" }).click();
-    await panel.getByText("BrainChop Core 1.1.3 installed.").waitFor({timeout:90_000});
+    const offline = value => app.evaluate(({ session }, offline) => {
+      session.defaultSession.enableNetworkEmulation({ offline });
+    }, value);
+    await offline(false);
+    try {
+      await panel.getByRole("button", { name: runtimeSpec.downloadLabel, exact: true }).click();
+      await panel.getByText("BrainChop Core 1.1.3 installed.", { exact: true }).waitFor({ timeout: 90_000 });
+    } finally {
+      await offline(true);
+    }
   }
   report.runtime_setup = downloadRuntime ? "verified publisher download" : "offline archive";
   const runtimePicker = downloadRuntime ? {} : { [names.archive]: [runtime] };
   await setPickers(app, runtimePicker, {});
-  report.preview = await inspectNativePreview(page,panel,"mindgrab",root);
+  report.stage = "preview";
+  report.preview = await inspectNativePreview(page, panel, "mindgrab", root);
+  const { preview } = await page.evaluate(job_id => window.lociResearch.execute("task_preview_get", { job_id }), report.preview.job_id);
+  assert.equal(preview.output_sha256, report.preview.output_sha256);
   report.stage = "extract";
   await setPickers(app, runtimePicker, { [names.destination]: exported });
   await runButton.click();
   const receipt = panel.getByTestId("mindgrab-receipt");
   await visible(page, receipt, "committed brain extraction", 240_000);
-  assert.match(await receipt.innerText(), /253[,.\s]?784/);
+  if (!windows) assert.match(await receipt.innerText(), /253[,.\s]?784/);
   await panel.screenshot({ path: path.join(root, "mindgrab-receipt.png") });
-  const science = JSON.parse((await run(python, ["-c", verifyVolumes, source, reference, ...exportedFiles])).stdout);
-  report.preview.comparison = await compareNativePreview(python,"mindgrab",exportedFiles[0],root,report.preview);
+  report.stage = "verify-native-output";
+  const science = JSON.parse((await run(python, ["-I", "-B", verifier, report.platform, source, reference,
+    ...exportedFiles, path.join(root, "preview-0.png"), String(report.preview.source_z)], { timeout: 120_000 })).stdout);
   report.science = science;
+  const brainVoxelsText = await page.evaluate(count => count.toLocaleString(), science.brain_voxels);
+  await visible(page, receipt.getByText(`Saved a mask with ${brainVoxelsText} voxels (`, { exact: false }), "verified brain voxel count");
+  report.preview.comparison = await compareNativePreview(python, "mindgrab", exportedFiles[0], root, report.preview);
+  assert.deepEqual(preview.output.receipt, {
+    model: "MindGrab", version: "1.1.3", platform: report.platform, archive_sha256: fixtureHashes.archive,
+    executable_sha256: fixtureHashes.executable, raw_sha256: fixtureHashes.source,
+    mask_pixels_sha256: science.mask_pixels_sha256, shape_zyx: science.shape_zyx, brain_voxels: science.brain_voxels,
+  });
+  report.preview.receipt = preview.output.receipt;
   const provenance = await readJson(path.join(exported, "provenance.json"));
   const maskHash = await sha256(exportedFiles[0]), strippedHash = await sha256(exportedFiles[1]);
   assert.deepEqual((await fs.readdir(exported)).sort(), [maskName, strippedName, "provenance.json"].sort());
@@ -259,6 +254,7 @@ try {
   assert.equal(provenance.source_dtype, science.source_dtype);
   assert.deepEqual(provenance.shape_zyx, science.shape_zyx);
   assert.deepEqual(provenance.geometry, { axes: "ZYX", affine: science.affine_lps, unit: "mm", frame: "LPS" });
+  assert.deepEqual(preview.output.geometry, provenance.geometry);
   assert.equal(provenance.brain_voxels, science.brain_voxels);
   assert.equal(provenance.voxel_count, science.voxel_count);
   assert.ok(Math.abs(provenance.volume_mm3 - science.volume_mm3) < 1e-7);
@@ -267,11 +263,7 @@ try {
   for (const [file, hash] of [[exportedFiles[0], maskHash], [exportedFiles[1], strippedHash]]) {
     assert.deepEqual(provenance.files[path.basename(file)], { sha256: hash, size_bytes: (await fs.stat(file)).size });
   }
-  assert.deepEqual(provenance.runtime, {
-    archive_sha256: fixtureHashes.archive, executable_sha256: fixtureHashes.executable, upstream: "neuroneural/brainchop-core",
-    tag: "v1.1.3", member: "brainchop-1.1.3-macos-arm64/brainchop-mindgrab", platform: "macos-arm64",
-    backend: "cpu", threads: 2, turbo: false, border_mm: 0,
-  });
+  assert.deepEqual(provenance.runtime, runtimeSpec.provenance);
   report.provenance_sha256 = await sha256(path.join(exported, "provenance.json"));
   report.exports = { mask_sha256: maskHash, stripped_sha256: strippedHash };
   report.stage = "open-exported-images";
@@ -315,6 +307,7 @@ try {
   assert.deepEqual(report.dialogs.map(d => [d.kind, d.title]), pickerSequence);
   assert.deepEqual(await fileIdentity(source), originalSource);
   assert.equal((await fs.stat(source)).mode & 0o777, originalMode);
+  assert.equal(await sha256(reference), fixtureHashes.reference);
   assert.equal(await sha256(stagedSource), fixtureHashes.source);
   assert.equal(await sha256(runtime), fixtureHashes.archive);
   report.status = "passed";

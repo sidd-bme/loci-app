@@ -10,6 +10,7 @@ from pathlib import PureWindowsPath
 import numpy as np
 import pytest
 import tifffile
+from local_links import directory_link
 
 from loci_engine import research_virtual_stain as stain
 from loci_engine.native_image import NativeSourceChangedError
@@ -224,10 +225,12 @@ def test_publication_refusal_and_cleanup(setup, failure, monkeypatch, tmp_path):
         target.mkdir()
         (target / "keep").write_text("original")
     elif failure == "link":
-        target.symlink_to(tmp_path / "elsewhere")
+        elsewhere = tmp_path / "elsewhere"
+        elsewhere.mkdir()
+        kind = directory_link(target, elsewhere)
     elif failure == "parent-link":
         link = tmp_path / "link"
-        link.symlink_to(tmp_path.resolve(), target_is_directory=True)
+        directory_link(link, tmp_path.resolve())
         target = link / "derived"
     elif failure in {"cancel", "changed"}:
 
@@ -269,7 +272,8 @@ def test_publication_refusal_and_cleanup(setup, failure, monkeypatch, tmp_path):
     if failure == "existing":
         assert (target / "keep").read_text() == "original"
     elif failure == "link":
-        assert target.is_symlink()
+        assert target.is_symlink() if kind == "symlink" else target.is_junction()
+        assert not list(elsewhere.iterdir())
     else:
         assert not target.exists()
     assert not list(tmp_path.glob(".loci-virtual-stain-*"))
@@ -439,7 +443,7 @@ def test_windows_native_parent_input_and_publication_handles(setup):
 @pytest.mark.skipif(os.name != "nt", reason="Windows native volume queries")
 @pytest.mark.parametrize("unsupported", ["remote", "non-NTFS"])
 def test_windows_volume_refusal_before_staging(setup, monkeypatch, unsupported):
-    from loci_engine import virtual_stain_windows as windows
+    from loci_engine import windows_files as windows
 
     wb, _, target, _ = setup
     if unsupported == "remote":

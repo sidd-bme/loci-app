@@ -201,7 +201,13 @@ function SpotiflowPlanePanel({ api, binding, name, results, busy, onOverlay, onL
     try {
       if (part === "runtime" || part === "weights") {
         const checked = await native.setup(part);
-        if (alive.current && checked) { setStatus(checked); setInstallNotice(""); }
+        if (!alive.current || !checked) return;
+        setStatus(checked);
+        setInstallNotice("");
+        if (part === "runtime" && !checked.runtime_ready)
+          setNativeError("Loci couldn’t register the CPU runtime. Choose the verified Spotiflow environment again.");
+        if (part === "weights" && !checked.model_ready)
+          setNativeError("Loci couldn’t verify the model. Choose the original fluo_live.zip archive.");
       } else if (part === "preview") {
         setDraft(null); setPreviewPage(0);
         const preview = await native.preview(binding);
@@ -294,7 +300,7 @@ function SpotiflowPlanePanel({ api, binding, name, results, busy, onOverlay, onL
         nativeError ? <button disabled={locked} onClick={() => { setNativeError(""); setStatusRetry(n => n + 1); }}>Check setup again</button> :
           <p role="status">Checking local Spotiflow setup…</p>
       )}
-      {!unavailable && status && !status.platform_supported && <p role="status">Local Spotiflow detection requires an Apple silicon Mac.</p>}
+      {!unavailable && status && !status.platform_supported && <p role="status">Local Spotiflow detection requires Windows x64 or an Apple silicon Mac.</p>}
       {!unavailable && status?.platform_supported && !status.ready && <>
         {canPlanInstall && <>
           {action === "install" ? <>
@@ -305,9 +311,9 @@ function SpotiflowPlanePanel({ api, binding, name, results, busy, onOverlay, onL
               {native.cancelInstall && <button disabled={cancellingInstall} onClick={() => void cancelInstall()}>Cancel installation</button>}
             </div>
           </> : plan ? <>
-            <p>{downloadTotal > 0 ? `${megabytes(downloadTotal)} download.` : "Uses the files already cached on this Mac."} The detector runs on the CPU. The fluo_live model is licensed under BSD-3-Clause.</p>
+            <p>{downloadTotal > 0 ? `${megabytes(downloadTotal)} download.` : "Uses the files already cached on this computer."} The detector runs on the CPU. The fluo_live model is licensed under BSD-3-Clause.</p>
             {!status.runtime_ready && <p>CPU runtime needs {megabytes(plan.required_free_bytes)} free. {megabytes(plan.available_bytes)} available.</p>}
-            {!plan.platform_supported && <p role="status">This Mac does not support the local Spotiflow installer.</p>}
+            {!plan.platform_supported && <p role="status">This computer does not support the local Spotiflow installer.</p>}
             {plan.platform_supported && !planFits && <p role="status">Free up space for the CPU runtime and check again.</p>}
             <div className="research-actions">
               <button className="research-primary" disabled={locked || !planFits} onClick={() => void install()}>{downloadTotal > 0 ? "Download and install" : "Install from cache"}</button>

@@ -133,11 +133,19 @@ def identity(st):
 
 
 def signature(path, limit):
+    if os.name == "nt":
+        from .windows_paths import extended_local_path
+
+        path = extended_local_path(path)
     st = path.lstat()
     if (
         not path.is_absolute()
-        or path.resolve(strict=True) != path
         or not stat.S_ISREG(st.st_mode)
+        or (
+            os.name == "nt"
+            and (st.st_nlink != 1 or st.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+        )
+        or path.resolve(strict=True) != path
         or not 0 < st.st_size <= limit
     ):
         raise ValueError("Choose a plain local input within the supported size budget")
@@ -146,9 +154,18 @@ def signature(path, limit):
 
 def open_input(stack, path, limit):
     sig = signature(path, limit)
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    if os.name == "nt":
+        from .windows_files import directory, open_regular
+
+        parent = stack.enter_context(directory(path.parent))
+        fd = open_regular(parent.fd, path.name)
+    else:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     stream = stack.enter_context(os.fdopen(fd, "rb"))
-    if identity(os.fstat(fd)) != sig:
+    held = identity(os.fstat(fd))
+    # The CRT and pathname can expose different Windows ctime semantics.
+    # Compare both path observations exactly with the file pinned throughout.
+    if (held[:4] != sig[:4] or signature(path, limit) != sig) if os.name == "nt" else held != sig:
         raise ValueError("Spatial input changed during opening")
     return stream, sig
 
@@ -206,7 +223,7 @@ def verify_inputs(project, section, paths, *, check=lambda: None):
         sig = signature(path, limit)
         expected = section["input_sha256"][role]
         key = (str(path), sig, expected)
-        if key not in _VERIFIED:
+        if os.name == "nt" or key not in _VERIFIED:
             with ExitStack() as stack:
                 stream, before = open_input(stack, path, limit)
                 if _sha256_stream(stream, check)[0] != expected or before != signature(path, limit):
@@ -266,7 +283,7 @@ def import_section(project, req, *, check=lambda: None, reserved_original_bytes=
         used = project.database.stat().st_size
         artifacts_size = sum(
             path.stat().st_size
-            for path in project.arrays.iterdir()
+            for path in project._iter_artifact_paths()
             if not path.is_symlink() and path.is_file()
         )
         budget = min(

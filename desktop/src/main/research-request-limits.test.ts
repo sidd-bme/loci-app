@@ -2,6 +2,18 @@ import { describe, expect, it } from "vitest";
 import { assertResearchRequestBound } from "./research-request-limits";
 
 describe("research request byte limits", () => {
+  it("allows 10,000 visibility changes without raising the limit on ordinary requests", () => {
+    const results = Array.from({ length: 10_000 }, (_, index) => ({
+      id: index.toString(16).padStart(32, "0"), revision_hash: "b".repeat(64), visible: false,
+    }));
+    const request = { expected_revision: 0, sources: [], results };
+    expect(() => assertResearchRequestBound("workspace-visibility", request)).not.toThrow();
+    expect(() => assertResearchRequestBound("run_recipe", request)).toThrow("1 MiB");
+    expect(() => assertResearchRequestBound("workspace-visibility", {
+      ...request, results: results.concat(results),
+    })).toThrow("2 MiB");
+  });
+
   it("allows the bounded GUI PNG's base64 transport without widening scene writes", () => {
     const request = { capture: { image: 'data:image/png;base64,' + 'a'.repeat(4 * Math.ceil(8 * 1024 ** 2 / 3)), rendering: 'r'.repeat(256 * 1024) } };
     expect(() => assertResearchRequestBound("volume_view_request_complete", request)).not.toThrow();

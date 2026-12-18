@@ -311,15 +311,32 @@ def test_native_disposable_missing_store_fails_and_reaps_child(ready, monkeypatc
             str(ready.request["working_bytes"]),
         ]
         assert command[-2:] == ["--supervisor-pid", str(integration.os.getpid())]
-        assert kwargs["start_new_session"] is True
+        if integration.os.name == "nt":
+            assert kwargs["creationflags"] == transport.WINDOWS_CREATION_FLAGS
+            assert kwargs["shell"] is False and kwargs["close_fds"] is True
+            assert kwargs["executable"] == command[0]
+            assert command[1:4] == ["-m", "loci_engine.research_cli", "run"]
+        else:
+            assert kwargs["start_new_session"] is True
         child = popen(command, **kwargs)
         children.append(child)
         return child
 
-    monkeypatch.setattr(integration.subprocess, "Popen", launch)
+    if integration.os.name == "nt":
+        from loci_engine import remote_compute_windows as transport
+
+        run = transport.run_windows_subprocess
+
+        def observed_run(command, **kwargs):
+            return run(command, popen_factory=launch, **kwargs)
+
+        monkeypatch.setattr(transport, "run_windows_subprocess", observed_run)
+    else:
+        monkeypatch.setattr(integration.subprocess, "Popen", launch)
     with pytest.raises(ValueError, match="durable job state is failed"):
         integration.run_disposable(ready.project, job["id"])
     assert len(children) == 1 and children[0].poll() is not None
+    assert ready.project.job(job["id"])["error"].startswith("TissueModelStoreError:")
     assert ready.project.job(job["id"])["state"] == "failed"
     assert ready.project.job(job["id"])["result_ids"] == []
     assert ready.project.list_results() == []

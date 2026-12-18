@@ -5,10 +5,12 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shlex
 import shutil
 import tempfile
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -31,12 +33,13 @@ from .agent_sessions import register_policy
 from .export import _fsync_directory, _rename_noreplace
 from .quantitative import exact_keys, finite_number
 from .research_process import research_command
+from .windows_paths import local_io_path, validate_windows_path
 from .workbench import Workbench, runtime_record
 
 
 def _shell_path(path: Path) -> str:
     if os.name == "nt":
-        return "'" + str(path).replace("'", "''") + "'"
+        return "'" + re.sub(r"['\u2018-\u201b]", lambda match: "'" + match[0], str(path)) + "'"
     return shlex.quote(str(path))
 
 
@@ -583,6 +586,62 @@ def _table_access(request, export_root):
     }
 
 
+def _write_document(path: Path, text: str) -> None:
+    with local_io_path(path).open("xb") as stream:
+        if os.name != "nt":
+            os.fchmod(stream.fileno(), 0o600)
+        stream.write(text.encode("utf-8"))
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+@contextmanager
+def _bundle_stage(target: Path):
+    if os.name == "nt":
+        from .windows_files import check_confidential, flush_tree, staged_tree
+
+        # The stage has a protected, inheritable owner/SYSTEM ACL before any
+        # config is written. Policy rechecks traverse the pinned ancestors.
+        with staged_tree(target, ".loci-agent-access-", max_depth=8, reopen_parent=True) as (
+            location,
+            fd,
+        ):
+            check_confidential(fd)
+            yield target.with_name(location.name)
+            flush_tree(location, fd, max_depth=8)
+        return
+
+    parent = target.parent
+    parent_stat = parent.stat()
+    stage = Path(tempfile.mkdtemp(prefix=".loci-agent-access-", dir=parent))
+    os.chmod(stage, 0o700)
+    stage_stat = stage.lstat()
+    try:
+        yield stage
+        current_parent = parent.lstat()
+        if parent.is_symlink() or (current_parent.st_dev, current_parent.st_ino) != (
+            parent_stat.st_dev,
+            parent_stat.st_ino,
+        ):
+            raise ValueError("Agent access parent directory changed before publication")
+        current_stage = stage.lstat()
+        if stage.is_symlink() or (current_stage.st_dev, current_stage.st_ino) != (
+            stage_stat.st_dev,
+            stage_stat.st_ino,
+        ):
+            raise ValueError("Agent access staging directory changed before publication")
+        _rename_noreplace(stage, target)
+        _fsync_directory(parent)
+    finally:
+        if stage.exists() and not stage.is_symlink():
+            current_stage = stage.lstat()
+            if (current_stage.st_dev, current_stage.st_ino) == (
+                stage_stat.st_dev,
+                stage_stat.st_ino,
+            ):
+                shutil.rmtree(stage)
+
+
 def create_agent_access(
     workbench: Workbench,
     request: dict[str, Any],
@@ -605,16 +664,14 @@ def create_agent_access(
     allow_setup = request.get("allow_cellpose_setup_request", False)
     table_digest = specification["saved_table_sha256"] if table_only else None
     target = Path(destination).expanduser()
-    if not target.is_absolute() or target.is_symlink() or target.exists():
+    if os.name == "nt":
+        validate_windows_path(target)
+    if not target.is_absolute() or os.path.lexists(local_io_path(target)):
         raise ValueError("Choose an absent absolute directory for the agent access bundle")
-    parent = target.parent.resolve(strict=True)
-    parent_stat = parent.stat()
-    target = parent / target.name
-    stage = Path(tempfile.mkdtemp(prefix=".loci-agent-access-", dir=parent))
-    os.chmod(stage, 0o700)
-    stage_stat = stage.lstat()
-    bundle_directories = {stage}
-    try:
+    if os.name != "nt":
+        target = target.parent.resolve(strict=True) / target.name
+    with _bundle_stage(target) as stage:
+        bundle_directories = {stage}
         receipt = write_policy(stage / "agent-policy.json", workbench.project, specification)
         table_workflow = ""
         if "saved_table_sha256" in specification:
@@ -700,41 +757,28 @@ def create_agent_access(
             path = stage / name
             missing = []
             directory = path.parent
-            while directory != stage and not directory.exists():
+            while directory != stage and not local_io_path(directory).exists():
                 missing.append(directory)
                 directory = directory.parent
             for directory in reversed(missing):
-                directory.mkdir(mode=0o700)
-                os.chmod(directory, 0o700)
+                local_io_path(directory).mkdir(mode=0o700)
+                if os.name != "nt":
+                    os.chmod(directory, 0o700)
                 bundle_directories.add(directory)
-            with path.open("x", encoding="utf-8") as stream:
-                os.chmod(path, 0o600)
-                stream.write(body)
-                stream.flush()
-                os.fsync(stream.fileno())
-            _fsync_directory(path.parent)
+            _write_document(path, body)
         if host_receipt:
             workspace_config = stage / host_receipt[f"{client}_config_filename"]
             host_receipt["workspace_config_sha256"] = hashlib.sha256(
-                workspace_config.read_bytes()
+                local_io_path(workspace_config).read_bytes()
             ).hexdigest()
-        with (stage / "codex-config.toml").open("x", encoding="utf-8") as stream:
-            os.chmod(stage / "codex-config.toml", 0o600)
-            stream.write(codex_config(stdio))
-            stream.flush()
-            os.fsync(stream.fileno())
+        _write_document(stage / "codex-config.toml", codex_config(stdio))
         configurations = {"mcp-config.json": config}
         if validated:
             configurations["approved-request.json"] = {
                 key: validated[key] for key in ("source_id", "selection", "recipe")
             }
         for name, document in configurations.items():
-            with (stage / name).open("x", encoding="utf-8") as stream:
-                os.chmod(stage / name, 0o600)
-                json.dump(document, stream, indent=2, allow_nan=False)
-                stream.write("\n")
-                stream.flush()
-                os.fsync(stream.fileno())
+            _write_document(stage / name, json.dumps(document, indent=2, allow_nan=False) + "\n")
         instructions = (
             "Claude Desktop: merge the loci-research entry from mcp-config.json into the "
             "mcpServers object in your Developer > Edit Config file; preserve other servers. "
@@ -872,11 +916,10 @@ def create_agent_access(
                     "https://antigravity.google/docs/customization-discovery/\n\n"
                 )
             workspace_instructions += "Other local setup options\n\n"
-        with (stage / "README.txt").open("x", encoding="utf-8") as stream:
-            os.chmod(stage / "README.txt", 0o600)
-            stream.write("Loci local MCP access\n\n" + workspace_instructions + instructions)
-            stream.flush()
-            os.fsync(stream.fileno())
+        _write_document(
+            stage / "README.txt",
+            "Loci local MCP access\n\n" + workspace_instructions + instructions,
+        )
         for grant in specification["sources"]:
             current_source = workbench.project.source(grant["id"], verify=True)
             if current_source["sha256"] != grant["sha256"]:
@@ -892,83 +935,62 @@ def create_agent_access(
             # The report is the only input grant. Check every field, including
             # off-page parents and live source bytes, before publishing the bundle.
             authorized_report(policy, workbench)
-        for directory in sorted(bundle_directories, key=lambda path: len(path.parts), reverse=True):
-            _fsync_directory(directory)
-        current_parent = parent.lstat()
-        if parent.is_symlink() or (current_parent.st_dev, current_parent.st_ino) != (
-            parent_stat.st_dev,
-            parent_stat.st_ino,
-        ):
-            raise ValueError("Agent access parent directory changed before publication")
-        current_stage = stage.lstat()
-        if stage.is_symlink() or (current_stage.st_dev, current_stage.st_ino) != (
-            stage_stat.st_dev,
-            stage_stat.st_ino,
-        ):
-            raise ValueError("Agent access staging directory changed before publication")
-        _rename_noreplace(stage, target)
-        _fsync_directory(parent)
-        published_policy = load_policy(target / "agent-policy.json")
-        register_policy(
-            workbench.project,
-            published_policy,
-            permission_mode=specification.get("permission_mode"),
-            bundle_name=target.name,
-        )
-        return {
-            **receipt,
-            **(
-                {"saved_table_sha256": specification["saved_table_sha256"]}
-                if table_workflow
-                else {}
-            ),
-            **(
-                {key: validated[key] for key in ("recipe_sha256", "source_id", "selection")}
-                if validated
-                else {}
-            ),
-            "policy_filename": "agent-policy.json",
-            "config_filename": "mcp-config.json",
-            "disclosures": sorted(disclosures),
-            "operations": sorted(specification["operations"]),
-            **(
-                {"volume_views": specification["volume_views"]}
-                if "volume_views" in specification
-                else {}
-            ),
-            **({"nuclei_model_sha256": nuclei_pins[0]["sha256"]} if nuclei_pins else {}),
-            **(
-                {
-                    "cellpose_model_sha256": cellpose_pins[0]["sha256"],
-                    "cellpose_scope": specification["cellpose_scope"],
-                }
-                if cellpose_pins
-                else {}
-            ),
-            **host_receipt,
-            **({"plugin_filename": "plugin/plugin.json"} if include_plugin else {}),
-            **(
-                {"delegation": specification["delegation"], "actions": specification["actions"]}
-                if "delegation" in specification
-                else {}
-            ),
-            **(
-                {
-                    "sources": [
-                        {"id": grant["id"], "sha256": grant["sha256"]}
-                        for grant in specification["sources"]
-                    ],
-                    "export_scope": request.get("export_scope", "listed"),
-                }
-                if delegation is not None
-                else {}
-            ),
-        }
-    finally:
-        if stage.exists() and not stage.is_symlink():
-            current_stage = stage.lstat()
-            if (current_stage.st_dev, current_stage.st_ino) == (
-                stage_stat.st_dev,
-                stage_stat.st_ino,
+        if os.name != "nt":
+            for directory in sorted(
+                bundle_directories, key=lambda path: len(path.parts), reverse=True
             ):
-                shutil.rmtree(stage)
+                _fsync_directory(directory)
+    published_policy = load_policy(target / "agent-policy.json")
+    if published_policy.content_sha256 != receipt["policy_sha256"]:
+        raise ValueError("The agent access policy changed during publication")
+    register_policy(
+        workbench.project,
+        published_policy,
+        permission_mode=specification.get("permission_mode"),
+        bundle_name=target.name,
+    )
+    return {
+        **receipt,
+        **({"saved_table_sha256": specification["saved_table_sha256"]} if table_workflow else {}),
+        **(
+            {key: validated[key] for key in ("recipe_sha256", "source_id", "selection")}
+            if validated
+            else {}
+        ),
+        "policy_filename": "agent-policy.json",
+        "config_filename": "mcp-config.json",
+        "disclosures": sorted(disclosures),
+        "operations": sorted(specification["operations"]),
+        **(
+            {"volume_views": specification["volume_views"]}
+            if "volume_views" in specification
+            else {}
+        ),
+        **({"nuclei_model_sha256": nuclei_pins[0]["sha256"]} if nuclei_pins else {}),
+        **(
+            {
+                "cellpose_model_sha256": cellpose_pins[0]["sha256"],
+                "cellpose_scope": specification["cellpose_scope"],
+            }
+            if cellpose_pins
+            else {}
+        ),
+        **host_receipt,
+        **({"plugin_filename": "plugin/plugin.json"} if include_plugin else {}),
+        **(
+            {"delegation": specification["delegation"], "actions": specification["actions"]}
+            if "delegation" in specification
+            else {}
+        ),
+        **(
+            {
+                "sources": [
+                    {"id": grant["id"], "sha256": grant["sha256"]}
+                    for grant in specification["sources"]
+                ],
+                "export_scope": request.get("export_scope", "listed"),
+            }
+            if delegation is not None
+            else {}
+        ),
+    }

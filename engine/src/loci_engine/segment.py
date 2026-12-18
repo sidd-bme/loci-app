@@ -9,6 +9,7 @@ import numpy as np
 from scipy import ndimage as ndi
 from skimage import color, exposure, feature, filters, measure, morphology, segmentation
 
+from .local_memory import MAX_LOCAL_WORKING_BYTES
 from .models import SegmentationSettings
 from .quantitative import MAX_WORKING_BYTES, integer
 
@@ -77,7 +78,10 @@ def validate_analysis_budget(
         raise ValueError(f"Unknown analysis backend: {backend}")
 
     if working_bytes is not None:
-        validated_limit = integer(working_bytes, "working_bytes", 1024**2, MAX_WORKING_BYTES)
+        # Only the local research Cellpose path supplies an explicit Cellpose
+        # allowance. Remote and legacy inference retain the default guards below.
+        maximum = MAX_LOCAL_WORKING_BYTES if backend == "cellpose" else MAX_WORKING_BYTES
+        validated_limit = integer(working_bytes, "working_bytes", 1024**2, maximum)
         if estimated_bytes > validated_limit:
             raise AnalysisResourceError(
                 f"Loci did not start {backend_name} segmentation for this "
@@ -87,10 +91,7 @@ def validate_analysis_budget(
                 "remains available in View. Increase the working memory allowance or "
                 "crop/downsample before segmentation; tiled segmentation is not implemented yet."
             )
-    elif (
-        source_pixels > MAX_ANALYSIS_SOURCE_PIXELS
-        or estimated_bytes > MAX_ANALYSIS_WORKING_BYTES
-    ):
+    elif source_pixels > MAX_ANALYSIS_SOURCE_PIXELS or estimated_bytes > MAX_ANALYSIS_WORKING_BYTES:
         raise AnalysisResourceError(
             f"Loci did not start {backend_name} segmentation for this "
             f"{source_pixels:,}-pixel image. The analysis is estimated to require "

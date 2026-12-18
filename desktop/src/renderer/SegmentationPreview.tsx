@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { INSTANSEG_MODEL_ID, INSTANSEG_WEIGHTS_SHA256 } from "../shared/instanseg";
-import { MICROSAM_ID, MICROSAM_WEIGHTS } from "../shared/microsam";
+import { isMicrosamId, MICROSAM_ID, MICROSAM_VARIANTS, type MicrosamId } from "../shared/microsam";
 import { PLANTSEG_WEIGHTS } from "../shared/plantseg";
 import { TAPENADE_ARCHIVE_SHA256, TAPENADE_MODEL_ID } from "../shared/tapenade";
 import type { ResearchSelection } from "../shared/research-contracts";
@@ -11,6 +11,7 @@ interface SelectionRequest {
   source_sha256: string;
   series?: number;
   selection: ResearchSelection;
+  model_id?: MicrosamId;
 }
 export interface SegmentationPreviewJobs {
   run: (model: PreviewModel, request: SelectionRequest, key: string) => Promise<unknown>;
@@ -40,11 +41,17 @@ const expectedLayers = {
   plantseg: ["Cells"],
   tapenade: ["Nuclei"],
 };
-function checkpoint(model: PreviewModel, r: unknown) {
+function checkpoint(model: PreviewModel, request: SelectionRequest, r: unknown) {
   if (!record(r)) return false;
   if (model === "instanseg")
     return r.model_id === INSTANSEG_MODEL_ID && r.weights_sha256 === INSTANSEG_WEIGHTS_SHA256;
-  if (model === "microsam") return r.model === MICROSAM_ID && r.weights_sha256 === MICROSAM_WEIGHTS.sha256;
+  if (model === "microsam") {
+    const expectedId =
+      !Object.hasOwn(request, "model_id") ? MICROSAM_ID : isMicrosamId(request.model_id) ? request.model_id : null;
+    if (!expectedId) return false;
+    const variant = MICROSAM_VARIANTS[expectedId];
+    return r.model === variant.id && r.weights_sha256 === variant.sha256;
+  }
   if (model === "tapenade")
     return r.model_id === TAPENADE_MODEL_ID && r.archive_sha256 === TAPENADE_ARCHIVE_SHA256;
   return (
@@ -79,7 +86,7 @@ export function checkedSegmentationPreview(
   if (
     job.state !== "succeeded" ||
     !equal(reply.request, request) ||
-    !checkpoint(model, reply.receipt) ||
+    !checkpoint(model, request, reply.receipt) ||
     reply.source_z !== z ||
     !Array.isArray(reply.layers) ||
     reply.layers.length !== expectedLayers[model].length
@@ -108,28 +115,36 @@ export function SegmentationPreview({
   disabled,
   jobs,
   descriptionId,
+  onActiveChange,
 }: {
   model: PreviewModel;
   request: SelectionRequest;
   disabled: boolean;
   jobs: SegmentationPreviewJobs;
   descriptionId?: string;
+  onActiveChange?: (active: boolean) => void;
 }) {
   const [active, setActive] = useState(false),
-    [error, setError] = useState("");
+    [error, setError] = useState<{ binding: string; message: string } | null>(null);
   const [display, setDisplay] = useState<{
     binding: string;
     value: NonNullable<ReturnType<typeof checkedSegmentationPreview>>;
   } | null>(null);
   const pending = useRef(""),
     live = useRef(true);
-  const binding = JSON.stringify(request);
+  const onActiveChangeRef = useRef(onActiveChange);
+  onActiveChangeRef.current = onActiveChange;
+  const binding = JSON.stringify([model, request]);
   const current = useRef(binding);
   current.current = binding;
   useEffect(() => {
     live.current = true;
     return () => {
       live.current = false;
+      if (pending.current) {
+        pending.current = "";
+        onActiveChangeRef.current?.(false);
+      }
     };
   }, []);
   async function preview() {
@@ -137,8 +152,9 @@ export function SegmentationPreview({
     const key = model + "-preview:" + crypto.randomUUID();
     pending.current = key;
     setActive(true);
+    onActiveChangeRef.current?.(true);
     setDisplay(null);
-    setError("");
+    setError(null);
     try {
       const reply = await jobs.run(model, request, key);
       if (live.current && current.current === binding && reply) {
@@ -147,10 +163,15 @@ export function SegmentationPreview({
       }
     } catch (e) {
       if (live.current && current.current === binding)
-        setError(e instanceof Error ? e.message : "The preview failed.");
+        setError({ binding, message: e instanceof Error ? e.message : "The preview failed." });
     } finally {
-      pending.current = "";
-      if (live.current) setActive(false);
+      if (pending.current === key) {
+        pending.current = "";
+        if (live.current) {
+          setActive(false);
+          onActiveChangeRef.current?.(false);
+        }
+      }
     }
   }
   return (
@@ -163,14 +184,18 @@ export function SegmentationPreview({
           type="button"
           onClick={() =>
             void jobs.cancel(model, pending.current).catch((e) => {
-              if (live.current) setError(e instanceof Error ? e.message : "Could not cancel the preview.");
+              if (live.current)
+                setError({
+                  binding: current.current,
+                  message: e instanceof Error ? e.message : "Could not cancel the preview.",
+                });
             })
           }
         >
           Cancel preview
         </button>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error?.binding === binding && <p role="alert">{error.message}</p>}
       {display?.binding === binding && (
         <section aria-label="Segmentation preview">
           {display.value.views.map((view) => (

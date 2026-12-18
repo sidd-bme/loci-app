@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ResearchDesktopApi, ResearchJob, ResearchResult, ResearchSelection, ResearchSnapshot, ResearchSource,
   ResearchTissueImportPhase, ResearchTissueProfiles } from "../shared/research-contracts";
 import { sanitizeRendererError } from "./ContextHelp";
+import { SegmentationAllowanceControl } from "./SegmentationAllowanceControl";
 import "./TissueModelPanel.css";
 
 const PROFILE_ID = "puma-tissue-cpu" as const;
@@ -117,7 +118,7 @@ export function TissueModelPanel({ api, snapshot, source, selection, selectedRes
 }) {
   const [profile, setProfile] = useState<LoadedProfile | null>(null);
   const [loading, setLoading] = useState(false), [error, setError] = useState("");
-  const [workingBytes, setWorkingBytes] = useState(2 * GiB);
+  const [workingBytes, setWorkingBytes] = useState((window.loci?.platform === "win32" ? 4 : 2) * GiB);
   const sourceKey = JSON.stringify([snapshot.project.project_id, source.id, source.sha256]);
   const [declaration, setDeclaration] = useState<{ sourceKey: string; stain: string } | null>(null);
   const stain = declaration?.sourceKey === sourceKey ? declaration.stain : "";
@@ -130,12 +131,14 @@ export function TissueModelPanel({ api, snapshot, source, selection, selectedRes
   const mounted = useRef(true);
   const problem = sourceProblem(source, selection);
   const d = source.metadata.dimensions;
-  const request: TissueRequest | null = profile && !problem && d && stain === "hematoxylin-eosin" ? {
+  const extendedContract = profile?.extended_profile_contract_sha256;
+  const allowanceContract = workingBytes > 8 * GiB ? extendedContract : profile?.profile.contract_sha256;
+  const request: TissueRequest | null = profile && sha(allowanceContract) && !problem && d && stain === "hematoxylin-eosin" ? {
     source_id: source.id, source_sha256: source.sha256, series: source.metadata.selected_series!,
     context_selection: { x: 0, y: 0, width: d.x, height: d.y, c: 0, z: selection.z, t: selection.t, level: 0 },
     output_selection: { x: selection.x, y: selection.y, width: selection.width, height: selection.height,
       c: selection.c, z: selection.z, t: selection.t, level: selection.level },
-    profile_id: profileId, profile_contract_sha256: profile.profile.contract_sha256, runtime_contract_sha256: profile.runtimeHash,
+    profile_id: profileId, profile_contract_sha256: allowanceContract, runtime_contract_sha256: profile.runtimeHash,
     weights_sha256: profile.profile.model.sha256, rgb_policy: "puma-first-three-samples",
     declared_stain: "hematoxylin-eosin", working_bytes: workingBytes,
   } : null;
@@ -317,9 +320,8 @@ export function TissueModelPanel({ api, snapshot, source, selection, selectedRes
         <dt>Output region</dt><dd>{selection.width} × {selection.height} pixels at x {selection.x}, y {selection.y}</dd>
         <dt>Plane</dt><dd>Z {selection.z + 1}, T {selection.t + 1}</dd>
       </dl>}
-      <label>Memory allowance<select aria-label="Tissue model memory allowance" value={workingBytes} disabled={disabled} onChange={event => setWorkingBytes(Number(event.target.value))}>
-        {[2, 4, 8].map(size => <option key={size} value={size * GiB}>{size} GiB</option>)}
-      </select></label>
+      <SegmentationAllowanceControl api={api} workingBytes={workingBytes} onWorkingBytesChange={setWorkingBytes}
+        busy={disabled} accessibleName="Tissue model memory allowance" localModel="tissue" extended={sha(extendedContract)} />
       <details className="tissue-model-input-details"><summary>Normalization &amp; sample handling</summary>
         <p className="tissue-model-note">Local CPU execution normalizes the full native image, including when the output is a smaller region.</p>
         {source.metadata.sample_semantics === "RGBA" && <p className="tissue-model-note">The first three samples are used as RGB. Alpha is discarded without compositing.</p>}

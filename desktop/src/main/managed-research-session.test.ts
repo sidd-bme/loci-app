@@ -32,7 +32,50 @@ describe("managed research sessions", () => {
 
   afterEach(async () => {
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
     await fs.rm(root, { recursive: true, force: true });
+  });
+
+  it.each(["EPERM", "EBUSY", "EACCES"])("recovers a transient Windows registry rename failure (%s)", async code => {
+    vi.stubGlobal("process", { ...process, platform: "win32" });
+    const store = new ManagedResearchSessionStore(root);
+    const original = await createManaged(store, "Original");
+    const copy = path.join(root, "Copy.loci-study");
+    await fs.mkdir(copy);
+    const rename = vi.spyOn(fs, "rename").mockRejectedValueOnce(
+      Object.assign(new Error("test lock"), { code, syscall: "rename" }),
+    );
+    await expect(store.rememberSaved(original.sessionId, copy)).resolves.toMatchObject({ storage: "saved" });
+    expect(rename).toHaveBeenCalledTimes(2);
+    expect((await store.resolveActive()).projectPath).toBe(copy);
+    expect((await fs.readdir(root)).filter(name => name.endsWith(".tmp"))).toEqual([]);
+  });
+
+  it.each(["permanent", "changed", "disk full", "mac"])("preserves the prior session on a failed registry update (%s)", async scenario => {
+    vi.stubGlobal("process", { ...process, platform: scenario === "mac" ? "darwin" : "win32" });
+    const store = new ManagedResearchSessionStore(root);
+    const original = await createManaged(store, "Original");
+    const copy = path.join(root, "Private name.loci-study");
+    await fs.mkdir(copy);
+    const registry = path.join(root, "research-study.json");
+    const code = scenario === "disk full" ? "ENOSPC" : "EPERM";
+    const error = Object.assign(new Error(copy), { code, syscall: "rename" });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const rename = vi.spyOn(fs, "rename").mockImplementation(async () => {
+      if (scenario === "changed") {
+        const newer = JSON.parse(await fs.readFile(registry, "utf8"));
+        newer.sessions[0].title = "Newer title";
+        await fs.writeFile(registry, JSON.stringify(newer));
+      }
+      throw error;
+    });
+    await expect(store.rememberSaved(original.sessionId, copy)).rejects.toBe(error);
+    expect(rename).toHaveBeenCalledTimes(scenario === "permanent" ? 3 : 1);
+    const active = await store.resolveActive();
+    expect(active.projectPath).toBe(original.projectPath);
+    if (scenario === "changed") expect(active.state).toMatchObject({ title: "Newer title" });
+    expect(warn.mock.calls).toEqual([["[Loci] Save As / Recent work", "write registry", "rename", code]]);
+    expect((await fs.readdir(root)).filter(name => name.endsWith(".tmp"))).toEqual([]);
   });
 
   it("stores an opaque managed session with a private ownership marker and atomic record", async () => {

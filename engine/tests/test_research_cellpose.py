@@ -13,6 +13,7 @@ import tifffile
 from PIL import Image
 
 import loci_engine.cellpose_backend as cellpose_backend
+import loci_engine.local_memory as local_memory
 import loci_engine.research_cellpose as research_cellpose
 from loci_engine.cellpose_backend import (
     CELLPOSE_MODEL_ID,
@@ -162,6 +163,7 @@ def _inference(image: np.ndarray) -> SimpleNamespace:
                 ),
             },
             "inference_scale": 1.0,
+            **cellpose_backend.cpu_execution_options(),
         },
     )
 
@@ -483,11 +485,48 @@ def test_cellpose_preflight_uses_registered_plane_without_model_or_pixel_access(
         {"measurement_channels": [3]},
         {"measurement_channels": [0, 0]},
         {"profile_id": "unknown"},
-        {"working_bytes": 8 * 1024**3 + 1},
+        {"working_bytes": local_memory.MAX_LOCAL_WORKING_BYTES + 1},
         {"settings": request["settings"] | {"batch_size": False}},
     ):
         with pytest.raises((ValueError, TypeError)):
             wb.execute(operation, request | changes)
+
+
+def test_cellpose_preflight_large_aggregate_is_exact_and_host_independent(tmp_path, monkeypatch):
+    wb = _workbench(tmp_path)
+    path = tmp_path / "plane.tif"
+    tifffile.imwrite(path, np.zeros((12, 14), dtype=np.uint16))
+    source = wb.import_native(str(path))
+    # Model a larger registered grid without decoding or allocating its pixels.
+    source["metadata"]["levels"][0]["dimensions"].update(x=10000, y=10000)
+    monkeypatch.setattr(wb.project, "source", lambda source_id: source)
+    monkeypatch.setattr(local_memory, "installed_memory", lambda: None)
+    req = _request(source["id"], measurement_channels=[0]) | {"source_sha256": source["sha256"]}
+    req["selection"].update(width=7500, height=7500)
+    required = 7500**2 * (2 + 160 + 8)
+    assert required > 8 * 1024**3
+    for budget in (8 * 1024**3, required - 1, required):
+        estimate = wb.execute("cellpose_preflight", req | {"working_bytes": budget})
+        assert estimate["working_bytes"] == budget
+        assert estimate["required_working_bytes"] == required
+        assert estimate["within_budget"] is (budget == required)
+    req["selection"].update(width=8192, height=8192)
+    assert wb.execute("cellpose_preflight", req | {"working_bytes": 12 * 1024**3})["within_budget"]
+    for size in (8193, 8500, 10000):
+        req["selection"].update(width=size, height=size)
+        for budget in (512 * 1024**2, 12 * 1024**3, 24 * 1024**3):
+            with pytest.raises(ValueError, match="per-plane.*smaller crop"):
+                wb.execute("cellpose_preflight", req | {"working_bytes": budget})
+    wb.close()
+
+
+@pytest.mark.parametrize("preview", [True, False])
+def test_large_cellpose_grid_rejected_before_loading_model_or_pixels(preview):
+    request = _request("a" * 32)
+    request["selection"].update(width=8500, height=8500)
+    request["working_bytes"] = 12 * 1024**3
+    with pytest.raises(ValueError, match="per-plane.*smaller crop"):
+        research_cellpose._run_cellpose_core(None, request, preview_cpu=preview)
 
 
 def test_cellpose_preflight_counts_interleaved_bytes_with_unknown_host_capacity(
@@ -511,8 +550,9 @@ def test_cellpose_preflight_counts_interleaved_bytes_with_unknown_host_capacity(
     wb.close()
 
 
+@pytest.mark.parametrize("budget", [2 * 1024**3, 12 * 1024**3 + 17])
 def test_cellpose_honors_working_memory_allowance_and_rejects_insufficient_budget(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, budget: int
 ) -> None:
     from loci_engine.workbench import result_summary
 
@@ -539,15 +579,16 @@ def test_cellpose_honors_working_memory_allowance_and_rejects_insufficient_budge
     assert observed_working_bytes == []
 
     req = _request(source["id"], measurement_channels=[0])
-    req["working_bytes"] = 2 * 1024**3
+    monkeypatch.setattr(local_memory, "installed_memory", lambda: 32 * 1024**3)
+    req["working_bytes"] = budget
     response = workbench.execute("cellpose_run", req)
 
-    assert observed_working_bytes == [2 * 1024**3]
+    assert observed_working_bytes == [budget]
     result = workbench.project.result(response["result"]["id"])
-    assert result["provenance"]["resource_guard"]["working_memory_limit_bytes"] == 2 * 1024**3
-    assert result["provenance"]["accepted_request"]["working_bytes"] == 2 * 1024**3
+    assert result["provenance"]["resource_guard"]["working_memory_limit_bytes"] == budget
+    assert result["provenance"]["accepted_request"]["working_bytes"] == budget
     summary = result_summary(result)
-    assert summary["working_bytes"] == 2 * 1024**3
+    assert summary["working_bytes"] == budget
 
 
 # ---------------------------------------------------------------------------
@@ -643,8 +684,41 @@ def test_cellpose_model_status_missing_and_ready_are_path_free(
     assert estimates["runtime_required_bytes"] > 2 * CELLPOSE_SAM_V2_SPEC.size_bytes
 
 
+def test_preview_cpu_arithmetic_survives_offline_host_change_and_rejects_drift(
+    tmp_path, monkeypatch
+):
+    _patch_runtime(monkeypatch, tmp_path)
+    monkeypatch.setattr(cellpose_backend, "sys", SimpleNamespace(platform="linux"))
+    _, legacy = installed_cellpose_pins()
+    info = _inference(np.ones((12, 14))).runtime
+    original = {**legacy, "torch_version": "2.6.0+cpu", "cellpose": info}
+    verify = research_cellpose.cellpose_runtime_identity_from_record
+    assert verify(original) == legacy
+    monkeypatch.setattr(cellpose_backend, "sys", SimpleNamespace(platform="win32"))
+    _, windows = installed_cellpose_pins()
+    assert windows["backend"] != legacy["backend"]
+    assert verify(original) == legacy
+    options = {"use_bfloat16": False, "cpu_threads": cellpose_backend.WINDOWS_CPU_THREADS}
+    current = {**original, **windows, "cellpose": {**info, **options}}
+    assert verify(current) == windows
+    monkeypatch.setattr(cellpose_backend, "sys", SimpleNamespace(platform="darwin"))
+    assert verify(current) == windows
+    for altered in (
+        {},
+        {"use_bfloat16": False},
+        {"cpu_threads": options["cpu_threads"]},
+        {**options, "use_bfloat16": 0},
+        {**options, "use_bfloat16": True},
+        {**options, "cpu_threads": float(options["cpu_threads"])},
+        {**options, "cpu_threads": 11},
+    ):
+        with pytest.raises(PermissionError):
+            verify({**current, "cellpose": {**info, **altered}})
+
+
+@pytest.mark.parametrize("budget", [32 * 1024**2, 12 * 1024**3 + 17])
 def test_cellpose_preview_then_adopt_preserves_multichannel_provenance_without_hidden_leakage(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, budget: int
 ) -> None:
     workbench = _workbench(tmp_path)
     image = np.zeros((1, 3, 1, 12, 14), dtype=np.uint16)
@@ -677,7 +751,8 @@ def test_cellpose_preview_then_adopt_preserves_multichannel_provenance_without_h
     source = workbench.import_native(str(path), name="SECRET_SOURCE_PROMPT")
     _patch_runtime(monkeypatch, tmp_path)
 
-    req = _request(source["id"], measurement_channels=[0, 2])
+    monkeypatch.setattr(local_memory, "installed_memory", lambda: 32 * 1024**3)
+    req = _request(source["id"], measurement_channels=[0, 2]) | {"working_bytes": budget}
     preview_job = submit_job(workbench, req, "cp-preview-job-1", "cellpose_preview")
     preview_run = run_job(workbench, preview_job["id"])
 
@@ -688,6 +763,8 @@ def test_cellpose_preview_then_adopt_preserves_multichannel_provenance_without_h
 
     # 2. Preview ID binds to durable preview job ID and survives task-preview eviction
     preview_doc = preview_run["preview"]
+    assert preview_doc["working_bytes"] == budget
+    assert preview_doc["resource_guard"]["working_memory_limit_bytes"] == budget
     assert preview_doc["id"] == preview_job["id"]
     assert preview_doc["preview_job_id"] == preview_job["id"]
     assert preview_doc["schema"] == CELLPOSE_PREVIEW_SCHEMA
@@ -740,12 +817,27 @@ def test_cellpose_preview_then_adopt_preserves_multichannel_provenance_without_h
         "preview_id": preview_doc["id"],
         "preview_sha256": preview_doc["preview_sha256"],
     }
+    if budget > 8 * 1024**3:
+        with monkeypatch.context() as small_host:
+            small_host.setattr(local_memory, "installed_memory", lambda: 8 * 1024**3)
+            small_host.setattr(workbench, "load_scalar", lambda *a, **k: pytest.fail("decoded"))
+            assert cellpose_preview_request(workbench, **adopt_req) == req
+            for operation, body in (
+                ("cellpose_preview", req),
+                ("cellpose_run", req),
+                ("cellpose_adopt", adopt_req),
+            ):
+                with pytest.raises(ValueError, match="up to 8 GiB"):
+                    workbench.execute(operation, body)
+            assert not workbench.project.list_results()
     adopt_job = submit_job(workbench, adopt_req, "cp-adopt-job-1", "cellpose_adopt")
     adopted = run_job(workbench, adopt_job["id"])
     assert adopted["job"]["state"] == "succeeded"
     assert adopted["adopted"] is True
     assert adopted["result"]["preview_id"] == preview_doc["id"]
     assert adopted["result"]["preview_sha256"] == preview_doc["preview_sha256"]
+    assert adopted["result"]["working_bytes"] == budget
+    monkeypatch.setattr(local_memory, "installed_memory", lambda: None)
 
     record = workbench.project.result(adopted["result"]["id"])
     assert record["kind"] == "cellpose-segmentation"
@@ -790,6 +882,7 @@ def test_cellpose_preview_then_adopt_preserves_multichannel_provenance_without_h
         "revision_hash": adopted["result"]["revision_hash"],
     }
     info = workbench.execute("correction_info", binding)
+    assert workbench.result_view({"result_id": binding["result_id"]})["shape"] == [12, 14]
     assert info["measurement_channels"] == [
         {"index": 0, "name": "GFP/DAPI", "basis": "raw-source-channel-values"},
         {"index": 2, "name": "Marker_Ch2", "basis": "raw-source-channel-values"},
@@ -828,10 +921,13 @@ def test_cellpose_preview_then_adopt_preserves_multichannel_provenance_without_h
                     "expected_input_sha256": info["label_sha256"],
                 }
             ],
-            "working_bytes": 32 * 1024**2,
+            **({"working_bytes": budget} if budget <= 8 * 1024**3 else {}),
         },
     )
     corrected_record = workbench.project.result(corrected["result"]["id"])
+    correction = corrected_record["provenance"]["correction"]
+    assert correction["working_memory_limit_bytes"] == min(budget, 8 * 1024**3)
+    assert corrected["result"]["working_bytes"] == budget
     assert cellpose_result_pins(corrected_record) == installed_cellpose_pins()
     assert len(corrected["measurements"]) == 1
     assert set(corrected["measurements"][0]["intensity"]) == {
@@ -858,6 +954,7 @@ def test_cellpose_preview_then_adopt_preserves_multichannel_provenance_without_h
 
     reopened = Workbench(ResearchProject(workbench.project.root))
     restored = reopened.execute("result", {"result_id": corrected["result"]["id"]})
+    assert restored["result"]["working_bytes"] == budget
     assert restored["result"]["review"]["disposition"] == "reviewed"
     assert restored["measurements"][0]["intensity"]["source_channel_2"]["mean"] == pytest.approx(
         620.0
@@ -867,6 +964,7 @@ def test_cellpose_preview_then_adopt_preserves_multichannel_provenance_without_h
     export_project(workbench.project, archive_path)
     imported_project = import_project(archive_path, tmp_path / "imported-study")
     imported_result = imported_project.result(corrected["result"]["id"])
+    assert imported_result["provenance"]["accepted_request"]["working_bytes"] == budget
     assert cellpose_result_pins(imported_result) == installed_cellpose_pins()
     assert hashlib.sha256(path.read_bytes()).hexdigest() == source_hash
 
@@ -1064,7 +1162,7 @@ def test_cellpose_preview_and_adopt_through_real_backend_pipeline_and_checkpoint
                 assert Path(pretrained_model) == ckpt_path
                 assert Path(pretrained_model).read_bytes() == checkpoint_bytes
                 assert str(device) == "cpu"
-                assert use_bfloat16 is True
+                assert use_bfloat16 is (cellpose_backend.sys.platform != "win32")
 
             def eval(self, prepared: np.ndarray, **kwargs: object):
                 eval_calls.append({"shape": prepared.shape, "dtype": str(prepared.dtype), **kwargs})
@@ -1078,6 +1176,8 @@ def test_cellpose_preview_and_adopt_through_real_backend_pipeline_and_checkpoint
     except ImportError:
         real_torch = SimpleNamespace(
             __version__="2.6.0+cpu",
+            get_num_threads=lambda: 1,
+            set_num_threads=lambda n: None,
             device=lambda name: name,
             backends=SimpleNamespace(mps=SimpleNamespace(is_available=lambda: False)),
             cuda=SimpleNamespace(is_available=lambda: False),

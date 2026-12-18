@@ -45,6 +45,8 @@ from typing import Any, BinaryIO
 
 import numpy as np
 
+from . import cpu_torch
+from .local_memory import MAX_LOCAL_WORKING_BYTES, require_local_allowance
 from .puma_architecture import make_network, validate_state
 from .tissue_model_profiles import (
     PUMA_CLASS_NAMES,
@@ -206,8 +208,8 @@ def resource_preflight(
     _integer(
         working_bytes,
         PUMA_MIN_WORKING_BYTES,
-        PUMA_MAX_WORKING_BYTES,
-        "PUMA CPU requires an explicit working allowance between 2 and 8 GiB",
+        MAX_LOCAL_WORKING_BYTES,
+        "PUMA CPU requires at least 2 GiB within the supported local allowance",
     )
     context_pixels = int(context_rgb.shape[0] * context_rgb.shape[1])
     _, _, height, width = accepted["output_roi_yxhw"]
@@ -409,7 +411,11 @@ def plan_puma(
         _array_hash(context_rgb) == record["decoding"]["decoded_array_sha256"],
         "PUMA context changed while planning",
     )
-    return {"status": "planned-not-executed", "profile": puma_profile(), **record}
+    return {
+        "status": "planned-not-executed",
+        "profile": puma_profile(extended=working_bytes > PUMA_MAX_WORKING_BYTES),
+        **record,
+    }
 
 
 def _identity(path: Path) -> tuple[int, int, int, int, int]:
@@ -419,7 +425,10 @@ def _identity(path: Path) -> tuple[int, int, int, int, int]:
         raise FileNotFoundError("Approved PUMA model file is missing") from exc
     except OSError as exc:
         raise PumaBackendError("Approved PUMA model file cannot be inspected") from exc
-    _require(stat.S_ISREG(info.st_mode), "PUMA weights must be a regular nonsymlink file")
+    _require(
+        stat.S_ISREG(info.st_mode) and info.st_nlink == 1,
+        "PUMA weights must be a regular file without links",
+    )
     return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
 
 
@@ -450,14 +459,21 @@ def _verified_weights(weights: ApprovedPumaWeights, check: Check | None = None):
     _require(before[2] == PUMA_WEIGHTS_BYTES, "PUMA checkpoint has the wrong byte length")
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
     try:
-        descriptor = os.open(weights.path, flags)
+        if os.name == "nt":
+            from .windows_files import open_path
+
+            descriptor = open_path(weights.path)
+        else:
+            descriptor = os.open(weights.path, flags)
     except OSError as exc:
         raise PumaBackendError("Approved PUMA model file cannot be opened") from exc
     with os.fdopen(descriptor, "rb") as stream:
         opened = os.fstat(stream.fileno())
         _require(
-            (opened.st_dev, opened.st_ino, opened.st_size, opened.st_mtime_ns, opened.st_ctime_ns)
-            == before,
+            # On Windows lstat can report creation time where fstat reports
+            # change time. Compare those timestamps only within the same view.
+            (opened.st_dev, opened.st_ino, opened.st_size, opened.st_mtime_ns) == before[:4]
+            and (os.name == "nt" or opened.st_ctime_ns == before[4]),
             "PUMA model changed while opening",
         )
         _require(
@@ -465,8 +481,11 @@ def _verified_weights(weights: ApprovedPumaWeights, check: Check | None = None):
         )
         _require(_identity(weights.path) == before, "PUMA weights changed while hashing")
         yield stream
+        after = os.fstat(stream.fileno())
         _require(
-            _identity(weights.path) == before
+            opened.st_ctime_ns == after.st_ctime_ns
+            and opened.st_nlink == after.st_nlink == 1
+            and _identity(weights.path) == before
             and _hash_stream(stream, check=check) == PUMA_WEIGHTS_SHA256
             and _identity(weights.path) == before,
             "PUMA weights changed during use",
@@ -529,7 +548,8 @@ def _import_runtime() -> tuple[Any, Any, dict[str, Any]]:
     except (ImportError, OSError) as exc:
         raise PumaBackendError("The exact optional PUMA runtime could not be imported") from exc
     _require(
-        str(torch.__version__) == PUMA_RUNTIME_VERSIONS["torch"]
+        str(torch.__version__) == cpu_torch.local_pair()[0]
+        and torch.version.cuda is None
         and torch.version.git_version == PUMA_TORCH_GIT_VERSION
         and np.__version__ == PUMA_RUNTIME_VERSIONS["numpy"]
         and scipy.__version__ == PUMA_RUNTIME_VERSIONS["scipy"],
@@ -541,7 +561,7 @@ def _import_runtime() -> tuple[Any, Any, dict[str, Any]]:
         gaussian_filter,
         {
             "numeric_profile": PUMA_NUMERIC_PROFILE,
-            "versions": dict(PUMA_RUNTIME_VERSIONS),
+            "versions": {**PUMA_RUNTIME_VERSIONS, "torch": str(torch.__version__)},
             "python_version": platform.python_version(),
             "platform": platform.platform(),
             "machine": platform.machine(),
@@ -794,6 +814,7 @@ def infer_puma(
     """
     _require(progress is None or callable(progress), "PUMA progress callback must be callable")
     padded, record = _prepare(context_rgb, request, working_bytes, check)
+    require_local_allowance(working_bytes)
     # Metadata and artifact gates precede all optional native imports.
     _require(
         runtime_metadata_status()["status"] == "metadata-matches-unverified",
@@ -838,7 +859,7 @@ def infer_puma(
             "schema": "loci.puma-inference/v1",
             "status": "executed-not-qualified",
             "adopted": False,
-            "profile": puma_profile(),
+            "profile": puma_profile(extended=working_bytes > PUMA_MAX_WORKING_BYTES),
             "profile_id": PUMA_PROFILE_ID,
             **record,
             "runtime": runtime,

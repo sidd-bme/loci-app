@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
+from local_links import directory_link, file_link
 
 from loci_engine import care_planaria_backend as backend
 from loci_engine import care_planaria_setup as setup
@@ -24,7 +25,14 @@ def record_runtime(profile, runtime):
     # Same fixed schema and storage entry used by the shared StarDist registration.
     record = profile / "tapenade-zenodo-14748083/runtime.json"
     record.parent.mkdir(mode=0o700, parents=True)
-    record.write_text(json.dumps({"runtime": setup.shared.SITE_SHA256, "directory": str(runtime)}))
+    record.write_text(
+        json.dumps(
+            {
+                "runtime": setup.runtime_windows.local_site("stardist", setup.shared.SITE_SHA256),
+                "directory": str(runtime),
+            }
+        )
+    )
     return record
 
 
@@ -63,8 +71,9 @@ def test_installs_once_and_runner_consumes_a_checked_snapshot(fixture, profile, 
     with pytest.raises(ValueError), setup.installed_inputs():
         pytest.fail("Missing runtime")
     runtime = tmp_path / "env"
-    (runtime / "bin").mkdir(parents=True)
-    (runtime / "bin/python").touch()
+    executable = runtime / ("python/python.exe" if os.name == "nt" else "bin/python")
+    executable.parent.mkdir(parents=True)
+    executable.touch()
     record_runtime(profile, runtime)
     assert setup.status() == {**missing, "runtime_ready": True, "model_ready": True, "ready": True}
     with setup.installed_inputs() as (archive, directory):
@@ -137,21 +146,24 @@ def test_refuses_symlinks_and_special_files(fixture, profile, tmp_path, where):
     target.mkdir()
     alias = tmp_path / "alias"
     if where == "source":
-        alias.symlink_to(selected)
+        file_link(alias, selected)
         selected = alias
     elif where == "source-parent":
-        alias.symlink_to(selected.parent)
+        directory_link(alias, selected.parent)
         selected = alias / selected.name
     elif where == "destination":
         installed.parent.mkdir(parents=True)
-        installed.symlink_to(selected)
+        file_link(installed, selected)
     elif where == "namespace":
         profile.mkdir()
-        installed.parent.symlink_to(target)
+        directory_link(installed.parent, target)
     elif where == "home":
-        profile.symlink_to(target)
+        directory_link(profile, target)
     else:
-        os.mkfifo(alias)
+        if os.name == "nt":
+            alias.mkdir()  # a plain directory is likewise never a file
+        else:
+            os.mkfifo(alias)
         selected = alias
     with pytest.raises(ValueError):
         setup.install_model(selected)
@@ -176,8 +188,10 @@ def test_concurrent_import_and_replaced_picker_source(fixture):
             other.write_bytes(original)
             other.replace(selected)
 
-    with pytest.raises(ValueError, match="identity"):
+    with pytest.raises(ValueError, match="could not import" if os.name == "nt" else "identity"):
         setup.install_model(selected, progress=replace)
+    if os.name == "nt":
+        assert selected.with_suffix(".new").read_bytes() == selected.read_bytes() == original
     assert not installed.exists()
     with ThreadPoolExecutor(max_workers=2) as pool:
         statuses = list(pool.map(setup.install_model, [selected, selected]))

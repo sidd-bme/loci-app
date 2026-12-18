@@ -6,6 +6,15 @@ import path from "node:path";
 import { promisify } from "node:util";
 
 import { _electron as electron } from "playwright";
+import { checkSystemUsage } from "./system-usage.qa.mjs";
+import {
+  applyBackgroundQaWindow,
+  assertSupportedQaPlatform,
+  prepareElectronLaunchEnv,
+  preparePythonEnv,
+  primaryModifierKey,
+  resolveQaRuntimeLayout,
+} from "../../scripts/packaged-qa-platform.mjs";
 
 const run = promisify(execFile);
 const desktopRoot = path.resolve(import.meta.dirname, "..");
@@ -33,38 +42,28 @@ if (
   throw new Error("LOCI_PACKAGED_APP and its LOCI_QA_APP alias disagree.");
 }
 if (packagedAppInput && !path.isAbsolute(packagedAppInput)) {
-  throw new Error("LOCI_PACKAGED_APP must be an absolute path to Loci.app.");
+  throw new Error("LOCI_PACKAGED_APP must be an absolute path to the packaged Loci app.");
 }
 const packagedApp = packagedAppInput ? path.resolve(packagedAppInput) : null;
 const packaged = packagedApp !== null;
 if (packaged === (process.env.LOCI_QA_DEV === "1")) {
   throw new Error(
-    "Set exactly one runtime: LOCI_PACKAGED_APP=/absolute/Loci.app or LOCI_QA_DEV=1.",
+    "Set exactly one runtime: LOCI_PACKAGED_APP=/absolute/path/to/app or LOCI_QA_DEV=1.",
   );
 }
-if (process.platform !== "darwin") {
-  throw new Error("The workbench refresh journey currently qualifies macOS Electron builds.");
-}
+assertSupportedQaPlatform({ label: "The workbench refresh journey" });
 
-const executablePath = packaged
-  ? path.join(packagedApp, "Contents", "MacOS", "Loci")
-  : path.join(
-      desktopRoot,
-      "node_modules",
-      "electron",
-      "dist",
-      "Electron.app",
-      "Contents",
-      "MacOS",
-      "Electron",
-    );
-const workerPath = packaged
-  ? path.join(packagedApp, "Contents", "Resources", "loci-engine", "loci-engine")
-  : path.join(projectRoot, "engine", ".venv", "bin", "python");
-const mainArtifact = packaged
-  ? path.join(packagedApp, "Contents", "Resources", "app.asar")
-  : path.join(desktopRoot, ".vite", "build", "main.cjs");
-const independentPython = path.join(projectRoot, "engine", ".venv", "bin", "python");
+const {
+  executable: executablePath,
+  worker: workerPath,
+  mainArtifact,
+  python: independentPython,
+} = resolveQaRuntimeLayout({
+  projectRoot,
+  desktopRoot,
+  packagedApp,
+  label: "The workbench refresh journey",
+});
 const fixturePaths = ["alpha", "bravo", "charlie"].map((name) =>
   path.join(fixtureRoot, `order-${name}.ome.tiff`),
 );
@@ -124,10 +123,11 @@ async function generateFixtures() {
   await fs.writeFile(
     generator,
     String.raw`from pathlib import Path
+import sys
 import numpy as np
 import tifffile
 
-outputs = [Path(value) for value in ${JSON.stringify(fixturePaths)}]
+outputs = [Path(value) for value in sys.argv[1:]]
 for index, output in enumerate(outputs):
     y, x = np.ogrid[:48, :64]
     channel_0 = (((x * (index + 3) + y * 5 + index * 101) % 4096) * 32).astype(np.uint16)
@@ -149,7 +149,11 @@ for index, output in enumerate(outputs):
     )
 `,
   );
-  await run(independentPython, [generator], { timeout: 120_000 });
+  await run(independentPython, [generator, ...fixturePaths], {
+    timeout: 120_000,
+    windowsHide: true,
+    env: preparePythonEnv(),
+  });
 }
 
 async function launch(userData) {
@@ -157,13 +161,11 @@ async function launch(userData) {
     executablePath,
     args: [...(packaged ? [] : [desktopRoot]), `--user-data-dir=${userData}`],
     cwd: desktopRoot,
+    env: prepareElectronLaunchEnv(),
     timeout: 120_000,
   });
   const window = await instance.firstWindow();
-  if (process.env.LOCI_QA_BACKGROUND === "1") await instance.evaluate(({ app, BrowserWindow }) => {
-    for (const window of BrowserWindow.getAllWindows()) { window.setFocusable(false); window.blur(); }
-    app.hide();
-  });
+  await applyBackgroundQaWindow(instance);
   await instance.evaluate(({ BrowserWindow }) => {
     BrowserWindow.getAllWindows()[0]?.setBounds({ width: 1320, height: 860 });
   });
@@ -321,10 +323,11 @@ async function waitForPalette(sourceIds, expected) {
 }
 
 async function selectAllSources(sourceIds) {
+  const toggleModifier = primaryModifierKey();
   for (const sourceId of sourceIds) {
     const button = page.locator(`.research-source-item[data-source-id="${sourceId}"]`);
     if (await button.getAttribute("aria-selected") !== "true") {
-      await button.click({ modifiers: ["Meta"] });
+      await button.click({ modifiers: [toggleModifier] });
       await waitForActiveSource(sourceId);
     }
   }
@@ -480,7 +483,7 @@ try {
   await generateFixtures();
 
   const git = async (...args) =>
-    (await run("git", args, { cwd: projectRoot })).stdout.trim();
+    (await run("git", args, { cwd: projectRoot, windowsHide: true })).stdout.trim();
   sourceIdentity = {
     head: await git("rev-parse", "HEAD"),
     head_tree: await git("rev-parse", "HEAD^{tree}"),
@@ -495,6 +498,8 @@ try {
   };
   buildIdentity = {
     mode: packaged ? "packaged" : "development",
+    platform: process.platform,
+    arch: process.arch,
     app_path: packagedApp,
     executable_path: executablePath,
     executable_sha256: await sha256(executablePath),
@@ -756,6 +761,7 @@ try {
     return false;
   }, undefined, { timeout: 30_000 });
   await capture("07-explicit-reopen");
+  journey.system_usage = await checkSystemUsage(page, () => capture("08-system-usage"));
   journey.order.reopened = reopenedOrder;
   journey.batch_colors.reopened = reopenedPalettes;
   journey.study = {

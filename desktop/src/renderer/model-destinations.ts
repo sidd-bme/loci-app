@@ -48,7 +48,7 @@ export function modelDestinations({
     }
     if (route === "care-planaria-restore") {
       if (!source) return "Open a low-light planarian fluorescence Z stack.";
-      if (!api.carePlanariaStatus || api.tapenadeSupported === false) return "CARE requires the shared CPU runtime on an Apple silicon Mac.";
+      if (!api.carePlanariaStatus || api.tapenadeSupported === false) return "CARE requires the shared CPU runtime on Windows x64 or an Apple silicon Mac.";
       if (labelSelectionLocked || switching())
         return "Wait for the active source or take control of the image.";
       return carePlanariaSourceIssue(source, { ...shownSelection, level: 0 });
@@ -69,7 +69,7 @@ export function modelDestinations({
     }
     if (route === "plantseg-segment") {
       if (!source) return "Open an original confocal cell-wall stack.";
-      if (api.plantsegSupported === false) return "The CPU decoder requires macOS 14 or later on Apple silicon.";
+      if (api.plantsegSupported === false) return "The CPU decoder requires Windows x64 or macOS 14 or later on Apple silicon.";
       if (!api.plantsegStatus || !api.setupPlantSeg) return "PlantSeg is unavailable in this runtime.";
       if (labelSelectionLocked || switching())
         return "Wait for the active source or take control of the image.";
@@ -78,7 +78,7 @@ export function modelDestinations({
     }
     if (route === "tapenade-segment") {
       if (!source) return "Open a calibrated native nuclear fluorescence stack.";
-      if (api.tapenadeSupported === false) return "The verified CPU runtime requires an Apple silicon Mac.";
+      if (api.tapenadeSupported === false) return "The verified CPU runtime requires Windows x64 or an Apple silicon Mac.";
       if (!api.tapenadeStatus || !api.setupTapenade) return "This runtime cannot run the Tapenade profile.";
       if (labelSelectionLocked || switching())
         return "Wait for the active source or take control of the image.";
@@ -87,7 +87,7 @@ export function modelDestinations({
     }
     if (route === "stardist2d-segment") {
       if (!source) return "Open a native scalar 2D nuclear fluorescence image.";
-      if (api.stardist2dSupported === false) return "The verified CPU runtime requires an Apple silicon Mac.";
+      if (api.stardist2dSupported === false) return "The verified CPU runtime requires Windows x64 or an Apple silicon Mac.";
       if (!api.stardist2dStatus || !api.setupStarDist2D) return "This runtime cannot run the StarDist 2D profile.";
       if (labelSelectionLocked || switching())
         return "Wait for the active source or take control of the image.";
@@ -106,7 +106,7 @@ export function modelDestinations({
       return typeof target === "string" ? target : null;
     }
     if (route === "mindgrab-extract") return api.mindGrabSupported && api.extractBrain
-      ? mindGrabUnavailable(source ?? undefined) : "This runtime requires an Apple silicon Mac.";
+      ? mindGrabUnavailable(source ?? undefined) : "This runtime requires Windows x64 or an Apple silicon Mac.";
     if (route === "organoid-positions") {
       if (!source) return "Open a calibrated 3D nuclear fluorescence time series.";
       if (!api.organoidPositionsStatus) return "This installation does not provide native OrganoidTracker.";

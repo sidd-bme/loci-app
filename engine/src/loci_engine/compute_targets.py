@@ -11,6 +11,7 @@ import hashlib
 import os
 import re
 import shlex
+from contextlib import nullcontext
 from copy import deepcopy
 from dataclasses import asdict
 from pathlib import Path
@@ -25,9 +26,12 @@ from .working_result import _sha256_file_stable
 DRAFT_SCHEMA = "loci.compute-ssh-import/v1"
 _ALIAS = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _runner_factory = SubprocessRunner
+_WINDOWS = os.name == "nt"
 
 
 def _pin_file(project: ResearchProject, content: bytes) -> Path:
+    if _WINDOWS:
+        return project.pin(content)
     hosts = project.root / "ssh-hosts"
     hosts.mkdir(mode=0o700, exist_ok=True)
     if (
@@ -55,9 +59,9 @@ def _pin_file(project: ResearchProject, content: bytes) -> Path:
     return pinned
 
 
-def _store(directory: str) -> ResearchProject:
+def _posix_store(directory: str) -> ResearchProject:
     if os.name != "posix":
-        raise ValueError("Saved SSH compute targets currently require macOS or Linux")
+        raise ValueError("Unsupported operating system for private compute settings")
     root = Path(directory)
     if not root.is_absolute() or root.is_symlink():
         raise ValueError("Compute settings need a private application directory")
@@ -81,17 +85,44 @@ def _target(project: ResearchProject, request: dict[str, Any]) -> dict[str, Any]
     matches = [item for item in remote._profiles(project) if item["id"] == target_id]
     if len(matches) != 1 or matches[0]["revision"] != revision:
         raise ValueError("Compute target changed; reload Settings before continuing")
-    remote._profile_from_data(matches[0]["data"])
+    if not _WINDOWS:
+        remote._profile_from_data(matches[0]["data"])
     return matches[0]
 
 
-def _resolve_ssh(project: ResearchProject, request: dict[str, Any]) -> dict[str, Any]:
+def _resolve_ssh(
+    project: ResearchProject, request: dict[str, Any], *, importing: bool = False
+) -> dict[str, Any]:
     remote._exact(request, {"alias"}, "SSH alias import")
     alias = request["alias"]
     if not isinstance(alias, str) or not _ALIAS.fullmatch(alias):
         raise ValueError("Enter one SSH alias from your OpenSSH configuration")
     runner = _runner_factory()
-    resolved = runner.run(["ssh", "-G", "--", alias], output_limit=64 * 1024)
+    if _WINDOWS:
+        from .compute_targets_windows import alias_config
+
+        config = project.stack.enter_context(alias_config())
+        resolved = runner.run(
+            [
+                "ssh",
+                "-G",
+                "-F",
+                str(config),
+                "-o",
+                "BatchMode=yes",
+                "-o",
+                "CanonicalizeHostname=no",
+                "-o",
+                "StrictHostKeyChecking=yes",
+                "-o",
+                "UpdateHostKeys=no",
+                "--",
+                alias,
+            ],
+            output_limit=64 * 1024,
+        )
+    else:
+        resolved = runner.run(["ssh", "-G", "--", alias], output_limit=64 * 1024)
     if resolved.returncode:
         raise RemoteComputeError("OpenSSH could not resolve this alias")
     fields: dict[str, list[str]] = {}
@@ -99,40 +130,82 @@ def _resolve_ssh(project: ResearchProject, request: dict[str, Any]) -> dict[str,
         key, separator, value = line.partition(" ")
         if separator:
             fields.setdefault(key, []).append(value.strip())
+    if _WINDOWS and (
+        any(len(fields.get(key, [])) > 1 for key in ("hostname", "port", "hostkeyalias"))
+        or len(fields.get("identityfile", [])) > 64
+    ):
+        raise ValueError("OpenSSH returned an ambiguous alias destination")
     host = fields.get("hostname", [""])[0]
     port = fields.get("port", ["22"])[0]
     host_alias = fields.get("hostkeyalias", [""])[0]
     if host_alias.lower() == "none":
         host_alias = ""
+    if _WINDOWS and (
+        not re.fullmatch(r"[A-Za-z0-9._:\[\]-]+", host)
+        or not re.fullmatch(r"[1-9][0-9]{0,4}", port)
+    ):
+        raise ValueError("OpenSSH returned an invalid alias destination")
     if not host or not port.isdecimal() or not 1 <= int(port) <= 65535:
         raise ValueError("OpenSSH returned an invalid alias destination")
     lookup = host_alias or (host if port == "22" else f"[{host}]:{port}")
     if not re.fullmatch(r"[A-Za-z0-9._:\[\]-]+", lookup):
         raise ValueError("OpenSSH returned an unsupported host identity")
-    keys: list[tuple[str, str]] = []
-    for value in fields.get("userknownhostsfile", []):
+    values = fields.get("userknownhostsfile", [])
+    sources = project.sources(values) if _WINDOWS else _posix_sources(values)
+    content, fingerprint = _trusted_key(runner, lookup, sources)
+    if _WINDOWS:
+        identity = project.identity(fields.get("identityfile", []))
+    else:
+        identities = [Path(value).expanduser() for value in fields.get("identityfile", [])]
+        identity = next(
+            (
+                item
+                for item in identities
+                if item.is_absolute() and item.is_file() and not item.is_symlink()
+            ),
+            None,
+        )
+    # Only explicit import may create a new Windows pin. Rechecking a draft
+    # or resuming setup cannot restore a missing pin or adopt a replacement.
+    pinned = project.pin(content, create=importing) if _WINDOWS else _pin_file(project, content)
+    return {
+        "known_host": lookup,
+        "known_hosts_file": str(pinned),
+        "host_key_sha256": fingerprint,
+        "identity_file": str(identity) if identity else None,
+    }
+
+
+def _posix_sources(values):
+    for value in values:
         for name in shlex.split(value):
             source = Path(name).expanduser()
             if not source.is_absolute() or source.is_symlink() or not source.is_file():
                 continue
             if source.stat().st_size > 4 * 1024**2:
                 raise ValueError("The SSH host file exceeds the supported import size")
-            found = runner.run(
-                ["ssh-keygen", "-F", lookup, "-f", str(source)], output_limit=64 * 1024
-            )
-            if found.returncode not in {0, 1}:
-                raise ValueError("The trusted SSH host identity could not be read")
-            for line in found.stdout.splitlines():
-                parts = line.split()
-                if parts and parts[0] == "@revoked":
-                    raise ValueError("This host has a revoked key; resolve it in OpenSSH first")
-                if len(parts) >= 3 and not parts[0].startswith(("#", "@")):
-                    algorithm, encoded = parts[1:3]
-                    if algorithm not in {"ssh-ed25519", "ecdsa-sha2-nistp256", "ssh-rsa"}:
-                        continue
-                    key = base64.b64decode(encoded, validate=True)
-                    digest = base64.b64encode(hashlib.sha256(key).digest()).decode().rstrip("=")
-                    keys.append((algorithm, encoded + "|SHA256:" + digest))
+            yield source
+
+
+def _trusted_key(runner, lookup, sources):
+    keys: list[tuple[str, str]] = []
+    for source in sources:
+        found = runner.run(["ssh-keygen", "-F", lookup, "-f", str(source)], output_limit=64 * 1024)
+        if _WINDOWS and found.returncode == 1 and not found.stdout.strip() and not found.stderr:
+            continue
+        if found.returncode not in {0, 1} or (_WINDOWS and (found.returncode or found.stderr)):
+            raise ValueError("The trusted SSH host identity could not be read")
+        for line in found.stdout.splitlines():
+            parts = line.split()
+            if parts and parts[0] == "@revoked":
+                raise ValueError("This host has a revoked key; resolve it in OpenSSH first")
+            if len(parts) >= 3 and not parts[0].startswith(("#", "@")):
+                algorithm, encoded = parts[1:3]
+                if algorithm not in {"ssh-ed25519", "ecdsa-sha2-nistp256", "ssh-rsa"}:
+                    continue
+                key = base64.b64decode(encoded, validate=True)
+                digest = base64.b64encode(hashlib.sha256(key).digest()).decode().rstrip("=")
+                keys.append((algorithm, encoded + "|SHA256:" + digest))
     if not keys:
         raise ValueError("Trust this host in OpenSSH first, then import its alias again")
     rank = {"ssh-ed25519": 0, "ecdsa-sha2-nistp256": 1, "ssh-rsa": 2}
@@ -143,26 +216,18 @@ def _resolve_ssh(project: ResearchProject, request: dict[str, Any]) -> dict[str,
         raise ValueError("Resolve the conflicting host keys in OpenSSH before importing")
     encoded, fingerprint = chosen[1].split("|")
     content = f"{lookup} {chosen[0]} {encoded}\n".encode()
-    pinned = _pin_file(project, content)
-    identities = [Path(value).expanduser() for value in fields.get("identityfile", [])]
-    identity = next(
-        (
-            item
-            for item in identities
-            if item.is_absolute() and item.is_file() and not item.is_symlink()
-        ),
-        None,
-    )
-    return {
-        "known_host": lookup,
-        "known_hosts_file": str(pinned),
-        "host_key_sha256": fingerprint,
-        "identity_file": str(identity) if identity else None,
-    }
+    return content, fingerprint
+
+
+def _verify_current(project, alias, connection):
+    project.verify_connection(connection)
+    current = _resolve_ssh(project, {"alias": alias})
+    if any(connection[key] != value for key, value in current.items()):
+        raise ValueError("SSH host identity has changed. Verify it before reimporting.")
 
 
 def _import_ssh(project: ResearchProject, request: dict[str, Any]) -> dict[str, Any]:
-    connection = _resolve_ssh(project, request)
+    connection = _resolve_ssh(project, request, importing=True)
     alias = request["alias"]
     fingerprint = connection["host_key_sha256"]
     draft_id = remote._document_id("compute-ssh-import", alias)
@@ -217,15 +282,23 @@ def _remember(
     if not _ALIAS.fullmatch(alias) or source["id"] != remote._profile_id(alias):
         raise ValueError("Choose one saved study target")
     data = deepcopy(source["data"])
-    data.pop("app_target", None)
-    known_hosts = Path(data["private_profile"]["known_hosts_file"])
-    if known_hosts.stat().st_size > 4 * 1024**2:
-        raise ValueError("The SSH host file exceeds the supported import size")
-    digest, size = _sha256_file_stable(known_hosts, reject_symlink=True)
-    with os.fdopen(os.open(known_hosts, os.O_RDONLY | os.O_NOFOLLOW), "rb") as stream:
-        content = stream.read(4 * 1024**2 + 1)
-    if len(content) != size or hashlib.sha256(content).hexdigest() != digest:
-        raise ValueError("The SSH host file changed while it was being saved")
+    binding = data.pop("app_target", None)
+    if _WINDOWS:
+        private = data["private_profile"]
+        known_hosts = project.study_files(private, managed=binding is not None)
+        remote._profile_from_data(data)
+        content, fingerprint = _trusted_key(_runner_factory(), private["known_host"], [known_hosts])
+        if fingerprint != private["host_key_sha256"]:
+            raise ValueError("The study host key changed")
+    else:
+        known_hosts = Path(data["private_profile"]["known_hosts_file"])
+        if known_hosts.stat().st_size > 4 * 1024**2:
+            raise ValueError("The SSH host file exceeds the supported import size")
+        digest, size = _sha256_file_stable(known_hosts, reject_symlink=True)
+        with os.fdopen(os.open(known_hosts, os.O_RDONLY | os.O_NOFOLLOW), "rb") as stream:
+            content = stream.read(4 * 1024**2 + 1)
+        if len(content) != size or hashlib.sha256(content).hexdigest() != digest:
+            raise ValueError("The SSH host file changed while it was being saved")
     data["private_profile"]["known_hosts_file"] = str(_pin_file(project, content))
     existing = remote._profiles(project)
     if (
@@ -265,7 +338,21 @@ def dispatch(
         raise ValueError("Unsupported compute settings operation")
     if not isinstance(request, dict):
         raise ValueError("Compute settings request must be an object")
-    project = _store(directory)
+    if _WINDOWS:
+        from .compute_targets_windows import store
+
+        context = store(directory)
+    else:
+        context = nullcontext(_posix_store(directory))
+    with context as project:
+        return _dispatch(project, operation, request, study)
+
+
+def _dispatch(project, operation, request, study):
+    from . import compute_download as download
+    from . import compute_provision as setup
+    from . import compute_setup_mcp as agent
+
     if operation in agent.OPERATIONS:
         return agent.dispatch(project, operation, request)
     if operation in download.OPERATIONS:
@@ -301,6 +388,9 @@ def dispatch(
         if len(drafts) != 1 or drafts[0]["revision"] != _revision(request["draft_revision"]):
             raise ValueError("SSH import changed; import the alias again")
         draft = drafts[0]["data"]
+        if _WINDOWS:
+            project.expected_draft = (draft_id, drafts[0]["revision"])
+            _verify_current(project, draft["alias"], draft["private_connection"])
         if request["scheduler"] not in {"pbs", "pbspro", "slurm"}:
             raise ValueError("Choose a supported batch scheduler")
         values = {key: request[key] for key in _SETUP_KEYS - {"draft_id", "draft_revision"}}
@@ -340,6 +430,13 @@ def dispatch(
         "Compute target action",
     )
     envelope = _target(project, request)
+    if _WINDOWS and operation != "forget":
+        data = envelope["data"]
+        if operation == "test":
+            _verify_current(project, data["alias"], data["private_profile"])
+        else:
+            project.verify_connection(data["private_profile"])
+        remote._profile_from_data(data)
     if operation == "test":
         return remote._test_profile(
             holder,

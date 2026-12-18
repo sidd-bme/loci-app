@@ -13,6 +13,9 @@ import sys
 from types import MappingProxyType
 from typing import Any
 
+from . import cpu_torch
+from .local_memory import MAX_LOCAL_WORKING_BYTES
+
 PUMA_PROFILE_ID = "puma-tissue-cpu"
 PUMA_PROFILE_VERSION = "0.1.0"
 PUMA_NUMERIC_PROFILE = "puma-engine312-cpu-fp32-network-fp16-stitch/v1"
@@ -39,11 +42,13 @@ PUMA_CLASS_NAMES = (
 PUMA_EPIDERMIS_CLASS = 4
 # The target engine profile intentionally differs from the Python 3.11 / NumPy
 # 1.26 prototype. Matching Torch alone does not establish numerical equivalence.
-PUMA_RUNTIME_VERSIONS = MappingProxyType({"torch": "2.13.0", "numpy": "2.4.6", "scipy": "1.18.1"})
+PUMA_RUNTIME_VERSIONS = MappingProxyType(
+    {"torch": cpu_torch.BASE[0], "numpy": "2.4.6", "scipy": "1.18.1"}
+)
 PUMA_PYTHON_VERSION = (3, 12)
 
 
-def puma_profile() -> dict[str, Any]:
+def puma_profile(*, extended: bool = False) -> dict[str, Any]:
     """Return a fresh, path-free profile; it grants no execution authority."""
     record: dict[str, Any] = {
         "schema": "loci.tissue-model-profile/v1",
@@ -143,6 +148,11 @@ def puma_profile() -> dict[str, Any]:
             "scope": "epidermis-class-mask-is-not-a-basal-boundary-or-dermis-definition",
         },
     }
+    # The original digest still identifies existing installations and results.
+    # Larger opt-in budgets use a separate, portable resource contract.
+    if extended:
+        record["version"] = "0.2.0"
+        record["resources"]["maximum_working_bytes"] = MAX_LOCAL_WORKING_BYTES
     encoded = json.dumps(record, sort_keys=True, separators=(",", ":"), allow_nan=False)
     record["contract_sha256"] = hashlib.sha256(encoded.encode()).hexdigest()
     return record
@@ -158,9 +168,10 @@ def runtime_metadata_status() -> dict[str, Any]:
             observed[name] = None
     python = list(sys.version_info[:2])
     missing = [name for name, value in observed.items() if value is None]
+    required = dict(PUMA_RUNTIME_VERSIONS)
     mismatched = [
         name
-        for name, expected in PUMA_RUNTIME_VERSIONS.items()
+        for name, expected in required.items()
         if observed[name] is not None and observed[name] != expected
     ]
     if tuple(python) != PUMA_PYTHON_VERSION:
@@ -169,7 +180,7 @@ def runtime_metadata_status() -> dict[str, Any]:
         "status": (
             "missing" if missing else "mismatch" if mismatched else "metadata-matches-unverified"
         ),
-        "expected": dict(PUMA_RUNTIME_VERSIONS),
+        "expected": required,
         "observed": observed,
         "expected_python_major_minor": list(PUMA_PYTHON_VERSION),
         "observed_python_major_minor": python,

@@ -14,7 +14,7 @@ import os
 import shutil
 import uuid
 from collections.abc import Sequence
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
@@ -23,6 +23,7 @@ import numpy as np
 
 from .quantitative import Geometry
 
+_WINDOWS = os.name == "nt"
 DEFAULT_MAX_DECODED_BYTES = 512 * 1024 * 1024
 MAX_DECODED_BYTES = 8 * 1024**3
 DEFAULT_MAX_DICOM_FILES = 4096
@@ -722,13 +723,34 @@ def enumerate_dicom_series(
     return tuple(candidates)
 
 
+@contextmanager
+def _single_source(source):
+    path = Path(source).expanduser()
+    if _WINDOWS and path.name.rstrip(" .").lower().endswith((".nii", ".nii.gz")):
+        from . import windows_nifti
+
+        try:
+            with windows_nifti.source(path) as checked:
+                yield checked
+        except MedicalImageError:
+            raise
+        except (OSError, ValueError):
+            raise MedicalImageError(
+                "NIfTI reading requires an ordinary local NTFS file and a short ASCII "
+                "temporary directory for Unicode or long paths"
+            ) from None
+    else:
+        yield _safe_file(path)
+
+
 def inspect_medical(
     source: str | os.PathLike[str] | Sequence[str | os.PathLike[str]],
 ) -> MedicalInspection:
     """Inspect one NIfTI/NRRD file or an exact DICOM file selection without decoding pixels."""
     if isinstance(source, (str, os.PathLike)):
-        inspection, _ = _inspect_file(_safe_file(source))
-        return inspection
+        with _single_source(source) as path:
+            inspection, _ = _inspect_file(path)
+            return inspection
     plan = _dicom_plan(source)
     identity, encoded_bytes = _hash_files(plan.files)
     decoded = math.prod(plan.shape) * np.dtype("float64").itemsize
@@ -788,8 +810,16 @@ def read_medical(
     max_decoded_bytes: int = DEFAULT_MAX_DECODED_BYTES,
 ) -> MedicalVolume:
     """Read a finite scalar array, enforcing identity and memory bounds before pixel decode."""
+    if isinstance(source, (str, os.PathLike)):
+        # Inspect and decode the very same snapshot, including the final hash.
+        with _single_source(source) as path:
+            return _read_medical(path, region, expected_identity, max_decoded_bytes)
+    return _read_medical(source, region, expected_identity, max_decoded_bytes)
+
+
+def _read_medical(source, region, expected_identity, max_decoded_bytes) -> MedicalVolume:
     library = _require_sitk()
-    inspection = inspect_medical(source)
+    inspection = _inspect_file(source)[0] if isinstance(source, Path) else inspect_medical(source)
     expected = (
         expected_identity.source_identity
         if isinstance(expected_identity, MedicalInspection)
@@ -836,7 +866,7 @@ def read_medical(
         _check_memory(selected_bytes, max_decoded_bytes, eager=False)
         source_files = plan.files
     else:
-        path = _safe_file(source)  # type: ignore[arg-type]
+        path = source
         _, source_files, eager = _file_plan(path)
         selected_bytes = math.prod(sizes) * np.dtype(inspection.dtype).itemsize
         guarded_bytes = inspection.estimated_decoded_bytes if eager else selected_bytes
@@ -924,6 +954,49 @@ def _image_from_array(array: np.ndarray, geometry: Geometry) -> Any:
     return image
 
 
+@contextmanager
+def _export_path(output: Path, suffix: str, overwrite: bool):
+    if _WINDOWS and suffix in {".nii", ".nii.gz"}:
+        from . import windows_nifti
+
+        with windows_nifti.output(output, suffix, overwrite=overwrite) as path:
+            yield path
+        return
+
+    try:
+        parent = output.parent.resolve(strict=True)
+    except (OSError, RuntimeError):
+        raise MedicalImageError("The medical export parent directory does not exist") from None
+    target = parent / output.name
+    if target.is_symlink():
+        raise MedicalImageError("Medical export refuses a symbolic-link destination")
+    if target.exists() and not overwrite:
+        raise MedicalImageError("The medical export destination already exists")
+
+    stem = target.name[: -len(suffix)]
+    temporary = parent / f".{stem}.{uuid.uuid4().hex}.tmp{suffix}"
+    try:
+        yield temporary
+        # Windows rejects fsync on a read-only CRT descriptor.
+        with temporary.open("rb+") as handle:
+            os.fsync(handle.fileno())
+        if overwrite:
+            os.replace(temporary, target)
+        else:
+            os.link(temporary, target)
+        try:
+            directory_fd = os.open(parent, os.O_RDONLY)
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
+        except OSError:
+            pass
+    finally:
+        with suppress(OSError):
+            temporary.unlink(missing_ok=True)
+
+
 def export_medical(
     destination: str | os.PathLike[str],
     array: np.ndarray,
@@ -941,16 +1014,6 @@ def export_medical(
     format_name = _source_format(output)
     if format_name not in {"nifti", "nrrd"} or output.suffix.lower() == ".nhdr":
         raise MedicalImageError("Medical export supports embedded .nii, .nii.gz, or .nrrd only")
-    try:
-        parent = output.parent.resolve(strict=True)
-    except (OSError, RuntimeError):
-        raise MedicalImageError("The medical export parent directory does not exist") from None
-    target = parent / output.name
-    if target.is_symlink():
-        raise MedicalImageError("Medical export refuses a symbolic-link destination")
-    if target.exists() and not overwrite:
-        raise MedicalImageError("The medical export destination already exists")
-
     values = np.asarray(array)
     if values.ndim not in {2, 3} or any(size < 1 for size in values.shape):
         raise MedicalImageError("Medical export requires a nonempty scalar YX or ZYX array")
@@ -970,54 +1033,44 @@ def export_medical(
     lps = _lps_geometry(geometry)
     image = _image_from_array(values, lps)
 
-    lower = target.name.lower()
-    suffix = ".nii.gz" if lower.endswith(".nii.gz") else target.suffix.lower()
-    stem = target.name[: -len(suffix)]
-    temporary = parent / f".{stem}.{uuid.uuid4().hex}.tmp{suffix}"
+    suffix = ".nrrd" if format_name == "nrrd" else ".nii"
+    if output.name.lower().endswith(".nii.gz"):
+        suffix = ".nii.gz"
     try:
-        library.WriteImage(image, str(temporary), suffix in {".nii.gz", ".nrrd"})
-        if suffix == ".nrrd":
-            _declare_nrrd_mm_units(temporary)
-        written, _ = _inspect_file(temporary.resolve(strict=True))
-        if (
-            written.format != format_name
-            or written.shape != tuple(values.shape)
-            or written.dtype != values.dtype.name
-            or written.geometry.axes != lps.axes
-            or written.geometry.unit != "mm"
-            or written.geometry.frame != "LPS"
-            or not np.allclose(
-                np.asarray(written.geometry.affine), np.asarray(lps.affine), atol=1e-5, rtol=1e-7
-            )
-        ):
-            raise MedicalImageError(
-                "Medical export geometry or dtype failed its pre-publication check"
-            )
-        # Windows rejects fsync on a read-only CRT descriptor.
-        with temporary.open("rb+") as handle:
-            os.fsync(handle.fileno())
-        if overwrite:
-            os.replace(temporary, target)
-        else:
-            os.link(temporary, target)
-        try:
-            directory_fd = os.open(parent, os.O_RDONLY)
-            try:
-                os.fsync(directory_fd)
-            finally:
-                os.close(directory_fd)
-        except OSError:
-            pass
+        with _export_path(output, suffix, overwrite) as temporary:
+            library.WriteImage(image, str(temporary), suffix in {".nii.gz", ".nrrd"})
+            if suffix == ".nrrd":
+                _declare_nrrd_mm_units(temporary)
+            written, _ = _inspect_file(temporary)
+            if (
+                written.format != format_name
+                or written.shape != tuple(values.shape)
+                or written.dtype != values.dtype.name
+                or written.geometry.axes != lps.axes
+                or written.geometry.unit != "mm"
+                or written.geometry.frame != "LPS"
+                or not np.allclose(
+                    np.asarray(written.geometry.affine),
+                    np.asarray(lps.affine),
+                    atol=1e-5,
+                    rtol=1e-7,
+                )
+            ):
+                raise MedicalImageError(
+                    "Medical export geometry or dtype failed its pre-publication check"
+                )
         return written
     except MedicalImageError:
         raise
     except FileExistsError:
         raise MedicalImageError("The medical export destination already exists") from None
-    except Exception:
+    except Exception as error:
+        if _WINDOWS and format_name == "nifti" and isinstance(error, (OSError, ValueError)):
+            raise MedicalImageError(
+                "NIfTI export requires a writable local NTFS destination and a short ASCII "
+                "temporary directory for Unicode or long paths"
+            ) from None
         raise MedicalImageError("The medical export could not be written atomically") from None
-    finally:
-        with suppress(OSError):
-            temporary.unlink(missing_ok=True)
 
 
 __all__ = [

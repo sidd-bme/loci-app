@@ -7,6 +7,7 @@ import math
 
 import numpy as np
 
+from . import cpu_torch
 from . import microsam_prompt as ms
 from .indexed_portability import equal_measurements
 from .native_image import native_geometry
@@ -79,7 +80,9 @@ def _native(source, selection):
 
 
 def resolve(w, request, *, verify=True, check=None):
-    _exact(request, REQUEST, "source request")
+    explicit = isinstance(request, dict) and "model_id" in request
+    _exact(request, REQUEST | {"model_id"} if explicit else REQUEST, "source request")
+    ms.variant(request.get("model_id", ms.MODEL_ID))
     source = w.project.source(checked_id(request["source_id"]), verify=verify, check=check)
     if source["sha256"] != request["source_sha256"]:
         raise ValueError("µSAM registered source fingerprint changed")
@@ -99,11 +102,14 @@ def _measure(image, labels, p, budget):
     return measure_objects(labels, Geometry(**p["geometry"]), {name: image}, working_bytes=budget)
 
 
-def _predict(raw, box, check):
-    from .microsam_setup import require_checkpoint
-
-    return ms.predict_microsam_box(
-        raw, box_xyxy=box, checkpoint=require_checkpoint(cancel_check=check), cancel_check=check
+def _predict(raw, box, check, *, model_id, session, plane_binding):
+    return ms.predict_study_box(
+        raw,
+        box_xyxy=box,
+        model_id=model_id,
+        cancel_check=check,
+        session=session,
+        plane_binding=plane_binding,
     )
 
 
@@ -122,6 +128,8 @@ def run(w, request, job_id, publication_guard=None, *, preview=False):
             job["operation"] != ("microsam_preview" if preview else OPERATION)
             or job.get("owner") is not None
             or canonical_json(job["request"]) != task_json
+            or canonical_json({"source_id": request["source_id"], "task_request": request})
+            != task_json
         ):
             raise PermissionError("µSAM requires the matching manually submitted native box job")
         if job["state"] != "running" or job["cancel_requested"]:
@@ -141,7 +149,15 @@ def run(w, request, job_id, publication_guard=None, *, preview=False):
     ):
         raise ValueError("µSAM native source geometry or dtype changed before inference")
     raw.setflags(write=False)
-    output = _predict(raw, box, check)
+    model_id = ms.variant(request.get("model_id", ms.MODEL_ID)).model_id
+    # A frame can have identical values in two studies, channels or timepoints.
+    scope = {k: request[k] for k in ("source_id", "source_sha256", "selection")}
+    binding = hashlib.sha256(canonical_json(scope).encode()).hexdigest()
+    if w.microsam_session is None:
+        w.microsam_session = ms.PromptSession()
+    output = _predict(
+        raw, box, check, model_id=model_id, session=w.microsam_session, plane_binding=binding
+    )
     check()
     if (
         not isinstance(output, ms.PromptMask)
@@ -166,6 +182,8 @@ def run(w, request, job_id, publication_guard=None, *, preview=False):
         "job_id": identity,
     }
     _receipt(p, raw.dtype)
+    if output.receipt["model"] != model_id:
+        raise ValueError("µSAM mask does not match the selected checkpoint")
     if (
         _digest(raw) != output.receipt["source_sha256"]
         or _digest(output.mask_yx) != output.receipt["mask_sha256"]
@@ -197,17 +215,11 @@ def _receipt(p, dtype):
     h, w = _shape(p["selection"])
     box = _box(p["box_xyxy"], h, w)
     scale = 1024 / max(h, w)
+    r = p["microsam"]
+    if not isinstance(r, dict):
+        raise ValueError("Invalid µSAM numerical receipt")
     fixed = {
-        "schema": "loci.microsam-box/v1",
-        "model": ms.MODEL_ID,
-        "microsam_commit": ms.MICROSAM_COMMIT,
-        "bioimageio_artifact": "diplomatic-bug/v3",
-        "method_doi": "10.1038/s41592-024-02580-4",
-        "weights_source": ms.WEIGHTS_URL,
-        "rdf_sha256": ms.RDF_SHA256,
-        "weights_sha256": ms.WEIGHTS_SHA256,
-        "registry_xxh128": ms.WEIGHTS_XXH128,
-        "weights_license": "CC-BY-4.0",
+        **ms.receipt_identity(ms.variant(r.get("model"))),
         "axes": "YX",
         "shape_yx": [h, w],
         "source_dtype": dtype.str,
@@ -220,7 +232,6 @@ def _receipt(p, dtype):
         "multimask_output": False,
         "threshold_logits": 0.0,
     }
-    r = p["microsam"]
     digests = {"source_sha256", "uint8_sha256", "mask_sha256"}
     _exact(
         r,
@@ -233,16 +244,15 @@ def _receipt(p, dtype):
         raise ValueError("µSAM numerical receipt needs exact pixel digests")
     rt = r["runtime"]
     runtime = {
-        "torch": "2.13.0",
         "torch_git": ms.TORCH_GIT,
-        "torchvision": "0.28.0",
         "numpy": "2.4.6",
         "device": "cpu",
         "threads": 1,
     }
-    _exact(rt, set(runtime) | {"sam_source_sha256"}, "numerical runtime")
+    _exact(rt, set(runtime) | {"torch", "torchvision", "sam_source_sha256"}, "numerical runtime")
     if (
-        not isinstance(rt["sam_source_sha256"], str)
+        (rt["torch"], rt["torchvision"]) not in cpu_torch.PAIRS
+        or not isinstance(rt["sam_source_sha256"], str)
         or rt["sam_source_sha256"] not in ms.SAM_SOURCES
         or any(canonical_json(rt[k]) != canonical_json(v) for k, v in runtime.items())
     ):

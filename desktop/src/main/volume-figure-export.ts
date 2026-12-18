@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
-import { promises as fs } from "node:fs";
+import { promises as fs, type BigIntStats } from "node:fs";
 import path from "node:path";
 import { crc32 } from "node:zlib";
+import type { ExportDirectoryIdentity } from "./export-directory-identity";
 
 import type {
   VolumeFigureExportReceipt,
@@ -28,6 +29,7 @@ export interface PublishVolumeFigureBundleOptions {
   request: unknown;
   verifiedSource: VerifiedSource;
   applicationVersion: string;
+  identifyDirectory: (directory: string, stat: BigIntStats) => Promise<ExportDirectoryIdentity>;
   publishStagedBundle: (request: VolumeFigurePublicationRequest) => Promise<void>;
 }
 
@@ -617,6 +619,7 @@ export async function publishVolumeFigureBundle({
   request: value,
   verifiedSource,
   applicationVersion,
+  identifyDirectory,
   publishStagedBundle,
 }: PublishVolumeFigureBundleOptions): Promise<VolumeFigureExportReceipt> {
   const request = checkedVolumeFigureRequest(value, verifiedSource);
@@ -631,7 +634,7 @@ export async function publishVolumeFigureBundle({
   if (!parentStat.isDirectory() || parentStat.isSymbolicLink())
     throw new Error("The volume figure destination parent is unsafe.");
   const parent = await fs.realpath(requestedParent);
-  const parentIdentity = { device: String(parentStat.dev), inode: String(parentStat.ino) };
+  const parentIdentity = await identifyDirectory(parent, parentStat);
   const target = path.join(parent, path.basename(resolved));
   if (!(await absent(target))) throw new Error("A file or folder already exists at the volume figure destination.");
 
@@ -657,14 +660,15 @@ export async function publishVolumeFigureBundle({
     const stageStat = await fs.lstat(staging, { bigint: true });
     if (!stageStat.isDirectory() || stageStat.isSymbolicLink() || await fs.realpath(staging) !== staging)
       throw new Error("The volume figure staging directory is unsafe.");
+    const stagingIdentity = await identifyDirectory(staging, stageStat);
     const storedImageHash = await writeVerifiedFile(path.join(staging, "image.png"), png);
     const manifestHash = await writeVerifiedFile(path.join(staging, "manifest.json"), manifestBytes);
     if (storedImageHash !== imageHash) throw new Error("The staged volume figure PNG hash changed.");
     await fsyncDirectory(staging);
     const finalParentStat = await fs.lstat(parent, { bigint: true });
     if (!finalParentStat.isDirectory() || finalParentStat.isSymbolicLink() ||
-        String(finalParentStat.dev) !== parentIdentity.device ||
-        String(finalParentStat.ino) !== parentIdentity.inode ||
+        finalParentStat.dev !== parentStat.dev ||
+        finalParentStat.ino !== parentStat.ino ||
         await fs.realpath(parent) !== parent || !(await absent(target)))
       throw new Error("The volume figure destination changed before publication.");
     await publishStagedBundle({
@@ -672,7 +676,7 @@ export async function publishVolumeFigureBundle({
       staging,
       destination: target,
       parent_identity: parentIdentity,
-      staging_identity: { device: String(stageStat.dev), inode: String(stageStat.ino) },
+      staging_identity: stagingIdentity,
       artifacts: [
         { name: "image.png", sha256: imageHash, size_bytes: png.byteLength },
         { name: "manifest.json", sha256: manifestHash, size_bytes: manifestBytes.byteLength },

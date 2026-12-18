@@ -1,27 +1,12 @@
 """Directory-descriptor publication of the DynaCell image and sidecar."""
 
 import os
-import re
 import uuid
 from contextlib import ExitStack, contextmanager, suppress
-from pathlib import PureWindowsPath
 
 from .export import _rename_noreplace
 from .research_data_export import _DIRECTORY_FLAGS, _capability, _destination, _verify_files
-
-
-def validate_windows_path(path):
-    if (
-        not path.is_absolute()
-        or not re.fullmatch(r"[a-zA-Z]:", path.drive)
-        or any(
-            part.endswith((" ", "."))
-            or PureWindowsPath(part).is_reserved()
-            or re.search(r'[\x00-\x1f<>:"|?*]', part)
-            for part in path.parts[1:]
-        )
-    ):
-        raise ValueError("Choose a canonical drive-letter path on a fixed local NTFS volume")
+from .windows_paths import validate_windows_path as validate_windows_path
 
 
 class _PosixBundle:

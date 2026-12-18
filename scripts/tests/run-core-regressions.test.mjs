@@ -5,11 +5,35 @@ import path from "node:path";
 import test from "node:test";
 
 import {
+  computeReceiptSha256,
+  fileSha256,
   parseArgs,
   verifyAppBundle,
   verifyBuildIdentities,
-  runCoreRegressions,
+  runCoreRegressions as runWithConsole,
 } from "../run-core-regressions.mjs";
+import {
+  applyBackgroundQaWindow,
+  isDirectExecution,
+  isIsolatedEvidencePath,
+  isPathInside,
+  optionalRuntimeBytes,
+  prepareElectronLaunchEnv,
+  primaryModifierKey,
+  qaPlatformLabel,
+  resolveDevPython,
+  resolvePackagedAppLayout,
+  resolveQaRuntimeLayout,
+  resolveSpawnInvocation,
+} from "../packaged-qa-platform.mjs";
+
+// Simulated failures belong in the report under test, outside node:test's
+// multiplexed stdout/stderr channel.
+function runCoreRegressions(options, dependencies) {
+  return runWithConsole(options, { ...dependencies, logger: { log() {}, error() {} } });
+}
+
+const macFixtureOptions = { platform: "darwin", arch: "arm64", env: {} };
 
 async function createTempDir(prefix = "loci-regressions-test-") {
   return await mkdtemp(path.join(os.tmpdir(), prefix));
@@ -271,7 +295,7 @@ test("runCoreRegressions in packaged mode handles nonzero subprocess exit", asyn
     mode: "packaged",
     app: fakeApp,
     outputRoot: tmp,
-  }, { executor: mockExecutor, generateFixtures: async () => {} });
+  }, { ...macFixtureOptions, executor: mockExecutor, generateFixtures: async () => {} });
 
   assert.equal(report1.overall_status, "failed");
   assert.equal(report1.summary.failed, 1);
@@ -304,7 +328,7 @@ test("runCoreRegressions in packaged mode detects missing receipt file", async (
     mode: "packaged",
     app: fakeApp,
     outputRoot: tmp,
-  }, { executor: mockExecutor, generateFixtures: async () => {} });
+  }, { ...macFixtureOptions, executor: mockExecutor, generateFixtures: async () => {} });
 
   assert.equal(report.overall_status, "failed");
   assert.equal(report.summary.failed, 1);
@@ -345,7 +369,7 @@ test("runCoreRegressions in packaged mode detects mismatched build identities in
     mode: "packaged",
     app: fakeApp,
     outputRoot: tmp,
-  }, { executor: mockExecutor, generateFixtures: async () => {} });
+  }, { ...macFixtureOptions, executor: mockExecutor, generateFixtures: async () => {} });
 
   assert.equal(report.overall_status, "failed");
   assert.equal(report.summary.failed, 1);
@@ -390,7 +414,7 @@ test("runCoreRegressions in packaged mode passes when all journeys generate matc
   await writeFile(path.join(fakeApp, "Contents", "Resources", "loci-engine", "loci-engine"), "fake-worker");
   await writeFile(path.join(fakeApp, "Contents", "Resources", "app.asar"), "fake-asar");
 
-  const appVerification = await verifyAppBundle(fakeApp);
+  const appVerification = await verifyAppBundle(fakeApp, macFixtureOptions);
   assert.equal(appVerification.valid, true);
 
   const mockExecutor = async (cmd, args, opts) => {
@@ -430,7 +454,7 @@ test("runCoreRegressions in packaged mode passes when all journeys generate matc
     mode: "packaged",
     app: fakeApp,
     outputRoot: tmp,
-  }, { executor: mockExecutor, generateFixtures: async () => {} });
+  }, { ...macFixtureOptions, executor: mockExecutor, generateFixtures: async () => {} });
 
   assert.equal(report.overall_status, "passed");
   assert.equal(report.summary.passed, 5);
@@ -454,7 +478,7 @@ for (const failure of ["missing", "identity-mismatched"]) {
     await writeFile(path.join(fakeApp, "Contents/MacOS/Loci"), "fake-exe");
     await writeFile(path.join(fakeApp, "Contents/Resources/loci-engine/loci-engine"), "fake-worker");
     await writeFile(path.join(fakeApp, "Contents/Resources/app.asar"), "fake-asar");
-    const appVerification = await verifyAppBundle(fakeApp);
+    const appVerification = await verifyAppBundle(fakeApp, macFixtureOptions);
     const invoked = [];
     const mockExecutor = async (command, args, options) => {
       assert.equal(command, "node");
@@ -482,7 +506,7 @@ for (const failure of ["missing", "identity-mismatched"]) {
       return { code: 0, stdout: "Mock journey", stderr: "", durationMs: 1 };
     };
     const report = await runCoreRegressions({ mode: "packaged", app: fakeApp, outputRoot: tmp },
-      { executor: mockExecutor, generateFixtures: async () => {} });
+      { ...macFixtureOptions, executor: mockExecutor, generateFixtures: async () => {} });
     assert.equal(invoked.length, 4);
     assert.equal(invoked[3], "external-label-adoption.qa.mjs");
     assert.equal(report.overall_status, "failed");
@@ -507,7 +531,7 @@ for (const failure of ["missing", "identity-mismatched", "assertion-failed", "st
     await writeFile(path.join(fakeApp, "Contents/MacOS/Loci"), "fake-exe");
     await writeFile(path.join(fakeApp, "Contents/Resources/loci-engine/loci-engine"), "fake-worker");
     await writeFile(path.join(fakeApp, "Contents/Resources/app.asar"), "fake-asar");
-    const verification = await verifyAppBundle(fakeApp);
+    const verification = await verifyAppBundle(fakeApp, macFixtureOptions);
     const invoked = [];
     const mockExecutor = async (command, args, options) => {
       assert.equal(command, "node");
@@ -536,7 +560,7 @@ for (const failure of ["missing", "identity-mismatched", "assertion-failed", "st
       return { code: 0, stdout: "Mock journey", stderr: "", durationMs: 1 };
     };
     const report = await runCoreRegressions({ mode: "packaged", app: fakeApp, outputRoot: tmp },
-      { executor: mockExecutor, generateFixtures: async () => {} });
+      { ...macFixtureOptions, executor: mockExecutor, generateFixtures: async () => {} });
     assert.equal(invoked.length, 5);
     assert.equal(invoked[4], "correction-effect.qa.mjs");
     assert.equal(report.overall_status, "failed");
@@ -563,7 +587,7 @@ test("packaged runner fails closed on malformed JSON, invalid started_at, and no
   await writeFile(path.join(fakeApp, "Contents/MacOS/Loci"), "fake-exe");
   await writeFile(path.join(fakeApp, "Contents/Resources/loci-engine/loci-engine"), "fake-worker");
   await writeFile(path.join(fakeApp, "Contents/Resources/app.asar"), "fake-asar");
-  const v = await verifyAppBundle(fakeApp);
+  const v = await verifyAppBundle(fakeApp, macFixtureOptions);
   const validBuild = {
     executable_sha256: v.identities.executableSha256,
     worker_sha256: v.identities.workerSha256,
@@ -573,6 +597,7 @@ test("packaged runner fails closed on malformed JSON, invalid started_at, and no
   for (const mode of ["malformed", "bad-date", "running-status", "missing-status"]) {
     const outDir = path.join(tmp, `out-${mode}`);
     const report = await runCoreRegressions({ mode: "packaged", app: fakeApp, outputRoot: outDir }, {
+      ...macFixtureOptions,
       generateFixtures: async () => {},
       executor: async (_cmd, _args, opts) => {
         const dest = path.join(opts.env.LOCI_QA_OUTPUT_ROOT, "qa-report.json");
@@ -601,6 +626,7 @@ test("packaged runner fails closed on malformed JSON, invalid started_at, and no
   const incompleteFieldReport = await runCoreRegressions(
     { mode: "packaged", app: fakeApp, outputRoot: incompleteFieldOut },
     {
+      ...macFixtureOptions,
       generateFixtures: async () => {},
       executor: async (_cmd, args, opts) => {
         const script = path.basename(args[0]);
@@ -626,6 +652,7 @@ test("packaged runner fails closed on malformed JSON, invalid started_at, and no
   // Verify omitted status on a complete field-assay receipt passes.
   const okOut = path.join(tmp, "out-ok");
   const okReport = await runCoreRegressions({ mode: "packaged", app: fakeApp, outputRoot: okOut }, {
+    ...macFixtureOptions,
     generateFixtures: async () => {},
     executor: async (_cmd, args, opts) => {
       const script = path.basename(args[0]);
@@ -653,4 +680,362 @@ test("packaged runner fails closed on malformed JSON, invalid started_at, and no
     },
   });
   assert.equal(okReport.overall_status, "passed");
+});
+
+async function createSimulatedWindowsInstall(rootDir, version = "app-0.2.0") {
+  const versionDir = path.join(rootDir, version);
+  await mkdir(path.join(versionDir, "resources", "loci-engine"), { recursive: true });
+  await writeFile(path.join(versionDir, "Loci.exe"), "simulated-windows-loci-exe");
+  await writeFile(path.join(versionDir, "resources", "loci-engine", "loci-engine.exe"), "simulated-windows-worker-exe");
+  await writeFile(path.join(versionDir, "resources", "app.asar"), "simulated-windows-app-asar");
+  return versionDir;
+}
+
+test("verifyAppBundle validates a simulated Windows x64 installed version directory and rejects invalid layouts", async (t) => {
+  const tmp = await createTempDir();
+  t.after(() => rm(tmp, { recursive: true, force: true }));
+
+  const winApp = await createSimulatedWindowsInstall(tmp);
+  const valid = await verifyAppBundle(winApp, { platform: "win32", arch: "x64" });
+  assert.equal(valid.valid, true);
+  assert.equal(valid.platform, "win32");
+  assert.equal(valid.arch, "x64");
+  assert.equal(valid.paths.executable, path.join(winApp, "Loci.exe"));
+  assert.equal(valid.paths.worker, path.join(winApp, "resources", "loci-engine", "loci-engine.exe"));
+  assert.equal(valid.paths.asar, path.join(winApp, "resources", "app.asar"));
+  assert.equal(valid.identities.executableSha256, await fileSha256(valid.paths.executable));
+  assert.equal(valid.identities.workerSha256, await fileSha256(valid.paths.worker));
+  assert.equal(valid.identities.asarSha256, await fileSha256(valid.paths.asar));
+
+  // Cross-platform mismatch must fail closed.
+  const wrongAsMac = await verifyAppBundle(winApp, macFixtureOptions);
+  assert.equal(wrongAsMac.valid, false);
+  assert.match(wrongAsMac.error, /Contents[\\/]MacOS[\\/]Loci/);
+
+  // Squirrel top-level stub directory (without resources/app.asar and worker) must fail closed.
+  const stubDir = path.join(tmp, "LocalAppData-Loci");
+  await mkdir(stubDir, { recursive: true });
+  await writeFile(path.join(stubDir, "Loci.exe"), "squirrel-stub");
+  await writeFile(path.join(stubDir, "Update.exe"), "squirrel-updater");
+  const stubResult = await verifyAppBundle(stubDir, { platform: "win32", arch: "x64" });
+  assert.equal(stubResult.valid, false);
+  assert.match(stubResult.error, /missing or inaccessible/);
+
+  // Non-file component must fail closed.
+  const dirComponent = path.join(tmp, "BadWinApp");
+  await mkdir(path.join(dirComponent, "Loci.exe"), { recursive: true });
+  await mkdir(path.join(dirComponent, "resources", "loci-engine"), { recursive: true });
+  await writeFile(path.join(dirComponent, "resources", "loci-engine", "loci-engine.exe"), "worker");
+  await writeFile(path.join(dirComponent, "resources", "app.asar"), "asar");
+  const dirResult = await verifyAppBundle(dirComponent, { platform: "win32", arch: "x64" });
+  assert.equal(dirResult.valid, false);
+  assert.match(dirResult.error, /is not a file/);
+
+  // Non-x64 Windows and unsupported platforms must fail closed.
+  const armWin = await verifyAppBundle(winApp, { platform: "win32", arch: "arm64" });
+  assert.equal(armWin.valid, false);
+  assert.match(armWin.error, /Windows x64/);
+
+  const linux = await verifyAppBundle(winApp, { platform: "linux", arch: "x64" });
+  assert.equal(linux.valid, false);
+  assert.match(linux.error, /macOS and Windows x64 only/);
+});
+
+test("runCoreRegressions runs all five packaged journeys against a simulated Windows x64 install with isolated env, dev Python, and deterministic receipt SHA-256", async (t) => {
+  const tmp = await createTempDir();
+  t.after(() => rm(tmp, { recursive: true, force: true }));
+
+  const winApp = await createSimulatedWindowsInstall(tmp);
+  const outRoot = path.join(tmp, "qa-out");
+  const appVerification = await verifyAppBundle(winApp, { platform: "win32", arch: "x64" });
+  assert.equal(appVerification.valid, true);
+
+  const calls = [];
+  const receiptFiles = {
+    "research-workbench.qa.mjs": "qa-report.json",
+    "workbench-refresh.qa.mjs": "workbench-refresh-receipt.json",
+    "field-assay-workflow.qa.mjs": "qa-receipt.json",
+    "external-label-adoption.qa.mjs": "external-label-adoption-receipt.json",
+    "correction-effect.qa.mjs": "correction-effect-receipt.json",
+  };
+
+  const mockExecutor = async (command, args, opts) => {
+    calls.push({ command, args, env: opts.env });
+    if (args[0].endsWith("create_research_qa_fixtures.py")) {
+      const rootIdx = args.indexOf("--root");
+      assert.ok(rootIdx >= 0);
+      await writeFile(path.join(args[rootIdx + 1], "manifest.json"), JSON.stringify({ schema: "loci.research-qa-fixtures/v1" }));
+      return { code: 0, stdout: "{}", stderr: "", durationMs: 5 };
+    }
+    assert.equal(command, "node");
+    const script = path.basename(args[0]);
+    const filename = receiptFiles[script];
+    assert.ok(filename, `Unexpected journey script: ${script}`);
+    const checkDir = opts.env.LOCI_QA_OUTPUT_ROOT;
+    const runDir = path.join(checkDir, "run-win-x64");
+    await mkdir(runDir, { recursive: true });
+    await writeFile(path.join(runDir, filename), JSON.stringify({
+      status: "passed",
+      platform: "win32",
+      arch: "x64",
+      started_at: new Date().toISOString(),
+      build: {
+        executable_sha256: appVerification.identities.executableSha256,
+        worker_sha256: appVerification.identities.workerSha256,
+        asar_sha256: appVerification.identities.asarSha256,
+      },
+      assertions: { ok: true },
+    }, null, 2) + "\n");
+    return { code: 0, stdout: "Windows journey passed", stderr: "", durationMs: 12 };
+  };
+
+  const report = await runCoreRegressions(
+    { mode: "packaged", app: winApp, outputRoot: outRoot },
+    {
+      platform: "win32",
+      arch: "x64",
+      env: {
+        PATH: "C:\\Windows\\System32",
+        ELECTRON_RUN_AS_NODE: "1",
+        LOCI_QA_APP: "C:\\stale\\other-app",
+        AppData: "C:\\host\\Roaming",
+        LOCALAPPDATA: "C:\\host\\Local",
+        UserProfile: "C:\\host",
+        LOCI_QA_DEV: "1",
+      },
+      executor: mockExecutor,
+    },
+  );
+
+  assert.equal(report.overall_status, "passed");
+  assert.equal(report.platform, "win32");
+  assert.equal(report.arch, "x64");
+  assert.equal(report.summary.passed, 5);
+  assert.equal(report.summary.failed, 0);
+  assert.equal(report.prerequisites.app.paths.executable, path.join(winApp, "Loci.exe"));
+  assert.equal(report.prerequisites.app.paths.worker, path.join(winApp, "resources", "loci-engine", "loci-engine.exe"));
+  assert.equal(report.prerequisites.app.paths.asar, path.join(winApp, "resources", "app.asar"));
+
+  // First call generates Journey 1 fixtures with Windows dev venv Python.
+  assert.equal(calls.length, 6);
+  assert.match(calls[0].command, /engine[\\/]\.venv[\\/]Scripts[\\/]python\.exe$/);
+  assert.equal(calls[0].env.PYTHONUTF8, "1");
+  assert.equal(calls[0].env.PYTHONDONTWRITEBYTECODE, "1");
+
+  // Every journey receives isolated Windows paths and stripped conflicting env vars.
+  const journeyCalls = calls.slice(1);
+  assert.equal(journeyCalls.length, 5);
+  for (const call of journeyCalls) {
+    assert.equal(call.env.LOCI_PACKAGED_APP, winApp);
+    assert.equal(call.env.LOCI_QA_SKIP_SETUP, "1");
+    assert.equal(call.env.ELECTRON_RUN_AS_NODE, undefined);
+    assert.equal(call.env.LOCI_QA_APP, undefined);
+    assert.equal(call.env.LOCI_QA_DEV, undefined);
+    assert.equal(call.env.PYTHONUTF8, "1");
+    assert.equal(call.env.PYTHONDONTWRITEBYTECODE, "1");
+    assert.equal(call.env.TEMP, path.join(call.env.LOCI_QA_OUTPUT_ROOT, "tmp"));
+    assert.equal(call.env.TMPDIR, call.env.TEMP);
+    assert.equal(call.env.AppData, undefined);
+    assert.equal(call.env.UserProfile, undefined);
+    assert.equal(call.env.USERPROFILE, path.join(call.env.LOCI_QA_OUTPUT_ROOT, "home"));
+    assert.equal(call.env.HOME, call.env.USERPROFILE);
+    assert.equal(call.env.APPDATA, path.join(call.env.HOME, "Roaming"));
+    assert.equal(call.env.LOCALAPPDATA, path.join(call.env.HOME, "Local"));
+    assert.equal(call.env.TMP, path.join(call.env.LOCI_QA_OUTPUT_ROOT, "tmp"));
+    assert.equal(call.env.XDG_CACHE_HOME, path.join(call.env.LOCI_QA_OUTPUT_ROOT, "cache"));
+    assert.equal(call.env.LOCI_MODEL_HOME, path.join(call.env.LOCI_QA_OUTPUT_ROOT, "models"));
+  }
+
+  // Deterministic receipt SHA-256 verification on both core receipt and journey receipts.
+  assert.match(report.receipt_sha256, /^[0-9a-f]{64}$/);
+  const persisted = JSON.parse(await readFile(report.receipt_path, "utf8"));
+  assert.equal(persisted.receipt_sha256, report.receipt_sha256);
+  assert.equal(computeReceiptSha256(persisted), report.receipt_sha256);
+  // Key reordering must not change deterministic receipt SHA-256.
+  const reordered = Object.fromEntries(Object.entries(persisted).reverse());
+  assert.equal(computeReceiptSha256(reordered), report.receipt_sha256);
+  for (const check of report.checks) {
+    assert.match(check.receipt_sha256, /^[0-9a-f]{64}$/);
+    assert.equal(check.receipt_sha256, await fileSha256(check.receipt_path));
+  }
+});
+
+test("runCoreRegressions fails closed when packaged output root is inside the installed app or tracked checkout", async (t) => {
+  const tmp = await createTempDir();
+  t.after(() => rm(tmp, { recursive: true, force: true }));
+
+  const winApp = await createSimulatedWindowsInstall(tmp);
+  const insideApp = path.join(winApp, "qa-output");
+  const reportInsideApp = await runCoreRegressions(
+    { mode: "packaged", app: winApp, outputRoot: insideApp },
+    {
+      platform: "win32",
+      arch: "x64",
+      executor: async () => assert.fail("Must not execute when outputRoot is inside app"),
+    },
+  );
+  assert.equal(reportInsideApp.overall_status, "failed");
+  assert.equal(reportInsideApp.prerequisites.output_root.status, "missing");
+  assert.match(reportInsideApp.error, /isolated outside the packaged application/);
+
+  const fakeRepo = path.join(tmp, "repo");
+  await mkdir(fakeRepo, { recursive: true });
+  const insideTracked = path.join(fakeRepo, "desktop", "qa-output");
+  const reportTracked = await runCoreRegressions(
+    { mode: "packaged", app: winApp, outputRoot: insideTracked },
+    {
+      platform: "win32",
+      arch: "x64",
+      projectRoot: fakeRepo,
+      executor: async () => assert.fail("Must not execute when outputRoot is inside tracked repo"),
+    },
+  );
+  assert.equal(reportTracked.overall_status, "failed");
+  assert.equal(reportTracked.prerequisites.output_root.status, "missing");
+  assert.match(reportTracked.error, /outside the repository or under \.loci/);
+});
+
+test("Windows spawn entrypoints, dev Python, runtime layouts, shortcuts, and path isolation work deterministically", async () => {
+  // Windows spawn entrypoints avoid shell:true (DEP0190) and route npm/.cmd through cmd.exe /d /s /c.
+  const npmWin = resolveSpawnInvocation("npm", ["run", "check"], {
+    platform: "win32",
+    env: { ComSpec: "C:\\Windows\\System32\\cmd.exe" },
+  });
+  assert.equal(npmWin.command, "C:\\Windows\\System32\\cmd.exe");
+  assert.deepEqual(npmWin.args, ["/d", "/s", "/c", '"npm.cmd run check"']);
+  assert.deepEqual(npmWin.spawnOptions, { windowsHide: true, windowsVerbatimArguments: true });
+
+  const spacedCmd = resolveSpawnInvocation("C:\\Program Files\\nodejs\\npm.cmd", ["run", "check"], {
+    platform: "win32",
+    env: {},
+  });
+  assert.equal(spacedCmd.command, "cmd.exe");
+  assert.deepEqual(spacedCmd.args, ["/d", "/s", "/c", '""C:\\Program Files\\nodejs\\npm.cmd" run check"']);
+
+  assert.throws(
+    () => resolveSpawnInvocation("npm", ["run", "check & calc"], { platform: "win32" }),
+    /Unsafe character/,
+  );
+
+  const uvWin = resolveSpawnInvocation("uv", ["run", "pytest"], { platform: "win32" });
+  assert.equal(uvWin.command, "uv.exe");
+  assert.deepEqual(uvWin.spawnOptions, { windowsHide: true });
+
+  const nodeWin = resolveSpawnInvocation("node", ["script.mjs"], {
+    platform: "win32",
+    execPath: "C:\\Program Files\\nodejs\\node.exe",
+  });
+  assert.equal(nodeWin.command, "C:\\Program Files\\nodejs\\node.exe");
+  assert.deepEqual(nodeWin.spawnOptions, { windowsHide: true });
+
+  const nodeWinFallback = resolveSpawnInvocation("node", ["script.mjs"], {
+    platform: "win32",
+    execPath: "/usr/local/bin/node",
+  });
+  assert.equal(nodeWinFallback.command, "node.exe");
+
+  const macNpm = resolveSpawnInvocation("npm", ["run", "check"], { platform: "darwin" });
+  assert.deepEqual(macNpm, { command: "npm", args: ["run", "check"], spawnOptions: {} });
+
+  // Dev Python and runtime layouts on Windows and macOS.
+  assert.equal(
+    resolveDevPython("C:\\Loci", { platform: "win32", env: {}, pathApi: path.win32 }),
+    "C:\\Loci\\engine\\.venv\\Scripts\\python.exe",
+  );
+  assert.equal(
+    resolveDevPython("C:\\Loci", { platform: "win32", env: { LOCI_QA_PYTHON: "D:\\py\\python.exe" }, pathApi: path.win32 }),
+    "D:\\py\\python.exe",
+  );
+  assert.equal(
+    resolveDevPython("/repo", { platform: "darwin", env: {}, pathApi: path.posix }),
+    "/repo/engine/.venv/bin/python",
+  );
+
+  const winPackaged = resolvePackagedAppLayout("C:\\Users\\qa\\AppData\\Local\\Loci\\app-0.2.0", {
+    platform: "win32",
+    arch: "x64",
+    pathApi: path.win32,
+  });
+  assert.equal(winPackaged.executable, "C:\\Users\\qa\\AppData\\Local\\Loci\\app-0.2.0\\Loci.exe");
+  assert.equal(winPackaged.worker, "C:\\Users\\qa\\AppData\\Local\\Loci\\app-0.2.0\\resources\\loci-engine\\loci-engine.exe");
+  assert.equal(winPackaged.asar, "C:\\Users\\qa\\AppData\\Local\\Loci\\app-0.2.0\\resources\\app.asar");
+
+  const winDev = resolveQaRuntimeLayout({
+    projectRoot: "C:\\Loci",
+    desktopRoot: "C:\\Loci\\desktop",
+    packagedApp: null,
+    platform: "win32",
+    arch: "x64",
+    env: {},
+    pathApi: path.win32,
+  });
+  assert.equal(winDev.executable, "C:\\Loci\\desktop\\node_modules\\electron\\dist\\electron.exe");
+  assert.equal(winDev.worker, "C:\\Loci\\engine\\.venv\\Scripts\\python.exe");
+  assert.equal(winDev.mainArtifact, "C:\\Loci\\desktop\\.vite\\build\\main.cjs");
+
+  // Shortcuts, labels, env cleanup, and background window guard without app.hide on Windows.
+  assert.equal(primaryModifierKey("darwin"), "Meta");
+  assert.equal(primaryModifierKey("win32"), "Control");
+  assert.equal(qaPlatformLabel("darwin", "arm64"), "macOS");
+  assert.equal(qaPlatformLabel("win32", "x64"), "Windows x64");
+
+  const origEnv = { ELECTRON_RUN_AS_NODE: "1", KEEP: "yes" };
+  const cleanEnv = prepareElectronLaunchEnv(origEnv);
+  assert.equal(cleanEnv.ELECTRON_RUN_AS_NODE, undefined);
+  assert.equal(cleanEnv.KEEP, "yes");
+  assert.equal(origEnv.ELECTRON_RUN_AS_NODE, "1");
+
+  let blurCount = 0;
+  let hideCount = 0;
+  const fakeWinAppHandle = {
+    async evaluate(fn) {
+      fn({
+        app: {}, // Windows Electron has no app.hide()
+        BrowserWindow: { getAllWindows: () => [{ setFocusable() {}, blur() { blurCount++; } }] },
+      });
+    },
+  };
+  await applyBackgroundQaWindow(fakeWinAppHandle, { LOCI_QA_BACKGROUND: "1" });
+  assert.equal(blurCount, 1);
+  const fakeMacAppHandle = {
+    async evaluate(fn) {
+      fn({
+        app: { hide() { hideCount++; } },
+        BrowserWindow: { getAllWindows: () => [{ setFocusable() {}, blur() { blurCount++; } }] },
+      });
+    },
+  };
+  await applyBackgroundQaWindow(fakeMacAppHandle, { LOCI_QA_BACKGROUND: "1" });
+  assert.equal(blurCount, 2);
+  assert.equal(hideCount, 1);
+
+  // Cross-drive and case-insensitive Windows path isolation + direct execution guard.
+  assert.equal(isIsolatedEvidencePath("C:\\Loci", "D:\\Loci-QA\\run-01", { platform: "win32", pathApi: path.win32 }), true);
+  assert.equal(isIsolatedEvidencePath("C:\\Loci", "c:\\loci\\.loci\\evidence\\run-01", { platform: "win32", pathApi: path.win32 }), true);
+  assert.equal(isIsolatedEvidencePath("C:\\Loci", "c:\\loci\\desktop\\out", { platform: "win32", pathApi: path.win32 }), false);
+  assert.equal(isIsolatedEvidencePath("C:\\Loci", "C:\\Loci\\.loci-other\\out", { platform: "win32", pathApi: path.win32 }), false);
+  assert.equal(isPathInside("C:\\Users\\qa\\AppData\\Local\\Loci\\app-0.2.0", "c:\\users\\qa\\appdata\\local\\loci\\app-0.2.0\\out", { platform: "win32", pathApi: path.win32 }), true);
+  assert.equal(
+    isDirectExecution(
+      "c:\\Loci\\scripts\\run-core-regressions.mjs",
+      "file:///C:/Loci/scripts/run-core-regressions.mjs",
+      { platform: "win32", pathApi: path.win32 },
+    ),
+    true,
+  );
+});
+
+test("managed CPU download sizes account for every wheel on the selected host", async () => {
+  for (const [platform, host, base] of [
+    ["darwin", "macos-arm64", 20_839_135 + 17_757_178],
+    ["win32", "windows-x64", 23_572_531 + 21_843_913],
+  ]) {
+    for (const profile of ["stardist", "spotiflow", "plantseg"]) {
+      const file = new URL(`../../engine/src/loci_engine/${profile}-${host}.txt`, import.meta.url);
+      const lock = await readFile(file, "utf8");
+      const sizes = Array.from(lock.matchAll(/# (\d+) https:\/\//g), match => Number(match[1]));
+      assert.ok(sizes.length > 0);
+      assert.equal(optionalRuntimeBytes(profile, { platform }), sizes.reduce((a, b) => a + b, base));
+    }
+  }
 });

@@ -568,7 +568,7 @@ class JobSupervisor:
             durable_active = {
                 item["id"] for item in project.list_jobs() if item["state"] == "running"
             }
-            from .agent_remote import active_remote_count
+            from .agent_remote import active_remote_count, agent_child_options
 
             active = (
                 len(owned_active | durable_active)
@@ -584,7 +584,7 @@ class JobSupervisor:
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 close_fds=True,
-                start_new_session=True,
+                **agent_child_options(),
             )
             self._children[job["id"]] = process
         observe_memory = sys.platform == "darwin" and operation in {
@@ -630,7 +630,7 @@ class JobSupervisor:
                 self._preview_count -= 1
 
     def vision(self, workbench: Workbench, request: dict[str, Any], operation: str):
-        from .agent_remote import active_remote_count, terminate_owned_tree
+        from .agent_remote import active_remote_count, start_owned_child, terminate_owned_tree
         from .research_project import canonical_json
 
         with self._lock:
@@ -686,17 +686,10 @@ class JobSupervisor:
             if self.agent is not None and self.agent.session_id is not None:
                 command.extend(["--session-id", self.agent.session_id])
             with tempfile.TemporaryFile() as output:
-                process = subprocess.Popen(
-                    command,
-                    stdin=subprocess.PIPE,
-                    stdout=output,
-                    stderr=subprocess.DEVNULL,
-                    close_fds=True,
-                    start_new_session=True,
-                )
+                process, windows_job = start_owned_child(command, vision_output=output)
                 try:
-                    process.stdin.write(canonical_json(request).encode())
-                    process.stdin.close()
+                    with process.stdin:
+                        process.stdin.write(canonical_json(request).encode())
                     deadline = time.monotonic() + policy.cpu_seconds * 2 + 30
                     while process.poll() is None:
                         policy.recheck()
@@ -736,7 +729,7 @@ class JobSupervisor:
                         raise ValueError("The bounded vision response is too large")
                     return parse_json(encoded.decode())
                 finally:
-                    terminate_owned_tree(process)
+                    terminate_owned_tree(process, windows_job)
                     process.wait(timeout=5)
         finally:
             with self._lock:
@@ -744,6 +737,8 @@ class JobSupervisor:
 
     def _preview(self, workbench: Workbench, request: dict[str, Any]) -> dict[str, Any]:
         """Keep preview CPU limits out of the long-lived MCP server process."""
+        from .agent_remote import agent_child_options
+
         project = workbench.project
         job = project.submit(
             "preview_recipe",
@@ -763,7 +758,7 @@ class JobSupervisor:
                 stdout=output,
                 stderr=errors,
                 close_fds=True,
-                start_new_session=True,
+                **agent_child_options(),
             )
             try:
                 deadline = time.monotonic() + self.policy.cpu_seconds * 2 + 30

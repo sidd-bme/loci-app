@@ -2,11 +2,13 @@
 
 import hashlib
 import os
+import shutil
 from contextlib import ExitStack
 from pathlib import Path
 
 from .export import _fsync_directory
 from .research_project import SHA_PATTERN, canonical_json, parse_json
+from .windows_paths import local_io_path
 
 SCHEMA = "loci.study-interchange/v3"
 DIRECTORY = "cytassist-originals"
@@ -101,16 +103,24 @@ def restore(project, target, wrapper, documents, members, archive):
     original_bytes = sum(m["size_bytes"] for m in members.values())
     if original_bytes + project.database.stat().st_size > project.meta["disk_budget_bytes"]:
         raise ValueError("CytAssist originals exceed the study storage budget")
-    folder = wrapper / DIRECTORY
-    folder.mkdir(mode=0o700)
-    for name, role in expected.items():
-        member = members[name]
-        if member["sha256"] != Path(name).stem or member["size_bytes"] > role_limit(role):
-            raise ValueError("CytAssist original violates its fingerprint or size bound")
-        with archive.open(name) as src, (wrapper / name).open("xb") as dest:
-            stream_checked(src, dest, member["size_bytes"], member["sha256"])
-            dest.flush()
-            os.fsync(dest.fileno())
+    # Relinking requires inputs outside the study. On Windows the final study
+    # stage is locked against directory moves, so allow for two verified copies.
+    if os.name == "nt" and shutil.disk_usage(project.root).free < 2 * original_bytes:
+        raise ValueError("Insufficient space for staging and verifying CytAssist originals")
+
+    def write_originals(root):
+        local_io_path(root / DIRECTORY).mkdir(mode=0o700)
+        for name, role in expected.items():
+            member = members[name]
+            if member["sha256"] != Path(name).stem or member["size_bytes"] > role_limit(role):
+                raise ValueError("CytAssist original violates its fingerprint or size bound")
+            with archive.open(name) as src, local_io_path(root / name).open("xb") as dest:
+                stream_checked(src, dest, member["size_bytes"], member["sha256"])
+                dest.flush()
+                os.fsync(dest.fileno())
+        _fsync_directory(root / DIRECTORY)
+
+    write_originals(wrapper)
     linked = set()
     for doc in sections:
         section = doc["data"]["section"]
@@ -157,12 +167,15 @@ def restore(project, target, wrapper, documents, members, archive):
     if (
         original_bytes
         + project.database.stat().st_size
-        + sum(p.stat().st_size for p in project.arrays.iterdir())
+        + sum(p.stat().st_size for p in project._iter_artifact_paths())
         > project.meta["disk_budget_bytes"]
     ):
         raise ValueError("Restored CytAssist study exceeds disk budget")
-    _fsync_directory(folder)
-    folder.rename(project.root / DIRECTORY)
+    if os.name == "nt":
+        # Re-read from the same pinned archive, never from unchecked scratch.
+        write_originals(project.root)
+    else:
+        (wrapper / DIRECTORY).rename(project.root / DIRECTORY)
     with project.connection() as db:
         relocate(db, wrapper, target, linked)
 
@@ -212,14 +225,14 @@ def copy_managed(project, staging, target, writer, budget):
                 expected[name] = role
     if not expected:
         return
-    (staging / DIRECTORY).mkdir(mode=0o700)
+    local_io_path(staging / DIRECTORY).mkdir(mode=0o700)
     for name, role in expected.items():
         path = project.root / name
         size = original_size(path, role)
         budget -= size
         if budget < 0:
             raise ValueError("Managed CytAssist originals exceed Save as budget")
-        with (staging / name).open("xb") as dest:
+        with local_io_path(staging / name).open("xb") as dest:
             archive_original(path, role, {"size_bytes": size, "sha256": path.stem}, dest)
             dest.flush()
             os.fsync(dest.fileno())

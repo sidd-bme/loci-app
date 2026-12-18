@@ -5,6 +5,7 @@ import hashlib
 import json
 import re
 import sqlite3
+import sys
 from contextlib import closing
 from pathlib import Path
 
@@ -18,6 +19,16 @@ DIGEST = {
     "image": "bcccaa8d6443471377113b00c4f43c9ade459dd702eb9fb33f1df317bb654e8c",
     "scale": "34a14372d7da5644cfd48211db065b4ee0908b6d4b8b30addb0daac71bd1e3c7",
     "raw": "7bb65ebcd3dfd22b3276556baa20e0f989127ed0cfba1890908a8472baf6245f",
+}
+# Independent TF 2.16.2 CPU SavedModel serving_default replay on Windows x64,
+# run twice with oneDNN disabled, two intra-op threads and one inter-op thread.
+WINDOWS_REFERENCE_FILE = (
+    "ac5f851442e458cd1bdc8fffb5d9de6e278796ed65b93b8b8ec472111bd79322"
+)
+WINDOWS_DIGEST = {
+    "image": "71bfd66c57773e8bba61ed4d04588934228e092db49cd2d406afe1c4b073424b",
+    "scale": "da29d4b9576459f3a995c1242ee220e8529d86d60b04569bb3468d71246ab16b",
+    "raw": DIGEST["raw"],
 }
 SELECTION = {
     "t": 0,
@@ -50,6 +61,36 @@ def array_hash(array):
     return hashlib.sha256(array.tobytes(order="C")).hexdigest()
 
 
+def reference_arrays(file, expected_hash, raw, digests):
+    assert file_hash(file) == expected_hash, "Independent CARE reference identity"
+    values = np.load(file, mmap_mode="r", allow_pickle=False)
+    assert values.shape == (1, *SHAPE, 2) and values.dtype == np.dtype("<f4")
+    arrays = {"image": values[0, ..., 0], "scale": values[0, ..., 1], "raw": raw}
+    assert {name: array_hash(a) for name, a in arrays.items()} == digests
+    return arrays
+
+
+def references(reference, raw, platform):
+    baseline = reference_arrays(
+        reference / "upstream_bzyx2.npy", C_REFERENCE_FILE, raw, DIGEST
+    )
+    if platform != "win32":
+        return baseline, {}
+    native = reference_arrays(
+        reference / "windows_bzyx2.npy", WINDOWS_REFERENCE_FILE, raw, WINDOWS_DIGEST
+    )
+    comparison = {}
+    for field in ("image", "scale"):
+        delta = np.abs(native[field].astype(np.float64) - baseline[field])
+        comparison[field] = {
+            "mac_c_sha256": DIGEST[field],
+            "windows_tf2_sha256": WINDOWS_DIGEST[field],
+            "differing_voxels": int(np.count_nonzero(delta)),
+            "max_abs_delta": float(delta.max()),
+        }
+    return native, comparison
+
+
 def inputs(source, reference):
     assert file_hash(source) == SOURCE, "Publisher TIFF identity"
     with tifffile.TiffFile(source) as tif:
@@ -59,14 +100,8 @@ def inputs(source, reference):
         raw = np.stack(
             [series.pages[z].asarray()[368:440, 529:633] for z in range(5, 21)]
         )
-    reference_file = reference / "upstream_bzyx2.npy"
-    assert file_hash(reference_file) == C_REFERENCE_FILE
-    values = np.load(reference_file, mmap_mode="r", allow_pickle=False)
-    assert values.shape == (1, *SHAPE, 2) and values.dtype == np.dtype("<f4")
-    arrays = {"image": values[0, ..., 0], "scale": values[0, ..., 1], "raw": raw}
-    assert {name: array_hash(a) for name, a in arrays.items()} == DIGEST
     assert (int(raw.min()), int(raw.max()), int(raw.sum())) == (334, 1388, 61_750_704)
-    return arrays
+    return references(reference, raw, sys.platform)
 
 
 def display_plane(array, source_z):
@@ -154,7 +189,7 @@ def saved(folder, arrays):
         )
         assert desc["shape"] == list(SHAPE) and desc["dtype"] == str(expected.dtype)
         np.testing.assert_array_equal(observed, expected)
-        assert array_hash(observed) == DIGEST[field]
+        assert array_hash(observed) == array_hash(expected)
     return {
         "id": result["id"],
         "revision_hash": result["revision_hash"],
@@ -174,11 +209,12 @@ def main():
     parser.add_argument("--study", type=Path)
     parser.add_argument("--views", type=Path)
     args = parser.parse_args()
-    arrays = inputs(args.source, args.reference)
+    arrays, comparison = inputs(args.source, args.reference)
     report = {
         "source_sha256": SOURCE,
         "selection": SELECTION,
-        "array_sha256": DIGEST,
+        "array_sha256": {name: array_hash(a) for name, a in arrays.items()},
+        "reference_comparison": comparison,
         "geometry": GEOMETRY,
         "raw_sum": int(arrays["raw"].sum()),
         "plane_rgb_sha256": displayed(arrays, args.views),

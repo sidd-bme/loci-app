@@ -620,6 +620,42 @@ describe("ResearchWorkbench", () => {
     expect(panel.getByRole("button", { name: "Run and save nuclear labels" })).toBeEnabled();
   });
 
+  it("carries a Tiny checkpoint from the Model Zoo into Analyze and keeps the box when switching", async () => {
+    const study = structuredClone(snapshot);
+    const source = study.sources[0];
+    source.source_kind = "native";
+    source.metadata.sample_semantics = "none";
+    source.metadata.selected_series = 0;
+    source.metadata.channel_dtypes = ["uint16","uint16"];
+    study.results = [];
+    const microsamStatus = vi.fn(async (id: import("../shared/microsam").MicrosamId = "micro-sam-vit-b-lm") =>
+      ({ model_id:id, ready:true, runtime_ready:true, model_ready:true }));
+    const bridge = api({getSnapshot: async () => structuredClone(study), microsamStatus});
+    const execute = bridge.execute;
+    bridge.execute = vi.fn(async (op, req, options) =>
+      op === "microsam_segment" ? {job:{state:"cancelled"}} : execute(op, req, options));
+    const { container } = render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />);
+    await screen.findByLabelText("Channel 1 visible");
+    const action = await openAtlasProfile(container, "micro-sam-vit-b-lm", "Segment with a box");
+    fireEvent.change(screen.getByRole("combobox",{ name:"µSAM checkpoint" }),{ target:{ value:"micro-sam-vit-t-lm" } });
+    fireEvent.click(action);
+    const panel = within(await screen.findByRole("region", { name:"µSAM box prompt" }));
+    await waitFor(() => expect(microsamStatus).toHaveBeenCalledWith("micro-sam-vit-t-lm"));
+    await waitFor(() => expect(panel.getByRole("radio", {name:"Tiny"})).toBeEnabled());
+    fireEvent.click(panel.getByText("Enter box coordinates"));
+    for (const [field,value] of [["X start",8],["Y start",14],["X end",27],["Y end",38]] as const)
+      fireEvent.change(panel.getByLabelText(field), { target: { value } });
+    fireEvent.click(panel.getByRole("button", {name:"Apply box"}));
+    expect(panel.getByText(/^XYXY \[8, 14, 27, 38\]/)).toBeVisible();
+    await waitFor(() => expect(panel.getByRole("radio", {name:"Large"})).toBeEnabled());
+    fireEvent.click(panel.getByRole("radio", {name:"Large"}));
+    await waitFor(() => expect(microsamStatus).toHaveBeenCalledWith("micro-sam-vit-l-lm"));
+    await waitFor(() => expect(panel.getByRole("button", {name:"Run box prompt"})).toBeEnabled());
+    fireEvent.click(panel.getByRole("button", {name:"Run box prompt"}));
+    await waitFor(() => expect(bridge.execute).toHaveBeenCalledWith("microsam_segment",
+      expect.objectContaining({model_id:"micro-sam-vit-l-lm",box_xyxy:[8,14,27,38]}),expect.anything()));
+  });
+
   it.each(["queued", "running"] as const)("runs a native µSAM box, rejects an unrelated result and cancels the exact %s retry", async state => {
     vi.stubGlobal("PointerEvent", MouseEvent);
     const study = structuredClone(snapshot), source = study.sources[0];
@@ -660,7 +696,7 @@ describe("ResearchWorkbench", () => {
           source_id: source.id, source_sha256: source.sha256, kind: "microsam-box-2d", object_count: 1,
           selection: request.selection as ResearchSelection,
           arrays: { labels: { dtype: "uint32", shape: [48, 64], sha256: "7".repeat(64) } },
-          microsam: { model: status.model_id, prompt: { xyxy: [8, 14, 27, 38] as [number, number, number, number] },
+          microsam: { model: status.model_id, weights_sha256: "ffe862fa5b58d78375506041faf0eb3927ced5b5391e8be383e6d7ac07aed924", prompt: { xyxy: [8, 14, 27, 38] as [number, number, number, number] },
             mask_sha256: "9".repeat(64) },
         };
         study.results = [result];
@@ -1721,6 +1757,50 @@ describe("ResearchWorkbench", () => {
     const documentHeader = container.querySelector(".workbench-document");
     expect(documentHeader?.getAttribute("data-loci-help") ?? documentHeader?.getAttribute("title")).toBe(title);
     expect(container.querySelector(".workbench-study-title")?.textContent ?? null).toBe(distinct ? title : null);
+  });
+
+  it("keeps the image and one panel in a snapped Windows view and restores wide preferences", async () => {
+    const size = Object.assign(new EventTarget(), { matches: false });
+    const original = window.matchMedia;
+    vi.stubGlobal("loci", { platform: "win32" });
+    vi.stubGlobal("matchMedia", (query: string) =>
+      query.includes("979px") ? size : original?.(query) ?? Object.assign(new EventTarget(), { matches: false }));
+    onTestFinished(() => { vi.unstubAllGlobals(); });
+
+    const { container } = render(<ResearchWorkbench api={api()} onBack={vi.fn()} />);
+    const images = await screen.findByRole("button", { name: "Hide image list" });
+    const tools = screen.getByRole("button", { name: "Hide tools panel" });
+    const stage = container.querySelector("#research-image-stage")!;
+    const list = container.querySelector("#research-image-list")!;
+    const inspector = container.querySelector("#research-tools-pane")!;
+    const resize = (matches: boolean) => act(() => {
+      size.matches = matches;
+      size.dispatchEvent(new Event("change"));
+    });
+    fireEvent.click(images);
+    resize(true);
+    expect(stage.closest("main")).toHaveAttribute("data-compact-panels", "true");
+    expect(inspector).toHaveAttribute("hidden");
+    expect(list).toHaveAttribute("hidden");
+    fireEvent.keyDown(document.body, { key: "[", ctrlKey: true });
+    expect(list).not.toHaveAttribute("hidden");
+    expect(images).toHaveFocus();
+    fireEvent.keyDown(document.body, { key: "]", ctrlKey: true });
+    expect(tools).toHaveFocus();
+    expect(list).toHaveAttribute("hidden");
+    expect(inspector).not.toHaveAttribute("hidden");
+    expect(stage).not.toHaveAttribute("hidden");
+    fireEvent.click(tools);
+    expect(inspector).toHaveAttribute("hidden");
+    resize(false);
+    expect(inspector).not.toHaveAttribute("hidden");
+    expect(list).toHaveAttribute("hidden");
+    expect(container.querySelector("#research-image-stage")).toBe(stage);
+    const control = inspector.querySelector<HTMLElement>("button:not([disabled])")!;
+    control.focus();
+    resize(true);
+    expect(control).toHaveFocus();
+    expect(inspector).not.toHaveAttribute("hidden");
   });
 
   it("keeps the source and inspector mounted through layout shortcuts and tool search", async () => {

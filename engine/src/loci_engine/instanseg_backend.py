@@ -181,9 +181,7 @@ def _path_free_io(operation: Callable[..., Any]) -> Callable[..., Any]:
         except (InterruptedError, TimeoutError, TypeError, ValueError):
             raise
         except OSError:
-            raise ValueError(
-                "InstanSeg could not access its managed local model files."
-            ) from None
+            raise ValueError("InstanSeg could not access its managed local model files.") from None
 
     return guarded
 
@@ -213,7 +211,12 @@ def _read_exact_regular_file(
 ) -> bytes:
     _check_cancel(cancel_check)
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
-    fd = os.open(path, flags)
+    if os.name == "nt":
+        from .windows_files import open_path
+
+        fd = open_path(path)
+    else:
+        fd = os.open(path, flags)
     with os.fdopen(fd, "rb") as stream:
         before = os.fstat(stream.fileno())
         if not stat.S_ISREG(before.st_mode) or before.st_size != exact_size:
@@ -297,7 +300,12 @@ def instanseg_status(*, verify_model: bool = True) -> dict[str, Any]:
     with suppress(OSError, ValueError):
         archive_path = _store(create=False) / ARCHIVE_NAME
         flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
-        fd = os.open(archive_path, flags)
+        if os.name == "nt":
+            from .windows_files import open_path
+
+            fd = open_path(archive_path)
+        else:
+            fd = os.open(archive_path, flags)
         try:
             info = os.fstat(fd)
             model_present = stat.S_ISREG(info.st_mode)
@@ -355,7 +363,23 @@ def install_instanseg_model(
     data = _read_exact_regular_file(source, ARCHIVE_SIZE, cancel_check=cancel_check)
     _verify_archive_bytes(data, cancel_check=cancel_check)
     _check_cancel(cancel_check)
-    _publish(ARCHIVE_NAME, data)
+    if os.name == "nt":
+        from .windows_files import managed_directory, staged_file
+
+        with (
+            managed_directory(_store(), create=True) as store,
+            staged_file(
+                store.fd,
+                ARCHIVE_NAME,
+                replace=True,
+                expected=(ARCHIVE_SIZE, ARCHIVE_SHA256),
+                check=lambda: _check_cancel(cancel_check),
+            ) as fd,
+            os.fdopen(fd, "wb", closefd=False) as stream,
+        ):
+            stream.write(data)
+    else:
+        _publish(ARCHIVE_NAME, data)
     return instanseg_status(verify_model=True)
 
 
@@ -363,28 +387,35 @@ def _import_and_verify_runtime() -> tuple[Any, dict[str, Any]]:
     status = runtime_metadata_status()
     if status["unsafe_override_present"]:
         raise ValueError("Unsafe PyTorch serialization override is present in the environment.")
+    from . import cpu_torch
+
+    required = status["required"]
     if not status["exact"]:
         raise ValueError(
             "InstanSeg requires the locked engine runtime "
-            f"(torch=={REQUIRED_RUNTIME_VERSIONS['torch']}, "
-            f"torchvision=={REQUIRED_RUNTIME_VERSIONS['torchvision']}, "
-            f"numpy=={REQUIRED_RUNTIME_VERSIONS['numpy']})."
+            f"(torch=={required['torch']}, "
+            f"torchvision=={required['torchvision']}, "
+            f"numpy=={required['numpy']})."
         )
     try:
         import torch
         import torchvision
     except (ImportError, OSError) as exc:
         raise ValueError("The locked engine PyTorch runtime could not be imported.") from exc
+    loaded = {
+        "torch": str(torch.__version__),
+        "torchvision": str(torchvision.__version__),
+        "numpy": str(np.__version__),
+    }
     if (
-        str(torch.__version__) != REQUIRED_RUNTIME_VERSIONS["torch"]
-        or str(torchvision.__version__) != REQUIRED_RUNTIME_VERSIONS["torchvision"]
-        or str(np.__version__) != REQUIRED_RUNTIME_VERSIONS["numpy"]
+        loaded != cpu_torch.versions(required, cpu_torch.local_pair())
+        or torch.version.cuda is not None
         or torch.version.git_version != EXPECTED_TORCH_GIT_VERSION
     ):
         raise ValueError("Loaded PyTorch runtime differs from the pinned engine versions.")
     config_sha = _sha256(torch.__config__.show().encode("utf-8"))
     return torch, {
-        "versions": dict(REQUIRED_RUNTIME_VERSIONS),
+        "versions": loaded,
         "python_version": platform.python_version(),
         "platform": platform.platform(),
         "machine": platform.machine(),
@@ -616,9 +647,7 @@ def run_instanseg(
             normalized_bcyx, windows = _preprocess_planes(
                 torch, snapshot, grid, cancel_check=cancel_check
             )
-            model = _load_verified_torchscript(
-                torch, weights_bytes, cancel_check=cancel_check
-            )
+            model = _load_verified_torchscript(torch, weights_bytes, cancel_check=cancel_check)
             output_b2yx = _run_model_forward(
                 torch, model, normalized_bcyx, grid, cancel_check=cancel_check
             )
@@ -641,9 +670,7 @@ def run_instanseg(
         "archive_bytes": ARCHIVE_SIZE,
         "weights_sha256": WEIGHTS_SHA256,
         "weights_bytes": WEIGHTS_SIZE,
-        "archive_members_sha256": {
-            name: digest for name, (_, digest) in ARCHIVE_MEMBERS.items()
-        },
+        "archive_members_sha256": {name: digest for name, (_, digest) in ARCHIVE_MEMBERS.items()},
         "runtime": runtime_info,
         "parameters": expected_parameters(grid, windows),
         "shape_cyx": grid["native_shape_cyx"],

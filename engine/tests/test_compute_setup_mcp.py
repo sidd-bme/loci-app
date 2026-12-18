@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 from mcp.client.session import ClientSession
@@ -18,6 +19,7 @@ from loci_engine import compute_setup_mcp as assistant
 from loci_engine import compute_targets
 from loci_engine.research_project import ResearchProject
 
+NATIVE = pytest.mark.skipif(os.name != "nt", reason="requires Windows NTFS")
 PLAN = "1" * 32
 KEY = "2" * 32
 REQUEST = {"request_id": "3" * 32}
@@ -25,9 +27,9 @@ REQUEST = {"request_id": "3" * 32}
 
 @pytest.fixture
 def project(tmp_path):
-    store = ResearchProject.create(
-        tmp_path / "compute-targets-v1.loci-study", "Private compute targets"
-    )
+    root = tmp_path / "compute-targets-v1.loci-study"
+    compute_targets.dispatch(str(root), "list", {})
+    store = ResearchProject(root)
     review = dict(
         id=PLAN,
         alias="private-alias",
@@ -84,11 +86,13 @@ def _binding(project):
     return {"id": PLAN, "plan_sha256": plan["plan_sha256"]}
 
 
+def _desktop(project, operation, request):
+    return compute_targets.dispatch(str(project.root), operation, request)
+
+
 def _issue(project):
     binding = _binding(project)
-    grant = compute_targets.dispatch(
-        str(project.root), "setup_grant", binding | {"approved": True}
-    )["grant"]
+    grant = _desktop(project, "setup_grant", binding | {"approved": True})["grant"]
     controls = binding | {"grant_id": grant["grant_id"]}
     path = project.root / f"setup-agent-{grant['grant_id']}.json"
     return path, controls
@@ -106,7 +110,7 @@ def test_only_the_desktop_grants_one_displayed_planned_identity(project):
         {"expires_at": "later"},
     ):
         with pytest.raises(ValueError):
-            assistant.dispatch(project, "setup_grant", binding | {"approved": True} | change)
+            _desktop(project, "setup_grant", binding | {"approved": True} | change)
     _update(project, "status", state="queued")
     with pytest.raises(ValueError):
         _issue(project)
@@ -114,7 +118,13 @@ def test_only_the_desktop_grants_one_displayed_planned_identity(project):
     _update(project, "status", state="planned")
     start = datetime.now(UTC)
     path, controls = _issue(project)
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    if os.name == "nt":
+        from loci_engine import windows_files
+
+        with path.open("rb") as stream:
+            windows_files.check_confidential(stream.fileno())
+    else:
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
     token = json.loads(path.read_text())["token"]
     (grant,) = assistant.public_grants(project)
     assert compute_targets.dispatch(str(project.root), "list", {})["setup_grants"] == [grant]
@@ -133,11 +143,11 @@ def test_only_the_desktop_grants_one_displayed_planned_identity(project):
     with pytest.raises(ValueError):
         _issue(project)
     with pytest.raises(ValueError):
-        assistant.dispatch(project, "setup_pause", controls | {"grant_id": "f" * 32})
-    assistant.dispatch(project, "setup_revoke", controls)
+        _desktop(project, "setup_pause", controls | {"grant_id": "f" * 32})
+    _desktop(project, "setup_revoke", controls)
     assert not path.exists()
     with pytest.raises(ValueError):
-        assistant.dispatch(project, "setup_resume", controls)
+        _desktop(project, "setup_resume", controls)
     new_path, new_controls = _issue(project)
     assert new_path != path and json.loads(new_path.read_text())["token"] != token
     assert [g["grant_id"] for g in assistant.public_grants(project)] == [new_controls["grant_id"]]
@@ -160,25 +170,49 @@ def test_plan_expiry_bounds_the_capability_and_live_session(project, monkeypatch
     with pytest.raises(ValueError):
         session.invoke("inspect_setup", REQUEST)
     with pytest.raises(ValueError):
-        assistant.dispatch(project, "setup_pause", controls)
+        _desktop(project, "setup_pause", controls)
     with pytest.raises(ValueError):
         _issue(project)
 
 
-@pytest.mark.parametrize("defect", ["mode", "root", "link", "hardlink", "token", "owner", "plan"])
+@pytest.mark.parametrize(
+    "defect",
+    ["mode", "root", "link", "hardlink", "token", "plan", "oversize"]
+    + (["database"] if os.name == "nt" else ["owner"]),
+)
 def test_live_guard_refuses_changed_authority(project, monkeypatch, defect):
     path, _ = _issue(project)
     session = assistant._Session(path)
-    if defect == "mode":
+    if os.name == "nt" and defect in {"mode", "root", "database"}:
+        target = {"mode": path, "root": path.parent, "database": project.database}[defect]
+        subprocess.run(
+            [
+                str(Path(os.environ["SYSTEMROOT"]) / "System32/icacls.exe"),
+                str(target),
+                "/grant",
+                "*S-1-1-0:(R)",
+            ],
+            check=True,
+            capture_output=True,
+        )
+    elif defect == "mode":
         path.chmod(0o644)
     elif defect == "root":
         path.parent.chmod(0o755)
+    elif defect == "link" and os.name == "nt":
+        import _winapi
+
+        root = path.parent
+        moved = root.rename(root.with_name("untouched"))
+        _winapi.CreateJunction(str(moved), str(root))
     elif defect == "link":
         path.symlink_to(path.rename(path.with_suffix(".source")))
     elif defect == "hardlink":
         path.with_suffix(".copy").hardlink_to(path)
     elif defect == "token":
         path.write_text(json.dumps(json.loads(path.read_text()) | {"token": "0" * 64}))
+    elif defect == "oversize":
+        path.write_bytes(path.read_bytes().ljust(1025))
     elif defect == "owner":
         other = os.getuid() + 1
         monkeypatch.setattr(os, "getuid", lambda: other)
@@ -186,6 +220,83 @@ def test_live_guard_refuses_changed_authority(project, monkeypatch, defect):
         _update(project, "private", directory="/changed/bundle")
     with pytest.raises((ValueError, OSError)):
         session.invoke("inspect_setup", REQUEST)
+
+
+@NATIVE
+@pytest.mark.parametrize("which", ["credential", "database"])
+def test_ntfs_copy_cannot_replay_live_or_restarted_grant(project, which):
+    path, controls = _issue(project)
+    session = assistant._Session(path)
+    target = path if which == "credential" else project.database
+    original = target.rename(target.with_suffix(".original"))
+    target.write_bytes(original.read_bytes())
+    for client in (session, assistant._Session(path)):
+        with pytest.raises(ValueError):
+            client.invoke("inspect_setup", REQUEST)
+    # Revocation must still succeed, without deleting another file.
+    assert _desktop(project, "setup_revoke", controls)["grant"]["state"] == "revoked"
+    assert path.exists()
+    if which == "credential":
+        assert path.read_bytes() == original.read_bytes()
+
+
+@NATIVE
+@pytest.mark.parametrize("replace", [False, True])
+def test_ntfs_registration_failure_cleans_only_its_credential(project, monkeypatch, replace):
+    from loci_engine import windows_files
+
+    cleanup = windows_files.remove_owned
+    attempted = []
+    replacements = []
+
+    def failed(*args, **kwargs):
+        (path,) = project.root.glob("setup-agent-*")
+        for target in (path, project.database, project.root):
+            with pytest.raises(PermissionError) as denied:
+                target.rename(target.with_name("changed"))
+            assert denied.value.winerror in (5, 32)
+        # The dispatcher masks exceptions. Record only fully verified pins.
+        attempted.append(path)
+        raise OSError("registration failed")
+
+    def raced(parent, name, created):
+        # Replace atomically in the pinned directory after the read handle
+        # closes. Prove the race actually ran before inspecting cleanup.
+        try:
+            with windows_files.staged_file(parent, name, replace=True) as fd:
+                assert os.write(fd, b"unrelated") == len(b"unrelated")
+                replacement = os.fstat(fd)
+            assert not os.path.samestat(created, replacement)
+            assert os.path.samestat(replacement, windows_files.file_info(parent, name))
+        except (OSError, ValueError) as exc:
+            # The production rollback intentionally suppresses cleanup errors.
+            pytest.fail(f"Could not inject the credential replacement: {exc}")
+        with pytest.raises(ValueError, match="changed before cleanup"):
+            cleanup(parent, name, created)
+        replacements.append(replacement)
+
+    monkeypatch.setattr(ResearchProject, "put_document", failed)
+    if replace:
+        monkeypatch.setattr(windows_files, "remove_owned", raced)
+    with pytest.raises(ValueError, match="Setup access is unavailable"):
+        _issue(project)
+    (path,) = attempted
+    assert not assistant.public_grants(project)
+    assert not list(project.root.glob("*.part"))
+    if replace:
+        (replacement,) = replacements
+        assert os.path.samestat(replacement, path.stat())
+        assert path.read_bytes() == b"unrelated"
+    else:
+        assert not path.exists()
+
+
+@NATIVE
+def test_ntfs_client_never_initializes_a_missing_store(tmp_path):
+    root = tmp_path / "compute-targets-v1.loci-study"
+    with pytest.raises((ValueError, OSError)):
+        assistant._Session(root / f"setup-agent-{PLAN}.json")
+    assert not root.exists()
 
 
 def test_apply_and_status_are_bound_at_most_once_even_after_lost_response(project, monkeypatch):
@@ -231,10 +342,10 @@ def test_guard_blocks_effect_after_authority_or_target_changes(project, monkeypa
     def fake(store, operation, request, *, guard):
         guard()
         if action == "pause-resume":
-            assistant.dispatch(store, "setup_pause", controls)
-            assistant.dispatch(store, "setup_resume", controls)
+            _desktop(store, "setup_pause", controls)
+            _desktop(store, "setup_resume", controls)
         elif action == "revoke":
-            assistant.dispatch(store, "setup_revoke", controls)
+            _desktop(store, "setup_revoke", controls)
         else:
             _update(store, "review", account="another-account")
         guard()
@@ -276,14 +387,14 @@ def test_live_stdio_has_only_bound_setup_tools_and_checks_desktop_authority(proj
                 denied = await client.call_tool(name, args)
                 assert denied.is_error
                 assert "/private/" not in str(denied) and secret not in str(denied)
-            assistant.dispatch(project, "setup_pause", controls)
+            _desktop(project, "setup_pause", controls)
             for name in names:
                 args = REQUEST | _binding(project) if name == "apply_setup" else REQUEST
                 assert (await client.call_tool(name, args)).is_error
-            assistant.dispatch(project, "setup_resume", controls)
+            _desktop(project, "setup_resume", controls)
             status = await client.call_tool("setup_status", {"request_id": "5" * 32})
             assert not status.is_error and status.structured_content["plan"]["state"] == "planned"
-            assistant.dispatch(project, "setup_revoke", controls)
+            _desktop(project, "setup_revoke", controls)
             assert (await client.call_tool("inspect_setup", REQUEST)).is_error
 
     with tempfile.TemporaryFile(mode="w+") as errlog:

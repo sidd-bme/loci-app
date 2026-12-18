@@ -11,6 +11,7 @@ import hashlib
 import os
 import signal
 import subprocess
+import sys
 import threading
 import time
 
@@ -461,19 +462,11 @@ class RemoteSupervisor:
                     else ":".join(map(str, policy.export_root_identity)),
                 ]
             )
-            process = subprocess.Popen(
-                command,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                close_fds=True,
-                start_new_session=True,
-            )
+            process, windows_job = start_owned_child(command)
             self._children[job["id"]] = process
 
-        def watch():
+        def monitor():
             deadline = time.monotonic() + policy.cpu_seconds * 2 + 30
-            stopped = False
             while process.poll() is None:
                 try:
                     self._guard(grant["key"], operation, project)
@@ -494,14 +487,25 @@ class RemoteSupervisor:
                     if project.job(job["id"])["cancel_requested"]:
                         raise PermissionError("Agent child was cancelled")
                 except Exception:
-                    stopped = True
                     from .research_jobs import cancel_job
 
                     cancel_job(project, job["id"])
-                    terminate_owned_tree(process)
-                    break
+                    return True
                 time.sleep(0.1)
+            return False
+
+        def finish():
+            terminate_owned_tree(process, windows_job)
             process.wait()
+            with self.agent.supervisor._lock, self._lock:
+                if self._children.get(job["id"]) is process:
+                    del self._children[job["id"]]
+
+        def watch():
+            try:
+                stopped = monitor()
+            finally:
+                finish()
             current = project.job(job["id"])
             if current["state"] in {"queued", "running"}:
                 project.update_job(
@@ -512,7 +516,11 @@ class RemoteSupervisor:
                     error="Bounded agent remote work stopped.",
                 )
 
-        threading.Thread(target=watch, daemon=True).start()
+        try:
+            threading.Thread(target=watch, daemon=True).start()
+        except BaseException:
+            finish()
+            raise
         return job
 
 
@@ -520,6 +528,10 @@ def execute_child(policy, grant_key, operation, job_id):
     from .research_mcp import PolicyAgent
     from .resource_limits import apply_process_limits
 
+    # A supervised Windows transfer must not claim work or start SSH before
+    # assignment. EOF means the parent failed or disappeared during launch.
+    if os.name == "nt" and os.environ.pop("_LOCI_REMOTE_JOB_PIPE", None) and os.read(0, 1) != b"1":
+        raise PermissionError("Remote child lost its Windows supervisor")
     apply_process_limits(policy.cpu_seconds, policy.memory_bytes)
     wb = Workbench(ResearchProject(policy.project_path))
     project = wb.project
@@ -633,8 +645,70 @@ def human_remote_grant(
     }
 
 
-def terminate_owned_tree(process):
+def agent_child_options():
+    """Keep the fixed CLI worker's PID equal to the supervisor's Popen PID."""
+    if os.name != "nt":
+        return {"start_new_session": True}
+    from .remote_compute_windows import WINDOWS_CREATION_FLAGS
+
+    env = os.environ.copy()
+    env.pop("__PYVENV_LAUNCHER__", None)
+    executable = sys.executable
+    base = getattr(sys, "_base_executable", executable)
+    if not getattr(sys, "frozen", False) and os.path.normcase(base) != os.path.normcase(executable):
+        # Bypass the Windows venv redirector, which spawns an extra process.
+        env["__PYVENV_LAUNCHER__"] = executable
+        executable = base
+    return {"creationflags": WINDOWS_CREATION_FLAGS, "env": env, "executable": executable}
+
+
+def start_owned_child(command, *, vision_output=None):
+    """Attach the fixed transfer or vision worker before releasing its stdin."""
+    options = agent_child_options()
+    windows_job = None
+    if os.name == "nt":
+        from .remote_compute_windows import WindowsProcessJob
+
+        if vision_output is None:
+            options["env"]["_LOCI_REMOTE_JOB_PIPE"] = "1"
+        # Resource limits are applied separately by the CLI in the child.
+        windows_job = WindowsProcessJob()
+    process = None
+    use_pipe = windows_job is not None or vision_output is not None
+    try:
+        process = subprocess.Popen(
+            command,
+            stdin=subprocess.PIPE if use_pipe else subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL if vision_output is None else vision_output,
+            stderr=subprocess.DEVNULL,
+            close_fds=True,
+            **options,
+        )
+        if windows_job is not None:
+            windows_job.assign(process)
+            if vision_output is None:
+                with process.stdin:
+                    process.stdin.write(b"1")
+        return process, windows_job
+    except BaseException:
+        if windows_job is not None:
+            windows_job.close()
+        if process is not None:
+            # Assignment itself may have failed. Kill only our original handle.
+            if process.poll() is None:
+                process.kill()
+            process.wait()
+            if process.stdin is not None:
+                process.stdin.close()
+        raise
+
+
+def terminate_owned_tree(process, windows_job=None):
     """Cancel only a still-live Popen-owned session, including fixed SSH children."""
+    if windows_job is not None:
+        # Kill-on-close applies even if the direct child already exited.
+        windows_job.close()
+        return
     if process.poll() is not None:
         return
     if os.name == "posix":
@@ -644,13 +718,5 @@ def terminate_owned_tree(process):
             os.killpg(process.pid, signal.SIGKILL)
         except ProcessLookupError:
             return
-    elif os.name == "nt":
-        subprocess.run(
-            ["taskkill", "/PID", str(process.pid), "/T", "/F"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=2,
-            check=True,
-        )
     else:
         raise PermissionError("Owned process-tree cancellation is unsupported")

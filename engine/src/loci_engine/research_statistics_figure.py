@@ -9,25 +9,20 @@ import os
 import platform
 import stat
 import sys
-import uuid
 import xml.etree.ElementTree as ET
-from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
 import PIL
 from PIL import Image, ImageDraw
 
+from .export import _rename_noreplace
 from .figure_fonts import verified_figure_font as _font
 from .models import ENGINE_VERSION
 from .quantitative import integer
+from .research_data_export import _package_capability, _package_stage, _verify_files
 from .research_population import population_query
 from .research_project import ResearchProject, canonical_json
-from .statistics_figure_publication import (
-    _DIRECTORY_FLAGS,
-    _matches_identity,
-    publish_statistics_figure,
-)
 
 DPI = 600
 MAX_EDGE = 8192
@@ -579,16 +574,6 @@ def generate_figure(
     return files, manifest
 
 
-def _require_staging_capability() -> None:
-    required = (os.open, os.mkdir, os.unlink, os.rmdir, os.stat)
-    if any(operation not in os.supports_dir_fd for operation in required):
-        raise ValueError(
-            "Statistics figure export is unavailable on this platform: "
-            "safe publication requires directory-descriptor staging. "
-            "Windows figure export has not been qualified."
-        )
-
-
 def _scientific_scope(project: ResearchProject, request: dict) -> dict:
     """Read only bounded scientific fields from exact canonical result/source records."""
     result = project.result(request["result_id"])
@@ -718,7 +703,7 @@ def _scientific_scope(project: ResearchProject, request: dict) -> dict:
 def export_statistics_figure(
     project: ResearchProject, request: dict, destination: str, application_version: str
 ) -> dict:
-    _require_staging_capability()
+    _package_capability()
     population = canonical_population(project, request)
     scientific_scope = _scientific_scope(project, request)
     if (
@@ -731,10 +716,37 @@ def export_statistics_figure(
     if not isinstance(destination, str) or "\x00" in destination or not os.path.isabs(destination):
         raise ValueError("Invalid statistics figure destination")
     name = os.path.basename(destination)
-    if not name.lower().endswith(".loci-figure") or any(ord(c) < 32 or ord(c) == 127 for c in name):
+    if (
+        not name.lower().endswith(".loci-figure")
+        or name in {"", ".", ".."}
+        or any(ord(c) < 32 or ord(c) == 127 for c in name)
+    ):
         raise ValueError("Invalid statistics figure bundle basename")
-    parent = os.path.realpath(os.path.dirname(destination))
-    destination = os.path.join(parent, name)
+    target = Path(destination)
+    if os.name == "nt":
+        from .windows_paths import validate_windows_path
+
+        validate_windows_path(target)
+    parent = target.parent
+    parent_stat = parent.lstat()
+    if (
+        parent.resolve(strict=True) != parent
+        or not stat.S_ISDIR(parent_stat.st_mode)
+        or getattr(parent_stat, "st_file_attributes", 0)
+        & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
+    ):
+        raise ValueError("Statistics figure destination parent must be a canonical plain directory")
+    root = project.root.resolve(strict=True)
+    if target == root or target.is_relative_to(root) or root.is_relative_to(target):
+        raise ValueError("Statistics figure export must be outside its source study")
+    try:
+        target.lstat()
+    except FileNotFoundError:
+        pass
+    else:
+        raise FileExistsError(
+            "A file or folder already exists at the statistics figure destination."
+        )
     files, manifest = generate_figure(population, request, application_version)
     manifest["scientific_scope"] = scientific_scope
     files["manifest.json"] = (canonical_json(manifest) + "\n").encode()
@@ -744,74 +756,24 @@ def export_statistics_figure(
         key: {"sha256": hashlib.sha256(data).hexdigest(), "size_bytes": len(data)}
         for key, data in files.items()
     }
-    stage_name = ".loci-statistics-figure-" + uuid.uuid4().hex
-    stage = os.path.join(parent, stage_name)
-    parent_fd = os.open(parent, _DIRECTORY_FLAGS)
-    stage_fd = None
-    stage_identity = None
-    published = False
-    try:
-        parent_stat = os.fstat(parent_fd)
-        if not stat.S_ISDIR(parent_stat.st_mode) or not os.path.samestat(
-            parent_stat, os.lstat(parent)
-        ):
-            raise ValueError("Statistics figure parent changed before staging")
-        os.mkdir(stage_name, mode=0o700, dir_fd=parent_fd)
-        stage_fd = os.open(stage_name, _DIRECTORY_FLAGS, dir_fd=parent_fd)
-        stage_stat = os.fstat(stage_fd)
-        stage_identity = (stage_stat.st_dev, stage_stat.st_ino)
+
+    def reverify():
+        final = canonical_population(project, request)
+        if final != population or _scientific_scope(project, request) != scientific_scope:
+            raise ValueError("Statistics population changed before publication")
+
+    with _package_stage(target, ".loci-statistics-figure-") as stage:
         for artifact, data in files.items():
-            fd = os.open(
-                artifact,
-                os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0),
-                0o600,
-                dir_fd=stage_fd,
-            )
+            fd = stage.create(artifact)
             with os.fdopen(fd, "wb") as output:
                 output.write(data)
                 output.flush()
                 os.fsync(output.fileno())
-        os.fsync(stage_fd)
-
-        def reverify():
-            final = canonical_population(project, request)
-            if final != population or _scientific_scope(project, request) != scientific_scope:
-                raise ValueError("Statistics population changed before publication")
-
-        publish_statistics_figure(
-            {
-                "parent": parent,
-                "staging": stage,
-                "destination": destination,
-                "parent_identity": {
-                    "device": str(parent_stat.st_dev),
-                    "inode": str(parent_stat.st_ino),
-                },
-                "staging_identity": {
-                    "device": str(stage_stat.st_dev),
-                    "inode": str(stage_stat.st_ino),
-                },
-                "artifacts": [{"name": key, **metadata} for key, metadata in artifacts.items()],
-            },
-            reverify,
-        )
-        published = True
-    finally:
-        if stage_fd is not None:
-            if not published:
-                # A rename may have succeeded before a durability failure. Never erase the
-                # now-published bundle through the still-open staging descriptor.
-                try:
-                    current = os.stat(stage_name, dir_fd=parent_fd, follow_symlinks=False)
-                except FileNotFoundError:
-                    current = None
-                if current is not None and _matches_identity(current, stage_identity):
-                    for artifact in files:
-                        with suppress(FileNotFoundError):
-                            os.unlink(artifact, dir_fd=stage_fd)
-                    os.rmdir(stage_name, dir_fd=parent_fd)
-            os.close(stage_fd)
-        os.close(parent_fd)
+        stage.flush()
+        _verify_files(stage.files, artifacts)
+        reverify()
+        _verify_files(stage.files, artifacts)
+        stage.publish(artifacts, _rename_noreplace, reverify)
     return {
         "schema_version": "loci.statistics-figure-receipt/v1",
         "basename": name,

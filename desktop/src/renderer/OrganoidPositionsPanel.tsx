@@ -308,7 +308,7 @@ export function OrganoidPositionsPanel({
     {status && !status.ready && <>
       {!status.platform_supported || !status.runtime_ready ? <p>{status.platform_supported
         ? "The OrganoidTracker CPU runtime is unavailable in this installation."
-        : "Native OrganoidTracker requires an Apple silicon Mac."}</p>
+        : "Native OrganoidTracker requires Windows x64 or an Apple silicon Mac."}</p>
         : <>
           <p>The publisher checkpoint is {(ORGANOID_POSITIONS_ARCHIVE.sizeBytes / 1_000_000).toFixed(0)} MB under CC BY 4.0.</p>
           <div className="research-actions">

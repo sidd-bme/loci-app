@@ -75,7 +75,7 @@ def fake_inference(context, request, *, weights, working_bytes, check):
         "schema": "loci.puma-inference/v1",
         "status": "executed-not-qualified",
         "adopted": False,
-        "profile": tissue.puma_profile(),
+        "profile": plan["profile"],
         "profile_id": tissue.PUMA_PROFILE_ID,
         **{
             key: plan[key]
@@ -481,6 +481,46 @@ def test_publication_guard_rechecks_inside_transaction(make_case, monkeypatch, m
     with pytest.raises(ValueError):
         run(case, output)
     assert result_count(case) == 0
+
+
+def test_extended_memory_binds_host_on_execution_and_keeps_receipt(make_case, monkeypatch):
+    from loci_engine import local_memory
+    from loci_engine.workbench import result_working_bytes
+
+    case = make_case()
+    limit = 12 << 30
+    case.request["working_bytes"] = limit
+    with pytest.raises(ValueError, match="identity"):
+        preview(case)
+    expanded = tissue.puma_profile(extended=True)
+    assert expanded["runtime"] == tissue.puma_profile()["runtime"]
+    assert expanded["model"] == tissue.puma_profile()["model"]
+    case.request["profile_contract_sha256"] = expanded["contract_sha256"]
+    monkeypatch.setattr(local_memory, "installed_memory", lambda: 32 << 30)
+    output = preview(case)
+    monkeypatch.setattr(local_memory, "installed_memory", lambda: 8 << 30)
+    with pytest.raises(ValueError, match="up to 8 GiB"):
+        run(case, output)
+    assert result_count(case) == 0
+
+    monkeypatch.setattr(local_memory, "installed_memory", lambda: 32 << 30)
+    saved = run(case, output)["result"]
+    monkeypatch.setattr(local_memory, "installed_memory", lambda: None)
+    reopened = ResearchProject(case.project.root)
+    record = reopened.result(saved["id"])
+    assert result_working_bytes(record) == limit
+    receipt = record["provenance"]["tissue_model"]["receipt"]
+    assert receipt["inference"]["profile"] == expanded
+    assert receipt["inference"]["resource_preflight"]["working_memory_limit_bytes"] == limit
+    assert receipt["request"]["working_bytes"] == limit
+    changed = copy.deepcopy(receipt)
+    changed["inference"]["resource_preflight"]["working_memory_limit_bytes"] = 8 << 30
+    with pytest.raises(ValueError, match="memory allowance"):
+        tissue._validate_receipt(changed)
+    arrays = {name: reopened.load_array(item) for name, item in record["arrays"].items()}
+    child, kept = corrected(case, record, arrays)
+    tissue.validate_arrays(child, kept, parent=record, check=no_op)
+    assert result_working_bytes(child) == limit
 
 
 def test_correction_preserves_original_arrays_and_cold_reopen(make_case):

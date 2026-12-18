@@ -34,18 +34,31 @@ MAX_STAGE_FILE_BYTES = 512 * 1024 * 1024 * 1024
 _ALIAS = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _HOST_LOOKUP = re.compile(r"^(?:[A-Za-z0-9._-]+|\[[A-Za-z0-9:._-]+\]:[1-9][0-9]{0,4})$")
 _TOKEN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
-PINNED_SSH_OPTIONS = (
-    "-o",
-    "GlobalKnownHostsFile=/dev/null",
-    "-o",
-    "UpdateHostKeys=no",
-    "-o",
-    "ControlPath=none",
-    "-o",
-    "ClearAllForwardings=yes",
-    "-o",
-    "ForwardAgent=no",
-)
+if os.name == "nt":
+    from .remote_compute_windows import WINDOWS_PINNED_SSH_OPTIONS as PINNED_SSH_OPTIONS
+else:
+    PINNED_SSH_OPTIONS = (
+        "-o",
+        "GlobalKnownHostsFile=/dev/null",
+        "-o",
+        "UpdateHostKeys=no",
+        "-o",
+        "ControlPath=none",
+        "-o",
+        "ClearAllForwardings=yes",
+        "-o",
+        "ForwardAgent=no",
+    )
+
+
+def _identity_options(path: Path) -> tuple[str, ...]:
+    if os.name == "nt":
+        from .remote_compute_windows import render_windows_identity_option
+
+        return "-o", "IdentitiesOnly=yes", "-o", render_windows_identity_option(path)
+    return "-o", "IdentitiesOnly=yes", "-i", str(path)
+
+
 _REQUEST_KEY = re.compile(r"^[a-f0-9]{32}$")
 _SHA256 = re.compile(r"^[a-f0-9]{64}$")
 _HOST_FINGERPRINT = re.compile(r"^SHA256:[A-Za-z0-9+/]{20,100}={0,2}$")
@@ -103,6 +116,34 @@ class CommandRunner(Protocol):
 class SubprocessRunner:
     """Run argument vectors without a local shell and with bounded captured output."""
 
+    def receive_file(self, arguments: list[str], fd: int, size: int) -> None:
+        """On Windows the owner writes exactly the approved bytes, never SCP."""
+        from .remote_compute_windows import (
+            OutputLimitExceededError,
+            configured_command,
+            run_windows_subprocess,
+        )
+
+        if (
+            arguments[:1] != ["ssh"]
+            or type(size) is not int
+            or not 0 <= size <= MAX_STAGE_FILE_BYTES
+        ):
+            raise RemoteComputeError("Invalid Windows transfer request")
+        try:
+            # A RequestTTY setting in a researcher's config must not transform
+            # binary SSH output, even when that setting is 'force'.
+            with configured_command(["ssh", "-T", *arguments[1:]]) as command:
+                code, _, _ = run_windows_subprocess(
+                    command, timeout_seconds=600, stdout_file=(fd, size)
+                )
+        except InterruptedError:
+            raise
+        except (OutputLimitExceededError, OSError, ValueError, subprocess.TimeoutExpired) as exc:
+            raise RemoteComputeError("Remote output transfer failed verification") from exc
+        if code != 0:
+            raise RemoteComputeError("The remote worker could not verify the requested output")
+
     def run(
         self,
         arguments: Sequence[str],
@@ -131,6 +172,37 @@ class SubprocessRunner:
             # applies RLIMIT_FSIZE before it can write any transfer file.
             command = research_command(
                 ["bounded-transfer", "--file-size-limit", str(file_size_limit), *command]
+            )
+        if os.name == "nt":
+            if transfer_check is not None and input_bytes is not None:
+                raise ValueError("A guarded upload may not take input")
+            from .remote_compute_windows import (
+                OutputLimitExceededError,
+                configured_command,
+                run_windows_subprocess,
+            )
+
+            try:
+                with configured_command(command) as configured:
+                    returncode, out, err = run_windows_subprocess(
+                        configured,
+                        input_bytes=input_bytes,
+                        timeout_seconds=timeout_seconds,
+                        output_limit=output_limit,
+                        transfer_check=transfer_check,
+                    )
+            except InterruptedError:
+                raise
+            except OutputLimitExceededError as exc:
+                raise RemoteComputeError(
+                    "A command returned more output than its bounded limit."
+                ) from exc
+            except (OSError, subprocess.TimeoutExpired, ValueError) as exc:
+                raise RemoteComputeError(f"Command transport failed: {arguments[0]}") from exc
+            return CommandResult(
+                returncode,
+                out.decode("utf-8", errors="replace"),
+                err.decode("utf-8", errors="replace"),
             )
         with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
             try:
@@ -231,6 +303,10 @@ def _token(value: str, name: str) -> str:
 
 
 def _known_hosts_option(path: Path) -> str:
+    if os.name == "nt":
+        from .remote_compute_windows import render_windows_known_hosts_option
+
+        return render_windows_known_hosts_option(path)
     # -o values are parsed again by OpenSSH; an argv element alone does not
     # preserve a space-containing path (notably macOS Application Support).
     value = str(path)
@@ -238,6 +314,14 @@ def _known_hosts_option(path: Path) -> str:
         raise ValueError("known_hosts_file contains unsupported OpenSSH path characters")
     value = value.replace("%", "%%").replace("\\", "\\\\").replace('"', '\\"')
     return f'UserKnownHostsFile="{value}"'
+
+
+def _local_scp_path(path: Path, name: str) -> str:
+    if os.name == "nt":
+        from .remote_compute_windows import render_windows_scp_local_path
+
+        return render_windows_scp_local_path(path, name)
+    return str(path)
 
 
 @dataclass(frozen=True, slots=True)
@@ -301,10 +385,13 @@ class ConnectionProfile:
             raise ValueError("Unsupported remote scheduler")
         if self.scheduler_bin_dir is not None:
             _plain_absolute_path(self.scheduler_bin_dir, "scheduler_bin_dir")
-        if self.identity_file is not None and (
-            not self.identity_file.is_absolute() or not self.identity_file.is_file()
-        ):
-            raise ValueError("identity_file must be an existing absolute file")
+        if self.identity_file is not None:
+            if not self.identity_file.is_absolute() or not self.identity_file.is_file():
+                raise ValueError("identity_file must be an existing absolute file")
+            if os.name == "nt":
+                from .remote_compute_windows import validate_windows_local_path
+
+                validate_windows_local_path(self.identity_file, "identity_file")
         for value, name in ((self.queue, "queue"), (self.account, "account")):
             if value is not None:
                 _token(value, name)
@@ -852,7 +939,8 @@ def _hash_file(path: Path, *, check=None) -> tuple[str, int]:
     try:
         before = os.fstat(descriptor)
         if (
-            not stat.S_ISREG(before.st_mode)
+            not stat.S_ISREG(before_path.st_mode)
+            or not stat.S_ISREG(before.st_mode)
             or (before.st_dev, before.st_ino) != (before_path.st_dev, before_path.st_ino)
             or before.st_size > MAX_STAGE_FILE_BYTES
         ):
@@ -1299,7 +1387,8 @@ print(json.dumps(completed,sort_keys=True,separators=(',',':')))
 
 _VERIFY_OUTPUT_SCRIPT = r"""
 import hashlib,json,os,stat,sys
-root,relative,expected,size_text,key,request_sha=sys.argv[1:]; size=int(size_text)
+root,relative,expected,size_text,key,request_sha,*mode=sys.argv[1:]; size=int(size_text)
+if mode not in ([],['stream']): raise SystemExit(49)
 if not stat.S_ISDIR(os.lstat(root).st_mode): raise SystemExit(50)
 mark=os.path.join(root,'.loci-owned.json'); ms=os.lstat(mark)
 if not stat.S_ISREG(ms.st_mode) or ms.st_size>4096: raise SystemExit(51)
@@ -1315,11 +1404,23 @@ for index,part in enumerate(parts):
  current=os.path.join(current,part); s=os.lstat(current)
  if index<len(parts)-1 and not stat.S_ISDIR(s.st_mode): raise SystemExit(52)
 if not stat.S_ISREG(s.st_mode) or s.st_size!=size: raise SystemExit(53)
-h=hashlib.sha256()
-with open(current,'rb') as f:
- for block in iter(lambda:f.read(1048576),b''): h.update(block)
-if h.hexdigest()!=expected: raise SystemExit(54)
-print('VERIFIED')
+def signature(st): return (st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns,st.st_ctime_ns)
+with os.fdopen(os.open(current,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK),'rb') as f:
+ if not stat.S_ISREG(os.fstat(f.fileno()).st_mode) or signature(s)!=signature(os.fstat(f.fileno())):
+  raise SystemExit(53)
+ if hashlib.file_digest(f,'sha256').hexdigest()!=expected: raise SystemExit(54)
+ if mode:
+  f.seek(0)
+  remaining=size
+  while remaining:
+   block=f.read(min(1048576,remaining))
+   if not block: raise SystemExit(54)
+   sys.stdout.buffer.write(block)
+   remaining-=len(block)
+  sys.stdout.buffer.flush()
+ if signature(s)!=signature(os.fstat(f.fileno())) or signature(s)!=signature(os.lstat(current)):
+  raise SystemExit(54)
+if not mode: print('VERIFIED')
 """.strip()
 
 _READ_OWNED_FILE_SCRIPT = r"""
@@ -1424,7 +1525,7 @@ class RemoteComputeClient:
             *PINNED_SSH_OPTIONS,
         ]
         if profile.identity_file is not None:
-            arguments.extend(("-o", "IdentitiesOnly=yes", "-i", str(profile.identity_file)))
+            arguments.extend(_identity_options(profile.identity_file))
         arguments.extend(("--", profile.alias))
         return arguments
 
@@ -1444,7 +1545,7 @@ class RemoteComputeClient:
             *PINNED_SSH_OPTIONS,
         ]
         if profile.identity_file is not None:
-            arguments.extend(("-o", "IdentitiesOnly=yes", "-i", str(profile.identity_file)))
+            arguments.extend(_identity_options(profile.identity_file))
         arguments.append("--")
         return arguments
 
@@ -1766,7 +1867,11 @@ class RemoteComputeClient:
         )
         incoming = f"{self.profile.remote_project_root}/.loci-runtime/.{expected_sha256}.whl"
         transfer = self.runner.run(
-            [*self._scp_prefix(), str(wheel), f"{self.profile.alias}:{incoming}"],
+            [
+                *self._scp_prefix(),
+                _local_scp_path(wheel, "runtime wheel"),
+                f"{self.profile.alias}:{incoming}",
+            ],
             timeout_seconds=600,
         )
         if transfer.returncode:
@@ -1829,7 +1934,7 @@ class RemoteComputeClient:
             transfer = self.runner.run(
                 [
                     *self._scp_prefix(),
-                    str(entry.local_path),
+                    _local_scp_path(entry.local_path, "staged input"),
                     f"{self.profile.alias}:{run_root}/{temp_name}",
                 ],
                 timeout_seconds=3600,
@@ -2318,6 +2423,32 @@ class RemoteComputeClient:
             )
         if not destination.is_absolute() or destination.exists() or destination.is_symlink():
             raise ValueError("Output destination must be an absent absolute path")
+        if os.name == "nt" and isinstance(self.runner, SubprocessRunner):
+            from .remote_compute_windows import retrieve_manifest
+
+            def receive(entry, fd):
+                remote = shlex.join(
+                    [
+                        *self._control(_VERIFY_OUTPUT_SCRIPT),
+                        self.profile.output_root(identity.request_key),
+                        entry.relative_path,
+                        entry.sha256,
+                        str(entry.size_bytes),
+                        identity.request_key,
+                        identity.request_sha256,
+                        "stream",
+                    ]
+                )
+                self.runner.receive_file([*self._ssh_prefix(), remote], fd, entry.size_bytes)
+
+            try:
+                return retrieve_manifest(destination, manifest.entries, receive)
+            except InterruptedError:
+                raise
+            except (ValueError, OSError) as exc:
+                raise RemoteComputeError(
+                    "Could not verify the complete remote output on local NTFS"
+                ) from exc
         parent = destination.parent.resolve(strict=True)
         destination = parent / destination.name
         destination.mkdir(mode=0o700)
@@ -2340,7 +2471,7 @@ class RemoteComputeClient:
                     [
                         *self._scp_prefix(),
                         f"{self.profile.alias}:{remote_root}/{entry.relative_path}",
-                        str(incoming),
+                        _local_scp_path(incoming, "retrieved output"),
                     ],
                     timeout_seconds=3600,
                     **({"file_size_limit": entry.size_bytes} if bounded else {}),

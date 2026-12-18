@@ -24,6 +24,7 @@ from zipfile import ZipFile
 
 import numpy as np
 
+from . import cpu_torch
 from . import organoid_positions_spec as spec
 from .cellpose_backend import _default_model_home
 
@@ -55,6 +56,12 @@ def managed_model_path() -> Path:
 @contextmanager
 def _model_directory(*, create=False):
     root = managed_model_path().parent
+    if os.name == "nt":
+        from .windows_files import managed_directory
+
+        with managed_directory(root, create=create) as folder:
+            yield folder.fd
+        return
     if create:
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
     fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
@@ -91,8 +98,17 @@ def _verified_checkpoint_file(
     path, *, archive_allowed=False, directory=None, cancel_check=None, collect=True
 ):
     _check_cancel(cancel_check)
-    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
-    fd = os.open(path, flags, dir_fd=directory)
+    if os.name == "nt":
+        from .windows_files import open_path, open_regular
+
+        try:
+            fd = open_path(path) if directory is None else open_regular(directory, path)
+        except ValueError:
+            # Map rejected links to the same public open failure as O_NOFOLLOW.
+            raise OSError("A plain unlinked checkpoint is required") from None
+    else:
+        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+        fd = os.open(path, flags, dir_fd=directory)
     with os.fdopen(fd, "rb") as stream:
         before = os.fstat(fd)
         archive = archive_allowed and before.st_size == spec.ARCHIVE_SIZE
@@ -158,20 +174,23 @@ def _runtime_versions():
 
 
 def _supported_platform():
-    return (
+    return os.name == "nt" or (
         os.name == "posix"
         and {os.open, os.rename, os.unlink} <= os.supports_dir_fd
         and all(hasattr(os, name) for name in ("O_DIRECTORY", "O_NOFOLLOW", "O_NONBLOCK"))
     )
 
 
+def _required_versions():
+    return {package: spec.CPU_RUNTIME[key] for package, key in _RUNTIME_PACKAGES.items()}
+
+
 def model_status():
     """Describe model-file and CPU environment availability without importing Torch."""
     installed = _runtime_versions()
     supported = _supported_platform()
-    runtime_ready = supported and all(
-        installed[p] == spec.CPU_RUNTIME[k] for p, k in _RUNTIME_PACKAGES.items()
-    )
+    required = _required_versions()
+    runtime_ready = supported and installed == required
     path = managed_model_path()
     try:
         path.lstat()
@@ -215,7 +234,7 @@ def model_status():
         },
         "runtime": {
             "ready": runtime_ready,
-            "required_version": spec.TORCH_VERSION,
+            "required_version": required["torch"],
             "installed_version": installed["torch"],
         },
     }
@@ -231,6 +250,21 @@ def install_organoid_positions_model(path, cancel_check=None):
     try:
         data = _verified_checkpoint_file(source, archive_allowed=True, cancel_check=cancel_check)
         with _model_directory(create=True) as directory:
+            if os.name == "nt":
+                from .windows_files import staged_file
+
+                with (
+                    staged_file(
+                        directory,
+                        CHECKPOINT_FILENAME,
+                        replace=True,
+                        expected=(spec.CHECKPOINT_SIZE, spec.CHECKPOINT_SHA256),
+                        check=lambda: _check_cancel(cancel_check),
+                    ) as fd,
+                    os.fdopen(fd, "wb", closefd=False) as stream,
+                ):
+                    stream.write(data)
+                return model_status()
             staging = f".install-{secrets.token_hex(16)}"
             flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
             fd = os.open(staging, flags, 0o600, dir_fd=directory)
@@ -524,7 +558,7 @@ def predict_positions(frames_tzyx, voxel_size_zyx_um, *, progress=None, cancel_c
     if not _supported_platform():
         raise ValueError("OrganoidTracker positions require a supported local CPU environment.")
     versions = _runtime_versions()
-    if not all(versions[p] == spec.CPU_RUNTIME[k] for p, k in _RUNTIME_PACKAGES.items()):
+    if versions != _required_versions():
         raise ValueError("OrganoidTracker requires the pinned CPU runtime packages.")
     checkpoint = verified_model_bytes(cancel_check)
     if not _RUNTIME_GATE.acquire(blocking=False):
@@ -533,7 +567,8 @@ def predict_positions(frames_tzyx, voxel_size_zyx_um, *, progress=None, cancel_c
         import torch
 
         if (
-            str(torch.__version__) != spec.TORCH_VERSION
+            str(torch.__version__) != cpu_torch.local_pair()[0]
+            or torch.version.cuda is not None
             or torch.version.git_version != spec.TORCH_GIT
         ):
             raise ValueError("OrganoidTracker requires the pinned PyTorch CPU build.")
@@ -547,6 +582,7 @@ def predict_positions(frames_tzyx, voxel_size_zyx_um, *, progress=None, cancel_c
         _RUNTIME_GATE.release()
     receipt = {
         **spec.receipt_identity(),
+        "torch_version": str(torch.__version__),
         "shape_zyx": list(shape),
         "patch_shape_zyx": list(spec.patch_shape_zyx(shape)),
         "input_dtype": frames.dtype.str,

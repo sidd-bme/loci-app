@@ -222,7 +222,9 @@ def export_large_result(project, result_id, revision_hash, destination, check=No
             check()
         table = result["object_table"]
         _copy_checked(
-            project.arrays / (table["sha256"] + ".sqlite3"), stage / "objects.sqlite3", check
+            project._artifact_file_path(table["sha256"] + ".sqlite3"),
+            stage / "objects.sqlite3",
+            check,
         )
         if _checked_hash(stage / "objects.sqlite3", check) != (
             table["sha256"],

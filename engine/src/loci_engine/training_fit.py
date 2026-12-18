@@ -27,7 +27,7 @@ from .training_checkpoint import (
     selected_weights,
     validate_state,
 )
-from .training_config import CPSAM, OPTIMIZER, SAMPLER, digest
+from .training_config import CPSAM, OPTIMIZER, SAMPLER, digest, training_threads
 from .training_files import load_json, load_pair, save_json, validate_directory, validate_plan
 from .training_pixels import pixel_hash, sample_patches
 
@@ -85,7 +85,7 @@ def _memory(device):
     return {"peak_rss_bytes": resident, "peak_cuda_bytes": cuda}
 
 
-def _initialize(config):
+def _initialize(config, *, previous_threads=None):
     import scipy
     import skimage
     import torch
@@ -97,7 +97,10 @@ def _initialize(config):
         raise ValueError("CUDA is unavailable on this target. Choose CPU or another worker")
     if cuda and os.getenv("CUBLAS_WORKSPACE_CONFIG") not in (":4096:8", ":16:8"):
         raise ValueError("Start the CUDA worker with reproducible matrix multiplication enabled")
-    torch.set_num_threads(1)
+    # Earlier Windows checkpoints used one thread. Resume under the recorded
+    # arithmetic, then verify the complete runtime and checkpoint before fitting.
+    threads = training_threads(config, sys.platform, platform.machine(), str(torch.__version__))
+    torch.set_num_threads(1 if previous_threads == 1 else threads)
     torch.use_deterministic_algorithms(True)
     torch.backends.cudnn.benchmark = False
     torch.backends.cudnn.deterministic = True
@@ -122,7 +125,7 @@ def _initialize(config):
         "cuda": torch.version.cuda if cuda else None,
         "cudnn": torch.backends.cudnn.version() if cuda else None,
         "cuda_work_space": os.getenv("CUBLAS_WORKSPACE_CONFIG") if cuda else None,
-        "threads": 1,
+        "threads": torch.get_num_threads(),
         "deterministic": True,
     }
 
@@ -255,8 +258,13 @@ def fit(
 
 
 def _run(root, output, plan, estimate, config, resume, check, progress, remote):
+    worker_path = output / "worker.json"
+    prior = load_json(worker_path) if worker_path.exists() else None
+    previous_threads = None
+    if resume and prior is not None and isinstance(prior.get("runtime"), dict):
+        previous_threads = prior["runtime"].get("threads")
     try:
-        runtime = _initialize(config)
+        runtime = _initialize(config, previous_threads=previous_threads)
         import torch
 
         from .training_network import CellNetwork
@@ -278,11 +286,11 @@ def _run(root, output, plan, estimate, config, resume, check, progress, remote):
         "runtime_sha256": runtime_sha,
         "estimate": estimate,
     }
-    if (output / "worker.json").exists():
-        if load_json(output / "worker.json") != record:
+    if prior is not None:
+        if digest(prior) != digest(record):
             raise ValueError("This job was prepared on a different runtime or plan")
     else:
-        save_json(output / "worker.json", record)
+        save_json(worker_path, record)
     cache = {}
     allowance = min(4 * 1024**3, (config["working_bytes"] - estimate["peak_estimate_bytes"]) // 2)
     cache_enabled = sum(r["size"] for r in plan["fields"]) <= allowance

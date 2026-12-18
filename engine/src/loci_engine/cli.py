@@ -87,7 +87,7 @@ def parser() -> argparse.ArgumentParser:
     brain.add_argument(
         "--runtime-archive",
         required=True,
-        help="Original brainchop 1.1.3 macOS arm64 release archive",
+        help="Original BrainChop 1.1.3 release archive for Windows x64 or macOS arm64",
     )
     brain.add_argument(
         "--destination", required=True, help="New output directory outside the study"
@@ -158,7 +158,9 @@ def parser() -> argparse.ArgumentParser:
     guide = sub.add_parser("guide", help="Find tools, recipes and Model Zoo profiles offline")
     guide.add_argument("topic", choices=["recipe", "models", "tools"])
     guide.add_argument(
-        "model_id", nargs="?", metavar="ID_OR_QUERY",
+        "model_id",
+        nargs="?",
+        metavar="ID_OR_QUERY",
         help="Exact Model Zoo profile ID or a quoted task search",
     )
     example = sub.add_parser(

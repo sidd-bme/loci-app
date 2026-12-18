@@ -1,4 +1,4 @@
-/** Qualify the signed desktop against the original four BioImage.IO reference files.
+/** Qualify the packaged desktop against the original BioImage.IO reference files.
  * LOCI_QA_EMBRYO_REFERENCE contains the original TIFFs, NPYs and state dictionary.
  * LOCI_QA_EMBRYO_PYTHON supplies independent NumPy, tifffile and Pillow readers.
  * The GUI journey also needs LOCI_PACKAGED_APP, LOCI_QA_SOURCE_COMMIT, LOCI_QA_OUTPUT_ROOT.
@@ -10,10 +10,11 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { installAtlasPickers, openAtlasAction } from "./model-atlas-qa-helpers.mjs";
 import {
-  close, dialogCalls, fileIdentity, inside, launch, projectRoot, requiredPath, run,
+  close, dialogCalls, executableFile, fileIdentity, inside, launch, plainFile, projectRoot, requiredPath, run,
   sha256, waitForSavedStudyCopy,
 } from "./research-model-workbench.qa.mjs";
 import { fileMenuAction, waitForSnapshot } from "./workbench-qa-helpers.mjs";
+import { resolvePackagedAppLayout } from "../../scripts/packaged-qa-platform.mjs";
 
 const download = process.argv.includes("--download");
 const preflight = process.argv.includes("--fixture-preflight");
@@ -27,17 +28,19 @@ const predict = "embryo_boundary_predict", preview = "embryo_boundary_preview";
 const add = "Add microscopy or medical images", choose = "Choose mouse embryo checkpoint";
 const openStudy = "Open research study";
 if (!download || preflight) {
+  await plainFile(weights, "Original embryo checkpoint");
   const identity = await fileIdentity(weights);
   assert.equal(identity.size_bytes, 65_906_813);
   assert.equal(identity.sha256, checkpoint);
 }
 
 async function oracle(study, views) {
-  const {stdout} = await run(python, ["-I", path.join(projectRoot, "scripts/qa/verify_embryo_native.py"),
+  const {stdout} = await run(python, ["-I", "-B", path.join(projectRoot, "scripts/qa/verify_embryo_native.py"),
     "--reference", reference, ...(study ? ["--study", study] : []), ...(views ? ["--views", views] : [])]);
   return JSON.parse(stdout);
 }
 
+await executableFile(python, "Independent fixture decoder");
 const fixture = await oracle();
 if (preflight) {
   console.log(JSON.stringify({checkpoint, ...fixture}));
@@ -97,7 +100,11 @@ async function journey() {
   const output = path.join(await fs.realpath(path.dirname(requested)),path.basename(requested));
   assert.ok(!inside(bundle,output) && !inside(await fs.realpath(reference),output));
   assert.ok(!inside(projectRoot,output) || inside(path.join(projectRoot,".loci/evidence"),output));
-  const resources = path.join(bundle,"Contents/Resources");
+  const { executable: executablePath, resourcesDir: resources, worker, asar } =
+    resolvePackagedAppLayout(bundle, { label: "Embryo packaged QA" });
+  await plainFile(executablePath, "Packaged Loci", true);
+  await plainFile(worker, "Packaged worker", true);
+  await plainFile(asar, "Packaged app.asar");
   const build = JSON.parse(await fs.readFile(path.join(resources,"loci-build-identity.json"),"utf8"));
   assert.match(process.env.LOCI_QA_SOURCE_COMMIT ?? "", /^[0-9a-f]{7,40}$/);
   assert.equal(build.sourceRevision,process.env.LOCI_QA_SOURCE_COMMIT);
@@ -105,12 +112,12 @@ async function journey() {
   await fs.mkdir(output,{mode:0o700});
   const saved = path.join(output,"Embryo boundaries.loci-study");
   const report = {stage:"open source",status:"running",build,checkpoint,fixture,
-    worker_sha256:await sha256(path.join(resources,"loci-engine/loci-engine")),
-    asar_sha256:await sha256(path.join(resources,"app.asar"))};
+    worker_sha256:await sha256(worker),
+    asar_sha256:await sha256(asar)};
   report.checkpoint_route = download ? "managed Zenodo download" : "local checkpoint";
   let app;
   async function start(profile, picks, savePath) {
-    const launched = await launch(path.join(output,profile),[],{executablePath:path.join(bundle,"Contents/MacOS/Loci")});
+    const launched = await launch(path.join(output,profile),[],{executablePath});
     app = launched.app;
     launched.page.setDefaultTimeout(60_000);
     await installAtlasPickers(app,picks,savePath);
@@ -200,6 +207,9 @@ async function journey() {
     assert.equal(result.source_sha256,src.sha256);
     assert.equal(result.kind,"embryo-boundary-probability-3d");
     assert.equal(result.object_count,0);
+    const cpuSuffix = process.platform === "win32" ? "+cpu" : "";
+    assert.equal(result.embryo_boundary.runtime.versions.torch, "2.13.0" + cpuSuffix);
+    assert.equal(result.embryo_boundary.runtime.versions.torchvision, "0.28.0" + cpuSuffix);
     assert.equal(result.embryo_boundary.probability_zyx_sha256,target.embryo_boundary.probability_zyx_sha256);
     assert.deepEqual(result.geometry,fixture.geometry);
     assert.deepEqual(result.selection,fixture.selection);

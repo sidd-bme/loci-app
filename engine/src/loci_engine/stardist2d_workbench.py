@@ -8,6 +8,7 @@ import time
 
 import numpy as np
 
+from . import runtime_windows
 from . import stardist2d_backend as backend
 from .native_image import native_geometry
 from .quantitative import Geometry, integer, measure_objects
@@ -226,8 +227,12 @@ def _check_receipt(p, dtype):
         "weights_sha256": backend.MODEL_FILES["weights_best.h5"][1],
         "archive_sha256": backend.ARCHIVE_SHA256,
         "runtime": backend.RUNTIME_VERSIONS,
-        "runtime_files_sha256": backend.SITE_SHA256,
-        "python_sha256": backend.PYTHON_SHA256,
+        **runtime_windows.identity(
+            "stardist",
+            r.get("base_libraries_sha256") if isinstance(r, dict) else None,
+            backend.SITE_SHA256,
+            backend.PYTHON_SHA256,
+        ),
         "shape_yx": list(_shape(p["selection"])),
         "input_dtype": np.dtype(dtype).str,
         "output_dtype": "uint32",
@@ -238,7 +243,7 @@ def _check_receipt(p, dtype):
         | {"base_libraries_sha256", "input_pixel_sha256", "output_sha256", "parameters"},
         "model receipt",
     )
-    if r["base_libraries_sha256"] not in APPROVED_BASES or any(
+    if not runtime_windows.approved("stardist", r["base_libraries_sha256"], APPROVED_BASES) or any(
         r[k] != v for k, v in identity.items()
     ):
         raise ValueError("StarDist 2D model/runtime identity or native dimensions disagree")

@@ -4,15 +4,17 @@ CPU_PROGRAM = r"""
 import json
 import logging
 import os
-import resource
 import sys
 from pathlib import Path
 
 site, scratch, parent_pid = sys.argv[1:]
 work = Path(scratch)
 sys.path.append(site)
-resource.setrlimit(resource.RLIMIT_CPU, (240, 250))
-resource.setrlimit(resource.RLIMIT_FSIZE, (64 << 20, 64 << 20))
+if os.name != "nt":
+    import resource
+
+    resource.setrlimit(resource.RLIMIT_CPU, (240, 250))
+    resource.setrlimit(resource.RLIMIT_FSIZE, (64 << 20, 64 << 20))
 
 def local_only(event, args):
     if event in {"socket.connect", "socket.getaddrinfo", "urllib.Request"}:

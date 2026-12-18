@@ -1,5 +1,5 @@
 import { DYNACELL_NUCLEUS, type VirtualStainRequest } from "./dynacell";
-import { MINDGRAB_ARCHIVE, type MindGrabSelection } from "./mindgrab";
+import { mindGrabArchive, type MindGrabSelection } from "./mindgrab";
 
 export type VolumePreviewModel = "dynacell" | "mindgrab";
 export type VolumePreviewRequest = VirtualStainRequest | MindGrabSelection;
@@ -24,6 +24,7 @@ export function checkedVolumePreview(
   key: string,
   jobId: string,
   value: unknown,
+  platform: string,
 ): NativeVolumePreview | null {
   if (!record(value) || !record(value.job)) throw new Error("Missing native preview job.");
   const job = value.job;
@@ -46,12 +47,16 @@ export function checkedVolumePreview(
   const r = value.receipt;
   if (job.state !== "succeeded" || !sameRequest(value.request, request) || !record(r))
     throw new Error("The native preview does not match the selected volume.");
+  const archive = mindGrabArchive(platform);
   const shape = model === "mindgrab" ? r.shape_zyx : r.end_exclusive_zyx;
   const digest = (v: unknown) => typeof v === "string" && /^[a-f0-9]{64}$/.test(v);
   if (
     model === "mindgrab"
       ? r.model !== "MindGrab" ||
-        r.archive_sha256 !== MINDGRAB_ARCHIVE.sha256 ||
+        r.version !== "1.1.3" ||
+        r.platform !== archive.platform ||
+        r.archive_sha256 !== archive.sha256 ||
+        r.executable_sha256 !== archive.executableSha256 ||
         !digest(r.mask_pixels_sha256)
       : !record(r.profile) ||
         r.profile.weights_sha256 !== DYNACELL_NUCLEUS.sha256 ||

@@ -1,3 +1,4 @@
+import { useWorkbenchPanels } from "./use-workbench-panels";
 import type { TrainingEntry } from "./training/TrainingWorkspace";
 import type { VolumePreviewJobs } from "./VolumeModelPreview";
 import type { SegmentationPreviewJobs } from "./SegmentationPreview";
@@ -6,7 +7,7 @@ import { nativeZooModels, readNativeZooJob } from "../shared/native-zoo";
 import { MicrosamPanel } from "./MicrosamPanel";
 import { CarePlanariaWorkflow, IntensityResultControls, checkIntensityPlane } from "./CarePlanariaControls";
 import { checkedCarePlanariaPreview, checkedCarePlanariaRun, type CareLayerField } from "../shared/care-planaria";
-import { checkedMicrosamResult, microsamPlane, microsamBoxFromRegion, microsamRegionFromBox, validMicrosamBox, type MicrosamBox } from "../shared/microsam";
+import { isMicrosamId, MICROSAM_ID, MICROSAM_VARIANTS, type MicrosamId, checkedMicrosamResult, microsamPlane, microsamBoxFromRegion, microsamRegionFromBox, validMicrosamBox, type MicrosamBox } from "../shared/microsam";
 import { InstanSegPanel } from "./InstanSegPanel";
 import { checkedInstanSegPair } from "../shared/instanseg";
 import { PlantSegPanel } from "./PlantSegPanel";
@@ -162,6 +163,7 @@ import { SourceDisplayFollower } from "./source-display-follower";
 import type { SettingsWorkbench } from "./WorkspaceSettings";
 import { ResearchAgentPanel } from "./ResearchAgentPanel";
 import { AgentSessionIndicator } from "./AgentSessionIndicator";
+import SystemUsageIndicator from "./SystemUsageIndicator";
 import type { AgentWorkspaceNavigationRequest } from "../shared/agent-workspace-api";
 import { AgentSnapshotFence, waitForAgentNavigation } from "./agent-workspace-host";
 import { useAgentWorkspaceHost } from "./use-agent-workspace-host";
@@ -1137,8 +1139,7 @@ export default function ResearchWorkbench({
     return 210;
   });
   const [inspectorWidth, setInspectorWidth] = useState(loadInspectorWidth);
-  const [sourcesHidden, setSourcesHidden] = useState(false);
-  const [toolsHidden, setToolsHidden] = useState(false);
+  const { compactPanels, sourcesHidden, toolsHidden, setSourcesHidden, setToolsHidden } = useWorkbenchPanels();
   const [layersOpen, setLayersOpen] = useState(true);
   const [resultSearch, setResultSearch] = useState<number | null>(null);
   const sourcesToggle = useRef<HTMLButtonElement>(null);
@@ -1156,7 +1157,7 @@ export default function ResearchWorkbench({
     }
     window.addEventListener("keydown", toggleSidePanel);
     return () => window.removeEventListener("keydown", toggleSidePanel);
-  }, [presenting]);
+  }, [presenting, setSourcesHidden]);
   const [isDraggingSources, setIsDraggingSources] = useState(false);
   const sourcesWidthRef = useRef(sourcesWidth);
   sourcesWidthRef.current = sourcesWidth;
@@ -2018,12 +2019,13 @@ export default function ResearchWorkbench({
   const spotBinding = source ? spotPlane(source, shownSelection, resolvedProjection) : "Open a native scalar image.";
   const detectedPlane = useMemo(() => spotBinding, [JSON.stringify(spotBinding)]);
   const zooModel = tab === "Phase-contrast cells" ? "livecell" : tab === "Embryo boundaries" ? "embryo" : null;
+  const [microsamModelId, setMicrosamModelId] = useState<MicrosamId>(MICROSAM_ID);
   const microsamTab = tab === "µSAM box prompt";
   const showingDetectorPlane = tab === "Detected points" || tab === "2D nuclei" || tab === "3D plant cells" || tab === "3D restoration" || Boolean(zooModel) || microsamTab;
   const microsamScope = JSON.stringify([documentEpoch, source?.id, source?.sha256,
     shownSelection.t, shownSelection.c, shownSelection.z, shownSelection.level]);
-  const liveMicrosam = useRef({ scope: microsamScope, source, selection: shownSelection });
-  liveMicrosam.current = { scope: microsamScope, source, selection: shownSelection };
+  const liveMicrosam = useRef({ scope: microsamScope, microsamModelId, source, selection: shownSelection });
+  liveMicrosam.current = { scope: microsamScope, microsamModelId, source, selection: shownSelection };
   const [microsamPrompt, setMicrosamPrompt] = useState<{ scope: string; box: MicrosamBox } | null>(null);
   const microsamBox = microsamPrompt?.scope === microsamScope ? microsamPrompt.box : null;
   const microsamRegion = useMemo(() => microsamBox ? microsamRegionFromBox(microsamBox) : null, [microsamBox]);
@@ -2809,7 +2811,7 @@ export default function ResearchWorkbench({
   });
   const searchDestinations = modelDestinations({ ...modelContext, sourceChanged: false });
   const handleSelectModelLibraryRoute = (
-    route: ModelLibraryWorkbenchRouteKind,
+    route: ModelLibraryWorkbenchRouteKind, modelId: ModelLibrarySelectionId,
   ) => {
     if (route === "livecell-segment" || route === "embryo-boundary") {
       if (zooRouteUnavailable(route)) return;
@@ -2822,7 +2824,8 @@ export default function ResearchWorkbench({
       setModelLibraryState(null); void openWorkbenchTab("3D restoration"); return;
     }
     if (route === "microsam-segment") {
-      if (zooRouteUnavailable(route)) return;
+      if (zooRouteUnavailable(route) || !isMicrosamId(modelId)) return;
+      setMicrosamModelId(modelId);
       setModelLibraryState(null); void openWorkbenchTab("µSAM box prompt"); return;
     }
     if (route === "instanseg-segment") {
@@ -5685,7 +5688,7 @@ export default function ResearchWorkbench({
   return (
     <>
     {visible && !presenting && <p role="status">Refreshing study…</p>}
-    <main data-sources-hidden={sourcesHidden} data-tools-hidden={toolsPanelHidden}
+    <main data-compact-panels={compactPanels || undefined} data-sources-hidden={sourcesHidden} data-tools-hidden={toolsPanelHidden}
       className={`research-workbench image-first-workbench ${is3D ? "is-3d-active" : ""} ${panelFocused ? "is-panel-focused" : ""} ${tab === "Workflow" ? "is-workflow-workspace" : ""} ${tab === "Population" ? `is-statistics-workspace${statisticsFocused ? " is-statistics-focused" : ""}` : ""} ${tab === "Study" ? `is-study-workspace${studyFocused ? " is-study-focused" : ""}` : ""}`} aria-label="Research workspace"
       hidden={!presenting} inert={!presenting || documentSwitching} aria-busy={documentSwitching || undefined}
       style={
@@ -7166,11 +7169,14 @@ export default function ResearchWorkbench({
             }}
           />
         )}
-        {source && microsamTab && <MicrosamPanel previewJobs={segmentationPreviews} key={microsamScope} source={source} selection={shownSelection}
+        {source && microsamTab && <MicrosamPanel previewJobs={segmentationPreviews} key={microsamScope} modelId={microsamModelId} onModelChange={setMicrosamModelId} source={source} selection={shownSelection}
           box={microsamBox} drawing={drawingAnalysisRegion} busy={detectedActionsLocked}
-          getStatus={api.microsamStatus ?? microsamUnavailable}
-          setup={api.setupMicrosam ?? microsamUnavailable}
-          cancelDownload={api.cancelMicrosamDownload ?? microsamUnavailable}
+          getStatus={() => !api.microsamStatus ? microsamUnavailable()
+            : microsamModelId === MICROSAM_ID ? api.microsamStatus() : api.microsamStatus(microsamModelId)}
+          setup={mode => !api.setupMicrosam ? microsamUnavailable()
+            : microsamModelId === MICROSAM_ID ? api.setupMicrosam(mode) : api.setupMicrosam(mode, microsamModelId)}
+          cancelDownload={() => !api.cancelMicrosamDownload ? microsamUnavailable()
+            : microsamModelId === MICROSAM_ID ? api.cancelMicrosamDownload() : api.cancelMicrosamDownload(microsamModelId)}
           onDraw={() => drawingAnalysisRegion ? setRegionDrawing(null) : startAnalysisRegion("µSAM box prompt")}
           onBox={box => setMicrosamPrompt({ scope: microsamScope, box })}
           onRun={async (request, key) => {
@@ -7191,7 +7197,7 @@ export default function ResearchWorkbench({
                 next.results.find(item => item.id === result.id && item.revision_hash === result.revision_hash), request,
               );
               setSnapshot(next);
-              return liveMicrosam.current.scope === microsamScope && largeNavigationIntent.current === intent &&
+              return liveMicrosam.current.scope === microsamScope && liveMicrosam.current.microsamModelId === microsamModelId && largeNavigationIntent.current === intent &&
                 liveModelUi.current.tab === "µSAM box prompt" ? exact : null;
             } finally { setBusy(value => value === busyLabel ? null : value); }
           }}
@@ -7200,7 +7206,7 @@ export default function ResearchWorkbench({
             if (detectedActionsLocked || documentSwitch.current) return;
             const scope = currentStudyScope.current, intent = largeNavigationIntent.current;
             const current = () => workbenchMountedRef.current && scope === currentStudyScope.current && !documentSwitch.current &&
-              liveMicrosam.current.scope === microsamScope && intent === largeNavigationIntent.current &&
+              liveMicrosam.current.scope === microsamScope && liveMicrosam.current.microsamModelId === microsamModelId && intent === largeNavigationIntent.current &&
               liveModelUi.current.tab === "µSAM box prompt";
             const exact = snapshot.results.find(item => item.id === result.id && item.revision_hash === result.revision_hash);
             if (await persistRevision(checkedMicrosamResult(exact, request), undefined, intent, current) && current()) setTab("Info");
@@ -7802,6 +7808,7 @@ export default function ResearchWorkbench({
             setJobsOpen(true);
           }}
         />
+        {presenting && <SystemUsageIndicator />}
       </footer>
       {jobsOpen && <section className="workbench-jobs" aria-label="Job center">
         <header className="workbench-jobs__header">
@@ -10118,6 +10125,8 @@ export function Info({
                 <div><dt>Revision SHA-256</dt><dd>{result.revision_hash}</dd></div>
               </dl>
             {result.microsam && result.selection && <dl className="research-label-import-metadata" aria-label="µSAM prompt identity">
+              <div><dt>Checkpoint</dt><dd>{isMicrosamId(result.microsam.model)
+                ? MICROSAM_VARIANTS[result.microsam.model].file : "Unknown"}</dd></div>
               <div><dt>XYXY (zero-based pixel centres)</dt><dd>{result.microsam.prompt.xyxy.join(", ")}</dd></div>
               <div><dt>Source plane</dt><dd>Channel {result.selection.c + 1}, Z {result.selection.z + 1}, T {result.selection.t + 1}</dd></div>
               <div><dt>Native binary mask SHA-256</dt><dd>{result.microsam.mask_sha256}</dd></div>

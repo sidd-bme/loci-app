@@ -513,7 +513,7 @@ def export_research_result(
         extended_records = _export_extended_records(project, result, stage)
         artifact_files = {}
         for name, descriptor in result["arrays"].items():
-            original = project.arrays / (descriptor["sha256"] + ".npy")
+            original = project._artifact_file_path(descriptor["sha256"] + ".npy")
             target_array = stage / (name + ".npy")
             shutil.copyfile(original, target_array, follow_symlinks=False)
             digest, size = _sha256_file_stable(target_array, reject_symlink=True)

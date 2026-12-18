@@ -1,9 +1,10 @@
-"""Offline trust boundary for the separately provisioned Apple silicon Spotiflow runtime."""
+"""Offline trust boundary for the separately provisioned Spotiflow runtime."""
 
 import os
 import sys
 from pathlib import Path
 
+from . import runtime_windows
 from .tapenade_runtime import APPROVED_BASES, PYTHON_SHA256, file_digest, tree_digest
 from .tapenade_runtime import BASE_SHA256 as BASE_SHA256
 
@@ -26,11 +27,15 @@ RUNTIME_VERSIONS = {
 
 
 def supported():
+    if os.name == "nt":
+        return runtime_windows.supported() and "spotiflow" in runtime_windows.SITE_DIGESTS
     return sys.platform == "darwin" and os.uname().machine == "arm64"
 
 
 def validate_runtime(directory, check=None):
     """Verify all executable/importable bytes before starting the base CPython."""
+    if os.name == "nt":
+        return runtime_windows.validate("spotiflow", directory, check)
     if not supported():
         raise ValueError("The Spotiflow CPU runtime requires Apple silicon macOS.")
     try:

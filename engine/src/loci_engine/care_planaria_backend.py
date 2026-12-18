@@ -15,6 +15,7 @@ from zipfile import ZipFile
 import numpy as np
 
 from . import care_planaria_spec as spec
+from . import runtime_windows
 from .care_planaria_worker import CPU_PROGRAM
 from .method_runtime import _stop_child
 from .research_tissue_integration import _native_lifetime
@@ -38,7 +39,7 @@ class CarePlanariaRestoration:
 
 
 def _read_regular(path, size):
-    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as file:
+    with os.fdopen(runtime_windows.open_read(path), "rb") as file:
         info = os.fstat(file.fileno())
         if not stat.S_ISREG(info.st_mode) or info.st_size != size:
             raise ValueError("Unexpected CARE file size or type.")
@@ -101,6 +102,8 @@ def _execute(python, site, working, check, shape):
         str(os.getpid()),
         *map(str, shape),
     ]
+    if os.name == "nt":
+        return runtime_windows.execute(args, working, env, check, TIMEOUT_SECONDS, "CARE")
     with subprocess.Popen(
         args,
         cwd=working,
@@ -250,8 +253,7 @@ def _restore(volume_zyx, model_archive, runtime_directory, grid, cancel_check):
             "runtime": {
                 "python": RUNTIME_VERSIONS["python"],
                 "tensorflow": RUNTIME_VERSIONS["tensorflow"],
-                "runtime_files_sha256": SITE_SHA256,
-                "python_sha256": PYTHON_SHA256,
+                **runtime_windows.identity("stardist", base_sha, SITE_SHA256, PYTHON_SHA256),
                 "base_libraries_sha256": base_sha,
                 "device": "CPU",
                 "tensorflow_intra_op_threads": 2,

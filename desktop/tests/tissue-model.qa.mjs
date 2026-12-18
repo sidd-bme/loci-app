@@ -1,6 +1,8 @@
 /** Packaged tissue engineering QA. Existing public fixture/model only.
  * Required absolute env paths are listed below. Use --download-publisher-archive
  * to exercise the real registered 2.52 GB transfer and stop after verified setup.
+ * Set LOCI_QA_TISSUE_MEMORY_GIB=12 to exercise the extended native allowance
+ * on a suitable machine. Omit it to use the untouched platform default.
  * Native pickers are explicitly simulated; their real main/preload/worker routing
  * remains intact. Reviews are automated QA, never human/scientific approval.
  */
@@ -11,6 +13,9 @@ import { createReadStream, promises as fs } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { _electron as electron } from 'playwright';
+import { isIsolatedEvidencePath, isPathInside, resolvePackagedAppLayout } from '../../scripts/packaged-qa-platform.mjs';
+import { checkTissueInference, descendants, selectTissueMemory, tissueArrayChecks, tissueEnvironment, tissueExportCheck,
+  windowsPreview, windowsScan, windowsTable } from './tissue-model-qa-helpers.mjs';
 import { openAtlasAction } from './model-atlas-qa-helpers.mjs';
 import { createEmptyStudy, fileMenuAction, selectWorkbenchTool, selectResultSection, setSelectionField } from './workbench-qa-helpers.mjs';
 
@@ -25,46 +30,81 @@ const requiredPaths = ['LOCI_PACKAGED_APP', 'LOCI_QA_PYTHON', 'LOCI_QA_OUTPUT_RO
   'LOCI_QA_TISSUE_REFERENCE_RECEIPT', 'LOCI_QA_TISSUE_REFERENCE_CLASSES', 'LOCI_QA_TISSUE_REFERENCE_PROBABILITIES',
   ...(downloadMode ? [] : originalMode ? ['LOCI_QA_TISSUE_ORIGINAL_ARCHIVE'] :
     ['LOCI_QA_TISSUE_WEIGHTS', 'LOCI_QA_TISSUE_CONVERSION_RECEIPT', 'LOCI_QA_TISSUE_FREEZE', 'LOCI_QA_TISSUE_DESKTOP_PACKET'])];
-assert.equal(process.platform, 'darwin');
+const windows = process.platform === 'win32';
+assert.ok(!downloadMode || process.env.LOCI_QA_TISSUE_MEMORY_GIB === undefined, 'Setup-only QA cannot check an inference allowance');
 assert.equal(process.versions.node.split('.')[0], '24', 'Run with supported Node 24');
 for (const name of requiredPaths) assert.ok(path.isAbsolute(process.env[name] ?? ''), `${name} must be an explicit absolute path`);
 const env = process.env, bundle = env.LOCI_PACKAGED_APP, python = env.LOCI_QA_PYTHON;
+const layout = resolvePackagedAppLayout(bundle, { label: 'Tissue model QA' });
+const executablePath = layout.executable;
+const evidenceRoot = await fs.realpath(env.LOCI_QA_OUTPUT_ROOT);
+assert.ok(isIsolatedEvidencePath(await fs.realpath(repo), evidenceRoot) && !isPathInside(await fs.realpath(bundle), evidenceRoot),
+  'Write evidence outside the packaged app and outside source or under .loci');
 const sourceCommit = env.LOCI_QA_SOURCE_COMMIT;
 assert.match(sourceCommit ?? '', /^[a-f0-9]{40}$/u);
 const SOURCE = '34d13bdc3b05a9ab580f3edc63e826f38f1e1c10bafeacacb0d7573096226166';
 const ORACLE = '1b97c2b1ab9291d52f0c2bf1963fc61e59a12e6a6d9df508a7bea81c5b67a7d7';
 const context = { x: 0, y: 0, width: 1024, height: 1024, z: 0, t: 0, c: 0, level: 0 };
 const region = { ...context, x: 960, width: 64, height: 64 };
-const output = await fs.mkdtemp(path.join(env.LOCI_QA_OUTPUT_ROOT, 'tissue-model-'));
+const output = await fs.mkdtemp(path.join(evidenceRoot, 'tissue-model-'));
 const study = path.join(output, 'TRAINING004.loci-study'), source = path.join(output, 'TRAINING004.tif');
 const exported = path.join(output, 'exported'), oracle = path.join(repo, 'scripts/qa/tissue_model_journey.py');
-const executablePath = path.join(bundle, 'Contents/MacOS/Loci');
+async function isolatedEnvironment(profile) {
+  const { env, directories } = tissueEnvironment(profile, process.platform);
+  await Promise.all(directories.map(dir => fs.mkdir(dir, { recursive: true, mode: 0o700 })));
+  return env;
+}
+const toolsEnv = await isolatedEnvironment(path.join(output, 'tools'));
 const sha = async file => { assert.equal((await fs.lstat(file)).isFile(), true, `Expected plain file: ${file}`); const h = createHash('sha256'); for await (const b of createReadStream(file)) h.update(b); return h.digest('hex'); };
 const json = async file => JSON.parse(await fs.readFile(file, 'utf8'));
-const identity = async () => ({ executable: await sha(executablePath), asar: await sha(path.join(bundle, 'Contents/Resources/app.asar')), worker: await sha(path.join(bundle, 'Contents/Resources/loci-engine/loci-engine')) });
-const receipt = { schema: 'loci.tissue-model-packaged-qa/v1', status: 'running', output, source_commit: sourceCommit,
+const identity = async () => ({ executable: await sha(executablePath), asar: await sha(layout.asar), worker: await sha(layout.worker) });
+const receipt = { schema: 'loci.tissue-model-packaged-qa/v1', status: 'running', platform: layout.platform, arch: layout.arch, output, source_commit: sourceCommit,
   started_at: new Date().toISOString(), scientific_qualification: 'not-established', human_review: false,
-  scope: 'Packaged engineering QA; existing public TRAINING004 is not holdout; no accuracy or official CUDA parity claim.',
+  scope: 'Packaged engineering QA on one corner ROI of public TRAINING004. No holdout, full-grid, seam, accuracy or official CUDA parity claim.',
   limits: ['Class-4 epidermis does not establish a basal boundary; stroma is not automatically dermis.',
     'Softmax scores are uncalibrated; model grid spacing is not physical source calibration.',
     'Native picker selections are harness simulations; ordinary native CUA remains separate.',
     'Compartment correction and portable restore are covered by the separate source journey, not this harness.',
     'Cold reopen verifies retained routing with an empty model cache; it does not instrument source decoder imports.',
-    'Working-memory policy is not a hard macOS RSS guarantee.'], checks: [], dialogs: [], screenshots: [], renderer_errors: [], network_requests: [], processes: [] };
-let app, page, failure, processTimer, processScan = Promise.resolve();
+    'Working-memory policy is not a hard RSS guarantee.'], checks: [], dialogs: [], screenshots: [], renderer_errors: [], network_requests: [], processes: [] };
+let app, page, failure, processTimer, previewGroup, processScan = Promise.resolve();
 const owned = new Map(), expectedCancelledJobs = new Set();
 const snapshot = () => page.evaluate(() => window.lociResearch.getSnapshot());
 const execute = (operation, request = {}) => page.evaluate(({ operation, request }) => window.lociResearch.execute(operation, request), { operation, request });
 async function table() {
+  if (windows) {
+    const powershell = path.join(toolsEnv.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe');
+    const { stdout } = await exec(powershell, ['-NoProfile', '-NonInteractive', '-Command', windowsScan],
+      { env: { ...toolsEnv, LOCI_QA_WORKER: layout.worker }, timeout: 3000, windowsHide: true });
+    return windowsTable(stdout);
+  }
   const { stdout } = await exec('/bin/ps', ['-axo', 'pid=,ppid=,pgid=,stat=,lstart='], { timeout: 3000 });
   return new Map(stdout.trim().split('\n').filter(Boolean).map(line => { const f = line.trim().split(/\s+/u); return [Number(f[0]), { parent: Number(f[1]), group: Number(f[2]), state: f[3], start: f.slice(4).join(' ') }]; }));
 }
 async function remember() {
   if (!app) return;
-  const rows = await table(), roots = new Set([app.process().pid]);
+  const rows = await table(), root = app.process().pid;
+  assert.ok(rows.has(root) && (!owned.has(root) || owned.get(root) === rows.get(root).start), 'Electron identity lost');
+  const roots = new Set([root]);
   for (const [pid, start] of owned) if (rows.get(pid)?.start === start) roots.add(pid);
+  if (windows) {
+    for (const pid of descendants(rows, roots)) owned.set(pid, rows.get(pid).start);
+    if (previewGroup) trackPreview(rows, previewGroup);
+    return rows;
+  }
   for (;;) { const before = roots.size; for (const [pid, row] of rows) if (roots.has(row.parent)) roots.add(pid); if (roots.size === before) break; }
   for (const pid of roots) if (rows.has(pid)) owned.set(pid, rows.get(pid).start);
+}
+function trackPreview(rows, group) {
+  const live = group.filter(member => rows.get(member.pid)?.start === member.start);
+  const roots = new Set(live.map(member => member.pid));
+  for (const pid of descendants(rows, roots)) {
+    if (roots.has(pid)) continue;
+    const start = rows.get(pid).start;
+    owned.set(pid, start);
+    group.push({ pid, start });
+  }
+  return group.filter(member => rows.get(member.pid)?.start === member.start);
 }
 async function wait(read, accept, label, timeout = 180000) {
   const deadline = Date.now() + timeout;
@@ -91,11 +131,17 @@ async function shot(name) { const file = path.join(output, name + '.png'); await
 async function launch(session) {
   const profile = path.join(output, 'profile-' + session);
   app = await electron.launch({ executablePath, args: ['--user-data-dir=' + profile], cwd: path.join(repo, 'desktop'), timeout: 120000,
-    env: { ...env, LOCI_MODEL_HOME: path.join(profile, 'models') } });
+    env: await isolatedEnvironment(profile) });
   if (app.process().stdout) app.process().stdout.pipe(process.stdout);
   if (app.process().stderr) app.process().stderr.pipe(process.stderr);
   await remember();
-  processTimer = setInterval(() => { processScan = processScan.then(remember).catch(error => { receipt.process_tracking_error = error.message; }); }, 500);
+  let scanning = false;
+  processTimer = setInterval(() => {
+    if (scanning) return; // A CIM query can take longer than the sampling interval.
+    scanning = true;
+    processScan = remember().catch(error => { receipt.process_tracking_error = error.message; }).finally(() => { scanning = false; });
+  }, 500);
+  assert.equal(await fs.realpath(await app.evaluate(({ app }) => app.getPath('userData'))), await fs.realpath(profile));
   page = await app.firstWindow(); page.setDefaultTimeout(30000);
   page.on('pageerror', error => receipt.renderer_errors.push(error.message));
   page.on('request', request => { if (/^https?:/u.test(request.url())) receipt.network_requests.push(request.url()); });
@@ -109,7 +155,10 @@ async function launch(session) {
       win.blur();
       if (win.isFocused()) throw new Error('The tissue QA window must remain inactive.');
     } else {
-      win.setBounds({ width: 1440, height: 1000 });
+      const area = screen.getDisplayMatching(win.getBounds()).workArea;
+      win.setBounds(process.platform === 'win32'
+        ? { x: area.x, y: area.y, width: Math.min(area.width, 1440), height: Math.min(area.height, 1000) }
+        : { width: 1440, height: 1000 });
     }
     globalThis.__tissueQAPickerSimulation = [];
     dialog.showOpenDialog = async (...args) => {
@@ -132,32 +181,39 @@ async function launch(session) {
 }
 async function close() {
   clearInterval(processTimer); await processScan;
+  if (!app && !owned.size) return;
   let quitError;
   if (app) {
-    await remember();
+    await remember().catch(error => { receipt.process_tracking_error = error.message; });
     receipt.dialogs.push(...await app.evaluate(() => globalThis.__tissueQAPickerSimulation ?? []).catch(() => []));
     const closing = app, closed = closing.waitForEvent('close', { timeout: 30000 });
-    try { await closing.evaluate(({ app }) => app.quit()); await closed; }
+    try { await Promise.all([closing.evaluate(({ app }) => app.quit()), closed]); }
     catch (error) { quitError = error; await closing.close().catch(() => {}); }
     finally { app = undefined; page = undefined; }
   }
+  const quitDeadline = Date.now() + 3000;
   let rows = await table();
   // Worker EOF and process reaping can trail the Electron close event briefly.
-  for (let attempt = 0; attempt < 15 && [...owned].some(([pid, start]) => rows.get(pid)?.start === start); attempt++) {
+  for (let attempt = 0; attempt < 15 && (!windows || Date.now() < quitDeadline) && [...owned].some(([pid, start]) => rows.get(pid)?.start === start); attempt++) {
     await new Promise(resolve => setTimeout(resolve, 200)); rows = await table();
   }
   let remaining = [...owned].filter(([pid, start]) => rows.get(pid)?.start === start);
-  const cleanup = { observed: [...owned].map(([pid, start]) => ({ pid, start })), survivors_after_quit: remaining.map(([pid]) => pid) };
+  const cleanup = { quit_error: quitError?.message, observed: [...owned].map(([pid, start]) => ({ pid, start })), survivors_after_quit: remaining.map(([pid]) => pid) };
   // Escalate only processes observed as descendants with matching start identity.
   for (const signal of ['SIGTERM', 'SIGKILL']) {
-    for (const [pid, start] of remaining) if ((await table()).get(pid)?.start === start) { try { process.kill(pid, signal); } catch (error) { if (error.code !== 'ESRCH') throw error; } }
-    if (remaining.length) await new Promise(resolve => setTimeout(resolve, 1500));
+    if (!remaining.length) break;
+    for (const [pid, start] of remaining) {
+      if ((await table()).get(pid)?.start !== start) continue;
+      try { process.kill(pid, signal); } catch (error) { if (error.code !== 'ESRCH') throw error; }
+    }
+    await new Promise(resolve => setTimeout(resolve, 1500));
     rows = await table(); remaining = [...owned].filter(([pid, start]) => rows.get(pid)?.start === start);
   }
   cleanup.final_survivors = remaining.map(([pid]) => pid); receipt.processes.push(cleanup); owned.clear();
   assert.deepEqual(cleanup.final_survivors, [], 'Owned process survived cleanup');
   assert.deepEqual(cleanup.survivors_after_quit, [], 'Ordinary quit left owned processes; forced cleanup was required');
   if (quitError) throw quitError;
+  assert.ok(!receipt.process_tracking_error, receipt.process_tracking_error);
 }
 async function tissueTool() {
   await page.keyboard.press('Escape'); await page.getByRole('button', { name: 'Search all tools', exact: true }).click();
@@ -177,8 +233,21 @@ async function cancelActualPreview(panel) {
     if (state.jobs.length === 0) return null; // Native submission is asynchronous.
     assert.equal(state.jobs.length, 1, 'Exactly one isolated preview job must identify the visible cancellation target');
     const job = state.jobs[0]; assert.equal(job.operation, 'tissue_model_preview');
+    assert.equal(job.request.task_request.working_bytes, receipt.memory.working_bytes);
+    assert.equal(job.request.task_request.profile_contract_sha256, receipt.memory.profile_contract_sha256);
     assert.ok(['queued', 'running'].includes(job.state), 'Preview completed before actual in-flight cancellation could be observed');
-    await remember();
+    const tracked = await remember();
+    if (windows) {
+      for (const [pid, row] of tracked) {
+        if (owned.get(pid) !== row.start || !windowsPreview(row, study, job.id, receipt.memory.working_bytes)) continue;
+        const supervisor = tracked.get(row.parent);
+        if (!supervisor || owned.get(row.parent) !== supervisor.start || !supervisor.command) continue;
+        return { job_id: job.id, child: row, supervisor: { pid: row.parent, start: supervisor.start },
+          observation: 'Windows CIM worker subtree',
+          observed_group: [...descendants(tracked, [pid])].map(pid => ({ pid, start: tracked.get(pid).start })) };
+      }
+      return null;
+    }
     const rows = await table();
     const candidates = [...rows].filter(([pid, row]) => pid === row.group &&
       owned.get(pid) === row.start && owned.has(row.parent) && owned.get(row.parent) === rows.get(row.parent)?.start);
@@ -199,6 +268,7 @@ async function cancelActualPreview(panel) {
     return null;
   }, Boolean, 'actual supervised disposable preview child', 30000);
   receipt.cancellation = observed;
+  if (windows) previewGroup = observed.observed_group;
   await page.locator('button.workbench-jobs__trigger').click();
   const center = page.getByRole('region', { name: 'Job center', exact: true });
   const row = center.locator('li.workbench-jobs__row').filter({ has: page.getByText('tissue model preview', { exact: true }) });
@@ -215,8 +285,10 @@ async function cancelActualPreview(panel) {
   assert.equal(job.cancel_requested, true); assert.deepEqual(job.result_ids, []); assert.equal(cancelled.results.length, 0);
   await wait(async () => {
     const rows = await table();
+    if (windows) return trackPreview(rows, observed.observed_group);
     return observed.observed_group.filter(member => rows.get(member.pid)?.start === member.start);
   }, survivors => survivors.length === 0, 'cancelled supervised child process exit', 30000);
+  previewGroup = undefined;
   observed.cancelled_job = job; observed.surviving_observed_inference_processes = [];
   await shot('02-native-inflight-cancelled');
   await center.getByRole('button', { name: 'Close Job Center', exact: true }).click();
@@ -230,10 +302,23 @@ async function verifyResult(result, name) {
   assert.deepEqual(result.selection, region); assert.equal(result.source_sha256, SOURCE);
   assert.equal(result.geometry.axes, 'YX'); assert.equal(result.geometry.unit, 'pixel');
   assert.deepEqual(result.geometry.affine, [[1, 0, 0, 960], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]);
-  assert.ok(record.measurements.every(row => JSON.stringify(row.intensity) === '{}'));
-  const inference = record.provenance.tissue_model.receipt.inference;
+  assert.equal(record.total_rows, result.object_count); assert.equal(record.measurements.length, record.total_rows);
+  assert.equal(record.total_rows, receipt.preview.region_count);
+  assert.deepEqual(record.provenance.measurement_channels, []);
+  assert.equal(record.provenance.measurement_basis, 'selected-tissue-region-geometry-only');
+  assert.equal(result.working_bytes, receipt.memory.working_bytes);
+  assert.equal(record.result.working_bytes, receipt.memory.working_bytes);
+  assert.equal(record.provenance.working_bytes, receipt.memory.working_bytes);
+  assert.deepEqual(result.tissue_model.preview, receipt.preview.token);
+  assert.deepEqual(record.provenance.tissue_model.preview, receipt.preview.token);
+  const retained = record.provenance.tissue_model.receipt;
+  assert.deepEqual(retained.request, receipt.preview.request);
+  assert.equal(retained.display.encoded_sha256, receipt.preview.overlay_sha256);
   const reference = (await json(env.LOCI_QA_TISSUE_REFERENCE_RECEIPT)).backend;
-  for (const key of ['request', 'decoding', 'preprocessing', 'tiles']) assert.deepEqual(inference[key], reference[key], `Reference applicability: ${key}`);
+  checkTissueInference(retained.inference, reference, process.platform, receipt.memory);
+  for (const key of ['class_labels', 'probabilities']) {
+    assert.deepEqual(retained.artifacts[key], retained.inference.artifacts[key], 'Preview artifact identity: ' + key);
+  }
   const views = [];
   for (const field of ['tissue_classes', 'compartments', 'epidermis_score']) {
     const request = { result_id: result.id, display: { low: 0, high: 1, gamma: 1, color: '#ffffff' } };
@@ -245,13 +330,14 @@ async function verifyResult(result, name) {
     views.push({ request, view });
   }
   const config = path.join(output, name + '-oracle.json');
-  await fs.writeFile(config, JSON.stringify({ oracle, study, result, reference, views,
+  await fs.writeFile(config, JSON.stringify({ oracle, study, result, reference, views, windows, retained, measurements: record.measurements,
     references: { class_labels: env.LOCI_QA_TISSUE_REFERENCE_CLASSES, probabilities: env.LOCI_QA_TISSUE_REFERENCE_PROBABILITIES },
     views_output: path.join(output, name + '-views') }));
   const verifier = String.raw`
 import hashlib, importlib.util, json, pathlib, sys
 import numpy as np
-c=json.loads(pathlib.Path(sys.argv[1]).read_text())
+${tissueArrayChecks}
+c=json.loads(pathlib.Path(sys.argv[1]).read_text(encoding='utf-8'))
 spec=importlib.util.spec_from_file_location('frozen_tissue_oracle', c['oracle'])
 m=importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
 arrays={}
@@ -260,16 +346,18 @@ for key,d in c['result']['arrays'].items():
  p=pathlib.Path(c['study'])/'artifacts'/(d['sha256']+'.npy')
  assert m.digest(p)==d['sha256']
  arrays[key]=m.load_array(p)
- assert list(arrays[key].shape)==d['shape'] and str(arrays[key].dtype)==d['dtype']
-checks={}
+ a=arrays[key]
+ assert list(a.shape)==d['shape'] and str(a.dtype)==d['dtype']
+ assert c['retained']['artifacts'][key]=={'axes':'CYX' if key=='probabilities' else 'YX',
+    'shape':list(a.shape),'dtype':str(a.dtype),'sha256':hashlib.sha256(a.tobytes()).hexdigest()}
+references={}
 for key,p in c['references'].items():
- expected=m.load_array(pathlib.Path(p),c['reference']['artifacts'][key])
- assert hashlib.sha256(expected.tobytes()).hexdigest()==m.REFERENCE_ARRAYS[key]
- actual=arrays[key]
- assert actual.dtype==expected.dtype and actual.shape==expected.shape and actual.tobytes()==expected.tobytes()
- checks[key]={'bitwise_equal':True,'raw_sha256':hashlib.sha256(actual.tobytes()).hexdigest(),'reference_file_sha256':m.digest(pathlib.Path(p))}
-assert arrays['image'].tobytes()==arrays['probabilities'][4].tobytes()
-np.testing.assert_array_equal(arrays['labels']>0,arrays['class_labels']==4)
+ references[key]=m.load_array(pathlib.Path(p),c['reference']['artifacts'][key])
+ assert hashlib.sha256(references[key].tobytes()).hexdigest()==m.REFERENCE_ARRAYS[key]
+checks=compare_predictions(arrays,references,c['windows'])
+for key,p in c['references'].items():
+ checks[key]['reference_file_sha256']=m.digest(pathlib.Path(p))
+regions=check_tissue_regions(arrays,c['measurements'])
 out=pathlib.Path(c['views_output']);out.mkdir()
 def call(operation,request):
  assert operation=='result_view'
@@ -277,14 +365,20 @@ def call(operation,request):
  assert len(matches)==1
  return matches[0]
 m.check_views(call,c['result'],arrays,out,'retained')
-print(json.dumps({'arrays':checks,'native_png_pixels_equal':True}))
+print(json.dumps({'arrays':checks,'regions':regions,'native_png_pixels_equal':True},allow_nan=False))
 `;
-  const verified = await exec(python, ['-I', '-c', verifier, config], { timeout: 30000, maxBuffer: 1024 * 1024 });
+  assert.equal(await sha(oracle), ORACLE);
+  const verified = await exec(python, ['-I', '-B', '-c', verifier, config], { env: toolsEnv, windowsHide: true, timeout: 30000, maxBuffer: 1024 * 1024 });
   return { record, numerical: JSON.parse(verified.stdout), views: views.map(({ view }) => ({ field: view.field, basis: view.basis, revision_hash: view.revision_hash })) };
 }
 journey: try {
   receipt.harness_sha256 = await sha(import.meta.filename); receipt.oracle_sha256 = await sha(oracle); assert.equal(receipt.oracle_sha256, ORACLE);
-  receipt.build = await identity(); receipt.build_manifest = await json(path.join(bundle, 'Contents/Resources/loci-build-identity.json'));
+  receipt.helper_sha256 = await sha(path.join(import.meta.dirname, 'tissue-model-qa-helpers.mjs'));
+  const harnessFiles = ['desktop/tests/tissue-model.qa.mjs', 'desktop/tests/tissue-model-qa-helpers.mjs',
+    'scripts/packaged-qa-platform.mjs', 'desktop/tests/model-atlas-qa-helpers.mjs', 'desktop/tests/workbench-qa-helpers.mjs'];
+  await exec('git', ['ls-files', '--error-unmatch', '--', ...harnessFiles], { cwd: repo });
+  await exec('git', ['diff', '--quiet', sourceCommit, '--', ...harnessFiles], { cwd: repo });
+  receipt.build = await identity(); receipt.build_manifest = await json(path.join(layout.resourcesDir, 'loci-build-identity.json'));
   assert.equal(receipt.build_manifest.sourceRevision, sourceCommit); assert.equal(receipt.build_manifest.sourceDirty, false);
   receipt.git_head = (await exec('git', ['rev-parse', 'HEAD'], { cwd: repo, timeout: 5000 })).stdout.trim();
   assert.equal(receipt.git_head, sourceCommit, 'QA checkout and packaged source revision must agree');
@@ -302,7 +396,7 @@ journey: try {
   for (const filename of originalMode ? [] : [env.LOCI_QA_TISSUE_FREEZE, env.LOCI_QA_TISSUE_DESKTOP_PACKET]) {
     const packet = await json(filename);
     for (const [relative, expected] of Object.entries(packet.files)) {
-      assert.ok(!path.isAbsolute(relative) && !relative.split('/').includes('..'));
+      assert.ok(!path.isAbsolute(relative) && !relative.split(/[\\/]/u).includes('..') && isPathInside(repo, path.resolve(repo, relative)));
       assert.equal(await sha(path.join(repo, relative)), expected, `Frozen source changed: ${relative}`);
     }
     const paths = Object.keys(packet.files); assert.ok(paths.length > 0, 'Empty frozen source packet');
@@ -313,6 +407,9 @@ journey: try {
   receipt.inputs = {};
   for (const key of requiredPaths.filter(key => !['LOCI_PACKAGED_APP', 'LOCI_QA_OUTPUT_ROOT'].includes(key))) receipt.inputs[key] = { path: env[key], sha256: await sha(await fs.realpath(env[key])) };
   assert.equal(await sha(env.LOCI_QA_TISSUE_SOURCE), SOURCE);
+  assert.equal(receipt.inputs.LOCI_QA_TISSUE_REFERENCE_RECEIPT.sha256, 'a599bff208a11a1dd2067492a9231cae8eeaf1d5b8e446df0fc5dc4de34b32b2');
+  assert.equal(receipt.inputs.LOCI_QA_TISSUE_REFERENCE_CLASSES.sha256, 'ce6bc9c3e4a8a6b3e090990fcf979157a0676e76c621c8d06b7ef7f9aa79904f');
+  assert.equal(receipt.inputs.LOCI_QA_TISSUE_REFERENCE_PROBABILITIES.sha256, '3e7be44d383ef92f73938d8d243c828fbd58e72aec4d9f209042f48275de9bbe');
   const reference = (await json(env.LOCI_QA_TISSUE_REFERENCE_RECEIPT)).backend;
   assert.deepEqual(reference.request.context_selection, context); assert.deepEqual(reference.request.output_selection, region);
   assert.equal(reference.request.source_sha256, SOURCE);
@@ -390,26 +487,40 @@ journey: try {
       installed_conversion_receipt_sha256: conversionSha,
     };
     receipt.checks.push('explicit-publisher-download-without-PUMA-picker', 'exact-installed-pair-and-archive-staging-cleanup');
+    await close();
+    assert.deepEqual(await identity(), receipt.build);
     receipt.status = 'passed-packaged-publisher-setup-only';
     break journey;
   }
   await panel.getByText('Full native image, 1024 × 1024 pixels', { exact: true }).waitFor();
   await panel.getByText('64 × 64 pixels at x 960, y 0', { exact: true }).waitFor();
   assert.equal((await snapshot()).results.length, 0);
+  receipt.memory = await selectTissueMemory(panel, ready.profiles[0], process.platform, env.LOCI_QA_TISSUE_MEMORY_GIB);
   await cancelActualPreview(panel);
   await panel.getByRole('button', { name: 'Preview candidate mask', exact: true }).click();
-  await panel.getByRole('img', { name: 'Exact source-region preview with candidate epidermis overlay', exact: true }).waitFor({ timeout: 180000 });
+  const overlay = panel.getByRole('img', { name: 'Exact source-region preview with candidate epidermis overlay', exact: true });
+  await overlay.waitFor({ timeout: 180000 });
   const previewState = await snapshot(); assert.equal(previewState.results.length, 0);
   const preview = previewState.jobs.find(job => job.operation === 'tissue_model_preview' && job.state === 'succeeded');
   assert.equal(preview.state, 'succeeded'); assert.deepEqual(preview.result_ids, []);
   assert.deepEqual(preview.request.task_request.context_selection, context); assert.deepEqual(preview.request.task_request.output_selection, region);
   assert.equal(preview.request.task_request.declared_stain, 'hematoxylin-eosin');
+  assert.deepEqual(preview.request, receipt.cancellation.cancelled_job.request);
+  const { preview: cached } = await execute('task_preview_get', { job_id: preview.id });
+  assert.equal(cached.job_id, preview.id); assert.equal(cached.request_sha256, preview.request_hash);
+  assert.equal(cached.operation, 'tissue_model_preview'); assert.equal(cached.source_sha256, SOURCE);
+  assert.equal(cached.output.adopted, false); assert.equal(cached.output.selected_class, 4);
+  assert.equal(await overlay.getAttribute('src'), cached.output.overlay_png);
+  receipt.preview = { job_id: preview.id, request: preview.request.task_request, region_count: cached.output.region_count,
+    token: { preview_id: cached.output.preview_id, preview_hash: cached.output.preview_hash },
+    overlay_sha256: createHash('sha256').update(cached.output.overlay_png).digest('hex') };
   await shot('02-disposable-preview');
   await panel.getByRole('button', { name: 'Create result from preview', exact: true }).click();
   const adopted = await wait(snapshot, value => value?.results.length === 1, 'durable exact preview adoption');
   const result = adopted.results[0]; receipt.result = result;
   assert.equal(result.kind, 'tissue-model-regions'); assert.equal(result.tissue_model.label_semantics, 'original_selected_compartment');
   const run = adopted.jobs.find(job => job.operation === 'tissue_model_run'); assert.equal(run.state, 'succeeded'); assert.deepEqual(run.result_ids, [result.id]);
+  assert.deepEqual(run.request.task_request, receipt.preview.token);
   assert.deepEqual(run.request.task_request, result.tissue_model.preview);
   receipt.original = await verifyResult(result, 'original');
   await chooseResult(result); await tissueTool();
@@ -419,7 +530,9 @@ journey: try {
     await panel.getByRole('img', { name: title, exact: true }).waitFor(); await shot('03-field-' + mode);
   }
   receipt.checks.push('native-source-import-and-exact-RGBA-fingerprint', originalMode ? 'empty-isolated-model-store-and-original-publisher-archive-import' : 'empty-isolated-model-store-and-explicit-two-file-native-import',
-    'declared-HE-and-full1024-context-exact64-output-ROI', 'disposable-preview-and-durable-adoption-native-jobs', 'bitwise-same-engine-arrays-and-independent-native-PNG-pixels', 'visible-retained-fields-and-exact-view-identity');
+    'declared-HE-and-full1024-context-exact64-output-ROI', 'disposable-preview-and-durable-adoption-native-jobs',
+    windows ? 'pinned-Windows-probabilities-and-bounded-comparison-with-Mac-CPU' : 'bitwise-Mac-CPU-reference-arrays',
+    'exact-classes-region-labels-and-independent-geometry-measurements', 'independent-native-PNG-pixels', 'visible-retained-fields-and-exact-view-identity');
   await panel.getByRole('button', { name: 'Review & export', exact: true }).click();
   await selectWorkbenchTool(page, 'Info'); await selectResultSection(page, 'Review');
   await page.getByRole('button', { name: 'Mark reviewed', exact: true }).click();
@@ -428,9 +541,15 @@ journey: try {
   await wait(async () => { try { return await json(path.join(exported, 'manifest.json')); } catch (error) { if (error.code === 'ENOENT') return null; throw error; } }, Boolean, 'atomic native export');
   const exportRecord = await json(path.join(exported, 'result.json'));
   assert.equal(exportRecord.result.id, result.id); assert.equal(exportRecord.result.revision_hash, result.revision_hash);
+  assert.deepEqual(exportRecord.result.arrays, result.arrays);
+  assert.deepEqual(exportRecord.result.provenance, { ...receipt.original.record.provenance, measurements: receipt.original.record.measurements });
   for (const [key, descriptor] of Object.entries(result.arrays)) assert.equal(await sha(path.join(exported, key + '.npy')), descriptor.sha256);
   receipt.export_manifest_sha256 = await sha(path.join(exported, 'manifest.json'));
   await shot('04-automated-review-export'); await close();
+  const offline = await exec(python, ['-I', '-B', '-c', tissueExportCheck, exported, receipt.preview.token.preview_hash],
+    { env: toolsEnv, windowsHide: true, timeout: 30000 });
+  receipt.offline_export = JSON.parse(offline.stdout);
+  receipt.checks.push('offline-preview-receipt-hash-and-exact-NPY-OME-TIFF-and-CSV-export');
   await launch(2); await page.getByRole('button', { name: 'Open study', exact: true }).click();
   await wait(snapshot, value => value?.results.some(item => item.id === result.id), 'fresh-profile retained study');
   assert.equal((await execute('tissue_model_profiles')).profiles[0].store.state, 'missing');
@@ -442,9 +561,13 @@ journey: try {
   await panel.getByRole('button', { name: 'Inspect saved field', exact: true }).click();
   await panel.getByRole('img', { name: 'Original epidermis score', exact: true }).waitFor();
   receipt.cold = await verifyResult(cold, 'cold');
+  assert.deepEqual(receipt.cold.numerical, receipt.original.numerical);
+  assert.deepEqual(receipt.cold.record.measurements, receipt.original.record.measurements);
+  assert.deepEqual(receipt.cold.record.provenance, receipt.original.record.provenance);
   assert.equal((await snapshot()).jobs.length, adopted.jobs.length);
   await shot('05-fresh-profile-retained-without-model'); await close();
-  receipt.checks.push('automated-review-native-export-exact-retained-NPY-hashes', 'fresh-profile-cold-reopen-empty-model-cache-no-new-jobs');
+  receipt.checks.push('native-memory-choice-and-preview-token-retained-through-export-and-cold-reopen',
+    'automated-review-native-export-exact-retained-NPY-hashes', 'fresh-profile-cold-reopen-empty-model-cache-no-new-jobs');
   assert.deepEqual(await identity(), receipt.build); assert.equal(await sha(env.LOCI_QA_TISSUE_SOURCE), SOURCE);
   for (const [key, value] of Object.entries(receipt.inputs)) assert.equal(await sha(await fs.realpath(env[key])), value.sha256, `Input changed: ${key}`);
   assert.deepEqual(receipt.renderer_errors, []); assert.deepEqual(receipt.network_requests, []); assert.ok(!receipt.process_tracking_error);

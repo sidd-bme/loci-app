@@ -1,3 +1,5 @@
+import { MICROSAM_ID } from "./microsam";
+import { MICROSAM_OPTIONS } from "./microsam-zoo-family";
 import { CELLPOSE_ZOO_FAMILY } from "./cellpose-zoo-family";
 import type { ModelLibraryEntry } from "./model-library";
 
@@ -26,6 +28,9 @@ export function modelSelection(entry: Readonly<ModelLibraryEntry>) {
     variants: cellpose ? Object.entries(CELLPOSE_ZOO_FAMILY).map(([id, item]) => ({
       id, name: item.title, checkpoint: item.checkpoint, architecture: item.architecture,
       artifact_bytes: item.bytes, sha256: item.sha256,
+    })) : entry.id === MICROSAM_ID ? MICROSAM_OPTIONS.map(item => ({
+      id: item.id, name: `µSAM ${item.label}`, checkpoint: item.file, architecture: item.name,
+      artifact_bytes: item.sizeBytes, sha256: item.sha256,
     })) : [],
   };
 }

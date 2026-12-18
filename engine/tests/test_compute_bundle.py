@@ -2,11 +2,13 @@
 
 import hashlib
 import json
+import os
 import stat
 import zipfile
 from pathlib import Path
 
 import pytest
+from local_links import directory_link, file_link
 
 from loci_engine import compute_bundle as bundle
 
@@ -146,7 +148,7 @@ def test_missing_linked_or_corrupt_files_fail_without_path_leaks(directory, name
     path = directory / name
     saved = path.rename(directory.parent / "private-path")
     if operation == "symlink":
-        path.symlink_to(saved)
+        file_link(path, saved)
     elif operation == "hardlink":
         path.hardlink_to(saved)
     elif operation == "corrupt":
@@ -159,7 +161,7 @@ def test_missing_linked_or_corrupt_files_fail_without_path_leaks(directory, name
 def test_directory_links_and_unlisted_entries_rejected(directory):
     digest = _write(directory, json.dumps(_manifest(directory)).encode())
     link = directory.parent / "link"
-    link.symlink_to(directory, target_is_directory=True)
+    directory_link(link, directory)
     with pytest.raises(bundle.BundleError):
         bundle.read_bundle(link, digest)
     (directory / ".unexpected").mkdir()
@@ -169,8 +171,20 @@ def test_directory_links_and_unlisted_entries_rejected(directory):
 
 def test_replacement_during_validation_is_rejected(directory):
     path = directory / DEPENDENCY
+    backup = directory.parent / "backup"
+    if os.name == "nt":
+        # The NTFS reader denies delete sharing for the lifetime of the handle.
+        original = path.stat()
+        with bundle.open_plain(path, 1024) as stream:
+            with pytest.raises(PermissionError) as denied:
+                path.rename(backup)
+            assert denied.value.winerror in (5, 32)
+            assert os.path.samestat(original, os.fstat(stream.fileno()))
+            assert os.path.samestat(original, path.stat()) and not backup.exists()
+        assert os.path.samestat(original, path.rename(backup).stat())
+        return
     with pytest.raises(bundle.BundleError, match="changed"), bundle.open_plain(path, 1024):
-        saved = path.rename(directory.parent / "backup")
+        saved = path.rename(backup)
         path.write_bytes(saved.read_bytes())
 
 
@@ -239,7 +253,11 @@ def test_finder_metadata_exception_is_bounded(directory, defect):
     digest = _write(directory, json.dumps(_manifest(directory)).encode())
     target = directory / "._manifest.json"
     if defect == "link":
-        target.symlink_to(directory / "manifest.json")
+        # Keep the manifest itself unlinked. A real AppleDouble signature would
+        # pass the metadata exception if the reader followed this link.
+        metadata = directory.parent / "metadata"
+        metadata.write_bytes(b"\x00\x05\x16\x07\x00\x02\x00\x00")
+        file_link(target, metadata)
     elif defect == "directory":
         target.mkdir()
     elif defect == "oversize":

@@ -12,7 +12,10 @@ import {
 } from "../shared/organoid-positions";
 import { checkedVolumePreview } from "../shared/volume-model-preview";
 import { nativeZooModels, checkedNativeZooStatus, assertNativeZooRequest, type NativeZooModel } from "../shared/native-zoo";
-import { assertMicrosamRequest, checkedMicrosamStatus, MICROSAM_WEIGHTS } from "../shared/microsam";
+import {
+  assertMicrosamRequest, checkedMicrosamStatus, isMicrosamId, MICROSAM_ID, MICROSAM_VARIANTS,
+  type MicrosamId,
+} from "../shared/microsam";
 import { CARE_PLANARIA_DEMO, assertCarePlanariaRequest, checkedCarePlanariaStatus } from "../shared/care-planaria";
 import { assertInstanSegRequest, checkedInstanSegStatus, INSTANSEG_ARCHIVE, INSTANSEG_ARCHIVE_BYTES,
   INSTANSEG_ARCHIVE_SHA256, INSTANSEG_ARCHIVE_URL } from "../shared/instanseg";
@@ -25,11 +28,12 @@ import { assertTapenadeRequest, checkedTapenadeStatus } from "../shared/tapenade
 import { checkedSavedDetections, checkedSpotiflowPreview, checkedSpotiflowStatus, checkedSpotPlane, SPOT_MODEL_NAME } from "../shared/spotiflow";
 import { SpotiflowInstaller } from "./spotiflow-install";
 import { ManagedRuntimeInstaller } from "./managed-runtime-install";
+import { checkedWindowsCudaStatus, WINDOWS_CUDA_ID, WINDOWS_CUDA_SITE_SHA256 } from "../shared/windows-cuda";
 import { assertPlantSegRequest, checkedPlantSegStatus, PLANTSEG_ID, PLANTSEG_FILE, PLANTSEG_WEIGHTS } from "../shared/plantseg";
 import { StarDistInstaller } from "./stardist-install";
 import { assertStarDist2DRequest, checkedStarDist2DStatus } from "../shared/stardist2d";
 import { StarDist2DDownloads } from "./stardist2d-downloads";
-import { MINDGRAB_DOWNLOAD, checkedMindGrabReceipt, isMindGrabSelection, mindGrabUnavailable } from "../shared/mindgrab";
+import { mindGrabArchive, mindGrabDownload, checkedMindGrabReceipt, isMindGrabSelection, mindGrabUnavailable } from "../shared/mindgrab";
 import { checkContrastExportBinding, checkContrastExportReceipt, checkContrastRequest, contrastPrefix } from "../shared/paired-replicate-contracts";
 import { isDeepStrictEqual } from "node:util";
 import { checkedImageConversion, checkedImageConversionPlan, checkedImageConversionReceipt } from "../shared/image-conversion";
@@ -124,6 +128,7 @@ import {
   validateResearchBatchTasks,
 } from "./research-batch";
 import { exportStatisticsFigureBundle } from "./statistics-figure-export";
+import { exportDirectoryIdentity } from "./export-directory-identity";
 import { publishVolumeFigureBundle, checkedVolumeFigureRequest } from "./volume-figure-export";
 import { QUEUED_VIEW_OPERATIONS, ViewerRequestQueue } from "./viewer-request-queue";
 import {
@@ -157,6 +162,20 @@ import {
 } from "./worker-client";
 
 const CONTROL_CHARACTER = /[\u0000-\u001f\u007f]/u;
+
+function shellLiteral(value: string, windows: boolean) {
+  if (CONTROL_CHARACTER.test(value)) throw new Error("Unsupported setup location.");
+  // PowerShell recognizes typographic single quotes as delimiters too.
+  const escaped = windows
+    ? value.replace(/['\u2018-\u201b]/gu, ch => "'" + ch)
+    : value.replaceAll("'", "'\\''");
+  return "'" + escaped + "'";
+}
+
+export function computeSetupCommand(args: readonly string[], platform = process.platform) {
+  const windows = platform === "win32";
+  return (windows ? "& " : "") + args.map(arg => shellLiteral(arg, windows)).join(" ");
+}
 const MAX_FOLDER_SOURCES = 10_000;
 const MAX_FOLDER_ENTRIES = 50_000;
 const MAX_FOLDER_DEPTH = 64;
@@ -198,14 +217,18 @@ const VOLUME_PREVIEW_DELAY_MS = 250;
 const VOLUME_PREVIEW_HEAD_START_MS = 1_500;
 const dynacellPlatformSupported = process.platform === "darwin" || process.platform === "linux" ||
   (process.platform === "win32" && process.arch === "x64");
+const mindgrabRuntime = mindGrabArchive(process.platform);
+const mindgrabDownload = mindGrabDownload(process.platform);
 function requireMindGrabPlatform(): void {
+  if (process.platform === "win32" && process.arch === "x64") return;
   // macOS Ventura 13.2 uses Darwin 22.3, the earliest release supported by this archive.
   const [major, minor] = release().split(".").map(Number);
   if (process.platform !== "darwin" || process.arch !== "arm64" || !(major > 22 || (major === 22 && minor >= 3)))
-    throw new Error("MindGrab requires macOS 13.2 or later on Apple silicon.");
+    throw new Error("MindGrab requires Windows x64 with x86-64-v3 CPU support or macOS 13.2 or later on Apple silicon.");
 }
 const checkOrganoidPositionsSetup = (value: unknown) =>
-  checkedOrganoidPositionsStatus(value, process.platform === "darwin" && process.arch === "arm64");
+  checkedOrganoidPositionsStatus(value, (process.platform === "darwin" && process.arch === "arm64") ||
+    (process.platform === "win32" && process.arch === "x64"));
 const VOLUME_PREVIEW_PRIORITY_MIN_BYTES = 1024 ** 3;
 const VOLUME_PREVIEW_TIMEOUT_MS = 15_000;
 const VOLUME_PREVIEW_RESPONSE_BYTES = 4 * Math.ceil(VOLUME_OPENING_PREVIEW_MAX_BYTES / 3) + 64 * 1024;
@@ -443,6 +466,11 @@ export class ResearchBridge {
     provisionRpc: "research_plantseg_provision", progressRpc: "research_plantseg_provision_progress",
     cancelRpc: "research_plantseg_provision_cancel", checkRuntimeStatus: checkedPlantSegStatus,
   });
+  private readonly windowsCudaInstaller = new ManagedRuntimeInstaller(this.control, () => app.getPath("temp"), {
+    label: "Windows CUDA", modelId: WINDOWS_CUDA_ID, planRpc: "research_cuda_provision_plan",
+    provisionRpc: "research_cuda_provision", progressRpc: "research_cuda_provision_progress",
+    cancelRpc: "research_cuda_provision_cancel", checkRuntimeStatus: checkedWindowsCudaStatus,
+  });
   private readonly stardistInstaller = new StarDistInstaller(this.control, () => app.getPath("temp"));
   private viewer = new EngineWorkerClient();
   private readonly compute = new EngineWorkerClient();
@@ -474,7 +502,7 @@ export class ResearchBridge {
   private readonly dynacell = new ManagedCheckpointFile(() => app.getPath("userData"),
     DYNACELL_NUCLEUS, "dynacell-ipsc-nucleus", "nucleus.ckpt");
   private readonly mindgrab = new ManagedCheckpointFile(() => app.getPath("userData"),
-    MINDGRAB_DOWNLOAD, "mindgrab-core-1.1.3-macos-arm64", MINDGRAB_DOWNLOAD.id);
+    mindgrabDownload, `mindgrab-core-1.1.3-${mindgrabRuntime.platform}`, mindgrabDownload.id);
   private mindgrabInstall: Promise<void> | null = null;
   private dynacellInstall: Promise<boolean> | null = null;
   private readonly stardist2dDownloads = new StarDist2DDownloads(
@@ -514,11 +542,19 @@ export class ResearchBridge {
     () => fs.realpath(app.getPath("userData")),
     async filename => checkedInstanSegStatus(await this.control.request("research_instanseg_install", { path: filename }, 0)),
   );
-  private readonly microsamDownloads = new CheckpointDownload(
-    "µSAM", MICROSAM_WEIGHTS, () => fs.realpath(app.getPath("userData")),
-    filename => this.control.request("research_microsam_install", { checkpoint_path: filename }, 0).then(checkedMicrosamStatus),
-  );
-  private checkpointSetup: { finished: Promise<unknown>; cancel: () => boolean } | null = null;
+  private microsamDownload(modelId: MicrosamId) {
+    const variant = MICROSAM_VARIANTS[modelId];
+    const label = modelId === MICROSAM_ID ? "µSAM" : `µSAM ${variant.name}`;
+    return new CheckpointDownload(
+      label, variant, () => fs.realpath(app.getPath("userData")),
+      filename => this.control.request(
+        "research_microsam_install",
+        modelId === MICROSAM_ID ? { checkpoint_path: filename } : { checkpoint_path: filename, model_id: modelId },
+        0,
+      ).then(value => checkedMicrosamStatus(value, modelId)),
+    );
+  }
+  private checkpointSetup: { finished: Promise<unknown>; cancel: () => boolean; microsamId?: MicrosamId } | null = null;
   private mindGrabRun: Promise<unknown> | null = null;
   private virtualStainRun: Promise<unknown> | null = null;
   private dataExportActive: { key: string; project: string; stage: "plan" | "export"; cancelled: boolean; jobId?: string; finished: Promise<void>; finish: () => void } | null = null;
@@ -1179,8 +1215,11 @@ export class ResearchBridge {
   private async mindGrabArchive(): Promise<string | null> {
     if (await this.mindgrab.status() === "ready") return this.mindgrab.pathForRun();
     const picked = await dialog.showOpenDialog({
-      title: "Choose the BrainChop Core 1.1.3 Apple silicon archive",
-      properties: ["openFile"], filters: [{ name: "Gzip archive (.tar.gz)", extensions: ["gz"] }],
+      title: process.platform === "win32" ? "Choose the BrainChop Core 1.1.3 Windows x64 archive"
+        : "Choose the BrainChop Core 1.1.3 Apple silicon archive",
+      properties: ["openFile"],
+      filters: [process.platform === "win32" ? { name: "ZIP archive", extensions: ["zip"] }
+        : { name: "Gzip archive (.tar.gz)", extensions: ["gz"] }],
     });
     if (picked.canceled) return null;
     if (picked.filePaths.length !== 1 || !path.isAbsolute(picked.filePaths[0]))
@@ -1859,6 +1898,7 @@ export class ResearchBridge {
 
       const root = await canonicalizeBatchRoot(picked.filePaths[0]);
       const rootStat = await fs.stat(root, { bigint: true });
+      const rootIdentity = await exportDirectoryIdentity(this.control, root, rootStat);
       const targets = [] as Array<{ item: ResearchBatchExportPlanItem; target: string }>;
       const targetKeys = new Set<string>();
       if (mode !== "summary-only") {
@@ -1945,7 +1985,7 @@ export class ResearchBridge {
       }, null, 2)}\n`;
       await this.control.request("publish_batch_metadata", {
         allowed_root: root,
-        allowed_root_identity: { device: rootStat.dev.toString(), inode: rootStat.ino.toString() },
+        allowed_root_identity: rootIdentity,
         files,
       }, 0);
       return {
@@ -2269,6 +2309,7 @@ export class ResearchBridge {
           request,
           verifiedSource,
           applicationVersion: app.getVersion(),
+          identifyDirectory: (folder, stat) => exportDirectoryIdentity(this.control, folder, stat),
           publishStagedBundle: async (publication) => {
             assertTargetCurrent?.();
             const result = await this.control.request(
@@ -2297,7 +2338,7 @@ export class ResearchBridge {
     const directory = path.join(app.getPath("userData"), "compute-targets-v1.loci-study");
     if (operation === "copy_setup_command") {
       const { id, plan_sha256, grant_id } = request as Record<string, unknown>;
-      if (process.platform === "win32" || Object.keys(request).length !== 3 ||
+      if (Object.keys(request).length !== 3 ||
           typeof grant_id !== "string" || !/^[0-9a-f]{32}$/.test(grant_id))
         throw new Error("Select the current setup permission.");
       const state = await this.compute.request<{ setup_grants?: import("../shared/compute-provision").SetupGrant[];
@@ -2308,8 +2349,7 @@ export class ResearchBridge {
       if (!grant || !state.setup_plans?.some(p => p.id === id && p.plan_sha256 === plan_sha256))
         throw new Error("The assistant setup permission is no longer active.");
       const args = this.compute.computeSetupServer(path.join(directory, "setup-agent-" + grant_id + ".json"));
-      if (args.some(arg => CONTROL_CHARACTER.test(arg))) throw new Error("Unsupported setup location.");
-      clipboard.writeText(args.map(arg => "'" + arg.replaceAll("'", "'\\''") + "'").join(" "));
+      clipboard.writeText(computeSetupCommand(args));
       return { copied: true };
     }
     if (Object.hasOwn(request, "bundle_directory")) throw new Error("Choose a worker bundle in Loci.");
@@ -2389,6 +2429,30 @@ export class ResearchBridge {
           label: "PlantSeg", tempPrefix: "loci-plantseg-", fileName: PLANTSEG_FILE,
           artifact: PLANTSEG_WEIGHTS, installRpc: "research_plantseg_install", checkStatus: checkedPlantSegStatus,
         });
+      });
+    }
+    for (const step of ["status", "plan", "install", "progress", "cancel"] as const) {
+      handle("windows-cuda-" + step, async (...args) => {
+        if (args.length || this.closing) throw new Error("Invalid Windows CUDA setup request.");
+        this.requireProject();
+        if (process.platform !== "win32" || process.arch !== "x64") {
+          if (step === "status") return {
+            model_id: WINDOWS_CUDA_ID, site_sha256: WINDOWS_CUDA_SITE_SHA256,
+            platform_supported: false, driver_supported: false, runtime_ready: false,
+          };
+          if (step === "plan") return {
+            platform_supported: false, download_bytes: 0, required_free_bytes: 0, available_bytes: 0,
+          };
+          if (step === "progress") return null;
+          if (step === "cancel") return false;
+          throw new Error("CUDA setup requires Windows x64.");
+        }
+        if (step === "status") return checkedWindowsCudaStatus(await this.control.request("research_cuda_status", {}, 0));
+        if (step === "plan") return this.windowsCudaInstaller.plan();
+        if (step === "progress") return this.windowsCudaInstaller.progress();
+        if (step === "cancel") return this.windowsCudaInstaller.cancel();
+        if (this.switching || this.running) throw new Error("Finish the active study operation before installing CUDA.");
+        return this.windowsCudaInstaller.installRuntime();
       });
     }
     for (const step of ["plan", "runtime", "tapenade-weights", "stardist2d-weights", "progress", "cancel"] as const) {
@@ -3013,7 +3077,7 @@ export class ResearchBridge {
         }
         if (!current()) { await this.cancel(jobId); return null; }
         const output = await this.worker.request("research_volume_model_preview", { project, job_id: jobId, asset }, 0);
-        return current() ? checkedVolumePreview(model, selection, key, jobId, output) : null;
+        return current() ? checkedVolumePreview(model, selection, key, jobId, output, process.platform) : null;
       } catch (error) {
         if (jobId && this.project === project) await this.cancel(jobId).catch(() => undefined);
         throw error;
@@ -3307,6 +3371,7 @@ export class ResearchBridge {
         const java = await dialog.showOpenDialog({
           title: "Select your installed Java executable",
           defaultPath: process.platform === "darwin" ? "/usr/bin/java" : undefined,
+          ...(process.platform === "win32" ? { filters: [{ name: "Java (java.exe)", extensions: ["exe"] }] } : {}),
           properties: ["openFile", "showHiddenFiles"],
         });
         if (java.canceled || !java.filePaths[0]) return null;
@@ -3689,7 +3754,7 @@ export class ResearchBridge {
       const directory = await checkedAgentWorkspace(setup);
       if (CONTROL_CHARACTER.test(directory)) throw new Error("Open the setup folder to connect this assistant.");
       const windows = process.platform === "win32";
-      const quoted = "'" + directory.replaceAll("'", windows ? "''" : "'\\''") + "'";
+      const quoted = shellLiteral(directory, windows);
       const command = setup.workspace?.client === "codex" ? `codex -C ${quoted}`
         : windows ? `Set-Location -LiteralPath ${quoted} -ErrorAction Stop; agy` : `cd -- ${quoted} && agy`;
       clipboard.writeText(command);
@@ -3957,8 +4022,6 @@ export class ResearchBridge {
         "Choose mouse embryo checkpoint", "pytorch", "checkpoint_path", "embryo-cancel-download"],
       ["instanseg", "InstanSeg", this.instansegDownloads, checkedInstanSegStatus,
         "Choose InstanSeg fluorescence model archive", "zip", "path", "instanseg-download-cancel"],
-      ["microsam", "µSAM", this.microsamDownloads, checkedMicrosamStatus,
-        "Choose µSAM checkpoint", "pt", "checkpoint_path", "microsam-cancel-download"],
     ] as const) {
       const rpcId = id.replaceAll("-", "_");
       handle(`${id}-status`, async (...args) => {
@@ -4002,6 +4065,62 @@ export class ResearchBridge {
         } finally { this.switching = false; }
       });
     }
+    const microsamModelArg = (args: unknown[], message: string): MicrosamId => {
+      if (args.length === 0) return MICROSAM_ID;
+      if (args.length === 1 && isMicrosamId(args[0])) return args[0];
+      throw new Error(message);
+    };
+    handle("microsam-status", async (...args) => {
+      const modelId = microsamModelArg(args, "Invalid µSAM setup query.");
+      this.requireProject();
+      const params = modelId === MICROSAM_ID ? {} : { model_id: modelId };
+      return checkedMicrosamStatus(await this.control.request("research_microsam_status", params, 0), modelId);
+    });
+    handle("microsam-cancel-download", async (...args) => {
+      const modelId = microsamModelArg(args, "Invalid µSAM download cancellation.");
+      return this.checkpointSetup?.microsamId === modelId ? this.checkpointSetup.cancel() : false;
+    });
+    handle("microsam-setup", async (mode, ...rest) => {
+      if ((mode !== "download" && mode !== "weights") || rest.length > 1 || (rest.length === 1 && !isMicrosamId(rest[0]))) {
+        throw new Error("Choose a supported µSAM setup method and model.");
+      }
+      const modelId: MicrosamId = rest.length === 1 ? (rest[0] as MicrosamId) : MICROSAM_ID;
+      const project = this.requireProject(), epoch = this.viewDocumentEpoch;
+      if (this.closing || this.switching || this.running || this.checkpointSetup) {
+        throw new Error("Finish the active study operation first.");
+      }
+      const checkStudy = () => {
+        if (this.closing || this.project !== project || this.viewDocumentEpoch !== epoch) {
+          throw new Error("The active study changed during µSAM setup.");
+        }
+      };
+      if (mode === "download") {
+        const downloads = this.microsamDownload(modelId);
+        const finished = downloads.install();
+        this.checkpointSetup = { finished, cancel: () => downloads.cancel(), microsamId: modelId };
+        try {
+          const status = await finished;
+          checkStudy();
+          return status;
+        } finally { this.checkpointSetup = null; }
+      }
+      this.switching = true;
+      try {
+        const choice = await dialog.showOpenDialog({
+          title: modelId === MICROSAM_ID ? "Choose µSAM checkpoint" : `Choose µSAM ${MICROSAM_VARIANTS[modelId].name} checkpoint`,
+          properties: ["openFile"],
+          filters: [{ name: "µSAM checkpoint", extensions: ["pt"] }],
+        });
+        if (choice.canceled || !choice.filePaths[0]) return null;
+        checkStudy();
+        const params = modelId === MICROSAM_ID
+          ? { checkpoint_path: choice.filePaths[0] }
+          : { checkpoint_path: choice.filePaths[0], model_id: modelId };
+        const result = await this.control.request("research_microsam_install", params, 0);
+        checkStudy();
+        return checkedMicrosamStatus(result, modelId);
+      } finally { this.switching = false; }
+    });
     handle("labels-import-preview", async (binding, ...extra) => {
       if (extra.length) throw new Error("Invalid label-import binding or memory budget.");
       const project = this.requireProject();
@@ -4318,6 +4437,7 @@ export class ResearchBridge {
     this.closing = true;
     const spotiflowShutdown = this.spotiflowInstaller.dispose();
     const plantsegShutdown = this.plantsegInstaller.dispose();
+    const windowsCudaShutdown = this.windowsCudaInstaller.dispose();
     const stardistShutdown = this.stardistInstaller.dispose();
     this.cytassistImport?.cancel();
     this.cancelCytAssistReads();
@@ -4363,7 +4483,7 @@ export class ResearchBridge {
     } else if (this.running && this.running.id !== "submitting") {
       await this.cancel(this.running.id);
     }
-    await Promise.all([spotiflowShutdown, stardistShutdown, plantsegShutdown]);
+    await Promise.all([spotiflowShutdown, stardistShutdown, plantsegShutdown, windowsCudaShutdown]);
     await this.annotationDrafts.drain();
     await Promise.all([this.worker.dispose(), this.control.dispose(), this.viewer.dispose(), this.compute.dispose()]);
   }
@@ -4374,6 +4494,7 @@ export class ResearchBridge {
     this.spotiflowInstaller.forceDispose();
     this.stardistInstaller.forceDispose();
     this.plantsegInstaller.forceDispose();
+    this.windowsCudaInstaller.forceDispose();
     this.cytassistImport?.cancel();
     this.cancelCytAssistReads();
     this.resultSearch.reset();

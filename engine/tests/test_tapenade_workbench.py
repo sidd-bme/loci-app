@@ -88,13 +88,23 @@ def test_double(image, spacing, *, cancel_check):
 test_double.__test__ = False
 
 
-@pytest.mark.parametrize("observed_base", APPROVED_BASES)
+@pytest.mark.parametrize(
+    "observed_base", (*APPROVED_BASES, backend.runtime_windows.archives.BASE_SHA256)
+)
 def test_run_reopen_and_portable(monkeypatch, scene, tmp_path, observed_base):
     w, req, _, raw = scene
+
+    if observed_base == backend.runtime_windows.archives.BASE_SHA256:
+        monkeypatch.setitem(backend.runtime_windows.SITE_DIGESTS, "stardist", "c" * 64)
 
     def run(*args, **kwargs):
         labels, receipt = test_double(*args, **kwargs)
         receipt["base_libraries_sha256"] = observed_base
+        if observed_base == backend.runtime_windows.archives.BASE_SHA256:
+            receipt.update(
+                python_sha256=backend.runtime_windows.archives.PYTHON_SHA256,
+                runtime_files_sha256="c" * 64,
+            )
         return labels, receipt
 
     monkeypatch.setattr(backend, "run_tapenade", run)
@@ -374,8 +384,10 @@ def test_preview_runs_on_native_selection_without_storing_results(monkeypatch, s
     operation = "tapenade_preview"
     with pytest.raises(PermissionError):
         submit_job(w, req, "assistant-preview", operation, owner={"policy_sha256": "a" * 64})
+
     def reject_storage(*args, **kwargs):
         raise AssertionError("Preview attempted to create a result artifact")
+
     monkeypatch.setattr(w.project, "store_array", reject_storage)
     output = run_job(w, submit_job(w, req, "manual-preview", operation)["id"])
     assert output["job"]["state"] == "succeeded" and output["job"]["result_ids"] == []

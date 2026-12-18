@@ -20,6 +20,8 @@ from itertools import product
 
 import numpy as np
 
+from . import cpu_torch
+
 MODEL = "confocal_3D_unet_ovules_ds1x"
 WEIGHTS_SHA256 = "9fd5bdb05f01b6eb284c2aac278570a5563dab5c2356d044a95e4c2df179d308"
 WEIGHTS_BYTES = 16_345_313
@@ -87,11 +89,15 @@ def validate_boundary_receipt(receipt, grid):
     ):
         raise ValueError("PlantSeg model identity or source grid disagrees with its receipt")
     rt = receipt["runtime"]
+    pair = cpu_torch.receipt_pair(rt.get("torch")) if isinstance(rt, dict) else None
     norm = receipt["normalization"]
     if (
-        not isinstance(rt, dict)
+        pair is None
         or set(rt) != {*CPU_RUNTIME, "torch_build_sha256", "python"}
-        or any(type(rt[k]) is not type(v) or rt[k] != v for k, v in CPU_RUNTIME.items())
+        or any(
+            type(rt[k]) is not type(v) or rt[k] != v
+            for k, v in cpu_torch.versions(CPU_RUNTIME, pair).items()
+        )
         or not isinstance(rt["python"], str)
         or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", rt["python"])
         or not isinstance(norm, dict)
@@ -160,7 +166,7 @@ def _load_network(checkpoint):
     from .plantseg_network import OvulesUNet
 
     if (
-        str(torch.__version__) != TORCH_VERSION
+        str(torch.__version__) != cpu_torch.local_pair()[0]
         or torch.version.git_version != TORCH_GIT
         or "TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD" in os.environ
     ):
@@ -269,7 +275,7 @@ def predict_plantseg_boundaries(raw_zyx, *, spacing_zyx_um, checkpoint: bytes, c
             "std": std,
         },
         "runtime": {
-            **CPU_RUNTIME,
+            **cpu_torch.versions(CPU_RUNTIME, cpu_torch.local_pair()),
             "torch_build_sha256": hashlib.sha256(torch.__config__.show().encode()).hexdigest(),
             "python": platform.python_version(),
         },

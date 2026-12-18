@@ -1,8 +1,8 @@
 import { ORGANOID_POSITIONS_ARCHIVE, ORGANOID_POSITIONS_CHECKPOINT_SHA256, ORGANOID_POSITIONS_MODEL_ID } from "./organoid-positions";
 import { nativeZooModels } from "./native-zoo";
-import { MICROSAM_WEIGHTS } from "./microsam";
+import { MICROSAM_WEIGHTS, type MicrosamId } from "./microsam";
 import { CARE_PLANARIA_DEMO } from "./care-planaria";
-import { MINDGRAB_ARCHIVE } from "./mindgrab";
+import { mindGrabArchive } from "./mindgrab";
 import {
   CELLPOSE_MODEL_REVISION,
   CELLPOSE_RUNTIME_VERSION,
@@ -13,6 +13,10 @@ import {
 } from "./model-registry";
 import { NUCLEI_MODEL_INSTALL } from "./nuclei-model-install";
 import { DYNACELL_NUCLEUS } from "./dynacell";
+
+// The platform comes from isolated preload for the catalog. Installation independently
+// selects the archive in the main process. The offline guide describes both runtimes.
+const MINDGRAB_ARCHIVE = mindGrabArchive(typeof window === "undefined" ? undefined : window.loci?.platform);
 
 export type ModelLibraryId =
   | "livecell-phase-contrast"
@@ -33,7 +37,7 @@ export type ModelLibraryId =
   | "bioimageio-nuclei-boundary-onnx"
   | "puma-tissue-cpu";
 
-export type ModelLibrarySelectionId = ModelLibraryId | "cellpose-sam";
+export type ModelLibrarySelectionId = ModelLibraryId | "cellpose-sam" | MicrosamId;
 
 export type ModelLibraryTaskCategory =
   | "detect"
@@ -106,6 +110,9 @@ export type ModelLibraryLinkId =
   | "cellpose-github-repo"
   | "cellpose-sam-paper"
   | "cellpose-2021-paper"
+  | "micro-sam-tiny-card"
+  | "micro-sam-large-card"
+  | "micro-sam-v202-registry"
   | "micro-sam-bioimageio-card"
   | "micro-sam-upstream-registry"
   | "micro-sam-upstream-tag"
@@ -405,6 +412,9 @@ export const MODEL_LIBRARY_OFFICIAL_LINKS: Readonly<Record<ModelLibraryLinkId, s
     "cellpose-github-repo": "https://github.com/MouseLand/cellpose",
     "cellpose-sam-paper": "https://doi.org/10.1101/2025.04.28.651001",
     "cellpose-2021-paper": "https://doi.org/10.1038/s41592-020-01018-x",
+    "micro-sam-tiny-card": "https://bioimage.io/#/artifacts/faithful-chicken/v3",
+    "micro-sam-large-card": "https://bioimage.io/#/artifacts/idealistic-rat/v3",
+    "micro-sam-v202-registry": "https://github.com/computational-cell-analytics/micro-sam/blob/d201e917384daeb70790886eea0a121a6a9c5b25/micro_sam/v1/util.py",
     "micro-sam-bioimageio-card": "https://bioimage.io/#/artifacts/diplomatic-bug/v3",
     "micro-sam-upstream-registry":
       "https://github.com/computational-cell-analytics/micro-sam/blob/d45ab70ece93a9eb3ca1e237b9067767b0a18263/micro_sam/v1/util.py",
@@ -435,7 +445,7 @@ export const MODEL_LIBRARY_OFFICIAL_LINKS: Readonly<Record<ModelLibraryLinkId, s
     "image-cc0": "https://creativecommons.org/publicdomain/zero/1.0/",
   });
 
-function linkDescriptor(
+export function linkDescriptor(
   id: ModelLibraryLinkId,
   label: string,
   kind: ModelLibraryLinkDescriptor["kind"],
@@ -606,10 +616,10 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     summary: "Draw a box around an object and save the predicted mask on the original source plane.",
     cardSummary: "Outline one object using a box drawn on a light microscopy image.",
     publisherBadge: "BioImage.IO, diplomatic-bug",
-    searchTerms: ["usam", "micro-sam", "microsam", "vit_b_lm", "diplomatic-bug", "box prompt", "2d", "tiff handoff", "bioimage.io"],
-    taskSummary: "Review the predicted boundary on the source image. Each prompt saves a separate result.",
+    searchTerms: ["usam", "micro-sam", "microsam", "vit_b_lm", "vit_t_lm", "vit_l_lm", "diplomatic-bug", "faithful-chicken", "idealistic-rat", "box prompt", "2d", "tiff handoff", "bioimage.io"],
+    taskSummary: "Preview the boundary on the source image. Change checkpoint size while keeping your box. Each saved mask is a separate result.",
     inputContract: "One complete level-0 native scalar uint8, uint16 or float32 plane, from 2 to 4,096 pixels per side and at most 4,194,304 pixels. A prompt is an ordered XYXY box in zero-based pixel-centre coordinates.",
-    lociPathway: "Open µSAM box prompt in Analyze. Install the checkpoint, draw a box, and run the prompt. Open the saved mask for review or editing.",
+    lociPathway: "In Analyze, choose Tiny, Base or Large. Install just that checkpoint, draw a box and preview the mask. Save it to review or edit.",
     workbenchRoute: {
       kind: "microsam-segment",
       actionLabel: "Segment with a box",
@@ -628,7 +638,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
       sizeBytes: MICROSAM_WEIGHTS.sizeBytes,
       digestBasis: "loci-verified",
       digestBasisLabel: "The native runner verifies the exact SHA-256 and size before loading only the approved weights.",
-      runtimeRequirement: "Verified on Apple silicon macOS using the local PyTorch CPU runtime. Download the 375 MB checkpoint or choose the original file.",
+      runtimeRequirement: "Local PyTorch CPU runtime for Windows x64 or Apple silicon. Download a checkpoint for the selected model size or choose the original file.",
       companionNote: `The standalone TIFF handoff still supports external YX and ZYX labels. The upstream v2.0.1 registry reports xxh128 ${MICRO_SAM_VIT_B_LM_PUBLISHER_XXH128} for vit_b.pt and ${MICRO_SAM_VIT_B_LM_DECODER_PUBLISHER_XXH128} for the separate vit_b_decoder.pt used by external automatic segmentation.`,
     },
     rights: {
@@ -745,7 +755,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
       companionNote:
         "Explicit download fetches https://github.com/stardist/stardist-models/releases/download/v0.1/python_2D_versatile_fluo.zip (5.1 MiB) and verifies exact size and SHA-256. Offline local ZIP import and external YX label TIFF import remain available.",
       runtimeRequirement:
-        "Apple silicon macOS with the verified optional StarDist CPU environment (shared with Tapenade StarDist3D) and python_2D_versatile_fluo.zip.",
+        "Windows x64 or Apple silicon macOS with the verified optional StarDist CPU environment (shared with Tapenade StarDist3D) and python_2D_versatile_fluo.zip.",
     },
     rights: {
       codeLicense: "BSD-3-Clause (stardist/stardist)",
@@ -978,7 +988,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
       sizeBytes: 185_432_060,
       companionNote: `Select the original checkpoints.zip from Zenodo 14651631 (2,515,424,261 bytes). The original fold-4 checkpoint inside it has SHA-256 ${PUMA_ORIGINAL_FOLD4_CHECKPOINT_SHA256}. Loci verifies the extracted network_weights.pth (${PUMA_CONVERTED_WEIGHTS_SHA256}) and conversion-receipt.json (${PUMA_CONVERSION_RECEIPT_SHA256}). Researchers with a verified converted pair can import those two files directly.`,
       runtimeRequirement:
-        "Optional local CPU runtime: Python 3.12, torch==2.13.0, numpy==2.4.6, scipy==1.18.1 (2–8 GiB working budget)",
+        "Optional local CPU runtime: Python 3.12, torch==2.13.0, numpy==2.4.6, scipy==1.18.1 (local RAM allowance, 4 GiB default on Windows and 2 GiB on Mac)",
     },
     rights: {
       codeLicense: "MIT (upstream PUMA), Apache-2.0 (architecture reference)",
@@ -1124,7 +1134,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
       digestBasis: "loci-verified",
       digestBasisLabel: "Loci verified the checkpoint SHA-256 and Zenodo MD5 1f63b96697b968f5e8085ca454b5498c in a held-out ovule run.",
       sizeBytes: 16_345_313,
-      runtimeRequirement: "macOS 14 or later on Apple silicon, with the verified PlantSeg CPU decoder and ovule ds1x checkpoint",
+      runtimeRequirement: "Windows x64 or macOS 14 or later on Apple silicon, with the verified PlantSeg CPU decoder and ovule ds1x checkpoint",
     },
     rights: {
       codeLicense: "MIT (PlantSeg)",
@@ -1390,7 +1400,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
       digestBasisLabel: "Loci verifies the complete publisher ZIP and its model contents before use.",
       sizeBytes: CARE_PLANARIA_DEMO.sizeBytes,
       companionNote: "Download the demonstration checkpoint directly from CSBDeep or choose a verified local copy.",
-      runtimeRequirement: "Apple silicon macOS with the verified shared StarDist and TensorFlow CPU environment",
+      runtimeRequirement: "Windows x64 or Apple silicon macOS with the verified shared StarDist and TensorFlow CPU environment",
     },
     rights: {
       codeLicense: "BSD-2-Clause for the Fiji plugin. BSD-3-Clause for the CSBDeep Python toolbox.",
@@ -1473,7 +1483,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
       digestBasisLabel: "Loci verifies the exact publisher archive and the Keras nuclear-position model inside.",
       sizeBytes: ORGANOID_POSITIONS_ARCHIVE.sizeBytes,
       companionNote: `Loci uses the v3 model_positions/model.keras member (SHA-256 ${ORGANOID_POSITIONS_CHECKPOINT_SHA256}).`,
-      runtimeRequirement: "Local Keras/PyTorch CPU runtime on Apple silicon macOS.",
+      runtimeRequirement: "Local Keras/PyTorch CPU runtime on Windows x64 or Apple silicon macOS.",
     },
     rights: {
       codeLicense: "GPL-2.0 for the application. The repository identifies some neural network code under MIT.",
@@ -1517,7 +1527,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     filterGroup: "local",
     executionMode: "optional-local-profile",
     executionBadge: "Optional local runtime",
-    executionShortLabel: "Apple silicon",
+    executionShortLabel: "Local CPU",
     verificationKind: "unvalidated-checkpoint-hash-verified",
     verificationBadge: "Release archive verified",
     verificationDetail: "Loci checks the official BrainChop Core release archive before loading its MindGrab model.",
@@ -1532,15 +1542,15 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     searchTerms: ["mindgrab", "skull stripping", "neuroimaging", "brain segmentation"],
     taskSummary: "Review the predicted brain boundary on the source grid.",
     inputContract: "One registered scalar 3D NIfTI volume of an uncropped structural head MRI on a calibrated orthogonal grid.",
-    lociPathway: "Download BrainChop in Loci or choose its original Apple silicon archive. Preview the mask, then save the mask and stripped MRI to a new folder.",
+    lociPathway: "Download BrainChop in Loci or choose the original archive for your computer. Preview the mask, then save the mask and stripped MRI to a new folder.",
     workbenchRoute: { kind: "mindgrab-extract", actionLabel: "Open brain extraction", inspectorLocation: "Analyze → Brain extraction" },
     artifact: {
-      artifactId: "brainchop-core-macos-arm64", fileName: MINDGRAB_ARCHIVE.name, version: "1.1.3",
+      artifactId: `brainchop-core-${MINDGRAB_ARCHIVE.platform}`, fileName: MINDGRAB_ARCHIVE.name, version: "1.1.3",
       sha256: MINDGRAB_ARCHIVE.sha256, digestBasis: "loci-verified",
       digestBasisLabel: "SHA-256 of the full publisher release archive",
       sizeBytes: MINDGRAB_ARCHIVE.bytes,
       companionNote: "The MindGrab weights are embedded in the publisher runtime.",
-      runtimeRequirement: "macOS 13.2 or later on Apple silicon. Local CPU inference uses two threads with turbo disabled and border zero.",
+      runtimeRequirement: "Windows x64 with an x86-64-v3 CPU or macOS 13.2 or later on Apple silicon. Local CPU inference uses two threads with turbo disabled and border zero.",
     },
     rights: {
       codeLicense: "MIT (BrainChop Core)", weightsLicense: "MIT (publisher’s MindGrab model card)",
@@ -1585,7 +1595,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
       artifactId: "tapenade_stardist", fileName: "stardist_tapenade_model.zip", version: "Zenodo 14748083",
       sha256: "c1b109a685254396838640b0f1dc48a8f5fda9a5a053ff17b23dac8703888ac8", sizeBytes: 12628555,
       digestBasis: "loci-verified", digestBasisLabel: "The local installer checks the complete archive SHA-256. The CPU backend also checks the model components before inference.",
-      runtimeRequirement: "Apple silicon macOS with the verified StarDist3D CPU environment and Tapenade checkpoint.",
+      runtimeRequirement: "Windows x64 or Apple silicon macOS with the verified StarDist3D CPU environment and Tapenade checkpoint.",
     },
     rights: {
       codeLicense: "MIT (Tapenade), BSD-3-Clause (StarDist)", weightsLicense: "CC BY 4.0, Zenodo 14748083",
@@ -1665,7 +1675,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
       sizeBytes: 87866897, sha256: "4d29f6874bc6ecbcacf760e2fb34d3547c0ec899ad449415fcbfd8637f32e729",
       digestBasis: "loci-verified", digestBasisLabel: "The archive matched the publisher’s SHA-256. The checkpoint, model configuration and detector threshold were individually verified.",
       companionNote: "best.pt SHA-256 9ffe622630950c888514a173990cb76dad8a578946481b112d7a701ce5d16278",
-      runtimeRequirement: "Apple silicon macOS with the verified Spotiflow 0.6.5 CPU environment and the fluo_live model archive. The detector uses the published threshold of 0.5.",
+      runtimeRequirement: "Windows x64 or Apple silicon macOS with the verified Spotiflow 0.6.5 CPU environment and the fluo_live model archive. The detector uses the published threshold of 0.5.",
     },
     rights: {
       codeLicense: "BSD-3-Clause", weightsLicense: "BSD-3-Clause in the model repository",

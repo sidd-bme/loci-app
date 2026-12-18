@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import os
 import re
 import stat
 import uuid
@@ -54,7 +55,9 @@ def _digest(value: Any) -> str:
 
 def _identity(path: Path) -> list[int]:
     # Reject links in every component, including a directory selected via a link.
-    if not path.is_absolute() or any(p.is_symlink() for p in (path, *path.parents)):
+    if not path.is_absolute() or any(
+        p.is_symlink() or (os.name == "nt" and p.is_junction()) for p in (path, *path.parents)
+    ):
         raise ValueError("Label input must be an absolute plain file without symlinks")
     info = path.lstat()
     if not stat.S_ISREG(info.st_mode):

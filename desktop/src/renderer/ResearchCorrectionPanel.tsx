@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { STANDARD_ALLOWANCE } from "../shared/recipe-resources";
 import { sanitizeRendererError } from "./ContextHelp";
 import type {
   ResearchDesktopApi,
@@ -467,6 +468,11 @@ export function ResearchCorrectionPanel({
       setMutation(false);
     }
   };
+  // An extended local model allowance belongs to inference. Editing uses
+  // the ordinary working limit and leaves the parent receipt untouched.
+  const editingBudget = typeof result.working_bytes === "number"
+    ? { working_bytes: Math.min(result.working_bytes, STANDARD_ALLOWANCE) }
+    : {};
   const apply = async (operation: Record<string, unknown>) => {
     if (!info.label_sha256) return;
     const child = await report(async () => {
@@ -476,9 +482,7 @@ export function ResearchCorrectionPanel({
         operations: [
           { ...operation, expected_input_sha256: info.label_sha256 },
         ],
-        ...(typeof result.working_bytes === "number"
-          ? { working_bytes: result.working_bytes }
-          : {}),
+        ...editingBudget,
       });
       return childFrom(output, result);
     }, "Correction could not be applied to this exact revision.");
@@ -516,9 +520,7 @@ export function ResearchCorrectionPanel({
           slab_stop_exclusive: slabStop,
         },
         measurement_channels: roiChannels,
-        ...(typeof result.working_bytes === "number"
-          ? { working_bytes: result.working_bytes }
-          : {}),
+        ...editingBudget,
       });
       return childFrom(output, result);
     }, "ROI could not be added to this exact revision.");

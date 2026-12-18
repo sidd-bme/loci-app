@@ -2,6 +2,7 @@ import { isLociManualLink } from "./main/manual-links";
 import { nativeAboutIdentity } from "./main/about-identity";
 import { parseDevelopmentBuildConfig } from "./main/build-identity";
 import { registerUpdateBridge } from "./main/update-bridge";
+import { systemUsageReader } from "./main/system-usage";
 import buildConfig from "../development-build.json";
 import { BrowserWindow, Menu, app, dialog, ipcMain, screen, session, shell } from "electron";
 import type {
@@ -11,6 +12,7 @@ import type {
   SaveDialogOptions,
 } from "electron";
 import started from "electron-squirrel-startup";
+import { isolateWindowsMaintenance } from "./main/windows-maintenance";
 import { createHash, randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -78,6 +80,7 @@ import {
   sanitizeBatchFailureMessage,
 } from "./main/batch-safety";
 import { registerSetupBridge } from "./main/setup-bridge";
+import { exportDirectoryIdentity } from "./main/export-directory-identity";
 import { EngineWorkerClient, sanitizedWorkerErrorMessage } from "./main/worker-client";
 import {
   rememberedDialogDirectory,
@@ -197,11 +200,14 @@ import {
   releaseCompletedBatchProtection,
 } from "./main/batch-recovery";
 
+// The Squirrel helper owns its quit callback until shortcut maintenance completes.
+// Keep this before any profile-dependent service and before Electron is ready.
+if (started) isolateWindowsMaintenance(app);
 const qaSidecar = process.env.LOCI_QA_SECONDARY_DISPLAY;
 // A profile-less QA launch must never activate the user's running instance.
 const ownsSingleInstanceLock = !started && (!qaSidecar || Boolean(app.commandLine.getSwitchValue("user-data-dir"))) &&
   app.requestSingleInstanceLock();
-if (!ownsSingleInstanceLock) app.quit();
+if (!started && !ownsSingleInstanceLock) app.quit();
 
 const engine = new EngineWorkerClient();
 const researchBridge = new ResearchBridge();
@@ -2359,7 +2365,7 @@ function sourceCollectionFailure(error: unknown): never {
   if (error instanceof PublicSourceCollectionError) throw error;
   console.error("Loci could not read a selected source path.", error);
   throw new PublicSourceCollectionError(
-    "Loci could not read one or more selected images. Check that they still exist and that macOS has granted folder access.",
+    "Loci could not read one or more selected images. Check that they still exist and that you have permission to open the folder.",
   );
 }
 
@@ -3407,12 +3413,13 @@ async function beginBatchExport(exportOptionsValue: unknown): Promise<BatchExpor
   await rememberDialogDirectory("export", destination.filePaths[0]);
   const outputDirectory = await canonicalizeBatchRoot(destination.filePaths[0]);
   const outputStat = await fs.stat(outputDirectory, { bigint: true });
+  const identity = await exportDirectoryIdentity(engine, outputDirectory, outputStat);
   const batchId = randomUUID();
   batchSessions.set(batchId, {
     batchId,
     outputDirectory,
-    outputDevice: outputStat.dev.toString(),
-    outputInode: outputStat.ino.toString(),
+    outputDevice: identity.device,
+    outputInode: identity.inode,
     startedAt: new Date().toISOString(),
     successes: [],
     exportOptions,
@@ -3545,6 +3552,12 @@ function registerIpc(): void {
   agentWorkspace.registerIpc();
   displayInspector.registerIpc();
   studyNavigator.registerIpc();
+  const readSystemUsage = systemUsageReader(app.getPath("userData"));
+  ipcMain.handle("loci:system-usage", (event, ...args) => {
+    assertTrustedSender(event);
+    if (args.length) throw new Error("System usage takes no arguments.");
+    return readSystemUsage();
+  });
   ipcMain.handle("loci:create-project", (event, manifest: unknown) => {
     assertTrustedSender(event);
     return rendererSafeProjectOperation(
@@ -3964,10 +3977,7 @@ function registerIpc(): void {
       path: grant.path,
       expected_sha256: grant.expectedSha256,
       directory: canonicalDirectory,
-      directory_identity: {
-        device: directoryStat.dev.toString(),
-        inode: directoryStat.ino.toString(),
-      },
+      directory_identity: await exportDirectoryIdentity(engine, canonicalDirectory, directoryStat),
       filename: target.filename,
       format: target.format,
       settings: {
@@ -4645,7 +4655,7 @@ async function finishApplicationQuit(): Promise<void> {
 }
 
 app.on("before-quit", (event) => {
-  if (quitAfterEngineDrain) return;
+  if (!ownsSingleInstanceLock || quitAfterEngineDrain) return;
   event.preventDefault();
   if (!closeConfirmed) {
     if (mainWindow && !mainWindow.isDestroyed()) {

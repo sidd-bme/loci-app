@@ -8,7 +8,7 @@ import os
 import shutil
 import stat
 import tempfile
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from dataclasses import asdict, replace
 from pathlib import Path
 
@@ -26,7 +26,7 @@ from .ome_zarr import (
     _entry_identity,
     _inventory,
 )
-from .research_data_export import _capability, _destination
+from .research_data_export import _destination, _package_capability
 from .research_project import canonical_json, parse_json, validate_source_calibration
 from .working_result import _sha256_file_stable
 
@@ -313,6 +313,8 @@ def _verify_image(path, image_format, meta, coordinates, dtype, expected):
 
 def _artifact_inventory(path, image_format):
     status = path.lstat()
+    if getattr(status, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        raise ValueError("Converted image must not be a reparse point")
     if image_format == "ome-tiff":
         if not stat.S_ISREG(status.st_mode) or status.st_nlink != 1:
             raise ValueError("Converted TIFF must be one regular file")
@@ -322,7 +324,12 @@ def _artifact_inventory(path, image_format):
     return {"": _entry_identity(status, "directory"), **_inventory(path)}
 
 
-def _sync_directory_tree(folder):
+def _sync_directory_tree(folder, stage_fd=None):
+    if os.name == "nt":
+        from .windows_files import flush_tree
+
+        flush_tree(folder, stage_fd, max_depth=2)
+        return
     for _, dirs, names, fd in os.fwalk(folder, topdown=False, follow_symlinks=False):
         if any(
             not stat.S_ISDIR(os.stat(d, dir_fd=fd, follow_symlinks=False).st_mode) for d in dirs
@@ -400,9 +407,66 @@ def _layout(metadata, image_format, allocation=PLAN_ALLOCATION):
     }
 
 
+def _allocation_unit(parent):
+    if os.name == "nt":
+        from .windows_files import allocation_unit
+
+        return allocation_unit(parent)
+    volume = os.statvfs(parent)
+    return volume.f_frsize or volume.f_bsize
+
+
+@contextmanager
+def _conversion_stage(target):
+    if os.name == "nt":
+        from .windows_files import staged_tree
+
+        with staged_tree(target, ".loci-convert-", max_depth=2) as stage:
+            yield stage
+        return
+
+    with ExitStack() as stack:
+        parent_fd = os.open(target.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        stack.callback(os.close, parent_fd)
+        stage = Path(tempfile.mkdtemp(prefix=".loci-convert-", dir=target.parent))
+        stage_id = stage.lstat()
+
+        def verify_directory():
+            if (
+                target.parent.resolve(strict=True) != target.parent
+                or not os.path.samestat(os.fstat(parent_fd), target.parent.lstat())
+                or not os.path.samestat(
+                    stage_id, os.stat(stage.name, dir_fd=parent_fd, follow_symlinks=False)
+                )
+            ):
+                raise ValueError("Image conversion destination changed during export")
+
+        try:
+            verify_directory()
+            yield stage, None
+            verify_directory()
+            _rename_noreplace(stage.name, target.name, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
+            try:
+                os.fsync(parent_fd)
+            except OSError as error:
+                raise ValueError(
+                    "The verified image was published, but folder durability "
+                    "could not be confirmed. Inspect the destination before retrying."
+                ) from error
+        finally:
+            # Only remove the private staging directory we created.
+            try:
+                remaining = os.stat(stage.name, dir_fd=parent_fd, follow_symlinks=False)
+            except FileNotFoundError:
+                pass
+            else:
+                if os.path.samestat(remaining, stage_id):
+                    shutil.rmtree(stage.name, dir_fd=parent_fd)
+
+
 def plan_image_conversion(workbench, source_id, source_sha256, image_format):
     """Estimate from the registered grid without opening an image or destination."""
-    _capability()
+    _package_capability()
     source = _source(workbench, source_id, source_sha256, image_format)
     return {
         "source_id": source_id,
@@ -414,7 +478,7 @@ def plan_image_conversion(workbench, source_id, source_sha256, image_format):
 
 def convert_image(workbench, source_id, source_sha256, image_format, destination, compression=None):
     """Publish one verified series and a metadata receipt together into a new directory."""
-    _capability()
+    _package_capability()
     if compression is not None and compression not in ("fast", "compact"):
         raise ValueError("Choose a supported lossless compression setting")
     level = {"fast": 1, "compact": 9}.get(compression)
@@ -450,8 +514,7 @@ def convert_image(workbench, source_id, source_sha256, image_format, destination
     dtype = np.dtype(layout["dtype"]).newbyteorder("<")
     bound = layout["required_free_bytes"]
     if image_format == "ome-zarr":
-        volume = os.statvfs(target.parent)
-        unit = volume.f_frsize or volume.f_bsize
+        unit = _allocation_unit(target.parent)
         if unit > PLAN_ALLOCATION:
             bound = _layout(source["metadata"], image_format, unit)["required_free_bytes"]
     if shutil.disk_usage(target.parent).free < bound:
@@ -459,119 +522,80 @@ def convert_image(workbench, source_id, source_sha256, image_format, destination
     bigtiff = layout["bigtiff"]
     coordinates = _coordinates(session)
     session.verify_strict()
-    stage = Path(tempfile.mkdtemp(prefix=".loci-convert-", dir=target.parent))
-    stage_id = stage.lstat()
-    with ExitStack() as stack:
-        parent_fd = os.open(target.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-        stack.callback(os.close, parent_fd)
-
-        def verify_directory():
-            if (
-                target.parent.resolve(strict=True) != target.parent
-                or not os.path.samestat(os.fstat(parent_fd), target.parent.lstat())
-                or not os.path.samestat(
-                    stage_id, os.stat(stage.name, dir_fd=parent_fd, follow_symlinks=False)
-                )
-            ):
-                raise ValueError("Image conversion destination changed during export")
-
-        try:
-            verify_directory()
-            path = stage / FORMATS[image_format]
-            pixels = _write_image(
-                session, meta, path, image_format, shape, dtype, coordinates, bigtiff, level
-            )
-            written = _artifact_inventory(path, image_format)
-            if set(os.listdir(stage)) != {path.name}:
-                raise ValueError("Image conversion staging contains an unexpected artifact")
-            output_hash, size = _verify_image(path, image_format, meta, coordinates, dtype, pixels)
-            session.verify_strict()
-            summary = {
-                "format": image_format,
-                "artifact": path.name,
-                "shape": list(shape),
-                "axes": AXES,
-                "dtype": dtype.name,
-                "pixel_sha256": pixels,
-                "output_sha256": output_hash,
-                "bytes": size,
-            }
-            manifest = {
-                "schema": "loci.image-conversion/v1",
-                "source_id": source_id,
-                "source_sha256": source_sha256,
-                "source_format": meta.format,
-                "series": meta.selected_series,
-                "source_levels": len(meta.levels),
-                "metadata_scope": (
-                    "Selected full-resolution scalar series. The sidecar retains acquisition "
-                    "timing, stage positions, display metadata and grid transforms. Other series, "
-                    "pyramid levels, vendor tags, display edits and study results are excluded."
-                ),
-                "exported_level": 0,
-                "raw_bytes": layout["raw_bytes"],
-                "block_yx": layout["block_yx"],
-                "blocks": layout["blocks"],
-                "compression": {
-                    "codec": "deflate" if image_format == "ome-tiff" else "zlib",
-                    "preset": compression or "default",
-                    "level": level if image_format == "ome-tiff" else (level or 3),
-                },
-                "bigtiff": bigtiff,
-                "pixel_hash_order": (
-                    "TCZ, clipped 256x256 YX tiles, row-major little-endian samples"
-                ),
-                "output_hash_kind": "file-sha256"
-                if image_format == "ome-tiff"
-                else "tree-content-manifest-sha256",
-                "channel_names": meta.channel_names,
-                "calibration": asdict(meta.physical_calibration)
-                if meta.physical_calibration
-                else None,
-                "coordinates": {
-                    "units": coordinates[0],
-                    "scale": coordinates[1],
-                    "translation": coordinates[2],
-                },
-                "timing": asdict(meta.timing) if meta.timing else None,
-                "plane_times": [asdict(v) for v in meta.plane_times],
-                "plane_positions": [asdict(v) for v in meta.plane_positions],
-                "acquisition_display": [asdict(v) for v in meta.acquisition_display],
-                "source_selection": {
-                    k: v
-                    for k, v in source.get("private_zarr_selection", {}).items()
-                    if k in {"image_group", "multiscale_index"}
-                },
-                **summary,
-            }
-            manifest_bytes = (canonical_json(manifest) + "\n").encode("utf-8")
-            manifest_path = stage / "conversion.json"
-            with manifest_path.open("xb") as stream:
-                stream.write(manifest_bytes)
-            _sync_directory_tree(stage)
-            if (
-                set(os.listdir(stage)) != {path.name, "conversion.json"}
-                or written != _artifact_inventory(path, image_format)
-                or _sha256_file_stable(manifest_path, reject_symlink=True)[0]
-                != hashlib.sha256(manifest_bytes).hexdigest()
-            ):
-                raise ValueError("Converted image changed after read-back verification")
-            verify_directory()
-            _rename_noreplace(stage.name, target.name, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
-            try:
-                os.fsync(parent_fd)
-            except OSError as error:
-                raise ValueError(
-                    "The verified image was published, but folder durability "
-                    "could not be confirmed. Inspect the destination before retrying."
-                ) from error
-        finally:
-            # Only remove the private staging directory we created.
-            try:
-                remaining = os.stat(stage.name, dir_fd=parent_fd, follow_symlinks=False)
-            except FileNotFoundError:
-                pass
-            else:
-                if os.path.samestat(remaining, stage_id):
-                    shutil.rmtree(stage.name, dir_fd=parent_fd)
+    with _conversion_stage(target) as (stage, stage_fd):
+        path = stage / FORMATS[image_format]
+        pixels = _write_image(
+            session, meta, path, image_format, shape, dtype, coordinates, bigtiff, level
+        )
+        written = _artifact_inventory(path, image_format)
+        if set(os.listdir(stage)) != {path.name}:
+            raise ValueError("Image conversion staging contains an unexpected artifact")
+        output_hash, size = _verify_image(path, image_format, meta, coordinates, dtype, pixels)
+        session.verify_strict()
+        summary = {
+            "format": image_format,
+            "artifact": path.name,
+            "shape": list(shape),
+            "axes": AXES,
+            "dtype": dtype.name,
+            "pixel_sha256": pixels,
+            "output_sha256": output_hash,
+            "bytes": size,
+        }
+        manifest = {
+            "schema": "loci.image-conversion/v1",
+            "source_id": source_id,
+            "source_sha256": source_sha256,
+            "source_format": meta.format,
+            "series": meta.selected_series,
+            "source_levels": len(meta.levels),
+            "metadata_scope": (
+                "Selected full-resolution scalar series. The sidecar retains acquisition "
+                "timing, stage positions, display metadata and grid transforms. Other series, "
+                "pyramid levels, vendor tags, display edits and study results are excluded."
+            ),
+            "exported_level": 0,
+            "raw_bytes": layout["raw_bytes"],
+            "block_yx": layout["block_yx"],
+            "blocks": layout["blocks"],
+            "compression": {
+                "codec": "deflate" if image_format == "ome-tiff" else "zlib",
+                "preset": compression or "default",
+                "level": level if image_format == "ome-tiff" else (level or 3),
+            },
+            "bigtiff": bigtiff,
+            "pixel_hash_order": ("TCZ, clipped 256x256 YX tiles, row-major little-endian samples"),
+            "output_hash_kind": "file-sha256"
+            if image_format == "ome-tiff"
+            else "tree-content-manifest-sha256",
+            "channel_names": meta.channel_names,
+            "calibration": asdict(meta.physical_calibration) if meta.physical_calibration else None,
+            "coordinates": {
+                "units": coordinates[0],
+                "scale": coordinates[1],
+                "translation": coordinates[2],
+            },
+            "timing": asdict(meta.timing) if meta.timing else None,
+            "plane_times": [asdict(v) for v in meta.plane_times],
+            "plane_positions": [asdict(v) for v in meta.plane_positions],
+            "acquisition_display": [asdict(v) for v in meta.acquisition_display],
+            "source_selection": {
+                k: v
+                for k, v in source.get("private_zarr_selection", {}).items()
+                if k in {"image_group", "multiscale_index"}
+            },
+            **summary,
+        }
+        manifest_bytes = (canonical_json(manifest) + "\n").encode("utf-8")
+        manifest_path = stage / "conversion.json"
+        with manifest_path.open("xb") as stream:
+            stream.write(manifest_bytes)
+        _sync_directory_tree(stage, stage_fd)
+        if (
+            set(os.listdir(stage)) != {path.name, "conversion.json"}
+            or written != _artifact_inventory(path, image_format)
+            or _sha256_file_stable(manifest_path, reject_symlink=True)[0]
+            != hashlib.sha256(manifest_bytes).hexdigest()
+        ):
+            raise ValueError("Converted image changed after read-back verification")
     return summary

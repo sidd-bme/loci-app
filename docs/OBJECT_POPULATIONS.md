@@ -78,10 +78,10 @@ atomically.
 
 SVG uses editable text and needs a compatible font when opened elsewhere; the
 font identity and portability limit are recorded. PNG fixes the rendered glyphs.
-The current native publisher requires directory-descriptor staging available on
-macOS/Linux. Windows figure export is unavailable until a supported publisher is
-implemented and qualified. Local artifact checks do not establish scientific,
-biological or clinical validity.
+The statistics figure exporter stages the files together. Choose a new folder
+on fixed local NTFS on Windows x64 or a filesystem that supports atomic folder
+publication on macOS or Linux. Local artifact checks do not establish
+scientific, biological or clinical validity.
 
 ## Engine and CLI contract
 

@@ -118,6 +118,19 @@ describe("Capabilities", () => {
     expect(screen.queryByText(/private\/example/)).not.toBeInTheDocument();
   });
 
+  it("checks each µSAM file on request and refuses status from a different size", async () => {
+    const onOpenModel = vi.fn();
+    const microsamStatus = vi.fn().mockResolvedValue({ ...ready, model_id: "micro-sam-vit-t-lm" });
+    render(<CapabilityOverview onOpenModel={onOpenModel} api={{ microsamStatus }} />);
+    expect(microsamStatus).not.toHaveBeenCalled();
+    click("Check local models");
+    await screen.findByText("Installed here");
+    await screen.findByRole("button", {name:"Check local models"});
+    expect(microsamStatus.mock.calls).toEqual([["micro-sam-vit-t-lm"], [], ["micro-sam-vit-l-lm"]]);
+    expect(row("µSAM Tiny (ViT-T)").getByText("Installed here")).toBeVisible();
+    expect(row("µSAM Large (ViT-L)").getByText("Check failed")).toBeVisible();
+  });
+
   it("matches separate Cellpose pins and filters the visible results by status", async () => {
     const getCellposeStatus = vi.fn().mockResolvedValue(cellpose("cellpose-sam-v2"));
     render(<CapabilityOverview getCellposeStatus={getCellposeStatus} />);

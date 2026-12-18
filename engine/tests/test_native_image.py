@@ -10,6 +10,7 @@ import h5py
 import numpy as np
 import pytest
 import tifffile
+from local_links import file_link
 from PIL import Image, ImageCms
 
 import loci_engine.native_image as native_module
@@ -1029,7 +1030,7 @@ def test_session_rejects_source_identity_changes(tmp_path: Path, mutation: str) 
     selected = first_path
     if mutation == "symlink-retarget":
         selected = tmp_path / "selected.png"
-        selected.symlink_to(first_path)
+        file_link(selected, first_path)
     session = NativeImageSession(selected)
 
     if mutation == "edit":
@@ -1038,7 +1039,7 @@ def test_session_rejects_source_identity_changes(tmp_path: Path, mutation: str) 
         second_path.replace(first_path)
     else:
         selected.unlink()
-        selected.symlink_to(second_path)
+        file_link(selected, second_path)
 
     with pytest.raises(NativeSourceChangedError, match="source|symlink"):
         session.read_region(NativeSelection(x=0, y=0, width=2, height=2))

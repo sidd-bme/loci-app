@@ -77,7 +77,11 @@ class PinnedCheckpoint:
     def ready(self):
         with suppress(OSError, ValueError), self._store() as store:
             with _file(store.fd, self.filename, expected_bytes=self.size) as (_, identity):
-                if identity != self._verified and self._stream(store, self.filename) != identity:
+                # Windows creation time is not a change counter. Two same-size
+                # writes can also share a last-write time on a fast local drive.
+                if (os.name == "nt" or identity != self._verified) and (
+                    self._stream(store, self.filename) != identity
+                ):
                     raise ValueError("The managed model changed during verification")
             store.verify()
             self._verified = identity
@@ -96,6 +100,29 @@ class PinnedCheckpoint:
         source = _local_path(path)
         _check(cancel_check)
         with _directory(source.parent) as selected, self._store(create=True) as store:
+            if os.name == "nt":
+                from .windows_files import staged_file
+
+                def guard():
+                    store.verify()
+                    _check(cancel_check)
+
+                with staged_file(
+                    store.fd,
+                    self.filename,
+                    replace=True,
+                    check=guard,
+                    expected=(self.size, self.sha256),
+                ) as descriptor:
+                    self._stream(
+                        selected,
+                        source.name,
+                        write=lambda data: _write(descriptor, data),
+                        cancel_check=cancel_check,
+                        progress=progress,
+                    )
+                self._verified = None
+                return
             temporary = ".install-" + uuid.uuid4().hex
             descriptor = os.open(temporary, _flags(write=True), 0o600, dir_fd=store.fd)
             try:

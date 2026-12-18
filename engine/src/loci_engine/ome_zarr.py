@@ -210,6 +210,13 @@ def _safe_relative_path(value: object, name: str, *, allow_empty: bool = False) 
     return value
 
 
+def _linked_entry(status: os.stat_result) -> bool:
+    # Directory junctions and other Windows reparse points need not report S_IFLNK.
+    return stat.S_ISLNK(status.st_mode) or bool(
+        getattr(status, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    )
+
+
 def _root_path(value: str | Path) -> Path:
     path = Path(value)
     if not path.is_absolute():
@@ -218,7 +225,7 @@ def _root_path(value: str | Path) -> Path:
         status = path.stat(follow_symlinks=False)
     except OSError as exc:
         raise OMEZarrError("The OME-Zarr directory is not accessible.") from exc
-    if stat.S_ISLNK(status.st_mode) or not stat.S_ISDIR(status.st_mode):
+    if _linked_entry(status) or not stat.S_ISDIR(status.st_mode):
         raise OMEZarrError("The OME-Zarr source must be a non-symlink directory.")
     try:
         return path.resolve(strict=True)
@@ -246,7 +253,7 @@ def _root_dir_identity(root: Path) -> tuple[int, int]:
         raise OMEZarrSourceChangedError(
             "The OME-Zarr store changed after this session was opened."
         ) from exc
-    if stat.S_ISLNK(status.st_mode) or not stat.S_ISDIR(status.st_mode):
+    if _linked_entry(status) or not stat.S_ISDIR(status.st_mode):
         raise OMEZarrSourceChangedError("The OME-Zarr store changed after this session was opened.")
     return int(status.st_dev), int(status.st_ino)
 
@@ -299,7 +306,7 @@ def _inventory(root: Path) -> dict[str, _EntryIdentity]:
                 raise OMEZarrSourceChangedError(
                     "An OME-Zarr entry changed during inventory."
                 ) from exc
-            if stat.S_ISLNK(status.st_mode):
+            if _linked_entry(status):
                 raise OMEZarrUnsupportedError(
                     "OME-Zarr symlinks and external references are not supported."
                 )

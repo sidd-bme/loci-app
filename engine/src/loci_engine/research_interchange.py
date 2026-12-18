@@ -19,7 +19,7 @@ import stat
 import struct
 import tempfile
 import zipfile
-from contextlib import suppress
+from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import asdict
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
@@ -29,6 +29,7 @@ import numpy as np
 from . import cytassist_portability as cyt_port
 from . import indexed_portability as indexed
 from .export import _fsync_directory, _rename_noreplace
+from .file_fingerprint import _sha256_stream
 from .research_project import (
     ARRAY_NAME_PATTERN,
     DEFAULT_DISK_BUDGET,
@@ -117,7 +118,8 @@ def _sha256_bytes(value: bytes) -> str:
 
 def _reject_absolute_strings(value: Any, location: str) -> None:
     if isinstance(value, str):
-        if is_absolute_path_text(value):
+        # WindowsPath does not consider /Users/... absolute without a drive.
+        if value.startswith("/") or is_absolute_path_text(value):
             raise ValueError(f"{location} contains an absolute path that cannot be interchanged")
     elif isinstance(value, list):
         for index, item in enumerate(value):
@@ -127,10 +129,58 @@ def _reject_absolute_strings(value: Any, location: str) -> None:
             _reject_absolute_strings(item, f"{location}.{key}")
 
 
+@contextmanager
+def _windows_destination(target, label):
+    from .windows_files import directory
+    from .windows_paths import validate_windows_path
+
+    validate_windows_path(target)
+    with directory(target.parent) as parent:
+        try:
+            target.lstat()
+        except FileNotFoundError:
+            pass
+        else:
+            raise ValueError(f"{label} destination must be absent")
+        # This preflight is for feedback only. Publication still refuses replacement.
+        yield parent
+
+
+@contextmanager
+def _input_file(path):
+    if os.name == "nt":
+        from .windows_files import directory, open_regular
+
+        with (
+            directory(path.parent) as parent,
+            os.fdopen(open_regular(parent.fd, path.name), "rb") as stream,
+        ):
+            yield stream
+            if os.fstat(stream.fileno()).st_nlink != 1:
+                raise ValueError("Interchange input acquired another link")
+            parent.verify()
+    else:
+        with path.open("rb") as stream:
+            yield stream
+
+
 def _atomic_write(destination: str | Path, encoded: bytes) -> tuple[Path, str]:
     target = Path(destination).expanduser()
     if not target.is_absolute():
         raise ValueError("Interchange destination must be absolute")
+    if os.name == "nt":
+        from .windows_files import staged_file
+
+        digest = _sha256_bytes(encoded)
+        with (
+            _windows_destination(target, "Interchange") as parent,
+            staged_file(
+                parent.fd, target.name, expected=(len(encoded), digest), check=parent.verify
+            ) as fd,
+            os.fdopen(fd, "wb", closefd=False) as stream,
+        ):
+            stream.write(encoded)
+        return target, digest
     parent = target.parent.resolve(strict=True)
     target = parent / target.name
     if target.exists() or target.is_symlink():
@@ -239,6 +289,26 @@ def export_recipe(
 
 def _read_json_file(path: str | Path, maximum: int, expected_sha256: str | None) -> dict[str, Any]:
     source = Path(path).expanduser()
+    if os.name == "nt":
+        with _input_file(source) as stream:
+            encoded = stream.read(maximum + 1)
+            if len(encoded) > maximum:
+                raise ValueError("Interchange JSON exceeds its byte bound")
+            digest = _sha256_bytes(encoded)
+            if expected_sha256 is not None and digest != expected_sha256:
+                raise ValueError("Interchange JSON failed its expected SHA-256")
+            stream.seek(0)
+            if _sha256_stream(stream) != (digest, len(encoded)):
+                raise ValueError("Interchange JSON changed while it was read")
+    else:
+        encoded = _read_plain_json(source, maximum, expected_sha256)
+    try:
+        return parse_json(encoded.decode("utf-8"))
+    except UnicodeDecodeError as exc:
+        raise ValueError("Interchange JSON is not valid UTF-8") from exc
+
+
+def _read_plain_json(source, maximum, expected_sha256):
     if not source.is_absolute() or source.is_symlink() or not source.is_file():
         raise ValueError("Interchange input must be an explicitly selected plain file")
     try:
@@ -279,10 +349,7 @@ def _read_json_file(path: str | Path, maximum: int, expected_sha256: str | None)
         raise ValueError("Interchange JSON changed after it was read") from exc
     if stable_after != (digest, size):
         raise ValueError("Interchange JSON changed after it was read")
-    try:
-        return parse_json(encoded.decode("utf-8"))
-    except UnicodeDecodeError as exc:
-        raise ValueError("Interchange JSON is not valid UTF-8") from exc
+    return encoded
 
 
 def import_recipe(
@@ -790,13 +857,76 @@ def export_project(
     target = Path(destination).expanduser()
     if not target.is_absolute():
         raise ValueError("Study interchange destination must be absolute")
-    parent = target.parent.resolve(strict=True)
-    target = parent / target.name
-    if target.exists() or target.is_symlink():
-        raise ValueError("Study interchange destination must be absent")
-    if target == project.root or project.root.is_relative_to(target):
-        raise ValueError("Study interchange cannot replace its source study")
-    parent_identity = (parent.stat().st_dev, parent.stat().st_ino)
+    with ExitStack() as stack:
+        if os.name == "nt":
+            from .windows_files import directory, open_database
+
+            parent = stack.enter_context(_windows_destination(target, "Study interchange"))
+            root = stack.enter_context(directory(project.root))
+            stack.callback(os.close, open_database(root.fd, project.database.name))
+            stack.enter_context(directory(project.arrays))
+        else:
+            target = target.parent.resolve(strict=True) / target.name
+            if target.exists() or target.is_symlink():
+                raise ValueError("Study interchange destination must be absent")
+            parent = target.parent.stat()
+        if target == project.root or project.root.is_relative_to(target):
+            raise ValueError("Study interchange cannot replace its source study")
+        return _export_project(project, target, parent, include_cytassist, include_indexed)
+
+
+@contextmanager
+def _archive_output(target, parent):
+    if os.name == "nt":
+        from .windows_files import staged_file
+
+        with (
+            staged_file(parent.fd, target.name, check=parent.verify) as fd,
+            os.fdopen(fd, "w+b", closefd=False) as stream,
+        ):
+            yield stream
+        return
+
+    descriptor, temporary = tempfile.mkstemp(prefix=".loci-study-export-", dir=target.parent)
+    temporary_path = Path(temporary)
+    try:
+        with os.fdopen(descriptor, "w+b") as stream:
+            yield stream
+        if not os.path.samestat(parent, target.parent.stat()):
+            raise ValueError("Study interchange directory changed before publication")
+        _rename_noreplace(temporary_path, target)
+        _fsync_directory(target.parent)
+    finally:
+        with suppress(FileNotFoundError):
+            temporary_path.unlink()
+
+
+@contextmanager
+def _scratch_directory(parent, prefix):
+    if os.name == "nt":
+        from .windows_files import directory
+        from .windows_paths import extended_local_path
+
+        # TemporaryDirectory recursively removes its own path on exit. Its
+        # children can cross MAX_PATH even when the scratch root is short.
+        # Retain ordinary names at the study and directory-handle boundaries.
+        with tempfile.TemporaryDirectory(prefix=prefix, dir=extended_local_path(parent)) as scratch:
+            path = parent / Path(scratch).name
+            with directory(path):
+                yield path
+        return
+    with tempfile.TemporaryDirectory(prefix=prefix, dir=parent) as scratch:
+        yield Path(scratch)
+
+
+def _artifact_identity(path):
+    if os.name == "nt":
+        with _input_file(path) as stream:
+            return _sha256_stream(stream)
+    return _sha256_file_stable(path, reject_symlink=True)
+
+
+def _export_project(project, target, parent, include_cytassist, include_indexed):
     if type(include_cytassist) is not bool:
         raise ValueError("CytAssist inclusion must be explicitly selected")
     snapshot = _database_snapshot(project, include_cytassist)
@@ -868,7 +998,7 @@ def export_project(
     if len(records) + len(artifacts) + len(originals) + len(tables) + 1 > MAX_ARCHIVE_MEMBERS:
         raise ValueError("Study interchange exceeds its member-count bound")
     total = sum(len(value) for value in records.values()) + sum(
-        path.stat().st_size for path in artifacts.values()
+        project._artifact_file_path(path.name).stat().st_size for path in artifacts.values()
     )
     total += sum(path.stat().st_size for path, _ in originals.values())
     if total > MAX_ARCHIVE_BYTES or (originals and total > project.meta["disk_budget_bytes"]):
@@ -883,7 +1013,7 @@ def export_project(
         for name, encoded in records.items()
     ]
     for digest, path in artifacts.items():
-        actual, size = _sha256_file_stable(path, reject_symlink=True)
+        actual, size = _artifact_identity(path)
         if actual != digest:
             raise ValueError("A study artifact changed during interchange export")
         members.append(
@@ -928,12 +1058,9 @@ def export_project(
     }
     _reject_absolute_strings(manifest, "study manifest")
     manifest_bytes = canonical_json(manifest).encode()
-    descriptor, temporary = tempfile.mkstemp(prefix=".loci-study-export-", dir=parent)
-    os.close(descriptor)
-    temporary_path = Path(temporary)
-    try:
+    with _archive_output(target, parent) as stream:
         with zipfile.ZipFile(
-            temporary_path, "w", compression=zipfile.ZIP_STORED, allowZip64=True
+            stream, "w", compression=zipfile.ZIP_STORED, allowZip64=True
         ) as archive:
             for member in members:
                 name = member["path"]
@@ -954,7 +1081,7 @@ def export_project(
                             "w",
                             force_zip64=member["size_bytes"] >= zipfile.ZIP64_LIMIT,
                         ) as output,
-                        source_path.open("rb") as source,
+                        _input_file(source_path) as source,
                     ):
                         cyt_port.stream_checked(
                             source, output, member["size_bytes"], member["sha256"]
@@ -963,39 +1090,40 @@ def export_project(
         if tables:
             # Verify that the streamed rows reproduce even the physical index identity
             # before publishing the ZIP. Keep at most one rebuilt table on disk.
-            with tempfile.TemporaryDirectory(prefix=".loci-index-check-", dir=parent) as scratch:
-                probe = ResearchProject.create(Path(scratch) / "verify", "Index verification")
-                with zipfile.ZipFile(temporary_path, "r") as archived:
+            with _scratch_directory(target.parent, ".loci-index-check-") as scratch:
+                # This directory is already private, empty and disposable. Publishing
+                # a nested study by path would conflict with the NTFS parent pin.
+                ResearchProject._initialize_empty(scratch, "Index verification")
+                probe = ResearchProject(scratch)
+                with zipfile.ZipFile(stream, "r") as archived:
                     for member in members:
                         if member["media_type"] == indexed.MEDIA:
                             digest = Path(member["path"]).stem
-                            with archived.open(member["path"]) as stream:
-                                indexed.rebuild(probe, tables[digest], stream, member)
-                            probe_file = probe.arrays / (digest + ".sqlite3")
+                            with archived.open(member["path"]) as rows:
+                                indexed.rebuild(probe, tables[digest], rows, member)
+                            probe_file = probe._artifact_file_path(digest + ".sqlite3")
                             probe_file.chmod(0o600)
                             probe_file.unlink()
-        # Windows rejects fsync on a read-only CRT descriptor.
-        with temporary_path.open("rb+") as stream:
-            os.fsync(stream.fileno())
+        stream.flush()
+        os.fsync(stream.fileno())
+        if os.name == "nt":
+            # Hash the locked output before the final source checks and rename.
+            stream.seek(0)
+            digest, size = _sha256_stream(stream)
+            if size != os.fstat(stream.fileno()).st_size:
+                raise ValueError("Study archive size changed during export")
         if _database_snapshot(project, include_cytassist) != snapshot:
             raise ValueError("Study records changed during interchange export")
-        for digest, path in artifacts.items():
-            if _sha256_file_stable(path, reject_symlink=True)[0] != digest:
+        for artifact_digest, path in artifacts.items():
+            if _artifact_identity(path)[0] != artifact_digest:
                 raise ValueError("A study artifact changed before interchange publication")
         _verify_portable_sources(project, snapshot)
         for table in tables.values():
             indexed.validate_object_table(project, table)
         if originals and cyt_port.originals(project, snapshot["documents"]) != originals:
             raise ValueError("CytAssist locators changed before export publication")
-        current = parent.stat()
-        if (current.st_dev, current.st_ino) != parent_identity:
-            raise ValueError("Study interchange directory changed before publication")
-        _rename_noreplace(temporary_path, target)
-        _fsync_directory(parent)
-    finally:
-        with suppress(FileNotFoundError):
-            temporary_path.unlink()
-    digest, size = _sha256_file_stable(target, reject_symlink=True)
+    if os.name != "nt":
+        digest, size = _sha256_file_stable(target, reject_symlink=True)
     return {
         "schema": schema if originals or tables else PROJECT_SCHEMA,
         "export_name": target.name,
@@ -1722,14 +1850,113 @@ def _validate_comparison_document(
 
 def _load_npy_file(path: Path, descriptor: dict[str, Any]) -> None:
     array = np.load(path, allow_pickle=False, mmap_mode="r", max_header_size=16384)
-    if (
-        array.dtype.kind not in "buif"
-        or array.nbytes > MAX_ARTIFACT_BYTES
-        or list(array.shape) != descriptor["shape"]
-        or str(array.dtype) != descriptor["dtype"]
-        or not np.isfinite(array).all()
-    ):
-        raise ValueError("Interchanged NPY artifact violates its numerical contract")
+    try:
+        if (
+            array.dtype.kind not in "buif"
+            or array.nbytes > MAX_ARTIFACT_BYTES
+            or list(array.shape) != descriptor["shape"]
+            or str(array.dtype) != descriptor["dtype"]
+            or not np.isfinite(array).all()
+        ):
+            raise ValueError("Interchanged NPY artifact violates its numerical contract")
+    finally:
+        # A traceback retaining the mapping would prevent NTFS rollback.
+        mm = getattr(array, "_mmap", None)
+        if mm is not None:
+            mm.close()
+        del array
+
+
+@contextmanager
+def _import_stage(archive_path, target, expected):
+    if os.name == "nt":
+        from .windows_files import directory, flush_tree, open_regular, staged_tree
+
+        with (
+            directory(archive_path.parent) as source,
+            os.fdopen(open_regular(source.fd, archive_path.name), "rb") as stream,
+        ):
+            size = os.fstat(stream.fileno()).st_size
+            if size > MAX_ARCHIVE_BYTES:
+                raise ValueError("Study archive exceeds its byte bound")
+            digest, read = _sha256_stream(stream)
+            if read != size or (expected is not None and digest != expected):
+                raise ValueError("Study archive failed its expected SHA-256")
+            stream.seek(0)
+            with (
+                _windows_destination(target, "Imported study"),
+                staged_tree(target, ".loci-study-import-", max_depth=1) as (location, fd),
+            ):
+                # Study paths and SQLite URIs use ordinary drive-letter names.
+                stage = target.parent / location.name
+                if not os.path.samestat(stage.lstat(), os.fstat(fd)):
+                    raise ValueError("Imported study staging directory changed")
+                yield stream, stage, None, target
+                flush_tree(location, fd, max_depth=1)
+                source.verify()
+                stream.seek(0)
+                if (
+                    _sha256_stream(stream) != (digest, size)
+                    or os.fstat(stream.fileno()).st_nlink != 1
+                ):
+                    raise ValueError("Study archive changed during import")
+        return
+
+    if not archive_path.is_absolute() or archive_path.is_symlink() or not archive_path.is_file():
+        raise ValueError("Study archive must be an explicitly selected plain file")
+    archive_digest, archive_size = _sha256_file_stable(archive_path, reject_symlink=True)
+    if archive_size > MAX_ARCHIVE_BYTES:
+        raise ValueError("Study archive exceeds its byte bound")
+    if expected is not None and archive_digest != expected:
+        raise ValueError("Study archive failed its expected SHA-256")
+    if not target.is_absolute():
+        raise ValueError("Imported study destination must be absolute")
+    parent = target.parent.resolve(strict=True)
+    target = parent / target.name
+    if target.exists() or target.is_symlink():
+        raise ValueError("Imported study destination must be absent")
+    parent_identity = (parent.stat().st_dev, parent.stat().st_ino)
+    wrapper = Path(tempfile.mkdtemp(prefix=".loci-study-import-", dir=parent))
+    stage = wrapper / "study.loci-study"
+    try:
+        yield archive_path, stage, wrapper, target
+        if _sha256_file_stable(archive_path, reject_symlink=True)[0] != archive_digest:
+            raise ValueError("Study archive changed during import")
+        current = parent.stat()
+        if (current.st_dev, current.st_ino) != parent_identity:
+            raise ValueError("Imported study destination directory changed")
+        _fsync_directory(stage)
+        _rename_noreplace(stage, target)
+        _fsync_directory(parent)
+    finally:
+        if wrapper.exists() and not wrapper.is_symlink():
+            shutil.rmtree(wrapper)
+
+
+def _creation_order(record):
+    # Earlier archives carry UTC creation stamps but no SQLite row numbers.
+    stamp = record.get("created_at")
+    return (stamp if isinstance(stamp, str) else "", record["id"])
+
+
+def _result_history(by_id):
+    """Restore chronological browsing, keeping a correction after its parent."""
+    # ZIP names are sorted by random ID. Never infer "newest" from that order.
+    # Clocks can move backwards or tie. Emit each missing ancestor first, once.
+    published = set()
+    for item in sorted(by_id.values(), key=_creation_order):
+        branch = []
+        seen = set()
+        while item["id"] not in published:
+            if item["id"] in seen:
+                raise ValueError("Interchanged result parent cycle")
+            seen.add(item["id"])
+            branch.append(item)
+            if item["parent_id"] is None:
+                break
+            item = by_id[item["parent_id"]]  # already checked for source and presence
+        published.update(seen)
+        yield from reversed(branch)
 
 
 def import_project(
@@ -1741,25 +1968,17 @@ def import_project(
     """Verify a study archive, rebuild SQLite, and publish an absent directory."""
 
     archive_path = Path(archive_path).expanduser()
-    if not archive_path.is_absolute() or archive_path.is_symlink() or not archive_path.is_file():
-        raise ValueError("Study archive must be an explicitly selected plain file")
-    archive_digest, archive_size = _sha256_file_stable(archive_path, reject_symlink=True)
-    if archive_size > MAX_ARCHIVE_BYTES:
-        raise ValueError("Study archive exceeds its byte bound")
-    if expected_archive_sha256 is not None and archive_digest != expected_archive_sha256:
-        raise ValueError("Study archive failed its expected SHA-256")
     target = Path(destination).expanduser()
-    if not target.is_absolute():
-        raise ValueError("Imported study destination must be absolute")
-    parent = target.parent.resolve(strict=True)
-    target = parent / target.name
-    if target.exists() or target.is_symlink():
-        raise ValueError("Imported study destination must be absent")
-    parent_identity = (parent.stat().st_dev, parent.stat().st_ino)
-    wrapper = Path(tempfile.mkdtemp(prefix=".loci-study-import-", dir=parent))
-    stage = wrapper / "study.loci-study"
     try:
-        with zipfile.ZipFile(archive_path, "r", allowZip64=True) as archive:
+        with (
+            _import_stage(archive_path, target, expected_archive_sha256) as (
+                incoming,
+                stage,
+                wrapper,
+                target,
+            ),
+            zipfile.ZipFile(incoming, "r", allowZip64=True) as archive,
+        ):
             if archive.comment:
                 raise ValueError("Study archive comment is unsupported")
             infos = archive.infolist()
@@ -2061,11 +2280,15 @@ def import_project(
                     result_id=result_id,
                     revision_hash=result_by_id[result_id]["revision_hash"],
                 )
-            project = ResearchProject.create(
-                stage,
-                project_meta["title"],
-                schema_version=2 if project_meta["schema"] == "loci.study/v2" else 1,
-            )
+            version = 2 if project_meta["schema"] == "loci.study/v2" else 1
+            if os.name == "nt":
+                # staged_tree already created the private, exclusively held root.
+                ResearchProject._initialize_empty(stage, project_meta["title"], version)
+                project = ResearchProject(stage)
+            else:
+                project = ResearchProject.create(
+                    stage, project_meta["title"], schema_version=version
+                )
             if (
                 tables
                 and sum(d["bytes"] for d in tables.values())
@@ -2080,7 +2303,7 @@ def import_project(
                     or referenced_artifacts[digest]["bytes"] != member["size_bytes"]
                 ):
                     raise ValueError("Array member differs from its revision descriptor")
-                output = project.arrays / (digest + ".npy")
+                output = project._artifact_file_path(digest + ".npy")
                 hasher = hashlib.sha256()
                 written = 0
                 with archive.open(info, "r") as source, output.open("xb") as target_stream:
@@ -2201,7 +2424,7 @@ def import_project(
                 connection.execute(
                     "INSERT INTO metadata VALUES('project',?)", (canonical_json(project_meta),)
                 )
-                for source in sources:
+                for source in sorted(sources, key=_creation_order):
                     connection.execute(
                         "INSERT INTO sources VALUES(?,?)", (source["id"], canonical_json(source))
                     )
@@ -2217,11 +2440,11 @@ def import_project(
                             canonical_json(document),
                         ),
                     )
-                for result in results:
+                for result in _result_history(result_by_id):
                     connection.execute(
                         "INSERT INTO results VALUES(?,?)", (result["id"], canonical_json(result))
                     )
-                for job in jobs:
+                for job in sorted(jobs, key=_creation_order):
                     connection.execute(
                         "INSERT INTO jobs VALUES(?,?,?,?)",
                         (
@@ -2244,7 +2467,12 @@ def import_project(
                         )
             project = ResearchProject(stage)
             if manifest["raw_sources_included"]:
-                cyt_port.restore(project, target, wrapper, documents, originals, archive)
+                if wrapper is None:
+                    # Originals must be outside the study during exact relinking.
+                    with _scratch_directory(target.parent, ".loci-originals-") as scratch:
+                        cyt_port.restore(project, target, scratch, documents, originals, archive)
+                else:
+                    cyt_port.restore(project, target, wrapper, documents, originals, archive)
             for result in results:
                 checked = project.result(result["id"])
                 if checked["schema"] == indexed.RESULT:
@@ -2256,22 +2484,11 @@ def import_project(
                     project.load_array(descriptor)
             for review in reviews:
                 project.review_state(review["result_id"])
-        if _sha256_file_stable(archive_path, reject_symlink=True)[0] != archive_digest:
-            raise ValueError("Study archive changed during import")
-        current = parent.stat()
-        if (current.st_dev, current.st_ino) != parent_identity:
-            raise ValueError("Imported study destination directory changed")
-        _fsync_directory(stage)
-        _rename_noreplace(stage, target)
-        _fsync_directory(parent)
         return ResearchProject(target)
     except (KeyError, UnicodeDecodeError, sqlite3.Error, zipfile.BadZipFile) as exc:
         if isinstance(exc, ValueError):
             raise
         raise ValueError("Study archive is malformed or unreadable") from exc
-    finally:
-        if wrapper.exists() and not wrapper.is_symlink():
-            shutil.rmtree(wrapper)
 
 
 def relink_interchanged_source(
@@ -2280,6 +2497,8 @@ def relink_interchanged_source(
     candidate: str | Path | list[str],
 ) -> dict[str, Any]:
     """Relink a path-free imported source to exact local bytes."""
+
+    from .windows_paths import local_io_path
 
     source = project.source(checked_id(source_id))
     if source.get("locator_state") != "relink-required":
@@ -2290,9 +2509,15 @@ def relink_interchanged_source(
         if isinstance(candidate, list):
             raise ValueError("Plain-file relinking requires one selected file")
         path = Path(candidate)
-        if not path.is_absolute() or path.is_symlink() or not path.is_file():
+        observed = local_io_path(path)
+        if not path.is_absolute() or observed.is_symlink() or not observed.is_file():
             raise ValueError("Relink requires an explicitly selected plain file")
-        path = path.resolve(strict=True)
+        resolved = observed.resolve(strict=True)
+        if observed != path:
+            if observed != resolved:
+                raise ValueError("Relink requires a canonical local path")
+        else:
+            path = resolved
         if path.is_relative_to(project.root):
             raise ValueError("Raw sources must remain outside the derived study")
         actual, size = _sha256_file_stable(path, reject_symlink=True)

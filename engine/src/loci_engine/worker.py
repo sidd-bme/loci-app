@@ -98,6 +98,11 @@ def dispatch(method: str, params: dict[str, Any]) -> dict[str, Any]:
         return dispatch_research(method, params)
     if method == "health":
         return {"status": "ready", "engine_version": ENGINE_VERSION}
+    if method == "windows_export_directory_identity" and os.name == "nt":
+        from .windows_files import export_directory_identity
+
+        _reject_unknown(params, {"directory", "device", "inode"}, method=method)
+        return export_directory_identity(params["directory"], params["device"], params["inode"])
     if method == "publish_volume_figure":
         from .volume_figure_publication import publish_volume_figure
 
@@ -467,12 +472,18 @@ def main() -> None:
         from .research_cli import main as research_main
 
         raise SystemExit(research_main(sys.argv[2:]))
+    # Electron's pipes use UTF-8 even when Windows selects a legacy code page.
+    # Decode one frame at a time so malformed bytes cannot drop adjacent requests.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="strict")
     trace_volume = os.environ.get("LOCI_QA_VOLUME_TIMING") == "1"
-    for line in sys.stdin:
-        if not line.strip():
-            continue
+    for line in getattr(sys.stdin, "buffer", sys.stdin):
         timing = None
         try:
+            if isinstance(line, bytes):
+                line = line.decode("utf-8", errors="strict")
+            if not line.strip():
+                continue
             request = json.loads(line)
             if not isinstance(request, dict):
                 raise TypeError("request must be an object")

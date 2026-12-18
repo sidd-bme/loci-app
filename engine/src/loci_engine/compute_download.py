@@ -19,6 +19,7 @@ import urllib.request
 from contextlib import contextmanager
 from dataclasses import dataclass
 from http.client import HTTPException
+from pathlib import Path
 
 from . import compute_bundle as bundle
 
@@ -40,15 +41,24 @@ def _require(value, message="Check the guided worker selection."):
 
 
 def available():
-    return sys.platform == "darwin" and getattr(sys, "frozen", False)
+    return _embedded() is not None
 
 
 def _embedded():
-    if available():
-        import _loci_compute_catalog as catalog
+    if not getattr(sys, "frozen", False):
+        return None
+    if sys.platform == "win32":
+        from .runtime_windows import supported
 
-        return catalog
-    return None
+        if not supported():
+            return None
+    elif sys.platform != "darwin":
+        return None
+    try:
+        import _loci_compute_catalog as catalog
+    except ModuleNotFoundError:
+        return None
+    return catalog
 
 
 @dataclass(frozen=True)
@@ -117,6 +127,13 @@ def _folder(project, digest):
 
 @contextmanager
 def _lock(project):
+    if os.name == "nt":
+        from .compute_download_windows import lock
+
+        with lock(project):
+            yield
+        return
+
     import fcntl
 
     fd = os.open(project.root, os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY)
@@ -154,20 +171,29 @@ def _part(root, record):
     return root / (".pending-" + record["sha256"])
 
 
-def _size_counts(root, selection):
-    complete = pending = count = 0
+def _sizes(root, selection):
+    sizes = {}
     if os.path.lexists(root):
         _check_dir(root)
         for record in selection.records:
-            name = record["name"]
-            if name not in selection.urls:
-                continue
-            size = _size(root / name, record["size"])
-            part = _size(_part(root, record), record["size"])
-            _require((not size or size == record["size"]) and not (size and part))
-            count += int(size > 0)
-            complete += size
-            pending += part
+            if record["name"] in selection.urls:
+                for path in (root / record["name"], _part(root, record)):
+                    sizes[path.name] = _size(path, record["size"])
+    return sizes
+
+
+def _size_counts(root, selection, sizes):
+    complete = pending = count = 0
+    for record in selection.records:
+        name = record["name"]
+        if name not in selection.urls:
+            continue
+        size = sizes.get(name, 0)
+        part = sizes.get(_part(root, record).name, 0)
+        _require((not size or size == record["size"]) and not (size and part))
+        count += int(size > 0)
+        complete += size
+        pending += part
     return complete, pending, count
 
 
@@ -210,6 +236,20 @@ def _verify(path, record):
         return hashlib.file_digest(stream, "sha256").hexdigest() == record["sha256"]
 
 
+def _chunk(selection, record, offset):
+    name, total = record["name"], record["size"]
+    _require(0 <= offset <= total)
+    end = min(total, offset + _CHUNK)
+    if offset == total:
+        return b""
+    if name in selection.urls:
+        raw = _fetch(selection.urls[name], offset, end, total)
+    else:
+        raw = (selection.data if name == "manifest.json" else selection.engine)[offset:end]
+    _require(len(raw) == end - offset)
+    return raw
+
+
 def _step(root, selection, index):
     record = selection.records[index]
     name = record["name"]
@@ -219,20 +259,14 @@ def _step(root, selection, index):
             _size(target, record["size"]) == record["size"] and _verify(target, record),
             "A saved worker file changed. Clear this download and try again.",
         )
-        return index + 1, 0
+        return index + 1
     part = _part(root, record)
     total = record["size"]
     offset = _size(part, total)
     folder = _check_dir(root)
     previous = part.lstat() if os.path.lexists(part) else None
-    end = min(total, offset + _CHUNK)
-    if offset == total:
-        raw = b""
-    elif name in selection.urls:
-        raw = _fetch(selection.urls[name], offset, end, total)
-    else:
-        raw = (selection.data if name == "manifest.json" else selection.engine)[offset:end]
-    _require(len(raw) == end - offset)
+    raw = _chunk(selection, record, offset)
+    end = offset + len(raw)
     fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         _require(os.path.samestat(os.fstat(fd), folder))
@@ -263,22 +297,25 @@ def _step(root, selection, index):
 
             _rename_noreplace(part.name, target.name, src_dir_fd=fd, dst_dir_fd=fd)
             os.fsync(fd)
-            return index + 1, len(raw)
+            return index + 1
     finally:
         os.close(fd)
-    return index, len(raw)
+    return index
 
 
-def _clear(project, root, selection):
+def _ensure_unused(project, root):
     from .compute_provision import _plans, _public
 
     for row in _plans(project):
         data = row["data"]
-        if data["private"]["directory"] == str(root):
+        if Path(data["private"]["directory"]) == root:
             _require(
                 _public(data)["state"] in {"failed", "verified", "cancelled"},
                 "Finish or cancel the setup using this worker first.",
             )
+
+
+def _clear(root, selection):
     if not os.path.lexists(root):
         return
     folder = _check_dir(root)
@@ -318,18 +355,30 @@ def _offer(project, request, catalog, operation):
     count = len(selection.records)
     index = 0
     if operation == "worker_clear":
-        _clear(project, root, selection)
+        _ensure_unused(project, root)
     if operation == "worker_download":
         index = request["index"]
         _require(type(index) is int and 0 <= index < count)
-        root.mkdir(mode=0o700, exist_ok=True)
+        if os.name != "nt":
+            root.mkdir(mode=0o700, exist_ok=True)
+        # On Windows the settings directory pins the fixed local volume.
+        # Never follow an unverified cache path for the space check.
         _require(
-            shutil.disk_usage(root).free
+            shutil.disk_usage(project.root if os.name == "nt" else root).free
             >= _RESERVED + min(_CHUNK, selection.records[index]["size"]),
             "Insufficient storage for the selected worker.",
         )
-        index, _ = _step(root, selection, index)
-    done, partial, complete = _size_counts(root, selection)
+    if os.name == "nt":
+        from .compute_download_windows import update
+
+        index, sizes = update(project, root, selection, operation, index)
+    else:
+        if operation == "worker_clear":
+            _clear(root, selection)
+        if operation == "worker_download":
+            index = _step(root, selection, index)
+        sizes = _sizes(root, selection)
+    done, partial, complete = _size_counts(root, selection, sizes)
     network = sum(r["size"] for r in selection.records if r["name"] in selection.urls)
     return dict(
         available=True,
@@ -363,11 +412,18 @@ def _plan(project, request, catalog):
     selection = _select(catalog, request)
     _require(request["bundle_sha256"] == selection.sha256)
     folder = _folder(project, selection.sha256)
-    _check_dir(folder)
     values = {k: v for k, v in request.items() if k not in _KEYS}
     if request["profile"] != "core":
         values["training"] = request["profile"]
-    return provision(project, "plan_setup", dict(values, bundle_directory=str(folder)))
+    values["bundle_directory"] = str(folder)
+    if os.name == "nt":
+        from .compute_download_windows import inventory
+
+        with inventory(folder, selection) as (_, held):
+            _require(held.keys() == {record["name"] for record in selection.records})
+            return provision(project, "plan_setup", values)
+    _check_dir(folder)
+    return provision(project, "plan_setup", values)
 
 
 def dispatch(project, operation, request):

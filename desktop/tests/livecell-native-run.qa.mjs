@@ -7,9 +7,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { installAtlasPickers, openAtlasAction } from "./model-atlas-qa-helpers.mjs";
-import { close, dialogCalls, fileIdentity, launch, projectRoot, requiredPath, run, sha256,
+import { close, dialogCalls, executableFile, fileIdentity, launch, plainFile, projectRoot, requiredPath, run, sha256,
   waitForSavedStudyCopy } from "./research-model-workbench.qa.mjs";
 import { fileMenuAction, waitForSnapshot } from "./workbench-qa-helpers.mjs";
+import { resolvePackagedAppLayout } from "../../scripts/packaged-qa-platform.mjs";
 
 const download = process.argv.includes("--download");
 const preflight = process.argv.includes("--fixture-preflight");
@@ -22,7 +23,7 @@ const weightsSha = "4453051c9604d68390b1a61b24a8d947f5af380e4f90c6065d8430b89150
 const add = "Add microscopy or medical images", choose = "Choose LIVECell checkpoint";
 const status = page => page.evaluate(() => window.lociResearch.nativeZooStatus("livecell"));
 async function independent(study, preview) {
-  const args = ["-I", path.join(projectRoot,"scripts/qa/verify_livecell_native.py"),
+  const args = ["-I", "-B", path.join(projectRoot,"scripts/qa/verify_livecell_native.py"),
     "--source", source, "--upstream", upstream];
   if (study) args.push("--study", study);
   if (preview) args.push("--preview", preview);
@@ -30,10 +31,13 @@ async function independent(study, preview) {
   return JSON.parse(stdout);
 }
 if (weights) {
+  await plainFile(weights, "Original LIVECell checkpoint");
   const artifact = await fileIdentity(weights);
   assert.equal(artifact.sha256,weightsSha);
   assert.equal(artifact.size_bytes,115_905_637);
 }
+await executableFile(python, "Independent fixture decoder");
+await plainFile(source, "Published LIVECell reference field");
 const oracle = await independent();
 if (preflight) {
   console.log(JSON.stringify({weights_sha256:weightsSha,...oracle}));
@@ -43,7 +47,11 @@ if (preflight) {
 
 async function journey() {
   const bundle = await fs.realpath(requiredPath("LOCI_PACKAGED_APP"));
-  const resources = path.join(bundle,"Contents/Resources");
+  const { executable: executablePath, resourcesDir: resources, worker, asar } =
+    resolvePackagedAppLayout(bundle, { label: "LIVECell packaged QA" });
+  await plainFile(executablePath, "Packaged Loci", true);
+  await plainFile(worker, "Packaged worker", true);
+  await plainFile(asar, "Packaged app.asar");
   const build = JSON.parse(await fs.readFile(path.join(resources,"loci-build-identity.json"),"utf8"));
   assert.match(process.env.LOCI_QA_SOURCE_COMMIT ?? "",/^[0-9a-f]{7,40}$/);
   assert.equal(build.sourceRevision,process.env.LOCI_QA_SOURCE_COMMIT);
@@ -52,14 +60,11 @@ async function journey() {
   await fs.mkdir(output,{mode:0o700});
   const saved = path.join(output,"LIVECell phase contrast.loci-study");
   const report = {status:"running",stage:"launch",build,oracle,weights_sha256:weightsSha,
-    asar_sha256:await sha256(path.join(resources,"app.asar")),worker_sha256:await sha256(path.join(resources,"loci-engine/loci-engine"))};
+    asar_sha256:await sha256(asar),worker_sha256:await sha256(worker)};
   report.checkpoint_route = download ? "managed Zenodo download" : "local checkpoint";
   let app;
   async function start(profile,opens,savePath) {
-    const launched = await launch(path.join(output,profile),[],{
-      executablePath:path.join(bundle,"Contents/MacOS/Loci"),
-      env:{...process.env,LOCI_MODEL_HOME:path.join(output,profile+"-models")},
-    });
+    const launched = await launch(path.join(output,profile),[],{executablePath});
     app = launched.app;
     launched.page.setDefaultTimeout(60_000);
     await installAtlasPickers(app,opens,savePath);
@@ -138,6 +143,7 @@ async function journey() {
     assert.equal(result.object_count,oracle.objects);
     assert.deepEqual(result.selection,oracle.selection);
     assert.equal(result.livecell.weights_sha256,weightsSha);
+    assert.equal(result.livecell.runtime.torch, process.platform === "win32" ? "2.13.0+cpu" : "2.13.0");
     assert.equal(result.livecell.pixel_sha256.labels,oracle.labels_sha256);
     await panel.getByRole("button",{name:"Open saved cell labels",exact:true}).click();
     await page.screenshot({path:path.join(output,"02-saved.png")});

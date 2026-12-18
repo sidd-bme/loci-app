@@ -166,9 +166,16 @@ def test_directory_and_json_safety_guards(tmp_path: Path, monkeypatch: pytest.Mo
 
     # Rejects symlink directory.
     link_dir = root / "symdir"
-    link_dir.symlink_to(child)
-    with pytest.raises(ValueError):
-        tf.validate_directory(link_dir)
+    if os.name == "nt":
+        import _winapi
+
+        _winapi.CreateJunction(str(child), str(link_dir))
+        with pytest.raises((ValueError, OSError)):
+            tf.validate_directory(link_dir)
+    else:
+        link_dir.symlink_to(child)
+        with pytest.raises(ValueError):
+            tf.validate_directory(link_dir)
 
     # Atomic save_json / load_json round-trip and overwrite refusal.
     rec = child / "plan.json"
@@ -181,11 +188,16 @@ def test_directory_and_json_safety_guards(tmp_path: Path, monkeypatch: pytest.Mo
 
     # Refuses symlink target on replace=True and on load_json.
     sym_file = child / "sym.json"
-    sym_file.symlink_to(rec)
-    with pytest.raises(ValueError):
+    if os.name == "nt":
+        sym_file = link_dir / rec.name
+    else:
+        sym_file.symlink_to(rec)
+    refused = (ValueError, OSError) if os.name == "nt" else ValueError
+    with pytest.raises(refused):
         tf.save_json(sym_file, {"k": 3}, replace=True)
-    with pytest.raises(ValueError):
+    with pytest.raises(refused):
         tf.load_json(sym_file)
+    assert tf.load_json(rec) == {"k": 2}
 
     # Refuses hardlinked JSON record.
     hard_file = child / "hard.json"
@@ -452,3 +464,85 @@ def test_make_plan_and_validate_plan_malformed_and_test_or_group_leakage(tmp_pat
     _expect_invalid({**plan, "fields": [{**f_train_pos, "height": 7}]})
     _expect_invalid({**plan, "fields": [{**f_train_pos, "width": 10000, "height": 10000}]})
     _expect_invalid({**plan, "fields": [{**f_train_pos, "objects": True}]})
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Requires native NTFS")
+def test_windows_private_plan_replacement_and_junction(tmp_path):
+    import _winapi
+    import subprocess
+
+    root = tf.directory(tmp_path, "run", create=True)
+    plan = root / "plan.json"
+    data = {"name": "µ 研究", "epoch": 0}
+    tf.save_json(plan, data)
+    assert tf.load_json(plan) == data
+    with pytest.raises(FileExistsError):
+        tf.save_json(root / "PLAN.JSON", {})
+    for bad in ("plan.json:stream", "name.", "AUX.json"):
+        with pytest.raises(ValueError):
+            tf.save_json(root / bad, {}, replace=True)
+        with pytest.raises(ValueError):
+            tf.load_json(root / bad)
+    alias = tmp_path / "alias"
+    _winapi.CreateJunction(str(root), str(alias))
+    with pytest.raises((ValueError, OSError)):
+        tf.directory(alias, "redirected", create=True)
+    linked = tmp_path / "linked"
+    linked.hardlink_to(plan)
+    with pytest.raises(ValueError):
+        tf.save_json(plan, {}, replace=True)
+    assert linked.samefile(plan)
+    linked.unlink()
+    assert tf.load_json(plan) == data
+    tf.save_json(plan, {"epoch": 1}, replace=True)
+    assert tf.load_json(plan) == {"epoch": 1}
+    assert list(root.iterdir()) == [plan]
+
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    subprocess.run(["icacls", str(shared), "/grant", "*S-1-1-0:(W)"], check=True)
+    with pytest.raises(ValueError, match="privately writable"):
+        tf.save_json(shared / "plan.json", data)
+    assert not list(shared.iterdir())
+
+
+@pytest.mark.skipif(os.name != "nt", reason="NTFS reader and writer sharing")
+@pytest.mark.parametrize("outcome", ["released", "held", "replaced"])
+def test_windows_progress_publish_during_supervisor_read(tmp_path, monkeypatch, outcome):
+    from contextlib import ExitStack
+    from types import SimpleNamespace
+
+    from loci_engine import windows_files as files
+
+    root = tf.directory(tmp_path, "run", create=True)
+    path = root / "progress.json"
+    tf.save_json(path, {"epoch": 1})
+    waits = []
+    with ExitStack() as reader:
+        fd, size, verify = reader.enter_context(tf._windows_input(path))
+
+        def reader_tick(delay):
+            # Only reached after the actual rename encountered the reader.
+            waits.append(delay)
+            if outcome == "held":
+                return
+            assert os.read(fd, size) == b'{"epoch":1}'
+            verify()
+            reader.close()
+            if outcome == "replaced":
+                tf.save_json(path, {"epoch": 99}, replace=True)
+
+        monkeypatch.setattr(files, "time", SimpleNamespace(sleep=reader_tick))
+        if outcome == "held":
+            with pytest.raises(OSError) as caught:
+                tf.save_json(path, {"epoch": 2}, replace=True)
+            assert caught.value.winerror in (5, 32)
+            verify()
+        elif outcome == "replaced":
+            with pytest.raises(ValueError, match="destination changed"):
+                tf.save_json(path, {"epoch": 2}, replace=True)
+        else:
+            tf.save_json(path, {"epoch": 2}, replace=True)
+    assert waits and sum(waits) < 0.3
+    assert list(root.iterdir()) == [path]
+    assert tf.load_json(path) == {"epoch": {"held": 1, "released": 2, "replaced": 99}[outcome]}

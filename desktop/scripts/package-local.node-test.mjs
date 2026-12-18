@@ -192,6 +192,20 @@ test("the real resource hook writes development identity before signing and leav
       const installer = config.makers.find(maker => maker.name === 'squirrel');
       await installer.prepareConfig('x64');
       assert.equal(installer.config.setupIcon, icon);
+      const build = JSON.parse(fs.readFileSync(new URL(${JSON.stringify(new URL("../development-build.json", import.meta.url).href)}), 'utf8'));
+      assert.equal(installer.config.version, '0.2.' + build.buildNumber);
+      const maker = Object.getPrototypeOf(Object.getPrototypeOf(installer));
+      const originalMake = maker.make;
+      const originalPackage = Object.freeze({ name: 'loci-desktop', version: '0.2.0' });
+      try {
+        maker.make = async options => options.packageJSON;
+        const nuget = await installer.make({ packageJSON: originalPackage });
+        assert.equal(nuget.version, installer.config.version);
+        assert.equal(nuget.name, originalPackage.name);
+        assert.equal(originalPackage.version, '0.2.0');
+      } finally {
+        maker.make = originalMake;
+      }
       const buildPath = ${JSON.stringify(buildPath)};
       await config.packagerConfig.afterCopyExtraResources[0]({buildPath, platform: 'win32', arch: 'x64', electronVersion: '44.0.0'});
       const file = path.join(buildPath, 'resources', 'loci-build-identity.json');

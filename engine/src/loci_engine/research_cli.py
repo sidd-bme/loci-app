@@ -277,7 +277,10 @@ def execute(args: argparse.Namespace) -> dict[str, Any]:
 
         cpu = getattr(args, "cpu_seconds", None)
         memory = getattr(args, "memory_bytes", None)
-        apply_process_limits(cpu, memory)
+        if args.command == "run" and args.supervisor_pid is not None:
+            apply_process_limits(cpu, memory, local_tissue=True)
+        else:
+            apply_process_limits(cpu, memory)
     if args.command == "vision-render":
         from .agent_policy import load_policy
         from .research_mcp import PolicyAgent
@@ -399,7 +402,7 @@ def execute(args: argparse.Namespace) -> dict[str, Any]:
         workbench._exclusive_tissue_worker = True
     try:
         if args.command == "run" and args.supervisor_pid is not None:
-            from .research_tissue_integration import TASKS
+            from .research_tissue_integration import TASKS, accepted
 
             job = project.job(args.job)
             if (
@@ -409,6 +412,9 @@ def execute(args: argparse.Namespace) -> dict[str, Any]:
                 or job.get("owner") is not None
             ):
                 raise ValueError("Native tissue task supervisor identity is invalid")
+            task = accepted(project, job["operation"], job["request"]["task_request"])
+            if args.memory_bytes != task["working_bytes"]:
+                raise ValueError("Native tissue task memory differs from the approved request")
             workbench._tissue_supervisor_pid = args.supervisor_pid
         if args.command == "import-model":
             from .research_models import import_model

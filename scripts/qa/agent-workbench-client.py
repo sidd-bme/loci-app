@@ -65,7 +65,8 @@ def verify_correction(directory: Path, parent_id: str, child_id: str) -> None:
 
     import numpy as np
 
-    with sqlite3.connect(f"file:{directory / 'study.sqlite3'}?mode=ro", uri=True) as database:
+    uri = (directory / "study.sqlite3").resolve(strict=True).as_uri()
+    with sqlite3.connect(f"{uri}?mode=ro", uri=True) as database:
         records = [
             json.loads(
                 database.execute("SELECT record FROM results WHERE id=?", (key,)).fetchone()[0]
@@ -105,11 +106,15 @@ def verify_correction(directory: Path, parent_id: str, child_id: str) -> None:
     )
 
 
-async def serve(worker: str, policy: str) -> None:
+async def serve(worker: str, policy: str, model_home: str | None = None) -> None:
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
 
-    parameters = StdioServerParameters(command=worker, args=["--cli", "mcp", "--policy", policy])
+    parameters = StdioServerParameters(
+        command=worker,
+        args=["--cli", "mcp", "--policy", policy],
+        env={"LOCI_MODEL_HOME": model_home} if model_home else None,
+    )
     async with stdio_client(parameters) as streams, ClientSession(*streams) as session:
         await session.initialize()
         print(json.dumps({"ready": True}), flush=True)
@@ -152,6 +157,7 @@ if __name__ == "__main__":
     server = commands.add_parser("serve")
     server.add_argument("worker")
     server.add_argument("policy")
+    server.add_argument("--model-home")
     verify = commands.add_parser("verify-correction")
     verify.add_argument("directory", type=Path)
     verify.add_argument("parent_id")
@@ -162,4 +168,4 @@ if __name__ == "__main__":
     elif args.command == "verify-correction":
         verify_correction(args.directory, args.parent_id, args.child_id)
     else:
-        asyncio.run(serve(args.worker, args.policy))
+        asyncio.run(serve(args.worker, args.policy, args.model_home))

@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import BinaryIO
 
 from .models import ENGINE_VERSION
+from .windows_paths import local_io_path
 
 SCHEMA = "loci.compute-bundle/v1"
 ENGINE_WHEEL = f"loci_engine-{ENGINE_VERSION}-py3-none-any.whl"
@@ -86,7 +87,7 @@ def _identity(info: os.stat_result) -> tuple:
 @contextmanager
 def open_plain(path: Path, limit: int) -> Iterator[BinaryIO]:
     """Refuse links and changes to a file during verification or copying."""
-    before = path.lstat()
+    before = local_io_path(path).lstat()
     if (
         not stat.S_ISREG(before.st_mode)
         or getattr(before, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
@@ -94,12 +95,24 @@ def open_plain(path: Path, limit: int) -> Iterator[BinaryIO]:
         or not 0 < before.st_size <= limit
     ):
         raise BundleError("Expected a plain file within the allowed size.")
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
-    with os.fdopen(os.open(path, flags | getattr(os, "O_BINARY", 0)), "rb") as stream:
-        if _identity(before) != _identity(os.fstat(stream.fileno())):
+    if os.name == "nt":
+        # Windows lstat exposes creation time in st_ctime. fstat exposes the
+        # NTFS change time. Compare those fields only within the same API.
+        from .windows_files import open_path
+
+        fd = open_path(path)
+    else:
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        fd = os.open(path, flags)
+    with os.fdopen(fd, "rb") as stream:
+        opened = os.fstat(stream.fileno())
+        stable = slice(None, -1 if os.name == "nt" else None)
+        if _identity(before)[stable] != _identity(opened)[stable]:
             raise BundleError("File changed before verification.")
         yield stream
-    if _identity(before) != _identity(path.lstat()):
+        if _identity(opened) != _identity(os.fstat(stream.fileno())):
+            raise BundleError("File changed during verification.")
+    if _identity(before) != _identity(local_io_path(path).lstat()):
         raise BundleError("File changed during verification.")
     return stream
 
@@ -271,7 +284,7 @@ def read_bundle(directory: Path, expected_sha256: str) -> dict:
     The caller must recheck the digests after transfer, before installation.
     """
     try:
-        before = directory.lstat()
+        before = local_io_path(directory).lstat()
         if (
             not stat.S_ISDIR(before.st_mode)
             or getattr(before, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
@@ -284,7 +297,7 @@ def read_bundle(directory: Path, expected_sha256: str) -> dict:
         doc = _manifest(raw, expected_sha256)
         expected = {"manifest.json", *(wheel["name"] for wheel in doc["wheels"])}
         allowed = frozenset(expected)
-        with os.scandir(directory) as entries:
+        with os.scandir(local_io_path(directory)) as entries:
             for entry in entries:
                 if entry.name not in expected:
                     if _finder_metadata(directory / entry.name, allowed):
@@ -320,7 +333,7 @@ def read_bundle(directory: Path, expected_sha256: str) -> dict:
                 count += entry_count
                 if expanded > ((9 if training else 2) << 30) or count > 100_000:
                     raise BundleError("Expanded bundle exceeds the size limit.")
-        if _identity(before) != _identity(directory.lstat()):
+        if _identity(before) != _identity(local_io_path(directory).lstat()):
             raise BundleError("Bundle directory changed during verification.")
         return doc
     except BundleError:

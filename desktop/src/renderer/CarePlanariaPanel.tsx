@@ -264,14 +264,14 @@ export function CarePlanariaPanel(props: CarePlanariaPanelProps) {
     {status === null || props.statusError ? <>
       {!props.statusError && <p role="status">Checking local setup…</p>}
       <button disabled={locked} onClick={() => void perform("refresh")}>Check setup</button>
-    </> : !status.platform_supported ? <p>This CPU runtime requires an Apple silicon Mac.</p> : <>
+    </> : !status.platform_supported ? <p>This CPU runtime requires Windows x64 or an Apple silicon Mac.</p> : <>
       {status.runtime_ready ? <p>Shared StarDist CPU runtime registered.</p> : !runtimeActive && <>
         {plan ? <section aria-label="CPU runtime setup">
           <p>{plan.download_bytes ? `${byteSize(plan.download_bytes)} download.` : "Installs from the verified local cache."}
             {" "}{byteSize(plan.required_free_bytes)} free space required, {byteSize(plan.available_bytes)} available.</p>
-          <p>Apple silicon macOS CPU runtime. StarDist and CSBDeep use BSD-3-Clause, and TensorFlow uses Apache-2.0.
+          <p>Local CPU runtime. StarDist and CSBDeep use BSD-3-Clause, and TensorFlow uses Apache-2.0.
             Other packages retain their own licences.</p>
-          {!fits && <p role="status">{plan.platform_supported ? "Free more space and check the plan again." : "The installer does not support this Mac."}</p>}
+          {!fits && <p role="status">{plan.platform_supported ? "Free more space and check the plan again." : "The installer does not support this computer."}</p>}
           <div className="research-actions">
             <button disabled={locked || !fits} onClick={() => void perform("install")}>Install shared CPU runtime</button>
             {!fits && <button disabled={locked} onClick={retryPlan}>Check again</button>}

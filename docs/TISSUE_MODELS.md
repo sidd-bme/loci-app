@@ -40,11 +40,25 @@ grid spacing. Uncalibrated sources retain pixel units.
 Preview creates a durable job and retains an exact proposal token. Creating a
 result reruns inference and requires the same prediction identity before atomic
 publication. Changing source, region, declaration, profile or runtime state
-invalidates the UI preview. CPU execution is serial within a disposable process;
-the 2/4/8 GiB allowance is a bounded working-memory contract, not a hard macOS RSS
-limit. Cancellation and ordinary supervisor termination clean up the child
-process group. A hard SIGKILL cannot run cleanup; the child retains resource
-limits and refuses publication when its exact-parent guard is next reached.
+invalidates the UI preview. Changing **Memory allowance** also requires a new preview.
+
+The default is 4 GiB on Windows and 2 GiB on Mac. Windows enforces committed
+memory for the disposable process, including the CPU runtime. A 2 GiB Windows
+job can stop before returning a preview. Try 4 GiB first. On macOS the allowance
+is checked against the estimated work before processing.
+
+Larger machines offer additional choices above 8 GiB. Loci leaves the greater of
+2 GiB or 10% of installed RAM outside those choices and rounds down to whole GiB.
+The last free RAM reading is advisory. The allowance reserves no memory and
+does not raise the 1,024-pixel context limit, change the model or increase
+parallelism. Each preview and result records the exact allowance. The original
+contract remains available for existing records up to 8 GiB. Larger allowances
+use a distinct resource contract with the same weights and numerical settings.
+A smaller computer can inspect a saved prediction even if it cannot rerun the job
+at the saved allowance.
+
+Cancellation and ordinary supervisor termination clean up the disposable worker.
+The child checks that its supervisor is still alive before publication.
 
 ## Inspect, correct and export
 

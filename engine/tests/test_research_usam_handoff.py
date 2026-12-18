@@ -8,9 +8,11 @@ import json
 import os
 import sqlite3
 import stat
+import sys
+import types
 import zipfile
 from contextlib import contextmanager
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 import numpy as np
 import pytest
@@ -468,9 +470,18 @@ def test_export_rejects_collisions_symlinks_study_root_rgb_derived_crop_stale_an
     real_parent = tmp_path / "real-parent"
     real_parent.mkdir()
     link_parent = tmp_path / "link-parent"
-    link_parent.symlink_to(real_parent, target_is_directory=True)
-    with pytest.raises(ValueError, match="canonical plain"):
-        export_usam_handoff(wb, src2d["id"], src2d["sha256"], sel2d, link_parent / "out")
+    if os.name == "nt":
+        import _winapi
+
+        _winapi.CreateJunction(str(real_parent), str(link_parent))
+    else:
+        link_parent.symlink_to(real_parent, target_is_directory=True)
+    try:
+        with pytest.raises(ValueError, match="canonical plain"):
+            export_usam_handoff(wb, src2d["id"], src2d["sha256"], sel2d, link_parent / "out")
+    finally:
+        if os.name == "nt":
+            link_parent.rmdir()
 
     # Stale source fingerprint
     with pytest.raises(ValueError, match="fingerprint"):
@@ -775,6 +786,9 @@ def test_cli_round_trip_rpc_operation_parity_and_no_mcp_exposure(
     assert rpc_grant["handoff"]["handoff_id"] == rpc_receipt["handoff_id"]
 
 
+@pytest.mark.skipif(
+    os.name != "posix", reason="POSIX dir_fd, rename_noreplace and mkfifo fault injection"
+)
 @pytest.mark.parametrize(
     "failure",
     ["insert", "commit", "rename", "file-sync", "parent-sync", "replaced-target", "replaced-file"],
@@ -1062,3 +1076,613 @@ def test_wide_scalar_samples_are_bit_exact(usam_study, tmp_path, dtype):
     assert actual.dtype.name == raw.dtype.name == receipt["input"]["dtype"]
     assert actual.tobytes() == expected_bytes
     assert hashlib.sha256(expected_bytes).hexdigest() == receipt["input"]["array_sha256"]
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX O_NONBLOCK and symlink manifest checks")
+def test_posix_manifest_verification_rejects_symlink_fifo_and_empty(usam_study, tmp_path: Path):
+    wb, _, src2d, *_ = usam_study
+    sel2d = {"t": 0, "c": 0, "z": 0, "level": 0}
+    dest = tmp_path / "handoff-posix"
+    export_usam_handoff(wb, src2d["id"], src2d["sha256"], sel2d, dest)
+    labels = tmp_path / "labels.tif"
+    tifffile.imwrite(labels, np.zeros((13, 29), dtype=np.uint8), metadata={"axes": "YX"})
+
+    manifest_link = tmp_path / "manifest-link.json"
+    manifest_link.symlink_to(dest / "manifest.json")
+    with pytest.raises(ValueError, match="without symlinks"):
+        create_import_grant(
+            wb,
+            str(labels),
+            src2d["id"],
+            src2d["sha256"],
+            sel2d,
+            handoff_manifest_path=str(manifest_link),
+        )
+
+    dir_link = tmp_path / "dir-link"
+    dir_link.symlink_to(dest, target_is_directory=True)
+    with pytest.raises(ValueError, match="without symlinks"):
+        create_import_grant(
+            wb,
+            str(labels),
+            src2d["id"],
+            src2d["sha256"],
+            sel2d,
+            handoff_manifest_path=str(dir_link / "manifest.json"),
+        )
+
+    fifo = tmp_path / "manifest.fifo"
+    os.mkfifo(fifo)
+    with pytest.raises(ValueError, match="regular file"):
+        create_import_grant(
+            wb, str(labels), src2d["id"], src2d["sha256"], sel2d, handoff_manifest_path=str(fifo)
+        )
+
+    empty = tmp_path / "empty-manifest.json"
+    empty.write_bytes(b"")
+    with pytest.raises(ValueError, match="size"):
+        create_import_grant(
+            wb, str(labels), src2d["id"], src2d["sha256"], sel2d, handoff_manifest_path=str(empty)
+        )
+
+
+@pytest.mark.parametrize(
+    "unsafe",
+    [
+        r"\\server\share\handoff",
+        r"\\?\C:\handoff",
+        r"\\.\C:\handoff",
+        r"\\?\UNC\server\share\handoff",
+        r"C:relative\handoff",
+        r"C:\dir\..\handoff",
+        r"C:\dir\handoff:stream",
+        r"C:\dir:stream\handoff",
+        r"C:\dir\manifest.json::$DATA",
+        r"C:\CON\handoff",
+        r"C:\dir\NUL",
+        r"C:\dir\com1.json",
+        "C:\\dir\\trailing ",
+        "C:\\dir\\trailing.",
+    ],
+)
+def test_windows_namespace_paths_rejected_before_io(unsafe: str):
+    from loci_engine.windows_paths import validate_windows_path
+
+    with pytest.raises(ValueError, match="drive-letter"):
+        validate_windows_path(PureWindowsPath(unsafe))
+
+
+def test_windows_unicode_handoff_paths_accepted():
+    from loci_engine.windows_paths import validate_windows_path
+
+    validate_windows_path(PureWindowsPath(r"C:\Study Results\μm nuclei\handoff-2d"))
+    validate_windows_path(PureWindowsPath(r"C:\Study Results\μm nuclei\handoff-2d\manifest.json"))
+
+
+@pytest.mark.skipif(
+    os.name == "nt", reason="Simulated NT dispatch test; native NTFS suite covers Windows"
+)
+def test_windows_dispatch_contract_for_export_rollback_and_manifest_read(
+    usam_study, tmp_path: Path, monkeypatch
+):
+    from loci_engine import research_usam_handoff as handoff
+    from loci_engine import windows_paths
+    from loci_engine.research_labels_import import _source_binding
+
+    wb, _, src2d, raw2d, *_ = usam_study
+    sel2d = {"t": 0, "c": 0, "z": 0, "level": 0}
+
+    # Build a proxy `os` namespace with name='nt' and NO O_NONBLOCK attribute to prove
+    # the Windows path never relies on getattr(os, 'O_NONBLOCK') or os.O_NONBLOCK.
+    nt_os = types.SimpleNamespace(
+        **{k: getattr(os, k) for k in dir(os) if k != "O_NONBLOCK"},
+    )
+    nt_os.name = "nt"
+    assert not hasattr(nt_os, "O_NONBLOCK")
+
+    events: list[str] = []
+    created_bundles: list[object] = []
+
+    class FakeWindowsBundle:
+        def __init__(self, target, inputs, stack, *, prefix=".loci-virtual-stain-"):
+            assert inputs == ()
+            assert prefix == ".loci-usam-"
+            self.target = target
+            self.stack = stack
+            self.location = target.with_name(prefix + "fake")
+            self.registered = False
+            self.owned: dict[str, os.stat_result] = {}
+            self.started = False
+            created_bundles.append(self)
+
+        def guard(self):
+            events.append("guard")
+
+        def start(self):
+            events.append("start")
+            self.location.mkdir(mode=0o700)
+            self.started = True
+            self.stack.callback(self.rollback)
+
+        def file(self, name):
+            events.append(f"file:{name}")
+            path = self.location / name
+            fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o600)
+            self.owned[name] = os.fstat(fd)
+            return os.fdopen(fd, "w+b")
+
+        def verify(self, files, check=None):
+            events.append("verify")
+            assert set(os.listdir(self.location)) == set(files)
+            for name, record in files.items():
+                data = (self.location / name).read_bytes()
+                assert len(data) == record["size_bytes"]
+                assert hashlib.sha256(data).hexdigest() == record["sha256"]
+
+        def publish(self):
+            events.append("publish")
+            if self.target.exists():
+                raise FileExistsError("The μSAM handoff destination already exists")
+            self.location.rename(self.target)
+            self.location = self.target
+
+        def rollback(self):
+            if self.registered:
+                return
+            events.append("rollback")
+            if self.location.exists():
+                for name in list(self.owned):
+                    p = self.location / name
+                    if p.exists():
+                        p.unlink()
+                if not list(self.location.iterdir()):
+                    self.location.rmdir()
+
+    fake_bundle_mod = types.ModuleType("loci_engine.virtual_stain_windows")
+    fake_bundle_mod.WindowsBundle = FakeWindowsBundle  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "loci_engine.virtual_stain_windows", fake_bundle_mod)
+    monkeypatch.setattr(handoff, "os", nt_os)
+    monkeypatch.setattr(
+        handoff, "_capability", lambda: pytest.fail("POSIX _capability must not run on Windows")
+    )
+    monkeypatch.setattr(windows_paths, "validate_windows_path", lambda path: None)
+
+    # 1. Existing destination rejected before staging.
+    existing = tmp_path / "already-here"
+    existing.mkdir()
+    with pytest.raises(FileExistsError):
+        export_usam_handoff(wb, src2d["id"], src2d["sha256"], sel2d, existing)
+    assert created_bundles[-1].started is False
+
+    # 2. Successful export runs checked staging, double verify, and marks registered after commit.
+    events.clear()
+    dest = tmp_path / "nt-handoff"
+    receipt = export_usam_handoff(wb, src2d["id"], src2d["sha256"], sel2d, dest)
+    assert events == [
+        "guard",
+        "start",
+        "file:input.tif",
+        "file:manifest.json",
+        "file:README.md",
+        "verify",
+        "publish",
+        "verify",
+        "guard",
+    ]
+    assert created_bundles[-1].registered is True
+    np.testing.assert_array_equal(tifffile.imread(dest / "input.tif"), raw2d)
+
+    # 3. SQLite commit failure leaves registered=False and rolls back published target.
+    events.clear()
+    failed_dest = tmp_path / "nt-commit-fail"
+    connect = wb.project.connection
+
+    @contextmanager
+    def failing_commit(*args, **kwargs):
+        with connect(*args, **kwargs) as db:
+            yield db
+            if db.in_transaction and failed_dest.exists():
+                assert created_bundles[-1].registered is False
+                raise sqlite3.OperationalError("injected commit failure")
+
+    monkeypatch.setattr(wb.project, "connection", failing_commit)
+    with pytest.raises(ValueError, match="Could not record"):
+        export_usam_handoff(wb, src2d["id"], src2d["sha256"], sel2d, failed_dest)
+    assert created_bundles[-1].registered is False
+    assert "rollback" in events
+    assert not failed_dest.exists()
+    assert len(list_usam_handoffs(wb)) == 1
+    monkeypatch.setattr(wb.project, "connection", connect)
+
+    # 4. Manifest verification on NT uses windows_files handles without O_NONBLOCK and tolerates
+    #    Python 3.12's lstat creation time vs fstat change time difference.
+    manifest_file = dest / "manifest.json"
+    verify_calls: list[str] = []
+
+    class FakeParent:
+        def __init__(self, path: Path):
+            self.fd = path
+
+        def verify(self):
+            verify_calls.append("parent.verify")
+
+    @contextmanager
+    def fake_directory(path: Path):
+        yield FakeParent(path)
+
+    def fake_open_regular(parent_fd: Path, name: str) -> int:
+        return os.open(parent_fd / name, os.O_RDONLY)
+
+    fake_win_files = types.ModuleType("loci_engine.windows_files")
+    fake_win_files.directory = fake_directory  # type: ignore[attr-defined]
+    fake_win_files.open_regular = fake_open_regular  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "loci_engine.windows_files", fake_win_files)
+
+    real_lstat = Path.lstat
+
+    def lstat_different_ctime(self: Path):
+        st = real_lstat(self)
+        if self == manifest_file:
+            return types.SimpleNamespace(
+                st_mode=st.st_mode,
+                st_ino=st.st_ino,
+                st_dev=st.st_dev,
+                st_nlink=st.st_nlink,
+                st_size=st.st_size,
+                st_mtime_ns=st.st_mtime_ns,
+                st_ctime_ns=st.st_ctime_ns - 10_000_000_000,
+                st_file_attributes=0,
+            )
+        return st
+
+    monkeypatch.setattr(Path, "lstat", lstat_different_ctime)
+    binding = _source_binding(wb, src2d["id"], src2d["sha256"], sel2d, require_original=True)
+    resolved = handoff.resolve_verified_handoff(wb, binding, manifest_path=str(manifest_file))
+    assert resolved["handoff_id"] == receipt["handoff_id"]
+    assert resolved["binding_source"] == "manifest-and-study-handoff"
+    assert verify_calls == ["parent.verify"]
+
+    # 5. Reparse-point attribute on lstat is rejected.
+    def lstat_reparse(self: Path):
+        st = real_lstat(self)
+        if self == manifest_file:
+            return types.SimpleNamespace(
+                st_mode=st.st_mode,
+                st_ino=st.st_ino,
+                st_dev=st.st_dev,
+                st_nlink=st.st_nlink,
+                st_size=st.st_size,
+                st_mtime_ns=st.st_mtime_ns,
+                st_ctime_ns=st.st_ctime_ns,
+                st_file_attributes=stat.FILE_ATTRIBUTE_REPARSE_POINT,
+            )
+        return st
+
+    monkeypatch.setattr(Path, "lstat", lstat_reparse)
+    with pytest.raises(ValueError, match="changed during verification"):
+        handoff.resolve_verified_handoff(wb, binding, manifest_path=str(manifest_file))
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Requires native Windows NTFS")
+def test_windows_native_export_held_handles_and_offline_reopen(
+    usam_study, tmp_path: Path, monkeypatch
+):
+    wb, study_path, src2d, raw2d, *_ = usam_study
+    sel2d = {"t": 0, "c": 1, "z": 0, "level": 0}
+    expected_raw = raw2d + 50
+    parent = tmp_path / "μm étude"
+    parent.mkdir()
+    dest = parent / "handoff-2d"
+
+    checked_locks = False
+    connect = wb.project.connection
+
+    @contextmanager
+    def assert_handles_held(*args, **kwargs):
+        nonlocal checked_locks
+        with connect(*args, **kwargs) as db:
+            yield db
+            if db.in_transaction and dest.exists():
+                with pytest.raises(PermissionError):
+                    (dest / "input.tif").unlink()
+                with pytest.raises(PermissionError):
+                    dest.rename(parent / "moved-dest")
+                with pytest.raises(PermissionError):
+                    parent.rename(tmp_path / "moved-parent")
+                checked_locks = True
+
+    monkeypatch.setattr(wb.project, "connection", assert_handles_held)
+    receipt = export_usam_handoff(wb, src2d["id"], src2d["sha256"], sel2d, dest)
+    monkeypatch.setattr(wb.project, "connection", connect)
+    assert checked_locks
+    assert not list(parent.glob(".loci-usam-*"))
+    assert {p.name for p in dest.iterdir()} == {"input.tif", "manifest.json", "README.md"}
+    np.testing.assert_array_equal(tifffile.imread(dest / "input.tif"), expected_raw)
+
+    # Copy manifest so creation time (lstat ctime) differs from NTFS change time (fstat ctime).
+    copied_manifest = tmp_path / "copied-manifest.json"
+    copied_manifest.write_bytes((dest / "manifest.json").read_bytes())
+
+    wb.close()
+    reopened = Workbench(ResearchProject(study_path))
+    try:
+        labels = np.zeros((13, 29), dtype=np.uint32)
+        labels[2:6, 4:10] = 7
+        labels_path = tmp_path / "labels-nt.tif"
+        tifffile.imwrite(
+            labels_path,
+            labels,
+            photometric="minisblack",
+            metadata={"axes": "YX"},
+            compression="zlib",
+        )
+        for manifest_ref in (dest / "manifest.json", copied_manifest):
+            grant = create_import_grant(
+                reopened,
+                str(labels_path),
+                src2d["id"],
+                src2d["sha256"],
+                sel2d,
+                handoff_manifest_path=str(manifest_ref),
+            )
+            assert grant["handoff"]["handoff_id"] == receipt["handoff_id"]
+            assert grant["handoff"]["binding_source"] == "manifest-and-study-handoff"
+        adopted = reopened.execute(
+            "labels_import",
+            {
+                "source_id": src2d["id"],
+                "source_sha256": src2d["sha256"],
+                "grant_id": grant["grant_id"],
+                "alignment": ALIGNMENT,
+                "producer": {"name": "micro-sam", "version": "2.0.1"},
+            },
+        )
+        res = reopened.project.result(adopted["result"]["id"])
+        assert (
+            res["provenance"]["external_labels"]["handoff"]["handoff_id"] == receipt["handoff_id"]
+        )
+    finally:
+        reopened.close()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Requires native Windows NTFS")
+@pytest.mark.parametrize(
+    "failure",
+    [
+        "insert",
+        "commit",
+        "rename-collision",
+        "file-sync",
+        "extra-staged-file",
+        "hardlinked-staged-file",
+    ],
+)
+def test_windows_native_publication_failure_and_rollback(
+    usam_study, tmp_path: Path, monkeypatch, failure: str
+):
+    from loci_engine import research_usam_handoff as handoff
+    from loci_engine.virtual_stain_windows import WindowsBundle
+
+    wb, _, source, *_ = usam_study
+    destination = tmp_path / "published"
+    selection = {"t": 0, "c": 0, "z": 0, "level": 0}
+    ids: list[str] = []
+    stage_paths: list[Path] = []
+
+    orig_verify = WindowsBundle.verify
+    orig_publish = WindowsBundle.publish
+
+    def spy_verify(self, files, check=None):
+        if self.location != self.target:
+            stage_paths.append(self.location)
+            ids.append(json.loads((self.location / "manifest.json").read_text())["handoff_id"])
+            if failure == "extra-staged-file":
+                (self.location / "keep.txt").write_text("unrelated", encoding="utf-8")
+            elif failure == "hardlinked-staged-file":
+                (tmp_path / "alias.tif").hardlink_to(self.location / "input.tif")
+        return orig_verify(self, files, check)
+
+    def spy_publish(self):
+        if failure == "rename-collision":
+            destination.mkdir()
+            (destination / "user.txt").write_text("keep", encoding="utf-8")
+        return orig_publish(self)
+
+    monkeypatch.setattr(WindowsBundle, "verify", spy_verify)
+    monkeypatch.setattr(WindowsBundle, "publish", spy_publish)
+
+    if failure == "insert":
+        with wb.project.connection() as db:
+            db.execute("""CREATE TRIGGER reject_export BEFORE INSERT ON metadata
+                       WHEN NEW.key GLOB 'usam-export:*'
+                       BEGIN SELECT RAISE(ABORT, 'injected insert failure'); END""")
+    elif failure == "commit":
+        connect = wb.project.connection
+
+        @contextmanager
+        def failing_commit(*args, **kwargs):
+            with connect(*args, **kwargs) as db:
+                yield db
+                if db.in_transaction and destination.exists():
+                    raise sqlite3.OperationalError("injected commit failure")
+
+        monkeypatch.setattr(wb.project, "connection", failing_commit)
+    elif failure == "file-sync":
+        monkeypatch.setattr(handoff.os, "fsync", lambda fd: (_ for _ in ()).throw(OSError("sync")))
+
+    expected_exc = FileExistsError if failure == "rename-collision" else ValueError
+    with pytest.raises(expected_exc):
+        export_usam_handoff(wb, source["id"], source["sha256"], selection, destination)
+
+    if failure == "rename-collision":
+        assert (destination / "user.txt").read_text(encoding="utf-8") == "keep"
+        assert not list(tmp_path.glob(".loci-usam-*"))
+    elif failure == "extra-staged-file":
+        assert not destination.exists()
+        assert len(stage_paths) == 1
+        assert list(stage_paths[0].iterdir()) == [stage_paths[0] / "keep.txt"]
+        assert (stage_paths[0] / "keep.txt").read_text(encoding="utf-8") == "unrelated"
+    else:
+        assert not destination.exists()
+        assert not list(tmp_path.glob(".loci-usam-*"))
+
+    assert list_usam_handoffs(wb) == []
+    for handoff_id in ids:
+        with pytest.raises(ValueError, match="not found in this study"):
+            create_import_grant(
+                wb,
+                str(tmp_path / "labels.tif"),
+                source["id"],
+                source["sha256"],
+                selection,
+                handoff_id=handoff_id,
+            )
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Requires native Windows NTFS")
+def test_windows_native_rejects_unc_ads_junctions_hardlinks_symlinks_and_non_ntfs(
+    usam_study, tmp_path: Path, monkeypatch
+):
+    import _winapi
+
+    from loci_engine import windows_files
+
+    wb, _, src2d, *_ = usam_study
+    sel2d = {"t": 0, "c": 0, "z": 0, "level": 0}
+
+    # Export destination path refusals before staging.
+    for bad_dest in (
+        r"\\server\share\handoff",
+        r"\\?\C:\handoff",
+        str(tmp_path / "handoff:ads"),
+        str(tmp_path / "ads:parent" / "handoff"),
+        str(tmp_path / "sub" / ".." / "handoff"),
+        str(tmp_path / "CON"),
+    ):
+        with pytest.raises(ValueError):
+            export_usam_handoff(wb, src2d["id"], src2d["sha256"], sel2d, bad_dest)
+    assert not list(tmp_path.glob(".loci-usam-*"))
+
+    # Existing file and case-insensitive directory collisions raise FileExistsError.
+    existing_dir = tmp_path / "ExistingCase"
+    existing_dir.mkdir()
+    with pytest.raises(FileExistsError):
+        export_usam_handoff(wb, src2d["id"], src2d["sha256"], sel2d, tmp_path / "existingcase")
+    existing_file = tmp_path / "existing-file"
+    existing_file.write_bytes(b"keep")
+    with pytest.raises(FileExistsError):
+        export_usam_handoff(wb, src2d["id"], src2d["sha256"], sel2d, existing_file)
+
+    # Junction target itself raises FileExistsError; junction parent raises ValueError.
+    target_dir = tmp_path / "junction-target"
+    target_dir.mkdir()
+    junction_dest = tmp_path / "junction-dest"
+    _winapi.CreateJunction(str(target_dir), str(junction_dest))
+    try:
+        with pytest.raises(FileExistsError):
+            export_usam_handoff(wb, src2d["id"], src2d["sha256"], sel2d, junction_dest)
+        with pytest.raises(ValueError, match="canonical plain"):
+            export_usam_handoff(wb, src2d["id"], src2d["sha256"], sel2d, junction_dest / "out")
+    finally:
+        junction_dest.rmdir()
+
+    # Non-fixed or non-NTFS volume refused before staging.
+    with monkeypatch.context() as mp:
+        mp.setattr(windows_files, "_drive_type", lambda _: 4)  # DRIVE_REMOTE
+        with pytest.raises(ValueError, match="local NTFS"):
+            export_usam_handoff(wb, src2d["id"], src2d["sha256"], sel2d, tmp_path / "remote-out")
+    with monkeypatch.context() as mp:
+
+        def exfat(_handle, _label, _size, _serial, _maximum, _flags, filesystem, _count):
+            filesystem.value = "exFAT"
+            return True
+
+        mp.setattr(windows_files, "_volume", exfat)
+        with pytest.raises(ValueError, match="local NTFS"):
+            export_usam_handoff(wb, src2d["id"], src2d["sha256"], sel2d, tmp_path / "exfat-out")
+    assert not list(tmp_path.glob(".loci-usam-*"))
+
+    # Create one valid handoff and verify manifest refusals on Windows NTFS.
+    dest = tmp_path / "valid-handoff"
+    export_usam_handoff(wb, src2d["id"], src2d["sha256"], sel2d, dest)
+    labels = tmp_path / "labels.tif"
+    tifffile.imwrite(labels, np.zeros((13, 29), dtype=np.uint8), metadata={"axes": "YX"})
+
+    for bad_manifest in (
+        r"\\server\share\manifest.json",
+        r"\\?\C:\manifest.json",
+        str(dest / "manifest.json:ads"),
+        str(tmp_path / "ads:dir" / "manifest.json"),
+        str(dest / ".." / dest.name / "manifest.json"),
+        str(dest),
+    ):
+        with pytest.raises(ValueError):
+            create_import_grant(
+                wb,
+                str(labels),
+                src2d["id"],
+                src2d["sha256"],
+                sel2d,
+                handoff_manifest_path=bad_manifest,
+            )
+
+    # Junction parent for manifest.json refused.
+    manifest_junction = tmp_path / "manifest-junction"
+    _winapi.CreateJunction(str(dest), str(manifest_junction))
+    try:
+        with pytest.raises(ValueError):
+            create_import_grant(
+                wb,
+                str(labels),
+                src2d["id"],
+                src2d["sha256"],
+                sel2d,
+                handoff_manifest_path=str(manifest_junction / "manifest.json"),
+            )
+    finally:
+        manifest_junction.rmdir()
+
+    # Hardlinked manifest refused (st_nlink == 2).
+    manifest_copy = tmp_path / "manifest-for-link.json"
+    manifest_copy.write_bytes((dest / "manifest.json").read_bytes())
+    manifest_hardlink = tmp_path / "manifest-hardlink.json"
+    manifest_hardlink.hardlink_to(manifest_copy)
+    with pytest.raises(ValueError, match="links"):
+        create_import_grant(
+            wb,
+            str(labels),
+            src2d["id"],
+            src2d["sha256"],
+            sel2d,
+            handoff_manifest_path=str(manifest_hardlink),
+        )
+
+    # File symlink refused when runner privilege allows creating symlinks.
+    manifest_symlink = tmp_path / "manifest-symlink.json"
+    try:
+        manifest_symlink.symlink_to(dest / "manifest.json")
+    except OSError:
+        pass
+    else:
+        with pytest.raises(ValueError):
+            create_import_grant(
+                wb,
+                str(labels),
+                src2d["id"],
+                src2d["sha256"],
+                sel2d,
+                handoff_manifest_path=str(manifest_symlink),
+            )
+
+    # Remote volume refused during manifest read.
+    with monkeypatch.context() as mp:
+        mp.setattr(windows_files, "_drive_type", lambda _: 4)
+        with pytest.raises(ValueError, match="local NTFS"):
+            create_import_grant(
+                wb,
+                str(labels),
+                src2d["id"],
+                src2d["sha256"],
+                sel2d,
+                handoff_manifest_path=str(dest / "manifest.json"),
+            )

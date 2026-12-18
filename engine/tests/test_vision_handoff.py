@@ -13,7 +13,7 @@ from PIL import Image
 from loci_engine.vision_handoff import write_vision_handoff
 
 pytestmark = pytest.mark.skipif(
-    os.open not in os.supports_dir_fd, reason="Native directory publisher"
+    os.name != "nt" and os.open not in os.supports_dir_fd, reason="Native directory publisher"
 )
 
 
@@ -42,6 +42,16 @@ def test_bundle_is_provisional_hash_bound_and_non_overwriting(tmp_path, payload)
     frame, context = payload
     target = tmp_path / "experiment.loci-vision"
     receipt = write_vision_handoff(target, frame=frame, context=context)
+    assert set(receipt) == {
+        "schema",
+        "source_id",
+        "source_sha256",
+        "basename",
+        "artifacts",
+        "status",
+    }
+    assert receipt["schema"] == "loci.vision-handoff-receipt/v1"
+    assert receipt["basename"] == target.name
     assert set(p.name for p in target.iterdir()) == {
         "image.png",
         "context.json",
@@ -137,11 +147,19 @@ def test_symlink_parent_and_existing_destination_are_rejected(tmp_path, payload)
     actual = tmp_path / "actual"
     actual.mkdir()
     link = tmp_path / "link"
-    link.symlink_to(actual, target_is_directory=True)
-    with pytest.raises(ValueError, match="canonical"):
-        write_vision_handoff(link / "bad.loci-vision", frame=frame, context=context)
     target = tmp_path / "exists.loci-vision"
-    target.symlink_to(actual, target_is_directory=True)
+    if os.name == "nt":
+        import _winapi
+
+        for alias in (link, target):
+            _winapi.CreateJunction(str(actual), str(alias))
+        with pytest.raises((OSError, ValueError)):
+            write_vision_handoff(link / "bad.loci-vision", frame=frame, context=context)
+    else:
+        link.symlink_to(actual, target_is_directory=True)
+        target.symlink_to(actual, target_is_directory=True)
+        with pytest.raises(ValueError, match="canonical"):
+            write_vision_handoff(link / "bad.loci-vision", frame=frame, context=context)
     with pytest.raises(FileExistsError):
         write_vision_handoff(target, frame=frame, context=context)
     assert not list(actual.iterdir())
@@ -160,6 +178,17 @@ def test_parent_swap_cannot_redirect_publication(tmp_path, payload):
             parent.rename(archived)
             parent.symlink_to(other, target_is_directory=True)
 
+    if os.name == "nt":
+        # The pinned parent denies rename before the swap can take place.
+        with pytest.raises(PermissionError) as denied:
+            write_vision_handoff(
+                parent / "bad.loci-vision", frame=frame, context=context, guard=guard
+            )
+        assert denied.value.winerror == 32
+        assert not list(parent.iterdir())
+        assert not archived.exists()
+        assert not list(other.iterdir())
+        return
     with pytest.raises(ValueError, match="identity"):
         write_vision_handoff(parent / "bad.loci-vision", frame=frame, context=context, guard=guard)
     assert not list(other.iterdir())
@@ -184,10 +213,48 @@ def test_authority_change_during_artifact_verification_never_publishes(
         if revoked:
             raise PermissionError(reason)
 
-    monkeypatch.setattr(os, "read", read)
+    if os.name == "nt":
+        from loci_engine.virtual_stain_windows import WindowsBundle
+
+        verify = WindowsBundle.verify
+
+        def revoke(bundle, records):
+            nonlocal revoked
+            verify(bundle, records)
+            revoked = True
+
+        monkeypatch.setattr(WindowsBundle, "verify", revoke)
+    else:
+        monkeypatch.setattr(os, "read", read)
     with pytest.raises(PermissionError, match=reason):
         write_vision_handoff(
             tmp_path / "denied.loci-vision", frame=frame, context=context, guard=guard
         )
     assert revoked
     assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.skipif(os.name != "nt", reason="NTFS handle and rename semantics")
+def test_windows_recheck_after_rename_rolls_back_only_owned_bundle(tmp_path, payload):
+    from loci_engine.windows_paths import local_io_path
+
+    frame, context = payload
+    parent = tmp_path
+    while len(str(parent)) < 220:
+        parent /= "試験資料 0123456789"
+    parent.mkdir(parents=True)
+    target = parent / ("a" * 52 + ".loci-vision")
+    protected = parent / "unrelated.txt"
+    protected.write_bytes(b"keep")
+
+    def guard():
+        if local_io_path(target).is_dir():
+            raise PermissionError("Revoked after rename")
+
+    with pytest.raises(PermissionError, match="Revoked after rename"):
+        write_vision_handoff(target, frame=frame, context=context, guard=guard)
+    assert list(parent.iterdir()) == [protected]
+    assert protected.read_bytes() == b"keep"
+    receipt = write_vision_handoff(target, frame=frame, context=context)
+    image = local_io_path(target / "image.png").read_bytes()
+    assert hashlib.sha256(image).hexdigest() == receipt["artifacts"]["image.png"]["sha256"]

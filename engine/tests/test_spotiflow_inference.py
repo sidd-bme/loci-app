@@ -1,7 +1,6 @@
 import copy
 import hashlib
 import json
-import os
 import sys
 import threading
 import time
@@ -19,6 +18,7 @@ from loci_engine.research_jobs import cancel_job, run_job, submit_job
 from loci_engine.research_project import ResearchProject, canonical_json, parse_json
 from loci_engine.research_rpc import dispatch_research
 from loci_engine.research_task_preview import PREFIX, get_preview
+from loci_engine.resource_limits import process_alive
 from loci_engine.workbench import Workbench
 
 
@@ -171,8 +171,7 @@ def test_real_group_cancel_reaps_worker_and_drops_private_plane(scene, worker, m
     finally:
         thread.join(timeout=10)
     assert len(captured) == 1
-    with pytest.raises(ProcessLookupError):
-        os.kill(captured[0], 0)
+    assert not process_alive(captured[0])
     assert not list(scratch.iterdir())
     assert w.project.job(job["id"])["state"] == "cancelled"
     assert spotiflow.list_tables(w, b) == {"tables": []}
@@ -254,6 +253,25 @@ def test_empty_valid_result_and_malformed_rows(worker, monkeypatch):
         np.array([[3, 5, 10, 0.75]], dtype="<f8").tofile(worker / "points.raw")
         with pytest.raises(ValueError, match="disagree"):
             backend._outputs(worker, (64, 80), lambda: None)
+
+
+def test_local_registration_round_trip_binds_selected_platform(tmp_path, monkeypatch):
+    monkeypatch.setenv("LOCI_MODEL_HOME", str(tmp_path / "models"))
+    monkeypatch.setattr(backend, "supported", lambda: True)
+    env = tmp_path.resolve()
+    seen = []
+    monkeypatch.setattr(backend, "validate_runtime", seen.append)
+    windows = backend.runtime_windows
+    monkeypatch.setattr(windows, "present", lambda path: path == env)
+    monkeypatch.setattr(windows, "local_site", lambda name, mac: windows.SITE_DIGESTS[name])
+    status = backend.register_spotiflow_runtime(env)
+    assert seen == [env]
+    assert status["runtime_ready"] and not status["ready"]
+    assert backend._registered() == env
+    record = json.loads((backend._store() / "runtime.json").read_bytes())
+    assert record == {"directory": str(env), "runtime": windows.SITE_DIGESTS["spotiflow"]}
+    monkeypatch.setattr(windows, "local_site", lambda name, mac: mac)
+    assert not backend.spotiflow_status()["runtime_ready"]
 
 
 def test_setup_rejects_unpinned_files_without_execution(tmp_path, monkeypatch):

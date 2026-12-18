@@ -10,6 +10,7 @@ from zipfile import ZipFile
 import numpy as np
 import pytest
 import tifffile
+from local_links import file_link
 
 from loci_engine import instanseg_backend as backend
 from loci_engine import instanseg_spec as spec
@@ -56,8 +57,9 @@ def test_install_rejects_relative_symlink_wrong_size_and_tampered_archive(tmp_pa
         backend.install_instanseg_model(bad)
 
     link = tmp_path / "link.zip"
-    link.symlink_to(bad)
-    with pytest.raises(ValueError, match="symbolic link"):
+    kind = file_link(link, bad)
+    reason = "symbolic link" if kind == "symlink" else "regular file without links"
+    with pytest.raises(ValueError, match=reason):
         backend.install_instanseg_model(link)
 
     assert not home.exists()

@@ -17,10 +17,17 @@ The converter accepts only the official `bioformats_package.jar` release below:
 
 The caller must provide the JAR as a local regular file. Loci checks its exact
 size and full hash before use and checks its identity and hash again after
-conversion. It never searches for a different JAR or downloads one. The Java
-executable must also be an explicit regular, non-symlink executable owned by
-root or the current user and must not be group or world writable. JVM option
-and classpath environment variables are removed from the child environment.
+conversion. It never searches for a different JAR or downloads one. Select the
+Java executable directly. On macOS it must be a regular, non-symlink executable
+owned by root or the current user with no group or world write permission.
+On Windows select `bin\java.exe` inside a trusted Java installation. Use
+ordinary paths on a fixed local NTFS drive, without links or junctions. The
+executable must belong to the current account, LocalSystem or Administrators
+and may only be writable by those principals. Avoid semicolons in the output
+path because Java interprets them as classpath separators. Loci holds the
+selected inputs open during conversion and runs the local JVM in a bounded
+Windows Job Object. JVM option and classpath environment variables are
+removed from the child environment.
 Loci checks that the selected executable reports its version and records its
 SHA-256. The guard has no numeric Java-major allowlist. Stack conversion also
 requires a JDK with Java source-file launch support (Java 11 or later). Codec

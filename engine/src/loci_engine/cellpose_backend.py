@@ -44,7 +44,17 @@ _HASH_CHUNK_SIZE = 8 * 1024 * 1024
 _HASH_CACHE_LOCK = threading.Lock()
 _HASH_CACHE: dict[tuple[str, int, int, int], str] = {}
 _MODEL_CACHE_LOCK = threading.RLock()
-_MODEL_CACHE: tuple[tuple[str, int, int, int, str], object] | None = None
+_MODEL_CACHE: tuple[tuple[tuple[str, int, int, int], str, bool], object] | None = None
+
+# AVX2 Windows CPUs can spend minutes emulating BFloat16 per field. Keep the
+# arithmetic fixed across Windows CPUs and bind it to every local receipt.
+WINDOWS_CPU_THREADS = 4
+
+
+def cpu_execution_options() -> dict[str, int | bool]:
+    if sys.platform == "win32":
+        return {"use_bfloat16": False, "cpu_threads": WINDOWS_CPU_THREADS}
+    return {}
 
 
 @dataclass(frozen=True, slots=True)
@@ -145,7 +155,9 @@ class CellposeInference:
 def _default_model_home() -> Path:
     override = os.environ.get(MODEL_HOME_ENV)
     if override:
-        return Path(override).expanduser().resolve()
+        home = Path(override).expanduser()
+        # Keep the original components for the no-reparse Windows path walk.
+        return home if os.name == "nt" else home.resolve()
     if sys.platform == "darwin":
         return Path.home() / "Library" / "Application Support" / "Loci" / "models"
     if os.name == "nt":
@@ -196,7 +208,12 @@ def _verified_digest(path: Path) -> str:
     flags = os.O_RDONLY
     if hasattr(os, "O_NOFOLLOW"):
         flags |= os.O_NOFOLLOW
-    descriptor = os.open(path, flags)
+    if os.name == "nt":
+        from .windows_files import open_path
+
+        descriptor = open_path(path)
+    else:
+        descriptor = os.open(path, flags)
     try:
         with os.fdopen(descriptor, "rb", closefd=False) as stream:
             digest, _ = _hash_stream(stream)
@@ -263,6 +280,10 @@ def _runtime_diagnostics(
         # otherwise importable CPU runtime. Inference still performs its own
         # device selection and fallback checks.
         devices = {"cpu": True, "mps": None, "cuda": None}
+    if sys.platform == "win32":
+        from .cuda_runtime import available
+
+        devices["cuda"] = available()
     return devices, None
 
 
@@ -385,6 +406,35 @@ def import_cellpose_model(
         )
 
     destination = managed_model_path(spec)
+    if os.name == "nt":
+        from .windows_files import managed_directory, open_path, staged_file
+
+        with (
+            managed_directory(destination.parent, create=True) as store,
+            staged_file(
+                store.fd,
+                destination.name,
+                replace=True,
+                check=store.verify,
+                expected=(spec.size_bytes, spec.sha256),
+            ) as output,
+            os.fdopen(open_path(source), "rb") as selected,
+            os.fdopen(output, "wb", closefd=False) as staged,
+        ):
+            if _hash_stream(selected, staged) != (spec.sha256, spec.size_bytes):
+                raise ValueError(
+                    f"The selected file is not the verified official {spec.artifact_id} checkpoint "
+                    "for this profile. No model was installed."
+                )
+        with _HASH_CACHE_LOCK:
+            _HASH_CACHE.clear()
+        clear_model_cache()
+        status = get_cellpose_status(spec, inspect_devices=True)
+        if not status.model_verified:
+            raise RuntimeError(
+                "The imported Cellpose checkpoint could not be verified after publish."
+            )
+        return status
     destination.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     with suppress(OSError):
         destination.parent.chmod(0o700)
@@ -551,9 +601,16 @@ def _model_for_device(
     spec: CellposeModelSpec,
     path: Path,
     device_name: str,
+    *,
+    use_bfloat16: bool | None = None,
 ) -> object:
     global _MODEL_CACHE
-    identity = (*_file_identity(path), device_name)
+    if use_bfloat16 is None:
+        use_bfloat16 = (
+            device_name != "cpu" or cpu_execution_options().get("use_bfloat16") is not False
+        )
+    verified_file = _file_identity(path)
+    identity = (verified_file, device_name, use_bfloat16)
     with _MODEL_CACHE_LOCK:
         if _MODEL_CACHE is not None and _MODEL_CACHE[0] == identity:
             return _MODEL_CACHE[1]
@@ -575,14 +632,14 @@ def _model_for_device(
         try:
             # Recheck immediately before construction and confirm that the same
             # regular file remains after Cellpose has loaded it.
-            if (*_file_identity(path), device_name) != identity:
+            if _file_identity(path) != verified_file:
                 raise RuntimeError("The managed Cellpose checkpoint changed before loading.")
             model = cellpose_models.CellposeModel(
                 pretrained_model=os.fspath(path),
                 device=torch.device(device_name),
-                use_bfloat16=True,
+                use_bfloat16=use_bfloat16,
             )
-            if (*_file_identity(path), device_name) != identity:
+            if _file_identity(path) != verified_file:
                 raise RuntimeError("The managed Cellpose checkpoint changed while loading.")
         finally:
             cellpose_models.cache_model_path = cache_model_path
@@ -607,8 +664,10 @@ def _evaluate(
         "invert": settings.invert,
     }
     diameter = settings.diameter_px * scale if settings.diameter_px > 0 else None
+    # Cellpose 4.2 normalizes float32 arrays in place. The prepared grid can
+    # alias a scientific RGB source and is also reused after accelerator errors.
     masks, _, _ = model.eval(
-        prepared,
+        prepared.copy(),
         batch_size=settings.batch_size,
         resample=settings.resample,
         channel_axis=-1 if prepared.ndim == 3 else None,
@@ -666,12 +725,23 @@ def _restore_labels_to_source_grid(
     ).astype(np.int32)
 
 
+def _required_bytes(spec, settings, prepared):
+    # Include a separate working grid for the publisher's in-place normalization.
+    return (
+        2 * spec.size_bytes
+        + settings.batch_size * 32 * 1024**2
+        + prepared.shape[0] * prepared.shape[1] * 64
+        + 256 * 1024**2
+    )
+
+
 def segment_cellpose(
     image: np.ndarray,
     settings: CellposeSettings,
     model: object = CELLPOSE_PROFILE_ID,
     *,
     working_bytes: int | None = None,
+    check=None,
 ) -> CellposeInference:
     import numpy as np
 
@@ -695,54 +765,24 @@ def segment_cellpose(
         raise RuntimeError(status.summary)
 
     prepared, scale, preprocessing_mode = _prepare_for_model(image, settings.max_edge_px)
-    cellpose_models, torch = _import_runtime()
-    from .compute_resources import select_device
+    required_bytes = _required_bytes(spec, settings, prepared)
+    accelerator = None
+    if sys.platform == "win32" and settings.device == "cuda":
+        # The packaged worker is CPU-only. An explicit NVIDIA run must provide
+        # evidence from the isolated CUDA process, even when Auto uses CPU.
+        from . import cuda_runtime
 
-    # Conservative provisioning estimate: checkpoint plus one loading copy,
-    # batch tile workspace and dense prepared-plane intermediates. This does
-    # not alter pixels, batch size or settings to force an accelerator fit.
-    required_bytes = (
-        2 * spec.size_bytes
-        + settings.batch_size * 32 * 1024**2
-        + int(np.prod(prepared.shape[:2])) * 64
-        + 256 * 1024**2
-    )
-    resolved_device, fallback_reason, memory_preflight = select_device(
-        torch,
-        settings.device,
-        required_bytes,
-    )
+        labels, memory_preflight, accelerator = cuda_runtime.cellpose(
+            prepared, settings, spec, scale, required_bytes, check
+        )
+        resolved_device, fallback_reason = "cuda", None
+    else:
+        labels, resolved_device, fallback_reason, memory_preflight = _in_process(
+            prepared, settings, spec, scale, status, required_bytes
+        )
     memory_preflight["estimate_policy"] = (
         "cellpose-checkpoint-x2-plus-batch-32MiB-plane-64B-reserve-256MiB/v1"
     )
-
-    def run(device_name: str) -> np.ndarray:
-        runtime_model = _model_for_device(
-            cellpose_models,
-            torch,
-            spec,
-            status.model_path,
-            device_name,
-        )
-        return _evaluate(runtime_model, prepared, settings, scale)
-
-    try:
-        labels = run(resolved_device)
-    except Exception as accelerator_error:
-        if resolved_device == "cpu":
-            raise
-        clear_model_cache()
-        try:
-            labels = run("cpu")
-        except Exception as cpu_error:
-            raise RuntimeError(
-                f"Cellpose failed on {resolved_device} and CPU fallback also failed: {cpu_error}"
-            ) from accelerator_error
-        fallback_reason = (
-            f"{resolved_device.upper()} inference failed with "
-            f"{type(accelerator_error).__name__}; Loci retried on CPU."
-        )
-        resolved_device = "cpu"
 
     source_shape = np.asarray(image).shape[:2]
     labels = _restore_labels_to_source_grid(labels, source_shape, preprocessing_mode)
@@ -768,4 +808,62 @@ def segment_cellpose(
         "memory_preflight": memory_preflight,
         "inference_scale": round(scale, 8),
     }
+    if resolved_device == "cpu":
+        runtime.update(cpu_execution_options())
+    if accelerator is not None:
+        runtime.update(use_bfloat16=False, windows_cuda=accelerator)
     return CellposeInference(output=output, runtime=runtime)
+
+
+def _in_process(prepared, settings, spec, scale, status, required_bytes):
+    cellpose_models, torch = _import_runtime()
+    from .compute_resources import select_device
+
+    resolved_device, fallback_reason, memory_preflight = select_device(
+        torch,
+        settings.device,
+        required_bytes,
+    )
+
+    def evaluate(device_name: str) -> np.ndarray:
+        runtime_model = _model_for_device(
+            cellpose_models,
+            torch,
+            spec,
+            status.model_path,
+            device_name,
+        )
+        return _evaluate(runtime_model, prepared, settings, scale)
+
+    def run(device_name: str) -> np.ndarray:
+        options = cpu_execution_options() if device_name == "cpu" else {}
+        if not options:
+            return evaluate(device_name)
+        # Torch's intra-op setting is process-wide. Restore it even when
+        # loading, evaluation, or cancellation fails.
+        with _MODEL_CACHE_LOCK:
+            previous = torch.get_num_threads()
+            try:
+                torch.set_num_threads(options["cpu_threads"])
+                return evaluate(device_name)
+            finally:
+                torch.set_num_threads(previous)
+
+    try:
+        labels = run(resolved_device)
+    except Exception as accelerator_error:
+        if resolved_device == "cpu":
+            raise
+        clear_model_cache()
+        try:
+            labels = run("cpu")
+        except Exception as cpu_error:
+            raise RuntimeError(
+                f"Cellpose failed on {resolved_device} and CPU fallback also failed: {cpu_error}"
+            ) from accelerator_error
+        fallback_reason = (
+            f"{resolved_device.upper()} inference failed with "
+            f"{type(accelerator_error).__name__}; Loci retried on CPU."
+        )
+        resolved_device = "cpu"
+    return labels, resolved_device, fallback_reason, memory_preflight

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { CellposeProfileId, CellposeSettings, CellposeStatus, SegmentationProfile, SegmentationSettingDefinition } from "../shared/contracts";
 import type { ResearchDesktopApi, ResearchJob, ResearchResult, ResearchSelection, ResearchSource } from "../shared/research-contracts";
+import { useWindowsCudaSetup } from "./use-windows-cuda-setup";
 import { ModelPreview, type SharedTaskPreview } from "./AgentPreviewComparison";
 import { SegmentationAllowanceControl, type SegmentationEstimate } from "./SegmentationAllowanceControl";
 import type { RemoteAnalysisTarget } from "./ResearchCompute";
@@ -93,7 +94,9 @@ export function Setting({ definition, value, onChange, onValidity, disabled }: {
   if (definition.valueType === "boolean") return <label className="research-check" title={definition.help}>
     <input type="checkbox" checked={Boolean(value)} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />{definition.label}</label>;
   if (definition.valueType === "choice") return <label title={definition.help}>{definition.label}
-    <select aria-label={definition.label} value={String(value)} disabled={disabled} onChange={(event) => onChange(event.target.value)}>{definition.choices.map((item) => <option key={item}>{item}</option>)}</select></label>;
+    <select aria-label={definition.label} value={String(value)} disabled={disabled} onChange={(event) => onChange(event.target.value)}>{definition.choices
+      .filter((item) => !(definition.key === "device" && item === "mps" && window.loci?.platform === "win32"))
+      .map((item) => <option key={item}>{item}</option>)}</select></label>;
   const edit = (text: string) => {
     setDraft(text);
     const number = Number(text);
@@ -136,14 +139,25 @@ export function ResearchCellposePanel({ api, source, selection, profileId, busy,
   const [invalidSettings, setInvalidSettings] = useState<Record<string, boolean>>({});
   const [settingsEpoch, setSettingsEpoch] = useState(0);
   const [internalWorkingBytes, setInternalWorkingBytes] = useState(512 * 1024 ** 2);
-  const currentWorkingBytes = workingBytes ?? internalWorkingBytes;
+  // A larger local Cellpose allowance must never leak into a recipe or a remote request.
+  const [localAllowance, setLocalAllowance] = useState<number | null>(null);
+  const currentWorkingBytes = (!remoteTarget ? localAllowance : null) ?? workingBytes ?? internalWorkingBytes;
   const handleWorkingBytesChange = (bytes: number) => {
+    if (!remoteTarget && bytes > 8 * 1024 ** 3) {
+      setLocalAllowance(bytes);
+      return;
+    }
+    setLocalAllowance(null);
     setInternalWorkingBytes(bytes);
     onWorkingBytesChange?.(bytes);
   };
   const validity = (key: string, valid: boolean) => setInvalidSettings((old) => old[key] === !valid ? old : { ...old, [key]: !valid });
-  const hasInvalidSettings = Object.values(invalidSettings).some(Boolean);
+  // Local results store the normalized plane at source resolution as float64.
+  // No model workspace setting changes the 512 MiB per-array study limit.
+  const cropRequired = !remoteTarget && selection.width * selection.height * Float64Array.BYTES_PER_ELEMENT > 512 * 1024 ** 2;
+  const hasInvalidSettings = cropRequired || Object.values(invalidSettings).some(Boolean);
   const native = window.loci;
+  const cuda = useWindowsCudaSetup(api, !remoteTarget && settings?.device === "cuda", busy);
   const rgb = ["RGB", "RGBA"].includes(source.metadata.sample_semantics ?? "");
   const channels = source.metadata.dimensions?.c ?? 1;
   const { z_stop: _depth, ...plane } = selection;
@@ -176,7 +190,7 @@ export function ResearchCellposePanel({ api, source, selection, profileId, busy,
   }, [native, profileId, onError]);
   useEffect(() => { setMeasurement(selection.c); }, [source.id, selection.c]);
   useEffect(() => {
-    if (!settings || (!status?.ready && !remoteTarget) || hasInvalidSettings || selection.z_stop !== undefined) {
+    if (cuda.blocked || !settings || (!status?.ready && !remoteTarget) || hasInvalidSettings || selection.z_stop !== undefined) {
       onBatchConfiguration?.(null);
       return;
     }
@@ -187,9 +201,9 @@ export function ResearchCellposePanel({ api, source, selection, profileId, busy,
       measurementChannels: rgb ? [] : [measurement],
       workingBytes: currentWorkingBytes,
     });
-  }, [currentWorkingBytes, hasInvalidSettings, measurement, onBatchConfiguration, profileId, rgb, selection.z_stop, settings, source.id, status?.ready, remoteTarget?.alias, remoteTarget?.device]);
+  }, [cuda.blocked, currentWorkingBytes, hasInvalidSettings, measurement, onBatchConfiguration, profileId, rgb, selection.z_stop, settings, source.id, status?.ready, remoteTarget?.alias, remoteTarget?.device]);
   const run = async () => {
-    if (!settings || (!status?.ready && !remoteTarget) || busy || hasInvalidSettings || selection.z_stop !== undefined) return;
+    if (cuda.blocked || !settings || (!status?.ready && !remoteTarget) || busy || hasInvalidSettings || selection.z_stop !== undefined) return;
     onBusy("Cellpose segmentation");
     try {
       if (remoteTarget) {
@@ -295,29 +309,35 @@ export function ResearchCellposePanel({ api, source, selection, profileId, busy,
       {!rgb && <label>Measure raw channel<select aria-label="Cellpose measurement channel" value={measurement} onChange={(event) => setMeasurement(Number(event.target.value))}>
         {Array.from({ length: channels }, (_, index) => <option key={index} value={index}>{source.metadata.channel_names?.[index] || `Channel ${index + 1}`}</option>)}
       </select></label>}
-      <SegmentationAllowanceControl
+      {cropRequired ? <p className="recipe-resources-warning" role="status">
+        Choose a smaller crop in Analysis region. The normalized image would exceed the 512 MiB limit for one saved array.
+      </p> : <SegmentationAllowanceControl
         api={api}
+        localModel="cellpose"
+        extended
         remote={Boolean(remoteTarget)}
         {...estimate}
         workingBytes={currentWorkingBytes}
         onWorkingBytesChange={handleWorkingBytesChange}
         busy={busy}
         accessibleName="Cellpose memory allowance"
-      />
+      />}
       <details className="cellpose-advanced"><summary>Advanced settings</summary><div className="research-grid">{profile.settingsContract.filter((item) => !["diameter_px", "flow_threshold", "cellprob_threshold", "min_size_px", ...(remoteTarget ? ["device"] : [])].includes(item.key)).map((definition) =>
         <Setting key={`${settingsEpoch}:${definition.key}`} definition={definition} onValidity={(valid) => validity(definition.key, valid)} value={settings[definition.key as keyof CellposeSettings]} disabled={busy}
           onChange={(value) => setSettings((old) => old ? { ...old, [definition.key]: value } : old)} />)}</div>
+        {!remoteTarget && native?.platform === "win32" && <p>Windows CPU previews use Float32. Auto runs on CPU. Choose CUDA to run segmentation on NVIDIA. Cell outlines can vary with the device and precision.</p>}
         <button onClick={() => { setSettings(profile.recommendedSettings as CellposeSettings); setInvalidSettings({}); setSettingsEpoch((value) => value + 1); }}>Reset settings</button></details>
+      {cuda.setup}
       <details className="cellpose-identity"><summary>Model, licence & validation</summary>
         <dl className="research-kv"><dt>Model</dt><dd>{profile.name.replace(" · Website compatible", " (website compatible)")} {profile.version}</dd><dt>Checkpoint SHA-256</dt><dd>{profile.model.sha256}</dd>
           <dt>Code / model licence</dt><dd>{profile.rights.codeLicense} / {profile.rights.modelLicense}</dd>
           <dt>Commercial use</dt><dd>{profile.rights.commercialUse}</dd></dl>
         <p>{profile.validation.summary}</p>
         <p>{remoteTarget ? "The compute target must already have this exact checkpoint and runtime." : "Download or import the exact checkpoint for this profile. The compatible runtime is installed separately."} Model and runtime memory are additional to the working allowance; GPU batch size affects accelerator memory.</p></details>
-      <p role="status" hidden={!hasInvalidSettings}>Correct the highlighted settings before running.</p>
+      <p role="status" hidden={cropRequired || !hasInvalidSettings}>Correct the highlighted settings before running.</p>
       {localPreview && <button type="button" disabled={busy || hasInvalidSettings || !status?.ready || inputUnavailable}
         onClick={() => void showPreview()}>Preview on CPU</button>}
-      <button className="research-primary" disabled={busy || hasInvalidSettings || (!status?.ready && !remoteTarget) || selection.z_stop !== undefined} onClick={() => void run()}>{busy ? remoteTarget ? "Preparing remote run…" : "Running…" : remoteTarget ? `Segment on ${remoteTarget.alias}` : "Segment image"}</button>
+      <button className="research-primary" disabled={busy || cuda.blocked || hasInvalidSettings || (!status?.ready && !remoteTarget) || selection.z_stop !== undefined} onClick={() => void run()}>{busy ? remoteTarget ? "Preparing remote run…" : "Running…" : remoteTarget ? `Segment on ${remoteTarget.alias}` : "Segment image"}</button>
       {preview && <section aria-label="Cellpose inspection">
         <button type="button" onClick={() => setManualPreview(null)} disabled={busy}>Close Cellpose preview</button>
         <ModelPreview key={`${preview.job_id}:${preview.output_sha256}`} preview={preview} cellposeProfile={profileId} onAdopt={savePreview} adoptDisabled={busy || !status?.ready} />

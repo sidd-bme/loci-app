@@ -1,17 +1,35 @@
 import type { ResearchSource } from "./research-contracts";
 
-export const MINDGRAB_ARCHIVE = {
+const macArchive = {
+  platform: "macos-arm64",
   name: "brainchop-1.1.3-macos-arm64.tar.gz",
   bytes: 2_812_019,
   sha256: "8eaa48ae5db22215dd26fd5a75ede993a5b5f678ee7fa48b07cbf48f3a79a69d",
+  executableSha256: "e089402bc1559235d74df886ee62762ee0a41254fe00fcfbe92c7dc0bf9a163a",
 } as const;
-export const MINDGRAB_DOWNLOAD = {
-  id: MINDGRAB_ARCHIVE.name,
-  sizeBytes: MINDGRAB_ARCHIVE.bytes,
-  sha256: MINDGRAB_ARCHIVE.sha256,
-  url: "https://github.com/neuroneural/brainchop-core/releases/download/v1.1.3/" + MINDGRAB_ARCHIVE.name,
-  redirectOrigins: ["https://release-assets.githubusercontent.com", "https://objects.githubusercontent.com"],
+const windowsArchive = {
+  platform: "windows-x86_64",
+  name: "brainchop-1.1.3-windows-x86_64.zip",
+  bytes: 12_351_657,
+  sha256: "34204c4a781068ab35c7ad4045817cf3f90e4c6aa4284131350ab793cdcab131",
+  executableSha256: "07ffde595db377135cce94003b492d40a8aeabd45295cd227d688d9e503b728d",
 } as const;
+
+// Presentation can use the preload's platform. The main process always passes its own.
+export function mindGrabArchive(platform?: string) {
+  return platform === "win32" ? windowsArchive : macArchive;
+}
+
+export function mindGrabDownload(platform: string) {
+  const archive = mindGrabArchive(platform);
+  return {
+    id: archive.name,
+    sizeBytes: archive.bytes,
+    sha256: archive.sha256,
+    url: "https://github.com/neuroneural/brainchop-core/releases/download/v1.1.3/" + archive.name,
+    redirectOrigins: ["https://release-assets.githubusercontent.com", "https://objects.githubusercontent.com"],
+  } as const;
+}
 
 export interface MindGrabSelection {
   project_id: string;

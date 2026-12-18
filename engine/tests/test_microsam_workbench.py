@@ -51,7 +51,7 @@ def _scene(root, data, *, axes):
     }
 
 
-def _double(raw, box, check):
+def _double(raw, box, check, **context):
     check()
     assert not raw.flags.writeable
     mask = np.zeros(raw.shape, bool)
@@ -127,7 +127,9 @@ def _execute(w, req):
     return record
 
 
-def _cold_edit_portable(w, record, root):
+def _cold_edit_portable(
+    w, record, root, *, artifact="diplomatic-bug/v3", weights=ms.WEIGHTS_SHA256
+):
     restored = Workbench(ResearchProject(w.project.root))
     try:
         assert restored.project.result(record["id"]) == record
@@ -159,9 +161,9 @@ def _cold_edit_portable(w, record, root):
         for result in (record, child):
             text = methods_text(result)
             for token in (
-                "diplomatic-bug/v3",
+                artifact,
                 "10.1038/s41592-024-02580-4",
-                ms.WEIGHTS_SHA256,
+                weights,
                 "CC-BY-4.0",
                 "inclusive XYXY",
                 result["arrays"]["labels"]["sha256"],
@@ -234,7 +236,7 @@ def test_source_bound_raw_and_reviewable_child(scene, monkeypatch, tmp_path):
 def test_empty_mask_and_late_cancel(scene, monkeypatch):
     w, req, _ = scene
 
-    def empty(raw, box, check):
+    def empty(raw, box, check, **context):
         prediction = _double(raw, box, check)
         prediction.mask_yx[:] = False
         prediction.receipt.update(foreground_pixels=0, mask_sha256=_hash(prediction.mask_yx))
@@ -246,7 +248,7 @@ def test_empty_mask_and_late_cancel(scene, monkeypatch):
     assert not w.project.load_array(record["arrays"]["labels"]).any()
     job = submit_job(w, req, "cancel-test", study.OPERATION)
 
-    def cancelled(raw, box, check):
+    def cancelled(raw, box, check, **context):
         result = _double(raw, box, check)
         cancel_job(w.project, job["id"])
         return result
@@ -429,12 +431,69 @@ def test_preview_runs_on_native_selection_without_storing_results(monkeypatch, s
     operation = "microsam_preview"
     with pytest.raises(PermissionError):
         submit_job(w, req, "assistant-preview", operation, owner={"policy_sha256": "a" * 64})
+
     def reject_storage(*args, **kwargs):
         raise AssertionError("Preview attempted to create a result artifact")
+
     monkeypatch.setattr(w.project, "store_array", reject_storage)
     output = run_job(w, submit_job(w, req, "manual-preview", operation)["id"])
     assert output["job"]["state"] == "succeeded" and output["job"]["result_ids"] == []
     assert output["request"] == req and output["receipt"]
     assert len(output["layers"]) == 1
     assert all(layer["overlay"].startswith("data:image/png;base64,") for layer in output["layers"])
+    assert not w.project.list_results()
+
+
+@pytest.mark.parametrize("letter", ["t", "l"])
+def test_variant_is_bound_across_preview_save_correction_and_offline_restore(
+    scene, monkeypatch, tmp_path, letter
+):
+    w, req, _ = scene
+    spec = ms.variant(f"micro-sam-vit-{letter}-lm")
+    request = {**req, "model_id": spec.model_id}
+    observations = []
+
+    def predict(raw, box, check, *, model_id, plane_binding, session):
+        assert model_id == spec.model_id and type(session) is ms.PromptSession
+        observations.append((plane_binding, session))
+        output = _double(raw, box, check)
+        output.receipt.update(ms.receipt_identity(spec))
+        return output
+
+    monkeypatch.setattr(study, "_predict", predict)
+    prev = run_job(w, submit_job(w, request, "preview-variant", "microsam_preview")["id"])
+    assert prev["request"] == request and prev["receipt"]["model"] == spec.model_id
+    record = _execute(w, request)
+    assert prev["receipt"] == record["provenance"]["microsam"]
+    assert prev["receipt"]["schema"] == "loci.microsam-box/v2"
+    assert observations[0][1] is observations[1][1] and observations[0][0] == observations[1][0]
+    assert len(observations[0][0]) == 64
+    other = {**request, "selection": {**request["selection"], "t": 0}}
+    assert (
+        run_job(w, submit_job(w, other, "different-time", "microsam_preview")["id"])["job"]["state"]
+        == "succeeded"
+    )
+    assert observations[0][0] != observations[2][0]
+    for name in ["model", "weights_sha256", "schema", "bioimageio_artifact", "microsam_commit"]:
+        bad = copy.deepcopy(record)
+        bad["provenance"]["microsam"][name] = ms.receipt_identity(ms.variant())[name]
+        with pytest.raises(ValueError):
+            study.validate_record(bad)
+    _cold_edit_portable(
+        w, record, tmp_path, artifact=spec.repository + "/v3", weights=spec.weights_sha256
+    )
+    w.close()
+    assert w.microsam_session is None
+
+
+def test_variant_denials_precede_publication(scene, monkeypatch):
+    w, req, _ = scene
+    for bad in [None, False, "vit_b", "micro-sam-vit-h-lm", []]:
+        with pytest.raises(ValueError, match="variant"):
+            submit_job(w, {**req, "model_id": bad}, "invalid-variant", study.OPERATION)
+    monkeypatch.setattr(study, "_predict", _double)
+    different = {**req, "model_id": "micro-sam-vit-t-lm"}
+    job = submit_job(w, different, "wrong-variant", study.OPERATION)
+    with pytest.raises(ValueError, match="checkpoint"):
+        run_job(w, job["id"])
     assert not w.project.list_results()

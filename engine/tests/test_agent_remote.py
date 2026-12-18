@@ -376,13 +376,12 @@ def test_real_stdio_sdk_runs_production_worker_and_fixed_async_children(tmp_path
     runner.write_text(
         """
 import sys
-from pathlib import Path
 sys.path.insert(0, TESTS_PATH)
 from test_research_remote import LocalTransport, TransportState
 from loci_engine import research_remote as remote, research_process
 class FixedTransport(LocalTransport):
     def submit(self, request):
-        counter = Path(self.profile.remote_project_root) / 'test-submit-count'
+        counter = self.local_path(self.profile.remote_project_root) / 'test-submit-count'
         count = int(counter.read_text()) if counter.exists() else 0
         counter.write_text(str(count + 1))
         return super().submit(request)
@@ -464,7 +463,8 @@ raise SystemExit(main())
 
     asyncio.run(journey())
     profile = remote._profile_from_data(remote._load_profile(wb.project, "vanda")["data"])
-    assert (Path(profile.remote_project_root) / "test-submit-count").read_text() == "1"
+    root = LocalTransport(profile, TransportState()).local_path(profile.remote_project_root)
+    assert (root / "test-submit-count").read_text() == "1"
     assert len(wb.project.list_results()) == 1
     assert (export_root / "approved-result" / "manifest.json").is_file()
 
@@ -647,6 +647,7 @@ def test_supervisor_revocation_terminates_owned_child_and_descendant(tmp_path, m
         "import os,sys,time,subprocess\n"
         "from pathlib import Path\n"
         "from loci_engine.research_project import ResearchProject\n"
+        "if os.name == 'nt': assert os.read(0,1) == b'1'\n"
         "p=ResearchProject(sys.argv[1]);j=sys.argv[2]\n"
         "p.update_job(j,expected_state='queued',state='running',pid=os.getpid())\n"
         "subprocess.Popen([sys.executable,'-c',"
@@ -701,17 +702,24 @@ class PendingProcess:
 
 
 def test_pending_owned_children_reserve_capacity_before_durable_claim(tmp_path, monkeypatch):
+    from io import BytesIO
+    from unittest.mock import Mock
+
     from loci_engine import agent_remote
+    from loci_engine import remote_compute_windows as transport
 
     agent, wb, _, request, _, _, _, _ = fixture(tmp_path, monkeypatch)
     monkeypatch.setattr(agent_remote.threading, "Thread", DormantThread)
+    monkeypatch.setattr(transport, "WindowsProcessJob", Mock())
     agent.remote_operation(KEY, "submit")
     agent.remote_operation(KEY, "status")
     spawned = []
 
     def spawn(*args, **kwargs):
         spawned.append(args[0])
-        return PendingProcess()
+        process = PendingProcess()
+        process.stdin = BytesIO()
+        return process
 
     monkeypatch.setattr(agent_remote.subprocess, "Popen", spawn)
     first = agent.remote_operation(KEY, "retrieve")

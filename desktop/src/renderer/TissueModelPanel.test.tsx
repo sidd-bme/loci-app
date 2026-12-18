@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ResearchDesktopApi, ResearchResult, ResearchSnapshot, ResearchSource, ResearchTissueProfiles } from "../shared/research-contracts";
 import { TissueModelPanel } from "./TissueModelPanel";
+import { recipeResources } from "../shared/recipe-resources";
 
 beforeEach(() => vi.stubGlobal("crypto", webcrypto));
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -32,14 +33,14 @@ function result(): ResearchResult { return { id: "e".repeat(32), revision_hash: 
   tissue_model: { schema: "loci.puma-tissue-result/v1", label_semantics: "original_selected_compartment", preview: token },
   arrays: { image: { dtype: "float32", shape: [5, 6], sha256: hash }, labels: { dtype: "uint32", shape: [5, 6], sha256: hash },
     class_labels: { dtype: "uint8", shape: [5, 6], sha256: hash }, probabilities: { dtype: "float32", shape: [6, 5, 6], sha256: hash } } }; }
-function setup() {
+function setup(profiles = catalogue(), getResources?: ResearchDesktopApi["recipeResources"]) {
   const execute = vi.fn(async (operation: string, request: Record<string, unknown>) => {
-    if (operation === "tissue_model_profiles") return catalogue();
+    if (operation === "tissue_model_profiles") return structuredClone(profiles);
     if (operation === "tissue_model_preview") return preview(request);
     if (operation === "tissue_model_run") return { adopted: true, result: result(), region_count: 2, job: job(operation, request, [result().id]) };
     return { result_id: result().id, revision_hash: hash, axis: "z", index: 0, image, shape: [5, 6], label_field: request.label_field, label_field_basis: "original-model" };
   });
-  const props = { api: { execute, importTissueModel: vi.fn(), importOriginalTissueModel: vi.fn(), cancelTissueModelImport: vi.fn() } as unknown as ResearchDesktopApi,
+  const props = { api: { execute, recipeResources: getResources, importTissueModel: vi.fn(), importOriginalTissueModel: vi.fn(), cancelTissueModelImport: vi.fn() } as unknown as ResearchDesktopApi,
     snapshot: { project: { project_id: "f".repeat(32) } } as ResearchSnapshot, source, selection, selectedResult: null as ResearchResult | null,
     active: true, busy: false, onBusyChange: vi.fn(), onPublished: vi.fn().mockResolvedValue(undefined), onInspect: vi.fn(), onCorrect: vi.fn(), onReview: vi.fn() };
   return { ...render(<TissueModelPanel {...props} />), props, execute };
@@ -52,6 +53,39 @@ async function makePreview() { await declare(); fireEvent.click(screen.getByRole
   await waitFor(() => expect(screen.getByRole("button", { name: "Create result from preview" })).toBeEnabled()); }
 
 describe("PUMA tissue candidate workflow", () => {
+  it("uses the Windows default, binds a larger local allowance, and drops a stale preview", async () => {
+    vi.stubGlobal("loci", { platform: "win32" });
+    const sizes = catalogue(), gib = 1024 ** 3;
+    sizes.profiles[0].extended_profile_contract_sha256 = "d".repeat(64);
+    const memory = vi.fn().mockResolvedValueOnce(recipeResources(32 * gib, 6 * gib))
+      .mockResolvedValue(recipeResources(32 * gib, 20 * gib));
+    const view = setup(sizes, memory);
+    await declare();
+    const selector = screen.getByLabelText("Tissue model memory allowance");
+    expect(selector).toHaveValue(String(4 * gib));
+    expect(await screen.findByRole("option", { name: "28 GiB" })).toBeInTheDocument();
+    fireEvent.change(selector, { target: { value: String(12 * gib) } });
+    expect(screen.getByText(/exceeds free RAM/)).toBeVisible();
+    fireEvent.click(screen.getByText("About this limit"));
+    fireEvent.click(screen.getByText("Refresh memory"));
+    await waitFor(() => expect(screen.queryByText(/exceeds free RAM/)).toBeNull());
+    expect(selector).toHaveValue(String(12 * gib));
+    fireEvent.click(screen.getByRole("button", { name: "Preview candidate mask" }));
+    const run = screen.getByRole("button", { name: "Create result from preview" });
+    await waitFor(() => expect(run).toBeEnabled());
+    expect(view.execute).toHaveBeenCalledWith("tissue_model_preview", expect.objectContaining({
+      working_bytes: 12 * gib, profile_contract_sha256: "d".repeat(64),
+    }));
+    fireEvent.change(selector, { target: { value: String(4 * gib) } });
+    expect(run).toBeDisabled();
+  });
+
+  it("preserves the original allowance range when the worker has only the base profile", async () => {
+    setup(catalogue(), async () => recipeResources(128 * 1024 ** 3));
+    await declare();
+    const selector = screen.getByLabelText("Tissue model memory allowance") as HTMLSelectElement;
+    expect([...selector.options].map(option => option.text)).toEqual(["2 GiB", "4 GiB", "8 GiB"]);
+  });
   it("offers a single original archive chooser independently of converted pair import", async () => {
     const view = setup();
     await screen.findByText("Exact file identities verified");

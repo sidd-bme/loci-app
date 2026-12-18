@@ -10,6 +10,7 @@ import argparse
 import hashlib
 import json
 import math
+import stat
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -161,28 +162,42 @@ def read_zarr(path):
     return group["0"][:], names, scales
 
 
+def plain_entry(path):
+    status = path.lstat()
+    require(
+        not getattr(status, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+        and (stat.S_ISREG(status.st_mode) or stat.S_ISDIR(status.st_mode)),
+        "Expected a plain file or directory without links or reparse points",
+    )
+    return status
+
+
+def store_files(path):
+    # Inspect each entry before descending. Windows junctions are not symlinks.
+    for entry in path.iterdir():
+        if stat.S_ISDIR(plain_entry(entry).st_mode):
+            yield from store_files(entry)
+        else:
+            yield entry
+
+
 def tree_manifest(path):
     digest = hashlib.sha256()
     files = 0
     size = 0
     for entry in sorted(
-        path.rglob("*"), key=lambda item: item.relative_to(path).as_posix()
+        store_files(path), key=lambda item: item.relative_to(path).as_posix()
     ):
-        require(
-            not entry.is_symlink() and (entry.is_dir() or entry.is_file()),
-            "Unexpected Zarr store entry",
+        row = {
+            "path": entry.relative_to(path).as_posix(),
+            "bytes": entry.stat().st_size,
+            "sha256": sha256(entry),
+        }
+        digest.update(
+            json.dumps(row, sort_keys=True, separators=(",", ":")).encode() + b"\n"
         )
-        if entry.is_file():
-            row = {
-                "path": entry.relative_to(path).as_posix(),
-                "bytes": entry.stat().st_size,
-                "sha256": sha256(entry),
-            }
-            digest.update(
-                json.dumps(row, sort_keys=True, separators=(",", ":")).encode() + b"\n"
-            )
-            files += 1
-            size += row["bytes"]
+        files += 1
+        size += row["bytes"]
     require(files > 0, "Empty Zarr artifact")
     return digest.hexdigest(), size, files
 
@@ -213,6 +228,7 @@ def pixel_digest(source, converted):
 
 
 def verify(source, bundle, format_name, expected_source_sha256, source_id):
+    plain_entry(source)
     before = sha256(source)
     require(
         before == expected_source_sha256,
@@ -220,16 +236,14 @@ def verify(source, bundle, format_name, expected_source_sha256, source_id):
     )
     filename = ARTIFACTS[format_name]
     require(
-        not bundle.is_symlink()
+        stat.S_ISDIR(plain_entry(bundle).st_mode)
         and {item.name for item in bundle.iterdir()} == {filename, "conversion.json"},
         "Unexpected conversion bundle contents",
     )
     manifest_path = bundle / "conversion.json"
     artifact = bundle / filename
-    require(
-        not manifest_path.is_symlink() and not artifact.is_symlink(),
-        "Linked conversion artifacts are invalid",
-    )
+    plain_entry(manifest_path)
+    plain_entry(artifact)
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     original, names, scales = read_tiff(source)
     if format_name == "ome-tiff":

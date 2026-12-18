@@ -8,6 +8,7 @@ import base64
 import copy
 import importlib.util
 import json
+import os
 import struct
 import sys
 import xml.etree.ElementTree as ET
@@ -128,9 +129,13 @@ def test_import_rejects_symlink_duplicate_keys_and_package_authority(tmp_path, m
     wb, *_ = make_parent()
     path, package = package_file(tmp_path)
     link = tmp_path / "linked.json"
-    link.symlink_to(path)
-    with pytest.raises(ValueError, match="symlink"):
+    if os.name == "nt":
+        link.hardlink_to(path)
+    else:
+        link.symlink_to(path)
+    with pytest.raises(ValueError, match="without links" if os.name == "nt" else "symlink"):
         methods.import_package(wb, link, authority=methods.NATIVE_AUTHORITY)
+    link.unlink()
     path.write_text('{"schema":1,"schema":2}')
     with pytest.raises(ValueError, match="JSON"):
         methods.import_package(wb, path, authority=methods.NATIVE_AUTHORITY)
@@ -167,6 +172,7 @@ def test_preflight_exact_binding_and_native_input_export(tmp_path, setup_method)
         assert "authority" not in " ".join(archive.namelist())
     assert receipt["execution"] == "not-performed"
     before = destination.read_bytes()
+    assert receipt["sha256"] == protocol.sha256(before)
     with pytest.raises(ValueError):
         methods.export_input(
             wb,
@@ -472,6 +478,7 @@ def test_linux_harness_retains_failed_receipt_for_setup_and_fixture_errors(
 ):
     # Import only the authored harness definitions; main never runs on import.
     monkeypatch.setattr(sys, "path", list(sys.path))
+    monkeypatch.setitem(sys.modules, "resource", None)
     script = methods._qualification_source_paths()["controlled_method_linux.py"]
     spec = importlib.util.spec_from_file_location("controlled_method_qa_fixture", script)
     harness = importlib.util.module_from_spec(spec)

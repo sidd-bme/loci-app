@@ -1,6 +1,6 @@
 """Explicitly provisioned CPU inference for StarDist 2D Versatile Fluorescence Nuclei.
 
-Reuses the exact verified optional Apple silicon CPython 3.12 / TensorFlow 2.16 /
+Reuses the exact verified optional CPython 3.12 / TensorFlow 2.16 /
 StarDist 0.9.2 runtime shared with Tapenade StarDist3D while pinning the
 independent upstream `python_2D_versatile_fluo.zip` release archive and members.
 """
@@ -23,12 +23,14 @@ from zipfile import ZipFile
 
 import numpy as np
 
+from . import runtime_windows
 from .cellpose_backend import _default_model_home
 from .stardist2d_worker import CPU_PROGRAM
 from .tapenade_runtime import (
     PYTHON_SHA256,
     RUNTIME_VERSIONS,
     SITE_SHA256,
+    supported,
     validate_runtime,
     validate_runtime_with_identity,
 )
@@ -90,6 +92,8 @@ def _path_free_io(operation):
 def _store(create: bool = False) -> Path:
     home = _default_model_home()
     store = home / MODEL_ID
+    if os.name == "nt":
+        return runtime_windows.store(store, create)
     if create:
         home.mkdir(parents=True, exist_ok=True)
         store.mkdir(mode=0o700, exist_ok=True)
@@ -106,7 +110,7 @@ def _tapenade_runtime_record() -> Path:
 
 
 def _bounded_read(path: Path, limit: int, exact_size: bool = False) -> bytes:
-    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
+    with os.fdopen(runtime_windows.open_read(path), "rb") as stream:
         info = os.fstat(stream.fileno())
         if (
             not stat.S_ISREG(info.st_mode)
@@ -147,6 +151,8 @@ def _model_bytes(path: Path) -> bytes:
 
 def _publish(name: str, data: bytes) -> None:
     root = _store(create=True)
+    if os.name == "nt":
+        return runtime_windows.publish(root, name, data)
     temporary: Path | None = None
     try:
         with tempfile.NamedTemporaryFile(dir=root, delete=False) as stream:
@@ -162,7 +168,9 @@ def _publish(name: str, data: bytes) -> None:
 
 def _read_runtime_record(record_path: Path) -> Path:
     record = json.loads(_bounded_read(record_path, 8192))
-    if not isinstance(record, dict) or record.get("runtime") != SITE_SHA256:
+    if not isinstance(record, dict) or record.get("runtime") != runtime_windows.local_site(
+        "stardist", SITE_SHA256
+    ):
         raise ValueError("Register the supported StarDist CPU environment.")
     path = record.get("directory")
     if not isinstance(path, str) or not Path(path).is_absolute():
@@ -180,7 +188,7 @@ def _registered() -> tuple[Path, str]:
             env = _read_runtime_record(candidate)
         except (OSError, ValueError):
             continue
-        if (env / "bin/python").is_file():
+        if runtime_windows.present(env):
             return env, origin
     raise ValueError("Register the supported StarDist CPU environment.")
 
@@ -190,7 +198,7 @@ def stardist2d_status() -> dict[str, object]:
     runtime_shared = False
     with suppress(OSError, ValueError):
         env, origin = _registered()
-        runtime_ready = (env / "bin/python").is_file()
+        runtime_ready = runtime_windows.present(env)
         runtime_shared = origin == "tapenade-shared"
     try:
         _model_bytes(_store() / MODEL_NAME)
@@ -200,7 +208,7 @@ def stardist2d_status() -> dict[str, object]:
     return {
         "model_id": MODEL_ID,
         "model_version": MODEL_VERSION,
-        "platform_supported": os.sys.platform == "darwin" and os.uname().machine == "arm64",
+        "platform_supported": supported(),
         "runtime_ready": runtime_ready,
         "runtime_shared": runtime_shared,
         "model_ready": model_ready,
@@ -221,13 +229,18 @@ def stardist2d_status() -> dict[str, object]:
 def register_stardist2d_runtime(env_dir: str | Path) -> dict[str, object]:
     """Privileged, explicit selection of an already installed, locked StarDist CPU environment."""
     try:
-        env = Path(env_dir).resolve(strict=True)
+        env = Path(env_dir) if os.name == "nt" else Path(env_dir).resolve(strict=True)
         validate_runtime(env)
     except OSError:
         raise ValueError(
             "Select the verified StarDist CPython 3.12 environment directory."
         ) from None
-    _publish(RUNTIME_NAME, json.dumps({"runtime": SITE_SHA256, "directory": str(env)}).encode())
+    _publish(
+        RUNTIME_NAME,
+        json.dumps(
+            {"runtime": runtime_windows.local_site("stardist", SITE_SHA256), "directory": str(env)}
+        ).encode(),
+    )
     return stardist2d_status()
 
 
@@ -317,6 +330,10 @@ def _execute(python: Path, site: Path, work: Path, cancel_check) -> None:
         str(site),
         str(work),
     ]
+    if os.name == "nt":
+        return runtime_windows.execute(
+            command, work, env, cancel_check, TIMEOUT_SECONDS, "StarDist"
+        )
     with subprocess.Popen(
         command,
         start_new_session=True,
@@ -426,8 +443,7 @@ def run_stardist2d(
         "archive_sha256": ARCHIVE_SHA256,
         "weights_sha256": MODEL_FILES["weights_best.h5"][1],
         "runtime": dict(RUNTIME_VERSIONS),
-        "runtime_files_sha256": SITE_SHA256,
-        "python_sha256": PYTHON_SHA256,
+        **runtime_windows.identity("stardist", base_sha256, SITE_SHA256, PYTHON_SHA256),
         "base_libraries_sha256": base_sha256,
         "parameters": {
             "axes": "YX",

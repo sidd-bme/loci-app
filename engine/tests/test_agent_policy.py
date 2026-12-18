@@ -100,9 +100,7 @@ def specification(workbench, source, request, export_root, *, disclosures=None, 
                 "measurement_channels": [0],
             }
         ],
-        "recipes": [
-            {"sha256": validation["recipe_sha256"], "preview": True, "run": True}
-        ]
+        "recipes": [{"sha256": validation["recipe_sha256"], "preview": True, "run": True}]
         if recipes
         else [],
         "operations": [
@@ -277,7 +275,14 @@ def test_policy_identity_only_guard_still_rejects_replaced_or_invalid_authority(
         original = project.arrays if tamper == "artifact_link" else project.database
         preserved = original.with_name(original.name + "-preserved")
         original.rename(preserved)
-        original.symlink_to(preserved, target_is_directory=tamper == "artifact_link")
+        if os.name != "nt":
+            original.symlink_to(preserved, target_is_directory=tamper == "artifact_link")
+        elif tamper == "artifact_link":
+            import _winapi
+
+            _winapi.CreateJunction(str(preserved), str(original))
+        else:
+            original.hardlink_to(preserved)
     elif tamper == "project_replaced":
         project.root.rename(project.root.with_name("preserved-study"))
         ResearchProject.create(project.root, "Replacement")

@@ -140,6 +140,16 @@ def original(*, path: Path | None = None, check=None, verify_only=False):
         | getattr(os, "O_NONBLOCK", 0)
     )
     try:
+        if os.name == "nt":
+            from .training_tensors import _validate_path, _windows_input
+
+            with _windows_input(_validate_path(path)) as (fd, size, verify):
+                if size != ORIGINAL.size_bytes:
+                    raise ValueError("Install the original Cellpose-SAM checkpoint in Model Zoo")
+                with os.fdopen(fd, "rb", closefd=False) as stream:
+                    tensors = _read(stream, check=check, verify_only=verify_only)
+                verify()
+                return tensors
         with _anchored_parent(path) as (anchor, name):
             parent = anchor.fd if anchor else None
             target = name if anchor else path

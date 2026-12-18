@@ -1,0 +1,188 @@
+{
+  "modelId": "micro-sam-vit-t-lm",
+  "modelVersion": "micro-sam v2.0.2 (d201e917384daeb70790886eea0a121a6a9c5b25) · BioImage.IO faithful-chicken v3 (manifest 1.1)",
+  "kind": "prediction",
+  "subject": "One prompted nuclear mask on a DAPI-stained confocal section of human carcinoma cells.",
+  "modality": "Confocal laser-scanning fluorescence microscopy (Leica TCS SP5 X Supercontinuum; 12-bit DAPI nuclear channel; 120 nm × 120 nm × 250 nm nominal voxel size)",
+  "attribution": "Mariusz Marzec, Adam Piórkowski and Arkadiusz Gertych (2022). Efficient automatic 3D segmentation of cell nuclei for high-content screening. Dataset DOI 10.5281/zenodo.4462097 (CC BY 4.0). Loci extracted the section at zero-based Z=9, cropped it and windowed it to grayscale.",
+  "imageLicense": "CC-BY-4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "sourceUrl": "https://doi.org/10.5281/zenodo.4462097",
+  "publicationUrl": "https://doi.org/10.1186/s12859-022-04737-4",
+  "displayTransform": "The full comparison uses the native 1360 × 1020 YX crop starting at X=204, Y=0 and the same linear 0–2387 display window in both layers. The overlay tints the predicted pixels and traces an inward contour. The card preview crops around the prompted nucleus.",
+  "predictionOrigin": "Loci CPU inference with ViT-T on the same 16-bit DAPI plane and native box. Independent upstream replay matched all 1,387,200 mask pixels.",
+  "creators": [
+    "Marzec, Mariusz",
+    "Piórkowski, Adam",
+    "Gertych, Arkadiusz"
+  ],
+  "publication": {
+    "citation": "Marzec, M., Piórkowski, A. & Gertych, A. (2022). Efficient automatic 3D segmentation of cell nuclei for high-content screening. BMC Bioinformatics 23, 203.",
+    "doi": "10.1186/s12859-022-04737-4",
+    "url": "https://doi.org/10.1186/s12859-022-04737-4",
+    "status": "Peer-reviewed Open Access journal article (CC-BY-4.0)"
+  },
+  "upstream": {
+    "primaryDatasetRecordUrl": "https://doi.org/10.5281/zenodo.4462097",
+    "primaryDatasetLicenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "microSamSampleCodeUrl": "https://github.com/computational-cell-analytics/micro-sam/blob/d45ab70ece93a9eb3ca1e237b9067767b0a18263/micro_sam/sample_data.py",
+    "exactSampleFileUrl": "https://owncloud.gwdg.de/index.php/s/eW0uNCo8gedzWU4/download",
+    "exactSampleFileName": "3d-nucleus-data.tif",
+    "exactSampleFileSha256": "4946896f747dc1c3fc82fb2e1320226d92f99d22be88ea5f9c37e3ba4e281205",
+    "exactSampleFileSizeBytes": 89419014,
+    "modelPublicationUrl": "https://doi.org/10.1038/s41592-024-02580-4",
+    "modelCardUrl": "https://bioimage.io/#/artifacts/faithful-chicken/v3",
+    "modelRegistryUrl": "https://github.com/computational-cell-analytics/micro-sam/blob/d201e917384daeb70790886eea0a121a6a9c5b25/micro_sam/v1/util.py",
+    "modelDescriptorUrl": "https://hypha.aicell.io/bioimage-io/artifacts/faithful-chicken/files/rdf.yaml?version=v3"
+  },
+  "modelIdentity": {
+    "artifactId": "vit_t_lm",
+    "upstreamPackage": "micro-sam==2.0.2",
+    "upstreamCommit": "d201e917384daeb70790886eea0a121a6a9c5b25",
+    "bioimageioArtifact": "faithful-chicken",
+    "bioimageioVersion": "v3 (manifest 1.1)",
+    "encoderFile": "vit_t.pt",
+    "encoderPublisherXxh128": "72ec5074774761a6e5c05a08942f981e",
+    "checkpointExecuted": true,
+    "encoderSha256": "32b92ab64959088878a1cc3e52b9b64aaa0ba4b24c98e9959746d7390bec7b7a",
+    "encoderBytes": 40677198,
+    "weightsLicense": "CC-BY-4.0",
+    "weightsLicenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "descriptorSha256": "4c5b05a4fd161408c9217cb006babb2873e21882af02873d2ba6c1dd9d4042b5",
+    "executionBoundary": "One interactive box on one scalar native image plane.",
+    "mobileSamCommit": "f706ad9c4eb7f219c00d9050e46328518ffb65d2",
+    "tinyVitSourceSha256": "e6432ce8eee4727e921ab5b0530631fd71453f760247734f8fe63604cff4d303"
+  },
+  "rawData": {
+    "originalFileName": "3d-nucleus-data.tif",
+    "originalSha256": "4946896f747dc1c3fc82fb2e1320226d92f99d22be88ea5f9c37e3ba4e281205",
+    "nativeShape": [
+      18,
+      1576,
+      1576
+    ],
+    "nativeAxes": "ZYX",
+    "nativeDtype": "uint16",
+    "bitDepthNominal": 12,
+    "voxelSizeNm": {
+      "x": 120,
+      "y": 120,
+      "z": 250,
+      "source": "Marzec et al. (2022) BMC Bioinformatics 23:203 Methods (not embedded in TIFF resolution tags)"
+    },
+    "nativeCropFile": "input-native.tif",
+    "nativeCropSha256": "2d847b40c526414d08903f986240342fbe26e0cdbc28a652df8f46b1fff811e6",
+    "nativePlaneArraySha256": "a5ee5026c3c4f4976c224b366e46b861ce1590ff471570704569853f33fe202a",
+    "upstreamPromptMaskNpySha256": "f7687fc0ad3b70c00a62f0556f7d274b48a0f381899213deaa09a08ca7a0c391",
+    "sharedSourcePngSha256": "aab4b392fb41704e30187c0a9fd64264e0a584764f5ba53760af8faeadab0381",
+    "sharedSourceProfile": "micro-sam-vit-b-lm"
+  },
+  "cropAndIntensity": {
+    "zIndex0Based": 9,
+    "cropBoxY0Y1X0X1": [
+      0,
+      1020,
+      204,
+      1564
+    ],
+    "nativeCropWidth": 1360,
+    "nativeCropHeight": 1020,
+    "aspectRatio": "4:3",
+    "channelMapping": "Single-channel scalar DAPI nuclear fluorescence rendered in neutral linear grayscale",
+    "intensityWindow": {
+      "mode": "linear-percentile-clip",
+      "minValue": 0.0,
+      "maxValue": 2387.0,
+      "maxPercentile": 99.85,
+      "gamma": 1.0
+    }
+  },
+  "files": {
+    "original.webp": {
+      "sha256": "a1d6921fe0f607fdeb84af334637a5d441b755faab2ac50cefa45c1a48433373",
+      "dimensionsXY": [
+        1360,
+        1020
+      ],
+      "bytes": 496966
+    },
+    "thumbnail.webp": {
+      "dimensionsXY": [
+        480,
+        300
+      ],
+      "bytes": 61402,
+      "sha256": "0abbec70d5943fedfb2c534c877082141afbb2290e03d83fe8a6c07f2fda1fbb"
+    },
+    "overlay.webp": {
+      "dimensionsXY": [
+        1360,
+        1020
+      ],
+      "bytes": 504232,
+      "sha256": "7982a9d7860dc8eea14dd4878ba718139a18e8bdc66229125431feb3d89dbc1b"
+    },
+    "prediction.png": {
+      "dimensionsXY": [
+        1360,
+        1020
+      ],
+      "bytes": 1956,
+      "sha256": "358641afed5e5bce3bb76009391b3bf75dea8834392b9e19e97a27854e261be7"
+    }
+  },
+  "cardDisplay": {
+    "source": "overlay.webp",
+    "cropBoxXYXY": [
+      300,
+      620,
+      940,
+      1020
+    ],
+    "cropConvention": "native pixels, half-open XYXY",
+    "resampling": "Lanczos from 640 × 400 native pixels to 480 × 300 image pixels",
+    "encoding": "lossless WebP"
+  },
+  "prompt": {
+    "kind": "box",
+    "frame": "YX source crop, zero-based native pixel centres",
+    "boxXYXYInclusive": [
+      414,
+      820,
+      555,
+      995
+    ]
+  },
+  "predictedInstanceCount": 1,
+  "predictedForegroundPixels": 13503,
+  "predictedLabelArraySha256": "ccc713a818e671b24f86c417606bdc7c39e9773a6861f9be358722de8aceaa70",
+  "comparison": {
+    "reference": "Pinned Meta SAM dca509fe793f601edb92606367a655c15ac00fdf, the publisher’s BioImage.IO adaptor and µSAM scalar preprocessing. MobileSAM TinyViT encoder from f706ad9c4eb7f219c00d9050e46328518ffb65d2.",
+    "comparedNativePixels": 1387200,
+    "differentPixels": 0,
+    "estimate": "Binary prompted prediction. The reference is a numerical replay of the same model."
+  },
+  "displayOverlay": {
+    "maskDtype": "uint8",
+    "backgroundId": 0,
+    "paletteRgb": [
+      [
+        45,
+        170,
+        156
+      ]
+    ],
+    "fillOpacity": 0.18,
+    "outline": {
+      "widthPx": 4,
+      "connectivity": 4,
+      "rgb": [
+        102,
+        226,
+        210
+      ],
+      "opacity": 0.96
+    }
+  },
+  "reproduction": "Run scripts/fixtures/model_zoo_media.py --microsam-profile micro-sam-vit-t-lm --microsam-reference-mask with the pinned upstream replay NPY. The source and prompt are shared across the three µSAM examples."
+}

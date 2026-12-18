@@ -97,6 +97,7 @@ def test_selected_measurement_grant_is_not_an_inference_grant(tmp_path, pins, mo
         with pytest.raises((ValueError, PermissionError)):
             authorize_action(agent, wb, "cellpose_preview", changed)
     for update in (
+        {"working_bytes": 8 * 1024**3 + 1},
         {"measurement_channels": [True]},
         {"measurement_channels": [0, 0]},
         {"measurement_channels": [2]},

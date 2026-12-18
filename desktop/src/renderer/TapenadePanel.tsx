@@ -101,7 +101,7 @@ export function TapenadePanel({ previewJobs, api, source, selection, busy, selec
       archiveSha256={TAPENADE_ARCHIVE_SHA256}
       archiveSource="Zenodo 14748083"
       termsSummary="Runs on local CPU. Tapenade weights are CC BY 4.0 (Gros, Vanaret et al., Zenodo 14748083); Tapenade code is MIT and StarDist is BSD-3-Clause. Loci verifies exact digests before use."
-      unsupportedMessage="This CPU profile requires an Apple silicon Mac."
+      unsupportedMessage="This CPU profile requires Windows x64 or an Apple silicon Mac."
       readyMessage={() => "CPU environment registered and checkpoint verified."}
       runtimeReadyBadge={() => "CPU environment verified"}
       setupDescription={<>Choose or install the shared StarDist CPU environment and the publisher’s <code>{TAPENADE_ARCHIVE}</code> (12.6 MB, Zenodo 14748083, CC BY 4.0). Loci verifies exact digests before use.</>}

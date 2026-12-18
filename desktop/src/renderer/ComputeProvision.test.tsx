@@ -525,9 +525,9 @@ it("does not start more downloads after the settings close during an in-flight r
   expect(actions().slice(3)).toHaveLength(1);
 });
 
-it("requires space on this Mac before downloading and leaves offline setup available", async () => {
+it("requires space on this computer before downloading and leaves offline setup available", async () => {
   const { actions } = await guided(() => ({ ...catalog, available_bytes: 4096 }));
-  expect(await screen.findByText(/more on this Mac/)).toBeVisible();
+  expect(await screen.findByText(/more on this computer/)).toBeVisible();
   await click("Check again");
   expect(actions().slice(2)).toEqual([["worker_offer", selection], ["worker_offer", selection]]);
   set("Worker source", "folder");

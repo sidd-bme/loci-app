@@ -1,10 +1,13 @@
 /**
  * Set LOCI_QA_CARE_SOURCE, LOCI_QA_CARE_ZIP, LOCI_QA_CARE_REFERENCE and LOCI_QA_CARE_PYTHON
- * to the original TIFF, authorized publisher ZIP, independent C replay folder and QA Python
- * with NumPy, tifffile and Pillow. --fixture-preflight opens no app. A packaged journey also
+ * to the original TIFF, authorized publisher ZIP, independent replay folder and QA Python
+ * with NumPy, tifffile and Pillow. The folder holds upstream_bzyx2.npy from the C replay
+ * and, on Windows, windows_bzyx2.npy from the TF2 serving_default signature.
+ * --fixture-preflight opens no app. A packaged journey also
  * requires LOCI_QA_CARE_RUNTIME, LOCI_PACKAGED_APP, LOCI_QA_SOURCE_COMMIT and a fresh
  * LOCI_QA_OUTPUT_ROOT. Only native picker responses are substituted.
  */
+import { resolvePackagedAppLayout } from "../../scripts/packaged-qa-platform.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -78,6 +81,13 @@ async function inspectRecord(page, result, src, job) {
   assert.equal(receipt.model_archive_sha256, weightsSha);
   assert.equal(receipt.runtime.device, "CPU");
   assert.equal(receipt.runtime.tensorflow, "2.16.2");
+  assert.equal(receipt.runtime.onednn, false);
+  assert.equal(receipt.runtime.tensorflow_intra_op_threads, 2);
+  assert.equal(receipt.runtime.tensorflow_inter_op_threads, 1);
+  if (process.platform === "win32") {
+    assert.equal(receipt.runtime.runtime_files_sha256, "ac03e0189845a71eff0aaeec8fbfe1284cb452388eb7b194d6be1dcb7120a6f3");
+    assert.equal(receipt.runtime.python_sha256, "0dfbe445df3da9f94456d4e91d8feda5af587fe3cfb748e4c9fb62544909d385");
+  }
   assert.deepEqual(receipt.sample.output_geometry, oracle.geometry);
   assert.deepEqual(receipt.sample.source_shape_zyx, [38, 1024, 1024]);
   assert.deepEqual(receipt.sample.crop_zyx_half_open, [[5, 21], [368, 440], [529, 633]]);
@@ -154,7 +164,7 @@ async function inspectPlanes(page, result, folder) {
     }
   }
   // Independently decode each actual displayed PNG and compare every RGB pixel with the
-  // min/max projection of the original raw TIFF plane or the separate C API tensor.
+  // min/max projection of the original raw TIFF plane or the independent platform tensor.
   assert.deepEqual((await readOracle({views:folder})).plane_rgb_sha256, oracle.plane_rgb_sha256);
 }
 
@@ -167,7 +177,7 @@ async function journey() {
   for (const asset of [bundle, runtime, reference, path.dirname(source), path.dirname(weights)])
     assert.ok(!inside(await fs.realpath(asset), output), "Use a separate new evidence directory");
   assert.ok(!inside(projectRoot, output) || inside(path.join(projectRoot,".loci/evidence"), output));
-  const resources = path.join(bundle, "Contents/Resources");
+  const { executable: executablePath, resourcesDir: resources, worker } = resolvePackagedAppLayout(bundle);
   const build = JSON.parse(await fs.readFile(path.join(resources, "loci-build-identity.json"), "utf8"));
   assert.match(process.env.LOCI_QA_SOURCE_COMMIT ?? "", /^[0-9a-f]{7,40}$/);
   assert.equal(build.sourceRevision, process.env.LOCI_QA_SOURCE_COMMIT);
@@ -175,12 +185,13 @@ async function journey() {
   await fs.mkdir(output,{mode:0o700});
   const saved = path.join(output,"Restored Planaria.loci-study");
   const report = {status:"running",stage:"launch",build,source_sha256:oracle.source_sha256,
+    reference_comparison:oracle.reference_comparison,
     weights_sha256:weightsSha, selection:oracle.selection, expected_plane_rgb_sha256:oracle.plane_rgb_sha256,
     asar_sha256:await sha256(path.join(resources,"app.asar")),
-    worker_sha256:await sha256(path.join(resources,"loci-engine/loci-engine"))};
+    worker_sha256:await sha256(worker)};
   let app;
   async function start(profile, opens, savePath) {
-    const launched = await launch(path.join(output,profile),[],{executablePath:path.join(bundle,"Contents/MacOS/Loci")});
+    const launched = await launch(path.join(output,profile),[],{executablePath});
     app = launched.app;
     launched.page.setDefaultTimeout(60_000);
     await installAtlasPickers(app,opens,savePath);

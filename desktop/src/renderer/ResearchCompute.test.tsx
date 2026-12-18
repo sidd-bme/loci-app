@@ -93,6 +93,7 @@ it("refreshes the open study after saved resources and readiness change without 
   }
   render(<Harness />);
   await screen.findByRole("option", { name: "cluster-demo, 2 CPU" });
+  expect(screen.getByLabelText("Run on")).toHaveDisplayValue("This computer");
   fireEvent.change(screen.getByLabelText("Run on"), { target: { value: "cluster-demo" } });
   fireEvent.change(screen.getByLabelText("Remote model rights basis"), { target: { value: "written-commercial-clearance" } });
   fireEvent.click(screen.getByRole("button", { name: "Resources" }));

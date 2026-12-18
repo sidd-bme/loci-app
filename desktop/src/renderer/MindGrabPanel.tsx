@@ -1,6 +1,6 @@
 import {VolumeModelPreview, type VolumePreviewJobs} from "./VolumeModelPreview";
 import React, { useEffect, useId, useRef, useState } from "react";
-import { mindGrabUnavailable, type MindGrabReceipt, type MindGrabSelection } from "../shared/mindgrab";
+import { mindGrabArchive, mindGrabUnavailable, type MindGrabReceipt, type MindGrabSelection } from "../shared/mindgrab";
 import type { ResearchDesktopApi, ResearchSource } from "../shared/research-contracts";
 
 export function MindGrabPanel({ previewJobs, projectId, source, supported, busy, setup, onRun, onOpen }: {
@@ -18,7 +18,8 @@ export function MindGrabPanel({ previewJobs, projectId, source, supported, busy,
   const [runtime, setRuntime] = useState<"ready" | "missing" | "damaged" | "installing">("missing");
   const [setupMessage, setSetupMessage] = useState("");
   const setupEpoch = useRef(0);
-  const unavailable = supported ? mindGrabUnavailable(source) : "This runtime requires an Apple silicon Mac.";
+  const archive = mindGrabArchive(window.loci?.platform);
+  const unavailable = supported ? mindGrabUnavailable(source) : "MindGrab requires Windows x64 or an Apple silicon Mac.";
   const readStatus = setup?.mindGrabRuntimeStatus;
   useEffect(() => {
     if (unavailable || !readStatus) return;
@@ -62,11 +63,11 @@ export function MindGrabPanel({ previewJobs, projectId, source, supported, busy,
     <p>MindGrab estimates a brain mask from an uncropped structural head MRI. Review the prediction alongside the original volume.</p>
     {unavailable ? <p role="status">{unavailable}</p> : <>
       {runtime === "ready" ? <p role="status">BrainChop Core 1.1.3 installed.</p> : <>
-        <p>BrainChop Core 1.1.3, Apple silicon CPU. You can also select a local release archive when you preview or extract.</p>
+        <p>BrainChop Core 1.1.3 runs on the CPU. You can also select {archive.name} when you preview or extract.</p>
         {setup?.installMindGrabRuntime && (runtime === "installing" ? <div className="research-actions">
           <span role="status">Downloading and verifying BrainChop…</span>
           <button type="button" onClick={() => void setup.cancelMindGrabDownload?.().catch(() => setSetupMessage("Could not cancel the transfer."))}>Cancel download</button>
-        </div> : <button type="button" disabled={busy} onClick={() => void install()}>Download BrainChop (2.8 MB)</button>)}
+        </div> : <button type="button" disabled={busy} onClick={() => void install()}>Download BrainChop ({(archive.bytes / 1_000_000).toFixed(1)} MB)</button>)}
       </>}
       {setupMessage && <p role="status">{setupMessage}</p>}
       <p id={inputDescriptionId}>Use {source.name} only if it is an uncropped structural head MRI.</p>

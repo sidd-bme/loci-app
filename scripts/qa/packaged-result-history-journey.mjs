@@ -1,48 +1,62 @@
-/** Lead-run macOS journey for synthetic tiled history. The first picker is simulated. */
+/** Node 24, macOS Loci.app or the exact Windows x64 directory containing Loci.exe.
+ * Use a fresh prepare-result-history.py fixture and an existing output parent.
+ * Only the first picker is simulated. LOCI_QA_DISPOSABLE=1 clears the working list.
+ */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { promises as fs } from "node:fs";
+import { createReadStream, promises as fs } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { placeQaWindow } from "./display-placement.mjs";
+import {
+  isDirectExecution, isPathInside, modelQaEnvironment, primaryModifierKey, resolvePackagedAppLayout,
+} from "../packaged-qa-platform.mjs";
+import { parseDevelopmentBuildIdentity } from "../../desktop/src/main/build-identity.ts";
 import { selectStudySection, selectWorkbenchTool } from "../../desktop/tests/workbench-qa-helpers.mjs";
 
 const repo = path.resolve(import.meta.dirname, "../..");
-const require = createRequire(path.join(repo, "desktop/package.json"));
-const { _electron: electron } = require("playwright");
-const requiredPath = (name) => {
-  assert.ok(path.isAbsolute(process.env[name] ?? ""), `${name} must name an absolute path`);
-  return process.env[name];
-};
-assert.equal(process.platform, "darwin");
-assert.equal(process.versions.node.split(".")[0], "24");
-const bundle = requiredPath("LOCI_PACKAGED_APP");
-const fixturePath = requiredPath("LOCI_QA_HISTORY_FIXTURE");
-const fixtureBytes = await fs.readFile(fixturePath);
-const fixture = JSON.parse(fixtureBytes);
-const count = fixture.results.length;
-assert.equal(fixture.schema, "loci.synthetic-result-history/v1");
-assert.ok([100, 1000].includes(count));
-const identity = JSON.parse(await fs.readFile(path.join(bundle, "Contents/Resources/loci-build-identity.json"), "utf8"));
-assert.match(process.env.LOCI_QA_SOURCE_COMMIT ?? "", /^[a-f0-9]{40}$/u);
-assert.equal(identity.sourceRevision, process.env.LOCI_QA_SOURCE_COMMIT);
-const output = await fs.mkdtemp(path.join(requiredPath("LOCI_QA_OUTPUT_ROOT"), "result-history-"));
-const executablePath = path.join(bundle, "Contents/MacOS/Loci");
-const report = {
-  schema: "loci.packaged-result-history-qa/v1",
-  status: "running",
-  count,
-  source_revision: identity.sourceRevision,
-  fixture_sha256: createHash("sha256").update(fixtureBytes).digest("hex"),
-  first_open_picker: "simulated study-folder response",
-  checks: [],
-  page_errors: [],
-};
-const initialRange = `Results ${count - 49}–${count} of ${count}`;
-const previousRange = `Results ${count - 99}–${count - 50} of ${count}`;
-const older = fixture.results[count - 100];
+const findShortcut = `${primaryModifierKey()}+Shift+f`;
 
-async function inspectChoices(page, entry) {
+export function historyLayout(bundle, manifest, outputRoot, checkout, options = {}) {
+  const paths = options.pathApi ?? path;
+  const layout = resolvePackagedAppLayout(bundle, options);
+  const fixtureRoot = paths.dirname(manifest);
+  if (layout.platform === "win32") {
+    for (const location of [bundle, manifest, outputRoot]) {
+      assert.match(location, /^[A-Za-z]:[\\/]/u, "Use an absolute local drive path");
+    }
+  }
+  for (const dir of [fixtureRoot, outputRoot]) {
+    const macEvidence = layout.platform === "darwin" && isPathInside(paths.join(checkout, ".loci", "evidence"), dir, options);
+    assert.ok(macEvidence || !isPathInside(checkout, dir, options), "Keep history QA outside the checkout");
+    assert.ok(!isPathInside(bundle, dir, options), "Keep history QA outside the app");
+  }
+  assert.ok(!isPathInside(fixtureRoot, outputRoot, options), "Keep output outside the generated fixture");
+  return { ...layout, study: paths.join(fixtureRoot, "History.loci-study"), source: paths.join(fixtureRoot, "history.ome.tif") };
+}
+
+export function historyScenario(fixture) {
+  assert.equal(fixture.schema, "loci.synthetic-result-history/v1");
+  assert.equal(fixture.filename, "history.ome.tif");
+  assert.equal(fixture.object_count, 2);
+  const count = fixture.results.length;
+  assert.ok([100, 1000, 10_000].includes(count), "Expected a 100, 1000 or 10000 revision fixture");
+  assert.equal(new Set(fixture.results.map(row => row.id)).size, count);
+  assert.equal(new Set(fixture.results.map(row => row.revision_hash)).size, count);
+  return {
+    fixture, count, older: fixture.results[count - 100],
+    initialRange: `Results ${count - 49}–${count} of ${count}`,
+    previousRange: `Results ${count - 99}–${count - 50} of ${count}`,
+  };
+}
+
+async function sha256(file) {
+  const digest = createHash("sha256");
+  for await (const chunk of createReadStream(file)) digest.update(chunk);
+  return digest.digest("hex");
+}
+
+async function inspectChoices(page, entry, { fixture, older, initialRange, previousRange, output }) {
   const exportPanel = page.getByRole("region", { name: "Export scientific data", exact: true });
   await exportPanel.getByLabel("Data export result scope").selectOption("study");
   const exportPager = exportPanel.getByRole("group", { name: "Data export result pages" });
@@ -94,15 +108,24 @@ async function inspectChoices(page, entry) {
   return { export_selections: [older, newest], intensity_blocked: older, comparison };
 }
 
-async function inspectSearch(page, entry) {
+async function inspectSearch(page, entry, { fixture, older, output }) {
   const finder = page.locator("dialog.result-finder");
   const button = name => finder.getByRole("button", { name, exact: true });
   const input = finder.getByLabel("Search saved results", { exact: true });
   const results = finder.locator(".finder-row");
+  const verifyRecord = async row => {
+    await input.fill(row.revision_hash);
+    await results.first().waitFor();
+    assert.equal(await results.count(), 1);
+    await button("Record").click();
+    for (const text of [fixture.source_id, row.id, row.revision_hash]) {
+      await finder.locator(".finder-binding").getByText(text, { exact: true }).waitFor();
+    }
+  };
   if (entry === "Open study") {
     await page.getByRole("button", { name: "Find saved results" }).click();
   } else {
-    await page.keyboard.press("Meta+Shift+f");
+    await page.keyboard.press(findShortcut);
   }
   await results.nth(49).waitFor();
   assert.equal(await results.count(), 50);
@@ -119,6 +142,11 @@ async function inspectSearch(page, entry) {
   await button("Previous result page").click();
   await finder.getByText("Page 1", { exact: true }).waitFor();
   await results.nth(49).waitFor();
+  // The reviewed row is always the 100th newest. Also reach the far end of the catalog.
+  const oldest = fixture.results[0];
+  await verifyRecord(oldest);
+  await input.clear();
+  await results.nth(49).waitFor();
   await finder.getByLabel("Review state").selectOption("reviewed");
   await results.first().and(finder.getByRole("button", { name: /Reviewed, revision /u })).waitFor();
   assert.equal(await results.count(), 1);
@@ -127,23 +155,16 @@ async function inspectSearch(page, entry) {
   await finder.getByLabel("Working list").selectOption("visible");
   await input.fill("no-result-under-this-identifier");
   await finder.getByText("No saved results match these filters.").waitFor();
-  await input.fill(older.revision_hash);
-  await results.first().waitFor();
-  assert.equal(await results.count(), 1);
-  await button("Record").click();
-  const record = finder.locator(".finder-binding");
-  for (const text of [fixture.source_id, older.id, older.revision_hash]) {
-    await record.getByText(text, { exact: true }).waitFor();
-  }
+  await verifyRecord(older);
   await page.screenshot({ path: path.join(output, entry + "-revision.png") });
   await button("Open result").click();
   await finder.waitFor({ state: "hidden" });
   await page.locator(`#research-layer-stack button[data-result-id="${older.id}"][aria-pressed="true"]`).waitFor();
-  return { opened: older, order: "newest first", page_size: 50, search_entry: entry === "Open study" ? "button" : "keyboard" };
+  return { oldest, opened: older, order: "newest first", page_size: 50, search_entry: entry === "Open study" ? "button" : "keyboard" };
 }
 
 // Changes only the working list, and only in an explicitly disposable fixture.
-async function inspectRecovery(page) {
+async function inspectRecovery(page, { count, older, output }) {
   assert.equal(process.env.LOCI_QA_DISPOSABLE, "1");
   const actions = page.locator(".workspace-record-actions");
   await actions.getByText("Manage images & results", { exact: true }).click();
@@ -160,7 +181,7 @@ async function inspectRecovery(page) {
   assert.equal(await actions.locator(".workspace-restorable button[aria-label^=Restore]").count(), 50);
   await pages.getByRole("button", { name: "Previous" }).click();
   assert.equal(await actions.locator(".workspace-restorable button[aria-label^=Restore]").count(), 50);
-  await page.keyboard.press("Meta+Shift+f");
+  await page.keyboard.press(findShortcut);
   const finder = page.locator("dialog.result-finder");
   await finder.getByLabel("Working list").selectOption("hidden");
   await finder.getByLabel("Search saved results", { exact: true }).fill(older.revision_hash);
@@ -181,7 +202,7 @@ async function inspectRecovery(page) {
   return { restored: older, after_undo: count };
 }
 
-async function inspect(page) {
+async function inspect(page, { fixture, count, older, initialRange, previousRange }) {
   const layerStack = page.locator("#research-layer-stack");
   const pager = layerStack.getByRole("group", { name: "Result history pages" });
   const rows = layerStack.locator("button[data-result-id]");
@@ -223,68 +244,120 @@ async function inspect(page) {
   return refreshMs;
 }
 
-try {
-  for (const entry of ["Open study", "Recent work"]) {
-    const app = await electron.launch({
-      executablePath,
-      args: ["--user-data-dir=" + path.join(output, "profile")],
-      cwd: path.join(repo, "desktop"),
-      timeout: 120_000,
-      env: { ...process.env, LOCI_MODEL_HOME: path.join(output, "models") },
-    });
-    try {
-      const page = await app.firstWindow();
-      page.setDefaultTimeout(45_000);
-      if (process.env.LOCI_QA_SECONDARY_DISPLAY) {
-        await placeQaWindow(app, { requestedDisplay: process.env.LOCI_QA_SECONDARY_DISPLAY, launch: report.checks.length + 1 }, report);
+async function run() {
+  assert.equal(process.versions.node.split(".")[0], "24");
+  const requiredPath = name => {
+    assert.ok(path.isAbsolute(process.env[name] ?? ""), `${name} must name an absolute path`);
+    return process.env[name];
+  };
+  const bundle = requiredPath("LOCI_PACKAGED_APP");
+  const manifest = requiredPath("LOCI_QA_HISTORY_FIXTURE");
+  const root = requiredPath("LOCI_QA_OUTPUT_ROOT");
+  historyLayout(bundle, manifest, root, repo);
+  const fixturePath = await fs.realpath(manifest);
+  const outputRoot = await fs.realpath(root);
+  const layout = historyLayout(await fs.realpath(bundle), fixturePath, outputRoot, await fs.realpath(repo));
+  const { platform, arch, executable, resourcesDir, study, source } = layout;
+  const fixtureBytes = await fs.readFile(fixturePath);
+  const scenario = historyScenario(JSON.parse(fixtureBytes));
+  const { fixture, count, older, initialRange } = scenario;
+  assert.equal(fixture.study, study, "Open only the generated study next to fixture.json");
+  assert.equal(await fs.realpath(study), study);
+  assert.equal(await fs.realpath(source), source);
+  assert.equal(await sha256(source), fixture.source_sha256);
+  const identityPath = path.join(resourcesDir, "loci-build-identity.json");
+  const identity = parseDevelopmentBuildIdentity(JSON.parse(await fs.readFile(identityPath, "utf8")));
+  assert.match(process.env.LOCI_QA_SOURCE_COMMIT ?? "", /^[a-f0-9]{40}$/u);
+  assert.equal(identity.sourceRevision, process.env.LOCI_QA_SOURCE_COMMIT);
+  assert.equal(identity.sourceDirty, false);
+  const report = {
+    schema: "loci.packaged-result-history-qa/v1",
+    status: "running",
+    count, platform, arch, build: identity,
+    source_revision: identity.sourceRevision,
+    worker_sha256: await sha256(layout.worker),
+    asar_sha256: await sha256(layout.asar),
+    fixture_sha256: createHash("sha256").update(fixtureBytes).digest("hex"),
+    source_sha256: fixture.source_sha256,
+    first_open_picker: "simulated study-folder response",
+    checks: [],
+    page_errors: [],
+  };
+  const require = createRequire(path.join(repo, "desktop/package.json"));
+  const { _electron: electron } = require("playwright");
+  const output = await fs.mkdtemp(path.join(outputRoot, "result-history-"));
+  scenario.output = output;
+  const profile = path.join(output, "profile");
+  const { env, directories } = modelQaEnvironment(profile, platform);
+  for (const dir of directories) await fs.mkdir(dir, { recursive: true, mode: 0o700 });
+  try {
+    for (const entry of ["Open study", "Recent work"]) {
+      const app = await electron.launch({
+        executablePath: executable,
+        args: ["--user-data-dir=" + profile],
+        cwd: output,
+        timeout: 120_000,
+        env,
+      });
+      try {
+        const actual = await app.evaluate(({ app }) => app.getPath("userData"));
+        assert.equal(await fs.realpath(actual), await fs.realpath(profile));
+        const page = await app.firstWindow();
+        page.setDefaultTimeout(45_000);
+        if (platform === "win32" || env.LOCI_QA_SECONDARY_DISPLAY) {
+          await placeQaWindow(app, { requestedDisplay: env.LOCI_QA_SECONDARY_DISPLAY, launch: report.checks.length + 1 }, report);
+        }
+        page.on("pageerror", (error) => report.page_errors.push(error.message));
+        await page.locator("main.image-first-empty").waitFor();
+        if (entry === "Open study") {
+          await app.evaluate(({ dialog }, selected) => {
+            dialog.showOpenDialog = async (...args) => {
+              if (args.at(-1)?.title !== "Open research study") throw new Error("Unexpected picker");
+              return { canceled: false, filePaths: [selected] };
+            };
+          }, fixture.study);
+        }
+        const started = performance.now();
+        if (entry === "Open study") {
+          await page.getByRole("button", { name: "Open study", exact: true }).click();
+        } else {
+          await page.getByRole("region", { name: "Recent work", exact: true })
+            .getByRole("button", { name: "History", exact: true }).click();
+        }
+        await page.locator("#research-layer-stack").getByText(initialRange, { exact: true }).waitFor();
+        const entryMs = performance.now() - started;
+        const refreshMs = await inspect(page, scenario);
+        const search = await inspectSearch(page, entry, scenario);
+        const choices = await inspectChoices(page, entry, scenario);
+        if (entry === "Recent work" && process.env.LOCI_QA_DISPOSABLE === "1") {
+          report.recovery = await inspectRecovery(page, scenario);
+        }
+        report.checks.push({ entry, entry_ms: entryMs, refresh_ms: refreshMs, inspected: older, search, choices });
+      } catch (error) {
+        const page = app.windows()[0];
+        if (page) {
+          await page.screenshot({ path: path.join(output, "failure.png") }).catch(() => {});
+          report.last_search = await page.locator(".result-finder").allTextContents().catch(() => []);
+        }
+        throw error;
+      } finally {
+        const closed = app.waitForEvent("close", { timeout: 30_000 });
+        await app.evaluate(({ app }) => { setImmediate(() => app.quit()); });
+        await closed;
       }
-      page.on("pageerror", (error) => report.page_errors.push(error.message));
-      await page.locator("main.image-first-empty").waitFor();
-      if (entry === "Open study") {
-        await app.evaluate(({ dialog }, selected) => {
-          dialog.showOpenDialog = async (...args) => {
-            if (args.at(-1)?.title !== "Open research study") throw new Error("Unexpected picker");
-            return { canceled: false, filePaths: [selected] };
-          };
-        }, fixture.study);
-      }
-      const started = performance.now();
-      if (entry === "Open study") {
-        await page.getByRole("button", { name: "Open study", exact: true }).click();
-      } else {
-        await page.getByRole("region", { name: "Recent work", exact: true })
-          .getByRole("button", { name: "History", exact: true }).click();
-      }
-      await page.locator("#research-layer-stack").getByText(initialRange, { exact: true }).waitFor();
-      const entryMs = performance.now() - started;
-      const refreshMs = await inspect(page);
-      const search = await inspectSearch(page, entry);
-      const choices = await inspectChoices(page, entry);
-      if (entry === "Recent work" && process.env.LOCI_QA_DISPOSABLE === "1") {
-        report.recovery = await inspectRecovery(page);
-      }
-      report.checks.push({ entry, entry_ms: entryMs, refresh_ms: refreshMs, inspected: older, search, choices });
-    } catch (error) {
-      const page = app.windows()[0];
-      if (page) {
-        await page.screenshot({ path: path.join(output, "failure.png") }).catch(() => {});
-        report.last_search = await page.locator(".result-finder").allTextContents().catch(() => []);
-      }
-      throw error;
-    } finally {
-      const closed = app.waitForEvent("close", { timeout: 30_000 });
-      await app.evaluate(({ app }) => { setImmediate(() => app.quit()); });
-      await closed;
     }
+    assert.deepEqual(report.page_errors, []);
+    assert.equal(await sha256(source), fixture.source_sha256, "Source bytes changed");
+    report.status = "pass";
+  } catch (error) {
+    report.status = "fail";
+    report.error = String(error.stack ?? error);
+    throw error;
+  } finally {
+    const receipt = path.join(output, "receipt.json");
+    await fs.writeFile(receipt, JSON.stringify(report, null, 2) + "\n");
+    process.stdout.write(receipt + "\n");
   }
-  assert.deepEqual(report.page_errors, []);
-  report.status = "pass";
-} catch (error) {
-  report.status = "fail";
-  report.error = String(error.stack ?? error);
-  throw error;
-} finally {
-  const receipt = path.join(output, "receipt.json");
-  await fs.writeFile(receipt, JSON.stringify(report, null, 2) + "\n");
-  process.stdout.write(receipt + "\n");
 }
+
+if (isDirectExecution(process.argv[1], import.meta.url)) await run();

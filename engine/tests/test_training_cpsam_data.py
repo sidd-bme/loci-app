@@ -68,7 +68,8 @@ def test_no_torch_or_archive_loader_imported(tmp_path: Path) -> None:
         "class _B:\n"
         "    def find_spec(self, n, p=None, t=None):\n"
         "        if n.split('.', 1)[0] in {'torch', 'cellpose'}: raise AssertionError(n)\n"
-        "sys.meta_path.insert(0, _B()); os.environ['HOME'] = sys.argv[1]\n"
+        "sys.meta_path.insert(0, _B())\n"
+        "os.environ['HOME'] = os.environ['USERPROFILE'] = sys.argv[1]\n"
         "from loci_engine import cellpose_backend as cb, training_cpsam_data as d\n"
         "p, S = d.remote_checkpoint(), cb.CellposeModelSpec\n"
         "d.ORIGINAL = S('cellpose-sam-website', 'cpsam', sys.argv[2], int(sys.argv[3]))\n"
@@ -114,6 +115,7 @@ def test_pinned_layout_schema_shapes_order_and_trailer_math() -> None:
     assert order[:5] == [0, 1, 10, 100, 101] and order.index(10) < order.index(2)
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX remote worker home and UID")
 def test_remote_checkpoint_home_symlink_sublinks_and_posix_uid(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -165,9 +167,12 @@ def test_original_verify_only_default_path_and_bounded_guards(
     checks: list[int] = []
     assert cpsam.original(check=lambda: checks.append(1), verify_only=True) == {} and checks
     fifo, leaf = tmp_path / "pipe", tmp_path / "leaf_link"
-    os.mkfifo(fifo)
-    leaf.symlink_to(managed)
-    for bad_path in (tmp_path / "missing", tmp_path, fifo, leaf):
+    invalid = [tmp_path / "missing", tmp_path]
+    if os.name != "nt":
+        os.mkfifo(fifo)
+        leaf.symlink_to(managed)
+        invalid.extend([fifo, leaf])
+    for bad_path in invalid:
         with pytest.raises(ValueError):
             cpsam.original(path=bad_path, verify_only=True)
     for variant in (blob[:-1], blob + b"\x00"):
@@ -261,6 +266,17 @@ def test_original_detects_mid_read_mutations(
         else:
             ckpt.write_bytes(blob + b"X")
 
+    if os.name == "nt":
+        # NTFS either blocks the mutation or the pinned reader rejects the change.
+        with pytest.raises(ValueError) as failure:
+            cpsam.original(path=ckpt, check=mutate, verify_only=verify_only)
+        assert done
+        if isinstance(failure.value.__cause__, PermissionError):
+            assert ckpt.read_bytes() == blob
+        else:
+            assert "changed" in str(failure.value) or pattern in str(failure.value)
+        return
+
     with pytest.raises(ValueError, match=pattern):
         cpsam.original(path=ckpt, check=mutate, verify_only=verify_only)
 
@@ -278,10 +294,18 @@ def test_original_pre_open_swap_and_cancellation(
             os.replace(decoy, ckpt)
         return real_open(path_arg, flags, *args, **kwargs)
 
-    with monkeypatch.context() as mp:
-        mp.setattr(cpsam.os, "open", swap_open)
-        with pytest.raises(ValueError, match="replaced"):
-            cpsam.original(path=ckpt, verify_only=True)
+    if os.name == "nt":
+
+        def assert_pinned():
+            with pytest.raises(PermissionError):
+                os.replace(decoy, ckpt)
+
+        assert cpsam.original(path=ckpt, check=assert_pinned, verify_only=True) == {}
+    else:
+        with monkeypatch.context() as mp:
+            mp.setattr(cpsam.os, "open", swap_open)
+            with pytest.raises(ValueError, match="replaced"):
+                cpsam.original(path=ckpt, verify_only=True)
     for verify_only in (True, False):
         calls, limit = 0, (1 if verify_only else 2)
 

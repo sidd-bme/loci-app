@@ -1,7 +1,9 @@
 import hashlib
+import os
 from pathlib import Path
 
 import pytest
+from local_links import directory_link, file_link
 
 from loci_engine import plantseg_assets as assets
 from loci_engine.research_rpc import dispatch_research
@@ -47,15 +49,17 @@ def test_wrong_file_symlink_and_cancellation_preserve_installed_checkpoint(weigh
         assets.install_checkpoint(weights)
     weights.write_bytes(original)
     link = weights.with_suffix(".link")
-    link.symlink_to(weights)
+    file_link(link, weights)
     with pytest.raises(ValueError):
         assets.install_checkpoint(link)
+    link.unlink()
     with pytest.raises(ValueError):
         assets.install_checkpoint(Path("relative.pytorch"))
     folder = assets._default_model_home() / assets._FOLDER
     before = (folder / assets.CHECKPOINT).stat()
+    staging = ".loci-*.part" if os.name == "nt" else ".install-*"
     with pytest.raises(InterruptedError):
-        assets.install_checkpoint(weights, cancel_check=lambda: any(folder.glob(".install-*")))
+        assets.install_checkpoint(weights, cancel_check=lambda: any(folder.glob(staging)))
     assert [p.name for p in folder.iterdir()] == [assets.CHECKPOINT]
     assert before.st_ino == (folder / assets.CHECKPOINT).stat().st_ino
     assert assets.trusted_checkpoint() == original
@@ -70,7 +74,7 @@ def test_disallows_linked_model_store_and_unexpected_setup_fields(weights, tmp_p
     folder.parent.mkdir()
     target = tmp_path / "other"
     target.mkdir()
-    folder.symlink_to(target, target_is_directory=True)
+    directory_link(folder, target)
     with pytest.raises(ValueError):
         assets.install_checkpoint(weights)
     assert not list(target.iterdir())
@@ -82,3 +86,19 @@ def test_disallows_linked_model_store_and_unexpected_setup_fields(weights, tmp_p
     ):
         with pytest.raises(ValueError):
             dispatch_research(method, args)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Uses native NTFS handles")
+def test_repair_refuses_linked_destination_and_replaces_damaged_weight(weights):
+    assert assets.install_checkpoint(weights)["ready"]
+    path = assets._default_model_home() / assets._FOLDER / assets.CHECKPOINT
+    path.write_bytes(b"damaged")
+    assert not assets.status()["model_ready"]
+    link = weights.with_suffix(".copy")
+    link.hardlink_to(path)
+    with pytest.raises(ValueError):
+        assets.install_checkpoint(weights)
+    assert path.samefile(link) and link.read_bytes() == b"damaged"
+    link.unlink()
+    assert assets.install_checkpoint(weights)["ready"]
+    assert assets.trusted_checkpoint() == weights.read_bytes()

@@ -4,6 +4,7 @@
  * Model Zoo panel. It requires only the source fixture. --fixture-preflight never launches the app.
  * The native run also requires LOCI_PACKAGED_APP, LOCI_QA_SOURCE_COMMIT and a new LOCI_QA_OUTPUT_ROOT.
  */
+import { optionalRuntimeBytes, optionalRuntimePython, resolvePackagedAppLayout } from "../../scripts/packaged-qa-platform.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
@@ -37,7 +38,7 @@ if (!managedInstall) {
   await plainFile(archive, "Published StarDist 2D checkpoint archive");
   assert.equal((await fileIdentity(archive)).sha256, archiveHash);
   assert.ok((await fs.stat(runtime)).isDirectory());
-  assert.ok((await fs.stat(path.join(runtime, "bin/python"))).isFile());
+  assert.ok((await fs.stat(optionalRuntimePython(runtime))).isFile());
 }
 
 if (process.argv.includes("--fixture-preflight")) {
@@ -133,8 +134,7 @@ async function journey() {
     !inside(bundle, output) &&
       (!inside(projectRoot, output) || inside(path.join(projectRoot, ".loci/evidence"), output)),
   );
-  const executablePath = path.join(bundle, "Contents/MacOS/Loci");
-  const resources = path.join(bundle, "Contents/Resources");
+  const { executable: executablePath, resourcesDir: resources, worker } = resolvePackagedAppLayout(bundle);
   const build = JSON.parse(
     await fs.readFile(path.join(resources, "loci-build-identity.json"), "utf8"),
   );
@@ -150,7 +150,7 @@ async function journey() {
     source_sha256: sourceHash,
     archive_sha256: archiveHash,
     asarSha256: await sha256(path.join(resources, "app.asar")),
-    workerSha256: await sha256(path.join(resources, "loci-engine", "loci-engine")),
+    workerSha256: await sha256(worker),
   };
   let app;
 
@@ -203,7 +203,7 @@ async function journey() {
       await approve.or(failure).first().waitFor();
       assert.deepEqual(await failure.allTextContents(), []);
       const planText = await panel.getByText(/download \(.+shared CPU environment \+ .+checkpoint\)/u).innerText();
-      const total = 432_214_228 + 5_320_433;
+      const total = optionalRuntimeBytes("stardist") + 5_320_433;
       const size = await page.evaluate(bytes => (bytes / 1_000_000).toLocaleString(undefined, { maximumFractionDigits: 1 }), total);
       assert.ok(planText.includes(`${size} MB`), planText);
       assert.ok(await approve.isEnabled(), await panel.innerText());
