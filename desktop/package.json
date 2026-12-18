@@ -68,7 +68,7 @@
     "playwright": "^1.62.1",
     "tar": "file:./scripts/node-gyp-tar-compat",
     "typescript": "^7.0.2",
-    "vite": "^8.2.4",
+    "vite": "^8.2.6",
     "vitest": "4.1.12"
   },
   "author": "Loci contributors",

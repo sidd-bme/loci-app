@@ -17,17 +17,16 @@ import shutil
 import stat
 import sys
 import uuid
-from contextlib import suppress
 from pathlib import Path
 
 from .export import _rename_noreplace
 from .quantitative import MAX_OBJECTS, Geometry, exact_keys, integer
 from .research_data_export import (
-    _DIRECTORY_FLAGS,
     _FILE_FLAGS,
-    _capability,
     _destination,
     _identity,
+    _package_capability,
+    _package_stage,
     _verify_files,
 )
 from .research_project import (
@@ -1370,7 +1369,7 @@ def plan(project, report_id, check=None):
 
 def grant(project, report_id, expected_plan_hash, destination):
     """Trusted native destination selection only; renderer/agent receives no path."""
-    _capability()
+    _package_capability()
     current = plan(project, checked_id(report_id))
     if current["plan_hash"] != _sha(expected_plan_hash):
         raise ValueError("Wound report inputs changed; prepare a fresh export preview")
@@ -1648,7 +1647,7 @@ def _contents(report, status):
 
 def publish(project, report_id, expected_plan, destination, check=None):
     """Stage metadata + exact retained masks, verify twice, then atomic no-replace."""
-    _capability()
+    _package_capability()
 
     def bound():
         if check:
@@ -1696,29 +1695,11 @@ def publish(project, report_id, expected_plan, destination, check=None):
         or shutil.disk_usage(target.parent).free < size
     ):
         raise ValueError("Wound package exceeds its file, byte or available-disk budget")
-    parent_fd = os.open(target.parent, _DIRECTORY_FLAGS)
-    stage_name = ".loci-wound-" + uuid.uuid4().hex
-    stage_fd = None
-    stage_identity = None
-    published = False
-    parent_identity = _identity(os.fstat(parent_fd))
-    try:
-        if target.parent.resolve(strict=True) != target.parent or parent_identity != _identity(
-            target.parent.lstat()
-        ):
-            raise ValueError("Wound export destination parent changed")
-        os.mkdir(stage_name, 0o700, dir_fd=parent_fd)
-        stage_fd = os.open(stage_name, _DIRECTORY_FLAGS, dir_fd=parent_fd)
-        stage_identity = _identity(os.fstat(stage_fd))
+    with _package_stage(target, ".loci-wound-") as stage:
         for name, text in contents.items():
             if check:
                 check()
-            fd = os.open(
-                name,
-                os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0),
-                0o600,
-                dir_fd=stage_fd,
-            )
+            fd = stage.create(name)
             with os.fdopen(fd, "wb") as stream:
                 encoded = text.encode()
                 for offset in range(0, len(encoded), 65536):
@@ -1730,10 +1711,13 @@ def publish(project, report_id, expected_plan, destination, check=None):
         for entry in masks:
             if check:
                 check()
-            source_fd = os.open(
-                project.arrays / (entry["sha256"] + ".npy"),
-                _FILE_FLAGS | getattr(os, "O_NONBLOCK", 0),
-            )
+            path = project.arrays / (entry["sha256"] + ".npy")
+            if os.name == "nt":
+                from .windows_files import open_path
+
+                source_fd = open_path(path)
+            else:
+                source_fd = os.open(path, _FILE_FLAGS | getattr(os, "O_NONBLOCK", 0))
             destination_fd = None
             try:
                 source_stat = os.fstat(source_fd)
@@ -1742,12 +1726,7 @@ def publish(project, report_id, expected_plan, destination, check=None):
                     or source_stat.st_size != entry["size_bytes"]
                 ):
                     raise ValueError("Wound source mask type or byte size changed")
-                destination_fd = os.open(
-                    entry["name"],
-                    os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0),
-                    0o600,
-                    dir_fd=stage_fd,
-                )
+                destination_fd = stage.create(entry["name"])
                 with os.fdopen(destination_fd, "wb") as stream:
                     destination_fd = None
                     copied = 0
@@ -1771,53 +1750,18 @@ def publish(project, report_id, expected_plan, destination, check=None):
                 if destination_fd is not None:
                     os.close(destination_fd)
                 os.close(source_fd)
-        os.fsync(stage_fd)
-        _verify_files(stage_fd, records, check)
+        stage.flush()
+        _verify_files(stage.files, records, check)
         bound()
-        _verify_files(stage_fd, records, check)
+        _verify_files(stage.files, records, check)
         bound()
-        if (
-            target.parent.resolve(strict=True) != target.parent
-            or parent_identity != _identity(target.parent.lstat())
-            or stage_identity
-            != _identity(os.stat(stage_name, dir_fd=parent_fd, follow_symlinks=False))
-        ):
-            raise ValueError("Wound publication directory changed")
-        if check:
-            check()
-        _rename_noreplace(stage_name, target.name, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
-        published = True
-        if target.parent.resolve(strict=True) != target.parent or parent_identity != _identity(
-            target.parent.lstat()
-        ):
-            raise RuntimeError(
-                "Wound package published; destination parent moved. Inspect before retrying"
-            )
-        os.fsync(parent_fd)
+        stage.publish(records, _rename_noreplace, check)
         return {
             "schema": "loci.wound-closure-export-receipt/v1",
             "basename": target.name,
             "report_hash": report["report_hash"],
             "manifest_sha256": records["manifest.json"]["sha256"],
         }
-    finally:
-        if stage_fd is not None:
-            if not published:
-                error = sys.exception()
-                try:
-                    with suppress(FileNotFoundError):
-                        if (
-                            _identity(os.stat(stage_name, dir_fd=parent_fd, follow_symlinks=False))
-                            == stage_identity
-                        ):
-                            shutil.rmtree(stage_name, dir_fd=parent_fd)
-                except OSError:
-                    if error:
-                        error.add_note("Owned wound export staging cleanup failed")
-                    else:
-                        raise
-            os.close(stage_fd)
-        os.close(parent_fd)
 
 
 def execute_export(workbench, request, job_id=None, publication_guard=None):

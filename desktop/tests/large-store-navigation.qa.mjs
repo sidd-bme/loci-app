@@ -1,11 +1,19 @@
-/** Packaged local OME-Zarr navigation. The native picker is simulated. No model downloads. */
+/** Packaged local OME-Zarr navigation. The native picker is simulated. No model downloads.
+ * Set LOCI_PACKAGED_APP, LOCI_QA_SOURCE_COMMIT, LOCI_QA_ZARR, LOCI_QA_ZARR_SHA256
+ * (Loci manifest digest) and LOCI_QA_OUTPUT_ROOT (new directory, existing parent).
+ * On Windows use the folder containing Loci.exe and a foreground x64 desktop.
+ */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createReadStream, promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { _electron as electron } from "playwright";
+import { isPathInside, resolvePackagedAppLayout } from "../../scripts/packaged-qa-platform.mjs";
 import { placeQaWindow } from "../../scripts/qa/display-placement.mjs";
+import {
+  largeLaunchOptions, largeWindowsLayout, startWindowsMemory, verifyLargeWindowsLaunch, verifyLargeWindowsPackage,
+} from "./large-windows-qa.mjs";
 import { startProcessTreeRssSampler } from "./navigation-performance-qa-helpers.mjs";
 
 async function digest(file) {
@@ -30,23 +38,26 @@ async function footprint(root) {
   return { files, bytes };
 }
 const env = process.env;
-const appPath = env.LOCI_PACKAGED_APP;
-const input = env.LOCI_QA_ZARR;
-const output = env.LOCI_QA_OUTPUT_ROOT;
-for (const p of [appPath, output, input]) assert.ok(path.isAbsolute(p));
+const windows = process.platform === "win32";
+const config = windows ? largeWindowsLayout(env, "LOCI_QA_ZARR") : resolvePackagedAppLayout(env.LOCI_PACKAGED_APP);
+const { executable, worker, asar, resourcesDir } = config;
+const input = config.input ?? env.LOCI_QA_ZARR;
+const output = config.root ?? env.LOCI_QA_OUTPUT_ROOT;
+for (const p of [env.LOCI_PACKAGED_APP, output, input]) assert.ok(path.isAbsolute(p));
 assert.match(env.LOCI_QA_ZARR_SHA256, /^[a-f0-9]{64}$/u);
 assert.match(env.LOCI_QA_SOURCE_COMMIT, /^[a-f0-9]{40}$/u);
+const build = windows ? await verifyLargeWindowsPackage(config)
+  : JSON.parse(await fs.readFile(path.join(resourcesDir, "loci-build-identity.json"), "utf8"));
 assert.ok((await fs.lstat(input)).isDirectory());
-assert.ok((await fs.realpath(input)) === input && !(await fs.realpath(path.dirname(output))).startsWith(input));
-const resources = path.join(appPath, "Contents/Resources");
-const build = JSON.parse(await fs.readFile(path.join(resources, "loci-build-identity.json"), "utf8"));
+assert.equal(path.relative(await fs.realpath(input), input), "");
+assert.ok(!isPathInside(input, await fs.realpath(path.dirname(output))));
 assert.equal(build.sourceDirty, false);
 assert.equal(build.sourceRevision, env.LOCI_QA_SOURCE_COMMIT);
-const worker = path.join(resources, "loci-engine/loci-engine");
-const executable = path.join(appPath, "Contents/MacOS/Loci");
 const report = {
   schema: "loci.packaged-store-navigation/v1", build, source: env.LOCI_QA_ZARR_SHA256,
-  asar: await digest(path.join(resources, "app.asar")), executable: await digest(executable),
+  asar: await digest(asar), executable: await digest(executable),
+  platform: process.platform, arch: process.arch,
+  platform_driver: await digest(path.join(import.meta.dirname, "large-windows-qa.mjs")),
   engine: await digest(worker), driver: await digest(import.meta.filename), ram: os.totalmem(),
   basis: [
     "Local OME-Zarr and a fresh profile. The filesystem cache is uncontrolled.",
@@ -61,15 +72,13 @@ await fs.mkdir(output, { mode: 0o700 });
 const profile = path.join(output, "profile");
 let app, sampler;
 try {
-  app = await electron.launch({
-    executablePath: executable, args: [`--user-data-dir=${profile}`],
-    env: { ...env, LOCI_QA_SKIP_SETUP: "1", LOCI_MODEL_HOME: path.join(output, "models") },
-    timeout: 120_000,
-  });
+  const options = await largeLaunchOptions(output, profile);
+  app = await electron.launch({ executablePath: executable, ...options });
   const page = await app.firstWindow();
   page.setDefaultTimeout(120_000);
   page.on("pageerror", error => report.page_errors.push(error.message));
-  await placeQaWindow(app, { requestedDisplay: env.LOCI_QA_SECONDARY_DISPLAY, launch: 1 }, report);
+  const pid = windows ? await verifyLargeWindowsLaunch(app, page, config, profile, report) : app.process().pid;
+  if (!windows) await placeQaWindow(app, { requestedDisplay: env.LOCI_QA_SECONDARY_DISPLAY, launch: 1 }, report);
   await app.evaluate(({ dialog }, file) => {
     dialog.showOpenDialog = async (...args) => {
       if (args.at(-1)?.title !== "Select an OME-Zarr image directory") throw new Error("Unexpected file dialog");
@@ -80,7 +89,8 @@ try {
   await page.getByRole("button", { name: "More opening options", exact: true }).click();
   const open = page.getByRole("button", { name: "OME-Zarr store", exact: true });
   await open.waitFor();
-  sampler = await startProcessTreeRssSampler(app.process().pid, { intervalMs: 200, workerCommandIncludes: "/Resources/loci-engine/" });
+  sampler = windows ? await startWindowsMemory(pid, worker, options.env, 200)
+    : await startProcessTreeRssSampler(pid, { intervalMs: 200, workerCommandIncludes: "/Resources/loci-engine/" });
   report.profile_at_start = await footprint(profile);
   // Observe the real draw calls. Do not replace image bytes, returned values or the workbench API.
   await page.evaluate(() => {
@@ -183,6 +193,8 @@ try {
   report.dimensions = source.metadata.dimensions;
   await page.screenshot({ path: path.join(output, "overview.png") });
   const native = await act("native", () => viewer.getByRole("button", { name: "1:1", exact: true }).click(), { level: 0, requireBytesAbove: overview.bytes });
+  if (windows) assert.ok(Math.abs(native.camera.scale * report.device_pixel_ratio - 1) < 1e-9,
+    "The 1:1 view must show one source pixel per physical pixel");
   await page.screenshot({ path: path.join(output, "native.png") });
   const bounds = await image.boundingBox();
   assert.ok(bounds.width >= 400 && bounds.height >= 260);
@@ -210,20 +222,28 @@ try {
   const repeat = await act("return", () => viewer.getByRole("button", { name: "1:1", exact: true }).click(), { level: 0 });
   assert.equal(repeat.canvas_sha256, native.canvas_sha256);
   assert.deepEqual(report.page_errors, []);
+  const measured = sampler;
+  sampler = null;
+  report.rss = await measured.stop();
   report.status = "passed";
 } catch (error) {
   report.status = "failed";
   report.error = error.stack;
   throw error;
 } finally {
-  if (sampler) report.rss = await sampler.stop();
+  if (sampler && !report.rss) {
+    report.rss = await sampler.stop().catch(error => ({ failed: error.message }));
+  }
   if (app) {
     const closed = app.waitForEvent("close", { timeout: 30_000 });
     await app.evaluate(({ app }) => { setImmediate(() => app.quit()); });
     await closed;
   }
-  report.profile_on_exit = await footprint(profile);
+  report.profile_on_exit = await footprint(profile).catch(error => {
+    if (report.status !== "failed") throw error;
+    return { failed: error.message };
+  });
   report.ended = new Date().toISOString();
   await fs.writeFile(path.join(output, "navigation.json"), JSON.stringify(report, null, 2) + "\n");
-  console.log(JSON.stringify({ status: report.status, actions: report.actions.length, peak_kb: report.rss?.launch_process_tree.peak_kb }));
+  console.log(JSON.stringify({ status: report.status, actions: report.actions.length, peak_kb: report.rss?.launch_process_tree?.peak_kb }));
 }

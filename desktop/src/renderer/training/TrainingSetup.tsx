@@ -1,3 +1,4 @@
+import { useWindowsCudaSetup } from "../use-windows-cuda-setup";
 import { OriginalWeights } from "./OriginalWeights";
 import { useMemo, useState } from "react";
 import { type Config, type Desk, type Plan, type Spec, bytes, id, isDigest, jobKey, knownOriginal, launch, modelNames, ORIGINAL, originalProfile, request, sameSettings, when } from "./contracts";
@@ -83,6 +84,7 @@ export function TrainingSetup({ desk, datasetId, setDataset, baseId, setBase }: 
     ...config, architecture: base?.card.config.architecture ?? config.architecture,
     device: profile ? profile.resources.gpus ? "cuda" : "cpu" : config.device,
   }), [profile, config, base]);
+  const cuda = useWindowsCudaSetup(api, !target && actual.device === "cuda", !!desk.pending);
   const spec: Spec | undefined = dataset && {
     dataset_id: datasetId, dataset_sha256: dataset.digest, base_model_id: base?.id ?? null,
     target: target || null, config: actual,
@@ -99,7 +101,7 @@ export function TrainingSetup({ desk, datasetId, setDataset, baseId, setBase }: 
       change={value => update({ [key]: value })} />;
   }
   function checkPlan() {
-    if (!spec) return;
+    if (cuda.blocked || !spec) return;
     setReview(undefined); setConsent(false);
     desk.run("Checking the training plan…", async () => {
       if (profile?.app_target) {
@@ -117,7 +119,7 @@ export function TrainingSetup({ desk, datasetId, setDataset, baseId, setBase }: 
     }, data => setReview({ data, identity }));
   }
   function submit() {
-    if (!consent || !plan || desk.pending) return;
+    if (cuda.blocked || !consent || !plan || desk.pending) return;
     const runId = id();
     const key = jobKey("start");
     setConsent(false);
@@ -187,6 +189,7 @@ export function TrainingSetup({ desk, datasetId, setDataset, baseId, setBase }: 
         <p>{profile ? "The worker needs Loci training support and Torch 2.13.0. Loci checks before uploading images." :
           "CPU works without a dedicated GPU. CUDA needs a compatible NVIDIA installation."}{" "}
           <button className="cs-inline" onClick={desk.onSetup}>Compute settings</button></p>
+        {cuda.setup}
         <h4>Cell scale and sampling</h4>
         <div className="cs-pair">
           {numeric("diameter_px","Typical diameter (px)",6,1024)}
@@ -223,12 +226,12 @@ export function TrainingSetup({ desk, datasetId, setDataset, baseId, setBase }: 
           onClick={() => update({ working_bytes: 4 * 2**30 })}>Set 4 GiB working limit</button></>}</p>}
       {reason && <p className="cs-advisory">{reason}</p>}
       {!plan && <><p>Estimate the budget and check permissions. {profile?.app_target && "This also connects the saved target to this study. "}No training or upload starts here.</p>
-        <button className="cs-primary" disabled={!!desk.pending || !!reason} onClick={checkPlan}>Review plan</button></>}
+        <button className="cs-primary" disabled={cuda.blocked || !!desk.pending || !!reason} onClick={checkPlan}>Review plan</button></>}
       {plan && <><PlanDetails plan={plan} />
         <label className="cs-check"><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} />
           <span>{adapt && "Use the original Cellpose-SAM weights for private research. "}{plan.target ? `I approve sending these inputs to ${plan.target.alias}, running the job and retrieving its model.` :
             "I approve training this model within the reviewed budget."}</span></label>
-        <button className="cs-primary" data-testid="training-start" disabled={!consent || !!reason || !!desk.pending} onClick={submit}>
+        <button className="cs-primary" data-testid="training-start" disabled={cuda.blocked || !consent || !!reason || !!desk.pending} onClick={submit}>
           {plan.target ? "Send and train" : adapt ? "Start adaptation" : base ? "Start fine-tuning" : "Start training"}
         </button></>}
       <TrainingAdvice desk={desk} plan={plan} copy={update} clearApproval={() => setConsent(false)} />

@@ -63,7 +63,9 @@ def test_archive_selection_verifies_size_hash_and_members(tmp_path, monkeypatch)
     with pytest.raises(ValueError, match="member identity"):
         backend._materialize_model(archive_bytes, tmp_path / "invalid")
     symlink = tmp_path / "linked.zip"
-    symlink.symlink_to(candidate)
+    from local_links import file_link
+
+    file_link(symlink, candidate)
     with pytest.raises(ValueError, match="exact local"):
         backend.verified_archive(symlink)
     candidate.write_bytes(b"!" * len(archive_bytes))

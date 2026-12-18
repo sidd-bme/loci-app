@@ -6,6 +6,7 @@ import time
 
 import numpy as np
 
+from . import cpu_torch
 from . import embryo_boundary as model
 from .native_image import native_geometry
 from .quantitative import integer
@@ -148,6 +149,7 @@ def run(w, request, job_id, publication_guard=None, *, preview=False):
     arrays = {"raw": raw, "image": image}
     receipt = {
         **model.IDENTITY,
+        "runtime_torch": runtime["versions"]["torch"],
         "sample": sample,
         "runtime": runtime,
         "raw_zyx_sha256": model.array_digest(raw),
@@ -256,15 +258,16 @@ def validate_record(record):
     receipt = p["embryo_boundary"]
     hashes = {"raw_zyx_sha256", "input_bczyx_sha256", "probability_zyx_sha256"}
     exact(receipt, set(model.IDENTITY) | hashes | {"runtime", "sample"}, "model receipt")
-    if canonical_json({key: receipt[key] for key in model.IDENTITY}) != canonical_json(
-        model.IDENTITY
-    ):
+    pair = cpu_torch.receipt_pair(receipt["runtime_torch"])
+    if pair is None or canonical_json(
+        {key: receipt[key] for key in model.IDENTITY}
+    ) != canonical_json({**model.IDENTITY, "runtime_torch": pair[0]}):
         raise ValueError("Invalid retained embryo model identity")
     for key in hashes:
         digest(receipt[key])
     runtime = receipt["runtime"]
     expected = {
-        "versions": dict(model.REQUIRED_RUNTIME_VERSIONS),
+        "versions": cpu_torch.versions(model.REQUIRED_RUNTIME_VERSIONS, pair),
         "torch_git_version": model.EXPECTED_TORCH_GIT_VERSION,
         "device": "cpu",
         "intra_op_threads": 1,

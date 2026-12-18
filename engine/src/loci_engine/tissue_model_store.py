@@ -5,7 +5,7 @@ and live authority/cancellation guard. Never expose these as renderer/MCP path
 authority. Desktop currently sets LOCI_MODEL_HOME to userData/models; this library
 requires that trusted caller-root explicitly and supplies no independent default.
 
-A hard-linked small manifest atomically publishes both files without overwrite.
+A small manifest atomically publishes both files without overwrite.
 The receipt is opaque exact bytes, never code, permission or scientific approval.
 No Torch import, download, public distribution or unrelated cache mutation.
 """
@@ -82,7 +82,7 @@ def _path(value, *, allow_root=False):
     if not isinstance(value, (str, Path)) or not str(value):
         raise TissueModelStoreError("A trusted absolute local path is required")
     path = Path(value)
-    if not path.is_absolute() or ".." in path.parts or (path == Path("/") and not allow_root):
+    if not path.is_absolute() or ".." in path.parts or (not path.name and not allow_root):
         raise TissueModelStoreError("An explicit absolute path without traversal is required")
     return path
 
@@ -173,6 +173,12 @@ class _Anchor:
 @contextmanager
 def _directory(path, *, create_leaf=False, private_leaf=False):
     path = _path(path, allow_root=True)
+    if os.name == "nt":
+        from .windows_files import directory
+
+        with directory(path, create_leaf=create_leaf, private_leaf=private_leaf) as anchor:
+            yield anchor
+        return
     anchor = _Anchor([os.open("/", _flags(directory=True))], [])
     try:
         parts = path.parts[1:]
@@ -185,8 +191,32 @@ def _directory(path, *, create_leaf=False, private_leaf=False):
         anchor.close()
 
 
+def _regular_info(parent, name):
+    if os.name == "nt":
+        from .windows_files import file_info
+
+        return file_info(parent, name)
+    return os.stat(name, dir_fd=parent, follow_symlinks=False)
+
+
 @contextmanager
 def _file(parent, name, *, expected_bytes):
+    if os.name == "nt":
+        from .windows_files import open_regular
+
+        descriptor = open_regular(parent, name)
+        try:
+            info = os.fstat(descriptor)
+            if info.st_size != expected_bytes:
+                raise TissueModelStoreError("Expected an exact-size regular artifact")
+            identity = _identity(info)
+            yield descriptor, identity
+            # Handle sharing excludes writes and renames until close.
+            if _identity(os.fstat(descriptor)) != identity:
+                raise TissueModelStoreError("Artifact identity changed during operation")
+        finally:
+            os.close(descriptor)
+        return
     before = os.stat(name, dir_fd=parent, follow_symlinks=False)
     if not stat.S_ISREG(before.st_mode) or before.st_size != expected_bytes:
         raise TissueModelStoreError("Expected an exact-size regular artifact, not a link")
@@ -256,7 +286,7 @@ def _encoded(value):
 
 def _read_marker(parent):
     name = _marker_name()
-    info = os.stat(name, dir_fd=parent, follow_symlinks=False)
+    info = _regular_info(parent, name)
     if not 1 <= info.st_size <= MAX_MANIFEST_BYTES:
         raise TissueModelStoreError("Managed manifest exceeds bounded size")
     with _file(parent, name, expected_bytes=info.st_size) as (descriptor, identity):
@@ -329,7 +359,7 @@ def _inspect(cache_root, *, check, verify):
     try:
         with _directory(root, private_leaf=True) as anchor:
             anchor.child(NAMESPACE)
-            os.stat(_marker_name(), dir_fd=anchor.fd, follow_symlinks=False)
+            _regular_info(anchor.fd, _marker_name())
             try:
                 _verified_entry(anchor, check=check, verify=verify)
             except FileNotFoundError:
@@ -337,7 +367,7 @@ def _inspect(cache_root, *, check, verify):
         return _status("verified" if verify else "provisioned-unverified")
     except FileNotFoundError:
         return _status("missing")
-    except (OSError, TissueModelStoreError):
+    except (OSError, ValueError):
         return _status("invalid")
 
 
@@ -422,6 +452,8 @@ def import_puma_weights(source_path, receipt_path, *, cache_root, check: Check):
     try:
         with _directory(root, create_leaf=True, private_leaf=True) as anchor:
             parent = anchor.child(NAMESPACE, create=True)
+            if os.name == "nt":
+                return _install_windows(anchor, root, source, receipt, check)
             entry = "entry-" + uuid.uuid4().hex
             os.mkdir(entry, mode=0o700, dir_fd=parent)
             before = os.stat(entry, dir_fd=parent, follow_symlinks=False)
@@ -517,3 +549,81 @@ def import_puma_weights(source_path, receipt_path, *, cache_root, check: Check):
                 os.close(entry_fd)
     except OSError:
         raise TissueModelStoreError("PUMA files could not be accessed safely") from None
+
+
+def _install_windows(anchor, root, source, receipt, check):
+    """Publish a verified pair with a single no-replace marker on NTFS."""
+    from .windows_files import (
+        _delete_on_close,
+        create_directory,
+        file_info,
+        remove_owned,
+        staged_file,
+    )
+
+    def guard():
+        anchor.verify()
+        _check(check)
+
+    parent = anchor.fd
+    entry = "entry-" + uuid.uuid4().hex
+    owned = {}
+    committed = False
+    marker = None
+    # NTFS readers need to traverse the entry while the owner can still
+    # roll it back. Close the creation handle before verification.
+    fd = create_directory(parent, entry)
+    created = os.fstat(fd)
+    try:
+        for path, name, size, digest in (
+            (source, WEIGHTS_NAME, PUMA_WEIGHTS_BYTES, PUMA_WEIGHTS_SHA256),
+            (receipt, RECEIPT_NAME, CONVERSION_RECEIPT_BYTES, PUMA_CONVERSION_RECEIPT_SHA256),
+        ):
+            guard()
+            with (
+                _directory(path.parent) as selected,
+                _file(selected.fd, path.name, expected_bytes=size) as (input_fd, _),
+                staged_file(fd, name, check=guard, expected=(size, digest)) as output,
+            ):
+                _stream(
+                    input_fd,
+                    expected_bytes=size,
+                    expected_hash=digest,
+                    check=check,
+                    destination=output,
+                )
+                selected.verify()
+                owned[name] = os.fstat(output)
+        os.close(fd)
+        fd = None
+        try:
+            with staged_file(parent, _marker_name(), check=guard) as output:
+                _write(output, _encoded(_manifest(entry)))
+                identity = os.fstat(output)
+            marker = identity
+        except FileExistsError:
+            pass  # A racing writer wins only when the entire pair verifies.
+        status = _inspect(root, check=check, verify=True)
+        if not status["files_verified"]:
+            raise TissueModelStoreError("Existing or new managed PUMA entry is invalid")
+        guard()
+        if marker is not None:
+            if not os.path.samestat(marker, file_info(parent, _marker_name())):
+                raise TissueModelStoreError("PUMA marker changed during publication")
+            committed = True
+        return status
+    finally:
+        try:
+            if not committed:
+                if marker is not None:
+                    remove_owned(parent, _marker_name(), marker)
+                if fd is None:
+                    from .windows_files import reopen_owned_directory
+
+                    fd = reopen_owned_directory(parent, entry, created)
+                for name, expected in owned.items():
+                    remove_owned(fd, name, expected)
+                _delete_on_close(fd)
+        finally:
+            if fd is not None:
+                os.close(fd)

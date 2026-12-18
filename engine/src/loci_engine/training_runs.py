@@ -32,6 +32,7 @@ from .training_config import (
     pretrained_contract,
     require_budget,
     settings,
+    training_threads,
 )
 from .training_dataset import (
     DATASET,
@@ -299,7 +300,11 @@ def _runtime(runtime, config):
         runtime["device"] != config["device"]
         or runtime["torch"].split("+")[0] != "2.13.0"
         or type(runtime["threads"]) is not int
-        or runtime["threads"] != 1
+        or runtime["threads"]
+        not in (
+            1,
+            training_threads(config, runtime["platform"], runtime["machine"], runtime["torch"]),
+        )
         or runtime["deterministic"] is not True
         or not (
             runtime["cudnn"] is None
@@ -552,6 +557,7 @@ def run_fit(wb, request, job_id, guard, *, resume=False):
                 root,
                 digest(worker),
                 job_id,
+                device=worker["config"]["device"],
                 resume=resume and (out / "last.json").exists(),
                 check=check,
                 on_progress=on_progress,

@@ -1,30 +1,36 @@
-"""Local MindGrab skull stripping with the researcher's pinned Apple silicon runtime."""
+"""Local MindGrab skull stripping with the researcher's pinned CPU runtime."""
 
 from __future__ import annotations
 
+import ctypes
 import gzip
 import hashlib
 import io
 import math
 import os
 import platform
+import re
 import shutil
 import stat
 import struct
 import subprocess
+import sys
 import tarfile
 import tempfile
 import time
 import uuid
-from contextlib import ExitStack, suppress
-from pathlib import Path
+import zipfile
+import zlib
+from contextlib import ExitStack, contextmanager, suppress
+from dataclasses import dataclass
+from pathlib import Path, PureWindowsPath
 
 import numpy as np
 
 from .export import _open_directory_beneath, _rename_noreplace
 from .file_fingerprint import _sha256_file_stable
 from .medical_image import export_medical, inspect_medical, read_medical
-from .research_data_export import _capability, _destination, _verify_files
+from .research_data_export import _destination, _package_capability, _verify_files
 from .research_project import ResearchProject, canonical_json, timestamp
 
 VERSION = "1.1.3"
@@ -33,44 +39,295 @@ ARCHIVE_SHA256 = "8eaa48ae5db22215dd26fd5a75ede993a5b5f678ee7fa48b07cbf48f3a79a6
 BINARY_MEMBER = "brainchop-1.1.3-macos-arm64/brainchop-mindgrab"
 BINARY_SIZE = 952_272
 BINARY_SHA256 = "e089402bc1559235d74df886ee62762ee0a41254fe00fcfbe92c7dc0bf9a163a"
+
+WINDOWS_ARCHIVE_NAME = "brainchop-1.1.3-windows-x86_64.zip"
+WINDOWS_ARCHIVE_URL = (
+    "https://github.com/neuroneural/brainchop-core/releases/download/v1.1.3/" + WINDOWS_ARCHIVE_NAME
+)
+WINDOWS_ARCHIVE_SIZE = 12_351_657
+WINDOWS_ARCHIVE_SHA256 = "34204c4a781068ab35c7ad4045817cf3f90e4c6aa4284131350ab793cdcab131"
+WINDOWS_BINARY_MEMBER = "brainchop-1.1.3-windows-x86_64/brainchop-mindgrab.exe"
+WINDOWS_BINARY_SIZE = 7_489_304
+WINDOWS_BINARY_SHA256 = "07ffde595db377135cce94003b492d40a8aeabd45295cd227d688d9e503b728d"
+
 MAX_VOXELS = 32 * 1024**2
 MAX_BYTES = 256 * 1024**2
 MASK_NAME = "brain-mask.nii.gz"
 STRIPPED_NAME = "brain-stripped.nii.gz"
 
-
-def _host() -> None:
-    if platform.system() == "Darwin" and platform.machine() == "arm64":
-        version = platform.mac_ver()[0].split(".")
-        if tuple(int(v) for v in version[:2]) >= (13, 2):
-            return
-    raise ValueError("MindGrab 1.1.3 requires Apple silicon and macOS 13.2 or later")
+# Win32 IsProcessorFeaturePresent feature IDs covering OS-exposed x86-64-v3 capabilities
+# on Windows 10 2004+ / Windows 11: SSE3, CMPXCHG16B, OSXSAVE, SSSE3, SSE4.1, SSE4.2, AVX, AVX2.
+_WINDOWS_X86_64_V3_FEATURES = (13, 14, 17, 36, 37, 38, 39, 40)
+_IMAGE_FILE_MACHINE_AMD64 = 0x8664
 
 
-def _runtime(archive: Path, scratch: Path) -> Path:
-    if not archive.is_absolute() or archive.resolve(strict=True) != archive:
-        raise ValueError("Select the original local MindGrab runtime archive")
-    opts = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
-    with os.fdopen(os.open(archive, opts), "rb") as handle:
-        sb = os.fstat(handle.fileno())
-        if not stat.S_ISREG(sb.st_mode) or sb.st_size != ARCHIVE_SIZE:
-            raise ValueError("MindGrab release archive has the wrong size or file type")
-        payload = handle.read(ARCHIVE_SIZE + 1)
-    if hashlib.sha256(payload).hexdigest() != ARCHIVE_SHA256:
-        raise ValueError("MindGrab release archive fingerprint does not match version 1.1.3")
-    # Only these authenticated bytes enter tarfile. Never extract paths from the archive.
-    with tarfile.open(fileobj=io.BytesIO(payload), mode="r:gz") as bundle:
-        member = bundle.getmember(BINARY_MEMBER)
-        if not member.isfile() or member.size != BINARY_SIZE:
-            raise ValueError("MindGrab embedded executable is invalid")
-        with bundle.extractfile(member) as stream:
-            executable_bytes = stream.read(BINARY_SIZE + 1)
-    if hashlib.sha256(executable_bytes).hexdigest() != BINARY_SHA256:
+@dataclass(frozen=True)
+class RuntimeSpec:
+    platform: str
+    archive_format: str
+    archive_name: str
+    archive_size: int
+    archive_sha256: str
+    binary_member: str
+    binary_name: str
+    binary_size: int
+    binary_sha256: str
+
+
+MACOS_RUNTIME = RuntimeSpec(
+    platform="macos-arm64",
+    archive_format="tar.gz",
+    archive_name="brainchop-1.1.3-macos-arm64.tar.gz",
+    archive_size=ARCHIVE_SIZE,
+    archive_sha256=ARCHIVE_SHA256,
+    binary_member=BINARY_MEMBER,
+    binary_name="brainchop-mindgrab",
+    binary_size=BINARY_SIZE,
+    binary_sha256=BINARY_SHA256,
+)
+WINDOWS_RUNTIME = RuntimeSpec(
+    platform="windows-x86_64",
+    archive_format="zip",
+    archive_name=WINDOWS_ARCHIVE_NAME,
+    archive_size=WINDOWS_ARCHIVE_SIZE,
+    archive_sha256=WINDOWS_ARCHIVE_SHA256,
+    binary_member=WINDOWS_BINARY_MEMBER,
+    binary_name="brainchop-mindgrab.exe",
+    binary_size=WINDOWS_BINARY_SIZE,
+    binary_sha256=WINDOWS_BINARY_SHA256,
+)
+RUNTIME_SPECS = {
+    MACOS_RUNTIME.platform: MACOS_RUNTIME,
+    WINDOWS_RUNTIME.platform: WINDOWS_RUNTIME,
+}
+
+
+def _default_runtime() -> RuntimeSpec:
+    return WINDOWS_RUNTIME if os.name == "nt" else MACOS_RUNTIME
+
+
+def validate_runtime_identity(runtime: object) -> RuntimeSpec:
+    """Validate that a provenance runtime block matches one exact pinned MindGrab profile."""
+    if not isinstance(runtime, dict):
+        raise ValueError("Invalid MindGrab runtime provenance")
+    platform_name = runtime.get("platform")
+    if not isinstance(platform_name, str) or platform_name not in RUNTIME_SPECS:
+        raise ValueError("Unknown MindGrab runtime platform")
+    spec = RUNTIME_SPECS[platform_name]
+    expected = {
+        "archive_sha256": spec.archive_sha256,
+        "executable_sha256": spec.binary_sha256,
+        "upstream": "neuroneural/brainchop-core",
+        "tag": "v" + VERSION,
+        "member": spec.binary_member,
+        "platform": spec.platform,
+        "backend": "cpu",
+        "threads": 2,
+        "turbo": False,
+        "border_mm": 0,
+    }
+    if set(runtime) != set(expected) or any(
+        type(runtime[k]) is not type(v) or runtime[k] != v for k, v in expected.items()
+    ):
+        raise ValueError("MindGrab runtime provenance does not match its pinned platform identity")
+    return spec
+
+
+def _windows_native_x64() -> bool:
+    try:
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        get_process = kernel.GetCurrentProcess
+        get_process.argtypes, get_process.restype = [], ctypes.c_void_p
+        is_wow64 = kernel.IsWow64Process2
+        is_wow64.argtypes = [
+            ctypes.c_void_p,
+            ctypes.POINTER(ctypes.c_uint16),
+            ctypes.POINTER(ctypes.c_uint16),
+        ]
+        is_wow64.restype = ctypes.c_int
+        process_machine = ctypes.c_uint16()
+        native_machine = ctypes.c_uint16()
+        ok = is_wow64(get_process(), ctypes.byref(process_machine), ctypes.byref(native_machine))
+        return (
+            bool(ok)
+            and process_machine.value == 0
+            and native_machine.value == _IMAGE_FILE_MACHINE_AMD64
+        )
+    except (AttributeError, OSError):
+        return False
+
+
+def _windows_processor_feature(feature: int) -> bool:
+    try:
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        fn = kernel.IsProcessorFeaturePresent
+        fn.argtypes, fn.restype = [ctypes.c_uint32], ctypes.c_bool
+        return bool(fn(feature))
+    except (AttributeError, OSError):
+        return False
+
+
+def _check_windows_x86_64_v3() -> None:
+    if not all(_windows_processor_feature(feature) for feature in _WINDOWS_X86_64_V3_FEATURES):
+        raise ValueError("MindGrab 1.1.3 on Windows x64 requires an x86-64-v3 (AVX2) CPU")
+
+
+def _host() -> RuntimeSpec:
+    system = platform.system()
+    if system == "Darwin":
+        if platform.machine() == "arm64":
+            version = platform.mac_ver()[0].split(".")
+            if len(version) >= 2 and tuple(int(v) for v in version[:2]) >= (13, 2):
+                return MACOS_RUNTIME
+        raise ValueError("MindGrab 1.1.3 requires Apple silicon and macOS 13.2 or later")
+    if system == "Windows":
+        if (
+            sys.maxsize <= 2**32
+            or platform.machine().lower() not in {"amd64", "x86_64"}
+            or not _windows_native_x64()
+        ):
+            raise ValueError("MindGrab 1.1.3 on Windows requires native 64-bit Windows x64")
+        _check_windows_x86_64_v3()
+        return WINDOWS_RUNTIME
+    raise ValueError("MindGrab 1.1.3 requires Apple silicon macOS 13.2+ or Windows x64")
+
+
+def _active_runtime() -> RuntimeSpec:
+    spec = _host()
+    return _default_runtime() if spec is None else spec
+
+
+def _open_local_readonly(path: Path) -> int:
+    if os.name == "nt":
+        from .windows_files import open_path
+
+        return open_path(path)
+    return os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+
+
+def _hash_local_file(path: Path) -> tuple[str, int]:
+    if os.name != "nt":
+        return _sha256_file_stable(path, reject_symlink=True)
+    with os.fdopen(_open_local_readonly(path), "rb") as reader:
+        info = os.fstat(reader.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise ValueError(f"'{path.name}' must be a regular file")
+        digest = hashlib.sha256()
+        size = 0
+        while chunk := reader.read(1024**2):
+            digest.update(chunk)
+            size += len(chunk)
+        if size != info.st_size or reader.read(1):
+            raise RuntimeError(f"'{path.name}' changed while it was being verified")
+        return digest.hexdigest(), size
+
+
+@contextmanager
+def _scratch_dir(prefix: str):
+    with tempfile.TemporaryDirectory(prefix=prefix) as raw:
+        base = Path(raw).resolve(strict=True)
+        if os.name == "nt":
+            from .windows_files import directory
+
+            work = base / "work"
+            with directory(work, create_leaf=True, private_leaf=True):
+                pass
+            yield work
+        else:
+            yield base
+
+
+def _extract_binary_bytes(payload: bytes, spec: RuntimeSpec) -> bytes:
+    if spec.archive_format == "tar.gz":
+        try:
+            with tarfile.open(fileobj=io.BytesIO(payload), mode="r:gz") as bundle:
+                member = bundle.getmember(spec.binary_member)
+                if not member.isfile() or member.size != spec.binary_size:
+                    raise ValueError("MindGrab embedded executable is invalid")
+                stream = bundle.extractfile(member)
+                if stream is None:
+                    raise ValueError("MindGrab embedded executable is invalid")
+                with stream:
+                    executable_bytes = stream.read(spec.binary_size + 1)
+        except (tarfile.TarError, EOFError, KeyError):
+            raise ValueError("MindGrab embedded executable is invalid") from None
+    elif spec.archive_format == "zip":
+        try:
+            with zipfile.ZipFile(io.BytesIO(payload), mode="r") as bundle:
+                folded = spec.binary_member.casefold()
+                matches = [info for info in bundle.infolist() if info.filename.casefold() == folded]
+                if len(matches) != 1 or matches[0].filename != spec.binary_member:
+                    raise ValueError("MindGrab embedded executable is invalid")
+                member = matches[0]
+                mode = member.external_attr >> 16
+                file_type = stat.S_IFMT(mode)
+                if (
+                    member.flag_bits & 0x1
+                    or member.is_dir()
+                    or member.filename.endswith("/")
+                    or file_type not in (0, stat.S_IFREG)
+                    or member.file_size != spec.binary_size
+                ):
+                    raise ValueError("MindGrab embedded executable is invalid")
+                with bundle.open(member, "r") as stream:
+                    executable_bytes = stream.read(spec.binary_size + 1)
+        except (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError, KeyError):
+            raise ValueError("MindGrab embedded executable is invalid") from None
+    else:
+        raise ValueError("Unsupported MindGrab runtime archive format")
+    if (
+        len(executable_bytes) != spec.binary_size
+        or hashlib.sha256(executable_bytes).hexdigest() != spec.binary_sha256
+    ):
         raise ValueError("MindGrab embedded executable fingerprint does not match")
-    executable = scratch / "brainchop-mindgrab"
+    return executable_bytes
+
+
+def _write_executable(scratch: Path, spec: RuntimeSpec, executable_bytes: bytes) -> Path:
+    if os.name == "nt":
+        from .windows_files import directory, staged_file
+
+        with (
+            directory(scratch) as folder,
+            staged_file(
+                folder.fd,
+                spec.binary_name,
+                check=folder.verify,
+                expected=(spec.binary_size, spec.binary_sha256),
+            ) as fd,
+            os.fdopen(fd, "wb", closefd=False) as stream,
+        ):
+            stream.write(executable_bytes)
+        return scratch / spec.binary_name
+    executable = scratch / spec.binary_name
     executable.write_bytes(executable_bytes)
     executable.chmod(0o500)
     return executable
+
+
+def _runtime(archive: Path, scratch: Path, *, spec: RuntimeSpec | None = None) -> Path:
+    active = _default_runtime() if spec is None else spec
+    if not archive.is_absolute():
+        raise ValueError("Select the original local MindGrab runtime archive")
+    if os.name == "nt":
+        from .windows_paths import validate_windows_path
+
+        validate_windows_path(archive)
+    if archive.resolve(strict=True) != archive:
+        raise ValueError("Select the original local MindGrab runtime archive")
+    with os.fdopen(_open_local_readonly(archive), "rb") as handle:
+        sb = os.fstat(handle.fileno())
+        if not stat.S_ISREG(sb.st_mode) or sb.st_size != active.archive_size:
+            raise ValueError("MindGrab release archive has the wrong size or file type")
+        payload = handle.read(active.archive_size + 1)
+    if (
+        len(payload) != active.archive_size
+        or hashlib.sha256(payload).hexdigest() != active.archive_sha256
+    ):
+        raise ValueError("MindGrab release archive fingerprint does not match version 1.1.3")
+    # Only these authenticated bytes enter archive parsing. Never extract paths from the archive.
+    executable_bytes = _extract_binary_bytes(payload, active)
+    return _write_executable(scratch, active, executable_bytes)
 
 
 def _source(project: ResearchProject, source_id: str, expected: str) -> dict:
@@ -105,13 +362,13 @@ def _source(project: ResearchProject, source_id: str, expected: str) -> dict:
 
 def _snapshot(source: dict, scratch: Path):
     original = Path(source["private_medical_selection"])
-    if original.resolve(strict=True) != original:
+    if not original.is_absolute() or original.resolve(strict=True) != original:
         raise ValueError("The registered MRI must be a plain local file")
     compressed = original.name.lower().endswith(".nii.gz")
     snapshot = scratch / ("registered.nii.gz" if compressed else "registered.nii")
     digest = hashlib.sha256()
     remaining = source["size_bytes"]
-    with os.fdopen(os.open(original, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as reader:
+    with os.fdopen(_open_local_readonly(original), "rb") as reader:
         before = os.fstat(reader.fileno())
         if not stat.S_ISREG(before.st_mode) or before.st_size != remaining:
             raise ValueError("The registered MRI changed before inference")
@@ -194,6 +451,91 @@ def _export_native(path, values, volume, spatial_fields, *, labels=False):
         raise ValueError("MindGrab export did not preserve the native NIfTI spatial reference")
 
 
+def _windows_env(scratch: Path) -> dict[str, str]:
+    raw_root = os.environ.get("SYSTEMROOT") or os.environ.get("WINDIR")
+    if not raw_root:
+        raise ValueError("Windows system root is unavailable")
+    use_windows_path = os.name == "nt" or bool(re.match(r"^[A-Za-z]:[\\/]", raw_root))
+    system = PureWindowsPath(raw_root) if use_windows_path else Path(raw_root)
+    values = {
+        "SystemRoot": str(system),
+        "WINDIR": str(system),
+        "SystemDrive": system.drive,
+        "PATH": str(system / "System32"),
+        "LC_ALL": "C",
+        "CUDA_VISIBLE_DEVICES": "",
+    }
+    for key in ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "TMPDIR"):
+        values[key] = str(scratch)
+    return values
+
+
+def _run_windows_predict(
+    executable: Path,
+    scratch: Path,
+    command: list[str],
+    *,
+    check=None,
+    expected_sha256: str | None = WINDOWS_BINARY_SHA256,
+    timeout_seconds: float = 600,
+    popen_factory=None,
+    job_factory=None,
+    executable_resolver=None,
+) -> None:
+    from .remote_compute_windows import (
+        OutputLimitExceededError,
+        WindowsProcessJob,
+        run_windows_subprocess,
+    )
+    from .runtime_windows import _spawn_external
+    from .windows_files import directory, open_regular
+
+    env = _windows_env(scratch)
+    spawn = _spawn_external if popen_factory is None else popen_factory
+    cpu_seconds = min(86400, max(1, int(math.ceil(timeout_seconds * 2))))
+    make_job = (
+        (lambda: WindowsProcessJob(cpu_seconds=cpu_seconds, memory_bytes=8 << 30))
+        if job_factory is None
+        else job_factory
+    )
+    with (
+        directory(executable.parent) as folder,
+        os.fdopen(open_regular(folder.fd, executable.name), "rb") as pinned,
+    ):
+        if (
+            expected_sha256 is not None
+            and hashlib.file_digest(pinned, "sha256").hexdigest() != expected_sha256
+        ):
+            raise ValueError("MindGrab embedded executable changed before inference")
+        folder.verify()
+        try:
+            code, _, _ = run_windows_subprocess(
+                command,
+                cwd=scratch,
+                environ=env,
+                popen_factory=spawn,
+                job_factory=make_job,
+                executable_resolver=executable_resolver,
+                timeout_seconds=timeout_seconds,
+                transfer_check=check,
+                output_limit=1024 * 1024,
+            )
+        except subprocess.TimeoutExpired:
+            raise ValueError("MindGrab exceeded its ten-minute CPU limit") from None
+        except OutputLimitExceededError:
+            raise ValueError(
+                "The verified MindGrab process exceeded its diagnostic output limit"
+            ) from None
+        except InterruptedError:
+            raise
+        except OSError:
+            raise ValueError("The verified MindGrab process could not start") from None
+    if check is not None:
+        check()
+    if code != 0:
+        raise ValueError("The verified MindGrab process could not complete inference")
+
+
 def _predict(executable: Path, scratch: Path, image: Path, *, check=None) -> Path:
     output = scratch / "prediction.nii.gz"
     command = [
@@ -207,6 +549,9 @@ def _predict(executable: Path, scratch: Path, image: Path, *, check=None) -> Pat
         str(scratch / "upstream-stripped.nii.gz"),
         str(image),
     ]
+    if os.name == "nt":
+        _run_windows_predict(executable, scratch, command, check=check)
+        return output
     deadline = time.monotonic() + 600
     try:
         process = subprocess.Popen(
@@ -299,6 +644,29 @@ def _publish(target, parent_fd, outputs, records, verify_source):
         os.close(stage_fd)
 
 
+def _publish_windows(target, expected_parent_stat, outputs, records, verify_source):
+    """Copy fixed artifacts into a pinned NTFS staging folder and publish atomically."""
+    from .research_data_export import _package_stage
+
+    with _package_stage(target, ".loci-mindgrab-") as stage:
+        if not os.path.samestat(expected_parent_stat, os.fstat(stage.files.parent)):
+            raise ValueError("MindGrab export destination changed before publication")
+        for filename in records:
+            with (
+                (outputs / filename).open("rb") as reader,
+                os.fdopen(stage.create(filename), "wb") as writer,
+            ):
+                shutil.copyfileobj(reader, writer, 1024**2)
+                writer.flush()
+                os.fsync(writer.fileno())
+        stage.flush()
+        _verify_files(stage.files, records)
+        verify_source()
+        if not os.path.samestat(expected_parent_stat, os.fstat(stage.files.parent)):
+            raise ValueError("MindGrab export destination changed before publication")
+        stage.publish(records, _rename_noreplace, None)
+
+
 def _predict_native(source, runtime_archive, scratch, *, check=None):
     executable = _runtime(Path(runtime_archive), scratch)
     volume, raw_sha256, spatial_fields = _snapshot(source, scratch)
@@ -312,7 +680,7 @@ def _predict_native(source, runtime_archive, scratch, *, check=None):
     return volume, mask, raw_sha256, spatial_fields
 
 
-def preview_source(project, request):
+def _preview_source_checked(project, request) -> tuple[dict, RuntimeSpec]:
     if (
         set(request)
         != {"project_id", "source_id", "source_sha256", "confirmed_structural_head_mri"}
@@ -320,17 +688,24 @@ def preview_source(project, request):
         or project.meta["project_id"] != request["project_id"]
     ):
         raise ValueError("Confirm the structural MRI in this study")
-    _host()
-    return _source(project, request["source_id"], request["source_sha256"])
+    spec = _active_runtime()
+    return _source(project, request["source_id"], request["source_sha256"]), spec
+
+
+def preview_source(project, request):
+    source, _ = _preview_source_checked(project, request)
+    return source
 
 
 def preview(workbench, request, archive, check):
     from .render import _display_float, _preview_rgb, png_data_url, render_overlay_rgb
 
-    source = preview_source(workbench.project, request)
-    with tempfile.TemporaryDirectory(prefix="loci-mindgrab-preview-") as scratch:
-        volume, mask, raw_hash, _ = _predict_native(source, archive, Path(scratch), check=check)
-        preview_source(workbench.project, request)
+    source, spec = _preview_source_checked(workbench.project, request)
+    with _scratch_dir("loci-mindgrab-preview-") as scratch:
+        volume, mask, raw_hash, _ = _predict_native(source, archive, scratch, check=check)
+        _, after_spec = _preview_source_checked(workbench.project, request)
+        if after_spec != spec:
+            raise ValueError("MindGrab runtime platform changed during preview")
         check()
         z = mask.shape[0] // 2
         raw = _display_float(volume.array[z])
@@ -342,8 +717,9 @@ def preview(workbench, request, archive, check):
             "receipt": {
                 "model": "MindGrab",
                 "version": VERSION,
-                "archive_sha256": ARCHIVE_SHA256,
-                "executable_sha256": BINARY_SHA256,
+                "platform": spec.platform,
+                "archive_sha256": spec.archive_sha256,
+                "executable_sha256": spec.binary_sha256,
                 "raw_sha256": raw_hash,
                 "mask_pixels_sha256": hashlib.sha256(np.ascontiguousarray(mask)).hexdigest(),
                 "shape_zyx": list(mask.shape),
@@ -355,16 +731,24 @@ def preview(workbench, request, archive, check):
 
 
 def _extract(project, source_id, source_sha256, runtime_archive, destination):
-    _host()
-    _capability()
+    spec = _active_runtime()
+    _package_capability()
     target = _destination(project, destination)
     source = _source(project, source_id, source_sha256)
     with ExitStack() as stack:
-        root_fd = os.open("/", os.O_DIRECTORY)
-        stack.callback(os.close, root_fd)
-        parent_fd = _open_directory_beneath(root_fd, target.parent.parts[1:])
-        stack.callback(os.close, parent_fd)
-        scratch = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="loci-mindgrab-")))
+        parent_fd = None
+        parent_stat = None
+        if os.name == "nt":
+            from .windows_files import directory
+
+            with directory(target.parent) as pinned:
+                parent_stat = os.fstat(pinned.fd)
+        else:
+            root_fd = os.open("/", os.O_DIRECTORY)
+            stack.callback(os.close, root_fd)
+            parent_fd = _open_directory_beneath(root_fd, target.parent.parts[1:])
+            stack.callback(os.close, parent_fd)
+        scratch = stack.enter_context(_scratch_dir("loci-mindgrab-"))
         volume, mask, raw_sha256, spatial_fields = _predict_native(source, runtime_archive, scratch)
         _export_native(scratch / MASK_NAME, mask, volume, spatial_fields, labels=True)
         # Use the original native samples. Backend resampling is only used for the predicted mask.
@@ -372,7 +756,7 @@ def _extract(project, source_id, source_sha256, runtime_archive, destination):
         _export_native(scratch / STRIPPED_NAME, stripped, volume, spatial_fields)
         records = {}
         for filename in (MASK_NAME, STRIPPED_NAME):
-            digest, size = _sha256_file_stable(scratch / filename, reject_symlink=True)
+            digest, size = _hash_local_file(scratch / filename)
             records[filename] = {"sha256": digest, "size_bytes": size}
         count = int(np.count_nonzero(mask))
         voxel_mm3 = abs(float(np.linalg.det(np.asarray(volume.geometry.affine)[:3, :3])))
@@ -401,12 +785,12 @@ def _extract(project, source_id, source_sha256, runtime_archive, destination):
             "voxel_volume_mm3": voxel_mm3,
             "medical_reader": volume.runtime_identity,
             "runtime": {
-                "archive_sha256": ARCHIVE_SHA256,
-                "executable_sha256": BINARY_SHA256,
+                "archive_sha256": spec.archive_sha256,
+                "executable_sha256": spec.binary_sha256,
                 "upstream": "neuroneural/brainchop-core",
                 "tag": "v" + VERSION,
-                "member": BINARY_MEMBER,
-                "platform": "macos-arm64",
+                "member": spec.binary_member,
+                "platform": spec.platform,
                 "backend": "cpu",
                 "threads": 2,
                 "turbo": False,
@@ -422,9 +806,14 @@ def _extract(project, source_id, source_sha256, runtime_archive, destination):
             "sha256": hashlib.sha256(contents).hexdigest(),
             "size_bytes": len(contents),
         }
-        _publish(
-            target, parent_fd, scratch, records, lambda: _source(project, source_id, source_sha256)
-        )
+
+        def verify_source():
+            return _source(project, source_id, source_sha256)
+
+        if os.name == "nt":
+            _publish_windows(target, parent_stat, scratch, records, verify_source)
+        else:
+            _publish(target, parent_fd, scratch, records, verify_source)
         return receipt
 
 
@@ -438,6 +827,8 @@ def extract(
     """Run the fixed model on a registered MRI and export a new, source-bound NIfTI pair."""
     try:
         return _extract(project, source_id, source_sha256, runtime_archive, destination)
+    except InterruptedError:
+        raise
     except OSError:
         raise ValueError(
             "MindGrab could not read the selected files or publish a new output folder"

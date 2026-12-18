@@ -227,6 +227,19 @@ def _is_strict_int(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
+def _windows_path(path: Path) -> Path:
+    from .windows_paths import validate_windows_path
+
+    # Preserve ordinary relative tensor paths, never drive-relative or rooted aliases.
+    if not path.anchor:
+        path = Path.cwd() / path
+    try:
+        validate_windows_path(path)
+    except ValueError as exc:
+        raise TrainingTensorError(str(exc)) from exc
+    return path
+
+
 def _validate_path(path: Path) -> Path:
     if not isinstance(path, Path):
         raise TrainingTensorError("path must be a pathlib.Path instance.")
@@ -237,7 +250,7 @@ def _validate_path(path: Path) -> Path:
         raise TrainingTensorError("Tensor path must not contain parent-directory traversal.")
     if not path.name or path.name in {".", ".."} or "/" in path.name or "\\" in path.name:
         raise TrainingTensorError("Tensor path must specify a valid file name.")
-    return path
+    return _windows_path(path) if os.name == "nt" else path
 
 
 def _validate_sha256(sha256: str) -> str:
@@ -465,6 +478,68 @@ def _verify_non_posix_parent(path: Path) -> None:
         if next_parent == current:
             break
         current = next_parent
+
+
+@contextmanager
+def _windows_directory(path: Path):
+    from .windows_files import directory
+
+    path = _windows_path(path)
+    if not path.name:
+        raise TrainingTensorError("A private training directory is required.")
+    try:
+        with directory(path, private_leaf=True) as parent:
+            yield parent
+    except TrainingTensorError:
+        raise
+    except ValueError as exc:
+        raise TrainingTensorError(str(exc)) from exc
+
+
+@contextmanager
+def _windows_input(path: Path):
+    """Keep the entire private parent walk and single-link binary handle pinned."""
+    from .windows_files import open_regular
+
+    with _windows_directory(path.parent) as parent:
+        try:
+            fd = open_regular(parent.fd, path.name)
+        except (ValueError, PermissionError) as exc:
+            raise TrainingTensorError(
+                "Expected an ordinary regular file without symbolic links or hard-linked aliases."
+            ) from exc
+        try:
+            before = os.fstat(fd)
+            if before.st_nlink != 1:
+                raise TrainingTensorError("Refusing to read hard-linked training file.")
+
+            def verify_stable() -> None:
+                if _file_identity(os.fstat(fd)) != _file_identity(before):
+                    raise TrainingTensorError("Training file changed during read.")
+                parent.verify()
+
+            yield fd, before.st_size, verify_stable
+        finally:
+            os.close(fd)
+
+
+@contextmanager
+def _windows_stage(parent, name: str, size: int, hasher: Any):
+    """The streaming digest is complete only after the caller finishes writing."""
+    from .windows_files import staged_file
+
+    def verify_flushed() -> None:
+        if os.fstat(fd).st_size != size:
+            raise TrainingTensorError("Staged training file size changed.")
+        os.lseek(fd, 0, os.SEEK_SET)
+        with os.fdopen(fd, "rb", closefd=False) as stream:
+            actual = hashlib.file_digest(stream, "sha256")
+        if not hmac.compare_digest(actual.digest(), hasher.digest()):
+            raise TrainingTensorError("Staged training file checksum changed.")
+        parent.verify()
+
+    with staged_file(parent.fd, name, check=verify_flushed) as fd:
+        yield fd
 
 
 def _write_all(fd: int, data: bytes | memoryview, hasher: Any) -> None:
@@ -782,6 +857,22 @@ def write_tensors(
         )
     length_prefix = struct.pack("<Q", len(header_bytes))
 
+    hasher = hashlib.sha256()
+
+    def write_payload(tmp_fd: int) -> None:
+        _write_all(tmp_fd, length_prefix, hasher)
+        _write_all(tmp_fd, header_bytes, hasher)
+        for array in prepared_arrays:
+            _write_all(tmp_fd, memoryview(array).cast("B"), hasher)
+
+    if os.name == "nt":
+        with (
+            _windows_directory(target_path.parent) as parent,
+            _windows_stage(parent, target_path.name, expected_total_bytes, hasher) as fd,
+        ):
+            write_payload(fd)
+        return hasher.hexdigest()
+
     with _anchored_parent(target_path) as (anchor, target_name):
         parent_fd = None if anchor is None else anchor.fd
         try:
@@ -802,7 +893,6 @@ def write_tensors(
         tmp_fd: int | None = None
         tmp_created = False
         published = False
-        hasher = hashlib.sha256()
 
         try:
             if parent_fd is not None:
@@ -811,11 +901,7 @@ def write_tensors(
                 tmp_fd = os.open(tmp_path, _FILE_CREATE_FLAGS, 0o600)
             tmp_created = True
 
-            _write_all(tmp_fd, length_prefix, hasher)
-            _write_all(tmp_fd, header_bytes, hasher)
-            for array in prepared_arrays:
-                _write_all(tmp_fd, memoryview(array).cast("B"), hasher)
-
+            write_payload(tmp_fd)
             _fsync_fd(tmp_fd)
             written_stat = os.fstat(tmp_fd)
             if (
@@ -866,6 +952,10 @@ def read_tensors(
     expected_sha256 = _validate_sha256(sha256)
     byte_limit = _validate_max_bytes(max_bytes)
 
+    if os.name == "nt":
+        with _windows_input(target_path) as (fd, file_size, verify_stable):
+            return _read_tensor_payload(fd, file_size, expected_sha256, byte_limit, verify_stable)
+
     with _anchored_parent(target_path) as (anchor, target_name):
         parent_fd = None if anchor is None else anchor.fd
         before = (
@@ -903,12 +993,6 @@ def read_tensors(
             if _file_identity(opened, cross_view=True) != _file_identity(before, cross_view=True):
                 raise TrainingTensorError("Tensor file changed while being opened.")
 
-            file_size = opened.st_size
-            if file_size > byte_limit:
-                raise TrainingTensorError(
-                    f"Tensor file size ({file_size} bytes) exceeds max_bytes ({byte_limit})."
-                )
-
             def verify_stable() -> None:
                 after_fd = os.fstat(fd)
                 try:
@@ -926,86 +1010,104 @@ def read_tensors(
                 if anchor is not None:
                     anchor.verify()
 
-            hasher = hashlib.sha256()
-            bytes_read = 0
-
-            if file_size < 8:
-                _drain_and_check_digest(
-                    fd,
-                    hasher=hasher,
-                    bytes_read=0,
-                    expected_size=file_size,
-                    expected_sha256=expected_sha256,
-                    verify_stable=verify_stable,
-                )
-                raise TrainingTensorError("Safetensors file is truncated (fewer than 8 bytes).")
-
-            raw_length = _read_exact(fd, 8, hasher)
-            bytes_read += 8
-            (header_len,) = struct.unpack("<Q", raw_length)
-
-            header_error: TrainingTensorError | None = None
-            specs: list[_ParsedTensorSpec] = []
-            metadata: dict[str, str] = {}
-
-            if header_len < 2:
-                header_error = TrainingTensorError(
-                    f"Safetensors header length ({header_len}) is too small."
-                )
-            elif header_len > MAX_HEADER_BYTES:
-                header_error = TrainingTensorError(
-                    f"Safetensors header length ({header_len} bytes) exceeds maximum "
-                    f"({MAX_HEADER_BYTES} bytes)."
-                )
-            elif 8 + header_len > file_size:
-                header_error = TrainingTensorError(
-                    f"Safetensors header length ({header_len}) exceeds file size ({file_size})."
-                )
-            else:
-                header_bytes = _read_exact(fd, header_len, hasher)
-                bytes_read += header_len
-                data_section_size = file_size - 8 - header_len
-                try:
-                    specs, metadata = _parse_and_validate_header(
-                        header_bytes,
-                        data_section_size=data_section_size,
-                        max_bytes=byte_limit,
-                    )
-                except TrainingTensorError as exc:
-                    header_error = exc
-
-            if header_error is not None:
-                _drain_and_check_digest(
-                    fd,
-                    hasher=hasher,
-                    bytes_read=bytes_read,
-                    expected_size=file_size,
-                    expected_sha256=expected_sha256,
-                    verify_stable=verify_stable,
-                )
-                raise header_error
-
-            arrays: dict[str, np.ndarray] = {}
-            for item in specs:
-                array = np.empty(item.shape, dtype=item.spec.le_dtype, order="C")
-                _read_into_array(fd, array, hasher)
-                bytes_read += item.end - item.start
-                if sys.byteorder != "little":
-                    array = np.ascontiguousarray(array, dtype=item.spec.native_dtype)
-                arrays[item.name] = array
-
-            if bytes_read != file_size or os.read(fd, 1):
-                raise TrainingTensorError("Tensor file size changed during read.")
-
-            verify_stable()
-
-            if not hmac.compare_digest(hasher.hexdigest(), expected_sha256):
-                raise TrainingTensorError("Tensor file SHA-256 digest mismatch.")
-
-            for item in specs:
-                if item.spec.is_float and not bool(np.all(np.isfinite(arrays[item.name]))):
-                    raise TrainingTensorError(f"Tensor {item.name!r} contains non-finite values.")
-
-            return arrays, metadata
+            return _read_tensor_payload(
+                fd, opened.st_size, expected_sha256, byte_limit, verify_stable
+            )
         finally:
             os.close(fd)
+
+
+def _read_tensor_payload(
+    fd: int,
+    file_size: int,
+    expected_sha256: str,
+    byte_limit: int,
+    verify_stable: Callable[[], None],
+) -> tuple[dict[str, np.ndarray], dict[str, str]]:
+    """Parse the same bounded format from a pinned input or a locked NTFS stage."""
+    if file_size > byte_limit:
+        raise TrainingTensorError(
+            f"Tensor file size ({file_size} bytes) exceeds max_bytes ({byte_limit})."
+        )
+
+    hasher = hashlib.sha256()
+    bytes_read = 0
+
+    if file_size < 8:
+        _drain_and_check_digest(
+            fd,
+            hasher=hasher,
+            bytes_read=0,
+            expected_size=file_size,
+            expected_sha256=expected_sha256,
+            verify_stable=verify_stable,
+        )
+        raise TrainingTensorError("Safetensors file is truncated (fewer than 8 bytes).")
+
+    raw_length = _read_exact(fd, 8, hasher)
+    bytes_read += 8
+    (header_len,) = struct.unpack("<Q", raw_length)
+
+    header_error: TrainingTensorError | None = None
+    specs: list[_ParsedTensorSpec] = []
+    metadata: dict[str, str] = {}
+
+    if header_len < 2:
+        header_error = TrainingTensorError(
+            f"Safetensors header length ({header_len}) is too small."
+        )
+    elif header_len > MAX_HEADER_BYTES:
+        header_error = TrainingTensorError(
+            f"Safetensors header length ({header_len} bytes) exceeds maximum "
+            f"({MAX_HEADER_BYTES} bytes)."
+        )
+    elif 8 + header_len > file_size:
+        header_error = TrainingTensorError(
+            f"Safetensors header length ({header_len}) exceeds file size ({file_size})."
+        )
+    else:
+        header_bytes = _read_exact(fd, header_len, hasher)
+        bytes_read += header_len
+        data_section_size = file_size - 8 - header_len
+        try:
+            specs, metadata = _parse_and_validate_header(
+                header_bytes,
+                data_section_size=data_section_size,
+                max_bytes=byte_limit,
+            )
+        except TrainingTensorError as exc:
+            header_error = exc
+
+    if header_error is not None:
+        _drain_and_check_digest(
+            fd,
+            hasher=hasher,
+            bytes_read=bytes_read,
+            expected_size=file_size,
+            expected_sha256=expected_sha256,
+            verify_stable=verify_stable,
+        )
+        raise header_error
+
+    arrays: dict[str, np.ndarray] = {}
+    for item in specs:
+        array = np.empty(item.shape, dtype=item.spec.le_dtype, order="C")
+        _read_into_array(fd, array, hasher)
+        bytes_read += item.end - item.start
+        if sys.byteorder != "little":
+            array = np.ascontiguousarray(array, dtype=item.spec.native_dtype)
+        arrays[item.name] = array
+
+    if bytes_read != file_size or os.read(fd, 1):
+        raise TrainingTensorError("Tensor file size changed during read.")
+
+    verify_stable()
+
+    if not hmac.compare_digest(hasher.hexdigest(), expected_sha256):
+        raise TrainingTensorError("Tensor file SHA-256 digest mismatch.")
+
+    for item in specs:
+        if item.spec.is_float and not bool(np.all(np.isfinite(arrays[item.name]))):
+            raise TrainingTensorError(f"Tensor {item.name!r} contains non-finite values.")
+
+    return arrays, metadata

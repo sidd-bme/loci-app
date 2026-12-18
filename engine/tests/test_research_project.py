@@ -1,11 +1,14 @@
 import hashlib
+import io
 import json
+import os
 import sqlite3
 from pathlib import Path
 
 import numpy as np
 import pytest
 import tifffile
+from local_links import directory_link, file_link
 
 import loci_engine.research_project as project_module
 from loci_engine.research_project import (
@@ -333,16 +336,17 @@ def test_unsupported_schema_is_never_silently_upgraded(study):
 def test_linked_database_artifact_directory_and_source_are_rejected(study, tmp_path):
     actual = tmp_path / "actual.sqlite3"
     study.database.rename(actual)
-    study.database.symlink_to(actual)
+    file_link(study.database, actual)
     with pytest.raises(ValueError, match="plain file"):
         ResearchProject(study.root)
     study.database.unlink()
     actual.rename(study.database)
     old_arrays = tmp_path / "old-artifacts"
     study.arrays.rename(old_arrays)
-    study.arrays.symlink_to(old_arrays, target_is_directory=True)
+    directory_link(study.arrays, old_arrays)
     with pytest.raises(ValueError, match="linked"):
         study.store_array(np.ones((4, 4)))
+    assert not list(old_arrays.iterdir())
 
 
 @pytest.mark.parametrize("value", ['{"x":1,"x":2}', '{"x":NaN}', '{"x":Infinity}'])
@@ -392,8 +396,11 @@ def test_exact_document_lookup_does_not_decode_unrelated_private_grants(study, m
 
 
 def test_path_prefix_helpers_and_load_array_fortran_and_header_tamper(study, tmp_path):
+    assert project_module.is_absolute_path_text(str(tmp_path / "native.tif")) is True
     assert project_module.is_absolute_path_text("/tmp/a.tif") is True
     assert project_module.is_absolute_path_text("C:\\data\\img.tif") is True
+    assert project_module.is_absolute_path_text("C:/data/img.tif") is True
+    assert project_module.is_absolute_path_text("C:relative\\img.tif") is False
     assert project_module.is_absolute_path_text("UNC\\\\server\\share") is False
     assert project_module.is_absolute_path_text("\\\\server\\share\\a.tif") is True
     assert project_module.is_absolute_path_text("relative/path.tif") is False
@@ -427,10 +434,6 @@ def test_path_prefix_helpers_and_load_array_fortran_and_header_tamper(study, tmp
 
 
 def test_load_array_preserves_mutation_and_integrity_checks(study, tmp_path, monkeypatch):
-    import hashlib
-    import io
-    import os
-
     arr = np.arange(64, dtype=np.uint16).reshape(8, 8)
     desc = study.store_array(arr)
     target = study.arrays / (desc["sha256"] + ".npy")
@@ -456,14 +459,30 @@ def test_load_array_preserves_mutation_and_integrity_checks(study, tmp_path, mon
         study.load_array(desc)
     target.write_bytes(original_bytes)
 
-    # 3. Symlink replacement must be rejected.
-    decoy = tmp_path / "decoy.npy"
+    # 3. Reject a redirected artifact even when its target has the correct bytes.
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    decoy = outside / target.name
     decoy.write_bytes(original_bytes)
     target.unlink()
-    target.symlink_to(decoy)
-    with pytest.raises(ValueError, match="symbolic link"):
-        study.load_array(desc)
-    target.unlink()
+    try:
+        target.symlink_to(decoy)
+    except OSError as exc:
+        if os.name != "nt" or exc.winerror != 1314:
+            raise
+        # Without symlink privilege, redirect the whole artifact directory
+        # through an NTFS junction to an otherwise valid copy of this artifact.
+        original_dir = study.arrays.rename(tmp_path / "original-artifacts")
+        assert directory_link(study.arrays, outside) == "junction"
+        with pytest.raises(ValueError, match="linked"):
+            study.load_array(desc)
+        study.arrays.rmdir()
+        original_dir.rename(study.arrays)
+    else:
+        with pytest.raises(ValueError, match="symbolic link"):
+            study.load_array(desc)
+        target.unlink()
+    assert decoy.read_bytes() == original_bytes
     target.write_bytes(original_bytes)
 
     # 4. Mid-read replacement with a new inode carrying identical bytes must still fail.
@@ -473,7 +492,17 @@ def test_load_array_preserves_mutation_and_integrity_checks(study, tmp_path, mon
         result = real_parse(stream, file_hash, expected_size, artifact)
         replacement = tmp_path / "replacement.npy"
         replacement.write_bytes(original_bytes)
-        os.replace(replacement, target)
+        if os.name == "nt":
+            # The open CRT descriptor denies delete sharing. Verify that the
+            # attempted swap was blocked, then exercise the live identity check.
+            before = target.stat()
+            with pytest.raises(PermissionError) as denied:
+                os.replace(replacement, target)
+            assert denied.value.winerror in (5, 32)
+            assert os.path.samestat(before, target.stat())
+            os.utime(target, ns=(before.st_atime_ns, before.st_mtime_ns - 5_000_000_000))
+        else:
+            os.replace(replacement, target)
         return result
 
     monkeypatch.setattr(

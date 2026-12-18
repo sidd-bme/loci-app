@@ -51,7 +51,7 @@
     "verification": "Loci cryptographically verifies the 1,233,586,851-byte cpsam_v2 checkpoint before atomic adoption. This v2 checkpoint is unvalidated in Loci and is not promoted as default; the companion original cpsam profile (1,233,587,898 bytes) carries one-image experimental technical parity with the audited public Cellpose Space.",
     "workflowCoverage": {
       "macosArm64": "Build 97 verified a desktop preview and saved segmentation against a separately approved connected-agent prediction on BBBC034.",
-      "windowsX64": "CPU runtime included. A complete Windows v2 checkpoint and prediction journey is unverified.",
+      "windowsX64": "Build 116 ran both Cellpose versions on CPU. A separate v2 run used an RTX 4070 Laptop GPU. Both routes saved six objects on one BBBC034 crop and reopened offline.",
       "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
       "testedUse": "Both routes produced six matching masks on one optical section. Raw-channel measurements, calibrated areas and centroids matched, including after reopening. This check used the pinned v2 CPU checkpoint."
     },
@@ -81,25 +81,50 @@
       ],
       "artifact_bytes": 375023499,
       "artifact_kind": "model file or archive",
-      "setup": "Verified on Apple silicon macOS using the local PyTorch CPU runtime. Download the 375 MB checkpoint or choose the original file.",
+      "setup": "Local PyTorch CPU runtime for Windows x64 or Apple silicon. Download a checkpoint for the selected model size or choose the original file.",
       "local_baseline": "cpu",
       "working_memory": null,
       "evidence": "unvalidated-checkpoint-hash-verified",
       "evidence_label": "Pinned checkpoint verified",
-      "variants": []
+      "variants": [
+        {
+          "id": "micro-sam-vit-t-lm",
+          "name": "µSAM Tiny",
+          "checkpoint": "vit_t.pt",
+          "architecture": "ViT-T",
+          "artifact_bytes": 40677198,
+          "sha256": "32b92ab64959088878a1cc3e52b9b64aaa0ba4b24c98e9959746d7390bec7b7a"
+        },
+        {
+          "id": "micro-sam-vit-b-lm",
+          "name": "µSAM Base",
+          "checkpoint": "vit_b.pt",
+          "architecture": "ViT-B",
+          "artifact_bytes": 375023499,
+          "sha256": "ffe862fa5b58d78375506041faf0eb3927ced5b5391e8be383e6d7ac07aed924"
+        },
+        {
+          "id": "micro-sam-vit-l-lm",
+          "name": "µSAM Large",
+          "checkpoint": "vit_l.pt",
+          "architecture": "ViT-L",
+          "artifact_bytes": 1249494635,
+          "sha256": "cf8dfed81398808d2463e40f1520e8f285a1822bff1fe2f5517a0c35aedbe9e0"
+        }
+      ]
     },
     "target": "One object selected by a box",
     "input": "One complete level-0 native scalar uint8, uint16 or float32 plane, from 2 to 4,096 pixels per side and at most 4,194,304 pixels. A prompt is an ordered XYXY box in zero-based pixel-centre coordinates.",
     "output_summary": "One binary mask on the native image grid, with its prompt and source binding.",
-    "output": "Review the predicted boundary on the source image. Each prompt saves a separate result.",
+    "output": "Preview the boundary on the source image. Change checkpoint size while keeping your box. Each saved mask is a separate result.",
     "workspace": "Analyze → µSAM box prompt",
     "action": "Segment with a box",
     "version": "SAM1 vit_b_lm, BioImage.IO diplomatic-bug 1.2 (v3)",
-    "runtime_requirement": "Verified on Apple silicon macOS using the local PyTorch CPU runtime. Download the 375 MB checkpoint or choose the original file.",
+    "runtime_requirement": "Local PyTorch CPU runtime for Windows x64 or Apple silicon. Download a checkpoint for the selected model size or choose the original file.",
     "verification": "The native workflow checks the exact released checkpoint. Each saved mask records the prompt and source plane.",
     "workflowCoverage": {
       "macosArm64": "Build 96 exercised local checkpoint selection and download in separate packages, box prediction, cancellation, save and cold reopen.",
-      "windowsX64": "The native checkpoint store and standalone handoff need POSIX directory support.",
+      "windowsX64": "Build 116 tested Tiny, Base and Large on local NTFS. Each reproduced its reference mask and raw measurement on the same DAPI crop and reopened without weights.",
       "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
       "testedUse": "One box-prompted mask on the published DAPI section. Preview the boundary before saving it to the study."
     },
@@ -129,7 +154,7 @@
       ],
       "artifact_bytes": 5320433,
       "artifact_kind": "model file or archive",
-      "setup": "Apple silicon macOS with the verified optional StarDist CPU environment (shared with Tapenade StarDist3D) and python_2D_versatile_fluo.zip.",
+      "setup": "Windows x64 or Apple silicon macOS with the verified optional StarDist CPU environment (shared with Tapenade StarDist3D) and python_2D_versatile_fluo.zip.",
       "local_baseline": "cpu",
       "working_memory": null,
       "evidence": "unvalidated-checkpoint-hash-verified",
@@ -143,12 +168,12 @@
     "workspace": "Analyze → 2D nuclei",
     "action": "Run on this plane",
     "version": "stardist-models v0.1 release, python_2D_versatile_fluo.zip",
-    "runtime_requirement": "Apple silicon macOS with the verified optional StarDist CPU environment (shared with Tapenade StarDist3D) and python_2D_versatile_fluo.zip.",
+    "runtime_requirement": "Windows x64 or Apple silicon macOS with the verified optional StarDist CPU environment (shared with Tapenade StarDist3D) and python_2D_versatile_fluo.zip.",
     "verification": "Loci verifies the pinned StarDist CPU environment, archive SHA-256 and embedded checkpoint files before running StarDist 2D on the native acquisition grid. Review predictions on your specimen.",
     "workflowCoverage": {
       "macosArm64": "Build 94 installed the shared runtime and checkpoint, previewed a crop, saved nuclear labels and reopened the study.",
-      "windowsX64": "Native runtime unavailable. Previously computed label TIFFs can be imported.",
-      "linux": "Local inference requires the Apple silicon runtime.",
+      "windowsX64": "Optional verified CPU environment for Windows x64. Packaged inference remains unverified.",
+      "linux": "The supplied CPU runtime requires Windows x64 or Apple silicon macOS.",
       "testedUse": "The fluorescence example reproduced 48 nuclear instances. Each object was measured on the selected raw channel."
     },
     "code_license": "BSD-3-Clause (stardist/stardist)",
@@ -230,7 +255,7 @@
       ],
       "artifact_bytes": 185432060,
       "artifact_kind": "model file or archive",
-      "setup": "Optional local CPU runtime: Python 3.12, torch==2.13.0, numpy==2.4.6, scipy==1.18.1 (2–8 GiB working budget)",
+      "setup": "Optional local CPU runtime: Python 3.12, torch==2.13.0, numpy==2.4.6, scipy==1.18.1 (local RAM allowance, 4 GiB default on Windows and 2 GiB on Mac)",
       "local_baseline": "cpu",
       "working_memory": {
         "control": "Tissue model memory allowance",
@@ -248,11 +273,11 @@
     "workspace": "Analyze → Epidermis model",
     "action": "Open Epidermis model",
     "version": "puma-tissue-cpu 0.1.0, nnU-Net PlainConvUNet fold 4 (puma-engine312-cpu-fp32-network-fp16-stitch/v1)",
-    "runtime_requirement": "Optional local CPU runtime: Python 3.12, torch==2.13.0, numpy==2.4.6, scipy==1.18.1 (2–8 GiB working budget)",
+    "runtime_requirement": "Optional local CPU runtime: Python 3.12, torch==2.13.0, numpy==2.4.6, scipy==1.18.1 (local RAM allowance, 4 GiB default on Windows and 2 GiB on Mac)",
     "verification": "Code-owned loci.tissue-model-profile/v1 contract pins exact converted fold-4 PlainConvUNet network_weights.pth (185,432,060 bytes) and conversion-receipt.json SHA-256 digests (distinct from the original fold-4 checkpoint inside Zenodo 14651631 checkpoints.zip; the paper's published multi-fold ensemble differs). Catalogue discovery inspects Python 3.12 / Torch 2.13.0 / NumPy 2.4.6 / SciPy 1.18.1 metadata without importing Torch; execution re-verifies both file identities in a disposable CPU worker.",
     "workflowCoverage": {
       "macosArm64": "Build 97 imported the publisher archive, previewed the tissue prediction, saved it and reopened the study.",
-      "windowsX64": "The two-file model store needs POSIX directory support.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
       "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
       "testedUse": "The six outputs on an H&E melanoma training tile matched the retained reference byte for byte."
     },
@@ -302,8 +327,8 @@
     "verification": "On the deposited 512 × 512 phase-contrast field, the two probability maps reproduced the publisher's tensors to within 0.000002. The same decoder produced 139 instances with identical label pixels.",
     "workflowCoverage": {
       "macosArm64": "Build 97 tested publisher download and local file setup, preview, saved cell labels and cold reopen without weights.",
-      "windowsX64": "Local inference requires the Apple silicon runtime.",
-      "linux": "Local inference requires the Apple silicon runtime.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "The supplied CPU runtime requires Windows x64 or Apple silicon macOS.",
       "testedUse": "One A172 crop matched 43 of 97 reference cells at IoU ≥ 0.50. The independent CHO-K1 crop produced 160 predictions and zero matches to eight annotated cells at that threshold.",
       "currentQualification": "All 139 reference objects and their original-channel measurements matched on the 512 × 512 test field."
     },
@@ -351,7 +376,7 @@
     "verification": "On the publisher's 32 × 128 × 128 specimen, all 524,288 boundary probabilities were compared with the reference output. Maximum absolute difference was below 0.00005.",
     "workflowCoverage": {
       "macosArm64": "Build 97 tested publisher download and local file setup, then previewed, saved and reopened the 3D probability volume without weights.",
-      "windowsX64": "The managed checkpoint store needs POSIX directory support.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
       "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
       "testedUse": "One light-sheet block showed a maximum absolute probability difference below 0.000046 from the publisher. The TIFF has unknown spacing. The output describes membrane likelihood at each voxel.",
       "currentQualification": "The saved study preserved all 524,288 original detector values. The three inspected sections matched the registered source and probability displays after reopening."
@@ -382,7 +407,7 @@
       ],
       "artifact_bytes": 16345313,
       "artifact_kind": "model file or archive",
-      "setup": "macOS 14 or later on Apple silicon, with the verified PlantSeg CPU decoder and ovule ds1x checkpoint",
+      "setup": "Windows x64 or macOS 14 or later on Apple silicon, with the verified PlantSeg CPU decoder and ovule ds1x checkpoint",
       "local_baseline": "cpu",
       "working_memory": null,
       "evidence": "unvalidated-checkpoint-hash-verified",
@@ -396,12 +421,12 @@
     "workspace": "Analyze → 3D plant cells",
     "action": "Segment 3D plant cells",
     "version": "Zenodo v2, record 7772553, ds1x",
-    "runtime_requirement": "macOS 14 or later on Apple silicon, with the verified PlantSeg CPU decoder and ovule ds1x checkpoint",
+    "runtime_requirement": "Windows x64 or macOS 14 or later on Apple silicon, with the verified PlantSeg CPU decoder and ovule ds1x checkpoint",
     "verification": "Loci verifies the ovule checkpoint and CPU decoder. Inspect cell boundaries at multiple depths in your specimen.",
     "workflowCoverage": {
       "macosArm64": "Requires macOS 14 or later. Build 95 installed the decoder and reopened a saved run from local weights. The managed checkpoint transfer returned HTTP 403.",
-      "windowsX64": "Native runtime unavailable. Previously computed label TIFFs can be imported.",
-      "linux": "Local inference requires the Apple silicon runtime.",
+      "windowsX64": "Optional verified CPU environment for Windows x64. Packaged inference remains unverified.",
+      "linux": "The supplied CPU runtime requires Windows x64 or Apple silicon macOS.",
       "testedUse": "On the N590 ovule crop, 18 of 24 reference cells matched at IoU ≥ 0.50. Objects touching the crop face have partial volume measurements."
     },
     "code_license": "MIT (PlantSeg)",
@@ -447,7 +472,7 @@
     "verification": "Loci reproduced the published nuclear and whole-cell masks on a two-channel field. All 25 nuclei and 30 whole cells retained their original IDs.",
     "workflowCoverage": {
       "macosArm64": "Build 94 downloaded the checkpoint, cancelled a running task, saved both compartments and reopened their results.",
-      "windowsX64": "The packaged Windows Torch build differs from the model’s exact version check. Existing compartment labels can be imported.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
       "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
       "testedUse": "A two-channel reference field reproduced all labels for 25 nuclei and 30 whole cells. Object IDs are local to each compartment."
     },
@@ -570,7 +595,7 @@
       ],
       "artifact_bytes": 3707769,
       "artifact_kind": "model file or archive",
-      "setup": "Apple silicon macOS with the verified shared StarDist and TensorFlow CPU environment",
+      "setup": "Windows x64 or Apple silicon macOS with the verified shared StarDist and TensorFlow CPU environment",
       "local_baseline": "cpu",
       "working_memory": null,
       "evidence": "reference-tensor-verified-unvalidated",
@@ -584,12 +609,12 @@
     "workspace": "Analyze → 3D restoration",
     "action": "Restore a 3D region",
     "version": "CSBDeep Fiji Planaria demo",
-    "runtime_requirement": "Apple silicon macOS with the verified shared StarDist and TensorFlow CPU environment",
+    "runtime_requirement": "Windows x64 or Apple silicon macOS with the verified shared StarDist and TensorFlow CPU environment",
     "verification": "Both predicted volumes matched an independent TensorFlow replay voxel for voxel on a 16 × 72 × 104 region of the published specimen.",
     "workflowCoverage": {
       "macosArm64": "Build 97 tested the shared CPU runtime, publisher download and local archive setup, native preview, save and model-free reopen.",
-      "windowsX64": "Native runtime unavailable. An external restored volume can be opened.",
-      "linux": "Native runtime unavailable. An external restored volume can be opened.",
+      "windowsX64": "Uses the StarDist CPU environment. Packaged restoration remains unverified.",
+      "linux": "Uses the StarDist CPU environment. Packaged restoration remains unverified.",
       "testedUse": "One low-light planarian crop with the authorized demo ZIP. Preserve detector values for measurements. The model returns a normalized Laplace location and scale.",
       "currentQualification": "All 119,808 values per layer matched the independent reference. Nine displayed planes covering original signal, restored intensity and predicted scale were checked again after reopening."
     },
@@ -618,7 +643,7 @@
       ],
       "artifact_bytes": 296341241,
       "artifact_kind": "model file or archive",
-      "setup": "Local Keras/PyTorch CPU runtime on Apple silicon macOS.",
+      "setup": "Local Keras/PyTorch CPU runtime on Windows x64 or Apple silicon macOS.",
       "local_baseline": "cpu",
       "working_memory": null,
       "evidence": "unvalidated-checkpoint-hash-verified",
@@ -632,11 +657,11 @@
     "workspace": "Analyze → Track over time",
     "action": "Detect nuclear positions",
     "version": "Intestinal organoid position weights v3, Zenodo 18479952",
-    "runtime_requirement": "Local Keras/PyTorch CPU runtime on Apple silicon macOS.",
+    "runtime_requirement": "Local Keras/PyTorch CPU runtime on Windows x64 or Apple silicon macOS.",
     "verification": "Loci verifies the publisher’s archive and the v3 Keras position checkpoint. All 15 detected centers matched the reference on one organoid crop.",
     "workflowCoverage": {
       "macosArm64": "Native v3 CPU nuclear center detection. Build 77 also checked importing and reopening the separate published lineage.",
-      "windowsX64": "External graph import only. A Windows graph return is unverified.",
+      "windowsX64": "Native CPU position detection and external graph import are available. Packaged verification remains open.",
       "linux": "External graph import only. A Linux graph return is unverified.",
       "testedUse": "All 15 native positions matched the reference on one H2B-mCherry intestinal organoid crop. The separate imported organoid graph contained 6,802 positions and 6,665 links.",
       "currentQualification": "One reference crop checks center coordinates. The app samples original detector values at those centers. Review the centers on each specimen."
@@ -667,7 +692,7 @@
       ],
       "artifact_bytes": 2812019,
       "artifact_kind": "model file or archive",
-      "setup": "macOS 13.2 or later on Apple silicon. Local CPU inference uses two threads with turbo disabled and border zero.",
+      "setup": "Windows x64 with an x86-64-v3 CPU or macOS 13.2 or later on Apple silicon. Local CPU inference uses two threads with turbo disabled and border zero.",
       "local_baseline": "cpu",
       "working_memory": null,
       "evidence": "unvalidated-checkpoint-hash-verified",
@@ -681,12 +706,12 @@
     "workspace": "Analyze → Brain extraction",
     "action": "Open brain extraction",
     "version": "1.1.3",
-    "runtime_requirement": "macOS 13.2 or later on Apple silicon. Local CPU inference uses two threads with turbo disabled and border zero.",
+    "runtime_requirement": "Windows x64 with an x86-64-v3 CPU or macOS 13.2 or later on Apple silicon. Local CPU inference uses two threads with turbo disabled and border zero.",
     "verification": "Loci checks the official BrainChop Core release archive before loading its MindGrab model.",
     "workflowCoverage": {
       "macosArm64": "Requires macOS 13.2 or later. Build 97 downloaded the publisher runtime, previewed, extracted and reopened both derived NIfTI images.",
-      "windowsX64": "Local inference requires the Apple silicon runtime.",
-      "linux": "Local inference requires the Apple silicon runtime.",
+      "windowsX64": "Build 116 verified the Windows archive, preview, mask, stripped intensities, geometry and cold reopen on one MNI152 template. Requires an x86-64-v3 CPU.",
+      "linux": "The supplied CPU runtime requires Windows x64 or Apple silicon macOS.",
       "testedUse": "One MNI152 template with native affine and mask-volume checks. Inspect the actual MRI and brain boundary before using the mask."
     },
     "code_license": "MIT (BrainChop Core)",
@@ -715,7 +740,7 @@
       ],
       "artifact_bytes": 12628555,
       "artifact_kind": "model file or archive",
-      "setup": "Apple silicon macOS with the verified StarDist3D CPU environment and Tapenade checkpoint.",
+      "setup": "Windows x64 or Apple silicon macOS with the verified StarDist3D CPU environment and Tapenade checkpoint.",
       "local_baseline": "cpu",
       "working_memory": null,
       "evidence": "unvalidated-checkpoint-hash-verified",
@@ -729,12 +754,12 @@
     "workspace": "Analyze → 3D nuclei",
     "action": "Run on this volume",
     "version": "Zenodo 14748083",
-    "runtime_requirement": "Apple silicon macOS with the verified StarDist3D CPU environment and Tapenade checkpoint.",
+    "runtime_requirement": "Windows x64 or Apple silicon macOS with the verified StarDist3D CPU environment and Tapenade checkpoint.",
     "verification": "Loci verifies the selected runtime and checkpoint, runs StarDist3D on the native source grid and records the saved label fingerprint. Review predictions on your specimen.",
     "workflowCoverage": {
       "macosArm64": "Build 92 checked local setup, running cancellation, save and cold reopen. Build 95 repeated the prediction.",
-      "windowsX64": "Native runtime unavailable. Previously computed label TIFFs can be imported.",
-      "linux": "Local inference requires the Apple silicon runtime.",
+      "windowsX64": "Optional verified CPU environment for Windows x64. Packaged inference remains unverified.",
+      "linux": "The supplied CPU runtime requires Windows x64 or Apple silicon macOS.",
       "testedUse": "The 0.7 µm isotropic gastruloid crop reproduced 951 nuclei and their original-channel measurements. Checkpoint download has separate qualification from shared runtime installation."
     },
     "code_license": "MIT (Tapenade), BSD-3-Clause (StarDist)",
@@ -809,7 +834,7 @@
       ],
       "artifact_bytes": 87866897,
       "artifact_kind": "model file or archive",
-      "setup": "Apple silicon macOS with the verified Spotiflow 0.6.5 CPU environment and the fluo_live model archive. The detector uses the published threshold of 0.5.",
+      "setup": "Windows x64 or Apple silicon macOS with the verified Spotiflow 0.6.5 CPU environment and the fluo_live model archive. The detector uses the published threshold of 0.5.",
       "local_baseline": "cpu",
       "working_memory": null,
       "evidence": "native-point-reference-checked",
@@ -823,12 +848,12 @@
     "workspace": "Analyze → Detected points",
     "action": "Detect spots",
     "version": "Model release 0.6.0, best.pt",
-    "runtime_requirement": "Apple silicon macOS with the verified Spotiflow 0.6.5 CPU environment and the fluo_live model archive. The detector uses the published threshold of 0.5.",
+    "runtime_requirement": "Windows x64 or Apple silicon macOS with the verified Spotiflow 0.6.5 CPU environment and the fluo_live model archive. The detector uses the published threshold of 0.5.",
     "verification": "On one 1,024 × 1,024 HeLa test field, 878 pairs matched between 921 predicted centers and 914 manual annotations within 3 pixels. Median distance among matches was 0.108 px.",
     "workflowCoverage": {
       "macosArm64": "Build 94 installed the runtime and detector, previewed, saved and cold-read the detected centers.",
-      "windowsX64": "Native runtime unavailable. Registered point CSVs can be imported.",
-      "linux": "Native runtime unavailable. Registered point CSVs can be imported.",
+      "windowsX64": "Optional CPU environment or registered point CSV import. Packaged verification remains open.",
+      "linux": "Optional CPU environment or registered point CSV import. Packaged verification remains open.",
       "testedUse": "The HeLa fluorescence field yielded 921 centers. The CSV import separately retained fractional positions and source measurements."
     },
     "code_license": "BSD-3-Clause",

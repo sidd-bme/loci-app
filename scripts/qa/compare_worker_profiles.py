@@ -23,8 +23,9 @@ import subprocess
 import sys
 import tempfile
 import time
-from contextlib import contextmanager
-from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager, nullcontext
+from pathlib import Path, PureWindowsPath
 
 import numpy as np
 import tifffile
@@ -34,6 +35,7 @@ SHAPE = (37, 61)
 SELECTION = {"x": 0, "y": 0, "width": 61, "height": 37, "c": 0, "t": 0, "z": 0, "level": 0}
 RECIPE = {"segmentation": {"method": "components", "threshold": 200}, "measurement_channels": [1]}
 MAX_REPLY = 2 * 1024**2
+RPC_TIMEOUT = 90
 
 
 def require(condition, message):
@@ -197,13 +199,16 @@ def check_numbers(saved, source, job_id):
     }
 
 
-def rpc(process, method, **params):
-    # Exactly one outstanding request and bounded response per worker.
-    request = {"id": method, "method": method, "params": params}
-    process.stdin.write(json.dumps(request).encode() + b"\n")
+def _exchange(process, method, payload):
+    process.stdin.write(payload)
     process.stdin.flush()
+    if sys.platform == "win32":
+        # select() on Windows handles sockets, not the frozen worker's stdio.
+        reply = process.stdout.readline(MAX_REPLY + 1)
+        require(reply.endswith(b"\n") and len(reply) <= MAX_REPLY, f"Invalid response to {method}")
+        return reply
     reply = bytearray()
-    deadline = time.monotonic() + 90
+    deadline = time.monotonic() + RPC_TIMEOUT
     while not reply.endswith(b"\n"):
         remaining = deadline - time.monotonic()
         if remaining <= 0 or not select.select([process.stdout], [], [], remaining)[0]:
@@ -211,6 +216,27 @@ def rpc(process, method, **params):
         chunk = os.read(process.stdout.fileno(), 65536)
         require(chunk and len(reply) + len(chunk) <= MAX_REPLY, f"Invalid response to {method}")
         reply.extend(chunk)
+    return reply
+
+
+def rpc(process, method, **params):
+    # Exactly one outstanding request and bounded response per worker.
+    request = {"id": method, "method": method, "params": params}
+    payload = json.dumps(request).encode() + b"\n"
+    if sys.platform == "win32":
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(_exchange, process, method, payload)
+            try:
+                reply = pending.result(timeout=RPC_TIMEOUT)
+            except TimeoutError as exc:
+                raise TimeoutError(f"Worker did not complete {method}") from exc
+            finally:
+                # Release blocked pipe I/O before the executor joins its thread.
+                if not pending.done() and process.poll() is None:
+                    process.kill()
+                    process.wait(timeout=15)
+    else:
+        reply = _exchange(process, method, payload)
     response = json.loads(reply)
     require(
         response.get("id") == method
@@ -221,24 +247,56 @@ def rpc(process, method, **params):
     return response["result"]
 
 
-@contextmanager
-def worker(command, root):
+def _worker_environment(root):
     env = {
         "PATH": "/usr/bin:/bin",
         "HOME": str(root),
         "TMPDIR": str(root),
         "LOCI_MODEL_HOME": str(root / "models"),
         "PYTHONDONTWRITEBYTECODE": "1",
+        "HF_HUB_OFFLINE": "1",
+        "TRANSFORMERS_OFFLINE": "1",
+        "ORT_DISABLE_TELEMETRY": "1",
     }
+    if sys.platform == "win32":
+        system = PureWindowsPath(os.environ.get("SYSTEMROOT", ""))
+        require(system.is_absolute() and len(system.drive) == 2, "Expected local SystemRoot")
+        system32 = system / "System32"
+        for folder in ("Roaming", "Local", "tmp", "cache"):
+            (root / folder).mkdir()
+        env.update(
+            SystemRoot=str(system),
+            WINDIR=str(system),
+            PATH=f"{system32};{system};{system32 / 'Wbem'}",
+            USERPROFILE=str(root),
+            APPDATA=str(root / "Roaming"),
+            LOCALAPPDATA=str(root / "Local"),
+            TEMP=str(root / "tmp"),
+            TMP=str(root / "tmp"),
+            TMPDIR=str(root / "tmp"),
+            XDG_CACHE_HOME=str(root / "cache"),
+            PYTHONUTF8="1",
+        )
+    return env
+
+
+@contextmanager
+def worker(command, root):
     start = time.perf_counter_ns()
-    with subprocess.Popen(
-        command,
-        cwd=root,
-        env=env,
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-    ) as process:
+    profile = (
+        tempfile.TemporaryDirectory(dir=root) if sys.platform == "win32" else nullcontext(root)
+    )
+    with (
+        profile as home,
+        subprocess.Popen(
+            command,
+            cwd=root,
+            env=_worker_environment(Path(home)),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+        ) as process,
+    ):
         try:
             yield process, start
             process.stdin.close()

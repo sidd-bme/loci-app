@@ -22,7 +22,7 @@ from collections.abc import Callable, Sequence
 from contextlib import closing, contextmanager, suppress
 from dataclasses import asdict
 from datetime import UTC, datetime
-from pathlib import Path, PureWindowsPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -80,11 +80,30 @@ def parse_json(value: str) -> Any:
     )
 
 
+def _reject_extended_windows_input(path: str | Path) -> None:
+    """Refuse device-namespace prefixes on public Windows path inputs."""
+    if os.name == "nt":
+        raw = os.fspath(path)
+        if isinstance(raw, bytes):
+            raw = os.fsdecode(raw)
+        if raw.startswith(("\\\\?\\", "\\\\.\\", "//?/", "//./")):
+            raise ValueError("Choose a canonical drive-letter path on a fixed local NTFS volume")
+
+
+def _internal_windows_path(path: Path) -> Path:
+    """Return an extended drive-letter path only at internal Windows filesystem boundaries."""
+    if os.name == "nt" and path.drive.endswith(":"):
+        from .windows_paths import extended_local_path
+
+        return extended_local_path(path)
+    return path
+
+
 def is_absolute_path_text(value: str) -> bool:
     """Return whether ``value`` is a POSIX or Windows absolute path without eager Path allocs."""
     if "/" not in value and "\\" not in value:
         return False
-    return Path(value).is_absolute() or PureWindowsPath(value).is_absolute()
+    return PurePosixPath(value).is_absolute() or PureWindowsPath(value).is_absolute()
 
 
 def metadata_prefix_bounds(prefix: str) -> tuple[str, str]:
@@ -254,10 +273,18 @@ class ResearchProject:
         return candidate.meta["project_id"]
 
     def _locate_study(self, directory: str | Path) -> None:
+        _reject_extended_windows_input(directory)
         requested = Path(directory).expanduser()
         if not requested.is_absolute():
             raise ValueError("Research project location must be absolute")
-        if requested.is_symlink() or not requested.is_dir():
+        if (
+            requested.is_symlink()
+            or not requested.is_dir()
+            or (
+                os.name == "nt"
+                and requested.lstat().st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT
+            )
+        ):
             raise ValueError("Research project must be an existing plain directory")
         self.root = requested.resolve(strict=True)
         self._identity = self._directory_identity(self.root)
@@ -282,10 +309,45 @@ class ResearchProject:
                 raise ValueError("Study project schema identity is invalid")
             self.schema_version = version
 
+    @staticmethod
+    def _initialize_empty(staging: Path, title: str, schema_version: int = SCHEMA) -> None:
+        """Create and flush a new study inside an exclusively owned stage."""
+        (staging / "artifacts").mkdir(mode=0o700)
+        with closing(sqlite3.connect(staging / "study.sqlite3")) as connection, connection:
+            connection.executescript(f"""
+                PRAGMA user_version={schema_version};
+                CREATE TABLE metadata(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                CREATE TABLE sources(id TEXT PRIMARY KEY, record TEXT NOT NULL);
+                CREATE TABLE documents(
+                    kind TEXT NOT NULL, id TEXT NOT NULL, revision INTEGER NOT NULL,
+                    record TEXT NOT NULL, PRIMARY KEY(kind,id));
+                CREATE TABLE results(id TEXT PRIMARY KEY, record TEXT NOT NULL);
+                CREATE TABLE jobs(
+                    id TEXT PRIMARY KEY, request_key TEXT UNIQUE NOT NULL,
+                    request_hash TEXT NOT NULL, record TEXT NOT NULL);
+            """)
+            now = timestamp()
+            meta = {
+                "schema": f"loci.study/v{schema_version}",
+                "project_id": uuid.uuid4().hex,
+                "title": title,
+                "created_at": now,
+                "engine_version": ENGINE_VERSION,
+                "disk_budget_bytes": DEFAULT_DISK_BUDGET,
+            }
+            connection.execute("INSERT INTO metadata VALUES('project',?)", (canonical_json(meta),))
+        os.chmod(staging / "study.sqlite3", 0o600)
+        # Windows rejects fsync on a read-only CRT descriptor. Open the
+        # database read/write after its transaction connection is closed.
+        with (staging / "study.sqlite3").open("rb+") as stream:
+            os.fsync(stream.fileno())
+        _fsync_directory(staging)
+
     @classmethod
     def create(
         cls, directory: str | Path, title: str, *, schema_version: int = SCHEMA
     ) -> ResearchProject:
+        _reject_extended_windows_input(directory)
         requested = Path(directory).expanduser()
         if not requested.is_absolute():
             raise ValueError("Study destination must be absolute")
@@ -300,38 +362,7 @@ class ResearchProject:
             )
         staging = Path(tempfile.mkdtemp(prefix=".loci-study-", dir=parent))
         try:
-            (staging / "artifacts").mkdir(mode=0o700)
-            with closing(sqlite3.connect(staging / "study.sqlite3")) as connection, connection:
-                connection.executescript(f"""
-                    PRAGMA user_version={schema_version};
-                    CREATE TABLE metadata(key TEXT PRIMARY KEY, value TEXT NOT NULL);
-                    CREATE TABLE sources(id TEXT PRIMARY KEY, record TEXT NOT NULL);
-                    CREATE TABLE documents(
-                        kind TEXT NOT NULL, id TEXT NOT NULL, revision INTEGER NOT NULL,
-                        record TEXT NOT NULL, PRIMARY KEY(kind,id));
-                    CREATE TABLE results(id TEXT PRIMARY KEY, record TEXT NOT NULL);
-                    CREATE TABLE jobs(
-                        id TEXT PRIMARY KEY, request_key TEXT UNIQUE NOT NULL,
-                        request_hash TEXT NOT NULL, record TEXT NOT NULL);
-                """)
-                now = timestamp()
-                meta = {
-                    "schema": f"loci.study/v{schema_version}",
-                    "project_id": uuid.uuid4().hex,
-                    "title": title,
-                    "created_at": now,
-                    "engine_version": ENGINE_VERSION,
-                    "disk_budget_bytes": DEFAULT_DISK_BUDGET,
-                }
-                connection.execute(
-                    "INSERT INTO metadata VALUES('project',?)", (canonical_json(meta),)
-                )
-            os.chmod(staging / "study.sqlite3", 0o600)
-            # Windows rejects fsync on a read-only CRT descriptor. Open the
-            # database read/write after its transaction connection is closed.
-            with (staging / "study.sqlite3").open("rb+") as stream:
-                os.fsync(stream.fileno())
-            _fsync_directory(staging)
+            cls._initialize_empty(staging, title, schema_version)
             _rename_noreplace(staging, destination)
             _fsync_directory(parent)
         except BaseException:
@@ -347,14 +378,23 @@ class ResearchProject:
     @staticmethod
     def _directory_identity(directory: Path) -> tuple[int, int]:
         value = directory.lstat()
-        if not stat.S_ISDIR(value.st_mode):
+        if not stat.S_ISDIR(value.st_mode) or (
+            os.name == "nt" and value.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT
+        ):
             raise ValueError("Study directory was replaced or linked")
         return value.st_dev, value.st_ino
 
     def _check_layout(self) -> None:
         if self._directory_identity(self.root) != self._identity:
             raise ValueError("Study directory identity changed")
-        if self.arrays.is_symlink() or not self.arrays.is_dir():
+        if (
+            self.arrays.is_symlink()
+            or not self.arrays.is_dir()
+            or (
+                os.name == "nt"
+                and self.arrays.lstat().st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT
+            )
+        ):
             raise ValueError("Study artifact directory is missing or linked")
         for suffix in ("", "-wal", "-shm", "-journal"):
             file = Path(str(self.database) + suffix)
@@ -362,7 +402,17 @@ class ResearchProject:
                 st = file.lstat()
             except FileNotFoundError:
                 continue
-            if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+            if (
+                stat.S_ISLNK(st.st_mode)
+                or not stat.S_ISREG(st.st_mode)
+                or (
+                    os.name == "nt"
+                    and (
+                        st.st_nlink != 1
+                        or st.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT
+                    )
+                )
+            ):
                 raise ValueError("Study database or journal is not a plain file")
         if not self.database.is_file():
             raise ValueError("Study database is missing")
@@ -419,6 +469,7 @@ class ResearchProject:
         publication_guard: Callable[[], None] | None = None,
     ) -> dict[str, Any]:
         """Caller inspected pixels; registration independently verifies the source."""
+        _reject_extended_windows_input(path)
         source = Path(path)
         if source_kind not in {"native", "whole_slide"}:
             raise ValueError("Unknown plain-file source reader")
@@ -524,6 +575,7 @@ class ResearchProject:
         """Register a strictly opened store and transfer its reader after commit."""
         from .zarr_adapter import ZarrAdapter
 
+        _reject_extended_windows_input(path)
         source = Path(path)
         if not source.is_absolute() or source.is_symlink() or not source.is_dir():
             raise ValueError("Select an explicit plain local OME-Zarr directory")
@@ -588,6 +640,7 @@ class ResearchProject:
             raise ValueError("Medical import requires a bounded explicit file selection")
         canonical = []
         for item in paths:
+            _reject_extended_windows_input(item)
             candidate = Path(item)
             if not candidate.is_absolute() or candidate.is_symlink() or not candidate.is_file():
                 raise ValueError("Medical sources must be explicitly selected plain files")
@@ -712,6 +765,7 @@ class ResearchProject:
             ]
 
     def relink(self, source_id: str, candidate: str | Path) -> dict[str, Any]:
+        _reject_extended_windows_input(candidate)
         source = self.source(source_id)
         previous = canonical_json(source)
         path = Path(candidate)
@@ -999,11 +1053,23 @@ class ResearchProject:
                 grouped[kind].append(parse_json(raw))
         return grouped
 
+    def _artifact_file_path(self, filename: str) -> Path:
+        """Return the internal filesystem path for one validated artifact filename."""
+        if os.name == "nt":
+            from .windows_paths import validate_component
+
+            validate_component(filename)
+        return _internal_windows_path(self.arrays / filename)
+
+    def _iter_artifact_paths(self):
+        """Yield internal filesystem paths for entries directly inside ``self.arrays``."""
+        return _internal_windows_path(self.arrays).iterdir()
+
     def artifact_bytes_used(self) -> int:
         """Count each regular filename, including unreferenced artifacts, at its observed size."""
         self._check_layout()
         used = 0
-        for path in self.arrays.iterdir():
+        for path in self._iter_artifact_paths():
             try:
                 info = path.lstat()
             except FileNotFoundError:
@@ -1046,7 +1112,9 @@ class ResearchProject:
             raise ValueError("Array exceeds the per-artifact byte budget")
         if self.artifact_bytes_used() + nbytes + 4096 > self.meta["disk_budget_bytes"]:
             raise ValueError("Study artifact budget reached; export/archive a completed study")
-        descriptor, temporary = tempfile.mkstemp(prefix=".array-", dir=self.root)
+        descriptor, temporary = tempfile.mkstemp(
+            prefix=".array-", dir=_internal_windows_path(self.root)
+        )
         temporary_path = Path(temporary)
         try:
             with os.fdopen(descriptor, "wb") as stream:
@@ -1054,7 +1122,7 @@ class ResearchProject:
                 stream.flush()
                 os.fsync(stream.fileno())
             digest, size = _sha256_file_stable(temporary_path, reject_symlink=True)
-            target = self.arrays / (digest + ".npy")
+            target = self._artifact_file_path(digest + ".npy")
             self._check_layout()
             try:
                 _rename_noreplace(temporary_path, target)
@@ -1107,7 +1175,7 @@ class ResearchProject:
         ):
             raise ValueError("Invalid array artifact descriptor")
         self._check_layout()
-        return self.arrays / (digest + ".npy")
+        return self._artifact_file_path(digest + ".npy")
 
     def _open_array_artifact(self, artifact: dict[str, Any]) -> tuple[Path, str, int, np.memmap]:
         file = self._array_artifact_path(artifact)
@@ -1148,7 +1216,12 @@ class ResearchProject:
         """Verify an array artifact without materializing its numeric payload."""
 
         file, digest, size, array = self._open_array_artifact(artifact)
-        finite = self._array_is_finite_bounded(array)
+        try:
+            finite = self._array_is_finite_bounded(array)
+        finally:
+            mm = getattr(array, "_mmap", None)
+            if mm is not None:
+                mm.close()
         after, after_size = _sha256_file_stable(file, reject_symlink=True)
         if after != digest or after_size != size or not finite:
             raise ValueError("Array artifact changed or contains invalid numerical values")
@@ -1389,7 +1462,12 @@ class ResearchProject:
 
     def _load_array_via_open_artifact(self, artifact: dict[str, Any]) -> np.ndarray:
         file, digest, size, array = self._open_array_artifact(artifact)
-        output = np.array(array)
+        try:
+            output = np.array(array)
+        finally:
+            mm = getattr(array, "_mmap", None)
+            if mm is not None:
+                mm.close()
         after, after_size = _sha256_file_stable(file, reject_symlink=True)
         finite = output.dtype.kind != "f" or bool(np.isfinite(output).all())
         if after != digest or after_size != size or not finite:
@@ -1872,9 +1950,12 @@ class ResearchProject:
 
     def _result_envelope(self, result_id: str) -> dict[str, Any]:
         with self.connection() as connection:
-            row = connection.execute(
-                "SELECT record FROM results WHERE id=?", (checked_id(result_id),)
-            ).fetchone()
+            return self._read_result_envelope(connection, result_id)
+
+    def _read_result_envelope(self, connection: sqlite3.Connection, result_id: str):
+        row = connection.execute(
+            "SELECT record FROM results WHERE id=?", (checked_id(result_id),)
+        ).fetchone()
         if row is None:
             raise ValueError("Result is not part of this study")
         return self._decode_result(result_id, row[0])
@@ -1995,8 +2076,19 @@ class ResearchProject:
             )
 
     def result_binding(self, result_id: str) -> dict[str, str]:
-        record = self._result_envelope(result_id)
-        return {"id": record["id"], "revision_hash": record["revision_hash"]}
+        with self.result_binding_reader() as resolve:
+            return resolve(result_id)
+
+    @contextmanager
+    def result_binding_reader(self):
+        """Reuse one connection for a batch, with a fresh verified SELECT per ID."""
+        with self.connection() as connection:
+
+            def resolve(result_id: str) -> dict[str, str]:
+                record = self._read_result_envelope(connection, result_id)
+                return {"id": record["id"], "revision_hash": record["revision_hash"]}
+
+            yield resolve
 
     def result_metadata_page(self, *, limit=50, source_id=None, cursor=None):
         from .research_result_browse import metadata_page

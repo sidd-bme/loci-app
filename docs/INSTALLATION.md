@@ -59,6 +59,14 @@ Beta 3 is the recommended download. To try the grouped tools and new model workf
 3. Run the verified installer from your normal user account (no administrator installation required). Loci installs under `%LOCALAPPDATA%\Loci` and adds a Start Menu entry.
 4. To uninstall later, use **Windows Settings → Apps → Installed apps → Loci → Uninstall**.
 
+**Updating from build 96.** This Windows alpha predates in-app update checks.
+Look for a newer Windows installer on the [release page](https://github.com/sidd-bme/loci-app/releases).
+Before changing versions, save your work, close Loci and back up the whole
+`.loci-study` folder. Keep the original images and any separate model files.
+Verify the new installer against the checksum published for that version and
+open a copy of the study first. If you need to go back, uninstall the newer
+app, reinstall the verified earlier version and open your untouched backup.
+
 This alpha includes PyTorch `2.13.0+cpu` and was verified in hosted Windows Server 2025 CI (it has not undergone physical Windows laptop QA and does not claim full parity with macOS-only optional model runtimes or directory-based conversions). Corresponding OpenSlide 4.0.1.2 source (`openslide_bin-4.0.1.2.tar.gz`) is published on the same release.
 
 ## Your first study

@@ -295,6 +295,7 @@ def run(w, request, job_id, publication_guard=None, *, preview=False):
 
 
 def _check_decoder(receipt, grid, crop):
+    from . import cpu_torch, runtime_windows
     from .plantseg_decoder_runtime import validate_runtime_distribution
 
     _exact(
@@ -316,6 +317,10 @@ def _check_decoder(receipt, grid, crop):
         raise ValueError("PlantSeg decoder identity or settings disagree")
     validate_runtime_distribution(receipt["runtime_distribution"])
     validate_boundary_receipt(receipt["boundary"], grid)
+    windows = receipt["runtime_distribution"]["platform"] == runtime_windows.PLATFORM
+    expected = cpu_torch.WINDOWS if windows else cpu_torch.BASE
+    if receipt["boundary"]["runtime"]["torch"] != expected[0]:
+        raise ValueError("PlantSeg boundary runtime disagrees with the decoder platform")
     if (
         receipt["crop_in_context_zyx"] != crop
         or type(receipt["object_count"]) is not int

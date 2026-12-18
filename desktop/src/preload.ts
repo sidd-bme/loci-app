@@ -7,10 +7,19 @@ import { createStudyNavigatorOwnerApi } from "./study-navigator-bridge";
 import { createAgentWorkspaceApi } from "./agent-workspace-preload";
 
 import type { LociDesktopApi } from "./shared/contracts";
-import type { ResearchDesktopApi } from "./shared/research-contracts";
+import type { ResearchDesktopApi, WindowsCudaApi } from "./shared/research-contracts";
+
+const windowsCudaApi: WindowsCudaApi = {
+  windowsCudaStatus: () => ipcRenderer.invoke("loci-research:windows-cuda-status"),
+  windowsCudaPlan: () => ipcRenderer.invoke("loci-research:windows-cuda-plan"),
+  installWindowsCuda: () => ipcRenderer.invoke("loci-research:windows-cuda-install"),
+  windowsCudaProgress: () => ipcRenderer.invoke("loci-research:windows-cuda-progress"),
+  cancelWindowsCuda: () => ipcRenderer.invoke("loci-research:windows-cuda-cancel"),
+};
 
 const api: LociDesktopApi = {
   ...(process.argv.includes("--loci-main-workspace") ? {
+    readSystemUsage: () => ipcRenderer.invoke("loci:system-usage"),
     onComputeStudyChanged: (callback: () => void) => {
       const listener = () => callback();
       ipcRenderer.on("loci:compute-study-changed", listener);
@@ -281,12 +290,15 @@ const api: LociDesktopApi = {
 
 contextBridge.exposeInMainWorld("loci", api);
 
+const localCpuRuntimeSupported = (process.platform === "darwin" && process.arch === "arm64") ||
+  (process.platform === "win32" && process.arch === "x64");
 const researchApi: ResearchDesktopApi = {
+  ...windowsCudaApi,
   importControlledMethod: () => ipcRenderer.invoke("loci-research:method-import"),
   reviewControlledMethodRights: (request) => ipcRenderer.invoke("loci-research:method-rights-review", request),
   chooseControlledMethodOutput: (request) => ipcRenderer.invoke("loci-research:method-output-grant", request),
   exportControlledMethodInput: (request) => ipcRenderer.invoke("loci-research:method-input-export", request),
-  plantsegSupported: process.platform === "darwin" && process.arch === "arm64",
+  plantsegSupported: localCpuRuntimeSupported,
   plantsegStatus: () => ipcRenderer.invoke("loci-research:plantseg-status"),
   setupPlantSeg: part => ipcRenderer.invoke("loci-research:plantseg-setup", part),
   plantsegInstallPlan: () => ipcRenderer.invoke("loci-research:plantseg-install-plan"),
@@ -294,10 +306,12 @@ const researchApi: ResearchDesktopApi = {
   installPlantSegModel: () => ipcRenderer.invoke("loci-research:plantseg-install-weights"),
   plantsegInstallProgress: () => ipcRenderer.invoke("loci-research:plantseg-install-progress"),
   cancelPlantSegInstall: () => ipcRenderer.invoke("loci-research:plantseg-install-cancel"),
-  tapenadeSupported: process.platform === "darwin" && process.arch === "arm64",
+  tapenadeSupported: localCpuRuntimeSupported,
   tapenadeStatus: () => ipcRenderer.invoke("loci-research:tapenade-status"),
   setupTapenade: part => ipcRenderer.invoke("loci-research:tapenade-setup", part),
-  microsamStatus: () => ipcRenderer.invoke("loci-research:microsam-status"),
+  microsamStatus: (modelId) => modelId === undefined
+    ? ipcRenderer.invoke("loci-research:microsam-status")
+    : ipcRenderer.invoke("loci-research:microsam-status", modelId),
   nativeZooStatus: model => ipcRenderer.invoke(`loci-research:${nativeZooKey(model)}-status`),
   setupNativeZoo: (model, mode) => ipcRenderer.invoke(`loci-research:${nativeZooKey(model)}-setup`, mode),
   cancelNativeZooDownload: model => ipcRenderer.invoke(`loci-research:${nativeZooKey(model)}-cancel-download`),
@@ -305,12 +319,16 @@ const researchApi: ResearchDesktopApi = {
   chooseCarePlanariaArchive: () => ipcRenderer.invoke("loci-research:care-planaria-setup", "weights"),
   downloadCarePlanariaArchive: () => ipcRenderer.invoke("loci-research:care-planaria-setup", "download"),
   cancelCarePlanariaDownload: () => ipcRenderer.invoke("loci-research:care-planaria-cancel-download"),
-  setupMicrosam: mode => ipcRenderer.invoke("loci-research:microsam-setup", mode),
-  cancelMicrosamDownload: () => ipcRenderer.invoke("loci-research:microsam-cancel-download"),
+  setupMicrosam: (mode, modelId) => modelId === undefined
+    ? ipcRenderer.invoke("loci-research:microsam-setup", mode)
+    : ipcRenderer.invoke("loci-research:microsam-setup", mode, modelId),
+  cancelMicrosamDownload: (modelId) => modelId === undefined
+    ? ipcRenderer.invoke("loci-research:microsam-cancel-download")
+    : ipcRenderer.invoke("loci-research:microsam-cancel-download", modelId),
   instansegStatus: () => ipcRenderer.invoke("loci-research:instanseg-status"),
   setupInstanSeg: mode => ipcRenderer.invoke("loci-research:instanseg-setup", mode),
   cancelInstanSegDownload: () => ipcRenderer.invoke("loci-research:instanseg-download-cancel"),
-  stardist2dSupported: process.platform === "darwin" && process.arch === "arm64",
+  stardist2dSupported: localCpuRuntimeSupported,
   stardist2dStatus: () => ipcRenderer.invoke("loci-research:stardist2d-status"),
   setupStarDist2D: part => ipcRenderer.invoke("loci-research:stardist2d-setup", part),
   cancelStarDist2DDownload: () => ipcRenderer.invoke("loci-research:stardist2d-download-cancel"),
@@ -435,7 +453,7 @@ const researchApi: ResearchDesktopApi = {
   listCytAssistRegions: (request) => ipcRenderer.invoke("loci-research:cytassist-regions", request),
   getCytAssistRegion: (request) => ipcRenderer.invoke("loci-research:cytassist-region", request),
   exportCytAssistRegion: (request) => ipcRenderer.invoke("loci-research:cytassist-region-export", request),
-  mindGrabSupported: process.platform === "darwin" && process.arch === "arm64",
+  mindGrabSupported: localCpuRuntimeSupported,
   mindGrabRuntimeStatus: () => ipcRenderer.invoke("loci-research:mindgrab-runtime-status"),
   installMindGrabRuntime: () => ipcRenderer.invoke("loci-research:mindgrab-install-runtime"),
   cancelMindGrabDownload: () => ipcRenderer.invoke("loci-research:mindgrab-cancel-download"),

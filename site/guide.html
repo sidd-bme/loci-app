@@ -199,12 +199,20 @@
             </div>
           </article>
 
+          <article class="guide-topic" id="windows-source" data-terms="Windows x64 development CPU memory disk CUDA NVIDIA Cellpose PUMA model setup">
+            <h3>Windows source build 116</h3>
+            <p>These features are for people <a href="https://github.com/sidd-bme/loci-app/blob/main/docs/BUILDING.md#local-windows-x64-qualification-package">building from source</a>. The downloadable Windows alpha is build 96.</p>
+            <p>Use the resource meter in the bottom bar to check CPU, memory and disk usage. In Cellpose or PUMA, choose a memory allowance for the job. A higher limit can accommodate a larger image. It does not reserve RAM or increase GPU memory.</p>
+            <p>For Cellpose, start with a small region and preview on CPU. To run on a compatible NVIDIA GPU, choose <strong>CUDA</strong> for direct segmentation and review the separate runtime download. Allow 12 GiB of free disk space for setup, plus room for the checkpoint. Check the device recorded in the saved result. <a href="https://github.com/sidd-bme/loci-app/blob/main/docs/MODEL_LIBRARY.md#nvidia-setup-on-windows-x64">NVIDIA setup and verification</a></p>
+          </article>
+
           <article class="guide-topic" id="windows-notes" data-terms="Windows x64 alpha NTFS shortcuts Ctrl PyTorch CPU uninstall LocalAppData OpenSlide junctions"><h3>Windows x64 user notes</h3>
             <ul>
               <li><strong>Keyboard shortcuts:</strong> Use <kbd>Ctrl</kbd>+<kbd>K</kbd> for command search, <kbd>Ctrl</kbd>+<kbd>,</kbd> for Settings, and <kbd>F1</kbd> for the offline user manual.</li>
               <li><strong>Local NTFS study folders:</strong> Save <code>.loci-study</code> directories and exports on a local NTFS drive. Avoid saving across Windows directory junctions or unreliable network shares; Loci rejects unsafe symlink and junction destinations to protect study integrity.</li>
               <li><strong>Model runtime on Windows:</strong> The Windows x64 alpha bundles PyTorch <code>2.13.0+cpu</code> for local Cellpose inference and uses your graphics driver for interactive image display. GPU CUDA inference and optional macOS-only runtimes (MindGrab, StarDist, Spotiflow and PlantSeg setups) are outside this alpha.</li>
-              <li><strong>Clean removal:</strong> Uninstalling via <strong>Settings → Apps → Installed apps → Loci</strong> removes the per-user binaries and shortcuts. Remove any remaining optional model checkpoints or study folders you no longer need under your user profile.</li>
+              <li><strong>Updating from build 96.</strong> This alpha predates in-app update checks. Look for Windows installers on the <a href="https://github.com/sidd-bme/loci-app/releases">release page</a>. Close Loci, back up the whole study folder and keep the original images. Try a new version on a copy first.</li>
+              <li><strong>Uninstalling.</strong> Use <strong>Settings → Apps → Installed apps → Loci</strong> to remove the program and shortcuts. Keep your studies, original images and any model files you need for older analyses.</li>
             </ul>
           </article>
 

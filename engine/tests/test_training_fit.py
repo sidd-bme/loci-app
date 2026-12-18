@@ -262,3 +262,50 @@ def test_nfs_no_rename_exclusion_falls_back_to_link(monkeypatch, tmp_path):
     with pytest.raises(FileExistsError):
         save_json(out / "last.json", {})
     assert (out / "weights.safetensors").stat().st_nlink == 1
+
+
+def test_windows_cpsam_thread_policy_is_exact_and_recorded(monkeypatch):
+    from types import SimpleNamespace
+
+    import scipy
+    import skimage
+
+    from loci_engine import training_fit as trainer
+    from loci_engine.training_config import CPSAM, training_threads
+    from loci_engine.training_runs import _runtime
+
+    config = {**DEFAULTS, "architecture": CPSAM}
+    # Resolve optional dependencies before substituting the reported platform.
+    assert scipy.__version__ and skimage.__version__
+    original = torch.get_num_threads()
+    random_state = torch.get_rng_state()
+    try:
+        monkeypatch.setattr(trainer, "sys", SimpleNamespace(platform="win32"))
+        monkeypatch.setattr(trainer.platform, "machine", lambda: "AMD64")
+        monkeypatch.setattr(torch, "__version__", "2.13.0+cpu")
+        report = trainer._initialize(config)
+        assert torch.get_num_threads() == report["threads"] == 4
+        _runtime(report, config)
+        assert trainer._initialize(config, previous_threads=4) == report
+        legacy = trainer._initialize(config, previous_threads=1)
+        assert legacy == {**report, "threads": 1}
+        _runtime(legacy, config)
+        # A malformed checkpoint can never choose an arbitrary thread count.
+        assert trainer._initialize(config, previous_threads=900)["threads"] == 4
+        for changed in (
+            {"machine": "arm64"},
+            {"platform": "linux"},
+            {"torch": "2.13.0+cu130"},
+            {"threads": 3},
+            {"threads": True},
+        ):
+            with pytest.raises(ValueError):
+                _runtime({**report, **changed}, config)
+        for changed in ({"architecture": "compact"}, {"architecture": "large"}, {"device": "cuda"}):
+            with pytest.raises(ValueError):
+                _runtime(report, {**config, **changed})
+            assert training_threads({**config, **changed}, "win32", "AMD64", "2.13.0+cpu") == 1
+        assert training_threads(config, "darwin", "arm64", "2.13.0") == 1
+    finally:
+        torch.set_num_threads(original)
+        torch.set_rng_state(random_state)

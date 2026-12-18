@@ -12,7 +12,12 @@ import {
 describe("main-process fixed-ID model library link dispatcher", () => {
   it("opens each registered fixed-ID link with its exact pinned HTTPS URL", async () => {
     const keys = Object.keys(MODEL_LIBRARY_OFFICIAL_LINKS) as ModelLibraryLinkId[];
-    expect(keys).toHaveLength(84);
+    expect(keys).toHaveLength(87);
+    expect(MODEL_LIBRARY_OFFICIAL_LINKS).toMatchObject({
+      "micro-sam-tiny-card": "https://bioimage.io/#/artifacts/faithful-chicken/v3",
+      "micro-sam-large-card": "https://bioimage.io/#/artifacts/idealistic-rat/v3",
+      "micro-sam-v202-registry": "https://github.com/computational-cell-analytics/micro-sam/blob/d201e917384daeb70790886eea0a121a6a9c5b25/micro_sam/v1/util.py",
+    });
     expect(MODEL_LIBRARY_OFFICIAL_LINKS).toMatchObject({
       "livecell-release": "https://zenodo.org/records/6647688",
       "livecell-data-paper": "https://doi.org/10.1038/s41592-021-01249-6",

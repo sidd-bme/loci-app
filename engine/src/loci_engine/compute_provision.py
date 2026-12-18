@@ -23,6 +23,7 @@ from .remote_compute import (
     valid_remote_job_id,
 )
 from .research_project import canonical_json, checked_id, timestamp
+from .windows_paths import local_io_path
 
 OPERATIONS = {"inspect_host", "plan_setup", "apply_setup", "cancel_setup", "setup_status"}
 SCHEMA = "loci.compute-provision/v1"
@@ -217,7 +218,9 @@ def _options(host, request, training=None):
 def _files(directory, manifest, digest):
     records = [
         dict(
-            name="manifest.json", size=(directory / "manifest.json").stat().st_size, sha256=digest
+            name="manifest.json",
+            size=local_io_path(directory / "manifest.json").stat().st_size,
+            sha256=digest,
         ),
         *manifest["wheels"],
     ]

@@ -24,7 +24,7 @@ A source with a saved prediction from a private cell model cannot become a new t
 
 ## Choose the worker and the budget
 
-**Local.** For fitting on CPU, enable the optional Torch worker in **Settings → Capabilities** and restart Loci. Local prediction and comparison use the fixed CPU graph. The core Mac build includes the inference runtime. Reopening a study for prediction does not require the trainer or a copy of its environment.
+**Local.** For fitting on CPU, enable the optional Torch worker in **Settings → Capabilities** and restart Loci. Local prediction and comparison use the fixed CPU graph. The core build includes the inference runtime. On Windows x64, choose **This computer** and **NVIDIA CUDA** for local GPU fitting. Review the separate runtime download and hardware check before approval. If the GPU is unavailable, choose **CPU** and review the new plan. Reopening a study for prediction does not require the trainer or a copy of its environment.
 
 **Another computer.** Follow [worker setup](#prepare-a-linux-worker) and save a training target. Match the GPU request to the worker and use a queue your site permits. The reviewed payload includes the prepared training and validation fields, label masks and any permitted private Loci parent weights. A Cellpose-SAM run requires its original weights to be installed separately on the target. Resampling reduces size but does not de-identify the images. Review the destination, transfer estimate, quotas and retention policy first.
 
@@ -37,6 +37,8 @@ In **Train**, start from scratch or select a compatible private parent through *
 New runs use sampler v2. Within training and validation separately, Loci orders the prepared image and mask pairs by pixel hashes before using the seed. Reimporting the same pixels under new study IDs no longer changes the order. Resuming a v1 run preserves its original order. To compare fits, also match the configuration, base weights, runtime and device. A seed alone cannot guarantee identical results across hardware. Study-specific approvals and identities remain distinct even when learned tensors agree.
 
 ### Adapt the Cellpose-SAM readout
+
+On Windows x64, new local CPU adaptations use four Torch threads. The training record includes the thread count. Resuming an earlier one-thread checkpoint keeps that count. Compare repeated fits under the same recorded runtime because floating-point reductions can differ across thread counts.
 
 Use this experimental option to test whether a small change to an existing feature extractor helps with your counting rule. Try the compact network first if CPU time is scarce. A matching label set can still favour a model trained from scratch.
 
@@ -60,7 +62,7 @@ Choose home or scratch, the scheduler, queue or partition and resources. For a s
 | Cell training on CPU | Linux x86-64, Python 3.13, glibc 2.34 or newer, with venv. |
 | Cell training on NVIDIA GPU | Same training platform with one assigned NVIDIA GPU and a driver compatible with the CUDA 12.6 runtime. |
 
-On a compatible packaged Mac, **Prepare on this Mac** reads a local catalog. Check the size and choose **Download and verify** to fetch pinned upstream packages from PyPI and, for training, PyTorch. A pause takes effect between parts. Returning to the same download rechecks saved files. For offline use, choose **Use a lab folder** with a matching bundle and its independently verified manifest SHA-256. Loci leaves the lab folder alone.
+On compatible Windows x64 and Mac builds, **Prepare on this computer** reads a local catalog. Check the size and choose **Download and verify** to fetch pinned upstream packages from PyPI and, for training, PyTorch. A pause takes effect between parts. Returning to the same download rechecks saved files. For offline use, choose **Use a lab folder** with a matching bundle and its independently verified manifest SHA-256. Loci leaves the lab folder alone.
 
 **Review setup** checks the workspace and prepares a separate transfer plan. Only **Approve and install** or an explicitly delegated setup grant can apply that plan. The training worker runs an optimizer step and checks a CPU prediction on a synthetic field. This verifies execution on that allocation. It cannot reserve a future GPU or guarantee space later. After the setup finishes or is cancelled, **Manage local download** can clear the Mac copy. Check with the site about retained remote files.
 

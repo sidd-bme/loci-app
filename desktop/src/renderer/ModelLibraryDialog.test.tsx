@@ -632,6 +632,39 @@ describe("Model Zoo dialog", () => {
     expect(screen.getByRole("searchbox")).toHaveValue("Mesmer");
   });
 
+  it("changes the µSAM example, source, artifact and native action as a unit", () => {
+    const run = vi.fn(), link = vi.fn();
+    const { container } = render(<ModelLibraryDialog initialModelId="micro-sam-vit-t-lm" initialView="details"
+      onClose={vi.fn()} onSelectWorkbenchRoute={run} onOpenLink={link} />);
+    const selector = screen.getByRole("combobox", { name: "µSAM checkpoint" });
+    expect(selector).toHaveValue("micro-sam-vit-t-lm");
+    for (const [letter, repo, sourceId] of [
+      ["t", "faithful-chicken", "micro-sam-tiny-card"],
+      ["l", "idealistic-rat", "micro-sam-large-card"],
+      ["b", "diplomatic-bug", "micro-sam-bioimageio-card"],
+    ] as const) {
+      const id = `micro-sam-vit-${letter}-lm` as const;
+      fireEvent.change(selector, { target: { value: id } });
+      expect(container.querySelector(".model-zoo-detail")).toHaveAttribute("data-variant", id);
+      expect(container.querySelector(".model-zoo-detail")).toHaveTextContent(`vit_${letter}.pt`);
+      expect(container.querySelector(".model-zoo-detail")).toHaveTextContent(BUNDLED_MODEL_ZOO_EXAMPLES[id]!.credit.modelVersion.replaceAll(" · ", ", "));
+      const figure = screen.getByRole("figure");
+      for (const image of figure.querySelectorAll("img")) {
+        setNaturalDimensions(image, 1360, 1020);
+        fireEvent.load(image);
+      }
+      const divider = within(figure).getByRole("slider");
+      // The DAPI prompt starts at X=414. Show the entire result on first open.
+      expect(divider).toHaveValue("25");
+      fireEvent.change(divider, { target: { value: "70" } });
+      expect(divider).toHaveValue("70");
+      fireEvent.click(screen.getByRole("button", { name: new RegExp(repo) }));
+      expect(link).toHaveBeenLastCalledWith(sourceId);
+      fireEvent.click(screen.getByRole("button", { name: "Segment with a box" }));
+      expect(run).toHaveBeenLastCalledWith("microsam-segment", id);
+    }
+  });
+
   it("binds both selectable Cellpose checkpoints to their own native routes, identifiers and official source links", () => {
     const run = vi.fn(), link = vi.fn();
     render(<ModelLibraryDialog initialModelId="cellpose-sam" onClose={vi.fn()} onSelectWorkbenchRoute={run} onOpenLink={link} />);

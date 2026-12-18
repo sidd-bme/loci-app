@@ -7,6 +7,7 @@
  * LOCI_QA_OUTPUT_ROOT. It exercises the OS pickers, active cancellation, retry, 3D inspection,
  * save and cold reopen. Public image files and prediction outputs stay outside the repo.
  */
+import { optionalRuntimeBytes, optionalRuntimePython, resolvePackagedAppLayout } from "../../scripts/packaged-qa-platform.mjs";
 import { inspectNativePreview, compareNativePreview } from "./native-model-preview-qa.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
@@ -45,7 +46,7 @@ const context = { t: 0, c: 0, level: 0, z: 0, z_stop: 64, x: 0, y: 0, width: 112
 await executableFile(python, "Independent N590 reader");
 if (!managedInstall) {
   await plainDirectory(runtime, "Selected decoder environment");
-  await executableFile(path.join(runtime, "bin/python"), "Selected decoder interpreter");
+  await executableFile(optionalRuntimePython(runtime), "Selected decoder interpreter");
 }
 await plainFile(source, "N590 native context");
 await plainFile(weights, "PlantSeg checkpoint");
@@ -223,8 +224,7 @@ async function journey() {
       !inside(reference, output) &&
       (!inside(projectRoot, output) || inside(path.join(projectRoot, ".loci/evidence"), output)),
   );
-  const executablePath = path.join(bundle, "Contents/MacOS/Loci"),
-    resources = path.join(bundle, "Contents/Resources");
+  const { executable: executablePath, resourcesDir: resources, worker } = resolvePackagedAppLayout(bundle);
   const build = JSON.parse(await fs.readFile(path.join(resources, "loci-build-identity.json"), "utf8"));
   assert.match(process.env.LOCI_QA_SOURCE_COMMIT ?? "", /^[a-f0-9]{7,40}$/);
   assert.equal(build.sourceRevision, process.env.LOCI_QA_SOURCE_COMMIT);
@@ -238,7 +238,7 @@ async function journey() {
     source_sha256: sourceHash,
     study_directory: saved,
     asar_sha256: await sha256(path.join(resources, "app.asar")),
-    worker_sha256: await sha256(path.join(resources, "loci-engine/loci-engine")),
+    worker_sha256: await sha256(worker),
   };
   const add = "Add microscopy or medical images",
     chooseRuntime = "Choose PlantSeg CPU environment";
@@ -290,7 +290,7 @@ async function journey() {
       const failure = panel.getByRole("alert");
       await approve.or(failure).first().waitFor();
       assert.deepEqual(await failure.allTextContents(), []);
-      const bytes = 171_476_687 + 16_345_313;
+      const bytes = optionalRuntimeBytes("plantseg") + 16_345_313;
       const summary = await panel.getByText(/download \(.+ CPU decoder \+ .+ checkpoint\)/u).innerText();
       const size = await page.evaluate(n => (n / 1_000_000).toLocaleString(undefined, { maximumFractionDigits: 1 }), bytes);
       assert.ok(summary.includes(`${size} MB`), summary);

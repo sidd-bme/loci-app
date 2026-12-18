@@ -64,7 +64,6 @@ def _main():
     import hashlib
     import math
     import os
-    import resource
     import sys
     import threading
     import time
@@ -84,8 +83,11 @@ def _main():
 
     require_parent()
     threading.Thread(target=monitor_parent, daemon=True).start()
-    resource.setrlimit(resource.RLIMIT_CPU, (120, 125))
-    resource.setrlimit(resource.RLIMIT_FSIZE, (16 << 20, 16 << 20))
+    if os.name != "nt":
+        import resource
+
+        resource.setrlimit(resource.RLIMIT_CPU, (120, 125))
+        resource.setrlimit(resource.RLIMIT_FSIZE, (16 << 20, 16 << 20))
 
     def local_only(event, _args):
         if event in {"socket.connect", "socket.getaddrinfo", "socket.sendto", "urllib.Request"}:

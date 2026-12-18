@@ -66,10 +66,11 @@ vi.mock("./agent-host-handoff", () => ({
 
 import type { StatisticsFigureExportRequest } from "../shared/statistics-figure-contracts";
 import { DEFAULT_ANNOTATION_DRAFT_FIELDS, type AnnotationDraftList } from "../shared/annotation-drafts";
-import { ResearchBridge } from "./research-bridge";
+import { computeSetupCommand, ResearchBridge } from "./research-bridge";
 import { EngineWorkerInterruptedError } from "./worker-client";
 import { ManagedResearchSessionStore } from "./managed-research-session";
 import { NUCLEI_MODEL_INSTALL } from "../shared/nuclei-model-install";
+import { MICROSAM_ID, MICROSAM_VARIANTS } from "../shared/microsam";
 import { PUMA_PUBLISHER_ARCHIVE } from "../shared/puma-archive";
 import * as modelDownloads from "./model-download";
 import { DYNACELL_NUCLEUS } from "../shared/dynacell";
@@ -543,6 +544,151 @@ describe("native research bridge", () => {
     });
   });
 
+  it("supports opt-in µSAM variants without falling back to B and rejects malformed or cross-variant IPC", async () => {
+    const project = path.join(root, "MicrosamVariants.loci-study");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+    await call("create");
+    const readyB = { model_id: MICROSAM_ID, runtime_ready: true, model_ready: true, ready: true };
+    const readyT = { model_id: "micro-sam-vit-t-lm", runtime_ready: true, model_ready: true, ready: true };
+    const readyL = { model_id: "micro-sam-vit-l-lm", runtime_ready: true, model_ready: true, ready: true };
+
+    mocks.request.mockResolvedValueOnce(readyB);
+    await expect(call("microsam-status", MICROSAM_ID)).resolves.toEqual(readyB);
+    expect(mocks.request).toHaveBeenLastCalledWith("research_microsam_status", {}, 0);
+
+    mocks.request.mockResolvedValueOnce(readyT);
+    await expect(call("microsam-status", "micro-sam-vit-t-lm")).resolves.toEqual(readyT);
+    expect(mocks.request).toHaveBeenLastCalledWith("research_microsam_status", { model_id: "micro-sam-vit-t-lm" }, 0);
+
+    mocks.request.mockResolvedValueOnce(readyB);
+    await expect(call("microsam-status", "micro-sam-vit-t-lm")).rejects.toThrow(/Invalid µSAM setup status/);
+    mocks.request.mockResolvedValueOnce(readyT);
+    await expect(call("microsam-status")).rejects.toThrow(/Invalid µSAM setup status/);
+
+    await expect(call("microsam-status", "micro-sam-vit-h-lm")).rejects.toThrow(/Invalid µSAM setup query/);
+    await expect(call("microsam-status", undefined)).rejects.toThrow(/Invalid µSAM setup query/);
+    await expect(call("microsam-status", MICROSAM_ID, "extra")).rejects.toThrow(/Invalid µSAM setup query/);
+    await expect(call("microsam-cancel-download", "micro-sam-vit-h-lm")).rejects.toThrow(/Invalid µSAM download cancellation/);
+    await expect(call("microsam-cancel-download", undefined)).rejects.toThrow(/Invalid µSAM download cancellation/);
+    await expect(call("microsam-cancel-download", MICROSAM_ID, "extra")).rejects.toThrow(/Invalid µSAM download cancellation/);
+    await expect(call("microsam-setup", "weights", "micro-sam-vit-h-lm")).rejects.toThrow(/setup method/);
+    await expect(call("microsam-setup", "weights", undefined)).rejects.toThrow(/setup method/);
+    await expect(call("microsam-setup", "weights", "micro-sam-vit-t-lm", "/renderer/vit_t.pt")).rejects.toThrow(/setup method/);
+
+    mocks.open.mockResolvedValueOnce({ canceled: false, filePaths: ["/picked/vit_b.pt"] });
+    mocks.request.mockResolvedValueOnce(readyB);
+    await expect(call("microsam-setup", "weights", MICROSAM_ID)).resolves.toEqual(readyB);
+    expect(mocks.request).toHaveBeenLastCalledWith("research_microsam_install", { checkpoint_path: "/picked/vit_b.pt" }, 0);
+
+    mocks.open.mockResolvedValueOnce({ canceled: false, filePaths: ["/picked/vit_l.pt"] });
+    mocks.request.mockResolvedValueOnce(readyL);
+    await expect(call("microsam-setup", "weights", "micro-sam-vit-l-lm")).resolves.toEqual(readyL);
+    expect(mocks.request).toHaveBeenLastCalledWith("research_microsam_install", {
+      checkpoint_path: "/picked/vit_l.pt", model_id: "micro-sam-vit-l-lm",
+    }, 0);
+
+    mocks.open.mockResolvedValueOnce({ canceled: false, filePaths: ["/picked/vit_t.pt"] });
+    mocks.request.mockResolvedValueOnce(readyB);
+    await expect(call("microsam-setup", "weights", "micro-sam-vit-t-lm")).rejects.toThrow(/Invalid µSAM setup status/);
+
+    const baseRequest = {
+      source_id: "a".repeat(32), source_sha256: "b".repeat(64),
+      selection: { x: 0, y: 0, width: 110, height: 95, level: 0, t: 2, c: 1, z: 4 },
+      box_xyxy: [15, 19, 42, 58],
+    };
+    const uuid = "12345678-1234-1234-1234-123456789abc";
+    await expect(call("execute", "microsam_segment", { ...baseRequest, model_id: "micro-sam-vit-h-lm" })).rejects.toThrow(/supported µSAM model/);
+    await expect(call("execute", "microsam_preview", { ...baseRequest, model_id: undefined })).rejects.toThrow(/supported µSAM model/);
+    await expect(call("execute", "microsam_segment", { ...baseRequest, model_id: "micro-sam-vit-t-lm", checkpoint_path: "/tmp/vit_t.pt" })).rejects.toThrow(/complete native/);
+    const variantRequest = { ...baseRequest, model_id: "micro-sam-vit-l-lm" as const };
+    mocks.request.mockResolvedValueOnce({ id: "d".repeat(32) }).mockResolvedValueOnce({ job: { state: "succeeded" } });
+    await expect(call("execute", "microsam_segment", variantRequest, { request_key: `microsam-run:${uuid}` }))
+      .resolves.toEqual({ job: { state: "succeeded" } });
+    expect(mocks.request).toHaveBeenCalledWith("research_submit", {
+      project, operation: "microsam_segment", request: variantRequest, request_key: `microsam-run:${uuid}`,
+    });
+  });
+
+  it("scopes µSAM variant downloads, cancellation, crossover guards, serialization and shutdown cleanup", async () => {
+    const project = path.join(root, "MicrosamDownloads.loci-study");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+    await call("create");
+    const readyT = { model_id: "micro-sam-vit-t-lm", runtime_ready: true, model_ready: true, ready: true };
+    const readyB = { model_id: MICROSAM_ID, runtime_ready: true, model_ready: true, ready: true };
+    let abortL: AbortSignal | undefined;
+    let finishImportT!: () => void;
+    let abortShutdown: AbortSignal | undefined;
+    const transfer = vi.spyOn(modelDownloads, "downloadModelArtifact")
+      .mockImplementationOnce(async (_id, _registry, _file, options) => {
+        abortL = options?.signal;
+        await new Promise<void>(resolve => abortL?.addEventListener("abort", () => resolve(), { once: true }));
+        throw new Error("aborted");
+      })
+      .mockImplementationOnce(async (id, _registry, target) => {
+        await fs.writeFile(target, "vit-t-fixture", { mode: 0o600 });
+        return { artifactId: id, path: target, sha256: MICROSAM_VARIANTS["micro-sam-vit-t-lm"].sha256, sizeBytes: MICROSAM_VARIANTS["micro-sam-vit-t-lm"].sizeBytes };
+      })
+      .mockImplementationOnce(async (id, _registry, target) => {
+        await fs.writeFile(target, "vit-t-crossover", { mode: 0o600 });
+        return { artifactId: id, path: target, sha256: MICROSAM_VARIANTS["micro-sam-vit-t-lm"].sha256, sizeBytes: MICROSAM_VARIANTS["micro-sam-vit-t-lm"].sizeBytes };
+      })
+      .mockImplementationOnce(async (_id, _registry, _file, options) => {
+        abortShutdown = options?.signal;
+        await new Promise<void>(resolve => abortShutdown?.addEventListener("abort", () => resolve(), { once: true }));
+        throw new Error("aborted");
+      });
+    try {
+      const downloadingL = call("microsam-setup", "download", "micro-sam-vit-l-lm");
+      await vi.waitFor(() => expect(abortL).toBeDefined());
+      expect(transfer).toHaveBeenNthCalledWith(
+        1,
+        "micro-sam-vit-l-lm",
+        [MICROSAM_VARIANTS["micro-sam-vit-l-lm"]],
+        expect.stringMatching(/\.model-download-[^/]+\/micro-sam-vit-l-lm$/u),
+        { signal: expect.any(AbortSignal) },
+      );
+      await expect(call("microsam-setup", "download", "micro-sam-vit-t-lm")).rejects.toThrow(/Finish the active/);
+      await expect(call("microsam-setup", "weights", "micro-sam-vit-t-lm")).rejects.toThrow(/Finish the active/);
+      await expect(call("instanseg-setup", "download")).rejects.toThrow(/Finish the active/);
+      await expect(call("microsam-cancel-download")).resolves.toBe(false);
+      await expect(call("microsam-cancel-download", "micro-sam-vit-t-lm")).resolves.toBe(false);
+      expect(abortL?.aborted).toBe(false);
+      await expect(call("microsam-cancel-download", "micro-sam-vit-l-lm")).resolves.toBe(true);
+      expect(abortL?.aborted).toBe(true);
+      await expect(downloadingL).rejects.toThrow(/µSAM ViT-L checkpoint download cancelled/);
+      expect(mocks.request).not.toHaveBeenCalledWith("research_microsam_install", expect.anything(), expect.anything());
+      expect((await fs.readdir(root)).filter(name => name.startsWith(".model-download-"))).toEqual([]);
+
+      mocks.request.mockImplementationOnce(async () => {
+        await new Promise<void>(resolve => { finishImportT = resolve; });
+        return readyT;
+      });
+      const downloadingT = call("microsam-setup", "download", "micro-sam-vit-t-lm");
+      await vi.waitFor(() => expect(finishImportT).toBeDefined());
+      expect(mocks.request).toHaveBeenLastCalledWith("research_microsam_install", {
+        checkpoint_path: expect.stringMatching(/\.model-download-[^/]+\/micro-sam-vit-t-lm$/u),
+        model_id: "micro-sam-vit-t-lm",
+      }, 0);
+      await expect(call("microsam-cancel-download", "micro-sam-vit-t-lm")).resolves.toBe(false);
+      finishImportT();
+      await expect(downloadingT).resolves.toEqual(readyT);
+      expect((await fs.readdir(root)).filter(name => name.startsWith(".model-download-"))).toEqual([]);
+
+      mocks.request.mockResolvedValueOnce(readyB);
+      await expect(call("microsam-setup", "download", "micro-sam-vit-t-lm")).rejects.toThrow(/could not be downloaded and verified/);
+      expect((await fs.readdir(root)).filter(name => name.startsWith(".model-download-"))).toEqual([]);
+
+      const shutdownPending = call("microsam-setup", "download", "micro-sam-vit-l-lm");
+      await vi.waitFor(() => expect(abortShutdown).toBeDefined());
+      await bridge.dispose();
+      expect(abortShutdown?.aborted).toBe(true);
+      await expect(shutdownPending).rejects.toThrow(/cancelled/);
+      expect((await fs.readdir(root)).filter(name => name.startsWith(".model-download-"))).toEqual([]);
+    } finally {
+      transfer.mockRestore();
+    }
+  });
+
   it("restricts PlantSeg setup to its pinned installer and explicit native pickers", async () => {
     const project = path.join(root, "Ovule.loci-study");
     mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
@@ -575,6 +721,93 @@ describe("native research bridge", () => {
     expect(mocks.request).toHaveBeenCalledWith("research_submit", {
       project, operation: "plantseg_segment", request, request_key: `plantseg-run:${uuid}`,
     });
+  });
+
+  it("gates the pinned Windows CUDA runtime setup and uses one install ID", async () => {
+    const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+    const arch = Object.getOwnPropertyDescriptor(process, "arch")!;
+    const setHost = (hostPlatform: string, hostArch: string) => {
+      Object.defineProperty(process, "platform", { ...platform, value: hostPlatform });
+      Object.defineProperty(process, "arch", { ...arch, value: hostArch });
+    };
+    const status = {
+      model_id: "windows-cuda-13",
+      platform_supported: true,
+      driver_supported: false,
+      runtime_ready: false,
+      site_sha256: "edb810e740b7b9a5e9a27634a3be82d446eb1bfdecafd496ac34c557724b4aa2",
+    };
+    try {
+      await expect(call("windows-cuda-status")).rejects.toThrow(/open a study/i);
+      mocks.save.mockResolvedValueOnce({ canceled: false, filePath: path.join(root, "CUDA.loci-study") });
+      await call("create");
+      mocks.request.mockClear();
+      setHost("win32", "arm64");
+      await expect(call("windows-cuda-status")).resolves.toEqual({ ...status, platform_supported: false });
+      await expect(call("windows-cuda-plan")).resolves.toEqual({
+        platform_supported: false, download_bytes: 0, required_free_bytes: 0, available_bytes: 0,
+      });
+      await expect(call("windows-cuda-install")).rejects.toThrow(/requires Windows x64/i);
+      setHost("linux", "x64");
+      await expect(call("windows-cuda-install")).rejects.toThrow(/requires Windows x64/i);
+      expect(mocks.request).not.toHaveBeenCalled();
+
+      setHost("win32", "x64");
+      for (const step of ["status", "plan", "install", "progress", "cancel"]) {
+        await expect(call("windows-cuda-" + step, "/private/path")).rejects.toThrow(/invalid/i);
+      }
+      expect(mocks.request).not.toHaveBeenCalled();
+      mocks.request.mockResolvedValueOnce(status);
+      await expect(call("windows-cuda-status")).resolves.toEqual(status);
+      expect(mocks.request).toHaveBeenLastCalledWith("research_cuda_status", {}, 0);
+      for (const invalid of [
+        { ...status, path: "/private/path" },
+        { ...status, site_sha256: "0".repeat(64) },
+        { ...status, runtime_ready: true },
+        { ...status, platform_supported: false, driver_supported: true, runtime_ready: true },
+      ]) {
+        mocks.request.mockResolvedValueOnce(invalid);
+        await expect(call("windows-cuda-status")).rejects.toThrow(/invalid/i);
+      }
+      const plan = { platform_supported: true, download_bytes: 100, available_bytes: 300, required_free_bytes: 200 };
+      mocks.request.mockResolvedValueOnce({ ...plan, model_id: status.model_id });
+      await expect(call("windows-cuda-plan")).resolves.toEqual(plan);
+      expect(mocks.request).toHaveBeenLastCalledWith("research_cuda_provision_plan", {});
+      await expect(call("windows-cuda-progress")).resolves.toBeNull();
+      await expect(call("windows-cuda-cancel")).resolves.toBe(false);
+      expect(mocks.request).not.toHaveBeenCalledWith("research_cuda_provision", expect.anything(), expect.anything());
+
+      let rejectProvision!: (error: Error) => void;
+      const provision = new Promise<unknown>((_resolve, reject) => { rejectProvision = reject; });
+      mocks.request.mockReturnValueOnce(provision);
+      const pending = call("windows-cuda-install");
+      const cancelled = expect(pending).rejects.toThrow(/cancelled/i);
+      const duplicate = expect(call("windows-cuda-install")).rejects.toThrow(/already running/i);
+      await duplicate;
+      const [rpc, request, timeout] = mocks.request.mock.lastCall!;
+      expect([rpc, request, timeout]).toEqual([
+        "research_cuda_provision", { install_id: expect.stringMatching(/^[0-9a-f]{32}$/) }, 0,
+      ]);
+      const progress = { state: "running", phase: "download", completed_bytes: 25, total_bytes: 100 };
+      mocks.request.mockResolvedValueOnce(progress);
+      await expect(call("windows-cuda-progress")).resolves.toEqual(progress);
+      expect(mocks.request).toHaveBeenLastCalledWith("research_cuda_provision_progress", request);
+      mocks.request.mockResolvedValueOnce({ cancel_requested: true });
+      await expect(call("windows-cuda-cancel")).resolves.toBe(true);
+      expect(mocks.request).toHaveBeenLastCalledWith("research_cuda_provision_cancel", request);
+      rejectProvision(new Error("CUDA setup cancelled."));
+      await cancelled;
+      await expect(call("windows-cuda-progress")).resolves.toBeNull();
+      const ready = { ...status, driver_supported: true, runtime_ready: true };
+      mocks.request.mockResolvedValueOnce(ready);
+      await expect(call("windows-cuda-install")).resolves.toEqual(ready);
+      await bridge.dispose();
+      expect(mocks.clients.at(-1)?.dispose).toHaveBeenCalledOnce();
+      await expect(call("windows-cuda-install")).rejects.toThrow(/invalid/i);
+    } finally {
+      Object.defineProperty(process, "platform", platform);
+      Object.defineProperty(process, "arch", arch);
+    }
   });
 
   it("uses native pickers for Tapenade setup and submits inference as a durable local task", async () => {
@@ -1427,7 +1660,8 @@ describe("native research bridge", () => {
       voxel_count: 720, brain_voxels: 123, volume_mm3: 246, shape_zyx: [8, 9, 10], model: "MindGrab", version: "1.1.3" };
     await expect(call("mindgrab-extract", { ...selection, runtime_archive: "/renderer/choice" })).rejects.toThrow(/Confirm/);
     await expect(call("mindgrab-extract", { ...selection, confirmed_structural_head_mri: false })).rejects.toThrow(/Confirm/);
-    if (process.platform !== "darwin" || process.arch !== "arm64") {
+    if (!(process.platform === "darwin" && process.arch === "arm64") &&
+        !(process.platform === "win32" && process.arch === "x64")) {
       await expect(call("mindgrab-extract", selection)).rejects.toThrow(/Apple silicon/);
       return;
     }
@@ -1437,7 +1671,12 @@ describe("native research bridge", () => {
     mocks.request.mockResolvedValueOnce(snapshot);
     mocks.open.mockResolvedValueOnce({ canceled: true, filePaths: [] });
     expect(await call("mindgrab-extract", selection)).toBeNull();
-    const archive = path.join(root, "release.tar.gz"), destination = path.join(root, "result");
+    const windows = process.platform === "win32";
+    expect(mocks.open).toHaveBeenLastCalledWith(expect.objectContaining({
+      title: `Choose the BrainChop Core 1.1.3 ${windows ? "Windows x64" : "Apple silicon"} archive`,
+      filters: [expect.objectContaining({ extensions: [windows ? "zip" : "gz"] })],
+    }));
+    const archive = path.join(root, windows ? "release.zip" : "release.tar.gz"), destination = path.join(root, "result");
     mocks.open.mockResolvedValue({ canceled: false, filePaths: [archive] });
     mocks.save.mockResolvedValueOnce({ canceled: true });
     mocks.request.mockResolvedValueOnce(snapshot);
@@ -1662,13 +1901,23 @@ describe("native research bridge", () => {
     mocks.request.mockResolvedValueOnce({ setup_plans: [request], setup_grants: [{ ...grant, state: "paused" }] });
     await expect(copy()).rejects.toThrow(/no longer active|current setup permission/);
     expect(mocks.writeClipboard).not.toHaveBeenCalled();
-    if (process.platform === "win32") return;
     mocks.request.mockResolvedValueOnce({ setup_plans: [request], setup_grants: [{ ...grant, state: "active" }] });
     expect(await copy()).toEqual({ copied: true });
     expect(mocks.writeClipboard).toHaveBeenCalledWith(
-      "'/Applications/Loci'\\''s engine' '--compute-setup-mcp' '" +
+      (process.platform === "win32"
+        ? "& '/Applications/Loci''s engine' '--compute-setup-mcp' '"
+        : "'/Applications/Loci'\\''s engine' '--compute-setup-mcp' '") +
         path.join(root, "compute-targets-v1.loci-study", "setup-agent-" + request.grant_id + ".json") + "'",
     );
+  });
+
+  it("copies Windows setup paths literally for PowerShell and rejects control characters", () => {
+    expect(computeSetupCommand(["C:\\Apps\\Loci's Space\\loci-engine.exe", "--compute-setup-mcp",
+      "C:\\Éva 改\\A&B\\$Env\\user’s grant.json"], "win32")).toBe(
+      "& 'C:\\Apps\\Loci''s Space\\loci-engine.exe' '--compute-setup-mcp' 'C:\\Éva 改\\A&B\\$Env\\user'’s grant.json'",
+    );
+    for (const platform of ["win32", "darwin"] as const)
+      expect(() => computeSetupCommand(["worker.exe", "line\nbreak"], platform)).toThrow("Unsupported setup location");
   });
 
   it("keeps compute settings in the main-owned application directory and restricts operations", async () => {
@@ -2413,6 +2662,7 @@ describe("native research bridge", () => {
           result_id: resultId, revision_hash: revision,
         };
       }
+      if (method === "windows_export_directory_identity") return { device: params.device, inode: params.inode };
       if (method === "publish_batch_metadata") return { files: {} };
       return {};
     });
@@ -2451,11 +2701,12 @@ describe("native research bridge", () => {
     const sourceId = "b".repeat(32);
     const resultId = "c".repeat(32);
     const revision = "d".repeat(64);
-    mocks.request.mockImplementation(async (method: string) => {
+    mocks.request.mockImplementation(async (method: string, params: Record<string, unknown>) => {
       if (method === "research_batch_export_plan") return { items: [{
         source_id: sourceId, result_id: resultId, revision_hash: revision,
         source_relative_path: "=formula.png", export_basename: "formula_loci", object_count: 7,
       }] };
+      if (method === "windows_export_directory_identity") return { device: params.device, inode: params.inode };
       if (method === "publish_batch_metadata") return { files: {} };
       return {};
     });
@@ -2487,8 +2738,9 @@ describe("native research bridge", () => {
     const resultA = "c".repeat(32);
     const resultB = "f".repeat(32);
     const revision = "d".repeat(64);
-    mocks.request.mockImplementation(async (method: string) => method === "research_batch_export_plan"
-      ? { items: [
+    mocks.request.mockImplementation(async (method: string, params: Record<string, unknown>) =>
+      method === "windows_export_directory_identity" ? { device: params.device, inode: params.inode } :
+      method === "research_batch_export_plan" ? { items: [
           { source_id: sourceA, result_id: resultA, revision_hash: revision,
             source_relative_path: "first image.png", export_basename: "same_loci", object_count: 1 },
           { source_id: sourceB, result_id: resultB, revision_hash: revision,
@@ -2532,6 +2784,7 @@ describe("native research bridge", () => {
           result_id: resultId, revision_hash: revision,
         };
       }
+      if (method === "windows_export_directory_identity") return { device: params.device, inode: params.inode };
       if (method === "publish_batch_metadata") return { files: {} };
       return {};
     });
@@ -2754,6 +3007,7 @@ describe("native research bridge", () => {
     mocks.request.mockImplementation(async (method: string, params: Record<string, unknown>) => {
       if (method === "research_execute" && ["source_view", "verify_source"].includes(String(params.operation)))
         return { source_id: request.source_id, source_sha256: request.source_sha256 };
+      if (method === "windows_export_directory_identity") return { device: params.device, inode: params.inode };
       if (method === "publish_volume_figure") {
         await fs.rename(String(params.staging), String(params.destination));
         return { published: true };

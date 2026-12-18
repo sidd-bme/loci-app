@@ -6,7 +6,7 @@ import stat
 from contextlib import ExitStack, contextmanager
 
 from .virtual_stain_bundle import validate_windows_path
-from .virtual_stain_windows import (
+from .windows_files import (
     _DIRECTORY,
     _NON_DIRECTORY,
     _OPEN,

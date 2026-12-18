@@ -209,7 +209,7 @@ export default function ComputeProvision({ service, perform, busy, blocked, draf
             {match && <label>Worker source<select value={manual ? "folder" : "catalog"} onChange={event => {
               setPrepared(null); setManual(event.target.value === "folder");
             }}>
-              <option value="catalog">Prepare on this Mac</option>
+              <option value="catalog">Prepare on this computer</option>
               <option value="folder">Use a lab folder</option>
             </select></label>}
             {!selection && <><label>Manifest SHA-256<input name="digest" required spellCheck={false} aria-describedby={help}

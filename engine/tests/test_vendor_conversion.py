@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from local_links import file_link
 
 import loci_engine.vendor_conversion as vendor_module
 from loci_engine.native_image import NativeImageSession, NativeSelection
@@ -155,12 +156,13 @@ def test_leaf_symlinks_and_unapproved_jar_are_rejected_before_execution(tmp_path
     source = tmp_path / "source.czi"
     source.write_bytes(b"source")
     link = tmp_path / "linked.czi"
-    link.symlink_to(source)
+    file_link(link, source)
     fake_jar = tmp_path / "bioformats_package.jar"
     fake_jar.write_bytes(b"not approved")
 
     with pytest.raises(VendorConversionError, match="non-symlink"):
         inspect_vendor(link, fake_jar)
+    link.unlink()
     with pytest.raises(VendorConversionError, match="approved 8.5.0"):
         inspect_vendor(source, fake_jar)
 
@@ -338,11 +340,20 @@ def test_real_vendor_fixture_conversion_matches_direct_bioformats_pixels(
         ],
         cwd=tmp_path,
         env={
-            "PATH": "/usr/bin:/bin",
+            **(
+                {
+                    "SYSTEMROOT": os.environ["SYSTEMROOT"],
+                    "PATH": str(Path(os.environ["SYSTEMROOT"]) / "System32"),
+                }
+                if os.name == "nt"
+                else {"PATH": "/usr/bin:/bin"}
+            ),
             "LANG": "en_US.UTF-8",
             "LC_ALL": "en_US.UTF-8",
             "HOME": str(tmp_path),
             "TMPDIR": str(tmp_path),
+            "TMP": str(tmp_path),
+            "TEMP": str(tmp_path),
         },
         stdin=subprocess.DEVNULL,
         capture_output=True,

@@ -1,14 +1,11 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
 import { selectWorkbenchTool, waitForSnapshot } from "./workbench-qa-helpers.mjs";
 
 const reference = fileURLToPath(new URL("./fixtures/preprocessing-preview.py", import.meta.url));
-const exec = promisify(execFile);
 
 /** Exercise the ordered editor on the loaded public kidney image. */
 export async function auditPreprocessingInspector(page, sourceId, capture) {
@@ -156,7 +153,7 @@ async function waitForCropPaint(canvas, selection, image, matches = true) {
 }
 
 /** Exercise the real child editor and recover the preview produced by each UI click. */
-export async function auditDetachedPreprocessing({ app, page, entry, capture, evidence, output, source, python, save, onPageError }) {
+export async function auditDetachedPreprocessing({ app, page, entry, capture, evidence, output, source, runPython, save, onPageError }) {
   const button = (root, name) => root.getByRole("button", { name, exact: true });
   const preview = root => button(root, "Preview selected crop");
   const snapshot = () => page.evaluate(() => window.lociResearch.getSnapshot());
@@ -274,7 +271,7 @@ export async function auditDetachedPreprocessing({ app, page, entry, capture, ev
     const filename = `${label}-engine-preview.png`;
     const pngPath = path.join(output, filename);
     await writeFile(pngPath, png);
-    const { stdout } = await exec(python, [reference, source, pngPath, JSON.stringify({
+    const { stdout } = await runPython([reference, source, pngPath, JSON.stringify({
       selection, geometry: provenance.geometry, order: steps.map(step => step.value),
       bounds: [display.low, display.high],
     })]);

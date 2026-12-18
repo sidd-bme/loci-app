@@ -316,15 +316,20 @@ Python and binaries, Zarr, numcodecs, MCP, ONNX, ONNX Runtime, PyYAML, and
 present, but both official checkpoints remain separately provisioned and are
 never retrieved by the build.
 
-These Windows artifacts are unsigned qualification builds. SmartScreen and
-publisher trust are therefore unresolved, and the CI workflow does not
-automatically publish a GitHub Release. Stable, trusted public Windows
-distribution requires Authenticode code signing, physical clean-host
-installer/uninstaller and application journey testing, and release evidence
-for the exact artifact. An owner-authorized, explicitly labelled unsigned
-Windows x64 alpha installer may be published as an opt-in pre-release with its
-SHA-256 digest, hosted CI verification evidence, explicit unsigned/scope
-disclosure, and the matching OpenSlide corresponding source archive below.
+These Windows artifacts are unsigned. The workflow creates test builds and
+does not publish a GitHub Release. Direct installation uses an unsigned
+installer. Test installation, upgrade, uninstall and the application
+journeys on the exact release candidate. Publish the SHA-256, evidence, rollback
+instructions and **unsigned publisher** notice beside the download. Windows may
+warn or block installation. A checksum verifies the file against the published
+digest and cannot establish publisher trust. Keep Windows protections enabled.
+Include the matching OpenSlide source archive described below.
+
+A future [certified Microsoft Store MSIX](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/code-signing-options)
+can receive Microsoft's signature after publisher registration and certification.
+That signature does not cover a separate GitHub Setup EXE. A qualifying open
+source project can also apply to the [SignPath Foundation](https://signpath.org/terms)
+for free signing of its release builds.
 
 OpenSlide 4.0.1.2 and its Python binding are LGPL-2.1. Their exact wheel licence
 files are included, but [OpenSlide's official Windows guidance](https://openslide.org/docs/windows/)
@@ -352,19 +357,31 @@ account. The driver checks for an existing installation and conflicting shortcut
 before running. Fixtures, study, export and reports go in the chosen directory.
 
 ```powershell
-./tests/windows-installed-journey.ps1 -QualificationRoot C:\Loci-QA\run-01
+$run = Join-Path $env:LOCALAPPDATA "Loci-QA\run-01"
+./tests/windows-installed-journey.ps1 -QualificationRoot $run -RunCoreRegressions
 ```
 
 The report records the display adapter and driver, Electron graphics status and
 the compute devices visible to the installed Cellpose runtime. The standard
 Windows package contains PyTorch `2.13.0+cpu`. Electron can use the graphics
-driver for viewing images. CUDA model inference needs a separately qualified
-runtime. The calibrated installer test uses classical connected components.
+driver for viewing images. The installed checks use classical connected
+components, a synthetic ONNX model on the CPU and, with `-RunCoreRegressions`,
+all five Workbench journeys. Check the [optional NVIDIA runtime](MODEL_LIBRARY.md#nvidia-setup-on-windows-x64)
+separately on a compatible PC. Record the device used by the model.
 
-Windows supports the reviewed result bundle and DynaCell's fixed local NTFS
-output. Full-resolution format conversion, advanced scientific data exports and
-preparing a µSAM handoff still require the directory operations available on
-macOS or Linux.
+For an offline SSH check, run `node tests/windows-compute-alias.qa.mjs` from
+`desktop` with `LOCI_PACKAGED_APP` set to the unpacked or installed version
+directory, `LOCI_QA_OUTPUT_ROOT` to an absent local folder and
+`LOCI_QA_SOURCE_COMMIT` to the exact 40-character revision. It uses Windows
+OpenSSH and a disposable configuration. It checks the fingerprint in Settings
+and imports the alias again with the key revoked. It never connects or submits
+work. A site-specific scheduler test still needs an authorized target.
+
+Use a fixed local NTFS drive on Windows for the study and output folders.
+Test full-resolution conversion, reviewed results, scientific data bundles,
+statistics figures, DynaCell output and µSAM handoff with new destinations.
+Keep the source files and verify the published data after reopening. Windows
+publication checks directory identity and rejects junctions and existing outputs.
 
 ## Verification
 

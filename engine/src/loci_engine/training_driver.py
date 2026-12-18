@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import math
 import os
+import stat
 import subprocess
 import sys
 import time
+from contextlib import ExitStack, contextmanager, suppress
 from pathlib import Path
 
 from .training_files import directory, identifier, load_json, save_json, validate_directory
@@ -126,50 +128,74 @@ class TrainingProgress:
             self.last, self.stamp = item["stage"], now
 
 
-def child(arguments):
-    from .training_fit import fit
+@contextmanager
+def _supervisor(pid):
+    if pid <= 0 or os.getppid() != pid:
+        raise ValueError("Training supervisor is unavailable")
+    if os.name != "nt":
+        yield lambda: os.getppid() == pid
+        return
 
+    # Windows retains the original parent PID after exit. Pin that process once.
+    import _winapi
+
+    handle = _winapi.OpenProcess(_winapi.SYNCHRONIZE, False, pid)
+    try:
+        # A supervised fit gets a single byte only after Job Object assignment.
+        # The standalone frozen-worker verifier uses the null device instead.
+        if stat.S_ISFIFO(os.fstat(0).st_mode) and os.read(0, 1) != b"1":
+            raise ValueError("Training supervisor is unavailable")
+
+        def alive():
+            try:
+                return _winapi.WaitForSingleObject(handle, 0) == _winapi.WAIT_TIMEOUT
+            except OSError:
+                return False
+
+        yield alive
+    finally:
+        _winapi.CloseHandle(handle)
+
+
+def child(arguments):
     if len(arguments) != 5 or arguments[2] not in ("start", "resume"):
         raise ValueError("Invalid worker arguments")
     path, sha, mode, token, supervisor = arguments
     identifier(sha, 64)
     identifier(token)
-    pid = int(supervisor)
-    if pid <= 0 or os.getppid() != pid:
-        raise ValueError("Training supervisor is unavailable")
-    root = validate_directory(Path(path))
-    output = directory(root, "output")
+    with _supervisor(int(supervisor)) as alive:
+        root = validate_directory(Path(path))
+        output = directory(root, "output")
 
-    def check():
-        if os.getppid() != pid or (root / ("stop-" + token)).exists():
-            raise InterruptedError("Training was cancelled")
+        def check():
+            if not alive() or (root / ("stop-" + token)).exists():
+                raise InterruptedError("Training was cancelled")
 
-    try:
-        fit(
-            directory(root, "inputs"),
-            output,
-            sha,
-            resume=mode == "resume",
-            check=check,
-            progress=TrainingProgress(output, sha),
-        )
-    except Exception as exc:
-        save_json(root / ("error-" + token + ".json"), {"code": error_key(exc)})
-        return 1
+        try:
+            check()
+            from .training_fit import fit
+
+            fit(
+                directory(root, "inputs"),
+                output,
+                sha,
+                resume=mode == "resume",
+                check=check,
+                progress=TrainingProgress(output, sha),
+            )
+        except Exception as exc:
+            save_json(root / ("error-" + token + ".json"), {"code": error_key(exc)})
+            return 1
     return 0
 
 
-def launch(root: Path, sha: str, token: str, *, resume, check, on_progress):
-    """The supervisor handles cancellation even if a backend stops responding."""
-    validate_directory(root)
-    identifier(token)
-    identifier(sha, 64)
+def _local_command():
+    frozen = getattr(sys, "frozen", False)
     prefix = (
         [sys.executable, "--fit-training-v1"]
-        if getattr(sys, "frozen", False)
+        if frozen
         else [sys.executable, "-B", "-m", "loci_engine.training_driver"]
     )
-    args = [*prefix, str(root), sha, "resume" if resume else "start", token, str(os.getpid())]
     env = {
         **os.environ,
         "OMP_NUM_THREADS": "1",
@@ -177,6 +203,74 @@ def launch(root: Path, sha: str, token: str, *, resume, check, on_progress):
         "CUBLAS_WORKSPACE_CONFIG": ":4096:8",
         "PYTHONDONTWRITEBYTECODE": "1",
     }
+    cwd = None
+    if os.name == "nt":
+        cwd = Path(sys.executable).parent if frozen else Path(__file__).resolve().parents[1]
+        env.pop("__PYVENV_LAUNCHER__", None)
+        env.pop("PYTHONPATH", None)
+        env.pop("PYTHONHOME", None)
+        # Bypass the Windows venv redirector so getppid() sees this supervisor.
+        base = getattr(sys, "_base_executable", sys.executable)
+        if not frozen and os.path.normcase(base) != os.path.normcase(sys.executable):
+            prefix[0] = base
+            env["__PYVENV_LAUNCHER__"] = sys.executable
+    return prefix, env, cwd
+
+
+@contextmanager
+def _process(prefix, arguments, env, cwd, spawn, stop):
+    with ExitStack() as stack:
+        job = None
+        flags = 0
+        if os.name == "nt":
+            from .remote_compute_windows import WINDOWS_CREATION_FLAGS, WindowsProcessJob
+
+            job = WindowsProcessJob()
+            stack.callback(job.close)
+            flags = WINDOWS_CREATION_FLAGS
+        proc = spawn(
+            [*prefix, *arguments],
+            executable=prefix[0],
+            stdin=subprocess.PIPE if job else subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            close_fds=True,
+            creationflags=flags,
+            env=env,
+            cwd=cwd,
+        )
+        try:
+            if job:
+                with proc.stdin:
+                    job.assign(proc)
+                    proc.stdin.write(b"1")
+            try:
+                yield proc
+            finally:
+                if proc.poll() is None:
+                    save_json(stop, {"cancel": True})
+                    with suppress(subprocess.TimeoutExpired):
+                        proc.wait(timeout=5)
+        finally:
+            if proc.poll() is None:
+                if job:
+                    job.terminate()
+                if proc.poll() is None:
+                    proc.kill()
+                proc.wait()
+            if stop.is_file() and not stop.is_symlink():
+                stop.unlink()
+
+
+def launch(root: Path, sha: str, token: str, *, device, resume, check, on_progress):
+    """The supervisor handles cancellation even if a backend stops responding."""
+    validate_directory(root)
+    identifier(token)
+    identifier(sha, 64)
+    if type(device) is not str or device not in ("cpu", "cuda"):
+        raise ValueError("Invalid training device")
+    mode = "resume" if resume else "start"
+    arguments = [str(root.absolute()), sha, mode, token, str(os.getpid())]
     stop = root / ("stop-" + token)
     error = root / ("error-" + token + ".json")
     progress = directory(root, "output") / "progress.json"
@@ -184,15 +278,18 @@ def launch(root: Path, sha: str, token: str, *, resume, check, on_progress):
         raise ValueError("This execution attempt already exists")
     check()
     last = None
-    proc = subprocess.Popen(
-        args,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        close_fds=True,
-        env=env,
-    )
-    try:
+    with ExitStack() as stack:
+        if os.name == "nt" and device == "cuda":
+            from .cuda_runtime import worker
+            from .runtime_windows import _spawn_external
+
+            prefix, env, cwd = stack.enter_context(worker("training", check))
+            spawn = _spawn_external
+            check()
+        else:
+            prefix, env, cwd = _local_command()
+            spawn = subprocess.Popen
+        proc = stack.enter_context(_process(prefix, arguments, env, cwd, spawn, stop))
         while proc.poll() is None:
             check()
             if progress.exists():
@@ -217,19 +314,6 @@ def launch(root: Path, sha: str, token: str, *, resume, check, on_progress):
             raise ValueError("The training worker stopped without committing its model")
         on_progress(current)
         return load_json(directory(root, "output") / "complete.json")
-    finally:
-        if proc.poll() is None:
-            try:
-                save_json(stop, {"cancel": True})
-                proc.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                pass
-            finally:
-                if proc.poll() is None:
-                    proc.kill()
-                    proc.wait()
-        if stop.is_file() and not stop.is_symlink():
-            stop.unlink()
 
 
 if __name__ == "__main__":

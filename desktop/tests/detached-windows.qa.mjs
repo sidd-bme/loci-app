@@ -1,41 +1,85 @@
+// Foreground synthetic packaged journey. Set LOCI_PACKAGED_APP (bundle or app-* directory),
+// LOCI_QA_SOURCE_COMMIT (full build SHA), and on Windows an external LOCI_QA_OUTPUT_ROOT.
+// LOCI_QA_PYTHON may point to a locked engine environment outside the checkout.
 import assert from "node:assert/strict";
-import { fileMenuAction, selectWorkbenchTool, setVolumeDetailsOpen } from "./workbench-qa-helpers.mjs";
-import { execFile } from "node:child_process";
-import { isDeepStrictEqual, promisify } from "node:util";
 import { createHash } from "node:crypto";
-import { createReadStream, promises as fs } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
+import { promises as fs } from "node:fs";
 import path from "node:path";
 import { _electron as electron } from "playwright";
+import { resolveDevPython, verifyWindowsClient } from "../../scripts/packaged-qa-platform.mjs";
+import { parseDevelopmentBuildIdentity } from "../src/main/build-identity.ts";
+import { checkWindowsDirectory, sessionConfiguration, sessionEnvironment } from "./agent-sessions.qa.mjs";
+import { executableFile, plainDirectory, plainFile, projectRoot, run, sha256 as hash, waitForSavedStudyCopy } from "./research-model-workbench.qa.mjs";
+import { fileMenuAction, selectWorkbenchTool, setVolumeDetailsOpen, sourceRowByName } from "./workbench-qa-helpers.mjs";
 import { startProcessTreeRssSampler } from "./navigation-performance-qa-helpers.mjs";
 
-const run = promisify(execFile);
-const desktop = path.resolve(import.meta.dirname, "..");
-const repository = path.resolve(desktop, "..");
-const bundle = process.env.LOCI_PACKAGED_APP;
-if (!bundle || process.platform !== "darwin" || process.arch !== "arm64")
-  throw new Error("Set LOCI_PACKAGED_APP to the exact macOS arm64 candidate.");
-const root = path.join(process.env.LOCI_QA_OUTPUT_ROOT ?? path.join(repository, ".loci/evidence/qa/detached"),
-  new Date().toISOString().replaceAll(/[:.]/g, "-"));
-await fs.mkdir(root, { recursive: true });
-const executable = path.join(bundle, "Contents/MacOS/Loci");
-const worker = path.join(bundle, "Contents/Resources/loci-engine/loci-engine");
-async function hash(file) { const h = createHash("sha256"); for await (const chunk of createReadStream(file)) h.update(chunk); return h.digest("hex"); }
-const identity = { executable: await hash(executable), asar: await hash(path.join(bundle, "Contents/Resources/app.asar")), worker: await hash(worker) };
-const git = async (...args) => (await run("git", args, { cwd: repository })).stdout.trim();
+export function detachedConfiguration(env, target = {}, checkout = projectRoot) {
+  const platform = target.platform ?? process.platform;
+  const pathApi = platform === "win32" ? path.win32 : path.posix;
+  const config = sessionConfiguration({ ...env,
+    LOCI_QA_PYTHON: resolveDevPython(checkout, { platform, env, pathApi }),
+    LOCI_QA_OUTPUT_ROOT: env.LOCI_QA_OUTPUT_ROOT ?? (platform === "darwin" ? pathApi.join(checkout, ".loci/evidence/qa/detached") : undefined),
+  }, target, checkout);
+  if (platform === "darwin") assert.equal(config.arch, "arm64", "Use the macOS arm64 candidate");
+  assert.notEqual(env.LOCI_QA_BACKGROUND, "1", "Native focus changes require a foreground desktop");
+  return config;
+}
+
+export function verifyDetachedBuild(value, sourceCommit, sourceTree) {
+  const build = parseDevelopmentBuildIdentity(value);
+  assert.equal(build.sourceDirty, false, "Qualification requires a clean build");
+  assert.equal(build.sourceRevision, sourceCommit, "Package revision differs from LOCI_QA_SOURCE_COMMIT");
+  assert.equal(build.sourceTree, sourceTree, "Package tree differs from the pinned revision");
+  return build;
+}
+
+// Executed in Electron. A Windows frame can narrow the controller past its 760px breakpoint.
+export function resizeDetachedControls(win, windows) {
+  if (windows) win.setContentSize(1024, 720);
+  else win.setBounds({ width: 1024, height: 720 });
+}
+
+export async function generateDetachedFixtures(root, python, env) {
+  const fixtures = ["synthetic-volume-a.ome.tif", "synthetic-plane-b.ome.tif", "synthetic-rgb.tif", "synthetic-medical.nii"].map((name) => path.join(root, name));
+  const generator = path.join(root, "generate.py");
+  await fs.writeFile(generator, `import numpy as np\nimport tifffile\nfrom pathlib import Path\np = ${JSON.stringify(fixtures)}\nfor index, dest in enumerate(p[:2]):\n z,y,x=np.ogrid[:(12 if index==0 else 1),:128,:160]\n a=np.broadcast_to(((x-55)**2+(y-55)**2<25**2)*45000,(len(z),128,160)).copy()\n b=np.broadcast_to(((x-110)**2+(y-80)**2<18**2)*55000,(len(z),128,160)).copy()\n data=np.stack([a,b]).astype(np.uint16)\n tifffile.imwrite(dest,data,ome=True,photometric='minisblack',metadata={'axes':'CZYX','PhysicalSizeX':0.5,'PhysicalSizeXUnit':'µm','PhysicalSizeY':0.75,'PhysicalSizeYUnit':'µm','PhysicalSizeZ':2.5,'PhysicalSizeZUnit':'µm','Channel':{'Name':['Synthetic A','Synthetic B']}})\ncolour=np.zeros((4096,4096,3),dtype=np.uint8)\ncolour[:]=[128,64,32]\ntifffile.imwrite(p[2],colour,photometric='rgb')\nimport SimpleITK as sitk\nz,y,x=np.ogrid[:12,:128,:160]\nscan=np.broadcast_to(((x-80)**2+(y-64)**2<35**2)*200-100,(12,128,160)).astype(np.int16).copy()\nimage=sitk.GetImageFromArray(scan)\nimage.SetSpacing((0.7,0.8,2.5))\nimage.SetOrigin((10.0,20.0,30.0))\nsitk.WriteImage(image,p[3])\n`);
+  await run(python, [generator], { cwd: root, env, windowsHide: true });
+  const fixtureHashes = await Promise.all(fixtures.map(hash));
+  // The one-file NIfTI registration hashes a length-prefixed, ordered manifest.
+  const length = Buffer.alloc(16);
+  length.writeBigUInt64BE(BigInt((await fs.stat(fixtures[3])).size), 8);
+  const medicalIdentity = createHash("sha256").update("Loci medical source identity v1\0")
+    .update(length).update(Buffer.from(fixtureHashes[3], "hex")).digest("hex");
+  return { fixtures, fixtureHashes, medicalIdentity };
+}
+
+if (import.meta.main) await runDetachedJourney();
+
+async function runDetachedJourney() {
+const { appPath, executable, worker, asar, buildFile, python, sourceCommit, root: output, platform, arch } = detachedConfiguration(process.env);
+const windows = platform === "win32";
+if (windows) await Promise.all([checkWindowsDirectory(appPath), checkWindowsDirectory(output)]);
+await Promise.all([plainDirectory(appPath, "Packaged app"), executableFile(python, "QA Python"),
+  plainFile(executable, "Packaged application", true), plainFile(worker, "Packaged engine", true),
+  plainFile(asar, "Packaged app.asar"), plainFile(buildFile, "Packaged build identity")]);
+const git = async (...args) => (await run("git", args, { cwd: projectRoot, windowsHide: true })).stdout.trim();
+const build = verifyDetachedBuild(JSON.parse(await fs.readFile(buildFile, "utf8")), sourceCommit, await git("rev-parse", sourceCommit + "^{tree}"));
+const identity = { platform, arch, appPath, build, executable: await hash(executable), asar: await hash(asar), worker: await hash(worker), buildFile: await hash(buildFile) };
 const source = { head: await git("rev-parse", "HEAD"), desktopTree: await git("rev-parse", "HEAD:desktop"), status: await git("status", "--porcelain"), harness: await hash(import.meta.filename) };
-const fixtures = ["synthetic-volume-a.ome.tif", "synthetic-plane-b.ome.tif", "synthetic-rgb.tif", "synthetic-medical.nii"].map((name) => path.join(root, name));
+await fs.mkdir(output, { recursive: true, mode: 0o700 });
+const root = await fs.realpath(await fs.mkdtemp(path.join(output, "detached-")));
+if (windows) assert.equal(path.dirname(root).toLowerCase(), output.toLowerCase());
+const profile = path.join(root, "user-data");
+const { env, directories } = sessionEnvironment(profile, platform);
+for (const directory of [...directories, env.LOCI_MODEL_HOME]) await fs.mkdir(directory, { recursive: true, mode: 0o700 });
 const study = path.join(root, "detached-journey.loci-study");
 const figure = path.join(root, "detached-volume.loci-figure");
-const generator = path.join(root, "generate.py");
-await fs.writeFile(generator, `import numpy as np\nimport tifffile\nfrom pathlib import Path\np = ${JSON.stringify(fixtures)}\nfor index, dest in enumerate(p[:2]):\n z,y,x=np.ogrid[:(12 if index==0 else 1),:128,:160]\n a=np.broadcast_to(((x-55)**2+(y-55)**2<25**2)*45000,(len(z),128,160)).copy()\n b=np.broadcast_to(((x-110)**2+(y-80)**2<18**2)*55000,(len(z),128,160)).copy()\n data=np.stack([a,b]).astype(np.uint16)\n tifffile.imwrite(dest,data,ome=True,photometric='minisblack',metadata={'axes':'CZYX','PhysicalSizeX':0.5,'PhysicalSizeXUnit':'µm','PhysicalSizeY':0.75,'PhysicalSizeYUnit':'µm','PhysicalSizeZ':2.5,'PhysicalSizeZUnit':'µm','Channel':{'Name':['Synthetic A','Synthetic B']}})\ncolour=np.zeros((4096,4096,3),dtype=np.uint8)\ncolour[:]=[128,64,32]\ntifffile.imwrite(p[2],colour,photometric='rgb')\nimport SimpleITK as sitk\nz,y,x=np.ogrid[:12,:128,:160]\nscan=np.broadcast_to(((x-80)**2+(y-64)**2<35**2)*200-100,(12,128,160)).astype(np.int16).copy()\nimage=sitk.GetImageFromArray(scan)\nimage.SetSpacing((0.7,0.8,2.5))\nimage.SetOrigin((10.0,20.0,30.0))\nsitk.WriteImage(image,p[3])\n`);
-await run(path.join(repository, "engine/.venv/bin/python"), [generator]);
-const fixtureHashes = await Promise.all(fixtures.map(hash));
-const app = await electron.launch({ executablePath: executable, args: [`--user-data-dir=${path.join(root, "user-data")}`], cwd: desktop, timeout: 120000 });
+const { fixtures, fixtureHashes, medicalIdentity } = await generateDetachedFixtures(root, python, env);
+const app = await electron.launch({ executablePath: executable, args: [`--user-data-dir=${profile}`], env, cwd: root, artifactsDir: root, timeout: 120000 });
 const errors = [];
 const watch = (page) => page.on("pageerror", (error) => errors.push(error.message));
-app.on("window", watch);
-const main = await app.firstWindow(); watch(main);
-const sampler = await startProcessTreeRssSampler(app.process().pid, { intervalMs: 200, workerCommandIncludes: worker });
+let main, sampler, display;
 const passed = [];
 const screenshots = [];
 async function capture(page, name) { const file = path.join(root, `${name}.png`); await page.screenshot({ path: file }); screenshots.push({ name, sha256: await hash(file) }); }
@@ -61,7 +105,7 @@ async function macOSFocus() {
 }
 async function windowFocusReceipt() {
   const native = await app.evaluate(({ BrowserWindow }) => ({
-    applicationActive: globalThis.__detachedAppActive ?? null,
+    applicationActive: process.platform === "win32" ? Boolean(BrowserWindow.getFocusedWindow()) : globalThis.__detachedAppActive ?? null,
     focusedWindowId: BrowserWindow.getFocusedWindow()?.id ?? null,
     windows: BrowserWindow.getAllWindows().map(window => ({
       id: window.id, focused: window.isFocused(), visible: window.isVisible(), minimized: window.isMinimized(),
@@ -69,7 +113,7 @@ async function windowFocusReceipt() {
     })),
     events: globalThis.__detachedFocusTrace ?? [],
   }));
-  const os = await macOSFocus().catch(error => ({ error: String(error) }));
+  const os = windows ? null : await macOSFocus().catch(error => ({ error: String(error) }));
   const renderers = await Promise.all(app.windows().filter(page => !page.isClosed()).map(async page => {
     let windowId = null;
     try {
@@ -125,7 +169,8 @@ async function focusNative(page, { confirm = true } = {}) {
       window.moveTop();
       if (!BrowserWindow.getFocusedWindow()) {
         globalThis.__recordDetachedFocus("activate application after ordering window", window);
-        app.focus({ steal: true });
+        if (process.platform === "darwin") app.focus({ steal: true });
+        else app.focus();
       }
     }, windowId);
     if (confirm) await waitForNativeFocus(handle, "requested window owns native focus");
@@ -152,9 +197,32 @@ async function histogramFor(label, component) {
 async function displayChannels(page) {
   return page.evaluate(async () => (await window.lociImageWindows.presentation()).presentation.channels);
 }
+async function compactControls() {
+  const native = await app.browserWindow(main);
+  try {
+    await native.evaluate(resizeDetachedControls, windows);
+    if (windows) await verifyWindowsClient(native, main, [1024, 720]);
+    else await main.waitForFunction(() => innerWidth === 1024);
+    const client = await main.evaluate(() => ({ width: innerWidth, height: innerHeight, scale: devicePixelRatio }));
+    return { ...await native.evaluate(win => ({ bounds: win.getBounds(), content: win.getContentBounds() })), client };
+  } finally { await native.dispose(); }
+}
 let report, focusJourney;
 try {
-  await app.evaluate(({ app, dialog, BrowserWindow }, { fixtures, study, figure }) => {
+  await app.context().route(/^https?:/i, route => { errors.push("Unexpected renderer network request"); return route.abort(); });
+  const actual = await app.evaluate(({ app }) => ({
+    packaged: app.isPackaged, profile: app.getPath("userData"), exe: app.getPath("exe"), asar: app.getAppPath(),
+    modelHome: process.env.LOCI_MODEL_HOME, temp: process.env.TEMP,
+  }));
+  assert.equal(actual.packaged, true);
+  for (const [key, expected] of Object.entries({ profile, exe: executable, asar, modelHome: env.LOCI_MODEL_HOME, temp: env.TEMP })) {
+    assert.equal(await fs.realpath(actual[key]), await fs.realpath(expected), `Unexpected launched ${key}`);
+  }
+  identity.launch = actual;
+  main = await app.firstWindow(); watch(main);
+  app.on("window", watch);
+  if (!windows) sampler = await startProcessTreeRssSampler(app.process().pid, { intervalMs: 200, workerCommandIncludes: worker });
+  display = await app.evaluate(({ app, dialog, BrowserWindow, screen }, { fixtures, study, figure }) => {
     const trace = [];
     globalThis.__detachedFocusTrace = trace;
     const shown = new Set();
@@ -174,17 +242,30 @@ try {
       window.once("ready-to-show", () => globalThis.__recordDetachedFocus("ready-to-show", window));
       window.once("show", () => { shown.add(window.id); globalThis.__recordDetachedFocus("shown", window); });
     });
-    BrowserWindow.getAllWindows()[0].setBounds({ x: 10, y: 40, width: 1200, height: 800 });
+    const win = BrowserWindow.getAllWindows()[0];
+    const { workArea, scaleFactor } = screen.getDisplayMatching(win.getBounds());
+    const width = Math.min(workArea.width, 1200), height = Math.min(workArea.height, 800);
+    win.setBounds({ x: workArea.x + Math.min(10, workArea.width - width),
+      y: workArea.y + Math.min(40, workArea.height - height), width, height });
     dialog.showOpenDialog = async (...args) => {
       const title = args.at(-1)?.title;
-      return { canceled: false, filePaths: title === "Open research study" ? [study] : fixtures };
+      if (title === "Open research study") return { canceled: false, filePaths: [study] };
+      if (title === "Add microscopy or medical images") return { canceled: false, filePaths: fixtures };
+      throw new Error(`Unexpected open picker: ${title}`);
     };
-    dialog.showSaveDialog = async (...args) => ({ canceled: false, filePath: args.at(-1)?.title === "Export volume figure" ? figure : study });
+    dialog.showSaveDialog = async (...args) => {
+      const title = args.at(-1)?.title;
+      if (title === "Export volume figure") return { canceled: false, filePath: figure };
+      if (title === "Save research study as") return { canceled: false, filePath: study };
+      throw new Error(`Unexpected save picker: ${title}`);
+    };
     dialog.showMessageBox = async () => ({ response: 0, checkboxChecked: false });
+    return { count: screen.getAllDisplays().length, workArea, scaleFactor, bounds: win.getBounds() };
   }, { fixtures, study, figure });
+  display.devicePixelRatio = await main.evaluate(() => devicePixelRatio);
   // Playwright launches the executable directly. Ask Launch Services to foreground only
   // that isolated application before testing real key-window changes.
-  await run("/usr/bin/osascript", ["-l", "JavaScript", "-e", `ObjC.import("AppKit");
+  if (!windows) await run("/usr/bin/osascript", ["-l", "JavaScript", "-e", `ObjC.import("AppKit");
     function run([pid, executable]) {
       const target = $.NSRunningApplication.runningApplicationWithProcessIdentifier(Number(pid));
       if (target.isNil() || ObjC.unwrap(target.executableURL.path) !== executable) throw Error("Unexpected QA application");
@@ -197,18 +278,21 @@ try {
   const snapshot = await main.evaluate(() => window.lociResearch.getSnapshot());
   assert.equal(snapshot.sources.length, fixtures.length);
   const [a, b, rgb, medical] = fixtures.map((file) => snapshot.sources.find((entry) => entry.name === path.basename(file)));
-  assert.ok(a && b && rgb && medical); assert.equal(a.sha256, fixtureHashes[0]); assert.equal(b.sha256, fixtureHashes[1]);
+  assert.ok(a && b && rgb && medical);
+  assert.deepEqual([a, b, rgb].map(item => item.sha256), fixtureHashes.slice(0, 3));
+  assert.equal(medical.sha256, medicalIdentity);
   // Save first so local layout has the same document identity during reopen.
+  const previous = await main.evaluate(() => window.lociResearch.sessionState());
   await main.getByRole("button", { name: "Save study", exact: true }).click();
-  await main.evaluate(() => window.lociResearch.getSnapshot());
-  await main.locator(".research-sources").getByRole("button", { name: /^synthetic-volume-a\.ome\.tif/ }).click();
+  await waitForSavedStudyCopy(main, study, previous);
+  await (await sourceRowByName(main, a.name)).click();
   await selectWorkbenchTool(main, "Display");
   await main.locator("details.source-channel").first().locator(":scope > summary").click();
   await main.getByLabel("Channel 1 color", { exact: true }).fill("#a020e0");
   await main.getByLabel("Channel 1 opacity", { exact: true }).fill("0.37");
   // A real resize must leave the image stage outside the inspector, not merely
   // avoid document scrollbars while hiding scientific pixels underneath it.
-  await (await app.browserWindow(main)).evaluate(window => window.setBounds({ width: 1024, height: 720 }));
+  display.compact = await compactControls();
   await main.getByRole("button", { name: "Fit image", exact: true }).click();
   const geometryBeforeDetach = await main.evaluate(() => {
     const image = document.querySelector(".image-viewport").getBoundingClientRect();
@@ -315,7 +399,7 @@ try {
   // Draw through the real native child canvas using independently chosen source coordinates.
   const geometry = await pageA.locator(".image-viewport").evaluate((node) => ({
     bounds: (() => { const r = node.querySelector("canvas").getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; })(),
-    camera: JSON.parse(node.getAttribute("data-camera")),
+    camera: JSON.parse(node.getAttribute("data-raster-camera")),
   }));
   const screenPoint = (x, y) => ({ x: geometry.bounds.x + geometry.bounds.width / 2 + (x - geometry.camera.x) * geometry.camera.scale,
     y: geometry.bounds.y + geometry.bounds.height / 2 + (y - geometry.camera.y) * geometry.camera.scale * 1.5 });
@@ -379,10 +463,12 @@ try {
     globalThis.__fullscreenTrace.some(event => event.id === window.id && event.event === "leave-full-screen")),
     "completed native fullscreen exit after Escape");
   await until(async () => await main.getByRole("button", { name: "Exit full screen", exact: true }).count() === 0, "control panel reflects native fullscreen exit");
-  await nativeA.evaluate((window) => window.setBounds({ x: 30, y: 40, width: 760, height: 540 }));
+  display.smallImage = await nativeA.evaluate((window, area) => {
+    window.setBounds({ x: area.x + 30, y: area.y + 40, width: 760, height: 540 });
+    return window.getBounds();
+  }, display.workArea);
   await capture(pageA, "04-small-image-window");
-  const mainNative = await app.browserWindow(main);
-  await mainNative.evaluate((window) => window.setBounds({ width: 1024, height: 720 }));
+  display.control = await compactControls();
   await capture(main, "05-small-control-panel");
   assert.equal(await main.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
   await main.getByRole("button", { name: "Pin this target", exact: true }).focus();
@@ -474,7 +560,7 @@ try {
   await capture(main, "07-restored-control-panel");
   // Modality controls use declared metadata; all fixtures here are generated, non-clinical sources.
   await main.getByRole("button", { name: "Return to workspace", exact: true }).click();
-  await main.locator(".research-sources").getByRole("button", { name: /^synthetic-rgb\.tif/ }).click();
+  await (await sourceRowByName(main, rgb.name)).click();
   await main.getByRole("button", { name: "Detach image", exact: true }).click();
   await until(async () => (await state()).views.length === 1, "RGB detached view");
   const rgbEntry = (await state()).views[0];
@@ -565,9 +651,10 @@ try {
   await main.getByRole("button", { name: "Return to workspace", exact: true }).click();
   await main.getByLabel(`Image viewer: ${medical.name}`, { exact: true }).waitFor();
   passed.push("return to full analysis workspace preserves the active medical source");
-  await main.locator(".research-sources").getByRole("button", { name: /^synthetic-volume-a\.ome\.tif/ }).click();
+  await (await sourceRowByName(main, a.name)).click();
   await selectWorkbenchTool(main, "Display");
-  await main.locator("details.source-information > summary").click();
+  const info = main.locator("details.source-information");
+  if (!await info.evaluate(node => node.open)) await info.locator(":scope > summary").click();
   await main.getByLabel("Open as", { exact: true }).selectOption("volume");
   await main.locator(".raw-volume").getByText("Export PNG…", { exact: true }).waitFor({ state: "attached", timeout: 60000 });
   await main.getByLabel("3D rendering mode", { exact: true }).selectOption("mip");
@@ -588,22 +675,30 @@ try {
   assert.equal(await main.getByLabel(`${volumeEntry.label} channel 1 opacity value`, { exact: true }).textContent(), "0.61");
   await capture(volumePage, "13-transferred-main-volume");
   passed.push("main volume transfer preserves MIP mode and channel opacity through actual detached rendering");
+  assert.deepEqual(await Promise.all(fixtures.map(hash)), fixtureHashes, "The generated source files changed");
   assert.deepEqual(errors, []);
-  report = { status: "passed", source, identity, fixtures: fixtureHashes, passed, screenshots, annotation: polygon, controlsGeometry,
-    not_exercised: ["physical second monitor disconnect/reconnect", "clinical data", "all formats/platforms", "detached immutable-result correction UI"], errors };
+  report = { status: "passed", source, identity, fixtures: fixtureHashes, passed, screenshots, annotation: polygon, geometryBeforeDetach, controlsGeometry,
+    not_exercised: ["native file pickers and human interaction", "physical second monitor disconnect/reconnect", "clinical data", "all formats/platforms", "detached immutable-result correction UI"], errors };
 } catch (error) {
-  await capture(main, "failure-main").catch(() => {});
+  if (main) await capture(main, "failure-main").catch(() => {});
   report = { status: "failed", source, identity, fixtures: fixtureHashes, passed, screenshots, error: String(error.stack ?? error), errors };
   process.exitCode = 1;
 } finally {
-  report.nativeFocus = focusJourney ?? await windowFocusReceipt().catch(() => null);
-  report.nativeFullscreen = await app.evaluate(({ BrowserWindow }) => ({
-    events: globalThis.__fullscreenTrace ?? [],
-    final: BrowserWindow.getAllWindows().map(w => ({ id: w.id, title: w.getTitle(), fullscreen: w.isFullScreen(), fullscreenable: w.isFullScreenable() })),
-  })).catch(() => null);
-  report.memory = await sampler.stop();
-  report.completedAt = new Date().toISOString();
-  await fs.writeFile(path.join(root, "report.json"), JSON.stringify(report, null, 2));
-  await app.close();
-  console.log(JSON.stringify({ root, status: report.status, passed: passed.length, error: report.error }));
+  try {
+    report.display = display;
+    report.medicalIdentity = medicalIdentity;
+    report.nativeFocus = focusJourney ?? await windowFocusReceipt().catch(() => null);
+    report.nativeFullscreen = await app.evaluate(({ BrowserWindow }) => ({
+      events: globalThis.__fullscreenTrace ?? [],
+      final: BrowserWindow.getAllWindows().map(w => ({ id: w.id, title: w.getTitle(), fullscreen: w.isFullScreen(), fullscreenable: w.isFullScreenable() })),
+    })).catch(() => null);
+    report.memory = sampler ? await sampler.stop() : await app.evaluate(({ app }) => ({
+      method: "Electron process working sets at completion, excluding external workers",
+      processes: app.getAppMetrics().map(({ pid, type, memory }) => ({ pid, type, workingSetKiB: memory.workingSetSize })),
+    })).catch(() => null);
+    report.completedAt = new Date().toISOString();
+    await fs.writeFile(path.join(root, "report.json"), JSON.stringify(report, null, 2));
+    console.log(JSON.stringify({ root, status: report.status, passed: passed.length, error: report.error }));
+  } finally { await app.close(); }
+}
 }

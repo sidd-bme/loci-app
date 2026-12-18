@@ -30,6 +30,9 @@ from .training_tensors import (
     _anchored_parent,
     _fsync_fd,
     _rename_noreplace,
+    _validate_path,
+    _windows_directory,
+    _windows_input,
     read_tensors,
     write_tensors,
 )
@@ -62,6 +65,9 @@ def identifier(value, length=32):
 
 def validate_directory(path: Path):
     # Only callers holding a trusted study or worker root construct paths.
+    if os.name == "nt":
+        with _windows_directory(path):
+            return path
     if path.resolve(strict=True) != path.absolute() or not path.is_dir():
         raise ValueError("Training directory must be an ordinary directory")
     return path
@@ -70,13 +76,29 @@ def validate_directory(path: Path):
 def directory(parent: Path, name: str, *, create=False):
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}", name):
         raise ValueError("Invalid training directory")
+    if os.name == "nt":
+        with _windows_directory(parent) as anchor:
+            anchor.child(name, create=create)
+            anchor.verify()
+            return parent / name
     path = validate_directory(parent) / name
     if create:
         path.mkdir(mode=0o700, exist_ok=True)
     return validate_directory(path)
 
 
-def load_json(path: Path):
+def _read_record(path: Path) -> bytes:
+    if os.name == "nt":
+        with _windows_input(_validate_path(path)) as (fd, size, verify):
+            if size > FILE_LIMIT:
+                raise ValueError("Invalid training record")
+            with os.fdopen(fd, "rb", closefd=False) as stream:
+                content = stream.read(FILE_LIMIT + 1)
+            if len(content) != size:
+                raise ValueError("Training record changed")
+            verify()
+            return content
+
     validate_directory(path.parent)
     with _anchored_parent(path) as (anchor, name):
         parent_fd = anchor.fd if anchor else None
@@ -107,6 +129,12 @@ def load_json(path: Path):
             if anchor:
                 anchor.verify()
 
+    return content
+
+
+def load_json(path: Path):
+    content = _read_record(path)
+
     def unique(items):
         result = dict(items)
         if len(result) != len(items):
@@ -124,6 +152,24 @@ def save_json(path: Path, data: dict, *, replace=False):
     content = json.dumps(data, allow_nan=False, sort_keys=True, separators=(",", ":")).encode()
     if len(content) > FILE_LIMIT:
         raise ValueError("Training record is too large")
+    if os.name == "nt":
+        from .windows_files import staged_file
+
+        path = _validate_path(path)
+        with (
+            _windows_directory(path.parent) as parent,
+            staged_file(
+                parent.fd,
+                path.name,
+                replace=replace,
+                wait_for_readers=replace,
+                check=parent.verify,
+                expected=(len(content), hashlib.sha256(content).hexdigest()),
+            ) as fd,
+            os.fdopen(fd, "wb", closefd=False) as stream,
+        ):
+            stream.write(content)
+        return
     validate_directory(path.parent)
     with _anchored_parent(path) as (anchor, name):
         parent_fd = anchor.fd if anchor else None
@@ -164,6 +210,14 @@ def save_json(path: Path, data: dict, *, replace=False):
                 os.unlink(temp, dir_fd=parent_fd)
 
 
+def _pair_size(path: Path, *, written: bool) -> int:
+    if os.name == "nt":
+        with _windows_input(path) as (_, size, verify):
+            verify()
+            return size
+    return path.stat().st_size if written else path.lstat().st_size
+
+
 def write_pair(root: Path, row: dict, config: dict, image: np.ndarray, labels: np.ndarray) -> dict:
     """Write only actively selected pixels. Test fields never cross this boundary."""
     if row["split"] not in ("train", "validation"):
@@ -188,7 +242,7 @@ def write_pair(root: Path, row: dict, config: dict, image: np.ndarray, labels: n
     return {k: row[k] for k in ("id", "split", "reference", "height", "width", "objects")} | {
         "group_key": hashlib.sha256(row["group"].encode()).hexdigest(),
         "sha256": sha,
-        "size": path.stat().st_size,
+        "size": _pair_size(path, written=True),
     }
 
 
@@ -196,7 +250,7 @@ def load_pair(root: Path, row: dict, config: dict):
     factor = config["downsample"]
     shape = tuple((row[k] + factor - 1) // factor for k in ("height", "width"))
     path = root / (identifier(row["id"]) + ".safetensors")
-    if row["size"] != path.lstat().st_size:
+    if row["size"] != _pair_size(path, written=False):
         raise ValueError("Training field size changed")
     data, metadata = read_tensors(path, sha256=identifier(row["sha256"], 64), max_bytes=row["size"])
     if set(data) != {"image", "instances"} or metadata != {"id": row["id"], "transform": TRANSFORM}:

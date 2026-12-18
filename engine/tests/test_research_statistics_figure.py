@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import io
 import math
+import os
+import subprocess
 import sys
 import xml.etree.ElementTree as ET
 
@@ -294,7 +297,7 @@ def test_real_source_result_atomic_bundle_receipt_reopen_no_overwrite(tmp_path):
     ]
     assert receipt["width_px"] == 2008 and receipt["dpi"] == 600
     assert str(tmp_path) not in canonical_json(receipt)
-    assert str(tmp_path) not in (destination / "manifest.json").read_text()
+    assert str(tmp_path) not in (destination / "manifest.json").read_text(encoding="utf-8")
     for name, metadata in receipt["artifacts"].items():
         assert hashlib.sha256((destination / name).read_bytes()).hexdigest() == metadata["sha256"]
     assert (
@@ -323,13 +326,17 @@ def test_wrong_or_stale_bindings_fail_before_writing(tmp_path, key):
 
 def test_source_mutation_at_publication_fails_closed_and_cleans_staging(tmp_path, monkeypatch):
     project, request, source = real_project(tmp_path)
-    original = figure.publish_statistics_figure
+    original = figure._verify_files
+    mutated = False
 
-    def mutate(params, reverify):
-        source.write_bytes(b"source changed during figure generation")
-        return original(params, reverify)
+    def mutate(stage_files, expected):
+        nonlocal mutated
+        original(stage_files, expected)
+        if not mutated:
+            mutated = True
+            source.write_bytes(b"source changed during figure generation")
 
-    monkeypatch.setattr(figure, "publish_statistics_figure", mutate)
+    monkeypatch.setattr(figure, "_verify_files", mutate)
     with pytest.raises(ValueError, match="source changed|Registered source changed"):
         figure.export_statistics_figure(project, request, str(tmp_path / "bad.loci-figure"), "test")
     assert not (tmp_path / "bad.loci-figure").exists()
@@ -338,22 +345,26 @@ def test_source_mutation_at_publication_fails_closed_and_cleans_staging(tmp_path
 
 def test_result_integrity_mutation_at_publication_fails_closed(tmp_path, monkeypatch):
     project, request, _ = real_project(tmp_path)
-    original = figure.publish_statistics_figure
+    original = figure._verify_files
+    mutated = False
 
-    def mutate(params, reverify):
-        with project.connection() as connection:
-            connection.execute(
-                "UPDATE results SET record=? WHERE id=?",
-                (
-                    canonical_json(
-                        {"id": request["result_id"], "revision_hash": request["revision_hash"]}
+    def mutate(stage_files, expected):
+        nonlocal mutated
+        original(stage_files, expected)
+        if not mutated:
+            mutated = True
+            with project.connection() as connection:
+                connection.execute(
+                    "UPDATE results SET record=? WHERE id=?",
+                    (
+                        canonical_json(
+                            {"id": request["result_id"], "revision_hash": request["revision_hash"]}
+                        ),
+                        request["result_id"],
                     ),
-                    request["result_id"],
-                ),
-            )
-        return original(params, reverify)
+                )
 
-    monkeypatch.setattr(figure, "publish_statistics_figure", mutate)
+    monkeypatch.setattr(figure, "_verify_files", mutate)
     with pytest.raises(ValueError, match="integrity"):
         figure.export_statistics_figure(project, request, str(tmp_path / "bad.loci-figure"), "test")
     assert not (tmp_path / "bad.loci-figure").exists()
@@ -398,20 +409,30 @@ def test_single_point_current_histogram_domain_uses_canonical_half_open_bin():
     ]
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX parent-directory fsync durability")
 def test_fsync_failure_after_rename_reports_error_and_preserves_all_published_artifacts(
     tmp_path,
     monkeypatch,
 ):
-    from loci_engine import statistics_figure_publication as publication
-
     project, request, _ = real_project(tmp_path)
     destination = tmp_path / "durability.loci-figure"
+    original_rename = figure._rename_noreplace
+    original_fsync = os.fsync
+    renamed = False
 
-    def refused(_path):
-        raise OSError("durability flush failed")
+    def rename(*args, **kwargs):
+        nonlocal renamed
+        original_rename(*args, **kwargs)
+        renamed = True
 
-    monkeypatch.setattr(publication, "_fsync_directory", refused)
-    with pytest.raises(OSError, match="durability flush failed"):
+    def refused(descriptor):
+        if renamed:
+            raise OSError(errno.EIO, "durability flush failed")
+        return original_fsync(descriptor)
+
+    monkeypatch.setattr(figure, "_rename_noreplace", rename)
+    monkeypatch.setattr(os, "fsync", refused)
+    with pytest.raises(RuntimeError, match="was published.*durability"):
         figure.export_statistics_figure(project, request, str(destination), "test")
     assert sorted(path.name for path in destination.iterdir()) == [
         "figure.png",
@@ -427,7 +448,7 @@ def test_actual_project_figure_records_selection_dimension_roi_and_source_calibr
     project, request, _ = real_project(tmp_path)
     destination = tmp_path / "scope.loci-figure"
     figure.export_statistics_figure(project, request, str(destination), "test")
-    manifest = json.loads((destination / "manifest.json").read_text())
+    manifest = json.loads((destination / "manifest.json").read_text(encoding="utf-8"))
     scope = manifest["scientific_scope"]
     assert scope["selection"] == {
         "t": 1,
@@ -454,6 +475,7 @@ def test_actual_project_figure_records_selection_dimension_roi_and_source_calibr
     assert str(tmp_path) not in canonical_json(scope)
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX dir_fd capability guard")
 def test_unsupported_staging_capability_fails_before_query_generation_or_writing(
     tmp_path,
     monkeypatch,
@@ -466,7 +488,7 @@ def test_unsupported_staging_capability_fails_before_query_generation_or_writing
 
     monkeypatch.setattr(figure, "canonical_population", forbidden)
     monkeypatch.setattr(figure, "generate_figure", forbidden)
-    with pytest.raises(ValueError, match="directory-descriptor staging.*Windows"):
+    with pytest.raises(ValueError, match="directory-descriptor staging"):
         figure.export_statistics_figure(
             project, request, str(tmp_path / "unsupported.loci-figure"), "test"
         )
@@ -504,24 +526,28 @@ def test_source_scope_metadata_change_at_publication_fails_closed(tmp_path, monk
     import json
 
     project, request, _ = real_project(tmp_path)
-    original = figure.publish_statistics_figure
+    original = figure._verify_files
+    mutated = False
 
-    def mutate(params, reverify):
-        with project.connection() as connection:
-            record = json.loads(
+    def mutate(stage_files, expected):
+        nonlocal mutated
+        original(stage_files, expected)
+        if not mutated:
+            mutated = True
+            with project.connection() as connection:
+                record = json.loads(
+                    connection.execute(
+                        "SELECT record FROM sources WHERE id=?",
+                        (request["source_id"],),
+                    ).fetchone()[0]
+                )
+                record["metadata"]["physical_calibration"]["spacing"][1] = 4.0
                 connection.execute(
-                    "SELECT record FROM sources WHERE id=?",
-                    (request["source_id"],),
-                ).fetchone()[0]
-            )
-            record["metadata"]["physical_calibration"]["spacing"][1] = 4.0
-            connection.execute(
-                "UPDATE sources SET record=? WHERE id=?",
-                (canonical_json(record), request["source_id"]),
-            )
-        return original(params, reverify)
+                    "UPDATE sources SET record=? WHERE id=?",
+                    (canonical_json(record), request["source_id"]),
+                )
 
-    monkeypatch.setattr(figure, "publish_statistics_figure", mutate)
+    monkeypatch.setattr(figure, "_verify_files", mutate)
     # The source-verification guard now catches the invalid saved spacing before
     # the figure's broader scope-comparison guard; publication must still stop.
     with pytest.raises(ValueError, match="Saved specimen calibration cannot be verified"):
@@ -551,3 +577,69 @@ def test_legacy_missing_selection_and_geometry_remain_explicitly_unknown(tmp_pat
     assert scope["selection"] is None and scope["selection_status"] == "not-recorded"
     assert scope["measurement_geometry"] is None
     assert scope["index_axes"] == "YX" and scope["spatial_dimension"] == 2
+
+
+def test_destination_rejects_symlink_or_junction_parent_and_inside_study(tmp_path):
+    project, request, _ = real_project(tmp_path)
+    real_parent = tmp_path / "real_parent"
+    real_parent.mkdir()
+    link = tmp_path / "parent_alias"
+    if os.name == "nt":
+        subprocess.run(["cmd", "/d", "/c", "mklink", "/J", str(link), str(real_parent)], check=True)
+    else:
+        link.symlink_to(real_parent, target_is_directory=True)
+    try:
+        for bad in (link / "alias.loci-figure", project.root / "inside.loci-figure"):
+            with pytest.raises(ValueError):
+                figure.export_statistics_figure(project, request, str(bad), "test")
+        assert not list(real_parent.iterdir())
+        assert not list(tmp_path.glob(".loci-statistics-figure-*"))
+    finally:
+        if os.name == "nt":
+            link.rmdir()
+        else:
+            link.unlink()
+
+
+def test_concurrent_destination_race_preserves_existing_and_cleans_stage(tmp_path, monkeypatch):
+    project, request, _ = real_project(tmp_path)
+    destination = tmp_path / "race.loci-figure"
+    original = figure._verify_files
+    created = False
+
+    def race(stage_files, expected):
+        nonlocal created
+        original(stage_files, expected)
+        if not created:
+            created = True
+            destination.mkdir()
+            (destination / "keep.txt").write_text("existing", encoding="utf-8")
+
+    monkeypatch.setattr(figure, "_verify_files", race)
+    with pytest.raises(FileExistsError):
+        figure.export_statistics_figure(project, request, str(destination), "test")
+    assert [p.name for p in destination.iterdir()] == ["keep.txt"]
+    assert (destination / "keep.txt").read_text(encoding="utf-8") == "existing"
+    assert not list(tmp_path.glob(".loci-statistics-figure-*"))
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows NTFS path and junction rules")
+def test_windows_ntfs_rejects_noncanonical_paths_and_reparse_destination(tmp_path):
+    project, request, _ = real_project(tmp_path)
+    for bad in (r"\\server\share\unc.loci-figure", str(tmp_path / "CON.loci-figure")):
+        with pytest.raises(ValueError):
+            figure.export_statistics_figure(project, request, bad, "test")
+    target_dir = tmp_path / "junction_target"
+    target_dir.mkdir()
+    (target_dir / "keep.txt").write_text("untouched", encoding="utf-8")
+    junction_dest = tmp_path / "existing.loci-figure"
+    subprocess.run(
+        ["cmd", "/d", "/c", "mklink", "/J", str(junction_dest), str(target_dir)], check=True
+    )
+    try:
+        with pytest.raises(FileExistsError):
+            figure.export_statistics_figure(project, request, str(junction_dest), "test")
+        assert (target_dir / "keep.txt").read_text(encoding="utf-8") == "untouched"
+        assert not list(tmp_path.glob(".loci-statistics-figure-*"))
+    finally:
+        junction_dest.rmdir()

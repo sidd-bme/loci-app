@@ -3,8 +3,10 @@
 import gzip
 import hashlib
 import json
+import os
 import struct
 import tarfile
+import zipfile
 from pathlib import Path
 
 import numpy as np
@@ -17,7 +19,10 @@ from loci_engine.research_project import ResearchProject
 from loci_engine.research_rpc import dispatch_research
 
 pytest.importorskip("SimpleITK")
-pytestmark = pytest.mark.skipif(not hasattr(mindgrab.os, "O_DIRECTORY"), reason="POSIX publication")
+pytestmark = pytest.mark.skipif(
+    os.name != "nt" and not hasattr(mindgrab.os, "O_DIRECTORY"),
+    reason="Requires POSIX dir_fd or Windows NTFS publication",
+)
 
 
 @pytest.fixture
@@ -99,9 +104,14 @@ def test_rpc_native_voxels_geometry_provenance_and_cold_reopen(registered, monke
     assert result["volume_mm3"] == pytest.approx(expected_mask.sum() * 6.0)
     raw_provenance = (folder / "provenance.json").read_text()
     provenance = json.loads(raw_provenance)
+    expected_spec = mindgrab.WINDOWS_RUNTIME if os.name == "nt" else mindgrab.MACOS_RUNTIME
     assert provenance["source_sha256"] == params["source_sha256"]
     assert provenance["source_file_sha256"] == before != params["source_sha256"]
-    assert provenance["runtime"]["archive_sha256"] == mindgrab.ARCHIVE_SHA256
+    assert provenance["runtime"]["archive_sha256"] == expected_spec.archive_sha256
+    assert provenance["runtime"]["executable_sha256"] == expected_spec.binary_sha256
+    assert provenance["runtime"]["member"] == expected_spec.binary_member
+    assert provenance["runtime"]["platform"] == expected_spec.platform
+    assert mindgrab.validate_runtime_identity(provenance["runtime"]) == expected_spec
     assert provenance["files"][mindgrab.MASK_NAME]["sha256"] == result["mask_sha256"]
     assert str(original.parent) not in raw_provenance and original.name not in raw_provenance
     assert hashlib.sha256(original.read_bytes()).hexdigest() == before
@@ -155,16 +165,25 @@ def test_wrong_source_unknown_field_and_study_destination(registered):
 
 def test_unverified_archive_rejected_before_reading_members(tmp_path, monkeypatch):
     root = tmp_path.resolve()
-    archive = root / "altered.tar.gz"
-    archive.write_bytes(bytes(mindgrab.ARCHIVE_SIZE))
+    spec = mindgrab.WINDOWS_RUNTIME if os.name == "nt" else mindgrab.MACOS_RUNTIME
+    archive = root / ("altered.zip" if os.name == "nt" else "altered.tar.gz")
+    archive.write_bytes(bytes(spec.archive_size))
     monkeypatch.setattr(tarfile, "open", lambda *a, **k: pytest.fail("parsed unverified archive"))
+    monkeypatch.setattr(
+        zipfile, "ZipFile", lambda *a, **k: pytest.fail("parsed unverified archive")
+    )
     with pytest.raises(ValueError, match="fingerprint"):
         mindgrab._runtime(archive, root)
-    link = root / "linked.tar.gz"
-    link.symlink_to(archive)
-    with pytest.raises(ValueError, match="original local"):
-        mindgrab._runtime(link, root)
-    assert not (root / "brainchop-mindgrab").exists()
+    link = root / ("linked.zip" if os.name == "nt" else "linked.tar.gz")
+    try:
+        link.symlink_to(archive)
+    except OSError:
+        if os.name != "nt":
+            raise
+    else:
+        with pytest.raises(ValueError, match="original local"):
+            mindgrab._runtime(link, root)
+    assert not (root / spec.binary_name).exists()
 
 
 def test_empty_foreground_has_zero_volume(registered, monkeypatch):
@@ -279,8 +298,12 @@ def test_manual_preview_releases_scratch_and_leaves_study_unchanged(registered, 
         "research_volume_model_preview",
         {"project": str(project.root), "job_id": j["id"], "asset": p["runtime_archive"]},
     )
+    expected_spec = mindgrab.WINDOWS_RUNTIME if os.name == "nt" else mindgrab.MACOS_RUNTIME
     assert out["job"]["state"] == "succeeded" and out["job"]["result_ids"] == []
     assert out["request"] == r and out["receipt"]["shape_zyx"] == [4, 4, 6] and out["source_z"] == 2
+    assert out["receipt"]["platform"] == expected_spec.platform
+    assert out["receipt"]["archive_sha256"] == expected_spec.archive_sha256
+    assert out["receipt"]["executable_sha256"] == expected_spec.binary_sha256
     assert out["raw"] != out["predicted"] and out["predicted"].startswith("data:image/png;base64,")
     assert p["runtime_archive"] not in str(out["job"]) and not Path(p["destination"]).exists()
     assert len(project.list_sources()) == 1 and not project.list_results()

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { ResearchDesktopApi } from "../shared/research-contracts";
-import { memorySize, RECIPE_BUDGETS, type RecipeResources } from "../shared/recipe-resources";
+import { localModelBudgets, memorySize, RECIPE_BUDGETS, type RecipeResources } from "../shared/recipe-resources";
 
 export interface SegmentationEstimate {
   requiredBytes: number;
@@ -17,6 +17,8 @@ export interface SegmentationAllowanceControlProps {
   accessibleName: string;
   note?: string;
   remote?: boolean;
+  localModel?: "cellpose" | "tissue";
+  extended?: boolean;
   estimate?: SegmentationEstimate | "checking" | "unavailable";
   onRecheck?: () => void;
 }
@@ -29,15 +31,19 @@ export function SegmentationAllowanceControl({
   accessibleName,
   note,
   remote = false,
+  localModel,
+  extended = false,
   estimate,
   onRecheck,
 }: SegmentationAllowanceControlProps) {
   const [resources, setResources] = useState<RecipeResources | null>(null);
   const [capacityError, setCapacityError] = useState("");
+  const [refresh, setRefresh] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     if (remote) return;
+    setCapacityError("");
     if (!api.recipeResources) {
       setCapacityError("Hardware recommendation unavailable.");
       return;
@@ -47,23 +53,30 @@ export function SegmentationAllowanceControl({
         if (!cancelled) setResources(value);
       },
       () => {
-        if (!cancelled) setCapacityError("Hardware recommendation unavailable.");
+        if (!cancelled) {
+          setResources(null);
+          setCapacityError("Hardware recommendation unavailable.");
+        }
       },
     );
     return () => {
       cancelled = true;
     };
-  }, [api, remote]);
+  }, [api, remote, refresh]);
 
-  const options = [...new Set([...RECIPE_BUDGETS, workingBytes])].sort((a, b) => a - b);
+  const budgets = localModel && extended && !remote ? localModelBudgets(resources?.total_memory_bytes) : RECIPE_BUDGETS;
+  const tissue = localModel === "tissue";
+  const options = [...new Set([...budgets, workingBytes])]
+    .filter(bytes => !tissue || bytes >= 2 * 1024 ** 3).sort((a, b) => a - b);
   const current = typeof estimate === "object" ? estimate : null;
   const overBudget = current && current.requiredBytes > workingBytes;
   const minimum = current && options.find(bytes => bytes >= current.requiredBytes);
-  const recommended = !remote && resources && (!current || resources.recommended_working_bytes >= current.requiredBytes)
+  const recommended = !tissue && !remote && resources && (!current || resources.recommended_working_bytes >= current.requiredBytes)
     ? resources.recommended_working_bytes : null;
+  const free = !remote && localModel ? resources?.free_memory_bytes : undefined;
 
   return (
-    <section className="recipe-resources" aria-label="Segmentation resources">
+    <section className="recipe-resources" aria-label={tissue ? "Tissue model resources" : "Segmentation resources"}>
       <label>
         Memory allowance
         <select
@@ -85,6 +98,7 @@ export function SegmentationAllowanceControl({
           <small>
             {memorySize(resources.total_memory_bytes)} installed
             {recommended && `, ${memorySize(recommended)} recommended`}
+            {free !== undefined && <><br />{memorySize(free)} free at last check</>}
           </small>
           {recommended && workingBytes !== recommended && (
             <button
@@ -99,6 +113,15 @@ export function SegmentationAllowanceControl({
       ) : (
         <small>{capacityError || "Checking installed memory…"}</small>
       ))}
+      {localModel && !remote && <details>
+        <summary>About this limit</summary>
+        <div className="recipe-resources-body">
+          <small>The allowance sets a ceiling for this run. It reserves no RAM and does not increase GPU memory.</small>
+          {extended && <small>Choices above 8 GiB leave at least 2 GiB or 10% of installed RAM for other work, whichever is larger.</small>}
+          {tissue && <small>The 1,024-pixel input limit and one-tile CPU processing stay the same.</small>}
+          <button type="button" disabled={busy} onClick={() => setRefresh(n => n + 1)}>Refresh memory</button>
+        </div>
+      </details>}
       {current && <>
         <details>
           <summary>Estimated workspace<strong>{current.requiredBytes < 1024 ** 2 ? "<1 MiB" : memorySize(current.requiredBytes)}</strong></summary>
@@ -112,7 +135,7 @@ export function SegmentationAllowanceControl({
         </details>
         {overBudget && <div className="recipe-resources-recommendation">
           <p className="recipe-resources-warning">{minimum ? "Increase the allowance or select a smaller crop." :
-            "This crop exceeds the 8 GiB allowance. Select a smaller crop."}</p>
+            `This crop exceeds the ${memorySize(options.at(-1)!)} allowance. Select a smaller crop.`}</p>
           {minimum && minimum !== recommended &&
             <button type="button" disabled={busy} onClick={() => onWorkingBytesChange(minimum)}>Use {memorySize(minimum)}</button>}
         </div>}
@@ -126,7 +149,11 @@ export function SegmentationAllowanceControl({
         <small>Estimate unavailable. Loci checks the allowance when you run.</small>
         {onRecheck && <button type="button" disabled={busy} onClick={onRecheck}>Retry estimate</button>}
       </div>}
-      {!remote && resources && workingBytes > resources.recommended_working_bytes && (
+      {tissue && window.loci?.platform === "win32" && workingBytes < 4 * 1024 ** 3 ? (
+        <p className="recipe-resources-warning">On Windows this model can run out of memory at 2 GiB. Try 4 GiB or more.</p>
+      ) : free !== undefined && workingBytes > free ? (
+        <p className="recipe-resources-warning">This limit exceeds free RAM. Close other apps or choose a lower allowance if memory runs low.</p>
+      ) : !tissue && !remote && resources && workingBytes > resources.recommended_working_bytes && (
         <p className="recipe-resources-warning">
           Above the {memorySize(resources.recommended_working_bytes)} recommendation; runs may exhaust memory.
         </p>

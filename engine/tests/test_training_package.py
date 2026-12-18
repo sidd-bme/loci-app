@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import builtins
+import errno
 import hashlib
 import json
 import os
@@ -647,29 +648,45 @@ def test_rejects_symlinks_traversal_hardlinks_overwrite_and_races(
             destination=tmp_path / ".." / "escape.safetensors",
         )
 
-    # Symlinks (file, dangling target, parent directory).
-    sym_pkg = tmp_path / "link.locicells"
-    sym_pkg.symlink_to(pkg_path)
-    with pytest.raises(tp.TrainingPackageError, match="symbolic link"):
-        tp.inspect_package(sym_pkg)
-    with pytest.raises(tp.TrainingPackageError, match="symbolic link"):
-        tp.import_package(sym_pkg, sha256=pkg_sha, destination=tmp_path / "sym-in.safetensors")
+    if os.name == "nt":
+        import _winapi
 
-    dangling = tmp_path / "dangling.safetensors"
-    dangling.symlink_to(tmp_path / "never.safetensors")
-    with pytest.raises(tp.TrainingPackageError, match="symbolic link"):
-        tp.import_package(pkg_path, sha256=pkg_sha, destination=dangling)
-    with pytest.raises(tp.TrainingPackageError, match="symbolic link"):
-        tp.write_package(dangling, weights_path, card)
+        link_dir = tmp_path / "linkdir"
+        real_dir = tmp_path / "real"
+        real_dir.mkdir()
+        _winapi.CreateJunction(str(real_dir), str(link_dir))
+        (real_dir / pkg_path.name).write_bytes(pkg_path.read_bytes())
+        with pytest.raises((tp.TrainingPackageError, OSError)):
+            tp.inspect_package(link_dir / pkg_path.name)
+        with pytest.raises((tp.TrainingPackageError, OSError)):
+            tp.write_package(link_dir / "out.locicells", weights_path, card)
+        with pytest.raises((tp.TrainingPackageError, OSError)):
+            tp.import_package(pkg_path, sha256=pkg_sha, destination=link_dir / "out.safetensors")
+        assert list(real_dir.iterdir()) == [real_dir / pkg_path.name]
+    else:
+        # Symlinks (file, dangling target, parent directory).
+        sym_pkg = tmp_path / "link.locicells"
+        sym_pkg.symlink_to(pkg_path)
+        with pytest.raises(tp.TrainingPackageError, match="symbolic link"):
+            tp.inspect_package(sym_pkg)
+        with pytest.raises(tp.TrainingPackageError, match="symbolic link"):
+            tp.import_package(sym_pkg, sha256=pkg_sha, destination=tmp_path / "sym-in.safetensors")
 
-    real_dir = tmp_path / "real"
-    real_dir.mkdir()
-    link_dir = tmp_path / "linkdir"
-    link_dir.symlink_to(real_dir)
-    with pytest.raises(tp.TrainingPackageError, match="symbolic link"):
-        tp.write_package(link_dir / "out.locicells", weights_path, card)
-    with pytest.raises(tp.TrainingPackageError, match="symbolic link"):
-        tp.import_package(pkg_path, sha256=pkg_sha, destination=link_dir / "out.safetensors")
+        dangling = tmp_path / "dangling.safetensors"
+        dangling.symlink_to(tmp_path / "never.safetensors")
+        with pytest.raises(tp.TrainingPackageError, match="symbolic link"):
+            tp.import_package(pkg_path, sha256=pkg_sha, destination=dangling)
+        with pytest.raises(tp.TrainingPackageError, match="symbolic link"):
+            tp.write_package(dangling, weights_path, card)
+
+        real_dir = tmp_path / "real"
+        real_dir.mkdir()
+        link_dir = tmp_path / "linkdir"
+        link_dir.symlink_to(real_dir)
+        with pytest.raises(tp.TrainingPackageError, match="symbolic link"):
+            tp.write_package(link_dir / "out.locicells", weights_path, card)
+        with pytest.raises(tp.TrainingPackageError, match="symbolic link"):
+            tp.import_package(pkg_path, sha256=pkg_sha, destination=link_dir / "out.safetensors")
 
     # Hard-linked package rejected.
     hard_pkg = tmp_path / "hard.locicells"
@@ -695,19 +712,25 @@ def test_rejects_symlinks_traversal_hardlinks_overwrite_and_races(
     assert existing_dest.read_bytes() == b"keep-existing"
 
     # Concurrent creation race right before atomic publish refuses replacement and cleans up.
-    real_rename = tp._rename_noreplace
+    if os.name == "nt":
+        from loci_engine import windows_files
+
+        api, hook = windows_files, "rename"
+    else:
+        api, hook = tp, "_rename_noreplace"
+    real_rename = getattr(api, hook)
     race_dest = tmp_path / "raced.safetensors"
 
     def raced_rename(src: Any, dst: Any, **kwargs: Any) -> None:
         race_dest.write_bytes(b"winner")
         real_rename(src, dst, **kwargs)
 
-    monkeypatch.setattr(tp, "_rename_noreplace", raced_rename)
+    monkeypatch.setattr(api, hook, raced_rename)
     with pytest.raises(FileExistsError):
         tp.import_package(pkg_path, sha256=pkg_sha, destination=race_dest)
     assert race_dest.read_bytes() == b"winner"
     assert not any(p.name.startswith(".loci-") for p in tmp_path.iterdir())
-    monkeypatch.setattr(tp, "_rename_noreplace", real_rename)
+    monkeypatch.setattr(api, hook, real_rename)
 
     # Storage race during write_package (weights file swapped after load_weights).
     real_load = tp.load_weights
@@ -722,8 +745,14 @@ def test_rejects_symlinks_traversal_hardlinks_overwrite_and_races(
 
     monkeypatch.setattr(tp, "load_weights", swap_during_write)
     raced_pkg = tmp_path / "swapped.locicells"
-    with pytest.raises(tp.TrainingPackageError, match="changed"):
-        tp.write_package(raced_pkg, swapped_weights, card)
+    if os.name == "nt":
+        with pytest.raises(PermissionError) as blocked:
+            tp.write_package(raced_pkg, swapped_weights, card)
+        assert blocked.value.errno == errno.EACCES
+        assert swapped_weights.read_bytes() == weights_path.read_bytes()
+    else:
+        with pytest.raises(tp.TrainingPackageError, match="changed"):
+            tp.write_package(raced_pkg, swapped_weights, card)
     assert not raced_pkg.exists()
     assert not any(p.name.startswith(".loci-") for p in tmp_path.iterdir())
     monkeypatch.setattr(tp, "load_weights", real_load)
@@ -734,10 +763,27 @@ def test_rejects_symlinks_traversal_hardlinks_overwrite_and_races(
         path.write_bytes(b"tampered")
         return result
 
-    monkeypatch.setattr(tp, "load_weights", tamper_staged_during_import)
     tampered_dest = tmp_path / "tampered-dest.safetensors"
-    with pytest.raises(tp.TrainingPackageError, match="Staged weights file changed"):
-        tp.import_package(pkg_path, sha256=pkg_sha, destination=tampered_dest)
+    if os.name == "nt":
+        read_payload = tp._read_tensor_payload
+
+        def tamper_locked_stage(fd, *args):
+            result = read_payload(fd, *args)
+            (stage,) = tmp_path.glob(".loci-*.part")
+            with pytest.raises(PermissionError):
+                stage.write_bytes(b"tampered")
+            # Simulate same-size corruption via the only writable handle.
+            os.lseek(fd, 0, os.SEEK_SET)
+            os.write(fd, b"tampered")
+            return result
+
+        monkeypatch.setattr(tp, "_read_tensor_payload", tamper_locked_stage)
+        with pytest.raises(tp.TrainingPackageError, match="checksum changed"):
+            tp.import_package(pkg_path, sha256=pkg_sha, destination=tampered_dest)
+    else:
+        monkeypatch.setattr(tp, "load_weights", tamper_staged_during_import)
+        with pytest.raises(tp.TrainingPackageError, match="Staged weights file changed"):
+            tp.import_package(pkg_path, sha256=pkg_sha, destination=tampered_dest)
     assert not tampered_dest.exists()
     assert not any(p.name.startswith(".loci-") for p in tmp_path.iterdir())
     monkeypatch.setattr(tp, "load_weights", real_load)
@@ -772,3 +818,50 @@ def test_roundtrip_large_architecture(tmp_path: Path) -> None:
     imported = tp.import_package(pkg_path, sha256=pkg_sha, destination=dest_path)
     assert imported == card
     assert hashlib.sha256(dest_path.read_bytes()).hexdigest() == weights_sha
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Requires native NTFS")
+def test_windows_package_binary_roundtrip_and_abort(tmp_path, monkeypatch):
+    _require_onnx()
+    root = tmp_path / "µ 研究"
+    root.mkdir()
+    weights = root / "weights.safetensors"
+    _, card = _write_weights_fixture(weights, _config())
+    output = tmp_path / "output"
+    output.mkdir()
+    package = output / "model.locicells"
+    probe = tp._run_disposable_onnx_probe
+
+    def probe_with_pinned_destination(*args):
+        with pytest.raises(OSError):
+            output.rename(tmp_path / "swapped")
+        return probe(*args)
+
+    monkeypatch.setattr(tp, "_run_disposable_onnx_probe", probe_with_pinned_destination)
+    sha = tp.write_package(package, weights, card)
+    monkeypatch.setattr(tp, "_run_disposable_onnx_probe", probe)
+    assert hashlib.sha256(package.read_bytes()).hexdigest() == sha
+    assert tp.inspect_package(package)["card"] == card
+    destination = root / "selected.safetensors"
+    assert tp.import_package(package, sha256=sha, destination=destination) == card
+    assert destination.read_bytes() == weights.read_bytes()
+    with pytest.raises(tp.TrainingPackageError):
+        tp.inspect_package(output / "model.locicells:stream")
+    with pytest.raises(tp.TrainingPackageError):
+        tp.import_package(package, sha256=sha, destination=root / "weights.safetensors:stream")
+    with pytest.raises(tp.TrainingPackageError):
+        tp.write_package(output / "model.locicells:stream", weights, card)
+
+    def fail_probe(*args):
+        with pytest.raises(OSError):
+            package.unlink()
+        with pytest.raises(OSError):
+            root.rename(tmp_path / "swapped")
+        raise tp.TrainingPackageError("interrupted probe")
+
+    monkeypatch.setattr(tp, "_run_disposable_onnx_probe", fail_probe)
+    with pytest.raises(tp.TrainingPackageError, match="interrupted probe"):
+        tp.import_package(package, sha256=sha, destination=root / "new.safetensors")
+    assert set(root.iterdir()) == {weights, destination}
+    assert list(output.iterdir()) == [package]
+    assert hashlib.sha256(package.read_bytes()).hexdigest() == sha

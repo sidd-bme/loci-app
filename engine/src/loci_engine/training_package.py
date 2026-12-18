@@ -32,13 +32,13 @@ import os
 import secrets
 import stat
 import struct
-from contextlib import contextmanager, suppress
+from contextlib import ExitStack, contextmanager, suppress
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
-from .training_checkpoint import load_weights
+from .training_checkpoint import load_weights, validate_weights
 from .training_config import ADAPTER, DECODER, TRANSFORM, settings
 from .training_dataset import display_name
 from .training_files import WEIGHT_LIMIT
@@ -67,10 +67,14 @@ from .training_tensors import (
     _fsync_fd,
     _parse_and_validate_header,
     _read_exact,
+    _read_tensor_payload,
     _rename_noreplace,
     _validate_path,
     _validate_sha256,
     _verify_non_posix_parent,
+    _windows_directory,
+    _windows_input,
+    _windows_stage,
     _write_all,
 )
 
@@ -480,6 +484,15 @@ def _parse_ref_logits(
 def _open_verified_regular_file(path: Path, *, max_bytes: int, label: str):
     """Open an existing regular non-symlink, single-link file safely and yield stability checker."""
     try:
+        if os.name == "nt":
+            with _windows_input(path) as (fd, size, verify):
+                if size > max_bytes:
+                    raise TrainingPackageError(
+                        f"{label.capitalize()} file size ({size} bytes) exceeds limit "
+                        f"({max_bytes} bytes)."
+                    )
+                yield fd, size, verify
+            return
         with _anchored_parent(path) as (anchor, target_name):
             parent_fd = None if anchor is None else anchor.fd
             before = (
@@ -548,6 +561,31 @@ def _open_verified_regular_file(path: Path, *, max_bytes: int, label: str):
                 yield fd, opened.st_size, verify_stable
             finally:
                 os.close(fd)
+    except TrainingTensorError as exc:
+        raise TrainingPackageError(str(exc)) from exc
+
+
+@contextmanager
+def _destination(path: Path):
+    """Check availability early and hold the NTFS parent through the probe and rename."""
+    try:
+        if os.name == "nt":
+            from .windows_files import file_info
+
+            with _windows_directory(path.parent) as parent:
+                try:
+                    file_info(parent.fd, path.name)
+                except FileNotFoundError:
+                    pass
+                else:
+                    raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), os.fspath(path))
+                yield parent
+                return
+        with _anchored_parent(path) as (anchor, name):
+            _check_destination_available(
+                path, parent_fd=None if anchor is None else anchor.fd, target_name=name
+            )
+        yield None
     except TrainingTensorError as exc:
         raise TrainingPackageError(str(exc)) from exc
 
@@ -677,9 +715,20 @@ def _stream_validate_embedded_weights(
 
 
 @contextmanager
-def _staged_output(target_path: Path, *, prefix: str):
+def _staged_output(target_path: Path, parent, *, prefix: str, size: int, label: str, hasher: Any):
     """Stage a private 0o600 file beside ``target_path`` and publish atomically."""
     try:
+        if os.name == "nt":
+            # The stage stays locked through verification. No temporary pathname
+            # is reopened, and the rename runs only on a successful context exit.
+            with _windows_stage(parent, target_path.name, size, hasher) as fd:
+
+                def rewind() -> None:
+                    os.lseek(fd, 0, os.SEEK_SET)
+
+                yield fd, rewind
+            return
+
         with _anchored_parent(target_path) as (anchor, target_name):
             parent_fd = None if anchor is None else anchor.fd
             _check_destination_available(
@@ -697,7 +746,7 @@ def _staged_output(target_path: Path, *, prefix: str):
                 "identity": None,
             }
 
-            def seal(expected_bytes: int, label: str) -> None:
+            def seal() -> Path:
                 fd = state["fd"]
                 assert fd is not None
                 _fsync_fd(fd)
@@ -705,7 +754,7 @@ def _staged_output(target_path: Path, *, prefix: str):
                 if (
                     not stat.S_ISREG(written_stat.st_mode)
                     or written_stat.st_nlink != 1
-                    or written_stat.st_size != expected_bytes
+                    or written_stat.st_size != size
                 ):
                     raise TrainingPackageError(f"Staged {label} file integrity check failed.")
                 state["identity"] = _file_identity(written_stat, cross_view=True)
@@ -713,6 +762,7 @@ def _staged_output(target_path: Path, *, prefix: str):
                 state["fd"] = None
                 if anchor is not None:
                     anchor.verify()
+                return tmp_path
 
             def publish(label: str) -> None:
                 staged_stat = (
@@ -744,7 +794,8 @@ def _staged_output(target_path: Path, *, prefix: str):
                     else os.open(tmp_path, _FILE_CREATE_FLAGS, 0o600)
                 )
                 state["created"] = True
-                yield state["fd"], tmp_path, seal, publish
+                yield state["fd"], seal
+                publish(label)
             finally:
                 if state["fd"] is not None:
                     os.close(state["fd"])
@@ -767,44 +818,34 @@ def write_package(path: Path, weights: Path, card: dict[str, Any]) -> str:
     expected_header = _expected_weights_header(clean_card)
 
     # Check output destination early before loading weights or running ONNX self-test.
-    try:
-        with _anchored_parent(target_path) as (anchor, target_name):
-            _check_destination_available(
-                target_path,
-                parent_fd=None if anchor is None else anchor.fd,
-                target_name=target_name,
+    with _destination(target_path) as parent, ExitStack() as stack:
+        source = _open_verified_regular_file(weights_path, max_bytes=WEIGHT_LIMIT, label="weights")
+        # Exclude Windows writers across both the model check and the streaming copy.
+        pinned = stack.enter_context(source) if os.name == "nt" else None
+        try:
+            arrays, weights_header = load_weights(
+                weights_path,
+                clean_card["weights_sha256"],
+                config["architecture"],
             )
-    except TrainingTensorError as exc:
-        raise TrainingPackageError(str(exc)) from exc
+        except ValueError as exc:
+            raise TrainingPackageError(str(exc)) from exc
 
-    try:
-        arrays, weights_header = load_weights(
-            weights_path,
-            clean_card["weights_sha256"],
-            config["architecture"],
-        )
-    except ValueError as exc:
-        raise TrainingPackageError(str(exc)) from exc
+        if not _exact_equal(weights_header, expected_header):
+            raise TrainingPackageError("Weights header metadata disagrees with model card.")
 
-    if not _exact_equal(weights_header, expected_header):
-        raise TrainingPackageError("Weights header metadata disagrees with model card.")
+        raw_image = _synthetic_probe(config["downsample"])
+        plane = normalize(raw_image, config["downsample"])
+        ref_logits = _run_disposable_onnx_probe(config, arrays, plane)
+        del arrays
+        ref_labels, label_objects = _decode_reference_labels(ref_logits, config, raw_image.shape)
+        ref_logits_le = np.ascontiguousarray(ref_logits, dtype="<f4")
+        if ref_logits_le.nbytes != REF_LOGITS_BYTES:
+            raise TrainingPackageError("Unexpected reference logits byte size.")
 
-    raw_image = _synthetic_probe(config["downsample"])
-    plane = normalize(raw_image, config["downsample"])
-    ref_logits = _run_disposable_onnx_probe(config, arrays, plane)
-    del arrays
-    ref_labels, label_objects = _decode_reference_labels(ref_logits, config, raw_image.shape)
-    ref_logits_le = np.ascontiguousarray(ref_logits, dtype="<f4")
-    if ref_logits_le.nbytes != REF_LOGITS_BYTES:
-        raise TrainingPackageError("Unexpected reference logits byte size.")
+        raw_side = PROBE_SIDE * config["downsample"]
 
-    raw_side = PROBE_SIDE * config["downsample"]
-
-    with _open_verified_regular_file(
-        weights_path,
-        max_bytes=WEIGHT_LIMIT,
-        label="weights",
-    ) as (weights_fd, weights_size, verify_weights_stable):
+        weights_fd, weights_size, verify_weights_stable = pinned or stack.enter_context(source)
         manifest: dict[str, Any] = {
             "schema": PACKAGE_SCHEMA,
             "card": clean_card,
@@ -855,7 +896,14 @@ def write_package(path: Path, weights: Path, card: dict[str, Any]) -> str:
 
         pkg_hasher = hashlib.sha256()
         weights_hasher = hashlib.sha256()
-        with _staged_output(target_path, prefix="loci-cells") as (tmp_fd, _, seal, publish):
+        with _staged_output(
+            target_path,
+            parent,
+            prefix="loci-cells",
+            size=expected_total_bytes,
+            label="package",
+            hasher=pkg_hasher,
+        ) as (tmp_fd, seal):
             _write_all(tmp_fd, header_bytes, pkg_hasher)
             _write_all(tmp_fd, manifest_bytes, pkg_hasher)
             _write_all(tmp_fd, memoryview(ref_logits_le).cast("B"), pkg_hasher)
@@ -878,8 +926,7 @@ def write_package(path: Path, weights: Path, card: dict[str, Any]) -> str:
                     "Weights file changed between validation and package write."
                 )
 
-            seal(expected_total_bytes, "package")
-            publish("package")
+            seal()
 
     return pkg_hasher.hexdigest()
 
@@ -932,27 +979,20 @@ def inspect_package(path: Path) -> dict[str, Any]:
 
 
 def import_package(path: Path, *, sha256: str, destination: Path) -> dict[str, Any]:
-    """Verify package digest, extract weights via ``load_weights``, recheck ONNX, and publish."""
+    """Verify package digest, validate extracted weights, recheck ONNX, and publish."""
     source_path = _checked_path(path)
     expected_sha256 = _checked_sha256(sha256, "package sha256")
     dest_path = _checked_path(destination)
 
     # Reject existing destination or symlinked parent early.
-    try:
-        with _anchored_parent(dest_path) as (dst_anchor, dst_name):
-            _check_destination_available(
-                dest_path,
-                parent_fd=None if dst_anchor is None else dst_anchor.fd,
-                target_name=dst_name,
-            )
-    except TrainingTensorError as exc:
-        raise TrainingPackageError(str(exc)) from exc
-
-    with _open_verified_regular_file(
-        source_path,
-        max_bytes=PACKAGE_LIMIT,
-        label="package",
-    ) as (pkg_fd, file_size, verify_pkg_stable):
+    with (
+        _destination(dest_path) as parent,
+        _open_verified_regular_file(
+            source_path,
+            max_bytes=PACKAGE_LIMIT,
+            label="package",
+        ) as (pkg_fd, file_size, verify_pkg_stable),
+    ):
         pkg_hasher = hashlib.sha256()
         bytes_read = 0
 
@@ -1018,7 +1058,14 @@ def import_package(path: Path, *, sha256: str, destination: Path) -> dict[str, A
         expected_header = _expected_weights_header(clean_card)
 
         weights_hasher = hashlib.sha256()
-        with _staged_output(dest_path, prefix="loci-import") as (tmp_fd, tmp_path, seal, publish):
+        with _staged_output(
+            dest_path,
+            parent,
+            prefix="loci-import",
+            size=weights_len,
+            label="weights",
+            hasher=weights_hasher,
+        ) as (tmp_fd, seal):
             remaining = weights_len
             while remaining > 0:
                 chunk = os.read(pkg_fd, min(_CHUNK_BYTES, remaining))
@@ -1042,14 +1089,25 @@ def import_package(path: Path, *, sha256: str, destination: Path) -> dict[str, A
                     "Embedded weights SHA-256 digest disagrees with model card."
                 )
 
-            seal(weights_len, "weights")
-
+            tmp_path = seal()
             try:
-                arrays, loaded_header = load_weights(
-                    tmp_path,
-                    clean_card["weights_sha256"],
-                    config["architecture"],
-                )
+                if tmp_path is None:
+                    # NTFS denies reopening a write/delete-locked stage. Apply the
+                    # same bounded parser, architecture and exact card header checks.
+                    arrays, loaded_header = _read_tensor_payload(
+                        tmp_fd,
+                        weights_len,
+                        clean_card["weights_sha256"],
+                        WEIGHT_LIMIT,
+                        verify_pkg_stable,
+                    )
+                    validate_weights(arrays, config["architecture"])
+                else:
+                    arrays, loaded_header = load_weights(
+                        tmp_path,
+                        clean_card["weights_sha256"],
+                        config["architecture"],
+                    )
             except ValueError as exc:
                 raise TrainingPackageError(str(exc)) from exc
 
@@ -1075,8 +1133,6 @@ def import_package(path: Path, *, sha256: str, destination: Path) -> dict[str, A
                 raise TrainingPackageError(
                     "Imported model ONNX self-test labels did not match reference exactly."
                 )
-
-            publish("weights")
 
     return _copy_card(clean_card)
 

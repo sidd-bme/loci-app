@@ -15,6 +15,7 @@ from zipfile import ZipFile
 
 import numpy as np
 
+from . import runtime_windows
 from .cellpose_backend import _default_model_home
 from .method_runtime import _stop_child
 from .research_project import canonical_json
@@ -61,9 +62,12 @@ def _identity(base_sha256=BASE_SHA256):
         "archive_sha256": ARCHIVE_SHA256,
         "model_files_sha256": {name: digest for name, (_, digest) in MODEL_FILES.items()},
         "runtime": dict(RUNTIME_VERSIONS),
-        "runtime_platform": "macOS-arm64",
-        "runtime_files_sha256": SITE_SHA256,
-        "python_sha256": PYTHON_SHA256,
+        "runtime_platform": (
+            runtime_windows.PLATFORM
+            if base_sha256 == runtime_windows.archives.BASE_SHA256
+            else "macOS-arm64"
+        ),
+        **runtime_windows.identity("spotiflow", base_sha256, SITE_SHA256, PYTHON_SHA256),
         "base_libraries_sha256": base_sha256,
     }
 
@@ -97,6 +101,8 @@ def _read(path, limit, *, exact=False):
 
 def _store(create=False):
     folder = _default_model_home() / "spotiflow-fluo-live-0.6.0"
+    if os.name == "nt":
+        return runtime_windows.store(folder, create)
     if create:
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     if folder.is_symlink():
@@ -113,6 +119,8 @@ def _archive(path):
 
 def _publish(name, data):
     folder = _store(create=True)
+    if os.name == "nt":
+        return runtime_windows.publish(folder, name, data)
     path = None
     try:
         with tempfile.NamedTemporaryFile(dir=folder, delete=False) as tmp:
@@ -131,7 +139,7 @@ def _registered():
     if (
         not isinstance(record, dict)
         or set(record) != {"directory", "runtime"}
-        or record["runtime"] != SITE_SHA256
+        or record["runtime"] != runtime_windows.local_site("spotiflow", SITE_SHA256)
         or not isinstance(record["directory"], str)
         or not Path(record["directory"]).is_absolute()
     ):
@@ -144,7 +152,7 @@ def spotiflow_status():
     platform_supported = supported()
     if platform_supported:
         with suppress(OSError, ValueError):
-            runtime_ready = (_registered() / "bin/python").is_file()
+            runtime_ready = runtime_windows.present(_registered())
         with suppress(OSError, ValueError):
             _archive(_store() / "fluo_live.zip")
             model_ready = True
@@ -167,11 +175,10 @@ def register_spotiflow_runtime(env_dir):
     if not Path(env_dir).is_absolute():
         raise ValueError("Select an absolute Spotiflow runtime directory.")
     try:
-        env = Path(env_dir).resolve(strict=True)
+        env = Path(env_dir) if os.name == "nt" else Path(env_dir).resolve(strict=True)
         validate_runtime(env)
-        _publish(
-            "runtime.json", canonical_json({"directory": str(env), "runtime": SITE_SHA256}).encode()
-        )
+        site = runtime_windows.local_site("spotiflow", SITE_SHA256)
+        _publish("runtime.json", canonical_json({"directory": str(env), "runtime": site}).encode())
     except OSError:
         raise ValueError("Unable to register the local Spotiflow environment.") from None
     return spotiflow_status()
@@ -179,7 +186,7 @@ def register_spotiflow_runtime(env_dir):
 
 def install_spotiflow_model(archive_path):
     if not supported():
-        raise ValueError("Spotiflow setup requires Apple silicon macOS.")
+        raise ValueError("Spotiflow setup needs Apple silicon macOS or Windows x64.")
     if not Path(archive_path).is_absolute():
         raise ValueError("Select an absolute path to the original fluo_live.zip.")
     try:
@@ -207,7 +214,9 @@ def validate_spotiflow_grid(shape_yx, dtype):
 
 def validate_receipt(receipt, *, shape_yx, point_count, output_sha256):
     """Verify a native run's pinned identities and its binding to the retained table."""
-    if not isinstance(receipt, dict) or receipt.get("base_libraries_sha256") not in APPROVED_BASES:
+    if not isinstance(receipt, dict) or not runtime_windows.approved(
+        "spotiflow", receipt.get("base_libraries_sha256"), APPROVED_BASES
+    ):
         raise ValueError("Unexpected Spotiflow base runtime identity.")
     identity = _identity(receipt["base_libraries_sha256"])
     fields = {
@@ -289,6 +298,10 @@ def _execute(python, site, work, check):
         str(work),
         str(os.getpid()),
     ]
+    if os.name == "nt":
+        return runtime_windows.execute(
+            command, work, env, check, TIMEOUT_SECONDS, "Spotiflow", cpu_seconds=240
+        )
     with subprocess.Popen(
         command,
         start_new_session=True,

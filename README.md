@@ -19,6 +19,8 @@
 
 **[Mac Preview · build 99](https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.4)** is an optional Apple silicon download for trying the grouped tools, list view and saved-table permissions. It is ad-hoc signed and unnotarized. Use a copy of your study. [Verify the Preview ZIP](docs/INSTALLATION.md#mac-preview-build-99)
 
+**Building for Windows?** [Source build 116](docs/BUILDING.md#local-windows-x64-qualification-package) adds local CPU models, optional NVIDIA acceleration for Cellpose, and a resource meter. [Check which features ship with each download](docs/CAPABILITY_MATRIX.md). The Windows installer above remains the older unsigned alpha.
+
 **Try it offline.** Choose **Try a synthetic example** on the opening screen. The [first study](docs/workflows/FIRST_STUDY.md) walks through measuring three rectangles with known areas, correcting one label, reviewing a revision and reopening the saved study. No model or assistant account is needed.
 
 ## Measurement and review

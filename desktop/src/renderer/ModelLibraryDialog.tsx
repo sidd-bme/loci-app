@@ -1,3 +1,5 @@
+import { isMicrosamId, MICROSAM_ID, type MicrosamId } from "../shared/microsam";
+import { MICROSAM_OPTIONS, microsamZooEntry } from "../shared/microsam-zoo-family";
 import {
   ArrowDown,
   ArrowDownUp,
@@ -57,7 +59,7 @@ export interface ModelLibraryDialogProps {
   onOpenLink?: (linkId: ModelLibraryLinkId) => Promise<void> | void;
   onSelectWorkbenchRoute?: (
     route: ModelLibraryWorkbenchRouteKind,
-    modelId: ModelLibraryId,
+    modelId: ModelLibrarySelectionId,
   ) => void;
   workbenchRouteUnavailableReason?: string | null;
   /** Override the shared reason for each destination. Return null when available. */
@@ -356,7 +358,7 @@ function ModelZooDetail({
   entry,
   example,
   isReducedMotion,
-  variant, onVariant,
+  variant, onVariant, microsamId, onMicrosam,
   onOpenLink,
   onSelectWorkbenchRoute,
   workbenchRouteUnavailableReason,
@@ -367,11 +369,13 @@ function ModelZooDetail({
   example: Readonly<ModelZooResolvedExample> | null;
   isReducedMotion: boolean;
   variant?: CellposeZooVariant;
+  microsamId?: MicrosamId;
+  onMicrosam: (id: MicrosamId) => void;
   onVariant: (variant: CellposeZooVariant) => void;
   onOpenLink: (linkId: ModelLibraryLinkId) => void;
   onSelectWorkbenchRoute?: (
     route: ModelLibraryWorkbenchRouteKind,
-    modelId: ModelLibraryId,
+    modelId: ModelLibrarySelectionId,
   ) => void;
   workbenchRouteUnavailableReason?: string | null;
   importRouteUnavailableReason?: string | null;
@@ -382,6 +386,10 @@ function ModelZooDetail({
     windowsX64: "A packaged Windows run with this checkpoint is unverified.",
     linux: "Requires the pinned local runtime. A packaged Linux run is unverified.",
     testedUse: "The audited uint8 field checks similarity to the publisher’s website output. Its masks provide a technical reference.",
+  } : microsamId && microsamId !== MICROSAM_ID ? {
+    ...MODEL_WORKFLOW_COVERAGE[MICROSAM_ID],
+    macosArm64: "Tested in the Apple silicon source worker on one DAPI section. Packaged verification is pending.",
+    testedUse: "We checked every mask pixel against an independent replay, measured the original intensities, then edited and reopened a portable study without the checkpoint.",
   } : MODEL_WORKFLOW_COVERAGE[entry.id];
   const routeDisabled = Boolean(workbenchRouteUnavailableReason);
   const unavailableReasonId = useId();
@@ -392,10 +400,18 @@ function ModelZooDetail({
       className={example ? "model-zoo-detail" : "model-zoo-detail model-zoo-detail--text"}
       data-model-id={entry.id}
       data-execution-mode={entry.executionMode}
-      data-variant={variant}
+      data-variant={microsamId ?? variant}
     >
       <div className="model-zoo-detail__intro">
         <p className="model-zoo-detail__purpose">{entry.cardSummary}</p>
+        {microsamId && <label className="model-zoo-variant">Checkpoint
+          <select aria-label="µSAM checkpoint" value={microsamId} onChange={event => {
+            const id = event.currentTarget.value;
+            if (isMicrosamId(id)) onMicrosam(id);
+          }}>
+            {MICROSAM_OPTIONS.map(item => <option key={item.id} value={item.id}>{item.label} ({item.name}) {item.size}</option>)}
+          </select>
+        </label>}
         {variant && <label className="model-zoo-variant">Checkpoint
           <select aria-label="Cellpose checkpoint" value={variant} onChange={event => {
             const id = event.currentTarget.value;
@@ -423,7 +439,7 @@ function ModelZooDetail({
                 `Open ${entry.workbenchRoute.inspectorLocation}`
               }
               onClick={() =>
-                onSelectWorkbenchRoute(entry.workbenchRoute.kind, entry.id)
+                onSelectWorkbenchRoute(entry.workbenchRoute.kind, microsamId ?? entry.id)
               }
             >
               <Compass size={14} aria-hidden="true" />
@@ -742,7 +758,9 @@ export default function ModelLibraryDialog({
   examples = BUNDLED_MODEL_ZOO_EXAMPLES,
 }: ModelLibraryDialogProps): React.JSX.Element {
   const statusId = useId();
-  const initialFamily = initialModelId === "cellpose-sam" ? "cellpose-sam-v2" : initialModelId;
+  const initialFamily = initialModelId === "cellpose-sam" ? "cellpose-sam-v2"
+    : isMicrosamId(initialModelId) ? MICROSAM_ID : initialModelId;
+  const [microsamVariant, setMicrosamVariant] = useState<MicrosamId>(isMicrosamId(initialModelId) ? initialModelId : MICROSAM_ID);
   const [filter, setFilter] = useState<ModelLibraryFilterGroup>(() =>
     MODEL_LIBRARY_ENTRIES.find(entry => entry.id === initialFamily)?.filterGroup ?? "local");
   const [cellposeVariant, setCellposeVariant] = useState<CellposeZooVariant>(initialModelId === "cellpose-sam" ? "cellpose-sam" : "cellpose-sam-v2");
@@ -900,6 +918,12 @@ export default function ModelLibraryDialog({
     galleryScrollRef.current = bodyRef.current?.scrollTop ?? 0;
     if (id === "cellpose-sam-v2" && /(?:\boriginal\b|^cpsam$|^cellpose-sam$)/iu.test(query.trim())) setCellposeVariant("cellpose-sam");
     else if (id === "cellpose-sam-v2" && /v2/iu.test(query)) setCellposeVariant("cellpose-sam-v2");
+    if (id === MICROSAM_ID) {
+      const q = query.toLowerCase().replaceAll("_", "-");
+      const exact = MICROSAM_OPTIONS.filter(item =>
+        q.includes(item.name.toLowerCase()) || q.includes(item.artifact) || q.split(/\s+/u).includes(item.label.toLowerCase()));
+      if (exact.length === 1) setMicrosamVariant(exact[0].id);
+    }
     setSelectedModelId(id);
   };
 
@@ -983,7 +1007,8 @@ export default function ModelLibraryDialog({
   }, [filter, query, examples, taskFilter, fileOrder, layout]);
 
   const familyEntry = MODEL_LIBRARY_ENTRIES.find(entry => entry.id === selectedModelId);
-  const selectedEntry = familyEntry?.id === "cellpose-sam-v2" ? cellposeZooEntry(familyEntry, cellposeVariant) : familyEntry;
+  const selectedEntry = familyEntry?.id === "cellpose-sam-v2" ? cellposeZooEntry(familyEntry, cellposeVariant)
+    : familyEntry?.id === MICROSAM_ID ? microsamZooEntry(familyEntry, microsamVariant) : familyEntry;
 
   const trimmedQuery = query.trim();
   const matchingImports = filter === "local" && counts.external > 0 && (trimmedQuery.length > 0 || taskFilter !== "all");
@@ -1214,7 +1239,9 @@ export default function ModelLibraryDialog({
               entry={selectedEntry}
               variant={selectedEntry.id === "cellpose-sam-v2" ? cellposeVariant : undefined}
               onVariant={setCellposeVariant}
-              example={examples[selectedEntry.id === "cellpose-sam-v2" ? cellposeVariant : selectedEntry.id] ?? null}
+              microsamId={selectedEntry.id === MICROSAM_ID ? microsamVariant : undefined}
+              onMicrosam={setMicrosamVariant}
+              example={examples[selectedEntry.id === "cellpose-sam-v2" ? cellposeVariant : selectedEntry.id === MICROSAM_ID ? microsamVariant : selectedEntry.id] ?? null}
               isReducedMotion={isReducedMotion}
               onOpenLink={handleOpenLink}
               onSelectWorkbenchRoute={onSelectWorkbenchRoute}

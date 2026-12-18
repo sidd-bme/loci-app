@@ -136,11 +136,17 @@ def _windows_limits(cpu: int | None, memory: int | None, kernel: Any = None) -> 
     _WINDOWS_JOBS.append((kernel, handle))
 
 
-def apply_process_limits(cpu: int | None, memory: int | None) -> dict[str, Any]:
+def apply_process_limits(
+    cpu: int | None, memory: int | None, *, local_tissue: bool = False
+) -> dict[str, Any]:
     """Apply limits once in a disposable process; inability to enforce fails."""
     if cpu is not None and (type(cpu) is not int or not 1 <= cpu <= 86400):
         raise ValueError("CPU limit must be 1-86400 seconds")
-    if memory is not None and (
+    if local_tissue and type(memory) is int and memory > 8 * 1024**3:
+        from .local_memory import require_local_allowance
+
+        require_local_allowance(memory)
+    elif memory is not None and (
         type(memory) is not int or not 64 * 1024**2 <= memory <= 8 * 1024**3
     ):
         raise ValueError("Memory limit must be 64 MiB through 8 GiB")

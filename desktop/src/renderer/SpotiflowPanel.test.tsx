@@ -182,6 +182,20 @@ it("does not start another transfer when an install response belongs to a previo
   expect(screen.queryByRole("button", { name: "Preview detections" })).toBeNull();
 });
 
+it("reports a missing registration after setup and lets the user retry", async () => {
+  const native = nativeApi();
+  native.status.mockResolvedValue(needsSetup);
+  native.setup.mockResolvedValueOnce(needsSetup).mockResolvedValueOnce({ ...needsSetup, runtime_ready: true });
+  setup({}, native);
+  const runtime = await screen.findByRole("button", { name: "Choose CPU runtime…" });
+  fireEvent.click(runtime);
+  expect(await screen.findByRole("alert")).toHaveTextContent("couldn’t register the CPU runtime");
+  expect(screen.queryByRole("button", { name: "Preview detections" })).toBeNull();
+  fireEvent.click(runtime);
+  await screen.findByText("CPU runtime registered");
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
 it("uses separate pickers and offers inference only when the runtime and archive are verified", async () => {
   const native = nativeApi();
   native.status.mockResolvedValue(needsSetup);

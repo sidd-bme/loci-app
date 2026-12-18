@@ -64,14 +64,24 @@ def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
         from .training_exchange import dispatch
 
         return dispatch(_open(params["project"]), method, params)
+    if method == "research_cuda_status":
+        from .cuda_runtime import status
+
+        exact_keys(params, set(), method)
+        return status()
     if method.startswith(
         (
+            "research_cuda_provision",
             "research_spotiflow_provision",
             "research_stardist_provision",
             "research_plantseg_provision",
         )
     ):
-        if method.startswith("research_spotiflow_provision"):
+        if method.startswith("research_cuda_provision"):
+            from . import cuda_runtime
+
+            installer = cuda_runtime.installer()
+        elif method.startswith("research_spotiflow_provision"):
             from .spotiflow_provision import installer
         elif method.startswith("research_plantseg_provision"):
             from .plantseg_provision import installer
@@ -178,14 +188,21 @@ def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
         return embryo_boundary.install_checkpoint(params["checkpoint_path"])
     if method in {"research_microsam_status", "research_microsam_install"}:
         from . import microsam_setup
+        from .microsam_variants import variant
 
         if method == "research_microsam_status":
-            exact_keys(params, set(), method)
-            return microsam_setup.status()
-        exact_keys(params, {"checkpoint_path"}, method)
-        if not isinstance(params["checkpoint_path"], str):
+            exact_keys(params, {"model_id"}, method)
+            if "model_id" not in params:
+                return microsam_setup.status()
+            return microsam_setup.status(model_id=variant(params["model_id"]).model_id)
+        exact_keys(params, {"checkpoint_path", "model_id"}, method)
+        if "checkpoint_path" not in params or not isinstance(params["checkpoint_path"], str):
             raise ValueError("Choose a local µSAM checkpoint file.")
-        return microsam_setup.install_checkpoint(params["checkpoint_path"])
+        if "model_id" not in params:
+            return microsam_setup.install_checkpoint(params["checkpoint_path"])
+        return microsam_setup.install_checkpoint(
+            params["checkpoint_path"], model_id=variant(params["model_id"]).model_id
+        )
     if method in {"research_livecell_status", "research_livecell_install"}:
         from . import livecell_backend
 

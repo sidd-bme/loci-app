@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from PIL import Image
 
+from .local_memory import MAX_LOCAL_WORKING_BYTES
 from .models import ENGINE_VERSION
 from .native_image import MAX_NATIVE_READ_BUDGET_BYTES, NativeImageSession, NativeSelection
 from .quantitative import (
@@ -220,6 +221,24 @@ def result_working_bytes(result: dict[str, Any]) -> int:
     if not isinstance(provenance, dict):
         raise ValueError("Result provenance must be a dictionary")
 
+    # Saved local inference allowances travel with the original result and its
+    # edited children. Reading them grants no authority to rerun on this host.
+    kind = result.get("kind")
+    profile = provenance.get("profile")
+    tissue = provenance.get("tissue_model")
+    local_cellpose = (
+        kind in ("cellpose-segmentation", "corrected-labels", "annotated-result")
+        and isinstance(profile, dict)
+        and profile.get("backend_kind") == "cellpose"
+        and "cellpose" not in provenance
+        and "remote_attachment" not in provenance
+    )
+    local_puma = (
+        kind in ("tissue-model-regions", "corrected-labels")
+        and isinstance(tissue, dict)
+        and tissue.get("schema") == "loci.puma-tissue-result/v1"
+        and "remote_attachment" not in provenance
+    )
     inference_budgets: list[tuple[str, int]] = []
 
     # 1. resource_guard container
@@ -232,7 +251,7 @@ def result_working_bytes(result: dict[str, Any]) -> int:
                 guard["working_memory_limit_bytes"],
                 "working_bytes",
                 1024,
-                MAX_WORKING_BYTES,
+                MAX_LOCAL_WORKING_BYTES if local_cellpose else MAX_WORKING_BYTES,
             )
             inference_budgets.append(("resource_guard", val))
 
@@ -256,7 +275,7 @@ def result_working_bytes(result: dict[str, Any]) -> int:
             provenance["working_bytes"],
             "working_bytes",
             1024,
-            MAX_WORKING_BYTES,
+            MAX_LOCAL_WORKING_BYTES if local_puma else MAX_WORKING_BYTES,
         )
         inference_budgets.append(("provenance", val))
 
@@ -270,7 +289,7 @@ def result_working_bytes(result: dict[str, Any]) -> int:
                 accepted["working_bytes"],
                 "working_bytes",
                 1024,
-                MAX_WORKING_BYTES,
+                MAX_LOCAL_WORKING_BYTES if local_cellpose else MAX_WORKING_BYTES,
             )
             inference_budgets.append(("accepted_request", val))
 
@@ -395,6 +414,7 @@ class Workbench:
         self.sessions: OrderedDict[str, Any] = OrderedDict()
         self._spotiflow_index: _VerifiedTable | None = None
         self.training_display = None
+        self.microsam_session = None
 
     def channel_metadata(self, source_id: str) -> dict[str, Any]:
         from .research_channels import channel_metadata
@@ -404,6 +424,7 @@ class Workbench:
     def close(self) -> None:
         self.activity_cursor = None
         self.training_display = None
+        self.microsam_session = None
         self._spotiflow_index = None
         for session in self.sessions.values():
             session.close()
@@ -1695,10 +1716,8 @@ class Workbench:
                 array.shape[axis_number] - 1,
             )
             plane = np.take(array, index, axis=axis_number)
-        # An adopted recipe or segmentation retains the allowance that made
-        # this exact result possible. Reusing it for its full-resolution display
-        # avoids a lower, hidden default making a successfully published result unreviewable.
-        working_bytes = result_working_bytes(result)
+        # Reuse the saved allowance up to the separate array display ceiling.
+        working_bytes = min(result_working_bytes(result), MAX_WORKING_BYTES)
         rgb, display = display_scalar(
             plane,
             request.get("display"),

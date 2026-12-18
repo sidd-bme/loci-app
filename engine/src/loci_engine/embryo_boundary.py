@@ -52,7 +52,7 @@ IDENTITY = {
 def status():
     from .instanseg_spec import runtime_metadata_status
 
-    platform_supported = os.name == "posix" and hasattr(os, "O_NOFOLLOW")
+    platform_supported = os.name == "nt" or (os.name == "posix" and hasattr(os, "O_NOFOLLOW"))
     runtime = runtime_metadata_status()["ready"]
     model = MODEL.ready() if platform_supported else False
     return {

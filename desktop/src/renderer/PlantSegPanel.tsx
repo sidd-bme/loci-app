@@ -96,7 +96,7 @@ export function PlantSegPanel({ previewJobs, api, source, selection, selected, b
       onOfflineSetup={part => perform(part === "runtime" ? "runtime" : "weights")} onBusyChange={setSetupBusy}
       archiveName={PLANTSEG_FILE} archiveBytes={PLANTSEG_WEIGHTS.sizeBytes} archiveSha256={PLANTSEG_WEIGHTS.sha256}
       archiveSource="Zenodo 7772553" termsSummary="PlantSeg weights by Wolny et al. are licensed CC BY 4.0. Loci verifies the checkpoint and CPU decoder before use."
-      unsupportedMessage="This CPU decoder requires macOS 14 or later on Apple silicon."
+      unsupportedMessage="This CPU decoder requires Windows x64 or macOS 14 or later on Apple silicon."
       readyMessage={() => "CPU decoder and ovule checkpoint ready."} runtimeReadyBadge={() => "CPU decoder registered"}
       setupDescription="Review the optional CPU decoder and ovule checkpoint, or choose verified local files." />
     {error && <p role="alert">{error}</p>}

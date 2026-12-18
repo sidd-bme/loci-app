@@ -1,3 +1,4 @@
+import { isMicrosamId } from "../../shared/microsam";
 import {
   isModelLibraryId,
   type ModelLibrarySelectionId,
@@ -5,7 +6,7 @@ import {
 } from "../../shared/model-library";
 
 function isExampleId(id: string): id is ModelLibrarySelectionId {
-  return id === "cellpose-sam" || isModelLibraryId(id);
+  return id === "cellpose-sam" || isMicrosamId(id) || isModelLibraryId(id);
 }
 
 export type ModelZooExampleKind = "prediction" | "input-only";

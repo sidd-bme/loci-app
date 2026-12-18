@@ -10,7 +10,7 @@ import re
 import stat
 import uuid
 from collections.abc import Callable
-from contextlib import suppress
+from contextlib import ExitStack, suppress
 from pathlib import Path
 from typing import Any
 
@@ -71,6 +71,41 @@ def _plain_stat(descriptor: int, size: int) -> os.stat_result:
     return value
 
 
+def _publish_windows(target, files, records, guard):
+    """Keep the destination pinned and recheck authority around the NTFS rename."""
+    from .virtual_stain_windows import WindowsBundle
+    from .windows_paths import local_io_path
+
+    with ExitStack() as handles:
+        bundle = WindowsBundle(target, (), handles, prefix=".loci-vision-")
+        if guard:
+            guard()
+        try:
+            local_io_path(target).lstat()
+        except FileNotFoundError:
+            pass
+        else:
+            raise FileExistsError("The vision handoff destination already exists")
+        bundle.start()
+        for name, data in files.items():
+            with bundle.file(name) as out:
+                out.write(data)
+                out.flush()
+                os.fsync(out.fileno())
+        if guard:
+            guard()
+        bundle.verify(records)
+        if guard:
+            guard()
+        bundle.publish()
+        # NTFS requires closing the children for the rename. Verify their
+        # identities and bytes again while the published handles exclude writes.
+        bundle.verify(records)
+        if guard:
+            guard()
+        bundle.registered = True
+
+
 def write_vision_handoff(
     destination: str | Path,
     *,
@@ -79,13 +114,13 @@ def write_vision_handoff(
     guard: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
     """Publish four bounded artifacts with no overwrite or scientific-review claim."""
-    if not (
+    if os.name != "nt" and not (
         os.open in os.supports_dir_fd
         and os.mkdir in os.supports_dir_fd
         and os.stat in os.supports_dir_fd
         and os.listdir in os.supports_fd
     ):
-        raise ValueError("Vision handoff publication requires the macOS/Linux native publisher")
+        raise ValueError("Vision handoff publication requires a supported local filesystem")
     if not isinstance(context, dict) or set(context) - _CONTEXT_FIELDS:
         raise ValueError("Vision context contains unsupported fields")
     for key, pattern in (("source_id", r"[a-f0-9]{32}"), ("source_sha256", r"[a-f0-9]{64}")):
@@ -142,6 +177,15 @@ def write_vision_handoff(
         or any(ord(c) < 32 or c in "\\" for c in target.name)
     ):
         raise ValueError("Choose an absent absolute .loci-vision directory")
+    receipt = {
+        **manifest,
+        "schema": "loci.vision-handoff-receipt/v1",
+        "basename": target.name,
+        "artifacts": {**manifest["artifacts"], "manifest.json": _digest(files["manifest.json"])},
+    }
+    if os.name == "nt":
+        _publish_windows(target, files, receipt["artifacts"], guard)
+        return receipt
     parent = target.parent
     if parent.resolve(strict=True) != parent:
         raise ValueError("Vision handoff parent must be a canonical plain directory")
@@ -209,14 +253,7 @@ def write_vision_handoff(
         _rename_noreplace(stage, target.name, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
         published = True
         os.fsync(parent_fd)
-        return {
-            "schema": "loci.vision-handoff-receipt/v1",
-            "basename": target.name,
-            "source_id": frame["source_id"],
-            "source_sha256": frame["source_sha256"],
-            "status": "provisional-visualization",
-            "artifacts": {name: _digest(data) for name, data in files.items()},
-        }
+        return receipt
     finally:
         if stage_fd is not None:
             if not published:

@@ -14,7 +14,6 @@ import importlib.metadata
 import json
 import os
 import platform
-import resource
 import signal
 import subprocess
 import sys
@@ -35,6 +34,8 @@ def digest(path):
 
 
 def probe(kind):
+    import resource
+
     r._apply_child_limits()
     if kind == "address-space":
         try:
@@ -87,6 +88,11 @@ def _run_qualification(receipt, started):
     actual = {name: digest(ROOT / name) for name in expected}
     receipt["source_sha256"] = actual
     assert actual == expected
+    # Collect setup failures on any test host, but never run unbounded probes.
+    if sys.platform != "linux":
+        raise RuntimeError("Controlled method qualification requires Linux")
+    import resource
+
     report = json.loads((ROOT / "install-report.json").read_text())
     installed = next(
         item for item in report["install"] if item["metadata"]["name"] == "wasmtime"

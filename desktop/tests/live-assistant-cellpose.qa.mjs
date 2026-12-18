@@ -7,7 +7,7 @@ import { assertPolicyRefusal, inspectBeforeAdoption } from "./live-assistant-com
 import { plainFile, projectRoot, requiredPath, run, sha256, TWO_GIB, waitFor } from "./research-model-workbench.qa.mjs";
 import { selectResultSection, selectWorkbenchTool, waitForSnapshot } from "./workbench-qa-helpers.mjs";
 
-const sourceHash = "70655f858882e85928f8e10472bc72e2424485beb70dc9667ccf2d50b15345a1";
+const historicalSource = "70655f858882e85928f8e10472bc72e2424485beb70dc9667ccf2d50b15345a1";
 const weightsHash = "0f1cc3f7ecdd8a037a57c6c48d9d8921391be4cbce3fa9f13c3e3a2e1253c667";
 const expectedLabelDigest = "7793c5a295cbb104197d31ba87eb66319fd16f608dacb782adb0d39a17fb940a";
 const profileId = "cellpose-sam-v2";
@@ -17,6 +17,11 @@ export async function cellposePreflight() {
   if (!process.env.LOCI_QA_BBBC034_SOURCE && !process.env.LOCI_QA_CELLPOSE_CHECKPOINT) return null;
   const fixture = requiredPath("LOCI_QA_BBBC034_SOURCE");
   const weights = requiredPath("LOCI_QA_CELLPOSE_CHECKPOINT");
+  const sourceHash = await sha256(fixture);
+  assert.ok([
+    historicalSource,
+    "ded1dd77c403a75616c687216a8d0109ee613951ee67cbe12b19d2ac161d7223",
+  ].includes(sourceHash), "Expected the checked BBBC034 native field");
   assert.equal((await plainFile(weights, "Offline SAM v2 checkpoint")).size, 1_233_586_851);
   assert.equal(await sha256(weights), weightsHash);
   const verifier = path.join(projectRoot, "scripts/qa/verify-cellpose-agent-export.py");

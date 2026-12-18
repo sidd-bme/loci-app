@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { constants as fsConstants, promises as fs } from "node:fs";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { RECENT_WORK_READ_ERRORS } from "../shared/research-contracts";
 
 const REGISTRY_SCHEMA = "loci.managed-research-sessions/v1" as const;
@@ -509,6 +510,7 @@ export class ManagedResearchSessionStore {
   }
 
   rememberSaved(sessionId: string, savedPath: string): Promise<ManagedSessionSummary> {
+    let phase = "check folder";
     return this.exclusively(async () => {
       if (!validStudyPath(savedPath) || await plainDirectory(savedPath) !== "ready") {
         throw new ManagedResearchSessionError(
@@ -516,16 +518,41 @@ export class ManagedResearchSessionStore {
           "The saved study is unavailable or is not a plain study directory.",
         );
       }
+      phase = "read registry";
       const document = await this.readDocument();
       const record = document.sessions.find((entry) => entry.sessionId === sessionId);
       if (!record) throw new ManagedResearchSessionError("invalid-session", "The active session changed.");
+      const prior = process.platform === "win32" ? JSON.stringify(document) : null;
       record.savedPath = savedPath;
       record.activeLocation = "saved";
       record.updatedAt = this.now();
       document.activeSessionId = sessionId;
       document.sessions = [record, ...document.sessions.filter((entry) => entry !== record)];
-      await this.writeDocument(document);
+      phase = "write registry";
+      // On Windows an open reader can briefly prevent replacement. Retry only
+      // the atomic registry update, never the already published study copy.
+      for (let attempt = 0; ; attempt++) {
+        try {
+          await this.writeDocument(document);
+          break;
+        } catch (error) {
+          const { code, syscall } = error as NodeJS.ErrnoException;
+          if (!prior || attempt >= 2 || syscall !== "rename" ||
+              !["EBUSY", "EPERM", "EACCES"].includes(code ?? "")) throw error;
+          await delay(attempt === 0 ? 25 : 75);
+          if (await plainDirectory(savedPath) !== "ready" ||
+              JSON.stringify(await this.readDocument()) !== prior) throw error;
+        }
+      }
+      phase = "confirm session";
       return this.summarize(record);
+    }).catch((error: unknown) => {
+      // Filesystem messages, filenames and stacks must stay out of diagnostics.
+      const issue = (error instanceof ManagedResearchSessionError ? error.cause ?? error : error) as NodeJS.ErrnoException;
+      const code = ["EACCES", "EPERM", "EBUSY", "ENOENT", "ENOSPC", "EIO", "ENAMETOOLONG"].find(c => c === issue?.code);
+      const operation = ["open", "write", "fsync", "rename", "read"].find(s => s === issue?.syscall);
+      console.warn("[Loci] Save As / Recent work", phase, operation ?? "-", code ?? "unavailable");
+      throw error;
     });
   }
 

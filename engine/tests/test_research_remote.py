@@ -7,13 +7,14 @@ import shutil
 import sys
 import types
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import numpy as np
 import pytest
 import tifffile
 
 import loci_engine.research_remote as service
+from loci_engine import remote_worker
 from loci_engine.cellpose_backend import CELLPOSE_PACKAGE_VERSION, resolve_cellpose_model_spec
 from loci_engine.models import CellposeSettings
 from loci_engine.remote_compute import (
@@ -23,13 +24,17 @@ from loci_engine.remote_compute import (
     RemoteJobStatus,
     verify_output_manifest,
 )
-from loci_engine.remote_worker import run_manifest
 from loci_engine.research_project import ResearchProject, canonical_json
 from loci_engine.research_remote import ResearchRemoteError, execute_remote
 from loci_engine.workbench import Workbench
 
 FINGERPRINT = "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 TASK_ID = "d" * 32
+FIXTURE_REMOTE_ROOT = "/loci-test/worker"
+
+
+def _remote_fixture_root(tmp_path: Path) -> str:
+    return FIXTURE_REMOTE_ROOT if sys.platform == "win32" else str(tmp_path / "mock-remote")
 
 
 def test_diagnostics_redact_wrapped_scheduler_paths_and_unconfigured_home_paths():
@@ -76,6 +81,22 @@ class LocalTransport:
         self.profile = profile
         self.state = state
 
+    def local_path(self, path: str | Path) -> Path:
+        if isinstance(path, str) and path.startswith(FIXTURE_REMOTE_ROOT + "/"):
+            relative = PurePosixPath(path).relative_to(FIXTURE_REMOTE_ROOT)
+            return self.profile.known_hosts_file.parent.joinpath("mock-remote", *relative.parts)
+        return Path(path)
+
+    def run_local_worker(self, path: Path) -> None:
+        # Translate filesystem access while the worker checks the original
+        # request bytes, reservation marker, and remote paths.
+        if self.profile.remote_project_root.startswith(FIXTURE_REMOTE_ROOT + "/"):
+            with pytest.MonkeyPatch.context() as patch:
+                patch.setattr(remote_worker, "Path", self.local_path)
+                remote_worker.run_manifest(path)
+        else:
+            remote_worker.run_manifest(path)
+
     def test_connection(self) -> ConnectionReceipt:
         return ConnectionReceipt(
             self.profile.alias,
@@ -87,15 +108,15 @@ class LocalTransport:
         )
 
     def setup_roots(self) -> None:
-        Path(self.profile.remote_project_root).mkdir(parents=True, exist_ok=True)
-        Path(self.profile.remote_output_root).mkdir(parents=True, exist_ok=True)
+        self.local_path(self.profile.remote_project_root).mkdir(parents=True, exist_ok=True)
+        self.local_path(self.profile.remote_output_root).mkdir(parents=True, exist_ok=True)
 
     def test_runtime(self) -> str:
         return "usage: loci-research remote-worker"
 
     def reserve(self, request) -> RemoteJobIdentity:
-        staging = Path(self.profile.run_root(request.request_key))
-        output = Path(self.profile.output_root(request.request_key))
+        staging = self.local_path(self.profile.run_root(request.request_key))
+        output = self.local_path(self.profile.output_root(request.request_key))
         staging.mkdir(parents=True, exist_ok=True)
         output.mkdir(parents=True, exist_ok=True)
         marker = _canonical(
@@ -116,23 +137,24 @@ class LocalTransport:
         )
 
     def stage(self, manifest) -> str:
-        staging = Path(self.profile.run_root(manifest.request_key))
+        staging = self.local_path(self.profile.run_root(manifest.request_key))
         for entry in manifest.entries:
-            target = staging.joinpath(*Path(entry.remote_relative_path).parts)
+            target = staging.joinpath(*PurePosixPath(entry.remote_relative_path).parts)
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(entry.local_path, target)
         return hashlib.sha256(manifest.encoded()).hexdigest()
 
     def stage_request_and_script(self, request, request_document: bytes) -> tuple[str, str]:
-        staging = Path(self.profile.run_root(request.request_key))
+        staging = self.local_path(self.profile.run_root(request.request_key))
         (staging / "request.json").write_bytes(request_document)
         return request.request_sha256, hashlib.sha256(b"fixed-script").hexdigest()
 
     def submit(self, request) -> RemoteJobIdentity:
         self.state.submit_calls += 1
-        output = Path(self.profile.output_root(request.request_key))
+        output = self.local_path(self.profile.output_root(request.request_key))
         if not (output / "output-manifest.json").exists():
-            run_manifest(Path(self.profile.run_root(request.request_key)) / "request.json")
+            staging = self.local_path(self.profile.run_root(request.request_key))
+            self.run_local_worker(staging / "request.json")
         if self.state.fail_submit_once and self.state.submit_calls == 1:
             raise RuntimeError("fixture lost submission response")
         digest = "f" * 64 if self.state.mismatched_identity else request.request_sha256
@@ -161,8 +183,8 @@ class LocalTransport:
         self.state.cancelled = True
 
     def fetch_output_manifest(self, identity):
-        path = Path(self.profile.output_root(identity.request_key)) / "output-manifest.json"
-        return verify_output_manifest(path.read_text(), identity)
+        output = self.local_path(self.profile.output_root(identity.request_key))
+        return verify_output_manifest((output / "output-manifest.json").read_text(), identity)
 
     def retrieve_outputs(
         self, identity, destination: Path, *, expected_manifest=None, max_output_bytes=None
@@ -176,8 +198,11 @@ class LocalTransport:
         destination.mkdir(mode=0o700)
         outputs = []
         for entry in manifest.entries:
-            source = Path(self.profile.output_root(identity.request_key)) / entry.relative_path
-            target = destination.joinpath(*Path(entry.relative_path).parts)
+            relative = PurePosixPath(entry.relative_path)
+            source = self.local_path(self.profile.output_root(identity.request_key)).joinpath(
+                *relative.parts
+            )
+            target = destination.joinpath(*relative.parts)
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, target)
             outputs.append(target)
@@ -215,18 +240,15 @@ def _project(tmp_path: Path) -> tuple[ResearchProject, Workbench, dict]:
 def _profile_request(tmp_path: Path) -> dict:
     known_hosts = tmp_path / "known_hosts"
     known_hosts.write_text("fixture ssh-ed25519 AAAA\n")
-    remote_project = tmp_path / "mock-remote" / "project-root"
-    remote_output = tmp_path / "mock-remote" / "output-root"
-    remote_project.mkdir(parents=True, exist_ok=True)
-    remote_output.mkdir(parents=True, exist_ok=True)
+    remote_root = _remote_fixture_root(tmp_path)
     return {
         "alias": "vanda",
         "known_host": "vanda.fixture.example",
         "known_hosts_file": str(known_hosts),
         "host_key_sha256": FINGERPRINT,
         "runtime_python": "/opt/loci/runtime/bin/python",
-        "remote_project_root": str(remote_project),
-        "remote_output_root": str(remote_output),
+        "remote_project_root": remote_root + "/project-root",
+        "remote_output_root": remote_root + "/output-root",
         "scheduler": "pbspro",
         "scheduler_bin_dir": None,
         "identity_file": None,
@@ -385,7 +407,8 @@ def test_profile_dto_redacts_manual_paths_and_uses_fixed_saved_resources(
     assert listed == [tested]
     assert saved["resources"] == profile_request["resources"]
     encoded = canonical_json({"saved": saved, "tested": tested})
-    assert str(tmp_path) not in encoded
+    assert canonical_json(str(tmp_path))[1:-1] not in encoded
+    assert profile_request["remote_project_root"] not in encoded
     assert "known_hosts_file" not in encoded
     assert "remote_project_root" not in encoded
     internal = [
@@ -454,7 +477,8 @@ def test_complete_remote_lifecycle_preserves_request_and_attachment_parity(
     original = base64.b64decode(internal["private_request_b64"], validate=True)
     assert hashlib.sha256(original).hexdigest() == run["request_sha256"]
     assert internal["request_sha256"] == run["request_sha256"]
-    assert str(tmp_path) not in canonical_json(run)
+    assert canonical_json(str(tmp_path))[1:-1] not in canonical_json(run)
+    assert _remote_fixture_root(tmp_path) not in canonical_json(run)
     log = execute_remote(
         workbench,
         "logs",
@@ -598,7 +622,7 @@ def test_remote_resident_source_is_root_index_and_fingerprint_bound(
     (remote_input / relative.parent).mkdir()
     shutil.copyfile(project.source(source["id"])["private_path"], remote_input / relative)
     profile = _profile_request(tmp_path)
-    profile["remote_input_roots"] = [str(remote_input)]
+    profile["remote_input_roots"] = [_remote_fixture_root(tmp_path) + "/input-root"]
     execute_remote(workbench, "profile_save", profile)
     execute_remote(workbench, "readiness", {"alias": "vanda"})
     request = _stage_request(source["id"], "7" * 32)
@@ -620,9 +644,9 @@ def test_remote_resident_source_is_root_index_and_fingerprint_bound(
         if item["data"].get("schema") == service.RUN_SCHEMA
     ][0]["data"]
     encoded = json.loads(base64.b64decode(run_data["private_request_b64"], validate=True))
-    assert encoded["sources"][0]["permitted_root"] == str(remote_input)
+    assert encoded["sources"][0]["permitted_root"] == profile["remote_input_roots"][0]
     transferred_inputs = (
-        Path(profile["remote_project_root"]) / ".loci-runs" / staged["request_key"] / "inputs"
+        tmp_path / "mock-remote" / "project-root" / ".loci-runs" / staged["request_key"] / "inputs"
     )
     assert not transferred_inputs.exists()
     execute_remote(workbench, "submit", {"alias": "vanda", "request_key": staged["request_key"]})
@@ -648,10 +672,7 @@ def test_lost_submission_response_recovers_without_duplicate_submission(
     recovered = execute_remote(workbench, "submit", {"alias": "vanda", "request_key": key})
     assert recovered["run"]["remote_job_id"] == "123.fixture"
     assert state.submit_calls == 2
-    assert (
-        len(list(Path(_profile_request(tmp_path)["remote_output_root"]).glob("**/results.zip")))
-        == 1
-    )
+    assert len(list((tmp_path / "mock-remote" / "output-root").glob("**/results.zip"))) == 1
     workbench.close()
 
 

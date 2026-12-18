@@ -1113,3 +1113,34 @@ def test_medical_projection_mid_block_cancellation_never_publishes_cache(tmp_pat
         )
     assert len(reads) == 1
     assert not list(tmp_path.rglob("*.png"))
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows MAX_PATH regression")
+def test_long_ntfs_study_reopens_cached_native_overview(tmp_path):
+    # The root and study are reachable through normal Windows paths. Adding
+    # the request key and full PNG checksum must work without enabling long paths globally.
+    root = tmp_path / ("髙 µ " + "d" * max(2, 149 - len(str(tmp_path))))
+    root.mkdir()
+    session = _FakeSession(_metadata(shape=(1100, 700, 1), pyramid=False))
+    request = {
+        "source_id": "source-1",
+        "overview": True,
+        "t": 0,
+        "z": 0,
+        "c": 0,
+        "channels": _channels(1),
+        "max_edge": 256,
+    }
+    first = viewer_tile(session, request, cache_root=root)
+    cache = viewer_image_module._cache_directory(root)
+    (saved,) = cache.glob("*.png")
+    assert len(str(root / "viewer-overviews" / saved.name)) >= 269
+    key, digest = saved.stem.split("-")
+    assert len(key) == 32 and bytes.fromhex(key).hex() == key
+    assert digest == hashlib.sha256(saved.read_bytes()).hexdigest()
+    session.reads.clear()
+    assert viewer_tile(session, request, cache_root=root)["image"] == first["image"]
+    assert not session.reads
+    saved.write_bytes(saved.read_bytes()[::-1])
+    with pytest.raises(ViewerImageError, match="hash"):
+        viewer_tile(session, request, cache_root=root)

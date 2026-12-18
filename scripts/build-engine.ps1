@@ -22,9 +22,10 @@ $ImsFixture = Join-Path $QaRoot "modern-overview.ims"
 $EngineProfile = $env:LOCI_ENGINE_PROFILE
 if ($null -eq $EngineProfile) { $EngineProfile = "full" }
 if ($EngineProfile -ceq "full") {
-    $Extras = @("--extra", "dev", "--extra", "bundle", "--extra", "cellpose", "--extra", "onnx")
+    $Extras = @("--extra", "dev", "--extra", "bundle", "--extra", "cellpose", "--extra", "onnx", "--extra", "livecell")
     $UvRun = @("run", "--frozen") + $Extras
     $ProfileArguments = @(
+        "--collect-all", "bioimage_cpp", "--copy-metadata", "bioimage-cpp",
         "--copy-metadata", "cellpose", "--copy-metadata", "torch",
         "--copy-metadata", "segment-anything", "--copy-metadata", "torchvision"
     )
@@ -79,6 +80,22 @@ try {
         }
     }
 
+    # Freeze our own fixed entry points with the trusted engine. No GPU
+    # libraries, interpreter or weights are included in the application.
+    $CudaProgram = Join-Path $QaRoot "gpu-program"
+    Invoke-Native uv @($UvRun + @(
+        "python", "-I", "-B", (Join-Path $EngineRoot "src\loci_engine\cuda_payload.py"), $CudaProgram
+    ))
+    # Keep the Linux worker catalog in both profiles. It contains our own
+    # pure-Python wheel and vetted download identities, no third-party wheels.
+    $ComputeEngine = Join-Path $QaRoot "compute-engine"
+    Invoke-Native uv @("build", "--offline", "--wheel", "--out-dir", $ComputeEngine)
+    $Wheels = @(Get-ChildItem -LiteralPath $ComputeEngine -Filter "loci_engine-*.whl" -File)
+    if ($Wheels.Count -ne 1) { throw "Expected one Loci compute worker wheel" }
+    Invoke-Native uv @($UvRun + @(
+        "python", "-B", (Join-Path $ScriptDirectory "embed_compute_catalog.py"),
+        "--wheel", $Wheels[0].FullName, "--output", (Join-Path $CudaProgram "_loci_compute_catalog.py")
+    ))
     # ONNX and ONNX Runtime are statically imported by the bounded model-package
     # path. Normal analysis and the contributed ONNX Runtime hook retain the
     # runtime modules and provider libraries. Avoid --collect-all because it
@@ -87,6 +104,8 @@ try {
         $UvRun + @("python", "-m", "PyInstaller",
         "--noconfirm", "--clean", "--onedir", "--name", "loci-engine",
         "--paths", (Join-Path $EngineRoot "src"),
+        "--paths", $CudaProgram, "--hidden-import", "_loci_cuda_payload",
+        "--hidden-import", "_loci_compute_catalog",
         "--distpath", (Join-Path $EngineRoot "dist"),
         "--workpath", (Join-Path $EngineRoot "build\pyinstaller"),
         "--specpath", (Join-Path $EngineRoot "build\pyinstaller"),
@@ -102,6 +121,10 @@ try {
         "--add-data", "${EngineRoot}\src\loci_engine\spotiflow-macos-arm64.txt;loci_engine",
         "--add-data", "${EngineRoot}\src\loci_engine\stardist-macos-arm64.txt;loci_engine",
         "--add-data", "${EngineRoot}\src\loci_engine\plantseg-macos-arm64.txt;loci_engine",
+        "--add-data", "${EngineRoot}\src\loci_engine\plantseg-windows-x64.txt;loci_engine",
+        "--add-data", "${EngineRoot}\src\loci_engine\spotiflow-windows-x64.txt;loci_engine",
+        "--add-data", "${EngineRoot}\src\loci_engine\stardist-windows-x64.txt;loci_engine",
+        "--add-data", "${EngineRoot}\src\loci_engine\cuda-windows-x64.txt;loci_engine",
         "--add-data", "${EngineRoot}\src\loci_engine\plantseg_decoder_worker.py;loci_engine",
         "--collect-all", "zarr",
         "--collect-all", "numcodecs",
@@ -132,6 +155,12 @@ try {
 
     if (-not (Test-Path -LiteralPath $Executable -PathType Leaf)) {
         throw "Frozen Windows worker is missing: $Executable"
+    }
+
+    if ($EngineProfile -ceq "full") {
+        Invoke-Native uv @($UvRun + @(
+            "python", "-I", "-B", (Join-Path $ScriptDirectory "windows_torch_notices.py")
+        ))
     }
 
     Invoke-Native uv @($UvRun + @(

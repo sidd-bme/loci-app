@@ -298,7 +298,7 @@ export function StarDist2DPanel({
         archiveSha256={STARDIST2D_ARCHIVE_SHA256}
         archiveSource="github.com/stardist/stardist-models v0.1"
         termsSummary="Runs on local CPU. StarDist code and weights are BSD-3-Clause; DSB 2018 training data requires separate review before commercial use. Loci verifies exact digests before use."
-        unsupportedMessage="This verified CPU profile requires an Apple silicon Mac."
+        unsupportedMessage="This verified CPU profile requires Windows x64 or an Apple silicon Mac."
         readyMessage={(current) =>
           current.runtime_shared
             ? "Shared StarDist CPU environment registered. Checkpoint verified."

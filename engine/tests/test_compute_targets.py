@@ -1,6 +1,7 @@
 import base64
 import hashlib
 import json
+import os
 import sqlite3
 import struct
 from copy import deepcopy
@@ -15,6 +16,45 @@ from loci_engine import research_remote as remote
 from loci_engine.remote_compute import CommandResult
 from loci_engine.research_project import ResearchProject
 from loci_engine.research_rpc import dispatch_research
+
+
+@pytest.fixture(autouse=True)
+def windows_fixture_paths(tmp_path, monkeypatch):
+    if os.name != "nt":
+        return
+    import test_research_compute
+    import test_research_remote
+
+    from loci_engine import remote_worker
+
+    # Keep even the configuration lookup inside the synthetic fixture.
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    original = _profile_request
+
+    def profile(root):
+        values = original(root)
+        _, known, _, wire = ssh_fixture(root, monkeypatch)
+        known.write_bytes(b"[fixture.example]:2222 ssh-ed25519 " + base64.b64encode(wire) + b"\n")
+        return dict(
+            values,
+            known_host="[fixture.example]:2222",
+            host_key_sha256="SHA256:"
+            + base64.b64encode(hashlib.sha256(wire).digest()).decode().rstrip("="),
+            remote_project_root="/mock-remote/fixture/inputs",
+            remote_output_root="/mock-remote/fixture/results",
+        )
+
+    # The loopback transport and its fake Linux worker share a local mount.
+    # Keep production POSIX path validation and the signed requests intact.
+    def mounted(value):
+        if isinstance(value, str) and value.startswith("/mock-remote/"):
+            return tmp_path / value[1:]
+        return Path(value)
+
+    monkeypatch.setitem(globals(), "_profile_request", profile)
+    monkeypatch.setattr(test_research_compute, "_profile_request", profile)
+    monkeypatch.setattr(test_research_remote, "Path", mounted)
+    monkeypatch.setattr(remote_worker, "Path", mounted)
 
 
 def binding(profile):
@@ -44,7 +84,13 @@ def test_saved_targets_cross_studies_without_sources_or_implicit_transfers(tmp_p
     assert saved_hosts != original_hosts and saved_hosts.read_bytes() == original_hosts.read_bytes()
     original_hosts.unlink()
     assert config.list_sources() == [] and config.list_results() == []
-    assert not config.root.stat().st_mode & 0o077
+    if os.name == "nt":
+        from loci_engine import windows_files
+
+        with windows_files.directory(config.root, private_leaf=True) as root:
+            windows_files.check_confidential(root.fd)
+    else:
+        assert not config.root.stat().st_mode & 0o077
     second = ResearchProject.create(tmp_path / "second.loci-study", "Separate study")
     used = targets.dispatch(store, "use", binding(saved), second)
     assert used["profile"]["alias"] == "vanda" and used["target"] == binding(saved)
@@ -204,7 +250,13 @@ def test_alias_import_pins_one_previously_trusted_key_and_returns_no_private_pat
         .read_text()
         .startswith("[fixture.example]:2222 ssh-ed25519 ")
     )
-    assert Path(private["known_hosts_file"]).stat().st_mode & 0o777 == 0o600
+    if os.name == "nt":
+        from loci_engine import windows_files
+
+        with os.fdopen(windows_files.open_path(private["known_hosts_file"]), "rb") as stream:
+            windows_files.check_confidential(stream.fileno())
+    else:
+        assert Path(private["known_hosts_file"]).stat().st_mode & 0o777 == 0o600
     assert profile["runtime_ready"] is False
     assert targets.dispatch(store, "list", {})["targets"] == [profile]
 
@@ -260,7 +312,12 @@ def test_revision_and_rpc_boundaries_fail_closed(tmp_path):
             },
         )
     link = tmp_path / "linked.loci-study"
-    link.symlink_to(store)
+    if os.name == "nt":
+        import _winapi
+
+        _winapi.CreateJunction(store, str(link))
+    else:
+        link.symlink_to(store)
     with pytest.raises(ValueError):
         targets.dispatch(str(link), "list", {})
     assert targets.dispatch(store, "list", {})["targets"] == [saved]

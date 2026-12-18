@@ -16,6 +16,7 @@ import os
 import sqlite3
 import stat
 import uuid
+from collections.abc import Callable
 from contextlib import ExitStack, suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -317,13 +318,29 @@ def _validate_destination(target: Path, project_root: Path) -> tuple[Path, str]:
     if not target.is_absolute():
         raise ValueError("Choose an absent absolute destination folder for the μSAM handoff")
     review_package_label(target.name)
+    if os.name == "nt":
+        from .windows_paths import validate_windows_path
+
+        validate_windows_path(target)
     parent = target.parent
     if not parent.exists() or parent.is_symlink() or any(p.is_symlink() for p in parent.parents):
         raise ValueError("μSAM handoff destination parent must be a canonical plain directory")
-    if parent.resolve(strict=True) != parent:
+    if os.name == "nt":
+        reparse = stat.FILE_ATTRIBUTE_REPARSE_POINT
+        for ancestor in (parent, *parent.parents):
+            if getattr(ancestor.lstat(), "st_file_attributes", 0) & reparse:
+                raise ValueError(
+                    "μSAM handoff destination parent must be a canonical plain directory"
+                )
+    if parent.resolve(strict=True) != parent or not stat.S_ISDIR(parent.lstat().st_mode):
         raise ValueError("μSAM handoff destination parent must be a canonical plain directory")
     canonical_root = project_root.resolve(strict=True)
-    if parent == canonical_root or canonical_root in parent.parents or target == canonical_root:
+    if (
+        parent == canonical_root
+        or canonical_root in parent.parents
+        or target == canonical_root
+        or canonical_root.is_relative_to(target)
+    ):
         raise ValueError("Choose a μSAM handoff destination outside the active study folder")
     return parent, target.name
 
@@ -381,6 +398,55 @@ def _verify_pinned_files(directory_fd, streams, artifacts):
             raise ValueError("Handoff artifact identity or checksum changed")
 
 
+def _record_handoff(
+    workbench: Workbench,
+    source_id: str,
+    source_sha256: str,
+    resolved: dict[str, Any],
+    binding: dict[str, Any],
+    handoff_id: str,
+    manifest: dict[str, Any],
+    *,
+    before_publish: Callable[[], None],
+    publish: Callable[[], None],
+    after_publish: Callable[[], None],
+    final_guard: Callable[[], None],
+) -> None:
+    # The local record becomes visible only after the directory is published and synced.
+    with workbench.project.connection() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        current = _source_binding(
+            workbench, source_id, source_sha256, resolved, require_original=True
+        )
+        if canonical_json(current) != canonical_json(binding):
+            raise ValueError("Source grid or channel declaration changed during μSAM export")
+        local_id = workbench.project.meta["project_id"]
+        project_meta = connection.execute(
+            "SELECT value FROM metadata WHERE key='project'"
+        ).fetchone()
+        if parse_json(project_meta[0])["project_id"] != local_id:
+            raise ValueError("Local study identity changed during μSAM export")
+        selected = binding["channel_metadata"]["channels"][resolved["c"]]
+        before_publish()
+        publish()
+        after_publish()
+        workbench._session(source_id).verify_strict()
+        final_guard()
+        connection.execute(
+            "INSERT INTO metadata(key,value) VALUES(?,?)",
+            (
+                _LOCAL_PREFIX + handoff_id,
+                canonical_json(
+                    {
+                        "project_id": local_id,
+                        "manifest": manifest,
+                        "channel_sha256": _digest(selected),
+                    }
+                ),
+            ),
+        )
+
+
 def _export_usam_handoff(
     workbench: Workbench,
     source_id: str,
@@ -389,29 +455,37 @@ def _export_usam_handoff(
     destination: str | Path,
     working_bytes: int = 512 * 1024**2,
 ) -> dict[str, Any]:
-    _capability()
+    if os.name != "nt":
+        _capability()
     working_bytes = integer(working_bytes, "working-memory budget", 1024**2, 8 * 1024**3)
     if not isinstance(destination, (str, Path)) or not str(destination).strip():
         raise ValueError("Choose an absent absolute destination folder for the μSAM handoff")
     target = Path(destination)
     parent, basename = _validate_destination(target, workbench.project.root)
 
-    parent_fd = os.open(parent, _DIR_FLAGS)
-    stage = ".loci-usam-" + uuid.uuid4().hex
-    stage_fd: int | None = None
-    cleanup_name = stage
-    streams = {}
-    handles = ExitStack()
-    handles.callback(os.close, parent_fd)
-    stage_identity = None
-    accepted = False
-    try:
-        try:
-            os.stat(basename, dir_fd=parent_fd, follow_symlinks=False)
-        except FileNotFoundError:
-            pass
+    with ExitStack() as handles:
+        bundle = None
+        parent_fd: int | None = None
+        if os.name == "nt":
+            from .virtual_stain_windows import WindowsBundle
+
+            bundle = WindowsBundle(target, (), handles, prefix=".loci-usam-")
+            bundle.guard()
+            try:
+                target.lstat()
+            except FileNotFoundError:
+                pass
+            else:
+                raise FileExistsError("The μSAM handoff destination already exists")
         else:
-            raise FileExistsError("The μSAM handoff destination already exists")
+            parent_fd = os.open(parent, _DIR_FLAGS)
+            handles.callback(os.close, parent_fd)
+            try:
+                os.stat(basename, dir_fd=parent_fd, follow_symlinks=False)
+            except FileNotFoundError:
+                pass
+            else:
+                raise FileExistsError("The μSAM handoff destination already exists")
 
         binding = _source_binding(
             workbench, source_id, source_sha256, selection, require_original=True
@@ -520,97 +594,115 @@ def _export_usam_handoff(
             "manifest.json": manifest_bytes,
             "README.md": readme_bytes,
         }
-
-        parent_identity = os.fstat(parent_fd)
-        os.mkdir(stage, mode=0o700, dir_fd=parent_fd)
-        stage_identity = os.stat(stage, dir_fd=parent_fd, follow_symlinks=False)
-        stage_fd = os.open(stage, _DIR_FLAGS, dir_fd=parent_fd)
-        handles.callback(os.close, stage_fd)
-        if not os.path.samestat(stage_identity, os.fstat(stage_fd)):
-            raise ValueError("Handoff staging directory changed before writing")
-
-        for name, data in files.items():
-            fd = os.open(
-                name,
-                os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
-                0o600,
-                dir_fd=stage_fd,
-            )
-            output = handles.enter_context(os.fdopen(fd, "w+b"))
-            streams[name] = output
-            output.write(data)
-            output.flush()
-            os.fsync(fd)
-        os.fsync(stage_fd)
-
         artifacts = {name: _file_digest(data) for name, data in files.items()}
 
-        def check_directory(name: str) -> None:
-            if (
-                parent.resolve(strict=True) != parent
-                or not os.path.samestat(parent_identity, parent.lstat())
-                or not os.path.samestat(
-                    stage_identity, os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
-                )
-            ):
-                raise ValueError("μSAM handoff publication directory identity changed")
+        if os.name == "nt":
+            assert bundle is not None
+            bundle.start()
+            for name, data in files.items():
+                with bundle.file(name) as output:
+                    output.write(data)
+                    output.flush()
+                    os.fsync(output.fileno())
+            _record_handoff(
+                workbench,
+                source_id,
+                source_sha256,
+                resolved,
+                binding,
+                handoff_id,
+                manifest,
+                before_publish=lambda: bundle.verify(artifacts),
+                publish=bundle.publish,
+                after_publish=lambda: bundle.verify(artifacts),
+                final_guard=bundle.guard,
+            )
+            bundle.registered = True
+        else:
+            assert parent_fd is not None
+            stage = ".loci-usam-" + uuid.uuid4().hex
+            stage_fd: int | None = None
+            cleanup_name = stage
+            streams = {}
+            stage_identity = None
+            accepted = False
+            try:
+                parent_identity = os.fstat(parent_fd)
+                os.mkdir(stage, mode=0o700, dir_fd=parent_fd)
+                stage_identity = os.stat(stage, dir_fd=parent_fd, follow_symlinks=False)
+                stage_fd = os.open(stage, _DIR_FLAGS, dir_fd=parent_fd)
+                handles.callback(os.close, stage_fd)
+                if not os.path.samestat(stage_identity, os.fstat(stage_fd)):
+                    raise ValueError("Handoff staging directory changed before writing")
 
-        # The local record becomes visible only after the directory is published and synced.
-        with workbench.project.connection() as connection:
-            connection.execute("BEGIN IMMEDIATE")
-            current = _source_binding(
-                workbench, source_id, source_sha256, resolved, require_original=True
-            )
-            if canonical_json(current) != canonical_json(binding):
-                raise ValueError("Source grid or channel declaration changed during μSAM export")
-            local_id = workbench.project.meta["project_id"]
-            project_meta = connection.execute(
-                "SELECT value FROM metadata WHERE key='project'"
-            ).fetchone()
-            if parse_json(project_meta[0])["project_id"] != local_id:
-                raise ValueError("Local study identity changed during μSAM export")
-            selected = binding["channel_metadata"]["channels"][resolved["c"]]
-            check_directory(stage)
-            _verify_pinned_files(stage_fd, streams, artifacts)
-            _rename_noreplace(stage, basename, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
-            cleanup_name = basename
-            os.fsync(parent_fd)
-            check_directory(basename)
-            _verify_pinned_files(stage_fd, streams, artifacts)
-            workbench._session(source_id).verify_strict()
-            check_directory(basename)
-            connection.execute(
-                "INSERT INTO metadata(key,value) VALUES(?,?)",
-                (
-                    _LOCAL_PREFIX + handoff_id,
-                    canonical_json(
-                        {
-                            "project_id": local_id,
-                            "manifest": manifest,
-                            "channel_sha256": _digest(selected),
-                        }
-                    ),
-                ),
-            )
-        accepted = True
-    finally:
-        try:
-            if stage_identity is not None and not accepted:
-                with suppress(FileNotFoundError):
-                    current = os.stat(cleanup_name, dir_fd=parent_fd, follow_symlinks=False)
-                    if os.path.samestat(stage_identity, current):
-                        for name, stream in streams.items():
-                            with suppress(FileNotFoundError):
-                                entry = os.stat(name, dir_fd=stage_fd, follow_symlinks=False)
-                                if os.path.samestat(os.fstat(stream.fileno()), entry):
-                                    os.unlink(name, dir_fd=stage_fd)
-                        if (stage_fd is None or not os.listdir(stage_fd)) and os.path.samestat(
-                            current, os.stat(cleanup_name, dir_fd=parent_fd, follow_symlinks=False)
-                        ):
-                            os.rmdir(cleanup_name, dir_fd=parent_fd)
-                        os.fsync(parent_fd)
-        finally:
-            handles.close()
+                for name, data in files.items():
+                    fd = os.open(
+                        name,
+                        os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                        0o600,
+                        dir_fd=stage_fd,
+                    )
+                    output = handles.enter_context(os.fdopen(fd, "w+b"))
+                    streams[name] = output
+                    output.write(data)
+                    output.flush()
+                    os.fsync(fd)
+                os.fsync(stage_fd)
+
+                def check_directory(name: str) -> None:
+                    if (
+                        parent.resolve(strict=True) != parent
+                        or not os.path.samestat(parent_identity, parent.lstat())
+                        or not os.path.samestat(
+                            stage_identity, os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+                        )
+                    ):
+                        raise ValueError("μSAM handoff publication directory identity changed")
+
+                def before_publish() -> None:
+                    check_directory(stage)
+                    _verify_pinned_files(stage_fd, streams, artifacts)
+
+                def publish() -> None:
+                    nonlocal cleanup_name
+                    _rename_noreplace(stage, basename, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
+                    cleanup_name = basename
+                    os.fsync(parent_fd)
+
+                def after_publish() -> None:
+                    check_directory(basename)
+                    _verify_pinned_files(stage_fd, streams, artifacts)
+
+                _record_handoff(
+                    workbench,
+                    source_id,
+                    source_sha256,
+                    resolved,
+                    binding,
+                    handoff_id,
+                    manifest,
+                    before_publish=before_publish,
+                    publish=publish,
+                    after_publish=after_publish,
+                    final_guard=lambda: check_directory(basename),
+                )
+                accepted = True
+            finally:
+                if stage_identity is not None and not accepted:
+                    with suppress(FileNotFoundError):
+                        current = os.stat(cleanup_name, dir_fd=parent_fd, follow_symlinks=False)
+                        if os.path.samestat(stage_identity, current):
+                            for name, stream in streams.items():
+                                with suppress(FileNotFoundError):
+                                    entry = os.stat(name, dir_fd=stage_fd, follow_symlinks=False)
+                                    if os.path.samestat(os.fstat(stream.fileno()), entry):
+                                        os.unlink(name, dir_fd=stage_fd)
+                            if (stage_fd is None or not os.listdir(stage_fd)) and os.path.samestat(
+                                current,
+                                os.stat(cleanup_name, dir_fd=parent_fd, follow_symlinks=False),
+                            ):
+                                os.rmdir(cleanup_name, dir_fd=parent_fd)
+                            os.fsync(parent_fd)
     return {
         "schema": HANDOFF_RECEIPT_SCHEMA,
         "basename": basename,
@@ -828,6 +920,61 @@ def _assert_matches_live_binding(manifest: dict[str, Any], binding: dict[str, An
         )
 
 
+def _read_manifest_bytes_posix(manifest_file: Path) -> bytes:
+    identity = _identity(manifest_file)
+    if not 1 <= identity[2] <= MAX_MANIFEST_BYTES:
+        raise ValueError("μSAM handoff manifest size is out of bounds")
+    with os.fdopen(os.open(manifest_file, _READ_FLAGS | os.O_NONBLOCK), "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns]
+            != identity
+        ):
+            raise ValueError("μSAM handoff manifest changed during verification")
+        raw = stream.read(MAX_MANIFEST_BYTES + 1)
+    if len(raw) != identity[2]:
+        raise ValueError("μSAM handoff manifest changed during verification")
+    if _identity(manifest_file) != identity:
+        raise ValueError("μSAM handoff manifest changed during verification")
+    return raw
+
+
+def _read_manifest_bytes_windows(manifest_file: Path) -> bytes:
+    from .windows_files import directory, open_regular
+    from .windows_paths import validate_windows_path
+
+    validate_windows_path(manifest_file)
+    if not manifest_file.name:
+        raise ValueError("Select a plain handoff manifest file")
+    with (
+        directory(manifest_file.parent) as parent,
+        os.fdopen(open_regular(parent.fd, manifest_file.name), "rb") as stream,
+    ):
+        before = os.fstat(stream.fileno())
+        if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
+            raise ValueError("Select a plain handoff manifest file")
+        if not 1 <= before.st_size <= MAX_MANIFEST_BYTES:
+            raise ValueError("μSAM handoff manifest size is out of bounds")
+        raw = stream.read(MAX_MANIFEST_BYTES + 1)
+        after = os.fstat(stream.fileno())
+        parent.verify()
+        current = manifest_file.lstat()
+        if (
+            len(raw) != before.st_size
+            or before.st_size != after.st_size
+            or before.st_mtime_ns != after.st_mtime_ns
+            or before.st_ctime_ns != after.st_ctime_ns
+            or after.st_nlink != 1
+            or getattr(current, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+            or not os.path.samestat(before, current)
+            or current.st_size != before.st_size
+            or current.st_mtime_ns != before.st_mtime_ns
+        ):
+            raise ValueError("μSAM handoff manifest changed during verification")
+        return raw
+
+
 def resolve_verified_handoff(
     workbench: Workbench,
     binding: dict[str, Any],
@@ -847,22 +994,11 @@ def resolve_verified_handoff(
         if not isinstance(manifest_path, str):
             raise ValueError("Select a plain handoff manifest file")
         manifest_file = Path(manifest_path)
-        identity = _identity(manifest_file)
-        if not 1 <= identity[2] <= MAX_MANIFEST_BYTES:
-            raise ValueError("μSAM handoff manifest size is out of bounds")
-        with os.fdopen(os.open(manifest_file, _READ_FLAGS | os.O_NONBLOCK), "rb") as stream:
-            info = os.fstat(stream.fileno())
-            if (
-                not stat.S_ISREG(info.st_mode)
-                or [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns]
-                != identity
-            ):
-                raise ValueError("μSAM handoff manifest changed during verification")
-            raw = stream.read(MAX_MANIFEST_BYTES + 1)
-        if len(raw) != identity[2]:
-            raise ValueError("μSAM handoff manifest changed during verification")
-        if _identity(manifest_file) != identity:
-            raise ValueError("μSAM handoff manifest changed during verification")
+        raw = (
+            _read_manifest_bytes_windows(manifest_file)
+            if os.name == "nt"
+            else _read_manifest_bytes_posix(manifest_file)
+        )
         try:
             manifest = validate_usam_handoff_manifest(parse_json(raw.decode("utf-8")))
         except RecursionError as exc:

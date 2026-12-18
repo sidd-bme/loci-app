@@ -110,6 +110,46 @@ def _verify_file(
         os.close(descriptor)
 
 
+def _publish_ntfs(
+    parent: str,
+    stage_name: str,
+    destination_name: str,
+    parent_identity: tuple[int, int],
+    staging_identity: tuple[int, int],
+    artifacts: dict[str, tuple[str, int]],
+) -> None:
+    """Keep the verified parent and stage pinned across the no-replace rename."""
+    from . import windows_files as files
+    from .windows_paths import extended_local_path
+
+    with files.directory(Path(parent)) as folder:
+        root = os.fstat(folder.fd)
+        if not _matches_identity(root, parent_identity):
+            raise ValueError("Volume figure parent identity changed.")
+        path = extended_local_path(folder.path / stage_name)
+        stage = path.lstat()
+        if not _matches_identity(stage, staging_identity) or stage.st_dev != root.st_dev:
+            raise ValueError("Volume figure staging identity changed.")
+        stage_fd = files.reopen_owned_directory(folder.fd, stage_name, stage)
+        try:
+            if set(os.listdir(path)) != set(artifacts):
+                raise ValueError("The staged volume figure must contain exactly two artifacts.")
+            for name, (digest, size) in artifacts.items():
+                with os.fdopen(files.open_regular(stage_fd, name), "rb") as stream:
+                    if (
+                        os.fstat(stream.fileno()).st_size != size
+                        or hashlib.file_digest(stream, "sha256").hexdigest() != digest
+                    ):
+                        raise ValueError(f"Staged {name} has changed.")
+            # NTFS needs closed child handles for the directory rename.
+            folder.verify()
+            if not os.path.samestat(stage, path.lstat()) or set(os.listdir(path)) != set(artifacts):
+                raise ValueError("Volume figure staging changed before publication.")
+            files.rename(stage_fd, destination_name)
+        finally:
+            os.close(stage_fd)
+
+
 def publish_volume_figure(params: dict[str, Any]) -> dict[str, Any]:
     """Verify exactly two staged artifacts and atomically publish the directory."""
 
@@ -141,6 +181,11 @@ def publish_volume_figure(params: dict[str, Any]) -> dict[str, Any]:
     parent_identity = _identity(params["parent_identity"], "Parent")
     staging_identity = _identity(params["staging_identity"], "Staging")
     artifacts = _artifacts(params["artifacts"])
+    if os.name == "nt":
+        _publish_ntfs(
+            parent, stage_name, destination_name, parent_identity, staging_identity, artifacts
+        )
+        return {"published": True}
     if not _DIR_FD_AVAILABLE:
         parent_stat = os.lstat(parent)
         stage_stat = os.lstat(staging)

@@ -26,12 +26,50 @@ qa_frozen_engine = importlib.util.module_from_spec(QA_SPEC)
 QA_SPEC.loader.exec_module(qa_frozen_engine)
 
 
+@pytest.mark.parametrize("defect", [None, "missing", "download", "different"])
+def test_worker_catalog_preflight_checks_offline_first_use(monkeypatch, defect):
+    script = verify_frozen_engine_bundle
+    roots = []
+
+    def rpc(executable, *, request):
+        assert request["method"] == "research_compute_targets"
+        params = request["params"]
+        assert params["operation"] == "worker_offer" and params["project"] is None
+        directory = Path(params["directory"])
+        assert not directory.exists()
+        roots.append(directory.parent)
+        directory.mkdir()
+        (directory / "study.sqlite3").touch()
+        offer = dict(
+            params["request"],
+            available=defect != "missing",
+            total_bytes=1024,
+            cached_bytes=0,
+            manifest_sha256="1" * 64,
+        )
+        if defect == "download":
+            (directory / "local-bundle-unrequested").mkdir()
+        if defect == "different":
+            offer["python"] = "3.13"
+        return {"id": request["id"], "result": offer}
+
+    monkeypatch.setattr(script, "_frozen_json", rpc)
+    if defect is None:
+        assert script._verify_compute_catalog(Path("worker")) == "1" * 64
+    else:
+        with pytest.raises(script.BundleVerificationError, match="catalog"):
+            script._verify_compute_catalog(Path("worker"))
+    assert len(roots) == 1 and not roots[0].exists()
+
+
 def test_both_builders_exclude_the_optional_runtime_from_core():
     for name, start, end in (
         ("build-engine.sh", "  core)", ";;"),
         ("build-engine.ps1", 'elseif ($EngineProfile -ceq "core") {', "} else {"),
     ):
         script = SCRIPT.with_name(name).read_text(encoding="utf-8")
+        assert "embed_compute_catalog.py" in script
+        assert "--hidden-import _loci_compute_catalog" in script.replace('", "', " ")
         core = script.split(start, 1)[1].split(end, 1)[0]
         flags = core.replace('", "', " ").replace('"', "")
         assert set(re.findall(r"--extra ([\w-]+)", flags)) == {"dev", "bundle", "onnx"}
@@ -118,7 +156,8 @@ def test_core_rejects_aliased_metadata_and_embedded_modules(core_bundle):
     [
         ("core", "darwin", {"cellpose", "torch", "torchvision", "bioimage_cpp"}),
         ("full", "darwin", set()),
-        ("full", "win32", {"bioimage_cpp"}),
+        ("full", "win32", set()),
+        ("core", "win32", {"cellpose", "torch", "torchvision", "bioimage_cpp"}),
     ],
 )
 def test_capability_check_binds_profile_and_metadata_grant(
@@ -392,6 +431,9 @@ def test_expected_context_denial_never_allows_additional_diagnostics():
 
 
 MODEL_RESOURCES = (
+    "plantseg-windows-x64.txt",
+    "spotiflow-windows-x64.txt",
+    "stardist-windows-x64.txt",
     "spotiflow-macos-arm64.txt",
     "stardist-macos-arm64.txt",
     "plantseg-macos-arm64.txt",
@@ -421,7 +463,9 @@ def test_windows_git_checkout_preserves_frozen_resource_hashes(tmp_path):
         (tmp_path / path).write_bytes((root / path).read_bytes())
     git("add", "--", *(path.as_posix() for path in paths))
     git("checkout-index", "--all", "--prefix=checkout/")
-    verify_frozen_engine_bundle._verify_runtime_locks(tmp_path / "checkout/engine/src")
+    verify_frozen_engine_bundle._verify_runtime_locks(
+        tmp_path / "checkout/engine/src", windows=True
+    )
 
 
 @pytest.mark.parametrize("filename", MODEL_RESOURCES)
@@ -431,18 +475,18 @@ def test_frozen_model_resources_match_canonical_bytes(tmp_path, filename):
     package.mkdir()
     for name in MODEL_RESOURCES:
         (package / name).write_bytes((source / name).read_bytes())
-    verify_frozen_engine_bundle._verify_runtime_locks(tmp_path)
+    verify_frozen_engine_bundle._verify_runtime_locks(tmp_path, windows=True)
     target = package / filename
     target.write_bytes(b"x" + target.read_bytes()[1:])
     with pytest.raises(
         verify_frozen_engine_bundle.BundleVerificationError, match="identity differs"
     ):
-        verify_frozen_engine_bundle._verify_runtime_locks(tmp_path)
+        verify_frozen_engine_bundle._verify_runtime_locks(tmp_path, windows=True)
     target.unlink()
     with pytest.raises(
         verify_frozen_engine_bundle.BundleVerificationError, match="is missing"
     ):
-        verify_frozen_engine_bundle._verify_runtime_locks(tmp_path)
+        verify_frozen_engine_bundle._verify_runtime_locks(tmp_path, windows=True)
 
 
 def test_frozen_sam_source_matches_the_installed_wheel_and_detects_changed_modules(
@@ -465,3 +509,58 @@ def test_frozen_sam_source_matches_the_installed_wheel_and_detects_changed_modul
         verify_frozen_engine_bundle.BundleVerificationError, match="source differs"
     ):
         verify_frozen_engine_bundle._verify_sam_source(tmp_path)
+
+
+def test_windows_notice_paths_are_short_without_losing_original_bytes_or_names(
+    tmp_path,
+):
+    import hashlib
+
+    spec = importlib.util.spec_from_file_location(
+        "windows_torch_notices", SCRIPT.with_name("windows_torch_notices.py")
+    )
+    notices = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(notices)
+    metadata = tmp_path / "_internal" / "torch-2.13.0.dist-info"
+    root = metadata / "licenses" / "third_party"
+    expected = {}
+    for component in ("1.5.2", "1.8.0"):
+        original = root / ("very" * 20) / "µ" / component / "LICENSE.txt"
+        original.parent.mkdir(parents=True)
+        data = component.encode("ascii") + b"\x00\x1a\r\n"
+        original.write_bytes(data)
+        expected[original.relative_to(metadata).as_posix()] = data
+    license_file = root.parent / "LICENSE"
+    license_file.write_text("original")
+    notices.shorten_notices(tmp_path)
+    assert license_file.read_text() == "original"
+    records = json.loads((root / "index.json").read_text())
+    assert len(records) == 2
+    for record in records:
+        moved = root / record["file"]
+        data = expected.pop(record["source"])
+        assert moved.read_bytes() == data
+        assert record["sha256"] == hashlib.sha256(data).hexdigest()
+        assert len(str(moved.relative_to(tmp_path))) < 80
+    assert not expected
+    assert len(list(root.iterdir())) == 3
+    with pytest.raises(ValueError, match="newly collected"):
+        notices.shorten_notices(tmp_path)
+
+
+def test_windows_notice_link_is_refused_before_any_change(tmp_path):
+    spec = importlib.util.spec_from_file_location(
+        "windows_torch_notices", SCRIPT.with_name("windows_torch_notices.py")
+    )
+    notices = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(notices)
+    root = (
+        tmp_path / "_internal" / "torch-2.13.0.dist-info" / "licenses" / "third_party"
+    )
+    root.mkdir(parents=True)
+    (root / "LICENSE").write_text("keep")
+    (root / "copy").hardlink_to(root / "LICENSE")
+    with pytest.raises(ValueError, match="Unexpected entry"):
+        notices.shorten_notices(tmp_path)
+    assert (root / "LICENSE").read_text() == "keep"
+    assert not (root / "index.json").exists()

@@ -14,7 +14,13 @@ from pathlib import Path
 
 from .export import _fsync_directory, _rename_noreplace
 from .file_fingerprint import _sha256_file_stable
-from .research_project import MAX_JSON_BYTES, ResearchProject, canonical_json, parse_json
+from .research_project import (
+    MAX_JSON_BYTES,
+    ResearchProject,
+    _internal_windows_path,
+    canonical_json,
+    parse_json,
+)
 
 CHUNK_BYTES = 1024 * 1024
 MAX_FILES = 100_000
@@ -136,10 +142,12 @@ def clone_study(
     staging_identity = None
     model_packages: list[tuple[Path, dict]] = []
 
-    def copy_tree(source: Path, output: Path, *, training=False) -> None:
+    def copy_tree(source: Path, output: Path, *, training=False, artifacts=False) -> None:
         nonlocal files, copied
-        before, entries, before_entries = _plain_directory_snapshot(source)
-        output.mkdir(mode=0o700)
+        source_fs = _internal_windows_path(source) if artifacts else source
+        output_fs = _internal_windows_path(output) if artifacts else output
+        before, entries, before_entries = _plain_directory_snapshot(source_fs)
+        output_fs.mkdir(mode=0o700)
         for item, status in entries:
             files += 1
             if files > MAX_FILES:
@@ -147,7 +155,7 @@ def clone_study(
             if stat.S_ISDIR(status.st_mode):
                 if _plain_entry_identity(item.lstat()) != _plain_entry_identity(status):
                     raise ValueError("Study data changed during Save as")
-                copy_tree(item, output / item.name, training=training)
+                copy_tree(source / item.name, output / item.name, training=training)
                 continue
             if not stat.S_ISREG(status.st_mode) or (training and status.st_nlink != 1):
                 raise ValueError("Study data contains a linked or non-plain entry")
@@ -156,9 +164,10 @@ def clone_study(
                 raise ValueError("Study exceeds the bounded Save as budget")
             descriptor = os.open(item, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
             digest = hashlib.sha256()
+            destination_item = output_fs / item.name
             with (
                 os.fdopen(descriptor, "rb") as incoming,
-                (output / item.name).open("xb") as outgoing,
+                destination_item.open("xb") as outgoing,
             ):
                 actual = os.fstat(incoming.fileno())
                 if (actual.st_dev, actual.st_ino) != (status.st_dev, status.st_ino):
@@ -171,22 +180,22 @@ def clone_study(
                 outgoing.flush()
                 os.fsync(outgoing.fileno())
                 after = os.fstat(incoming.fileno())
-            os.chmod(output / item.name, 0o600)
+            os.chmod(destination_item, 0o600)
             if _plain_file_identity(after) != _plain_file_identity(status) or _plain_file_identity(
                 item.lstat()
             ) != _plain_file_identity(status):
                 raise ValueError("Study data changed during Save as")
             if (upgrade_v1 or training) and _sha256_file_stable(
-                output / item.name, reject_symlink=True
+                destination_item, reject_symlink=True
             ) != (
                 digest.hexdigest(),
                 status.st_size,
             ):
                 raise ValueError("Staged file differs from the original")
-            if item.parent == project.arrays and digest.hexdigest() != item.stem:
+            if artifacts and digest.hexdigest() != item.stem:
                 raise ValueError("Study artifact failed its content identity")
         _fsync_directory(output)
-        after, _, after_entries = _plain_directory_snapshot(source)
+        after, _, after_entries = _plain_directory_snapshot(source_fs)
         if after != before or after_entries != before_entries:
             raise ValueError("Study data directory changed during Save as")
 
@@ -263,7 +272,7 @@ def clone_study(
                         (canonical_json(document), row[0]),
                     )
                 writer.commit()
-            copy_tree(project.arrays, staging / "artifacts")
+            copy_tree(project.arrays, staging / "artifacts", artifacts=True)
             if (project.root / "models").exists() or (project.root / "models").is_symlink():
                 copy_tree(project.root / "models", staging / "models")
             training = project.root / "training-v1"
@@ -340,7 +349,7 @@ def clone_study(
                 and staging.exists()
                 and ResearchProject._directory_identity(staging) == staging_identity
             ):
-                shutil.rmtree(staging, onerror=_cleanup_missing_entry)
+                shutil.rmtree(_internal_windows_path(staging), onerror=_cleanup_missing_entry)
         except (OSError, ValueError) as cleanup_error:
             error.add_note(f"Save as staging cleanup failed: {cleanup_error}")
         raise

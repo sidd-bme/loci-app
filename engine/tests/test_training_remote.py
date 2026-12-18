@@ -17,7 +17,6 @@ from loci_engine.remote_compute import (
     RemoteJobStatus,
     SubprocessRunner,
 )
-from loci_engine.remote_worker import run_manifest
 from loci_engine.research_project import ResearchProject
 from loci_engine.training_files import load_json
 from loci_engine.training_runs import location
@@ -63,11 +62,11 @@ class Scheduler(LocalTransport):
 
     @property
     def root(self):
-        return Path(self.profile.run_root(self.current.request_key))
+        return self.local_path(self.profile.run_root(self.current.request_key))
 
     @property
     def output(self):
-        return Path(self.profile.output_root(self.current.request_key))
+        return self.local_path(self.profile.output_root(self.current.request_key))
 
     def status(self, identity):
         return RemoteJobStatus(identity, self.phase, "no paths")
@@ -77,7 +76,7 @@ class Scheduler(LocalTransport):
         return load_json(self.output / name) if (self.output / name).exists() else None
 
     def run(self):
-        run_manifest(self.root / "request.json")
+        self.run_local_worker(self.root / "request.json")
         self.phase = "finished"
 
 
@@ -244,10 +243,10 @@ def test_reconnect_after_lost_submission_without_duplicate_or_test_data(target):
     raw = (client.root / "request.json").read_text()
     assert withheld["result_id"] not in raw
     assert withheld["revision_hash"] not in raw
-    assert json.loads(raw)["output_root"] == str(client.output)
-    assert "Well 1" not in raw and str(wb.project.root.parent) not in raw.replace(
-        str(client.output), ""
-    )
+    output_root = client.profile.output_root(client.current.request_key)
+    assert json.loads(raw)["output_root"] == output_root
+    local_parent = json.dumps(str(wb.project.root.parent))[1:-1]
+    assert "Well 1" not in raw and local_parent not in raw.replace(output_root, "")
     assert "Generated examples" not in raw
     assert len(json.loads(raw)["plan"]["fields"]) == 1
     root = location(wb.project, request["run_id"])
@@ -259,7 +258,10 @@ def test_reconnect_after_lost_submission_without_duplicate_or_test_data(target):
         with pytest.raises(ValueError, match="Reconnect"):
             examples.start(cold, request, "training_resume")
         assert client.state.submit_calls == 1
-        assert str(client.root.parent.parent) not in json.dumps(status(cold, request))
+        encoded_status = json.dumps(status(cold, request))
+        assert client.profile.remote_project_root not in encoded_status
+        assert client.profile.remote_output_root not in encoded_status
+        assert local_parent not in encoded_status
         with pytest.raises(ValueError, match="Verify a local"):
             control(cold, request, "cleanup")
         client.run()
@@ -390,7 +392,6 @@ def test_remote_mismatched_return_does_not_publish(target):
     assert not (location(wb.project, request["run_id"]) / "output" / "weights.safetensors").exists()
 
 
-@pytest.mark.skipif(os.name != "posix", reason="POSIX transfer process group")
 def test_upload_poll_can_cancel_the_owned_process():
     n = 0
 

@@ -16,10 +16,11 @@ import { DatabaseSync } from "node:sqlite";
 
 import { installAtlasPickers } from "./model-atlas-qa-helpers.mjs";
 import {
-  close, dialogCalls, fileIdentity, inside, launch, projectRoot, requiredPath, sha256,
+  close, dialogCalls, fileIdentity, inside, launch, plainFile, projectRoot, requiredPath, sha256,
   waitFor, waitForSavedStudyCopy,
 } from "./research-model-workbench.qa.mjs";
 import { fileMenuAction, waitForSnapshot } from "./workbench-qa-helpers.mjs";
+import { resolvePackagedAppLayout } from "../../scripts/packaged-qa-platform.mjs";
 
 const archiveSha256 = "000604534e8b987c2cb64170f653494061536e307f440c1817425f7a238ff1fd";
 const checkpointSha256 = "4f9848c2d34b8dc699ab26f2262ffc5140caae71e4053133bbcaeba056245c4f";
@@ -36,8 +37,11 @@ const reference = await fs.realpath(requiredPath("LOCI_QA_ORGANOID_POSITIONS_REF
 const sourcePath = path.join(reference, "organoid-roi.ome.tif");
 const archivePath = path.join(reference, "models_all.zip");
 const oraclePath = path.join(reference, "organoid-roi-reference.json");
+await plainFile(sourcePath, "Pinned OrganoidTracker movie crop");
+await plainFile(oraclePath, "Pinned OrganoidTracker numerical reference");
 const [sourceFile, oracleFile] = await Promise.all([sourcePath, oraclePath].map(fileIdentity));
 if (!download) {
+  await plainFile(archivePath, "Original OrganoidTracker models ZIP");
   const archive = await fileIdentity(archivePath);
   assert.equal(archive.sha256, archiveSha256);
   assert.equal(archive.size_bytes, 296_341_241);
@@ -134,6 +138,7 @@ function checkDatabase(file, binding) {
     assert.equal(data.point_count, expectedPoints.length);
     assert.equal(data.raw_dtype, "uint16");
     assert.equal(data.model_receipt.device, "cpu");
+    assert.equal(data.model_receipt.torch_version, process.platform === "win32" ? "2.13.0+cpu" : "2.13.0");
     assert.equal(data.model_receipt.threads, 1);
     assert.equal(data.model_receipt.model_sha256, checkpointSha256);
     assert.deepEqual(data.frame_sha256, oracle.raw_frame_sha256s);
@@ -149,7 +154,11 @@ async function journey() {
   const output = path.join(await fs.realpath(path.dirname(requested)), path.basename(requested));
   assert.ok(!inside(bundle, output) && !inside(reference, output));
   assert.ok(!inside(projectRoot, output) || inside(path.join(projectRoot, ".loci/evidence"), output));
-  const resources = path.join(bundle, "Contents/Resources");
+  const { executable: executablePath, resourcesDir: resources, worker, asar } =
+    resolvePackagedAppLayout(bundle, { label: "OrganoidTracker positions packaged QA" });
+  await plainFile(executablePath, "Packaged Loci", true);
+  await plainFile(worker, "Packaged worker", true);
+  await plainFile(asar, "Packaged app.asar");
   const build = JSON.parse(await fs.readFile(path.join(resources, "loci-build-identity.json"), "utf8"));
   assert.match(process.env.LOCI_QA_SOURCE_COMMIT ?? "", /^[a-f0-9]{7,40}$/u);
   assert.equal(build.sourceRevision, process.env.LOCI_QA_SOURCE_COMMIT);
@@ -159,13 +168,12 @@ async function journey() {
   const report = { status: "running", stage: "launch", build, source: sourceFile, oracle: oracleFile,
     checkpoint_sha256: checkpointSha256, archive_sha256: archiveSha256,
     checkpoint_route: download ? "managed publisher download" : "local publisher archive",
-    asar_sha256: await sha256(path.join(resources, "app.asar")),
-    worker_sha256: await sha256(path.join(resources, "loci-engine/loci-engine")) };
+    asar_sha256: await sha256(asar),
+    worker_sha256: await sha256(worker) };
   const emptyStatus = { model_id: modelId, platform_supported: true, runtime_ready: true, model_ready: false, ready: false };
   let app;
   async function start(profile, routes, savePath) {
-    const session = await launch(path.join(output, profile), [],
-      { executablePath: path.join(bundle, "Contents/MacOS/Loci") });
+    const session = await launch(path.join(output, profile), [], { executablePath });
     app = session.app;
     session.page.setDefaultTimeout(60_000);
     await installAtlasPickers(app, routes, savePath);

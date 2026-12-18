@@ -8,6 +8,8 @@ import csv
 import hashlib
 import json
 import math
+import os
+import re
 import sqlite3
 import zipfile
 from pathlib import Path
@@ -145,7 +147,11 @@ def verify(root: Path, study: Path, exported: Path, archive: Path, records_path:
             image, labels = arrays(index, corrected=role == "child")
             for key, expected in (("image", image), ("labels", labels)):
                 descriptor = result["arrays"][key]
+                assert re.fullmatch("[a-f0-9]{64}", descriptor["sha256"])
                 artifact = study / "artifacts" / (descriptor["sha256"] + ".npy")
+                # Read the original digest-named file even on MAX_PATH-limited systems.
+                if os.name == "nt" and len(artifact.drive) == 2:
+                    artifact = Path("\\\\?\\" + str(artifact))
                 assert digest(artifact) == descriptor["sha256"]
                 np.testing.assert_array_equal(np.load(artifact, allow_pickle=False), expected)
             wanted_areas = areas[1:] if role == "child" else areas

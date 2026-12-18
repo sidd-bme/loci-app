@@ -8,6 +8,7 @@ from pathlib import Path
 import h5py
 import numpy as np
 import pytest
+from local_links import file_link
 from PIL import Image
 
 from loci_engine import cytassist_matrix as matrix
@@ -146,7 +147,7 @@ def test_import_refusals_are_atomic(inputs, fault):
         pos.write_text(pos.read_text() + "A,1,5,2,1,1\n")
     elif fault == "symlink":
         link = h5.with_name("link.h5")
-        link.symlink_to(h5)
+        file_link(link, h5)
         req["matrix_path"] = str(link)
     elif fault == "wrong_image":
         Image.new("RGB", (70, 60)).save(h5.with_name("hires.png"))
@@ -708,9 +709,10 @@ def test_portable_cytassist_originals_offline_save_as_and_reexport(inputs, tmp_p
     # The linked inventory uses registrations even when the originals are offline.
     if os.scandir in os.supports_fd:
         linked = inventory(project.root)
-        assert linked["linked_inputs"]["known_bytes"] == expected_originals + (
-            tmp_path / "hires.png"
-        ).stat().st_size
+        assert (
+            linked["linked_inputs"]["known_bytes"]
+            == expected_originals + (tmp_path / "hires.png").stat().st_size
+        )
         assert linked["linked_inputs"]["unknown_sizes"] == 0
         assert linked["categories"]["originals"] == 0
         with project.connection() as db:
@@ -814,3 +816,43 @@ def test_indexed_and_cytassist_require_separate_inclusion_choices(inputs, tmp_pa
         ]
         == 9
     )
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Requires native NTFS handles and junctions")
+def test_native_cytassist_rejects_links_and_holds_selected_input(tmp_path):
+    from contextlib import ExitStack
+
+    from local_links import directory_link
+
+    folder = tmp_path / "组织"
+    folder.mkdir()
+    path = folder / "matrix.h5"
+    data = bytes(range(256))
+    path.write_bytes(data)
+    with ExitStack() as stack:
+        reader, signature = spatial.open_input(stack, path, len(data))
+        assert reader.read() == data
+        assert signature == spatial.signature(path, len(data))
+        with pytest.raises(OSError):
+            path.write_bytes(data[::-1])
+    alias = tmp_path / "alias"
+    directory_link(alias, folder)
+    with pytest.raises(ValueError), ExitStack() as stack:
+        spatial.open_input(stack, alias / path.name, len(data))
+    assert path.read_bytes() == data
+
+
+def test_cytassist_rechecks_same_size_overwrite_at_original_mtime(inputs):
+    project, req = inputs
+    sec = spatial.dispatch(project, "import", req)["section"]
+    paths = {role: req[role + "_path"] for role in spatial.ROLE_LIMITS}
+    spatial.verify_inputs(project, sec, paths)
+    path = Path(paths["positions"])
+    before = path.stat()
+    data = path.read_bytes()
+    changed = data.replace(b"B,1,0,0,22,14", b"B,1,0,0,21,14")
+    assert changed != data and len(changed) == len(data)
+    path.write_bytes(changed)
+    os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+    with pytest.raises(ValueError, match="changed"):
+        spatial.verify_inputs(project, sec, paths)

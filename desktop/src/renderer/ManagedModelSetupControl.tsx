@@ -430,8 +430,8 @@ export function ManagedModelSetupControl<TStatus extends ManagedModelSetupStatus
                           ? `${formatBytes(downloadTotal)} download (${formatBytes(plan.download_bytes)} ${plantseg ? "CPU decoder" : "shared CPU environment"} + ${formatBytes(archiveBytes)} checkpoint).`
                           : `${formatBytes(plan.download_bytes)} download for the ${runtimeLabel}.`
                         : needsModel
-                          ? `Uses the ${family} CPU environment files already cached on this Mac, plus a ${formatBytes(archiveBytes)} download for ${archiveName}.`
-                          : `Uses the ${family} CPU environment files already cached on this Mac.`
+                          ? `Uses the ${family} CPU environment files already cached on this computer, plus a ${formatBytes(archiveBytes)} download for ${archiveName}.`
+                          : `Uses the ${family} CPU environment files already cached on this computer.`
                       : `${formatBytes(archiveBytes)} download for ${archiveName}.`}
                   </p>
                   {needsRuntime && plan && (
@@ -448,7 +448,7 @@ export function ManagedModelSetupControl<TStatus extends ManagedModelSetupStatus
                   )}
                   <p>{termsSummary}</p>
                   {needsRuntime && plan && !plan.platform_supported && (
-                    <p role="status">This Mac does not support the managed {family} installer.</p>
+                    <p role="status">This computer does not support the managed {family} installer.</p>
                   )}
                   {needsRuntime && plan && plan.platform_supported && !runtimeFits && (
                     <p role="status">Free up space for the CPU runtime and check again.</p>

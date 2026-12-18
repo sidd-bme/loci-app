@@ -12,6 +12,24 @@ function renderSettings(service: NonNullable<ResearchDesktopApi["computeTargets"
   return render(<ComputeSettings api={{ computeTargets: service } as ResearchDesktopApi} />);
 }
 
+it("explains Windows SSH file permissions without showing local paths", async () => {
+  vi.stubGlobal("loci", { platform: "win32" });
+  try {
+    renderSettings(vi.fn(async (operation: string) => {
+      if (operation === "list") return { targets: [target], study_profiles: [] };
+      throw new Error("Access denied for C:\\Users\\private");
+    }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add target" }));
+    fireEvent.change(screen.getByLabelText("SSH alias"), { target: { value: "analysis" } });
+    fireEvent.click(screen.getByRole("button", { name: "Import alias" }));
+    const error = await screen.findByRole("alert");
+    expect(error).toHaveTextContent(/known_hosts/);
+    expect(error).not.toHaveTextContent("C:\\Users");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it("saves an existing study target for reuse without connecting or transferring", async () => {
   let saved = false;
   const service = vi.fn(async (operation: string) => {

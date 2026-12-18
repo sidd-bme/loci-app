@@ -16,7 +16,7 @@ import shutil
 import stat
 import sys
 import uuid
-from contextlib import contextmanager, suppress
+from contextlib import ExitStack, contextmanager, suppress
 from functools import lru_cache
 from pathlib import Path
 
@@ -448,7 +448,7 @@ def _artifacts(project, result, check):
             if not isinstance(digest, str) or not SHA_PATTERN.fullmatch(digest):
                 raise ValueError("Invalid scientific artifact identity")
             if _sha256_file_stable(
-                project.arrays / (digest + ".npy"), reject_symlink=True, check=check
+                project._artifact_file_path(digest + ".npy"), reject_symlink=True, check=check
             ) != (digest, artifact["bytes"]):
                 raise ValueError("Scientific artifact checksum changed")
 
@@ -464,8 +464,11 @@ def _references(project, result, check):
         from .research_morphometrics import project_parents, validate_arrays
 
         project_parents(project, result, check=check)
-        validate_arrays(result, {name: project.load_array(descriptor)
-                                for name, descriptor in result["arrays"].items()}, check=check)
+        validate_arrays(
+            result,
+            {name: project.load_array(descriptor) for name, descriptor in result["arrays"].items()},
+            check=check,
+        )
     verify_result_derivation(project.source(result["source_id"]), provenance)
     if "spatial" in provenance:
         from .research_spatial import validate_parents
@@ -729,6 +732,11 @@ def _capability():
         )
 
 
+def _package_capability():
+    if os.name != "nt":
+        _capability()
+
+
 def _destination(project, destination):
     target = Path(destination)
     if (
@@ -744,6 +752,10 @@ def _destination(project, destination):
     except ValueError as error:
         raise ValueError("Choose a portable data package name of 1-120 UTF-8 bytes") from error
     parent = target.parent
+    if os.name == "nt":
+        from .windows_paths import validate_windows_path
+
+        validate_windows_path(target)
     if parent.resolve(strict=True) != parent or not stat.S_ISDIR(parent.lstat().st_mode):
         raise ValueError("Data export parent must be a canonical plain directory")
     if target.exists() or target.is_symlink():
@@ -757,7 +769,7 @@ def _destination(project, destination):
 
 
 def create_export_grant(project, plan_json, destination):
-    _capability()
+    _package_capability()
     plan, _ = _rebuild(project, plan_json)
     target = _destination(project, destination)
     parent = target.parent.stat()
@@ -851,8 +863,11 @@ def _provenance(project, plan, items):
                 "scientific_provenance": _safe(result["provenance"]),
                 # This code-owned contract has exact validated keys/rules. Keep
                 # its mathematical text intact; the generic projector omits '/'.
-                **({"morphometrics": result["provenance"]["morphometrics"]}
-                   if "morphometrics" in result["provenance"] else {}),
+                **(
+                    {"morphometrics": result["provenance"]["morphometrics"]}
+                    if "morphometrics" in result["provenance"]
+                    else {}
+                ),
                 "model_profile_sha256": _hash(
                     result["provenance"].get("profile")
                     or result["provenance"].get("model", {}).get("profile")
@@ -906,6 +921,9 @@ def _identity(details):
 
 
 def _verify_files(stage_fd, expected, check=None):
+    if os.name == "nt":
+        stage_fd.verify(expected, check)
+        return
     if set(os.listdir(stage_fd)) != set(expected):
         raise ValueError("Data package contains missing or unexpected files")
     for name, record in expected.items():
@@ -936,10 +954,118 @@ def _verify_files(stage_fd, expected, check=None):
             os.close(descriptor)
 
 
+class _PackageStage:
+    """One absent destination. All writes and publication share pinned handles."""
+
+    def __init__(self, target, prefix, stack):
+        self.target = target
+        self.published = False
+        if os.name == "nt":
+            from .virtual_stain_windows import WindowsBundle
+
+            self.files = WindowsBundle(target, (), stack, prefix=prefix)
+            self.files.start()
+            return
+        self.parent = os.open(target.parent, _DIRECTORY_FLAGS)
+        stack.callback(os.close, self.parent)
+        self.parent_identity = _identity(os.fstat(self.parent))
+        self._parent_guard()
+        self.name = prefix + uuid.uuid4().hex
+        os.mkdir(self.name, 0o700, dir_fd=self.parent)
+        self.files = os.open(self.name, _DIRECTORY_FLAGS, dir_fd=self.parent)
+        stack.callback(os.close, self.files)
+        self.identity = _identity(os.fstat(self.files))
+        stack.callback(self._cleanup)
+
+    def _parent_guard(self):
+        parent = self.target.parent
+        if parent.resolve(strict=True) != parent or self.parent_identity != _identity(
+            parent.lstat()
+        ):
+            if self.published:
+                raise RuntimeError(
+                    "Package published, but its destination parent moved. "
+                    "Inspect the destination before retrying"
+                )
+            raise ValueError("Data package destination directory changed")
+
+    def _at_stage(self):
+        return self.identity == _identity(
+            os.stat(self.name, dir_fd=self.parent, follow_symlinks=False)
+        )
+
+    def _cleanup(self):
+        if self.published:
+            return
+        error = sys.exception()
+        try:
+            with suppress(FileNotFoundError):
+                if self._at_stage():
+                    shutil.rmtree(self.name, dir_fd=self.parent)
+        except OSError:
+            if error is None:
+                raise
+            error.add_note("Owned data export staging could not be removed")
+
+    def create(self, name):
+        if os.name == "nt":
+            return self.files.create(name)
+        return os.open(
+            name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=self.files
+        )
+
+    def read(self, name):
+        if os.name == "nt":
+            return self.files.read(name)
+        return os.open(name, _FILE_FLAGS, dir_fd=self.files)
+
+    def flush(self):
+        if os.name != "nt":
+            os.fsync(self.files)  # Windows uses a write-through directory handle.
+
+    def publish(self, records, rename, check):
+        if os.name == "nt":
+            _check(check)
+            self.files.publish()
+            # NTFS requires closing children for a directory rename. Pin the same
+            # children and re-hash before accepting the publication.
+            self.files.verify(records)
+            self.files.registered = True
+            return
+        self._parent_guard()
+        if not self._at_stage():
+            raise ValueError("Data export publication directory changed")
+        _check(check)
+        try:
+            rename(self.name, self.target.name, src_dir_fd=self.parent, dst_dir_fd=self.parent)
+        except OSError as error:
+            if error.errno in {errno.ENOTSUP, errno.EOPNOTSUPP, errno.EXDEV, errno.ENOSYS}:
+                raise ValueError(
+                    "This destination filesystem does not support atomic no-replace saving. "
+                    "Choose APFS or another supported local filesystem."
+                ) from error
+            raise
+        self.published = True
+        self._parent_guard()
+        try:
+            os.fsync(self.parent)
+        except OSError as error:
+            raise RuntimeError(
+                "Data package was published, but directory durability could "
+                "not be confirmed. Inspect the destination before retrying"
+            ) from error
+
+
+@contextmanager
+def _package_stage(target, prefix):
+    with ExitStack() as stack:
+        yield _PackageStage(target, prefix, stack)
+
+
 def export_data_package(project, plan_json, destination, check=None, progress=None):
     from .research_data_tables import write_tables
 
-    _capability()
+    _package_capability()
     plan, items = _rebuild(project, plan_json, check)
     target = _destination(project, destination)
     # Conservative allowance for long-form measurements and exact raw JSON rows.
@@ -951,19 +1077,8 @@ def export_data_package(project, plan_json, destination, check=None, progress=No
     )
     if estimate > MAX_PACKAGE_BYTES or shutil.disk_usage(target.parent).free < estimate:
         raise ValueError("Insufficient disk space or data package exceeds the 8 GiB export budget")
-    parent_fd = os.open(target.parent, _DIRECTORY_FLAGS)
-    stage_fd = None
-    stage_name = ".loci-data-" + uuid.uuid4().hex
-    stage_identity = None
-    files = {}
-    published = False
-    parent_identity = _identity(os.fstat(parent_fd))
-    try:
-        if parent_identity != _identity(target.parent.lstat()):
-            raise ValueError("Data export parent changed before staging")
-        os.mkdir(stage_name, 0o700, dir_fd=parent_fd)
-        stage_fd = os.open(stage_name, _DIRECTORY_FLAGS, dir_fd=parent_fd)
-        stage_identity = _identity(os.fstat(stage_fd))
+    with _package_stage(target, ".loci-data-") as stage:
+        files = {}
 
         @contextmanager
         def open_text(name):
@@ -975,17 +1090,12 @@ def export_data_package(project, plan_json, destination, check=None, progress=No
                 or len(files) >= MAX_FILES
             ):
                 raise ValueError("Invalid or duplicate scientific data artifact name")
-            fd = os.open(
-                name,
-                os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0),
-                0o600,
-                dir_fd=stage_fd,
-            )
+            fd = stage.create(name)
             with os.fdopen(fd, "w", encoding="utf-8", newline="") as stream:
                 yield stream
                 stream.flush()
                 os.fsync(stream.fileno())
-            fd = os.open(name, _FILE_FLAGS, dir_fd=stage_fd)
+            fd = stage.read(name)
             try:
                 digest, size = hashlib.sha256(), 0
                 while chunk := os.read(fd, 1024**2):
@@ -1090,44 +1200,13 @@ def export_data_package(project, plan_json, destination, check=None, progress=No
             "files": [{"name": name, **record} for name, record in sorted(files.items())],
         }
         write_json("manifest.json", manifest)
-        os.fsync(stage_fd)
-        _verify_files(stage_fd, files, check)
+        stage.flush()
+        _verify_files(stage.files, files, check)
         _rebuild(project, plan_json, check)
-        _verify_files(stage_fd, files, check)
+        _verify_files(stage.files, files, check)
         _rebuild(project, plan_json, check)
         _check(check)
-        if (
-            target.parent.resolve(strict=True) != target.parent
-            or parent_identity != _identity(target.parent.lstat())
-            or stage_identity
-            != _identity(os.stat(stage_name, dir_fd=parent_fd, follow_symlinks=False))
-        ):
-            raise ValueError("Data export publication directory changed")
-        try:
-            _rename_noreplace(stage_name, target.name, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
-        except OSError as error:
-            if error.errno in {errno.ENOTSUP, errno.EOPNOTSUPP, errno.EXDEV, errno.ENOSYS}:
-                raise ValueError(
-                    "This destination filesystem does not support atomic no-"
-                    "replace data package saving; choose an APFS or another "
-                    "supported local filesystem"
-                ) from error
-            raise
-        published = True
-        if target.parent.resolve(strict=True) != target.parent or parent_identity != _identity(
-            target.parent.lstat()
-        ):
-            raise RuntimeError(
-                "Data package was published in its granted directory, but its location changed; "
-                "inspect the destination before retrying"
-            )
-        try:
-            os.fsync(parent_fd)
-        except OSError as error:
-            raise RuntimeError(
-                "Data package was published, but directory durability could "
-                "not be confirmed; inspect the destination before retrying"
-            ) from error
+        stage.publish(files, _rename_noreplace, check)
         return {
             "schema": "loci.data-export-receipt/v1",
             "basename": target.name,
@@ -1137,22 +1216,6 @@ def export_data_package(project, plan_json, destination, check=None, progress=No
             "source_count": plan["source_count"],
             "selected_count": plan["selected_count"],
         }
-    finally:
-        if stage_fd is not None:
-            if not published:
-                original_error = sys.exception()
-                try:
-                    with suppress(FileNotFoundError):
-                        current = os.stat(stage_name, dir_fd=parent_fd, follow_symlinks=False)
-                        if _identity(current) == stage_identity:
-                            shutil.rmtree(stage_name, dir_fd=parent_fd)
-                except OSError:
-                    if original_error is not None:
-                        original_error.add_note("Owned data export staging could not be removed")
-                    else:
-                        raise
-            os.close(stage_fd)
-        os.close(parent_fd)
 
 
 def _task_grant(project, request):

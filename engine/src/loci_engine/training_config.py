@@ -43,6 +43,19 @@ SAMPLERS = (LEGACY_SAMPLER, SAMPLER)
 DECODER = "loci.boundary-centroid-watershed/v1"
 
 
+def training_threads(config, system, machine, torch_version):
+    """Bound intra-op parallelism for the large frozen encoder on local Windows CPUs."""
+    if (
+        config["architecture"] == CPSAM
+        and config["device"] == "cpu"
+        and system == "win32"
+        and machine.lower() in {"amd64", "x86_64"}
+        and torch_version == "2.13.0+cpu"
+    ):
+        return 4
+    return 1
+
+
 def exact_keys(value: object, expected: set[str], name: str) -> None:
     """Every field of a versioned training request must be explicit, including nulls."""
     if type(value) is not dict or set(value) != expected:

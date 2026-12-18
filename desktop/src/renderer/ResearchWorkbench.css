@@ -1727,6 +1727,17 @@
 .cellpose-panel .research-grid label { min-width: 0; margin: 0; font-size: var(--type-sm); }
 .cellpose-panel .research-grid input, .cellpose-panel select { width: 100%; }
 .cellpose-advanced, .cellpose-identity { margin: var(--space-3) 0; font-size: var(--type-sm); }
+.windows-cuda-setup {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  margin-block: var(--space-3);
+  font-size: var(--type-sm);
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+.windows-cuda-setup p { margin: 0; }
+.windows-cuda-setup progress { width: 100%; accent-color: var(--accent); }
 .cellpose-panel summary { cursor: pointer; }
 .cellpose-identity dd { overflow-wrap: anywhere; margin: 4px 0 10px; }
 .model-availability small { display: block; margin: 10px 0; font-size: var(--type-sm); line-height: 1.5; color: var(--ink-muted); }
@@ -2732,48 +2743,68 @@
 }
 /* At large zoom the document scrolls vertically, with an independently scrollable inspector. */
 @media (max-width: 759px) {
-  main.image-first-workbench[class] {
+  main.image-first-workbench:where(:not([data-compact-panels]))[class] {
     height: 100%; overflow-y: auto;
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto auto auto auto auto;
     align-content: start;
   }
-  .image-first-workbench > header { position: sticky; top: 0; z-index: 12; }
-  .image-first-workbench > header .brand-name,
-  .image-first-workbench > header .workbench-study-title,
-  .image-first-workbench > header .workbench-document > svg,
-  .image-first-workbench > header .session-save-state__label,
-  .image-first-workbench > header .workbench-header-divider--optional { display: none; }
-  .image-first-workbench > header .session-save-state { width: auto; flex: none; padding-inline: 2px; }
-  .image-first-workbench[class] .research-sources-pane { grid-column: 1; grid-row: 2; height: clamp(100px, 24dvh, 180px); }
-  .image-first-workbench[class] .research-canvas { grid-column: 1; grid-row: 3; min-height: 280px; height: 64vh; }
-  .image-first-workbench[class] .research-inspector-shell { grid-column: 1; grid-row: 4; height: max(70vh, 310px); }
-  .image-first-workbench .workbench-status { grid-column: 1; grid-row: 5; min-height: 30px; }
-  .image-first-workbench .research-inspector-shell > .inspector-resize-handle,
-  .image-first-workbench .research-sources-resizer { display: none; }
-  .image-first-workbench > .research-alert { grid-column: 1; grid-row: 3; }
+  .image-first-workbench:where(:not([data-compact-panels])) > header { position: sticky; top: 0; z-index: 12; }
+  .image-first-workbench:where(:not([data-compact-panels])) > header .brand-name,
+  .image-first-workbench:where(:not([data-compact-panels])) > header .workbench-study-title,
+  .image-first-workbench:where(:not([data-compact-panels])) > header .workbench-document > svg,
+  .image-first-workbench:where(:not([data-compact-panels])) > header .session-save-state__label,
+  .image-first-workbench:where(:not([data-compact-panels])) > header .workbench-header-divider--optional { display: none; }
+  .image-first-workbench:where(:not([data-compact-panels])) > header .session-save-state { width: auto; flex: none; padding-inline: 2px; }
+  .image-first-workbench:where(:not([data-compact-panels]))[class] .research-sources-pane { grid-column: 1; grid-row: 2; height: clamp(100px, 24dvh, 180px); }
+  .image-first-workbench:where(:not([data-compact-panels]))[class] .research-canvas { grid-column: 1; grid-row: 3; min-height: 280px; height: 64vh; }
+  .image-first-workbench:where(:not([data-compact-panels]))[class] .research-inspector-shell { grid-column: 1; grid-row: 4; height: max(70vh, 310px); }
+  .image-first-workbench:where(:not([data-compact-panels])) .workbench-status { grid-column: 1; grid-row: 5; min-height: 30px; }
+  .image-first-workbench:where(:not([data-compact-panels])) .research-inspector-shell > .inspector-resize-handle,
+  .image-first-workbench:where(:not([data-compact-panels])) .research-sources-resizer { display: none; }
+  .image-first-workbench:where(:not([data-compact-panels])) > .research-alert { grid-column: 1; grid-row: 3; }
   /* Focused tools come first. The image list stays reachable further down the page. */
-  main.image-first-workbench:has(> .research-canvas[hidden]) .research-inspector-shell {
+  main.image-first-workbench:where(:not([data-compact-panels])):has(> .research-canvas[hidden]) .research-inspector-shell {
     grid-row: 2;
     height: max(250px, calc(100dvh - 76px));
   }
-  main.image-first-workbench:has(> .research-canvas[hidden]) .research-sources-pane { grid-row: 4; }
-  main.image-first-workbench:has(> .research-canvas[hidden]) .workbench-status { grid-row: 3; }
+  main.image-first-workbench:where(:not([data-compact-panels])):has(> .research-canvas[hidden]) .research-sources-pane { grid-row: 4; }
+  main.image-first-workbench:where(:not([data-compact-panels])):has(> .research-canvas[hidden]) .workbench-status { grid-row: 3; }
 
   /* With both rails closed, give the actual remaining space to the painted image. */
-  main.image-first-workbench[data-sources-hidden="true"][data-tools-hidden="true"] {
+  main.image-first-workbench:where(:not([data-compact-panels]))[data-sources-hidden="true"][data-tools-hidden="true"] {
     grid-template-rows: auto minmax(0, 1fr) auto;
     align-content: stretch;
   }
-  main.image-first-workbench[data-sources-hidden="true"][data-tools-hidden="true"] > .research-canvas {
+  main.image-first-workbench:where(:not([data-compact-panels]))[data-sources-hidden="true"][data-tools-hidden="true"] > .research-canvas {
     grid-row: 2;
     height: 100%;
     min-height: 0;
   }
-  main.image-first-workbench[data-sources-hidden="true"][data-tools-hidden="true"] > .workbench-status { grid-row: 3; }
-  main.image-first-workbench[data-sources-hidden="true"][data-tools-hidden="true"] > .research-alert { grid-row: 2; }
+  main.image-first-workbench:where(:not([data-compact-panels]))[data-sources-hidden="true"][data-tools-hidden="true"] > .workbench-status { grid-row: 3; }
+  main.image-first-workbench:where(:not([data-compact-panels]))[data-sources-hidden="true"][data-tools-hidden="true"] > .research-alert { grid-row: 2; }
 
 }
+
+/* A side-by-side Snap layout keeps the camera and status in the window.
+   The list and inspector take turns, so neither can cover the image. */
+main.image-first-workbench[data-compact-panels] {
+  --snap-list: min(36vw, var(--research-sources-width, 210px));
+  --snap-tools: clamp(280px, var(--research-inspector-width, 330px), 49vw);
+  grid-template-columns: var(--snap-list) minmax(0, 1fr) var(--snap-tools);
+  grid-template-rows: auto minmax(0, 1fr) minmax(30px, auto);
+}
+main.image-first-workbench[data-compact-panels][data-sources-hidden="true"] { --snap-list: 0px; }
+main.image-first-workbench[data-compact-panels][data-tools-hidden="true"] { --snap-tools: 0px; }
+main.image-first-workbench[data-compact-panels] > .research-inspector-shell {
+  grid-row: 2; grid-column: 3;
+}
+main.image-first-workbench[data-compact-panels]:has(> .research-canvas[hidden]) > .research-inspector-shell {
+  grid-column: 1 / -1;
+}
+.image-first-workbench[data-compact-panels] :is(.research-sources-resizer, .inspector-resize-handle) { display: none; }
+.image-first-workbench[data-compact-panels] > header :is(.brand-name, .workbench-study-title, .workbench-document > svg, .session-save-state__label, .workbench-header-divider--optional) { display: none; }
+.image-first-workbench[data-compact-panels] > header .session-save-state { width: auto; flex: none; padding-inline: 2px; }
 
 .research-result-workflow-bar { padding: var(--space-2) 0; border: 0; border-block: 1px solid var(--line); border-radius: 0; background: transparent; }
 .research-result-workflow-bar .research-actions > button { min-height: var(--control-height-compact); border-color: transparent; background: transparent; padding-inline: var(--space-1); color: var(--mineral-bright); }

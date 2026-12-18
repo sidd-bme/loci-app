@@ -14,6 +14,32 @@ from pathlib import Path
 from typing import Any
 
 
+def windows_physical_memory() -> tuple[int | None, int | None]:
+    """Installed (usable) and currently available physical RAM, in bytes."""
+    import ctypes
+    from ctypes import wintypes
+
+    class MemoryStatus(ctypes.Structure):
+        _fields_ = [("length", wintypes.DWORD), ("load", wintypes.DWORD)] + [
+            (name, ctypes.c_ulonglong)
+            for name in (
+                "total_physical",
+                "available_physical",
+                "total_page",
+                "available_page",
+                "total_virtual",
+                "available_virtual",
+                "extended",
+            )
+        ]
+
+    value = MemoryStatus()
+    value.length = ctypes.sizeof(value)
+    if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(value)):
+        return int(value.total_physical), int(value.available_physical)
+    return None, None
+
+
 def available_host_memory() -> int | None:
     try:
         if sys.platform == "darwin":
@@ -38,27 +64,7 @@ def available_host_memory() -> int | None:
             if found:
                 return int(found.group(1)) * 1024
         elif sys.platform == "win32":
-            import ctypes
-            from ctypes import wintypes
-
-            class MemoryStatus(ctypes.Structure):
-                _fields_ = [("length", wintypes.DWORD), ("load", wintypes.DWORD)] + [
-                    (name, ctypes.c_ulonglong)
-                    for name in (
-                        "total_physical",
-                        "available_physical",
-                        "total_page",
-                        "available_page",
-                        "total_virtual",
-                        "available_virtual",
-                        "extended",
-                    )
-                ]
-
-            value = MemoryStatus()
-            value.length = ctypes.sizeof(value)
-            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(value)):
-                return int(value.available_physical)
+            return windows_physical_memory()[1]
     except (OSError, ValueError, subprocess.SubprocessError, AttributeError):
         return None
     return None

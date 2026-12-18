@@ -1521,7 +1521,7 @@ def attach_remote_results(
                     raise RemoteResultsError("A mapped local source changed at publication")
             for result_record in result_records:
                 for artifact in result_record["arrays"].values():
-                    artifact_path = project.arrays / f"{artifact['sha256']}.npy"
+                    artifact_path = project._artifact_file_path(f"{artifact['sha256']}.npy")
                     artifact_digest, artifact_size = _sha256_file_stable(
                         artifact_path, reject_symlink=True
                     )

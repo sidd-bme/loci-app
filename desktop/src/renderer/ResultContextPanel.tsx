@@ -8,6 +8,10 @@ const CLI_RECIPE_COMMANDS = [
   'loci execute --project "$LOCI_STUDY" recipe_preflight --request @recipe.json --json',
   'loci submit --project "$LOCI_STUDY" --operation run_recipe --request @recipe.json --request-key "$NEW_KEY" --run --json',
 ].join("\n");
+const POWERSHELL_RECIPE_COMMANDS = [
+  "& $LOCI_ENGINE --loci execute --project $LOCI_STUDY recipe_preflight --request '@recipe.json' --json",
+  "& $LOCI_ENGINE --loci submit --project $LOCI_STUDY --operation run_recipe --request '@recipe.json' --request-key $NEW_KEY --run --json",
+].join("\n");
 
 const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -172,6 +176,7 @@ export function ResultContextPanel({ api, result }: { api: ResearchDesktopApi; r
     }
   };
   const cliRecipeAvailable = hasCliRecipe(context);
+  const windows = window.loci?.platform === "win32";
   return <details className="result-context" onToggle={(event) => {
     const nextOpen = event.currentTarget.open;
     if (!nextOpen) copyTokenRef.current += 1;
@@ -204,8 +209,9 @@ export function ResultContextPanel({ api, result }: { api: ResearchDesktopApi; r
         {cliCopyError && <p role="alert">{cliCopyError}</p>}
         {cliRecipeAvailable && <details className="result-context-cli"><summary>Run from CLI</summary>
           <p>Save the copied JSON as <code>recipe.json</code>, then validate and run it in this same saved study with the same registered source. If this workspace is an unsaved managed session, use <strong>Save study…</strong> first so <code>$LOCI_STUDY</code> points to a <code>.loci-study</code> directory. Choose a fresh <code>$NEW_KEY</code> for an intentional new run (reuse the same key only to retry the same job). Copying makes no analysis, review, or job changes.</p>
-          <pre className="result-context-command"><code>{CLI_RECIPE_COMMANDS}</code></pre>
-          <p className="result-context-note">For the packaged macOS app, add <code>Loci.app/Contents/Resources/bin</code> to <code>PATH</code> (or run <code>Loci.app/Contents/Resources/bin/loci</code>). Preflight reports normalized settings and allocation estimates; fresh source-byte verification belongs to the verified result and engine path.</p>
+          {windows && <p>In PowerShell, set <code>$LOCI_ENGINE</code> to the full path of <code>resources\loci-engine\loci-engine.exe</code> inside the installed app version. Run these commands from the folder containing <code>recipe.json</code>.</p>}
+          <pre className="result-context-command"><code>{windows ? POWERSHELL_RECIPE_COMMANDS : CLI_RECIPE_COMMANDS}</code></pre>
+          <p className="result-context-note">{!windows && <>For the packaged macOS app, add <code>Loci.app/Contents/Resources/bin</code> to <code>PATH</code> (or run <code>Loci.app/Contents/Resources/bin/loci</code>). </>}Preflight reports normalized settings and allocation estimates. The engine verifies the source bytes when it runs the analysis.</p>
         </details>}
         <details><summary>Technical record</summary>
           <dl className="result-context-fields"><div><dt>Result</dt><dd>{context.result_id}</dd></div>

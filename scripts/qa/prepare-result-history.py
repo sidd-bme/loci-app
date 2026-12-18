@@ -6,6 +6,7 @@ from pathlib import Path
 
 import numpy as np
 import tifffile
+
 from loci_engine.research_project import ResearchProject
 from loci_engine.workbench import Workbench
 
@@ -80,6 +81,6 @@ def prepare(output: Path, count: int) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="An absent directory under an existing parent")
-    parser.add_argument("--count", type=int, choices=[100, 1000], default=100)
+    parser.add_argument("--count", type=int, choices=[100, 1000, 10000], default=100)
     options = parser.parse_args()
     prepare(options.output.resolve(), options.count)

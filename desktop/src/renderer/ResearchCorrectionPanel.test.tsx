@@ -426,7 +426,7 @@ describe("ResearchCorrectionPanel", () => {
     );
   });
 
-  it("forwards result.working_bytes to correct_result and roi_add when present", async () => {
+  it.each([[2, 2], [8, 8], [12, 8]])("bounds corrections and ROI edits from a %i GiB result to %i GiB", async (source, editing) => {
     const execute = vi.fn((operation: string) =>
       operation === "correction_info"
         ? Promise.resolve(info)
@@ -438,7 +438,7 @@ describe("ResearchCorrectionPanel", () => {
     );
     const resultWithBudget = {
       ...parent,
-      working_bytes: 2 * 1024 ** 3,
+      working_bytes: source * 1024 ** 3,
     };
     render(
       <ResearchCorrectionPanel
@@ -457,7 +457,7 @@ describe("ResearchCorrectionPanel", () => {
         "correct_result",
         expect.objectContaining({
           result_id: parent.id,
-          working_bytes: 2 * 1024 ** 3,
+          working_bytes: editing * 1024 ** 3,
         }),
       ),
     );
@@ -471,10 +471,11 @@ describe("ResearchCorrectionPanel", () => {
         "roi_add",
         expect.objectContaining({
           result_id: parent.id,
-          working_bytes: 2 * 1024 ** 3,
+          working_bytes: editing * 1024 ** 3,
         }),
       ),
     );
+    expect(resultWithBudget.working_bytes).toBe(source * 1024 ** 3);
   });
 });
 

@@ -1029,13 +1029,9 @@ def viewer_histogram(
     sample_height = sampled_dimensions.y if sampled_dimensions is not None else height
     sample_width = sampled_dimensions.x if sampled_dimensions is not None else width
     records: list[dict[str, Any]] = []
-    use_transaction = (
-        not (metadata.sample_semantics != "none" and callable(getattr(session, "raw_region", None)))
-        and (
-            metadata.dimensions.c > 1
-            or not native_level
-        )
-    )
+    use_transaction = not (
+        metadata.sample_semantics != "none" and callable(getattr(session, "raw_region", None))
+    ) and (metadata.dimensions.c > 1 or not native_level)
     with _session_reader(
         session, cancellation_check, use_transaction=use_transaction
     ) as read_region:
@@ -1458,14 +1454,27 @@ def _overview_geometry(
     return value
 
 
+def _is_reparse(status):
+    return bool(getattr(status, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+
+
 def _cache_directory(root: str | Path) -> Path:
     parent = Path(root)
-    if parent.is_symlink() or not parent.is_dir():
+    if os.name == "nt":
+        # The filename alone contains two full SHA-256 digests. Even a
+        # short study can exceed MAX_PATH on an unmodified Windows host.
+        # Keep the ordinary locator in the study and use extended drive paths
+        # only for local cache I/O, never in a receipt or renderer response.
+        from .windows_paths import extended_local_path
+
+        if parent.drive.endswith(":"):
+            parent = extended_local_path(parent)
+    if parent.is_symlink() or not parent.is_dir() or _is_reparse(parent.lstat()):
         raise ViewerImageError("The project-owned viewer cache root is unavailable or linked.")
     directory = parent / "viewer-overviews"
     directory.mkdir(mode=0o700, exist_ok=True)
     status = directory.lstat()
-    if not stat.S_ISDIR(status.st_mode) or directory.is_symlink():
+    if not stat.S_ISDIR(status.st_mode) or directory.is_symlink() or _is_reparse(status):
         raise ViewerImageError("The project-owned viewer cache directory is unsafe.")
     return directory
 
@@ -1489,7 +1498,7 @@ def _stat_identity(value: os.stat_result) -> tuple[int, int, int, int, int]:
 
 def _read_plain_file(target: Path) -> bytes:
     status = target.lstat()
-    if not stat.S_ISREG(status.st_mode):
+    if not stat.S_ISREG(status.st_mode) or _is_reparse(status):
         raise ViewerImageError("A derived viewer cache entry is linked or not a plain file.")
     if not 0 < status.st_size <= MAX_CACHE_PNG_BYTES:
         raise ViewerImageError("A cached viewer overview exceeds the payload bound.")
@@ -1546,7 +1555,7 @@ def _enforce_cache_bound(directory: Path, keep: Path) -> None:
     entries: list[tuple[int, str, int, Path]] = []
     for path in directory.glob("*-*.png"):
         status = path.lstat()
-        if not stat.S_ISREG(status.st_mode):
+        if not stat.S_ISREG(status.st_mode) or _is_reparse(status):
             raise ViewerImageError("A derived viewer cache entry is linked or not a plain file.")
         entries.append((status.st_mtime_ns, path.name, status.st_size, path))
     entries.sort()
@@ -1674,9 +1683,7 @@ def _read_scalar_overview_arrays(
     z = plan["z"]
     z_stop = plan["z_stop"]
     depth = (z_stop - z) if z_stop is not None else 1
-    use_transaction = (
-        plan["preparation"] == "derived-cache" or len(settings) > 1 or depth > 1
-    )
+    use_transaction = plan["preparation"] == "derived-cache" or len(settings) > 1 or depth > 1
     with _session_reader(
         session, cancellation_check, use_transaction=use_transaction
     ) as read_region:

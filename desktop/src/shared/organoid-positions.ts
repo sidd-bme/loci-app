@@ -202,7 +202,8 @@ export function checkedOrganoidPositionsStatus(v: unknown, platformSupported: bo
   if (!record(v) || !record(v.model) || !record(v.runtime) || v.model.artifact_id !== ORGANOID_POSITIONS_MODEL_ID ||
       v.model.expected_sha256 !== ORGANOID_POSITIONS_CHECKPOINT_SHA256 || v.model.expected_size_bytes !== checkpointBytes ||
       typeof v.model.present !== "boolean" || typeof v.model.verified !== "boolean" || v.model.verified && !v.model.present ||
-      typeof v.ready !== "boolean" || typeof v.runtime.ready !== "boolean" || v.runtime.required_version !== "2.13.0" ||
+      typeof v.ready !== "boolean" || typeof v.runtime.ready !== "boolean" ||
+      (v.runtime.required_version !== "2.13.0" && v.runtime.required_version !== "2.13.0+cpu") ||
       !(typeof v.runtime.installed_version === "string" || v.runtime.installed_version === null) ||
       !["ready", "model_missing", "model_invalid", "runtime_unavailable"].includes(String(v.code)))
     throw new Error("The OrganoidTracker setup status could not be verified.");

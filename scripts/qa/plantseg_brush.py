@@ -7,6 +7,8 @@ not held-out accuracy. Do not use this result to select or fit a model.
 Run from the repository root with PYTHONPATH=engine/src:. as
 python -m scripts.qa.plantseg_brush --reference DIR --worker EXE --output NEW
 then run the packaged GUI journey and repeat with --verify.
+On Windows x64 use PYTHONPATH=engine/src;. and the packaged
+resources/loci-engine/loci-engine.exe. Keep NEW outside the checkout and app.
 """
 
 from __future__ import annotations
@@ -15,6 +17,7 @@ import argparse
 import hashlib
 import io
 import json
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -220,7 +223,18 @@ def main():
     if not __debug__:
         raise RuntimeError("Assertions are required")
     reference = args.reference.resolve(strict=True)
-    root = args.output.resolve()
+    executable = args.worker.resolve(strict=True)
+    root = args.output.parent.resolve(strict=True) / args.output.name
+    if root.resolve() != root or root.is_relative_to(reference):
+        raise ValueError("Choose a separate disposable directory outside the reference")
+    if sys.platform == "win32":
+        if not all(len(p.drive) == 2 for p in (reference, executable, root)):
+            raise ValueError("Use local Windows drive paths")
+        if executable.parts[-3:] != ("resources", "loci-engine", "loci-engine.exe"):
+            raise ValueError("Select the packaged Windows worker")
+        checkout = Path(__file__).resolve().parents[2]
+        if root.is_relative_to(checkout) or root.is_relative_to(executable.parents[2]):
+            raise ValueError("Keep the disposable study outside the checkout and packaged app")
     _, _, labels, manual = read_reference(reference)
     expected = oracle(labels, manual)
     study = root / "N590.loci-study"
@@ -233,10 +247,10 @@ def main():
         "schema": "loci.n590-brush-check/v1",
         "source": PINS[RAW],
         "labels": PINS[LABELS],
-        "worker": hashlib.sha256(args.worker.read_bytes()).hexdigest(),
+        "worker": hashlib.sha256(executable.read_bytes()).hexdigest(),
         "states": [],
     }
-    with worker([str(args.worker.resolve(strict=True))], root) as (process, _):
+    with worker([str(executable)], root) as (process, _):
         if not args.verify:
             prepare(process, study, reference, labels)
         rows = rpc(process, "research_snapshot", project=str(study))["results"]

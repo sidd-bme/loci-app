@@ -85,7 +85,7 @@ def preflight(workbench, request, *, check=None):
     )
     # Temporary provisional labels, adopted raw/labels, correction/export headroom.
     disk_required = height * width * (dtype.itemsize + 16) + 128 * 1024**2
-    used = sum(p.stat().st_size for p in workbench.project.arrays.iterdir() if p.is_file())
+    used = sum(p.stat().st_size for p in workbench.project._iter_artifact_paths() if p.is_file())
     if used + disk_required > workbench.project.meta["disk_budget_bytes"]:
         raise ValueError(
             "The study disk budget cannot hold large analysis and its temporary artifacts; "

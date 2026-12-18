@@ -15,13 +15,19 @@ from loci_engine import runtime_provision_assets as assets
 
 def test_published_wheels_worker_and_total_cost():
     raw, release = setup.installer.manifest()
-    assert hashlib.sha256(raw).hexdigest() == runtime.LOCK_SHA256
-    assert release[:2] == [assets.UV, assets.PYTHON]
-    assert len(release[2:]) == 47
-    assert sum(item.size for item in release) == setup.plan()["download_bytes"] == 171476687
+    if os.name == "nt":
+        assert (raw, release) == runtime.runtime_windows.manifest("plantseg")
+        assert len(release[2:]) == 48
+        assert sum(item.size for item in release) == setup.plan()["download_bytes"] == 203843515
+    else:
+        assert hashlib.sha256(raw).hexdigest() == runtime.LOCK_SHA256
+        assert release[:2] == [assets.UV, assets.PYTHON]
+        assert len(release[2:]) == 47
+        assert sum(item.size for item in release) == setup.plan()["download_bytes"] == 171476687
     assert all(item.url.startswith("https://files.pythonhosted.org/") for item in release[2:])
     names = [item.name for item in release[2:]]
-    assert "bioimage_cpp-0.10.0-cp312-cp312-macosx_11_0_arm64.whl" in names
+    platform = "win_amd64" if os.name == "nt" else "macosx_11_0_arm64"
+    assert f"bioimage_cpp-0.10.0-cp312-cp312-{platform}.whl" in names
     assert "python_elf-0.9.3-py3-none-any.whl" in names
     assert not any(name.startswith(("torch-", "tensorflow-", "nifty-", "vigra-")) for name in names)
     assert hashlib.sha256(runtime._worker_source().encode()).hexdigest() == runtime.WORKER_SHA256
@@ -34,8 +40,6 @@ def test_unsupported_platform_and_early_cancel(tmp_path, monkeypatch):
     assert not runtime.status()["ready"] and not setup.plan()["platform_supported"]
     with pytest.raises(ValueError, match="Apple silicon"):
         setup.provision("a" * 32)
-    if os.name != "posix":
-        return
     monkeypatch.setattr(runtime, "supported", lambda: True)
     assert setup.cancel("a" * 32)["cancel_requested"]
     with pytest.raises(InterruptedError):
@@ -70,7 +74,6 @@ def test_offline_register_validates_before_publish_and_detects_drift(tmp_path, m
     assert not runtime.status()["ready"]
 
 
-@pytest.mark.skipif(os.name != "posix", reason="isolated process group is POSIX-only")
 def test_live_cancellation_stops_only_the_owned_decoder(tmp_path, monkeypatch):
     monkeypatch.setattr(runtime, "_worker_source", lambda: "import time; time.sleep(30)")
     children = []
@@ -94,7 +97,6 @@ def test_live_cancellation_stops_only_the_owned_decoder(tmp_path, monkeypatch):
     assert not (tmp_path / "partition.u32").exists()
 
 
-@pytest.mark.skipif(os.name != "posix", reason="isolated process group is POSIX-only")
 def test_refuses_truncated_or_missing_isolated_partition(tmp_path, monkeypatch):
     monkeypatch.setattr(
         runtime, "_worker_source", lambda: "open('partition.u32', 'xb').write(b'x')"

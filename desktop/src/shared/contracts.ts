@@ -476,7 +476,17 @@ export interface JobSummary {
   finishedAt?: string;
 }
 
+export type UsageCapacity = { used: number; total: number };
+export type SystemUsage = {
+  /** Busy fraction across logical processors since the last sample. */
+  cpu: number | null;
+  /** Physical memory and Loci's data volume, in bytes. */
+  memory: UsageCapacity | null;
+  disk: UsageCapacity | null;
+};
+
 export interface LociDesktopApi {
+  readSystemUsage?(): Promise<SystemUsage>;
   onComputeStudyChanged?(callback: () => void): () => void;
   pickImages: () => Promise<ImportedImage[]>;
   pickFolder: () => Promise<ImportedImage[]>;

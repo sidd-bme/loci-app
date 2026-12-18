@@ -3,6 +3,7 @@
  * The native run also requires LOCI_PACKAGED_APP, LOCI_QA_SOURCE_COMMIT and a new LOCI_QA_OUTPUT_ROOT.
  * Pass --cancel-first to cancel an active CPU job from Job Center before the successful run.
  */
+import { optionalRuntimePython, resolvePackagedAppLayout } from "../../scripts/packaged-qa-platform.mjs";
 import { inspectNativePreview, compareNativePreview } from "./native-model-preview-qa.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -19,7 +20,7 @@ const sourceHash = "a352474752cd2b563738ec3a9b73724fff895a0be71fad4adf15ed0083ca
 const archiveHash = "c1b109a685254396838640b0f1dc48a8f5fda9a5a053ff17b23dac8703888ac8";
 await plainFile(source, "Nuclear fluorescence volume"); await plainFile(archive, "Published Tapenade archive");
 assert.equal((await fileIdentity(source)).sha256, sourceHash); assert.equal((await fileIdentity(archive)).sha256, archiveHash);
-assert.ok((await fs.stat(runtime)).isDirectory()); assert.ok((await fs.stat(path.join(runtime, "bin/python"))).isFile());
+assert.ok((await fs.stat(runtime)).isDirectory()); assert.ok((await fs.stat(optionalRuntimePython(runtime))).isFile());
 if (process.argv[2] === "--fixture-preflight") console.log(JSON.stringify({ sourceHash, archiveHash }));
 else await journey();
 
@@ -41,13 +42,24 @@ async function verifyResult(page, result, sourceId) {
   assert.deepEqual(model.parameters.spacing_um_zyx, [0.7, 0.6999999999999998, 0.7]);
   assert.deepEqual(model.parameters.n_tiles,[1,4,4]);
   assert.equal(model.input_voxel_sha256, "77957a4f27d8adb6c8ecadfde46c382acb39230057375f6cb2eb2f63de61abca");
-  assert.equal(model.output_sha256, "cf85d175a1d555139a79ca0d7f5d6a05af5a1b185170743446768e81026de1b6");
+  const windows = process.platform === "win32";
+  assert.equal(model.runtime_files_sha256, windows
+    ? "ac03e0189845a71eff0aaeec8fbfe1284cb452388eb7b194d6be1dcb7120a6f3"
+    : "c018dca0e9e454d71c955334810674cdb434d4cc6433c708192375a949def31b");
+  assert.equal(model.output_sha256, windows
+    ? "0ed16f3dad88eb0f5c753fae258dc9ca4960ce2c5c467e444cc1860db19396ed"
+    : "cf85d175a1d555139a79ca0d7f5d6a05af5a1b185170743446768e81026de1b6");
   const rows = record.measurements.map(row => {
     assert.equal(row.measure_unit, "um^3"); assert.ok(Math.abs(row.measure - row.voxel_count * .7**3) < 1e-8);
     return [row.label, row.voxel_count, Object.values(row.intensity)[0].sum, ...row.centroid_index];
   });
   assert.deepEqual(rows.map(r => r[0]), Array.from({ length: 951 }, (_, i) => i+1));
-  assert.equal(rows.reduce((sum,r) => sum+r[1],0),1389478);
+  assert.equal(rows.reduce((sum,r) => sum+r[1],0),windows ? 1389479 : 1389478);
+  assert.equal(rows.reduce((sum,r) => sum+r[2],0),windows ? 249543933 : 249543767);
+  const platformRows = windows
+    ? [[232,1681,291151],[579,1105,179951],[580,1485,143595]]
+    : [[232,1680,290985],[579,1485,143595],[580,1105,179951]];
+  for (const row of platformRows) assert.deepEqual(rows[row[0]-1].slice(0,3),row);
   for (const [id,n,sum] of [[1,2317,308658],[177,1813,453906],[519,1334,390483],[951,532,41339]]) assert.deepEqual(rows[id-1].slice(0,3),[id,n,sum]);
   return { id: result.id, revision_hash: result.revision_hash, kind: result.kind, object_count: result.object_count,
     source_id: sourceId, source_sha256: sourceHash, provenance: model,
@@ -98,13 +110,13 @@ async function journey() {
   const bundle = await fs.realpath(requiredPath("LOCI_PACKAGED_APP")), requested = requiredPath("LOCI_QA_OUTPUT_ROOT");
   const output = path.join(await fs.realpath(path.dirname(requested)), path.basename(requested));
   assert.ok(!inside(bundle, output) && (!inside(projectRoot, output) || inside(path.join(projectRoot, ".loci/evidence"), output)));
-  const executablePath = path.join(bundle, "Contents/MacOS/Loci"), resources = path.join(bundle, "Contents/Resources");
+  const { executable: executablePath, resourcesDir: resources, worker } = resolvePackagedAppLayout(bundle);
   const build = JSON.parse(await fs.readFile(path.join(resources, "loci-build-identity.json"), "utf8"));
   assert.equal(build.sourceRevision, process.env.LOCI_QA_SOURCE_COMMIT); assert.equal(build.sourceDirty, false);
   await fs.mkdir(output, { mode: 0o700 });
   const saved = path.join(output, "Native Tapenade.loci-study");
   const report = { status: "running", stage: "launch", build, cancel_first: cancelFirst, study_directory: saved, source_sha256: sourceHash, archive_sha256: archiveHash,
-    asarSha256: await sha256(path.join(resources, "app.asar")), workerSha256: await sha256(path.join(resources,"loci-engine","loci-engine")) };
+    asarSha256: await sha256(path.join(resources, "app.asar")), workerSha256: await sha256(worker) };
   let app;
   async function start(profile, pickers, savePath) {
     const run = await launch(path.join(output, profile), [], { executablePath });
@@ -163,7 +175,7 @@ async function journey() {
     await fileMenuAction(page,"Save study"); await page.getByText(savedStudyLabel,{exact:true}).waitFor();
     await plainFile(path.join(saved,"study.sqlite3"),"Native Tapenade study");
     assert.deepEqual((await dialogCalls(app)).map(c=>c.title),[add,chooseRuntime,chooseArchive,"Save research study as"]);
-    report.preview.comparison = await compareNativePreview(path.join(runtime,"bin/python"),"tapenade",saved,output,report.preview);
+    report.preview.comparison = await compareNativePreview(process.platform === "win32" ? requiredPath("LOCI_QA_PYTHON") : optionalRuntimePython(runtime),"tapenade",saved,output,report.preview);
     await close(app); app=undefined;
     report.stage = "Cold reopen";
     const cold = await start("cold-profile",[{title:"Open research study",property:"openDirectory",file:saved}]);

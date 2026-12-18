@@ -1074,7 +1074,8 @@ export interface ResearchTissueRuntimeStatus {
   technical_compatibility_verified: false;
 }
 export interface ResearchTissueProfiles {
-  profiles: Array<{ profile: ResearchTissueProfile; store: ResearchTissueStoreStatus; runtime: ResearchTissueRuntimeStatus }>;
+  profiles: Array<{ profile: ResearchTissueProfile; store: ResearchTissueStoreStatus; runtime: ResearchTissueRuntimeStatus;
+    extended_profile_contract_sha256?: string }>;
 }
 export interface ResearchTissueImportPhase {
   profile_id: "puma-tissue-cpu";
@@ -1083,7 +1084,15 @@ export interface ResearchTissueImportPhase {
   cancel_requested: boolean;
 }
 
-export interface ResearchDesktopApi extends SpotiflowApi, OrganoidPositionsApi {
+export interface WindowsCudaApi {
+  windowsCudaStatus(): Promise<import("./windows-cuda").WindowsCudaStatus>;
+  windowsCudaPlan(): Promise<import("./managed-runtime-install").ManagedRuntimeInstallPlan>;
+  installWindowsCuda(): Promise<import("./windows-cuda").WindowsCudaStatus>;
+  windowsCudaProgress(): Promise<import("./managed-runtime-install").ManagedRuntimeInstallProgress | null>;
+  cancelWindowsCuda(): Promise<boolean>;
+}
+
+export interface ResearchDesktopApi extends SpotiflowApi, OrganoidPositionsApi, Partial<WindowsCudaApi> {
   dynacellStatus?(): Promise<import("./dynacell").VirtualStainInstallState>;
   installDynacell?(source: "publisher" | "local"): Promise<boolean>;
   cancelDynacellInstall?(): Promise<boolean>;
@@ -1136,7 +1145,7 @@ export interface ResearchDesktopApi extends SpotiflowApi, OrganoidPositionsApi {
   tapenadeSupported?: boolean;
   tapenadeStatus?(): Promise<import("./tapenade").TapenadeStatus>;
   setupTapenade?(part: "runtime" | "weights"): Promise<import("./tapenade").TapenadeStatus | null>;
-  microsamStatus?(): Promise<import("./microsam").MicrosamStatus>;
+  microsamStatus?(modelId?: import("./microsam").MicrosamId): Promise<import("./microsam").MicrosamStatus>;
   nativeZooStatus?(model: import("./native-zoo").NativeZooModel): Promise<import("./native-zoo").NativeZooSetup>;
   setupNativeZoo?(model: import("./native-zoo").NativeZooModel, mode: import("./native-zoo").NativeZooMode): Promise<import("./native-zoo").NativeZooSetup | null>;
   cancelNativeZooDownload?(model: import("./native-zoo").NativeZooModel): Promise<boolean>;
@@ -1144,8 +1153,8 @@ export interface ResearchDesktopApi extends SpotiflowApi, OrganoidPositionsApi {
   chooseCarePlanariaArchive?(): Promise<import("./care-planaria").CarePlanariaStatus | null>;
   downloadCarePlanariaArchive?(): Promise<import("./care-planaria").CarePlanariaStatus>;
   cancelCarePlanariaDownload?(): Promise<boolean>;
-  setupMicrosam?(mode: "download" | "weights"): Promise<import("./microsam").MicrosamStatus | null>;
-  cancelMicrosamDownload?(): Promise<boolean>;
+  setupMicrosam?(mode: "download" | "weights", modelId?: import("./microsam").MicrosamId): Promise<import("./microsam").MicrosamStatus | null>;
+  cancelMicrosamDownload?(modelId?: import("./microsam").MicrosamId): Promise<boolean>;
   instansegStatus?(): Promise<import("./instanseg").InstanSegStatus>;
   setupInstanSeg?(mode: "download" | "weights"): Promise<import("./instanseg").InstanSegStatus | null>;
   cancelInstanSegDownload?(): Promise<boolean>;

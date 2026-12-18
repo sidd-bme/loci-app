@@ -18,6 +18,7 @@ from contextlib import closing, suppress
 from functools import partial
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 import numpy as np
 
@@ -25,6 +26,7 @@ from .export import _fsync_directory, _rename_noreplace
 from .research_project import (
     SHA_PATTERN,
     ResearchProject,
+    _internal_windows_path,
     canonical_json,
     parse_json,
 )
@@ -411,13 +413,29 @@ def validate_object_table_descriptor(descriptor: dict[str, Any]) -> None:
         raise ValueError("Object table exceeds its row budget")
 
 
+def _sqlite_connect_table(path: Path, *, readonly: bool) -> sqlite3.Connection:
+    if os.name == "nt" and str(path).startswith("\\\\?\\"):
+        query = "mode=ro&immutable=1" if readonly else "mode=rwc"
+        base = "file:" + quote(str(path), safe=":") + f"?{query}"
+        try:
+            return sqlite3.connect(base + "&vfs=win32-longpath", uri=True)
+        except sqlite3.OperationalError as exc:
+            if "no such vfs" not in str(exc).lower():
+                raise
+            return sqlite3.connect(base, uri=True)
+    if readonly:
+        return sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)
+    return sqlite3.connect(path)
+
+
 def _table_path(project: ResearchProject, descriptor: dict[str, Any], check=None) -> Path:
     validate_object_table_descriptor(descriptor)
     digest = descriptor["sha256"]
     project._check_layout()
-    path = project.arrays / (digest + ".sqlite3")
+    path = project._artifact_file_path(digest + ".sqlite3")
     for suffix in ("-wal", "-shm", "-journal"):
-        if Path(str(path) + suffix).exists() or Path(str(path) + suffix).is_symlink():
+        sidecar = project._artifact_file_path(digest + ".sqlite3" + suffix)
+        if sidecar.exists() or sidecar.is_symlink():
             raise ValueError("Immutable object table has a mutable sidecar")
     actual, size = _sha256_file_stable(path, reject_symlink=True, check=check)
     if actual != digest or size != descriptor["bytes"]:
@@ -443,7 +461,7 @@ def _open_table(
 ) -> sqlite3.Connection:
     if path is None:
         path = _table_path(project, descriptor, check=check)
-    connection = sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)
+    connection = _sqlite_connect_table(path, readonly=True)
     try:
         if check is not None:
 
@@ -493,11 +511,13 @@ class ObjectTableWriter:
         remaining = min(max_bytes, free_budget)
         if remaining < (2 * page_size if page_size is not None else 8192):
             raise ValueError("Study artifact budget cannot hold an object table")
-        fd, name = tempfile.mkstemp(prefix=".objects-", suffix=".sqlite3", dir=project.root)
+        fd, name = tempfile.mkstemp(
+            prefix=".objects-", suffix=".sqlite3", dir=_internal_windows_path(project.root)
+        )
         os.close(fd)
         self._temporary = Path(name)
         try:
-            self._connection = sqlite3.connect(self._temporary)
+            self._connection = _sqlite_connect_table(self._temporary, readonly=False)
             if page_size is not None:
                 self._connection.execute(f"PRAGMA page_size={page_size}")
             self._connection.execute("PRAGMA journal_mode=DELETE")
@@ -576,7 +596,7 @@ class ObjectTableWriter:
                 raise ValueError("Object table exceeds its byte budget")
             if self.project.artifact_bytes_used() + size > self.project.meta["disk_budget_bytes"]:
                 raise ValueError("Study artifact budget reached")
-            target = self.project.arrays / (digest + ".sqlite3")
+            target = self.project._artifact_file_path(digest + ".sqlite3")
             try:
                 _rename_noreplace(self._temporary, target)
             except FileExistsError:
@@ -597,6 +617,8 @@ class ObjectTableWriter:
         finally:
             self._connection.close()
             with suppress(FileNotFoundError):
+                if os.name == "nt":
+                    os.chmod(self._temporary, 0o600)
                 self._temporary.unlink()
 
 

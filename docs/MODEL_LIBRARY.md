@@ -44,18 +44,17 @@ For an offline method with no learned weights, **Analyze → Segment & measure**
 
 ## Workflow and platform coverage
 
-In the current source, a **preview** displays a prediction for inspection. A **direct run** saves a result or writes derived images. Check runtime support before downloading weights. A model card can describe an example even when the computer can only import an existing result.
+These options describe the current Apple silicon and Windows x64 source builds. Check the [release status](RELEASE_STATUS.md) for the features in each download. A **preview** displays a prediction for inspection. A **direct run** saves a result or writes derived images. Check runtime support before downloading weights. A model card can describe an example even when the computer can only import an existing result.
 
 | Workflow | Local inference and alternatives |
 | --- | --- |
-| Cellpose-SAM | The Mac and Windows CPU packages include the runtime. Install each checkpoint separately. End-to-end v2 inference on Windows remains unverified. |
-| μSAM, PUMA and Mouse Embryo Live 3D | Local checkpoint management requires POSIX file operations and the supported CPU runtime. μSAM can also import existing TIFF labels. |
-| BioImage.IO nuclei boundary ONNX | The CPU workflow has run on Apple silicon and Windows x64, including offline prediction and reopening a corrected result. |
-| StarDist 2D, Tapenade and PlantSeg | The local runtimes require Apple silicon macOS. Other systems can open matching instance labels on the native YX or ZYX grid. |
-| LIVECell, CARE and MindGrab | Native inference requires Apple silicon macOS. A restoration produced externally by CARE can be opened as a separate image. |
-| OrganoidTracker and Spotiflow | Native detection requires Apple silicon macOS. Import an existing OrganoidTracker graph for links and divisions, or a Spotiflow CSV for spot centers. |
-| InstanSeg | Local inference requires the exact CPU runtime. The standard Windows Torch build has a different version suffix. Existing labels can be imported. |
-| DynaCell | The supported CPU runtime is available for macOS and Linux. Windows file publication has been exercised separately from prediction. A complete Linux or Windows package run remains unverified. |
+| Cellpose-SAM original and v2 | Both CPU profiles run on Apple silicon and Windows x64. Install each checkpoint separately. Windows can use a separately verified NVIDIA runtime for explicit CUDA runs. |
+| µSAM | Choose Tiny, Base or Large and draw a box. The checkpoint belongs to the selected size. A separate workflow can import existing TIFF labels. |
+| PUMA, Mouse Embryo Live 3D, LIVECell, InstanSeg and OrganoidTracker | Install the exact model files for the local CPU worker. An OrganoidTracker graph can also supply externally calculated links and divisions. |
+| BioImage.IO nuclei boundary ONNX and DynaCell | Local CPU prediction. A corrected BioImage.IO result can reopen without the original weights. DynaCell writes a separate derived volume. |
+| StarDist 2D, Tapenade and CARE | Install one shared CPU environment and the required weights for each model. You can also open a matching label volume or an external restoration. |
+| PlantSeg and Spotiflow | Each uses its own optional CPU environment. PlantSeg accepts existing labels for correction. Spotiflow accepts external spot coordinates in CSV. |
+| MindGrab | Choose the archive for this operating system and processor. Windows requires an x86-64-v3 processor. |
 | Mesmer and N2V2 | Run the model externally. Open an existing Mesmer label plane or an N2V2 restoration. The end-to-end return of a verified model-9 Mesmer mask remains untested. |
 
 ### What the examples establish
@@ -74,11 +73,11 @@ The checks below used selected Apple silicon development builds and the named in
 
 Open the original scalar fluorescence stack and select **Model Zoo → StarDist 3D, Tapenade → Run on this volume**. Use **Install StarDist setup** to review and install the shared CPU environment and Tapenade checkpoint. If the environment is already installed, use **Download checkpoint**. The setup also accepts a local CPU environment and the publisher’s ZIP. On later images, select the time, nuclear channel and region, confirm the specimen, then choose **Run and save nuclear labels**. Use **Open 3D labels** to inspect the result. A saved nuclear instance has a source position, a volume in µm³ and measurements from the original intensity channel.
 
-This profile uses the gastruloid checkpoint with 0.7 µm isotropic sampling on Apple silicon. It accepts 16–64 planes, 32–512 pixels per side in XY and up to 6.5 million voxels per chosen region. Selecting a different region changes the intensity normalization and the context at its edges. The 3D estimates need review when used on a new specimen. [One-time runtime setup and exact model](../scripts/optional/TAPENADE.md) and [authors’ training data and methods](https://doi.org/10.7554/eLife.107154.3)
+This profile uses the gastruloid checkpoint with 0.7 µm isotropic sampling on Apple silicon or Windows x64. It accepts 16–64 planes, 32–512 pixels per side in XY and up to 6.5 million voxels per chosen region. Selecting a different region changes the intensity normalization and the context at its edges. The 3D estimates need review when used on a new specimen. [One-time runtime setup and exact model](../scripts/optional/TAPENADE.md) and [authors’ training data and methods](https://doi.org/10.7554/eLife.107154.3)
 
 ### MindGrab brain extraction
 
-Open a calibrated, uncropped structural head MRI as a medical source. Choose **Model Zoo → MindGrab → Open brain extraction**, then either download BrainChop and choose **Extract brain…** or select the official `brainchop-1.1.3-macos-arm64.tar.gz` archive through **Choose runtime and extract brain…**. Select a new output folder. Starting the preview or extraction declares that the selected source is an uncropped structural head MRI. Loci verifies the archive and embedded executable by SHA-256. The standalone MindGrab runtime supports macOS 13.2 or later. Running it in the beta 3 app requires Apple silicon and macOS 14 or later. Inference uses two CPU threads. [Publisher release](https://github.com/neuroneural/brainchop-core/releases/tag/v1.1.3) · [MindGrab paper](https://doi.org/10.1016/j.neuroimage.2026.122074)
+Open a calibrated, uncropped structural head MRI as a medical source. Choose **Model Zoo → MindGrab → Open brain extraction**, then either download BrainChop and choose **Extract brain…** or select the official `brainchop-1.1.3-macos-arm64.tar.gz` (Mac) or `brainchop-1.1.3-windows-x86_64.zip` (Windows) archive through **Choose runtime and extract brain…**. Select a new output folder. Starting the preview or extraction declares that the selected source is an uncropped structural head MRI. Loci verifies the archive and embedded executable by SHA-256. The supplied profiles run on Apple silicon with macOS 13.2 or later and Windows with an x86-64-v3 CPU. Both use two CPU threads with turbo mode off. The beta 3 Mac app itself requires macOS 14 or later. [Publisher release](https://github.com/neuroneural/brainchop-core/releases/tag/v1.1.3) · [MindGrab paper](https://doi.org/10.1016/j.neuroimage.2026.122074)
 
 Open `brain-mask.nii.gz` and `brain-stripped.nii.gz` from the result panel to review the boundary in the linked slice views. The mask is binary. The stripped image retains the decoded MRI intensities and dtype inside the mask and contains zeros outside. This includes any intensity scaling declared in the NIfTI header. Both outputs retain the native grid, including the NIfTI qform and sform reference codes and transforms. The receipt reports the number of included voxel centres and their volume in mm³. The adjacent `provenance.json` records the registered source fingerprint, source file hash, physical affine, runtime, settings and output hashes.
 
@@ -101,15 +100,27 @@ In **Cellpose-SAM**, use **Checkpoint** to select **Original (April 2025)** (`cp
 
 #### Cellpose-SAM v2
 
-Choose **Analyze → Segment & measure → Cellpose-SAM v2**, then **Download verified checkpoint** or **Import checkpoint…**. The Mac package includes the pinned runtime. Loci verifies the selected checkpoint separately. [Checkpoint setup and rights](CELLPOSE_COMPATIBILITY.md)
+Choose **Analyze → Segment & measure → Cellpose-SAM v2**, then **Download verified checkpoint** or **Import checkpoint…**. Full builds include the pinned CPU runtime. Loci verifies the selected checkpoint separately. [Checkpoint setup and rights](CELLPOSE_COMPATIBILITY.md)
 
 The registered local profile uses Cellpose `4.2.1.1` and the `cpsam_v2` checkpoint from publisher revision `7c61431b5fbb`. Its SHA-256 is `0f1cc3f7ecdd8a037a57c6c48d9d8921391be4cbce3fa9f13c3e3a2e1253c667`. The original `cpsam` checkpoint has a separate profile in Loci. The Cellpose-SAM preprint describes the method family. The versioned file and publisher's model notes identify v2. [Pinned v2 weights](https://huggingface.co/mouseland/cellpose-sam/blob/7c61431b5fbb078f3296754bd15d9f51b320f837/cpsam_v2) · [Publisher's model notes](https://cellpose.readthedocs.io/en/latest/models.html) · [Pachitariu, Rariden & Stringer, bioRxiv preprint](https://doi.org/10.1101/2025.04.28.651001) · [Original Cellpose method, Nature Methods](https://doi.org/10.1038/s41592-020-01018-x)
+
+#### NVIDIA setup on Windows x64
+
+Cellpose works on the CPU with either checkpoint. **Auto** uses the CPU on Windows. For local GPU segmentation, select **CUDA** under **Compute device**. Loci checks for an NVIDIA GPU with compute capability 7.5 or newer and a driver that supports CUDA 13. Hardware acceleration in the image viewer does not establish CUDA availability.
+
+1. Review the download and disk check. The optional environment downloads 2.28 GB from software publishers and needs 12 GiB free during setup. Checkpoint downloads are separate.
+2. Choose **Install NVIDIA runtime**. Setup may take several minutes. **Cancel NVIDIA setup** stops the installation. You can continue on **CPU**.
+3. Once installed, choose **Segment image**. Loci verifies the installed environment before execution. Check the actual device in the saved result. **Preview on CPU** still uses the CPU, and saving that preview preserves its CPU prediction. Different devices can produce slightly different boundaries.
+4. If verification fails, choose **Check or repair setup…** and review the disk and download requirements. **Verify and repair NVIDIA runtime** checks the files, reuses verified downloads and retrieves any missing or damaged components from their publishers. Opening the panel alone starts no downloads.
+
+[Local model training](TRAIN_AND_ADAPT.md) can use the same optional installation. The memory allowance below controls host memory. A larger allowance cannot increase dedicated GPU memory.
 
 #### Cellpose memory preflight
 
 1. In **Analyze → Segment & measure**, choose one plane and the region to segment. For a scalar image, select **Measure raw channel**. The local preflight estimates workspace from the crop, source data type, channels and settings without decoding pixels or loading weights.
-2. Expand **Estimated workspace** to see the last available RAM reading. Choose **Refresh estimate** to check again. Set **Memory allowance** (256 MiB to 8 GiB) or choose **Use recommended** when offered. If the estimate exceeds your allowance, try a smaller crop or increase the allowance when RAM permits. The engine checks the allowance at run time even when the estimate is unavailable.
-3. The allowance covers image processing. It reserves no RAM and excludes the model and runtime. When you select a non-CPU device setting, the GPU estimate includes model copies and batch buffers. Loci checks the device at run time and can fall back to CPU. **Preview on CPU** stays on CPU regardless of this setting. Remote targets skip the local estimate.
+   Loci saves a normalized image at full crop resolution. If it would exceed 512 MiB (67,108,864 pixels), choose a smaller **Analysis region**. Increasing the memory allowance or resizing the model input cannot change this storage limit.
+2. Expand **Estimated workspace** to see the last available RAM reading. Choose **Refresh estimate** to check again. Set **Memory allowance** or choose **Use recommended** when offered. Local runs on Mac and Windows start at 256 MiB. Larger machines offer choices above 8 GiB, leaving at least 2 GiB or 10% of installed memory outside those choices, whichever is greater. If the estimate exceeds your allowance, try a smaller crop or increase the allowance when RAM permits. The engine checks the allowance at run time even when the estimate is unavailable.
+3. The allowance covers image processing. It reserves no RAM and excludes the model and runtime. When you select a non-CPU device setting, the GPU estimate includes model copies and batch buffers. On Windows, choosing **CUDA** explicitly requires the optional NVIDIA runtime. If the device or the installation fails verification, choose CPU or repair the runtime. **Preview on CPU** stays on CPU regardless of this setting. Remote targets skip the local estimate.
 
 ### μSAM Light Microscopy Generalist
 
@@ -153,7 +164,7 @@ The displayed PUMA example uses a full 1024 × 1024 training tile from the autho
 
 Open an original scalar confocal stack and choose **File → Model Zoo → PlantSeg → Segment 3D plant cells**. Choose the cell-wall channel and time. The supported acquisition grids have 0.235 µm Z spacing and either 0.075 or 0.15 µm XY spacing. Choose **Draw XY region** and set the Z range under **Edit crop**, or choose **Use central crop**. Loci shows the source context and model grid before inference. The model uses up to eight adjacent source voxels per side, clipped to the source bounds.
 
-On Apple silicon with macOS 14 or later, review the optional CPU decoder and checkpoint setup or choose verified local files. Confirm the ovule cell-wall channel and choose **Run and save cell labels**. The `confocal_3D_unet_ovules_ds1x` checkpoint predicts wall probabilities. Watershed and Multicut convert those probabilities to uint32 cell IDs on the original crop grid. Choose **Open 3D labels** to inspect the result. Volumes and raw intensity measurements cover the selected crop. Cells touching the crop border may extend beyond it. [Optional decoder setup](../scripts/optional/PLANTSEG_MULTICUT.md)
+On Windows x64 or Apple silicon with macOS 14 or later, review the optional decoder and checkpoint installation or choose verified local files. With the ovule cell-wall channel selected, choose **Run and save cell labels**, then **Open 3D labels**. Watershed and Multicut convert the boundary prediction to uint32 cell IDs on the original crop grid. Cell volumes and raw intensity measurements cover the selected region. Cells touching the crop border may extend beyond it.
 
 Zenodo record 7772553 supplies the checkpoint and configuration under CC BY 4.0. PlantSeg code is MIT. The authors also deposited the ovule images and masks in BioImage Archive accession S-BIAD1392. Its record lists no separate licence, so the archive points users to EMBL-EBI Terms of Use. [Versioned checkpoint and file checksums](https://zenodo.org/records/7772553) · [Ovule data record](https://www.ebi.ac.uk/biostudies/bioimages/studies/S-BIAD1392) · [Archive licence FAQ](https://www.ebi.ac.uk/bioimage-archive/help-faq/) · [PlantSeg methods and resolution experiments](https://doi.org/10.7554/eLife.57613)
 

@@ -85,3 +85,17 @@ it("checks the complete oblique field in world axes including the 0.001 mm round
   expect(mindGrabUnavailable(make([32,24,256], axial(1.000005)))).toMatch(/256 mm/);
   expect(mindGrabUnavailable(make([32,24,256], axial(0)))).toMatch(/calibrated geometry/);
 });
+
+it("names the Windows release and its size without starting a download", () => {
+  vi.stubGlobal("loci", { platform: "win32" });
+  try {
+    const setup = { installMindGrabRuntime: vi.fn() };
+    render(<MindGrabPanel projectId={projectId} source={source} supported busy={false}
+      setup={setup} onRun={vi.fn()} onOpen={vi.fn()} />);
+    expect(screen.getByText(/brainchop-1\.1\.3-windows-x86_64\.zip/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Download BrainChop (12.4 MB)" })).toBeEnabled();
+    expect(setup.installMindGrabRuntime).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

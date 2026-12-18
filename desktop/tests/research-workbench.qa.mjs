@@ -7,8 +7,16 @@ import path from "node:path";
 import { promisify } from "node:util";
 
 import { _electron as electron } from "playwright";
+import {
+  applyBackgroundQaWindow,
+  assertSupportedQaPlatform,
+  prepareElectronLaunchEnv,
+  resolveDefaultPackagedApp,
+  resolvePackagedAppLayout,
+} from "../../scripts/packaged-qa-platform.mjs";
 import { qualifyExtendedWorkflows } from "./research-extended-workflows.qa.mjs";
 import { qualifyMedicalWorkflow } from "./research-medical-workflow.qa.mjs";
+import { waitForSavedStudyCopy } from "./research-model-workbench.qa.mjs";
 import { selectResultSection, selectWorkbenchTool, sourceRowByName, waitForSnapshot } from "./workbench-qa-helpers.mjs";
 
 const run = promisify(execFile);
@@ -21,34 +29,15 @@ if (!fixtureRoot)
   throw new Error(
     "Set LOCI_QA_RESEARCH_FIXTURES to an explicit fixture directory.",
   );
-if (!["darwin", "win32"].includes(process.platform)) {
-  throw new Error("Research packaged QA supports macOS and Windows only.");
-}
+assertSupportedQaPlatform({ label: "Research packaged QA" });
 
-const defaultBundle =
-  process.platform === "darwin"
-    ? path.join(
-        desktopRoot, "..", ".loci", "builds", "current", "Loci.app",
-      )
-    : path.join(desktopRoot, "out", "local-unsigned", "Loci-win32-x64");
+const defaultBundle = resolveDefaultPackagedApp(desktopRoot, { label: "Research packaged QA" });
 const appBundle = path.resolve(process.env.LOCI_PACKAGED_APP ?? defaultBundle);
-const executablePath =
-  process.platform === "darwin"
-    ? path.join(appBundle, "Contents", "MacOS", "Loci")
-    : path.join(appBundle, "Loci.exe");
-const workerPath =
-  process.platform === "darwin"
-    ? path.join(
-        appBundle,
-        "Contents",
-        "Resources",
-        "loci-engine",
-        "loci-engine",
-      )
-    : path.join(appBundle, "resources", "loci-engine", "loci-engine.exe");
-const archivePath = process.platform === "darwin"
-  ? path.join(appBundle, "Contents", "Resources", "app.asar")
-  : path.join(appBundle, "resources", "app.asar");
+const {
+  executable: executablePath,
+  worker: workerPath,
+  asar: archivePath,
+} = resolvePackagedAppLayout(appBundle, { label: "Research packaged QA" });
 const startedAt = new Date().toISOString();
 const startTime = performance.now();
 const checkpoints = [];
@@ -61,7 +50,7 @@ async function workingSourceSha256() {
   const { stdout } = await run(
     "git",
     ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-    { cwd: projectRoot, maxBuffer: 16 * 1024 * 1024 },
+    { cwd: projectRoot, maxBuffer: 16 * 1024 * 1024, windowsHide: true },
   );
   const digest = createHash("sha256");
   for (const relative of stdout.split("\0").filter(Boolean).sort()) {
@@ -88,7 +77,7 @@ async function buildIdentity() {
   };
 }
 const buildBefore = await buildIdentity();
-const git = async (...args) => (await run("git", args, { cwd: projectRoot })).stdout.trim();
+const git = async (...args) => (await run("git", args, { cwd: projectRoot, windowsHide: true })).stdout.trim();
 const sourceIdentity = {
   head: await git("rev-parse", "HEAD"),
   tree: await git("rev-parse", "HEAD^{tree}"),
@@ -193,13 +182,11 @@ async function launch() {
     executablePath,
     args: ["--user-data-dir=" + userData],
     cwd: desktopRoot,
+    env: prepareElectronLaunchEnv(),
     timeout: 120_000,
   });
   await instance.firstWindow();
-  if (process.env.LOCI_QA_BACKGROUND === "1") await instance.evaluate(({ app, BrowserWindow }) => {
-    for (const window of BrowserWindow.getAllWindows()) { window.setFocusable(false); window.blur(); }
-    app.hide();
-  });
+  await applyBackgroundQaWindow(instance);
   await instance.evaluate(({ BrowserWindow }) => {
     BrowserWindow.getAllWindows()[0].setBounds({ width: 1024, height: 720 });
   });
@@ -248,7 +235,9 @@ async function close(app) {
     });
   });
   const done = app.waitForEvent("close", { timeout: 30_000 });
-  await app.evaluate(({ app }) => app.quit());
+  await app.evaluate(({ app }) => {
+    setTimeout(() => app.quit(), 0);
+  });
   await done;
 }
 async function cliSnapshot() {
@@ -329,9 +318,11 @@ try {
   await visible(page, await sourceRow(page, fixture.volume), "volume source");
   await visible(page, await sourceRow(page, fixture.rgb), "RGB source");
   await visible(page, await sourceRow(page, fixture.nifti), "NIfTI source");
+  const beforeSave = await page.evaluate(() => window.lociResearch.sessionState());
   await page.locator("details.workbench-file-menu summary").click();
   await page.getByRole("button", { name: "Save as study…", exact: true }).click();
-  await assertFileExists(path.join(studyPath, "study.sqlite3"));
+  // The SQLite file can be published while the original session is still active.
+  await waitForSavedStudyCopy(page, studyPath, beforeSave);
   await screenshot(page, "imported");
 
   // T/C/Z controls and real orthogonal crop selection operate on the scalar OME source.

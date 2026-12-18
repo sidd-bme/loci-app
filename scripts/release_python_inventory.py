@@ -1,6 +1,6 @@
-"""Inventory the exact installed macOS runtime closure for release tooling.
+"""Inventory the native macOS or Windows full worker runtime for release tooling.
 
-This helper must run with ``engine/.venv/bin/python``.  Keeping the metadata
+This helper must run with the build's engine virtual environment. Keeping the metadata
 walk in that interpreter means marker evaluation and installed distribution
 selection match the frozen worker environment rather than the developer's
 system Python.
@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 import platform
+import struct
 import sys
 from collections import deque
 from importlib import metadata
@@ -24,8 +25,8 @@ from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
 ROOT_DISTRIBUTION = "loci-engine"
-# Runtime extras frozen by build-engine.sh. The Windows builder has its own
-# profile. Test tools and the PyInstaller bootloader are accounted for separately.
+# Full profile in build-engine.sh and build-engine.ps1. Test tools and the
+# PyInstaller bootloader are accounted for separately.
 RUNTIME_EXTRAS = ("cellpose", "onnx", "livecell")
 EMBEDDED_BUILD_DISTRIBUTIONS = ("pyinstaller",)
 LICENCE_PREFIXES = ("license", "licence", "copying", "notice")
@@ -134,6 +135,7 @@ def _runtime_closure(
             queued.append(requirement)
 
     selected: dict[str, metadata.Distribution] = {}
+    evaluated: dict[str, set[str]] = {}
     edges: dict[str, set[str]] = {root_name: set()}
     while queued:
         requirement = queued.popleft()
@@ -147,13 +149,18 @@ def _runtime_closure(
             raise InventoryError(
                 f"installed {name} {distribution.version} does not satisfy {requirement.specifier}"
             )
-        if name in selected:
+        # A second edge may request extras on an already selected package
+        # (for example, mcp requires PyJWT[crypto]). Follow every new marker.
+        seen = evaluated.setdefault(name, set())
+        contexts = {"", *requirement.extras} - seen
+        if not contexts:
             continue
+        seen.update(contexts)
         selected[name] = distribution
         edges.setdefault(name, set())
         for raw_child in distribution.requires or []:
             child = Requirement(raw_child)
-            if not _applies(child):
+            if not any(_applies(child, extra=extra) for extra in contexts):
                 continue
             child_name = canonicalize_name(child.name)
             edges[name].add(child_name)
@@ -185,14 +192,21 @@ def _licence_files(distribution: metadata.Distribution) -> list[dict[str, object
         supplemental = wheel_licence or basename.startswith(SUPPLEMENTAL_PREFIXES)
         if not primary and not supplemental:
             continue
+        if relative.anchor or ".." in relative.parts or ":" in os.fspath(relative):
+            raise InventoryError("licence evidence must use a relative package path")
         located = Path(distribution.locate_file(package_path))
         try:
             resolved = located.resolve(strict=True)
+            package_root = Path(distribution.locate_file("")).resolve(strict=True)
         except OSError as exc:
             raise InventoryError(
                 f"declared licence evidence is missing: {located}"
             ) from exc
-        if located.is_symlink() or not resolved.is_file():
+        if (
+            located.is_symlink()
+            or not resolved.is_file()
+            or package_root not in resolved.parents
+        ):
             raise InventoryError(f"licence evidence must be a regular file: {resolved}")
         size = resolved.stat().st_size
         if size <= 0:
@@ -303,6 +317,7 @@ def build_inventory(lock_path: Path) -> dict[str, object]:
         "python": platform.python_version(),
         "platform": sys.platform,
         "machine": platform.machine(),
+        "bits": struct.calcsize("P") * 8,
         "root": {
             "name": ROOT_DISTRIBUTION,
             "version": root.version,

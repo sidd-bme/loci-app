@@ -1,4 +1,13 @@
-import { selectResultSection, selectWorkbenchTool } from "./workbench-qa-helpers.mjs";
+/** Foreground SVS + NDPI journey, with native pickers simulated.
+ * Windows x64 requires LOCI_PACKAGED_APP (directory containing Loci.exe),
+ * LOCI_QA_SOURCE_COMMIT, LOCI_QA_WSI_FIXTURES (see docs/WHOLE_SLIDE_SUPPORT.md),
+ * LOCI_QA_PYTHON (locked engine interpreter), LOCI_QA_OUTPUT_ROOT.
+ */
+import { fileMenuAction, selectResultSection, selectWorkbenchTool, sourceRowByName } from "./workbench-qa-helpers.mjs";
+import {
+  largeLaunchOptions, largeWindowsLayout, startWindowsMemory, verifyLargeWindowsLaunch, verifyLargeWindowsPackage,
+} from "./large-windows-qa.mjs";
+import { resolveDefaultPackagedApp, resolveDevPython, resolvePackagedAppLayout } from "../../scripts/packaged-qa-platform.mjs";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -14,22 +23,12 @@ const run = promisify(execFile);
 const desktopRoot = path.resolve(import.meta.dirname, "..");
 const projectRoot = path.resolve(desktopRoot, "..");
 const harnessPath = path.resolve(import.meta.filename);
-if (process.platform !== "darwin")
-  throw new Error("Whole-slide packaged QA currently requires macOS.");
-
-const appBundle = path.resolve(
-  process.env.LOCI_PACKAGED_APP ??
-    path.join(
-      desktopRoot, "..", ".loci", "builds", "current", "Loci.app",
-    ),
-);
-const executablePath = path.join(appBundle, "Contents", "MacOS", "Loci");
-const resourcesPath = path.join(appBundle, "Contents", "Resources");
-const workerPath = path.join(resourcesPath, "loci-engine", "loci-engine");
-const asarPath = path.join(resourcesPath, "app.asar");
-const fixtureRoot = path.resolve(
-  process.env.LOCI_QA_WSI_FIXTURES ?? "/tmp/loci-release-run/wsi",
-);
+const windows = process.platform === "win32";
+const config = windows ? largeWindowsLayout(process.env, "LOCI_QA_WSI_FIXTURES")
+  : resolvePackagedAppLayout(process.env.LOCI_PACKAGED_APP ?? resolveDefaultPackagedApp(desktopRoot));
+const { appPath: appBundle, executable: executablePath, worker: workerPath, asar: asarPath } = config;
+const python = config.python ?? resolveDevPython(projectRoot);
+const fixtureRoot = config.input ?? path.resolve(process.env.LOCI_QA_WSI_FIXTURES ?? "/tmp/loci-release-run/wsi");
 const fixture = {
   svs: {
     file: path.join(fixtureRoot, "CMU-1-Small-Region.svs"),
@@ -56,18 +55,19 @@ const fixture = {
 };
 
 const runName = new Date().toISOString().replaceAll(":", "-").replaceAll(".", "-");
-const runRoot = path.resolve(
-  process.env.LOCI_QA_OUTPUT_ROOT ?? path.join(projectRoot, ".loci", "qa"),
-  "whole-slide-" + runName,
-);
+const build = windows ? await verifyLargeWindowsPackage(config, [fixture.svs.file, fixture.ndpi.file]) : undefined;
+const outputRoot = config.root ?? path.resolve(process.env.LOCI_QA_OUTPUT_ROOT ?? path.join(projectRoot, ".loci", "qa"));
+await fs.mkdir(outputRoot, { recursive: true, mode: 0o700 });
+const runRoot = path.join(outputRoot, "whole-slide-" + runName);
+await fs.mkdir(runRoot, { mode: 0o700 });
 const userData = path.join(runRoot, "user-data");
 const studyPath = path.join(runRoot, "study", "public-wsi.loci-study");
 const outputPath = path.join(runRoot, "output");
 const screenshotsPath = path.join(outputPath, "screenshots");
 const roiExportPath = path.join(outputPath, "reviewed-wsi-roi");
 const stainExportPaths = ["svs", "ndpi"].map((kind) => path.join(outputPath, `reviewed-${kind}-stain`));
+const launch = await largeLaunchOptions(runRoot, userData);
 await Promise.all([
-  fs.mkdir(userData, { recursive: true }),
   fs.mkdir(path.dirname(studyPath), { recursive: true }),
   fs.mkdir(screenshotsPath, { recursive: true }),
   fs.access(executablePath, fs.constants.X_OK),
@@ -223,6 +223,7 @@ async function viewerState(page, sourceName) {
     catch { camera = null; }
     return {
       present: Boolean(viewer),
+      prepared: viewer?.dataset.prepared === "true",
       camera,
       level: Number(viewer?.getAttribute("data-auto-level")),
       cacheBytes: Number(viewer?.getAttribute("data-cache-bytes")),
@@ -238,7 +239,7 @@ async function waitViewport(page, sourceName, action, accept = () => true, timeo
     () => viewerState(page, sourceName),
     (state) => {
       if (state.alert) throw new Error(action + ": " + state.alert);
-      return state.present && state.cacheBytes > 0 && !state.loading && state.camera && accept(state);
+      return state.present && state.prepared && state.cacheBytes > 0 && !state.loading && state.camera && accept(state);
     },
     action,
     timeout,
@@ -298,15 +299,10 @@ async function dialogTrace(app) {
 }
 
 async function selectedSource(page, fileName) {
-  await page
-    .locator(".research-sources")
-    .getByRole("button", { name: new RegExp("^" + fileName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) })
-    .click();
-  await page.waitForFunction(
-    (name) => [...document.querySelectorAll(".research-sources button")]
-      .some((button) => button.textContent?.startsWith(name) && button.classList.contains("selected")),
-    fileName,
-  );
+  const row = await sourceRowByName(page, fileName);
+  await row.click();
+  await waitForValue(() => row.evaluate(button => button.classList.contains("selected") &&
+    button.classList.contains("active")), Boolean, "the exact selected source " + fileName);
   await noUiError(page, "selecting " + fileName);
   return waitViewport(page, fileName, "loading the full-source viewer for " + fileName);
 }
@@ -315,10 +311,14 @@ async function selectTool(page, group, value) {
   await selectWorkbenchTool(page, value);
 }
 
-async function selectAdvancedTool(page, query, label) {
-  await page.getByRole("button", { name: "Search all tools" }).click();
-  await page.getByLabel("Search all tools").fill(query);
-  await page.getByRole("listbox", { name: "All tools" }).getByRole("option", { name: label, exact: true }).click();
+async function reopenStudy(page) {
+  await selectWorkbenchTool(page, "Portability");
+  await fileMenuAction(page, "Open study");
+  await page.waitForFunction(() => {
+    const workspace = document.querySelector("main.image-first-workbench");
+    return workspace && workspace.getAttribute("aria-busy") !== "true" && !workspace.inert;
+  });
+  await noUiError(page, "reopening the saved study");
 }
 
 async function setSelection(page, sourceName, expected) {
@@ -369,15 +369,18 @@ async function clickSourcePoints(page, source, points) {
   const viewer = page.getByLabel(`Image viewer: ${source.name}`);
   const canvas = viewer.getByLabel("Source image and bound annotations");
   const bounds = await canvas.boundingBox();
-  const state = await viewerState(page, source.name);
-  assert.ok(bounds && state.camera, "The shared source camera is unavailable for correction.");
+  // The displayed and hit-tested raster is aligned to physical pixels at 1:1.
+  const camera = JSON.parse(await viewer.getAttribute("data-raster-camera"));
+  assert.ok(bounds && camera, "The shared source camera is unavailable for correction.");
+  if (windows) assert.ok(Math.abs(camera.scale * host.device_pixel_ratio - 1) < 1e-9,
+    "Mark the ROI at one source pixel per physical pixel");
   const spacing = source.metadata.physical_calibration?.spacing;
   const aspectY = spacing?.length >= 2 && spacing.at(-1) > 0
     ? spacing.at(-2) / spacing.at(-1) : 1;
   for (const point of points) {
-    const screenX = bounds.x + bounds.width / 2 + (point.x - state.camera.x) * state.camera.scale;
+    const screenX = bounds.x + bounds.width / 2 + (point.x - camera.x) * camera.scale;
     const screenY = bounds.y + bounds.height / 2 +
-      (point.y - state.camera.y) * state.camera.scale * aspectY;
+      (point.y - camera.y) * camera.scale * aspectY;
     assert.ok(screenX >= bounds.x && screenX < bounds.x + bounds.width &&
       screenY >= bounds.y && screenY < bounds.y + bounds.height,
     "A correction point is outside the visible shared source camera.");
@@ -479,7 +482,8 @@ async function qualifyStainRule(page, report, sourceFixture, selection, destinat
   // independent reference for the GUI's full operation chain. Settings and
   // numeric tolerances were fixed before qualification; these are not labels
   // of biological truth.
-  const reference = JSON.parse((await run(path.join(projectRoot, "engine/.venv/bin/python"), ["-c", `
+  const ioPath = file => windows && file.length >= 248 ? path.toNamespacedPath(file) : file;
+  const reference = JSON.parse((await run(python, ["-I", "-B", "-X", "utf8", "-c", `
 import hashlib,json,sys
 from pathlib import Path
 import numpy as np, openslide, tifffile
@@ -498,16 +502,17 @@ compact=np.searchsorted(positive,labels).astype(np.uint32)+1; compact[labels==0]
 np.testing.assert_array_equal(np.load(out/'labels.npy',allow_pickle=False),compact)
 np.testing.assert_array_equal(tifffile.imread(out/'labels.ome.tif'),compact)
 np.testing.assert_allclose(np.load(out/'image.npy',allow_pickle=False),stain,rtol=0,atol=1e-12)
-print(json.dumps({'objects':len(positive),'positive_rules':sum(float(stain[compact==i].mean())>0.2 for i in range(1,len(positive)+1)),'label_sha256':hashlib.sha256(compact.tobytes()).hexdigest(),'array_equality':True,'stain_atol':1e-12,'area_unit':'um^2'}))
-`, sourceFixture.file, destination, String(selection.x), String(selection.y)], { timeout: 60_000 })).stdout);
+print(json.dumps({'objects':len(positive),'positive_rules':sum(float(stain[compact==i].mean())>0.2 for i in range(1,len(positive)+1)),'label_sha256':hashlib.sha256(compact.tobytes()).hexdigest(),'array_equality':True,'stain_atol':1e-12,'area_unit':'um^2',
+    'python':sys.version.split()[0], 'bits':64 if sys.maxsize>2**32 else 32, 'openslide':openslide.__library_version__}))
+`, ioPath(sourceFixture.file), ioPath(destination), String(selection.x), String(selection.y)],
+  { env: launch.env, cwd: runRoot, windowsHide: true, timeout: 60_000 })).stdout);
+  if (windows) {
+    assert.match(reference.python, /^3\.12\./u, "Use the locked engine Python");
+    assert.equal(reference.bits, 64);
+  }
   assert.equal(reference.objects, expectedCount);
   assert.equal(reference.positive_rules, accepted);
-  await selectAdvancedTool(page, "Import & share", "Import & share results");
-  await page.getByRole("button", { name: "Open study", exact: true }).click();
-  await page.waitForFunction(() => {
-    const workspace = document.querySelector("main.image-first-workbench");
-    return workspace && workspace.getAttribute("aria-busy") !== "true" && !workspace.inert;
-  });
+  await reopenStudy(page);
   await waitForValue(
     () => snapshot(page),
     (state) => state.results.find((item) => item.id === result.id)?.revision_hash === result.revision_hash,
@@ -563,26 +568,27 @@ for (const [key, value] of Object.entries(fixture)) {
   assert.equal(expectedBefore[key].sha256, value.sha256);
 }
 
-const app = await electron.launch({
-  executablePath,
-  args: ["--user-data-dir=" + userData],
-  cwd: desktopRoot,
-  timeout: 120_000,
-});
-const page = await app.firstWindow();
-const rss = makeRssSampler(app.process().pid);
-rss.start();
+const host = { platform: process.platform, arch: process.arch, release: os.release() };
 const pageErrors = [];
 const consoleErrors = [];
-page.on("pageerror", (error) => pageErrors.push(error.message));
-page.on("console", (message) => {
-  if (message.type() === "error") consoleErrors.push(message.text());
-});
-
 const sourceReports = [];
-let memory;
+let app, page, rss, memory;
 try {
-  await page.setViewportSize({ width: 1440, height: 1000 });
+  app = await electron.launch({ executablePath, ...launch });
+  page = await app.firstWindow();
+  page.on("pageerror", (error) => pageErrors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") consoleErrors.push(message.text());
+  });
+  if (windows) {
+    const pid = await verifyLargeWindowsLaunch(app, page, config, userData, host);
+    rss = await startWindowsMemory(pid, workerPath, launch.env, 100);
+  } else {
+    rss = makeRssSampler(app.process().pid);
+    rss.start();
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    host.viewport_css = [1440, 1000];
+  }
   await visible(page, page.getByRole("main", { name: "Loci workspace" }), "image-first welcome");
   await installDialogs(app);
   await page.getByRole("button", { name: "Open images", exact: true }).click();
@@ -593,8 +599,7 @@ try {
     "both imported whole-slide sources",
     180_000,
   );
-  await page.locator("details.workbench-file-menu summary").click();
-  await page.getByRole("button", { name: "Save as study…", exact: true }).click();
+  await fileMenuAction(page, "Save as study…");
   await waitForValue(
     () => fs.access(path.join(studyPath, "study.sqlite3")).then(() => true).catch(() => false),
     Boolean,
@@ -799,8 +804,7 @@ try {
   assert.equal(exportedResult.review.disposition, "reviewed");
   const roiManifestFilesVerified = await verifyExportManifest(roiExportPath, roiResult);
 
-  await selectAdvancedTool(page, "Import & share", "Import & share results");
-  await page.getByRole("button", { name: "Open study", exact: true }).click();
+  await reopenStudy(page);
   const reopenedSnapshot = await waitForValue(
     () => snapshot(page),
     (state) => state.sources.some((item) => item.sha256 === fixture.svs.sha256) &&
@@ -939,9 +943,10 @@ try {
     expectedAfter[key] = await identity(value.file);
     assert.deepEqual(expectedAfter[key], expectedBefore[key], "Source identity changed: " + value.file);
   }
+  const git = windows ? "git" : "/usr/bin/git";
   const [tree, status, harnessIdentity, appIdentity, asarIdentity, workerIdentity] = await Promise.all([
-    run("/usr/bin/git", ["rev-parse", "HEAD"], { cwd: projectRoot }),
-    run("/usr/bin/git", ["status", "--short"], { cwd: projectRoot }),
+    run(git, ["rev-parse", "HEAD"], { cwd: projectRoot, windowsHide: true }),
+    run(git, ["status", "--short"], { cwd: projectRoot, windowsHide: true }),
     identity(harnessPath),
     identity(executablePath),
     identity(asarPath),
@@ -953,13 +958,14 @@ try {
     generated_at_utc: new Date().toISOString(),
     tested_tree: tree.stdout.trim(),
     tested_working_tree_has_changes: status.stdout.trim().length > 0,
-    tested_working_tree_status: status.stdout.trim().split("\n").filter(Boolean),
+    tested_working_tree_status: status.stdout.trim().split(/\r?\n/u).filter(Boolean),
     harness: {
       file: path.relative(projectRoot, harnessPath),
+      platform_driver: await identity(path.join(import.meta.dirname, "large-windows-qa.mjs")),
       ...harnessIdentity,
     },
-    app: { bundle: appBundle, executable: appIdentity, asar: asarIdentity, worker: workerIdentity },
-    host: { platform: process.platform, arch: process.arch, release: os.release(), viewport_css: [1440, 1000] },
+    app: { bundle: appBundle, executable: appIdentity, asar: asarIdentity, worker: workerIdentity, build },
+    host,
     paths: { run_root: runRoot, user_data: userData, study: studyPath, output: outputPath },
     dialogs: await dialogTrace(app),
     source_identity_before: expectedBefore,
@@ -973,13 +979,13 @@ try {
   await fs.writeFile(path.join(outputPath, "qa-report.json"), JSON.stringify(report, null, 2) + "\n");
   process.stdout.write(JSON.stringify(report, null, 2) + "\n");
 } catch (error) {
-  if (!memory) memory = await rss.stop().catch(() => undefined);
-  await screenshot(page, "failure").catch(() => undefined);
+  if (!memory && rss) memory = await rss.stop().catch(() => undefined);
+  if (page) await screenshot(page, "failure").catch(() => undefined);
   await fs.writeFile(
     path.join(outputPath, "failure.json"),
-    JSON.stringify({ error: String(error?.stack ?? error), memory, pageErrors, consoleErrors }, null, 2) + "\n",
+    JSON.stringify({ error: String(error?.stack ?? error), host, build, memory, pageErrors, consoleErrors }, null, 2) + "\n",
   ).catch(() => undefined);
   throw error;
 } finally {
-  await app.close().catch(() => undefined);
+  if (app) await app.close().catch(() => undefined);
 }

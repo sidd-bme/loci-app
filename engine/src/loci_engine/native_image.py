@@ -2383,7 +2383,9 @@ class NativeImageSession:
     ) -> None:
         # Keep the user-selected link path absolute so a later process cwd
         # change cannot retarget a relative session path accidentally.
-        self._path = Path(path).absolute()
+        from .windows_paths import local_io_path
+
+        self._path = local_io_path(Path(path).absolute())
         try:
             self._canonical_path = self._path.resolve(strict=True)
         except OSError as exc:

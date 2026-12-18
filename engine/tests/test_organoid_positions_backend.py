@@ -7,6 +7,7 @@ from zipfile import ZipFile
 
 import numpy as np
 import pytest
+from local_links import file_link
 
 from loci_engine import organoid_positions_backend as backend
 from loci_engine import organoid_positions_spec as spec
@@ -59,14 +60,15 @@ def test_symlink_and_cancelled_install_do_not_publish(tmp_path, monkeypatch):
     model.write_bytes(contents)
     _pin(contents, monkeypatch)
     alias = tmp_path / "alias.keras"
-    alias.symlink_to(model)
+    file_link(alias, model)
     with pytest.raises(ValueError, match="Could not install"):
         backend.install_organoid_positions_model(alias)
+    alias.unlink()
     with pytest.raises(InterruptedError, match="cancelled"):
         backend.install_organoid_positions_model(model, cancel_check=lambda: True)
     installed = backend.managed_model_path()
     installed.parent.mkdir(parents=True)
-    installed.symlink_to(model)
+    file_link(installed, model)
     assert backend.model_status()["code"] == "model_invalid"
     with pytest.raises(ValueError, match="Install the pinned"):
         backend.verified_model_bytes()

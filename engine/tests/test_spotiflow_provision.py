@@ -24,8 +24,6 @@ def setup(request):
 
 @pytest.fixture
 def local(tmp_path, monkeypatch):
-    if os.name != "posix":
-        pytest.skip("Runtime installation uses a POSIX process and file lease")
     monkeypatch.setenv("LOCI_MODEL_HOME", str(tmp_path / "models"))
     for installer in (spotiflow, stardist):
         monkeypatch.setattr(installer.backend, "supported", lambda: True)
@@ -35,6 +33,10 @@ def local(tmp_path, monkeypatch):
 
 def test_exact_release_wheels_and_manual_requirements_alias():
     lock, downloads = spotiflow.manifest()
+    if os.name == "nt":
+        assert (lock, downloads) == common.runtime_windows.manifest("spotiflow")
+        assert spotiflow.plan()["download_bytes"] == 327643356
+        return
     assert len(downloads) == 94
     assert downloads[:2] == [assets.UV, assets.PYTHON]
     assert sum(a.size for a in downloads) == spotiflow.total_bytes == 288728715
@@ -106,7 +108,10 @@ def test_cancelled_before_start_and_conflicting_installs(local, monkeypatch, set
 
 
 def test_cancel_during_transfer_keeps_existing_registration(local, monkeypatch, setup):
-    data = {"runtime": setup.backend.SITE_SHA256, "directory": str(local / "unavailable")}
+    data = {
+        "runtime": common.runtime_windows.local_site(setup.name, setup.backend.SITE_SHA256),
+        "directory": str(local / "unavailable"),
+    }
     setup.backend._publish("runtime.json", json.dumps(data).encode())
     monkeypatch.setattr(
         setup.backend,
@@ -130,7 +135,12 @@ def test_fail_closed_and_reuse_verified_existing_runtime(local, monkeypatch, set
     default = local / "prior-runtime"
     setup.backend._publish(
         "runtime.json",
-        json.dumps({"runtime": setup.backend.SITE_SHA256, "directory": str(default)}).encode(),
+        json.dumps(
+            {
+                "runtime": common.runtime_windows.local_site(setup.name, setup.backend.SITE_SHA256),
+                "directory": str(default),
+            }
+        ).encode(),
     )
 
     def reject(*_):
@@ -142,6 +152,7 @@ def test_fail_closed_and_reuse_verified_existing_runtime(local, monkeypatch, set
         common, "_unpack", lambda cache, stage, candidate, check: candidate / "python"
     )
     monkeypatch.setattr(common, "_run_uv", lambda *_: None)
+    monkeypatch.setattr(common.runtime_windows, "build_site", lambda *_, on_install: on_install())
     with pytest.raises(ValueError, match="Runtime content"):
         setup.provision(ID)
     assert setup._registered() == default
@@ -163,6 +174,7 @@ def test_atomic_publish_can_be_cancelled_after_full_install(local, monkeypatch, 
         common, "_unpack", lambda cache, stage, candidate, check: candidate / "python"
     )
     monkeypatch.setattr(common, "_run_uv", lambda *_: None)
+    monkeypatch.setattr(common.runtime_windows, "build_site", lambda *_, on_install: on_install())
     monkeypatch.setattr(setup.backend, "validate_runtime", lambda *_: setup.cancel(ID))
     with pytest.raises(InterruptedError):
         setup.provision(ID)
@@ -173,6 +185,10 @@ def test_atomic_publish_can_be_cancelled_after_full_install(local, monkeypatch, 
 
 def test_stardist_exact_releases_and_manual_lock():
     raw, downloads = stardist.manifest()
+    if os.name == "nt":
+        assert (raw, downloads) == common.runtime_windows.manifest("stardist")
+        assert stardist.plan()["download_bytes"] == 602978828
+        return
     assert len(downloads) == 59
     assert downloads[:2] == [assets.UV, assets.PYTHON]
     assert sum(asset.size for asset in downloads) == stardist.total_bytes == 432214228

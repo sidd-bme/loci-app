@@ -990,6 +990,7 @@ def test_antigravity_access_bundles_keep_distinct_studies_and_existing_files(tmp
         bundle(4, ["antigravity"])
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows locks the directory during staging")
 def test_replaced_staging_directory_is_not_published_or_deleted(tmp_path, monkeypatch):
     workbench, _, request = make_study(tmp_path)
     fsync = research_agent_setup._fsync_directory
@@ -1009,3 +1010,93 @@ def test_replaced_staging_directory_is_not_published_or_deleted(tmp_path, monkey
     assert not (tmp_path / "access").exists()
     assert (replaced[0] / "unrelated.txt").read_text() == "Keep this replacement"
     assert (tmp_path / "displaced-stage/agent-policy.json").is_file()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="requires Windows NTFS")
+@pytest.mark.parametrize("client", ["codex", "antigravity"])
+def test_windows_private_agent_access_and_revocation(tmp_path, client):
+    from loci_engine import agent_sessions
+    from loci_engine import windows_files as files
+    from loci_engine.windows_paths import local_io_path
+
+    workbench, source, request = make_study(tmp_path)
+    parent = tmp_path
+    while len(str(parent)) < 223:
+        parent = parent / "long path for the analysis team"
+        local_io_path(parent).mkdir()
+    target = parent / "β O'Brien & research"
+    receipt = create_agent_access(workbench, access_request(request, client=client), target)
+    policy_path = target / "agent-policy.json"
+    assert len(str(policy_path)) >= 260
+    policy = load_policy(policy_path)
+    policy.recheck()
+    grant = policy.sources[source["id"]]
+    assert grant.z == (0, 1, 2, 3) and grant.measurement_channels == (0,)
+    assert grant.t == (0,) and grant.c == (0,)
+    with files.directory(target, private_leaf=True) as folder:
+        files.check_confidential(folder.fd)
+    for path in local_io_path(target).rglob("*"):
+        if path.is_file():
+            fd = files.open_path(target / path.relative_to(local_io_path(target)))
+            try:
+                files.check_confidential(fd)
+            finally:
+                os.close(fd)
+    readme = local_io_path(target / "README.txt").read_text(encoding="utf-8")
+    workspace = target / receipt[f"{client}_workspace"]
+    assert "Set-Location -LiteralPath '" + str(workspace).replace("'", "''") + "'" in readme
+    manual = tomllib.loads(local_io_path(target / "codex-config.toml").read_text(encoding="utf-8"))
+    assert manual["mcp_servers"]["loci-research"]["args"][-1] == str(policy_path)
+    agent_sessions.control_agent_session(
+        workbench, {"action": "revoke_policy", "policy_sha256": receipt["policy_sha256"]}
+    )
+    assert not local_io_path(policy_path).exists()
+    with pytest.raises(ValueError):
+        policy.recheck()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="requires Windows NTFS")
+def test_windows_agent_staging_lock_and_failed_flush(tmp_path, monkeypatch):
+    from loci_engine import windows_files as files
+
+    workbench, _, request = make_study(tmp_path)
+    before = workbench.snapshot()["agent_sessions"]["policies"]
+    target = tmp_path / "access"
+
+    def failed_flush(folder, fd, **kwargs):
+        with pytest.raises(OSError):
+            folder.rename(folder.with_name("displaced"))
+        raise InterruptedError("stop publication")
+
+    monkeypatch.setattr(files, "flush_tree", failed_flush)
+    with pytest.raises(InterruptedError, match="stop publication"):
+        create_agent_access(workbench, access_request(request, client="codex"), target)
+    assert not target.exists() and not list(tmp_path.glob(".loci-agent-access-*"))
+    assert workbench.snapshot()["agent_sessions"]["policies"] == before
+
+
+@pytest.mark.skipif(os.name != "nt", reason="requires Windows NTFS")
+def test_windows_agent_access_refuses_junctions_and_linked_policy(tmp_path):
+    import _winapi
+
+    from loci_engine import agent_sessions
+
+    workbench, _, request = make_study(tmp_path)
+    real = tmp_path / "workspace"
+    real.mkdir()
+    alias = tmp_path / "alias"
+    _winapi.CreateJunction(str(real), str(alias))
+    with pytest.raises((OSError, ValueError)):
+        create_agent_access(workbench, access_request(request), alias / "redirected")
+    assert not list(real.iterdir())
+    receipt = create_agent_access(workbench, access_request(request), real / "access")
+    policy_path = real / "access" / "agent-policy.json"
+    policy = load_policy(policy_path)
+    copy = tmp_path / "alias.json"
+    copy.hardlink_to(policy_path)
+    with pytest.raises(ValueError):
+        policy.recheck()
+    agent_sessions.control_agent_session(
+        workbench, {"action": "revoke_policy", "policy_sha256": receipt["policy_sha256"]}
+    )
+    assert policy_path.exists() and copy.samefile(policy_path)

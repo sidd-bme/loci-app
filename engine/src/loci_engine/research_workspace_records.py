@@ -88,11 +88,10 @@ def read_visibility(project: ResearchProject) -> dict[str, Any]:
     integer(document["revision"], "saved workspace revision", 1, 2**53 - 1)
     if document.get("kind") != "workspace":
         raise ValueError("Saved workspace envelope is invalid")
-    validate_visibility(
-        document["data"],
-        {item["id"]: item for item in project.list_sources()},
-        project.result_binding,
-    )
+    with project.result_binding_reader() as resolve:
+        validate_visibility(
+            document["data"], {item["id"]: item for item in project.list_sources()}, resolve
+        )
     return document
 
 
@@ -115,6 +114,15 @@ def update_visibility(project: ResearchProject, request: Any) -> dict[str, Any]:
             previous["data"], {item["id"]: item for item in project.list_sources()}
         ),
     }
+    with project.result_binding_reader() as resolve:
+        _apply_visibility_changes(project, request, data, resolve)
+        validate_visibility(data, {item["id"]: item for item in project.list_sources()}, resolve)
+    return project.put_document(
+        "workspace", project.meta["project_id"], data, expected_revision=revision
+    )
+
+
+def _apply_visibility_changes(project, request, data, resolve):
     changed = 0
     for kind, fingerprint in (("sources", "sha256"), ("results", "revision_hash")):
         changes = request[kind]
@@ -128,11 +136,7 @@ def update_visibility(project: ResearchProject, request: Any) -> dict[str, Any]:
             if record_id in seen or type(entry["visible"]) is not bool:
                 raise ValueError("Workspace changes must be unique with explicit visibility")
             seen.add(record_id)
-            record = (
-                project.source(record_id)
-                if kind == "sources"
-                else project.result_binding(record_id)
-            )
+            record = project.source(record_id) if kind == "sources" else resolve(record_id)
             if record[fingerprint] != entry[fingerprint]:
                 raise ValueError("Workspace change uses a stale scientific identity")
             if entry["visible"]:
@@ -142,14 +146,6 @@ def update_visibility(project: ResearchProject, request: Any) -> dict[str, Any]:
             changed += 1
     if not changed:
         raise ValueError("Choose at least one image or result to change")
-    validate_visibility(
-        data,
-        {item["id"]: item for item in project.list_sources()},
-        project.result_binding,
-    )
-    return project.put_document(
-        "workspace", project.meta["project_id"], data, expected_revision=revision
-    )
 
 
 def reorder_sources(project: ResearchProject, request: Any) -> dict[str, Any]:
@@ -202,7 +198,8 @@ def reorder_sources(project: ResearchProject, request: Any) -> dict[str, Any]:
             {"id": source_id, "sha256": all_by_id[source_id]["sha256"]} for source_id in merged_ids
         ],
     }
-    validate_visibility(data, all_by_id, project.result_binding)
+    with project.result_binding_reader() as resolve:
+        validate_visibility(data, all_by_id, resolve)
     return project.put_document(
         "workspace", project.meta["project_id"], data, expected_revision=revision
     )

@@ -6,7 +6,8 @@ identifies published artifacts; successful import alone does not qualify a metho
 `method_protocol.py` and `method_runtime.py` provide a bounded Core Wasm lane;
 `research_methods.py` adds native-owned packages, exact-input preflight, external
 output adoption, durable publication and cold validation. No dependency or lock
-change is required. macOS and frozen-app execution still refuse before launching
+change is required. Windows x64 supports data-only exchange on local NTFS.
+Windows, macOS and frozen-app execution still refuse before launching
 a child. There is no remote transport. Linux execution additionally requires
 complete native-accepted qualification of the actual installed runtime and a
 current native-issued rights decision.

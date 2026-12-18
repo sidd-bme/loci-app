@@ -153,6 +153,19 @@ describe("Loci updates", () => {
     await screen.findByText(/run the Windows installer/);
   });
 
+  it("keeps the Windows preview's publisher warning after download verification", async () => {
+    const release = { ...mac, tag: "v0.2.0-beta.5", build: 116, file: "Loci-0.2.0-beta.5-win32-x64-Setup.exe" };
+    const candidate = { ...available, platform: "win32-x64" as const, installedBuild: 96, release };
+    const { api } = setup(candidate);
+    api.verify.mockResolvedValue({ ...candidate, verification: "verified" });
+    render(<UpdateSettings />);
+    expect(await screen.findByText(/Windows installer is unsigned/)).toBeVisible();
+    fireEvent.click(verify());
+    await screen.findByText(/run the Windows installer/);
+    expect(screen.getByText(/cannot verify the publisher/)).toBeVisible();
+    expect(api.verify).toHaveBeenCalledExactlyOnceWith(release.tag);
+  });
+
   it("prevents stale loads and checks from replacing a newer pushed result", async () => {
     const { api, publish } = setup();
     const read = deferredState();

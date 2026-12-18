@@ -233,7 +233,9 @@ def test_cancelled_decoder_cannot_publish_and_broad_grant_cannot_submit(scene, m
     assert not w.project.list_results()
 
 
-@pytest.mark.parametrize("field", ["crop_border", "label_digest", "runtime", "halo"])
+@pytest.mark.parametrize(
+    "field", ["crop_border", "label_digest", "runtime", "halo", "platform", "torch"]
+)
 def test_revalidation_refuses_forged_measurements_or_provenance(scene, monkeypatch, field):
     w, req, _, _ = scene
     monkeypatch.setattr(plantseg, "_predict", predict)
@@ -248,6 +250,17 @@ def test_revalidation_refuses_forged_measurements_or_provenance(scene, monkeypat
         p["plantseg"]["decoder"]["labels_sha256"] = "0" * 64
     elif field == "runtime":
         p["plantseg"]["decoder"]["runtime_distribution"]["python"] = "3.13.0"
+    elif field in {"platform", "torch"}:
+        from loci_engine import cpu_torch, runtime_windows
+
+        receipt = p["plantseg"]["decoder"]
+        receipt["runtime_distribution"] = decoder._distribution_identity(
+            runtime_windows.archives.BASE_SHA256
+        )
+        rt = receipt["boundary"]["runtime"]
+        rt["torch"] = cpu_torch.WINDOWS[0]
+        w.project.validate_result_arrays(record)
+        rt["torch"] = cpu_torch.BASE[0] if field == "platform" else "2.13.0+cu130"
     elif field == "halo":
         p["plantseg"]["context_selection"]["width"] += 1
     with pytest.raises(ValueError, match="PlantSeg"):
@@ -281,8 +294,10 @@ def test_preview_runs_on_native_selection_without_storing_results(monkeypatch, s
     operation = "plantseg_preview"
     with pytest.raises(PermissionError):
         submit_job(w, req, "assistant-preview", operation, owner={"policy_sha256": "a" * 64})
+
     def reject_storage(*args, **kwargs):
         raise AssertionError("Preview attempted to create a result artifact")
+
     monkeypatch.setattr(w.project, "store_array", reject_storage)
     output = run_job(w, submit_job(w, req, "manual-preview", operation)["id"])
     assert output["job"]["state"] == "succeeded" and output["job"]["result_ids"] == []

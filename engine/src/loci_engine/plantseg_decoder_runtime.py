@@ -1,4 +1,4 @@
-"""Opt-in, verified PlantSeg Multicut runtime on Apple silicon macOS 14+."""
+"""Opt-in, verified PlantSeg Multicut runtime for Apple silicon macOS 14+ and Windows x64."""
 
 import hashlib
 import json
@@ -13,6 +13,7 @@ from pathlib import Path
 
 import numpy as np
 
+from . import runtime_windows
 from . import tapenade_runtime as trusted
 from .cellpose_backend import _default_model_home
 from .method_runtime import _stop_child
@@ -23,10 +24,20 @@ from .tapenade_backend import _bounded_read
 MODEL_ID = "plantseg-ovules-ds1x"
 LOCK_SHA256 = "e3384e326009dd139a906c803542253cb49af9e26b17742294351fd39a549202"
 SITE_SHA256 = "271f095fdde46944aebc00b0a6b13347da179b5f58e1b8e65971ca8e794394a2"
-WORKER_SHA256 = "17f843a90062753c9bec888befd02ac9748659661a160e687cd166192c35fefd"
+WORKER_SHA256 = "962c1f0a96dfcb402b76f020df8d4815d9c67551b909a18854f73f7060f6a352"
+ORIGINAL_WORKER_SHA256 = "17f843a90062753c9bec888befd02ac9748659661a160e687cd166192c35fefd"
 
 
 def _distribution_identity(base_sha):
+    if base_sha == runtime_windows.archives.BASE_SHA256:
+        return {
+            "python": "3.12.13",
+            "platform": runtime_windows.PLATFORM,
+            "base_libraries_sha256": base_sha,
+            **runtime_windows.identity("plantseg", base_sha, SITE_SHA256, trusted.PYTHON_SHA256),
+            "wheel_lock_sha256": runtime_windows.PROFILES["plantseg"].lock_sha256,
+            "worker_sha256": WORKER_SHA256,
+        }
     return {
         "python": "3.12.13",
         "platform": "macOS-arm64",
@@ -43,17 +54,30 @@ def validate_runtime_distribution(identity):
     if not isinstance(identity, dict):
         raise ValueError("Missing PlantSeg decoder distribution identity.")
     base_sha = identity.get("base_libraries_sha256")
-    if base_sha not in trusted.APPROVED_BASES or identity != _distribution_identity(base_sha):
+    if not runtime_windows.approved("plantseg", base_sha, trusted.APPROVED_BASES):
+        raise ValueError("Unrecognized PlantSeg decoder distribution identity.")
+    expected = _distribution_identity(base_sha)
+    # Preserve the previous Mac worker identity for records saved before Windows support.
+    if (
+        base_sha in trusted.APPROVED_BASES
+        and identity.get("worker_sha256") == ORIGINAL_WORKER_SHA256
+    ):
+        expected["worker_sha256"] = ORIGINAL_WORKER_SHA256
+    if identity != expected:
         raise ValueError("Unrecognized PlantSeg decoder distribution identity.")
 
 
 def supported():
+    if os.name == "nt":
+        return runtime_windows.supported() and "plantseg" in runtime_windows.SITE_DIGESTS
     major = platform.mac_ver()[0].split(".")[0]
     return trusted.supported() and major.isdecimal() and int(major) >= 14
 
 
 def _store(create=False):
     root = _default_model_home() / "plantseg-ovules-multicut-v1"
+    if os.name == "nt":
+        return runtime_windows.store(root, create)
     if create:
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
     if root.is_symlink():
@@ -66,7 +90,7 @@ def _registered():
     if (
         not isinstance(record, dict)
         or set(record) != {"runtime", "directory"}
-        or record["runtime"] != SITE_SHA256
+        or record["runtime"] != runtime_windows.local_site("plantseg", SITE_SHA256)
         or not isinstance(record["directory"], str)
         or not Path(record["directory"]).is_absolute()
     ):
@@ -78,6 +102,8 @@ def _publish(name, data):
     if name != "runtime.json":
         raise ValueError("Invalid PlantSeg registration destination.")
     root = _store(create=True)
+    if os.name == "nt":
+        return runtime_windows.publish(root, name, data)
     with tempfile.NamedTemporaryFile(dir=root, delete=False) as out:
         tmp = Path(out.name)
         try:
@@ -91,6 +117,8 @@ def _publish(name, data):
 
 def validate_runtime(directory, check=None):
     """Read and hash the interpreter and importable trees without executing them."""
+    if os.name == "nt":
+        return runtime_windows.validate("plantseg", directory, check)
     if not supported():
         raise ValueError("PlantSeg Multicut requires Apple silicon macOS 14 or later.")
     try:
@@ -136,6 +164,7 @@ def status():
 
 
 def _status(platform_supported, ready):
+    windows = os.name == "nt"
     return {
         "model_id": MODEL_ID,
         "component": "multicut-decoder",
@@ -144,8 +173,10 @@ def _status(platform_supported, ready):
         "ready": ready,
         "python": "3.12.13",
         "packages": dict(DECODER_PACKAGES),
-        "runtime_files_sha256": SITE_SHA256,
-        "wheel_lock_sha256": LOCK_SHA256,
+        "runtime_files_sha256": runtime_windows.local_site("plantseg", SITE_SHA256),
+        "wheel_lock_sha256": runtime_windows.PROFILES["plantseg"].lock_sha256
+        if windows
+        else LOCK_SHA256,
     }
 
 
@@ -157,7 +188,11 @@ def register_runtime(directory):
     _publish(
         "runtime.json",
         json.dumps(
-            {"runtime": SITE_SHA256, "directory": str(env.resolve())}, ensure_ascii=False
+            {
+                "runtime": runtime_windows.local_site("plantseg", SITE_SHA256),
+                "directory": str(env.resolve()),
+            },
+            ensure_ascii=False,
         ).encode(),
     )
     return _status(True, True)
@@ -201,30 +236,33 @@ def _execute(python, site, work, boundary, check):
     }
     boundary.tofile(work / "probabilities.f32")
     check()
-    with subprocess.Popen(
-        command,
-        cwd=work,
-        env=env,
-        start_new_session=True,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    ) as child:
-        try:
-            deadline = time.monotonic() + 150
-            while child.poll() is None:
+    if os.name == "nt":
+        runtime_windows.execute(command, work, env, check, 150, "PlantSeg", cpu_seconds=120)
+    else:
+        with subprocess.Popen(
+            command,
+            cwd=work,
+            env=env,
+            start_new_session=True,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        ) as child:
+            try:
+                deadline = time.monotonic() + 150
+                while child.poll() is None:
+                    check()
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError("PlantSeg Multicut exceeded its CPU time budget.")
+                    time.sleep(0.1)
                 check()
-                if time.monotonic() >= deadline:
-                    raise TimeoutError("PlantSeg Multicut exceeded its CPU time budget.")
-                time.sleep(0.1)
-            check()
-            if child.returncode:
-                raise ValueError(
-                    "The verified PlantSeg worker could not partition the boundary field."
-                )
-        except BaseException:
-            _stop_child(child)
-            raise
+                if child.returncode:
+                    raise ValueError(
+                        "The verified PlantSeg worker could not partition the boundary field."
+                    )
+            except BaseException:
+                _stop_child(child)
+                raise
     result = _bounded_read(work / "partition.u32", boundary.size * 4, exact_size=True)
     return np.frombuffer(result, dtype="<u4").reshape(boundary.shape)
 

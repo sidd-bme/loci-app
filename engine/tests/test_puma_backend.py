@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from local_links import file_link
 
 from loci_engine import puma_backend as backend
 from loci_engine.tissue_model_profiles import PUMA_MIN_WORKING_BYTES, PUMA_RGB_POLICY
@@ -227,7 +228,7 @@ def test_resource_preflight_uses_full_context_and_exceeds_generic_512mib(monkeyp
 
     monkeypatch.setattr(backend, "_import_runtime", unexpected)
     monkeypatch.setattr(backend, "_verified_weights", unexpected)
-    with pytest.raises(backend.PumaBackendError, match="2 and 8 GiB"):
+    with pytest.raises(backend.PumaBackendError, match="at least 2 GiB"):
         backend.infer_puma(rgb, request, weights=_weights(tmp_path), working_bytes=512 * 1024**2)
 
 
@@ -278,7 +279,7 @@ def test_weight_identity_refuses_relative_path_wrong_hash_size_and_symlink(monke
         ):
             pass
     link = tmp_path / "linked.pth"
-    link.symlink_to(weights.path)
+    file_link(link, weights.path)
     with (
         pytest.raises(backend.PumaBackendError, match="link"),
         backend._verified_weights(
@@ -290,11 +291,18 @@ def test_weight_identity_refuses_relative_path_wrong_hash_size_and_symlink(monke
 
 def test_weight_tampering_during_use_and_same_size_wrong_content_are_refused(monkeypatch, tmp_path):
     weights = _small_verified_weights(monkeypatch, tmp_path)
-    with (
-        pytest.raises(backend.PumaBackendError, match="changed during use"),
-        backend._verified_weights(weights),
-    ):
+    if os.name == "nt":
+        original = weights.path.read_bytes()
+        with backend._verified_weights(weights), pytest.raises(PermissionError):
+            weights.path.write_bytes(b"X" * weights.size_bytes)
+        assert weights.path.read_bytes() == original
         weights.path.write_bytes(b"X" * weights.size_bytes)
+    else:
+        with (
+            pytest.raises(backend.PumaBackendError, match="changed during use"),
+            backend._verified_weights(weights),
+        ):
+            weights.path.write_bytes(b"X" * weights.size_bytes)
     with (
         pytest.raises(backend.PumaBackendError, match="hash mismatch"),
         backend._verified_weights(weights),
@@ -579,14 +587,21 @@ def test_final_source_and_weights_rechecks_prevent_return_on_mutation(
         else:
             weights.path.write_bytes(b"X" * weights.size_bytes)
 
-    with pytest.raises(backend.PumaBackendError, match="changed"):
-        backend.infer_puma(
-            rgb,
-            _request(64, 64),
-            weights=weights,
-            working_bytes=PUMA_MIN_WORKING_BYTES,
-            progress=mutate,
-        )
+    try:
+        with pytest.raises(backend.PumaBackendError, match="changed"):
+            backend.infer_puma(
+                rgb,
+                _request(64, 64),
+                weights=weights,
+                working_bytes=PUMA_MIN_WORKING_BYTES,
+                progress=mutate,
+            )
+    except PermissionError as error:
+        # A write-excluding NTFS read can prevent the mutation entirely.
+        if os.name != "nt" or mutation != "weights" or error.errno != 13:
+            raise
+        assert Path(error.filename) == weights.path
+        assert hashlib.sha256(weights.path.read_bytes()).hexdigest() == weights.sha256
     assert not backend._EXECUTION_LOCK.locked()
 
 
@@ -607,3 +622,11 @@ def test_tampered_plan_coverage_is_refused(torch_runtime):
             check=None,
             progress=None,
         )
+
+
+def test_correct_weights_survive_rename_without_changed_content(monkeypatch, tmp_path):
+    weights = _small_verified_weights(monkeypatch, tmp_path)
+    before = weights.path.read_bytes()
+    weights.path.rename(tmp_path / "moved").rename(weights.path)
+    with backend._verified_weights(weights) as stream:
+        assert stream.read() == before

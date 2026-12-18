@@ -82,6 +82,27 @@ def _read_file(path, maximum):
     """Copy bounded regular bytes; reject component links and replacement races."""
     try:
         path = Path(path)
+        if os.name == "nt":
+            from .windows_files import directory, open_regular
+            from .windows_paths import validate_windows_path
+
+            validate_windows_path(path)
+            with (
+                directory(path.parent) as parent,
+                os.fdopen(open_regular(parent.fd, path.name), "rb") as handle,
+            ):
+                # The held file excludes writers and rename. NTFS ctime has
+                # different meanings for path and handle stat on Python 3.12.
+                size = os.fstat(handle.fileno()).st_size
+                if not 1 <= size <= maximum:
+                    raise ValueError(
+                        "Selected method input exceeds its bounded regular-file contract"
+                    )
+                value = handle.read(size + 1)
+                parent.verify()
+                if len(value) != size or os.fstat(handle.fileno()).st_nlink != 1:
+                    raise ValueError("Selected method input changed during bounded import")
+                return value
         if not path.is_absolute() or any(p.is_symlink() for p in (path, *path.parents)):
             raise ValueError("Selected method input must be an absolute file without symlinks")
         before = path.lstat()
@@ -620,8 +641,9 @@ def _validate_qualification_evidence(receipt, identity):
             raise ValueError("Qualification probe failed unexpectedly")
     if (
         probes["address-space"]["returncode"] != 0
-        or probes["cpu"]["returncode"] != -signal.SIGKILL
-        or probes["file-size"]["returncode"] not in {0, -signal.SIGXFSZ}
+        # The evidence is from Linux, even when inspected on another OS.
+        or probes["cpu"]["returncode"] != -getattr(signal, "SIGKILL", 9)
+        or probes["file-size"]["returncode"] not in {0, -getattr(signal, "SIGXFSZ", 25)}
         or any(probes[name]["returncode"] != 0 for name in ("fuel", "stack", "heap"))
         or "fuel consumed" not in probes["fuel"]["stdout"]
         or "call stack exhausted" not in probes["stack"]["stdout"]
@@ -898,7 +920,12 @@ def export_input(workbench, destination, request, *, authority):
     if request["preflight_hash"] != accepted["preflight_hash"]:
         raise ValueError("Method input export preflight is stale")
     target = Path(destination)
-    if (
+    if os.name == "nt":
+        from .windows_files import directory, staged_file
+        from .windows_paths import validate_windows_path
+
+        validate_windows_path(target)
+    elif (
         not target.is_absolute()
         or any(p.is_symlink() for p in (target, *target.parents))
         or not target.parent.is_dir()
@@ -907,7 +934,8 @@ def export_input(workbench, destination, request, *, authority):
         raise ValueError(
             "Method input export requires an absent absolute destination without links"
         )
-    parent_identity = target.parent.stat()
+    else:
+        parent_identity = target.parent.stat()
     members = {
         "input.bin": accepted["snapshot"].buffer,
         "binding.json": canonical_json(accepted["preflight"]).encode(),
@@ -925,20 +953,43 @@ def export_input(workbench, destination, request, *, authority):
         "execution": "not-performed",
     }
     members["receipt.json"] = canonical_json(receipt).encode()
-    fd, temporary = tempfile.mkstemp(prefix=".method-input-", dir=target.parent)
-    try:
-        with os.fdopen(fd, "w+b") as handle:
-            with zipfile.ZipFile(handle, "w", compression=zipfile.ZIP_STORED) as archive:
-                for name, value in members.items():
-                    archive.writestr(name, value)
-            handle.flush()
-            os.fsync(handle.fileno())
-        from .working_result import _sha256_file_stable
 
-        archive_sha256, _ = _sha256_file_stable(Path(temporary), reject_symlink=True)
+    def write_archive(handle):
+        with zipfile.ZipFile(handle, "w", compression=zipfile.ZIP_STORED) as archive:
+            for name, value in members.items():
+                archive.writestr(name, value)
+        handle.flush()
+        os.fsync(handle.fileno())
+
+    def recheck():
         current = validate_request(workbench, base)
         if current["preflight_hash"] != accepted["preflight_hash"]:
             raise ValueError("Method inputs changed before export publication")
+
+    if os.name == "nt":
+        try:
+            with (
+                directory(target.parent) as parent,
+                staged_file(parent.fd, target.name, check=parent.verify) as fd,
+            ):
+                with os.fdopen(fd, "w+b", closefd=False) as handle:
+                    write_archive(handle)
+                    handle.seek(0)
+                    archive_sha256 = hashlib.file_digest(handle, "sha256").hexdigest()
+                recheck()
+        except OSError as exc:
+            raise ValueError(
+                "Method input export could not publish its absent destination"
+            ) from exc
+        return {**receipt, "basename": target.name, "sha256": archive_sha256}
+    fd, temporary = tempfile.mkstemp(prefix=".method-input-", dir=target.parent)
+    try:
+        with os.fdopen(fd, "w+b") as handle:
+            write_archive(handle)
+        from .working_result import _sha256_file_stable
+
+        archive_sha256, _ = _sha256_file_stable(Path(temporary), reject_symlink=True)
+        recheck()
         after = target.parent.stat()
         if (after.st_dev, after.st_ino) != (parent_identity.st_dev, parent_identity.st_ino) or any(
             p.is_symlink() for p in (target, *target.parents)

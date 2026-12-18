@@ -1,4 +1,4 @@
-"""Local setup for the BioImage.IO diplomatic-bug v3 interactive ViT-B checkpoint."""
+"""Local setup for BioImage.IO v3 interactive µSAM LM checkpoints."""
 
 from __future__ import annotations
 
@@ -13,13 +13,29 @@ from contextlib import contextmanager, suppress
 from pathlib import Path
 
 from . import microsam_prompt as model
+from . import microsam_variants as variants
 from .cellpose_backend import MODEL_HOME_ENV, _default_model_home
-from .tissue_model_store import CHUNK_BYTES, _directory, _file, _flags, _identity, _write
+from .microsam_variants import DEFAULT_MODEL_ID, Variant
+from .tissue_model_store import (
+    CHUNK_BYTES,
+    _directory,
+    _file,
+    _flags,
+    _identity,
+    _regular_info,
+    _write,
+)
 
-_STORE = "microsam-vit-b-lm-v3"
-_FILENAME = "vit_b.pt"
-# Status polling can reuse one verified inode. Inference always reads and hashes its own bytes.
-_verified_status_identity = None
+_DEFAULT_VARIANT = variants.variant(DEFAULT_MODEL_ID)
+_STORE = _DEFAULT_VARIANT.store
+_FILENAME = _DEFAULT_VARIANT.filename
+# Status polling can reuse one verified inode per variant. Inference always reads and hashes bytes.
+_verified_status_identities: dict[str, tuple[object, ...]] = {}
+
+
+def _checkpoint_error(spec: Variant) -> str:
+    backbone = spec.architecture.removeprefix("vit_").upper()
+    return f"Select the exact {spec.repository} v3 µSAM ViT-{backbone} LM checkpoint."
 
 
 def _path(value):
@@ -38,7 +54,7 @@ def _path(value):
 
 
 @contextmanager
-def _store(*, create=False):
+def _store(spec: Variant, *, create=False):
     # Resolve components through directory descriptors, including the configured model home.
     # _default_model_home normally resolves overrides, which would hide symlinks in that path.
     override = os.environ.get(MODEL_HOME_ENV)
@@ -46,7 +62,7 @@ def _store(*, create=False):
     with _directory(Path(home.anchor)) as anchor:
         for name in home.parts[1:]:
             anchor.child(name, create=create, private=False)
-        anchor.child(_STORE, create=create)
+        anchor.child(spec.store, create=create)
         anchor.verify()
         yield anchor
 
@@ -68,15 +84,24 @@ def _check(cancel_check):
         raise InterruptedError("µSAM checkpoint setup cancelled.")
 
 
-def _stream(parent, name, *, write=None, cancel_check=None, progress=None):
+def _stream(
+    parent,
+    name,
+    *,
+    spec: Variant | None = None,
+    write=None,
+    cancel_check=None,
+    progress=None,
+):
     """Only pass verified content to the caller. Bound every read, including the final EOF."""
+    spec = variants.variant(DEFAULT_MODEL_ID) if spec is None else spec
     _check(cancel_check)
-    with _file(parent.fd, name, expected_bytes=model.WEIGHTS_BYTES) as (fd, identity):
+    with _file(parent.fd, name, expected_bytes=spec.weights_bytes) as (fd, identity):
         digest = hashlib.sha256()
         size = 0
-        while size < model.WEIGHTS_BYTES:
+        while size < spec.weights_bytes:
             _check(cancel_check)
-            chunk = os.read(fd, min(CHUNK_BYTES, model.WEIGHTS_BYTES - size))
+            chunk = os.read(fd, min(CHUNK_BYTES, spec.weights_bytes - size))
             if not chunk:
                 break
             digest.update(chunk)
@@ -84,100 +109,158 @@ def _stream(parent, name, *, write=None, cancel_check=None, progress=None):
                 write(chunk)
             size += len(chunk)
             if progress:
-                progress(size, model.WEIGHTS_BYTES)
+                progress(size, spec.weights_bytes)
         if (
-            size != model.WEIGHTS_BYTES
+            size != spec.weights_bytes
             or os.read(fd, 1)
-            or digest.hexdigest() != model.WEIGHTS_SHA256
+            or digest.hexdigest() != spec.weights_sha256
         ):
-            raise ValueError("Select the exact diplomatic-bug v3 µSAM ViT-B LM checkpoint.")
+            raise ValueError(_checkpoint_error(spec))
     parent.verify()
     _check(cancel_check)
     return identity
 
 
-def _status(model_ready):
+def _status(spec: Variant, model_ready: bool):
     runtime_ready = (
-        os.open in os.supports_dir_fd and hasattr(os, "O_NOFOLLOW") and model.runtime_installed()
-    )
+        os.name == "nt" or (os.open in os.supports_dir_fd and hasattr(os, "O_NOFOLLOW"))
+    ) and model.runtime_installed()
     return {
-        "model_id": model.MODEL_ID,
+        "model_id": spec.model_id,
         "model_ready": model_ready,
         "runtime_ready": runtime_ready,
         "ready": model_ready and runtime_ready,
     }
 
 
-def status():
+def status(*, model_id: str = DEFAULT_MODEL_ID):
     """Path-free installed state. Querying the profile creates no files and does no setup."""
-    global _verified_status_identity
+    spec = variants.variant(model_id)
     model_ready = False
-    with suppress(OSError, ValueError), _store() as store:
-        with _file(store.fd, _FILENAME, expected_bytes=model.WEIGHTS_BYTES) as (_, identity):
-            key = (identity, model.WEIGHTS_SHA256)
-            if key != _verified_status_identity and _stream(store, _FILENAME) != identity:
+    with suppress(OSError, ValueError), _store(spec) as store:
+        with _file(store.fd, spec.filename, expected_bytes=spec.weights_bytes) as (_, identity):
+            key = (
+                spec.model_id,
+                spec.store,
+                spec.filename,
+                _identity(os.fstat(store.fd)),
+                identity,
+                spec.weights_bytes,
+                spec.weights_sha256,
+            )
+            if (
+                _verified_status_identities.get(spec.model_id) != key
+                and _stream(store, spec.filename, spec=spec) != identity
+            ):
                 raise ValueError("The managed µSAM checkpoint changed during verification.")
         store.verify()
-        _verified_status_identity = key
+        _verified_status_identities[spec.model_id] = key
         model_ready = True
-    return _status(model_ready)
+    if not model_ready:
+        _verified_status_identities.pop(spec.model_id, None)
+    return _status(spec, model_ready)
 
 
-def require_checkpoint(*, cancel_check=None) -> bytes:
+def require_checkpoint(*, model_id: str = DEFAULT_MODEL_ID, cancel_check=None) -> bytes:
     """Return the verified immutable bytes consumed by the restricted box-prompt runner."""
-    with _setup_io(), _store() as store, io.BytesIO() as data:
-        _stream(store, _FILENAME, write=data.write, cancel_check=cancel_check)
+    spec = variants.variant(model_id)
+    _check(cancel_check)
+    with _setup_io(), _store(spec) as store, io.BytesIO() as data:
+        _stream(store, spec.filename, spec=spec, write=data.write, cancel_check=cancel_check)
         return data.getvalue()
 
 
-def install_checkpoint(path, *, cancel_check=None, progress=None):
+def verify_checkpoint(*, model_id: str, cancel_check=None) -> None:
+    """Verify the full pinned file without buffering bytes when reusing a study embedding."""
+    spec = variants.variant(model_id)
+    _check(cancel_check)
+    with _setup_io(), _store(spec) as store:
+        _stream(store, spec.filename, spec=spec, cancel_check=cancel_check)
+
+
+def install_checkpoint(path, *, model_id: str = DEFAULT_MODEL_ID, cancel_check=None, progress=None):
     """Stream one explicitly selected file to a private, atomically published managed copy.
 
     progress(completed_bytes, total_bytes) reports copy progress. Publication follows verification.
     Cancellation is honored through the last check before publication.
     """
+    spec = variants.variant(model_id)
     source = _path(path)
     _check(cancel_check)
-    with _setup_io(), _directory(source.parent) as selected, _store(create=True) as store:
-        # Do not replace links, directories or other non-regular objects at the fixed name.
-        try:
-            existing = os.stat(_FILENAME, dir_fd=store.fd, follow_symlinks=False)
-        except FileNotFoundError:
-            pass
-        else:
-            if not stat.S_ISREG(existing.st_mode):
-                raise ValueError("The managed µSAM checkpoint must be a regular file.")
-            if os.path.samestat(
-                existing, os.stat(source.name, dir_fd=selected.fd, follow_symlinks=False)
-            ):
-                _stream(selected, source.name, cancel_check=cancel_check, progress=progress)
-                store.verify()
-                return _status(True)
-
-        temporary = f".microsam-{uuid.uuid4().hex}.part"
-        fd = os.open(temporary, _flags(write=True), 0o600, dir_fd=store.fd)
-        try:
-            _stream(
-                selected,
-                source.name,
-                write=lambda chunk: _write(fd, chunk),
-                cancel_check=cancel_check,
-                progress=progress,
-            )
-            os.fsync(fd)
-            staged = _identity(os.fstat(fd))
-            _stream(store, temporary, cancel_check=cancel_check)
-            if staged != _identity(os.stat(temporary, dir_fd=store.fd, follow_symlinks=False)):
-                raise ValueError("The staged µSAM checkpoint changed during setup.")
-            _check(cancel_check)
-            os.replace(temporary, _FILENAME, src_dir_fd=store.fd, dst_dir_fd=store.fd)
-            os.fsync(store.fd)
-        finally:
+    with _setup_io(), _directory(source.parent) as selected:
+        # Fail closed on non-regular files, wrong byte length or wrong digest before creating store.
+        _stream(selected, source.name, spec=spec, cancel_check=cancel_check)
+        with _store(spec, create=True) as store:
+            # Do not replace links, directories or other non-regular objects at the fixed name.
             try:
-                with suppress(FileNotFoundError):
-                    current = os.stat(temporary, dir_fd=store.fd, follow_symlinks=False)
-                    if os.path.samestat(os.fstat(fd), current):
-                        os.unlink(temporary, dir_fd=store.fd)
+                existing = _regular_info(store.fd, spec.filename)
+            except FileNotFoundError:
+                pass
+            else:
+                if not stat.S_ISREG(existing.st_mode):
+                    raise ValueError("The managed µSAM checkpoint must be a regular file.")
+                if os.path.samestat(existing, _regular_info(selected.fd, source.name)):
+                    _stream(
+                        selected,
+                        source.name,
+                        spec=spec,
+                        cancel_check=cancel_check,
+                        progress=progress,
+                    )
+                    store.verify()
+                    _verified_status_identities.pop(spec.model_id, None)
+                    return _status(spec, True)
+
+            if os.name == "nt":
+                from .windows_files import staged_file
+
+                def guard():
+                    store.verify()
+                    _check(cancel_check)
+
+                with staged_file(
+                    store.fd,
+                    spec.filename,
+                    replace=True,
+                    check=guard,
+                    expected=(spec.weights_bytes, spec.weights_sha256),
+                ) as fd:
+                    _stream(
+                        selected,
+                        source.name,
+                        spec=spec,
+                        write=lambda chunk: _write(fd, chunk),
+                        cancel_check=cancel_check,
+                        progress=progress,
+                    )
+                _verified_status_identities.pop(spec.model_id, None)
+                return _status(spec, True)
+            temporary = f".microsam-{uuid.uuid4().hex}.part"
+            fd = os.open(temporary, _flags(write=True), 0o600, dir_fd=store.fd)
+            try:
+                _stream(
+                    selected,
+                    source.name,
+                    spec=spec,
+                    write=lambda chunk: _write(fd, chunk),
+                    cancel_check=cancel_check,
+                    progress=progress,
+                )
+                os.fsync(fd)
+                staged = _identity(os.fstat(fd))
+                _stream(store, temporary, spec=spec, cancel_check=cancel_check)
+                if staged != _identity(os.stat(temporary, dir_fd=store.fd, follow_symlinks=False)):
+                    raise ValueError("The staged µSAM checkpoint changed during setup.")
+                _check(cancel_check)
+                os.replace(temporary, spec.filename, src_dir_fd=store.fd, dst_dir_fd=store.fd)
+                os.fsync(store.fd)
+                _verified_status_identities.pop(spec.model_id, None)
             finally:
-                os.close(fd)
-    return _status(True)
+                try:
+                    with suppress(FileNotFoundError):
+                        current = os.stat(temporary, dir_fd=store.fd, follow_symlinks=False)
+                        if os.path.samestat(os.fstat(fd), current):
+                            os.unlink(temporary, dir_fd=store.fd)
+                finally:
+                    os.close(fd)
+    return _status(spec, True)

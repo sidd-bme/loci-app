@@ -140,7 +140,7 @@ Conversion exports the full-resolution native T, C, and Z planes with no resampl
 - `image.ome.tif` (for OME-TIFF) or `image.ome.zarr` (OME-NGFF 0.4), and
 - `conversion.json`, recording original and output fingerprints, array shape, dtype, and recognized coordinates, timing, and plane positions.
 
-Loci reopens the output and checks every pixel before publishing both files together. Use a destination filesystem that supports atomic no-replace directory publication on macOS or Linux. If the destination cannot provide it, choose a supported local filesystem such as APFS on macOS. Keep the original for vendor headers, other pyramid levels, and future analysis. Display edits and study results stay in the study.
+Loci reopens the output and checks every pixel before publishing both files together. Choose a new destination on a fixed local NTFS drive on Windows x64 or a local filesystem such as APFS on Mac. Loci needs to publish the completed folder in one step without overwriting existing files. Keep the original for vendor headers, other pyramid levels, and future analysis. Display edits and study results stay in the study.
 
 RGB and indexed-colour images, whole slides, and medical series have separate export workflows. To export segmentation labels from a result, use **Results → Review & export**. The [capability matrix](CAPABILITY_MATRIX.md) lists the supported operations for each source type.
 
@@ -191,6 +191,7 @@ For independent fixture geometry, coordinate conventions, and provenance, see th
 - **Layers & results:** Select **Original image** to inspect the raw source display, or select a specific result row to inspect that exact derived revision. Rows display method names, object counts, and review states, adding creation-time or sequence labels when similar results need disambiguation. Open **Review & export → Review → Technical identity** for the full result ID and revision hash.
 - **Centre stage:** Displays the 2D image, A/B comparison, or 3D/MPR volume viewport.
 - The **right inspector** remembers the last tool you used in each group. Open the tool name in **Analyze** to see six groups of methods together. Move between sections with the left and right arrows, then press `Enter` to choose a tool. The browser closes as soon as you choose, leaving the image and the controls you need.
+- **System usage** sits at the right end of the bottom bar on Mac and Windows. Hover over the three small bars to see CPU, memory and disk use, or click to keep the readings open. With the button focused, press `Enter` to open it and `Esc` to close it. CPU and memory cover the whole computer. Disk shows used and total space on the drive that holds Loci’s local app data. If you save a study on another drive, check free space there separately. A dash means a reading is pending or unavailable.
 
 ### Workspace tools at a glance
 
@@ -497,20 +498,21 @@ Distance is computed as calibrated Euclidean length (`sqrt((dx * pixel_size_x)^2
 3. Choose **Segmentation input** by recorded channel name and numbered index (adjacent T/Z scope uses one-based labels; submitted API indices stay zero-based) and pick **Raw measurement channel** independently. **Display channel** and **Solo** remain presentation-only and never infer stains or fluorophores.
 4. Set threshold, **Components** or **Watershed**, foreground polarity, minimum object area, optional watershed split height, and border exclusion, then choose **Run recipe**. Analysis reads declared raw source data rather than rendered tone curves.
 
-- **Working-memory allowances:** **Recipe resources** shows the engine's working-memory estimate for the selected scope. The default **Recipe memory allowance** is 512 MiB and can be raised up to 8 GiB (or set via the hardware recommendation, which reads installed RAM and neither measures free memory nor reserves RAM). Estimates never execute analysis, and over-budget refusals publish no result. Cellpose-SAM, Cellpose-SAM v2, and Loci Adaptive Watershed expose a shared **Memory allowance** (256 MiB–8 GiB) that persists when switching methods; imported ONNX models use **Working memory**. Accepted allowances travel with saved recipes and results (label corrections record their own budget). Larger allowances never alter resolution or scientific settings, and separate GPU, checkpoint, decoder, and export caps remain in force.
+- **Working memory.** The **Recipe memory allowance** defaults to 512 MiB. Recipe resources estimates the current selection without running it. Loci Adaptive Watershed and both Cellpose profiles share the normal 256 MiB to 8 GiB choices with recipes. Imported ONNX models have their own **Working memory** setting.
+- **Larger local jobs.** On Macs and Windows PCs with more RAM, Cellpose and the [epidermis tissue model](TISSUE_MODELS.md) offer larger allowances. Open **About this limit** to refresh the free RAM reading. Options above 8 GiB leave at least 2 GiB or 10% of installed RAM for other work, whichever is larger. An allowance is a maximum, not an allocation. A higher value can allow a larger Cellpose field to run. It does not change the model, resolution, GPU memory or per-plane read limits. Remote jobs, agents, corrections and exports retain their own budgets. A saved result records the chosen allowance.
 - **Explore before committing:** Choose **Try settings on regions** to compare bounded classical previews across representative ROIs without saving results; adopting a preview creates an unreviewed result. See [exploration and groups](EXPLORATION_AND_GROUPS.md).
 - **Run locally or remotely.** In **Run on**, choose this computer or a saved target for supported classical and Cellpose runs. Check the transfer before submitting. Even a cropped region may send the whole source file. A run authorizes the displayed transfer, execution, retrieval and attachment. Job Center keeps progress across disconnects and reopens. Cancellation blocks attachment while Loci waits for the scheduler to confirm.
 
 ### Set up a Linux worker for HPC or a cloud VM
 
-Choose **Compute setup** in Analyze or open **Settings → Compute**. On Mac or Linux, start with a working SSH alias for an existing server. Confirm the host key and approved queue with your site. Complete any VPN or institutional sign-in outside Loci.
+Choose **Compute setup** in Analyze or open **Settings → Compute**. Start with a working SSH alias for an existing server. Windows x64 needs a [direct OpenSSH alias](REMOTE_WORKFLOW.md#set-up-a-new-cpu-worker). Confirm the host key and approved queue with your site. Complete any VPN or institutional sign-in outside Loci.
 
 - **Add target** connects to a prepared runtime. Enter its workspaces and select CPU or Single GPU resources. **Check runtime** records a dated check. Cellpose needs its own runtime and model files.
 - **Set up a new worker** prepares image analysis or cell training on a compatible Linux machine. The [worker guide](TRAIN_AND_ADAPT.md#prepare-a-linux-worker) lists the Python and platform requirements. The compute node needs no internet connection for installation.
 
 1. Choose **Import alias**, then **Inspect host**. Check the system details. Select a workspace shared with compute nodes. Free space can exceed your personal quota and scratch files can expire.
 2. Choose the scheduler, queue or partition and resources your site allows. Check charges before continuing. Use **Standalone VM** only for an approved machine without a scheduler. Never run directly on a cluster login node.
-3. Select the **Worker type**. On a supported Mac, choose **Download and verify** to prepare the software locally. You can pause, resume and check the contents before **Review setup**. For an offline installation, ask your lab for a matching bundle and an independently verified manifest SHA-256. Choose **Use a lab folder**, enter the checksum and **Choose bundle folder**. Check the destination, upload size, queue and resource request. Reviewing a plan sends no images or software to the server.
+3. Select the **Worker type**. On a supported Mac or Windows x64 build, choose **Download and verify** to prepare the software locally. You can pause, resume and check the contents before **Review setup**. For an offline installation, ask your lab for a matching bundle and an independently verified manifest SHA-256. Choose **Use a lab folder**, enter the checksum and **Choose bundle folder**. Check the destination, upload size, queue and resource request. Reviewing a plan sends no images or software to the server.
 4. Choose **Approve and install** or grant a trusted assistant permission for this one setup via **Allow assistant setup…**. The assistant cannot choose another server or access studies through this grant.
 5. Return to **Compute → Resume setup** and choose **Check setup status**. If the connection drops, check the same job before trying again. An uncertain job identity needs confirmation from your site. Cancelling setup can leave files or a running job on the server.
 
@@ -571,7 +573,7 @@ Under **Runs in Loci**, select a model and check **Platform support and tested u
 | Profile | What you can use in Loci |
 | --- | --- |
 | **Cellpose-SAM** | Choose **Original (April 2025)** (`cpsam`) or **v2 (June 2026)** (`cpsam_v2`) under **Checkpoint**. Each needs its own verified file. In **Segment & measure**, check [Estimated workspace](MODEL_LIBRARY.md#cellpose-memory-preflight) and choose a **Memory allowance** for the selected region. [Cellpose compatibility](CELLPOSE_COMPATIBILITY.md) |
-| **μSAM Light Microscopy Generalist** | Draw a box to preview and save a 2D mask, or export native pixels and return labels from standalone μSAM. The generalist uses `vit_b_lm` from the SAM1 registry in `micro-sam v2.0.1`. [Standalone handoff](EXTERNAL_LABELS.md) |
+| **μSAM Light Microscopy Generalist** | Draw a box to preview and save a 2D mask, or export native pixels and return labels from standalone μSAM. Choose Tiny, Base or Large for the same box. The generalist defaults to `vit_b_lm` from the SAM1 registry in `micro-sam v2.0.1`. [Standalone handoff](EXTERNAL_LABELS.md) |
 | **StarDist Versatile Fluorescence Nuclei** | Preview and save nuclear labels in **Analyze → 2D nuclei**, or [import integer labels](EXTERNAL_LABELS.md) from `2D_versatile_fluo` on the same native plane. |
 | **BioImage.IO 2D Nuclei Boundary ONNX** | Choose **Install for this study** to download the weights and reference tensors (111.2 MiB). Loci checks the files and reproduces the reference output on your CPU. Open **Use a model** to preview a fluorescence image and inspect the nuclei before running. The installed package works offline. You can also import a compatible local package. [Model package format](MODEL_PACKAGE_FORMAT.md) |
 | **PUMA tissue nnU-Net (fold 4)** | Download or import the publisher’s `checkpoints.zip`, or supply the verified fold-4 weights and conversion receipt. Confirm the H&E preparation and compare the predicted epidermis with the original tissue. [Tissue model](TISSUE_MODELS.md) |
@@ -579,6 +581,23 @@ Under **Runs in Loci**, select a model and check **Platform support and tested u
 See the [full directory](MODEL_LIBRARY.md#inspect-an-example) for all 17 profiles, their inputs, checkpoint identities and publications. Check predictions on your own specimen before recording a review.
 
 After any segmentation run, select the new result under **Layers & results**, inspect objects and measurements, correct labels if needed, then open **Results → Review & export** to inspect the exact revision and choose **Mark reviewed** before **Export result**. Human review records an assessment of that immutable revision—not an automatic claim of accuracy.
+
+### Compare µSAM masks on one object
+
+1. Open **Model Zoo** and search for **µSAM**. The checkpoint selector changes the example, file, licence information and destination together. The three examples use the same image, intensity window and box. Switching examples does not download a checkpoint.
+2. Choose **Segment with a box** for an original scalar plane. A local PyTorch worker is required. Install it from Settings if needed. Choose the original file or explicitly download just the size you want. Each has a separate verified store.
+
+   | Size | Architecture | Checkpoint | Download |
+   | --- | --- | --- | ---: |
+   | Tiny | TinyViT | `vit_t.pt` | 40.7 MB |
+   | Base | ViT-B | `vit_b.pt` | 375 MB |
+   | Large | ViT-L | `vit_l.pt` | 1.25 GB |
+
+   These are file sizes. Runtime memory is additional. A larger file does not guarantee a better boundary. One publisher test of Large differed by one boundary pixel from both local implementations. The DAPI comparison shown in Loci matched the local independent replay for all three sizes. Neither test establishes biological accuracy.
+3. Draw one box on the full native plane or enter its inclusive XYXY coordinates in zero-based pixels. Preview the mask. Use the size buttons or arrow keys to try another checkpoint on the same box. Previous previews are cleared. Preview again before deciding which boundary to keep. If the object is missed, adjust the box or change method.
+4. **Run box prompt** saves a new result with the model, box, native mask and raw measurements. **Open saved mask** to inspect or correct it. Repeat for another size to retain both revisions. The original result and measurements can be read without downloading the model again.
+
+Repeated prompts can reuse one encoded image in the open study. Each request still verifies the source and checkpoint. Switching plane or model requires a new encoding. The assistant can look up these choices in the model guide. Box submission and installation are manual actions.
 
 ### Repeating a prepared workflow across images
 

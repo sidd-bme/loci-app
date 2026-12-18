@@ -1,48 +1,109 @@
-/** Native, synthetic-only packaged macOS assistant/display/vision qualification.
- * Run from desktop with Node 24, LOCI_PACKAGED_APP, LOCI_QA_PYTHON and optionally
- * LOCI_QA_OUTPUT_ROOT / LOCI_QA_SOURCE_COMMIT. No existing study or image is read.
+/** Synthetic packaged macOS / Windows x64 assistant, display and vision QA.
+ * Set LOCI_PACKAGED_APP to Loci.app, Loci-win32-x64 or the installed app-* directory,
+ * LOCI_QA_SOURCE_COMMIT to its full clean revision and LOCI_QA_PYTHON to the
+ * absolute locked engine interpreter. On Windows set LOCI_QA_OUTPUT_ROOT to a
+ * private local directory outside the checkout. Only native dialogs are substituted.
  */
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
-import { createReadStream, promises as fs } from 'node:fs';
-import { spawn, execFile } from 'node:child_process';
-import { promisify } from 'node:util';
+import { promises as fs } from 'node:fs';
+import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import path from 'node:path';
 import { _electron as electron } from 'playwright';
+import { applyBackgroundQaWindow } from '../../scripts/packaged-qa-platform.mjs';
+import { parseDevelopmentBuildIdentity } from '../src/main/build-identity.ts';
+import { checkWindowsDirectory, sessionConfiguration, sessionEnvironment } from './agent-sessions.qa.mjs';
+import { executableFile, plainDirectory, plainFile, projectRoot, run as exec, sha256 as hash } from './research-model-workbench.qa.mjs';
 import { closeSettings, openSettings } from './settings-qa-helpers.mjs';
 import { selectResultSection, selectWorkbenchTool, setSelectionField } from './workbench-qa-helpers.mjs';
 
-const exec = promisify(execFile);
-const appPath = process.env.LOCI_PACKAGED_APP ? path.resolve(process.env.LOCI_PACKAGED_APP) : null;
-const python = process.env.LOCI_QA_PYTHON;
-assert.ok(appPath && python, 'Set LOCI_PACKAGED_APP and LOCI_QA_PYTHON (canonical engine .venv Python)');
-assert.equal(process.platform, 'darwin', 'This journey qualifies the supported macOS package only');
-const root = path.resolve(process.env.LOCI_QA_OUTPUT_ROOT ?? '../.loci/evidence/qa/agent-workbench');
-await fs.mkdir(root, { recursive: true });
-const output = await fs.mkdtemp(path.join(root, 'run-'));
+const { appPath, executable: executablePath, worker, asar, buildFile, platform, arch, python, sourceCommit, root } =
+  sessionConfiguration({ ...process.env, LOCI_QA_OUTPUT_ROOT: process.env.LOCI_QA_OUTPUT_ROOT ??
+    (process.platform === 'darwin' ? path.join(projectRoot, '.loci/evidence/qa/agent-workbench') : undefined) });
+if (platform === 'win32') {
+  await checkWindowsDirectory(appPath);
+  await checkWindowsDirectory(root);
+}
+await plainDirectory(appPath, 'Packaged app');
+await executableFile(python, 'QA Python');
+await fs.mkdir(root, { recursive: true, mode: 0o700 });
+const output = await fs.realpath(await fs.mkdtemp(path.join(root, 'run-助手 ')));
+if (platform === 'win32') assert.equal(path.dirname(output).toLowerCase(), root.toLowerCase());
 const helper = path.resolve(import.meta.dirname, '../../scripts/qa/agent-workbench-client.py');
-const worker = path.join(appPath, 'Contents/Resources/loci-engine/loci-engine');
-const executablePath = path.join(appPath, 'Contents/MacOS/Loci');
 const study = path.join(output, 'synthetic.loci-study');
 const access = path.join(output, 'access');
 const exports = path.join(output, 'exports');
-await fs.mkdir(exports);
-const hash = async (file) => { const h = createHash('sha256'); for await (const b of createReadStream(file)) h.update(b); return h.digest('hex'); };
-const json = async (file) => JSON.parse(await fs.readFile(file, 'utf8'));
-const identity = async () => ({ executable: await hash(executablePath), asar: await hash(path.join(appPath, 'Contents/Resources/app.asar')), worker: await hash(worker) });
-const receipt = { status: 'running', started_at: new Date().toISOString(), app: appPath,
+const profile = path.join(output, 'user-data'), reopenProfile = path.join(output, 'reopen-user-data');
+const initial = sessionEnvironment(profile, platform), cold = sessionEnvironment(reopenProfile, platform);
+const childOptions = { cwd: output, env: initial.env, windowsHide: true };
+const json = async file => JSON.parse(await fs.readFile(file, 'utf8'));
+const identity = async () => ({ executable: await hash(executablePath), asar: await hash(asar),
+  worker: await hash(worker), build_identity: await hash(buildFile) });
+const receipt = { schema: 'loci.agent-workbench-packaged-qa/v1', status: 'running', started_at: new Date().toISOString(),
+  app: appPath, platform, arch, source_commit: sourceCommit, study, profile, reopen_profile: reopenProfile,
   background_window: process.env.LOCI_QA_BACKGROUND === '1',
-  source_commit: process.env.LOCI_QA_SOURCE_COMMIT ?? null, build: await identity(),
-  script_sha256: await hash(import.meta.filename), helper_sha256: await hash(helper),
-  navigation_helper_sha256: await hash(path.join(import.meta.dirname, 'workbench-qa-helpers.mjs')),
-  checks: [], calls: [], exports: [], screenshots: [] };
-const cli = async (...args) => JSON.parse((await exec(worker, ['--loci', '--json', ...args], { timeout: 30000, maxBuffer: 4 * 1024 ** 2 })).stdout);
+  interaction: 'Playwright Electron and real MCP SDK stdio with a generated fixture',
+  picker_substitution: ['Open research study', 'Choose the permitted agent export folder', 'Create private MCP access bundle',
+    'Export image for a vision assistant', 'Export portable study with derived results'],
+  message_box_substitution: 'Response 0 in this isolated synthetic app. No manual review.',
+  checks: [], calls: [], exports: [], screenshots: [], launches: [] };
+const cli = async (...args) => JSON.parse((await exec(worker, ['--loci', '--json', ...args],
+  { ...childOptions, timeout: 30000, maxBuffer: 4 * 1024 ** 2 })).stdout);
 let app, client;
 const rendererErrors = [];
 
+async function resizeWindow(width, height) {
+  return app.evaluate(({ BrowserWindow, screen }, size) => {
+    const window = BrowserWindow.getAllWindows()[0];
+    const { workArea, scaleFactor } = screen.getDisplayMatching(window.getBounds());
+    const width = Math.min(size.width, workArea.width), height = Math.min(size.height, workArea.height);
+    window.setBounds({ width, height, x: workArea.x + Math.floor((workArea.width - width) / 2),
+      y: workArea.y + Math.floor((workArea.height - height) / 2) });
+    return { workArea, scaleFactor, bounds: window.getBounds() };
+  }, { width, height });
+}
+
+async function openStudy(userData, env) {
+  app = await electron.launch({ executablePath, args: [`--user-data-dir=${userData}`], env, cwd: output,
+    artifactsDir: output, timeout: 120000 });
+  await app.context().route(/^https?:/i, route => {
+    rendererErrors.push('Unexpected renderer network request during synthetic workbench QA');
+    return route.abort();
+  });
+  const actual = await app.evaluate(({ app }) => ({ profile: app.getPath('userData'), executable: app.getPath('exe') }));
+  assert.equal(await fs.realpath(actual.profile), await fs.realpath(userData));
+  assert.equal(await fs.realpath(actual.executable), await fs.realpath(executablePath));
+  const page = await app.firstWindow();
+  page.on('pageerror', error => rendererErrors.push(error.message));
+  receipt.launches.push({ ...actual, display: await resizeWindow(1440, 960) });
+  await app.evaluate(({ dialog }, studyPath) => {
+    dialog.showOpenDialog = async (...args) => {
+      if (args.at(-1)?.title !== 'Open research study') throw new Error('Unexpected study picker');
+      return { canceled: false, filePaths: [studyPath] };
+    };
+    dialog.showMessageBox = async () => ({ response: 0, checkboxChecked: false });
+  }, study);
+  await applyBackgroundQaWindow(app);
+  await page.getByRole('button', { name: 'Open study', exact: true }).click();
+  await page.getByRole('main', { name: 'Research workspace', exact: true }).waitFor();
+  return page;
+}
+
+async function grantPickers(destination) {
+  await app.evaluate(({ dialog }, paths) => {
+    dialog.showOpenDialog = async (...args) => {
+      if (args.at(-1)?.title !== 'Choose the permitted agent export folder') throw new Error('Unexpected export picker');
+      return { canceled: false, filePaths: [paths.exports] };
+    };
+    dialog.showSaveDialog = async (...args) => {
+      if (args.at(-1)?.title !== 'Create private MCP access bundle') throw new Error('Unexpected access picker');
+      return { canceled: false, filePath: paths.access };
+    };
+  }, { exports, access: destination });
+}
+
 function sdkClient(policy) {
-  const child = spawn(python, [helper, 'serve', worker, policy], { stdio: ['pipe', 'pipe', 'pipe'] });
+  const child = spawn(python, [helper, 'serve', worker, policy, '--model-home', initial.env.LOCI_MODEL_HOME], { ...childOptions, stdio: ['pipe', 'pipe', 'pipe'] });
   const queue = []; let failure = null, diagnostic = '';
   child.stderr.on('data', (data) => { diagnostic += data; });
   const lines = createInterface({ input: child.stdout });
@@ -52,12 +113,14 @@ function sdkClient(policy) {
     clearTimeout(pending.timer);
     try { pending.resolve(JSON.parse(line)); } catch (error) { pending.reject(error); }
   });
-  const closed = new Promise((resolve) => child.once('exit', (code, signal) => {
+  const closed = new Promise((resolve) => child.once('close', (code, signal) => {
     failure = new Error(`SDK controller exited (${code ?? signal}): ${diagnostic}`);
     for (const pending of queue.splice(0)) { clearTimeout(pending.timer); pending.reject(failure); }
     resolve({ code, signal });
   }));
-  child.on('error', (error) => { failure = error; for (const pending of queue.splice(0)) { clearTimeout(pending.timer); pending.reject(error); } });
+  const fail = error => { failure = error; for (const pending of queue.splice(0)) { clearTimeout(pending.timer); pending.reject(error); } };
+  child.on('error', fail);
+  child.stdin.on('error', fail);
   const receive = () => new Promise((resolve, reject) => {
     if (failure) return reject(failure);
     const timer = setTimeout(() => { reject(new Error('SDK controller response exceeded 45 seconds')); child.kill(); }, 45000);
@@ -76,7 +139,7 @@ function sdkClient(policy) {
     try {
       const result = await Promise.race([closed, new Promise((_, reject) => { timer = setTimeout(() => { child.kill(); reject(new Error('SDK controller did not close')); }, 10000); })]);
       assert.equal(result.code, 0);
-    } finally { clearTimeout(timer); await fs.writeFile(path.join(output, 'mcp-stderr.log'), diagnostic); }
+    } finally { clearTimeout(timer); await fs.writeFile(path.join(output, `mcp-${path.basename(path.dirname(policy))}-stderr.log`), diagnostic); }
   } };
 }
 const nativeImage = (result) => {
@@ -96,7 +159,9 @@ const verifyHandoff = async (directory, source, artifacts = null) => {
   assert.equal(manifest.schema, 'loci.vision-handoff/v1');
   assert.equal(Object.hasOwn(context, 'review'), false);
   assert.equal(Object.hasOwn(context, 'review_status'), false);
-  assert.doesNotMatch(JSON.stringify(context), new RegExp(output.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  // JSON doubles Windows separators. Compare both slash forms without losing case on macOS.
+  const normalized = value => platform === 'win32' ? value.replaceAll('\\\\', '/').toLowerCase() : value;
+  assert.equal(normalized(JSON.stringify(context)).includes(normalized(JSON.stringify(output).slice(1, -1))), false);
   const hashes = {};
   for (const file of ['image.png', 'context.json', 'README.md', 'manifest.json']) {
     hashes[file] = await hash(path.join(directory, file));
@@ -107,7 +172,23 @@ const verifyHandoff = async (directory, source, artifacts = null) => {
   receipt.exports.push({ basename: path.basename(directory), hashes, context });
 };
 try {
-  const fixture = JSON.parse((await exec(python, [helper, 'fixture', output], { timeout: 30000 })).stdout);
+  await plainFile(executablePath, 'Packaged executable', true);
+  await plainFile(worker, 'Packaged engine', true);
+  await plainFile(asar, 'Packaged app.asar');
+  await plainFile(buildFile, 'Packaged build identity');
+  receipt.build = await identity();
+  receipt.embedded_build_identity = parseDevelopmentBuildIdentity(await json(buildFile));
+  assert.equal(receipt.embedded_build_identity.sourceRevision, sourceCommit, 'Package source differs from declared candidate');
+  assert.equal(receipt.embedded_build_identity.sourceDirty, false, 'Qualification needs a recorded clean candidate');
+  receipt.script_sha256 = await hash(import.meta.filename);
+  receipt.helper_sha256 = await hash(helper);
+  receipt.navigation_helper_sha256 = await hash(path.join(import.meta.dirname, 'workbench-qa-helpers.mjs'));
+  await fs.mkdir(exports);
+  for (const { directories, env } of [initial, cold]) {
+    for (const directory of directories) await fs.mkdir(directory, { recursive: true, mode: 0o700 });
+    await fs.mkdir(env.LOCI_MODEL_HOME, { mode: 0o700 });
+  }
+  const fixture = JSON.parse((await exec(python, [helper, 'fixture', output], { ...childOptions, timeout: 30000 })).stdout);
   assert.equal(path.dirname(fixture.source), output); assert.equal(await hash(fixture.source), fixture.sha256);
   receipt.fixture = fixture;
   await cli('create', '--project', study, '--title', 'Synthetic assistant qualification');
@@ -115,19 +196,7 @@ try {
   assert.equal(imported.sources.length, 1);
   const source = imported.sources[0]; assert.equal(source.sha256, fixture.sha256); assert.equal(source.metadata.dimensions.c, 2);
   receipt.source = { id: source.id, sha256: source.sha256 };
-  app = await electron.launch({ executablePath, args: [`--user-data-dir=${path.join(output, 'user-data')}`], timeout: 120000 });
-  const page = await app.firstWindow(); page.on('pageerror', (error) => rendererErrors.push(error.message));
-  await app.evaluate(({ dialog, BrowserWindow }, studyPath) => {
-    BrowserWindow.getAllWindows()[0].setBounds({ width: 1440, height: 960 });
-    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [studyPath] });
-    dialog.showMessageBox = async () => ({ response: 0, checkboxChecked: false });
-  }, study);
-  if (receipt.background_window) await app.evaluate(({ app, BrowserWindow }) => {
-    for (const window of BrowserWindow.getAllWindows()) { window.setFocusable(false); window.blur(); }
-    app.hide();
-  });
-  await page.getByRole('button', { name: 'Open study', exact: true }).click();
-  await page.getByRole('main', { name: 'Research workspace' }).waitFor();
+  const page = await openStudy(profile, initial.env);
   const view = () => page.evaluate((id) => window.lociResearch.execute('source_view', { source_id: id }), source.id);
   await selectWorkbenchTool(page, 'Display');
   await page.evaluate(() => {
@@ -161,16 +230,29 @@ try {
   await page.getByLabel('Threshold', { exact: true }).fill('50');
   await page.getByLabel('Minimum object measure', { exact: true }).fill('1');
   await page.getByLabel('Minimum object measure', { exact: true }).press('Tab');
+  // Capture the pending state on mount. The real scope check can finish before
+  // Playwright returns from opening the panel, especially on a warm worker.
+  await page.evaluate(() => {
+    const observer = new MutationObserver(() => {
+      const grant = document.querySelector('.research-agent button[aria-label^="Grant selected access to "]');
+      if (grant) {
+        window.__qaGrantInitiallyDisabled = grant.disabled;
+        observer.disconnect();
+      }
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+  });
   await selectWorkbenchTool(page, 'Agent');
   const panel = page.locator('.research-agent');
   await panel.getByText('Customize permissions', { exact: true }).click();
   const grant = panel.getByRole('button', { name: `Grant selected access to ${source.name}`, exact: true });
-  assert.equal(await grant.isEnabled(), false);
+  assert.equal(await page.evaluate(() => window.__qaGrantInitiallyDisabled), true, 'Grant disabled pending scope validation');
   for (const checkbox of await panel.getByRole('checkbox').all()) assert.equal(await checkbox.isChecked(), false, 'All grants/disclosures start denied');
   const pre = panel.getByText('Displayed recipe settings', { exact: true }); await pre.click();
   const displayedRecipe = JSON.parse(await panel.locator('pre').innerText());
   assert.equal(displayedRecipe.segmentation.threshold, 50); assert.equal(displayedRecipe.segmentation.min_size, 1);
   await panel.getByLabel('Exact recipe validation', { exact: true }).waitFor();
+  assert.equal(await grant.isEnabled(), true, 'A validated scope allows the minimal inspection and validation grant');
   const configureScope = async (checkContextGate = false) => {
     const custom = panel.locator('details.research-agent-custom');
     if (!(await custom.evaluate(element => element.open))) await custom.locator(':scope > summary').click();
@@ -189,10 +271,7 @@ try {
   await configureScope(true);
   assert.equal(await grant.isEnabled(), true);
   await page.screenshot({ path: path.join(output, '01-native-access-form.png') }); receipt.screenshots.push('01-native-access-form.png');
-  await app.evaluate(({ dialog }, paths) => {
-    dialog.showOpenDialog = async (options) => { if (options.title !== 'Choose the permitted agent export folder') throw new Error('Unexpected open picker'); return { canceled: false, filePaths: [paths.exports] }; };
-    dialog.showSaveDialog = async (options) => { if (options.title !== 'Create private MCP access bundle') throw new Error('Unexpected access save picker'); return { canceled: false, filePath: paths.access }; };
-  }, { exports, access });
+  await grantPickers(access);
   await grant.click(); await panel.getByLabel('Created agent access receipt', { exact: true }).waitFor();
   const policyPath = path.join(access, 'agent-policy.json'); const policy = await json(policyPath);
   assert.equal(policy.schema, 'loci.agent-policy/v3'); assert.deepEqual(policy.sources[0].c, [0]);
@@ -200,6 +279,8 @@ try {
   assert.equal(policy.experimental_recipes.length, 1);
   assert.deepEqual(policy.experimental_recipes[0].parameters, { threshold: { min: 40, max: 90 }, min_size: { min: 0, max: 20 } });
   const approved = await json(path.join(access, 'approved-request.json'));
+  assert.equal(approved.source_id, source.id);
+  assert.deepEqual(approved.selection, fixture.selection);
   assert.deepEqual(approved.recipe, policy.experimental_recipes[0].recipe);
   const plugin = await json(path.join(access, 'plugin/plugin.json'));
   assert.equal(plugin.$schema, 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json'); assert.equal(plugin.name, 'loci-analysis'); assert.equal(plugin.license, 'Apache-2.0'); assert.ok(plugin.extensions['com.openai'].interface);
@@ -224,14 +305,30 @@ try {
   const vision = page.getByRole('region', { name: 'Vision assistant tools', exact: true });
   await vision.getByLabel('Follow assistant display', { exact: true }).check();
   await page.waitForFunction(() => { const box = document.querySelector('.source-agent-controls input[type="checkbox"]'); return box?.checked && !box.disabled; });
-  await selectWorkbenchTool(page, 'Display');
-  await page.waitForFunction(() => document.querySelector('fieldset.source-display-local')?.disabled === true);
-  const channelColors = page.getByLabel('Channel 1 color', { exact: true });
-  assert.equal(await channelColors.count(), 2, 'Compact and detailed channel controls are both present');
-  for (const control of await channelColors.all()) assert.equal(await control.isDisabled(), true);
+  // Compact editing is available outside Display. Open the same channel in each surface.
+  const compactColor = async () => {
+    const compact = page.locator('details.compact-channel-controls');
+    if (await compact.getAttribute('open') === null) await compact.locator(':scope > summary').click();
+    const label = source.metadata.channel_names?.[0]?.trim() || 'Channel 1';
+    const adjust = compact.getByRole('button', { name: `Adjust ${label} display`, exact: true });
+    if (await adjust.getAttribute('aria-expanded') !== 'true') await adjust.click();
+    const color = compact.getByLabel(`${label} color`, { exact: true });
+    await color.waitFor({ state: 'visible' });
+    return color;
+  };
+  const lockedCompact = await compactColor();
+  assert.equal(await lockedCompact.isDisabled(), true);
   const savedBefore = await view();
   const changed = (await client.call('set_source_display', { source_id: source.id, source_sha256: source.sha256, expected_revision: savedBefore.revision, channels: [{ ...imageRequest.channels[0], color: '#ff00aa' }] })).structured_content;
-  await page.waitForFunction(() => [...document.querySelectorAll('[aria-label="Channel 1 color"]')].length === 2 && [...document.querySelectorAll('[aria-label="Channel 1 color"]')].every((input) => input.value === '#ff00aa'));
+  await page.waitForFunction(() => document.querySelector('.compact-channel-editor input[type="color"]')?.value === '#ff00aa');
+  assert.equal(await lockedCompact.inputValue(), '#ff00aa');
+  await selectWorkbenchTool(page, 'Display');
+  await page.waitForFunction(() => document.querySelector('fieldset.source-display-local')?.disabled === true);
+  const channel = page.locator('fieldset.source-display-local details.source-channel')
+    .filter({ has: page.getByLabel('Channel 1 color', { exact: true }) });
+  const color = channel.getByLabel('Channel 1 color', { exact: true });
+  assert.equal(await color.isDisabled(), true);
+  assert.equal(await color.inputValue(), '#ff00aa');
   await page.waitForTimeout(1600); // More than one follower poll and the local autosave debounce.
   const adopted = await view(); assert.equal(adopted.revision, changed.revision); assert.equal(adopted.state.channels[0].color, '#ff00aa');
   assert.deepEqual(adopted.state.selection, savedBefore.state.selection); assert.deepEqual(adopted.state.camera, savedBefore.state.camera); assert.deepEqual(adopted.state.channels[1], savedBefore.state.channels[1]);
@@ -239,8 +336,8 @@ try {
   assert.deepEqual(await view(), adopted, 'A rejected stale display write must preserve the saved revision and state');
   await page.getByRole('button', { name: 'Take control', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('fieldset.source-display-local')?.disabled === false);
-  for (const control of await channelColors.all()) assert.equal(await control.isEnabled(), true);
-  const color = page.locator('fieldset.source-display-local').getByLabel('Channel 1 color', { exact: true }); await color.locator('..').locator('..').locator('..').evaluate((element) => { if (element.tagName === 'DETAILS') element.open = true; });
+  assert.equal(await color.isEnabled(), true);
+  if (await channel.getAttribute('open') === null) await channel.locator(':scope > summary').click();
   await color.fill('#00aaff');
   let local;
   const saveDeadline = Date.now() + 10000;
@@ -251,6 +348,10 @@ try {
     await page.waitForTimeout(50);
   } while (true);
   assert.equal(local.revision, changed.revision + 1); receipt.checks.push('external-mcp-follow-cas-and-local-next-revision');
+  await selectWorkbenchTool(page, 'Agent');
+  const unlockedCompact = await compactColor();
+  assert.equal(await unlockedCompact.isEnabled(), true);
+  assert.equal(await unlockedCompact.inputValue(), '#00aaff');
   const basePreviewAfter = await client.call('preview_recipe', { request: approved }); nativeImage(basePreviewAfter);
   assert.deepEqual(basePreviewAfter.structured_content.measurements, basePreviewBefore.structured_content.measurements);
   assert.equal(basePreviewAfter.structured_content.provenance.recipe_sha256, basePreviewBefore.structured_content.provenance.recipe_sha256);
@@ -286,8 +387,8 @@ try {
   const handoff = (await client.call('export_vision_handoff', { request: imageRequest, filename: 'assistant.loci-vision' })).structured_content;
   await verifyHandoff(path.join(exports, 'assistant.loci-vision'), source, handoff.artifacts);
   const humanDestination = path.join(output, 'human.loci-vision');
-  await app.evaluate(({ dialog }, destination) => { dialog.showSaveDialog = async (options) => { if (options.title !== 'Export image for a vision assistant') throw new Error('Unexpected vision picker'); return { canceled: false, filePath: destination }; }; }, humanDestination);
-  await selectWorkbenchTool(page, 'Agent');
+  await app.evaluate(({ dialog }, destination) => { dialog.showSaveDialog = async (...args) => { if (args.at(-1)?.title !== 'Export image for a vision assistant') throw new Error('Unexpected vision picker'); return { canceled: false, filePath: destination }; }; }, humanDestination);
+  await page.keyboard.press('Escape');
   await panel.getByLabel('Assistant client', { exact: true }).selectOption('web');
   await vision.getByRole('button', { name: 'Export vision handoff', exact: true }).click();
   await vision.getByText(/^Saved human\.loci-vision/).waitFor();
@@ -295,7 +396,7 @@ try {
   assert.equal(receipt.exports.at(-1).context.rendering.channels[0].color, '#00aaff');
   assert.deepEqual(receipt.exports.at(-1).context.rendering.selection, fixture.selection);
   assert.equal(await hash(fixture.source), fixture.sha256); receipt.checks.push('native-and-mcp-four-artifact-provisional-handoffs');
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setBounds({ width: 1024, height: 768 }));
+  receipt.compact_display = await resizeWindow(1024, 768);
   for (const theme of ['graphite', 'paper']) {
     const settings = await openSettings(app, page);
     await settings.dialog.getByRole('tab', { name: 'Appearance', exact: true }).click();
@@ -321,21 +422,12 @@ try {
 
   // A separate, explicit full-study grant exercises the delegated actor path.
   // Decisions here describe a numerical synthetic-fixture check, never biology.
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setBounds({ width: 1440, height: 960 }));
+  await resizeWindow(1440, 960);
   await selectWorkbenchTool(page, 'Agent');
   await panel.getByLabel('Assistant client', { exact: true }).selectOption('codex');
   await panel.getByLabel('Assistant access level', { exact: true }).selectOption('full');
   const fullAccess = path.join(output, 'access-full');
-  await app.evaluate(({ dialog }, paths) => {
-    dialog.showOpenDialog = async options => {
-      if (options.title !== 'Choose the permitted agent export folder') throw new Error('Unexpected full-study open picker');
-      return { canceled: false, filePaths: [paths.exports] };
-    };
-    dialog.showSaveDialog = async options => {
-      if (options.title !== 'Create private MCP access bundle') throw new Error('Unexpected full-study save picker');
-      return { canceled: false, filePath: paths.access };
-    };
-  }, { exports, access: fullAccess });
+  await grantPickers(fullAccess);
   await grant.click();
   await panel.getByLabel('Created agent access receipt', { exact: true }).waitFor();
   const fullPolicyPath = path.join(fullAccess, 'agent-policy.json');
@@ -376,7 +468,7 @@ try {
   assert.equal((await client.call('submit_action', { operation: 'correct_result', request: correctionRequest, request_key: 'agent-full-correction' })).structured_content.job.id, correctionJob.id);
   nativeImage(await client.call('result_view', { result_id: child.result.id, labels: false }));
   nativeImage(await client.call('result_view', { result_id: child.result.id, labels: true }));
-  receipt.correction_oracle = JSON.parse((await exec(python, [helper, 'verify-correction', study, parent.id, child.result.id], { timeout: 30000 })).stdout);
+  receipt.correction_oracle = JSON.parse((await exec(python, [helper, 'verify-correction', study, parent.id, child.result.id], { ...childOptions, timeout: 30000 })).stdout);
   const history = (await client.call('review_history', { result_id: child.result.id })).structured_content;
   assert.equal(history.total_events, 0); assert.equal(history.current_review_sha256, null);
   const decision = { result_id: child.result.id, revision_hash: child.result.revision_hash, disposition: 'reviewed',
@@ -396,18 +488,7 @@ try {
   // Cold reopen exposes the actor and allows a researcher decision to supersede
   // the agent event through the real UI. This is a test of that UI route.
   await app.close(); app = null;
-  app = await electron.launch({ executablePath, args: [`--user-data-dir=${path.join(output, 'reopen-user-data')}`], timeout: 120000 });
-  const reopened = await app.firstWindow(); reopened.on('pageerror', error => rendererErrors.push(error.message));
-  await app.evaluate(({ dialog, BrowserWindow }, studyPath) => {
-    BrowserWindow.getAllWindows()[0].setBounds({ width: 1440, height: 960 });
-    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [studyPath] });
-    dialog.showMessageBox = async () => ({ response: 0, checkboxChecked: false });
-  }, study);
-  if (receipt.background_window) await app.evaluate(({ app, BrowserWindow }) => {
-    for (const window of BrowserWindow.getAllWindows()) { window.setFocusable(false); window.blur(); }
-    app.hide();
-  });
-  await reopened.getByRole('button', { name: 'Open study', exact: true }).click();
+  const reopened = await openStudy(reopenProfile, cold.env);
   await reopened.locator(`.research-sources [data-result-id="${child.result.id}"]`).click();
   await selectWorkbenchTool(reopened, 'Info');
   await reopened.getByRole('status').filter({ hasText: 'Reviewed by agent' }).waitFor();
@@ -427,8 +508,8 @@ try {
   await reopened.screenshot({ path: path.join(output, '04-researcher-supersession.png') }); receipt.screenshots.push('04-researcher-supersession.png');
   const portable = path.join(output, 'delegated-history.loci-study.zip');
   await app.evaluate(({ dialog }, archive) => {
-    dialog.showSaveDialog = async options => {
-      if (options.title !== 'Export portable study with derived results') throw new Error('Unexpected archive picker');
+    dialog.showSaveDialog = async (...args) => {
+      if (args.at(-1)?.title !== 'Export portable study with derived results') throw new Error('Unexpected archive picker');
       return { canceled: false, filePath: archive };
     };
   }, portable);
@@ -438,7 +519,7 @@ try {
   while (!(await fs.stat(portable).catch(() => null))?.size) {
     assert.ok(Date.now() < archiveDeadline, 'Portable history export deadline'); await reopened.waitForTimeout(50);
   }
-  const portableHistory = JSON.parse((await exec(python, ['-c', 'import json,sys,zipfile\nwith zipfile.ZipFile(sys.argv[1]) as z: print(z.read("review-history/"+sys.argv[2]+".json").decode())', portable, child.result.id], { timeout: 30000 })).stdout);
+  const portableHistory = JSON.parse((await exec(python, ['-c', 'import json,sys,zipfile\nwith zipfile.ZipFile(sys.argv[1]) as z: print(z.read("review-history/"+sys.argv[2]+".json").decode())', portable, child.result.id], { ...childOptions, timeout: 30000 })).stdout);
   assert.deepEqual(portableHistory, superseded.events);
   receipt.review_history = superseded; receipt.portable_sha256 = await hash(portable);
   receipt.checks.push('cold-reopen-actor-display-human-ui-supersession-history-stale-write-rejection-portable-export');
@@ -449,7 +530,7 @@ try {
   receipt.status = 'passed';
 } catch (error) {
   receipt.status = 'failed'; receipt.failure = error.stack; receipt.renderer_errors = rendererErrors;
-  if (app) await (await app.firstWindow()).screenshot({ path: path.join(output, 'failure.png') }).catch(() => {});
+  if (app?.windows().length) await app.windows()[0].screenshot({ path: path.join(output, 'failure.png') }).catch(() => {});
   throw error;
 } finally {
   let cleanupError = null;

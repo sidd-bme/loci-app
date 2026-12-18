@@ -1,11 +1,13 @@
 """Native preview, immutable measured/predicted voxels and original checkpoint install."""
 
 import hashlib
+import os
 from copy import deepcopy
 
 import numpy as np
 import pytest
 import tifffile
+from local_links import file_link
 
 from loci_engine import embryo_boundary as model
 from loci_engine import embryo_workbench as embryo
@@ -27,10 +29,11 @@ def test_pinned_installer_read_only_status_identity_and_atomic_cancel(tmp_path, 
     source.write_bytes(payload)
     assert not checkpoint.ready() and not home.exists()
     link = tmp_path / "symlink"
-    link.symlink_to(source)
+    file_link(link, source)
     with pytest.raises(ValueError):
         checkpoint.install(link)
     assert not checkpoint.ready()
+    link.unlink()
     cancelled = False
 
     def progress(count, total):
@@ -44,17 +47,21 @@ def test_pinned_installer_read_only_status_identity_and_atomic_cancel(tmp_path, 
     checkpoint.install(source)
     assert checkpoint.ready() and checkpoint.read() == payload
     managed = home / "fixture" / "weights.bin"
+    before = managed.stat()
     managed.write_bytes(payload[:-1] + b"?")
+    if os.name == "nt":
+        os.utime(managed, ns=(before.st_atime_ns, before.st_mtime_ns))
     assert not checkpoint.ready()
     with pytest.raises(ValueError, match="exact published"):
         checkpoint.read()
     checkpoint.install(source)
     assert checkpoint.ready() and checkpoint.read() == payload
     managed.unlink()
-    managed.symlink_to(source)
+    kind = file_link(managed, source)
     with pytest.raises(ValueError, match="regular file"):
         checkpoint.install(source)
-    assert managed.is_symlink() and source.read_bytes() == payload
+    assert managed.is_symlink() if kind == "symlink" else managed.samefile(source)
+    assert source.read_bytes() == payload
 
 
 @pytest.fixture
@@ -110,9 +117,16 @@ def numerical_stub(raw, check):
     }
 
 
-def test_calibrated_crop_preview_and_offline_retained_layers(scene, monkeypatch):
+@pytest.mark.parametrize("suffix", ["", "+cpu"])
+def test_calibrated_crop_preview_and_offline_retained_layers(scene, monkeypatch, suffix):
     w, req, expected = scene
-    monkeypatch.setattr(model, "predict", numerical_stub)
+
+    def predict(raw, check):
+        image, runtime = numerical_stub(raw, check)
+        runtime["versions"].update(torch="2.13.0" + suffix, torchvision="0.28.0" + suffix)
+        return image, runtime
+
+    monkeypatch.setattr(model, "predict", predict)
     preview = submit_job(w, req, "preview", embryo.PREVIEW)
     run_job(w, preview["id"])
     assert w.project.job(preview["id"])["result_ids"] == []
@@ -123,8 +137,14 @@ def test_calibrated_crop_preview_and_offline_retained_layers(scene, monkeypatch)
     assert cached["adopted"] is False and cached["selection"] == req["selection"]
     saved = submit_job(w, req, "prediction", embryo.PREDICT)
     result = run_job(w, saved["id"])["result"]
+    monkeypatch.setattr(embryo.cpu_torch, "local_pair", lambda: pytest.fail("probed local wheels"))
     reopened = ResearchProject(w.project.root)
     record = reopened.result(result["id"])
+    assert record["provenance"]["embryo_boundary"]["runtime_torch"] == "2.13.0" + suffix
+    bad = deepcopy(record)
+    bad["provenance"]["embryo_boundary"]["runtime_torch"] = "2.13.0" if suffix else "2.13.0+cpu"
+    with pytest.raises(ValueError, match="runtime identity"):
+        embryo.validate_record(bad)
     assert result["geometry"]["unit"] == "um"
     np.testing.assert_allclose(np.array(result["geometry"]["affine"])[:3, 3], [2.0, 0.9, 1.5])
     assert result["embryo_boundary"]["model_spacing_um_zyx"] == [1.0, 0.2, 0.2]

@@ -5,6 +5,15 @@ import { createReadStream, promises as fs } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { _electron as electron } from "playwright";
+import {
+  applyBackgroundQaWindow,
+  assertSupportedQaPlatform,
+  prepareElectronLaunchEnv,
+  preparePythonEnv,
+  qaPlatformLabel,
+  resolveDevPython,
+  resolvePackagedAppLayout,
+} from "../../scripts/packaged-qa-platform.mjs";
 import { closeSettings, openSettings } from "./settings-qa-helpers.mjs";
 import { fileMenuAction, revealExternalLabels, selectWorkbenchTool, setSelectionField } from "./workbench-qa-helpers.mjs";
 
@@ -15,13 +24,13 @@ import { fileMenuAction, revealExternalLabels, selectWorkbenchTool, setSelection
 const run = promisify(execFile);
 const root = path.resolve(import.meta.dirname, "../..");
 const startedAt = new Date().toISOString();
-assert.equal(process.platform, "darwin", "This packaged journey requires macOS");
+assertSupportedQaPlatform({ label: "The correction-effect packaged journey" });
 assert.ok(process.env.LOCI_PACKAGED_APP, "Choose an explicit candidate with LOCI_PACKAGED_APP");
 const appBundle = await fs.realpath(path.resolve(process.env.LOCI_PACKAGED_APP));
-const executable = path.join(appBundle, "Contents/MacOS/Loci");
-const worker = path.join(appBundle, "Contents/Resources/loci-engine/loci-engine");
-const asar = path.join(appBundle, "Contents/Resources/app.asar");
-const python = path.join(root, "engine/.venv/bin/python");
+const { executable, worker, asar } = resolvePackagedAppLayout(appBundle, {
+  label: "The correction-effect packaged journey",
+});
+const python = resolveDevPython(root);
 const oracleScript = path.join(root, "scripts/fixtures/correction_effect_qa.py");
 const runRoot = path.resolve(process.env.LOCI_QA_OUTPUT_ROOT ?? path.join(root, ".loci/qa"),
   "correction-effect-" + startedAt.replaceAll(/[:.]/g, "-"));
@@ -52,9 +61,13 @@ async function hash(file) {
 async function buildIdentity() {
   return { executable_sha256: await hash(executable), worker_sha256: await hash(worker), asar_sha256: await hash(asar) };
 }
-const git = async (...args) => (await run("git", args, { cwd: root, maxBuffer: 16 * 1024 * 1024 })).stdout.trim();
+const git = async (...args) => (await run("git", args, { cwd: root, maxBuffer: 16 * 1024 * 1024, windowsHide: true })).stdout.trim();
 async function workingSourceHash() {
-  const { stdout } = await run("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd: root });
+  const { stdout } = await run("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
+    cwd: root,
+    maxBuffer: 16 * 1024 * 1024,
+    windowsHide: true,
+  });
   const digest = createHash("sha256");
   for (const relative of stdout.split("\0").filter(Boolean).sort()) {
     digest.update(relative).update("\0");
@@ -161,13 +174,15 @@ async function dialogs(labels = labelsPath(fields[0])) {
     archive: archivePath, imported: importedStudyPath });
 }
 async function launch() {
-  app = await electron.launch({ executablePath: executable, args: ["--user-data-dir=" + userData],
-    cwd: path.join(root, "desktop"), timeout: 120_000 });
-  page = await app.firstWindow();
-  if (process.env.LOCI_QA_BACKGROUND === "1") await app.evaluate(({ app, BrowserWindow }) => {
-    for (const window of BrowserWindow.getAllWindows()) { window.setFocusable(false); window.blur(); }
-    app.hide();
+  app = await electron.launch({
+    executablePath: executable,
+    args: ["--user-data-dir=" + userData],
+    cwd: path.join(root, "desktop"),
+    env: prepareElectronLaunchEnv(),
+    timeout: 120_000,
   });
+  page = await app.firstWindow();
+  await applyBackgroundQaWindow(app);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setBounds({ width: 1280, height: 850 }));
   await dialogs();
 }
@@ -437,7 +452,13 @@ const buildBefore = await buildIdentity();
 const sourceIdentity = { head: await git("rev-parse", "HEAD"), tree: await git("rev-parse", "HEAD^{tree}"),
   working_source_sha256: await workingSourceHash(), status: await git("status", "--porcelain"),
   harness_sha256: await hash(path.join(import.meta.dirname, "correction-effect.qa.mjs")), oracle_sha256: await hash(oracleScript) };
-const generated = await run(python, [oracleScript, "create", "--root", fixtureRoot], { cwd: root, timeout: 60_000, maxBuffer: 8 * 1024 * 1024 });
+const generated = await run(python, [oracleScript, "create", "--root", fixtureRoot], {
+  cwd: root,
+  timeout: 60_000,
+  maxBuffer: 8 * 1024 * 1024,
+  windowsHide: true,
+  env: preparePythonEnv(),
+});
 const fixtureManifest = JSON.parse(generated.stdout);
 
 try {
@@ -543,16 +564,23 @@ try {
   await closeOwnedApp();
   await fs.writeFile(recordsPath, JSON.stringify(records, null, 2) + "\n");
   const verified = await run(python, [oracleScript, "verify", "--root", fixtureRoot, "--study", studyPath,
-    "--export", exportPath, "--archive", archivePath, "--records", recordsPath], { cwd: root, timeout: 60_000, maxBuffer: 8 * 1024 * 1024 });
+    "--export", exportPath, "--archive", archivePath, "--records", recordsPath], {
+    cwd: root,
+    timeout: 60_000,
+    maxBuffer: 8 * 1024 * 1024,
+    windowsHide: true,
+    env: preparePythonEnv(),
+  });
   const oracle = JSON.parse(verified.stdout);
   assert.equal(oracle.status, "passed");
   assertions.independent_image_replicate_condition_and_report_oracle = true;
   assert.deepEqual(await buildIdentity(), buildBefore, "Candidate changed during journey");
-  const receipt = { schema: "loci.correction-effect-packaged-qa/v1", status: "passed", started_at: startedAt,
+  const receipt = { schema: "loci.correction-effect-packaged-qa/v1", status: "passed",
+    platform: process.platform, arch: process.arch, started_at: startedAt,
     completed_at: new Date().toISOString(), build: buildBefore, source: sourceIdentity,
     invocation: { command: "node desktop/tests/correction-effect.qa.mjs", app_bundle: appBundle, output_root: runRoot },
     fixture: fixtureManifest, assertions, oracle, checkpoints, studyPath, exportPath, archivePath,
-    limitation: "Synthetic macOS software checks only; captures require human visual inspection; no biological validation" };
+    limitation: `Synthetic ${qaPlatformLabel()} software checks only; captures require human visual inspection; no biological validation` };
   await fs.writeFile(path.join(runRoot, "correction-effect-receipt.json"), JSON.stringify(receipt, null, 2) + "\n");
   await fs.writeFile(path.join(runRoot, "native-dialog-events.json"), JSON.stringify(nativeDialogs, null, 2) + "\n");
   process.stdout.write(JSON.stringify(receipt, null, 2) + "\n");

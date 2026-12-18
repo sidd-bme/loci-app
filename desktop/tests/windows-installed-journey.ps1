@@ -1,7 +1,7 @@
 # From desktop, after make:windows:local, using PowerShell 7:
-# pwsh -File tests/windows-installed-journey.ps1 -QualificationRoot D:\QA\new-loci-run
+# pwsh -File tests/windows-installed-journey.ps1 -QualificationRoot D:\QA\new-loci-run -RunCoreRegressions
 # Setup uses the current user's actual LocalAppData, HKCU, and shell folders.
-param([string]$QualificationRoot)
+param([string]$QualificationRoot, [switch]$RunCoreRegressions)
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 if (-not $IsWindows -or [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne "X64") {
@@ -110,6 +110,10 @@ function Get-InstallIdentity {
     }
     $Versions = @(Get-ChildItem -LiteralPath $Install -Directory -Filter "app-*")
     if ($Versions.Count -ne 1) { throw "Expected one installed version" }
+    $Build = (Get-Content -Raw -LiteralPath "development-build.json" | ConvertFrom-Json).buildNumber
+    if ($Versions[0].Name -cne "app-0.2.$Build" -or $Package[0].Name -cne "Loci-0.2.$Build-full.nupkg") {
+        throw "The installer version does not match the requested Loci build."
+    }
     $VersionRoot = $Versions[0].FullName
     foreach ($Member in @("Loci.exe", "resources/app.asar", "resources/loci-engine/loci-engine.exe")) {
         $Expected = Get-FileHash -LiteralPath (Join-Path $App $Member)
@@ -146,18 +150,27 @@ $Receipt = [ordered]@{
     stage = "prepare fixture"
     installed_verified = $false
     app_passed = $false
+    onnx_passed = $false
+    onnx_receipt = $null
+    core_requested = $RunCoreRegressions.IsPresent
+    core_passed = $null
     files_retired = $false
 }
 Save-Receipt
 function Invoke-Journey {
     $Cache = (New-Item -ItemType Directory -Path (Join-Path $Root "cache")).FullName
+    $ModelHome = (New-Item -ItemType Directory -Path (Join-Path $Root "model home")).FullName
+    $VenvPython = (Resolve-Path -LiteralPath "../engine/.venv/Scripts/python.exe").Path
     foreach ($Key in @("TEMP", "TMP")) { [Environment]::SetEnvironmentVariable($Key, $Cache) }
     $env:XDG_CACHE_HOME = $Cache
+    $env:LOCI_MODEL_HOME = $ModelHome
+    $env:CELLPOSE_LOCAL_MODELS_PATH = $ModelHome
+    $env:ORT_DISABLE_TELEMETRY = "1"
     $env:PYTHONDONTWRITEBYTECODE = "1"
     $env:LOCI_QA_OUTPUT_ROOT = $Root
     $env:LOCI_QA_IMAGE = Join-Path $Root "cell.ome.tif"
     $env:LOCI_QA_CELL_ORACLE = "1"
-    & ../engine/.venv/Scripts/python.exe tests/windows-cell-fixture.py $env:LOCI_QA_IMAGE
+    & $VenvPython -B tests/windows-cell-fixture.py $env:LOCI_QA_IMAGE
     if ($LASTEXITCODE -ne 0) { throw "Creating pinned offline microscopy input failed" }
 
     $Receipt.stage = "clean profile and Setup"
@@ -184,6 +197,42 @@ function Invoke-Journey {
         node tests/windows-image-first.smoke.mjs
         if ($LASTEXITCODE -ne 0) { throw "Installed Electron journey failed" }
         $Receipt.app_passed = $true
+        $Receipt.stage = "installed onnx inference"
+        $InstalledWorker = Join-Path $Owned.version "resources\loci-engine\loci-engine.exe"
+        $ExpectedWorkerSha = (Get-FileHash -LiteralPath (Join-Path $App "resources\loci-engine\loci-engine.exe")).Hash.ToLowerInvariant()
+        $OnnxRoot = Join-Path $Root "onnx cpu qa"
+        $OnnxReceipt = Join-Path $Root "onnx-journey.json"
+        $Receipt.onnx_receipt = $OnnxReceipt
+        Save-Receipt
+        $OnnxArgs = @(
+            "-B",
+            "tests/windows_onnx_journey.py",
+            "--worker", $InstalledWorker,
+            "--qa-root", $OnnxRoot,
+            "--receipt", $OnnxReceipt,
+            "--expected-worker-sha256", $ExpectedWorkerSha
+        )
+        & $VenvPython @OnnxArgs
+        if ($LASTEXITCODE -ne 0) { throw "Installed ONNX CPU inference and readback failed" }
+        $Receipt.onnx_passed = $true
+        if ($RunCoreRegressions) {
+            $Receipt.stage = "installed core workflows"
+            $Receipt.core_passed = $false
+            Save-Receipt
+            # Exercise the real installed worker at ordinary, often deep study paths.
+            # The runner makes fresh per-journey profiles and its own fixtures.
+            foreach ($Key in @("LOCI_QA_IMAGE", "LOCI_QA_CELL_ORACLE", "LOCI_QA_RESEARCH_FIXTURES")) {
+                [Environment]::SetEnvironmentVariable($Key, $null)
+            }
+            $env:LOCI_QA_SOURCE_COMMIT = $Commit
+            $env:LOCI_QA_PYTHON = $VenvPython
+            $env:LOCI_QA_BACKGROUND = "1"
+            $env:PYTHONPATH = (Resolve-Path -LiteralPath "../engine/src").Path
+            $CoreRoot = Join-Path $Root "installed core workflows"
+            node ../scripts/run-core-regressions.mjs --mode=packaged "--app=$($Owned.version)" "--output-root=$CoreRoot" --continue-on-error
+            if ($LASTEXITCODE -ne 0) { throw "Installed core workflows failed" }
+            $Receipt.core_passed = $true
+        }
     } finally {
         Save-Receipt
         if (-not (Test-Path -LiteralPath $Marker -PathType Leaf)) { throw "Owned installation was replaced" }
@@ -198,12 +247,22 @@ function Invoke-Journey {
             throw "Installed payload, registration or shell shortcut remains after uninstall"
         }
         $Receipt.files_retired = $true
-        $Receipt.stage = if ($Receipt.app_passed) { "complete" } else { "installed app" }
+        $Receipt.stage = if ($Receipt.onnx_passed -and $RunCoreRegressions -and -not $Receipt.core_passed) {
+            "installed core workflows"
+        } elseif ($Receipt.app_passed -and $Receipt.onnx_passed) {
+            "complete"
+        } elseif ($Receipt.app_passed) {
+            "installed onnx inference"
+        } else {
+            "installed app"
+        }
         Save-Receipt
     }
 }
 
-$EnvironmentKeys = @("TEMP", "TMP", "XDG_CACHE_HOME", "PYTHONDONTWRITEBYTECODE",
+$EnvironmentKeys = @("TEMP", "TMP", "XDG_CACHE_HOME", "LOCI_MODEL_HOME", "CELLPOSE_LOCAL_MODELS_PATH",
+    "ORT_DISABLE_TELEMETRY", "PYTHONDONTWRITEBYTECODE",
+    "LOCI_QA_RESEARCH_FIXTURES", "LOCI_QA_SOURCE_COMMIT", "LOCI_QA_PYTHON", "LOCI_QA_BACKGROUND", "PYTHONPATH",
     "LOCI_QA_OUTPUT_ROOT", "LOCI_QA_IMAGE", "LOCI_QA_CELL_ORACLE", "LOCI_PACKAGED_APP")
 $Previous = @{}
 foreach ($Key in $EnvironmentKeys) { $Previous[$Key] = [Environment]::GetEnvironmentVariable($Key) }

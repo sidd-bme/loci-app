@@ -1,7 +1,7 @@
+import ast
 import copy
 import hashlib
 import json
-import os
 import sys
 import threading
 import time
@@ -19,6 +19,7 @@ from loci_engine.research_jobs import cancel_job, run_job, submit_job
 from loci_engine.research_project import ResearchProject, canonical_json, parse_json
 from loci_engine.research_rpc import dispatch_research
 from loci_engine.research_task_preview import PREFIX, get_preview
+from loci_engine.resource_limits import process_alive
 from loci_engine.workbench import Workbench
 
 
@@ -171,8 +172,7 @@ def test_real_group_cancel_reaps_worker_and_drops_private_plane(scene, worker, m
     finally:
         thread.join(timeout=10)
     assert len(captured) == 1
-    with pytest.raises(ProcessLookupError):
-        os.kill(captured[0], 0)
+    assert not process_alive(captured[0])
     assert not list(scratch.iterdir())
     assert w.project.job(job["id"])["state"] == "cancelled"
     assert spotiflow.list_tables(w, b) == {"tables": []}
@@ -243,6 +243,22 @@ def test_cache_tampering_and_study_receipt_rejected(scene, worker, monkeypatch):
         dispatch_research("research_spotiflow_adopt", req)
 
 
+def test_worker_csv_uses_canonical_line_endings_on_windows(tmp_path):
+    # Inspect the fixed program without importing the optional pandas runtime.
+    (writer,) = [
+        node
+        for node in ast.walk(ast.parse(backend.CPU_PROGRAM))
+        if isinstance(node, ast.Call) and getattr(node.func, "attr", None) == "to_csv"
+    ]
+    options = {kw.arg: ast.literal_eval(kw.value) for kw in writer.keywords}
+    terminator = options.get("lineterminator", "\r\n").encode("ascii")
+    header = b"y,x,intensity,probability" + terminator
+    (tmp_path / "points.raw").write_bytes(b"")
+    (tmp_path / "points.csv").write_bytes(header)
+    table, count, _ = backend._outputs(tmp_path, (64, 80), lambda: None)
+    assert table == backend.CSV_HEADER and count == 0
+
+
 def test_empty_valid_result_and_malformed_rows(worker, monkeypatch):
     pixels = np.zeros((64, 80), dtype=np.uint16)
     expected = install_fixture_prediction(monkeypatch, pixels, count=0)
@@ -254,6 +270,25 @@ def test_empty_valid_result_and_malformed_rows(worker, monkeypatch):
         np.array([[3, 5, 10, 0.75]], dtype="<f8").tofile(worker / "points.raw")
         with pytest.raises(ValueError, match="disagree"):
             backend._outputs(worker, (64, 80), lambda: None)
+
+
+def test_local_registration_round_trip_binds_selected_platform(tmp_path, monkeypatch):
+    monkeypatch.setenv("LOCI_MODEL_HOME", str(tmp_path / "models"))
+    monkeypatch.setattr(backend, "supported", lambda: True)
+    env = tmp_path.resolve()
+    seen = []
+    monkeypatch.setattr(backend, "validate_runtime", seen.append)
+    windows = backend.runtime_windows
+    monkeypatch.setattr(windows, "present", lambda path: path == env)
+    monkeypatch.setattr(windows, "local_site", lambda name, mac: windows.SITE_DIGESTS[name])
+    status = backend.register_spotiflow_runtime(env)
+    assert seen == [env]
+    assert status["runtime_ready"] and not status["ready"]
+    assert backend._registered() == env
+    record = json.loads((backend._store() / "runtime.json").read_bytes())
+    assert record == {"directory": str(env), "runtime": windows.SITE_DIGESTS["spotiflow"]}
+    monkeypatch.setattr(windows, "local_site", lambda name, mac: mac)
+    assert not backend.spotiflow_status()["runtime_ready"]
 
 
 def test_setup_rejects_unpinned_files_without_execution(tmp_path, monkeypatch):

@@ -7,11 +7,12 @@ inside a tensor header. A training plan identifies its optional parent by hash.
 
 from __future__ import annotations
 
+import hashlib
 import math
 import os
 import stat
 import uuid
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager, suppress
 from pathlib import Path
 
 import numpy as np
@@ -25,7 +26,13 @@ from .training_files import (
     validate_directory,
 )
 from .training_graph import expected_weight_shapes
-from .training_tensors import read_tensors, write_tensors
+from .training_tensors import (
+    _validate_path,
+    _windows_directory,
+    _windows_input,
+    read_tensors,
+    write_tensors,
+)
 
 CHECKPOINT = "loci.training-checkpoint/v1"
 FAMILIES = ("network", "moment", "variance", "best")
@@ -35,33 +42,52 @@ RNG = ("cpu_rng", "cuda_rng")
 @contextmanager
 def exclusive_run(root: Path):
     """One writer. A process death releases the OS lock without a stale lease."""
-    path = validate_directory(root) / "training.lock"
-    if path.is_symlink():
-        raise ValueError("Invalid training lock")
-    flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
-    fd = os.open(path, flags, 0o600)
-    try:
-        entry = os.fstat(fd)
-        if (
-            not stat.S_ISREG(entry.st_mode)
-            or entry.st_nlink != 1
-            or not os.path.samestat(entry, path.lstat())
-        ):
-            raise ValueError("Invalid training lock")
+    with ExitStack() as stack:
+        name = "training.lock"
+        if os.name == "nt":
+            import msvcrt
+
+            from .windows_files import directory, open_regular, staged_file
+
+            folder = _validate_path(root / name).parent
+            if not folder.name:
+                raise ValueError("A private training directory is required")
+            parent = stack.enter_context(directory(folder, private_leaf=True))
+            try:
+                fd = open_regular(parent.fd, name)
+            except FileNotFoundError:
+                # Two first writers can race to publish the empty lock.
+                with suppress(FileExistsError), staged_file(parent.fd, name, check=parent.verify):
+                    pass
+                fd = open_regular(parent.fd, name)
+            stack.callback(os.close, fd)
+            parent.verify()
+        else:
+            import fcntl
+
+            path = validate_directory(root) / name
+            if path.is_symlink():
+                raise ValueError("Invalid training lock")
+            flags = (
+                os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+            )
+            fd = os.open(path, flags, 0o600)
+            stack.callback(os.close, fd)
+            entry = os.fstat(fd)
+            if (
+                not stat.S_ISREG(entry.st_mode)
+                or entry.st_nlink != 1
+                or not os.path.samestat(entry, path.lstat())
+            ):
+                raise ValueError("Invalid training lock")
         try:
             if os.name == "nt":
-                import msvcrt
-
                 msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
             else:
-                import fcntl
-
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as exc:
             raise ValueError("Training is already running or cannot lock this folder") from exc
         yield
-    finally:
-        os.close(fd)
 
 
 def _shapes(architecture):
@@ -127,24 +153,41 @@ def selected_weights(root: Path, state: dict, weights: dict) -> dict:
         "epoch": str(state["best_epoch"]),
     }
     validate_weights(weights, architecture)
-    if path.exists():
-        import hashlib
-
-        if (
-            path.is_symlink()
-            or not path.is_file()
-            or path.stat().st_size > WEIGHT_LIMIT
-            or path.stat().st_nlink != 1
-        ):
-            raise ValueError("Cannot reuse this existing model")
-        with path.open("rb") as stream:
-            sha = hashlib.file_digest(stream, "sha256").hexdigest()
-    else:
-        sha = write_tensors(path, weights, metadata=header)
-    stored, metadata = load_weights(path, sha, architecture)
-    if metadata != header or any(not np.array_equal(stored[k], v) for k, v in weights.items()):
-        raise ValueError("Selected model differs from the committed checkpoint")
-    return {"sha256": sha, "bytes": path.stat().st_size, "epoch": state["best_epoch"]}
+    with ExitStack() as stack:
+        if os.name == "nt":
+            path = _validate_path(path)
+            sha = None
+            try:
+                pinned = stack.enter_context(_windows_input(path))
+            except FileNotFoundError:
+                sha = write_tensors(path, weights, metadata=header)
+                pinned = stack.enter_context(_windows_input(path))
+            fd, size, verify = pinned
+            if size > WEIGHT_LIMIT:
+                raise ValueError("Cannot reuse this existing model")
+            if sha is None:
+                with os.fdopen(fd, "rb", closefd=False) as stream:
+                    sha = hashlib.file_digest(stream, "sha256").hexdigest()
+        elif path.exists():
+            if (
+                path.is_symlink()
+                or not path.is_file()
+                or path.stat().st_size > WEIGHT_LIMIT
+                or path.stat().st_nlink != 1
+            ):
+                raise ValueError("Cannot reuse this existing model")
+            with path.open("rb") as stream:
+                sha = hashlib.file_digest(stream, "sha256").hexdigest()
+        else:
+            sha = write_tensors(path, weights, metadata=header)
+        stored, metadata = load_weights(path, sha, architecture)
+        if metadata != header or any(not np.array_equal(stored[k], v) for k, v in weights.items()):
+            raise ValueError("Selected model differs from the committed checkpoint")
+        if os.name == "nt":
+            verify()
+        else:
+            size = path.stat().st_size
+        return {"sha256": sha, "bytes": size, "epoch": state["best_epoch"]}
 
 
 def best_epoch(curve: list[dict]) -> int:
@@ -251,8 +294,32 @@ def restore(root: Path, plan, runtime, steps_per_epoch):
     return item, _unpack(arrays, plan["config"])
 
 
+def _retire_windows(path, identity, sha):
+    """Only discard the verified bytes on the original file, by that same handle."""
+    from .windows_files import _delete_on_close, open_regular
+
+    with _windows_directory(path.parent) as parent:
+        fd = open_regular(parent.fd, path.name, remove=True)
+        try:
+            info = os.fstat(fd)
+            if not os.path.samestat(identity, info) or info.st_size > 128 * 1024**2:
+                return
+            with os.fdopen(fd, "rb", closefd=False) as stream:
+                if hashlib.file_digest(stream, "sha256").hexdigest() != sha:
+                    return
+            parent.verify()
+            if os.fstat(fd).st_nlink == 1:
+                _delete_on_close(fd)
+        finally:
+            os.close(fd)
+
+
 def commit_epoch(root, state, blocks, previous, check):
     """Commit a new epoch before retiring the previous owned checkpoint."""
+    if os.name == "nt" and previous:
+        with _windows_input(_file(root, previous["key"])) as (fd, _, verify):
+            old_identity = os.fstat(fd)
+            verify()
     key = uuid.uuid4().hex
     payload = {family + "/" + k: v for family in FAMILIES for k, v in blocks[family].items()}
     payload.update({k: blocks[k] for k in RNG if k in blocks})
@@ -260,22 +327,41 @@ def commit_epoch(root, state, blocks, previous, check):
     path = _file(root, key)
     sha = write_tensors(path, payload, metadata={"schema": CHECKPOINT, "state": digest(state)})
     record = {"key": key, "sha256": sha, "state": state}
+    identity = None
+    publishing = False
     try:
-        # Re-read before publishing the pointer, including on network filesystems.
-        saved, metadata = read_tensors(path, sha256=sha, max_bytes=128 * 1024**2)
-        if metadata != {"schema": CHECKPOINT, "state": digest(state)} or any(
-            not np.array_equal(v, saved[k]) for k, v in payload.items()
-        ):
-            raise ValueError("Checkpoint did not pass readback")
-        check()
-        if previous and load_json(root / "last.json") != previous:
-            raise ValueError("Training state changed while an epoch was running")
+        with ExitStack() as stack:
+            if os.name == "nt":
+                fd, _, verify = stack.enter_context(_windows_input(path))
+                identity = os.fstat(fd)
+            # Re-read before publishing the pointer, including on network filesystems.
+            saved, metadata = read_tensors(path, sha256=sha, max_bytes=128 * 1024**2)
+            if metadata != {"schema": CHECKPOINT, "state": digest(state)} or any(
+                not np.array_equal(v, saved[k]) for k, v in payload.items()
+            ):
+                raise ValueError("Checkpoint did not pass readback")
+            check()
+            if previous and load_json(root / "last.json") != previous:
+                raise ValueError("Training state changed while an epoch was running")
+            if os.name == "nt":
+                verify()
+            # A failed receipt write may already have published the pointer.
+            publishing = True
+            save_json(root / "last.json", record, replace=bool(previous))
     except BaseException:
-        path.unlink(missing_ok=True)
+        if publishing:
+            raise
+        if os.name == "nt" and identity is not None:
+            with suppress(OSError, ValueError):
+                _retire_windows(path, identity, sha)
+        elif os.name != "nt":
+            path.unlink(missing_ok=True)
         raise
-    save_json(root / "last.json", record, replace=bool(previous))
     if previous:
         old = _file(root, previous["key"])
-        if not old.is_symlink() and old.is_file() and old.stat().st_nlink == 1:
+        if os.name == "nt":
+            with suppress(OSError, ValueError):
+                _retire_windows(old, old_identity, previous["sha256"])
+        elif not old.is_symlink() and old.is_file() and old.stat().st_nlink == 1:
             old.unlink()
     return record

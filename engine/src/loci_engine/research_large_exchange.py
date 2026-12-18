@@ -23,6 +23,7 @@ from .quantitative import MAX_WORKING_BYTES, exact_keys
 from .research_export import flat_measurements
 from .research_project import (
     ResearchProject,
+    _internal_windows_path,
     canonical_json,
     checked_id,
     checked_text,
@@ -725,7 +726,7 @@ def _stage_and_publish_table(
 ) -> None:
     """Safely stages and atomically publishes the object table into project arrays."""
     check()
-    target = project.arrays / f"{table_desc['sha256']}.sqlite3"
+    target = project._artifact_file_path(f"{table_desc['sha256']}.sqlite3")
     if target.exists():
         digest, size = _sha256_file_stable(target, reject_symlink=True, check=check)
         if digest != table_desc["sha256"] or size != table_desc["bytes"]:
@@ -733,7 +734,9 @@ def _stage_and_publish_table(
         validate_object_table(project, table_desc, check=check)
         return
 
-    descriptor, temp_str = tempfile.mkstemp(prefix=".table-staging-", dir=project.root)
+    descriptor, temp_str = tempfile.mkstemp(
+        prefix=".table-staging-", dir=_internal_windows_path(project.root)
+    )
     temp_path = Path(temp_str)
     try:
         with (

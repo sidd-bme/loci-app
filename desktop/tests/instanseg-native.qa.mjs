@@ -16,6 +16,7 @@ import {
   requiredPath, run, sha256,
 } from "./research-model-workbench.qa.mjs";
 import { fileMenuAction, waitForSnapshot } from "./workbench-qa-helpers.mjs";
+import { resolvePackagedAppLayout } from "../../scripts/packaged-qa-platform.mjs";
 
 const fixtureDir = path.resolve(import.meta.dirname, "../src/renderer/model-zoo/examples/instanseg-fluorescence");
 const source = path.join(fixtureDir, "source-crop.tif");
@@ -62,7 +63,7 @@ if (preflight) {
 
 async function readOracle(savedLabels = []) {
   const { stdout } = await run(python, [
-    path.join(import.meta.dirname, "instanseg-native-oracle.py"), fixtureDir, ...savedLabels,
+    "-B", path.join(import.meta.dirname, "instanseg-native-oracle.py"), fixtureDir, ...savedLabels,
   ], { timeout: 30_000 });
   return JSON.parse(stdout);
 }
@@ -100,6 +101,9 @@ async function verifyResult(page, result, sourceId, layer, pair) {
   assert.equal(receipt.input_planes_sha256, oracle.input_sha256);
   assert.deepEqual(receipt.shape_cyx, [2, 256, 256]);
   assert.equal(receipt.runtime.device, "cpu");
+  const cpuSuffix = process.platform === "win32" ? "+cpu" : "";
+  assert.equal(receipt.runtime.versions.torch, "2.13.0" + cpuSuffix);
+  assert.equal(receipt.runtime.versions.torchvision, "0.28.0" + cpuSuffix);
   assert.deepEqual(receipt.parameters.channel_percentile_windows, [[2, 124], [1, 137]]);
   assert.equal(receipt.parameters.acquisition_pixel_size_um, null);
   assert.equal(receipt.parameters.resampled_for_inference, false);
@@ -154,8 +158,11 @@ async function journey() {
   assert.ok(!inside(bundle, output) && (
     !inside(projectRoot, output) || inside(path.join(projectRoot, ".loci/evidence"), output)
   ));
-  const executablePath = path.join(bundle, "Contents/MacOS/Loci");
-  const resources = path.join(bundle, "Contents/Resources");
+  const { executable: executablePath, resourcesDir: resources, worker, asar } =
+    resolvePackagedAppLayout(bundle, { label: "InstanSeg packaged QA" });
+  await plainFile(executablePath, "Packaged Loci", true);
+  await plainFile(worker, "Packaged worker", true);
+  await plainFile(asar, "Packaged app.asar");
   const build = JSON.parse(await fs.readFile(path.join(resources, "loci-build-identity.json"), "utf8"));
   assert.match(process.env.LOCI_QA_SOURCE_COMMIT ?? "", /^[a-f0-9]{7,40}$/);
   assert.equal(build.sourceRevision, process.env.LOCI_QA_SOURCE_COMMIT);
@@ -169,8 +176,8 @@ async function journey() {
     model_setup: download ? "download" : "local ZIP",
     source_sha256: sourceHash,
     archive_sha256: archiveHash,
-    asar_sha256: await sha256(path.join(resources, "app.asar")),
-    worker_sha256: await sha256(path.join(resources, "loci-engine/loci-engine")),
+    asar_sha256: await sha256(asar),
+    worker_sha256: await sha256(worker),
   };
   let app;
 

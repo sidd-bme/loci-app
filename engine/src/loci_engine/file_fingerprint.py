@@ -9,6 +9,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from .windows_paths import local_io_path
+
 
 def _sha256_stream(stream: Any, check: Callable[[], None] | None = None) -> tuple[str, int]:
     digest = hashlib.sha256()
@@ -33,6 +35,7 @@ def sha256_rewound_stream(stream: Any) -> str:
 def _sha256_file_stable(
     path: Path, *, reject_symlink: bool, check: Callable[[], None] | None = None
 ) -> tuple[str, int]:
+    path = local_io_path(path)
     before = path.lstat()
     if reject_symlink and stat.S_ISLNK(before.st_mode):
         raise ValueError(f"'{path.name}' must be a regular file, not a symbolic link")

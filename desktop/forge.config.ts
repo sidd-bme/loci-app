@@ -429,6 +429,18 @@ function hardenPackagedResources({ buildPath, platform, arch }: HookFunctionArgs
   }
 }
 
+// Squirrel uses a version directory per installation. The scientific compatibility
+// version in app.asar is deliberately stable across builds. Give NuGet and Forge's
+// artifact list the same monotonic version so an update never reuses app-0.2.0.
+class WindowsInstaller extends MakerSquirrel {
+  override make(options: Parameters<MakerSquirrel["make"]>[0]) {
+    const version = this.config.version;
+    return super.make(version ? {
+      ...options, packageJSON: { ...options.packageJSON, version },
+    } : options);
+  }
+}
+
 const config: ForgeConfig = {
   buildIdentifier:
     macSignMode === "adhoc-local"
@@ -458,9 +470,10 @@ const config: ForgeConfig = {
   },
   rebuildConfig: {},
   makers: [
-    new MakerSquirrel(
+    new WindowsInstaller(
       {
         name: "Loci",
+        version: `0.2.${readDevelopmentBuildConfig(configDirectory).buildNumber}`,
         authors: "Loci contributors",
         description: "Local biological image viewing, segmentation, and counting for research labs",
         setupIcon: windowsIcon,

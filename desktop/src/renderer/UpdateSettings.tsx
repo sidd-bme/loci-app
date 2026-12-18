@@ -32,6 +32,8 @@ function installNote(platform: UpdateState["platform"], release: UpdateRelease) 
     return "This Mac ZIP is ad-hoc signed and unnotarized. Apple has not verified the publisher.";
   if (platform === "win32-x64" && release.tag === "v0.2.0-beta.3")
     return "This Windows alpha installer is unsigned. Windows may show an unknown publisher warning.";
+  if (platform === "win32-x64" && release.tag === "v0.2.0-beta.5")
+    return "This Windows installer is unsigned. Windows may show an unknown publisher warning. A matching checksum confirms the download but cannot verify the publisher.";
   return platform === "darwin-arm64"
     ? "Check the release notes for Mac signing and notarization before installing."
     : "Check the release notes and confirm the Windows installer’s publisher before installing.";

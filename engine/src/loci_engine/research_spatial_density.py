@@ -14,16 +14,15 @@ import os
 import shutil
 import sys
 import uuid
-from contextlib import suppress
 from pathlib import Path
 
 from .export import _rename_noreplace
 from .quantitative import exact_keys
 from .research_data_export import (
-    _DIRECTORY_FLAGS,
-    _capability,
     _destination,
     _identity,
+    _package_capability,
+    _package_stage,
     _verify_files,
 )
 from .research_project import (
@@ -743,9 +742,9 @@ def plan(project, report_id, check=None, *, _replay=None):
 
 def grant(project, report_id, expected_plan_hash, destination):
     """Trusted native caller only; agents receive the opaque grant, never paths."""
-    from .research_data_export import _capability, _destination
+    from .research_data_export import _destination, _package_capability
 
-    _capability()
+    _package_capability()
     current = plan(project, checked_id(report_id))
     if current["plan_hash"] != _sha(expected_plan_hash):
         raise ValueError("Density inputs changed; prepare a fresh export preview")
@@ -900,7 +899,7 @@ def _contents(report, status):
 
 
 def publish(project, report_id, expected_plan, destination, check=None):
-    _capability()
+    _package_capability()
     replay = _ProjectionReplay()
 
     def bound():
@@ -952,31 +951,11 @@ def publish(project, report_id, expected_plan, destination, check=None):
         or shutil.disk_usage(target.parent).free < size
     ):
         raise ValueError("Spatial density package exceeds the file, byte or available disk budget")
-    parent_fd = os.open(target.parent, _DIRECTORY_FLAGS)
-    stage_name, stage_fd, stage_identity, published = (
-        ".loci-spatial-density-" + uuid.uuid4().hex,
-        None,
-        None,
-        False,
-    )
-    parent_identity = _identity(os.fstat(parent_fd))
-    try:
-        if target.parent.resolve(strict=True) != target.parent or parent_identity != _identity(
-            target.parent.lstat()
-        ):
-            raise ValueError("Spatial density destination parent changed")
-        os.mkdir(stage_name, 0o700, dir_fd=parent_fd)
-        stage_fd = os.open(stage_name, _DIRECTORY_FLAGS, dir_fd=parent_fd)
-        stage_identity = _identity(os.fstat(stage_fd))
+    with _package_stage(target, ".loci-spatial-density-") as stage:
         for name, contents_text in contents.items():
             if check:
                 check()
-            fd = os.open(
-                name,
-                os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0),
-                0o600,
-                dir_fd=stage_fd,
-            )
+            fd = stage.create(name)
             with os.fdopen(fd, "wb") as stream:
                 data = contents_text.encode()
                 for offset in range(0, len(data), 65536):
@@ -985,65 +964,24 @@ def publish(project, report_id, expected_plan, destination, check=None):
                     stream.write(data[offset : offset + 65536])
                 stream.flush()
                 os.fsync(stream.fileno())
-        fd = os.open(
-            "cells.csv",
-            os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0),
-            0o600,
-            dir_fd=stage_fd,
-        )
+        fd = stage.create("cells.csv")
         with os.fdopen(fd, "wb") as stream:
             for chunk in _cell_chunks(project, report, check):
                 stream.write(chunk)
             stream.flush()
             os.fsync(stream.fileno())
-        os.fsync(stage_fd)
-        _verify_files(stage_fd, records, check)
+        stage.flush()
+        _verify_files(stage.files, records, check)
         bound()
-        _verify_files(stage_fd, records, check)
+        _verify_files(stage.files, records, check)
         bound()
-        if (
-            target.parent.resolve(strict=True) != target.parent
-            or parent_identity != _identity(target.parent.lstat())
-            or stage_identity
-            != _identity(os.stat(stage_name, dir_fd=parent_fd, follow_symlinks=False))
-        ):
-            raise ValueError("Spatial density publication directory changed")
-        if check:
-            check()
-        _rename_noreplace(stage_name, target.name, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
-        published = True
-        if target.parent.resolve(strict=True) != target.parent or parent_identity != _identity(
-            target.parent.lstat()
-        ):
-            raise RuntimeError(
-                "Spatial density package published; destination parent moved. "
-                "Inspect before retrying"
-            )
-        os.fsync(parent_fd)
+        stage.publish(records, _rename_noreplace, check)
         return {
             "schema": "loci.spatial-density-export-receipt/v1",
             "basename": target.name,
             "report_hash": report["report_hash"],
             "manifest_sha256": records["manifest.json"]["sha256"],
         }
-    finally:
-        if stage_fd is not None:
-            if not published:
-                error = sys.exception()
-                try:
-                    with suppress(FileNotFoundError):
-                        if (
-                            _identity(os.stat(stage_name, dir_fd=parent_fd, follow_symlinks=False))
-                            == stage_identity
-                        ):
-                            shutil.rmtree(stage_name, dir_fd=parent_fd)
-                except OSError:
-                    if error:
-                        error.add_note("Owned spatial-density staging cleanup failed")
-                    else:
-                        raise
-            os.close(stage_fd)
-        os.close(parent_fd)
 
 
 def execute_export(workbench, request, job_id=None, publication_guard=None):

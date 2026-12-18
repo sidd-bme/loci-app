@@ -22,7 +22,9 @@ from dataclasses import asdict
 import numpy as np
 from scipy import ndimage as ndi
 
+from . import cpu_torch
 from . import puma_backend as backend
+from .local_memory import MAX_LOCAL_WORKING_BYTES, require_local_allowance
 from .native_image import (
     MAX_NATIVE_READ_BUDGET_BYTES,
     NativeDimensions,
@@ -159,7 +161,13 @@ def validate_request(request):
     checked_id(request["source_id"])
     _sha(request["source_sha256"])
     integer(request["series"], "native series", 0, 65535)
-    profile = puma_profile()
+    allowance = integer(
+        request["working_bytes"],
+        "PUMA working bytes",
+        PUMA_MIN_WORKING_BYTES,
+        MAX_LOCAL_WORKING_BYTES,
+    )
+    profile = puma_profile(extended=allowance > PUMA_MAX_WORKING_BYTES)
     if (
         request["profile_id"] != PUMA_PROFILE_ID
         or request["profile_contract_sha256"] != profile["contract_sha256"]
@@ -169,12 +177,6 @@ def validate_request(request):
         or request["declared_stain"] != "hematoxylin-eosin"
     ):
         raise ValueError("Tissue profile, runtime, weights or RGB policy identity is stale")
-    integer(
-        request["working_bytes"],
-        "PUMA working bytes",
-        PUMA_MIN_WORKING_BYTES,
-        PUMA_MAX_WORKING_BYTES,
-    )
     context = _selection(request["context_selection"])
     output = _selection(request["output_selection"])
     if context["x"] != 0 or context["y"] != 0:
@@ -303,7 +305,6 @@ def _runtime_record_valid(runtime):
             "process_ownership": "exclusive-disposable-worker-required",
         },
         "numeric_profile": PUMA_NUMERIC_PROFILE,
-        "versions": dict(PUMA_RUNTIME_VERSIONS),
         "torch_git_version": PUMA_TORCH_GIT_VERSION,
         "device": "cpu",
         "intra_op_threads": 1,
@@ -315,7 +316,10 @@ def _runtime_record_valid(runtime):
         "official_cuda_runtime_parity": "unverified",
         "added_serialization_globals": [],
     }
-    if any(not _same(runtime.get(key), value) for key, value in required.items()):
+    if not any(
+        _same(runtime["versions"], cpu_torch.versions(PUMA_RUNTIME_VERSIONS, pair))
+        for pair in cpu_torch.PAIRS
+    ) or any(not _same(runtime.get(key), value) for key, value in required.items()):
         raise ValueError("PUMA runtime differs from the exact candidate numeric profile")
     _sha(runtime.get("torch_build_configuration_sha256"))
     if type(runtime.get("python_version")) is not str or not runtime["python_version"].startswith(
@@ -389,7 +393,7 @@ def _validate_inference(inference, context, expected_plan, check):
     ):
         raise ValueError("PUMA backend did not return an unadopted candidate inference")
     if record.get("profile_id") != PUMA_PROFILE_ID or not _same(
-        record.get("profile"), puma_profile()
+        record.get("profile"), expected_plan["profile"]
     ):
         raise ValueError("PUMA backend profile identity changed")
     for key in ("request", "decoding", "preprocessing", "tiles", "resource_preflight"):
@@ -488,7 +492,10 @@ def _regions(labels, geometry, working_bytes, check):
     count = int(np.count_nonzero(ids))
     if count > MAX_REGIONS:
         raise ValueError("Tissue model result exceeds the 4096 connected-region limit")
-    rows = measure_objects(labels, geometry, {}, working_bytes=working_bytes)
+    # Region measurement retains its own fixed decode limit.
+    rows = measure_objects(
+        labels, geometry, {}, working_bytes=min(working_bytes, PUMA_MAX_WORKING_BYTES)
+    )
     _check(check)
     if len(rows) != count or any(row["intensity"] for row in rows):
         raise ValueError("Tissue measurements must contain geometry only")
@@ -671,10 +678,18 @@ def _validate_receipt(receipt):
         or inference.get("schema") != "loci.puma-inference/v1"
         or inference.get("adopted") is not False
         or inference.get("status") != "executed-not-qualified"
-        or not _same(inference.get("profile"), puma_profile())
+        or not _same(
+            inference.get("profile"),
+            puma_profile(extended=request["working_bytes"] > PUMA_MAX_WORKING_BYTES),
+        )
     ):
         raise ValueError("PUMA retained inference profile is invalid")
     _runtime_record_valid(inference.get("runtime"))
+    preflight = inference.get("resource_preflight")
+    if not isinstance(preflight, dict) or not _same(
+        preflight.get("working_memory_limit_bytes"), request["working_bytes"]
+    ):
+        raise ValueError("PUMA retained memory allowance differs from the approved request")
     backend_request = _backend_request(request)
     expected_accepted = {
         **backend_request,
@@ -870,6 +885,9 @@ def execute(workbench, operation, request, *, check: Check, weights=None, job_id
         accepted = validate_request(request)
         source = _source(workbench.project, accepted, check, verify=False)
         status = backend.inspect_puma_status(weights, verify_weights=False)
+        status["profile"] = puma_profile(
+            extended=accepted["working_bytes"] > PUMA_MAX_WORKING_BYTES
+        )
         _check(check)
         return {
             "source": _source_binding(source),
@@ -882,6 +900,7 @@ def execute(workbench, operation, request, *, check: Check, weights=None, job_id
         raise ValueError("Unknown tissue model operation")
     stored = peek_preview(workbench.project, request) if operation == "tissue_model_run" else None
     accepted = stored["receipt"]["request"] if stored else validate_request(request)
+    require_local_allowance(accepted["working_bytes"])
     token = _token(request) if stored else None
     if stored:
         _job_guard(workbench.project, job_id, token, accepted["source_id"])
@@ -899,7 +918,10 @@ def execute(workbench, operation, request, *, check: Check, weights=None, job_id
         ):
             raise ValueError("Tissue source metadata changed before publication")
         if (
-            puma_profile()["contract_sha256"] != accepted["profile_contract_sha256"]
+            puma_profile(extended=accepted["working_bytes"] > PUMA_MAX_WORKING_BYTES)[
+                "contract_sha256"
+            ]
+            != accepted["profile_contract_sha256"]
             or not _same(runtime_metadata_status(), metadata_status)
             or _weights_identity(weights) != weight_identity
         ):

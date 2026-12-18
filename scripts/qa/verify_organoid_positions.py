@@ -2,7 +2,7 @@
 """Compare Loci with the pinned OrganoidTracker checkout on a public organoid crop.
 
 `reference` runs the author's predictor with the original Keras checkpoint.
-Run it with Keras 3.11.2 and PyTorch 2.13.0 available to the interpreter.
+Run it with Keras 3.11.2 and the pinned PyTorch 2.13.0 CPU wheel.
 `compare` uses the same local assets through the native Loci detector.
 """
 
@@ -13,6 +13,7 @@ import os
 import subprocess
 import sys
 import uuid
+from importlib.metadata import version
 from pathlib import Path
 from unittest.mock import patch
 
@@ -97,8 +98,16 @@ def reference(args):
         load_position_model,
     )
 
-    if keras.__version__ != "3.11.2" or torch.__version__ != "2.13.0":
-        raise ValueError("The reference requires Keras 3.11.2 with PyTorch 2.13.0")
+    torch_version = "2.13.0+cpu" if sys.platform == "win32" else "2.13.0"
+    if (
+        keras.__version__ != "3.11.2"
+        or version("torch") != "2.13.0"
+        or torch.__version__ != torch_version
+    ):
+        raise ValueError(
+            "The reference requires Keras 3.11.2, PyTorch 2.13.0 package metadata, "
+            f"and loaded PyTorch {torch_version}"
+        )
     torch.set_num_threads(1)
     torch.set_num_interop_threads(1)
     torch.use_deterministic_algorithms(True)

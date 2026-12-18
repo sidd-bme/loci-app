@@ -507,6 +507,16 @@ def test_write_refuses_directory_and_symlinks(tmp_path: Path) -> None:
     with pytest.raises(FileExistsError):
         write_tensors(subdir, _simple_tensors(), metadata={})
 
+    if os.name == "nt":
+        import _winapi
+
+        link = tmp_path / "link"
+        _winapi.CreateJunction(str(subdir), str(link))
+        with pytest.raises((TrainingTensorError, OSError)):
+            write_tensors(link / "out.safetensors", _simple_tensors(), metadata={})
+        assert not list(subdir.iterdir())
+        return
+
     # Existing symlink to real file.
     victim = tmp_path / "victim.safetensors"
     victim.write_bytes(b"keep-me")
@@ -543,9 +553,11 @@ def test_write_concurrent_creation_race_refuses_replacement(
 ) -> None:
     """If another file or symlink appears before atomic publish, refuse replacement."""
 
-    for race_kind in ("file", "symlink"):
+    kinds = ("file", "hardlink") if os.name == "nt" else ("file", "symlink")
+    for race_kind in kinds:
         target = tmp_path / f"race_{race_kind}.safetensors"
-        real_fsync = tt._fsync_fd
+        api, hook = (os, "fsync") if os.name == "nt" else (tt, "_fsync_fd")
+        real_fsync = getattr(api, hook)
         injected = False
 
         def inject_racer(
@@ -561,15 +573,31 @@ def test_write_concurrent_creation_race_refuses_replacement(
                 injected = True
                 if _kind == "file":
                     _target.write_bytes(b"intervening-file")
+                elif _kind == "hardlink":
+                    _target.hardlink_to(tmp_path / "race_file.safetensors")
                 else:
                     _target.symlink_to(tmp_path / "nonexistent-target")
 
-        monkeypatch.setattr(tt, "_fsync_fd", inject_racer)
-        with pytest.raises(FileExistsError):
-            write_tensors(target, _simple_tensors(), metadata={})
-        monkeypatch.setattr(tt, "_fsync_fd", real_fsync)
+        monkeypatch.setattr(api, hook, inject_racer)
+        try:
+            with pytest.raises(FileExistsError):
+                write_tensors(target, _simple_tensors(), metadata={})
+        except PermissionError as error:
+            # NTFS can exclude the racing hard-link creation itself while
+            # the parent is held. Repeat with that alias already present.
+            if race_kind != "hardlink" or error.winerror != 32 or not injected:
+                raise
+            assert not target.exists()
+            target.hardlink_to(tmp_path / "race_file.safetensors")
+            with pytest.raises((FileExistsError, TrainingTensorError)):
+                write_tensors(target, _simple_tensors(), metadata={})
+        monkeypatch.setattr(api, hook, real_fsync)
+        assert injected
 
         if race_kind == "file":
+            assert target.read_bytes() == b"intervening-file"
+        elif race_kind == "hardlink":
+            assert target.samefile(tmp_path / "race_file.safetensors")
             assert target.read_bytes() == b"intervening-file"
         else:
             assert target.is_symlink()
@@ -577,6 +605,7 @@ def test_write_concurrent_creation_race_refuses_replacement(
 
         # Verify temporary staging file was cleaned up.
         assert not list(tmp_path.glob(".loci-tensors-*.tmp"))
+        assert not list(tmp_path.glob(".loci-*.part"))
 
 
 def test_read_rejects_symlinks_hardlinks_directories_and_fifos(tmp_path: Path) -> None:
@@ -586,23 +615,31 @@ def test_read_rejects_symlinks_hardlinks_directories_and_fifos(tmp_path: Path) -
     valid = nested / "weights.safetensors"
     digest = write_tensors(valid, _simple_tensors(), metadata={})
 
-    # Symlink to valid file.
-    sym = tmp_path / "sym.safetensors"
-    sym.symlink_to(valid)
-    with pytest.raises(TrainingTensorError, match="symbolic link"):
-        read_tensors(sym, sha256=digest)
+    if os.name == "nt":
+        import _winapi
 
-    # Dangling symlink.
-    dangling = tmp_path / "dangling.safetensors"
-    dangling.symlink_to(tmp_path / "missing.safetensors")
-    with pytest.raises(TrainingTensorError, match="symbolic link"):
-        read_tensors(dangling, sha256=digest)
+        link_dir = tmp_path / "link_dir"
+        _winapi.CreateJunction(str(real_dir), str(link_dir))
+        with pytest.raises((TrainingTensorError, OSError)):
+            read_tensors(link_dir / "nested" / "weights.safetensors", sha256=digest)
+    else:
+        # Symlink to valid file.
+        sym = tmp_path / "sym.safetensors"
+        sym.symlink_to(valid)
+        with pytest.raises(TrainingTensorError, match="symbolic link"):
+            read_tensors(sym, sha256=digest)
 
-    # Symlinked parent / ancestor directory.
-    link_dir = tmp_path / "link_dir"
-    link_dir.symlink_to(real_dir)
-    with pytest.raises(TrainingTensorError, match="symbolic link"):
-        read_tensors(link_dir / "nested" / "weights.safetensors", sha256=digest)
+        # Dangling symlink.
+        dangling = tmp_path / "dangling.safetensors"
+        dangling.symlink_to(tmp_path / "missing.safetensors")
+        with pytest.raises(TrainingTensorError, match="symbolic link"):
+            read_tensors(dangling, sha256=digest)
+
+        # Symlinked parent / ancestor directory.
+        link_dir = tmp_path / "link_dir"
+        link_dir.symlink_to(real_dir)
+        with pytest.raises(TrainingTensorError, match="symbolic link"):
+            read_tensors(link_dir / "nested" / "weights.safetensors", sha256=digest)
 
     # Hard-linked file (st_nlink == 2).
     hard = tmp_path / "hard.safetensors"
@@ -660,8 +697,15 @@ def test_read_detects_concurrent_file_races(
         return data
 
     monkeypatch.setattr(tt.os, "read", racing_read)
-    with pytest.raises(TrainingTensorError, match="changed|removed"):
-        read_tensors(target, sha256=digest)
+    try:
+        with pytest.raises(TrainingTensorError, match="changed|removed"):
+            read_tensors(target, sha256=digest)
+    except PermissionError as exc:
+        # Windows can block the racing mutation itself by denying delete/write sharing.
+        if os.name != "nt" or not triggered or exc.winerror not in (5, 32):
+            raise
+        assert hashlib.sha256(target.read_bytes()).hexdigest() == digest
+        assert target.stat().st_nlink == 1
 
 
 def test_malformed_headers_and_framing_rejected_with_matching_sha256(tmp_path: Path) -> None:
@@ -1231,3 +1275,43 @@ def test_write_rejects_invalid_containers_metadata_and_paths(tmp_path: Path) -> 
 
     with pytest.raises(TrainingTensorError, match="Duplicate"):
         write_tensors(tmp_path / "dup.safetensors", DuplicateKeyMapping(), metadata={})
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Requires native NTFS")
+def test_windows_checkpoint_binary_paths_and_failed_flush(tmp_path, monkeypatch):
+    from loci_engine.windows_files import check_confidential, open_path
+
+    root = tmp_path / "µ 研究"
+    root.mkdir()
+    path = root / "checkpoint.safetensors"
+    data = np.arange(256, dtype=np.uint8)
+    sha = write_tensors(path, {"cpu_rng": data}, metadata={"epoch": "1"})
+    assert path.read_bytes().endswith(data.tobytes())
+    assert hashlib.sha256(path.read_bytes()).hexdigest() == sha
+    with os.fdopen(open_path(path), "rb") as f:
+        check_confidential(f.fileno())
+    arrays, header = read_tensors(path, sha256=sha)
+    np.testing.assert_array_equal(arrays["cpu_rng"], data)
+    assert header == {"epoch": "1"}
+    for bad in (
+        root / "checkpoint.safetensors:stream",
+        root / "NUL.bin",
+        root / "name.",
+        Path("C:relative"),
+        Path("//?/" + str(path)),
+    ):
+        with pytest.raises(TrainingTensorError):
+            write_tensors(bad, {"cpu_rng": data}, metadata={})
+        with pytest.raises(TrainingTensorError):
+            read_tensors(bad, sha256=sha)
+
+    def fail_flush(fd):
+        with pytest.raises(OSError):
+            root.rename(tmp_path / "moved")
+        raise OSError("interrupted flush")
+
+    monkeypatch.setattr(os, "fsync", fail_flush)
+    with pytest.raises(OSError, match="interrupted flush"):
+        write_tensors(root / "next.safetensors", {"cpu_rng": data}, metadata={})
+    assert list(root.iterdir()) == [path]
+    assert hashlib.sha256(path.read_bytes()).hexdigest() == sha

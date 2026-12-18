@@ -1,14 +1,45 @@
 import type { ResearchResult, ResearchSelection, ResearchSource } from "./research-contracts";
 
 export const MICROSAM_ID = "micro-sam-vit-b-lm";
+export type MicrosamId = "micro-sam-vit-b-lm" | "micro-sam-vit-t-lm" | "micro-sam-vit-l-lm";
 export const MICROSAM_KIND = "microsam-box-2d";
 export const MICROSAM_FILE = "vit_b.pt";
+export const MICROSAM_VARIANTS = Object.freeze({
+  "micro-sam-vit-t-lm": Object.freeze({
+    id: "micro-sam-vit-t-lm",
+    file: "vit_t.pt",
+    name: "ViT-T",
+    url: "https://hypha.aicell.io/bioimage-io/artifacts/faithful-chicken/files/vit_t.pt?version=v3",
+    sizeBytes: 40_677_198,
+    sha256: "32b92ab64959088878a1cc3e52b9b64aaa0ba4b24c98e9959746d7390bec7b7a",
+  } as const),
+  "micro-sam-vit-b-lm": Object.freeze({
+    id: MICROSAM_ID,
+    file: MICROSAM_FILE,
+    name: "ViT-B",
+    url: "https://hypha.aicell.io/bioimage-io/artifacts/diplomatic-bug/files/vit_b.pt?version=v3",
+    sizeBytes: 375_023_499,
+    sha256: "ffe862fa5b58d78375506041faf0eb3927ced5b5391e8be383e6d7ac07aed924",
+  } as const),
+  "micro-sam-vit-l-lm": Object.freeze({
+    id: "micro-sam-vit-l-lm",
+    file: "vit_l.pt",
+    name: "ViT-L",
+    url: "https://hypha.aicell.io/bioimage-io/artifacts/idealistic-rat/files/vit_l.pt?version=v3",
+    sizeBytes: 1_249_494_635,
+    sha256: "cf8dfed81398808d2463e40f1520e8f285a1822bff1fe2f5517a0c35aedbe9e0",
+  } as const),
+} as const);
 export const MICROSAM_WEIGHTS = {
-  id: MICROSAM_ID,
-  url: "https://hypha.aicell.io/bioimage-io/artifacts/diplomatic-bug/files/vit_b.pt?version=v3",
-  sizeBytes: 375_023_499,
-  sha256: "ffe862fa5b58d78375506041faf0eb3927ced5b5391e8be383e6d7ac07aed924",
+  id: MICROSAM_VARIANTS[MICROSAM_ID].id,
+  url: MICROSAM_VARIANTS[MICROSAM_ID].url,
+  sizeBytes: MICROSAM_VARIANTS[MICROSAM_ID].sizeBytes,
+  sha256: MICROSAM_VARIANTS[MICROSAM_ID].sha256,
 } as const;
+
+export function isMicrosamId(value: unknown): value is MicrosamId {
+  return typeof value === "string" && Object.hasOwn(MICROSAM_VARIANTS, value);
+}
 
 export type MicrosamBox = [x0: number, y0: number, x1: number, y1: number];
 type MicrosamPlane = Omit<ResearchSelection, "z_stop">;
@@ -17,15 +48,17 @@ export interface MicrosamRequest {
   source_sha256: string;
   selection: MicrosamPlane;
   box_xyxy: MicrosamBox;
+  model_id?: MicrosamId;
 }
 export interface MicrosamStatus {
-  model_id: typeof MICROSAM_ID;
+  model_id: MicrosamId;
   runtime_ready: boolean;
   model_ready: boolean;
   ready: boolean;
 }
 export interface MicrosamReceipt {
-  model: typeof MICROSAM_ID;
+  model: MicrosamId;
+  weights_sha256: string;
   prompt: { xyxy: MicrosamBox };
   mask_sha256: string;
 }
@@ -39,10 +72,12 @@ const index = (value: unknown): value is number => Number.isSafeInteger(value) &
 const planeSize = (width: number, height: number) =>
   [width, height].every(n => index(n) && n >= 2 && n <= maxSide) && width * height <= maxPixels;
 
-export function checkedMicrosamStatus(value: unknown): MicrosamStatus {
+export function checkedMicrosamStatus(value: unknown, expected: MicrosamId = MICROSAM_ID): MicrosamStatus {
+  if (!isMicrosamId(expected)) throw new Error("Invalid µSAM setup status.");
   const s = value as Partial<MicrosamStatus> | null;
-  if (!s || Object.keys(s).sort().join(",") !== "model_id,model_ready,ready,runtime_ready" ||
-      s.model_id !== MICROSAM_ID || typeof s.runtime_ready !== "boolean" ||
+  if (!s || typeof s !== "object" || Array.isArray(s) ||
+      Object.keys(s).sort().join(",") !== "model_id,model_ready,ready,runtime_ready" ||
+      s.model_id !== expected || typeof s.runtime_ready !== "boolean" ||
       typeof s.model_ready !== "boolean" || s.ready !== (s.runtime_ready && s.model_ready)) {
     throw new Error("Invalid µSAM setup status.");
   }
@@ -77,12 +112,23 @@ export const microsamRegionFromBox = ([x0, y0, x1, y1]: MicrosamBox): Rectangle 
   ({ x: x0, y: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 });
 
 export function assertMicrosamRequest(value: unknown): asserts value is MicrosamRequest {
-  const r = value as Partial<MicrosamRequest> | null;
-  const s = r?.selection;
-  if (!r || Object.keys(r).sort().join(",") !== "box_xyxy,selection,source_id,source_sha256" ||
-      typeof r.source_id !== "string" || !recordId.test(r.source_id) ||
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("Choose a box within one complete native µSAM source plane.");
+  }
+  const r = value as Partial<MicrosamRequest>;
+  const keys = Object.keys(r).sort().join(",");
+  const hasModelId = keys === "box_xyxy,model_id,selection,source_id,source_sha256";
+  if (keys !== "box_xyxy,selection,source_id,source_sha256" && !hasModelId) {
+    throw new Error("Choose a box within one complete native µSAM source plane.");
+  }
+  if (hasModelId && !isMicrosamId(r.model_id)) {
+    throw new Error("Choose a supported µSAM model.");
+  }
+  const s = r.selection;
+  if (typeof r.source_id !== "string" || !recordId.test(r.source_id) ||
       typeof r.source_sha256 !== "string" || !fileSha.test(r.source_sha256) ||
-      !s || Object.keys(s).sort().join(",") !== "c,height,level,t,width,x,y,z" ||
+      !s || typeof s !== "object" || Array.isArray(s) ||
+      Object.keys(s).sort().join(",") !== "c,height,level,t,width,x,y,z" ||
       !Object.values(s).every(index) || s.level !== 0 || s.x !== 0 || s.y !== 0 ||
       !planeSize(s.width, s.height) || !validMicrosamBox(r.box_xyxy, s)) {
     throw new Error("Choose a box within one complete native µSAM source plane.");
@@ -91,9 +137,10 @@ export function assertMicrosamRequest(value: unknown): asserts value is Microsam
 
 export function checkedMicrosamResult(result: ResearchResult | undefined, request: MicrosamRequest): ResearchResult {
   const { selection, source_id, source_sha256, box_xyxy } = request;
+  const requestedModel = Object.hasOwn(request, "model_id") ? request.model_id : MICROSAM_ID;
   const labels = result?.arrays?.labels;
   const receipt = result?.microsam;
-  if (!result || result.kind !== MICROSAM_KIND || result.schema !== "loci.research-result/v1" ||
+  if (!isMicrosamId(requestedModel) || !result || result.kind !== MICROSAM_KIND || result.schema !== "loci.research-result/v1" ||
       !recordId.test(result.id) || !fileSha.test(result.revision_hash) ||
       result.source_id !== source_id || result.source_sha256 !== source_sha256 ||
       !result.selection || result.selection.z_stop !== undefined ||
@@ -101,7 +148,8 @@ export function checkedMicrosamResult(result: ResearchResult | undefined, reques
       ![0, 1].includes(result.object_count) || labels?.dtype !== "uint32" ||
       labels.shape?.length !== 2 || labels.shape[0] !== selection.height || labels.shape[1] !== selection.width ||
       !labels.sha256 || !fileSha.test(labels.sha256) ||
-      receipt?.model !== MICROSAM_ID || !fileSha.test(receipt.mask_sha256) ||
+      receipt?.model !== requestedModel || receipt.weights_sha256 !== MICROSAM_VARIANTS[requestedModel].sha256 ||
+      typeof receipt.mask_sha256 !== "string" || !fileSha.test(receipt.mask_sha256) ||
       !validMicrosamBox(receipt.prompt?.xyxy, selection) ||
       box_xyxy.some((coordinate, i) => receipt.prompt.xyxy[i] !== coordinate)) {
     throw new Error("The saved µSAM mask does not match the requested source plane and box.");

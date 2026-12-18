@@ -1,3 +1,5 @@
+import { isMicrosamId, MICROSAM_ID } from "../shared/microsam";
+import { MICROSAM_OPTIONS, microsamZooEntry } from "../shared/microsam-zoo-family";
 import { CELLPOSE_ZOO_FAMILY, cellposeZooEntry } from "../shared/cellpose-zoo-family";
 import type { CellposeStatus, LociDesktopApi } from "../shared/contracts";
 import { MODEL_LIBRARY_ENTRIES, PUMA_CONVERSION_RECEIPT_SHA256, type ModelLibrarySelectionId } from "../shared/model-library";
@@ -29,11 +31,11 @@ const missing = { label: "Missing weights" };
 const installed = { label: "Installed here" };
 const runtime = { label: "Runtime needed" };
 
-// The original and v2 checkpoints share a catalog entry but have independent files.
+// Each selectable checkpoint has independent files even when the gallery shares one family.
 export const profiles = MODEL_LIBRARY_ENTRIES.flatMap(entry => {
   const ids: ModelLibrarySelectionId[] = entry.id === "cellpose-sam-v2"
-    ? [entry.id, "cellpose-sam"] : [entry.id];
-  return ids.map(id => ({ id, entry: id === "cellpose-sam" ? cellposeZooEntry(entry, id) : entry }));
+    ? [entry.id, "cellpose-sam"] : entry.id === MICROSAM_ID ? MICROSAM_OPTIONS.map(item => item.id) : [entry.id];
+  return ids.map(id => ({ id, entry: id === "cellpose-sam" ? cellposeZooEntry(entry, id) : isMicrosamId(id) ? microsamZooEntry(entry, id) : entry }));
 });
 
 type LocalSetup = {
@@ -140,6 +142,8 @@ export function modelCheck({ id, entry }: typeof profiles[number], api: Capabili
       return nativeZooStatus ? async () => localSetup(checkedNativeZooStatus(key, await nativeZooStatus(key))) : disabled;
     }
     case "micro-sam-vit-b-lm": return local(api.microsamStatus, undefined, id);
+    case "micro-sam-vit-t-lm": case "micro-sam-vit-l-lm":
+      return local(api.microsamStatus ? () => api.microsamStatus!(id) : undefined, undefined, id);
     case "instanseg-fluorescence": return local(api.instansegStatus);
     case "stardist-2d-versatile-fluo": return local(api.stardist2dStatus, api.stardist2dSupported);
     case "stardist-tapenade-3d": return local(api.tapenadeStatus, api.tapenadeSupported);

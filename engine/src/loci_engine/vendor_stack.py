@@ -191,7 +191,7 @@ def convert_stack(
                 "Could not write or reopen the bounded OME-TIFF stack."
             ) from exc
         finally:
-            del source
+            source._mmap.close()
 
 
 def _verify_stack(output, source, shape, names, expected_calibration, deadline, acquisition):

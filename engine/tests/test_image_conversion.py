@@ -1,5 +1,7 @@
 import hashlib
 import json
+import os
+import subprocess
 from types import SimpleNamespace
 
 import numpy as np
@@ -149,9 +151,18 @@ def test_reject_stale_unsafe_and_failed_readback(study, tmp_path, monkeypatch):
         with pytest.raises(ValueError):
             convert(wb, s, "ome-zarr", bad)
     link = tmp_path / "alias"
-    link.symlink_to(tmp_path, target_is_directory=True)
-    with pytest.raises(ValueError, match="canonical"):
-        convert(wb, s, "ome-tiff", link / "bad")
+    if os.name == "nt":
+        subprocess.run(["cmd", "/d", "/c", "mklink", "/J", str(link), str(tmp_path)], check=True)
+    else:
+        link.symlink_to(tmp_path, target_is_directory=True)
+    try:
+        with pytest.raises(ValueError, match="canonical"):
+            convert(wb, s, "ome-tiff", link / "bad")
+    finally:
+        if os.name == "nt":
+            link.rmdir()
+        else:
+            link.unlink()
 
     def fail(*_):
         raise ValueError("Independent read-back detected a difference")
@@ -200,8 +211,8 @@ def test_bigtiff_and_output_integrity_gate(study, tmp_path, monkeypatch):
         np.testing.assert_array_equal(tif.asarray(), values)
     sync = image_conversion._sync_directory_tree
 
-    def changed(stage):
-        sync(stage)
+    def changed(stage, *args):
+        sync(stage, *args)
         with (stage / "image.ome.tif").open("ab") as output:
             output.write(b"unexpected")
 
@@ -316,7 +327,7 @@ def test_chunk_allocation_is_rechecked_on_target_volume(study, monkeypatch, tmp_
     args = wb, src["id"], src["sha256"], "ome-zarr"
     planned = image_conversion.plan_image_conversion(*args)["required_free_bytes"]
     # Enough for the default plan, insufficient for a 128 KiB allocation unit.
-    monkeypatch.setattr(image_conversion.os, "statvfs", lambda _: SimpleNamespace(f_frsize=131072))
+    monkeypatch.setattr(image_conversion, "_allocation_unit", lambda _: 131072)
     monkeypatch.setattr(
         image_conversion.shutil, "disk_usage", lambda _: SimpleNamespace(free=planned)
     )
@@ -325,3 +336,60 @@ def test_chunk_allocation_is_rechecked_on_target_volume(study, monkeypatch, tmp_
         image_conversion.convert_image(*args, dest)
     assert not dest.exists()
     assert not list(tmp_path.glob(".loci-convert-*"))
+
+
+@pytest.mark.parametrize("fmt", ["ome-tiff", "ome-zarr"])
+def test_destination_created_during_readback_wins(study, tmp_path, monkeypatch, fmt):
+    wb, original, src, _ = study
+    destination = tmp_path / "競合 µ"
+    verify = image_conversion._verify_image
+
+    def second_writer(*args):
+        result = verify(*args)
+        destination.mkdir()
+        (destination / "keep").write_bytes(b"other writer")
+        return result
+
+    monkeypatch.setattr(image_conversion, "_verify_image", second_writer)
+    with pytest.raises(OSError):
+        convert(wb, src, fmt, destination)
+    assert (destination / "keep").read_bytes() == b"other writer"
+    assert list(destination.iterdir()) == [destination / "keep"]
+    assert not list(tmp_path.glob(".loci-convert-*"))
+    assert hashlib.sha256(original.read_bytes()).hexdigest() == src["sha256"]
+
+
+@pytest.mark.parametrize("fmt", ["ome-tiff", "ome-zarr"])
+def test_interrupted_after_writing_removes_only_staging(study, tmp_path, monkeypatch, fmt):
+    wb, original, src, _ = study
+    destination = tmp_path / "interrupted"
+
+    def cancel(*_):
+        raise InterruptedError("canceled before flush")
+
+    monkeypatch.setattr(image_conversion, "_sync_directory_tree", cancel)
+    with pytest.raises(InterruptedError, match="canceled"):
+        convert(wb, src, fmt, destination)
+    assert not destination.exists()
+    assert not list(tmp_path.glob(".loci-convert-*"))
+    assert hashlib.sha256(original.read_bytes()).hexdigest() == src["sha256"]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="NTFS reparse point")
+def test_zarr_rejects_junction_without_following_it(study, tmp_path):
+    from loci_engine.ome_zarr import OMEZarrError, OMEZarrSession
+
+    wb, _, source, _ = study
+    out = tmp_path / "my store"
+    record = convert(wb, source, "ome-zarr", out)
+    path = out / record["artifact"]
+    array = path / "0"
+    original = tmp_path / "saved array"
+    array.rename(original)
+    subprocess.run(["cmd", "/d", "/c", "mklink", "/J", str(array), str(original)], check=True)
+    try:
+        with pytest.raises(OMEZarrError, match="symlinks"):
+            OMEZarrSession(path)
+    finally:
+        array.rmdir()
+    assert (original / ".zarray").is_file()

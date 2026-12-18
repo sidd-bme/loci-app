@@ -1,4 +1,4 @@
-"""Publisher-pinned artifacts for the CPython 3.12.13 Apple silicon runtime."""
+"""Publisher-pinned artifacts for the opt-in CPython 3.12.13 runtimes."""
 
 import hashlib
 import os
@@ -7,6 +7,7 @@ import ssl
 import tempfile
 import urllib.error
 import urllib.request
+from contextlib import contextmanager
 from dataclasses import dataclass
 from importlib.resources import files
 from urllib.parse import urlsplit
@@ -43,8 +44,22 @@ WHEEL = re.compile(
 )
 
 
-def manifest(name, lock_sha256, wheel_count):
-    raw = files("loci_engine").joinpath(f"{name}-macos-arm64.txt").read_bytes()
+# Only the optional Windows GPU lock may reference the publisher's two CUDA wheels.
+_CUDA_WHEEL = re.compile(
+    r"(?:torch==2\.13\.0|torchvision==0\.28\.0)\+cu130 --hash=sha256:([a-f0-9]{64})  "
+    r"# ([1-9][0-9]+) (https://download-r2\.pytorch\.org/whl/cu130/"
+    r"((?:torch-2\.13\.0|torchvision-0\.28\.0)%2Bcu130-cp312-cp312-win_amd64\.whl))"
+)
+
+
+def manifest(name, lock_sha256, wheel_count, *, windows=False):
+    if windows:
+        from . import runtime_windows_archives as archives
+
+        suffix, bootstrap = "windows-x64", (archives.UV, archives.PYTHON)
+    else:
+        suffix, bootstrap = "macos-arm64", (UV, PYTHON)
+    raw = files("loci_engine").joinpath(f"{name}-{suffix}.txt").read_bytes()
     if hashlib.sha256(raw).hexdigest() != lock_sha256:
         raise ValueError("The packaged runtime wheel manifest differs from its reviewed identity.")
     wheels = []
@@ -52,13 +67,15 @@ def manifest(name, lock_sha256, wheel_count):
         if line.startswith("#"):
             continue
         match = WHEEL.fullmatch(line)
+        if match is None and windows and name == "cuda":
+            match = _CUDA_WHEEL.fullmatch(line)
         if match is None:
             raise ValueError("Invalid runtime wheel manifest.")
-        digest, size, url, name = match.groups()
-        wheels.append(Asset(name, int(size), digest, url))
+        digest, size, url, filename = match.groups()
+        wheels.append(Asset(filename.replace("%2B", "+"), int(size), digest, url))
     if len({w.name for w in wheels}) != len(wheels) or len(wheels) != wheel_count:
         raise ValueError("Incomplete runtime wheel manifest.")
-    return raw, [UV, PYTHON, *wheels]
+    return raw, [*bootstrap, *wheels]
 
 
 class _ReleaseRedirect(urllib.request.HTTPRedirectHandler):
@@ -82,12 +99,16 @@ class _ReleaseRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def _open(url):
-    # Use the macOS system CA bundle even in a relocated, frozen interpreter.
+    # Use the Windows certificate store or the macOS system CA bundle.
 
     opener = urllib.request.build_opener(
         urllib.request.ProxyHandler({}),
         _ReleaseRedirect(),
-        urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile="/etc/ssl/cert.pem")),
+        urllib.request.HTTPSHandler(
+            context=ssl.create_default_context(
+                cafile=None if os.name == "nt" else "/etc/ssl/cert.pem"
+            )
+        ),
     )
     return opener.open(
         urllib.request.Request(url, headers={"User-Agent": "Loci-runtime-provision/1"}), timeout=12
@@ -98,7 +119,13 @@ def _verified(file, asset, check):
     import stat
 
     try:
-        with os.fdopen(os.open(file, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW), "rb") as src:
+        if os.name == "nt":
+            from .windows_files import open_path
+
+            fd = open_path(file)
+        else:
+            fd = os.open(file, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+        with os.fdopen(fd, "rb") as src:
             info = os.fstat(src.fileno())
             if not stat.S_ISREG(info.st_mode) or info.st_size != asset.size:
                 return False
@@ -111,34 +138,31 @@ def _verified(file, asset, check):
         return False
 
 
-def acquire(asset, cache, check, progress):
-    file = cache / asset.name
-    if _verified(file, asset, check):
-        progress(asset.size)
+@contextmanager
+def _stage(file, asset, check):
+    if os.name == "nt":
+        from .windows_files import directory, staged_file
+
+        with (
+            directory(file.parent, private_leaf=True) as cache,
+            staged_file(
+                cache.fd,
+                file.name,
+                replace=True,
+                check=check,
+                expected=(asset.size, asset.sha256),
+                discard_on_exit=True,
+            ) as fd,
+            os.fdopen(fd, "wb", closefd=False) as dst,
+        ):
+            yield dst
+            cache.verify()
         return
-    check()
     tmp = None
     try:
-        with tempfile.NamedTemporaryFile(prefix=".part-", dir=cache, delete=False) as dst:
+        with tempfile.NamedTemporaryFile(prefix=".part-", dir=file.parent, delete=False) as dst:
             tmp = dst.name
-            digest = hashlib.sha256()
-            count = 0
-            with _open(asset.url) as src:
-                while True:
-                    check()
-                    chunk = src.read(min(256 * 1024, asset.size + 1 - count))
-                    if not chunk:
-                        break
-                    count += len(chunk)
-                    if count > asset.size:
-                        raise ValueError("Runtime download exceeded the published file size.")
-                    digest.update(chunk)
-                    dst.write(chunk)
-                    progress(count)
-            if count != asset.size or digest.hexdigest() != asset.sha256:
-                raise ValueError("Runtime download differs from its publisher fingerprint.")
-            dst.flush()
-            os.fsync(dst.fileno())
+            yield dst
         check()
         os.replace(tmp, file)
     finally:
@@ -146,3 +170,30 @@ def acquire(asset, cache, check, progress):
             from pathlib import Path
 
             Path(tmp).unlink(missing_ok=True)
+
+
+def acquire(asset, cache, check, progress):
+    file = cache / asset.name
+    if _verified(file, asset, check):
+        progress(asset.size)
+        return
+    check()
+    with _stage(file, asset, check) as dst:
+        digest = hashlib.sha256()
+        count = 0
+        with _open(asset.url) as src:
+            while True:
+                check()
+                chunk = src.read(min(256 * 1024, asset.size + 1 - count))
+                if not chunk:
+                    break
+                count += len(chunk)
+                if count > asset.size:
+                    raise ValueError("Runtime download exceeded the published file size.")
+                digest.update(chunk)
+                dst.write(chunk)
+                progress(count)
+        if count != asset.size or digest.hexdigest() != asset.sha256:
+            raise ValueError("Runtime download differs from its publisher fingerprint.")
+        dst.flush()
+        os.fsync(dst.fileno())

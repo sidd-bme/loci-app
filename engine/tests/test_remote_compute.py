@@ -39,6 +39,10 @@ KEY = "a" * 32
 PROJECT_ID = "b" * 32
 REQUEST_SHA = "c" * 64
 
+requires_posix_remote_script = pytest.mark.skipif(
+    os.name != "posix", reason="Executes a POSIX remote-host script locally"
+)
+
 
 class FakeRunner:
     def __init__(
@@ -189,7 +193,12 @@ def test_connection_discovery_pins_known_host_and_uses_one_fixed_probe(
     ssh = runner.calls[2][0]
     assert "BatchMode=yes" in ssh
     assert "StrictHostKeyChecking=yes" in ssh
-    assert f'UserKnownHostsFile="{profile.known_hosts_file}"' in ssh
+    expected_known = (
+        profile.known_hosts_file.as_posix().replace("%", "%%")
+        if os.name == "nt"
+        else str(profile.known_hosts_file)
+    )
+    assert f'UserKnownHostsFile="{expected_known}"' in ssh
     expected_binary = (
         ""
         if scheduler == "direct"
@@ -210,7 +219,9 @@ def test_connection_discovery_pins_known_host_and_uses_one_fixed_probe(
 
 
 def test_discovery_batches_all_permitted_roots_and_preserves_literal_transport_quoting(tmp_path):
-    directory = tmp_path / 'Application Support "quoted"'
+    directory = tmp_path / (
+        "Application Support" if os.name == "nt" else 'Application Support "quoted"'
+    )
     directory.mkdir()
     known_hosts = directory / "known-hosts"
     known_hosts.touch()
@@ -227,7 +238,10 @@ def test_discovery_batches_all_permitted_roots_and_preserves_literal_transport_q
         for value in runner.calls[2][0]
         if value.startswith("UserKnownHostsFile=")
     ]
-    assert shlex.split(options[0]) == [str(known_hosts)]
+    expected_path = (
+        known_hosts.as_posix().replace("%", "%%") if os.name == "nt" else str(known_hosts)
+    )
+    assert shlex.split(options[0]) == [expected_path]
 
 
 @pytest.mark.parametrize(
@@ -242,11 +256,17 @@ def test_discovery_batches_all_permitted_roots_and_preserves_literal_transport_q
         json.dumps(_discovery_record(verified_root_count=True)),
         json.dumps(_discovery_record(verified_root_count=1)),
         json.dumps(_discovery_record(runtime_version="")),
-        json.dumps(_discovery_record(runtime_version="x" * 4097)),
+        pytest.param(
+            json.dumps(_discovery_record(runtime_version="x" * 4097)),
+            id="long-runtime-version",
+        ),
         json.dumps(_discovery_record(scheduler_version=None)),
-        json.dumps(_discovery_record(scheduler_version="x" * 4097)),
+        pytest.param(
+            json.dumps(_discovery_record(scheduler_version="x" * 4097)),
+            id="long-scheduler-version",
+        ),
         json.dumps(_discovery_record(extra="unexpected")),
-        "x" * (64 * 1024 + 1),
+        pytest.param("x" * (64 * 1024 + 1), id="oversize"),
     ],
 )
 def test_discovery_rejects_malformed_partial_or_oversized_receipts(tmp_path, response):
@@ -322,6 +342,7 @@ def _local_discovery_probe(tmp_path, *, scheduler="pbspro", broken=None):
     )
 
 
+@requires_posix_remote_script
 @pytest.mark.parametrize("scheduler", ["pbs", "pbspro", "slurm", "direct"])
 def test_discovery_script_checks_fixed_commands_and_every_approved_root(tmp_path, scheduler):
     result = _local_discovery_probe(tmp_path, scheduler=scheduler)
@@ -333,6 +354,7 @@ def test_discovery_script_checks_fixed_commands_and_every_approved_root(tmp_path
     assert record["verified_root_count"] == 3
 
 
+@requires_posix_remote_script
 @pytest.mark.parametrize(
     "failure", ["operating_system", "runtime", "scheduler", "root", "oversized"]
 )
@@ -343,6 +365,7 @@ def test_discovery_script_failure_never_emits_success_receipt(tmp_path, failure)
     assert result.stderr.strip()
 
 
+@requires_posix_remote_script
 @pytest.mark.parametrize("failure", ["stdout_flood", "stderr_flood"])
 def test_discovery_script_stops_unfinished_producer_at_stream_output_bound(tmp_path, failure):
     # The producer never exits. Waiting to inspect output until process completion
@@ -355,7 +378,10 @@ def test_discovery_script_stops_unfinished_producer_at_stream_output_bound(tmp_p
 
 
 @pytest.mark.parametrize(
-    "directory", ["Application Support", 'Support "quoted"', r"Support\folder"]
+    "directory",
+    ["Application Support", "Support 100%Lab", "Support 資料"]
+    if os.name == "nt"
+    else ["Application Support", 'Support "quoted"', r"Support\folder"],
 )
 def test_transport_preserves_one_literal_host_file_path(tmp_path: Path, directory: str) -> None:
     root = tmp_path / directory
@@ -363,12 +389,15 @@ def test_transport_preserves_one_literal_host_file_path(tmp_path: Path, director
     known_hosts = root / "known-hosts"
     known_hosts.write_text("vanda ssh-ed25519 AAAA\n")
     client = RemoteComputeClient(_profile(tmp_path, known_hosts_file=known_hosts), FakeRunner())
+    expected_path = (
+        known_hosts.as_posix().replace("%", "%%") if os.name == "nt" else str(known_hosts)
+    )
     for command in [client._ssh_prefix(), client._scp_prefix()]:
         options = [
             value.partition("=")[2] for value in command if value.startswith("UserKnownHostsFile=")
         ]
         assert len(options) == 1
-        assert shlex.split(options[0]) == [str(known_hosts)]
+        assert shlex.split(options[0]) == [expected_path]
         assert "StrictHostKeyChecking=yes" in command
         assert "BatchMode=yes" in command
 
@@ -379,9 +408,14 @@ def test_transport_preserves_literal_percent_and_refuses_environment_expansion(
     known_hosts = tmp_path / "%h-hosts"
     known_hosts.touch()
     client = RemoteComputeClient(_profile(tmp_path, known_hosts_file=known_hosts), FakeRunner())
-    assert f'UserKnownHostsFile="{tmp_path}/%%h-hosts"' in client._ssh_prefix()
+    expected_root = tmp_path.as_posix().replace("%", "%%") if os.name == "nt" else str(tmp_path)
+    assert f'UserKnownHostsFile="{expected_root}/%%h-hosts"' in client._ssh_prefix()
     for name in ["${HOME}-hosts", "line\nbreak", "line\rbreak"]:
         unsafe = tmp_path / name
+        if os.name == "nt" and ("\n" in name or "\r" in name):
+            with pytest.raises(ValueError, match="OpenSSH path characters"):
+                remote_module._known_hosts_option(unsafe)
+            continue
         unsafe.touch()
         with pytest.raises(ValueError, match="OpenSSH path characters"):
             RemoteComputeClient(_profile(tmp_path, known_hosts_file=unsafe), FakeRunner())
@@ -468,6 +502,15 @@ def _cellpose_task(*, device: str = "cuda", allow_fallback: bool = False) -> Rem
             "working_bytes": 64 * 1024 * 1024,
         },
     )
+
+
+def test_remote_cellpose_working_memory_keeps_its_separate_limit() -> None:
+    task = _cellpose_task(device="cpu")
+    task.cellpose["working_bytes"] = 2 * 1024**3
+    task.validate()
+    task.cellpose["working_bytes"] += 1
+    with pytest.raises(ValueError, match="Remote Cellpose working_bytes"):
+        task.validate()
 
 
 def test_worker_request_is_canonical_hash_bound_and_uses_only_run_recipe(
@@ -703,6 +746,7 @@ def test_direct_status_requires_exit_missing_manifest_and_owned_diagnostic(
     assert len(runner.calls) == 1 + len(checks)
 
 
+@requires_posix_remote_script
 def test_manifest_helper_distinguishes_missing_output_from_unverified_directory(tmp_path: Path):
     command = [
         sys.executable,
@@ -736,6 +780,7 @@ def test_remote_mutation_requires_successful_connection_test(tmp_path: Path) -> 
     assert runner.calls == []
 
 
+@requires_posix_remote_script
 def test_setup_and_reservation_are_idempotent_and_refuse_unowned_runs(tmp_path: Path) -> None:
     project_root = tmp_path / "projects"
     output_root = tmp_path / "outputs"
@@ -813,7 +858,12 @@ def test_runtime_provisioning_uses_pinned_transport_and_offline_pip(tmp_path: Pa
     assert scp[0] == "scp"
     assert "BatchMode=yes" in scp
     assert "StrictHostKeyChecking=yes" in scp
-    assert f'UserKnownHostsFile="{_profile(tmp_path).known_hosts_file}"' in scp
+    expected_known = (
+        _profile(tmp_path).known_hosts_file.as_posix().replace("%", "%%")
+        if os.name == "nt"
+        else str(_profile(tmp_path).known_hosts_file)
+    )
+    assert f'UserKnownHostsFile="{expected_known}"' in scp
     pip = _remote_arguments(runner.calls[4])
     assert pip == [
         runtime,
@@ -850,14 +900,25 @@ def test_staging_verifies_local_identity_and_uses_fixed_remote_receiver(tmp_path
     assert profile_python == "/home/user/miniconda3/bin/python3"
 
 
-def test_staging_rejects_symlinks_hash_changes_and_destination_traversal(tmp_path: Path) -> None:
+def test_staging_rejects_symlinks_hash_changes_and_destination_traversal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     source = tmp_path / "source"
     source.write_bytes(b"a")
     link = tmp_path / "link"
-    link.symlink_to(source)
     digest = hashlib.sha256(b"a").hexdigest()
-    with pytest.raises(ValueError, match="plain local"):
-        StageEntry(link, "input.bin", digest, 1).validate()
+    with monkeypatch.context() as patch:
+        try:
+            link.symlink_to(source)
+        except OSError as exc:
+            if os.name != "nt" or exc.winerror != 1314:
+                raise
+            # Standard Windows users may lack permission to create a file symlink.
+            link.write_bytes(b"a")
+            is_symlink = Path.is_symlink
+            patch.setattr(Path, "is_symlink", lambda path: path == link or is_symlink(path))
+        with pytest.raises(ValueError, match="plain local"):
+            StageEntry(link, "input.bin", digest, 1).validate()
     with pytest.raises(ValueError, match="relative path|parent components"):
         StageEntry(source, "../escape", digest, 1).validate()
     bad = StagingManifest(KEY, REQUEST_SHA, (StageEntry(source, "input.bin", "d" * 64, 1),))
@@ -909,6 +970,7 @@ def _local_submit_command(
     ]
 
 
+@requires_posix_remote_script
 def test_atomic_remote_submit_reservation_runs_scheduler_once_after_retry(tmp_path: Path) -> None:
     command = _local_submit_command(tmp_path)
     first = subprocess.run(command, check=True, capture_output=True, text=True)
@@ -919,6 +981,7 @@ def test_atomic_remote_submit_reservation_runs_scheduler_once_after_retry(tmp_pa
     assert (tmp_path / "counter").read_text() == "x"
 
 
+@requires_posix_remote_script
 def test_lost_submit_response_preserves_committed_job_on_retry(tmp_path: Path) -> None:
     command = _local_submit_command(tmp_path)
     # With unbuffered stdout the helper sees the broken pipe during print, before exit.
@@ -937,6 +1000,7 @@ def test_lost_submit_response_preserves_committed_job_on_retry(tmp_path: Path) -
     assert (tmp_path / "counter").read_text() == "x"
 
 
+@requires_posix_remote_script
 @pytest.mark.parametrize(
     ("scheduler", "response", "expected"),
     [
@@ -957,6 +1021,7 @@ def test_valid_scheduler_job_responses(
     assert client.reconnect(_request()) == _submitted(scheduler, expected)
 
 
+@requires_posix_remote_script
 @pytest.mark.parametrize(
     ("scheduler", "response", "exit_code"),
     [
@@ -1148,6 +1213,7 @@ def test_cancel_rejects_job_id_not_bound_to_persisted_request(tmp_path: Path) ->
     assert remote_module._ASSERT_JOB_SCRIPT in _remote_arguments(runner.calls[0])
 
 
+@requires_posix_remote_script
 def test_direct_job_binding_rejects_a_reused_live_pid(tmp_path: Path) -> None:
     root = tmp_path / "run"
     root.mkdir()
@@ -1248,6 +1314,7 @@ def test_retrieve_verifies_remote_before_and_after_and_local_hash(tmp_path: Path
     assert len(verifies) == 2
 
 
+@requires_posix_remote_script
 def test_remote_output_symlink_fails_fixed_verifier(tmp_path: Path) -> None:
     root = tmp_path / "outputs"
     root.mkdir()
@@ -1311,6 +1378,7 @@ def test_cleanup_targets_only_exact_owned_run_roots(tmp_path: Path) -> None:
     assert command[-3] == f"/home/user/loci-projects/.loci-cleanups/{KEY}.json"
 
 
+@requires_posix_remote_script
 def test_cleanup_script_persists_exact_idempotent_tombstone(tmp_path: Path) -> None:
     base = tmp_path / "project"
     receipts = base / ".loci-cleanups"
@@ -1358,6 +1426,7 @@ def test_cleanup_script_persists_exact_idempotent_tombstone(tmp_path: Path) -> N
     assert not any(root.exists() for root in roots)
 
 
+@requires_posix_remote_script
 @pytest.mark.parametrize("invalid_marker", ["wrong", "symlink"])
 def test_cleanup_refuses_invalid_marker_before_deleting_any_root(
     tmp_path: Path, invalid_marker: str
@@ -1572,8 +1641,15 @@ def test_bounded_retrieve_admits_aggregate_and_caps_each_exact_entry(tmp_path: P
 def test_fixed_bounded_helper_rejects_arbitrary_transport_before_exec(tmp_path: Path):
     from loci_engine.agent_remote_transfer import exec_bounded_scp
 
-    with pytest.raises(ValueError, match="fixed SCP"):
-        exec_bounded_scp(64, ["scp", "-S", "arbitrary", "source", str(tmp_path / ".incoming-0")])
+    arguments = ["scp", "-S", "arbitrary", "source", str(tmp_path / ".incoming-0")]
+    message = (
+        "cannot enforce the bounded SCP file-size contract" if os.name == "nt" else "fixed SCP"
+    )
+    with pytest.raises(ValueError, match=message):
+        exec_bounded_scp(64, arguments)
+    if os.name == "nt":
+        with pytest.raises(RemoteComputeError, match="Invalid Windows transfer request"):
+            SubprocessRunner().receive_file(arguments, 0, 64)
 
 
 @pytest.mark.skipif(os.name != "posix", reason="Bounded SCP requires POSIX resource limits")

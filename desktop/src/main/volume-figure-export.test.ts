@@ -148,6 +148,7 @@ async function publish(value = request(), destination = path.join(root, "Figure.
     request: value,
     verifiedSource: { source_id: sourceId, source_sha256: sourceSha },
     applicationVersion: "0.1.0",
+    identifyDirectory: async (_folder, info) => ({ device: String(info.dev), inode: String(info.ino) }),
     publishStagedBundle: async ({ staging, destination: target }) => fs.rename(staging, target),
   });
 }
@@ -196,6 +197,7 @@ describe("atomic volume figure publication", () => {
       request: request(),
       verifiedSource: { source_id: sourceId, source_sha256: "d".repeat(64) },
       applicationVersion: "0.1.0",
+      identifyDirectory: async (_folder, info) => ({ device: String(info.dev), inode: String(info.ino) }),
       publishStagedBundle: async ({ staging, destination: target }) => fs.rename(staging, target),
     })).rejects.toThrow(/source changed/i);
 
@@ -270,6 +272,7 @@ describe("atomic volume figure publication", () => {
       request: request(),
       verifiedSource: { source_id: sourceId, source_sha256: sourceSha },
       applicationVersion: "0.1.0",
+      identifyDirectory: async (_folder, info) => ({ device: String(info.dev), inode: String(info.ino) }),
       publishStagedBundle: async () => { throw new Error("rename stopped"); },
     });
     await expect(failed).rejects.toThrow("rename stopped");

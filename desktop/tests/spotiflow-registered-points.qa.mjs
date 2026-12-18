@@ -9,6 +9,7 @@
  * Pass --cross-channel with an oracle prepared using the same flag to review
  * labels on an authored marker while keeping the detections on the original plane.
  */
+import { optionalRuntimeBytes, optionalRuntimePython, resolvePackagedAppLayout } from "../../scripts/packaged-qa-platform.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
@@ -35,17 +36,25 @@ const crossChannel = process.argv.includes("--cross-channel");
 const native = process.argv.includes("--native");
 const installDetector = process.argv.includes("--install-detector");
 const cancelFirst = process.argv.includes("--cancel-first");
+const windowsNative = native && process.platform === "win32";
+const windowsCsv = "fa3fbc05395972284b76222c9dc4ee13e4c4f5c99204c1692b3c8dcbd7a9acc5";
+const expectedCsv = windowsNative ? windowsCsv : pinned.points;
 assert.ok(!installDetector || native, "--install-detector requires --native");
 assert.ok(!cancelFirst || native, "--cancel-first requires --native");
 const nativePin = {
   archive_sha256: "4d29f6874bc6ecbcacf760e2fb34d3547c0ec899ad449415fcbfd8637f32e729",
   input_plane_sha256: "41f9adfbb4a54d76eb4174c07ff15f30c82e60dc8c6c6420a37b3dbb57ba6280",
-  full_precision_sha256: "bb2a1bf09fc784f76668e1cde52e668cc06aaf6b2791f4caf59d04b7dfed8148",
-  runtime_files_sha256: "d756ebb96003f98fab9d88b92de58a3b72a980e5fa80f2d0e1f860d43393f279",
-  python_sha256: "36984af9f922aec72ba5b03e811ee92512268785007192e20f826cbd07cf8d04",
+  full_precision_sha256: windowsNative
+    ? "474bd8b6d3edad642d3bb0f5effbcc7231add29a2d3e12f3fe4a3398bc2b8d6d"
+    : "bb2a1bf09fc784f76668e1cde52e668cc06aaf6b2791f4caf59d04b7dfed8148",
+  runtime_files_sha256: process.platform === "win32"
+    ? "5b6065bca98af3605ce274bdcb853281f2b90b064f32515698507f8286d31603" : "d756ebb96003f98fab9d88b92de58a3b72a980e5fa80f2d0e1f860d43393f279",
+  python_sha256: process.platform === "win32"
+    ? "0dfbe445df3da9f94456d4e91d8feda5af587fe3cfb748e4c9fb62544909d385" : "36984af9f922aec72ba5b03e811ee92512268785007192e20f826cbd07cf8d04",
   // Managed setup extracts the publisher stdlib. The pinned local fixture
   // uses uv's prefix-specific relocation with the same interpreter and wheels.
-  base_libraries_sha256: installDetector
+  base_libraries_sha256: process.platform === "win32"
+    ? "648f443e7c62abda7c6cf8c2127e0e8f4392e4818ffb9492ac5d09778b63437c" : installDetector
     ? "8d8211de37433daffa637655378d5602504a207e02ecc64dc07968ee53ecd292"
     : "f2a475f09e5cc648e0294a0d047d893367d5cc1cf023f343a478be061a87c813",
   // SHA-256 of compact JSON for all 921 uint16 samples from the pinned public
@@ -57,14 +66,30 @@ if (native && !installDetector) {
   detectorRuntime = requiredPath("LOCI_QA_SPOTIFLOW_RUNTIME");
   detectorArchive = requiredPath("LOCI_QA_SPOTIFLOW_ARCHIVE");
   assert.ok((await fs.stat(detectorRuntime)).isDirectory());
-  assert.ok((await fs.stat(path.join(detectorRuntime, "bin/python"))).isFile());
+  assert.ok((await fs.stat(optionalRuntimePython(detectorRuntime))).isFile());
   await plainFile(detectorArchive, "Published Spotiflow model archive");
   assert.equal(await sha256(detectorArchive), nativePin.archive_sha256);
 }
 if (native) {
   const [header, ...lines] = (await fs.readFile(oracle.points, "utf8")).trimEnd().split(/\r?\n/u);
   assert.equal(header, "y,x,intensity,probability");
-  detectorRows = lines.map((line, index) => {
+  // Two Windows CPU runs agreed at full precision. Exactly three coordinates
+  // round differently from the Mac CLI. Reconstruct and hash the entire table
+  // on both hosts, preserving every sampled pixel and the external CSV test.
+  const windowsLines = [...lines];
+  for (const [id, axis, before, after] of [
+    [202, 0, "48.2288", "48.2289"],
+    [672, 0, "925.736", "925.7359"],
+    [828, 1, "622.2388", "622.2389"],
+  ]) {
+    const values = windowsLines[id - 1].split(",");
+    assert.equal(values[axis], before);
+    assert.equal(Math.round(Number(before)), Math.round(Number(after)));
+    values[axis] = after;
+    windowsLines[id - 1] = values.join(",");
+  }
+  assert.equal(createHash("sha256").update([header, ...windowsLines, ""].join("\n")).digest("hex"), windowsCsv);
+  detectorRows = (windowsNative ? windowsLines : lines).map((line, index) => {
     const fields = line.split(",");
     assert.equal(fields.length, 4);
     assert.ok(fields.every(field => field.length > 0 && Number.isFinite(Number(field))));
@@ -153,10 +178,16 @@ async function setupLocalDetector(panel, previewButton, status) {
     await localFiles.click();
   assert.equal(await previewButton.count(), 0);
   await chooseRuntime.click();
-  await panel.getByText("CPU runtime registered", { exact: true }).waitFor({ timeout: 120_000 });
+  const alert = panel.getByRole("alert");
+  const registered = panel.getByText("CPU runtime registered", { exact: true });
+  await registered.or(alert).first().waitFor({ timeout: 120_000 });
+  assert.deepEqual(await alert.allTextContents(), []);
+  assert.ok(await registered.isVisible());
   assert.deepEqual(await status(), { ...unconfiguredDetector, runtime_ready: true });
   await panel.getByRole("button", { name: "Choose model archive…", exact: true }).click();
-  await previewButton.waitFor({ timeout: 120_000 });
+  await previewButton.or(alert).first().waitFor({ timeout: 120_000 });
+  assert.deepEqual(await alert.allTextContents(), []);
+  assert.ok(await previewButton.isVisible());
 }
 
 async function installManagedDetector(page, panel, previewButton, status, modelHome, report, output) {
@@ -177,7 +208,7 @@ async function installManagedDetector(page, panel, previewButton, status, modelH
   await approve.or(failure).first().waitFor();
   assert.deepEqual(await failure.allTextContents(), []);
   // Engine TOTAL_BYTES plus the published fluo_live archive.
-  const plannedBytes = 288_728_715 + 87_866_897;
+  const plannedBytes = optionalRuntimeBytes("spotiflow") + 87_866_897;
   const megabytes = await page.evaluate(bytes =>
     (bytes / 1_000_000).toLocaleString(undefined, { maximumFractionDigits: 1 }), plannedBytes);
   const summary = panel.getByText(
@@ -263,9 +294,9 @@ async function verifyAllNativeRows(page, table, preview) {
   assert.equal(table.preview_sha256, preview.sha256);
   assert.equal(table.native_receipt.schema, "loci.spotiflow-native/v1");
   assert.equal(table.native_receipt.model_id, "spotiflow-fluo-live");
-  assert.equal(table.native_receipt.runtime_platform, "macOS-arm64");
+  assert.equal(table.native_receipt.runtime_platform, process.platform === "win32" ? "Windows-x64" : "macOS-arm64");
   assert.equal(table.native_receipt.parameters.device, "cpu");
-  assert.equal(table.native_receipt.output_sha256, pinned.points);
+  assert.equal(table.native_receipt.output_sha256, expectedCsv);
   for (const field of ["archive_sha256", "input_plane_sha256", "full_precision_sha256",
     "runtime_files_sha256", "python_sha256", "base_libraries_sha256"])
     assert.equal(table.native_receipt[field], nativePin[field]);
@@ -298,7 +329,7 @@ async function inspectRows(page, sourceId, ids) {
   const table = tables.tables[0];
   for (const [key, value] of Object.entries(b)) assert.equal(table[key], value);
   assert.equal(table.model, native ? "fluo_live 0.6.0 best" : "fluo_live");
-  assert.equal(table.file_sha256, pinned.points);
+  assert.equal(table.file_sha256, expectedCsv);
   assert.equal(table.point_count, 921);
   const view = page.locator(`.image-viewport[data-viewer-source="${sourceId}"][data-prepared="true"]`);
   await view.locator(`canvas[data-detected-table="${table.id}"][data-detected-count="921"]`).waitFor();
@@ -384,8 +415,7 @@ async function journey() {
   const requested = requiredPath("LOCI_QA_OUTPUT_ROOT");
   const output = path.join(await fs.realpath(path.dirname(requested)), path.basename(requested));
   assert.ok(!inside(bundle, output) && (!inside(projectRoot, output) || inside(path.join(projectRoot, ".loci/evidence"), output)));
-  const executablePath = path.join(bundle, "Contents/MacOS/Loci");
-  const resources = path.join(bundle, "Contents/Resources");
+  const { executable: executablePath, resourcesDir: resources, worker } = resolvePackagedAppLayout(bundle);
   const build = JSON.parse(await fs.readFile(path.join(resources, "loci-build-identity.json"), "utf8"));
   assert.equal(build.sourceRevision, process.env.LOCI_QA_SOURCE_COMMIT); assert.equal(build.sourceDirty, false);
   await fs.mkdir(output, { mode: 0o700 });
@@ -393,7 +423,7 @@ async function journey() {
   const report = { status: "running", stage: "launch", build, fixtures: fixtureIdentity,
     mode: native ? "native" : "csv", cancel_first: cancelFirst,
     ...(native ? { detector_setup: installDetector ? "managed" : "local-files" } : {}),
-    asarSha256: await sha256(path.join(resources, "app.asar")), workerSha256: await sha256(path.join(resources, "loci-engine", "loci-engine")) };
+    asarSha256: await sha256(path.join(resources, "app.asar")), workerSha256: await sha256(worker) };
   let app;
   async function start(name, picks, savePath) {
     const session = await launch(path.join(output, name), [], { executablePath });

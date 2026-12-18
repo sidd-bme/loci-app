@@ -16,6 +16,7 @@ from zipfile import ZipFile
 
 import numpy as np
 
+from . import runtime_windows
 from .cellpose_backend import _default_model_home
 from .tapenade_runtime import BASE_SHA256 as BASE_SHA256
 from .tapenade_runtime import (
@@ -66,6 +67,8 @@ def _path_free_io(operation):
 def _store(create=False):
     home = _default_model_home()
     store = home / "tapenade-zenodo-14748083"
+    if os.name == "nt":
+        return runtime_windows.store(store, create)
     if create:
         home.mkdir(parents=True, exist_ok=True)
         store.mkdir(mode=0o700, exist_ok=True)
@@ -75,7 +78,7 @@ def _store(create=False):
 
 
 def _bounded_read(path, limit, exact_size=False):
-    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
+    with os.fdopen(runtime_windows.open_read(path), "rb") as stream:
         info = os.fstat(stream.fileno())
         if (
             not stat.S_ISREG(info.st_mode)
@@ -98,6 +101,8 @@ def _model_bytes(path):
 
 def _publish(name, data):
     root = _store(create=True)
+    if os.name == "nt":
+        return runtime_windows.publish(root, name, data)
     temporary = None
     try:
         with tempfile.NamedTemporaryFile(dir=root, delete=False) as stream:
@@ -113,7 +118,9 @@ def _publish(name, data):
 
 def _registered():
     record = json.loads(_bounded_read(_store() / RUNTIME_NAME, 8192))
-    if not isinstance(record, dict) or record.get("runtime") != SITE_SHA256:
+    if not isinstance(record, dict) or record.get("runtime") != runtime_windows.local_site(
+        "stardist", SITE_SHA256
+    ):
         raise ValueError("Register the supported Tapenade CPU environment.")
     path = record.get("directory")
     if not isinstance(path, str) or not Path(path).is_absolute():
@@ -126,7 +133,7 @@ def tapenade_status():
     platform_supported = supported()
     if platform_supported:
         with suppress(OSError, ValueError):
-            runtime_ready = (_registered() / "bin/python").is_file()
+            runtime_ready = runtime_windows.present(_registered())
         with suppress(OSError, ValueError):
             _model_bytes(_store() / MODEL_NAME)
             model_ready = True
@@ -150,13 +157,18 @@ def tapenade_status():
 def register_tapenade_runtime(env_dir):
     """Privileged, explicit selection of an already installed, locked environment."""
     try:
-        env = Path(env_dir).resolve(strict=True)
+        env = Path(env_dir) if os.name == "nt" else Path(env_dir).resolve(strict=True)
         validate_runtime(env)
     except OSError:
         raise ValueError(
             "Select the verified Tapenade CPython 3.12 environment directory."
         ) from None
-    _publish(RUNTIME_NAME, json.dumps({"runtime": SITE_SHA256, "directory": str(env)}).encode())
+    _publish(
+        RUNTIME_NAME,
+        json.dumps(
+            {"runtime": runtime_windows.local_site("stardist", SITE_SHA256), "directory": str(env)}
+        ).encode(),
+    )
     return tapenade_status()
 
 
@@ -238,6 +250,10 @@ def _execute(python, site, work, cancel_check):
         str(site),
         str(work),
     ]
+    if os.name == "nt":
+        return runtime_windows.execute(
+            command, work, env, cancel_check, TIMEOUT_SECONDS, "Tapenade"
+        )
     with subprocess.Popen(
         command,
         start_new_session=True,
@@ -332,8 +348,7 @@ def run_tapenade(volume_zyx, spacing_um_zyx, *, cancel_check=None):
         "archive_sha256": ARCHIVE_SHA256,
         "weights_sha256": MODEL_FILES["weights_best.h5"][1],
         "runtime": dict(RUNTIME_VERSIONS),
-        "runtime_files_sha256": SITE_SHA256,
-        "python_sha256": PYTHON_SHA256,
+        **runtime_windows.identity("stardist", observed_base, SITE_SHA256, PYTHON_SHA256),
         "base_libraries_sha256": observed_base,
         "parameters": {
             "axes": "ZYX",

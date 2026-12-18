@@ -4,15 +4,17 @@ CPU_PROGRAM = r"""
 import json
 import logging
 import os
-import resource
 import sys
 from pathlib import Path
 
 site, scratch, parent_pid = sys.argv[1:]
 work = Path(scratch)
 sys.path.append(site)
-resource.setrlimit(resource.RLIMIT_CPU, (240, 250))
-resource.setrlimit(resource.RLIMIT_FSIZE, (64 << 20, 64 << 20))
+if os.name != "nt":
+    import resource
+
+    resource.setrlimit(resource.RLIMIT_CPU, (240, 250))
+    resource.setrlimit(resource.RLIMIT_FSIZE, (64 << 20, 64 << 20))
 
 def local_only(event, args):
     if event in {"socket.connect", "socket.getaddrinfo", "urllib.Request"}:
@@ -62,5 +64,7 @@ rows.tofile(work / "points.raw")
 df = pd.DataFrame(np.round(points, 4), columns=["y", "x"])
 df["intensity"] = np.round(intens, 2)
 df["probability"] = np.round(prob, 3)
-df.to_csv(work / "points.csv", index=False)
+# The saved table and its digest use LF on both platforms. Without an
+# explicit terminator pandas uses CRLF on Windows, including in the header.
+df.to_csv(work / "points.csv", index=False, lineterminator="\n")
 """

@@ -53,6 +53,10 @@ SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 CHROME_VERSION_PATTERN = re.compile(
     rb"Chrome/([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+) Electron/"
 )
+WINDOWS_VERSIONS = re.compile(CHROME_VERSION_PATTERN.pattern + rb"(\d+\.\d+\.\d+)\x00")
+WINDOWS_SCOPE = "packaged-windows-x64-full-runtime"
+MACOS_SCOPE = "packaged-macos-runtime"
+MAX_EXECUTABLE_BYTES = 300 * 1024 * 1024
 MAX_ARCHIVE_BYTES = 512 * 1024 * 1024
 ZIP_TIMESTAMP = (1980, 1, 1, 0, 0, 0)
 NPM_UPSTREAM_LICENCES: dict[tuple[str, str], tuple[str, str]] = {
@@ -71,7 +75,8 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
             "Generate or check deterministic CycloneDX SBOMs and the complete "
-            "dependency-licence evidence archive for a packaged macOS Loci app."
+            "dependency-licence evidence archive for a packaged macOS .app "
+            "or the unpacked Windows x64 directory containing Loci.exe."
         )
     )
     commands = parser.add_subparsers(dest="command", required=True)
@@ -83,8 +88,7 @@ def _parser() -> argparse.ArgumentParser:
         if command == "generate":
             subparser.add_argument(
                 "--python",
-                default=os.fspath(ROOT / "engine" / ".venv" / "bin" / "python"),
-                help="Exact Python interpreter used to freeze the worker.",
+                help="Exact interpreter used to freeze the worker (default: engine/.venv).",
             )
             subparser.add_argument("--overwrite", action="store_true")
     return parser
@@ -101,6 +105,19 @@ def _sha256_bytes(payload: bytes) -> str:
     return hashlib.sha256(payload).hexdigest()
 
 
+def _is_link(info: os.stat_result) -> bool:
+    return stat.S_ISLNK(info.st_mode) or bool(
+        getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    )
+
+
+def _linked_path(path: Path) -> bool:
+    try:
+        return _is_link(path.lstat())
+    except FileNotFoundError:
+        return False
+
+
 def _read_verified_bytes(
     path: Path,
     *,
@@ -112,11 +129,11 @@ def _read_verified_bytes(
         before = path.lstat()
     except OSError as exc:
         raise SupplyChainError(f"file is not readable: {path}") from exc
-    if stat.S_ISLNK(before.st_mode) or not stat.S_ISREG(before.st_mode):
+    if _is_link(before) or not stat.S_ISREG(before.st_mode):
         raise SupplyChainError(f"expected a no-follow regular file: {path}")
     if max_bytes is not None and before.st_size > max_bytes:
         raise SupplyChainError(size_error or f"{label} exceeds the inspection bound")
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
     try:
         descriptor = os.open(path, flags)
     except OSError as exc:
@@ -150,10 +167,10 @@ def _fingerprint(path: Path) -> dict[str, object]:
         before = path.lstat()
     except OSError as exc:
         raise SupplyChainError(f"file is not readable: {path}") from exc
-    if stat.S_ISLNK(before.st_mode) or not stat.S_ISREG(before.st_mode):
+    if _is_link(before) or not stat.S_ISREG(before.st_mode):
         raise SupplyChainError(f"expected a no-follow regular file: {path}")
     digest = hashlib.sha256()
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
     try:
         descriptor = os.open(path, flags)
     except OSError as exc:
@@ -204,6 +221,17 @@ def _run(
 ) -> subprocess.CompletedProcess[str]:
     environment = dict(os.environ)
     environment.update({"LANG": "C", "LC_ALL": "C"})
+    if Path(arguments[0]).name.lower() in {"uv", "uv.exe"}:
+        # Never synchronize the release validator into the freeze environment.
+        environment.pop("UV_PROJECT_ENVIRONMENT", None)
+        environment.pop("VIRTUAL_ENV", None)
+    if Path(arguments[0]).name.lower() == "node.exe":
+        npm_cli = Path(arguments[0]).parent / "node_modules/npm/bin/npm-cli.js"
+        if not npm_cli.is_file():
+            raise SupplyChainError("expected npm installed alongside node.exe")
+        environment.update(
+            {"npm_execpath": os.fspath(npm_cli), "npm_config_offline": "true"}
+        )
     try:
         completed = subprocess.run(
             list(arguments),
@@ -212,10 +240,11 @@ def _run(
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
+            encoding="utf-8",
             timeout=timeout,
             check=False,
         )
-    except (OSError, subprocess.TimeoutExpired) as exc:
+    except (OSError, UnicodeError, subprocess.TimeoutExpired) as exc:
         raise SupplyChainError(
             f"release tool could not run: {Path(arguments[0]).name}"
         ) from exc
@@ -227,6 +256,13 @@ def _run(
     return completed
 
 
+def _windows_executable(name: str) -> str:
+    executable = shutil.which(name)
+    if not executable or not Path(executable).is_absolute():
+        raise SupplyChainError(f"required release tool is unavailable: {name}")
+    return executable
+
+
 def _release_evidence_module():
     try:
         from scripts import release_evidence
@@ -236,14 +272,102 @@ def _release_evidence_module():
     return release_evidence
 
 
+def _windows_app(app: Path) -> bool:
+    return app.suffix != ".app"
+
+
+def _reject_windows_links(directory: Path) -> None:
+    # Directory junctions can be reported as directories even with
+    # follow_symlinks=False. Do not let the Mac tree walk cross one.
+    if _linked_path(directory):
+        raise SupplyChainError("Windows package contains a link or reparse point")
+    for child in directory.iterdir():
+        info = child.lstat()
+        if _is_link(info):
+            raise SupplyChainError("Windows package contains a link or reparse point")
+        if stat.S_ISDIR(info.st_mode):
+            _reject_windows_links(child)
+
+
+def _app_tree(app: Path) -> dict[str, object]:
+    evidence = _release_evidence_module()
+    if _windows_app(app):
+        _reject_windows_links(app)
+        resources = app / "resources"
+        notices = (*evidence.REQUIRED_NOTICES, "FLATBUFFERS_25.12.19_LICENSE")
+        for path in (
+            resources / "app.asar",
+            *(resources / "notices" / name for name in notices),
+        ):
+            if not path.is_file() or path.stat().st_size == 0:
+                raise SupplyChainError(
+                    f"missing or empty Windows resource: {path.name}"
+                )
+    try:
+        result = evidence.fingerprint_tree(app)
+    except evidence.EvidenceError as exc:
+        raise SupplyChainError(str(exc)) from exc
+    if _windows_app(app) and result["symlinks"]:
+        raise SupplyChainError("Windows package contains a link")
+    return result
+
+
+def _check_windows_worker(app: Path, engine_sbom: Mapping[str, Any]) -> None:
+    # Reuse the freezer's static checks only. Its CLI/MCP probes launch the
+    # packaged executable and belong to the separately authorized build QA.
+    if __package__:
+        from . import verify_frozen_engine_bundle as frozen
+    else:
+        import verify_frozen_engine_bundle as frozen
+
+    worker = app / "resources" / "loci-engine"
+    internal = worker / "_internal"
+    versions = {item["name"]: item["version"] for item in engine_sbom["components"]}
+    expected = {
+        **frozen.REQUIRED_DISTRIBUTION_NOTICES,
+        **frozen.FULL_DISTRIBUTION_NOTICES,
+        "bioimage-cpp": ("licenses/LICENSE",),
+    }
+    expected["torch"] += ("licenses/third_party/index.json",)
+    try:
+        executable = worker / "loci-engine.exe"
+        if not executable.is_file() or executable.stat().st_size > MAX_EXECUTABLE_BYTES:
+            raise SupplyChainError("missing or oversized Windows worker")
+        frozen._verify_pe_x64(executable)
+        metadata = frozen._distribution_metadata(internal)
+        for name, notices in expected.items():
+            if name not in metadata or versions.get(name) != metadata[name][0]:
+                raise SupplyChainError(f"frozen Windows distribution mismatch: {name}")
+            for notice in notices:
+                frozen._require_regular_nonempty(
+                    metadata[name][1] / notice, f"missing frozen {name} notice"
+                )
+        for name in (*frozen.REQUIRED_PACKAGE_NOTICES, "python312.dll"):
+            frozen._require_regular_nonempty(internal / name, "missing frozen resource")
+        frozen._verify_native_components(internal)
+        if not any((internal / "bioimage_cpp").glob("_core*.pyd")):
+            raise SupplyChainError("missing frozen Windows LIVECell decoder")
+    except frozen.BundleVerificationError as exc:
+        raise SupplyChainError(str(exc)) from exc
+
+
 def _validate_layout(repository: Path, app: Path, output_dir: Path) -> None:
-    if repository.is_symlink() or not repository.is_dir():
+    if _linked_path(repository) or not repository.is_dir():
         raise SupplyChainError(f"repository must be a real directory: {repository}")
-    if app.is_symlink() or not app.is_dir() or app.suffix != ".app":
-        raise SupplyChainError(f"app must be a real .app directory: {app}")
+    if (
+        _linked_path(app)
+        or not app.is_dir()
+        or (_windows_app(app) and not (app / "Loci.exe").is_file())
+    ):
+        raise SupplyChainError("expected a real .app or Windows Loci.exe directory")
     resolved_repository = repository.resolve()
     resolved_app = app.resolve()
     resolved_output = output_dir.resolve(strict=False)
+    if (
+        resolved_repository == resolved_app
+        or resolved_app in resolved_repository.parents
+    ):
+        raise SupplyChainError("repository must be outside the app bundle")
     if (
         resolved_output == resolved_repository
         or resolved_repository in resolved_output.parents
@@ -251,7 +375,7 @@ def _validate_layout(repository: Path, app: Path, output_dir: Path) -> None:
         raise SupplyChainError("output directory must be outside the repository")
     if resolved_output == resolved_app or resolved_app in resolved_output.parents:
         raise SupplyChainError("output directory must be outside the app bundle")
-    if output_dir.is_symlink() or (output_dir.exists() and not output_dir.is_dir()):
+    if _linked_path(output_dir) or (output_dir.exists() and not output_dir.is_dir()):
         raise SupplyChainError("output directory must be a real directory")
 
 
@@ -259,9 +383,9 @@ def _prepare_outputs(output_dir: Path, *, overwrite: bool) -> dict[str, Path]:
     output_dir.mkdir(parents=True, exist_ok=True)
     paths = {label: output_dir / name for label, name in OUTPUT_FILENAMES.items()}
     for path in paths.values():
-        if not path.exists() and not path.is_symlink():
+        if not path.exists() and not _linked_path(path):
             continue
-        if path.is_symlink() or not path.is_file():
+        if _linked_path(path) or not path.is_file():
             raise SupplyChainError(f"output must be a regular file: {path}")
         if not overwrite:
             raise SupplyChainError(f"output already exists; use --overwrite: {path}")
@@ -351,6 +475,37 @@ def _all_cyclonedx_components(components: object) -> list[dict[str, Any]]:
 
 
 def _electron_versions(app: Path, repository: Path) -> tuple[str, str]:
+    package_lock = _read_json(
+        repository / "desktop" / "package-lock.json", label="desktop package lock"
+    )
+    electron_lock = package_lock.get("packages", {}).get("node_modules/electron", {})
+    if _windows_app(app):
+        # Forge rewrites the PE version resource to Loci's version. The
+        # Chromium user-agent literal still carries both runtime versions.
+        content = _read_verified_bytes(
+            app / "Loci.exe",
+            label="Windows Electron binary",
+            max_bytes=MAX_EXECUTABLE_BYTES,
+        )
+        offset = int.from_bytes(content[60:64], "little")
+        if (
+            content[:2] != b"MZ"
+            or offset < 64
+            or content[offset : offset + 6] != b"PE\x00\x00\x64\x86"
+        ):
+            raise SupplyChainError("Windows Loci.exe must be an AMD64 PE executable")
+        pairs = set(WINDOWS_VERSIONS.findall(content))
+        if len(pairs) != 1:
+            raise SupplyChainError(
+                "missing or ambiguous packaged Chromium/Electron version"
+            )
+        chromium, electron = pairs.pop()
+        if electron.decode("ascii") != electron_lock.get("version"):
+            raise SupplyChainError(
+                "packaged Electron version does not match desktop/package-lock.json"
+            )
+        return electron.decode("ascii"), chromium.decode("ascii")
+
     info_path = (
         app
         / "Contents"
@@ -373,10 +528,6 @@ def _electron_versions(app: Path, repository: Path) -> tuple[str, str]:
         ) from exc
     if not isinstance(electron_version, str) or not electron_version:
         raise SupplyChainError("packaged Electron framework has no version")
-    package_lock = _read_json(
-        repository / "desktop" / "package-lock.json", label="desktop package lock"
-    )
-    electron_lock = package_lock.get("packages", {}).get("node_modules/electron", {})
     if electron_lock.get("version") != electron_version:
         raise SupplyChainError(
             "packaged Electron version does not match desktop/package-lock.json"
@@ -384,7 +535,7 @@ def _electron_versions(app: Path, repository: Path) -> tuple[str, str]:
     content = _read_verified_bytes(
         binary_path,
         label="Electron framework binary",
-        max_bytes=300 * 1024 * 1024,
+        max_bytes=MAX_EXECUTABLE_BYTES,
         size_error="Electron framework binary exceeds the inspection bound",
     )
     match = CHROME_VERSION_PATTERN.search(content)
@@ -440,19 +591,21 @@ def _build_desktop_sbom(
     electron_versions: tuple[str, str] | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, object]]]:
     desktop = repository / "desktop"
-    version = _run(
-        ("npx", "--no-install", "@cyclonedx/cyclonedx-npm", "--version"),
-        cwd=desktop,
-    ).stdout.strip()
+    # Avoid npx.cmd and shell argument expansion on Windows. Use the exact
+    # local CLI installed by npm ci, never an on-demand package.
+    if sys.platform == "win32":
+        cli = desktop / "node_modules/@cyclonedx/cyclonedx-npm/bin/cyclonedx-npm-cli.js"
+        command = (_windows_executable("node.exe"), os.fspath(cli))
+    else:
+        command = ("npx", "--no-install", "@cyclonedx/cyclonedx-npm")
+    version = _run((*command, "--version"), cwd=desktop).stdout.strip()
     if version != CYCLONEDX_NPM_VERSION:
         raise SupplyChainError(
             f"expected cyclonedx-npm {CYCLONEDX_NPM_VERSION}, found {version or 'none'}"
         )
     _run(
         (
-            "npx",
-            "--no-install",
-            "@cyclonedx/cyclonedx-npm",
+            *command,
             "--package-lock-only",
             "--omit",
             "dev",
@@ -522,7 +675,10 @@ def _build_desktop_sbom(
         [
             {"name": "loci:source-lock:sha256", "value": desktop_lock["sha256"]},
             {"name": "loci:app-tree:sha256", "value": app_tree["sha256"]},
-            {"name": "loci:scope", "value": "packaged-macos-runtime"},
+            {
+                "name": "loci:scope",
+                "value": WINDOWS_SCOPE if _windows_app(app) else MACOS_SCOPE,
+            },
         ]
     )
     root = metadata.get("component")
@@ -547,7 +703,9 @@ def _build_desktop_sbom(
     return document, inventory
 
 
-def _python_inventory(repository: Path, python: Path) -> dict[str, Any]:
+def _python_inventory(
+    repository: Path, python: Path, *, windows: bool
+) -> dict[str, Any]:
     # A standards-compliant venv launcher is normally a symlink to its base
     # interpreter. Resolve it for type checking while invoking the venv path so
     # Python still discovers the matching pyvenv.cfg and site-packages.
@@ -560,6 +718,8 @@ def _python_inventory(repository: Path, python: Path) -> dict[str, Any]:
     completed = _run(
         (
             os.fspath(python),
+            "-I",
+            "-B",
             os.fspath(PYTHON_INVENTORY),
             "--lock",
             os.fspath(repository / "engine" / "uv.lock"),
@@ -575,12 +735,18 @@ def _python_inventory(repository: Path, python: Path) -> dict[str, Any]:
     if (
         not isinstance(document, dict)
         or document.get("schema") != "loci.python-runtime-inventory/v1"
-        or document.get("platform") != "darwin"
+        or document.get("platform") != ("win32" if windows else "darwin")
+        or (
+            windows
+            and (
+                str(document.get("machine")).lower() not in {"amd64", "x86_64"}
+                or document.get("bits") != 64
+            )
+        )
         or not str(document.get("python", "")).startswith(f"{EXPECTED_PYTHON}.")
     ):
-        raise SupplyChainError(
-            "Python runtime inventory is not the macOS Python 3.12 worker"
-        )
+        target = "Windows x64" if windows else "macOS"
+        raise SupplyChainError(f"expected the {target} Python 3.12 worker")
     return document
 
 
@@ -734,7 +900,12 @@ def _build_engine_sbom(
             "properties": [
                 {"name": "loci:source-lock:sha256", "value": engine_lock["sha256"]},
                 {"name": "loci:app-tree:sha256", "value": app_tree["sha256"]},
-                {"name": "loci:scope", "value": "packaged-macos-runtime"},
+                {
+                    "name": "loci:scope",
+                    "value": WINDOWS_SCOPE
+                    if inventory.get("platform") == "win32"
+                    else MACOS_SCOPE,
+                },
                 {"name": "loci:python", "value": inventory["python"]},
                 {"name": "loci:machine", "value": inventory["machine"]},
             ],
@@ -747,12 +918,15 @@ def _build_engine_sbom(
 def _strict_validate_cyclonedx(paths: Sequence[Path], repository: Path) -> None:
     _run(
         (
-            "uv",
+            _windows_executable("uv.exe") if sys.platform == "win32" else "uv",
             "run",
             "--directory",
             os.fspath(RELEASE_TOOLS),
             "--frozen",
+            *(("--offline",) if sys.platform == "win32" else ()),
             "python",
+            "-I",
+            "-B",
             os.fspath(CYCLONEDX_VALIDATOR),
             *(os.fspath(path) for path in paths),
         ),
@@ -816,11 +990,9 @@ def _collect_inventory_components(
             raise SupplyChainError(f"{missing_evidence_prefix}: {raw['name']}")
         for index, item in enumerate(raw_evidence):
             source = Path(item["source"])
-            source_name = PurePosixPath(item["source_relative"])
-            safe_parts = [
-                part for part in source_name.parts if part not in ("", ".", "..")
-            ]
-            relative = "/".join(safe_parts) or f"evidence-{index}.txt"
+            relative = item["source_relative"]
+            if not _safe_zip_name(relative):
+                raise SupplyChainError("unsafe relative licence evidence path")
             archive_path = f"{component_root}/{relative}"
             if archive_path in payloads:
                 archive_path = f"{component_root}/{index:03d}-{Path(relative).name}"
@@ -952,20 +1124,23 @@ def _build_licence_payloads(
         if electron_versions is not None
         else _electron_versions(app, repository)
     )
+    notices = (
+        app / "resources" if _windows_app(app) else app / "Contents/Resources"
+    ) / "notices"
     platform_sources = (
         (
             "electron",
             electron_version,
             f"pkg:npm/electron@{electron_version}",
             "MIT",
-            app / "Contents" / "Resources" / "notices" / "ELECTRON_LICENSE",
+            notices / "ELECTRON_LICENSE",
         ),
         (
             "Chromium and bundled components",
             chromium_version,
             f"pkg:generic/chromium@{chromium_version}",
             "See LICENSES.chromium.html",
-            app / "Contents" / "Resources" / "notices" / "LICENSES.chromium.html",
+            notices / "LICENSES.chromium.html",
         ),
     )
     for name, version, purl, declared, source in platform_sources:
@@ -1022,7 +1197,7 @@ def _safe_zip_name(name: str) -> bool:
         and normalized == path.as_posix()
         and not path.is_absolute()
         and ".." not in path.parts
-        and not re.match(r"^[A-Za-z]:", normalized)
+        and ":" not in normalized
     )
 
 
@@ -1220,10 +1395,12 @@ def _manifest(
 
 
 def _publish(source: Path, destination: Path) -> None:
-    if destination.is_symlink() or (destination.exists() and not destination.is_file()):
+    if _linked_path(destination) or (
+        destination.exists() and not destination.is_file()
+    ):
         raise SupplyChainError(f"refusing unsafe output replacement: {destination}")
     temporary = destination.with_name(f".{destination.name}.publish-{os.getpid()}")
-    if temporary.exists() or temporary.is_symlink():
+    if temporary.exists() or _linked_path(temporary):
         raise SupplyChainError(f"temporary output collision: {temporary}")
     try:
         shutil.copyfile(source, temporary)
@@ -1242,11 +1419,19 @@ def generate(arguments: argparse.Namespace) -> dict[str, object]:
     repository = _absolute(arguments.repository, label="Repository")
     app = _absolute(arguments.app, label="App")
     output_dir = _absolute(arguments.output_dir, label="Output directory")
-    python = _absolute(arguments.python, label="Engine Python")
     _validate_layout(repository, app, output_dir)
+    windows = _windows_app(app)
+    python = (
+        _absolute(arguments.python, label="Engine Python")
+        if arguments.python
+        else repository
+        / "engine/.venv"
+        / ("Scripts/python.exe" if windows else "bin/python")
+    )
+    if app.resolve() in python.resolve().parents:
+        raise SupplyChainError("engine Python must be outside the package")
     outputs = _prepare_outputs(output_dir, overwrite=arguments.overwrite)
-    release_evidence = _release_evidence_module()
-    app_tree = release_evidence.fingerprint_tree(app)
+    app_tree = _app_tree(app)
     desktop_lock_path = repository / "desktop" / "package-lock.json"
     engine_lock_path = repository / "engine" / "uv.lock"
     desktop_lock = _fingerprint(desktop_lock_path)
@@ -1266,10 +1451,12 @@ def generate(arguments: argparse.Namespace) -> dict[str, object]:
             app_tree=app_tree,
             electron_versions=electron_versions,
         )
-        python_inventory = _python_inventory(repository, python)
+        python_inventory = _python_inventory(repository, python, windows=windows)
         engine_document = _build_engine_sbom(
             python_inventory, engine_lock=engine_lock, app_tree=app_tree
         )
+        if windows:
+            _check_windows_worker(app, engine_document)
         engine_path.write_bytes(_canonical_json(engine_document))
         _strict_validate_cyclonedx((desktop_path, engine_path), repository)
         desktop_sbom = _fingerprint(desktop_path)
@@ -1300,7 +1487,7 @@ def generate(arguments: argparse.Namespace) -> dict[str, object]:
             desktop_lock_path
         ) or engine_lock != _fingerprint(engine_lock_path):
             raise SupplyChainError("dependency locks changed during generation")
-        if app_tree != release_evidence.fingerprint_tree(app):
+        if app_tree != _app_tree(app):
             raise SupplyChainError("app bundle changed during generation")
         for label, source in (
             ("desktop_sbom", desktop_path),
@@ -1315,8 +1502,7 @@ def generate(arguments: argparse.Namespace) -> dict[str, object]:
 def check_artifacts(repository: Path, app: Path, output_dir: Path) -> dict[str, object]:
     _validate_layout(repository, app, output_dir)
     outputs = {label: output_dir / name for label, name in OUTPUT_FILENAMES.items()}
-    for path in outputs.values():
-        _fingerprint(path)
+    identities = {label: _fingerprint(path) for label, path in outputs.items()}
     _strict_validate_cyclonedx(
         (outputs["desktop_sbom"], outputs["engine_sbom"]), repository
     )
@@ -1326,24 +1512,22 @@ def check_artifacts(repository: Path, app: Path, output_dir: Path) -> dict[str, 
             "dependency licence archive is invalid: "
             + "; ".join(archive_result["reasons"])
         )
-    with zipfile.ZipFile(outputs["licence_archive"]) as archive:
-        manifest = json.loads(archive.read("manifest.json"))
-    release_evidence = _release_evidence_module()
     expected = {
-        "app_tree_sha256": release_evidence.fingerprint_tree(app)["sha256"],
+        "app_tree_sha256": _app_tree(app)["sha256"],
         "desktop_lock_sha256": _fingerprint(
             repository / "desktop" / "package-lock.json"
         )["sha256"],
         "engine_lock_sha256": _fingerprint(repository / "engine" / "uv.lock")["sha256"],
         "sboms": {
-            "desktop": _fingerprint(outputs["desktop_sbom"])["sha256"],
-            "engine": _fingerprint(outputs["engine_sbom"])["sha256"],
+            "desktop": identities["desktop_sbom"]["sha256"],
+            "engine": identities["engine_sbom"]["sha256"],
         },
     }
-    if manifest.get("inputs") != expected:
+    if archive_result["inputs"] != expected:
         raise SupplyChainError(
             "release artifacts do not match the current app bundle and dependency locks"
         )
+    windows = _windows_app(app)
     for label in ("desktop", "engine"):
         sbom = _read_json(outputs[f"{label}_sbom"], label=f"{label} SBOM")
         properties = sbom.get("metadata", {}).get("properties", [])
@@ -1356,13 +1540,39 @@ def check_artifacts(repository: Path, app: Path, output_dir: Path) -> dict[str, 
             property_map.get("loci:source-lock:sha256")
             != expected[f"{label}_lock_sha256"]
             or property_map.get("loci:app-tree:sha256") != expected["app_tree_sha256"]
+            or property_map.get("loci:scope")
+            != (WINDOWS_SCOPE if windows else MACOS_SCOPE)
         ):
             raise SupplyChainError(f"{label} SBOM provenance binding is invalid")
+        if windows and label == "desktop":
+            electron, chromium = _electron_versions(app, repository)
+            frameworks = sorted(
+                (item["name"], item.get("version"))
+                for item in sbom["components"]
+                if item["type"] == "framework"
+                and item["name"] in {"electron", "Chromium"}
+            )
+            if frameworks != [("Chromium", chromium), ("electron", electron)]:
+                raise SupplyChainError("Windows SBOM framework versions do not match")
+        if windows and label == "engine":
+            if str(property_map.get("loci:machine")).lower() not in {
+                "amd64",
+                "x86_64",
+            } or not str(property_map.get("loci:python")).startswith(
+                f"{EXPECTED_PYTHON}."
+            ):
+                raise SupplyChainError("Windows SBOM requires x64 Python 3.12")
+            _check_windows_worker(app, sbom)
+    if any(_fingerprint(path) != identities[label] for label, path in outputs.items()):
+        raise SupplyChainError("release artifacts changed during validation")
     return {
         "schema": SCHEMA_VERSION,
         "status": "complete",
         "artifacts": {
-            label: {"path": os.fspath(path), **_fingerprint(path)}
+            label: {
+                "path": path.name if windows else os.fspath(path),
+                **identities[label],
+            }
             for label, path in outputs.items()
         },
         "licence_archive": archive_result,
@@ -1379,7 +1589,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             app = _absolute(arguments.app, label="App")
             output_dir = _absolute(arguments.output_dir, label="Output directory")
             result = check_artifacts(repository, app, output_dir)
-    except SupplyChainError as exc:
+    except (SupplyChainError, OSError) as exc:
         print(f"release supply-chain check failed: {exc}", file=sys.stderr)
         return 2
     print(json.dumps(result, sort_keys=True, indent=2))

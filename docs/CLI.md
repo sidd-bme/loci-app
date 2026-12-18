@@ -374,9 +374,9 @@ labels and calibration before publishing the folder. `conversion.json` records
 source and output fingerprints, coordinate transforms and recognized acquisition
 metadata. Keep the source for proprietary metadata, other series and pyramid
 levels. RGB, indexed palettes, mixed channel dtypes and non-finite scientific
-samples are outside this conversion path. Native study conversion requires a
-macOS or Linux filesystem with directory-descriptor access and atomic
-no-replace renaming for the completed folder.
+samples are outside this conversion path. Choose a new output folder on fixed
+local NTFS on Windows x64. On macOS or Linux, use a filesystem with directory
+descriptor access and atomic no-replace renaming for the completed folder.
 
 ## Prepare, validate and run
 

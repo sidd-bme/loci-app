@@ -3,6 +3,8 @@
 import math
 import re
 
+from . import cpu_torch
+
 MODEL_ID = "organoidtracker-v3-nuclear-positions"
 PUBLICATION_DOI = "10.1038/s41592-025-02845-6"
 MODEL_DOI = "10.5281/zenodo.18479952"
@@ -18,7 +20,7 @@ CHECKPOINT_SHA256 = "4f9848c2d34b8dc699ab26f2262ffc5140caae71e4053133bbcaeba0562
 WEIGHTS_MEMBER = "model.weights.h5"
 WEIGHTS_SIZE = 96_070_884
 
-TORCH_VERSION = "2.13.0"
+TORCH_VERSION = cpu_torch.BASE[0]
 TORCH_GIT = "cf30153c4c131c8164ee7798e5022d810682e2cb"
 CPU_RUNTIME = {
     "device": "cpu",
@@ -95,19 +97,20 @@ def validate_runtime_receipt(receipt, shape_zyx, dtype, voxel_size_zyx_um):
     """Verify a retained numerical receipt without loading the model or runtime."""
     import numpy as np
 
-    static = receipt_identity()
+    pair = cpu_torch.receipt_pair(receipt.get("torch_version")) if type(receipt) is dict else None
+    if pair is None:
+        raise ValueError("Invalid OrganoidTracker CPU runtime identity.")
     expected = {
-        **static,
+        **receipt_identity(),
+        "torch_version": pair[0],
         "shape_zyx": list(shape_zyx),
         "patch_shape_zyx": list(patch_shape_zyx(shape_zyx)),
         "input_dtype": np.dtype(dtype).newbyteorder("<").str,
         "voxel_size_zyx_um": [float(value) for value in voxel_size_zyx_um],
     }
     keys = {*expected, "intensity_window_detector_values", "torch_build_sha256", "python"}
-    if (
-        type(receipt) is not dict
-        or receipt.keys() != keys
-        or any(not _same_value(receipt[key], value) for key, value in expected.items())
+    if receipt.keys() != keys or any(
+        not _same_value(receipt[key], value) for key, value in expected.items()
     ):
         raise ValueError(
             "OrganoidTracker model, runtime or input geometry differs from its receipt."

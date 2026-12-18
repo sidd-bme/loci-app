@@ -4,13 +4,22 @@ import hashlib
 import json
 import plistlib
 import re
+import stat
+import subprocess
 import zipfile
 from email.message import Message
+from importlib.metadata import PathDistribution
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from scripts import release_python_inventory, release_supply_chain
+from scripts import (
+    release_evidence,
+    release_python_inventory,
+    release_supply_chain,
+    verify_frozen_engine_bundle,
+)
 
 
 def _manifest(payloads: dict[str, bytes]) -> dict[str, object]:
@@ -295,7 +304,20 @@ def test_output_directory_must_be_outside_repository_and_app(tmp_path: Path) -> 
         release_supply_chain._validate_layout(repository, app, app / "release")
 
     dangling_output = tmp_path / "dangling-output"
-    dangling_output.symlink_to(tmp_path / "missing-output", target_is_directory=True)
+    try:
+        dangling_output.symlink_to(
+            tmp_path / "missing-output", target_is_directory=True
+        )
+    except OSError as exc:
+        if getattr(exc, "winerror", None) != 1314:
+            raise
+        # Windows standard users can always exercise a directory junction.
+        source = tmp_path / "junction-target"
+        source.mkdir()
+        subprocess.run(
+            ["cmd.exe", "/d", "/c", "mklink", "/J", str(dangling_output), str(source)],
+            check=True,
+        )
     with pytest.raises(release_supply_chain.SupplyChainError, match="real directory"):
         release_supply_chain._validate_layout(repository, app, dangling_output)
 
@@ -351,6 +373,17 @@ def test_python_inventory_tracks_the_macos_freeze_profile() -> None:
         )
 
 
+def test_python_inventory_tracks_the_windows_freeze_profile() -> None:
+    script = Path(__file__).parents[1] / "build-engine.ps1"
+    full = (
+        script.read_text(encoding="utf-8")
+        .split('if ($EngineProfile -ceq "full") {', 1)[1]
+        .split("} elseif", 1)[0]
+    )
+    extras = set(re.findall(r'"--extra", "([\w.-]+)"', full))
+    assert extras == {"dev", "bundle", *release_python_inventory.RUNTIME_EXTRAS}
+
+
 def test_python_inventory_includes_each_frozen_runtime_extra() -> None:
     class FakeDistribution:
         def __init__(self, name: str, requires: list[str]) -> None:
@@ -369,12 +402,17 @@ def test_python_inventory_includes_each_frozen_runtime_extra() -> None:
                 "onnx==1.0; extra == 'onnx'",
                 "bioimage-cpp==1.0; extra == 'livecell'",
                 "torch==1.0; extra == 'livecell'",
+                "shared==1.0",
                 "dev-only==1.0; extra == 'dev'",
                 "build-only==1.0; extra == 'bundle'",
             ],
         ),
         "plain": FakeDistribution("plain", []),
-        "cellpose": FakeDistribution("cellpose", ["torch==1.0"]),
+        "cellpose": FakeDistribution("cellpose", ["torch==1.0", "shared[crypto]"]),
+        "shared": FakeDistribution(
+            "shared", ["crypto; extra == 'crypto'", "dev-only; extra == 'dev'"]
+        ),
+        "crypto": FakeDistribution("crypto", []),
         "onnx": FakeDistribution("onnx", []),
         "bioimage-cpp": FakeDistribution("bioimage-cpp", ["numpy==1.0"]),
         "torch": FakeDistribution("torch", []),
@@ -393,11 +431,12 @@ def test_python_inventory_includes_each_frozen_runtime_extra() -> None:
 
     selected, edges = release_python_inventory._runtime_closure(distributions)
 
-    direct = {"plain", "cellpose", "onnx", "bioimage-cpp", "torch"}
-    assert set(selected) == direct | {"numpy"}
+    direct = {"plain", "cellpose", "onnx", "bioimage-cpp", "torch", "shared"}
+    assert set(selected) == direct | {"numpy", "crypto"}
     assert edges[root_name] == direct
     assert edges["bioimage-cpp"] == {"numpy"}
-    assert edges["cellpose"] == {"torch"}
+    assert edges["cellpose"] == {"torch", "shared"}
+    assert edges["shared"] == {"crypto"}
 
     del distributions["bioimage-cpp"]
     with pytest.raises(
@@ -689,3 +728,263 @@ def test_npm_upstream_licence_pinned_hash_verification(tmp_path: Path) -> None:
     # Verify matching hash works
     assert licence_file.is_file()
     assert hashlib.sha256(licence_file.read_bytes()).hexdigest() == expected_hash
+
+
+def _fixture_file(path, content=b"fixture\n"):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(content)
+    return path
+
+
+@pytest.fixture
+def windows_package(tmp_path, monkeypatch):
+    """Synthetic layout. Only subprocess boundaries and installed packages are stubbed."""
+    chain = release_supply_chain
+    frozen = verify_frozen_engine_bundle
+    repo = tmp_path / "build μ"
+    desktop = repo / "desktop"
+    app = desktop / "out/app-0.2.0"
+    resources = app / "resources"
+    worker = resources / "loci-engine"
+    internal = worker / "_internal"
+    pe = b"MZ" + bytes(58) + (64).to_bytes(4, "little") + b"PE\0\0\x64\x86"
+    _fixture_file(app / "Loci.exe", pe + b"Chrome/151.0.0.1 Electron/44.0.0\0")
+    _fixture_file(worker / "loci-engine.exe", pe)
+    _fixture_file(resources / "app.asar", b"archive\r\n\x1a\x00payload")
+    for name in (*release_evidence.REQUIRED_NOTICES, "FLATBUFFERS_25.12.19_LICENSE"):
+        _fixture_file(resources / "notices" / name, name.encode())
+    for name in (
+        *frozen.REQUIRED_PACKAGE_NOTICES,
+        "python312.dll",
+        "bioimage_cpp/_core.pyd",
+    ):
+        _fixture_file(internal / name)
+    for folder, stems in frozen.REQUIRED_NATIVE_COMPONENTS.items():
+        for stem in stems:
+            _fixture_file(internal / folder / (stem + ".pyd"))
+
+    notices = {
+        **frozen.REQUIRED_DISTRIBUTION_NOTICES,
+        **frozen.FULL_DISTRIBUTION_NOTICES,
+        "bioimage-cpp": ("licenses/LICENSE",),
+    }
+    notices["torch"] += ("licenses/third_party/index.json",)
+    distributions = {}
+    root = release_python_inventory.ROOT_DISTRIBUTION
+    for name in (*notices, root, "pyinstaller"):
+        metadata = f"Name: {name}\nVersion: 1\n"
+        if name == root:
+            metadata += "".join(
+                f"Provides-Extra: {extra}\n"
+                for extra in ("cellpose", "onnx", "livecell")
+            )
+            metadata += "".join(f"Requires-Dist: {dep}==1\n" for dep in notices)
+        directory = repo / "engine/.venv/Lib/site-packages" / f"{name}-1.dist-info"
+        _fixture_file(directory / "METADATA", metadata.encode())
+        _fixture_file(directory / "LICENSE")
+        _fixture_file(directory / "RECORD", f"{directory.name}/LICENSE,,\n".encode())
+        distributions[name] = PathDistribution(directory)
+        if name in notices:
+            _fixture_file(internal / directory.name / "METADATA", metadata.encode())
+            for notice in notices[name]:
+                _fixture_file(internal / directory.name / notice)
+    lock = "".join(f'[[package]]\nname="{key}"\nversion="1"\n' for key in distributions)
+    engine_lock = _fixture_file(repo / "engine/uv.lock", lock.encode())
+    monkeypatch.setattr(
+        release_python_inventory, "_installed_distributions", lambda: distributions
+    )
+    inventory = release_python_inventory.build_inventory(engine_lock)
+    inventory.update(platform="win32", machine="AMD64", bits=64, python="3.12.13")
+    python = _fixture_file(repo / "engine/.venv/Scripts/python.exe")
+    python.chmod(0o755)
+    package = {"name": "example", "version": "1"}
+    _fixture_file(
+        desktop / "node_modules/example/package.json", json.dumps(package).encode()
+    )
+    _fixture_file(desktop / "node_modules/example/LICENSE")
+    npm_lock = {
+        "lockfileVersion": 3,
+        "packages": {
+            "": {"dependencies": {"example": "1"}},
+            "node_modules/example": package,
+            "node_modules/electron": {"version": "44.0.0"},
+        },
+    }
+    _fixture_file(desktop / "package-lock.json", json.dumps(npm_lock).encode())
+    npm_cli = _fixture_file(tmp_path / "node_modules/npm/bin/npm-cli.js")
+
+    def run(command, *, env, **kwargs):
+        assert app not in Path(command[0]).parents
+        stdout = ""
+        if command[0] == str(python):
+            assert command[1:3] == ["-I", "-B"]
+            stdout = json.dumps(inventory)
+        elif command[0] == str(tmp_path / "node.exe"):
+            assert command[1].endswith("cyclonedx-npm-cli.js")
+            assert env["npm_execpath"] == str(npm_cli)
+            if command[-1] == "--version":
+                stdout = chain.CYCLONEDX_NPM_VERSION
+            else:
+                destination = Path(command[command.index("--output-file") + 1])
+                document = {
+                    "metadata": {"component": {"bom-ref": "root"}},
+                    "components": [{"type": "library", **package}],
+                }
+                destination.write_bytes(json.dumps(document).encode())
+        else:
+            assert command[0] == str(tmp_path / "uv.exe")
+            assert "--offline" in command and "--frozen" in command
+            assert str(chain.CYCLONEDX_VALIDATOR) in command
+            assert "UV_PROJECT_ENVIRONMENT" not in env
+        return subprocess.CompletedProcess(command, 0, stdout)
+
+    monkeypatch.setattr(chain, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(chain.shutil, "which", lambda name: str(tmp_path / name))
+    monkeypatch.setattr(chain.subprocess, "run", run)
+    monkeypatch.setenv("UV_PROJECT_ENVIRONMENT", str(repo / "engine/.venv"))
+    args = chain._parser().parse_args(
+        [
+            "generate",
+            "--app",
+            str(app),
+            "--repository",
+            str(repo),
+            "--output-dir",
+            str(tmp_path / "release"),
+        ]
+    )
+    return args, inventory
+
+
+def test_windows_full_release_roundtrip_and_binding(windows_package):
+    args, _ = windows_package
+    chain = release_supply_chain
+    repo, app, output = map(Path, (args.repository, args.app, args.output_dir))
+    # A Windows text-mode descriptor would translate CRLF and stop at Ctrl-Z.
+    asar = app / "resources/app.asar"
+    assert release_evidence.fingerprint_file(asar, label="asar") == {
+        "size_bytes": asar.stat().st_size,
+        "sha256": hashlib.sha256(asar.read_bytes()).hexdigest(),
+    }
+    result = chain.generate(args)
+    assert result == chain.check_artifacts(repo, app, output)
+    args.overwrite = True
+    assert chain.generate(args) == result
+    assert all(
+        item["path"] == chain.OUTPUT_FILENAMES[key]
+        for key, item in result["artifacts"].items()
+    )
+    assert "build " not in json.dumps(result)
+    assert (
+        result["licence_archive"]["inputs"]["app_tree_sha256"]
+        == release_evidence.fingerprint_tree(app)["sha256"]
+    )
+    for label in ("desktop", "engine"):
+        raw = (output / f"{label}.cdx.json").read_bytes()
+        assert b"build " not in raw
+        properties = json.loads(raw)["metadata"]["properties"]
+        assert {"name": "loci:scope", "value": chain.WINDOWS_SCOPE} in properties
+    with zipfile.ZipFile(output / "dependency-licences.zip") as archive:
+        assert b"build " not in archive.read("manifest.json")
+        assert (
+            archive.read("licenses/platform/electron-44.0.0/ELECTRON_LICENSE")
+            == b"ELECTRON_LICENSE"
+        )
+    for path in (
+        app / "resources/app.asar",
+        repo / "desktop/package-lock.json",
+        repo / "engine/uv.lock",
+    ):
+        original = path.read_bytes()
+        path.write_bytes(original + b" ")
+        with pytest.raises(chain.SupplyChainError, match="do not match"):
+            chain.check_artifacts(repo, app, output)
+        path.write_bytes(original)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("platform", "darwin"), ("machine", "arm64"), ("bits", 32), ("python", "3.11.0")],
+)
+def test_windows_inventory_refuses_wrong_build_interpreter(
+    windows_package, field, value
+):
+    args, inventory = windows_package
+    inventory[field] = value
+    with pytest.raises(
+        release_supply_chain.SupplyChainError, match="Windows x64 Python 3.12"
+    ):
+        release_supply_chain.generate(args)
+    assert not list(Path(args.output_dir).iterdir())
+
+
+@pytest.mark.parametrize(
+    ("relative", "old", "new", "reason"),
+    [
+        ("Loci.exe", b"\x64\x86", b"\x64\xaa", "AMD64"),
+        ("Loci.exe", b"44.0.0", b"43.0.0", "does not match"),
+        (
+            "Loci.exe",
+            b"44.0.0",
+            b"44.0.0\0Chrome/151.0.0.2 Electron/44.0.0",
+            "ambiguous",
+        ),
+        ("resources/loci-engine/loci-engine.exe", b"\x64\x86", b"\x64\xaa", "AMD64"),
+        (
+            "resources/loci-engine/_internal/torch-1.dist-info/METADATA",
+            b"Version: 1",
+            b"Version: 2",
+            "mismatch: torch",
+        ),
+        (
+            "resources/notices/LOCI_NOTICE",
+            b"LOCI_NOTICE",
+            b"",
+            "empty Windows resource",
+        ),
+    ],
+)
+def test_windows_rejects_package_mismatch(windows_package, relative, old, new, reason):
+    args, _ = windows_package
+    path = Path(args.app) / relative
+    path.write_bytes(path.read_bytes().replace(old, new))
+    with pytest.raises(release_supply_chain.SupplyChainError, match=reason):
+        release_supply_chain.generate(args)
+    assert not list(Path(args.output_dir).iterdir())
+
+
+def test_windows_rejects_reparse_directories(monkeypatch, tmp_path):
+    child = tmp_path / "junction"
+    child.mkdir()
+    original = Path.lstat
+
+    def lstat(path):
+        if path == child:
+            return SimpleNamespace(
+                st_mode=stat.S_IFDIR,
+                st_file_attributes=stat.FILE_ATTRIBUTE_REPARSE_POINT,
+            )
+        return original(path)
+
+    monkeypatch.setattr(Path, "lstat", lstat)
+    with pytest.raises(release_supply_chain.SupplyChainError, match="reparse point"):
+        release_supply_chain._app_tree(tmp_path)
+
+
+@pytest.mark.parametrize(
+    "path", ["C:/Users/example/LICENSE", "../LICENSE", "/home/example/LICENSE"]
+)
+def test_inventory_rejects_external_licence_paths(path):
+    with pytest.raises(
+        release_python_inventory.InventoryError, match="relative package path"
+    ):
+        release_python_inventory._licence_files(SimpleNamespace(files=[path]))
+
+
+def test_windows_never_runs_a_packaged_interpreter(windows_package):
+    args, _ = windows_package
+    args.python = str(Path(args.app) / "Loci.exe")
+    with pytest.raises(
+        release_supply_chain.SupplyChainError, match="outside the package"
+    ):
+        release_supply_chain.generate(args)

@@ -11,6 +11,8 @@ import argparse
 import csv
 import hashlib
 import json
+import os
+import re
 import sqlite3
 import zipfile
 from pathlib import Path
@@ -167,7 +169,11 @@ def verify(root: Path, study: Path, exported: Path, archive: Path, records_path:
         assert origin["alignment"] == "same-native-yx-grid"
         for key, expected in (("labels", wanted), ("image", signal)):
             descriptor = result["arrays"][key]
+            assert re.fullmatch("[a-f0-9]{64}", descriptor["sha256"])
             artifact = study / "artifacts" / (descriptor["sha256"] + ".npy")
+            # Read the original digest-named file even on MAX_PATH-limited systems.
+            if os.name == "nt" and len(artifact.drive) == 2:
+                artifact = Path("\\\\?\\" + str(artifact))
             assert digest(artifact) == descriptor["sha256"]
             actual = np.load(artifact, allow_pickle=False)
             assert actual.shape == expected.shape

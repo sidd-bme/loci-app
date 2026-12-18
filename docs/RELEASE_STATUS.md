@@ -14,6 +14,10 @@ Apple notarization or independent publisher verification. The
 separate. Only listed downloads are available. A source update does not replace
 an installer.
 
+## Windows x64 source build 116
+
+The current source includes a [Windows build and test path](BUILDING.md#local-windows-x64-qualification-package). The Windows alpha download below still contains build 96. Its feature set and verification record are separate. See the [model guide](MODEL_LIBRARY.md#workflow-and-platform-coverage) for the runtimes in source.
+
 ## Mac Preview · build 99
 
 [Version v0.2.0-beta.4](https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.4) is an optional Apple silicon Preview for macOS 14 and later. Beta 3 remains recommended. The Preview is ad-hoc signed and unnotarized. [Try it on a copy of a study](INSTALLATION.md#mac-preview-build-99).

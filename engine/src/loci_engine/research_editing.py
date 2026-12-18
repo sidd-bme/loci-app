@@ -8,7 +8,13 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from .quantitative import apply_marker_gates, exact_keys, integer, measure_objects
+from .quantitative import (
+    MAX_WORKING_BYTES,
+    apply_marker_gates,
+    exact_keys,
+    integer,
+    measure_objects,
+)
 from .research_annotations import (
     correct_labels,
     create_polygon_roi,
@@ -331,12 +337,12 @@ def execute_edit(
         )
     if "working_bytes" in request:
         working_bytes = integer(
-            request["working_bytes"], "working-memory budget", 1024**2, 8 * 1024**3
+            request["working_bytes"], "working-memory budget", 1024**2, MAX_WORKING_BYTES
         )
     else:
         from .workbench import result_working_bytes
 
-        working_bytes = result_working_bytes(parent)
+        working_bytes = min(result_working_bytes(parent), MAX_WORKING_BYTES)
     if sum(item["bytes"] for item in parent["arrays"].values()) > working_bytes // 2:
         raise ValueError("Result arrays exceed the bounded editing working-memory budget")
     arrays = {key: workbench.project.load_array(value) for key, value in parent["arrays"].items()}

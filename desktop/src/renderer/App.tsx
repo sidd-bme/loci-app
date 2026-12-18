@@ -88,6 +88,7 @@ import BrandMark from "./BrandMark";
 import ResearchWorkbench, { type WorkbenchReturn } from "./ResearchWorkbench";
 import { dispatchWorkbenchCommand, type WorkbenchCommand } from "./workbench-commands";
 import JobCenter from "./JobCenter";
+import SystemUsageIndicator from "./SystemUsageIndicator";
 import ModelTrustCard from "./ModelTrustCard";
 import ReviewContactSheet from "./ReviewContactSheet";
 import ReviewInspector, {
@@ -4328,6 +4329,7 @@ export default function App(): React.JSX.Element {
             </>
           )}
           <span className="status-item"><Info size={10} style={{ verticalAlign: -1, marginRight: 4 }} />Research use</span>
+          <SystemUsageIndicator />
         </div>
       </footer>
 

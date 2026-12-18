@@ -1,4 +1,4 @@
-"""Verify the opt-in macOS arm64 Tapenade interpreter and its importable bytes offline."""
+"""Verify the opt-in Tapenade interpreter and its importable bytes offline."""
 
 import hashlib
 import os
@@ -7,6 +7,8 @@ import sys
 from importlib.metadata import distributions
 from pathlib import Path
 from time import monotonic
+
+from . import runtime_windows
 
 PYTHON_SHA256 = "36984af9f922aec72ba5b03e811ee92512268785007192e20f826cbd07cf8d04"
 BASE_SHA256 = "f2a475f09e5cc648e0294a0d047d893367d5cc1cf023f343a478be061a87c813"
@@ -38,7 +40,7 @@ def check_cancel(callback):
 
 
 def file_digest(path, *, poll=None):
-    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
+    with os.fdopen(runtime_windows.open_read(path), "rb") as stream:
         info = os.fstat(stream.fileno())
         if not stat.S_ISREG(info.st_mode):
             raise ValueError("Tapenade requires regular local files.")
@@ -90,7 +92,7 @@ def tree_digest(root, *, stdlib=False, cancel_check=None):
                 continue
             path = parent / name
             info = path.lstat()
-            if not stat.S_ISREG(info.st_mode):
+            if not stat.S_ISREG(info.st_mode) or (os.name == "nt" and info.st_nlink != 1):
                 raise ValueError("Unrecognized storage in Tapenade runtime.")
             total += info.st_size
             if total > MAX_BYTES or len(entries) >= MAX_FILES:
@@ -109,6 +111,8 @@ def _walk_error(_error):
 
 
 def supported():
+    if os.name == "nt":
+        return runtime_windows.supported() and "stardist" in runtime_windows.SITE_DIGESTS
     return sys.platform == "darwin" and os.uname().machine == "arm64"
 
 
@@ -120,6 +124,8 @@ def validate_runtime(directory, cancel_check=None):
 def validate_runtime_with_identity(directory, cancel_check=None):
     # Never execute a program to discover its identity. Run the verified base
     # binary with an explicitly allowed site-packages directory and no site hooks.
+    if os.name == "nt":
+        return runtime_windows.validate("stardist", directory, cancel_check)
     if not supported():
         raise ValueError("This Tapenade runtime is qualified for Apple silicon macOS.")
     env = Path(directory).resolve(strict=True)

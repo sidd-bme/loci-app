@@ -167,12 +167,14 @@ def publish_statistics_figure(
         if (
             not stat.S_ISDIR(parent_stat.st_mode)
             or os.path.islink(parent)
+            or getattr(parent_stat, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
             or not _matches_identity(parent_stat, parent_identity)
         ):
             raise ValueError("Statistics figure parent identity changed.")
         if (
             not stat.S_ISDIR(stage_stat.st_mode)
             or os.path.islink(staging)
+            or getattr(stage_stat, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
             or not _matches_identity(stage_stat, staging_identity)
             or stage_stat.st_dev != parent_stat.st_dev
         ):

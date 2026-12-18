@@ -24,6 +24,7 @@ import threading
 import time
 import xml.etree.ElementTree as ET
 from collections.abc import Mapping
+from contextlib import ExitStack, contextmanager
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -149,7 +150,32 @@ def _identity(path: Path) -> _Identity:
     )
 
 
-def _regular_file(value: str | Path, label: str) -> tuple[Path, _Identity]:
+def _regular_file(
+    value: str | Path, label: str, *, pins: ExitStack | None = None, program: bool = False
+) -> tuple[Path, _Identity]:
+    if os.name == "nt":
+        from .windows_files import check_program, directory, open_regular
+        from .windows_paths import validate_windows_path
+
+        path = Path(value)
+        try:
+            validate_windows_path(path)
+            with ExitStack() as stack:
+                parent = stack.enter_context(directory(path.parent))
+                fd = open_regular(parent.fd, path.name)
+                stack.callback(os.close, fd)
+                if program:
+                    check_program(fd)
+                identity = _identity(path)
+                if not os.path.samestat(path.stat(), os.fstat(fd)):
+                    raise ValueError("Selected file changed")
+                if pins is not None:
+                    pins.enter_context(stack.pop_all())
+                return path, identity
+        except (ValueError, OSError) as exc:
+            raise VendorConversionError(
+                f"Choose a regular, non-symlink {label} on local NTFS with trusted permissions."
+            ) from exc
     path = Path(value).absolute()
     try:
         leaf = path.lstat()
@@ -180,11 +206,15 @@ def _stable_sha256(path: Path, expected_identity: _Identity | None = None) -> st
     return digest.hexdigest()
 
 
-def _trusted_java(value: str | Path) -> tuple[Path, _Identity, str]:
-    path, identity = _regular_file(value, "Java executable")
+def _trusted_java(
+    value: str | Path, *, pins: ExitStack | None = None
+) -> tuple[Path, _Identity, str]:
+    if os.name == "nt" and Path(value).name.lower() != "java.exe":
+        raise VendorConversionError("Choose java.exe from your installed Java runtime.")
+    path, identity = _regular_file(value, "Java executable", pins=pins, program=True)
     if not os.access(path, os.X_OK):
         raise VendorConversionError("The selected Java executable is not executable.")
-    if identity.mode & 0o022 or path.stat().st_uid not in {0, os.getuid()}:
+    if os.name != "nt" and (identity.mode & 0o022 or path.stat().st_uid not in {0, os.getuid()}):
         raise VendorConversionError(
             "The Java executable must be owned by root or the current user and "
             "not group/world writable."
@@ -200,19 +230,20 @@ def _validate_runtime(
     heap_mib: int,
     timeout_seconds: int,
     expected_java_sha256: str | None = None,
+    pins: ExitStack | None = None,
 ) -> _Runtime:
-    source, source_identity = _regular_file(source_value, "vendor source")
+    source, source_identity = _regular_file(source_value, "vendor source", pins=pins)
     if source.suffix.lower() not in SUPPORTED_SUFFIXES:
         raise VendorConversionError("Only explicit .czi, .lif, and .nd2 sources are supported.")
     if source_identity.size <= 0:
         raise VendorConversionError("The selected vendor source is empty.")
-    jar, jar_identity = _regular_file(jar_value, "Bio-Formats JAR")
+    jar, jar_identity = _regular_file(jar_value, "Bio-Formats JAR", pins=pins)
     if jar_identity.size != BIOFORMATS_JAR_SIZE:
         raise VendorConversionError("The Bio-Formats JAR is not the approved 8.5.0 artifact.")
     jar_sha256 = _stable_sha256(jar, jar_identity)
     if jar_sha256 != BIOFORMATS_JAR_SHA256:
         raise VendorConversionError("The Bio-Formats JAR is not the approved 8.5.0 artifact.")
-    java, _java_identity, java_sha256 = _trusted_java(java_value)
+    java, _java_identity, java_sha256 = _trusted_java(java_value, pins=pins)
     if expected_java_sha256 is not None and java_sha256 != expected_java_sha256:
         raise VendorConversionError("The Java executable differs from the inspected fingerprint.")
     with tempfile.TemporaryDirectory(prefix="loci-vendor-java-") as scratch_value:
@@ -259,11 +290,14 @@ def _private_jar_copy(runtime: _Runtime, directory: Path) -> _Runtime:
 
     copied = directory / ".bioformats-8.5.0.jar"
     try:
-        source_descriptor = os.open(runtime.jar, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        binary = getattr(os, "O_BINARY", 0)
+        source_descriptor = os.open(
+            runtime.jar, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | binary
+        )
         try:
             destination_descriptor = os.open(
                 copied,
-                os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+                os.O_WRONLY | os.O_CREAT | os.O_EXCL | binary,
                 0o600,
             )
             try:
@@ -300,6 +334,75 @@ def _child_environment() -> dict[str, str]:
     }
 
 
+def _run_windows(argv, cwd, timeout_seconds, limit, watched_output, max_output_bytes):
+    from .remote_compute_windows import (
+        OutputLimitExceededError,
+        WindowsProcessJob,
+        run_windows_subprocess,
+    )
+    from .runtime_windows import _spawn_external
+
+    def watch():
+        if watched_output is None or max_output_bytes is None:
+            return
+        try:
+            if watched_output.stat().st_size > max_output_bytes:
+                raise VendorConversionError(
+                    "The converted artifact exceeded its output-size limit."
+                )
+        except FileNotFoundError:
+            pass
+        except OSError as exc:
+            raise VendorConversionError(
+                "The converted artifact could not be monitored safely."
+            ) from exc
+
+    try:
+        system = Path(os.environ["SYSTEMROOT"])
+        env = {
+            "SystemRoot": str(system),
+            "WINDIR": str(system),
+            "PATH": str(system / "System32"),
+            "TZ": "UTC",
+        }
+        for key in ("TEMP", "TMP", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA"):
+            env[key] = str(cwd)
+        with ExitStack() as files:
+            if "-cp" in argv:
+                # Hold the isolated JAR read-only through process exit. A Windows
+                # classpath separator would admit extra, unverified code.
+                classpath = argv[argv.index("-cp") + 1]
+                if ";" in classpath:
+                    raise VendorConversionError("Choose a Java class path without semicolons.")
+                jar, identity = _regular_file(classpath, "Bio-Formats JAR", pins=files)
+                if (
+                    identity.size != BIOFORMATS_JAR_SIZE
+                    or _stable_sha256(jar, identity) != BIOFORMATS_JAR_SHA256
+                ):
+                    raise VendorConversionError("The isolated Bio-Formats JAR changed before use.")
+            code, out, err = run_windows_subprocess(
+                argv,
+                cwd=cwd,
+                timeout_seconds=timeout_seconds,
+                output_limit=limit,
+                transfer_check=watch,
+                environ=env,
+                executable_resolver=lambda executable: executable,
+                popen_factory=_spawn_external,
+                job_factory=lambda: WindowsProcessJob(memory_bytes=8 << 30),
+            )
+            watch()
+            return _ProcessResult(code, out, err)
+    except OutputLimitExceededError as exc:
+        raise VendorConversionError(
+            "The local vendor reader exceeded its diagnostic-output limit."
+        ) from exc
+    except subprocess.TimeoutExpired as exc:
+        raise VendorConversionError("The local vendor reader exceeded its time limit.") from exc
+    except (OSError, KeyError, ValueError) as exc:
+        raise VendorConversionError("The local vendor reader could not be started.") from exc
+
+
 def _run_bounded(
     argv: list[str],
     *,
@@ -311,6 +414,10 @@ def _run_bounded(
 ) -> _ProcessResult:
     if not argv or any(not isinstance(value, str) or "\x00" in value for value in argv):
         raise VendorConversionError("The local converter command is invalid.")
+    if os.name == "nt":
+        return _run_windows(
+            argv, cwd, timeout_seconds, max_capture_bytes, watched_output, max_output_bytes
+        )
     try:
         process = subprocess.Popen(
             argv,
@@ -573,10 +680,13 @@ def inspect_vendor(
     """
 
     _validate_limits(heap_mib, timeout_seconds)
-    runtime = _validate_runtime(
-        source, jar, java, heap_mib=heap_mib, timeout_seconds=timeout_seconds
-    )
-    series, source_sha256 = _inspect(runtime, heap_mib=heap_mib, timeout_seconds=timeout_seconds)
+    with ExitStack() as pins:
+        runtime = _validate_runtime(
+            source, jar, java, heap_mib=heap_mib, timeout_seconds=timeout_seconds, pins=pins
+        )
+        series, source_sha256 = _inspect(
+            runtime, heap_mib=heap_mib, timeout_seconds=timeout_seconds
+        )
     return {
         "schema_version": "loci.vendor-inspection/v1",
         "format": runtime.source.suffix.lower().removeprefix("."),
@@ -1024,13 +1134,7 @@ def _fsync_file(path: Path) -> None:
 
 
 def _fsync_directory(path: Path) -> None:
-    try:
-        descriptor = os.open(path, os.O_RDONLY)
-    except OSError:
-        if os.name == "nt":
-            # Windows does not expose directory handles as CRT descriptors.
-            return
-        raise
+    descriptor = os.open(path, os.O_RDONLY)
     try:
         os.fsync(descriptor)
     finally:
@@ -1038,17 +1142,6 @@ def _fsync_directory(path: Path) -> None:
 
 
 def _rename_no_replace(source: Path, destination: Path) -> None:
-    if os.name == "nt":
-        try:
-            # Windows os.rename already fails when the destination exists.
-            os.rename(source, destination)
-        except FileExistsError as exc:
-            raise VendorConversionError("The destination already exists.") from exc
-        except OSError as exc:
-            raise VendorConversionError(
-                "The converted artifact could not be published atomically."
-            ) from exc
-        return
     libc = ctypes.CDLL(None, use_errno=True)
     source_bytes = os.fsencode(source)
     destination_bytes = os.fsencode(destination)
@@ -1131,6 +1224,46 @@ def _convert_plane(
     )
 
 
+@contextmanager
+def _conversion_stage(destination: Path):
+    parent = destination.parent
+    if os.name == "nt":
+        from .windows_files import flush_tree, staged_tree
+
+        try:
+            # Java consumes ordinary drive-letter paths. The staging helper
+            # reopens the same object for publication once the JAR is closed.
+            with staged_tree(
+                destination, ".loci-vendor-stage-", max_depth=2, reopen_parent=True
+            ) as (folder, fd):
+                yield parent / folder.name
+                flush_tree(folder, fd, max_depth=2)
+        except (InterruptedError, TimeoutError):
+            # Cancellation and deadline expiry are OSError subclasses. The
+            # staged tree has already rolled back, so preserve the reason.
+            raise
+        except (OSError, ValueError) as exc:
+            raise VendorConversionError(
+                "Choose an unused folder on a writable local NTFS drive for vendor conversion."
+            ) from exc
+        return
+
+    stage = Path(tempfile.mkdtemp(prefix=".loci-vendor-stage-", dir=parent))
+    parent_identity = _identity(parent)
+    published = False
+    try:
+        yield stage
+        _fsync_directory(stage)
+        if _identity(parent) != parent_identity:
+            raise VendorConversionError("The destination parent changed during conversion.")
+        _rename_no_replace(stage, destination)
+        published = True
+        _fsync_directory(parent)
+    finally:
+        if not published:
+            shutil.rmtree(stage, ignore_errors=True)
+
+
 def convert_vendor(
     source: str | Path,
     jar: str | Path,
@@ -1149,15 +1282,30 @@ def convert_vendor(
         or _SHA256_RE.fullmatch(expected_source_sha256) is None
     ):
         raise VendorConversionError("expected_source_sha256 must be a lowercase SHA-256 digest.")
-    runtime = _validate_runtime(
-        source,
-        jar,
-        java,
-        heap_mib=checked_request.heap_mib,
-        timeout_seconds=checked_request.timeout_seconds,
-        expected_java_sha256=expected_java_sha256,
-    )
+    with ExitStack() as pins:
+        runtime = _validate_runtime(
+            source,
+            jar,
+            java,
+            heap_mib=checked_request.heap_mib,
+            timeout_seconds=checked_request.timeout_seconds,
+            expected_java_sha256=expected_java_sha256,
+            pins=pins,
+        )
+        return _convert_checked(runtime, destination, checked_request, expected_source_sha256, pins)
+
+
+def _convert_checked(runtime, destination, checked_request, expected_source_sha256, pins):
     destination_path = Path(destination).absolute()
+    if os.name == "nt":
+        from .windows_files import directory
+        from .windows_paths import validate_windows_path
+
+        try:
+            validate_windows_path(Path(destination))
+            pins.enter_context(directory(destination_path.parent))
+        except (ValueError, OSError) as exc:
+            raise VendorConversionError("Choose a local NTFS destination without links.") from exc
     try:
         destination_leaf = destination_path.lstat()
     except FileNotFoundError:
@@ -1183,12 +1331,9 @@ def convert_vendor(
         raise VendorConversionError("The vendor source differs from the inspected fingerprint.")
     selected, crop, decoded_bytes = _resolve_selection(checked_request, series_records)
 
-    stage = Path(tempfile.mkdtemp(prefix=".loci-vendor-stage-", dir=parent))
-    parent_identity = _identity(parent)
-    output = stage / "image.ome.tif"
-    provenance = stage / "provenance.json"
-    published = False
-    try:
+    with _conversion_stage(destination_path) as stage:
+        output = stage / "image.ome.tif"
+        provenance = stage / "provenance.json"
         execution_runtime = _private_jar_copy(runtime, stage)
         selection = {
             "series": checked_request.series,
@@ -1291,12 +1436,6 @@ def convert_vendor(
         provenance_sha256 = _stable_sha256(provenance)
         _fsync_file(output)
         _fsync_file(provenance)
-        _fsync_directory(stage, strict=True)
-        if _identity(parent) != parent_identity:
-            raise VendorConversionError("The destination parent changed during conversion.")
-        _rename_no_replace(stage, destination_path)
-        published = True
-        _fsync_directory(parent, strict=True)
         return {
             "schema_version": f"loci.vendor-conversion-receipt/{version}",
             "source_sha256": source_sha256,
@@ -1309,6 +1448,3 @@ def convert_vendor(
                 "sha256": provenance_sha256,
             },
         }
-    finally:
-        if not published:
-            shutil.rmtree(stage, ignore_errors=True)

@@ -5,9 +5,10 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import os
+import re
 import secrets
 import stat
-from contextlib import suppress
+from contextlib import ExitStack, contextmanager, nullcontext, suppress
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -19,6 +20,7 @@ from .research_remote import _document_id
 
 OPERATIONS = {"setup_grant", "setup_pause", "setup_resume", "setup_revoke"}
 _SCHEMA = "loci.compute-setup-grant/v1"
+_STORE_NAME = "compute-targets-v1.loci-study"
 _DENIED = "Setup access is unavailable. Review the exact plan and grant in Loci."
 _TOOLS = {
     "inspect_setup": {"request_id"},
@@ -32,10 +34,10 @@ def _require(condition):
         raise ValueError(_DENIED)
 
 
-def _store(root: Path):
+def _posix_store(root: Path):
     info = root.lstat()
     _require(
-        root.name == "compute-targets-v1.loci-study"
+        root.name == _STORE_NAME
         and root == root.resolve(strict=True)
         and stat.S_ISDIR(info.st_mode)
         and info.st_uid == os.getuid()
@@ -48,6 +50,31 @@ def _store(root: Path):
         and database.st_nlink == 1
         and not database.st_mode & 0o077
     )
+
+
+@contextmanager
+def _windows_project(path):
+    # The client must never initialize a missing settings store. Scope all
+    # handles (including any SSH pins) to one invocation, not an idle server.
+    from . import windows_files as files
+    from .compute_targets_windows import Settings
+
+    root = path.parent
+    _require(
+        root.name == _STORE_NAME and re.fullmatch(r"setup-agent-[0-9a-f]{32}\.json", path.name)
+    )
+    with ExitStack() as stack:
+        anchor = stack.enter_context(files.directory(root, private_leaf=True))
+        yield Settings(root, stack, anchor)
+
+
+def _ntfs_identity(project, credential):
+    # A copied database retains its project ID, grant and request history.
+    # Bind the grant to the original objects, even across server restarts.
+    return [
+        [info.st_dev, info.st_ino]
+        for info in (os.fstat(project.anchor.fd), os.fstat(project.db_fd), credential)
+    ]
 
 
 def _plan(project, grant, *, planned=False):
@@ -118,8 +145,65 @@ def _path(project, grant_id):
     return project.root / f"setup-agent-{checked_id(grant_id)}.json"
 
 
+@contextmanager
+def _publish_config(project, grant, raw):
+    path = _path(project, grant["grant_id"])
+    if os.name == "nt":
+        from . import windows_files as files
+
+        anchor = project.anchor
+        expected = (len(raw), grant["config_sha256"])
+        with files.staged_file(anchor.fd, path.name, expected=expected, check=anchor.verify) as fd:
+            files.check_confidential(fd)
+            _require(os.write(fd, raw) == len(raw))
+            created = os.fstat(fd)
+        try:
+            # Hold the published credential against changes through registration.
+            with open_plain(path, 1024) as stream:
+                files.check_confidential(stream.fileno())
+                _require(os.path.samestat(created, os.fstat(stream.fileno())))
+                _require(secrets.compare_digest(stream.read(1025), raw))
+                grant["ntfs"] = _ntfs_identity(project, created)
+                yield
+        except BaseException:
+            with suppress(OSError, ValueError):
+                files.remove_owned(anchor.fd, path.name, created)
+            raise
+        return
+
+    fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            os.fchmod(stream.fileno(), 0o600)
+            stream.write(raw)
+            stream.flush()
+            os.fsync(stream.fileno())
+        yield
+    except Exception:
+        path.unlink(missing_ok=True)
+        raise
+
+
+def _remove_config(project, grant):
+    path = _path(project, grant["grant_id"])
+    if os.name == "nt":
+        from . import windows_files as files
+
+        info = files.file_info(project.anchor.fd, path.name)
+        _require(grant.get("ntfs") == _ntfs_identity(project, info))
+        files.remove_owned(project.anchor.fd, path.name, info)
+    else:
+        path.unlink(missing_ok=True)
+
+
 def _desktop(project, operation, request):
-    _store(project.root)
+    if os.name == "nt":
+        from .compute_targets_windows import Settings
+
+        _require(isinstance(project, Settings) and project.root.name == _STORE_NAME)
+        project._check_layout()
+    else:
+        _posix_store(project.root)
     _require(project.meta["title"] == "Private compute targets")
     granting = operation == "setup_grant"
     _require(
@@ -159,14 +243,7 @@ def _desktop(project, operation, request):
             config_sha256=hashlib.sha256(raw).hexdigest(),
             epoch=0,
         )
-        path = _path(project, grant_id)
-        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
-        try:
-            with os.fdopen(fd, "wb") as stream:
-                os.fchmod(stream.fileno(), 0o600)
-                stream.write(raw)
-                stream.flush()
-                os.fsync(stream.fileno())
+        with _publish_config(project, grant, raw):
             project.put_document(
                 "policy",
                 key,
@@ -174,9 +251,6 @@ def _desktop(project, operation, request):
                 expected_revision=revision,
                 publication_guard=lambda: _plan(project, grant, planned=True),
             )
-        except Exception:
-            path.unlink(missing_ok=True)
-            raise
     else:
         _require(old is not None and all(old[k] == v for k, v in request.items()))
         state = _public(project, old)["state"]
@@ -192,8 +266,8 @@ def _desktop(project, operation, request):
         project.put_document("policy", key, grant, expected_revision=revision)
     if old and (granting or operation == "setup_revoke"):
         # A revoked or replaced credential is already unusable in the database.
-        with suppress(OSError):
-            _path(project, old["grant_id"]).unlink(missing_ok=True)
+        with suppress(OSError, ValueError):
+            _remove_config(project, old)
     return {"grant": _public(project, grant)}
 
 
@@ -205,11 +279,19 @@ def dispatch(project: ResearchProject, operation: str, request: dict) -> dict:
         raise ValueError(_DENIED) from None
 
 
-def _configuration(path: Path):
-    _store(path.parent)
+def _configuration(path: Path, project=None):
+    if os.name == "nt":
+        from . import windows_files as files
+
+        project._check_layout()
+    else:
+        _posix_store(path.parent)
     with open_plain(path, 1024) as stream:
         info = os.fstat(stream.fileno())
-        _require(stat.S_IMODE(info.st_mode) == 0o600 and info.st_uid == os.getuid())
+        if os.name == "nt":
+            files.check_confidential(stream.fileno())
+        else:
+            _require(stat.S_IMODE(info.st_mode) == 0o600 and info.st_uid == os.getuid())
         raw = stream.read(1025)
     config = parse_json(raw.decode("utf-8"))
     _require(
@@ -218,6 +300,8 @@ def _configuration(path: Path):
         and path.name == f"setup-agent-{checked_id(config['grant_id'])}.json"
     )
     del config["token"]
+    if os.name == "nt":
+        config["ntfs"] = _ntfs_identity(project, info)
     return config, hashlib.sha256(raw).hexdigest()
 
 
@@ -261,34 +345,48 @@ def _agent_plan(plan):
 class _Session:
     def __init__(self, path: Path):
         self.path = path
-        self.binding, self.digest = _configuration(path)
-        self.project = ResearchProject(path.parent)
+        if os.name == "nt":
+            with _windows_project(path) as project:
+                self.binding, self.digest = _configuration(path, project)
+        else:
+            self.binding, self.digest = _configuration(path)
+            self.project = project = ResearchProject(path.parent)
+        self.project_id = self.binding.pop("project_id")
+        self.ntfs = self.binding.pop("ntfs", None)
         _require(
-            self.project.meta["project_id"] == self.binding.pop("project_id")
-            and self.project.meta["title"] == "Private compute targets"
+            project.meta["project_id"] == self.project_id
+            and project.meta["title"] == "Private compute targets"
         )
 
-    def _check(self, epoch=None, *, planned=False):
-        _require(secrets.compare_digest(_configuration(self.path)[1], self.digest))
+    def _check(self, project, epoch=None, *, planned=False):
+        config, digest = _configuration(self.path, project)
         _require(
-            ResearchProject._policy_project_id(self.path.parent) == self.project.meta["project_id"]
+            secrets.compare_digest(digest, self.digest)
+            and config.get("ntfs") == self.ntfs
+            and ResearchProject._policy_project_id(self.path.parent) == self.project_id
         )
-        _, _, grant = _load(self.project, self.binding["id"])
+        _, _, grant = _load(project, self.binding["id"])
         _require(
             grant
             and secrets.compare_digest(grant["config_sha256"], self.digest)
+            and grant.get("ntfs") == self.ntfs
             and all(grant[k] == v for k, v in self.binding.items())
             and grant["state"] == "active"
             and datetime.fromisoformat(grant["expires_at"]) > datetime.now(UTC)
             and (epoch is None or grant["epoch"] == epoch)
         )
-        return grant, _plan(self.project, grant, planned=planned)
+        return grant, _plan(project, grant, planned=planned)
 
     def invoke(self, name, args):
+        context = _windows_project(self.path) if os.name == "nt" else nullcontext(self.project)
+        with context as project:
+            return self._invoke(project, name, args)
+
+    def _invoke(self, project, name, args):
         _require(name in _TOOLS and type(args) is dict and set(args) == _TOOLS[name])
         request_id = checked_id(args["request_id"])
-        grant, plan = self._check()
-        key, revision, requests = _requests(self.project, grant)
+        grant, plan = self._check(project)
+        key, revision, requests = _requests(project, grant)
         prior = requests.get(request_id)
         _require(prior is None or prior == name)
         if name == "apply_setup":
@@ -296,7 +394,7 @@ class _Session:
             _require(prior or (plan["state"] == "planned" and name not in requests.values()))
 
         def guard():
-            self._check(grant["epoch"])
+            self._check(project, grant["epoch"])
 
         if not prior:
             # Commit the request before invoking setup. After a crash or lost
@@ -305,9 +403,9 @@ class _Session:
             requests[request_id] = name
 
             def before_request():
-                self._check(grant["epoch"], planned=name == "apply_setup")
+                self._check(project, grant["epoch"], planned=name == "apply_setup")
 
-            self.project.put_document(
+            project.put_document(
                 "policy",
                 key,
                 {
@@ -325,13 +423,13 @@ class _Session:
                 if name == "apply_setup":
                     request["approved"] = True
                 before_request()
-                setup.dispatch(self.project, name, request, guard=guard)
-        current, plan = self._check(grant["epoch"])
+                setup.dispatch(project, name, request, guard=guard)
+        current, plan = self._check(project, grant["epoch"])
         return {
             "request_id": request_id,
             "plan": _agent_plan(plan),
             "expires_at": current["expires_at"],
-            "applied": _public(self.project, current)["applied"],
+            "applied": _public(project, current)["applied"],
         }
 
 

@@ -8,12 +8,12 @@
  *   - Packaged mode (--mode=packaged): Packaged UI journeys 1 (research-workbench),
  *     2 (workbench-refresh), 3 (field-assay-workflow), 4 (external-label-adoption),
  *     and 5 (correction-effect)
- *     on a specified macOS .app candidate,
+ *     on a specified macOS .app bundle or installed Windows x64 version directory,
  *     verifying build identities, invocation timestamps, and generated QA receipts.
  *
  * Enforces:
  *   - Explicit mode selection (--mode=source | --mode=packaged)
- *   - Explicit app bundle path for packaged mode (--app=/path/to/Loci.app)
+ *   - Explicit app path for packaged mode (--app=/path/to/Loci.app or Windows installed version dir)
  *   - Isolated execution environments and output directories
  *   - Strict receipt validation (timestamps, hashes, and assertion outcomes)
  *   - Fail-closed exit codes (non-zero on any prerequisite failure, command error, or receipt mismatch)
@@ -25,6 +25,20 @@ import { createHash } from "node:crypto";
 import { createReadStream, promises as fs } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+
+import {
+  computeReceiptSha256,
+  isDirectExecution,
+  isIsolatedEvidencePath,
+  isPathInside,
+  prepareElectronLaunchEnv,
+  preparePythonEnv,
+  resolveDevPython,
+  resolvePackagedAppLayout,
+  resolveSpawnInvocation,
+} from "./packaged-qa-platform.mjs";
+
+export { computeReceiptSha256, resolveDevPython, resolvePackagedAppLayout, resolveSpawnInvocation };
 
 export const CONTRACT_MAPPINGS = {
   "desktop-checks": {
@@ -117,26 +131,45 @@ export function parseArgs(args) {
   return options;
 }
 
-export async function verifyAppBundle(appPath) {
-  const resolved = path.resolve(appPath);
-  const executable = path.join(resolved, "Contents", "MacOS", "Loci");
-  const worker = path.join(resolved, "Contents", "Resources", "loci-engine", "loci-engine");
-  const asar = path.join(resolved, "Contents", "Resources", "app.asar");
+export async function verifyAppBundle(appPath, options = {}) {
+  let layout;
+  try {
+    layout = resolvePackagedAppLayout(appPath, options);
+  } catch (err) {
+    return {
+      valid: false,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+  const { appPath: resolved, executable, worker, asar, platform, arch } = layout;
 
   try {
     const stat = await fs.stat(resolved);
     if (!stat.isDirectory()) {
       return { valid: false, error: `App bundle path is not a directory: ${resolved}` };
     }
-    await Promise.all([
-      fs.access(executable),
-      fs.access(worker),
-      fs.access(asar),
+    const componentStats = await Promise.all([
+      fs.stat(executable),
+      fs.stat(worker),
+      fs.stat(asar),
     ]);
+    const componentPaths = [executable, worker, asar];
+    for (let i = 0; i < componentStats.length; i++) {
+      if (!componentStats[i].isFile()) {
+        return {
+          valid: false,
+          error: `App bundle component is not a file: ${componentPaths[i]}`,
+        };
+      }
+    }
+    await Promise.all(componentPaths.map((componentPath) => fs.access(componentPath)));
   } catch (err) {
+    const expected = platform === "win32"
+      ? "Loci.exe, resources/loci-engine/loci-engine.exe, and resources/app.asar"
+      : "Contents/MacOS/Loci, Contents/Resources/loci-engine/loci-engine, and Contents/Resources/app.asar";
     return {
       valid: false,
-      error: `App bundle components missing or inaccessible in ${resolved}: ${err.message}`,
+      error: `App bundle components missing or inaccessible in ${resolved} (expected ${expected}): ${err.message}`,
     };
   }
 
@@ -148,6 +181,8 @@ export async function verifyAppBundle(appPath) {
 
   return {
     valid: true,
+    platform,
+    arch,
     paths: { appPath: resolved, executable, worker, asar },
     identities: { executableSha256, workerSha256, asarSha256 },
   };
@@ -242,6 +277,7 @@ export function verifyReceiptStatus(checkId, receiptData) {
 export async function findReceipt(searchDir, filename) {
   try {
     const entries = await fs.readdir(searchDir, { withFileTypes: true });
+    entries.sort((a, b) => a.name.localeCompare(b.name));
     for (const entry of entries) {
       const fullPath = path.join(searchDir, entry.name);
       if (entry.isFile() && entry.name === filename) {
@@ -268,11 +304,18 @@ export async function findReceipt(searchDir, filename) {
 
 export async function defaultExecutor(command, args, options = {}) {
   const startedAt = Date.now();
+  const env = options.env ?? process.env;
+  const invocation = resolveSpawnInvocation(command, args, {
+    platform: options.platform,
+    env,
+    execPath: options.execPath,
+  });
   return new Promise((resolve) => {
-    const child = spawn(command, args, {
+    const child = spawn(invocation.command, invocation.args, {
       cwd: options.cwd,
-      env: options.env ?? process.env,
+      env,
       stdio: ["ignore", "pipe", "pipe"],
+      ...invocation.spawnOptions,
     });
     let stdout = "";
     let stderr = "";
@@ -305,14 +348,20 @@ export async function defaultExecutor(command, args, options = {}) {
 }
 
 export async function runCoreRegressions(options, dependencies = {}) {
+  const logger = dependencies.logger ?? console;
   const executor = dependencies.executor || defaultExecutor;
   const projectRoot = dependencies.projectRoot || path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const platform = dependencies.platform ?? process.platform;
+  const arch = dependencies.arch ?? (dependencies.platform === undefined ? process.arch : platform === "win32" ? "x64" : process.arch);
+  const baseEnv = dependencies.env ?? process.env;
   const startedAt = new Date().toISOString();
   const startTime = Date.now();
 
   const report = {
     schema: "loci.core-regressions-receipt/v1",
-    background_window: process.env.LOCI_QA_BACKGROUND === "1",
+    platform,
+    arch,
+    background_window: baseEnv.LOCI_QA_BACKGROUND === "1",
     mode: options.mode,
     started_at: startedAt,
     completed_at: null,
@@ -332,8 +381,6 @@ export async function runCoreRegressions(options, dependencies = {}) {
   // Determine output directory
   const defaultEvidenceRoot = path.join(projectRoot, ".loci", "evidence", startedAt.slice(0, 10), "core-regressions");
   const outputRoot = path.resolve(options.outputRoot || path.join(defaultEvidenceRoot, startedAt.replaceAll(/[:.]/g, "-")));
-  const logsDir = path.join(outputRoot, "logs");
-  await fs.mkdir(logsDir, { recursive: true });
   report.output_root = outputRoot;
 
   const failRunner = (reason, prerequisiteKey = null) => {
@@ -343,8 +390,27 @@ export async function runCoreRegressions(options, dependencies = {}) {
       report.prerequisites[prerequisiteKey] = { status: "missing", error: reason };
     }
     report.error = reason;
+    report.receipt_sha256 = computeReceiptSha256(report);
     return report;
   };
+
+  if (options.mode === "packaged") {
+    if (options.app && isPathInside(path.resolve(options.app), outputRoot, { platform })) {
+      return failRunner(
+        `Output root must be isolated outside the packaged application directory: ${outputRoot}`,
+        "output_root",
+      );
+    }
+    if (!isIsolatedEvidencePath(projectRoot, outputRoot, { platform })) {
+      return failRunner(
+        `Output root must be outside the repository or under .loci: ${outputRoot}`,
+        "output_root",
+      );
+    }
+  }
+
+  const logsDir = path.join(outputRoot, "logs");
+  await fs.mkdir(logsDir, { recursive: true });
 
   if (options.mode !== "source" && options.mode !== "packaged") {
     return failRunner(
@@ -405,7 +471,7 @@ export async function runCoreRegressions(options, dependencies = {}) {
         continue;
       }
 
-      console.log(`\n▶ [SOURCE CHECK] ${check.name}...`);
+      logger.log(`\n▶ [SOURCE CHECK] ${check.name}...`);
       const checkResult = {
         id: check.id,
         name: check.name,
@@ -417,7 +483,7 @@ export async function runCoreRegressions(options, dependencies = {}) {
       };
       if (check.id === "desktop-checks") {
         checkResult.vitest_max_workers = sourceEnv.VITEST_MAX_WORKERS;
-        console.log(`Vitest max workers: ${sourceEnv.VITEST_MAX_WORKERS}`);
+        logger.log(`Vitest max workers: ${sourceEnv.VITEST_MAX_WORKERS}`);
       }
 
       let failed = false;
@@ -460,12 +526,12 @@ export async function runCoreRegressions(options, dependencies = {}) {
       if (failed) {
         checkResult.status = "failed";
         report.summary.failed++;
-        console.error(`✖ [FAIL] ${check.name}: ${checkResult.error}`);
+        logger.error(`✖ [FAIL] ${check.name}: ${checkResult.error}`);
         if (!options.continueOnError) shouldHalt = true;
       } else {
         checkResult.status = "passed";
         report.summary.passed++;
-        console.log(`✔ [PASS] ${check.name}`);
+        logger.log(`✔ [PASS] ${check.name}`);
       }
 
       report.checks.push(checkResult);
@@ -475,14 +541,21 @@ export async function runCoreRegressions(options, dependencies = {}) {
       return failRunner("Missing required --app argument for packaged mode", "app");
     }
 
-    const appVerification = await verifyAppBundle(options.app);
+    const appVerification = await verifyAppBundle(options.app, { platform, arch });
     if (!appVerification.valid) {
       return failRunner(appVerification.error, "app");
     }
 
     report.prerequisites.app = {
       status: "valid",
+      platform: appVerification.platform,
+      arch: appVerification.arch,
       path: appVerification.paths.appPath,
+      paths: {
+        executable: appVerification.paths.executable,
+        worker: appVerification.paths.worker,
+        asar: appVerification.paths.asar,
+      },
       identities: appVerification.identities,
     };
 
@@ -539,7 +612,7 @@ export async function runCoreRegressions(options, dependencies = {}) {
         continue;
       }
 
-      console.log(`\n▶ [PACKAGED JOURNEY] ${check.name}...`);
+      logger.log(`\n▶ [PACKAGED JOURNEY] ${check.name}...`);
       const checkOutputDir = path.join(outputRoot, check.id);
       await fs.mkdir(checkOutputDir, { recursive: true });
 
@@ -551,7 +624,7 @@ export async function runCoreRegressions(options, dependencies = {}) {
         started_at: new Date().toISOString(),
       };
 
-      const fixtureDir = process.env.LOCI_QA_RESEARCH_FIXTURES || path.join(checkOutputDir, "fixtures");
+      const fixtureDir = baseEnv.LOCI_QA_RESEARCH_FIXTURES || path.join(checkOutputDir, "fixtures");
       if (check.id === "journey-1-workbench") {
         await fs.mkdir(fixtureDir, { recursive: true });
         const manifestPath = path.join(fixtureDir, "manifest.json");
@@ -564,13 +637,13 @@ export async function runCoreRegressions(options, dependencies = {}) {
           if (dependencies.generateFixtures) {
             await dependencies.generateFixtures(fixtureDir);
           } else {
-            console.log(`Generating deterministic synthetic fixtures in ${fixtureDir}...`);
-            const pythonExe = process.env.LOCI_QA_PYTHON || path.join(projectRoot, "engine", ".venv", "bin", "python");
+            logger.log(`Generating deterministic synthetic fixtures in ${fixtureDir}...`);
+            const pythonExe = resolveDevPython(projectRoot, { platform, env: baseEnv });
             const genRes = await executor(pythonExe, [
               path.join(projectRoot, "scripts", "create_research_qa_fixtures.py"),
               "--root",
               fixtureDir,
-            ], { cwd: projectRoot, env: process.env, live: false });
+            ], { cwd: projectRoot, env: preparePythonEnv(baseEnv), live: false });
             if (genRes.code !== 0) {
               checkResult.status = "failed";
               checkResult.error = `Failed to generate QA fixtures: ${genRes.stderr || genRes.stdout}`;
@@ -584,12 +657,39 @@ export async function runCoreRegressions(options, dependencies = {}) {
       }
 
       const env = {
-        ...process.env,
+        ...prepareElectronLaunchEnv(preparePythonEnv(baseEnv)),
         LOCI_PACKAGED_APP: appVerification.paths.appPath,
         LOCI_QA_SKIP_SETUP: "1",
         LOCI_QA_OUTPUT_ROOT: checkOutputDir,
         LOCI_QA_RESEARCH_FIXTURES: fixtureDir,
       };
+      delete env.LOCI_QA_APP;
+      delete env.LOCI_QA_DEV;
+      if (platform === "win32") {
+        const isolatedTemp = path.join(checkOutputDir, "tmp");
+        const isolatedCache = path.join(checkOutputDir, "cache");
+        const isolatedModels = path.join(checkOutputDir, "models");
+        const home = path.join(checkOutputDir, "home");
+        const roaming = path.join(home, "Roaming");
+        const local = path.join(home, "Local");
+        await Promise.all([
+          fs.mkdir(roaming, { recursive: true }),
+          fs.mkdir(local, { recursive: true }),
+          fs.mkdir(isolatedTemp, { recursive: true }),
+          fs.mkdir(isolatedCache, { recursive: true }),
+          fs.mkdir(isolatedModels, { recursive: true }),
+        ]);
+        for (const key of Object.keys(env)) {
+          if (/^(HOME|USERPROFILE|APPDATA|LOCALAPPDATA|TEMP|TMP|TMPDIR)$/i.test(key)) delete env[key];
+        }
+        Object.assign(env, { HOME: home, USERPROFILE: home, APPDATA: roaming, LOCALAPPDATA: local });
+        env.TMPDIR = isolatedTemp;
+        env.TEMP = isolatedTemp;
+        env.TMP = isolatedTemp;
+        env.XDG_CACHE_HOME = isolatedCache;
+        env.LOCI_MODEL_HOME = isolatedModels;
+        env.CELLPOSE_LOCAL_MODELS_PATH = isolatedModels;
+      }
 
       const res = await executor("node", [check.script], {
         cwd: projectRoot,
@@ -606,7 +706,7 @@ export async function runCoreRegressions(options, dependencies = {}) {
         checkResult.status = "failed";
         checkResult.error = `Subprocess exited with nonzero exit code ${res.code}`;
         report.summary.failed++;
-        console.error(`✖ [FAIL] ${check.name}: Process exit code ${res.code}`);
+        logger.error(`✖ [FAIL] ${check.name}: Process exit code ${res.code}`);
         if (!options.continueOnError) shouldHalt = true;
       } else {
         // Subprocess exited 0. Verify the generated receipt!
@@ -615,17 +715,19 @@ export async function runCoreRegressions(options, dependencies = {}) {
           checkResult.status = "failed";
           checkResult.error = `Receipt ${check.receiptFilename} was not found in ${checkOutputDir}`;
           report.summary.failed++;
-          console.error(`✖ [FAIL] ${check.name}: ${checkResult.error}`);
+          logger.error(`✖ [FAIL] ${check.name}: ${checkResult.error}`);
           if (!options.continueOnError) shouldHalt = true;
         } else if (foundReceipt.parseError) {
           checkResult.status = "failed";
           checkResult.receipt_path = foundReceipt.path;
+          checkResult.receipt_sha256 = await fileSha256(foundReceipt.path);
           checkResult.error = `Malformed JSON in receipt ${check.receiptFilename}: ${foundReceipt.parseError}`;
           report.summary.failed++;
-          console.error(`✖ [FAIL] ${check.name}: ${checkResult.error}`);
+          logger.error(`✖ [FAIL] ${check.name}: ${checkResult.error}`);
           if (!options.continueOnError) shouldHalt = true;
         } else {
           checkResult.receipt_path = foundReceipt.path;
+          checkResult.receipt_sha256 = await fileSha256(foundReceipt.path);
           const receiptData = foundReceipt.data;
 
           // Verify receipt timestamp
@@ -638,7 +740,7 @@ export async function runCoreRegressions(options, dependencies = {}) {
             checkResult.status = "failed";
             checkResult.error = `Stale or invalid receipt timestamp: started_at (${receiptData.started_at}) must not precede invocation start (${startedAt})`;
             report.summary.failed++;
-            console.error(`✖ [FAIL] ${check.name}: ${checkResult.error}`);
+            logger.error(`✖ [FAIL] ${check.name}: ${checkResult.error}`);
             if (!options.continueOnError) shouldHalt = true;
           } else {
             // Verify build identities
@@ -648,7 +750,7 @@ export async function runCoreRegressions(options, dependencies = {}) {
               checkResult.status = "failed";
               checkResult.error = `Build identity mismatch in receipt: ${buildMatch.reason}`;
               report.summary.failed++;
-              console.error(`✖ [FAIL] ${check.name}: ${checkResult.error}`);
+              logger.error(`✖ [FAIL] ${check.name}: ${checkResult.error}`);
               if (!options.continueOnError) shouldHalt = true;
             } else {
               const statusCheck = verifyReceiptStatus(check.id, receiptData);
@@ -656,12 +758,12 @@ export async function runCoreRegressions(options, dependencies = {}) {
                 checkResult.status = "failed";
                 checkResult.error = statusCheck.reason;
                 report.summary.failed++;
-                console.error(`✖ [FAIL] ${check.name}: ${checkResult.error}`);
+                logger.error(`✖ [FAIL] ${check.name}: ${checkResult.error}`);
                 if (!options.continueOnError) shouldHalt = true;
               } else {
                 checkResult.status = "passed";
                 report.summary.passed++;
-                console.log(`✔ [PASS] ${check.name}`);
+                logger.log(`✔ [PASS] ${check.name}`);
               }
             }
           }
@@ -681,15 +783,17 @@ export async function runCoreRegressions(options, dependencies = {}) {
       ? "partial-passed"
       : "failed";
 
+  report.receipt_sha256 = computeReceiptSha256(report);
+
   const receiptPath = path.join(outputRoot, "core-regression-receipt.json");
   await fs.writeFile(receiptPath, JSON.stringify(report, null, 2) + "\n");
   report.receipt_path = receiptPath;
 
-  console.log("\n=======================================================");
-  console.log(`Loci Core Regressions Finished: OVERALL ${report.overall_status.toUpperCase()}`);
-  console.log(`Passed: ${report.summary.passed}/${report.summary.total} | Failed: ${report.summary.failed} | Not Run: ${report.summary.not_run}`);
-  console.log(`Receipt: ${receiptPath}`);
-  console.log("=======================================================\n");
+  logger.log("\n=======================================================");
+  logger.log(`Loci Core Regressions Finished: OVERALL ${report.overall_status.toUpperCase()}`);
+  logger.log(`Passed: ${report.summary.passed}/${report.summary.total} | Failed: ${report.summary.failed} | Not Run: ${report.summary.not_run}`);
+  logger.log(`Receipt: ${receiptPath}`);
+  logger.log("=======================================================\n");
 
   return report;
 }
@@ -702,10 +806,10 @@ export async function main(cliArgs = process.argv.slice(2)) {
 
 Modes:
   --mode=source        Run desktop typecheck/tests and python engine lint/tests
-  --mode=packaged      Run packaged journeys against candidate .app
+  --mode=packaged      Run packaged journeys against macOS .app or Windows x64 version dir
 
 Options:
-  --app=/path/to/app   Required for --mode=packaged. Path to Loci.app bundle
+  --app=/path/to/app   Required for --mode=packaged. Path to Loci.app or Windows installed version dir
   --checks=LIST       Source only: desktop-checks,engine-checks (default: both)
                       A passing subset is partial-passed, not full qualification
   --output-root=DIR    Directory to store test receipts and logs
@@ -723,6 +827,6 @@ Options:
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))) {
+if (isDirectExecution(process.argv[1], import.meta.url)) {
   main();
 }

@@ -6,6 +6,14 @@ import path from "node:path";
 import { promisify } from "node:util";
 
 import { _electron as electron } from "playwright";
+import {
+  applyBackgroundQaWindow,
+  assertSupportedQaPlatform,
+  isIsolatedEvidencePath,
+  prepareElectronLaunchEnv,
+  preparePythonEnv,
+  resolveQaRuntimeLayout,
+} from "../../scripts/packaged-qa-platform.mjs";
 import { selectWorkbenchTool } from "./workbench-qa-helpers.mjs";
 
 // Synthetic, bounded reviewed-adoption journey. It exercises no protected source data.
@@ -14,9 +22,8 @@ const desktopRoot = path.resolve(import.meta.dirname, "..");
 const projectRoot = path.resolve(desktopRoot, "..");
 const outputRoot = process.env.LOCI_QA_OUTPUT_ROOT;
 assert.ok(outputRoot && path.isAbsolute(outputRoot), "LOCI_QA_OUTPUT_ROOT must be absolute.");
-const relativeOutput = path.relative(projectRoot, outputRoot);
 assert.ok(
-  relativeOutput.startsWith(`..${path.sep}`) || relativeOutput.startsWith(`.loci${path.sep}`),
+  isIsolatedEvidencePath(projectRoot, outputRoot),
   "Keep generated evidence outside Git or under the ignored .loci directory.",
 );
 const packagedApp = process.env.LOCI_PACKAGED_APP
@@ -24,20 +31,20 @@ const packagedApp = process.env.LOCI_PACKAGED_APP
   : null;
 const development = process.env.LOCI_QA_DEV === "1";
 if (Boolean(packagedApp) === development)
-  throw new Error("Set exactly one runtime: LOCI_PACKAGED_APP=/absolute/Loci.app or LOCI_QA_DEV=1.");
-if (process.platform !== "darwin")
-  throw new Error("The field-assay UI journey currently qualifies macOS Electron builds.");
+  throw new Error("Set exactly one runtime: LOCI_PACKAGED_APP=/absolute/path/to/app or LOCI_QA_DEV=1.");
+assertSupportedQaPlatform({ label: "The field-assay UI journey" });
 
-const executable = packagedApp
-  ? path.join(packagedApp, "Contents", "MacOS", "Loci")
-  : path.join(desktopRoot, "node_modules", "electron", "dist", "Electron.app", "Contents", "MacOS", "Electron");
-const worker = packagedApp
-  ? path.join(packagedApp, "Contents", "Resources", "loci-engine", "loci-engine")
-  : path.join(projectRoot, "engine", ".venv", "bin", "python");
-const mainArtifact = packagedApp
-  ? path.join(packagedApp, "Contents", "Resources", "app.asar")
-  : path.join(desktopRoot, ".vite", "build", "main.cjs");
-const python = path.join(projectRoot, "engine", ".venv", "bin", "python");
+const {
+  executable,
+  worker,
+  mainArtifact,
+  python,
+} = resolveQaRuntimeLayout({
+  projectRoot,
+  desktopRoot,
+  packagedApp,
+  label: "The field-assay UI journey",
+});
 const startedAt = new Date().toISOString();
 const runRoot = path.join(outputRoot, `field-assay-${startedAt.replaceAll(/[:.]/g, "-")}`);
 const userData = path.join(runRoot, "user-data");
@@ -60,7 +67,7 @@ data[:,0,:,:,:]=200
 data[:,1,:,:,:]=1
 data[0,1,0,0:2,0:2]=np.array([[10,20],[5,15]],dtype=np.uint16)
 tifffile.imwrite(out,data,ome=True,metadata={'axes':'TCZYX','Channel':{'Name':['DAPI','Signal channel']}})
-`, fixture]);
+`, fixture], { windowsHide: true, env: preparePythonEnv() });
 
 async function sha256(file) {
   const hash = createHash("sha256");
@@ -118,13 +125,11 @@ try {
     executablePath: executable,
     args: [...(development ? [desktopRoot] : []), `--user-data-dir=${userData}`],
     cwd: desktopRoot,
+    env: prepareElectronLaunchEnv(),
     timeout: 120_000,
   });
   const page = await app.firstWindow();
-  if (process.env.LOCI_QA_BACKGROUND === "1") await app.evaluate(({ app, BrowserWindow }) => {
-    for (const window of BrowserWindow.getAllWindows()) { window.setFocusable(false); window.blur(); }
-    app.hide();
-  });
+  await applyBackgroundQaWindow(app);
   launchMs = performance.now() - launchStarted;
   page.on("pageerror", (error) => pageErrors.push(error.message));
   page.on("request", (request) => {
@@ -393,6 +398,8 @@ try {
   assert.deepEqual(networkRequests, []);
   await fs.writeFile(receiptPath, JSON.stringify({
     schema: "loci.field-assay-ui-qa/v1",
+    platform: process.platform,
+    arch: process.arch,
     started_at: startedAt,
     completed_at: new Date().toISOString(),
     runtime: development ? "development" : "packaged",
@@ -462,7 +469,9 @@ try {
 } finally {
   if (app) {
     const closed = app.waitForEvent("close", { timeout: 30_000 });
-    await app.evaluate(({ app }) => app.quit());
+    await app.evaluate(({ app }) => {
+      setTimeout(() => app.quit(), 0);
+    });
     await closed;
   }
 }

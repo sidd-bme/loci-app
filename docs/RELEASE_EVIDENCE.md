@@ -1,4 +1,11 @@
-# macOS release evidence
+# Release evidence
+
+The [dependency inventory](#generate-the-sboms-and-licence-archive) covers
+macOS and full Windows x64 packages. The Apple signature and notarization
+checks below apply to macOS. Follow the [Windows build instructions](BUILDING.md#local-windows-x64-qualification-package)
+for the installer, clean-machine test and OpenSlide corresponding source.
+
+## macOS release evidence
 
 `scripts/release_evidence.py` inspects an already-built Loci `.app` and writes a
 stable, reviewable JSON record. It is preparation for Milestone 2, not a public
@@ -65,9 +72,9 @@ existing regular report; a symbolic-link report is always refused.
 
 ## Generate the SBOMs and licence archive
 
-Run the supply-chain generator against the final packaged app after signing,
-notarization, and stapling. Its output directory must be outside both the
-repository and app bundle:
+Run the supply-chain generator against the final packaged app. Use an output
+directory outside both the repository and app. On macOS, finish signing,
+notarization and stapling before gathering distribution evidence.
 
 ```bash
 cd /absolute/path/to/Loci
@@ -80,6 +87,32 @@ python3 scripts/release_supply_chain.py generate \
   --output-dir /absolute/path/to/release-supply-chain
 ```
 
+For Windows x64, run PowerShell in the clean checkout that produced the full
+worker. Retain the exact engine environment and desktop dependencies. Select
+the directory containing `Loci.exe`, `resources\app.asar` and the frozen worker.
+Use the versioned app directory if checking an installation. Do not select
+the updater at the installation root. Prepare the locked evidence tools
+separately before running the offline checks.
+
+```powershell
+$engine = (Resolve-Path engine\.venv\Scripts\python.exe).Path
+$bundle = (Resolve-Path desktop\out\local-unsigned\Loci-win32-x64).Path
+$evidence = Join-Path $env:LOCALAPPDATA "Loci-QA\release-supply-chain"
+uv sync --directory scripts/release-tools --frozen --python $engine
+if ($LASTEXITCODE) { throw "Release tools setup failed" }
+foreach ($step in "generate", "check") {
+    & $engine -B scripts/release_supply_chain.py $step --app $bundle `
+        --repository $PWD.Path --output-dir $evidence
+    if ($LASTEXITCODE) { throw "Release inventory failed during $step" }
+}
+```
+
+Bind the installed application to the reviewed distribution by comparing its
+files with the packaged tree. Record any installer substitutions. Preserve
+the installer checksum, installation and removal receipts, dependency archive,
+matching OpenSlide source and library replacement evidence. The direct unsigned
+Windows release must disclose its signature status and any limitations.
+
 The first developer invocation may install the exactly locked validator into
 the isolated, ignored `scripts/release-tools/.venv`; this is explicit release
 tooling, never application runtime behavior. The generator uses:
@@ -87,12 +120,12 @@ tooling, never application runtime behavior. The generator uses:
 - `@cyclonedx/cyclonedx-npm` 6.0.1 from `desktop/package-lock.json`;
 - `cyclonedx-bom` 7.3.1 and `cyclonedx-python-lib` 11.12.0 from
   `scripts/release-tools/uv.lock`;
-- the exact macOS/Python 3.12 runtime closure installed for `loci-engine`, with
-  the `cellpose`, `onnx` and `livecell` extras, excluding tests, Linux CUDA, Windows and
-  non-embedded PyInstaller build-only dependencies;
+- the exact native Python 3.12 runtime closure installed for `loci-engine`, with
+  the `cellpose`, `onnx` and `livecell` extras and their platform-specific
+  dependencies, excluding tests and non-embedded build dependencies;
 - the locked PyInstaller version and full upstream copying text for the
   bootloader embedded in the frozen worker;
-- Electron and Chromium versions read from the packaged framework; and
+- Electron and Chromium versions read from the packaged Mac framework or Windows executable; and
 - every non-empty licence, notice, copying, and authorship file owned by each
   shipped npm/Python distribution, including package-level native-codec and
   third-party evidence supplied by wheels.

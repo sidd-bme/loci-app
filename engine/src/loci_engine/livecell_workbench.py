@@ -173,12 +173,18 @@ def validate_record(record):
         or p["measurement_basis"] != BASIS
     ):
         raise ValueError("Invalid LIVECell measurement grid")
+    from . import cpu_torch
+
     r = p["livecell"]
+    if type(r) is not dict or not any(
+        r.get("runtime") == cpu_torch.versions(model.VERSIONS, pair) for pair in cpu_torch.PAIRS
+    ):
+        raise ValueError("Invalid LIVECell CPU runtime")
     fixed = {
         **model.IDENTITY,
         "schema": "loci.livecell-phase-contrast/v1",
         "parameters": model.PARAMETERS,
-        "runtime": model.VERSIONS,
+        "runtime": r["runtime"],
         "torch_git_version": model.TORCH_COMMIT,
         "shape_yx": shape,
         "padded_shape_yx": [((n + 15) // 16) * 16 for n in shape],

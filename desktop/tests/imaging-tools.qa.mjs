@@ -1,37 +1,82 @@
-/** Packaged Apple-silicon QA on the full public kidney OME fixture.
+/** Packaged Apple-silicon or Windows x64 QA on the full public kidney OME fixture.
  * Required absolute paths: LOCI_PACKAGED_APP, LOCI_QA_BIO_IMAGE,
- * LOCI_QA_OUTPUT_ROOT, LOCI_QA_PYTHON (numpy, tifffile, zarr installed).
+ * LOCI_QA_OUTPUT_ROOT, LOCI_QA_PYTHON (numpy, tifffile, zarr, Pillow).
  * Required pins: LOCI_QA_SOURCE_COMMIT, LOCI_QA_BIO_IMAGE_SHA256.
- * Optional LOCI_QA_SECONDARY_DISPLAY and LOCI_QA_IMAGING_ROUTES (JSON).
+ * Recreate the pinned stack from the public TIFF using the engine Python:
+ * scripts/fixtures/kidney_ome.py <original.tif> <new-fixture.ome.tiff>
+ * Windows: use one foreground display, the installed app-* or unpacked directory
+ * containing Loci.exe, Node 24, x64 Python 3.12 and a private local fixture
+ * and output root outside the checkout. macOS: Node 24.15.0, Loci.app and
+ * optional LOCI_QA_SECONDARY_DISPLAY. Optional LOCI_QA_IMAGING_ROUTES (JSON).
  * --detached-preprocess limits the journey to the native Preprocess inspector.
  * --conversion-review checks lossless presets, Settings and the four-pane channel editor.
  * --model-zoo exercises the native catalog and its workbench destinations.
- * That mode uses numpy, tifffile and Pillow, and an existing external output root.
- * Run with Node 24.15.0. The harness substitutes only native picker responses
- * and the external URL dispatch. All app controls and conversions are real.
+ * The harness substitutes native picker responses, message boxes, colour picker
+ * values and external URL dispatch. Conversion uses the registered study image.
+ * The opt-in Bio-Formats vendor reader is a separate journey.
  */
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { createReadStream, promises as fs } from "node:fs";
+import { promises as fs } from "node:fs";
 import path from "node:path";
-import { promisify } from "node:util";
 import { _electron as electron } from "playwright";
 
+import { isPathInside } from "../../scripts/packaged-qa-platform.mjs";
 import { placeQaWindow } from "../../scripts/qa/display-placement.mjs";
+import { parseDevelopmentBuildIdentity } from "../src/main/build-identity.ts";
+import { checkWindowsDirectory, sessionConfiguration, sessionEnvironment } from "./agent-sessions.qa.mjs";
 import { checkZooDestinations, checkZooLayouts } from "./model-zoo-workflows-qa.mjs";
 import { auditDetachedPreprocessing, auditPreprocessingInspector } from "./preprocessing-inspector-qa.mjs";
+import { desktopRoot as desktop, executableFile, plainFile, projectRoot, run, sha256 } from "./research-model-workbench.qa.mjs";
 import { closeSettings, escapeSettings, measureSettingsPaint, openSettings } from "./settings-qa-helpers.mjs";
 import { fileMenuAction, selectWorkbenchTool, waitForSnapshot } from "./workbench-qa-helpers.mjs";
 
-const exec = promisify(execFile);
-const desktop = path.resolve(import.meta.dirname, "..");
+const kidneySha256 = "83f9df040b58d0d4ee175730e3087216bb313cb4d450c59ac5d612525c6c9564";
+
+export function imagingConfiguration(env, target = {}, checkout = projectRoot) {
+  const windows = (target.platform ?? process.platform) === "win32";
+  const pathApi = windows ? path.win32 : path.posix;
+  for (const name of ["LOCI_PACKAGED_APP", "LOCI_QA_BIO_IMAGE", "LOCI_QA_OUTPUT_ROOT", "LOCI_QA_PYTHON"]) {
+    assert.ok(pathApi.isAbsolute(env[name] ?? ""), `${name} must be an absolute path`);
+  }
+  const config = sessionConfiguration(env, target, checkout);
+  assert.equal(env.LOCI_QA_BIO_IMAGE_SHA256, kidneySha256, "Pin the repository's full public OME kidney fixture");
+  assert.notEqual(env.LOCI_QA_BACKGROUND, "1", "Focus and compositor checks require a foreground desktop");
+  const source = pathApi.resolve(env.LOCI_QA_BIO_IMAGE);
+  if (windows) {
+    assert.match(env.LOCI_QA_BIO_IMAGE, /^[A-Za-z]:[\\/]/u, "Use a local drive for the kidney fixture");
+    assert.ok(!isPathInside(checkout, source, { platform: config.platform, pathApi }), "Keep the kidney fixture outside the checkout");
+    assert.ok(!env.LOCI_QA_SECONDARY_DISPLAY && !env.LOCI_QA_SECONDARY_DISPLAY_ID, "Use one Windows display without Sidecar settings");
+    assert.notEqual(pathApi.basename(config.appPath).toLowerCase(), "loci.exe", "Select the directory containing Loci.exe");
+  } else {
+    assert.equal(config.arch, "arm64", "Use the macOS arm64 candidate");
+  }
+  return { ...config, python: pathApi.resolve(config.python), source };
+}
+
+// Runs inside Electron. A 15px initial offset would clip the 840px review
+// window on a Windows work area 852 logical pixels high.
+export function resizeReviewWindow(win, { width, height, area }) {
+  if (!area) return win.setSize(width, height);
+  if (width > area.width || height > area.height) throw new Error("The review window must fit on the Windows display");
+  const x = area.x + Math.floor((area.width - width) / 2);
+  const y = area.y + Math.floor((area.height - height) / 2);
+  win.setBounds({ x, y, width, height });
+  const frame = win.getBounds();
+  if (frame.x !== x || frame.y !== y || frame.width !== width || frame.height !== height) {
+    throw new Error("Windows did not apply the requested review bounds");
+  }
+  return { frame, content: win.getContentSize() };
+}
+
+if (import.meta.main) await runImagingTools();
+
+async function runImagingTools() {
 const env = process.env;
 const detachedPreprocess = process.argv.includes("--detached-preprocess");
 const modelZooOnly = process.argv.includes("--model-zoo");
 const conversionReview = process.argv.includes("--conversion-review");
 assert.ok([modelZooOnly, detachedPreprocess, conversionReview].filter(Boolean).length <= 1, "Choose one focused journey");
-const kidneySha256 = "83f9df040b58d0d4ee175730e3087216bb313cb4d450c59ac5d612525c6c9564";
 const paperUrl = "https://doi.org/10.1101/2025.04.28.651001";
 const formats = [
   { id: "ome-tiff", label: "OME-TIFF", filename: "image.ome.tif" },
@@ -49,33 +94,42 @@ for (const [key, value] of Object.entries(overrides)) {
   assert.ok(Object.hasOwn(routeDefaults, key) && typeof value === "string", `Invalid imaging QA route ${key}`);
 }
 const routes = { ...routeDefaults, ...overrides };
-const absolute = name => {
-  assert.ok(path.isAbsolute(env[name] ?? ""), `${name} must be an absolute path`);
-  return env[name];
-};
-assert.equal(process.platform, "darwin");
-assert.equal(process.arch, "arm64");
-assert.equal(process.versions.node, "24.15.0", "Use the pinned Node toolchain");
-assert.equal(env.LOCI_QA_BIO_IMAGE_SHA256, kidneySha256, "Pin the repository's full public OME kidney fixture");
-assert.match(env.LOCI_QA_SOURCE_COMMIT ?? "", /^[a-f0-9]{40}$/u);
-const bundle = await fs.realpath(absolute("LOCI_PACKAGED_APP"));
-const source = await fs.realpath(absolute("LOCI_QA_BIO_IMAGE"));
-const python = absolute("LOCI_QA_PYTHON");
-const outputRoot = absolute("LOCI_QA_OUTPUT_ROOT");
-await fs.mkdir(outputRoot, { recursive: true });
-const realOutputRoot = await fs.realpath(outputRoot);
+const config = imagingConfiguration(env);
+const { platform, arch, python, root, executable, asar, worker, buildFile } = config;
+const windows = platform === "win32";
+if (windows) {
+  assert.match(process.versions.node, /^24\./u, "Use Node 24 on Windows");
+  await Promise.all([config.appPath, config.source, root, python, worker, asar, executable, buildFile].map(checkWindowsDirectory));
+} else {
+  assert.equal(process.versions.node, "24.15.0", "Use the pinned Node toolchain");
+}
+const bundle = await fs.realpath(config.appPath);
+const source = await fs.realpath(config.source);
+await Promise.all([plainFile(source, "Public kidney fixture"), executableFile(python, "QA Python"),
+  plainFile(executable, "Packaged application", true), plainFile(worker, "Packaged engine", true),
+  plainFile(asar, "Packaged app.asar"), plainFile(buildFile, "Packaged build identity")]);
+await fs.mkdir(root, { recursive: true, mode: 0o700 });
+const realOutputRoot = await fs.realpath(root);
+if (windows) assert.equal(realOutputRoot.toLowerCase(), root.toLowerCase(), "The Windows evidence root changed");
 const output = await fs.mkdtemp(path.join(realOutputRoot, detachedPreprocess ? "detached-preprocess-" : "imaging-tools-"));
+const profile = path.join(output, "profile");
+const { env: launchEnvironment, directories } = sessionEnvironment(profile, platform);
+for (const directory of [...directories, launchEnvironment.LOCI_MODEL_HOME]) {
+  await fs.mkdir(directory, { recursive: true, mode: 0o700 });
+}
+const runPython = (args, options = {}) => run(python, ["-B", ...args], {
+  cwd: output, env: launchEnvironment, windowsHide: true, ...options,
+});
 const checker = path.resolve(desktop, detachedPreprocess
   ? "tests/fixtures/preprocessing-preview.py" : "../scripts/fixtures/imaging_tools_qa.py");
-const artifacts = {
-  executable: path.join(bundle, "Contents/MacOS/Loci"),
-  asar: path.join(bundle, "Contents/Resources/app.asar"),
-  worker: path.join(bundle, "Contents/Resources/loci-engine/loci-engine"),
-  identity: path.join(bundle, "Contents/Resources/loci-build-identity.json"),
-};
+const artifacts = { executable, asar, worker, identity: buildFile };
 
 const report = {
   schema: "loci.packaged-imaging-tools-qa/v1", status: "running", stage: "preflight",
+  platform, arch, node_version: process.versions.node,
+  mode: conversionReview ? "conversion-review" : "full",
+  interaction: "Automated foreground Electron session with an isolated profile and first-run setup skipped.",
+  vendor_reader_exercised: false,
   started_at: new Date().toISOString(), expected_source_revision: env.LOCI_QA_SOURCE_COMMIT,
   fixture: { filename: path.basename(source), expected_sha256: kidneySha256 }, routes,
   timings: [], checks: [], screenshots: [], conversions: [], renderer_errors: [], blocked_requests: [],
@@ -84,7 +138,8 @@ const report = {
     "One pinned public kidney fluorescence source. Engineering presentation and numerical conversion evidence.",
     "The input and output paths are selected through simulated native picker responses. The worker and asset writes run normally.",
     "The three measured channels are displayed with explicit illustrative LUTs selected through the channel controls.",
-    "The model catalog is exercised without provisioning weights. The exact publisher link dispatch is intercepted in Electron.",
+    ...(conversionReview ? ["Lossless presets, Settings and the four-pane channel editor."] :
+      ["The model catalog is exercised without provisioning weights. The exact publisher link dispatch is intercepted in Electron."]),
   ],
 };
 if (modelZooOnly) {
@@ -102,11 +157,6 @@ if (modelZooOnly) {
 const receipt = path.join(output, "receipt.json");
 const save = () => fs.writeFile(receipt, JSON.stringify(report, null, 2) + "\n");
 let app, page;
-const sha256 = async file => {
-  const hash = createHash("sha256");
-  for await (const bytes of createReadStream(file)) hash.update(bytes);
-  return hash.digest("hex");
-};
 const button = (name, root = page) => root.getByRole("button", { name, exact: typeof name === "string" });
 const dialog = (name, root = page) => root.getByRole("dialog", { name, exact: typeof name === "string" });
 const paint = () => page.evaluate(() => new Promise(resolve =>
@@ -616,7 +666,7 @@ async function convertBoth(sourceId, projectId) {
     assert.match(await success.innerText(), new RegExp(format.filename.replaceAll(".", "\\.")));
     await capture(`11-conversion-${format.id}-verified`);
     const proof = await timed(`conversion-${format.id}-independent-readback`, async () => {
-      const { stdout } = await exec(python, [checker, source, destination, format.id, kidneySha256, sourceId],
+      const { stdout } = await runPython([checker, source, destination, format.id, kidneySha256, sourceId],
         { timeout: 90_000, maxBuffer: 1024 * 1024 });
       const value = JSON.parse(stdout);
       assert.deepEqual(value.shape, [1, 3, 16, 512, 512], "The entire public kidney grid must survive conversion");
@@ -645,9 +695,13 @@ async function convertBoth(sourceId, projectId) {
 }
 
 try {
-  report.identity = JSON.parse(await fs.readFile(artifacts.identity, "utf8"));
+  report.identity = parseDevelopmentBuildIdentity(JSON.parse(await fs.readFile(artifacts.identity, "utf8")));
   assert.equal(report.identity.sourceRevision, env.LOCI_QA_SOURCE_COMMIT);
   assert.equal(report.identity.sourceDirty, false);
+  if (windows) {
+    const tree = await run("git", ["rev-parse", config.sourceCommit + "^{tree}"], { cwd: projectRoot, windowsHide: true });
+    assert.equal(report.identity.sourceTree, tree.stdout.trim(), "The packaged tree must match the pinned revision");
+  }
   report.artifact_sha256 = Object.fromEntries(await Promise.all(Object.entries(artifacts)
     .map(async ([key, file]) => [key, await sha256(file)])));
   report.harness_sha256 = await sha256(import.meta.filename);
@@ -655,36 +709,73 @@ try {
   if (detachedPreprocess) {
     report.preprocess_driver_sha256 = await sha256(path.join(desktop, "tests/preprocessing-inspector-qa.mjs"));
   }
-  if (!detachedPreprocess && !conversionReview) {
-    const mediaChecker = path.resolve(desktop, "../scripts/fixtures/model_zoo_media.py");
-    const media = await exec(python, [mediaChecker]);
-    report.model_zoo_source_media = JSON.parse(media.stdout);
-    report.media_checker_sha256 = await sha256(mediaChecker);
-  }
   report.fixture.size_bytes = (await fs.stat(source)).size;
   report.fixture.sha256_before = await sha256(source);
   assert.equal(report.fixture.sha256_before, kidneySha256);
-  const readers = detachedPreprocess ? "numpy,tifffile,PIL" : "numpy,tifffile,zarr";
-  const { stdout } = await exec(python, ["-c",
-    `import json,${readers}; print(json.dumps({m.__name__:m.__version__ for m in [${readers}]}))`]);
-  report.independent_reader_versions = JSON.parse(stdout);
+  const readers = detachedPreprocess ? "numpy,tifffile,PIL" : conversionReview ? "numpy,tifffile,zarr" : "numpy,tifffile,zarr,PIL";
+  const { stdout } = await runPython(["-c",
+    `import json,sys,${readers}
+print(json.dumps({"version":sys.version.split()[0], "bits":64 if sys.maxsize > 2**32 else 32,
+    "no_bytecode":sys.dont_write_bytecode, "modules":{m.__name__:m.__version__ for m in [${readers}]}}))`]);
+  const { modules, ...interpreter } = JSON.parse(stdout);
+  report.python = interpreter;
+  report.independent_reader_versions = modules;
+  assert.equal(interpreter.no_bytecode, true);
+  if (windows) {
+    assert.match(interpreter.version, /^3\.12\./u, "Use the pinned Python 3.12 environment");
+    assert.equal(interpreter.bits, 64, "Use the Windows x64 Python environment");
+  }
+  if (!detachedPreprocess && !conversionReview) {
+    const mediaChecker = path.resolve(desktop, "../scripts/fixtures/model_zoo_media.py");
+    const media = await runPython([mediaChecker]);
+    report.model_zoo_source_media = JSON.parse(media.stdout);
+    report.media_checker_sha256 = await sha256(mediaChecker);
+  }
   await save();
 
   report.stage = "launch";
-  const launchEnvironment = { ...env };
-  delete launchEnvironment.ELECTRON_RUN_AS_NODE;
-  app = await electron.launch({ executablePath: artifacts.executable, cwd: desktop,
-    args: [`--user-data-dir=${path.join(output, "profile")}`], env: launchEnvironment, timeout: 120_000 });
-  page = await app.firstWindow();
-  page.setDefaultTimeout(30_000);
-  page.on("pageerror", error => report.renderer_errors.push(redacted(error.message)));
-  await page.context().route(/^https?:\/\//u, route => {
+  app = await electron.launch({ executablePath: artifacts.executable, cwd: output, artifactsDir: output,
+    args: [`--user-data-dir=${profile}`], env: launchEnvironment, timeout: 120_000 });
+  await app.context().route(/^https?:\/\//u, route => {
     const request = route.request();
     report.blocked_requests.push({ protocol: new URL(request.url()).protocol, type: request.resourceType() });
     return route.abort("blockedbyclient");
   });
-  await placeQaWindow(app, { requestedDisplay: env.LOCI_QA_SECONDARY_DISPLAY, launch: 1 }, report);
-  await app.evaluate(({ dialog: native, shell }, { source, output, formats, paperUrl }) => {
+  const actual = await app.evaluate(({ app }) => ({
+    packaged: app.isPackaged, platform: process.platform, arch: process.arch, electron: process.versions.electron,
+    paths: { profile: app.getPath("userData"), executable: app.getPath("exe"), asar: app.getAppPath(),
+      modelHome: process.env.LOCI_MODEL_HOME, temp: process.env.TEMP },
+  }));
+  const { paths, ...runtime } = actual;
+  report.launch = runtime;
+  assert.equal(runtime.packaged, true);
+  assert.equal(runtime.platform, platform);
+  assert.equal(runtime.arch, arch);
+  for (const [key, expected] of Object.entries({ profile, executable, asar,
+    modelHome: launchEnvironment.LOCI_MODEL_HOME, temp: launchEnvironment.TEMP })) {
+    assert.equal(await fs.realpath(paths[key]), await fs.realpath(expected), `Unexpected launched ${key}`);
+  }
+  report.launch.isolated_paths_verified = true;
+  page = await app.firstWindow();
+  page.setDefaultTimeout(30_000);
+  page.on("pageerror", error => report.renderer_errors.push(redacted(error.message)));
+  const placement = await placeQaWindow(app, { requestedDisplay: env.LOCI_QA_SECONDARY_DISPLAY, launch: 1 }, report);
+  if (windows) {
+    assert.equal(report.display_inventory.displays.length, 1, "Use one Windows display");
+    await page.waitForFunction(() => document.visibilityState === "visible" && document.hasFocus());
+    report.launch.foreground_verified = true;
+  }
+  async function reviewSize(handle, width, height) {
+    const area = windows ? placement.selected_display.workArea : undefined;
+    const size = await handle.evaluate(resizeReviewWindow, { width, height, area });
+    if (windows) {
+      await page.waitForFunction(([w, h]) => innerWidth === w && innerHeight === h, size.content);
+      report.checks.push({ review_window: size });
+    }
+  }
+  const destinations = detachedPreprocess || modelZooOnly ? [] :
+    formats.map(({ id }) => ({ folder: id, filePath: path.join(output, id) }));
+  await app.evaluate(({ dialog: native, shell }, { source, destinations, paperUrl }) => {
     const evidence = globalThis.__lociImagingTools = { pickers: [], external: [] };
     let conversion = 0;
     native.showOpenDialog = async (...args) => {
@@ -695,17 +786,17 @@ try {
     };
     native.showSaveDialog = async (...args) => {
       const title = args.at(-1)?.title;
-      if (title !== "Save converted image" || conversion >= formats.length) throw new Error("Unexpected imaging QA save picker");
-      const folder = formats[conversion++];
+      if (title !== "Save converted image" || conversion >= destinations.length) throw new Error("Unexpected imaging QA save picker");
+      const { folder, filePath } = destinations[conversion++];
       evidence.pickers.push({ type: "save", title, folder });
-      return { canceled: false, filePath: `${output}/${folder}` };
+      return { canceled: false, filePath };
     };
     native.showMessageBox = async () => ({ response: 0, checkboxChecked: false });
     shell.openExternal = async url => {
       evidence.external.push(url === paperUrl ? url : "<unexpected URL>");
       if (url !== paperUrl) throw new Error("Unexpected external dispatch blocked by imaging QA");
     };
-  }, { source, output, formats: detachedPreprocess ? [] : formats.map(format => format.id), paperUrl });
+  }, { source, destinations, paperUrl });
 
   async function assertStaticGears(page) {
     const states = await page.locator("svg.settings-gear").evaluateAll(nodes => nodes.map(el => {
@@ -841,7 +932,7 @@ try {
     const oldTheme = await theme.inputValue();
     const oldDensity = await appearance.getByRole("radio", {name:"Compact"}).getAttribute("aria-checked");
     try {
-      await settingsWindow.evaluate(window => window.setSize(1120,740));
+      await reviewSize(settingsWindow, 1120, 740);
       await theme.selectOption("paper");
       await choose("Comfortable");
       await choose("Large");
@@ -888,7 +979,7 @@ try {
     const originalBounds = await win.evaluate(window => window.getBounds());
     try {
       for (const [width, height] of [[1120, 740], [1280, 840]]) {
-        await win.evaluate((window, size) => window.setSize(...size), [width, height]);
+        await reviewSize(win, width, height);
         await paint();
         const sample = await page.locator(".raw-volume-channel[open] .raw-volume-channel-settings").evaluate(editor => {
           const root = editor.closest(".raw-volume");
@@ -942,7 +1033,7 @@ try {
     report.stage = "detached-preprocess";
     report.preprocessing = { previews: [] };
     await auditDetachedPreprocessing({ app, page, entry, capture, evidence: report.preprocessing,
-      output, source, python, save,
+      output, source, runPython, save,
       onPageError: error => report.renderer_errors.push(redacted(error.message)) });
   } else {
     await capture("01-public-kidney-rendered");
@@ -1001,3 +1092,4 @@ try {
 }
 if (report.status !== "passed") throw new Error(`Imaging tools QA failed at ${report.stage}. Receipt: ${receipt}`);
 console.log(receipt);
+}
