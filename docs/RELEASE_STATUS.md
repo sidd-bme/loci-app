@@ -5,7 +5,7 @@
 the current source. For a study in progress, record the version, build, operating
 system and model checkpoint before updating.
 
-**Preview** is an optional, versioned Mac prerelease for trying newer workflows
+**Mac Preview** is an optional, versioned prerelease for trying newer workflows
 on a copy of a study. A preview requires its own public source revision, package
 checks, dependency notices and checksums. It can use an ad-hoc Mac signature
 with explicit disclosure and maintainer approval. That signature provides no
@@ -14,9 +14,20 @@ Apple notarization or independent publisher verification. The
 separate. Only listed downloads are available. A source update does not replace
 an installer.
 
-## Windows x64 source build 116
+## Windows x64 beta 5 · build 116
 
-The current source includes a [Windows build and test path](BUILDING.md#local-windows-x64-qualification-package). The Windows alpha download below still contains build 96. Its feature set and verification record are separate. See the [model guide](MODEL_LIBRARY.md#workflow-and-platform-coverage) for the runtimes in source.
+[Install the Windows beta](INSTALLATION.md#windows-x64-beta-5-unsigned) using the per-user installer. It is unsigned. The [beta 5 release](https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.5) updates Windows only. Start with a copy of a study and keep the original images and your earlier version available.
+
+| Windows artifact | Identity |
+| --- | --- |
+| [Setup](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.5/Loci-0.2.0-beta.5-win32-x64-Setup.exe) | `Loci-0.2.0-beta.5-win32-x64-Setup.exe`, 505,633,792 bytes |
+| SHA-256 | `e7592c468f98eb0c02632e7ad7ecacd0e44a8488104f23ede4da3cb6c0d6770c` |
+| Build source | [`f90f8973`](https://github.com/sidd-bme/loci-app/commit/f90f8973c84dd8a054bf6c0a0ab3d9501bdeb478) · [Build and installation checks](https://github.com/sidd-bme/loci-app/actions/runs/50318339748) |
+| Verification | [Checksums](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.5/SHA256SUMS.txt) · [Windows checks](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.5/windows-qualification.json) |
+| Dependencies | [Desktop inventory](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.5/desktop.cdx.json) · [Engine inventory](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.5/engine.cdx.json) · [Licence texts](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.5/dependency-licences.zip) |
+| Source archives | [OpenSlide binary distribution](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.5/openslide_bin-4.0.1.2.tar.gz) · [Python binding](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.5/openslide_python-1.4.6.tar.gz) · [Additional sources](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.5/additional-sources.zip) |
+
+The hosted Windows runner verified the installed files, image display, export, reopen, CPU ONNX inference and uninstall. A Windows 11 laptop also ran the installed workflows at 200% display scaling. See the verification record for the exact checks. Earlier development builds exercised [model workflows](MODEL_LIBRARY.md#workflow-and-platform-coverage) with public inputs. Those checks do not establish accuracy in a new study.
 
 ## Mac Preview · build 99
 

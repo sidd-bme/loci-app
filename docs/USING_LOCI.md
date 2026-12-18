@@ -1,11 +1,8 @@
 # Using Loci
 
-This guide covers the [Mac Preview (build 99)](INSTALLATION.md#mac-preview-build-99) and current source. The [recommended Mac beta and Windows alpha](INSTALLATION.md) predate recent-tool search, local annotation drafts and the expanded Model Zoo. Check the [release record](RELEASE_STATUS.md) for your build.
+This guide covers [Windows build 116](INSTALLATION.md#windows-x64-beta-5-unsigned), the [Mac Preview (build 99)](INSTALLATION.md#mac-preview-build-99) and current source. The recommended Mac beta and the earlier Windows alpha (build 96) predate the expanded Model Zoo. Check the [release record](RELEASE_STATUS.md) for your build.
 
-**Source builds only.** Update checks, detached histograms and levels, 3D contact tables
-and box corrections are available in the current source. The Other display,
-Fit and Tile controls, paged result lists, 3D sampling estimates and saved-file
-comparison also postdate the downloadable builds.
+**Windows build 116 and current source** include update checks, detached histograms and levels, 3D contact tables, box corrections, paged result lists, 3D sampling estimates and saved-file comparison. These features postdate the Mac downloads.
 
 Loci is a local-first workbench for inspecting scientific images and creating traceable derived results. Original image files stay untouched on disk; display settings, annotations, analysis results, reviews, and exports are stored as separate derived records. Loci does not identify stains or fluorophores from visual appearance, diagnose a sample, or establish biological or clinical validity.
 
@@ -529,7 +526,7 @@ Choose **Analyze → Train & adapt…** in a study with saved 2D cell masks. Thi
 
 ### Brightfield and phase contrast
 
-**Source builds only.** Choose **Analyze → Segment & measure → Transmitted light** for an experimental CPU method that needs no weights. Work on one level-zero 2D region. Use a field containing background and a few representative cells, then check harder fields with the same counting rule. The existing Loci Adaptive Watershed method is unchanged.
+**Windows build 116 and current source.** Choose **Analyze → Segment & measure → Transmitted light** for an experimental CPU method that needs no weights. Work on one level-zero 2D region. Use a field containing background and a few representative cells, then check harder fields with the same counting rule. The existing Loci Adaptive Watershed method is unchanged.
 
 1. Choose the acquisition modality from your records and the cell interior polarity relative to the surrounding medium. Choose a scalar input channel. For RGB images Loci explicitly uses derived intensity for both detection and measurement.
 2. Enter the expected diameter in native pixels (6–256), or use physical units when the in-plane spacing is calibrated and equal on both axes. Open **Preview → Measure diameter** and mark two opposite edges of a typical cell. You can also focus the image, move with the arrow keys and mark with Enter. Shift moves ten pixels.
@@ -564,7 +561,7 @@ To work beside the image or on a second monitor, choose **Detach Preprocess** in
 
 Open **File → Model Zoo…** or **Analyze → Segment & measure → Browse Model Zoo…**. In the current source, 15 of the **17 profiles** run in Loci after setup on a supported system. **Import results** opens existing Mesmer tissue labels or an N2V2 restoration.
 
-The [beta 3 Mac download](RELEASE_STATUS.md) has 11 in-app profiles and four external workflows. The [Windows x64 alpha](INSTALLATION.md#windows-x64-alpha-unsigned) has different runtime support.
+The [beta 3 Mac download](RELEASE_STATUS.md) has 11 in-app profiles and four external workflows. The [Windows x64 beta](INSTALLATION.md#windows-x64-beta-5-unsigned) has 15 in-app profiles and two import workflows.
 
 Browse examples in **Tile view**. In **List view**, select **File size** to sort smallest first, largest first, then return to catalog order. Open a paired example and drag the divider between **Original** and the prediction. The image credit identifies the source, licence and processing.
 
@@ -782,7 +779,7 @@ this feature and need a manual download to get it.
 manages this installation. That button opens the Store’s downloads and
 updates page. Store installations follow the Store’s automatic update settings
 and your administrator’s policy. A test or organization package needs updates
-from its provider. The current Windows alpha uses a separate installer.
+from its provider. The Windows beta uses a separate per-user installer.
 
 For direct downloads, choose one of these channels.
 

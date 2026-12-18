@@ -22,7 +22,7 @@
 
 ## Mac Preview (build 99)
 
-Beta 3 is the recommended download. To try the grouped tools and new model workflows, use this optional Preview on a **copy** of your study. It requires Apple silicon and macOS 14 or later. The app is ad-hoc signed and unnotarized. Apple has not verified the publisher.
+Beta 3 is the recommended Mac download. To try the grouped tools and new model workflows, use this optional Preview on a **copy** of your study. It requires Apple silicon and macOS 14 or later. The app is ad-hoc signed and unnotarized. Apple has not verified the publisher.
 
 1. Download [the Preview ZIP](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.4/Loci-0.2.0-beta.4-darwin-arm64.zip) (468,417,758 bytes) and its [checksums](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.4/SHA256SUMS.txt). Keep the beta 3 app in its existing folder.
 2. Run the command below from the download folder. Compare the result with both the published checksum file and the digest shown here. Discard the ZIP if they differ.
@@ -39,35 +39,29 @@ Beta 3 is the recommended download. To try the grouped tools and new model workf
 
 [Preview notes and verification files](https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.4)
 
-## Windows x64 (alpha, unsigned)
+## Windows x64 (beta 5, unsigned)
 
-**Windows x64 alpha** is an unsigned per-user Squirrel.Windows installer (`496,933,376` bytes, about 474 MB). Because it is unsigned, Windows may show an unknown-publisher warning. On organization-managed PCs, your IT team may need to approve it.
+**Build 116** is a per-user installer for 64-bit Windows on Intel or AMD processors. It is unsigned. Windows may show an unknown-publisher warning. If your institution requires signed software, ask your IT team to review the package.
 
-1. Download [`Loci-0.2.0-beta.3-win32-x64-alpha-Setup.exe`](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/Loci-0.2.0-beta.3-win32-x64-alpha-Setup.exe) and [`SHA256SUMS.txt`](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/SHA256SUMS.txt) from the [beta 3 release](https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.3).
-2. In PowerShell, verify the SHA-256 checksum before running the installer:
+**Updating from build 96?** Download this version manually. Save your work, close Loci and back up each complete `.loci-study` folder. Keep the original images and any model files. Open a copy of your study first.
+
+1. Download [`Loci-0.2.0-beta.5-win32-x64-Setup.exe`](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.5/Loci-0.2.0-beta.5-win32-x64-Setup.exe) (505,633,792 bytes, about 506 MB) and [`SHA256SUMS.txt`](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.5/SHA256SUMS.txt) from the [Windows release](https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.5).
+2. In PowerShell, run this command in the download folder.
 
    ```powershell
-   Get-FileHash -Algorithm SHA256 .\Loci-0.2.0-beta.3-win32-x64-alpha-Setup.exe
+   Get-FileHash -Algorithm SHA256 .\Loci-0.2.0-beta.5-win32-x64-Setup.exe
    ```
 
-   Confirm it matches `SHA256SUMS.txt` and the digest below (discard and re-download if it differs):
+   Compare the entire hash with the installer entry in `SHA256SUMS.txt` and the value below. If it differs, discard that download.
 
    ```text
-   cd884c81e0eb7065724525699de6f19b16a2a300d7e3e5bbad002b9e5f816b88
+   e7592c468f98eb0c02632e7ad7ecacd0e44a8488104f23ede4da3cb6c0d6770c
    ```
 
-3. Run the verified installer from your normal user account (no administrator installation required). Loci installs under `%LOCALAPPDATA%\Loci` and adds a Start Menu entry.
-4. To uninstall later, use **Windows Settings → Apps → Installed apps → Loci → Uninstall**.
+3. Run the verified installer from your usual Windows account. Loci installs under `%LOCALAPPDATA%\Loci` and adds a Start menu entry. Use a local NTFS drive for studies and exports.
+4. To remove Loci, choose **Settings → Apps → Installed apps → Loci → Uninstall**. To return to the [earlier alpha](https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.3), verify and reinstall that version and open your untouched backup.
 
-**Updating from build 96.** This Windows alpha predates in-app update checks.
-Look for a newer Windows installer on the [release page](https://github.com/sidd-bme/loci-app/releases).
-Before changing versions, save your work, close Loci and back up the whole
-`.loci-study` folder. Keep the original images and any separate model files.
-Verify the new installer against the checksum published for that version and
-open a copy of the study first. If you need to go back, uninstall the newer
-app, reinstall the verified earlier version and open your untouched backup.
-
-This alpha includes PyTorch `2.13.0+cpu` and was verified in hosted Windows Server 2025 CI (it has not undergone physical Windows laptop QA and does not claim full parity with macOS-only optional model runtimes or directory-based conversions). Corresponding OpenSlide 4.0.1.2 source (`openslide_bin-4.0.1.2.tar.gz`) is published on the same release.
+Cellpose runs on CPU by default. [NVIDIA acceleration](MODEL_LIBRARY.md#nvidia-setup-on-windows-x64) is optional for supported workflows. The [release record](RELEASE_STATUS.md#windows-x64-beta-5--build-116) includes checks, dependency licences and corresponding source.
 
 ## Your first study
 
@@ -75,14 +69,14 @@ Choose **Try a synthetic example** on the opening screen. You can use the practi
 
 ## Set up a model
 
-Open **File → Model Zoo…**, choose a profile and read the input and setup instructions. Browsing the directory does not start a model download. The Mac app offers these routes:
+Open **File → Model Zoo…**, choose a profile and read the input and setup instructions. Browsing the directory does not start a model download. On Windows build 116 or a supported Mac, use the following options.
 
 - For **µSAM** or **InstanSeg**, choose the profile’s checkpoint download or select the verified original file on disk. For **StarDist 2D**, **Tapenade**, **Spotiflow** and **PlantSeg**, review the optional CPU setup from the model panel. StarDist 2D and Tapenade share one environment and each uses its own checkpoint.
-- For **Cellpose**, the Mac app includes the pinned 4.2.1.1 runtime. Go to **Analyze → Segment & measure**, select **Cellpose-SAM** or **Cellpose-SAM v2**, then choose **Download verified checkpoint** or **Import checkpoint…**. Each profile needs its own approximately 1.23 GB file (`cpsam` or `cpsam_v2`). [Cellpose compatibility and rights](CELLPOSE_COMPATIBILITY.md)
-- **PUMA** requires previously converted weights and their matching conversion receipt. **MindGrab** uses a separately obtained Apple silicon executable archive.
+- For **Cellpose**, the app includes the pinned 4.2.1.1 runtime. Go to **Analyze → Segment & measure**, select **Cellpose-SAM** or **Cellpose-SAM v2**, then choose **Download verified checkpoint** or **Import checkpoint…**. Each profile needs its own approximately 1.23 GB file (`cpsam` or `cpsam_v2`). [Cellpose compatibility and rights](CELLPOSE_COMPATIBILITY.md)
+- **PUMA** on Windows build 116 can prepare the publisher’s original `checkpoints.zip` directly. You can also import converted weights with their matching receipt. For **MindGrab**, use the [BrainChop archive for your platform](MODEL_LIBRARY.md#mindgrab-brain-extraction) and processor.
 
 **Beta 3** imports results from Mesmer, N2V2, CARE Planaria and OrganoidTracker. Generate those results in the publisher’s software first. For example, CARE Planaria can use the CSBDeep Fiji plugin.
 
-**Mac Preview** runs CARE Planaria restoration and OrganoidTracker nuclear position detection locally after setup. Import lineage graphs separately. Mesmer and N2V2 still require external results. See the [Model Zoo guide](MODEL_LIBRARY.md) for platform support and setup, including optional runtimes for source installations.
+**Windows build 116** and the **Mac Preview** run CARE Planaria restoration and OrganoidTracker nuclear position detection locally after setup. Import lineage graphs separately. Mesmer and N2V2 still require external results. See the [Model Zoo guide](MODEL_LIBRARY.md) for platform support and optional runtimes.
 
 **F1** opens the user manual inside Loci. The [CLI guide](CLI.md) covers terminal workflows. Linux, Windows ARM and Intel Mac installers are unavailable. [Release status](RELEASE_STATUS.md)

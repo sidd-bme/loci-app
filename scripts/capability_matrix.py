@@ -110,8 +110,7 @@ def inventory(build: int, profiles: list[dict], operations: dict, tools: dict) -
 | --- | --- |
 | [**{RELEASE} · build {RELEASE_BUILD}**]({release_url}) | Apple silicon, macOS 14 or later. \
 Recommended Mac ZIP, ad-hoc signed and unnotarized. |
-| [**Windows x64 alpha**]({records}) | An unsigned per-user installer on the same release page. \
-Tested in hosted Windows Server 2025 CI. Physical laptop testing remains open. |
+| [**Windows x64 beta 5 · build 116**]({records}) | Unsigned per-user installer. Tested on Windows 11 x64 and in hosted Windows CI. |
 | [**Mac Preview · build 99**](https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.4) | Optional Apple silicon ZIP for macOS 14 or later. Ad-hoc signed and unnotarized. Use a copy of your study. |
 | **Linux, Intel Mac and Windows ARM** | No installer in this release. Linux supports the engine \
 and [prepared remote workers](REMOTE_WORKFLOW.md). |
@@ -121,7 +120,7 @@ platform and workflow before relying on a development build. |
 ## Model workflows by version
 
 The recommended Mac beta runs **{released["local"]} of {len(RELEASE_MODES)} profiles** after setup.
-The Mac Preview runs 15 of 17 profiles after setup. Development source runs **{current["local"]} of {len(modes)}**.
+Windows build 116 and the Mac Preview each run 15 of 17 profiles after setup. Development source runs **{current["local"]} of {len(modes)}**.
 **External result** means the model runs elsewhere and Loci opens its output.
 Each profile has its own runtime, checkpoint, licence and [platform limits](MODEL_LIBRARY.md).
 
