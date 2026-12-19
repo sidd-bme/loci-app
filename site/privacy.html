@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy policy | Loci Imaging</title>
+  <meta name="description" content="How Loci Imaging handles images, study data and optional online services on Windows and macOS.">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#0b0d0f">
+  <link rel="alternate" type="text/plain" href="llms.txt" title="Loci interfaces and permissions">
+  <link rel="canonical" href="https://sidd-bme.github.io/loci-app/privacy.html">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Privacy policy | Loci Imaging">
+  <meta property="og:description" content="How Loci Imaging handles images, study data and optional online services on Windows and macOS.">
+  <meta property="og:url" content="https://sidd-bme.github.io/loci-app/privacy.html">
+  <meta property="og:image" content="https://sidd-bme.github.io/loci-app/media/loci-workbench-share.jpg?v=2">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Loci scientific imaging workbench displaying a fluorescent human stem-cell colony.">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="media/loci-mark.png" type="image/png">
+  <link rel="preload" href="fonts/instrument-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/jetbrains-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('loci-theme');
+        document.documentElement.dataset.theme = saved === 'light' ? 'light' : 'dark';
+      } catch (e) {
+        document.documentElement.dataset.theme = 'dark';
+      }
+    })();
+  </script>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="reader.css">
+  <noscript><style>.theme-toggle, .js-only { display: none !important; }</style></noscript>
+  <script src="showcase.js" defer></script>
+  <script src="library.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+  <header class="site-header" id="site-header">
+    <div class="header-inner">
+      <a class="brand" href="./" aria-label="Loci home">
+        <img src="media/loci-symbol.webp" width="26" height="26" alt="" decoding="async">
+        <span class="brand-name">Loci</span>
+      </a>
+
+      <nav class="site-nav" aria-label="Primary">
+        <a href="workbench.html">Workbench</a>
+        <a href="models.html">Model Zoo</a>
+        <a href="guide.html">User guide</a>
+        <a href="compare.html">Compare</a>
+        <a href="updates.html">Updates</a>
+      </nav>
+
+      <div class="header-actions">
+        <a class="nav-download" href="./#download">Download</a>
+        <button type="button" id="theme-toggle" class="theme-toggle" role="switch" aria-label="Dark theme" aria-checked="true">
+          <svg viewBox="0 0 32 32" width="22" height="22" aria-hidden="true" focusable="false">
+            <defs><mask id="eclipse-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="32">
+              <rect width="32" height="32" fill="white"/>
+              <circle class="eclipse-shadow" cx="30" cy="3" r="9.7" fill="black"/>
+            </mask></defs>
+            <g class="sun-rays" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none">
+              <path d="M16 2.5v3.2 M16 26.3v3.2 M2.5 16h3.2 M26.3 16h3.2 M6.45 6.45l2.25 2.25 M23.3 23.3l2.25 2.25 M6.45 25.55l2.25-2.25 M23.3 8.7l2.25-2.25"/>
+            </g>
+            <g mask="url(#eclipse-mask)"><circle class="celestial-disc" cx="16" cy="16" r="6.6" fill="currentColor"/></g>
+          </svg>
+        </button>
+        <details class="mobile-menu">
+          <summary>Menu</summary>
+          <nav aria-label="Site pages">
+        <a href="workbench.html">Workbench</a>
+        <a href="models.html">Model Zoo</a>
+        <a href="guide.html">User guide</a>
+        <a href="compare.html">Compare</a>
+        <a href="updates.html">Updates</a>
+        <a href="./#download">Download</a>
+          </nav>
+        </details>
+      </div>
+    </div>
+  </header>
+  <main id="main" class="reader container">
+    <header class="reader-head">
+      <h1>Privacy policy</h1>
+      <p>Loci Imaging processes images on your computer by default. You can view, measure and export images without a Loci account or an internet connection.</p>
+      <p><time datetime="2026-12-19">Updated 19 December 2026</time> · Windows, macOS and this website</p>
+    </header>
+    <div class="comparison-list">
+      <article>
+        <h2>Images and studies</h2>
+        <div>
+          <p>When you open a file or folder, Loci reads image data and metadata to display the image, apply calibration and run the analyses you choose. File names, paths, image pixels and metadata such as DICOM headers can identify people or contain health information.</p>
+          <p>Loci saves study records, source references, annotations, measurements and analysis history so you can reopen and review your work. It also keeps local preferences, recent items, previews and recovery data. Opening an image for local analysis does not send it to the Loci developer.</p>
+          <p>Use only data you have permission to process. Check labels, embedded metadata and visible identifiers before sharing. A portable study may include original files.</p>
+        </div>
+      </article>
+      <article>
+        <h2>Storage and deletion</h2>
+        <div>
+          <p>Local files rely on your operating system’s account permissions and storage protections. Use a protected location for sensitive studies. If you choose a shared or synced folder, other users or your storage provider may have access.</p>
+          <p>Open a study in Loci to inspect or export its contents. Close the study before deleting its folder in File Explorer or Finder. Original files, app data, exports and backups can remain separately. Review those locations and your backup settings if you want to remove all copies.</p>
+        </div>
+      </article>
+      <article>
+        <h2>Assistants and remote computing</h2>
+        <div>
+          <p>If you connect an assistant, the client and its provider may receive your prompts and data you grant access to, such as image regions, identifiers or measurement tables. Review the permissions before connecting. You can revoke access in Loci to stop future requests. Revoking access cannot recall data already shared.</p>
+          <p>If you set up remote computing, Loci can transfer selected inputs and job instructions to your chosen server for processing. The server operator may retain inputs, logs and results. Check the provider’s policies and contact the operator to remove remote copies.</p>
+          <p>You can leave both features off. Loci Imaging does not sell personal information or use research data for advertising.</p>
+        </div>
+      </article>
+      <article>
+        <h2>Downloads and updates</h2>
+        <div>
+          <p>When you download optional models or runtimes, the file host receives your IP address and the requested file name. You can skip these downloads. A download does not require uploading your study.</p>
+          <p>Direct downloads of Loci can check GitHub for updates manually or automatically if you enable that option. You can turn automatic checks off in settings. The Microsoft Store manages updates for installations obtained through the Store.</p>
+        </div>
+      </article>
+      <article>
+        <h2>This website</h2>
+        <div>
+          <p>GitHub Pages hosts this site. GitHub receives requests for pages and files and logs visitors’ IP addresses for security. See the <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub privacy statement</a>.</p>
+          <p>The site saves your light or dark theme preference in your browser. Clear site data in your browser to remove it.</p>
+        </div>
+      </article>
+      <article>
+        <h2>Privacy questions</h2>
+        <div>
+          <p>For questions or requests about your information, email Loci Imaging at <strong>siddn.bme@gmail.com</strong>. We use your email address and message to respond. Please leave out patient details and sensitive files. GitHub issues are public.</p>
+          <p>We publish changes to this policy here and update the date above.</p>
+        </div>
+      </article>
+    </div>
+  </main>
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-top">
+        <div class="footer-brand-col">
+          <a class="brand" href="./"><img src="media/loci-symbol.webp" alt="" width="24" height="24"><span>Loci</span></a>
+          <p class="footer-scope">Local-first desktop workbench for biomedical imaging. Originals stay immutable and every number traces back to its source.</p>
+          <div class="footer-social">
+            <a class="footer-icon-link" href="https://github.com/sidd-bme/loci-app" aria-label="Loci on GitHub">
+              <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8a8 8 0 0 0 5.47 7.59c.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
+            </a>
+            <a class="footer-icon-link" href="https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.3" aria-label="Loci releases">
+              <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5v7.5m0 0-3-3m3 3 3-3M2.75 13.25h10.5"/></svg>
+            </a>
+          </div>
+        </div>
+        <nav class="footer-col" aria-label="Workbench">
+          <p class="footer-col-title">Workbench</p>
+          <ul>
+            <li><a href="workbench.html">Inside Loci</a></li>
+            <li><a href="models.html">Model Zoo</a></li>
+            <li><a href="examples.html#specimen">Sample explorer</a></li>
+            <li><a href="compare.html">Tool comparison</a></li>
+          </ul>
+        </nav>
+        <nav class="footer-col" aria-label="Documentation">
+          <p class="footer-col-title">Documentation</p>
+          <ul>
+            <li><a href="guide.html">User guide</a></li>
+            <li><a href="guide.html#install">Install Loci</a></li>
+            <li><a href="guide.html#windows-notes">Windows notes</a></li>
+            <li><a href="updates.html">Updates</a></li>
+          </ul>
+        </nav>
+        <nav class="footer-col" aria-label="Project">
+          <p class="footer-col-title">Project</p>
+          <ul>
+            <li><a href="./#download">Downloads</a></li>
+            <li><a href="https://github.com/sidd-bme/loci-app">Source on GitHub</a></li>
+            <li><a href="https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.3">Release checksums</a></li>
+            <li><a href="media/credits.html">Image credits</a></li>
+            <li><a href="privacy.html" aria-current="page">Privacy policy</a></li>
+          </ul>
+        </nav>
+      </div>
+      <div class="footer-bar mono">
+        <span>Apache-2.0 open-source core</span>
+        <span>Research software, not for clinical diagnosis</span>
+      </div>
+    </div>
+    <div class="footer-horizon" aria-hidden="true">
+      <img src="media/hero.webp" alt="" loading="lazy" decoding="async" width="1024" height="1024">
+    </div>
+  </footer>
+</body>
+</html>
