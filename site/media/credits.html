@@ -3,58 +3,67 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="color-scheme" content="dark light">
-  <meta name="theme-color" content="#0b0d0f">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f6f5f0">
+  <link rel="preload" href="../fonts/ibm-plex-sans-latin-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../fonts/ibm-plex-mono-latin-400.woff2" as="font" type="font/woff2" crossorigin>
   <script>
     try {
       const theme = localStorage.getItem("loci-theme");
-      document.documentElement.dataset.theme = theme === "light" ? "light" : "dark";
+      document.documentElement.dataset.theme = theme === "dark" ? "dark" : "light";
     } catch {
-      document.documentElement.dataset.theme = "dark";
+      document.documentElement.dataset.theme = "light";
     }
   </script>
   <link rel="stylesheet" href="../style.css">
   <title>Specimens and image credits | Loci</title>
   <link rel="icon" href="loci-mark.png">
   <style>
-    main, nav, footer { width: min(47rem, calc(100% - 3rem)); margin-inline: auto; }
+    main, nav, footer { width: min(48rem, calc(100% - 2.5rem)); margin-inline: auto; }
     header { border-bottom: 1px solid var(--line); }
-    nav { display: flex; gap: .7rem; align-items: center; min-height: 4.5rem; }
-    nav img { width: 1.8rem; height: 1.8rem; }
+    nav { display: flex; gap: .7rem; align-items: center; min-height: 3.75rem; }
+    nav img { width: 1.6rem; height: 1.6rem; }
     nav a { color: var(--ink); font-weight: 600; text-decoration: none; }
-    main { padding-block: clamp(3rem, 8vw, 6rem); }
-    h1 { font-size: clamp(2.5rem, 7vw, 4.5rem); line-height: 1.03; letter-spacing: -.055em; margin: 0 0 1.25rem; }
-    h2 { font-size: clamp(1.35rem, 3vw, 1.75rem); line-height: 1.18; letter-spacing: -.035em; margin: 0; }
-    section { border-top: 1px solid var(--line-strong); padding-top: 1.5rem; margin-top: 2.5rem; }
-    p { max-width: 66ch; margin-block: .85rem; line-height: 1.62; color: var(--ink-secondary); }
+    main { padding-block: clamp(2.25rem, 5vw, 4rem); }
+    h1 { font-size: clamp(2rem, 3.6vw, 2.85rem); line-height: 1.1; letter-spacing: -.025em; margin: 0 0 1rem; }
+    h2 { font-size: clamp(1.25rem, 2.2vw, 1.55rem); line-height: 1.22; letter-spacing: -.018em; margin: 0; }
+    section { border-top: 1px solid var(--line-strong); padding-top: 1.5rem; margin-top: 2.25rem; }
+    p, li { max-width: 66ch; margin-block: .75rem; line-height: 1.62; color: var(--ink-secondary); font-size: .95rem; }
+    ul { padding-left: 1.35rem; }
     a, summary { color: var(--accent); text-underline-offset: .2em; }
-    summary { cursor: pointer; }
-    pre { white-space: pre-wrap; font: inherit; font-size: .92rem; padding-left: 1rem; border-left: 2px solid var(--line-strong); }
-    footer { padding-bottom: 3rem; }
+    summary { cursor: pointer; font-weight: 500; }
+    pre { white-space: pre-wrap; font-family: var(--font-mono); font-size: .82rem; padding-left: 1rem; border-left: 2px solid var(--line-strong); color: var(--ink-secondary); }
+    footer { padding-block: 2rem 3rem; border-top: 1px solid var(--line); }
     article[id^="model-"] { margin-top: 1.45rem; overflow-wrap: anywhere; }
-    article[id^="model-"] h3 { font-size: 1.1rem; }
+    article[id^="model-"] h3 { font-size: 1.05rem; margin-bottom: .35rem; }
   </style>
 </head>
 <body>
-<header><nav aria-label="Back to the showcase"><img src="loci-mark.png" alt=""><a href="../">Loci product tour</a></nav></header>
+<header><nav aria-label="Back to the showcase"><img src="loci-mark.png" alt=""><a href="../">Loci homepage</a></nav></header>
 <main>
 <h1>Specimens and image credits</h1>
-<p>The tour includes images from public collections and a cultured-cell field shared with permission. The credits below identify the source, the display changes and the terms for each example.</p>
+<p>This website uses public biomedical collections and one cultured-cell field shared with permission. Every source, display adjustment, and licence is documented below.</p>
+
 <section id="fluorescence"><h2>Human stem-cell colony</h2>
-<p>Derek Thirstrup and the Microscopy &amp; Image Analysis Team at the Allen Institute for Cell Science contributed BBBC034v1 (2018) to the Broad Bioimage Benchmark Collection. The interactive specimen uses field AICS_12_134. Amber shows the plasma membrane, aqua shows mEGFP-tagged α-tubulin, and violet shows DNA. The fluorescence workbench view shows a maximum-intensity projection over native sections 15–20 inclusive. The depth control shows individual sections.</p>
-<p>The four-pane animation shows a single-cell crop in three orthogonal slices and a rotating maximum-intensity projection. The 419 × 446 × 50 voxel crop keeps the original three-channel fluorescence values inside the estimated mask and sets values outside it to zero. Loci derived the mask from a published nuclear annotation and the fluorescence signal.</p>
-<p>The acquisition has 0.065 µm XY spacing and a 0.29 µm Z step. The browser uses three independently windowed 8-bit display channels. The colony-center measurement example comes from a separate acquisition with EGFP β-actin and Hoechst. <a href="https://bbbc.broadinstitute.org/BBBC034">Source and contributor credit</a>, <a href="https://cell-catalog.allencell.org/cell-line/aics-12-105/">Cell line</a>, <a href="https://doi.org/10.1038/nmeth.2083">BBBC publication</a>, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, <a href="specimen.json">Display settings</a></p></section>
-<section id="measurement"><h2>Segmentation and cell measurements</h2>
-<p>The three registered panels show the same 256 × 256 crop on native section 40 of the BBBC034v1 colony-center acquisition. Cellpose-SAM v2 used the membrane channel. The right panel places the selected mask over EGFP β-actin. Each object’s mean comes from the original 16-bit intensities within its mask. The independent display windows, source indices and model attribution accompany the figure. <a href="measurement/facts.json">Figure record</a>, <a href="https://bbbc.broadinstitute.org/BBBC034">Dataset and contributors</a>, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></p>
-<p>The 11-second measurement film uses a different set of 38 unreviewed predictions on the colony-center field. The selected object is number 18 in that result. The measurement and plant-volume films and their posters were recorded in the Apple silicon development workbench, build 79. The newer MRI and single-cell loops were captured in build 85.</p></section>
+<p>Derek Thirstrup and the Microscopy &amp; Image Analysis Team at the Allen Institute for Cell Science contributed BBBC034v1 (2018) to the Broad Bioimage Benchmark Collection. The interactive specimen uses field AICS_12_134. Amber shows plasma membrane, aqua shows mEGFP-tagged α-tubulin, and violet shows DNA. The fluorescence workbench view shows a maximum-intensity projection over native sections 15–20 inclusive. The optical stack explorer steps through nine sampled sections of 52.</p>
+<p>The acquisition has 0.065 µm XY spacing and a 0.29 µm Z step. The optical stack explorer uses independently windowed 8-bit display channels. The colony-center measurement examples come from a separate acquisition with EGFP β-actin and Hoechst. <a href="https://bbbc.broadinstitute.org/BBBC034">Source and contributor credit</a>, <a href="https://cell-catalog.allencell.org/cell-line/aics-12-105/">Cell line</a>, <a href="https://doi.org/10.1038/nmeth.2083">BBBC publication</a>, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, <a href="specimen.json">Display settings</a>.</p></section>
+
+<section id="measurement"><h2>Raw 16-bit measurement &amp; revision diff proofs</h2>
+<p>The live 16-bit contrast-invariance proof and the parent/child revision diff on the homepage load real binary arrays extracted from native section 40 of the BBBC034v1 colony-center acquisition (crop 256 × 256 px at origin X=320, Y=192): raw little-endian <code>uint16</code> EGFP β-actin (<a href="measurement/actin-raw-u16.bin">actin-raw-u16.bin</a>), the original 6-object Cellpose-SAM v2 label array (<a href="measurement/labels-parent-u8.bin">labels-parent-u8.bin</a>), and the edited 5-object child label array removing 2,000 pixels of edge object 1 (<a href="measurement/labels-child-u8.bin">labels-child-u8.bin</a>). All digests, centroids, sums, and means are recorded in <a href="measurement/revision-study.json">revision-study.json</a> and <a href="measurement/facts.json">facts.json</a>. Removing edge object 1 is a workflow demonstration, not an expert biological judgment.</p>
+<p>The 38-cell trace plot and the 11-second measurement film use 38 unreviewed Cellpose-SAM v2 predictions on the full 924 × 624 px colony-center field (<a href="measurement/colony-cells.json">colony-cells.json</a>). The measurement and plant-volume films and posters were recorded in Apple silicon development build 79.</p></section>
+
 <section id="cultured-cells"><h2>Cultured cells</h2>
-<p>The source view shows a grayscale crop from a cell-culture image shared with permission. The overlay shows 710 objects predicted in that crop by Cellpose-SAM. The colors identify individual predictions. <a href="https://huggingface.co/mouseland/cellpose-sam">Cellpose-SAM model and attribution</a>.</p></section>
-<section id="volume"><h2>Confocal plant volume</h2>
-<p>Célia Baroux, Ethel Mendocilla-Sato and Daphné Autran deposited the wild-type Arabidopsis thaliana ovule for the study by Hernández-Lagana and colleagues. The four-pane workbench view and the 10-second volume film show the EM_C_81 acquisition. Loci used normal shading and a teal display color. <a href="https://zenodo.org/records/4433202">Dataset and CC0 terms</a></p></section>
+<p>The source view shows a grayscale crop from a cell-culture image shared with permission. The overlay shows 710 objects predicted in that crop by Cellpose-SAM. <a href="https://huggingface.co/mouseland/cellpose-sam">Cellpose-SAM model and attribution</a>.</p></section>
+
+<section id="volume"><h2>Confocal plant volume &amp; light-sheet mouse embryo</h2>
+<p>Célia Baroux, Ethel Mendocilla-Sato, and Daphné Autran deposited the wild-type <em>Arabidopsis thaliana</em> ovule for Hernández-Lagana et al. The four-pane workbench view and 10-second volume film show EM_C_81 with normal shading and a teal display colour. <a href="https://zenodo.org/records/4433202">Dataset and CC0 terms</a>.</p>
+<p>Katie McDole and colleagues recorded the post-implantation mouse embryo by light-sheet microscopy (IDR0044, image 4007801, acquisition index 450, H2B-eGFP and myr-tdTomato). The 3D volume render (<code>embryo-volume.webp</code>) adapts the crop, transfer function, and camera angle from that public stack. <a href="https://idr.openmicroscopy.org/webclient/?show=image-4007801">Image record</a>, <a href="https://doi.org/10.17867/10000116">Dataset (CC BY 4.0)</a>, <a href="https://doi.org/10.1016/j.cell.2018.09.031">Original study</a>.</p></section>
+
 <section id="slide"><h2>Whole-slide histology</h2>
-<p>CMU-1 is an Aperio slide distributed by the OpenSlide project. Loci rendered the selected tissue region from the 46,000 × 32,914 pixel slide. <a href="https://openslide.cs.cmu.edu/download/openslide-testdata/Aperio/">OpenSlide data and CC0 terms</a></p></section>
+<p>CMU-1 is an Aperio SVS whole-slide image distributed by the OpenSlide project. Loci rendered the selected level-0 tissue region from the 46,000 × 32,914 px slide. <a href="https://openslide.cs.cmu.edu/download/openslide-testdata/Aperio/">OpenSlide data and CC0 terms</a>.</p></section>
+
 <section id="mri"><h2>Linked anatomical MRI</h2>
-<p>The ICBM152 2009b nonlinear asymmetric T1 template is a population average with 0.5 mm isotropic spacing. The four-pane animation links three orthogonal sections to the rotating maximum-intensity projection of the 394 × 466 × 378 voxel template. Credit to Louis Collins, the McConnell Brain Imaging Centre, the Montreal Neurological Institute and McGill University. <a href="https://www.mcgill.ca/bic/icbm152-152-nonlinear-atlases-version-2009">Dataset</a>, <a href="https://www.sciencedirect.com/science/article/pii/S1053811910010062">Fonov et al., 2011</a>, <a href="https://www.sciencedirect.com/science/article/pii/S1053811909708845">Fonov et al., 2009</a></p>
+<p>The ICBM152 2009b nonlinear asymmetric T1 template is a population average with 0.5 mm isotropic spacing (394 × 466 × 378 voxels). The four-pane screenshot (<code>linked-mri.webp</code>) was captured in Loci development build 124. Credit to Louis Collins, McConnell Brain Imaging Centre, Montreal Neurological Institute, McGill University. <a href="https://www.mcgill.ca/bic/icbm152-152-nonlinear-atlases-version-2009">Dataset</a>, <a href="https://www.sciencedirect.com/science/article/pii/S1053811910010062">Fonov et al., 2011</a>, <a href="https://www.sciencedirect.com/science/article/pii/S1053811909708845">Fonov et al., 2009</a>.</p>
 <details><summary>Read the MNI permission notice</summary><pre>Copyright (C) 1993-2004 Louis Collins, McConnell Brain
 Imaging Centre, Montreal Neurological Institute, McGill University.
 Permission to use, copy, modify, and distribute this software and
@@ -66,42 +75,32 @@ is" without express or implied warranty.  The authors are not
 responsible for any data loss, equipment damage, property loss, or
 injury to subjects or patients resulting from the use or misuse of
 this software package.</pre></details></section>
+
 <section id="lineage"><h2>Organoid lineages</h2>
-<p>Max Betjes and colleagues released the time-lapse movie and its OrganoidTracker 2.0 graph. Loci displays the imported positions, daughter links and probability fields on the original time series. <a href="https://doi.org/10.5281/zenodo.13982844">Dataset and CC BY 4.0 terms</a>, <a href="https://doi.org/10.1038/s41592-025-02845-6">Method</a></p></section>
+<p>Max Betjes and colleagues released the time-lapse movie and its OrganoidTracker 2.0 graph. Loci displays the imported positions, daughter links, and probability fields on the original time series. <a href="https://doi.org/10.5281/zenodo.13982844">Dataset and CC BY 4.0 terms</a>, <a href="https://doi.org/10.1038/s41592-025-02845-6">Method</a>.</p></section>
+
 <section id="phase"><h2>Digital holographic microscopy</h2>
-<p>The phase image is the cell example from Paul Müller, Mirjam Schürmann, Salvatore Girardo, Gheorghe Cojoc and Jochen Guck. Loci read the original intensities and 0.107 µm pixel spacing. <a href="https://doi.org/10.1364/OE.26.010729">Original study</a>, <a href="https://scikit-image.org/docs/stable/api/skimage.data.html#skimage.data.cell">Image and CC0 terms</a></p></section>
+<p>The phase image is the cell example from Paul Müller, Mirjam Schürmann, Salvatore Girardo, Gheorghe Cojoc, and Jochen Guck (0.107 µm pixel spacing). <a href="https://doi.org/10.1364/OE.26.010729">Original study</a>, <a href="https://scikit-image.org/docs/stable/api/skimage.data.html#skimage.data.cell">Image and CC0 terms</a>.</p></section>
+
 <section id="spatial-expression"><h2>Spatial gene expression in mouse brain</h2>
-<p>The <i>Slc17a7</i> maps adapt H&amp;E images and filtered counts from 10x Genomics, Mouse Brain Coronal Section 1 and Section 2 (FFPE), processed with Space Ranger 2.0.0. Loci’s tour adds binned spot overlays and a ring on one inspected spot in each image. <a href="https://www.10xgenomics.com/datasets/mouse-brain-coronal-section-1-ffpe-2-standard">Section 1</a>, <a href="https://www.10xgenomics.com/datasets/mouse-brain-coronal-section-2-ffpe-2-standard">Section 2</a>, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></p></section>
+<p>The <em>Slc17a7</em> maps adapt H&amp;E images and filtered counts from 10x Genomics, Mouse Brain Coronal Section 1 and Section 2 (FFPE), processed with Space Ranger 2.0.0. Loci adds binned spot overlays and rings one inspected spot in each section. <a href="https://www.10xgenomics.com/datasets/mouse-brain-coronal-section-1-ffpe-2-standard">Section 1</a>, <a href="https://www.10xgenomics.com/datasets/mouse-brain-coronal-section-2-ffpe-2-standard">Section 2</a>, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</p></section>
+
 <section id="nuclei"><h2>U2OS nuclei</h2>
-<p>Juan C. Caicedo and colleagues contributed the Hoechst-labelled U2OS images in BBBC039v1. The workbench comparison uses A06, site 6. It compares two segmentation predictions on that field. The cross-field Cells example uses A06, site 6 and A15, site 5. <a href="https://bbbc.broadinstitute.org/BBBC039">Source and CC0 terms</a>, <a href="https://doi.org/10.5281/zenodo.6647674">Nuclei-boundary model</a></p></section>
-<section><h2>Software and film credits</h2>
-<p>Loci’s workbench and terminal renderings are part of its open-source software. Model weights and example images carry their publishers’ terms. The connection diagram and its animation illustrate a researcher-approved model workflow. See the <a href="notices/LICENSE.txt">Apache 2.0 licence</a>, <a href="notices/NOTICE.txt">Loci distribution notice</a> and <a href="notices/third-party-notices.txt">third-party notices</a>.</p>
-<details id="optical-section"><summary>Read the credits for <i>Optical Section</i></summary>
-<p>The 2-minute, 4-second film combines workbench recordings, camera moves through public microscopy data, contours drawn from label arrays and an original instrumental score. Its assistant sequence replays messages and tool calls from a recorded session.</p>
-<h3>Mouse embryo</h3>
-<p>Katie McDole and colleagues recorded the post-implantation mouse embryo by light-sheet microscopy. The opening uses H2B-eGFP and myr-tdTomato in IDR0044, image 4007801, at acquisition index 450. Loci adapted the crop, transfer functions, display colours and camera motion. The timed preview uses one local precomputed OME-Zarr channel, with 16.35 GiB of uncompressed level-zero data. The 2.98-second preview time is the median across five fresh-profile opens on an 8 GiB Apple M1 with build 60. <a href="https://idr.openmicroscopy.org/webclient/?show=image-4007801">Image record</a>, <a href="https://doi.org/10.17867/10000116">Dataset and CC BY 4.0 terms</a>, <a href="https://doi.org/10.1016/j.cell.2018.09.031">Original study</a>.</p>
-<h3>Human stem cells</h3>
-<p>Thirstrup and the Allen Institute for Cell Science Microscopy &amp; Image Analysis Team contributed BBBC034v1, distributed by the Broad Bioimage Benchmark Collection under CC BY 4.0. The colony-edge view follows GFP-labelled β-actin and DNA through depth. The colony-centre view traces the 38 whole-cell labels returned by Cellpose-SAM v2 on one section. The collection&#x27;s manual annotations mark nuclei. The single-cell orbit uses an estimated enclosing mask derived from a public nuclear annotation and the fluorescence in field AICS_12_134. The film crops, projects, recolours and animates these images. The orbit shows plasma membrane, GFP-labelled α-tubulin and DNA. <a href="https://bbbc.broadinstitute.org/BBBC034">Images and annotations</a>, <a href="https://doi.org/10.1038/nmeth.2083">Collection citation</a>, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, <a href="https://huggingface.co/mouseland/cellpose-sam/blob/7c61431b5fbb078f3296754bd15d9f51b320f837/README.md">Cellpose-SAM checkpoint and BSD-3-Clause terms</a>.</p>
-<h3>Nuclear segmentation and kidney fluorescence</h3>
-<p>The 2018 Data Science Bowl contributors released the fluorescence field and human masks under CC0. The Broad Institute Imaging Platform curated BBBC038v1. Uwe Schmidt, Martin Weigert and colleagues developed StarDist. Its 2D versatile fluorescence model ran externally on CPU, and Loci imported its integer labels. The animated contours and plots use those labels and the raw image. Sizes are in pixel units. At an intersection-over-union threshold of 0.50, 48 predictions matched 48 of the 49 reference nuclei. <a href="https://bbbc.broadinstitute.org/BBBC038">Image and terms</a>, <a href="https://doi.org/10.1007/978-3-030-00934-2_30">StarDist paper</a>, <a href="https://github.com/stardist/stardist-models/releases/tag/v0.1">Model release and BSD-3-Clause terms</a>.</p>
-<p>Genevieve Buckley, Monash Micro Imaging (2018), supplied the three-channel kidney stack. Two channels are shown in selected colours through 16 sections. The linked view returns to the ninth section. The closing kidney image projects six sections. <a href="https://scikit-image.org/docs/stable/api/skimage.data.html#skimage.data.kidney">Source and authorship</a>, <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0</a>.</p>
-<h3>Melanoma tissue</h3>
-<p>Mark Schuiveling, Willeke Blokx and Gerben E. Breimer, University Medical Center Utrecht, released the PUMA v5 H&amp;E fields and expert tissue and nucleus annotations under CC0. The study uses training fields 001 and 003, with the separately licensed MIT fold-4 PUMA nnU-Net checkpoint. The recorded assistant session selected that model and received single-use approvals for the two previews and two runs. A separate local spatial analysis counted expert-annotated lymphocytes per observed area within 40 µm on each side of each field&#x27;s longest shared tumor–stroma boundary. The findings describe those two fields. The poster crops the closing view of field 003. <a href="https://doi.org/10.5281/zenodo.15050523">Dataset and licence</a>, <a href="https://doi.org/10.1093/gigascience/giaf011">Annotation methods</a>, <a href="https://doi.org/10.5281/zenodo.14651631">Model and licence</a>.</p>
-<h3>Closing sequence, type and sound</h3>
-<p>The maize stem cross-section comes from the Berkshire Community College Bioscience Image Library. Loci cropped the image around a vascular bundle and adjusted the exposure. <a href="https://www.flickr.com/photos/146824358@N03/35716061792/">Original</a>, <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0</a>.</p>
-<p>D. Burnette and J. Lippincott-Schwartz, NICHD/NIH, produced the mouse fibroblast micrograph. Loci cropped and animated it inside the Loci mark. <a href="https://www.flickr.com/photos/nichd/19124186316/">Original</a>, <a href="https://creativecommons.org/licenses/by/2.0/">CC BY 2.0</a>.</p>
-<p>Instrument Sans, IBM Plex Mono and Noto Sans are distributed under the SIL Open Font License 1.1. Loci provided the edit, graphics and original synthesized instrumental score. <a href="https://github.com/Instrument/instrument-sans">Instrument Sans</a>, <a href="https://github.com/IBM/plex">IBM Plex</a>, <a href="https://github.com/notofonts/latin-greek-cyrillic">Noto Sans</a>, <a href="https://openfontlicense.org/open-font-license-official-text/">OFL</a>.</p>
-</details></section>
-<section id="model-predictions"><h2>Model Zoo image credits</h2>
-<p>The before-and-after slider shows three of the gallery’s examples.</p>
+<p>Juan C. Caicedo and colleagues contributed the Hoechst-labelled U2OS images in BBBC039v1. The workbench comparison uses A06, site 6; the cross-field Cells example uses A06, site 6 and A15, site 5. <a href="https://bbbc.broadinstitute.org/BBBC039">Source and CC0 terms</a>, <a href="https://doi.org/10.5281/zenodo.6647674">Nuclei-boundary model</a>.</p></section>
+
+<section><h2>Software and build captures</h2>
+<p>Loci’s workbench screenshots and terminal renderings are part of its Apache-2.0 open-source software. The 17-profile Model Zoo grid (<code>model-zoo.webp</code>), Spotiflow split comparison (<code>model-compare.webp</code>), and settled four-pane MRI view (<code>linked-mri.webp</code>) were captured in Loci macOS development build 124 (matching the Microsoft Store 1.0.124.0 catalog and interface). Model weights and example images remain subject to their publishers’ terms. See the <a href="notices/LICENSE.txt">Apache 2.0 licence</a>, <a href="notices/NOTICE.txt">Loci distribution notice</a>, and <a href="notices/third-party-notices.txt">third-party notices</a>.</p></section>
+
+<section id="model-predictions"><h2>Model Zoo wipe examples</h2>
+<p>The comparison slider on the homepage shows four public examples:</p>
 <ul>
-<li>Cellpose-SAM v2 outlines cells in the BBBC034v1 human iPSC colony-center fluorescence field. Loci windowed the fluorescence and added the predicted contours. Derek Thirstrup and the Allen Institute for Cell Science Microscopy &amp; Image Analysis Team contributed the image. <a href="https://bbbc.broadinstitute.org/BBBC034">Source</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>).</li>
-<li>PUMA nnU-Net fold 4 predicts epidermis in primary melanoma H&amp;E region 004. Mark Schuiveling, Willeke Blokx and Gerben E. Breimer released the PUMA v5 data. <a href="https://doi.org/10.5281/zenodo.15050523">Dataset and CC0 terms</a>, <a href="https://doi.org/10.5281/zenodo.14651631">model and MIT licence</a>.</li>
-<li>StarDist’s 2D versatile fluorescence model supplies the nuclear contours on a 2018 Data Science Bowl field. The Broad Institute Imaging Platform curated BBBC038v1 from the contributors’ images. <a href="https://bbbc.broadinstitute.org/BBBC038">Image and CC0 terms</a>, <a href="https://doi.org/10.1007/978-3-030-00934-2_30">StarDist method</a>.</li>
-</ul>
-<p>The gallery also includes a cropped, windowed DAPI section from Mariusz Marzec, Adam Piórkowski and Arkadiusz Gertych in the µSAM entry. The BioImage.IO nuclei boundary entry shows Constantin Pape’s example from BBBC038 with contours from the ONNX model’s foreground output. <a href="https://doi.org/10.5281/zenodo.4462097">DAPI volume</a>, <a href="https://doi.org/10.5281/zenodo.6647674">nuclei boundary example</a> (both <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>).</p></section>
-<section><h2>Workbench details</h2><p>The interface tour uses crops of the fluorescence, linked-volume, result-comparison and agent-plan views credited above. Each detail opens the full desktop capture.</p></section>
-<section><h2>Model directory images</h2>
+<li>Cultured mammalian cell field shared with permission (710 Cellpose-SAM predictions).</li>
+<li>Cellpose-SAM v2 outlines on BBBC034v1 human iPSC colony-center fluorescence (<a href="https://bbbc.broadinstitute.org/BBBC034">Source</a>, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>).</li>
+<li>PUMA nnU-Net fold 4 predicted epidermis on primary melanoma H&amp;E region 004 (<a href="https://doi.org/10.5281/zenodo.15050523">Dataset CC0</a>, <a href="https://doi.org/10.5281/zenodo.14651631">model MIT</a>).</li>
+<li>StarDist 2D versatile fluorescence nuclear outlines on BBBC038v1 (<a href="https://bbbc.broadinstitute.org/BBBC038">Image CC0</a>, <a href="https://doi.org/10.1007/978-3-030-00934-2_30">StarDist method</a>).</li>
+</ul></section>
+
+<section><h2>Model directory images (17 profiles)</h2>
 <!-- model-credits:start -->
 <article id="model-cellpose-sam-v2"><h3>Cellpose-SAM v2</h3>
 <p>AICS Microscopy &amp; Image Analysis Team, Allen Institute for Cell Science. Thirstrup et al. (2018), BBBC034v1, distributed by the Broad Bioimage Benchmark Collection (Ljosa et al., 2012). Channel composition, Cellpose prediction and contours prepared by Loci.</p><p><a href="https://bbbc.broadinstitute.org/BBBC034">Image source</a>. <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</p>
@@ -114,36 +113,41 @@ this software package.</pre></details></section>
 </article>
 <article id="model-bioimageio-nuclei-boundary-onnx"><h3>BioImage.IO 2D Nuclei Boundary ONNX</h3>
 <p>Constantin Pape (EMBL Heidelberg), NucleiSegmentationBoundaryModel, Zenodo 6647674 (2022), sample_input_0.tif, CC BY 4.0. Original image from the contributors to BBBC038v1, curated by the Broad Institute Imaging Platform. WebP renditions and prediction overlays prepared by Loci.</p><p><a href="https://doi.org/10.5281/zenodo.6647674">Image source</a>. <a href="https://creativecommons.org/licenses/by/4.0/">CC-BY-4.0</a>.</p>
-<p>The <a href="measurement/fluorescence-nuclei.tif" download>practice TIFF in the user guide</a> is an unchanged copy of that 256 × 256 fluorescence image.</p>
 </article>
-<article id="model-puma-tissue-cpu"><h3>PUMA tissue nnU-Net, fold 4</h3>
+<article id="model-puma-tissue-cpu"><h3>PUMA tissue nnU-Net (fold 4)</h3>
 <p>Mark Schuiveling, University Medical Center Utrecht, with Willeke Blokx and Gerben E. Breimer. PUMA melanoma histopathology dataset, version 5 (2025). Predicted epidermis overlay generated in Loci.</p><p><a href="https://doi.org/10.5281/zenodo.15050523">Image source</a>. <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0-1.0</a>.</p>
 </article>
-<article id="model-plantseg-ovules-ds1x"><h3>PlantSeg, Arabidopsis ovules</h3>
+<article id="model-livecell-phase-contrast"><h3>LIVECell for phase contrast</h3>
+<p>EVICAN dataset by Sapun Parekh and Mischa Schwendy. Loci cropped the published field and outlined predictions from Constantin Pape’s LIVECell model.</p><p><a href="https://doi.org/10.17617/3.AJBV1S">Image source</a>. <a href="https://creativecommons.org/licenses/by/4.0/">CC-BY-4.0</a>.</p>
+</article>
+<article id="model-mouse-embryo-live-3d"><h3>Mouse Embryo Live 3D boundaries</h3>
+<p>Adrian Wolny and Vladyslav Bondarenko, 3D UNet Mouse Embryo Live.</p><p><a href="https://doi.org/10.5281/zenodo.7774490">Image source</a>. <a href="https://opensource.org/license/mit/">MIT</a>.</p>
+<p>MIT</p><p>Copyright the model record authors. Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the Software), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions: The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software. THE SOFTWARE IS PROVIDED AS IS, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.</p></article>
+<article id="model-plantseg-ovules-ds1x"><h3>PlantSeg for Arabidopsis ovules</h3>
 <p>Célia Baroux, Ethel Mendocilla-Sato and Daphné Autran. Confocal ovule EM_C_81, deposited with Hernandez-Lagana et al. (2021).</p><p><a href="https://doi.org/10.5061/dryad.02v6wwq2c">Image source</a>. <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0-1.0</a>.</p>
 </article>
-<article id="model-instanseg-fluorescence"><h3>InstanSeg, fluorescence</h3>
+<article id="model-instanseg-fluorescence"><h3>InstanSeg for fluorescence</h3>
 <p>Thibaut Goldsborough, University of Edinburgh, and the InstanSeg contributors. The source TIFF is the repository fluorescence example. Loci cropped it to the released test input, assigned display colours, and traced the released whole-cell IDs.</p><p><a href="https://github.com/instanseg/instanseg/blob/414fbc9e8039c1d049cc27871d66409084ded21c/instanseg/examples/Fluorescence_example.tif">Image source</a>. <a href="https://github.com/instanseg/instanseg/blob/414fbc9e8039c1d049cc27871d66409084ded21c/LICENSE">Apache-2.0 (InstanSeg repository and model package)</a>.</p>
 <p><a href="notices/instanseg-fluorescence-LICENSE.txt">Publisher’s full licence and attribution</a></p></article>
-<article id="model-mesmer-multiplex-tissue"><h3>Mesmer, multiplex tissue</h3>
+<article id="model-mesmer-multiplex-tissue"><h3>Mesmer for multiplex tissue</h3>
 <p>Jean-Yves Tinevez, PFID Imagopôle, Institut Pasteur. Confocal fluorescence of an Invitrogen FluoCells prepared slide #3. Distributed through the SCIFIO sample collection.</p><p><a href="https://scif.io/images/">Image source</a>. <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0-1.0</a>.</p>
 </article>
-<article id="model-dynacell-ipsc-nucleus"><h3>DynaCell, iPSC nuclear virtual stain</h3>
+<article id="model-dynacell-ipsc-nucleus"><h3>DynaCell iPSC nuclear virtual stain</h3>
 <p>S. R. Burlingham et al., Nature Communications 13, 3060 (2022), Figure 6a, left panel. The authors imaged these WTC-11 iPS cells independently of the DynaCell dataset.</p><p><a href="https://doi.org/10.1038/s41467-022-30756-z">Image source</a>. <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</p>
 </article>
-<article id="model-care-planaria-3d"><h3>CARE, low-light 3D planaria</h3>
+<article id="model-care-planaria-3d"><h3>CARE for low-light 3D planaria</h3>
 <p>Martin Weigert, Uwe Schmidt, Tobias Boothe et al., AI4Life-MDC25-Planaria (2025), based on the 2018 CARE data. Display and restored image rendered from the published low-light input.</p><p><a href="https://doi.org/10.5281/zenodo.15615592">Image source</a>. <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</p>
 <p>The CSBDeep authors offer the checkpoint for demonstration. The scenario page gives no separate redistribution licence for the checkpoint.</p></article>
 <article id="model-organoidtracker-2"><h3>OrganoidTracker 2.0</h3>
-<p>Max Betjes (2024), Example data OrganoidTracker 2.0, Zenodo 13982844. The publisher supplied the movie and tracking graph.</p><p><a href="https://doi.org/10.5281/zenodo.13982844">Image source</a>. <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</p>
+<p>Microscopy from Max Betjes (2024), Example data OrganoidTracker 2.0, Zenodo 13982844. Nuclear position detector by Max Betjes and Rutger Kok, Zenodo 18479952.</p><p><a href="https://doi.org/10.5281/zenodo.13982844">Image source</a>. <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</p>
 </article>
 <article id="model-mindgrab"><h3>MindGrab</h3>
 <p>Fonov, Evans, Botteron, Almli, McKinstry and Collins. ICBM 152 Nonlinear Asymmetrical template, 2009c. Copyright (C) 1993–2004 Louis Collins, McConnell Brain Imaging Centre, Montreal Neurological Institute, McGill University.</p><p><a href="https://github.com/templateflow/tpl-MNI152NLin2009cAsym">Image source</a>. <a href="https://github.com/templateflow/tpl-MNI152NLin2009cAsym/blob/b58320ff13145bc8c9e9872075e42f00e8350684/LICENSE">MNI permission to use, copy, modify and distribute with copyright notice</a>.</p>
 <p>Copyright (C) 1993–2004 Louis Collins, McConnell Brain Imaging Centre, Montreal Neurological Institute, McGill University. Permission to use, copy, modify, and distribute this software and its documentation for any purpose and without fee is hereby granted, provided that the above copyright notice appear in all copies. The authors and McGill University make no representations about the suitability of this software for any purpose. It is provided “as is” without express or implied warranty. The authors are not responsible for any data loss, equipment damage, property loss, or injury to subjects or patients resulting from the use or misuse of this software package.</p></article>
-<article id="model-stardist-tapenade-3d"><h3>StarDist 3D, Tapenade</h3>
+<article id="model-stardist-tapenade-3d"><h3>Tapenade StarDist 3D</h3>
 <p>Jules Vanaret, Alice Gros, Valentin Dunsing, Agathe Rostan, Léo Guignard and Sham Leïlah Tlili (Zenodo 14748083). Loci prepared the subvolume, ran the published weights externally and rendered the contours.</p><p><a href="https://doi.org/10.5281/zenodo.14748083">Image source</a>. <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</p>
 </article>
-<article id="model-n2v2-sem"><h3>Noise2Void 2, SEM</h3>
+<article id="model-n2v2-sem"><h3>Noise2Void 2 for SEM</h3>
 <p>SEM data by Tim-Oliver Buchholz, Alexander Krull, Réza Shahidi, Gaia Pigino, Gáspár Jékely and Florian Jug. Model and prediction deposited by Joran Deschamps, Human Technopole. Loci prepared matched display renditions.</p><p><a href="https://doi.org/10.5281/zenodo.21028053">Image source</a>. <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0 (SEM micrograph)</a>.</p>
 <p>N2V2 SEM demo (2022), Joran Deschamps, Human Technopole. The model deposit declares BSD-3-Clause.</p><p>Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
 
@@ -156,11 +160,15 @@ this software package.</pre></details></section>
 THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS “AS IS” AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.
 
 IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</p></article>
-<article id="model-spotiflow-fluo-live"><h3>Spotiflow, live-cell fluorescence</h3>
+<article id="model-spotiflow-fluo-live"><h3>Spotiflow for live-cell fluorescence</h3>
 <p>Albert Dominguez Mantes and coauthors, Spotiflow manuscript dataset. Loci rendered one crop and overlaid the centers returned by the released detector.</p><p><a href="https://doi.org/10.5281/zenodo.14914082">Image source</a>. <a href="https://opensource.org/license/bsd-3-clause">BSD-3-Clause (Spotiflow manuscript dataset)</a>.</p>
 <p><a href="notices/spotiflow-dataset.txt">Dataset attribution and BSD terms</a></p></article>
 <!-- model-credits:end -->
 </section>
-<section><h2>Typography</h2><p>Instrument Sans by the Instrument Sans Project Authors and JetBrains Mono by JetBrains s.r.o. are self-hosted under the SIL Open Font License 1.1. <a href="../fonts/OFL.txt">Instrument Sans licence</a>, <a href="../fonts/JetBrains-Mono-OFL.txt">JetBrains Mono licence</a></p></section>
-</main><footer><a href="../">Return to Loci</a></footer>
-</body></html>
+
+<section><h2>Typography</h2>
+<p>IBM Plex Sans and IBM Plex Mono by IBM Corp. are self-hosted under the SIL Open Font License 1.1. <a href="../fonts/IBM-Plex-OFL.txt">IBM Plex OFL 1.1 licence</a>.</p></section>
+</main>
+<footer><a href="../">Return to Loci</a></footer>
+</body>
+</html>

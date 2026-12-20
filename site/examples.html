@@ -4,39 +4,38 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Sample explorer | Loci</title>
-  <meta name="description" content="Loci is an open-source desktop workbench for biomedical imaging. Explore microscopy, MRI and whole-slide images, measure cells on raw channels, and keep every result traceable to its source.">
-  <meta name="color-scheme" content="dark light">
-  <meta name="theme-color" content="#0b0d0f">
+  <meta name="description" content="Explore confocal optical sections of a human stem-cell colony, Visium CytAssist spatial gene counts, cross-field cell tables, and desktop workbench films.">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f6f5f0">
   <link rel="alternate" type="text/plain" href="llms.txt" title="Loci interfaces and permissions">
   <link rel="canonical" href="https://sidd-bme.github.io/loci-app/examples.html">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Sample explorer | Loci">
-  <meta property="og:description" content="An open-source desktop workbench for microscopy, MRI and whole-slide images. Inspect tissue, measure cells on raw channels, and reopen every result with its record.">
-  <meta property="og:url" content="https://sidd-bme.github.io/loci-app/">
+  <meta property="og:description" content="Interactive optical stack explorer, spatial transcriptomics sections, and desktop recordings from Loci.">
+  <meta property="og:url" content="https://sidd-bme.github.io/loci-app/examples.html">
   <meta property="og:image" content="https://sidd-bme.github.io/loci-app/media/loci-workbench-share.jpg?v=2">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Loci scientific imaging workbench displaying a fluorescent human stem-cell colony.">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="media/loci-mark.png" type="image/png">
-  <link rel="preload" href="fonts/instrument-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="fonts/jetbrains-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/ibm-plex-sans-latin-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/ibm-plex-sans-latin-500.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/ibm-plex-mono-latin-400.woff2" as="font" type="font/woff2" crossorigin>
   <script>
     (function () {
       try {
         var saved = localStorage.getItem('loci-theme');
-        document.documentElement.dataset.theme = saved === 'light' ? 'light' : 'dark';
+        document.documentElement.dataset.theme = saved === 'dark' ? 'dark' : 'light';
       } catch (e) {
-        document.documentElement.dataset.theme = 'dark';
+        document.documentElement.dataset.theme = 'light';
       }
     })();
   </script>
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="reader.css">
-
   <noscript><style>.theme-toggle, .js-only { display: none !important; }</style></noscript>
   <script src="showcase.js" defer></script>
-
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to main content</a>
@@ -45,20 +44,19 @@
     <div class="header-inner">
       <a class="brand" href="./" aria-label="Loci home">
         <img src="media/loci-symbol.webp" width="26" height="26" alt="" decoding="async">
-        <span class="brand-name">Loci</span>
+        <span>Loci</span>
       </a>
 
       <nav class="site-nav" aria-label="Primary">
         <a href="workbench.html">Workbench</a>
         <a href="models.html">Model Zoo</a>
         <a href="guide.html">User guide</a>
-        <a href="compare.html">Compare</a>
-        <a href="updates.html">Updates</a>
+        <a href="updates.html">Releases</a>
       </nav>
 
       <div class="header-actions">
         <a class="nav-download" href="./#download">Download</a>
-        <button type="button" id="theme-toggle" class="theme-toggle" role="switch" aria-label="Dark theme" aria-checked="true">
+        <button type="button" id="theme-toggle" class="theme-toggle" role="switch" aria-label="Dark theme" aria-checked="false">
           <svg viewBox="0 0 32 32" width="22" height="22" aria-hidden="true" focusable="false">
             <defs><mask id="eclipse-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="32">
               <rect width="32" height="32" fill="white"/>
@@ -73,23 +71,25 @@
         <details class="mobile-menu">
           <summary>Menu</summary>
           <nav aria-label="Site pages">
-        <a href="workbench.html">Workbench</a>
-        <a href="models.html">Model Zoo</a>
-        <a href="guide.html">User guide</a>
-        <a href="compare.html">Compare</a>
-        <a href="updates.html">Updates</a>
-        <a href="./#download">Download</a>
+            <a href="workbench.html">Workbench</a>
+            <a href="models.html">Model Zoo</a>
+            <a href="guide.html">User guide</a>
+            <a href="updates.html">Releases</a>
+            <a href="compare.html">Compare tools</a>
+            <a href="./#download">Download</a>
           </nav>
         </details>
       </div>
     </div>
   </header>
+
   <main id="main">
-    <section class="section specimen-band" id="specimen" data-specimen-state="idle" aria-labelledby="specimen-heading">
+    <!-- 1. Optical Stack Explorer (#specimen) -->
+    <section class="section" id="specimen" data-specimen-state="idle" aria-labelledby="specimen-heading">
       <div class="container">
-        <div class="section-intro">
-          <h1 id="specimen-heading">Explore an optical stack</h1>
-          <p>Step through nine confocal sections of a human stem-cell colony, toggle channels, and move your cursor across the image to inspect coordinates and intensities live.</p>
+        <div class="section-head">
+          <h1 id="specimen-heading">Explore a confocal stack</h1>
+          <p>Step through nine of the 52 sections in a human stem-cell colony. Switch channels to see how the structures overlap. The probe shows 8-bit display values. To work with <a href="./#cross-channel">raw 16-bit intensities</a>, try the measurement example.</p>
         </div>
 
         <div class="specimen-layout">
@@ -120,14 +120,14 @@
                 <span class="scale-bar-label mono">10 µm</span>
               </div>
               <div class="probe-hud mono" id="specimen-probe" aria-live="off">
-                <span class="probe-hint">Move cursor over specimen to inspect coordinates and windowed channel values (0–255)</span>
+                <span>Move cursor over specimen to inspect coordinates and windowed 8-bit display values (0–255)</span>
               </div>
             </div>
             <div class="specimen-foot">
-              <figcaption class="specimen-caption" id="specimen-caption">
+              <figcaption id="specimen-caption">
                 Displayed: native Z16 (+4.64 µm relative to Z0), 1024 × 1024 px (66.56 × 66.56 µm), 3 of 3 channels visible.
               </figcaption>
-              <a class="specimen-projection" href="media/hero.webp">Open Z15–20 max projection ↗</a>
+              <a class="open-image" href="media/hero.webp" data-title="Human iPSC colony — Z15–20 maximum projection">Open Z15–20 max projection ↗</a>
             </div>
           </figure>
 
@@ -146,7 +146,7 @@
             <div class="slider-group">
               <div class="slider-header">
                 <label class="control-label" for="specimen-z">Optical section (Z)</label>
-                <span class="slider-selection mono tabular" id="specimen-pending" aria-live="polite">
+                <span class="mono tabular" id="specimen-pending" aria-live="polite">
                   <noscript>Interactive controls require JavaScript. Showing native Z16.</noscript>
                 </span>
               </div>
@@ -163,7 +163,7 @@
               >
               <div class="slider-bounds mono tabular" aria-hidden="true">
                 <span id="specimen-z-min">Z8</span>
-                <span id="specimen-z-mid">52 native sections</span>
+                <span id="specimen-z-mid">9 of 52 native sections</span>
                 <span id="specimen-z-max">Z40</span>
               </div>
             </div>
@@ -176,7 +176,7 @@
                   <span class="channel-swatch" style="--swatch: #FF993F;" aria-hidden="true"></span>
                   <span class="channel-meta">
                     <span class="channel-name">Plasma membrane</span>
-                    <span class="channel-detail mono tabular">CellMask Deep Red, 500–2380</span>
+                    <span class="channel-detail mono tabular">CellMask Deep Red (500–2380)</span>
                   </span>
                 </label>
                 <label class="channel-toggle">
@@ -184,7 +184,7 @@
                   <span class="channel-swatch" style="--swatch: #29DBBF;" aria-hidden="true"></span>
                   <span class="channel-meta">
                     <span class="channel-name">GFP α-tubulin</span>
-                    <span class="channel-detail mono tabular">mEGFP-tagged TUBA1B, 470–1430</span>
+                    <span class="channel-detail mono tabular">mEGFP-tagged TUBA1B (470–1430)</span>
                   </span>
                 </label>
                 <label class="channel-toggle">
@@ -192,7 +192,7 @@
                   <span class="channel-swatch" style="--swatch: #A477FB;" aria-hidden="true"></span>
                   <span class="channel-meta">
                     <span class="channel-name">DNA</span>
-                    <span class="channel-detail mono tabular">DNA fluorescence, 124–171</span>
+                    <span class="channel-detail mono tabular">DNA fluorescence (124–171)</span>
                   </span>
                 </label>
               </div>
@@ -202,10 +202,10 @@
             <div class="gain-group js-only">
               <div class="slider-header">
                 <label class="control-label" for="specimen-gain">Display exposure</label>
-                <span class="mono tabular gain-value" id="specimen-gain-val">1.0×</span>
+                <span class="mono tabular" id="specimen-gain-val">1.0×</span>
               </div>
-              <input id="specimen-gain" class="z-slider gain-slider" type="range" min="0.5" max="2.2" step="0.1" value="1.0" aria-label="Display exposure multiplier">
-              <p class="gain-note">Adjusts screen brightness only. The probe reports the original windowed 8-bit display values.</p>
+              <input id="specimen-gain" class="z-slider" type="range" min="0.5" max="2.2" step="0.1" value="1.0" aria-label="Display exposure multiplier">
+              <p class="gain-note">Brightness changes the display only. The probe shows the 8-bit value before this adjustment.</p>
             </div>
 
             <dl class="specimen-facts mono">
@@ -215,25 +215,80 @@
               </div>
               <div>
                 <dt>Shortcuts</dt>
-                <dd>← / → step Z, 1 / 2 / 3 toggle channels</dd>
+                <dd>Left / Right arrows step Z; keys 1, 2, 3 toggle channels</dd>
               </div>
               <div>
                 <dt>Dataset</dt>
-                <dd>
-                  Allen Institute for Cell Science, <a href="https://bbbc.broadinstitute.org/BBBC034">BBBC034v1</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>)
-                </dd>
+                <dd>Allen Institute for Cell Science, <a href="https://bbbc.broadinstitute.org/BBBC034">BBBC034v1</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>)</dd>
               </div>
             </dl>
           </div>
         </div>
       </div>
     </section>
+
+    <!-- 2. Spatial Transcriptomics & Cross-Field Cells (#spatial) -->
+    <section id="spatial" class="section section-subtle" aria-labelledby="spatial-heading">
+      <div class="container">
+        <div class="section-head">
+          <h2 id="spatial-heading">Gene expression in tissue</h2>
+          <p>These mouse brain sections show <em>Slc17a7</em> counts from a 10x Visium CytAssist experiment. The two marked spots share a barcode but belong to different sections. Loci keeps their locations and counts separate.</p>
+        </div>
+
+        <div class="section-pair">
+          <figure class="spatial-card">
+            <a class="open-image spatial-well" href="media/section-1.webp" data-title="Slc17a7 expression — Mouse brain coronal section 1" aria-label="Enlarge the section 1 expression map">
+              <img loading="lazy" decoding="async" src="media/section-1.webp" width="1872" height="2000" alt="Slc17a7 counts over mouse brain coronal section 1 H&amp;E image">
+            </a>
+            <figcaption>
+              <strong>Coronal section 1</strong>
+              <span class="mono tabular"><em>Slc17a7</em> accounts for 101 of 48,989 gene-expression UMIs at the ringed spot.</span>
+            </figcaption>
+          </figure>
+
+          <figure class="spatial-card">
+            <a class="open-image spatial-well" href="media/section-2.webp" data-title="Slc17a7 expression — Mouse brain coronal section 2" aria-label="Enlarge the section 2 expression map">
+              <img loading="lazy" decoding="async" src="media/section-2.webp" width="1692" height="2000" alt="Slc17a7 counts over mouse brain coronal section 2 H&amp;E image">
+            </a>
+            <figcaption>
+              <strong>Coronal section 2</strong>
+              <span class="mono tabular"><em>Slc17a7</em> accounts for 111 of 27,039 gene-expression UMIs at the ringed spot.</span>
+            </figcaption>
+          </figure>
+        </div>
+
+        <div class="spot-key mono">
+          <strong><em>Slc17a7</em> UMIs</strong>
+          <span><b class="spot-zero"></b>0</span>
+          <span><b class="spot-low"></b>1–24</span>
+          <span><b class="spot-mid"></b>25–99</span>
+          <span><b class="spot-high"></b>100+</span>
+        </div>
+
+        <div id="field-comparison" class="field-strip">
+          <div class="field-strip-copy">
+            <h3>Comparing cells across fields</h3>
+            <p>Combine reviewed segmentations across multiple fields in <strong>Results → Study &amp; batch → Cells</strong>, define a population gate, and click any row to return to its exact nucleus on the original frame. <a href="guide.html#cell-tables">Read the Cells table guide</a>.</p>
+          </div>
+          <table class="mini-table mono tabular">
+            <thead><tr><th scope="col">BBBC039 field</th><th scope="col">Measured</th><th scope="col">In gate</th></tr></thead>
+            <tbody>
+              <tr><td>A06, site 6</td><td>59</td><td class="accent-num">21</td></tr>
+              <tr><td>A15, site 5</td><td>113</td><td class="accent-num">49</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. Desktop Films (#film) -->
     <section id="film" class="section" aria-labelledby="film-heading">
       <div class="container">
-        <div class="section-intro">
-          <h2 id="film-heading">Loci in motion</h2>
-          <p>Short recordings of the desktop workbench: orbit a confocal plant volume and jump straight from a scatter plot back to a measured cell.</p>
+        <div class="section-head">
+          <h2 id="film-heading">Desktop demonstrations</h2>
+          <p>Watch how to rotate a 3D image and locate a cell on a scatter plot.</p>
         </div>
+
         <div class="films">
           <section class="clip" aria-labelledby="volume-film-title">
             <figure>
@@ -251,7 +306,7 @@
                     <button class="film-toggle" type="button" aria-controls="volume-film" aria-label="Play film: Orbit a confocal volume" hidden>Play</button>
                   </div>
                 </div>
-                <p>Normal-shaded reconstruction of an <em>Arabidopsis</em> ovule rotating in the 3D pane, ready for PlantSeg 3D label import.</p>
+                <p>The rotating view reveals the shape of an <em>Arabidopsis</em> ovule.</p>
               </figcaption>
             </figure>
           </section>
@@ -279,30 +334,35 @@
         </div>
       </div>
     </section>
-    <section id="compare" class="container more-reading"><h2>Comparing imaging tools</h2><p>See which workbench fits your experiment in the <a href="compare.html">software comparison</a>.</p></section>
+
+    <section id="compare" class="container more-reading">
+      <h2>Using Loci alongside other tools</h2>
+      <p>See how Loci pairs with Fiji/ImageJ, QuPath, napari, CellProfiler, and Imaris in the <a href="compare.html">interoperability guide</a>.</p>
+    </section>
   </main>
+
   <footer class="site-footer">
     <div class="container">
       <div class="footer-top">
         <div class="footer-brand-col">
           <a class="brand" href="./"><img src="media/loci-symbol.webp" alt="" width="24" height="24"><span>Loci</span></a>
-          <p class="footer-scope">Local-first desktop workbench for biomedical imaging. Originals stay immutable and every number traces back to its source.</p>
+          <p class="footer-scope">Open-source biomedical imaging software for Mac and Windows.</p>
           <div class="footer-social">
             <a class="footer-icon-link" href="https://github.com/sidd-bme/loci-app" aria-label="Loci on GitHub">
               <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8a8 8 0 0 0 5.47 7.59c.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
             </a>
-            <a class="footer-icon-link" href="https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.3" aria-label="Loci releases">
-              <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5v7.5m0 0-3-3m3 3 3-3M2.75 13.25h10.5"/></svg>
+            <a class="footer-icon-link" href="https://apps.microsoft.com/detail/9N9HLLK187WN" aria-label="Loci Imaging on Microsoft Store">
+              <svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M1.5 1.5h6v6h-6v-6Zm7 0h6v6h-6v-6Zm-7 7h6v6h-6v-6Zm7 0h6v6h-6v-6Z"/></svg>
             </a>
           </div>
         </div>
         <nav class="footer-col" aria-label="Workbench">
           <p class="footer-col-title">Workbench</p>
           <ul>
-            <li><a href="workbench.html">Inside Loci</a></li>
+            <li><a href="workbench.html">Inside the workbench</a></li>
             <li><a href="models.html">Model Zoo</a></li>
-            <li><a href="examples.html#specimen">Sample explorer</a></li>
-            <li><a href="compare.html">Tool comparison</a></li>
+            <li><a href="examples.html#specimen" aria-current="page">Sample explorer</a></li>
+            <li><a href="compare.html">Compare tools</a></li>
           </ul>
         </nav>
         <nav class="footer-col" aria-label="Documentation">
@@ -311,15 +371,16 @@
             <li><a href="guide.html">User guide</a></li>
             <li><a href="guide.html#install">Install Loci</a></li>
             <li><a href="guide.html#windows-notes">Windows notes</a></li>
-            <li><a href="updates.html">Updates</a></li>
+            <li><a href="updates.html">Releases</a></li>
           </ul>
         </nav>
         <nav class="footer-col" aria-label="Project">
           <p class="footer-col-title">Project</p>
           <ul>
-            <li><a href="./#download">Downloads</a></li>
+            <li><a href="https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/Loci-0.2.0-beta.3-darwin-arm64.zip">Mac download</a></li>
+            <li><a href="https://apps.microsoft.com/detail/9N9HLLK187WN">Windows on Microsoft Store</a></li>
+            <li><a href="./#download">All downloads</a></li>
             <li><a href="https://github.com/sidd-bme/loci-app">Source on GitHub</a></li>
-            <li><a href="https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.3">Release checksums</a></li>
             <li><a href="media/credits.html">Image credits</a></li>
             <li><a href="privacy.html">Privacy policy</a></li>
           </ul>
@@ -330,13 +391,11 @@
         <span>Research software, not for clinical diagnosis</span>
       </div>
     </div>
-    <div class="footer-horizon" aria-hidden="true">
-      <img src="media/hero.webp" alt="" loading="lazy" decoding="async" width="1024" height="1024">
-    </div>
   </footer>
+
   <dialog id="image-dialog" aria-labelledby="dialog-title">
     <div class="dialog-bar">
-      <h2 id="dialog-title">Workbench view</h2>
+      <p id="dialog-title">Workbench view</p>
       <button type="button" class="zoom-image" aria-pressed="false" aria-controls="dialog-stage">Actual pixels</button>
       <a class="original-image">Original image</a>
       <button type="button" class="close-image" autofocus>Close</button>

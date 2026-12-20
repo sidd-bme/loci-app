@@ -1,0 +1,247 @@
+{
+  "schema": "loci.showcase-revision-study/v1",
+  "source": {
+    "dataset": "BBBC034v1, human iPSC colony center",
+    "credit": "Thirstrup et al. (2018), Allen Institute for Cell Science Microscopy & Image Analysis Team, via the Broad Bioimage Benchmark Collection",
+    "url": "https://bbbc.broadinstitute.org/BBBC034",
+    "image_license": "CC BY 4.0",
+    "license_url": "https://creativecommons.org/licenses/by/4.0/",
+    "publisher_z_index": 40,
+    "crop_xywh_zero_based": [
+      320,
+      192,
+      256,
+      256
+    ],
+    "dimensions_xy": [
+      256,
+      256
+    ],
+    "xy_pitch_um": 0.10833333333333334,
+    "source_channel_index": 1,
+    "source_channel_name": "EGFP beta-actin",
+    "segmentation_channel_index": 0,
+    "segmentation_channel_name": "CellMask Deep Red plasma membrane",
+    "plane_file_sha256": "70655f858882e85928f8e10472bc72e2424485beb70dc9667ccf2d50b15345a1",
+    "default_display_window": [
+      500,
+      1030
+    ],
+    "raw_min": 450,
+    "raw_max": 1494
+  },
+  "assets": {
+    "actin_raw_u16": {
+      "src": "media/measurement/actin-raw-u16.bin",
+      "dtype": "uint16-le",
+      "bytes": 131072,
+      "sha256": "36bba7a70f17da83546f5f95e196d9d86efe7f90dd75d554bbf324e6dcce7158"
+    },
+    "labels_parent_u8": {
+      "src": "media/measurement/labels-parent-u8.bin",
+      "dtype": "uint8",
+      "bytes": 65536,
+      "sha256": "f3615aa8111212132018c0d240edbf10e000650743eca0ce9b1365bf9207c6b9"
+    },
+    "labels_child_u8": {
+      "src": "media/measurement/labels-child-u8.bin",
+      "dtype": "uint8",
+      "bytes": 65536,
+      "sha256": "ecfbaedf67027acfe87f1c0366d59ddd32116bec27debf86af35d1eac6a4839b"
+    }
+  },
+  "revisions": {
+    "parent": {
+      "result_id": "cf3dbc889eee4be5a6bacb190967d319",
+      "parent_id": null,
+      "kind": "cellpose-segmentation",
+      "revision_hash": "67920924333d0b6e583ea74771233215eef6c80749ef5cf9c5365d9b49af7963",
+      "export_labels_npy_sha256": "de62f4cedf20ba8aec478b1f1ef5c56643e12da143aabcb6b477c34738c27d6f",
+      "export_image_npy_sha256": "ab51efe38fa70705d13622e0efe2d40b1b00277fad6983ff0893a353fb9087bf",
+      "object_count": 6,
+      "objects": [
+        {
+          "label": 1,
+          "pixels": 2000,
+          "area_um2": 23.4722,
+          "sum_raw": 1434799,
+          "mean_raw": 717.3995,
+          "centroid_px": [
+            10.4,
+            49.517
+          ],
+          "touches_crop_edge": true,
+          "color": "#73BFE9",
+          "nearest_neighbor": 2,
+          "nearest_distance_um": 8.8986
+        },
+        {
+          "label": 2,
+          "pixels": 9841,
+          "area_um2": 115.4951,
+          "sum_raw": 7248858,
+          "mean_raw": 736.597703,
+          "centroid_px": [
+            92.441,
+            45.464
+          ],
+          "touches_crop_edge": true,
+          "color": "#D89CB7",
+          "nearest_neighbor": 1,
+          "nearest_distance_um": 8.8986
+        },
+        {
+          "label": 3,
+          "pixels": 13857,
+          "area_um2": 162.6273,
+          "sum_raw": 9285702,
+          "mean_raw": 670.109115,
+          "centroid_px": [
+            200.07,
+            62.864
+          ],
+          "touches_crop_edge": true,
+          "color": "#75D7C8",
+          "nearest_neighbor": 2,
+          "nearest_distance_um": 11.8112
+        },
+        {
+          "label": 4,
+          "pixels": 24155,
+          "area_um2": 283.4858,
+          "sum_raw": 15567930,
+          "mean_raw": 644.501345,
+          "centroid_px": [
+            73.304,
+            161.815
+          ],
+          "touches_crop_edge": true,
+          "color": "#A9B0EF",
+          "nearest_neighbor": 6,
+          "nearest_distance_um": 9.3482
+        },
+        {
+          "label": 5,
+          "pixels": 13095,
+          "area_um2": 153.6844,
+          "sum_raw": 8682230,
+          "mean_raw": 663.018709,
+          "centroid_px": [
+            201.374,
+            197.485
+          ],
+          "touches_crop_edge": true,
+          "color": "#DBC486",
+          "nearest_neighbor": 6,
+          "nearest_distance_um": 12.7721
+        },
+        {
+          "label": 6,
+          "pixels": 1298,
+          "area_um2": 15.2335,
+          "sum_raw": 1073649,
+          "mean_raw": 827.156394,
+          "centroid_px": [
+            93.763,
+            245.646
+          ],
+          "touches_crop_edge": false,
+          "color": "#FFD16C",
+          "nearest_neighbor": 4,
+          "nearest_distance_um": 9.3482
+        }
+      ]
+    },
+    "child": {
+      "result_id": "5800df91a9604ab4a33c02b5f17a8631",
+      "parent_id": "cf3dbc889eee4be5a6bacb190967d319",
+      "kind": "corrected-labels",
+      "revision_hash": "739e628901669e9ae2337317d967af82f5411a4f2278360e078a520a12eaa9b5",
+      "export_labels_npy_sha256": "0ef91c8b743530095e19da0a0eaebb46778dbe0a860b4b998e08bd3ef1a5f393",
+      "export_image_npy_sha256": "ab51efe38fa70705d13622e0efe2d40b1b00277fad6983ff0893a353fb9087bf",
+      "changed_pixels": 2000,
+      "removed_labels": [
+        1
+      ],
+      "object_count": 5,
+      "objects": [
+        {
+          "label": 2,
+          "pixels": 9841,
+          "area_um2": 115.4951,
+          "sum_raw": 7248858,
+          "mean_raw": 736.597703,
+          "centroid_px": [
+            92.441,
+            45.464
+          ],
+          "touches_crop_edge": true,
+          "color": "#D89CB7",
+          "nearest_neighbor": 3,
+          "nearest_distance_um": 11.8112
+        },
+        {
+          "label": 3,
+          "pixels": 13857,
+          "area_um2": 162.6273,
+          "sum_raw": 9285702,
+          "mean_raw": 670.109115,
+          "centroid_px": [
+            200.07,
+            62.864
+          ],
+          "touches_crop_edge": true,
+          "color": "#75D7C8",
+          "nearest_neighbor": 2,
+          "nearest_distance_um": 11.8112
+        },
+        {
+          "label": 4,
+          "pixels": 24155,
+          "area_um2": 283.4858,
+          "sum_raw": 15567930,
+          "mean_raw": 644.501345,
+          "centroid_px": [
+            73.304,
+            161.815
+          ],
+          "touches_crop_edge": true,
+          "color": "#A9B0EF",
+          "nearest_neighbor": 6,
+          "nearest_distance_um": 9.3482
+        },
+        {
+          "label": 5,
+          "pixels": 13095,
+          "area_um2": 153.6844,
+          "sum_raw": 8682230,
+          "mean_raw": 663.018709,
+          "centroid_px": [
+            201.374,
+            197.485
+          ],
+          "touches_crop_edge": true,
+          "color": "#DBC486",
+          "nearest_neighbor": 6,
+          "nearest_distance_um": 12.7721
+        },
+        {
+          "label": 6,
+          "pixels": 1298,
+          "area_um2": 15.2335,
+          "sum_raw": 1073649,
+          "mean_raw": 827.156394,
+          "centroid_px": [
+            93.763,
+            245.646
+          ],
+          "touches_crop_edge": false,
+          "color": "#FFD16C",
+          "nearest_neighbor": 4,
+          "nearest_distance_um": 9.3482
+        }
+      ]
+    }
+  },
+  "scope": "Real parent and child exports from one BBBC034v1 crop (256 x 256 px, Z40). Raw values are uncorrected uint16 detector counts. Removing edge object 1 is a workflow demonstration, not an expert biological judgment."
+}

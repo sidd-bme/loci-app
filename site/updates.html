@@ -3,15 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Loci updates | Loci</title>
-  <meta name="description" content="Dated notes on new workflows, changes to the workbench and improvements to the Loci website.">
-  <meta name="color-scheme" content="dark light">
-  <meta name="theme-color" content="#0b0d0f">
+  <title>Releases | Loci</title>
+  <meta name="description" content="Download Loci for Mac or Windows and see what changed in each release.">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f6f5f0">
   <link rel="alternate" type="text/plain" href="llms.txt" title="Loci interfaces and permissions">
   <link rel="canonical" href="https://sidd-bme.github.io/loci-app/updates.html">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="Loci updates | Loci">
-  <meta property="og:description" content="Dated notes on new workflows, changes to the workbench and improvements to the Loci website.">
+  <meta property="og:title" content="Releases | Loci">
+  <meta property="og:description" content="Current Loci distributions and dated engineering release notes.">
   <meta property="og:url" content="https://sidd-bme.github.io/loci-app/updates.html">
   <meta property="og:image" content="https://sidd-bme.github.io/loci-app/media/loci-workbench-share.jpg?v=2">
   <meta property="og:image:width" content="1200">
@@ -19,15 +19,16 @@
   <meta property="og:image:alt" content="Loci scientific imaging workbench displaying a fluorescent human stem-cell colony.">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="media/loci-mark.png" type="image/png">
-  <link rel="preload" href="fonts/instrument-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="fonts/jetbrains-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/ibm-plex-sans-latin-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/ibm-plex-sans-latin-500.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/ibm-plex-mono-latin-400.woff2" as="font" type="font/woff2" crossorigin>
   <script>
     (function () {
       try {
         var saved = localStorage.getItem('loci-theme');
-        document.documentElement.dataset.theme = saved === 'light' ? 'light' : 'dark';
+        document.documentElement.dataset.theme = saved === 'dark' ? 'dark' : 'light';
       } catch (e) {
-        document.documentElement.dataset.theme = 'dark';
+        document.documentElement.dataset.theme = 'light';
       }
     })();
   </script>
@@ -35,28 +36,27 @@
   <link rel="stylesheet" href="reader.css">
   <noscript><style>.theme-toggle, .js-only { display: none !important; }</style></noscript>
   <script src="showcase.js" defer></script>
-  <script src="library.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to main content</a>
+
   <header class="site-header" id="site-header">
     <div class="header-inner">
       <a class="brand" href="./" aria-label="Loci home">
         <img src="media/loci-symbol.webp" width="26" height="26" alt="" decoding="async">
-        <span class="brand-name">Loci</span>
+        <span>Loci</span>
       </a>
 
       <nav class="site-nav" aria-label="Primary">
         <a href="workbench.html">Workbench</a>
         <a href="models.html">Model Zoo</a>
         <a href="guide.html">User guide</a>
-        <a href="compare.html">Compare</a>
-        <a href="updates.html" aria-current="page">Updates</a>
+        <a href="updates.html" aria-current="page">Releases</a>
       </nav>
 
       <div class="header-actions">
         <a class="nav-download" href="./#download">Download</a>
-        <button type="button" id="theme-toggle" class="theme-toggle" role="switch" aria-label="Dark theme" aria-checked="true">
+        <button type="button" id="theme-toggle" class="theme-toggle" role="switch" aria-label="Dark theme" aria-checked="false">
           <svg viewBox="0 0 32 32" width="22" height="22" aria-hidden="true" focusable="false">
             <defs><mask id="eclipse-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="32">
               <rect width="32" height="32" fill="white"/>
@@ -71,53 +71,166 @@
         <details class="mobile-menu">
           <summary>Menu</summary>
           <nav aria-label="Site pages">
-        <a href="workbench.html">Workbench</a>
-        <a href="models.html">Model Zoo</a>
-        <a href="guide.html">User guide</a>
-        <a href="compare.html">Compare</a>
-        <a href="updates.html" aria-current="page">Updates</a>
-        <a href="./#download">Download</a>
+            <a href="workbench.html">Workbench</a>
+            <a href="models.html">Model Zoo</a>
+            <a href="guide.html">User guide</a>
+            <a href="updates.html" aria-current="page">Releases</a>
+            <a href="compare.html">Compare tools</a>
+            <a href="./#download">Download</a>
           </nav>
         </details>
       </div>
     </div>
   </header>
+
   <main id="main" class="reader container">
-<header class="reader-head"><h1>Updates</h1><p>Changes to the imaging workbench and its guides, with a place to try each workflow.</p></header>
+    <header class="reader-head">
+      <h1>Releases</h1>
+      <p>Choose a download for your computer or check what changed between versions. Keep the version number with your study so you can repeat the analysis later.</p>
+    </header>
+
+    <div class="release-map-wrap" role="region" aria-label="Current Loci distributions" tabindex="0">
+      <table class="release-map tabular">
+        <thead>
+          <tr>
+            <th scope="col">Channel</th>
+            <th scope="col">Version / build</th>
+            <th scope="col">Model Zoo</th>
+            <th scope="col">Signing &amp; updates</th>
+            <th scope="col">Link</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>macOS, Apple silicon</strong></td>
+            <td class="mono">0.2.0-beta.3 (96)</td>
+            <td>15 profiles (11 local)</td>
+            <td>Ad-hoc signed, unnotarized ZIP</td>
+            <td><a href="./#download">Download</a></td>
+          </tr>
+          <tr>
+            <td><strong>Windows x64, Microsoft Store</strong></td>
+            <td class="mono">1.0.124.0</td>
+            <td>17 profiles (15 local)</td>
+            <td>Store-signed, automatic updates</td>
+            <td><a href="https://apps.microsoft.com/detail/9N9HLLK187WN">Microsoft Store</a></td>
+          </tr>
+          <tr>
+            <td><strong>Windows x64, standalone</strong></td>
+            <td class="mono">0.2.0-beta.5 (116)</td>
+            <td>17 profiles (15 local)</td>
+            <td>Unsigned per-user Setup</td>
+            <td><a href="https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.5">GitHub release</a></td>
+          </tr>
+          <tr>
+            <td><strong>macOS, preview</strong></td>
+            <td class="mono">0.2.0-beta.4 (99)</td>
+            <td>17 profiles (15 local)</td>
+            <td>Ad-hoc signed, unnotarized ZIP</td>
+            <td><a href="https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.4">Preview notes</a></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
     <div class="release-list">
-      <article><time datetime="2026-12-18">18 December 2026</time><div><h2>Windows x64 beta 5 · build 116</h2><p>Check CPU, memory and disk in the bottom bar, choose a memory allowance for your machine, and run Cellpose on CPU or a supported NVIDIA GPU. The installer is unsigned. <a href="https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.5">Download the Windows beta</a> or <a href="guide.html#install">check the installation steps</a>.</p></div></article>
-      <article><time datetime="2026-12-12">12 December 2026</time><div><h2>Mac Preview · build 99</h2><p>Find tools with Command+K, compare 17 model profiles in a list and give an assistant read access to one saved Cells table. Fifteen profiles can run locally after setup on supported systems. This optional Apple silicon build is ad-hoc signed and unnotarized. Beta 3 remains recommended. <a href="https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.4">Preview notes and download</a></p></div></article>
-      <article><time datetime="2026-12-08">8 December 2026</time><div><h2>Windows x64 alpha installer (v0.2.0-beta.3)</h2><p>An opt-in unsigned per-user Windows x64 alpha installer is now available alongside the Apple silicon beta 3 download. Windows may show an unknown-publisher warning. It includes the CPU PyTorch runtime and passed hosted Windows CI packaging, OpenSlide, microscopy export, reopen and uninstall checks; physical Windows laptop QA and some macOS-only optional model runtimes remain outside this alpha.</p><a href="https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.3">Read the release notes</a> or <a href="./#download">download for Mac or Windows x64</a>.</div></article>
-      <article><time datetime="2026-12-06">6 December 2026</time><div><h2>Version 0.2.0 beta 3</h2><p>Draw a box around an object with µSAM, segment fluorescent nuclei and cells with InstanSeg, or find spots with Spotiflow. The Model Zoo has 15 profiles. Eleven run locally after setup and four open results from other tools. The Mac download requires Apple silicon and macOS 14 or later.</p><a href="https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.3">Read the beta 3 release notes</a> or <a href="./#download">download for Mac</a>.</div></article>
-      <article><time datetime="2026-12-03">3 December 2026</time><div><h2>A field guide to Loci</h2><p>The website now has a searchable user guide, an illustrated Model Zoo and a closer look at the interface. On a phone, swipe the workbench image or its tabs to move between imaging modes.</p><a href="guide.html">Open the user guide</a></div></article>
-      <article><time datetime="2026-12-02">2 December 2026</time><div><h2>Follow a measurement across fields and into a volume</h2><p>Saved Cells tables can use indexed component results and retain their link to the exact object after correction. Reusable plate workflows can map acquisition channels per field. Named boxes and calibrated spheres can measure retained 3D labels above the full-grid display limit.</p><p>Exploratory PCA and polygon gates connect plotted objects to their source fields. A paired comparison preserves its replicate mapping and can be checked with the exported Python and R readers.</p><a href="guide.html#cell-tables">Compare cells across fields</a></div></article>
-      <article><time datetime="2026-11-29">29 November 2026</time><div><h2>Inspect gene counts on registered tissue sections</h2><p>Compare a gene across two Visium CytAssist sections, inspect a barcode on its own tissue image and save an ROI. The portable study workflow can include the original section files so the tissue and measured counts travel together.</p><a href="guide.html#spatial">Read spatial expression</a></div></article>
-      <article><time datetime="2026-11-28">28 November 2026</time><div><h2>Export fluorescence channels as a figure</h2><p>Place grayscale channels alongside their colour merge. Keep the same field across panels and put the scale bar or channel legend outside the specimen.</p><a href="guide.html#exports">Export a figure</a></div></article>
-      <article><time datetime="2026-10-19">19 October 2026</time><div><h2>Version 0.2.0 beta 2</h2><p>Folder-aware browsing, bounded classical previews and ROI parameters joined the desktop workflows. Folder selection and relative-path search make it easier to prepare image batches.</p><a href="https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.2">View the beta 2 release</a></div></article>
+      <article>
+        <time datetime="2026-12-20">20 December 2026</time>
+        <div>
+          <h2>Loci Imaging 1.0.124.0 for Windows <span class="release-tag">Microsoft Store</span></h2>
+          <p>Compare model outputs side by side and set up a model while you work. You can also move the Display panel to a separate window and see the shortcuts for the current tool.</p>
+          <p><a href="https://apps.microsoft.com/detail/9N9HLLK187WN">Open the Microsoft Store</a> or <a href="guide.html#install">read the installation guide</a>.</p>
+        </div>
+      </article>
+
+      <article>
+        <time datetime="2026-12-18">18 December 2026</time>
+        <div>
+          <h2>Windows x64 beta 5 (build 116) <span class="release-tag">Standalone</span></h2>
+          <p>Check CPU, memory, and disk headroom in the bottom bar, choose a memory allowance for your machine, and run Cellpose on CPU or a supported NVIDIA GPU. The standalone installer is unsigned. <a href="https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.5">Download the Windows beta</a> or <a href="guide.html#windows-source">review build 116 notes</a>.</p>
+        </div>
+      </article>
+
+      <article>
+        <time datetime="2026-12-12">12 December 2026</time>
+        <div>
+          <h2>Mac build 99 <span class="release-tag">Preview</span></h2>
+          <p>Find tools with Command+K, compare 17 model profiles in a list, and give an assistant read access to one saved Cells table. Fifteen profiles can run locally after setup on supported systems. This optional Apple silicon build is ad-hoc signed and unnotarized; beta 3 remains recommended for daily work. <a href="https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.4">Preview notes and download</a>.</p>
+        </div>
+      </article>
+
+      <article>
+        <time datetime="2026-12-08">8 December 2026</time>
+        <div>
+          <h2>Windows x64 alpha installer (v0.2.0-beta.3) <span class="release-tag">Archive</span></h2>
+          <p>An opt-in unsigned per-user Windows x64 alpha installer joined the Apple silicon beta 3 download, including the CPU PyTorch runtime and passing hosted Windows CI packaging, OpenSlide, microscopy export, reopen, and uninstall checks. <a href="https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.3">Release notes</a>.</p>
+        </div>
+      </article>
+
+      <article>
+        <time datetime="2026-12-06">6 December 2026</time>
+        <div>
+          <h2>Version 0.2.0 beta 3 <span class="release-tag">Mac recommended</span></h2>
+          <p>Draw a box around an object with µSAM, segment fluorescent nuclei and cells with InstanSeg, or detect spots with Spotiflow. Includes 15 Model Zoo profiles (11 running locally after setup, 4 importing results from other tools). Requires Apple silicon and macOS 14 or later. <a href="https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.3">Beta 3 release record</a>.</p>
+        </div>
+      </article>
+
+      <article>
+        <time datetime="2026-12-02">2 December 2026</time>
+        <div>
+          <h2>Follow a measurement across fields and into a volume</h2>
+          <p>Saved Cells tables use indexed component results and retain their link to the exact object after correction. Named boxes and calibrated spheres measure retained 3D labels above the full-grid display limit, and exported Cells tables include standalone Python and R readers. <a href="guide.html#cell-tables">Compare cells across fields</a>.</p>
+        </div>
+      </article>
+
+      <article>
+        <time datetime="2026-11-29">29 November 2026</time>
+        <div>
+          <h2>Inspect gene counts on registered tissue sections</h2>
+          <p>Compare a gene across two Visium CytAssist sections, inspect a barcode on its own tissue image, and save an ROI. Portable study exports can include the original section files so tissue and measured counts travel together. <a href="guide.html#spatial">Read spatial expression</a>.</p>
+        </div>
+      </article>
+
+      <article>
+        <time datetime="2026-11-28">28 November 2026</time>
+        <div>
+          <h2>Export fluorescence channels as a figure</h2>
+          <p>Place grayscale channels alongside their colour merge on an identical field of view, with the calibrated scale bar and channel legend outside the specimen. <a href="guide.html#exports">Export a figure</a>.</p>
+        </div>
+      </article>
+
+      <article>
+        <time datetime="2026-10-19">19 October 2026</time>
+        <div>
+          <h2>Version 0.2.0 beta 2</h2>
+          <p>Folder-aware browsing, bounded classical previews, and explicit ROI parameters joined the desktop workflows. <a href="https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.2">View beta 2 release</a>.</p>
+        </div>
+      </article>
     </div>
   </main>
+
   <footer class="site-footer">
     <div class="container">
       <div class="footer-top">
         <div class="footer-brand-col">
           <a class="brand" href="./"><img src="media/loci-symbol.webp" alt="" width="24" height="24"><span>Loci</span></a>
-          <p class="footer-scope">Local-first desktop workbench for biomedical imaging. Originals stay immutable and every number traces back to its source.</p>
+          <p class="footer-scope">Open-source biomedical imaging software for Mac and Windows.</p>
           <div class="footer-social">
             <a class="footer-icon-link" href="https://github.com/sidd-bme/loci-app" aria-label="Loci on GitHub">
               <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8a8 8 0 0 0 5.47 7.59c.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
             </a>
-            <a class="footer-icon-link" href="https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.3" aria-label="Loci releases">
-              <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5v7.5m0 0-3-3m3 3 3-3M2.75 13.25h10.5"/></svg>
+            <a class="footer-icon-link" href="https://apps.microsoft.com/detail/9N9HLLK187WN" aria-label="Loci Imaging on Microsoft Store">
+              <svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M1.5 1.5h6v6h-6v-6Zm7 0h6v6h-6v-6Zm-7 7h6v6h-6v-6Zm7 0h6v6h-6v-6Z"/></svg>
             </a>
           </div>
         </div>
         <nav class="footer-col" aria-label="Workbench">
           <p class="footer-col-title">Workbench</p>
           <ul>
-            <li><a href="workbench.html">Inside Loci</a></li>
+            <li><a href="workbench.html">Inside the workbench</a></li>
             <li><a href="models.html">Model Zoo</a></li>
             <li><a href="examples.html#specimen">Sample explorer</a></li>
-            <li><a href="compare.html">Tool comparison</a></li>
+            <li><a href="compare.html">Compare tools</a></li>
           </ul>
         </nav>
         <nav class="footer-col" aria-label="Documentation">
@@ -126,15 +239,16 @@
             <li><a href="guide.html">User guide</a></li>
             <li><a href="guide.html#install">Install Loci</a></li>
             <li><a href="guide.html#windows-notes">Windows notes</a></li>
-            <li><a href="updates.html">Updates</a></li>
+            <li><a href="updates.html" aria-current="page">Releases</a></li>
           </ul>
         </nav>
         <nav class="footer-col" aria-label="Project">
           <p class="footer-col-title">Project</p>
           <ul>
-            <li><a href="./#download">Downloads</a></li>
+            <li><a href="https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/Loci-0.2.0-beta.3-darwin-arm64.zip">Mac download</a></li>
+            <li><a href="https://apps.microsoft.com/detail/9N9HLLK187WN">Windows on Microsoft Store</a></li>
+            <li><a href="./#download">All downloads</a></li>
             <li><a href="https://github.com/sidd-bme/loci-app">Source on GitHub</a></li>
-            <li><a href="https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.3">Release checksums</a></li>
             <li><a href="media/credits.html">Image credits</a></li>
             <li><a href="privacy.html">Privacy policy</a></li>
           </ul>
@@ -144,9 +258,6 @@
         <span>Apache-2.0 open-source core</span>
         <span>Research software, not for clinical diagnosis</span>
       </div>
-    </div>
-    <div class="footer-horizon" aria-hidden="true">
-      <img src="media/hero.webp" alt="" loading="lazy" decoding="async" width="1024" height="1024">
     </div>
   </footer>
 </body>
