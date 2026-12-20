@@ -1,24 +1,41 @@
+/* Loci MCP Permission Boundary Schematic
+ * Flat, manual, keyboard-accessible, zero glow, zero layout-property transitions.
+ */
+
 loci-connection {
   display: block;
-  container-type: inline-size;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.connection-fallback {
+  padding-left: 1.25rem;
+  display: grid;
+  gap: 0.45rem;
+  font-size: 0.9rem;
+  color: var(--ink-secondary);
 }
 
 .lc-figure {
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  overflow: hidden;
+  container-type: inline-size;
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
 }
 
 .lc-stage-shell {
-  position: relative;
-  padding: clamp(1rem, 2.2cqw, 1.75rem);
   background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  padding: 0.85rem;
+  overflow-x: auto;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .lc-schematic {
   position: relative;
-  width: 100%;
+  min-width: 540px;
   aspect-ratio: 920 / 344;
 }
 
@@ -27,29 +44,27 @@ loci-connection {
   inset: 0;
   width: 100%;
   height: 100%;
-  display: block;
   pointer-events: none;
 }
 
 .lc-zone-ext {
-  fill: color-mix(in srgb, var(--bg-subtle) 65%, transparent);
-  stroke: var(--line);
-  stroke-width: 1.2;
+  fill: var(--bg);
+  stroke: var(--line-strong);
+  stroke-width: 1;
 }
 
 .lc-zone-local {
-  fill: color-mix(in srgb, var(--bg) 48%, transparent);
+  fill: var(--bg-subtle);
   stroke: var(--accent-border);
-  stroke-width: 1.25;
-  stroke-dasharray: 5 5;
+  stroke-width: 1;
+  stroke-dasharray: 4 4;
 }
 
 .lc-zone-label {
-  font-family: var(--font-sans);
-  font-size: 11px;
-  font-weight: 560;
-  letter-spacing: 0.01em;
   fill: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
 }
 
 .lc-zone-label-local {
@@ -57,60 +72,29 @@ loci-connection {
 }
 
 .lc-bus-label {
-  font-family: var(--font-mono);
-  font-size: 10px;
   fill: var(--ink-muted);
-  paint-order: stroke;
-  stroke: var(--surface);
-  stroke-width: 7px;
-  stroke-linejoin: round;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
 }
 
 .lc-wire-base {
   fill: none;
   stroke: var(--line-strong);
-  stroke-width: 1.75;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  transition: stroke 180ms var(--ease-snap), stroke-width 180ms var(--ease-snap);
+  stroke-width: 1.5;
+  transition: stroke 140ms var(--ease-snap);
+}
+
+.lc-wire-base.lc-wire-return {
+  stroke-dasharray: 4 4;
 }
 
 .lc-wire-base.is-lit {
-  stroke: color-mix(in srgb, var(--accent) 55%, var(--line-strong));
-  stroke-width: 2;
-}
-
-.lc-wire-return {
-  stroke-dasharray: 4 4;
-  opacity: 0.72;
-}
-
-.lc-wire-pulse {
-  fill: none;
   stroke: var(--accent);
-  stroke-width: 2.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-dasharray: 18 var(--wire-gap, 400);
-  stroke-dashoffset: 18;
-  opacity: 0;
-}
-
-.lc-wire-pulse.is-firing {
-  opacity: 1;
-  animation: lc-packet 0.58s cubic-bezier(0.4, 0, 0.2, 1) forwards;
-}
-
-@keyframes lc-packet {
-  0% { stroke-dashoffset: 18; opacity: 0.2; }
-  14% { opacity: 1; }
-  88% { opacity: 1; }
-  100% { stroke-dashoffset: calc(-1 * var(--wire-len, 120)); opacity: 0.15; }
 }
 
 .lc-arrow {
   fill: var(--line-strong);
-  transition: fill 180ms var(--ease-snap);
+  transition: fill 140ms var(--ease-snap);
 }
 
 .lc-arrow.is-lit {
@@ -128,280 +112,128 @@ loci-connection {
   top: var(--ny);
   width: var(--nw);
   height: var(--nh);
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  appearance: none;
+  display: flex;
   align-items: center;
-  gap: clamp(0.42rem, 0.9cqw, 0.72rem);
-  padding: clamp(0.45rem, 1cqw, 0.8rem) clamp(0.55rem, 1.2cqw, 0.9rem);
+  gap: 0.55rem;
+  padding: 0.5rem 0.65rem;
   border: 1px solid var(--line-strong);
-  border-radius: var(--radius-md);
-  background: var(--bg);
-  color: var(--ink-secondary);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition:
-    border-color 180ms var(--ease-snap),
-    background-color 180ms var(--ease-snap),
-    color 180ms var(--ease-snap),
-    box-shadow 200ms var(--ease-out),
-    transform 130ms var(--ease-snap);
+  transition: border-color 130ms var(--ease-snap), background-color 130ms var(--ease-snap);
 }
 
 .lc-node:hover {
   border-color: var(--ink-muted);
-  color: var(--ink);
-  transform: translateY(-1px);
-}
-
-.lc-node:active {
-  transform: scale(0.98);
-}
-
-.lc-node:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  background: var(--bg);
 }
 
 .lc-node[aria-current="step"] {
   border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent-soft) 72%, var(--bg));
-  color: var(--ink);
-  box-shadow: 0 4px 16px color-mix(in srgb, var(--accent) 16%, transparent), 0 0 0 1px var(--accent-border);
+  background: var(--accent-soft);
 }
 
 .lc-node-icon {
-  display: grid;
-  place-items: center;
-  width: clamp(2rem, 3.8cqw, 2.75rem);
-  height: clamp(2rem, 3.8cqw, 2.75rem);
-  border-radius: 8px;
-  border: 1px solid var(--line);
-  background: var(--surface);
-  color: var(--ink-secondary);
+  width: 24px;
+  height: 24px;
   flex-shrink: 0;
-  transition: border-color 180ms var(--ease-snap), color 180ms var(--ease-snap), background-color 180ms var(--ease-snap);
+  color: var(--ink-secondary);
 }
 
 .lc-node[aria-current="step"] .lc-node-icon {
-  border-color: var(--accent-border);
-  background: var(--accent-soft);
   color: var(--accent);
 }
 
 .lc-node-icon svg {
-  width: 62%;
-  height: 62%;
+  width: 100%;
+  height: 100%;
   fill: none;
   stroke: currentColor;
-  stroke-width: 1.75;
+  stroke-width: 1.65;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 
 .lc-node-copy {
   display: grid;
-  gap: 0.14rem;
+  gap: 0.1rem;
   min-width: 0;
 }
 
 .lc-node-title {
-  font-size: clamp(0.75rem, 1.35cqw, 0.92rem);
+  font-size: 0.78rem;
   font-weight: 600;
-  line-height: 1.15;
+  line-height: 1.2;
   color: var(--ink);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .lc-node-sub {
-  font-family: var(--font-mono);
-  font-size: clamp(0.64rem, 1.02cqw, 0.72rem);
+  font-size: 0.69rem;
   line-height: 1.25;
   color: var(--ink-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.lc-node[aria-current="step"] .lc-node-sub {
-  color: var(--accent);
 }
 
 .lc-detail {
-  display: grid;
-  grid-template-columns: minmax(0, 1.85fr) minmax(13rem, 1fr);
-  gap: 1.15rem 3rem;
-  align-items: center;
-  padding: 1.15rem clamp(1rem, 3cqw, 2.25rem);
-  min-height: 6.2rem;
-  border-top: 1px solid var(--line);
+  padding: 0.85rem 1rem;
   background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: 0.6rem 1.25rem;
+  align-items: baseline;
 }
 
 .lc-detail p {
-  font-size: 0.97rem;
-  line-height: 1.55;
-  max-width: 66ch;
+  font-size: 0.88rem;
   color: var(--ink);
 }
 
 .lc-detail dl {
-  border-left: 1px solid var(--line-strong);
-  padding-inline-start: 1.35rem;
+  display: grid;
+  gap: 0.12rem;
 }
 
 .lc-detail dt {
-  margin-bottom: 0.16rem;
   font-size: 0.74rem;
   color: var(--ink-muted);
 }
 
 .lc-detail dd {
-  font: 0.81rem/1.5 var(--font-mono);
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
   color: var(--accent);
-  overflow-wrap: anywhere;
 }
 
-.agent-example {
-  display: grid;
-  grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
-  gap: clamp(1.25rem, 4.5vw, 4.5rem);
-  padding-block: clamp(1.35rem, 3vw, 2.5rem);
-  border-block: 1px solid var(--line);
-}
-
-.agent-example h3 {
-  color: var(--accent);
-  font-size: 0.94rem;
-  letter-spacing: 0;
-}
-
-.agent-example blockquote {
-  font-size: clamp(1.2rem, 2vw, 1.7rem);
-  line-height: 1.38;
-  letter-spacing: -0.02em;
-  margin: 0.65rem 0 0;
-  max-width: 36ch;
-  text-wrap: pretty;
-}
-
-.agent-example ol {
-  display: grid;
-  gap: 0.7rem;
-  padding-left: 1.3rem;
-  margin: 0;
-  color: var(--ink-secondary);
-  font-size: 0.96rem;
-}
-
-.agent-example li { padding-left: 0.45rem; }
-.agent-example li::marker { color: var(--accent); font-variant-numeric: tabular-nums; }
-
-.agent-host-note {
-  margin-block: 1.25rem 1.8rem;
-  max-width: 90ch;
-  color: var(--ink-secondary);
-  font-size: 0.94rem;
-}
-
-@media (max-width: 740px) {
-  .agent-example { grid-template-columns: 1fr; }
-}
-
-@container (max-width: 680px) {
-  .lc-schematic {
-    aspect-ratio: auto;
+@media (max-width: 680px) {
+  .lc-detail {
+    grid-template-columns: minmax(0, 1fr);
   }
+}
 
-  .lc-wires {
-    display: none;
-  }
+/* At column width, give the labels room. On phones, keep all six steps in reach. */
+@container (max-width: 46rem) {
+  .lc-node-icon { display: none; }
+  .lc-node { padding: 0.25rem; justify-content: center; text-align: center; }
+}
 
+@container (max-width: 37rem) {
+  .lc-schematic { min-width: 0; aspect-ratio: auto; }
+  .lc-wires { display: none; }
   .lc-stages {
-    position: relative;
+    position: static;
     display: grid;
-    grid-template-columns: 1fr;
-    gap: 0.65rem;
-    padding-left: 1.35rem;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
   }
-
-  .lc-stages::before {
-    content: "";
-    position: absolute;
-    left: 0.48rem;
-    top: 1.2rem;
-    bottom: 1.2rem;
-    width: 2px;
-    background: linear-gradient(to bottom, var(--line-strong) 0 18%, var(--accent-border) 22% 100%);
-  }
-
   .lc-node {
-    position: relative;
-    left: auto;
-    top: auto;
+    position: static;
     width: auto;
     height: auto;
-    padding: 0.68rem 0.8rem;
-  }
-
-  .lc-node::before {
-    content: "";
-    position: absolute;
-    left: -1.12rem;
-    top: 50%;
-    width: 0.56rem;
-    height: 0.56rem;
-    transform: translateY(-50%);
-    border-radius: 50%;
-    background: var(--surface);
-    border: 2px solid var(--line-strong);
-    transition: border-color 160ms var(--ease-snap), background-color 160ms var(--ease-snap);
-  }
-
-  .lc-node[aria-current="step"]::before {
-    border-color: var(--accent);
-    background: var(--accent);
-  }
-
-  .lc-node[data-stage="1"] {
-    margin-top: 0.5rem;
-  }
-
-  .lc-node-icon {
-    width: 2.15rem;
-    height: 2.15rem;
-  }
-
-  .lc-node-title {
-    font-size: 0.88rem;
-  }
-
-  .lc-node-sub {
-    font-size: 0.72rem;
-  }
-
-  .lc-detail {
-    grid-template-columns: 1fr;
-    align-content: start;
-    gap: 0.7rem;
-    min-height: 8.8rem;
-  }
-
-  .lc-detail dl {
-    border: 0;
-    padding: 0;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .lc-wire-pulse,
-  .lc-node,
-  .lc-node-icon,
-  .lc-wire-base,
-  .lc-arrow {
-    animation: none !important;
-    transition: none !important;
+    min-height: 3.5rem;
   }
 }

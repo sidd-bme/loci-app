@@ -21,22 +21,48 @@ TASKS = {
     "detect": "Point detection",
 }
 ROUTES = {"local": "Run in Loci", "external": "Import results"}
-# Desktop release instructions differ from the source-environment requirements.
-MAC_BETA_RUNTIME = {
+# Release compatibility map for Mac beta 3 (build 96): 15 profiles, 11 local, 4 external.
+BETA3_ABSENT = {"livecell-phase-contrast", "mouse-embryo-live-3d"}
+BETA3_EXTERNAL = {
+    "mesmer-multiplex-tissue",
+    "n2v2-sem",
+    "care-planaria-3d",
+    "organoidtracker-2",
+}
+# Desktop release runtime summaries when source-environment strings are too developer-specific.
+DESKTOP_RUNTIME = {
     "cellpose-sam-v2": (
-        "The Mac beta includes Cellpose 4.2.1.1. Select Cellpose-SAM v2 in "
-        "Segment & measure, then download or import its verified cpsam_v2 checkpoint (1.23 GB)."
+        "Windows and Mac releases include Cellpose 4.2.1.1 (CPU, plus optional NVIDIA CUDA on Windows x64). "
+        "Download or import the verified cpsam_v2 checkpoint (1.23 GB) on first run."
     ),
     "bioimageio-nuclei-boundary-onnx": (
-        "The Mac beta includes the ONNX CPU runtime. Choose Install from catalog "
-        "in Use a model, or import the supported model package from disk."
+        "Includes the bounded ONNX CPU runtime. Choose Install from catalog "
+        "in Use a model, or import a compatible model package from disk."
     ),
     "mindgrab": (
-        "Choose the official brainchop-1.1.3-macos-arm64.tar.gz runtime archive. "
-        "The Mac beta requires Apple silicon and macOS 14 or later."
+        "Requires the official brainchop-1.1.3 runtime archive for your platform."
     ),
 }
-# These registered images already ship with the interactive model comparison.
+# Short descriptions for browsing. Keep the model guide's exact output and licence below.
+MODEL_USES = {
+    "cellpose-sam-v2": "Outline individual cells and measure the signal in each selected channel.",
+    "micro-sam-vit-b-lm": "Mark an object with a prompt and inspect the outline the model suggests.",
+    "stardist-2d-versatile-fluo": "Find nuclei in a fluorescence image and measure the area and intensity of each one.",
+    "bioimageio-nuclei-boundary-onnx": "Preview likely nuclear boundaries before accepting the masks for measurement.",
+    "puma-tissue-cpu": "Identify regions of epidermis on an H&E slide and review all six predicted tissue classes.",
+    "livecell-phase-contrast": "Separate individual cells in phase contrast images and inspect their boundaries.",
+    "mouse-embryo-live-3d": "Explore predicted cell boundaries through the depth of a mouse embryo image.",
+    "plantseg-ovules-ds1x": "Outline plant cells in 3D and measure their volume and intensity.",
+    "instanseg-fluorescence": "Compare nuclear and whole-cell measurements on the same fluorescence image.",
+    "mesmer-multiplex-tissue": "Outline nuclei or whole cells in a multiplex tissue image.",
+    "dynacell-ipsc-nucleus": "Compare a predicted nuclear stain with the original 3D phase image.",
+    "care-planaria-3d": "Compare a restored low-light image with the original stack and inspect the model’s uncertainty estimate.",
+    "organoidtracker-2": "Locate nuclei in 3D. Import a tracking file to review movement and cell divisions over time.",
+    "mindgrab": "Inspect a brain mask on an MRI scan and measure the volume it encloses.",
+    "stardist-tapenade-3d": "Identify individual nuclei across slices and measure the signal within each one.",
+    "n2v2-sem": "Compare a denoised scanning electron micrograph with the original image.",
+    "spotiflow-fluo-live": "Locate fluorescent spots and inspect the intensity and detection probability of each one.",
+}
 SHARED_IMAGES = {"cellpose-sam-v2", "puma-tissue-cpu", "stardist-2d-versatile-fluo"}
 
 
@@ -60,6 +86,14 @@ def replace_section(path, section, lines):
     path.write_text(
         before + start + "\n" + "\n".join(lines) + "\n" + end + after, encoding="utf-8"
     )
+
+
+def beta3_route(key, current_mode):
+    if key in BETA3_ABSENT:
+        return "absent"
+    if key in BETA3_EXTERNAL:
+        return "external"
+    return current_mode
 
 
 def main():
@@ -93,7 +127,9 @@ def main():
             shutil.copyfile(folder / "thumbnail.webp", SITE / image)
         task = TASKS[profile["task"]]
         mode = profile["execution"]
+        b3_mode = beta3_route(key, mode)
         route = ROUTES[mode]
+        route_cls = "execution is-external" if mode == "external" else "execution"
         name = words(profile["name"])
         subject = words(credit["subject"])
         image_kind = (
@@ -101,25 +137,30 @@ def main():
         )
         details = []
         for title, field in [
-            ("Input to Loci", "input"),
+            ("Input", "input"),
+            ("Output", "output_summary"),
             ("Open in Loci", "workspace"),
             ("Runtime", "runtime_requirement"),
-            ("Weights", "weights_license"),
+            ("Model weights license", "weights_license"),
         ]:
             value = profile[field]
             if field == "runtime_requirement":
-                value = MAC_BETA_RUNTIME.get(key, value)
+                value = DESKTOP_RUNTIME.get(key, value)
             details.append(f"<dt>{title}</dt><dd>{words(value)}</dd>")
         paper = link(
             "https://doi.org/" + quote(profile["publication"], safe="/._-()"),
             "Method publication",
         )
-        cards.append(f'''      <article class="model-entry" id="{key}" data-task="{task}" data-route="{mode}">
+        cards.append(f'''      <article class="model-entry" id="{key}" data-task="{task}" data-route="{mode}" data-route-beta3="{b3_mode}">
         <div class="model-summary">
           <figure><img src="{image}" alt="{subject}" loading="lazy" decoding="async"><figcaption>{image_kind}</figcaption></figure>
-          <div><p class="model-task">{task}</p><h2>{name}</h2><p>{words(profile["output_summary"])}</p><p class="execution">{route}</p></div>
+          <div>
+            <div class="model-meta-row"><span class="model-task">{task}</span><span class="{route_cls}">{route}</span></div>
+            <h2>{name}</h2>
+            <p>{words(MODEL_USES.get(key, profile["output_summary"]))}</p>
+          </div>
         </div>
-        <details><summary>Model details<span class="visually-hidden"> for {name}</span></summary>
+        <details><summary>Details and license<span class="visually-hidden"> for {name}</span></summary>
           <dl>{"".join(details)}</dl><p>{paper} ({words(profile["publication_status"])}). <a href="media/credits.html#model-{key}">Example credit</a>.</p>
         </details>
       </article>''')

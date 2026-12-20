@@ -3,15 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Compare imaging workbenches | Loci</title>
-  <meta name="description" content="Compare research workflows in Loci, Fiji/ImageJ, QuPath, napari, CellProfiler and Imaris. Learn what to check before moving a result between tools.">
-  <meta name="color-scheme" content="dark light">
-  <meta name="theme-color" content="#0b0d0f">
+  <title>Using Loci alongside other imaging tools | Loci</title>
+  <meta name="description" content="How Loci works alongside Fiji/ImageJ, QuPath, napari, CellProfiler, and Imaris, and what to verify before moving results between tools.">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f6f5f0">
   <link rel="alternate" type="text/plain" href="llms.txt" title="Loci interfaces and permissions">
   <link rel="canonical" href="https://sidd-bme.github.io/loci-app/compare.html">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="Compare imaging workbenches | Loci">
-  <meta property="og:description" content="Compare research workflows in Loci, Fiji/ImageJ, QuPath, napari, CellProfiler and Imaris. Learn what to check before moving a result between tools.">
+  <meta property="og:title" content="Using Loci alongside other imaging tools | Loci">
+  <meta property="og:description" content="Workflow guide and verification checklist for using Loci alongside Fiji, QuPath, napari, CellProfiler, and Imaris.">
   <meta property="og:url" content="https://sidd-bme.github.io/loci-app/compare.html">
   <meta property="og:image" content="https://sidd-bme.github.io/loci-app/media/loci-workbench-share.jpg?v=2">
   <meta property="og:image:width" content="1200">
@@ -19,15 +19,16 @@
   <meta property="og:image:alt" content="Loci scientific imaging workbench displaying a fluorescent human stem-cell colony.">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="media/loci-mark.png" type="image/png">
-  <link rel="preload" href="fonts/instrument-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="fonts/jetbrains-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/ibm-plex-sans-latin-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/ibm-plex-sans-latin-500.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/ibm-plex-mono-latin-400.woff2" as="font" type="font/woff2" crossorigin>
   <script>
     (function () {
       try {
         var saved = localStorage.getItem('loci-theme');
-        document.documentElement.dataset.theme = saved === 'light' ? 'light' : 'dark';
+        document.documentElement.dataset.theme = saved === 'dark' ? 'dark' : 'light';
       } catch (e) {
-        document.documentElement.dataset.theme = 'dark';
+        document.documentElement.dataset.theme = 'light';
       }
     })();
   </script>
@@ -39,24 +40,24 @@
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to main content</a>
+
   <header class="site-header" id="site-header">
     <div class="header-inner">
       <a class="brand" href="./" aria-label="Loci home">
         <img src="media/loci-symbol.webp" width="26" height="26" alt="" decoding="async">
-        <span class="brand-name">Loci</span>
+        <span>Loci</span>
       </a>
 
       <nav class="site-nav" aria-label="Primary">
         <a href="workbench.html">Workbench</a>
         <a href="models.html">Model Zoo</a>
         <a href="guide.html">User guide</a>
-        <a href="compare.html" aria-current="page">Compare</a>
-        <a href="updates.html">Updates</a>
+        <a href="updates.html">Releases</a>
       </nav>
 
       <div class="header-actions">
         <a class="nav-download" href="./#download">Download</a>
-        <button type="button" id="theme-toggle" class="theme-toggle" role="switch" aria-label="Dark theme" aria-checked="true">
+        <button type="button" id="theme-toggle" class="theme-toggle" role="switch" aria-label="Dark theme" aria-checked="false">
           <svg viewBox="0 0 32 32" width="22" height="22" aria-hidden="true" focusable="false">
             <defs><mask id="eclipse-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="32">
               <rect width="32" height="32" fill="white"/>
@@ -74,8 +75,8 @@
             <a href="workbench.html">Workbench</a>
             <a href="models.html">Model Zoo</a>
             <a href="guide.html">User guide</a>
-            <a href="compare.html" aria-current="page">Compare</a>
-            <a href="updates.html">Updates</a>
+            <a href="updates.html">Releases</a>
+            <a href="compare.html" aria-current="page">Compare tools</a>
             <a href="./#download">Download</a>
           </nav>
         </details>
@@ -83,22 +84,22 @@
     </div>
   </header>
 
-  <main id="main" class="reader compare-page container">
+  <main id="main" class="reader container">
     <header class="reader-head">
-      <h1>Which tool fits your study?</h1>
-      <p>Start with the step your lab needs to get right. For a fluorescence measurement, that might mean tracing an outlier back to its mask. For a time series, it might mean correcting a link between frames.</p>
+      <h1>Loci and other imaging tools</h1>
+      <p>See how Loci fits into a workflow with Fiji, QuPath, napari, CellProfiler or Imaris. When you move measurements between programs, check that they still refer to the same part of the image.</p>
     </header>
 
-    <section class="cmp-matrix-section" id="matrix" aria-labelledby="cmp-matrix-heading">
+    <section id="matrix" aria-labelledby="cmp-matrix-heading">
       <div class="cmp-section-head">
-        <h2 id="cmp-matrix-heading">Compare workflows</h2>
-        <p>Each column shows one use case. Follow the tool name for its documentation. Features vary by version, plugin and package.</p>
+        <h2 id="cmp-matrix-heading">Choosing a tool for each step</h2>
+        <p>Select a tool name for its documentation. Features vary by version and plugin. Last reviewed in December 2026.</p>
       </div>
       <div class="cmp-table-wrap" role="region" aria-labelledby="cmp-matrix-heading" tabindex="0">
         <table class="cmp-matrix">
           <thead>
             <tr>
-              <th scope="col">Study design</th>
+              <th scope="col">Study step</th>
               <th scope="col" class="is-loci"><a href="guide.html#cell-tables">Loci</a></th>
               <th scope="col"><a href="https://imagej.net/plugins/trackmate/">Fiji / ImageJ</a></th>
               <th scope="col"><a href="https://qupath.readthedocs.io/en/stable/docs/scripting/workflows_to_scripts.html">QuPath</a></th>
@@ -109,31 +110,31 @@
           </thead>
           <tbody>
             <tr>
-              <th scope="row">Task</th>
-              <td class="is-loci">Inspect a cell behind a data point</td>
-              <td>Track fluorescent spots</td>
-              <td>Repeat an analysis across slides</td>
-              <td>Build an interactive Python tool</td>
-              <td>Measure cell features across images</td>
+              <th scope="row">Primary fit</th>
+              <td class="is-loci">Inspect a cell behind a data point and keep edits versioned</td>
+              <td>Track fluorescent spots and macro pipelines</td>
+              <td>Script whole-slide pathology analyses</td>
+              <td>Prototype interactive Python image plugins</td>
+              <td>Batch-measure cell features across plates</td>
               <td>Track dividing cells in 3D over time</td>
             </tr>
             <tr>
-              <th scope="row">Start with</th>
-              <td class="is-loci">A saved Cells table</td>
-              <td>TrackMate</td>
-              <td>A project and command history</td>
-              <td>A plugin widget</td>
-              <td>A pipeline of analysis modules</td>
+              <th scope="row">Typical entry point</th>
+              <td class="is-loci">Saved study &amp; reviewed Cells table</td>
+              <td>TrackMate / ImageJ macros</td>
+              <td>Project and command history</td>
+              <td>Python plugin widget</td>
+              <td>Pipeline of analysis modules</td>
               <td>Imaris for Tracking</td>
             </tr>
             <tr>
               <th scope="row">Check by hand</th>
-              <td class="is-loci">Mask revision and raw channel</td>
-              <td>Missed spots and false links</td>
-              <td>Regions included on each slide</td>
-              <td>Axis order and layer scale</td>
+              <td class="is-loci">Mask revision and raw measurement channel</td>
+              <td>Missed spots and false frame links</td>
+              <td>Included tissue regions on each slide</td>
+              <td>Axis order and layer voxel scale</td>
               <td>Objects touching the field edge</td>
-              <td>Parent and daughter tracks</td>
+              <td>Parent and daughter track splits</td>
             </tr>
           </tbody>
         </table>
@@ -143,8 +144,8 @@
     <section class="cmp-h2h" id="head-to-head" aria-labelledby="cmp-h2h-heading">
       <div class="cmp-h2h-head">
         <div>
-          <h2 id="cmp-h2h-heading">Where Loci fits</h2>
-          <p>Choose a tool you already use to see a related workflow in Loci.</p>
+          <h2 id="cmp-h2h-heading">Working across applications</h2>
+          <p>Choose a tool to see an example workflow.</p>
         </div>
         <div class="cmp-filter-bar js-only" role="group" aria-label="Show comparisons by tool">
           <button type="button" class="cmp-filter-btn" aria-pressed="true" data-cmp-filter="all">All tools</button>
@@ -158,65 +159,65 @@
 
       <div class="cmp-versus-list">
         <article class="cmp-versus" data-cmp-tool="fiji" id="vs-fiji">
-          <div class="cmp-versus-title">
+          <div>
             <h3>Fiji / ImageJ</h3>
-            <p class="cmp-versus-lead">Tracking fluorescent spots</p>
+            <p class="cmp-versus-lead">Tracking spots and custom macros</p>
           </div>
           <div class="cmp-versus-body">
-            <p>Use <a href="https://imagej.net/plugins/trackmate/">TrackMate in Fiji</a> to choose a spot detector and tracker, then edit missing or incorrect links between frames.</p>
-            <p>In Loci, <a href="guide.html#time-registration">inspect a trajectory</a> on the source slices. Check the time interval and the coordinate origin before interpreting displacement.</p>
+            <p>Use <a href="https://imagej.net/plugins/trackmate/">TrackMate in Fiji</a> to tune a spot detector and tracker, then edit missing or incorrect links between frames.</p>
+            <p>In Loci, <a href="guide.html#time-registration">inspect trajectories</a> on the source slices and confirm the time interval and coordinate origin before interpreting displacement.</p>
           </div>
         </article>
 
         <article class="cmp-versus" data-cmp-tool="qupath" id="vs-qupath">
-          <div class="cmp-versus-title">
+          <div>
             <h3>QuPath</h3>
-            <p class="cmp-versus-lead">Working across tissue sections</p>
+            <p class="cmp-versus-lead">Whole-slide pathology projects</p>
           </div>
           <div class="cmp-versus-body">
-            <p>If you have tuned a slide analysis in QuPath, <a href="https://qupath.readthedocs.io/en/stable/docs/scripting/workflows_to_scripts.html">turn the recorded workflow into a script</a> and run it on selected images in the project.</p>
-            <p>For supported Visium CytAssist sections, use Loci to <a href="./#spatial">inspect a gene count on the tissue</a>. Check the section as well as the spot barcode when comparing locations.</p>
+            <p>Once a slide workflow is tuned in QuPath, <a href="https://qupath.readthedocs.io/en/stable/docs/scripting/workflows_to_scripts.html">convert its command history into a Groovy script</a> to batch across slides.</p>
+            <p>For supported Visium CytAssist sections, use Loci to <a href="examples.html#spatial">inspect gene counts directly on each registered H&amp;E section</a> while preserving per-section coordinates.</p>
           </div>
         </article>
 
         <article class="cmp-versus" data-cmp-tool="napari" id="vs-napari">
-          <div class="cmp-versus-title">
+          <div>
             <h3>napari</h3>
-            <p class="cmp-versus-lead">Developing a segmentation method</p>
+            <p class="cmp-versus-lead">Developing new Python methods</p>
           </div>
           <div class="cmp-versus-body">
-            <p>To test a new Python algorithm interactively, <a href="https://napari.org/dev/plugins/building_a_plugin/guides.html">expose its controls in a napari widget</a> and inspect the resulting layers.</p>
-            <p>To review a compatible label image in Loci, <a href="guide.html#segmentation">import it against the original crop and grid</a>. Corrections create a new revision so you can still compare with the model output.</p>
+            <p>When building a new algorithm in Python, <a href="https://napari.org/dev/plugins/building_a_plugin/guides.html">expose controls in a napari widget</a> to iterate interactively on arrays.</p>
+            <p>To audit and archive outputs in Loci, <a href="guide.html#segmentation">import compatible integer label TIFFs against the original crop and grid</a>. Manual edits write linked child revisions so the original model prediction remains intact.</p>
           </div>
         </article>
 
         <article class="cmp-versus" data-cmp-tool="cellprofiler" id="vs-cellprofiler">
-          <div class="cmp-versus-title">
+          <div>
             <h3>CellProfiler</h3>
-            <p class="cmp-versus-lead">Measuring a field of cells</p>
+            <p class="cmp-versus-lead">High-content plate pipelines</p>
           </div>
           <div class="cmp-versus-body">
-            <p>Use a <a href="https://cellprofiler.org/">CellProfiler pipeline</a> to apply the same sequence of processing and measurement modules across an image set.</p>
-            <p>To investigate an outlier in a Loci Cells table, <a href="./#workflows">follow the point back to the cell</a>. Check whether the mask crosses the crop edge and which channel supplied the intensity.</p>
+            <p>Use a <a href="https://cellprofiler.org/">CellProfiler pipeline</a> to execute fixed processing and feature extraction modules over large image sets.</p>
+            <p>When investigating an outlier in a Loci Cells table, <a href="./#workflows">trace the plotted point directly back to its mask</a>, inspect whether it touches the crop edge, and verify which raw channel supplied the intensity.</p>
           </div>
         </article>
 
         <article class="cmp-versus" data-cmp-tool="imaris" id="vs-imaris">
-          <div class="cmp-versus-title">
+          <div>
             <h3>Imaris</h3>
-            <p class="cmp-versus-lead">Inspecting a division over time</p>
+            <p class="cmp-versus-lead">3D visualization and cell divisions</p>
           </div>
           <div class="cmp-versus-body">
-            <p><a href="https://imaris.oxinst.com/products/imaris-for-tracking">Imaris for Tracking</a> combines 3D visualization with automatic tracking and lineage trees for dividing objects.</p>
-            <p>If your lab already has a supported OrganoidTracker graph, <a href="./#mode-organoid-lineage">review the lineage in Loci</a>. Follow the proposed division through adjacent frames on the original image.</p>
+            <p><a href="https://imaris.oxinst.com/products/imaris-for-tracking">Imaris for Tracking</a> pairs 3D rendering with automated tracking and lineage trees for dividing cells.</p>
+            <p>Loci reads native Imaris <span class="mono">.ims</span> volumes directly, and for supported OrganoidTracker graphs lets you <a href="./#mode-organoid-lineage">audit divisions across adjacent frames on the original slices</a>.</p>
           </div>
         </article>
       </div>
     </section>
 
     <section class="reading-note" aria-labelledby="cmp-pillars-heading">
-      <h2 id="cmp-pillars-heading">Before you switch tools</h2>
-      <p>Pick a representative field and a cell near its edge. Record the crop origin, axis order, calibration, time point and channel. Reopen the exported data and compare the mask, pixel count and raw mean for the same cell. Investigate any discrepancy before moving the rest of the study.</p>
+      <h2 id="cmp-pillars-heading">Before you transfer a dataset</h2>
+      <p>Start with one field that includes a cell at the edge. Record the crop origin, axis order, voxel spacing, time point and channel. Reopen the exported data and check the mask size and mean intensity against the original measurements before continuing.</p>
       <div class="cmp-bottom-links">
         <a href="guide.html#exports">Choose an export in Loci</a>
         <a href="workbench.html">Explore the workbench</a>
@@ -230,23 +231,23 @@
       <div class="footer-top">
         <div class="footer-brand-col">
           <a class="brand" href="./"><img src="media/loci-symbol.webp" alt="" width="24" height="24"><span>Loci</span></a>
-          <p class="footer-scope">Local-first desktop workbench for biomedical imaging. Originals stay immutable and every number traces back to its source.</p>
+          <p class="footer-scope">Open-source biomedical imaging software for Mac and Windows.</p>
           <div class="footer-social">
             <a class="footer-icon-link" href="https://github.com/sidd-bme/loci-app" aria-label="Loci on GitHub">
               <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8a8 8 0 0 0 5.47 7.59c.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
             </a>
-            <a class="footer-icon-link" href="https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.3" aria-label="Loci releases">
-              <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5v7.5m0 0-3-3m3 3 3-3M2.75 13.25h10.5"/></svg>
+            <a class="footer-icon-link" href="https://apps.microsoft.com/detail/9N9HLLK187WN" aria-label="Loci Imaging on Microsoft Store">
+              <svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M1.5 1.5h6v6h-6v-6Zm7 0h6v6h-6v-6Zm-7 7h6v6h-6v-6Zm7 0h6v6h-6v-6Z"/></svg>
             </a>
           </div>
         </div>
         <nav class="footer-col" aria-label="Workbench">
           <p class="footer-col-title">Workbench</p>
           <ul>
-            <li><a href="workbench.html">Inside Loci</a></li>
+            <li><a href="workbench.html">Inside the workbench</a></li>
             <li><a href="models.html">Model Zoo</a></li>
             <li><a href="examples.html#specimen">Sample explorer</a></li>
-            <li><a href="compare.html">Tool comparison</a></li>
+            <li><a href="compare.html" aria-current="page">Compare tools</a></li>
           </ul>
         </nav>
         <nav class="footer-col" aria-label="Documentation">
@@ -255,15 +256,16 @@
             <li><a href="guide.html">User guide</a></li>
             <li><a href="guide.html#install">Install Loci</a></li>
             <li><a href="guide.html#windows-notes">Windows notes</a></li>
-            <li><a href="updates.html">Updates</a></li>
+            <li><a href="updates.html">Releases</a></li>
           </ul>
         </nav>
         <nav class="footer-col" aria-label="Project">
           <p class="footer-col-title">Project</p>
           <ul>
-            <li><a href="./#download">Downloads</a></li>
+            <li><a href="https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/Loci-0.2.0-beta.3-darwin-arm64.zip">Mac download</a></li>
+            <li><a href="https://apps.microsoft.com/detail/9N9HLLK187WN">Windows on Microsoft Store</a></li>
+            <li><a href="./#download">All downloads</a></li>
             <li><a href="https://github.com/sidd-bme/loci-app">Source on GitHub</a></li>
-            <li><a href="https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.3">Release checksums</a></li>
             <li><a href="media/credits.html">Image credits</a></li>
             <li><a href="privacy.html">Privacy policy</a></li>
           </ul>
@@ -273,9 +275,6 @@
         <span>Apache-2.0 open-source core</span>
         <span>Research software, not for clinical diagnosis</span>
       </div>
-    </div>
-    <div class="footer-horizon" aria-hidden="true">
-      <img src="media/hero.webp" alt="" loading="lazy" decoding="async" width="1024" height="1024">
     </div>
   </footer>
 </body>
