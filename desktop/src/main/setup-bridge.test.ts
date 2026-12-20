@@ -42,7 +42,7 @@ const model: LocalModel = {
   source_format: "loci", status: "compatible", license: "MIT", thumbnail_data_url: null,
   description: notes.description, creator: notes.creator, rights: notes.rights,
 };
-const channels = ["read", "save", "runtime", "cancel", "models", "import", "check", "use"];
+const channels = ["storage", "downloads", "read", "save", "runtime", "cancel", "models", "import", "check", "use"];
 const event = { sender: { send: vi.fn(), isDestroyed: () => false } };
 const owner = { webContents: event.sender, isDestroyed: () => false } as unknown as BrowserWindow;
 let currentWindow: BrowserWindow | null;
@@ -181,7 +181,7 @@ describe("setup IPC", () => {
     mocks.request.mockClear();
     for (const [channel, ...args] of [
       ["read", profile], ["save", choice, profile], ["runtime", "download", root],
-      ["runtime", "arbitrary"], ["cancel", "other"], ["models", root],
+      ["runtime", "arbitrary"], ["cancel", "other"], ["models", root], ["storage", root], ["downloads", root],
       ["import", { ...notes, path: source }], ["import", { ...notes, library_root: root }],
       ["import", { ...notes, thumbnail_path: thumbnail }], ["import", { ...notes, chooseThumbnail: 1 }],
       ["import", { ...notes, creator: "x".repeat(161) }], ["import", { ...notes, rights: false }],

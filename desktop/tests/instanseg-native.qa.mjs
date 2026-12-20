@@ -10,7 +10,7 @@ import { inspectNativePreview, compareNativePreview } from "./native-model-previ
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { installAtlasPickers, openAtlasAction } from "./model-atlas-qa-helpers.mjs";
+import { downloadFromZoo, installAtlasPickers, openAtlasAction } from "./model-atlas-qa-helpers.mjs";
 import {
   close, dialogCalls, executableFile, fileIdentity, inside, launch, plainFile, waitForSavedStudyCopy, projectRoot,
   requiredPath, run, sha256,
@@ -206,12 +206,17 @@ async function journey() {
     await page.locator(`[data-viewer-source="${imported.id}"][data-prepared="true"]`).waitFor();
 
     report.stage = "Install official model";
-    await openAtlasAction(page, "instanseg-fluorescence", "Segment nuclei and cells");
+    const fromZoo = download && process.env.LOCI_QA_ZOO_DOWNLOAD === "1";
+    await openAtlasAction(page, "instanseg-fluorescence", "Segment nuclei and cells", fromZoo ? async zoo => {
+      report.catalog = await downloadFromZoo(page, zoo, output, { storage: /InstanSeg/ });
+    } : undefined);
     const panel = page.getByRole("region", { name: "InstanSeg nuclei and cells", exact: true });
     await panel.getByText(/Acquisition pixel size is unknown|No physical XY pixel size/).waitFor();
     const predict = panel.getByRole("button", { name: "Run and save both label layers", exact: true });
-    assert.equal(await predict.isEnabled(), false);
-    await panel.getByRole("button", { name: download ? "Download model" : "Choose model ZIP…", exact: true }).click();
+    if (!fromZoo) {
+      assert.equal(await predict.isEnabled(), false);
+      await panel.getByRole("button", { name: download ? "Download model" : "Choose model ZIP…", exact: true }).click();
+    }
     await panel.getByText("CPU runtime ready. InstanSeg model verified.", { exact: true }).waitFor({ timeout: 180_000 });
     const secondChannel = panel.getByRole("checkbox", { name: /^Channel 2(?:, .+)?$/ });
     assert.equal(await secondChannel.isChecked(), false);

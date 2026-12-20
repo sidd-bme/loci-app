@@ -1,12 +1,15 @@
+import { modelSelection } from "../../shared/model-selection";
+import { isSpotiflowId } from "../../shared/spotiflow";
 import { isMicrosamId } from "../../shared/microsam";
 import {
   isModelLibraryId,
+  type ModelLibraryEntry,
   type ModelLibrarySelectionId,
   type ModelLibraryTaskCategory,
 } from "../../shared/model-library";
 
 function isExampleId(id: string): id is ModelLibrarySelectionId {
-  return id === "cellpose-sam" || isMicrosamId(id) || isModelLibraryId(id);
+  return id === "cellpose-sam" || id === "stardist-2d-paper-dsb2018" || isMicrosamId(id) || isSpotiflowId(id) || isModelLibraryId(id);
 }
 
 export type ModelZooExampleKind = "prediction" | "input-only";
@@ -254,3 +257,35 @@ const bundledMediaFiles = import.meta.glob<string>("./examples/*/*.webp", {
 
 export const BUNDLED_MODEL_ZOO_EXAMPLES: ModelZooExampleRegistry =
   buildModelZooExampleRegistry(bundledCreditFiles, bundledMediaFiles);
+
+function originalDigest(example: ModelZooPredictionExample): string | null {
+  const files = example.credit.extraMetadata.files;
+  if (!files || typeof files !== "object" || !("original.webp" in files)) return null;
+  const original = files["original.webp"];
+  if (!original || typeof original !== "object" || !("sha256" in original)) return null;
+  return typeof original.sha256 === "string" && /^[a-f0-9]{64}$/.test(original.sha256) ? original.sha256 : null;
+}
+
+const compactNames: Partial<Record<ModelLibrarySelectionId, string>> = {
+  "cellpose-sam": "cpsam",
+  "cellpose-sam-v2": "cpsam v2",
+  "stardist-2d-versatile-fluo": "Versatile",
+  "stardist-2d-paper-dsb2018": "DSB 2018",
+};
+
+// A shared field of view is essential. Equal dimensions alone can hide different crops.
+// specimen-media.test.ts also checks each bundled asset against its recorded digest.
+export function matchingPredictions(entry: Readonly<ModelLibraryEntry>, selected: ModelZooResolvedExample) {
+  if (selected.kind !== "prediction" || selected !== BUNDLED_MODEL_ZOO_EXAMPLES[selected.modelId]) return [];
+  const digest = originalDigest(selected);
+  if (!digest) return [];
+  const family = modelSelection(entry).variants;
+  if (!family.some(item => item.id === selected.modelId)) return [];
+  return family.flatMap(({ id, name }) => {
+    if (!isExampleId(id)) return [];
+    const example = BUNDLED_MODEL_ZOO_EXAMPLES[id];
+    if (example?.kind !== "prediction" || example.credit.sourceUrl !== selected.credit.sourceUrl ||
+        originalDigest(example) !== digest) return [];
+    return [{ example, label: compactNames[id] ?? name }];
+  });
+}

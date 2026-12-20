@@ -1,3 +1,4 @@
+import { useZooSetupChange } from "./model-zoo/setup-change";
 import { useRuntimeInstallPlan } from "./use-runtime-install-plan";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import {
@@ -137,6 +138,7 @@ export function CarePlanariaPanel(props: CarePlanariaPanelProps) {
     return () => { live = false; window.clearTimeout(timer); };
   }, [stardistInstallProgress, installing]);
   const runtimeActive = installing || progress !== null;
+  useZooSetupChange("care-planaria-3d", runtimeActive || pending !== null, () => { void refreshRef.current(); });
   const locked = busy || pending !== null || runtimeActive;
   const fits = plan?.platform_supported && plan.available_bytes >= plan.required_free_bytes;
   const [field, setField] = useState<CareLayerField>("image");

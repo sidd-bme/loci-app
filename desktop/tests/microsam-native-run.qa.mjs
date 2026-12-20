@@ -758,18 +758,26 @@ export async function runMicrosamNativeQa(options = {}) {
     const pickers = [{ title: add, file: source }];
     if (!download) pickers.push({ title: variant.chooseTitle, file: weights });
     const page = await start("first-profile", pickers, saved);
-    await page.getByRole("button", { name: "Open images", exact: true }).click();
-    const before = await waitForSnapshot(page, (s) => s?.sources.length === 1, "original 16-bit DAPI plane");
-    const [src] = before.sources;
-    assert.equal(src.source_kind, "native");
-    assert.equal(src.sha256, sourceSha);
-    assert.equal(src.metadata.selected_series, 0);
-    assert.deepEqual(src.metadata.channel_dtypes, ["uint16"]);
-    assert.deepEqual(before.results, []);
-    await page.locator(`[data-viewer-source="${src.id}"][data-prepared="true"]`).waitFor();
+    const fromZoo = download && process.env.LOCI_QA_ZOO_DOWNLOAD === "1";
+    const whileOpening = process.env.LOCI_QA_ZOO_BACKGROUND_OPEN === "1";
+    if (whileOpening) assert.ok(fromZoo, "Background open requires a managed Model Zoo download");
+    async function openImage() {
+      await page.getByRole("button", { name: "Open images", exact: true }).click();
+      const before = await waitForSnapshot(page, (s) => s?.sources.length === 1, "original 16-bit DAPI plane");
+      const [src] = before.sources;
+      assert.equal(src.source_kind, "native");
+      assert.equal(src.sha256, sourceSha);
+      assert.equal(src.metadata.selected_series, 0);
+      assert.deepEqual(src.metadata.channel_dtypes, ["uint16"]);
+      assert.deepEqual(before.results, []);
+      await page.locator(`[data-viewer-source="${src.id}"][data-prepared="true"]`).waitFor();
+      return before;
+    }
+    let before = whileOpening ? null : await openImage();
 
     report.stage = `Open Model Zoo and set up ${variant.id}`;
-    await fileMenuAction(page, "Model Zoo…");
+    if (whileOpening) await page.getByRole("button", { name: /Model Zoo/ }).first().click();
+    else await fileMenuAction(page, "Model Zoo…");
     const zoo = page.getByRole("dialog", { name: "Model Zoo", exact: true });
     await zoo.locator(`article[data-model-id="${DEFAULT_MODEL_ID}"] .model-zoo-card__select`).click();
     const launchAction = zoo.getByRole("button", { name: "Segment with a box", exact: true });
@@ -778,6 +786,20 @@ export async function runMicrosamNativeQa(options = {}) {
     await selector.selectOption(variant.id);
     assert.equal(await selector.inputValue(), variant.id);
     await page.screenshot({ path: path.join(output, "00-model-zoo.png"), animations: "disabled" });
+    if (fromZoo) {
+      const { downloadFromZoo } = await import("./model-atlas-qa-helpers.mjs");
+      report.catalog = await downloadFromZoo(page, zoo, output, {
+        variant: { label: "µSAM checkpoint", id: variant.id }, storage: /µSAM/,
+        whileInBackground: whileOpening ? async activity => {
+          assert.equal(await activity.getAttribute("data-state"), "running");
+          before = await openImage();
+          report.opened_during_setup = await activity.getAttribute("data-state");
+          await page.screenshot({ path: path.join(output, "opening-during-setup.png"), animations: "disabled" });
+        } : undefined,
+      });
+    }
+    assert.ok(before, "The original DAPI image must open before inference");
+    const [src] = before.sources;
     await launchAction.click();
     await zoo.waitFor({ state: "hidden" });
 
@@ -788,7 +810,7 @@ export async function runMicrosamNativeQa(options = {}) {
     assert.equal(await sizeRadio.getAttribute("aria-checked"), "true");
     const predict = panel.getByRole("button", { name: "Run box prompt", exact: true });
     assert.equal(await predict.isEnabled(), false);
-    await panel.getByRole("button", { name: download ? variant.downloadButton : "Choose checkpoint", exact: true }).click();
+    if (!fromZoo) await panel.getByRole("button", { name: download ? variant.downloadButton : "Choose checkpoint", exact: true }).click();
     await panel.getByText(variant.readyText, { exact: true }).waitFor({ timeout: download ? 300_000 : 120_000 });
     assert.equal(await predict.isEnabled(), false);
 

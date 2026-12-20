@@ -151,7 +151,7 @@ try {
   const exportFigure = async (name, chart, mode) => {
     const bundle = path.join(output, `${name}.loci-figure`);
     await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath }); }, bundle);
-    if ((await panel.locator('.population-figure-export').getAttribute('open')) === null) await panel.getByText('Export a publication figure', { exact: true }).click();
+    if ((await panel.locator('.population-figure-export').getAttribute('open')) === null) await panel.getByText('Export figure', { exact: true }).click();
     await panel.getByLabel('Figure chart', { exact: true }).selectOption(chart);
     await panel.getByLabel('Figure display domain', { exact: true }).selectOption(mode);
     await panel.getByRole('button', { name: 'Export SVG + PNG…', exact: true }).click();

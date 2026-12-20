@@ -53,7 +53,7 @@ existing result-export workflow.
 
 ## Publication figures
 
-**Export a publication figure** saves a new `.loci-figure` directory containing
+**Export figure** saves a new `.loci-figure` directory containing
 `figure.svg`, a physically sized **600-DPI** `figure.png`, and `manifest.json`.
 Choose the distribution or relationship chart, full data range or current chart
 view, and single-column (85 × 65 mm), double-column (180 × 110 mm), or custom size.

@@ -1,3 +1,4 @@
+import { useZooSetupChange } from "./model-zoo/setup-change";
 import { SegmentationPreview, type SegmentationPreviewJobs } from "./SegmentationPreview";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { ResearchDesktopApi, ResearchResult, ResearchSelection, ResearchSource } from "../shared/research-contracts";
@@ -23,6 +24,7 @@ export function TapenadePanel({ previewJobs, api, source, selection, busy, selec
   const [setupBusy, setSetupBusy] = useState(false);
   const [pending, setPending] = useState<"" | "runtime" | "weights" | "run" | "open">("");
   const [error, setError] = useState("");
+  useZooSetupChange("stardist-tapenade-3d", setupBusy || Boolean(pending), () => setStatusRetry(n => n + 1));
   const inputDescriptionId = useId();
   const [result, setResult] = useState<ResearchResult | null>(null);
   const alive = useRef(false), operation = useRef(false), setupGeneration = useRef(0);

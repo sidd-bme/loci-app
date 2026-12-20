@@ -262,7 +262,26 @@ function readSqliteDisplay(studyDir, sourceId) {
 async function checkLayout(page, label) {
   await raf2(page);
   const panel = page.locator(".display-inspector-body");
-  const controls = ["Z plane", "Channel 1 visible", "Channel 1 opacity", "Channel 2 visible", "Dock Display"];
+  // A detached renderer can lose the shared styles while all its controls still accept clicks.
+  const layout = await panel.evaluate((body) => {
+    const box = (name) => body.querySelector(`[aria-label="${name}"]`).getBoundingClientRect();
+    const [low, high, gamma, color] = ["low", "high", "gamma", "color"].map((key) => box("Channel 1 " + key));
+    const plane = box("Z plane");
+    const output = body.querySelector(".source-axis output").getBoundingClientRect();
+    return {
+      overflow: body.scrollWidth - body.clientWidth,
+      aligned: [high, gamma].every((r) => Math.abs(r.left - low.left) < 1 && Math.abs(r.right - low.right) < 1),
+      rangeGap: Math.min(high.top - low.bottom, gamma.top - high.bottom),
+      colorBelow: color.top > gamma.bottom,
+      colorBeside: color.left > low.right && color.top < low.bottom,
+      planeRow: plane.right < output.left && output.bottom < box("Display scope").top,
+    };
+  });
+  assert.ok(layout.overflow <= 1, label + ": inspector body overflows horizontally");
+  assert.ok(layout.aligned && layout.rangeGap > 0, label + ": Low, High and Gamma need separate aligned rows");
+  assert.ok(layout.planeRow, label + ": Z position must sit beside its slider and above View");
+  const controls = ["Z plane", "Display scope", "Channel 1 visible", "Channel 1 low", "Channel 1 high", "Channel 1 gamma",
+    "Channel 1 color", "Channel 1 opacity", "Channel 2 visible", "Dock Display"];
   for (const name of controls) {
     const control = name === "Dock Display" ? page.getByRole("button", { name, exact: true }) : page.getByLabel(name, { exact: true });
     await control.scrollIntoViewIfNeeded();
@@ -277,9 +296,11 @@ async function checkLayout(page, label) {
   await raf2(page);
   const geometry = await page.evaluate(() => ({ width: innerWidth, height: innerHeight, scrollWidth: document.documentElement.scrollWidth }));
   assert.ok(geometry.scrollWidth <= geometry.width + 1, label + ": horizontal overflow");
+  if (label === "narrow") assert.ok(layout.colorBelow, "narrow: colour should follow the numeric range");
+  if (geometry.width >= 600) assert.ok(layout.colorBeside, "wide: colour should sit beside the numeric range");
   const zText = (await zOut(page).textContent()).trim();
   assert.equal(zText, targetZText);
-  return { ...geometry, zText, controls: controls.length };
+  return { ...geometry, ...layout, zText, controls: controls.length };
 }
 
 async function sizeMainWindow(electronApp, page, width, height, label) {

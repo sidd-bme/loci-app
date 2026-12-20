@@ -54,8 +54,8 @@ export function DetachedPreprocessInspector({ api, state, snapshot }: {
         <h1>Preprocess</h1>
         <p title={snapshot.source.name}>{snapshot.source.name}</p>
       </div>
-      <button ref={dockButton} type="button" disabled={pending && !interrupted} onClick={dock}>
-        <PanelRight aria-hidden="true" />Dock Preprocess
+      <button ref={dockButton} type="button" aria-label="Dock Preprocess" disabled={pending && !interrupted} onClick={dock}>
+        <PanelRight aria-hidden="true" />Dock
       </button>
     </header>
     <div className="display-inspector-body">

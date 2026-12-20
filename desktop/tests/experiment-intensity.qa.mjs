@@ -330,7 +330,7 @@ async function appearance(theme, large = false, reduced = false) {
   await dialog.getByRole("tab", { name: "Appearance", exact: true }).click();
   await dialog.getByLabel("Application theme", { exact: true }).selectOption(theme);
   await dialog.getByRole("radiogroup", { name: "Interface text size", exact: true }).getByRole("radio", { name: large ? "Large" : "Standard", exact: true }).click();
-  await dialog.getByRole("radiogroup", { name: "Interface motion", exact: true }).getByRole("radio", { name: reduced ? /Reduce motion/u : /Follow system/u }).click();
+  await dialog.getByRole("radiogroup", { name: "Motion", exact: true }).getByRole("radio", { name: reduced ? "Reduce motion" : "Follow system", exact: true }).click();
   await closeSettings(settings, "Close settings");
   await page.waitForFunction(([theme, size, motion]) => document.documentElement.dataset.theme === theme &&
     document.documentElement.dataset.textSize === size && document.documentElement.dataset.motion === motion,
@@ -432,6 +432,11 @@ try {
   await csvBox.fill(lines[0] + "\n" + unknown + "\n"); await samplePreview();
   const unknownIssue = samples().getByRole("region", { name: "Sample sheet before and after", exact: true }).getByText(/Unknown source_id/iu).first();
   await unknownIssue.waitFor();
+  const unknownId = samples().getByRole("region", { name: "Sample sheet before and after", exact: true })
+    .locator("th code").filter({ hasText: /^f{32}$/u });
+  await unknownId.waitFor();
+  assert.equal(await unknownId.evaluate(node => getComputedStyle(node).whiteSpace), "nowrap",
+    "A source ID must stay intact inside the horizontally scrollable preview");
   observations.expected_errors.push({ name: "unknown CSV source", text: await unknownIssue.innerText() });
   assert.equal(await samples().getByRole("button", { name: "Apply sample sheet", exact: true }).isDisabled(), true);
   await shot("01-csv-unknown-blocked", samples().getByRole("region", { name: "Sample sheet before and after", exact: true }), [/unknown|unmatched|not registered/iu]);
@@ -512,7 +517,7 @@ try {
   await page.locator(`button[data-source-id="${fixture.records.A100.source_id}"]`).click();
   await page.locator(`button[data-result-id="${fixture.records.A100.object.result_id}"]`).click();
   await selectWorkbenchTool(page, "Info");
-  await page.getByRole("button", { name: "Compare intensity in Study & batch", exact: true }).click();
+  await page.getByRole("button", { name: "Compare intensity", exact: true }).click();
   await intensity().waitFor();
   await wait(() => resultChoice(fixture.records.A100.object.result_id).isChecked(), Boolean, "current result comparison seeded");
   assert.equal(await resultChoice(fixture.records.A100.object.result_id).isChecked(), true);

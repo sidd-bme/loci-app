@@ -47,9 +47,9 @@ describe("image-first welcome", () => {
     expect(onStudy).toHaveBeenCalledOnce();
     const create = screen.getByRole("button", { name: "New empty study" });
     expect(region).not.toContainElement(create);
-    const conversion = screen.getByRole("button", { name: "Convert vendor image format" });
+    const conversion = screen.getByRole("button", { name: "Convert vendor images" });
     expect(region).not.toContainElement(conversion);
-    expect(conversion).toHaveAccessibleDescription("Create a study for CZI, LIF or ND2 files");
+    expect(conversion).toHaveAccessibleDescription("Create a study from CZI, LIF or ND2");
     fireEvent.click(create);
     expect(onEmptyStudy).toHaveBeenCalledOnce();
     fireEvent.click(options);
@@ -60,7 +60,7 @@ describe("image-first welcome", () => {
     expect(onOpen).toHaveBeenLastCalledWith("dicom");
     fireEvent.click(screen.getByRole("button", { name: "OME-Zarr store" }));
     expect(onOpen).toHaveBeenLastCalledWith("ome_zarr");
-    fireEvent.click(screen.getByRole("button", { name: "Convert vendor image format" }));
+    fireEvent.click(screen.getByRole("button", { name: "Convert vendor images" }));
     expect(onConvert).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByRole("button", { name: "Open .loci-project" }));
     expect(onLegacy).toHaveBeenCalledOnce();
@@ -122,11 +122,11 @@ describe("image-first welcome", () => {
   it("shows a truthful drop state and disables opening actions while busy", () => {
     const { onOpen } = welcome([], { dragActive: true, busy: true });
     expect(screen.getByRole("heading", { name: "Drop to open" })).toBeVisible();
-    expect(screen.getByText(/let Loci validate/)).toBeVisible();
+    expect(screen.getByText("Release to check and open files.")).toBeVisible();
     const primary = screen.getByRole("button", { name: "Open images" });
     expect(primary).toBeDisabled();
     expect(screen.getByRole("button", { name: "Try a synthetic example" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Convert vendor image format" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Convert vendor images" })).toBeDisabled();
     fireEvent.click(primary);
     expect(onOpen).not.toHaveBeenCalled();
   });
@@ -441,7 +441,7 @@ describe("workbench tool selector", () => {
     fireEvent.change(input, { target: { value: "track" } });
     const unavailable = screen.getByRole("option", { name: /Track over time/ });
     expect(unavailable).toBeDisabled();
-    expect(unavailable).toHaveTextContent("Tracking needs a time series or timed result set");
+    expect(unavailable).toHaveTextContent("Requires a time series or timed results");
     fireEvent.keyDown(input, { key: "ArrowDown" });
     expect(input).not.toHaveAttribute("aria-activedescendant");
     fireEvent.keyDown(input, { key: "Enter" });
@@ -498,12 +498,39 @@ describe("scientific toolbox", () => {
   });
   const changed = (detail: SetupChoice) => fireEvent(window, new CustomEvent("loci-setup-changed", { detail }));
 
+  it("keeps an explicit keyboard choice across context changes and never substitutes a disabled choice", () => {
+    const onTab = vi.fn();
+    const tools = (frames: number, selected = false) => <WorkbenchTools tab="Display" onTab={onTab}
+      source={{ ...source, metadata: { dimensions: { x: 24, y: 24, c: 1, z: 1, t: frames } } }}
+      hasResult={selected} suggested={selected ? "Info" : frames > 1 ? "Temporal" : "Annotate"} />;
+    const view = render(tools(1));
+    fireEvent.click(screen.getByRole("button", { name: "Search all tools" }));
+    const input = screen.getByRole("combobox", { name: "Search all tools" });
+    const first = () => screen.getAllByRole("option")[0];
+    expect(first()).toHaveAccessibleName("Draw & measure");
+    view.rerender(tools(8));
+    expect(first()).toHaveAccessibleName("Track over time");
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    const chosen = first().id;
+    view.rerender(tools(8, true));
+    expect(first()).toHaveAccessibleName("Review & export");
+    expect(input).toHaveAttribute("aria-activedescendant", chosen);
+    view.rerender(tools(1));
+    expect(input).not.toHaveAttribute("aria-activedescendant");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onTab).not.toHaveBeenCalled();
+    expect(input).toHaveFocus();
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onTab).toHaveBeenCalledExactlyOnceWith("Annotate");
+  });
+
   it("puts workspace tasks after recents, keeping all tools and their prerequisites", async () => {
     const read = vi.fn(async () => ({ saved: choice("remote-compute", "spatial", "cell-analysis") }));
     vi.stubGlobal("lociSetup", { read });
     const onTab = vi.fn();
     const tools = (tab: "Remote" | "Wound" | "Display") =>
-      <WorkbenchTools tab={tab} onTab={onTab} source={source} hasResult={false} />;
+      <WorkbenchTools tab={tab} onTab={onTab} source={source} hasResult={false} suggested="Annotate" />;
     const view = render(tools("Remote"), { wrapper: StrictMode });
     view.rerender(tools("Wound"));
     view.rerender(tools("Display"));
@@ -518,6 +545,7 @@ describe("scientific toolbox", () => {
     expect(options[1]).toHaveTextContent("Remote computeRecent · Analyze");
     expect(options[2]).toHaveAccessibleName("Spatial expression");
     expect(options[3]).toHaveAccessibleName("Segment & measure");
+    expect(options[6]).toHaveAccessibleName("Draw & measure");
     expect(screen.getByRole("option", { name: "Track over time" })).toBeDisabled();
     expect(onTab).not.toHaveBeenCalled();
     for (let i = 0; i < 3; i++) fireEvent.keyDown(input, { key: "ArrowDown" });

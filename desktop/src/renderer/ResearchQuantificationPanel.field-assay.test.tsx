@@ -175,8 +175,8 @@ describe("ResearchQuantificationPanel - Field Assay Tab", () => {
     expect(within(focus).getByRole("option", { name: "ROI: Region 3, T 1, Z 1" })).toHaveValue(annotations[2].id);
     expect(focus).not.toHaveTextContent(annotations[2].id.slice(0, 8));
     fireEvent.change(focus, { target: { value: annotations[2].id } });
-    fireEvent.change(screen.getByLabelText("Background mode selection"), { target: { value: "value" } });
-    fireEvent.change(screen.getByLabelText("Background ADU value"), { target: { value: "5" } });
+    fireEvent.change(screen.getByLabelText("Background estimation"), { target: { value: "value" } });
+    fireEvent.change(screen.getByLabelText("Background (ADU)"), { target: { value: "5" } });
     fireEvent.change(screen.getByLabelText("Count mode"), { target: { value: "points" } });
     const points = screen.getByLabelText("Manual points annotation");
     expect(within(points).getByRole("option", { name: "Marks: Count marks 4 (1 point)" })).toHaveValue(annotations[3].id);
@@ -373,7 +373,7 @@ describe("ResearchQuantificationPanel - Field Assay Tab", () => {
     expect(screen.getByText("Choose a focus ROI to approve this assay.")).toBeVisible();
 
     // Select background mode: switch to explicit value of 0
-    const bgModeSelect = screen.getByLabelText("Background mode selection");
+    const bgModeSelect = screen.getByLabelText("Background estimation");
     fireEvent.change(bgModeSelect, { target: { value: "value" } });
     expect(screen.getByText("Measure background before approving this assay.")).toBeVisible();
   });

@@ -12,7 +12,10 @@ import {
 describe("main-process fixed-ID model library link dispatcher", () => {
   it("opens each registered fixed-ID link with its exact pinned HTTPS URL", async () => {
     const keys = Object.keys(MODEL_LIBRARY_OFFICIAL_LINKS) as ModelLibraryLinkId[];
-    expect(keys).toHaveLength(87);
+    expect(keys).toHaveLength(88);
+    expect(MODEL_LIBRARY_OFFICIAL_LINKS["stardist-2d-paper-dsb2018-zip"]).toBe(
+      "https://github.com/stardist/stardist-models/releases/download/v0.1/python_2D_paper_dsb2018.zip",
+    );
     expect(MODEL_LIBRARY_OFFICIAL_LINKS).toMatchObject({
       "micro-sam-tiny-card": "https://bioimage.io/#/artifacts/faithful-chicken/v3",
       "micro-sam-large-card": "https://bioimage.io/#/artifacts/idealistic-rat/v3",

@@ -128,14 +128,20 @@ def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
         from . import spotiflow_inference
 
         if method == "research_spotiflow_status":
-            exact_keys(params, set(), method)
-            return spotiflow_inference.spotiflow_status()
-        exact_keys(params, {"path"}, method)
+            exact_keys(params, {"model_id"}, method)
+            return spotiflow_inference.spotiflow_status(**params)
+        exact_keys(
+            params,
+            {"path", "model_id"} if method == "research_spotiflow_install" else {"path"},
+            method,
+        )
         if not isinstance(params.get("path"), str):
             raise ValueError("Select the local Spotiflow setup item")
         if method == "research_spotiflow_register":
             return spotiflow_inference.register_spotiflow_runtime(params["path"])
-        return spotiflow_inference.install_spotiflow_model(params["path"])
+        return spotiflow_inference.install_spotiflow_model(
+            params["path"], model_id=params.get("model_id", spotiflow_inference.MODEL_ID)
+        )
     if method in {
         "research_tapenade_status",
         "research_tapenade_register",
@@ -159,13 +165,17 @@ def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
         from . import stardist2d_backend
 
         if method == "research_stardist2d_status":
-            exact_keys(params, set(), method)
-            return stardist2d_backend.stardist2d_status()
-        if set(params) != {"path"} or not isinstance(params["path"], str):
+            exact_keys(params, {"model_id"}, method)
+            return stardist2d_backend.stardist2d_status(**params)
+        if not isinstance(params.get("path"), str):
             raise ValueError("Select the local StarDist 2D setup item")
         if method == "research_stardist2d_register":
+            exact_keys(params, {"path"}, method)
             return stardist2d_backend.register_stardist2d_runtime(params["path"])
-        return stardist2d_backend.install_stardist2d_model(params["path"])
+        exact_keys(params, {"path", "model_id"}, method)
+        return stardist2d_backend.install_stardist2d_model(
+            params["path"], model_id=params.get("model_id", stardist2d_backend.MODEL_ID)
+        )
     if method in {"research_care_planaria_status", "research_care_planaria_install"}:
         from . import care_planaria_setup
 
@@ -535,15 +545,17 @@ def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
             params.get("working_bytes", 512 * 1024**2),
         )
     if method == "research_spotiflow_adopt":
+        from .spotiflow_inference import MODEL_ID
         from .spotiflow_inference_workbench import adopt
 
-        if set(params) != {"project", "binding", "preview_id", "preview_sha256"}:
+        if set(params) - {"model_id"} != {"project", "binding", "preview_id", "preview_sha256"}:
             raise ValueError("Choose an exact Spotiflow preview and source plane")
         return adopt(
             _open(params["project"]),
             params["binding"],
             params["preview_id"],
             params["preview_sha256"],
+            model_id=params.get("model_id", MODEL_ID),
         )
     if method.startswith("research_spotiflow_"):
         from . import spotiflow

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useZooSetupChange } from "./model-zoo/setup-change";
 import type { CellposeProfileId, CellposeSettings, CellposeStatus, SegmentationProfile, SegmentationSettingDefinition } from "../shared/contracts";
 import type { ResearchDesktopApi, ResearchJob, ResearchResult, ResearchSelection, ResearchSource } from "../shared/research-contracts";
 import { useWindowsCudaSetup } from "./use-windows-cuda-setup";
@@ -188,6 +189,21 @@ export function ResearchCellposePanel({ api, source, selection, profileId, busy,
     }).catch((error) => { if (active) onError(error.message); });
     return () => { active = false; setupEpoch.current += 1; setupOperation.current = null; };
   }, [native, profileId, onError]);
+  // Refresh only checkpoint availability. Reloading the profile would discard edited settings.
+  useZooSetupChange(profileId, profile?.id !== profileId || importing || downloading, () => {
+    if (!native || !profile || setupOperation.current) return;
+    const epoch = ++setupEpoch.current;
+    void native.getCellposeStatus(profileId).then(next => {
+      if (epoch !== setupEpoch.current || currentProfile.current !== profileId) return;
+      if (next.profileId !== profileId || next.model.artifactId !== profile.model.artifactId)
+        throw new Error("The installed checkpoint does not match the selected model. Check model setup again.");
+      setStatus(next);
+    }).catch(error => {
+      if (epoch !== setupEpoch.current || currentProfile.current !== profileId) return;
+      setStatus(null);
+      onError(error instanceof Error ? error.message : "Could not check Cellpose setup.");
+    });
+  });
   useEffect(() => { setMeasurement(selection.c); }, [source.id, selection.c]);
   useEffect(() => {
     if (cuda.blocked || !settings || (!status?.ready && !remoteTarget) || hasInvalidSettings || selection.z_stop !== undefined) {

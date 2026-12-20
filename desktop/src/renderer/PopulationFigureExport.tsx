@@ -61,9 +61,9 @@ export default function PopulationFigureExport({ api, data, histogramView, scatt
     finally { if (mounted.current) setBusy(false); }
   };
   return <details className="population-figure-export">
-    <summary><Download size={15} />Export a publication figure</summary>
+    <summary><Download size={15} />Export figure</summary>
     <form onSubmit={(event) => void exportFigure(event)} aria-label="Statistics figure export">
-      <p className="population-note">A monochrome SVG and 600-DPI PNG, with axis labels and units. Source and query provenance are saved alongside the figure.</p>
+      <p className="population-note">Monochrome SVG and 600-DPI PNG with labelled axes and units. Includes source and query provenance.</p>
       <div className="population-export-fields">
         <label>Chart<select aria-label="Figure chart" value={chart} disabled={busy} onChange={(event) => { setChart(event.target.value as typeof chart); setReceipt(null); }}>
           <option value="histogram">Distribution</option><option value="scatter">Relationship</option></select></label>

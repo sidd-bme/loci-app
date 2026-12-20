@@ -113,6 +113,7 @@ export interface ResearchResult {
   annotation_reference?: unknown;
   controlled_method?: unknown;
   microsam?: import("./microsam").MicrosamReceipt;
+  stardist2d?: import("./stardist2d").StarDist2DPreviewResult["stardist2d"];
   embryo_boundary?: {model_id: string; checkpoint_sha256: string; series: number; layers: Record<string, {role: string; unit: string; measured: boolean}>};
   care_planaria?: import("./care-planaria").CarePlanariaResult["care_planaria"];
   plantseg?: {
@@ -1159,13 +1160,16 @@ export interface ResearchDesktopApi extends SpotiflowApi, OrganoidPositionsApi, 
   setupInstanSeg?(mode: "download" | "weights"): Promise<import("./instanseg").InstanSegStatus | null>;
   cancelInstanSegDownload?(): Promise<boolean>;
   stardist2dSupported?: boolean;
-  stardist2dStatus?(): Promise<import("./stardist2d").StarDist2DStatus>;
-  setupStarDist2D?(part: "runtime" | "weights" | "download"): Promise<import("./stardist2d").StarDist2DStatus | null>;
+  stardist2dStatus?(modelId?: import("./stardist2d").StarDist2DId): Promise<import("./stardist2d").StarDist2DStatus>;
+  setupStarDist2D?(
+    part: "runtime" | "weights" | "download",
+    modelId?: import("./stardist2d").StarDist2DId,
+  ): Promise<import("./stardist2d").StarDist2DStatus | null>;
   cancelStarDist2DDownload?(): Promise<boolean>;
   stardistInstallPlan?(): Promise<import("./tapenade").StarDistInstallPlan>;
   installStarDistRuntime?(): Promise<import("./tapenade").TapenadeStatus>;
   installTapenadeModel?(): Promise<import("./tapenade").TapenadeStatus>;
-  installStarDist2DModel?(): Promise<import("./stardist2d").StarDist2DStatus>;
+  installStarDist2DModel?(modelId?: import("./stardist2d").StarDist2DId): Promise<import("./stardist2d").StarDist2DStatus>;
   stardistInstallProgress?(): Promise<import("./tapenade").StarDistInstallProgress | null>;
   cancelStarDistInstall?(): Promise<boolean>;
   labelsImportPreview?(binding: ResearchLabelsImportBinding): Promise<ResearchLabelsImportPreview | null>;
@@ -1239,6 +1243,7 @@ export interface ResearchDesktopApi extends SpotiflowApi, OrganoidPositionsApi, 
   cancelNucleiModelInstall?(): Promise<boolean>;
   /** Main owns both file pickers. Renderer can supply only a registered profile. */
   importOriginalTissueModel?(profileId: "puma-tissue-cpu"): Promise<ResearchTissueProfiles | null>;
+  tissueModelProfiles?(): Promise<ResearchTissueProfiles>;
   downloadOriginalTissueModel?(profileId: "puma-tissue-cpu"): Promise<ResearchTissueProfiles | null>;
   importTissueModel?(profileId: "puma-tissue-cpu"): Promise<ResearchTissueProfiles | null>;
   getTissueModelImportStatus?(profileId: "puma-tissue-cpu"): Promise<ResearchTissueImportPhase>;

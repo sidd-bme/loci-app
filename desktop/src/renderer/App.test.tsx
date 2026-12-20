@@ -2096,7 +2096,7 @@ describe("Loci renderer", () => {
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "Open settings" }));
     fireEvent.click(screen.getByRole("tab", { name: "External agents" }));
-    fireEvent.click(screen.getByRole("button", { name: "Read the agent workflow" }));
+    fireEvent.click(screen.getByRole("button", { name: "Agent guide" }));
     expect(screen.queryByRole("dialog", { name: "Settings" })).not.toBeInTheDocument();
     expect(await screen.findByRole("heading", { level: 2, name: "Work with external agents" })).toBeVisible();
     fireEvent.keyDown(window, { key: "F1" });

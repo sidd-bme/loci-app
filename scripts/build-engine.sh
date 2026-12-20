@@ -6,11 +6,40 @@ project_root="$(cd "$script_dir/.." && pwd)"
 engine_root="$project_root/engine"
 
 cd "$engine_root"
+
+profile="${LOCI_ENGINE_PROFILE-full}"
+if [[ "$profile" != "full" && "$profile" != "core" ]]; then
+  echo "LOCI_ENGINE_PROFILE must be full or core" >&2
+  exit 2
+fi
+
+if command -v node >/dev/null 2>&1; then
+  node "$script_dir/mac-storage-preflight.mjs" \
+    --workflow build-engine \
+    --profile "$profile" \
+    --target "$engine_root" \
+    --temp "${TMPDIR:-/tmp}"
+else
+  preflight_mode="$(printf '%s' "${LOCI_DISK_PREFLIGHT-}" | tr '[:upper:]' '[:lower:]')"
+  case "$preflight_mode" in
+    off|0|false)
+      ;;
+    enforce|1|true)
+      echo "ERROR: node is required to run LOCI_DISK_PREFLIGHT=enforce before build-engine.sh." >&2
+      exit 1
+      ;;
+    *)
+      if [[ "$(uname -s)" == "Darwin" && "${CI-}" == "" && "${GITHUB_ACTIONS-}" == "" ]]; then
+        echo "WARNING: Skipping macOS free-space preflight because node is not available in PATH." >&2
+      fi
+      ;;
+  esac
+fi
+
 qa_root="$(mktemp -d "${TMPDIR:-/tmp}/loci-frozen-qa.XXXXXX")"
 trap 'rm -rf -- "$qa_root"' EXIT
 
 # Keep the developer verification tools available after a local bundle build.
-profile="${LOCI_ENGINE_PROFILE-full}"
 case "$profile" in
   full)
     uv sync --python 3.12 --frozen --extra dev --extra bundle --extra cellpose --extra onnx --extra livecell

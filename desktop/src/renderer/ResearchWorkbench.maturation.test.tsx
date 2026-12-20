@@ -317,7 +317,7 @@ describe("ResearchWorkbench maturation workflows", () => {
     expect(screen.getByText(/124\.57 – 248\.91/)).toBeInTheDocument(); // range
 
     // Preview rows are inspectable without expanding the population by default.
-    fireEvent.click(screen.getByText(/^Inspect preview rows/));
+    fireEvent.click(screen.getByText(/^Preview rows/));
     // Verify ResultTable accessibility
     const tableRegion = screen.getByRole("region", { name: "Result measurements" });
     expect(tableRegion).toBeInTheDocument();

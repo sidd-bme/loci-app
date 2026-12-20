@@ -1,3 +1,4 @@
+import { useZooSetupChange } from "./model-zoo/setup-change";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type {
   ResearchDesktopApi,
@@ -6,11 +7,10 @@ import type {
   ResearchSource,
 } from "../shared/research-contracts";
 import {
-  STARDIST2D_ARCHIVE,
-  STARDIST2D_ARCHIVE_BYTES,
-  STARDIST2D_ARCHIVE_SHA256,
-  STARDIST2D_DEFAULT_NMS_THRESH,
-  STARDIST2D_DEFAULT_PROB_THRESH,
+  STARDIST2D_DEFAULT_ID,
+  STARDIST2D_MODELS,
+  isStarDist2DId,
+  type StarDist2DId,
   STARDIST2D_PILOT_EDGE,
   checkedStarDist2DStatus,
   stardist2DTarget,
@@ -19,10 +19,11 @@ import {
   type StarDist2DSelection,
   type StarDist2DStatus,
 } from "../shared/stardist2d";
+import { STAR_CHOICES } from "../shared/stardist-zoo-family";
 import { ManagedModelSetupControl } from "./ManagedModelSetupControl";
 
 export function StarDist2DPanel({
-  api,
+  modelId = STARDIST2D_DEFAULT_ID, onModelChange, api,
   source,
   selection,
   busy,
@@ -34,6 +35,8 @@ export function StarDist2DPanel({
   onInspect,
   onEdit,
 }: {
+  modelId?: StarDist2DId;
+  onModelChange?: (id: StarDist2DId) => void;
   api: ResearchDesktopApi;
   source: ResearchSource;
   selection: ResearchSelection;
@@ -49,15 +52,18 @@ export function StarDist2DPanel({
   onInspect: (result: ResearchResult) => Promise<void>;
   onEdit: (result: ResearchResult) => Promise<void>;
 }) {
+  const spec = STARDIST2D_MODELS[modelId];
+  const alternate = modelId !== STARDIST2D_DEFAULT_ID;
   const [setup, setSetup] = useState<StarDist2DStatus | null>(null);
   const [statusRetry, setStatusRetry] = useState(0);
   const [setupBusy, setSetupBusy] = useState(false);
   const [pending, setPending] = useState<"" | "runtime" | "weights" | "download" | "preview" | "run" | "open" | "edit">("");
   const [cancelling, setCancelling] = useState(false);
+  useZooSetupChange(modelId, setupBusy || Boolean(pending), () => setStatusRetry(n => n + 1));
   const [error, setError] = useState("");
   const inputDescriptionId = useId();
-  const [probText, setProbText] = useState(String(STARDIST2D_DEFAULT_PROB_THRESH));
-  const [nmsText, setNmsText] = useState(String(STARDIST2D_DEFAULT_NMS_THRESH));
+  const [probText, setProbText] = useState(String(spec.prob_thresh));
+  const [nmsText, setNmsText] = useState(String(spec.nms_thresh));
   const [pilotOnly, setPilotOnly] = useState(
     selection.width > STARDIST2D_PILOT_EDGE || selection.height > STARDIST2D_PILOT_EDGE,
   );
@@ -78,10 +84,12 @@ export function StarDist2DPanel({
   const nmsThresh = Number(nmsText);
   const planeTarget = stardist2DTarget(source, selection);
   const fullTarget = stardist2DTarget(source, selection, {
+    ...(alternate ? { model_id: modelId } : {}),
     prob_thresh: probThresh,
     nms_thresh: nmsThresh,
   });
   const previewTarget = stardist2DTarget(source, selection, {
+    ...(alternate ? { model_id: modelId } : {}),
     prob_thresh: probThresh,
     nms_thresh: nmsThresh,
     pilot: pilotOnly,
@@ -89,21 +97,21 @@ export function StarDist2DPanel({
 
   const refreshStatus = useCallback(async (): Promise<StarDist2DStatus> => {
     if (!api.stardist2dStatus) throw new Error("Could not verify local StarDist 2D setup.");
-    return checkedStarDist2DStatus(await api.stardist2dStatus());
-  }, [api]);
+    return checkedStarDist2DStatus(await (alternate ? api.stardist2dStatus(modelId) : api.stardist2dStatus()), modelId);
+  }, [api, alternate, modelId]);
 
   const installModel = api.installStarDist2DModel
-    ? async () => checkedStarDist2DStatus(await api.installStarDist2DModel!())
+    ? async () => checkedStarDist2DStatus(await (alternate ? api.installStarDist2DModel!(modelId) : api.installStarDist2DModel!()), modelId)
     : undefined;
 
   useEffect(() => {
     alive.current = true;
     let current = true;
     const generation = setupGeneration.current;
-    api.stardist2dStatus?.()
+    void refreshStatus()
       .then((value) => {
         if (current && !operation.current && generation === setupGeneration.current) {
-          setSetup(checkedStarDist2DStatus(value));
+          setSetup(value);
         }
       })
       .catch((e) => {
@@ -113,7 +121,7 @@ export function StarDist2DPanel({
       current = false;
       alive.current = false;
     };
-  }, [api, statusRetry]);
+  }, [refreshStatus, statusRetry]);
 
   const locked = busy || Boolean(pending) || setupBusy;
 
@@ -179,8 +187,8 @@ export function StarDist2DPanel({
         const output = await onRun(fullTarget, key);
         if (alive.current && output) setResult(output);
       } else {
-        const status = await api.setupStarDist2D?.(part);
-        if (alive.current && status) applySetup(checkedStarDist2DStatus(status));
+        const status = await (alternate ? api.setupStarDist2D?.(part, modelId) : api.setupStarDist2D?.(part));
+        if (alive.current && status) applySetup(checkedStarDist2DStatus(status, modelId));
       }
     } catch (e) {
       if (alive.current) {
@@ -198,7 +206,7 @@ export function StarDist2DPanel({
 
   const saved =
     result ??
-    (selected?.kind === "stardist-nuclei-2d" &&
+    (selected?.kind === "stardist-nuclei-2d" && selected.stardist2d?.model_id === modelId &&
     selected.source_id === source.id &&
     selected.source_sha256 === source.sha256 &&
     typeof fullTarget !== "string" &&
@@ -218,8 +226,18 @@ export function StarDist2DPanel({
       <h2>StarDist 2D nuclei</h2>
       <p>
         Detect crowded 2D fluorescence nuclei on the native acquisition plane using{" "}
-        <code>2D_versatile_fluo</code> on local CPU.
+        <code>{spec.version.split(" · ")[0]}</code> on local CPU.
       </p>
+      {onModelChange && <label>
+        Checkpoint
+        <select aria-label="StarDist checkpoint" value={modelId} disabled={locked}
+          onChange={event => {
+            const id = event.currentTarget.value;
+            if (isStarDist2DId(id) && id !== modelId) onModelChange(id);
+          }}>
+          {STAR_CHOICES.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+        </select>
+      </label>}
 
       <div className="research-grid">
         {dimensions && dimensions.c > 1 && (
@@ -293,9 +311,9 @@ export function StarDist2DPanel({
         onOfflineSetup={perform}
         onCancelOfflineDownload={api.cancelStarDist2DDownload ? cancelRunningTask : undefined}
         onBusyChange={setSetupBusy}
-        archiveName={STARDIST2D_ARCHIVE}
-        archiveBytes={STARDIST2D_ARCHIVE_BYTES}
-        archiveSha256={STARDIST2D_ARCHIVE_SHA256}
+        archiveName={spec.archive}
+        archiveBytes={spec.sizeBytes}
+        archiveSha256={spec.sha256}
         archiveSource="github.com/stardist/stardist-models v0.1"
         termsSummary="Runs on local CPU. StarDist code and weights are BSD-3-Clause; DSB 2018 training data requires separate review before commercial use. Loci verifies exact digests before use."
         unsupportedMessage="This verified CPU profile requires Windows x64 or an Apple silicon Mac."
@@ -312,7 +330,7 @@ export function StarDist2DPanel({
         setupDescription={
           <>
             Reuses the pinned StarDist CPU environment and the publisher’s{" "}
-            <code>{STARDIST2D_ARCHIVE}</code> (5.1 MiB,{" "}
+            <code>{spec.archive}</code> ({(spec.sizeBytes / 1024 ** 2).toFixed(1)} MiB,{" "}
             <code>github.com/stardist/stardist-models</code>, BSD-3-Clause weights; DSB 2018
             training data requires separate review before commercial use). Loci verifies exact
             digests before use.

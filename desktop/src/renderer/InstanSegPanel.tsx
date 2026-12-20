@@ -1,3 +1,4 @@
+import { useZooSetupChange } from "./model-zoo/setup-change";
 import { SegmentationPreview, type SegmentationPreviewJobs } from "./SegmentationPreview";
 import { useEffect, useRef, useState } from "react";
 import type { ResearchResult, ResearchSelection, ResearchSource } from "../shared/research-contracts";
@@ -49,6 +50,7 @@ export function InstanSegPanel({
   const [staged, setStaged] = useState<{ target: string; pair: InstanSegPair } | null>(null);
   const active = useRef<{ key?: string } | null>(null);
   const cancelPending = useRef(false);
+  useZooSetupChange("instanseg-fluorescence", pending !== null, () => setStatusAttempt(n => n + 1));
 
   useEffect(() => {
     let current = true;

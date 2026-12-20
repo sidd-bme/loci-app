@@ -37,7 +37,7 @@ export type ModelLibraryId =
   | "bioimageio-nuclei-boundary-onnx"
   | "puma-tissue-cpu";
 
-export type ModelLibrarySelectionId = ModelLibraryId | "cellpose-sam" | MicrosamId;
+export type ModelLibrarySelectionId = ModelLibraryId | "cellpose-sam" | MicrosamId | import("./stardist2d").StarDist2DId | import("./spotiflow").SpotiflowId;
 
 export type ModelLibraryTaskCategory =
   | "detect"
@@ -118,6 +118,7 @@ export type ModelLibraryLinkId =
   | "micro-sam-upstream-tag"
   | "micro-sam-paper"
   | "stardist-2d-versatile-fluo-zip"
+  | "stardist-2d-paper-dsb2018-zip"
   | "stardist-github-repo"
   | "stardist-v01-release"
   | "stardist-paper"
@@ -421,6 +422,8 @@ export const MODEL_LIBRARY_OFFICIAL_LINKS: Readonly<Record<ModelLibraryLinkId, s
     "micro-sam-upstream-tag":
       "https://github.com/computational-cell-analytics/micro-sam/tree/d45ab70ece93a9eb3ca1e237b9067767b0a18263",
     "micro-sam-paper": "https://doi.org/10.1038/s41592-024-02580-4",
+    "stardist-2d-paper-dsb2018-zip":
+      "https://github.com/stardist/stardist-models/releases/download/v0.1/python_2D_paper_dsb2018.zip",
     "stardist-2d-versatile-fluo-zip":
       "https://github.com/stardist/stardist-models/releases/download/v0.1/python_2D_versatile_fluo.zip",
     "stardist-github-repo": "https://github.com/stardist/stardist",
@@ -717,6 +720,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     searchTerms: [
       "stardist",
       "2d_versatile_fluo",
+      "2d_paper_dsb2018", "Data Science Bowl", "DSB 2018",
       "nuclei",
       "dapi",
       "hoechst",
@@ -1661,7 +1665,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     summary: "Spotiflow finds spot peaks and refines their positions with a learned displacement field. The fluo_live model was trained on fluorescent telomere and TERRA datasets.",
     cardSummary: "Locate fluorescent puncta and inspect each detection on the acquired image.",
     publisherBadge: "Weigert Lab, Spotiflow",
-    searchTerms: ["Spotiflow", "telomere", "TERRA", "puncta", "spots", "subpixel", "HeLa", "fluo_live"],
+    searchTerms: ["Spotiflow", "telomere", "TERRA", "puncta", "spots", "subpixel", "HeLa", "fluo_live", "live cells", "general", "HybISS", "synthetic", "synth_complex", "in situ sequencing"],
     taskSummary: "Inspect spot centres, detection probabilities and interpolated intensities. Save the detections to revisit individual pixels or count spots inside a reviewed mask.",
     inputContract: "Choose a full native fluorescence plane with 64 to 1,024 pixels along each axis and a uint8, uint16 or float32 channel. Coordinates are zero-based Y and X in source pixels.",
     lociPathway: "Open Detected points, set up the CPU model and preview the active channel. Save the preview to keep the complete point table. Existing Spotiflow CSV files can also be opened here.",

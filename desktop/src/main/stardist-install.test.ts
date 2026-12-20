@@ -7,6 +7,8 @@ import {
   STARDIST2D_ARCHIVE,
   STARDIST2D_ARCHIVE_BYTES,
   STARDIST2D_ARCHIVE_SHA256,
+  STARDIST2D_DEFAULT_ID,
+  starDist2DIdentity,
   type StarDist2DStatus,
 } from "../shared/stardist2d";
 import {
@@ -264,8 +266,11 @@ describe("StarDistInstaller", () => {
       model_ready: true,
       ready: true,
     };
-    finishAdopt(ready);
+    finishAdopt({ ...ready, ...starDist2DIdentity(STARDIST2D_DEFAULT_ID) });
     await expect(pending).resolves.toEqual(ready);
+    expect(worker.request).toHaveBeenCalledWith("research_stardist2d_install", {
+      path: expect.stringMatching(/python_2D_versatile_fluo\.zip$/),
+    }, 0);
     expect(download).toHaveBeenCalledWith(
       STARDIST2D_ARCHIVE,
       [
@@ -278,6 +283,32 @@ describe("StarDistInstaller", () => {
       expect.stringMatching(/python_2D_versatile_fluo\.zip$/),
       { signal: expect.any(AbortSignal), onProgress: expect.any(Function) },
     );
+    expect(await fs.readdir(tempRoot)).toEqual([]);
+  });
+
+  it("binds managed download, progress, adoption and verified worker identity to DSB2018", async () => {
+    const { installer, worker, download } = createHarness();
+    const modelId = "stardist-2d-paper-dsb2018";
+    const ready = {
+      ...starDist2DIdentity(modelId),
+      platform_supported: true, runtime_ready: true, runtime_shared: true, model_ready: true, ready: true,
+    };
+    worker.request.mockResolvedValueOnce(ready);
+    const pending = installer.install("stardist2d-weights", modelId);
+    await expect(installer.progress()).resolves.toMatchObject({ phase: "download", total_bytes: 5_231_396 });
+    await expect(pending).resolves.toEqual(ready);
+    expect(download).toHaveBeenCalledWith(
+      "python_2D_paper_dsb2018.zip",
+      [expect.objectContaining({ id: ready.archive_name, sizeBytes: 5_231_396, sha256: ready.archive_sha256 })],
+      expect.any(String),
+      { signal: expect.any(AbortSignal), onProgress: expect.any(Function) },
+    );
+    expect(worker.request).toHaveBeenCalledWith("research_stardist2d_install", {
+      model_id: modelId,
+      path: expect.stringMatching(/python_2D_paper_dsb2018\.zip$/),
+    }, 0);
+    worker.request.mockResolvedValueOnce({ ...ready, archive_sha256: STARDIST2D_ARCHIVE_SHA256 });
+    await expect(installer.install("stardist2d-weights", modelId)).rejects.toThrow(/setup status/);
     expect(await fs.readdir(tempRoot)).toEqual([]);
   });
 

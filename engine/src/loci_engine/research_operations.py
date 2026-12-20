@@ -288,7 +288,7 @@ OPERATION_CATALOG = {
     },
     "spotiflow_preview": {
         "mutates": True,
-        "summary": "Preview registered subpixel centers with the verified local fluo_live detector",
+        "summary": "Preview registered subpixel centers with the selected Spotiflow detector",
     },
     "mindgrab_preview": {
         "mutates": False,

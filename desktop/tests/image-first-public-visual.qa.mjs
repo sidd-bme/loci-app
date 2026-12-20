@@ -328,7 +328,7 @@ try {
   const regionId = await options.getAttribute("aria-controls");
   assert.ok(regionId);
   assert.equal(await page.locator(`#${regionId}`).getAttribute("inert"), "");
-  assert.equal(await page.getByRole("button", { name: "Convert vendor image format", exact: true }).isVisible(), true,
+  assert.equal(await page.getByRole("button", { name: "Convert vendor images", exact: true }).isVisible(), true,
     "Conversion must remain accessible while More sources is closed.");
   await options.click();
   assert.equal(await options.getAttribute("aria-expanded"), "true");
@@ -419,7 +419,7 @@ try {
   }
   await options.press("Enter");
   assert.equal(await options.getAttribute("aria-expanded"), "true");
-  for (const name of ["DICOM series", "OME-Zarr store", "Open .loci-project", "Convert vendor image format"]) {
+  for (const name of ["DICOM series", "OME-Zarr store", "Open .loci-project", "Convert vendor images"]) {
     await page.keyboard.press("Tab");
     const choice = page.getByRole("button", { name, exact: true });
     assert.equal(await choice.isEnabled(), true, `${name} is unavailable.`);

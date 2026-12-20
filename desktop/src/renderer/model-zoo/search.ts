@@ -16,7 +16,7 @@ function entrySearchHaystack(
   return [
     selection.evidence_label,
     selection.local_baseline ?? "",
-    ...selection.variants.flatMap(variant => [variant.name, variant.checkpoint, variant.architecture]),
+    ...selection.variants.flatMap(variant => [variant.id, variant.name, variant.checkpoint, variant.architecture]),
     entry.id,
     entry.title,
     entry.subtitle,

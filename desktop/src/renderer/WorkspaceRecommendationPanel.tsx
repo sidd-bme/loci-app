@@ -12,17 +12,17 @@ const workspaceCopy: Record<WorkspaceKind, {
 }> = {
   "generic-2d": {
     label: "Generic 2D",
-    description: "Safe display workspace; choose a biological task explicitly before analysis.",
+    description: "Choose a biological task before analysis.",
     icon: ScanLine,
   },
   "pathology-2d": {
     label: "Pathology",
-    description: "Large 2D display workspace selected from declared pyramid structure.",
+    description: "For large 2D image pyramids.",
     icon: Microscope,
   },
   "scientific-volume": {
     label: "Scientific volume",
-    description: "Multichannel or volume workspace selected from declared C/Z/T structure.",
+    description: "For multiple channels, Z planes or time points.",
     icon: Layers3,
   },
 };

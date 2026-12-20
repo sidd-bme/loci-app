@@ -62,7 +62,7 @@ it("uses shared Display controls, sends only field intents and discards a reject
   act(() => receive({ ...state, sequence: 3, rejectedSequence: 3 }));
   expect(windowWidth).toHaveValue("255");
   expect(channel.open).toBe(true);
-  const compare = screen.getByRole("button", { name: "Hold to show default display" });
+  const compare = screen.getByRole("button", { name: "Hold for default display" });
   fireEvent.keyDown(compare, { key: " " });
   expect(api.edit).toHaveBeenLastCalledWith(binding, { kind: "compare", active: true });
   fireEvent.blur(window);

@@ -186,7 +186,7 @@ def validate(data, source, document_id, *, row_offsets=None, pixel_indices=None,
     ):
         raise ValueError("Spotiflow document content, count or identity changed")
     if native:
-        from .spotiflow_inference import CSV_HEADER, MODEL_VERSION, validate_receipt
+        from .spotiflow_inference import CSV_HEADER, validate_receipt
 
         receipt = data["native_receipt"]
         validate_receipt(
@@ -197,7 +197,7 @@ def validate(data, source, document_id, *, row_offsets=None, pixel_indices=None,
         )
         binding = {k: data[k] for k in BINDING_KEYS}
         if (
-            data["model"] != MODEL_VERSION
+            data["model"] != receipt["model_version"]
             or not data["csv"].startswith(CSV_HEADER.decode())
             or receipt["input_dtype"]
             != np.dtype(source["metadata"]["channel_dtypes"][data["c"]]).str
@@ -212,7 +212,7 @@ def validate(data, source, document_id, *, row_offsets=None, pixel_indices=None,
         if native and (
             row["upstream_intensity"] is None
             or row["detector_probability"] is None
-            or row["detector_probability"] < 0.5
+            or row["detector_probability"] < round(receipt["parameters"]["prob_thresh"], 3)
             or row["x"] < 0
             or row["y"] < 0
         ):

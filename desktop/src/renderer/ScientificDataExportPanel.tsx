@@ -219,7 +219,7 @@ export function ScientificDataExportPanel({ api, snapshot, result, busy = false,
     if (active.current || cancelling || busy || scopeIssue || unavailable) return;
     setPrepared(null); setStalePreview(false);
     if (purpose === "reviewed" && exactResults.some((entry) => reviewStatus(entry) !== "reviewed")) {
-      setError("Reviewed data requires every selected revision to be reviewed. Review those revisions or choose Provisional data for review.");
+      setError("Review all selected revisions or choose provisional data.");
       return;
     }
     const request = begin("planning");
@@ -333,19 +333,19 @@ export function ScientificDataExportPanel({ api, snapshot, result, busy = false,
     </>}
     {unavailable && <p role="status">Scientific data export is unavailable in this app connection.</p>}
     {scopeIssue && <p className="scientific-data-export__hint">{scopeIssue}</p>}
-    {isStalePreview && <p className="scientific-data-export__caution">Export settings or review state changed since the last preview. Preview data again before exporting.</p>}
+    {isStalePreview && <p className="scientific-data-export__caution">Export settings or review status changed. Preview again.</p>}
     <div className="research-actions">
       <button type="button" onClick={() => void preview()} disabled={unavailable || Boolean(scopeIssue) || busy || Boolean(pending) || cancelling}>Preview data</button>
       <button type="button" onClick={() => void exportData()} disabled={!currentPlan || unavailable || Boolean(scopeIssue) || busy || Boolean(pending) || cancelling}>Export data package…</button>
       {(pending || cancelling) && <button type="button" disabled={cancelling} onClick={() => void cancel()}>{cancelling ? "Cancelling…" : "Cancel data export"}</button>}
     </div>
-    {pending?.phase === "planning" && <p role="status">Preparing preview: validating exact revisions, objects, metrics and groups…</p>}
+    {pending?.phase === "planning" && <p role="status">Checking revisions, objects, metrics and groups…</p>}
     {pending?.phase === "exporting" && <div role="status"><p>Exporting scientific data{job ? `, ${job.state}` : ", choose a destination in the native dialog"}…</p>
       {job && Number.isFinite(job.progress) && job.progress >= 0 && job.progress <= 1 && <progress aria-label="Scientific data export progress" value={job.progress} max={1} />}
     </div>}
     {error && <p role="alert">{error}</p>}
     {error && purpose === "reviewed" && unreviewedResults.length > 0 && <div className="scientific-data-export__recovery">
-      <button type="button" disabled={busy || Boolean(pending) || cancelling} onClick={() => setPurpose("provisional")}>Use Provisional data for review</button>
+      <button type="button" disabled={busy || Boolean(pending) || cancelling} onClick={() => setPurpose("provisional")}>Use provisional data</button>
       {onSelectResult && unreviewedResults[0] && resultKey(unreviewedResults[0]) !== currentKey && <button type="button"
         aria-label={`Inspect unreviewed result: ${resultLabel(unreviewedResults[0])}`} disabled={busy || Boolean(pending) || cancelling} onClick={() => onSelectResult(unreviewedResults[0])}>Inspect unreviewed result</button>}
     </div>}

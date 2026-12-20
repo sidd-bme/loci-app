@@ -253,7 +253,11 @@ describe("Model Zoo dialog", () => {
         expect(within(row).getByRole("button")).toHaveAccessibleDescription(/File size/);
         if (entry.artifact.sizeBytes === null && !entry.catalogInstall) expect(row).toHaveTextContent("Unspecified");
         if (entry.id === "cellpose-sam-v2") expect(row).toHaveTextContent("1.15 GiB each");
-        if (entry.id === "stardist-2d-versatile-fluo") expect(row).toHaveTextContent("5.1 MiB");
+        if (entry.id === "stardist-2d-versatile-fluo") {
+          expect(row).toHaveTextContent("5.0 MiB – 5.1 MiB");
+          expect(row).toHaveTextContent("2 checkpoints");
+        }
+        if (entry.id === "micro-sam-vit-b-lm") expect(row).toHaveTextContent("3 checkpoints");
       });
     }
   });
@@ -344,7 +348,12 @@ describe("Model Zoo dialog", () => {
     const onOpenLink = vi.fn();
     render(<ModelLibraryDialog onClose={vi.fn()} onOpenLink={onOpenLink} />);
     if (entry.filterGroup === "external") browseImports();
-    fireEvent.click(screen.getByRole("button", { name: entry.id === "cellpose-sam-v2" ? "Cellpose-SAM" : entry.title }));
+    const familyTitles: Record<string, string> = {
+      "cellpose-sam-v2": "Cellpose-SAM",
+      "stardist-2d-versatile-fluo": "StarDist 2D · Fluorescence nuclei",
+      "spotiflow-fluo-live": "Spotiflow · Fluorescent spots",
+    };
+    fireEvent.click(screen.getByRole("button", { name: familyTitles[entry.id] ?? entry.title }));
     const disclosure = screen.getByText("Rights, reference & provenance").closest("details")!;
     expect(disclosure).not.toHaveAttribute("open");
     fireEvent.click(disclosure.querySelector("summary")!);
@@ -419,7 +428,7 @@ describe("Model Zoo dialog", () => {
       screen.getByRole("heading", { name: "μSAM Light Microscopy Generalist" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { name: "StarDist Versatile Fluorescence Nuclei" }),
+      screen.getByRole("heading", { name: "StarDist 2D · Fluorescence nuclei" }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("heading", { name: "BioImage.IO 2D Nuclei Boundary ONNX" }),
@@ -597,7 +606,7 @@ describe("Model Zoo dialog", () => {
       screen.getByRole("heading", { name: "PUMA tissue nnU-Net (fold 4)" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { name: "StarDist Versatile Fluorescence Nuclei" }),
+      screen.getByRole("heading", { name: "StarDist 2D · Fluorescence nuclei" }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("heading", { name: "μSAM Light Microscopy Generalist" }),
@@ -632,6 +641,64 @@ describe("Model Zoo dialog", () => {
     expect(screen.getByRole("searchbox")).toHaveValue("Mesmer");
   });
 
+  it("compares registered predictions on the same field without changing the run target", () => {
+    const run = vi.fn();
+    const paper = "stardist-2d-paper-dsb2018", versatile = "stardist-2d-versatile-fluo";
+    const { container } = render(<ModelLibraryDialog initialModelId={paper} initialView="details"
+      onClose={vi.fn()} onSelectWorkbenchRoute={run} />);
+    const reference = screen.getByRole("combobox", { name: "Compare with another example" });
+    const selected = screen.getByRole("combobox", { name: "StarDist checkpoint" });
+    expect(within(reference).getAllByRole("option").map(o => o.textContent)).toEqual(["Original image", "Versatile"]);
+    const layer = (kind: string) => container.querySelector<HTMLImageElement>(`figure img[data-layer="${kind}"]`)!;
+    function load(kind: string, width = 640) {
+      const img = layer(kind);
+      setNaturalDimensions(img, width, 512);
+      fireEvent.load(img);
+    }
+    load("original");
+    load("overlay");
+    fireEvent.change(reference, { target: { value: versatile } });
+    expect(screen.queryByRole("slider")).toBeNull();
+    load("reference");
+    expect(layer("reference")).toHaveAttribute("src", BUNDLED_MODEL_ZOO_EXAMPLES[versatile]!.overlayUrl!);
+    expect(layer("overlay")).toHaveAttribute("src", BUNDLED_MODEL_ZOO_EXAMPLES[paper]!.overlayUrl!);
+    const slider = screen.getByRole("slider", { name: "Versatile and DSB 2018 comparison split" });
+    fireEvent.change(slider, { target: { value: "32" } });
+    expect(slider).toHaveAttribute("aria-valuetext", "32% Versatile, 68% DSB 2018");
+    expect(selected).toHaveValue(paper);
+    fireEvent.click(screen.getByRole("button", { name: "Run on this plane" }));
+    expect(run).toHaveBeenCalledExactlyOnceWith("stardist2d-segment", paper);
+  });
+
+  it("fails closed on a mismatched example and restores the original when switching checkpoints", () => {
+    const { container } = render(<ModelLibraryDialog initialModelId="spotiflow-hybiss" initialView="details" onClose={vi.fn()} />);
+    const comparison = () => screen.getByRole("combobox", { name: "Compare with another example" });
+    fireEvent.change(comparison(), { target: { value: "spotiflow-general" } });
+    for (const image of container.querySelectorAll<HTMLImageElement>("figure img")) {
+      setNaturalDimensions(image, image.dataset.layer === "reference" ? 224 : 220, 224);
+      fireEvent.load(image);
+    }
+    expect(screen.getByText(/Showing General only/)).toBeVisible();
+    expect(screen.queryByRole("slider")).toBeNull();
+    fireEvent.change(screen.getByRole("combobox", { name: "Spotiflow checkpoint" }), { target: { value: "spotiflow-synth-complex" } });
+    expect(comparison()).toHaveValue("");
+    expect(container.querySelector('figure img[data-layer="reference"]')).toBeNull();
+  });
+
+  it("finds a Spotiflow checkpoint by acquisition and keeps the action bound to the displayed detector", () => {
+    const run = vi.fn();
+    const { container } = render(<ModelLibraryDialog onClose={vi.fn()} onSelectWorkbenchRoute={run} />);
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "HybISS" } });
+    fireEvent.click(screen.getByRole("button", { name: "Spotiflow · Fluorescent spots" }));
+    const selector = screen.getByRole("combobox", { name: "Spotiflow checkpoint" });
+    expect(selector).toHaveValue("spotiflow-hybiss");
+    expect(container.querySelector(".model-zoo-detail")).toHaveTextContent("hybiss.zip");
+    fireEvent.change(selector, { target: { value: "spotiflow-general" } });
+    expect(container.querySelector(".model-zoo-detail")).toHaveAttribute("data-variant", "spotiflow-general");
+    expect(container.querySelector(".model-zoo-detail")).toHaveTextContent("general.zip");
+    fireEvent.click(screen.getByRole("button", { name: "Detect spots" }));
+    expect(run).toHaveBeenCalledExactlyOnceWith("spotiflow-points", "spotiflow-general");
+  });
   it("changes the µSAM example, source, artifact and native action as a unit", () => {
     const run = vi.fn(), link = vi.fn();
     const { container } = render(<ModelLibraryDialog initialModelId="micro-sam-vit-t-lm" initialView="details"
@@ -970,7 +1037,7 @@ describe("Model Zoo dialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "Model Zoo" }));
     fireEvent.click(
       screen.getByRole("button", {
-        name: "StarDist Versatile Fluorescence Nuclei",
+        name: "StarDist 2D · Fluorescence nuclei",
       }),
     );
     fireEvent.click(screen.getByText("Rights, reference & provenance"));
@@ -1092,7 +1159,7 @@ describe("ResearchWorkbench Model Zoo integration on a loaded study", () => {
     expect(openModelLibraryLink).not.toHaveBeenCalled();
 
     // Selecting the model stays local. Clicking its official artifact opens the registered link.
-    fireEvent.click(within(dialog).getByRole("button", { name: "StarDist Versatile Fluorescence Nuclei" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "StarDist 2D · Fluorescence nuclei" }));
     expect(openModelLibraryLink).not.toHaveBeenCalled();
     const stardist = MODEL_LIBRARY_ENTRIES.find((entry) => entry.id === "stardist-2d-versatile-fluo")!;
     fireEvent.click(within(dialog).getByRole("button", { name: stardist.primaryLink.label }));
@@ -1103,7 +1170,7 @@ describe("ResearchWorkbench Model Zoo integration on a loaded study", () => {
 
     // First Escape returns to the model card. The second restores the Analyze launcher.
     fireEvent.keyDown(window, { key: "Escape" });
-    expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "StarDist Versatile Fluorescence Nuclei" }));
+    expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "StarDist 2D · Fluorescence nuclei" }));
     fireEvent.keyDown(window, { key: "Escape" });
     expect(
       screen.queryByRole("dialog", { name: /^Model Zoo$/i }),

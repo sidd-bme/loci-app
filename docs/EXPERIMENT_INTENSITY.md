@@ -143,7 +143,7 @@ existing R/jsonlite readers check the hierarchy without production aggregation.
 Open **Study & batch**, load or download the sample-sheet template, fill exact
 source IDs and declared metadata, inspect the before/after preview, then apply.
 The manual sample editor remains in **Review & export**. From a current result,
-**Compare intensity in Study & batch** seeds its exact revision. Select one revision
+**Compare intensity** seeds its exact revision. Select one revision
 per source, the measured compartment and each literal stored channel. Enter the
 shared channel, acquisition context and comparability rationale, then preview.
 Image rows can open their exact revision without discarding the comparison.

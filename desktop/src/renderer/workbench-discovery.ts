@@ -34,15 +34,24 @@ export const TOOLS = (Object.keys(guide.tools) as WorkbenchTab[]).map((tab): Des
 export function panelIssue(tab: WorkbenchTab, imageOpen: boolean, hasStudyResults: boolean, frames: number) {
   const { requires } = guide.tools[tab];
   if (requires === "none") return null;
-  if (!imageOpen) return "Open an image first";
+  if (!imageOpen) return "Open an image";
   if (requires === "time-series-or-results" && !hasStudyResults && frames < 2) {
-    return "Tracking needs a time series or timed result set";
+    return "Requires a time series or timed results";
   }
   return null;
 }
 
 export function toolHelp(tab: WorkbenchTab) {
   return guide.tools[tab].description;
+}
+
+export type ImageTask = "Annotate" | "Temporal" | "Info";
+
+// Navigation only. Use declared frames and the current selection, never image content.
+export function imageTask(frames: number, selectedResult: boolean) {
+  if (!selectedResult && (!Number.isSafeInteger(frames) || frames < 1)) return;
+  const tab: ImageTask = selectedResult ? "Info" : frames > 1 ? "Temporal" : "Annotate";
+  return { tab, label: guide.tools[tab].label };
 }
 
 // Keep the most frequently paired tasks together. No second copy of their labels or grants.
@@ -126,6 +135,7 @@ export function findDestinations(
   actions: DiscoveryActions,
   recent: readonly WorkbenchTab[] = [],
   setup: SetupChoice | null = null,
+  suggested?: ImageTask,
 ): SearchEntry[] {
   const words = tokens(query);
   const workspace = !query.trim() && setup && setup.mode !== "skip"
@@ -143,10 +153,12 @@ export function findDestinations(
     const recentIndex = query.trim() ? -1 : recent.indexOf(tool.tab);
     const reason = issue(tool.tab);
     const workspaceIndex = reason ? -1 : workspace.indexOf(tool.tab);
+    const contextual = !reason && !query.trim() && suggested === tool.tab;
     const detail = recentIndex >= 0 ? "Recent · " + tool.group
-      : workspaceIndex >= 0 ? "Workspace · " + tool.group : tool.group;
-    const priority = recentIndex >= 0 ? workspace.length + recent.length - recentIndex
-      : workspaceIndex >= 0 ? workspace.length - workspaceIndex : rank;
+      : workspaceIndex >= 0 ? "Workspace · " + tool.group
+      : contextual ? (suggested === "Info" ? "Selected result" : "This image") + " · " + tool.group : tool.group;
+    const priority = recentIndex >= 0 ? 1 + workspace.length + recent.length - recentIndex
+      : workspaceIndex >= 0 ? 1 + workspace.length - workspaceIndex : contextual ? 1 : rank;
     matches.push({ score: priority, item: {
       id: tool.tab, label: tool.label, detail, description: tool.description, issue: reason,
       open: () => select(tool.tab),

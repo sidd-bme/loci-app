@@ -1,3 +1,4 @@
+import { useZooSetupChange } from "./model-zoo/setup-change";
 import { useEffect, useId, useRef, useState } from "react";
 import type {
   ResearchDesktopApi,
@@ -70,6 +71,7 @@ export function NativeZooPanel({
   const [pilot, setPilot] = useState<{ binding: string; data: NativeZooPreview } | null>(null);
   const [saved, setSaved] = useState<{ binding: string; data: ResearchResult } | null>(null);
   const [retry, setRetry] = useState(0);
+  useZooSetupChange(profile.modelId, activity !== null, () => setRetry(n => n + 1));
   const task = useRef<{ phase: "run" | "preview"; key: string; cancelRequested: boolean } | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const mounted = useRef(false),

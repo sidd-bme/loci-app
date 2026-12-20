@@ -66,6 +66,9 @@ def model_guide(model_id: str | None = None) -> dict:
                 "exclude runtime and working memory. Unknown size does not mean zero. "
                 "Inspect the exact profile for platform support, tests and licences. "
                 "A variant belongs to its parent profile and requires its own checkpoint. "
+                "The parent describes the default. Check selection.variants for the exact "
+                "file, digest and any variant-specific thresholds. A setup action in the "
+                "desktop never grants permission to run a model. "
                 "The current study and its assistant grant determine which actions are available. "
                 "Only Cellpose-SAM v2 supports a connected setup request with a separate grant."
             ),

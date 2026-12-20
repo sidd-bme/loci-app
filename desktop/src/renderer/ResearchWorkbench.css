@@ -1508,8 +1508,19 @@
 .welcome-progress { color: var(--state-processing); }
 .image-welcome > .welcome-columns + [role="status"] { margin-top: var(--space-4); }
 
-.source-presentation { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 18px; }
+.source-presentation { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-1); margin-bottom: var(--space-3); }
 .source-presentation > span { color: var(--ink-secondary); }
+.source-presentation .source-task {
+  padding: var(--space-1);
+  margin-inline-start: calc(-1 * var(--space-1));
+  min-height: var(--control-height);
+  background: transparent;
+  border-color: transparent;
+  color: var(--ink);
+  font-weight: 550;
+}
+.source-presentation .source-task svg { width: 14px; height: 14px; color: var(--mineral-bright); }
+.source-presentation .source-task:hover:not(:disabled) { background: var(--surface-4); }
 .source-information { font-size: var(--type-sm); min-width: 0; }
 .source-presentation:has(.source-information[open]) { display: block; }
 .source-information > summary { cursor: pointer; width: fit-content; padding-block: 6px; }
@@ -1548,9 +1559,18 @@
 .rgb-plane-mapping p { font-size: var(--type-sm); line-height: 1.5; color: var(--ink-muted); }
 .source-axes { display: grid; gap: var(--density-gap); margin-bottom: var(--space-3); padding-bottom: var(--space-3); border-bottom: 1px solid var(--line); }
 .source-axes label { margin: 0; }
-.source-axes label > span { display: flex; align-items: center; gap: 8px; width: 100%; }
-.source-axes output { margin-left: auto; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
-.source-axes input[type=range] { width: 100%; }
+.source-axes .source-axis, .source-playback {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  min-height: var(--control-height);
+}
+.source-axis > span { width: 3em; }
+.source-axis output { margin-left: auto; color: var(--ink-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.source-axis input[type=range], .source-axis select { flex: 1 1 6rem; width: 0; }
+.source-playback .source-axis { flex: 1 1 11em; }
+.source-playback button { min-width: 4.5em; justify-content: center; margin-inline-start: auto; }
 .source-channel-heading {
   display: flex;
   flex-wrap: wrap;
@@ -1706,6 +1726,7 @@
 .external-labels-disclosure > summary { min-height: 32px; align-content: center; cursor: pointer; color: var(--ink-secondary); }
 .image-first-workbench .external-labels-disclosure > .research-panel { padding: 8px 0; }
 .research-panel > details { margin-block: 12px; }
+.research-panel > details.tracking-requirements { margin-block: 0; }
 .research-panel > details > summary { min-height: 32px; align-content: center; cursor: pointer; }
 .study-analysis-section { padding-block: 8px; border-top: 1px solid var(--line); }
 .study-analysis-section > summary { font-weight: 550; }
@@ -3070,11 +3091,39 @@ main.image-first-workbench[data-compact-panels]:has(> .research-canvas[hidden]) 
 .spotiflow-panel table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .spotiflow-panel th, .spotiflow-panel td { padding: 3px 6px; text-align: right; }
 .spotiflow-panel th:first-child, .spotiflow-panel td:first-child { text-align: left; }
-.spotiflow-coordinates { max-height: 16rem; overflow: auto; }
+.spotiflow-coordinates { max-height: 16rem; min-width: 0; max-width: 100%; overflow: auto; }
+.spotiflow-coordinates table { table-layout: auto; font-size: var(--type-sm); }
+.spotiflow-coordinates :is(td, th) {
+  white-space: nowrap;
+  overflow-wrap: normal;
+  padding: 4px;
+  border-bottom: 1px solid var(--line);
+}
 .spotiflow-coordinates th { position: sticky; top: 0; background: var(--surface-2); }
 .spotiflow-coordinates [aria-pressed="true"] { outline: 2px solid currentColor; }
-.spotiflow-panel nav form { display: inline-flex; gap: 4px; align-items: center; }
-.spotiflow-panel nav input { width: 5em; }
+/* The inspector's three equal-width navigation columns would compress the
+   page form into the same width as one arrow. Keep its fields together. */
+.spotiflow-panel nav.spotiflow-pages {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  padding: 0;
+  gap: 4px;
+  margin-block: 8px;
+  border-bottom: none;
+}
+.spotiflow-panel nav form, .spotiflow-panel nav label {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+.spotiflow-panel nav button { min-height: 28px; padding: 4px 6px; }
+.spotiflow-panel nav input[type="number"] { flex: none; box-sizing: border-box; width: 5.5em; padding-inline: 4px; font-variant-numeric: tabular-nums; }
 
 .model-pilot-comparison {
   display: flex;

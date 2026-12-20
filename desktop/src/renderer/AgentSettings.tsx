@@ -179,7 +179,7 @@ function StudyConnection({ study, api, onOpenPermissions, active = true }: Agent
         <p>Clients declare their identity. Their provider may receive shared data, including thumbnails when image previews are allowed.</p>
         {projectId && !changed && <details>
           <summary>Connection diagnostics</summary>
-          <p>Checks read the local MCP session record. They never contact the provider or send images.</p>
+          <p>Checks use local MCP records only. No provider contact or image transfer.</p>
           {summary && <textarea readOnly rows={5} aria-label="Redacted diagnostics" value={summary.diagnostics}
             onFocus={event => event.currentTarget.select()} />}
         </details>}
