@@ -9,47 +9,93 @@
   const MAX_DECODED_CACHE = 4;
   const THEME_STORAGE_KEY = 'loci-theme';
 
-  function initPageLight() {
+  function initMarginGrid() {
     const enabled = matchMedia('(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) and (forced-colors: none)');
-    const light = document.createElement('div');
-    light.className = 'page-light';
-    light.setAttribute('aria-hidden', 'true');
+    const grid = document.createElement('div');
+    grid.className = 'page-grid';
+    grid.setAttribute('aria-hidden', 'true');
     let frame, x, y;
 
     function move(event) {
       if (event.pointerType !== 'mouse') return;
-      x = event.clientX;
-      y = event.clientY;
+      x = (event.clientX / innerWidth - 0.5) * 12;
+      y = (event.clientY / innerHeight - 0.5) * 12;
       if (frame) return;
       frame = requestAnimationFrame(() => {
         frame = null;
-        light.style.transform = `translate3d(${x}px, ${y}px, 0)`;
-        light.classList.add('active');
+        grid.style.transform = `translate3d(${x}px, ${y}px, 0)`;
       });
     }
 
-    function hide() {
+    function reset() {
       cancelAnimationFrame(frame);
       frame = null;
-      light.classList.remove('active');
+      grid.style.removeProperty('transform');
     }
 
     function sync() {
       if (enabled.matches) {
-        document.body.prepend(light);
+        document.body.prepend(grid);
         document.addEventListener('pointermove', move, { passive: true });
-        document.documentElement.addEventListener('pointerleave', hide);
-        window.addEventListener('blur', hide);
+        document.documentElement.addEventListener('pointerleave', reset);
+        window.addEventListener('blur', reset);
       } else {
-        hide();
-        light.remove();
+        reset();
+        grid.remove();
         document.removeEventListener('pointermove', move);
-        document.documentElement.removeEventListener('pointerleave', hide);
-        window.removeEventListener('blur', hide);
+        document.documentElement.removeEventListener('pointerleave', reset);
+        window.removeEventListener('blur', reset);
       }
     }
     enabled.addEventListener('change', sync);
     sync();
+  }
+
+  function initVolumeOrbit() {
+    const orbit = document.querySelector('.volume-orbit');
+    if (!orbit) return;
+    const video = orbit.querySelector('video');
+    const button = orbit.querySelector('button');
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+    let visible = false;
+    let requested = !reduced.matches;
+
+    function syncButton() {
+      button.classList.toggle('playing', !video.paused);
+      button.setAttribute('aria-label', video.paused ? 'Play 3D rotation' : 'Pause 3D rotation');
+    }
+
+    function syncPlayback() {
+      if (video.error) return;
+      if (requested && visible && !document.hidden) video.play().catch(syncButton);
+      else video.pause();
+    }
+
+    video.addEventListener('playing', () => {
+      video.hidden = false;
+      syncButton();
+    });
+    video.addEventListener('pause', syncButton);
+    video.addEventListener('error', () => {
+      video.hidden = true;
+      button.hidden = true;
+    });
+    button.hidden = false;
+    button.addEventListener('click', () => {
+      requested = video.paused;
+      syncPlayback();
+    });
+    reduced.addEventListener('change', () => {
+      if (reduced.matches) {
+        requested = false;
+        syncPlayback();
+      }
+    });
+    document.addEventListener('visibilitychange', syncPlayback);
+    new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting;
+      syncPlayback();
+    }).observe(orbit);
   }
 
   /* 1. Light-Default Theme Toggle (Archival Paper <-> Obsidian Optics) */
@@ -1148,13 +1194,14 @@
 
   document.addEventListener('DOMContentLoaded', () => {
     initThemeToggle();
-    initPageLight();
+    initMarginGrid();
     initMobileMenu();
     initLightbox();
     initTraceWorkbench();
     initModelWipe();
     initSpecimenExplorer();
     initFilms();
+    initVolumeOrbit();
     initCitation();
     initCopyButtons();
   });

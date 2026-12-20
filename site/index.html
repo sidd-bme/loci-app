@@ -487,12 +487,16 @@
 
         <div class="eng-gallery">
           <figure class="eng-plate">
-            <a class="optical-frame open-image" href="media/embryo-volume.webp" data-title="Post-implantation mouse embryo light-sheet volume (McDole et al., IDR0044)" aria-label="Enlarge the 3D light-sheet mouse embryo volume render">
-              <img src="media/embryo-volume.webp" width="1520" height="872" loading="lazy" decoding="async" alt="3D light-sheet fluorescence volume of a post-implantation mouse embryo showing cyan H2B-eGFP nuclei and coral myr-tdTomato cell membranes">
-            </a>
+            <div class="volume-orbit">
+              <a class="optical-frame open-image" href="media/embryo-volume.webp" data-title="Post-implantation mouse embryo light-sheet volume (McDole et al., IDR0044)" aria-label="Enlarge a still view of the mouse embryo">
+                <img src="media/embryo-volume.webp" width="1520" height="872" loading="lazy" decoding="async" alt="3D light-sheet fluorescence volume of a post-implantation mouse embryo showing cyan H2B-eGFP nuclei and coral myr-tdTomato cell membranes">
+                <video src="media/embryo-orbit.mp4" muted playsinline loop preload="none" aria-hidden="true" hidden></video>
+              </a>
+              <button type="button" class="orbit-toggle" aria-label="Play 3D rotation" hidden></button>
+            </div>
             <figcaption>
               <strong>Light-sheet microscopy</strong>
-              <span>This view of a developing mouse embryo comes from a 16.35 GiB light-sheet dataset (McDole et al., IDR0044).</span>
+              <span>This 3D view shows a developing mouse embryo at one time point in a 16.35 GiB light-sheet dataset (McDole et al., IDR0044).</span>
             </figcaption>
           </figure>
 

@@ -119,6 +119,17 @@ async function exerciseLayoutAndPlates(page, evidence) {
   }
   assert.equal(srcs.size, 6, 'each modality plate renders a distinct capture');
 
+  const rows = await plates.evaluateAll(nodes => nodes.map(node => ({
+    left: node.getBoundingClientRect().left,
+    tracks: Array.from(node.children, child => child.getBoundingClientRect().top),
+  })));
+  let first;
+  for (const row of rows) {
+    if (!first || row.left === first.left) first = row;
+    assert.equal(row.tracks.length, 4);
+    row.tracks.forEach((top, i) => near(top, first.tracks[i], 'aligned image, heading, description and divider'));
+  }
+
   // Build 124 Model Zoo plates load crisply
   for (const img of await page.locator('#models-overview .zoo-plate img').all()) {
     await img.scrollIntoViewIfNeeded();
@@ -606,42 +617,79 @@ async function assertFallback(page, projection = false) {
 try {
   if (values.out) await mkdir(values.out, { recursive: true });
 
-  for (const viewport of [NARROW, PHONE, TABLET, DESKTOP]) {
+  for (const viewport of [NARROW, PHONE, TABLET, { width: 900, height: 900 }, { width: 1024, height: 900 }, DESKTOP]) {
     await check(`layout and modality plates ${viewport.width}`, { viewport }, async (page, evidence) => {
       await visit(page);
       await exerciseLayoutAndPlates(page, evidence);
     });
   }
 
-  await check('pointer response stays behind the workbench', { viewport: DESKTOP }, async page => {
+  await check('margin grid moves only a few pixels', { viewport: DESKTOP }, async page => {
     await visit(page);
-    const light = page.locator('.page-light');
+    const grid = page.locator('.page-grid');
     const plate = page.locator('.hero-plate img');
     const initial = await plate.boundingBox();
-    await page.mouse.move(100, 150);
-    await page.locator('.page-light.active').waitFor({ state: 'attached' });
-    assert.equal(await light.evaluate(el => getComputedStyle(el).pointerEvents), 'none');
-    await page.mouse.move(1410, 880);
-    await twoFrames(page);
-    const box = await light.boundingBox();
-    near(box.x + box.width / 2, 1410, 'illumination follows mouse horizontally');
-    near(box.y + box.height / 2, 880, 'illumination follows mouse vertically');
+    assert.equal(await grid.evaluate(el => getComputedStyle(el).pointerEvents), 'none');
+    for (const sign of [-1, 1]) {
+      await page.mouse.move(sign < 0 ? 30 : 1410, sign < 0 ? 20 : 880);
+      await twoFrames(page);
+      const offset = await grid.evaluate(el => {
+        const matrix = new DOMMatrix(el.style.transform);
+        return [matrix.m41, matrix.m42];
+      });
+      assert.ok(offset.every(n => n * sign > 0 && Math.abs(n) <= 6));
+    }
     assert.deepEqual(await plate.boundingBox(), initial);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await light.waitFor({ state: 'detached' });
+    await grid.waitFor({ state: 'detached' });
     await page.emulateMedia({ reducedMotion: 'no-preference' });
-    await light.waitFor({ state: 'attached' });
+    await grid.waitFor({ state: 'attached' });
     await page.mouse.move(100, 150);
-    await page.locator('.page-light.active').waitFor({ state: 'attached' });
+    await twoFrames(page);
     await page.locator('html').dispatchEvent('pointerleave');
-    await page.locator('.page-light.active').waitFor({ state: 'detached' });
+    assert.equal(await grid.evaluate(el => el.style.transform), '');
+  });
+
+  await check('embryo orbit follows visibility and manual pause', { viewport: DESKTOP }, async page => {
+    await visit(page);
+    const video = page.locator('.volume-orbit video');
+    const jumpTo = selector => page.locator(selector).evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    assert.ok(await video.evaluate(v => v.paused && v.loop && v.muted && v.preload === 'none'));
+    await jumpTo('.volume-orbit');
+    await page.waitForFunction(() => {
+      const v = document.querySelector('.volume-orbit video');
+      return !v.paused && !v.hidden && v.videoWidth > 0 && v.currentTime > 0.2;
+    });
+    await jumpTo('#modes');
+    await page.waitForFunction(() => document.querySelector('.volume-orbit video').paused);
+    await jumpTo('.volume-orbit');
+    await page.getByRole('button', { name: 'Pause 3D rotation' }).press('Space');
+    await page.getByRole('button', { name: 'Play 3D rotation' }).waitFor();
+    await jumpTo('#modes');
+    await twoFrames(page);
+    await jumpTo('.volume-orbit');
+    await twoFrames(page);
+    assert.ok(await video.evaluate(v => v.paused));
+  });
+
+  await check('reduced motion keeps embryo still until requested', { viewport: PHONE, reducedMotion: 'reduce' }, async page => {
+    await visit(page, '#engineering');
+    const video = page.locator('.volume-orbit video');
+    await page.locator('.volume-orbit').scrollIntoViewIfNeeded();
+    assert.ok(await video.evaluate(v => v.paused && v.currentTime === 0));
+    await page.getByRole('button', { name: 'Play 3D rotation' }).click();
+    await page.getByRole('button', { name: 'Pause 3D rotation' }).waitFor();
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await twoFrames(page);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.waitForFunction(() => document.querySelector('.volume-orbit video').paused);
   });
 
   await check('touch browsing keeps the background still', { viewport: PHONE, hasTouch: true }, async page => {
     await visit(page);
     await page.touchscreen.tap(20, 150);
-    assert.equal(await page.locator('.page-light').count(), 0);
+    assert.equal(await page.locator('.page-grid').count(), 0);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.locator('.mobile-menu summary').tap();
     await page.locator('.mobile-menu a[href="#download"]').tap();

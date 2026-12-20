@@ -154,22 +154,16 @@ body {
   caret-color: var(--accent);
 }
 
-/* Keep the pointer response on the paper, behind every specimen and control. */
-.page-light {
+/* A faint registration grid drifts at the margins, clear of the reading column. */
+.page-grid {
   position: fixed;
-  inset: 0 auto auto 0;
+  inset: -12px;
   z-index: -1;
   pointer-events: none;
-  width: clamp(32rem, 68vw, 62rem);
-  aspect-ratio: 1;
-  translate: -50% -50%;
-  background: radial-gradient(closest-side, var(--accent-soft), transparent);
-  opacity: 0;
-  transition: opacity 320ms ease-out;
-}
-
-.page-light.active {
-  opacity: 1;
+  background: radial-gradient(circle, var(--ink) 0.85px, transparent 1.15px) center / 24px 24px;
+  mask-image: linear-gradient(to right, black, transparent 13%, transparent 87%, black);
+  opacity: 0.13;
+  transition: transform 480ms var(--ease-out);
 }
 
 ::selection {
@@ -877,6 +871,14 @@ h3 {
   gap: 0.55rem;
 }
 
+/* Share all four tracks in each row, even when a caption or a spec wraps. */
+@supports (grid-template-rows: subgrid) {
+  .modality-plate {
+    grid-row: span 4;
+    grid-template-rows: subgrid;
+  }
+}
+
 .modality-plate .optical-frame {
   aspect-ratio: 1366 / 962;
   display: flex;
@@ -901,12 +903,13 @@ h3 {
   color: var(--ink-secondary);
 }
 
-.plate-spec {
+.modality-plate .plate-spec {
   padding-top: 0.5rem;
   border-top: 1px solid var(--line);
   color: var(--ink-muted);
-  font-size: 0.77rem;
+  font-size: 0.8125rem;
   line-height: 1.45;
+  text-wrap: pretty;
 }
 
 .spatial-note-strip {
@@ -1708,6 +1711,55 @@ h3 {
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+.volume-orbit,
+.volume-orbit .optical-frame {
+  position: relative;
+}
+
+.volume-orbit video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background: black;
+}
+
+.orbit-toggle {
+  position: absolute;
+  right: 0.625rem;
+  bottom: 0.625rem;
+  min-width: 44px;
+  min-height: 44px;
+  border: 1px solid var(--well-line);
+  border-radius: 50%;
+  background: var(--well);
+  color: var(--well-ink);
+  cursor: pointer;
+}
+
+.orbit-toggle:hover,
+.orbit-toggle:focus-visible {
+  color: var(--accent-on-well);
+  border-color: currentColor;
+}
+
+.orbit-toggle::before {
+  content: "";
+  display: block;
+  margin: auto;
+  width: 12px;
+  height: 14px;
+  border-block: 7px solid transparent;
+  border-left: 12px solid currentColor;
+  translate: 1px;
+}
+
+.orbit-toggle.playing::before {
+  border: 0;
+  border-inline: 4px solid currentColor;
+  translate: none;
 }
 
 .eng-plate figcaption {
