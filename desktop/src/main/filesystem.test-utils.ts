@@ -23,11 +23,13 @@ export async function expectPrivatePath(target: string, kind: "file" | "director
     expect(stat.mode & 0o777).toBe(kind === "file" ? 0o600 : 0o700);
     return;
   }
-  const windowsPowerShell = path.join(process.env.SystemRoot!, "System32/WindowsPowerShell/v1.0");
-  execFileSync(path.join(windowsPowerShell, "powershell.exe"), ["-NoProfile", "-NonInteractive", "-Command", `
+  const powershell = path.join(process.env.SystemRoot!, "System32/WindowsPowerShell/v1.0/powershell.exe");
+  // Use the inbox .NET Framework directly. A PowerShell 7 parent can shadow the Get-Acl module.
+  const type = kind === "file" ? "File" : "Directory";
+  execFileSync(powershell, ["-NoProfile", "-NonInteractive", "-Command", `
     $ErrorActionPreference = 'Stop'
     $user = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-    $acl = Get-Acl -LiteralPath $env:LOCI_TEST_PATH
+    $acl = [System.IO.${type}]::GetAccessControl($env:LOCI_TEST_PATH)
     $rules = $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])
     $allowed = @($rules | Where-Object { $_.AccessControlType -eq 'Allow' } |
       ForEach-Object { $_.IdentityReference.Value })
@@ -35,9 +37,5 @@ export async function expectPrivatePath(target: string, kind: "file" | "director
     foreach ($sid in $allowed) {
       if ($sid -notin @($user, 'S-1-5-18', 'S-1-5-32-544')) { throw 'Path grants another account access' }
     }
-  `], {
-    windowsHide: true,
-    // A PowerShell 7 parent can otherwise shadow the inbox Get-Acl module.
-    env: { ...process.env, PSModulePath: path.join(windowsPowerShell, "Modules"), LOCI_TEST_PATH: target },
-  });
+  `], { windowsHide: true, env: { ...process.env, LOCI_TEST_PATH: target } });
 }
