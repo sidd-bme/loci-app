@@ -1020,6 +1020,7 @@ export default function ResearchWorkbench({
   const [statisticsFocused, setStatisticsFocused] = useState(false);
   const [focusedPanel, setFocusedPanel] = useState<Tab | null>(null);
   const toolHeaderRef = useRef<HTMLDivElement>(null);
+  const dismissToolSearch = useRef<() => void>(null);
   useEffect(() => { setFocusedPanel(null); }, [tab]);
   const [resultSection, setResultSection] = useState<"review" | "export">("review");
   const [studySection, setStudySection] = useState<StudySection>("samples");
@@ -1027,7 +1028,7 @@ export default function ResearchWorkbench({
   const [studyOpened, setStudyOpened] = useState(false);
   const [selection, setSelection] = useState(DEFAULT_SELECTION);
   const [channelSettings, setChannelSettings] = useState<Channel[]>([]);
-  const [imageOverride, setImageOverride] = useState<{ image: string; preprocessRevision?: number } | null>(null);
+  const [imageOverride, setImageOverride] = useState<{ image: string; preprocessRevision?: number; modelPreview?: boolean } | null>(null);
   const setImage = useCallback((image: string | null) => setImageOverride(image ? { image } : null), []);
   const [orthogonalCrop, setOrthogonalCrop] = useState<{ scope: string; value: Volume } | null>(null);
   const orthogonalRequest = useRef(0);
@@ -2578,9 +2579,16 @@ export default function ResearchWorkbench({
       setImage(null);
     previewScope.current = key;
   }, [channels, resolvedProjection, shownSelection, source?.id]);
-  useEffect(() => {
+  const modelPreviewToken = useRef(0);
+  useLayoutEffect(() => {
+    // A worker reply can arrive after a different output, mapping or plane was chosen.
+    modelPreviewToken.current++;
     setPendingModel(null);
+    setImageOverride(current => current?.modelPreview ? null : current);
   }, [
+    api,
+    exportDraftStudy,
+    sourcePreparationKey,
     selection,
     modelId,
     modelMapping,
@@ -3151,6 +3159,8 @@ export default function ResearchWorkbench({
     if (!configurationValid) return;
     const request = modelRequest();
     if (!request) return;
+    const token = ++modelPreviewToken.current;
+    const current = () => token === modelPreviewToken.current && workbenchMountedRef.current;
     setBusy("model preview");
     const output = await report(
       () =>
@@ -3159,9 +3169,11 @@ export default function ResearchWorkbench({
           overlay_png?: string;
         }>,
       "Could not create an exact model preview.",
+      current,
     );
-    setBusy(null);
+    setBusy(value => value === "model preview" ? null : value);
     if (
+      !current() ||
       !output?.preview?.id ||
       !output.preview.preview_sha256 ||
       !output.overlay_png
@@ -3174,7 +3186,7 @@ export default function ResearchWorkbench({
     });
     setResultId(null);
     setResultView(null);
-    setImage(output.overlay_png);
+    setImageOverride({ image: output.overlay_png, modelPreview: true });
   };
   const adoptModel = async () => {
     if (!pendingModel || !configurationValid) return;
@@ -5036,7 +5048,8 @@ export default function ResearchWorkbench({
     }
   };
   const openFromPanel = (task: WorkbenchTab) => {
-    toolHeaderRef.current?.querySelector<HTMLElement>('[role="combobox"]')?.focus();
+    dismissToolSearch.current?.();
+    toolHeaderRef.current?.querySelector<HTMLElement>('button[role="combobox"]')?.focus();
     void openWorkbenchTab(task);
   };
   const studyNavigation = useRef({ snapshot, busy: busy !== null || documentSwitching, scope: exportDraftStudy, navigateExactResult, openWorkbenchTab });
@@ -6516,7 +6529,7 @@ export default function ResearchWorkbench({
       <aside className="research-inspector">
         <div ref={toolHeaderRef} className={`research-tool-header${canFocusPanel ? " has-layout-tools" : ""}`}>
           <WorkbenchTools tab={tab} onTab={openWorkbenchTab} onReveal={() => { setToolsHidden(false); if (inspector.detached) setShowToolsAlongsideInspector(true); }} source={source} hasResult={Boolean(selectedResult)} hasStudyResults={snapshot.results.length > 0}
-            suggested={suggestedTask?.tab}
+            suggested={suggestedTask?.tab} dismissSearchRef={dismissToolSearch}
             onModel={id => openModelLibrary(id, id ? "details" : "catalog")}
             modelIssue={searchDestinations.zooRouteUnavailable} onSettings={onOpenSettings} onGuide={onOpenGuide}
             results={() => sourceResults.map(item => ({

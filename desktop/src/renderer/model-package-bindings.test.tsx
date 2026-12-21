@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { ResearchDesktopApi, ResearchSource } from "../shared/research-contracts";
 import ResearchWorkbench from "./ResearchWorkbench";
@@ -96,6 +96,40 @@ it("applies a first picker import only after matching the qualified study copy",
   expect(screen.getByLabelText("Model input 1 source channel")).toHaveValue("1");
   expect(screen.getByLabelText("Model input 2 source channel")).toHaveValue("");
   expect(execute.mock.calls.some(([op]) => op === "model_preview")).toBe(false);
+});
+
+it("discards a late preview when the researcher changes the probability output", async () => {
+  const execute = await openModelPanel();
+  const choose = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  await screen.findByLabelText("Model package");
+  choose("Model package", model.model_id);
+  choose("Model input 2 source channel", "0");
+  choose("Model scale mode", "override");
+  choose("Override declaration", "Synthetic calibration test");
+  const preview = screen.getByRole("button", { name: "Preview model overlay" });
+  const save = screen.getByRole("button", { name: "Save preview as result" });
+  const request = execute.getMockImplementation()!;
+  let finish!: () => void;
+  const waiting = new Promise<void>((resolve) => { finish = resolve; });
+  execute.mockImplementation(async (op, args) => {
+    if (op === "model_preview") await waiting;
+    return request(op, args);
+  });
+  fireEvent.click(preview);
+  expect(execute).toHaveBeenCalledWith("model_preview", expect.objectContaining({
+    postprocessing: expect.objectContaining({ probability_channel: 0 }),
+  }));
+  choose("Probability channel", "1");
+  await act(async () => { finish(); });
+  expect(preview).toBeEnabled();
+  expect(save).toBeDisabled();
+  expect(screen.queryByText("Preview ready to save as a result.")).toBeNull();
+  fireEvent.click(preview);
+  await screen.findByText("Preview ready to save as a result.");
+  expect(execute).toHaveBeenCalledWith("model_preview", expect.objectContaining({
+    postprocessing: expect.objectContaining({ probability_channel: 1 }),
+  }));
+  expect(save).toBeEnabled();
 });
 
 it("requires explicit correction and sends the chosen channel indices and scale to preview only", async () => {

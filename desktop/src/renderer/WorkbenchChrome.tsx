@@ -13,8 +13,9 @@ import {
   Search,
   X,
 } from "lucide-react";
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { RECENT_WORK_READ_ERRORS, type ManagedSessionState, type ManagedSessionSummary, type ResearchDesktopApi, type ResearchSnapshot, type ResearchSource } from "../shared/research-contracts";
 import BrandMark from "./BrandMark";
 import { sanitizeRendererError } from "./ContextHelp";
@@ -46,9 +47,10 @@ export function workbenchShortcutAvailable(event: globalThis.KeyboardEvent) {
     !document.querySelector("main.research-workbench[inert]");
 }
 
-export function WorkbenchTools({ tab, onTab, source, hasResult, hasStudyResults = hasResult, suggested, layoutControl, onReveal, ...actions }: DiscoveryActions & {
+export function WorkbenchTools({ tab, onTab, source, hasResult, hasStudyResults = hasResult, suggested, layoutControl, onReveal, dismissSearchRef, ...actions }: DiscoveryActions & {
   tab: WorkbenchTab; onTab: (tab: WorkbenchTab) => void; source: ResearchSource | null; hasResult: boolean; hasStudyResults?: boolean;
   suggested?: ImageTask; layoutControl?: ReactNode; onReveal?: () => void;
+  dismissSearchRef?: React.Ref<() => void>;
 }) {
   const [search, setSearch] = useState<string | null>(null);
   const [activeSearchTab, setActiveSearchTab] = useState<string | null>(null);
@@ -78,9 +80,16 @@ export function WorkbenchTools({ tab, onTab, source, hasResult, hasStudyResults 
   useEffect(() => {
     if (search !== null && activeSearchTool) document.getElementById(`${searchId}-${tabId(activeSearchTool.id)}`)?.scrollIntoView?.({ block: "nearest" });
   }, [search, searchId, activeSearchTool?.id, setup, suggested, tab]);
-  const closeSearch = () => {
+  const dismissSearch = () => {
     setSearch(null);
     setActiveSearchTab(null);
+  };
+  useImperativeHandle(dismissSearchRef, () => () => {
+    // Panel shortcuts need the selector back in the DOM before moving focus.
+    if (search !== null) flushSync(dismissSearch);
+  }, [search !== null]);
+  const closeSearch = () => {
+    dismissSearch();
     searchToggleRef.current?.focus();
   };
   function selectTool(next: WorkbenchTab) {

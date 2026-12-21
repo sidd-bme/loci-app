@@ -98,6 +98,7 @@ async function pendingDownloadPath(filename: string) {
   const directory = await fs.realpath(root);
   const stages = (await fs.readdir(directory)).filter(name => name.startsWith(".model-download-"));
   expect(stages).toHaveLength(1);
+  expect(stages[0]).toMatch(/^\.model-download-.+$/u);
   return path.join(directory, stages[0], filename);
 }
 

@@ -6135,7 +6135,10 @@ describe("ResearchWorkbench", () => {
     await selectHistoryResult();
     await waitFor(() => expect(viewer).toHaveAttribute("data-result-overlay", `${result.id}:${result.revision_hash}`));
     fireEvent.click(screen.getByRole("button", { name: "View" }));
+    fireEvent.click(screen.getByRole("button", { name: "Search all tools" }));
+    fireEvent.change(screen.getByRole("combobox", { name: "Search all tools" }), { target: { value: "Settings" } });
     fireEvent.click(screen.getByRole("button", { name: "Review & export" }));
+    expect(screen.queryByRole("combobox", { name: "Search all tools" })).toBeNull();
     expect(screen.getByRole("combobox", { name: "Results tool" })).toHaveFocus();
     expect(viewer).toHaveAttribute("data-result-overlay", `${result.id}:${result.revision_hash}`);
     expect(viewer).toHaveAttribute("data-camera", camera);
