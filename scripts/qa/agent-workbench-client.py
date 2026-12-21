@@ -69,7 +69,9 @@ def verify_correction(directory: Path, parent_id: str, child_id: str) -> None:
     with sqlite3.connect(f"{uri}?mode=ro", uri=True) as database:
         records = [
             json.loads(
-                database.execute("SELECT record FROM results WHERE id=?", (key,)).fetchone()[0]
+                database.execute(
+                    "SELECT record FROM results WHERE id=?", (key,)
+                ).fetchone()[0]
             )
             for key in (parent_id, child_id)
         ]
@@ -83,12 +85,17 @@ def verify_correction(directory: Path, parent_id: str, child_id: str) -> None:
     for label, intensity in ((1, 100), (2, 150), (3, 200)):
         image[labels == label] = intensity
     hashes = {}
-    for record, expected in ((parent, labels), (child, np.where(labels == 1, 0, labels))):
+    for record, expected in (
+        (parent, labels),
+        (child, np.where(labels == 1, 0, labels)),
+    ):
         for name, expected_array in (("image", image), ("labels", expected)):
             digest = record["arrays"][name]["sha256"]
             file = directory / "artifacts" / (digest + ".npy")
             assert hashlib.sha256(file.read_bytes()).hexdigest() == digest
-            np.testing.assert_array_equal(np.load(file, allow_pickle=False), expected_array)
+            np.testing.assert_array_equal(
+                np.load(file, allow_pickle=False), expected_array
+            )
             hashes[f"{record['id']}:{name}"] = digest
     rows = child["provenance"]["measurements"]
     assert sorted(row["measure"] for row in rows) == [12, 24]
@@ -123,8 +130,22 @@ async def serve(worker: str, policy: str, model_home: str | None = None) -> None
             if request.get("action") == "tools":
                 tools = await session.list_tools()
                 output = {"tools": [item.name for item in tools.tools]}
+            elif request.get("action") == "model_guides":
+                output = {}
+                for suffix in (
+                    "",
+                    "/stardist-2d-versatile-fluo",
+                    "/spotiflow-fluo-live",
+                ):
+                    response = await session.read_resource(
+                        f"loci://guides/models{suffix}"
+                    )
+                    (block,) = response.contents
+                    output[suffix] = json.loads(block.text)
             else:
-                response = await session.call_tool(request["name"], request.get("arguments", {}))
+                response = await session.call_tool(
+                    request["name"], request.get("arguments", {})
+                )
                 document = response.model_dump(by_alias=True)
                 content = []
                 for block in document["content"]:

@@ -7,6 +7,17 @@ import { OrganoidTrackerPanel } from "./OrganoidTrackerPanel";
 
 afterEach(cleanup);
 
+it("keeps saved graphs visible when this image cannot import a new graph", async () => {
+  const source: ResearchSource = { id: "a".repeat(32), sha256: "b".repeat(64), name: "image.tif", metadata: {} };
+  const api = { listOrganoidGraphs: vi.fn(async () => ["c".repeat(32)]) } as unknown as ResearchDesktopApi;
+  render(<OrganoidTrackerPanel api={api} source={source} busy={false} canNavigate onPlane={vi.fn()} />);
+  expect(await screen.findByLabelText("Saved graph")).toBeVisible();
+  const reason = screen.getByText(/physical spacing/);
+  expect(reason).not.toBeVisible();
+  fireEvent.click(screen.getByText("OrganoidTracker lineage", { selector: "summary" }));
+  expect(reason).toBeVisible();
+});
+
 it("binds the picker to the declared series and visits explicit daughter endpoints", async () => {
   const source: ResearchSource = {
     id: "a".repeat(32), sha256: "b".repeat(64), name: "organoid.ome.tif",

@@ -6,6 +6,7 @@ import path from "node:path";
 import { _electron as electron } from "playwright";
 import { expect } from "playwright/test";
 import { identify } from "../../scripts/performance/workbench.mjs";
+import { skipFreshSetup } from "./settings-qa-helpers.mjs";
 
 const { LOCI_PACKAGED_APP: bundle, LOCI_QA_OUTPUT_ROOT: root, LOCI_QA_SOURCE_COMMIT: commit } = process.env;
 assert.equal(process.platform, "darwin");
@@ -60,7 +61,10 @@ async function launch(recentTitle) {
   await page.context().route(/^https?:\/\//, route => { report.httpRequests++; return route.abort(); });
   await page.locator("main.image-first-empty, main.image-first-workbench").waitFor();
   await resize(1280, 800);
-  if (!recentTitle) await role("button", "Try a synthetic example").click();
+  if (!recentTitle) {
+    await skipFreshSetup(page, "full");
+    await role("button", "Try a synthetic example").click();
+  }
   else if (await page.locator("main.image-first-empty").isVisible())
     await role("button", recentTitle, page.locator(".recent-sessions")).click();
   viewer = page.locator('.image-viewport[data-prepared="true"]');
@@ -175,6 +179,8 @@ async function search(query, label, destination) {
         await capture("cellpose-resources");
         await role("button", "Open Cellpose-SAM v2 in Analyze", dialog).click();
         await expect(dialog).toBeHidden();
+        // The native checkpoint check finishes after the panel opens on a fresh profile.
+        await role("button", "Download verified checkpoint", page.locator(".cellpose-panel")).waitFor();
         const resources = role("region", "Segmentation resources");
         const allowance = role("combobox", "Cellpose memory allowance", resources);
         await expect(allowance).toBeEnabled();
@@ -278,6 +284,7 @@ try {
   await launch();
   const initial = await inspect();
   report.source_sha256 = initial.sourceSha256;
+  await capture("single-image");
   await toolbox(1440, 900);
   await toolbox(1280, 800);
   await search("Cellpose", "Cellpose-SAM v2", "Model Zoo");

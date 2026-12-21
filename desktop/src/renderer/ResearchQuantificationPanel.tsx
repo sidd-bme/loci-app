@@ -855,7 +855,7 @@ export function ResearchQuantificationPanel({
       }
 
       if (fieldAssayBackgroundMode === "value") {
-        request.background_value = finite(fieldAssayBackgroundValue, "Background ADU value");
+        request.background_value = finite(fieldAssayBackgroundValue, "Background (ADU)");
       } else {
         if (!fieldAssayBackgroundAnnotationId) throw new Error("Select a background annotation ROI.");
         request.background_annotation_id = fieldAssayBackgroundAnnotationId;
@@ -988,7 +988,7 @@ export function ResearchQuantificationPanel({
       }
 
       if (fieldAssayBackgroundMode === "value") {
-        request.background_value = finite(fieldAssayBackgroundValue, "Background ADU value");
+        request.background_value = finite(fieldAssayBackgroundValue, "Background (ADU)");
       } else {
         if (!fieldAssayBackgroundAnnotationId) throw new Error("Select a background annotation ROI.");
         request.background_annotation_id = fieldAssayBackgroundAnnotationId;
@@ -1162,7 +1162,7 @@ export function ResearchQuantificationPanel({
 
       {mode === "field-assay" && <>
         <h2>Fluorescence per nucleus</h2>
-        <p>Measure signal in a region, subtract background, and divide by the reviewed nucleus count.</p>
+        <p>Background-corrected signal divided by the reviewed nucleus count.</p>
         <dl className="research-kv" aria-label="Field assay readiness" data-source-id={source.id} data-source-sha256={source.sha256}>
           <div><dt>Image</dt><dd>{source.name}</dd></div>
           <div><dt>Plane</dt><dd>T {selection.t + 1}, Z {selection.z + 1}</dd></div>
@@ -1174,7 +1174,7 @@ export function ResearchQuantificationPanel({
           <div><dt>Preview</dt><dd>{fieldAssayPreviewState}</dd></div>
         </dl>
         {fieldAssayAnnotationError && <p role="alert">{fieldAssayAnnotationError}</p>}
-        {isRgb ? <p role="alert">Interleaved histology RGB/RGBA sources do not support scalar fluorescence field assay.</p> : metadata !== null && channelOptions.length < 2 ? <p role="alert">Field assay requires at least two independently addressable scalar channels.</p> : <>
+        {isRgb ? <p role="alert">RGB and RGBA images cannot supply scalar fluorescence channels.</p> : metadata !== null && channelOptions.length < 2 ? <p role="alert">Choose an image with at least two separate scalar channels.</p> : <>
           <fieldset><legend>Channel roles</legend>
             <label>Nuclear channel<select aria-label="Nuclear channel" value={fieldAssayNucleiChannel} onChange={(event) => setFieldAssayNucleiChannel(event.target.value)}>
               {channelOptions.map((item) => <option key={item.index} value={item.index}>{item.index + 1}: {item.name}</option>)}
@@ -1197,7 +1197,7 @@ export function ResearchQuantificationPanel({
               {planeRegionAnnotations.map((a) => (
                 <option key={a.id} value={a.id}>ROI: {annotationLabel(a, planeRegionAnnotations, sourceAnnotations)}, T {a.t + 1}, Z {a.z + 1}</option>
               ))}
-              <option value="all">Measure whole field (exploratory only)</option>
+              <option value="all">Whole field (exploratory only)</option>
             </select></label>
             {fieldAssayFocusMode === "all" && (
               <p className="quantification-guidance">
@@ -1205,14 +1205,14 @@ export function ResearchQuantificationPanel({
               </p>
             )}
 
-            <label>Background estimation<select aria-label="Background mode selection" value={fieldAssayBackgroundMode} onChange={(event) => setFieldAssayBackgroundMode(event.target.value as "value" | "annotation")}>
-              <option value="annotation">Cell-free background ROI annotation</option>
-              <option value="value">Explicit background ADU value</option>
+            <label>Background estimation<select aria-label="Background estimation" value={fieldAssayBackgroundMode} onChange={(event) => setFieldAssayBackgroundMode(event.target.value as "value" | "annotation")}>
+              <option value="annotation">Cell-free ROI</option>
+              <option value="value">Enter value (ADU)</option>
             </select></label>
 
             {fieldAssayBackgroundMode === "value" ? (
               <>
-                <label>Background ADU value<input aria-label="Background ADU value" type="number" step="any" value={fieldAssayBackgroundValue} onChange={(event) => setFieldAssayBackgroundValue(event.target.value)} /></label>
+                <label>Background (ADU)<input aria-label="Background (ADU)" type="number" step="any" value={fieldAssayBackgroundValue} onChange={(event) => setFieldAssayBackgroundValue(event.target.value)} /></label>
                 {(Number(fieldAssayBackgroundValue) === 0 || !fieldAssayBackgroundValue.trim()) && (
                   <p className="quantification-guidance">
                     Measure background before approving this assay.

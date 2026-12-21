@@ -320,7 +320,7 @@ try {
   }
   stage = "save study";
   const saveState = page.locator(".session-save-state");
-  await saveState.getByText("Study records autosaved", { exact: true }).waitFor();
+  await saveState.getByText("Records autosaved", { exact: true }).waitFor();
   await fileMenuAction(page, "Save as study…");
   await saveState.getByText(savedStudyLabel, { exact: true }).waitFor();
   const session = await page.evaluate(() => window.lociResearch.sessionState());

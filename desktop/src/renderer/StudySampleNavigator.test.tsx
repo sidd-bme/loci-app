@@ -143,7 +143,7 @@ describe("StudySampleNavigator", () => {
     choose("Sample status", "pending"); expect(ids()).toEqual(study.sources.slice(0, 3).map((row) => row.id));
     const row = openResults(study.sources[0]);
     expect(row.getAllByRole("button", { name: "Inspect result" })).toHaveLength(4);
-    expect(row.getByText("Reviewed by researcher")).toBeVisible(); expect(row.getByText("Reviewed by agent")).toBeVisible();
+    expect(row.getByText("Reviewed", { exact: true })).toBeVisible(); expect(row.getByText("Reviewed by agent")).toBeVisible();
     expect(row.getByText("Corrected segmentation")).toBeVisible();
     expect(row.getByText("To review")).toBeVisible();
     fireEvent.click(row.getAllByRole("button", { name: "Inspect result" })[1]);

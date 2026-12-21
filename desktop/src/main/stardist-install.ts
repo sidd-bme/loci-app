@@ -1,6 +1,6 @@
 import {
-  checkedStarDist2DStatus,
-  STARDIST2D_ARCHIVE,
+  checkedStarDist2DWorkerStatus,
+  type StarDist2DId,
   type StarDist2DStatus,
 } from "../shared/stardist2d";
 import {
@@ -14,7 +14,7 @@ import {
 } from "../shared/tapenade";
 import { ManagedRuntimeInstaller } from "./managed-runtime-install";
 import { downloadModelArtifact } from "./model-download";
-import { STARDIST2D_DOWNLOADS } from "./stardist2d-downloads";
+import { starDist2DArtifact } from "./stardist2d-downloads";
 import { EngineWorkerClient } from "./worker-client";
 
 const TAPENADE_WEIGHTS = {
@@ -26,18 +26,9 @@ const TAPENADE_WEIGHTS = {
   checkStatus: checkedTapenadeStatus,
 } as const;
 
-const STARDIST2D_WEIGHTS = {
-  label: "StarDist 2D",
-  tempPrefix: "loci-stardist2d-",
-  fileName: STARDIST2D_ARCHIVE,
-  artifact: STARDIST2D_DOWNLOADS[0],
-  installRpc: "research_stardist2d_install",
-  checkStatus: checkedStarDist2DStatus,
-} as const;
-
 export type StarDistInstallPart = "runtime" | "tapenade-weights" | "stardist2d-weights";
 
-/** Coordinates the one shared StarDist CPU runtime and both optional StarDist checkpoint downloads. */
+/** Coordinates the one shared StarDist CPU runtime and optional checkpoint downloads. */
 export class StarDistInstaller {
   private readonly managed: ManagedRuntimeInstaller<TapenadeStatus>;
 
@@ -82,12 +73,21 @@ export class StarDistInstaller {
 
   install(part: "runtime"): Promise<TapenadeStatus>;
   install(part: "tapenade-weights"): Promise<TapenadeStatus>;
-  install(part: "stardist2d-weights"): Promise<StarDist2DStatus>;
+  install(part: "stardist2d-weights", modelId?: StarDist2DId): Promise<StarDist2DStatus>;
   install(part: StarDistInstallPart): Promise<TapenadeStatus | StarDist2DStatus>;
-  install(part: StarDistInstallPart): Promise<TapenadeStatus | StarDist2DStatus> {
+  install(part: StarDistInstallPart, modelId?: StarDist2DId): Promise<TapenadeStatus | StarDist2DStatus> {
     if (part === "runtime") return this.managed.installRuntime();
     if (part === "tapenade-weights") return this.managed.installWeights(TAPENADE_WEIGHTS);
-    return this.managed.installWeights(STARDIST2D_WEIGHTS);
+    const artifact = starDist2DArtifact(modelId);
+    return this.managed.installWeights({
+      label: "StarDist 2D",
+      tempPrefix: "loci-stardist2d-",
+      fileName: artifact.id,
+      artifact,
+      modelId,
+      installRpc: "research_stardist2d_install",
+      checkStatus: value => checkedStarDist2DWorkerStatus(value, modelId),
+    });
   }
 
   dispose(): Promise<void> {

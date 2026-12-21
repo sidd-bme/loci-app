@@ -6,6 +6,23 @@ For an imported result, run the named model in its supported application, then u
 
 **Published downloads.** [Beta 3 (build 96)](RELEASE_STATUS.md) has 11 in-app profiles and four external workflows. Mesmer, CARE Planaria, OrganoidTracker and N2V2 use external prediction tools in that release. The Mac app requires Apple silicon and macOS 14 or later. The unsigned Windows x64 beta includes the CPU runtime for Cellpose. NVIDIA setup is optional. [Install and choose a model](INSTALLATION.md)
 
+## Set up once on this computer
+
+These controls and checkpoint comparisons describe build 124. Platform and runtime availability vary by model. Earlier downloads may show fewer options.
+
+1. On the welcome screen or in a study, open **Model Zoo**. Search for a task or a specific checkpoint. Pick a **Checkpoint** on models with multiple choices. Switching checkpoints changes the example and the setup details.
+2. Check the download size, publisher terms and input requirements. Choose **Download model** or **Set up model and runtime**. The 14 families that support setup without a study offer 21 choices on the full Apple silicon build. The BioImage.IO nuclei model has a separate **Install for this study** action. No download starts when browsing.
+3. Keep working while setup runs. Use the status button in the workbench header to return to that checkpoint or cancel setup. A completed runtime stays available for the next attempt. Keep Loci open until setup finishes.
+4. Open the image you want to analyze. Choose the run action, check the selected channel and scale and review the result. Installing a model never starts analysis.
+
+Open **On this computer** to see managed storage by size. Shared runtimes appear separately. Select a model to inspect its readiness. **Check storage** refreshes the totals. A partial count means Loci could not safely inspect every file. These totals exclude your studies and original files.
+
+### Bring your own model
+
+Under **On this computer → Import model…**, choose a supported ONNX package folder with its metadata and reference inputs and outputs. Loci checks the package locally. In a study, choose **Use in study** to copy a compatible package or reuse its verified study copy. To import straight into one study, choose **Analyze → Use a model → Import model package…**.
+
+Check the input and output tile shapes, channel names and Y × X scale against your acquisition. Confirm each source channel and the probability output. Defaults come from the package. A channel number cannot identify a stain. A scale mismatch requires a matching image or a documented, scientifically justified override. A passing reference check establishes that the supplied example runs on this CPU. Assess accuracy and rights separately.
+
 ## Choose a model
 
 - **Tile view** shows examples. In **List view**, compare tasks and inputs. Focus a model and use the arrow keys to move up or down, or `Home` and `End` to jump to the first and last rows. Select **File size** to cycle through smallest first, largest first and catalog order. Entries without a known size sort last.
@@ -14,13 +31,15 @@ For an imported result, run the named model in its supported application, then u
 
 ## Inspect an example
 
+For Cellpose-SAM, µSAM, StarDist 2D and Spotiflow, use **Compare with** to put a second prediction on the left. The selected checkpoint stays on the right. Drag the divider or use the slider’s arrow keys. Both views use the same bundled field. Comparing examples works offline and leaves setup and analysis unchanged. Choose **Original image** to return to the source, or expand **Example display settings** to see how each output was produced.
+
 Fourteen profiles show a measured source image alongside its registered model output. Inspect **Original** or the output alone, or drag the divider across the same coordinates. Restorations show estimated intensities. Segmentation examples overlay labels on the source. Point-detection examples mark individual centers. Three profiles show an attributed source image with its acquisition context. Expand the example information for the image licence, processing and prediction origin.
 
 | Model | Example and workflow |
 | --- | --- |
 | Cellpose-SAM | Compare two checkpoints on the same three-channel stem-cell colony section. The original predicts 35 cells and v2 predicts 38. **Segment & measure** runs the model and measures selected channels. |
 | µSAM Light Microscopy Generalist | Compare one box-prompted nuclear mask with its original confocal DAPI section. Draw a box to save a native 2D mask, or use the standalone TIFF handoff. |
-| StarDist Versatile Fluorescence Nuclei | Inspect 48 instances in the authors' 2D nuclear fluorescence example. Run the verified model locally on a scalar 2D plane in **Analyze → 2D nuclei** with pilot preview, human review and native object measurements, or import external labels. |
+| StarDist 2D · Fluorescence nuclei | Compare Versatile fluorescence and DSB 2018 on the same field. Each detects 48 objects, with different boundaries. Run the verified model locally on a scalar 2D plane in **Analyze → 2D nuclei** with pilot preview, human review and native object measurements, or import external labels. |
 | BioImage.IO 2D Nuclei Boundary ONNX | Inspect the supplier's 256 × 256 image and 45 connected components derived from the predicted foreground. Use the verified ONNX package in **Use a model**. |
 | PUMA tissue nnU-Net, fold 4 | Compare the predicted epidermis with the original melanoma H&E training tile. Open **Epidermis model** for the supported local tissue workflow. |
 | LIVECell phase contrast | Compare the original CHO-K1 phase-contrast field with the model’s oversegmentation. Preview a native region, then save cell labels and measurements from the original channel. |
@@ -34,11 +53,11 @@ Fourteen profiles show a measured source image alongside its registered model ou
 | StarDist3D, Tapenade | Inspect a Hoechst-stained mammalian gastruloid and the instances on one plane through a registered 3D prediction. Run the published model on a native fluorescence volume, then open the nuclear labels and inspect each nucleus’s volume and raw intensity. An existing label stack can also be imported. |
 | N2V2, scanning electron microscopy | Inspect the noisy and restored SEM field at the same display range. Open the external float restoration as a separate source. The authors' deposited reference comes from a training field. |
 | InstanSeg, fluorescence | In Analyze, open **Nuclei and cells**, select fluorescence channels and segment a native region. Review the two saved layers and their raw channel measurements independently. The existing TIFF importer accepts previously computed labels. |
-| Spotiflow, live-cell fluorescence | Choose **Detect spots** on a full fluorescence plane, preview the proposed centres and save the detections. Click a row to locate the spot on the source. Select a reviewed mask on the same grid to count detections per object. **Analyze → Detected points** also opens a Spotiflow CSV from an earlier experiment. |
+| Spotiflow · Fluorescent spots | Compare Live cells, General, HybISS and Synthetic on one field. Choose **Detect spots** on a full fluorescence plane, preview the proposed centres and save the detections. Click a row to locate the spot on the source. Select a reviewed mask on the same grid to count detections per object. **Analyze → Detected points** also opens a Spotiflow CSV from an earlier experiment. |
 
 These examples establish registration and illustrate outputs on specific fields. Estimating accuracy on a new domain requires independent reference annotations. The [model selection and workbench priorities](design/MODEL_ZOO_SELECTION.md) document the evidence and acceptance criteria for other candidates.
 
-The same catalog is available offline without opening a study. List the profiles with `loci guide models`, or inspect a workflow with `loci guide models instanseg-fluorescence --json`. An assistant with ordinary study access through the local MCP server can read `loci://guides/models` and `loci://guides/models/{model_id}`. Table-only connections have no model guide access. Installed packages, available compute and study grants determine which actions the session can run.
+The same catalog is available offline without opening a study. Search by checkpoint with `loci guide tools HybISS` or `loci guide tools "StarDist DSB 2018"`. To see the filenames, hashes and defaults, look under `selection.variants` in the parent profile. For example, `loci guide models spotiflow-fluo-live --json` lists four detectors. List the profiles with `loci guide models`, or inspect a workflow with `loci guide models instanseg-fluorescence --json`. An assistant with ordinary study access through the local MCP server can read `loci://guides/models` and `loci://guides/models/{model_id}`. Table-only connections have no model guide access. Installed packages, available compute and study grants determine which actions the session can run.
 
 For an offline method with no learned weights, **Analyze → Segment & measure** includes classical thresholding, connected components and watershed.
 
@@ -134,9 +153,15 @@ Choose **Run box prompt**, then **Open saved mask** to review the predicted boun
 
 The example shows one prompted nucleus on a 1,360 × 1,020 native DAPI section. The binary mask contains 12,759 foreground pixels and matches independent upstream replay across the field. Both comparison layers use the same display window. The thumbnail crops around the prompted nucleus and its neighbours. [Native image crop](../desktop/src/renderer/model-zoo/examples/micro-sam-vit-b-lm/source.png) · [Source dataset](https://doi.org/10.5281/zenodo.4462097)
 
-### StarDist Versatile Fluorescence Nuclei
+### StarDist 2D · Fluorescence nuclei
 
-Open a native scalar 2D fluorescence image and select **Model Zoo → StarDist Versatile Fluorescence Nuclei → Run on this plane** (or **Analyze → 2D nuclei**). Use **Install StarDist setup** to review and install the shared CPU environment and 2D checkpoint. The same verified CPython 3.12 / TensorFlow 2.16 / StarDist 0.9.2 environment serves Tapenade StarDist3D and is reused automatically. If the environment is already installed, use **Download checkpoint** or select a local `python_2D_versatile_fluo.zip` archive. Loci verifies the exact archive size (5,320,433 bytes), archive SHA-256 (`4ad678d0758eed6e55625f1b5ae30771e59adb79f1239e09b9772eac8846c3dd`), and all three checkpoint members (`config.json`, `thresholds.json`, `weights_best.h5`) before execution.
+Select **Versatile fluorescence** or **DSB 2018 · paper**. Both share the CPU runtime with Tapenade and CARE. Each uses its own verified archive, weights and thresholds. On the same public BBBC038 example, Versatile marks 46,727 pixels and DSB 2018 marks 48,518 pixels. The count alone would hide this difference. Check the contours on your own image.
+
+The DSB 2018 archive `python_2D_paper_dsb2018.zip` contains `weights_last.h5` and has SHA-256 `4c11cf68512341d9e8ce3d1278c64ceb8ac400582739f85fcab079a2e82840d2`. Its probability and overlap defaults are about 0.4178 and 0.50. [Publisher registry](https://github.com/stardist/stardist/blob/main/stardist/models/__init__.py)
+
+#### StarDist Versatile Fluorescence Nuclei
+
+Open a native scalar 2D fluorescence image and select **Model Zoo → StarDist 2D → Versatile fluorescence → Run on this plane** (or **Analyze → 2D nuclei**). Use **Install StarDist setup** to review and install the shared CPU environment and 2D checkpoint. The same verified CPython 3.12 / TensorFlow 2.16 / StarDist 0.9.2 environment serves Tapenade StarDist3D and is reused automatically. If the environment is already installed, use **Download checkpoint** or select a local `python_2D_versatile_fluo.zip` archive. Loci verifies the exact archive size (5,320,433 bytes), archive SHA-256 (`4ad678d0758eed6e55625f1b5ae30771e59adb79f1239e09b9772eac8846c3dd`), and all three checkpoint members (`config.json`, `thresholds.json`, `weights_best.h5`) before execution.
 
 Select the nuclear fluorescence channel, Z plane and time point, and adjust `prob_thresh` (default `0.4791`) or `nms_thresh` (default `0.30`) as needed. Choose **Run and save nuclear labels** or use **Preview pilot crop** (centered 256 × 256) or **Preview plane** first. Both preview and full runs are cancellable. Saved `stardist-nuclei-2d` results retain exact raw-channel measurements and support native **Review & export** decisions, **Edit labels & ROIs** corrections (creating a separate `corrected-labels` child while leaving the model prediction immutable), study save and cold reopen. External label TIFF import remains available under **Import 2D nuclear labels**.
 
@@ -226,7 +251,20 @@ Review links and divisions against the source planes. Loci preserves the origina
 
 Review a proposed result against the original image at the scale relevant to the research question. Author annotations, predicted labels, and a researcher's corrected revision have different provenance. Loci keeps the model and runtime identities and the review decision with the result. Weights, images and software each have their own licence. The example credit identifies the image terms. The model record gives the publisher's terms for the weights.
 
-## Spotiflow live-cell example
+## Spotiflow checkpoints
+
+One local CPU runtime supports four detector archives. Pick a checkpoint in Model Zoo or **Analyze → Detected points**. Switching detectors clears an unsaved preview and leaves saved tables intact. Each prediction locates candidate spots in one channel. Transcript identities and molecular decoding are outside this workflow. [Publisher descriptions and training domains](https://weigertlab.org/spotiflow/pretrained.html)
+
+All examples use the **same** 1,024 × 1,024 public telomere field. The last column counts one-to-one matches to 914 annotations within three native pixels. These are reproducibility checks on one field. They cannot establish a ranking across microscopes or validate a HybISS acquisition.
+
+| Checkpoint | Archive stem | Predicted centers | Matched centers |
+| --- | --- | ---: | ---: |
+| Live cells | `fluo_live` | 921 | 878 |
+| General | `general` | 968 | 885 |
+| HybISS | `hybiss` | 742 | 732 |
+| Synthetic | `synth_complex` | 989 | 867 |
+
+### Spotiflow live-cell example
 
 Open **File → Model Zoo → Spotiflow → Detect spots** on a scalar fluorescence plane. Review the optional CPU setup and install the model, or choose the verified files on disk. Preview the detections on the original plane and save the point table. Use the terminal commands below to reproduce the gallery field with the upstream software.
 
@@ -234,11 +272,11 @@ Spotiflow 0.6.5 with the released `fluo_live` model found **921 centers** in `da
 
 The official 2D CSV records `y,x,intensity,probability`, including fractional coordinates relative to the full-resolution plane. Spotiflow rounds the positions to four decimal places and reports interpolated source intensity separately from its detection probability. Loci reads the nearest original source pixel independently. The first detection in this field is at y 280.6371, x 284.2208. Its reported intensity is 134.80, its probability is 0.868, and source pixel (281, 284) reads 140. [Upstream CSV writer](https://github.com/weigertlab/spotiflow/blob/0.6.5/spotiflow/cli/predict.py)
 
-To reproduce the gallery, obtain the model archive and source dataset explicitly. Extract `fluo_live/`, the test image and its annotation CSV. Use the official Spotiflow environment and run the following from the repository root. The fixture script verifies all three input files before rendering the same crop in both panels.
+To regenerate the examples for development, obtain the published model archive and source dataset explicitly. Extract the matching model folder, test image and annotation CSV. Set `CHECKPOINT` to the archive stem from the table. Use the official Spotiflow environment and a fresh output directory per checkpoint. The fixture script verifies the three input files before rendering the same crop in both panels.
 
 ```sh
-spotiflow-predict "$TEST/img_001.tif" --model-dir "$MODEL/fluo_live" --device cpu \
+spotiflow-predict "$TEST/img_001.tif" --model-dir "$MODEL/$CHECKPOINT" --device cpu \
   --n-tiles 4 4 --exclude-border 0 --subpix true --subpix-radius 0 --out-dir "$RESULTS"
-python scripts/fixtures/spotiflow_telomeres.py \
+python scripts/fixtures/spotiflow_telomeres.py --model "$CHECKPOINT" \
   "$TEST/img_001.tif" "$TEST/img_001.csv" "$RESULTS/img_001.csv"
 ```

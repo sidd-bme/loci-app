@@ -1,8 +1,8 @@
-"""Explicitly provisioned CPU inference for StarDist 2D Versatile Fluorescence Nuclei.
+"""Explicitly provisioned CPU inference for StarDist 2D fluorescence nuclei models.
 
 Reuses the exact verified optional CPython 3.12 / TensorFlow 2.16 /
 StarDist 0.9.2 runtime shared with Tapenade StarDist3D while pinning the
-independent upstream `python_2D_versatile_fluo.zip` release archive and members.
+selected upstream release archive and members.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ import subprocess
 import tempfile
 import time
 from contextlib import suppress
+from dataclasses import dataclass
 from functools import wraps
 from pathlib import Path
 from zipfile import ZipFile
@@ -37,10 +38,9 @@ from .tapenade_runtime import (
 
 MODEL_ID = "stardist-2d-versatile-fluo"
 MODEL_VERSION = "2D_versatile_fluo · stardist-models v0.1"
-MODEL_SOURCE = (
-    "https://github.com/stardist/stardist-models/releases/download/v0.1/"
-    "python_2D_versatile_fluo.zip"
-)
+RELEASE = "https://github.com/stardist/stardist-models/releases/download/v0.1/"
+MODEL_NAME = "python_2D_versatile_fluo.zip"
+MODEL_SOURCE = RELEASE + MODEL_NAME
 MODEL_LICENSE = "BSD-3-Clause"
 ARCHIVE_SHA256 = "4ad678d0758eed6e55625f1b5ae30771e59adb79f1239e09b9772eac8846c3dd"
 ARCHIVE_SIZE = 5_320_433
@@ -64,9 +64,76 @@ MIN_SHAPE_YX = (32, 32)
 MAX_SHAPE_YX = (4096, 4096)
 MAX_PIXELS = 4_194_304
 TILE_THRESHOLD = 1024
-MODEL_NAME = "python_2D_versatile_fluo.zip"
 RUNTIME_NAME = "runtime.json"
 TIMEOUT_SECONDS = 300
+_UNSET = object()
+
+
+@dataclass(frozen=True)
+class Checkpoint:
+    model_id: str
+    version: str
+    archive_name: str
+    size: int
+    sha256: str
+    weights: str
+    members: dict[str, tuple[int, str]]
+    prob: float
+    nms: float
+
+    def identity(self) -> dict[str, str]:
+        return {
+            "model_id": self.model_id,
+            "model_version": self.version,
+            "model_source": RELEASE + self.archive_name,
+            "model_license": MODEL_LICENSE,
+            "archive_sha256": self.sha256,
+            "weights_sha256": self.members[self.weights][1],
+        }
+
+
+VERSATILE = Checkpoint(
+    MODEL_ID,
+    MODEL_VERSION,
+    MODEL_NAME,
+    ARCHIVE_SIZE,
+    ARCHIVE_SHA256,
+    "weights_best.h5",
+    MODEL_FILES,
+    DEFAULT_PROB_THRESH,
+    DEFAULT_NMS_THRESH,
+)
+DSB2018 = Checkpoint(
+    model_id="stardist-2d-paper-dsb2018",
+    version="2D_paper_dsb2018 · stardist-models v0.1",
+    archive_name="python_2D_paper_dsb2018.zip",
+    size=5_231_396,
+    sha256="4c11cf68512341d9e8ce3d1278c64ceb8ac400582739f85fcab079a2e82840d2",
+    weights="weights_last.h5",
+    members={
+        "weights_last.h5": (
+            5_717_448,
+            "784816ab04540be9d5069bea3de1183e1843c1a4a91abbec0b373e31f037fd39",
+        ),
+        "config.json": (
+            391,
+            "03f973864d937d126447fa20ed9d1a0dded63e1da60f21ba8f99ca76c6f12eb7",
+        ),
+        "thresholds.json": (
+            40,
+            "6d91889ebbccc3e6cb6b04eac8ba1b803507df2cf75bac3700f76d152f566e68",
+        ),
+    },
+    prob=0.4178193636640508,
+    nms=0.5,
+)
+
+
+def checkpoint(model_id: str) -> Checkpoint:
+    for model in (VERSATILE, DSB2018):
+        if isinstance(model_id, str) and model.model_id == model_id:
+            return model
+    raise ValueError("Unsupported StarDist 2D model identity.")
 
 
 def _check_cancel(callback):
@@ -89,9 +156,9 @@ def _path_free_io(operation):
     return guarded
 
 
-def _store(create: bool = False) -> Path:
+def _store(model: Checkpoint = VERSATILE, *, create: bool = False) -> Path:
     home = _default_model_home()
-    store = home / MODEL_ID
+    store = home / model.model_id
     if os.name == "nt":
         return runtime_windows.store(store, create)
     if create:
@@ -124,13 +191,12 @@ def _bounded_read(path: Path, limit: int, exact_size: bool = False) -> bytes:
     return data
 
 
-def _verify_archive_members(archive: bytes) -> dict[str, bytes]:
+def _verify_archive_members(archive: bytes, model: Checkpoint = VERSATILE) -> dict[str, bytes]:
     extracted: dict[str, bytes] = {}
     with ZipFile(io.BytesIO(archive)) as bundle:
-        names = set(bundle.namelist())
-        if names != set(MODEL_FILES):
+        if sorted(bundle.namelist()) != sorted(model.members):
             raise ValueError("Unexpected StarDist 2D archive contents.")
-        for name, (size, digest) in MODEL_FILES.items():
+        for name, (size, digest) in model.members.items():
             member = bundle.getinfo(name)
             if member.file_size != size:
                 raise ValueError("Unexpected StarDist 2D checkpoint component size.")
@@ -141,16 +207,16 @@ def _verify_archive_members(archive: bytes) -> dict[str, bytes]:
     return extracted
 
 
-def _model_bytes(path: Path) -> bytes:
-    data = _bounded_read(path, ARCHIVE_SIZE, exact_size=True)
-    if hashlib.sha256(data).hexdigest() != ARCHIVE_SHA256:
-        raise ValueError("Select the exact StarDist 2D v0.1 python_2D_versatile_fluo.zip archive.")
-    _verify_archive_members(data)
+def _model_bytes(path: Path, model: Checkpoint) -> bytes:
+    data = _bounded_read(path, model.size, exact_size=True)
+    if hashlib.sha256(data).hexdigest() != model.sha256:
+        raise ValueError(f"Select the exact StarDist 2D v0.1 {model.archive_name} archive.")
+    _verify_archive_members(data, model)
     return data
 
 
-def _publish(name: str, data: bytes) -> None:
-    root = _store(create=True)
+def _publish(name: str, data: bytes, model: Checkpoint = VERSATILE) -> None:
+    root = _store(model, create=True)
     if os.name == "nt":
         return runtime_windows.publish(root, name, data)
     temporary: Path | None = None
@@ -193,7 +259,8 @@ def _registered() -> tuple[Path, str]:
     raise ValueError("Register the supported StarDist CPU environment.")
 
 
-def stardist2d_status() -> dict[str, object]:
+def stardist2d_status(model_id: str = MODEL_ID) -> dict[str, object]:
+    model = checkpoint(model_id)
     runtime_ready = model_ready = False
     runtime_shared = False
     with suppress(OSError, ValueError):
@@ -201,24 +268,24 @@ def stardist2d_status() -> dict[str, object]:
         runtime_ready = runtime_windows.present(env)
         runtime_shared = origin == "tapenade-shared"
     try:
-        _model_bytes(_store() / MODEL_NAME)
+        _model_bytes(_store(model) / model.archive_name, model)
         model_ready = True
     except (OSError, ValueError):
         pass
     return {
-        "model_id": MODEL_ID,
-        "model_version": MODEL_VERSION,
+        "model_id": model.model_id,
+        "model_version": model.version,
         "platform_supported": supported(),
         "runtime_ready": runtime_ready,
         "runtime_shared": runtime_shared,
         "model_ready": model_ready,
         "ready": runtime_ready and model_ready,
         "runtime": dict(RUNTIME_VERSIONS),
-        "archive_name": MODEL_NAME,
-        "archive_size_bytes": ARCHIVE_SIZE,
-        "archive_sha256": ARCHIVE_SHA256,
-        "default_prob_thresh": DEFAULT_PROB_THRESH,
-        "default_nms_thresh": DEFAULT_NMS_THRESH,
+        "archive_name": model.archive_name,
+        "archive_size_bytes": model.size,
+        "archive_sha256": model.sha256,
+        "default_prob_thresh": model.prob,
+        "default_nms_thresh": model.nms,
         "min_shape_yx": list(MIN_SHAPE_YX),
         "max_shape_yx": list(MAX_SHAPE_YX),
         "max_pixels": MAX_PIXELS,
@@ -245,15 +312,18 @@ def register_stardist2d_runtime(env_dir: str | Path) -> dict[str, object]:
 
 
 @_path_free_io
-def install_stardist2d_model(archive_path: str | Path) -> dict[str, object]:
+def install_stardist2d_model(
+    archive_path: str | Path, model_id: str = MODEL_ID
+) -> dict[str, object]:
+    model = checkpoint(model_id)
     try:
-        data = _model_bytes(Path(archive_path))
+        data = _model_bytes(Path(archive_path), model)
     except OSError:
         raise ValueError(
-            "Select the released python_2D_versatile_fluo.zip archive from a regular local file."
+            f"Select the released {model.archive_name} archive from a regular local file."
         ) from None
-    _publish(MODEL_NAME, data)
-    return stardist2d_status()
+    _publish(model.archive_name, data, model)
+    return stardist2d_status(model_id)
 
 
 def validate_stardist2d_grid(shape_yx, dtype) -> None:
@@ -294,10 +364,10 @@ def compute_tiles_yx(shape_yx: tuple[int, int] | list[int]) -> list[int]:
     return [max(1, math.ceil(h / TILE_THRESHOLD)), max(1, math.ceil(w / TILE_THRESHOLD))]
 
 
-def _materialize_model(archive: bytes, work: Path) -> None:
-    folder = work / "stardist_2d_versatile_fluo"
+def _materialize_model(archive: bytes, work: Path, model: Checkpoint) -> None:
+    folder = work / "stardist_2d"
     folder.mkdir()
-    for name, data in _verify_archive_members(archive).items():
+    for name, data in _verify_archive_members(archive, model).items():
         (folder / name).write_bytes(data)
 
 
@@ -366,8 +436,9 @@ def _execute(python: Path, site: Path, work: Path, cancel_check) -> None:
 def run_stardist2d(
     plane_yx: np.ndarray,
     *,
-    prob_thresh: float = DEFAULT_PROB_THRESH,
-    nms_thresh: float = DEFAULT_NMS_THRESH,
+    model_id: str = MODEL_ID,
+    prob_thresh=_UNSET,
+    nms_thresh=_UNSET,
     cancel_check=None,
 ) -> tuple[np.ndarray, dict[str, object]]:
     """Return native uint32 instance IDs and path-free execution provenance."""
@@ -375,7 +446,11 @@ def run_stardist2d(
     if not isinstance(plane_yx, np.ndarray):
         raise TypeError("StarDist 2D requires a native NumPy signal plane.")
     validate_stardist2d_grid(plane_yx.shape, plane_yx.dtype)
-    prob, nms = validate_stardist2d_thresholds(prob_thresh, nms_thresh)
+    model = checkpoint(model_id)
+    prob, nms = validate_stardist2d_thresholds(
+        model.prob if prob_thresh is _UNSET else prob_thresh,
+        model.nms if nms_thresh is _UNSET else nms_thresh,
+    )
     if not np.isfinite(plane_yx).all():
         raise ValueError("StarDist 2D requires finite source values.")
     plane = np.array(plane_yx, order="C", copy=True)
@@ -387,7 +462,7 @@ def run_stardist2d(
     try:
         env, _ = _registered()
         python, site, base_sha256 = validate_runtime_with_identity(env, cancel_check)
-        archive = _model_bytes(_store() / MODEL_NAME)
+        archive = _model_bytes(_store(model) / model.archive_name, model)
     except InterruptedError:
         raise
     except OSError:
@@ -410,7 +485,7 @@ def run_stardist2d(
 
         interrupted()
         work = Path(directory)
-        _materialize_model(archive, work)
+        _materialize_model(archive, work, model)
         plane.tofile(work / "plane.raw")
         (work / "input.json").write_text(
             json.dumps(
@@ -436,12 +511,7 @@ def run_stardist2d(
         interrupted()
     _check_cancel(cancel_check)
     return labels, {
-        "model_id": MODEL_ID,
-        "model_version": MODEL_VERSION,
-        "model_source": MODEL_SOURCE,
-        "model_license": MODEL_LICENSE,
-        "archive_sha256": ARCHIVE_SHA256,
-        "weights_sha256": MODEL_FILES["weights_best.h5"][1],
+        **model.identity(),
         "runtime": dict(RUNTIME_VERSIONS),
         **runtime_windows.identity("stardist", base_sha256, SITE_SHA256, PYTHON_SHA256),
         "base_libraries_sha256": base_sha256,

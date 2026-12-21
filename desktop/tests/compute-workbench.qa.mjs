@@ -609,7 +609,7 @@ try {
         assert.equal(child.review.actor, 'human'); assert.equal(child.review.disposition, 'reviewed');
         assert.equal(child.review.revision_hash, child.revision_hash);
       }
-      await page.getByRole('status').filter({ hasText: 'Reviewed by researcher' }).waitFor();
+      await page.getByRole('status').filter({ hasText: /^Reviewed$/u }).waitFor();
       const exportPath = path.join(output, 'reviewed-gpu-correction');
       await app.evaluate(({ dialog }, destination) => {
         dialog.showSaveDialog = async options => {

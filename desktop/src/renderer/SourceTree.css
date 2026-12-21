@@ -78,12 +78,25 @@
 }
 
 .source-browser__toolbar button > svg { width: 14px; height: 14px; stroke-width: 1.6; }
+.source-browser__compact {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  margin-bottom: var(--space-1);
+}
+.source-browser__compact .source-browser__search { flex: 1 1 6em; min-width: 0; }
+.source-browser__compact .source-browser__toolbar { margin: 0; }
 .source-browser__dimensions {
   font-family: var(--font-mono);
   font-weight: 400;
   line-height: var(--leading-xs);
 }
 .source-browser .source-browser__leaf.active > .source-browser__dimensions { color: var(--ink-secondary); }
+@container (max-width: 295px) {
+  .source-browser__compact .source-browser__toolbar button > span { display: none; }
+  .source-browser__compact .source-browser__toolbar button { justify-content: center; min-width: var(--control-height-compact); padding-inline: var(--space-1); }
+}
 @container (max-width: 187px) {
   .source-browser__toolbar button > span { display: none; }
   .source-browser__toolbar button { justify-content: center; min-width: var(--control-height-compact); padding-inline: var(--space-1); }

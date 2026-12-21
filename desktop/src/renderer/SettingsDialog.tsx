@@ -87,9 +87,9 @@ const settingIndex: Array<{ page: SettingsPage; target: string; title: string; d
   { page: "appearance", target: "density", title: "Workbench density", description: "Compact tools or more space between controls.", keywords: "comfortable spacing accessibility" },
   { page: "appearance", target: "text", title: "Interface text size", description: "Standard or large text across the workspace.", keywords: "readability accessibility" },
   { page: "appearance", target: "motion", title: "Motion", description: "Follow system settings or reduce interface transitions.", keywords: "animation accessibility" },
-  { page: "viewing", target: "scale-bar", title: "Viewer scale bar", description: "Show distance when the image has physical calibration.", keywords: "viewer distance measurement" },
+  { page: "viewing", target: "scale-bar", title: "Viewer scale bar", description: "Requires physical calibration.", keywords: "viewer distance measurement" },
   { page: "viewing", target: "navigator", title: "Overview navigator", description: "Show the full extent of large images.", keywords: "viewer navigation minimap" },
-  { page: "viewing", target: "guidance", title: "Contextual guidance", description: "Explanations beside unfamiliar controls.", keywords: "help tooltips" },
+  { page: "viewing", target: "guidance", title: "Control hints", description: "Explain unfamiliar controls.", keywords: "contextual guidance help tooltips" },
   { page: "saving", target: "dpi", title: "Rendered figure resolution", description: "Default PNG and TIFF metadata resolution, 72–1200 DPI.", keywords: "export print image" },
   { page: "agents", target: "agent-connection", title: "Agent connections", description: "Check access to this study and set up a client.", keywords: "assistant mcp codex gemini antigravity claude permissions expiry diagnostics" },
   { page: "agents", target: "agent-follow", title: "Follow agent by default", description: "Initial view-following behavior in a new workspace.", keywords: "assistant codex sessions" },
@@ -126,13 +126,12 @@ function ChoiceButton({ checked, label, onClick }: { checked: boolean; label: st
     tabIndex={checked ? 0 : -1} onClick={onClick}>{label}</button>;
 }
 
-function ChoiceRow({ label, name = label, note, target, children }: {
-  label: string; name?: string; note: string; target: string; children: ReactNode;
+function ChoiceRow({ label, name = label, target, children }: {
+  label: string; name?: string; target: string; children: ReactNode;
 }): React.JSX.Element {
-  const description = useId();
   return <div className="settings-row settings-choice-row" data-setting={target}>
-    <span className="settings-row-copy"><strong>{label}</strong><small id={description}>{note}</small></span>
-    <div className="settings-choices" role="radiogroup" aria-label={name} aria-describedby={description}
+    <span className="settings-row-copy"><strong>{label}</strong></span>
+    <div className="settings-choices" role="radiogroup" aria-label={name}
       onKeyDown={event => moveChoice(event, "[role='radio']")}>{children}</div>
   </div>;
 }
@@ -384,21 +383,21 @@ export default function SettingsDialog({ preferences, onChange, onClose, onQuit,
               <ThemeChoices value={preferences.theme} onChange={setTheme} />
               <PreferenceGroup title="Interface">
                 <label className="settings-row" data-setting="font">
-                  <span className="settings-row-copy"><strong>Interface font</strong></span>
+                  <span className="settings-row-copy"><strong>Font</strong></span>
                   <select className="interface-field" aria-label="Interface font" value={preferences.font ?? "system"}
                     onChange={event => onChange({ ...preferences, font: event.target.value as UserPreferences["font"] })}>
                     <option value="system">System</option><option value="arial">Arial</option><option value="verdana">Verdana</option>
                   </select>
                 </label>
-                <ChoiceRow label="Workbench density" note="Adjust tool sizes and spacing around the image." target="density">
+                <ChoiceRow label="Density" name="Workbench density" target="density">
                   <ChoiceButton checked={preferences.density === "compact"} label="Compact" onClick={() => onChange({ ...preferences, density: "compact" })} />
                   <ChoiceButton checked={preferences.density === "comfortable"} label="Comfortable" onClick={() => onChange({ ...preferences, density: "comfortable" })} />
                 </ChoiceRow>
-                <ChoiceRow label="Interface text" name="Interface text size" note="Adjust text size across the workspace." target="text">
+                <ChoiceRow label="Text size" name="Interface text size" target="text">
                   <ChoiceButton checked={preferences.textSize === "standard"} label="Standard" onClick={() => setTextSize("standard")} />
                   <ChoiceButton checked={preferences.textSize === "large"} label="Large" onClick={() => setTextSize("large")} />
                 </ChoiceRow>
-                <ChoiceRow label="Motion" note="Follow the system motion preference or limit transitions." target="motion">
+                <ChoiceRow label="Motion" target="motion">
                   <ChoiceButton checked={preferences.motion === "system"} label="Follow system" onClick={() => onChange({ ...preferences, motion: "system" })} />
                   <ChoiceButton checked={preferences.motion === "reduced"} label="Reduce motion" onClick={() => onChange({ ...preferences, motion: "reduced" })} />
                 </ChoiceRow>
@@ -406,14 +405,14 @@ export default function SettingsDialog({ preferences, onChange, onClose, onQuit,
             </>}
             {page === "viewing" && <>
               <PreferenceGroup title="Image viewer">
-                <ToggleRow checked={preferences.viewer.showScaleBar} label="Viewer scale bar" target="scale-bar"
-                  note="Show distance when the image has physical calibration." onChange={value => setViewer("showScaleBar", value)} />
+                <ToggleRow checked={preferences.viewer.showScaleBar} label="Scale bar" target="scale-bar"
+                  note="Requires physical calibration." onChange={value => setViewer("showScaleBar", value)} />
                 <ToggleRow checked={preferences.viewer.showNavigator} label="Overview navigator" target="navigator"
                   note="Show the full extent of large images." onChange={value => setViewer("showNavigator", value)} />
               </PreferenceGroup>
               <PreferenceGroup title="On-screen help">
-                <ToggleRow checked={preferences.viewer.contextualHelp} label="Contextual guidance" target="guidance"
-                  note="Show explanations beside unfamiliar controls." onChange={value => setViewer("contextualHelp", value)} />
+                <ToggleRow checked={preferences.viewer.contextualHelp} label="Control hints" target="guidance"
+                  note="Explain unfamiliar controls." onChange={value => setViewer("contextualHelp", value)} />
               </PreferenceGroup>
             </>}
             {page === "saving" && <>
@@ -452,11 +451,11 @@ export default function SettingsDialog({ preferences, onChange, onClose, onQuit,
                   note="New workspaces follow inspected views. Change the current session in the agent drawer."
                   onChange={value => onChange({ ...preferences, agent: { ...preferences.agent, followByDefault: value } })} />
                 <ToggleRow checked={preferences.agent.expandActivityDetails} label="Expand activity records" target="agent-activity"
-                  note="New activity entries open with their provenance visible."
+                  note="Show provenance for new entries."
                   onChange={value => onChange({ ...preferences, agent: { ...preferences.agent, expandActivityDetails: value } })} />
               </PreferenceGroup>
               <button type="button" className="button button-link settings-guide-link" disabled={!onOpenGuide} onClick={() => onOpenGuide?.("work-with-external-agents")}>
-                Read the agent workflow<ChevronRight size={15} aria-hidden="true" />
+                Agent guide<ChevronRight size={15} aria-hidden="true" />
               </button>
             </>}
             {page === "capabilities" && <div data-setting="capabilities">

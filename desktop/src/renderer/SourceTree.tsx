@@ -78,17 +78,18 @@ function FlatSources({ sources, allSources, activeSourceId, selectedSourceIds, o
         else if (index < drag.start && index >= drag.current) shift = step;
       }
       const dimensions = sourceMetadataDimensions(item.metadata);
-      const { c, z, s } = dimensions;
+      const { c, z, s, t } = dimensions;
       const samples = sourceSampleLayout(item.metadata, s);
       const showChannels = c !== undefined && (!samples || (s !== undefined && s > 1 && c > 1));
       const channelLabel = samples ? "C groups" : "Channels";
       const channelCount = showChannels ? (samples ? `${c} C groups` : `${c}C`) : null;
-      const depth = z === undefined ? null : `${z}Z`;
-      const compactSummary = [samples?.compact, channelCount, depth].filter(Boolean).join(", ");
+      const compactSummary = [samples?.compact, channelCount, z && z > 1 ? `${z}Z` : null,
+        t && t > 1 ? `${t}T` : null].filter(Boolean).join(" · ");
       const description = [
         samples?.description,
         showChannels ? `${channelLabel} ${c}` : null,
         z === undefined ? null : `Z planes ${z}`,
+        t && t > 1 ? `Time frames ${t}` : null,
       ].filter(Boolean).join(", ");
       const path = sourceDisplayPath(item, allSources);
       return <button key={item.id} type="button" data-source-id={item.id}
@@ -123,7 +124,7 @@ export function SourceTree(props: Props) {
   const { sources, activeSourceId, selectedSourceIds, onActivate } = props;
   const treeId = useId();
   const model = useMemo(() => buildSourceBrowser(sources), [sources]);
-  const hasFolders = model.some(node => node.kind === "folder");
+  const hasFolders = useMemo(() => model.some(node => node.kind === "folder"), [model]);
   const [mode, setMode] = useState<"auto" | "tree" | "flat">("auto");
   const treeMode = mode === "auto" ? hasFolders : mode === "tree";
   const [query, setQuery] = useState("");
@@ -137,7 +138,8 @@ export function SourceTree(props: Props) {
   const container = useRef<HTMLDivElement>(null);
   const pendingReveal = useRef<{ id: string; focus: boolean } | null>(null);
   const typeahead = useRef({ text: "", at: 0 });
-  const ancestors = activeSourceId ? sourceAncestors(model, activeSourceId) ?? [] : [];
+  const ancestors = useMemo(() => activeSourceId && hasFolders ? sourceAncestors(model, activeSourceId) ?? [] : [],
+    [model, activeSourceId, hasFolders]);
   const ancestorKey = JSON.stringify(ancestors);
   useEffect(() => {
     setExpanded(previous => new Set([...previous, ...JSON.parse(ancestorKey)]));
@@ -157,8 +159,12 @@ export function SourceTree(props: Props) {
     if (pending.focus) leaf.focus();
     pendingReveal.current = null;
   });
-  const filtered = useMemo(() => filterSourceBrowser(model, query), [model, query]);
-  const effectiveExpanded = searching ? new Set(visibleSourceRows(filtered, new Set(), true)
+  const matchingSources = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return needle ? sources.filter(source => sourceDisplayPath(source, sources).toLowerCase().includes(needle)) : sources;
+  }, [sources, query]);
+  const filtered = useMemo(() => treeMode ? filterSourceBrowser(model, query) : [], [treeMode, model, query]);
+  const effectiveExpanded = treeMode && searching ? new Set(visibleSourceRows(filtered, new Set(), true)
     .filter(({ node }) => node.kind === "folder" && !searchCollapsed.has(node.id)).map(({ node }) => node.id)) : expanded;
   const rows = visibleSourceRows(filtered, effectiveExpanded);
   const visibleIds = rows.flatMap(({ node }) => node.kind === "image" ? [node.source.id] : []);
@@ -225,9 +231,9 @@ export function SourceTree(props: Props) {
     </li>;
   });
   return <div className="source-browser" ref={container}>
-    {showBrowserControls && <>
+    {showBrowserControls && <div className={hasFolders ? "source-browser__controls" : "source-browser__compact"}>
       <div className="source-browser__search"><Search size={14} aria-hidden="true" />
-        <input type="search" aria-label="Search images and folders" placeholder="Find images or folders" value={query} onChange={event => search(event.target.value)} />
+        <input type="search" aria-label="Search images and folders" placeholder={hasFolders ? "Find images or folders" : "Find"} value={query} onChange={event => search(event.target.value)} />
         {query && <button type="button" aria-label="Clear image search" onClick={() => search("")}><X size={13} /></button>}
       </div>
       <div className="source-browser__toolbar"><div role="group" aria-label="Image list view">
@@ -238,11 +244,11 @@ export function SourceTree(props: Props) {
         search(""); setExpanded(previous => new Set([...previous, ...ancestors]));
         if (activeSourceId) setFocused(`image:${activeSourceId}`);
       }}><LocateFixed size={14} aria-hidden="true" /></button></div>
-    </>}
+    </div>}
     {treeMode ? <ul role="tree" aria-label="Study images" aria-description="Use arrow keys to browse, Space to select images, and Enter to open an image."
       aria-multiselectable="true" className="source-browser__tree" data-help-group="side">{render(filtered)}</ul>
-      : <FlatSources {...props} allSources={sources} sources={sources.filter(source => sourceDisplayPath(source, sources).toLowerCase().includes(query.trim().toLowerCase()))}
+      : <FlatSources {...props} allSources={sources} sources={matchingSources}
         reorderEnabled={!searching && !props.reorderDisabled} />}
-    {searching && <p className="source-browser__search-status" role="status">{sources.filter(source => sourceDisplayPath(source, sources).toLowerCase().includes(query.trim().toLowerCase())).length || "No"} matching images</p>}
+    {searching && <p className="source-browser__search-status" role="status">{matchingSources.length || "No"} matching images</p>}
   </div>;
 }

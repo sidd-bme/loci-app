@@ -814,7 +814,7 @@ export function ResearchAgentPanel({
 
       <section className="research-agent-card" aria-label="Agent disclosure grants">
         <h3>Response disclosures</h3>
-        <p>Every category starts denied. A tool response omits a category unless you select it here.</p>
+        <p>Only selected categories appear in tool responses. All start off.</p>
         {DISCLOSURES.map((item) => <label className="research-agent-disclosure" key={item.id}>
           <span><input aria-label={`Disclose ${item.id}`} type="checkbox" checked={disclosures.includes(item.id)} onChange={(event) => setDisclosures((old) => event.target.checked ? [...old, item.id] : old.filter((value) => value !== item.id))} /> <strong>{item.title}</strong></span>
           <small>{item.detail}</small>

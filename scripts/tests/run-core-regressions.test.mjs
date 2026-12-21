@@ -40,7 +40,7 @@ async function createTempDir(prefix = "loci-regressions-test-") {
 }
 
 test("parseArgs parses modes and flags correctly", () => {
-  assert.deepEqual(parseArgs(["--mode=source"]), {
+  assert.deepEqual(parseArgs(["--mode=source"], {}), {
     mode: "source",
     app: null,
     outputRoot: null,
@@ -48,7 +48,7 @@ test("parseArgs parses modes and flags correctly", () => {
     help: false,
   });
 
-  assert.deepEqual(parseArgs(["--mode", "packaged", "--app", "/path/to/Loci.app", "--continue-on-error"]), {
+  assert.deepEqual(parseArgs(["--mode", "packaged", "--app", "/path/to/Loci.app", "--continue-on-error"], {}), {
     mode: "packaged",
     app: "/path/to/Loci.app",
     outputRoot: null,
@@ -58,6 +58,16 @@ test("parseArgs parses modes and flags correctly", () => {
 
   assert.equal(parseArgs(["--help"]).help, true);
   assert.equal(parseArgs(["-h"]).help, true);
+});
+
+test("packaged QA reads environment defaults and prefers explicit paths", () => {
+  const env = { LOCI_PACKAGED_APP: "/candidate.app", LOCI_QA_OUTPUT_ROOT: "/checks" };
+  const inherited = parseArgs(["--mode=packaged"], env);
+  assert.equal(inherited.app, env.LOCI_PACKAGED_APP);
+  assert.equal(inherited.outputRoot, env.LOCI_QA_OUTPUT_ROOT);
+  const explicit = parseArgs(["--mode=packaged", "--app=/alternate.app", "--output-root", "/other"], env);
+  assert.equal(explicit.app, "/alternate.app");
+  assert.equal(explicit.outputRoot, "/other");
 });
 
 test("parseArgs accepts explicit source checks and rejects invalid selections and typos", () => {

@@ -118,7 +118,8 @@ Distribute this archive alongside the Windows installer. Its SHA-256 is
 Include the matching [OpenSlide Python 1.4.6 source distribution](https://pypi.org/project/openslide-python/1.4.6/#files)
 for the frozen binding. Its SHA-256 is
 `5df25a68507c7574b219b548f814b088ade8e04c36990c1472813ee16797bfb1`.
-The local and CI Windows artifacts
+The [Windows source archives](https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.5)
+include both corresponding sources for these versions. The local and CI Windows artifacts
 are explicitly unsigned qualification builds and are not approved for public
 distribution. A public release must add and verify that corresponding-source
 delivery, preserve relinking, and complete human licence review.
@@ -212,7 +213,7 @@ Loci adapts [MobileSAM](https://github.com/ChaoningZhang/MobileSAM/tree/f706ad9c
     OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
     SOFTWARE.
 
-The StarDist field comes from the 2018 Data Science Bowl contributors through the Broad Bioimage Benchmark Collection, released under CC0. Loci contributors ran the released StarDist weights in a separate CPU environment and overlaid the predicted contours on the authors' example field. [BBBC038](https://bbbc.broadinstitute.org/BBBC038) · [StarDist image credit](desktop/src/renderer/model-zoo/examples/stardist-2d-versatile-fluo/credit.json)
+The StarDist field comes from the 2018 Data Science Bowl contributors through the Broad Bioimage Benchmark Collection, released under CC0. Loci contributors ran the released StarDist weights in a separate CPU environment and overlaid the predicted contours on the authors' example field. [BBBC038](https://bbbc.broadinstitute.org/BBBC038) · [StarDist image credit](desktop/src/renderer/model-zoo/examples/stardist-2d-versatile-fluo/credit.json) · [DSB 2018 example credit](desktop/src/renderer/model-zoo/examples/stardist-2d-paper-dsb2018/credit.json)
 
 The boundary-model field is Constantin Pape's example in Zenodo record 6647674, supplied under CC BY 4.0. Loci rendered the contours from its recorded ONNX inference. Both displays use an intensity window. The credits record the changes, and the source pixels and predicted instance IDs are retained at native resolution. [Zenodo model deposit](https://doi.org/10.5281/zenodo.6647674) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) · [ONNX image credit](desktop/src/renderer/model-zoo/examples/bioimageio-nuclei-boundary-onnx/credit.json)
 
@@ -242,7 +243,7 @@ Processing copyright and licence text in the source. [Checkpoint and attribution
 On Apple silicon, the app can install the shared StarDist CPU environment from
 pinned publisher artifacts. The CPython distribution, uv bootstrap and wheels
 are installed separately from Loci. Each upstream distribution supplies its
-own licence terms. The 2D Versatile Fluorescence checkpoint and the Tapenade
+own licence terms. The 2D Versatile Fluorescence and DSB 2018 checkpoints and the Tapenade
 3D model are downloaded separately. The [StarDist release](https://github.com/stardist/stardist-models/releases/tag/v0.1)
 and [Tapenade model record](https://doi.org/10.5281/zenodo.14748083) identify
 the model authors and terms.
@@ -282,9 +283,9 @@ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS “AS IS” 
 
 IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-## Spotiflow live-cell gallery image
+## Spotiflow gallery images
 
-Albert Dominguez Mantes, Antonio Herrera, Irina Khven, Anjalie Schlaeppi, Eftychia Kyriacou, Georgios Tsissios, Evangelia Skoufa, Luca Santangeli, Elena Buglakova, Emine Berna Durmus, Suliana Manley, Anna Kreshuk, Detlev Arendt, Can Aztekin, Joachim Lingner, Gioele La Manno and Martin Weigert supplied the Spotiflow manuscript dataset under BSD-3-Clause. Loci cropped and windowed a fluorescence field and overlaid point centers from a separate run of the released model. [Data and license declaration](https://doi.org/10.5281/zenodo.14914082) · [Spotiflow example credit](desktop/src/renderer/model-zoo/examples/spotiflow-fluo-live/credit.json) · [BSD-3-Clause terms](https://opensource.org/license/bsd-3-clause)
+Albert Dominguez Mantes, Antonio Herrera, Irina Khven, Anjalie Schlaeppi, Eftychia Kyriacou, Georgios Tsissios, Evangelia Skoufa, Luca Santangeli, Elena Buglakova, Emine Berna Durmus, Suliana Manley, Anna Kreshuk, Detlev Arendt, Can Aztekin, Joachim Lingner, Gioele La Manno and Martin Weigert supplied the Spotiflow manuscript dataset under BSD-3-Clause. Loci cropped and windowed the same fluorescence field for four overlays. Each shows the centers predicted by the named checkpoint on the original full plane. [Data and license declaration](https://doi.org/10.5281/zenodo.14914082) · ["Live cells" credit](desktop/src/renderer/model-zoo/examples/spotiflow-fluo-live/credit.json) · [General](desktop/src/renderer/model-zoo/examples/spotiflow-general/credit.json) · [HybISS](desktop/src/renderer/model-zoo/examples/spotiflow-hybiss/credit.json) · [Synthetic](desktop/src/renderer/model-zoo/examples/spotiflow-synth-complex/credit.json) · [BSD-3-Clause terms](https://opensource.org/license/bsd-3-clause)
 
 Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronDown, Copy, RotateCcw, Undo2, X } from "lucide-react";
+import { ArrowRight, ChevronDown, Copy, RotateCcw, Undo2, X } from "lucide-react";
 import type {
   BatchChannelColorsResponse,
   ResearchDesktopApi,
@@ -13,13 +13,14 @@ import { BatchChannelColorsDialog } from "./BatchChannelColorsDialog";
 import { ValidatedNumberInput as NumberSetting } from "./ValidatedNumberInput";
 import type { ChannelEdit, DisplayProjection, SourceInterpretation } from "../shared/display-inspector-api";
 import { applyDisplayChannelEdit } from "./display-channel-edit";
+import type { ImageTask } from "./workbench-discovery";
 
 export type { SourceInterpretation } from "../shared/display-inspector-api";
 
 export function SourceDisplayPanel({ source, selection, onSelection, channels, onChannels,
   projection, onProjection, onAuto, onReset, onCompare, interpretation, onInterpretation,
   viewReady = false,
-  rgbMapping = null, onRgbMapping, onTask, api,
+  rgbMapping = null, onRgbMapping, onTask, suggestedTask, api,
   sources, selectedSourceIds, onBeforeBatch, onBatchApplied, inspector,
 }: {
   source: ResearchSource; selection: ResearchSelection; onSelection?: (value: ResearchSelection) => void;
@@ -28,7 +29,8 @@ export function SourceDisplayPanel({ source, selection, onSelection, channels, o
   onAuto: (channel?: number) => void; onReset: () => void; onCompare: (active: boolean) => void;
   interpretation: SourceInterpretation; onInterpretation?: (value: SourceInterpretation) => void;
   viewReady?: boolean;
-  onTask?: (task: "Annotate" | "Analyze" | "Quantify" | "volume") => void;
+  suggestedTask?: { tab: ImageTask; label: string };
+  onTask?: (task: ImageTask | "Analyze" | "Quantify" | "volume") => void;
   rgbMapping?: [number, number, number] | null; onRgbMapping?: (mapping: [number, number, number] | null) => void;
   api?: Pick<ResearchDesktopApi, "execute">;
   sources?: ResearchSource[];
@@ -179,15 +181,22 @@ export function SourceDisplayPanel({ source, selection, onSelection, channels, o
         : <p className="source-histogram-basis" role="status">{playing ? "Pause playback to inspect this plane's histogram." : histogramError ?? "Reading a stable image sample…"}</p>}
     </details>;
   };
+  const imageKind = rgb ? "Colour image" : dimensions.z > 1 ? "Volume" : dimensions.c > 1 ? "Multichannel image" : "Scalar image";
   return <div className="research-panel source-display">
-    <div className="source-presentation"><span>{rgb ? "Colour image" : dimensions.z > 1 ? "Volume" : dimensions.c > 1 ? "Multichannel image" : "Scalar image"}</span>
+    <div className="source-presentation">
+      {suggestedTask && onTask && interpretation === "auto"
+        ? <button type="button" className="source-task" onClick={() => onTask(suggestedTask.tab)}>
+            {suggestedTask.label}<ArrowRight aria-hidden="true" size={14} />
+          </button>
+        : <span>{imageKind}</span>}
       <details className="source-information" ref={information}
         onKeyDown={(event) => { if (event.key === "Escape" && information.current?.open) { event.preventDefault(); event.stopPropagation(); closeInformation(); } }}>
         <summary title="Image structure and reversible presentation choices">Image info</summary>
         <div className="source-information-content">
           <div className="source-information-heading"><strong>Image information</strong>
             <button aria-label="Close image information" onClick={closeInformation}><X /></button></div>
-        <dl><dt>Dimensions</dt><dd>{dimensions.x.toLocaleString()} × {dimensions.y.toLocaleString()}</dd>
+        <dl><dt>Type</dt><dd>{imageKind}</dd>
+          <dt>Dimensions</dt><dd>{dimensions.x.toLocaleString()} × {dimensions.y.toLocaleString()}</dd>
           <dt>Axes</dt><dd>{source.metadata.axes ?? "Source grid"}</dd>
           <dt>Channels / samples</dt><dd>{dimensions.c}{rgb ? ` channels, ${source.metadata.sample_semantics} samples` : " scalar channels"}</dd>
           <dt>Depth / time</dt><dd>{dimensions.z} Z, {dimensions.t} T</dd>
@@ -229,9 +238,20 @@ export function SourceDisplayPanel({ source, selection, onSelection, channels, o
         onChange={(event) => selectAxis("c", Number(event.target.value))}>
         {Array.from({ length: dimensions.c }, (_, c) => <option key={c} value={c}>{source.metadata.channel_names?.[c] || `Channel ${c + 1}`}</option>)}
       </select></label>}
-      {dimensions.z > 1 && <label><span>Z <output>{selection.z + 1} / {dimensions.z}</output></span><input aria-label="Z plane" type="range" min={0} max={dimensions.z - 1} value={selection.z} onChange={(event) => selectAxis("z", Number(event.target.value))} /></label>}
-      {dimensions.t > 1 && <label><span>Time <output>{selection.t + 1} / {dimensions.t}</output><button onClick={() => setPlaying((value) => !value)}>{playing ? "Pause" : "Play"}</button></span><input aria-label="Time frame" type="range" min={0} max={dimensions.t - 1} value={selection.t} onChange={(event) => { setPlaying(false); selectAxis("t", Number(event.target.value)); }} /></label>}
-      {dimensions.z > 1 && <label>View <select aria-label="Display scope" value={projection} onChange={(event) => {
+      {dimensions.z > 1 && <label className="source-axis"><span>Z</span>
+        <input aria-label="Z plane" aria-valuetext={`${selection.z + 1} of ${dimensions.z}`} type="range"
+          min={0} max={dimensions.z - 1} value={selection.z} onChange={(event) => selectAxis("z", Number(event.target.value))} />
+        <output>{selection.z + 1} / {dimensions.z}</output>
+      </label>}
+      {dimensions.t > 1 && <div className="source-playback">
+        <label className="source-axis"><span>Time</span>
+          <input aria-label="Time frame" aria-valuetext={`${selection.t + 1} of ${dimensions.t}`} type="range"
+            min={0} max={dimensions.t - 1} value={selection.t} onChange={(event) => { setPlaying(false); selectAxis("t", Number(event.target.value)); }} />
+          <output>{selection.t + 1} / {dimensions.t}</output>
+        </label>
+        <button type="button" onClick={() => setPlaying((value) => !value)}>{playing ? "Pause" : "Play"}</button>
+      </div>}
+      {dimensions.z > 1 && <label className="source-axis"><span>View</span> <select aria-label="Display scope" value={projection} onChange={(event) => {
         const next = event.target.value as typeof projection;
         if (inspector) { inspector.onProjection(next); return; }
         onProjection?.(next);
@@ -324,7 +344,7 @@ export function SourceDisplayPanel({ source, selection, onSelection, channels, o
       </details>)}
     </>}
       <button type="button" className="compare-source" title="Hold to compare with acquisition/default display settings" onPointerDown={(event) => { if (event.button === 0) changeComparison(true); }} onPointerUp={() => changeComparison(false)} onPointerLeave={() => changeComparison(false)} onPointerCancel={() => changeComparison(false)} onBlur={() => changeComparison(false)}
-        onKeyDown={(event) => { if (event.key === " " || event.key === "Enter") { event.preventDefault(); if (!event.repeat) changeComparison(true); } }} onKeyUp={(event) => { if (event.key === " " || event.key === "Enter") changeComparison(false); }}>Hold to show default display</button>
+        onKeyDown={(event) => { if (event.key === " " || event.key === "Enter") { event.preventDefault(); if (!event.repeat) changeComparison(true); } }} onKeyUp={(event) => { if (event.key === " " || event.key === "Enter") changeComparison(false); }}>Hold for default display</button>
     {!inspector && <details className="analysis-region-settings"><summary>Analysis region</summary><p>Used by analysis tools. X and Y are pixel offsets. X, Y, C, Z and T are zero-based here. Stop Z is exclusive. Moving the camera does not change this region.</p><div className="research-property-grid">
       {(["x", "y", "width", "height", "c"] as const).map((key) => <label key={key}>{key === "c" ? "Analysis channel" : key[0].toUpperCase() + key.slice(1)}<NumberSetting
         key={`${source.id}:${source.sha256}`} integer label={key === "c" ? "C" : key[0].toUpperCase() + key.slice(1)} value={selection[key]}

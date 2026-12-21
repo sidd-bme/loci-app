@@ -186,7 +186,7 @@ export async function auditDetachedPreprocessing({ app, page, entry, capture, ev
   await button(page, "Fit image").click();
   await button(scope(child), "Region").click();
   await button(scope(child), "Cancel drawing").waitFor();
-  await page.getByText("Draw a rectangle on the image. Press Esc to cancel", { exact: true }).waitFor();
+  await page.getByText("Draw a rectangle. Esc cancels.", { exact: true }).waitFor();
   const canvas = viewer.locator(":scope > canvas");
   const { x: centerX, y: centerY, scale } = JSON.parse(await viewer.getAttribute("data-camera"));
   const box = await canvas.boundingBox();

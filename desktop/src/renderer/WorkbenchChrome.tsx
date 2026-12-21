@@ -13,7 +13,7 @@ import {
   Search,
   X,
 } from "lucide-react";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { RECENT_WORK_READ_ERRORS, type ManagedSessionState, type ManagedSessionSummary, type ResearchDesktopApi, type ResearchSnapshot, type ResearchSource } from "../shared/research-contracts";
 import BrandMark from "./BrandMark";
@@ -23,7 +23,7 @@ import "./WorkbenchChrome.css";
 
 import {
   ANALYSIS_SECTIONS, GROUPS, TOOLS, findDestinations, panelIssue, toolHelp,
-  type DiscoveryActions, type Group, type WorkbenchTab,
+  type DiscoveryActions, type Group, type ImageTask, type WorkbenchTab,
 } from "./workbench-discovery";
 import "./WorkbenchDiscovery.css";
 
@@ -46,9 +46,9 @@ export function workbenchShortcutAvailable(event: globalThis.KeyboardEvent) {
     !document.querySelector("main.research-workbench[inert]");
 }
 
-export function WorkbenchTools({ tab, onTab, source, hasResult, hasStudyResults = hasResult, layoutControl, onReveal, ...actions }: DiscoveryActions & {
+export function WorkbenchTools({ tab, onTab, source, hasResult, hasStudyResults = hasResult, suggested, layoutControl, onReveal, ...actions }: DiscoveryActions & {
   tab: WorkbenchTab; onTab: (tab: WorkbenchTab) => void; source: ResearchSource | null; hasResult: boolean; hasStudyResults?: boolean;
-  layoutControl?: ReactNode; onReveal?: () => void;
+  suggested?: ImageTask; layoutControl?: ReactNode; onReveal?: () => void;
 }) {
   const [search, setSearch] = useState<string | null>(null);
   const [activeSearchTab, setActiveSearchTab] = useState<string | null>(null);
@@ -63,16 +63,21 @@ export function WorkbenchTools({ tab, onTab, source, hasResult, hasStudyResults 
     lastTools.current[group] = tab;
     recentTools.current = [tab, ...recentTools.current.filter(item => item !== tab)].slice(0, 5);
   }, [group, tab]);
-  const reason = (target: WorkbenchTab) => panelIssue(target, Boolean(source), hasStudyResults, source?.metadata.dimensions?.t ?? 1);
+  const imageOpen = Boolean(source);
+  const frames = source?.metadata.dimensions?.t ?? 1;
+  const reason = (target: WorkbenchTab) => panelIssue(target, imageOpen, hasStudyResults, frames);
   const visible = search === null ? [] : findDestinations(search, reason, selectTool, actions,
-    recentTools.current.filter(item => item !== tab), setup);
+    recentTools.current.filter(item => item !== tab), setup, suggested === tab ? undefined : suggested);
   const enabledSearchTools = visible.filter((tool) => !tool.issue);
-  const activeSearchTool = enabledSearchTools.find((tool) => tool.id === activeSearchTab) ??
-    (search?.trim() ? enabledSearchTools[0] : undefined);
-  const groupTools = TOOLS.filter((tool) => tool.group === group);
+  const activeSearchTool = activeSearchTab ? enabledSearchTools.find(tool => tool.id === activeSearchTab)
+    : search?.trim() ? enabledSearchTools[0] : undefined;
+  // Panning and playback don't change the available tools.
+  const groupTools = useMemo(() => TOOLS.filter(tool => tool.group === group).map(tool => ({
+    ...tool, reason: panelIssue(tool.tab, imageOpen, hasStudyResults, frames),
+  })), [group, imageOpen, hasStudyResults, frames]);
   useEffect(() => {
     if (search !== null && activeSearchTool) document.getElementById(`${searchId}-${tabId(activeSearchTool.id)}`)?.scrollIntoView?.({ block: "nearest" });
-  }, [search, searchId, activeSearchTool?.id, setup]);
+  }, [search, searchId, activeSearchTool?.id, setup, suggested, tab]);
   const closeSearch = () => {
     setSearch(null);
     setActiveSearchTab(null);
@@ -99,7 +104,8 @@ export function WorkbenchTools({ tab, onTab, source, hasResult, hasStudyResults 
       setActiveSearchTab(enabledSearchTools[next].id);
       searchInputRef.current?.focus();
     } else if (event.key === "Enter") {
-      const selected = activeSearchTool ?? enabledSearchTools[0];
+      // An explicit choice may have become unavailable while the image changed.
+      const selected = activeSearchTab ? activeSearchTool : enabledSearchTools[0];
       if (!selected) return;
       event.preventDefault();
       closeSearch();
@@ -138,7 +144,7 @@ export function WorkbenchTools({ tab, onTab, source, hasResult, hasStudyResults 
       {search === null ? <ToolSelect
         label={`${group} tool`}
         value={tab}
-        tools={groupTools.map((tool) => ({ ...tool, reason: reason(tool.tab) }))}
+        tools={groupTools}
         grouped={group === "Analyze"}
         secondaryLabel={ADVANCED_LABELS[group]}
         onChange={selectTool}
@@ -187,9 +193,9 @@ function ToolSelect({ label, value, tools, grouped, secondaryLabel, onChange }: 
   const popupRef = useRef<HTMLDivElement>(null);
   const selectId = useId();
   const selected = tools.find((tool) => tool.tab === value) ?? tools[0];
-  const sections = grouped ? ANALYSIS_SECTIONS.map(({ title, tabs }) => ({
+  const sections = useMemo(() => grouped ? ANALYSIS_SECTIONS.map(({ title, tabs }) => ({
     title, items: tabs.map(tab => tools.find(tool => tool.tab === tab)!),
-  })) : [];
+  })) : [], [grouped, tools]);
   const enabledTools = (grouped ? sections.flatMap(section => section.items) : tools).filter(tool => !tool.reason);
 
 
@@ -463,12 +469,12 @@ export function ImageWelcome({ api, onOpen, onOpenVolumeImage, onStudy, onLegacy
     : showAllRecent ? recent.entries : recent.entries.slice(0, 5);
   return <div className={`image-welcome${dragActive ? " is-drag-active" : ""}`} aria-busy={busy || undefined}>
     <div className="welcome-heading"><WelcomeEmblem /><h1>{dragActive ? "Drop to open" : "Open data"}</h1></div>
-    {dragActive && <p role="status">Release to let Loci validate and open the selected files.</p>}
+    {dragActive && <p role="status">Release to check and open files.</p>}
     {state.status === "recoverable" && <div className="session-recovery" role="status">
       <strong>{state.title} is unavailable</strong>
       <p>{state.reason?.includes("unsafe") ? "This location cannot be opened safely. Choose the original study or an intact copy." : "The study may have moved or its drive may be disconnected."}</p>
       <button disabled={busy} onClick={onStudy}><FolderOpen /> Locate study</button>
-      <span>Opening new images keeps the previous session available for recovery.</span>
+      <span>Opening images keeps this session available for recovery.</span>
     </div>}
     <div className="welcome-columns">
     <section className="welcome-open-section" aria-label="Open data">
@@ -491,10 +497,10 @@ export function ImageWelcome({ api, onOpen, onOpenVolumeImage, onStudy, onLegacy
       </div></div>
     </div>
     {onConvert && <button type="button" className="welcome-source-option welcome-convert" disabled={busy}
-      onClick={onConvert} aria-label="Convert vendor image format" aria-describedby="welcome-convert-study">
+      onClick={onConvert} aria-label="Convert vendor images" aria-describedby="welcome-convert-study">
       <ArrowLeftRight aria-hidden="true" />
-      <span><strong>Convert vendor image format</strong>
-        <small id="welcome-convert-study">Create a study for CZI, LIF or ND2 files</small></span>
+      <span><strong>Convert vendor images</strong>
+        <small id="welcome-convert-study">Create a study from CZI, LIF or ND2</small></span>
       <ChevronRight aria-hidden="true" />
     </button>}
     </section>
@@ -524,13 +530,13 @@ export function ImageWelcome({ api, onOpen, onOpenVolumeImage, onStudy, onLegacy
           </label>}
         {recent.status === "loading" ? <div className="recent-empty" role="status">Loading recent work…</div>
           : recent.status === "unavailable" ? <div className="recent-empty"><span role={api.recoveryList ? "alert" : undefined}>{recent.message}</span>
-            {api.recoveryList && <button type="button" disabled={busy} onClick={() => {
+            {api.recoveryList && <button type="button" aria-label="Retry Recent work" disabled={busy} onClick={() => {
               setRecentAttempt(n => n + 1); onRetryRecent?.();
-            }}>Retry Recent work</button>}
+            }}>Retry</button>}
           </div>
           : recent.entries.length === 0 ? <div id={recentListId} className="recent-empty">
             <span>No recent work yet</span>
-            {api.openDropped && <small>Drop image files anywhere in this window to begin.</small>}
+            {api.openDropped && <small>Drop images anywhere to begin.</small>}
           </div>
           : !visibleRecent.length ? <div className="recent-empty" id={recentListId}>No matching titles</div>
           : <div className="recent-list" id={recentListId} data-help-group="side">

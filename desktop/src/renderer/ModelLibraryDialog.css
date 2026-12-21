@@ -146,6 +146,7 @@ html:has(.model-library-backdrop) :is(body, #root) {
 
 .model-zoo-search__input,
 .model-library-backdrop .model-library-dialog .model-zoo-task-filter,
+.model-library-backdrop .model-library-dialog .model-zoo-reference select,
 .model-library-backdrop .model-library-dialog .model-zoo-variant select {
   min-height: 34px;
   border-radius: var(--radius-control, 6px);
@@ -824,9 +825,20 @@ html:has(.model-library-backdrop) :is(body, #root) {
   border-left: 4px solid #ffffff;
 }
 
-.model-zoo-compare__help {
+.model-zoo-reference {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
   color: var(--ink-secondary);
-  font-size: var(--type-sm);
+  font-size: var(--type-xs, 11px);
+}
+
+.model-library-backdrop .model-library-dialog .model-zoo-reference select {
+  min-height: 28px;
+  max-width: 100%;
+  padding-inline: 6px;
+  font-size: inherit;
 }
 
 .model-zoo-compare__notice {
@@ -1409,4 +1421,103 @@ html:has(.model-library-backdrop) :is(body, #root) {
   .model-library-backdrop {
     animation: none;
   }
+}
+
+.zoo-catalog-tools, .zoo-transfer, .zoo-setup--ready {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.zoo-catalog-tools {
+  justify-content: space-between;
+  margin-block: -5px -8px;
+}
+.zoo-transfer, .zoo-setup {
+  min-width: 0;
+  margin: 0;
+  color: var(--ink-secondary);
+  font-size: var(--type-sm);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.zoo-transfer {
+  position: sticky;
+  z-index: 3;
+  top: -16px;
+  padding: 8px 4px;
+  background: var(--graphite-900);
+  border-bottom: 1px solid var(--line-strong);
+}
+.zoo-transfer > span { flex: 1 1 17em; }
+.zoo-transfer small { font-size: var(--type-xs); color: var(--ink-secondary); }
+:is(.image-first-empty, .image-first-workbench) > header button.zoo-activity {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+  padding: 3px 7px;
+  font-size: var(--type-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--mineral-bright);
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: var(--mineral-wash);
+}
+:is(.image-first-empty, .image-first-workbench) > header button.zoo-activity:is(:hover, :focus-visible) {
+  border-color: currentColor;
+}
+:is(.image-first-empty, .image-first-workbench) > header button.zoo-activity[data-state="failed"] {
+  color: var(--danger-ink, var(--ink));
+  background: var(--graphite-850);
+}
+@media (max-width: 820px) {
+  .zoo-activity > span { display: none; }
+}
+.zoo-transfer progress { width: clamp(100px, 24%, 240px); accent-color: var(--mineral-bright); }
+.zoo-transfer strong { color: var(--ink); font-weight: 550; }
+.zoo-transfer [role=alert], .zoo-setup [role=alert] { color: var(--danger-ink, var(--ink)); }
+.zoo-setup:not(.zoo-setup--ready) { display: grid; gap: 6px; justify-items: start; }
+.zoo-setup__rights { font-size: var(--type-xs); }
+.zoo-setup--ready { color: var(--mineral-bright); gap: 5px; }
+.zoo-local { width: min(100%, 780px); justify-self: center; min-width: 0; }
+.zoo-storage { border-bottom: 1px solid var(--line); padding-block: 4px 16px; margin-bottom: 20px; }
+.zoo-storage header { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.zoo-storage h3 { color: var(--ink); margin: 0 auto 0 0; font-size: var(--type-md); font-weight: 560; }
+.zoo-storage p { font-size: var(--type-sm); line-height: 1.5; color: var(--ink-secondary); margin: 6px 0 0; }
+.zoo-storage ul { list-style: none; margin: 12px 0; padding: 0; }
+.zoo-storage li { border-top: 1px solid var(--line); }
+.zoo-storage li > div,
+.model-library-backdrop .model-library-dialog .zoo-storage li button.model-zoo-back-btn {
+  display: grid;
+  width: 100%;
+  height: auto;
+  grid-template-columns: minmax(0, 1fr) auto 14px;
+  font-size: var(--type-sm);
+  text-align: left;
+  padding: 9px 5px;
+  gap: 8px;
+  align-items: center;
+  white-space: normal;
+}
+.zoo-storage li span:nth-child(2), .zoo-storage [role=status] { font-variant-numeric: tabular-nums; }
+.zoo-storage li span:nth-child(2) { color: var(--ink-secondary); }
+
+/* Prioritize installation until the checkpoint is present. The workbench
+   remains available for an offline import, inspection or manual setup. */
+.model-library-backdrop .model-library-dialog
+  .model-zoo-detail__intro:has(.zoo-setup button.model-library-action-btn)
+  .model-zoo-detail__primary-action button.model-library-action-btn {
+  background: var(--graphite-850);
+  color: var(--ink-secondary);
+  border-color: var(--line-strong);
+  font-weight: 560;
+}
+.model-library-backdrop .model-library-dialog
+  .model-zoo-detail__intro:has(.zoo-setup button.model-library-action-btn)
+  .model-zoo-detail__primary-action button.model-library-action-btn:hover:not(:disabled) {
+  background: var(--graphite-800);
+  color: var(--ink);
 }

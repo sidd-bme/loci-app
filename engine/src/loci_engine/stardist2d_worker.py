@@ -45,7 +45,7 @@ if not np.isfinite(denom) or denom <= 0:
 scaled = normalize(source, 1, 99.8, axis=(0, 1), clip=False)
 if not np.isfinite(scaled).all():
     raise ValueError("Non-finite normalized StarDist 2D input")
-model = StarDist2D(None, name="stardist_2d_versatile_fluo", basedir=str(work))
+model = StarDist2D(None, name="stardist_2d", basedir=str(work))
 tiles = params["tiles"]
 n_tiles = None if tiles == [1, 1] else tuple(tiles)
 labels, _ = model.predict_instances(

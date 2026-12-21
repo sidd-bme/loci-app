@@ -137,7 +137,7 @@ function api(execute: ResearchDesktopApi["execute"]): ResearchDesktopApi {
   };
 }
 
-function renderPanel(execute: ResearchDesktopApi["execute"], custom = snapshot) {
+function renderPanel(execute: ResearchDesktopApi["execute"], custom = snapshot, onSegment?: () => void) {
   const onPublished = vi.fn().mockResolvedValue(undefined);
   render(
     <ResearchTemporalPanel
@@ -145,6 +145,7 @@ function renderPanel(execute: ResearchDesktopApi["execute"], custom = snapshot) 
       snapshot={custom}
       report={async (work) => work()}
       busy={false}
+      onSegment={onSegment}
       onBusyChange={vi.fn()}
       onOpenResult={vi.fn().mockResolvedValue(undefined)}
       onPublished={onPublished}
@@ -154,6 +155,17 @@ function renderPanel(execute: ResearchDesktopApi["execute"], custom = snapshot) 
 }
 
 describe("ResearchTemporalPanel", () => {
+  it("offers the first step without running analysis when no labeled frames exist", () => {
+    const execute = vi.fn();
+    const open = vi.fn();
+    renderPanel(execute, { ...snapshot, results: [] }, open);
+    expect(screen.getByText(/at least two time points/)).toBeVisible();
+    expect(screen.queryByText("Available results")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Segment & measure" }));
+    expect(open).toHaveBeenCalledOnce();
+    expect(execute).not.toHaveBeenCalled();
+  });
+
   it("runs only when clicked with the current elapsed seconds and keeps invalid edits blocked", async () => {
     const temporal: ResearchResult = { ...results[0], id: ids[2], revision_hash: "6".repeat(64), kind: "temporal-tracking", parent_id: results[0].id };
     const execute = vi.fn().mockResolvedValue({ result: temporal, tracking: graph });

@@ -1,0 +1,198 @@
+{
+  "modelId": "stardist-2d-paper-dsb2018",
+  "modelVersion": "2D_paper_dsb2018 · stardist-models v0.1",
+  "kind": "prediction",
+  "subject": "Fluorescence microscopy of nuclei from the 2018 Data Science Bowl. The full field is the versatile-model example in the official StarDist notebook.",
+  "attribution": "Image contributors to BBBC038v1, curated by the Broad Institute Imaging Platform (Caicedo et al., 2019). Field selected by the StarDist authors for their prediction notebook. WebP renditions and StarDist prediction overlays prepared by Loci.",
+  "imageLicense": "CC0-1.0",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "sourceUrl": "https://bbbc.broadinstitute.org/BBBC038",
+  "publicationUrl": "https://doi.org/10.1007/978-3-030-00934-2_30",
+  "displayTransform": "Full native 640 × 512 field. Original and Overlay use the same linear grayscale window of 4–70 in recorded uint8 intensity, with endpoint clipping. The overlay adds a 22% tint and a two-pixel inner contour to each predicted instance. Display colours cycle by integer instance ID and do not encode intensity or object type. The native overlay changes only predicted instance pixels. The thumbnail resizes the same overlay to 512 × 410 with Lanczos filtering, which blends neighbouring display pixels. The unwindowed source pixels are preserved in source.png.",
+  "predictionOrigin": "Independent StarDist 0.9.2 CPU run using the DSB 2018 paper checkpoint and both publisher thresholds. The model input uses the 1st and 99.8th percentiles of the complete field. The contours show 48 predicted instances. This example measures reproducibility on one public image and provides no accuracy estimate.",
+  "datasetPublicationUrl": "https://doi.org/10.1038/s41592-019-0612-7",
+  "sourceArchive": "dsb2018.zip",
+  "sourceArchiveUrl": "https://github.com/stardist/stardist/releases/download/0.1.0/dsb2018.zip",
+  "sourceMember": "dsb2018/test/images/a5e695fce80dc03efb6665a9ec14500ab47f4ee9f6437531388dd3cc32c90db1.tif",
+  "sourceSha256": "0a1d1b18915c58b2d885a0d1229131e379722629f5b14a62a58ee7b6ea9bc476",
+  "archiveSha256": "e44921950edce378063aa4457e625581ba35b4c2dbd9a07c19d48900129f386f",
+  "sourceExampleUrl": "https://github.com/stardist/stardist/blob/main/examples/2D/3_prediction.ipynb",
+  "sourceNotebookInputIndex": 30,
+  "modelRepositoryUrl": "https://github.com/stardist/stardist",
+  "modelReleaseUrl": "https://github.com/stardist/stardist-models/releases/tag/v0.1",
+  "modelWeightsUrl": "https://github.com/stardist/stardist-models/releases/download/v0.1/python_2D_paper_dsb2018.zip",
+  "modelArchiveSha256": "4c11cf68512341d9e8ce3d1278c64ceb8ac400582739f85fcab079a2e82840d2",
+  "modelWeightsMember": "weights_last.h5",
+  "modelWeightsSha256": "784816ab04540be9d5069bea3de1183e1843c1a4a91abbec0b373e31f037fd39",
+  "modelWeightsLicense": "BSD-3-Clause",
+  "runtimeVersions": {
+    "python": "3.12.13",
+    "numpy": "1.26.4",
+    "scikit-image": "0.26.0",
+    "scipy": "1.17.1",
+    "csbdeep": "0.8.2",
+    "stardist": "0.9.2",
+    "tensorflow": "2.16.2",
+    "keras": "3.15.1"
+  },
+  "execution": {
+    "device": "CPU",
+    "arch": "arm64",
+    "intraOpThreads": 1,
+    "interOpThreads": 1,
+    "determinismEnabled": true
+  },
+  "predictionSettings": {
+    "normalization": {
+      "percentiles": [
+        1,
+        99.8
+      ],
+      "axes": "YX",
+      "clip": false
+    },
+    "probThreshold": 0.4178193636640508,
+    "nmsThreshold": 0.5
+  },
+  "predictionRunReceiptSha256": "7c6380dd4001f39d581a46140c1250039361c5a6f04b0724c078e5f7ced369d6",
+  "predictedLabelsNpySha256": "ac19c93e64c4fa0c6d8cce85ef7ea6e6027f9e19c52ebf9a363c66664aced768",
+  "predictedInstanceCount": 48,
+  "predictedForegroundPixels": 48518,
+  "sourceShapeYX": [
+    512,
+    640
+  ],
+  "cropYXHW": [
+    0,
+    0,
+    512,
+    640
+  ],
+  "sourceAxes": "YX",
+  "sourceDtype": "uint8",
+  "sourceScale": {
+    "unit": "pixel",
+    "spacingYX": [
+      1,
+      1
+    ],
+    "physicalCalibration": null
+  },
+  "sourcePixelArraySha256": "f94d0d602cba1abf3625be847ccd667b4df9ec8d3800438a5845c457cfb19c68",
+  "predictedLabelArraySha256": "80c3ba9f678273b7a61c7e86d4bfe23bee483655cc4171bb0a5cfef31c9104ee",
+  "labelPng": {
+    "axes": "YX",
+    "dtype": "uint16",
+    "backgroundId": 0,
+    "sha256Basis": "C-order little-endian uint16 decoded samples"
+  },
+  "files": {
+    "original.webp": {
+      "sha256": "310ba58961604793166cda9cfe74deb85c936e75fd8363058f0c7c9c4ad384a2",
+      "dimensionsXY": [
+        640,
+        512
+      ]
+    },
+    "overlay.webp": {
+      "sha256": "e13afcb2e877b74978c9715356161649796583976d87107b92316ff84e72aefc",
+      "dimensionsXY": [
+        640,
+        512
+      ]
+    },
+    "prediction.png": {
+      "sha256": "35d40728aa0c46fd61da4761a78c9e062238e6db7fb086e2c76ba146b2c9dda3",
+      "dimensionsXY": [
+        640,
+        512
+      ]
+    },
+    "thumbnail.webp": {
+      "sha256": "059fbb0a589e2dbcf33ec96e52f7d733c5c7a42ea08389a2af27c8ebce37a2cf",
+      "dimensionsXY": [
+        512,
+        410
+      ]
+    },
+    "source.png": {
+      "sha256": "d9f5b2b19eeb6648374eafbbb686289bb05c70110d311765ecdabb859463b194",
+      "dimensionsXY": [
+        640,
+        512
+      ]
+    }
+  },
+  "displayWindow": {
+    "inputLimits": [
+      4,
+      70
+    ],
+    "inputUnit": "native uint8 intensity",
+    "outputLimits": [
+      0,
+      255
+    ],
+    "gamma": 1,
+    "sourceSamples": "source.png"
+  },
+  "displayOverlay": {
+    "backgroundId": 0,
+    "maskDtype": "uint16-le",
+    "paletteRgb": [
+      [
+        87,
+        221,
+        193
+      ],
+      [
+        250,
+        190,
+        107
+      ],
+      [
+        157,
+        168,
+        244
+      ],
+      [
+        242,
+        142,
+        166
+      ],
+      [
+        143,
+        207,
+        112
+      ],
+      [
+        105,
+        193,
+        237
+      ],
+      [
+        229,
+        165,
+        109
+      ],
+      [
+        194,
+        147,
+        235
+      ]
+    ],
+    "paletteIndex": "(instance ID − 1) modulo palette length",
+    "fillOpacity": 0.22,
+    "outline": {
+      "widthPx": 2,
+      "connectivity": 4,
+      "opacity": 0.93
+    }
+  },
+  "cardDisplay": {
+    "source": "overlay.webp",
+    "resampling": "Lanczos at recorded thumbnail dimensions",
+    "encoding": "lossless WebP",
+    "field": "same full-resolution field as the detail viewer"
+  }
+}

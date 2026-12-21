@@ -1,3 +1,4 @@
+import { useZooSetupChange } from "./model-zoo/setup-change";
 import {VolumeModelPreview, type VolumePreviewJobs} from "./VolumeModelPreview";
 import React, { useEffect, useId, useRef, useState } from "react";
 import { mindGrabArchive, mindGrabUnavailable, type MindGrabReceipt, type MindGrabSelection } from "../shared/mindgrab";
@@ -21,6 +22,8 @@ export function MindGrabPanel({ previewJobs, projectId, source, supported, busy,
   const archive = mindGrabArchive(window.loci?.platform);
   const unavailable = supported ? mindGrabUnavailable(source) : "MindGrab requires Windows x64 or an Apple silicon Mac.";
   const readStatus = setup?.mindGrabRuntimeStatus;
+  const [check, setCheck] = useState(0);
+  useZooSetupChange("mindgrab", runtime === "installing", () => setCheck(n => n + 1));
   useEffect(() => {
     if (unavailable || !readStatus) return;
     const epoch = ++setupEpoch.current;
@@ -37,7 +40,7 @@ export function MindGrabPanel({ previewJobs, projectId, source, supported, busy,
     }
     void refresh();
     return () => { ++setupEpoch.current; clearTimeout(timer); };
-  }, [unavailable, readStatus]);
+  }, [unavailable, readStatus, check]);
   async function install() {
     if (!setup?.installMindGrabRuntime) return;
     const epoch = ++setupEpoch.current;

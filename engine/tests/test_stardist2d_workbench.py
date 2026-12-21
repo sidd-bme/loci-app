@@ -52,7 +52,7 @@ def scene(tmp_path):
     w.close()
 
 
-def test_double(image, *, prob_thresh, nms_thresh, cancel_check):
+def test_double(image, *, model_id, prob_thresh, nms_thresh, cancel_check):
     """Synthetic model boundary only. Raw geometry/measurements are checked independently."""
     assert image.ndim == 2
     assert not image.flags.writeable
@@ -60,13 +60,20 @@ def test_double(image, *, prob_thresh, nms_thresh, cancel_check):
     labels = np.zeros(image.shape, np.uint32)
     labels[2:5, 3:6] = 1
     labels[10:12, 12:15] = 2
-    return labels, {
+    identity = {
         "model_id": backend.MODEL_ID,
         "model_version": backend.MODEL_VERSION,
         "model_source": backend.MODEL_SOURCE,
         "model_license": backend.MODEL_LICENSE,
         "weights_sha256": backend.MODEL_FILES["weights_best.h5"][1],
         "archive_sha256": backend.ARCHIVE_SHA256,
+    }
+    if model_id == backend.DSB2018.model_id:
+        identity = backend.DSB2018.identity()
+    else:
+        assert model_id == backend.MODEL_ID
+    return labels, {
+        **identity,
         "runtime": backend.RUNTIME_VERSIONS,
         "runtime_files_sha256": backend.SITE_SHA256,
         "python_sha256": backend.PYTHON_SHA256,
@@ -94,8 +101,11 @@ def test_double(image, *, prob_thresh, nms_thresh, cancel_check):
 test_double.__test__ = False
 
 
-def test_preview_is_non_mutating_and_returns_overlay(monkeypatch, scene):
+@pytest.mark.parametrize("model", [None, backend.VERSATILE, backend.DSB2018])
+def test_preview_is_non_mutating_and_returns_overlay(monkeypatch, scene, model):
     w, req, _, _ = scene
+    if model:
+        req["model_id"] = model.model_id
     monkeypatch.setattr(backend, "run_stardist2d", test_double)
     job = submit_job(w, req, "preview-pilot", "stardist2d_preview")
     output = run_job(w, job["id"])
@@ -108,12 +118,15 @@ def test_preview_is_non_mutating_and_returns_overlay(monkeypatch, scene):
     assert output["object_count"] == 2
     assert output["foreground_pixels"] == 15
     assert output["selection"] == req["selection"]
-    assert output["stardist2d"]["model_id"] == backend.MODEL_ID
+    assert output["stardist2d"]["model_id"] == (model or backend.VERSATILE).model_id
 
 
 @pytest.mark.parametrize("base_sha256", [BASE_SHA256, PUBLISHER_BASE_SHA256])
-def test_run_review_correct_reopen_and_portable(monkeypatch, scene, tmp_path, base_sha256):
+@pytest.mark.parametrize("dsb", [False, True])
+def test_run_review_correct_reopen_and_portable(monkeypatch, scene, tmp_path, base_sha256, dsb):
     w, req, _, raw = scene
+    if dsb:
+        req["model_id"] = "stardist-2d-paper-dsb2018"
 
     def run(image, **settings):
         labels, receipt = test_double(image, **settings)
@@ -179,7 +192,8 @@ def test_run_review_correct_reopen_and_portable(monkeypatch, scene, tmp_path, ba
         context = reopened.execute(
             "describe_result", {"result_id": record["id"], "revision_hash": record["revision_hash"]}
         )
-        assert "42202bd2" in str(context["model"]) and "tensorflow" in str(context["runtime"])
+        weights_prefix = "784816ab" if dsb else "42202bd2"
+        assert weights_prefix in str(context["model"]) and "tensorflow" in str(context["runtime"])
         assert reopened.project.result(record["id"]) == record
         assert reopened.project.review_state(record["id"])["disposition"] == "reviewed"
         assert reopened.project.result(child["id"]) == child
@@ -247,7 +261,7 @@ def test_invalid_request_refused_before_backend(scene, mutation):
 def test_cancellation_publishes_no_result_and_tamper_fails_reopen(monkeypatch, scene):
     w, req, _, _ = scene
 
-    def cancelled_run(image, *, prob_thresh, nms_thresh, cancel_check):
+    def cancelled_run(image, *, model_id, prob_thresh, nms_thresh, cancel_check):
         cancel_job(w.project, job["id"])
         cancel_check(force=True)
         pytest.fail("cancellation did not stop execution")
@@ -263,6 +277,12 @@ def test_cancellation_publishes_no_result_and_tamper_fails_reopen(monkeypatch, s
     job2 = submit_job(w, req, "valid-run", "stardist2d_segment")
     result = run_job(w, job2["id"])["result"]
     record = w.project.result(result["id"])
+    for key, value in backend.DSB2018.identity().items():
+        if value != record["provenance"]["stardist2d"][key]:
+            substituted = copy.deepcopy(record)
+            substituted["provenance"]["stardist2d"][key] = value
+            with pytest.raises(ValueError, match="runtime identity"):
+                sw.validate_record(substituted)
     wrong_runtime = copy.deepcopy(record)
     wrong_runtime["provenance"]["stardist2d"]["base_libraries_sha256"] = "0" * 64
     with pytest.raises(ValueError, match="runtime identity"):
@@ -292,7 +312,12 @@ def test_rpc_setup_dispatch(monkeypatch, tmp_path):
         ("register", "register_stardist2d_runtime"),
         ("install", "install_stardist2d_model"),
     ):
-        monkeypatch.setattr(backend, fn, lambda path, m=method: {"called": m, "path": path})
+
+        def setup(path, m=method, **kwargs):
+            assert kwargs == ({"model_id": backend.MODEL_ID} if m == "install" else {})
+            return {"called": m, "path": path}
+
+        monkeypatch.setattr(backend, fn, setup)
         assert dispatch_research("research_stardist2d_" + method, {"path": str(tmp_path)}) == {
             "called": method,
             "path": str(tmp_path),
@@ -398,3 +423,42 @@ def test_real_original_sample_end_to_end_workbench(tmp_path, monkeypatch):
         assert reopened.project.review_state(record["id"])["disposition"] == "reviewed"
     finally:
         reopened.close()
+
+
+@pytest.mark.parametrize("model_id", [None, 0, [], "", "../stardist-2d-versatile-fluo"])
+def test_unknown_checkpoint_fails_before_setup_or_submission(
+    scene, model_id, monkeypatch, tmp_path
+):
+    w, req, _, _ = scene
+    home = tmp_path / "models"
+    monkeypatch.setenv("LOCI_MODEL_HOME", str(home))
+    for method, params in (("status", {}), ("install", {"path": "example.zip"})):
+        with pytest.raises(ValueError, match="model identity"):
+            dispatch_research("research_stardist2d_" + method, {**params, "model_id": model_id})
+    assert not home.exists()
+    for operation in ("stardist2d_preview", "stardist2d_segment"):
+        with pytest.raises(ValueError, match="model identity"):
+            submit_job(w, {**req, "model_id": model_id}, "bad-selection", operation)
+
+
+@pytest.mark.parametrize("operation", ["stardist2d_preview", "stardist2d_segment"])
+@pytest.mark.parametrize("substitution", ["model", "archive", "threshold"])
+def test_substituted_receipt_cannot_preview_or_publish(monkeypatch, scene, operation, substitution):
+    w, req, _, _ = scene
+    req["model_id"] = backend.DSB2018.model_id
+
+    def substitute(image, **settings):
+        labels, receipt = test_double(image, **settings)
+        if substitution == "model":
+            receipt.update(backend.VERSATILE.identity())
+        elif substitution == "archive":
+            receipt["archive_sha256"] = backend.ARCHIVE_SHA256
+        else:
+            receipt["parameters"]["nms_thresh"] = 0.8
+        return labels, receipt
+
+    monkeypatch.setattr(backend, "run_stardist2d", substitute)
+    job = submit_job(w, req, "wrong-checkpoint", operation)
+    with pytest.raises(ValueError, match="requested model|runtime identity"):
+        run_job(w, job["id"])
+    assert w.project.list_results() == []

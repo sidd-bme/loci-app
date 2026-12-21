@@ -43,9 +43,9 @@ export function WorkspaceRecordActions({ api, snapshot, source, busy, onBusy, on
         <button disabled={disabled} onClick={() => void change({ expected_revision: workspace.revision,
           sources: [{ id: source.id, sha256: source.sha256, visible: false }], results: [] }, "Image closed.")}>Close image</button>
         <button disabled={disabled || !results.length} onClick={() => void change({ expected_revision: workspace.revision,
-          sources: [], results: results.map((item) => ({ id: item.id, revision_hash: item.revision_hash, visible: false })) }, "Results cleared from the working list.")}>Clear image results</button>
+          sources: [], results: results.map((item) => ({ id: item.id, revision_hash: item.revision_hash, visible: false })) }, "Results cleared from list.")}>Clear image results</button>
       </>}
-      <small>Closing an image or clearing a result keeps the original files and history. Restore them here.</small>
+      <small>Original files and history are preserved. Restore items here.</small>
       {workspace.closed_sources.length > 0 && <div className="workspace-restorable"><span>Closed images</span>
         <RecordPage records={workspace.closed_sources} key={snapshot.project.project_id} label="Closed image pages" noun="Images">
           {items => items.map(item => <button key={item.id} disabled={disabled} title={item.name}
@@ -55,7 +55,7 @@ export function WorkspaceRecordActions({ api, snapshot, source, busy, onBusy, on
           </button>)}
         </RecordPage>
       </div>}
-      {hidden.length > 0 && <div className="workspace-restorable"><span>Cleared results for this image</span>
+      {hidden.length > 0 && <div className="workspace-restorable"><span>Cleared results</span>
         <RecordPage records={hidden} key={source?.id} label="Cleared result pages" noun="Results">
           {(items, start) => <>
             {items.map((item, index) => <button key={item.id} disabled={disabled}

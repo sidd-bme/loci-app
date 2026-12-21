@@ -84,7 +84,23 @@ def test_both_builders_exclude_the_optional_runtime_from_core():
             == verify_frozen_engine_bundle.CORE_EXCLUDED_MODULES
         )
         assert "--copy-metadata" not in flags and "--collect-all" not in flags
-        assert script.count("--profile") == 3
+        # Count per invocation so preflight cannot stand in for a missing verifier.
+        checks = [
+            "verify_frozen_engine_bundle.py",
+            "qa-frozen-engine.py",
+            "qa/verify_training_worker.py",
+        ]
+        if name.endswith(".sh"):
+            checks.append("mac-storage-preflight.mjs")
+            commands = script.replace("\\\n", " ").splitlines()
+            profile = '--profile "$profile"'
+        else:
+            commands = script.split("Invoke-Native uv")
+            profile = '"--profile", $EngineProfile'
+        for tool in checks:
+            (invocation,) = (command for command in commands if tool in command)
+            assert invocation.count(profile) == 1, tool
+        assert script.count("--profile") == len(checks)
 
 
 @pytest.fixture

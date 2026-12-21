@@ -34,8 +34,8 @@ describe("SettingsDialog", () => {
     fireEvent.click(activity);
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ agent: { followByDefault: false, expandActivityDetails: true } }));
     fireEvent.change(search, { target: { value: "guidance" } });
-    fireEvent.click(screen.getByRole("button", { name: /Contextual guidance/ }));
-    expect(screen.getByRole("switch", { name: "Contextual guidance" })).toHaveFocus();
+    fireEvent.click(screen.getByRole("button", { name: /Control hints/ }));
+    expect(screen.getByRole("switch", { name: "Control hints" })).toHaveFocus();
     expect(onChange).toHaveBeenCalledOnce();
   });
 
@@ -58,7 +58,7 @@ describe("SettingsDialog", () => {
     fireEvent.click(screen.getByRole("tab", { name: "External agents" }));
     fireEvent.click(screen.getByRole("switch", { name: "Follow agent by default" }));
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ agent: { followByDefault: true, expandActivityDetails: false } }));
-    fireEvent.click(screen.getByRole("button", { name: "Read the agent workflow" }));
+    fireEvent.click(screen.getByRole("button", { name: "Agent guide" }));
     expect(onOpenGuide).toHaveBeenLastCalledWith("work-with-external-agents");
     fireEvent.click(screen.getByRole("tab", { name: "User guide" }));
     fireEvent.click(screen.getByRole("button", { name: "Reuse and continue workflows" }));
@@ -93,7 +93,7 @@ describe("SettingsDialog", () => {
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ motion: "reduced" }));
 
     fireEvent.click(screen.getByRole("tab", { name: "Viewing & help" }));
-    fireEvent.click(screen.getByRole("switch", { name: "Viewer scale bar" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Scale bar" }));
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({
       viewer: expect.objectContaining({ showScaleBar: false }),
     }));

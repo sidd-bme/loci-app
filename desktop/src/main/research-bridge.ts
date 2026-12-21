@@ -25,13 +25,21 @@ import { AnnotationDraftStore } from "./annotation-draft-store";
 import { annotationDraftDimensions, isAnnotationDraftRequest, isDraftIndex } from "../shared/annotation-drafts";
 import { PUMA_PUBLISHER_ARCHIVE } from "../shared/puma-archive";
 import { assertTapenadeRequest, checkedTapenadeStatus } from "../shared/tapenade";
-import { checkedSavedDetections, checkedSpotiflowPreview, checkedSpotiflowStatus, checkedSpotPlane, SPOT_MODEL_NAME } from "../shared/spotiflow";
+import {
+  checkedSavedDetections, checkedSpotiflowPreview, checkedSpotiflowStatus, checkedSpotPlane,
+  isSpotiflowId, SPOT_MODEL_NAME, type SpotiflowId,
+} from "../shared/spotiflow";
 import { SpotiflowInstaller } from "./spotiflow-install";
 import { ManagedRuntimeInstaller } from "./managed-runtime-install";
 import { checkedWindowsCudaStatus, WINDOWS_CUDA_ID, WINDOWS_CUDA_SITE_SHA256 } from "../shared/windows-cuda";
 import { assertPlantSegRequest, checkedPlantSegStatus, PLANTSEG_ID, PLANTSEG_FILE, PLANTSEG_WEIGHTS } from "../shared/plantseg";
 import { StarDistInstaller } from "./stardist-install";
-import { assertStarDist2DRequest, checkedStarDist2DStatus } from "../shared/stardist2d";
+import {
+  assertStarDist2DRequest,
+  checkedStarDist2DWorkerStatus,
+  isStarDist2DId,
+  type StarDist2DId,
+} from "../shared/stardist2d";
 import { StarDist2DDownloads } from "./stardist2d-downloads";
 import { mindGrabArchive, mindGrabDownload, checkedMindGrabReceipt, isMindGrabSelection, mindGrabUnavailable } from "../shared/mindgrab";
 import { checkContrastExportBinding, checkContrastExportReceipt, checkContrastRequest, contrastPrefix } from "../shared/paired-replicate-contracts";
@@ -219,6 +227,34 @@ const dynacellPlatformSupported = process.platform === "darwin" || process.platf
   (process.platform === "win32" && process.arch === "x64");
 const mindgrabRuntime = mindGrabArchive(process.platform);
 const mindgrabDownload = mindGrabDownload(process.platform);
+function optionalStarDist2DId(args: unknown[]): StarDist2DId | undefined {
+  if (!args.length) return undefined;
+  if (args.length !== 1 || !isStarDist2DId(args[0])) {
+    throw new Error("Invalid StarDist 2D setup component or model.");
+  }
+  return args[0];
+}
+
+function optionalSpotiflowId(args: unknown[]): SpotiflowId | undefined {
+  if (!args.length) return undefined;
+  if (args.length !== 1 || !isSpotiflowId(args[0])) {
+    throw new Error("Invalid Spotiflow setup component or preview model.");
+  }
+  return args[0];
+}
+
+function spotiflowTarget(request: object) {
+  const { model_id, ...plane } = request as Record<string, unknown>;
+  return {
+    binding: checkedSpotPlane(plane),
+    modelId: Object.hasOwn(request, "model_id") ? optionalSpotiflowId([model_id]) : undefined,
+  } as const;
+}
+
+function checkpointParams(modelId?: StarDist2DId | SpotiflowId) {
+  return modelId === undefined ? {} : { model_id: modelId };
+}
+
 function requireMindGrabPlatform(): void {
   if (process.platform === "win32" && process.arch === "x64") return;
   // macOS Ventura 13.2 uses Darwin 22.3, the earliest release supported by this archive.
@@ -309,11 +345,12 @@ interface SourceAnnotationBinding {
 interface TissueSetupOperation {
   id: string;
   profileId: "puma-tissue-cpu";
-  project: string;
+  project: string | null;
   epoch: number;
   phase: Exclude<ResearchTissueImportPhase["phase"], "idle">;
   cancelled: boolean;
   cancelDownload?: () => boolean;
+  resumeAfterSwitch?: () => void;
   finished: Promise<void>;
   finish: () => void;
 }
@@ -489,8 +526,14 @@ export class ResearchBridge {
   private agentSetup: AgentSetupBinding | null = null;
   private agentHostOpening = false;
   private agentPolicyRevocation = 0;
-  private running: { id: string; project: string; graphRunId?: string } | null = null;
-  private switching = false;
+  private running: { id: string; project: string; graphRunId?: string }
+    | { id: "tissue-model-import"; project: null; graphRunId?: never } | null = null;
+  private studySwitching = false;
+  private get switching(): boolean { return this.studySwitching; }
+  private set switching(value: boolean) {
+    this.studySwitching = value;
+    if (!value) this.tissueSetup?.resumeAfterSwitch?.();
+  }
   private pinnedViewerImage: { project: string; epoch: number; id: string; sha256: string } | null = null;
   private closing = false;
   private directVolumeImport: Promise<unknown> | null = null;
@@ -511,11 +554,14 @@ export class ResearchBridge {
       await fs.mkdir(root, { mode: 0o700, recursive: true });
       return root;
     },
-    (filename) =>
-      this.control
-        .request("research_stardist2d_install", { path: filename }, 0)
-        .then(checkedStarDist2DStatus),
+    (filename, modelId) =>
+      this.control.request("research_stardist2d_install", { path: filename, ...checkpointParams(modelId) }, 0),
   );
+  private async starDist2DStatus(modelId?: StarDist2DId) {
+    const status = await this.control.request("research_stardist2d_status", checkpointParams(modelId), 0);
+    return checkedStarDist2DWorkerStatus(status, modelId);
+  }
+
   private stardist2dInstall: Promise<unknown> | null = null;
   private nativeZooDownload(model: NativeZooModel, pathField: string) {
     const profile = nativeZooModels[model];
@@ -555,6 +601,18 @@ export class ResearchBridge {
     );
   }
   private checkpointSetup: { finished: Promise<unknown>; cancel: () => boolean; microsamId?: MicrosamId } | null = null;
+  private async installProfileCheckpoint(finished: Promise<unknown>, cancel: () => boolean, microsamId?: MicrosamId) {
+    // The publisher checkpoint belongs to this profile even when the user opens another study.
+    const setup = { finished, cancel, microsamId };
+    this.checkpointSetup = setup;
+    try {
+      const status = await finished;
+      if (this.closing || this.checkpointSetup !== setup) throw new Error("The checkpoint setup is no longer active.");
+      return status;
+    } finally {
+      if (this.checkpointSetup === setup) this.checkpointSetup = null;
+    }
+  }
   private mindGrabRun: Promise<unknown> | null = null;
   private virtualStainRun: Promise<unknown> | null = null;
   private dataExportActive: { key: string; project: string; stage: "plan" | "export"; cancelled: boolean; jobId?: string; finished: Promise<void>; finish: () => void } | null = null;
@@ -1148,8 +1206,10 @@ export class ResearchBridge {
     const profileId = requireTissueProfile(profileValue), active = this.tissueSetup;
     if (!active || active.profileId !== profileId) return { cancelled: false, phase: "idle" };
     if (active.phase === "importing") return { cancelled: false, phase: "importing" };
-    if (active.cancelDownload && !active.cancelDownload()) return { cancelled: active.cancelled, phase: active.phase };
+    if (!active.resumeAfterSwitch && active.cancelDownload && !active.cancelDownload())
+      return { cancelled: active.cancelled, phase: active.phase };
     active.cancelled = true;
+    active.resumeAfterSwitch?.();
     return { cancelled: true, phase: active.phase };
   }
 
@@ -1227,35 +1287,62 @@ export class ResearchBridge {
     return picked.filePaths[0];
   }
 
+  private async tissueModelProfiles(): Promise<ResearchTissueProfiles> {
+    const output = await this.control.request<ResearchTissueProfiles>("tissue_model_profiles", {});
+    if (!Array.isArray(output?.profiles) || output.profiles.length !== 1 ||
+        output.profiles[0]?.profile?.id !== "puma-tissue-cpu" ||
+        output.profiles[0]?.store?.profile_id !== "puma-tissue-cpu" ||
+        typeof output.profiles[0].store.provisioned !== "boolean") {
+      throw new Error("Could not verify the managed tissue-model profile.");
+    }
+    return output;
+  }
+
   private async importTissueModel(profileValue: unknown, mode: "pair" | "archive" | "download" = "pair"): Promise<ResearchTissueProfiles | null> {
     const profileId = requireTissueProfile(profileValue);
     if (this.tissueSetup || this.running || this.switching || this.closing)
       throw new Error("Finish the active study operation or model setup first.");
-    const project = this.requireProject(), epoch = this.viewDocumentEpoch;
+    const project = mode === "download" ? this.project : this.requireProject(), epoch = this.viewDocumentEpoch;
     let finish!: () => void;
     const finished = new Promise<void>((resolve) => { finish = resolve; });
     const active: TissueSetupOperation = { id: randomUUID(), profileId, project, epoch,
       phase: mode === "download" ? "downloading" : "choosing-weights", cancelled: false, finished, finish };
     this.tissueSetup = active;
-    let reservation: { id: string; project: string } | null = null;
-    const current = () => this.tissueSetup === active && this.project === project && this.viewDocumentEpoch === epoch;
+    let reservation: { id: "tissue-model-import"; project: string | null } | null = null;
+    const sameStudy = () => this.project === project && this.viewDocumentEpoch === epoch;
+    const current = () => this.tissueSetup === active && (mode === "download" || sameStudy());
     const adopt = async (request: { archive_path: string } | { weights_path: string; receipt_path: string }) => {
+      // A study may still be opening when the publisher transfer finishes. Keep the
+      // staged file cancellable until the worker can be reserved for extraction.
+      while (mode === "download" && this.switching && current() && !this.closing && !active.cancelled) {
+        await new Promise<void>(resolve => { active.resumeAfterSwitch = resolve; });
+        active.resumeAfterSwitch = undefined;
+      }
       if (!current()) throw new Error("The study changed before the tissue-model import. Start setup again.");
       if (active.cancelled || this.running || this.switching || this.closing)
         throw new Error("Finish the active study operation before importing the model.");
-      reservation = { id: "tissue-model-import", project };
+      // Only the pinned publisher archive can complete outside its original study.
+      // Never forward it via a replacement study, even if the path is unchanged.
+      const importProject = sameStudy() ? project : null;
+      reservation = { id: "tissue-model-import", project: importProject };
       this.running = reservation;
       active.phase = "importing";
       // Once extraction starts the exact local import drains on ordinary shutdown.
-      await this.worker.request("research_execute", { project, operation: "tissue_model_import",
-        request: { profile_id: profileId, ...request } }, 0);
-      const output = await this.control.request<ResearchTissueProfiles>("research_execute", {
-        project, operation: "tissue_model_profiles", request: {},
-      });
+      const params = { profile_id: profileId, ...request };
+      let output: ResearchTissueProfiles;
+      if (importProject === null) {
+        await this.worker.request("tissue_model_import", params, 0);
+        output = await this.tissueModelProfiles();
+      } else {
+        await this.worker.request("research_execute", { project: importProject, operation: "tissue_model_import", request: params }, 0);
+        output = await this.control.request<ResearchTissueProfiles>("research_execute", {
+          project: importProject, operation: "tissue_model_profiles", request: {},
+        });
+      }
       if (!current()) throw new Error("The study changed during model import. Refresh model status in the current study.");
       if (!output || !Array.isArray(output.profiles) || output.profiles.length !== 1 ||
           output.profiles[0]?.profile?.id !== profileId || output.profiles[0]?.store?.profile_id !== profileId ||
-          !output.profiles[0].store.provisioned)
+          output.profiles[0].store.provisioned !== true)
         throw new Error("Tissue-model import did not return its exact managed profile. Refresh model status.");
       return output;
     };
@@ -1640,7 +1727,7 @@ export class ResearchBridge {
     if (operation === "instanseg_segment" || operation === "instanseg_preview") assertInstanSegRequest(request);
     if (operation === "microsam_segment" || operation === "microsam_preview") assertMicrosamRequest(request);
     if (operation === "care_planaria_restore" || operation === "care_planaria_preview") assertCarePlanariaRequest(request);
-    const spotPlane = operation === "spotiflow_preview" ? checkedSpotPlane(request) : null;
+    const detector = operation === "spotiflow_preview" ? spotiflowTarget(request) : null;
     const positionsRequest = operation === ORGANOID_POSITIONS_OPERATION ? checkedOrganoidPositionsRequest(request) : null;
     if (positionsRequest && !taskKey) throw new Error("Start an explicit OrganoidTracker preview.");
     if (operation === "stardist2d_preview" || operation === "stardist2d_segment") {
@@ -1698,9 +1785,9 @@ export class ResearchBridge {
         positionsScope.preview = preview;
         return preview;
       }
-      if (spotPlane) {
+      if (detector) {
         if ((result as { job?: { state?: string } })?.job?.state === "cancelled") throw new Error("Spot detection was cancelled.");
-        return checkedSpotiflowPreview(result, spotPlane, job.id);
+        return checkedSpotiflowPreview(result, detector.binding, job.id, detector.modelId);
       }
       return result;
     } finally {
@@ -2405,20 +2492,20 @@ export class ResearchBridge {
     const handle = (name: string, operation: (...args: unknown[]) => Promise<unknown>) =>
       handleFromFrame(name, (_event, ...args) => operation(...args));
     handle("recipe-resources", async () => recipeResources(totalmem(), freemem()));
+    // Runtime plans and pinned checkpoint transfers belong to the local profile.
+    // Inference, file pickers and study-specific model adoption remain study-bound.
     for (const step of ["plan", "runtime", "weights", "progress", "cancel"] as const) {
       handle("spotiflow-install-" + step, async (...args) => {
-        this.requireProject();
-        if (args.length || this.closing) throw new Error("Invalid Spotiflow installation request.");
+        if ((step !== "weights" && args.length) || this.closing) throw new Error("Invalid Spotiflow installation request.");
         if (step === "plan") return this.spotiflowInstaller.plan();
         if (step === "progress") return this.spotiflowInstaller.progress();
         if (step === "cancel") return this.spotiflowInstaller.cancel();
         if (this.switching || this.running) throw new Error("Finish the active study operation before installing Spotiflow.");
-        return this.spotiflowInstaller.install(step);
+        return this.spotiflowInstaller.install(step, optionalSpotiflowId(args));
       });
     }
     for (const step of ["plan", "runtime", "weights", "progress", "cancel"] as const) {
       handle("plantseg-install-" + step, async (...args) => {
-        this.requireProject();
         if (args.length || this.closing) throw new Error("Invalid PlantSeg installation request.");
         if (step === "plan") return this.plantsegInstaller.plan();
         if (step === "progress") return this.plantsegInstaller.progress();
@@ -2457,15 +2544,16 @@ export class ResearchBridge {
     }
     for (const step of ["plan", "runtime", "tapenade-weights", "stardist2d-weights", "progress", "cancel"] as const) {
       handle("stardist-install-" + step, async (...args) => {
-        this.requireProject();
-        if (args.length || this.closing) throw new Error("Invalid StarDist installation request.");
+        if ((step !== "stardist2d-weights" && args.length) || this.closing) throw new Error("Invalid StarDist installation request.");
         if (step === "plan") return this.stardistInstaller.plan();
         if (step === "progress") return this.stardistInstaller.progress();
         if (step === "cancel") return this.stardistInstaller.cancel();
         if (this.switching || this.running || this.stardist2dInstall) {
           throw new Error("Finish the active study operation before installing StarDist.");
         }
-        return this.stardistInstaller.install(step);
+        return step === "stardist2d-weights"
+          ? this.stardistInstaller.install(step, optionalStarDist2DId(args))
+          : this.stardistInstaller.install(step);
       });
     }
     for (const action of ["import", "adopt", "list", "points", "counts"] as const) {
@@ -2478,15 +2566,18 @@ export class ResearchBridge {
             throw new Error("The active study changed while accessing detected points.");
         };
         if (action === "adopt") {
-          const [id, sha256] = args;
-          if (args.length !== 2 || typeof id !== "string" || !/^[a-f0-9]{32}$/.test(id) ||
+          const [id, sha256, ...extra] = args;
+          const modelId = optionalSpotiflowId(extra);
+          if (typeof id !== "string" || !/^[a-f0-9]{32}$/.test(id) ||
               typeof sha256 !== "string" || !/^[a-f0-9]{64}$/.test(sha256)) throw new Error("Choose a saved Spotiflow preview.");
           if (this.running || this.switching) throw new Error("Finish the active study operation first.");
           this.switching = true;
           try {
-            const saved = await this.control.request("research_spotiflow_adopt", { project, binding, preview_id: id, preview_sha256: sha256 }, 0);
+            const saved = await this.control.request("research_spotiflow_adopt", {
+              project, binding, preview_id: id, preview_sha256: sha256, ...checkpointParams(modelId),
+            }, 0);
             current();
-            return checkedSavedDetections(saved, binding, id, sha256);
+            return checkedSavedDetections(saved, binding, id, sha256, modelId);
           } finally { this.switching = false; }
         }
         if (action === "import") {
@@ -2961,8 +3052,8 @@ export class ResearchBridge {
       return this.dynacellInstall ? "installing" : this.dynacell.status();
     });
     handle("dynacell-install", async (source, ...extra) => {
-      this.requireProject();
       if (extra.length || (source !== "local" && source !== "publisher")) throw new Error("Choose a DynaCell checkpoint source.");
+      if (source === "local") this.requireProject();
       if (!dynacellPlatformSupported) throw new Error("DynaCell needs a platform with atomic directory publication.");
       if (this.closing || this.dynacellInstall) throw new Error("Finish the current installation first.");
       const install = async () => {
@@ -2990,13 +3081,11 @@ export class ResearchBridge {
     handle("mindgrab-runtime-status", async (...args) => {
       if (args.length) throw new Error("Choose the registered MindGrab runtime.");
       requireMindGrabPlatform();
-      this.requireProject();
       return this.mindgrabInstall ? "installing" : this.mindgrab.status();
     });
     handle("mindgrab-install-runtime", async (...args) => {
       if (args.length) throw new Error("Choose the registered MindGrab runtime.");
       requireMindGrabPlatform();
-      this.requireProject();
       if (this.closing || this.mindgrabInstall) throw new Error("Finish the current installation first.");
       this.mindgrabInstall = this.mindgrab.install();
       try { return await this.mindgrabInstall; }
@@ -3847,6 +3936,10 @@ export class ResearchBridge {
         0,
       );
     });
+    handle("tissue-model-profiles", async (...args) => {
+      if (args.length || this.closing) throw new Error("Invalid tissue model setup query.");
+      return this.tissueModelProfiles();
+    });
     handle("import-tissue-model", async (profileId, ...extra) => {
       if (extra.length) throw new Error("Tissue model setup accepts only a registered profile.");
       return this.importTissueModel(profileId);
@@ -3923,12 +4016,14 @@ export class ResearchBridge {
       ["spotiflow", "Spotiflow", checkedSpotiflowStatus],
     ] as const) {
       handle(model + "-status", async (...args) => {
-        if (args.length) throw new Error(`Invalid ${title} setup query.`);
-        this.requireProject();
-        return checkStatus(await this.control.request(`research_${model}_status`, {}, 0));
+        if ((model !== "spotiflow" && args.length) || this.closing) throw new Error(`Invalid ${title} setup query.`);
+        const modelId = optionalSpotiflowId(args);
+        return checkStatus(await this.control.request(`research_${model}_status`, checkpointParams(modelId), 0), modelId);
       });
       handle(model + "-setup", async (part, ...extra) => {
-        if (extra.length || (part !== "runtime" && part !== "weights")) throw new Error(`Choose a ${title} setup component.`);
+        if ((model !== "spotiflow" && extra.length) || (part !== "runtime" && part !== "weights"))
+          throw new Error(`Choose a ${title} setup component.`);
+        const modelId = optionalSpotiflowId(extra);
         const project = this.requireProject(), epoch = this.viewDocumentEpoch;
         if (
           this.closing ||
@@ -3948,45 +4043,53 @@ export class ResearchBridge {
             { title: model === "plantseg" ? "Choose PlantSeg checkpoint" : `Choose ${title} model archive`, properties: ["openFile"], filters: [{ name: model === "plantseg" ? "PlantSeg checkpoint" : `${title} checkpoint ZIP`, extensions: [model === "plantseg" ? "pytorch" : "zip"] }] });
           if (picked.canceled || !picked.filePaths[0]) return null;
           current();
-          const result = await this.control.request(`research_${model}_${part === "runtime" ? "register" : "install"}`, { path: picked.filePaths[0] }, 0);
+          const params = { path: picked.filePaths[0], ...(part === "weights" ? checkpointParams(modelId) : {}) };
+          const result = await this.control.request(`research_${model}_${part === "runtime" ? "register" : "install"}`, params, 0);
           current();
-          return checkStatus(result);
+          if (part === "runtime" && modelId !== undefined) {
+            // Shared runtime registration returns the original detector's status.
+            checkedSpotiflowStatus(result);
+            const selected = await this.control.request("research_spotiflow_status", checkpointParams(modelId), 0);
+            current();
+            return checkedSpotiflowStatus(selected, modelId);
+          }
+          return checkStatus(result, modelId);
         } finally { this.switching = false; }
       });
     }
     handle("stardist2d-status", async (...args) => {
-      if (args.length) throw new Error("Invalid StarDist 2D setup query.");
-      this.requireProject();
-      return checkedStarDist2DStatus(await this.control.request("research_stardist2d_status", {}, 0));
+      if (this.closing) throw new Error("Loci is closing.");
+      return this.starDist2DStatus(optionalStarDist2DId(args));
     });
     handle("stardist2d-download-cancel", async (...args) => {
       if (args.length) throw new Error("Invalid StarDist 2D download cancellation.");
       return this.stardist2dDownloads.cancel();
     });
     handle("stardist2d-setup", async (part, ...extra) => {
-      if (extra.length || (part !== "runtime" && part !== "weights" && part !== "download")) {
+      const modelId = optionalStarDist2DId(extra);
+      if (part !== "runtime" && part !== "weights" && part !== "download") {
         throw new Error("Choose a StarDist 2D setup component.");
       }
-      const project = this.requireProject(), epoch = this.viewDocumentEpoch;
       if (this.closing || this.running || this.switching || this.stardist2dInstall || this.stardistInstaller.isActive()) {
         throw new Error("Finish the active study operation first.");
       }
+      if (part === "download") {
+        const pending = this.stardist2dDownloads.install(modelId);
+        this.stardist2dInstall = pending;
+        try {
+          const result = await pending;
+          if (this.closing || this.stardist2dInstall !== pending) throw new Error("The StarDist 2D setup is no longer active.");
+          return result;
+        } finally {
+          if (this.stardist2dInstall === pending) this.stardist2dInstall = null;
+        }
+      }
+      const project = this.requireProject(), epoch = this.viewDocumentEpoch;
       const current = () => {
         if (this.closing || this.project !== project || this.viewDocumentEpoch !== epoch) {
           throw new Error("The active study changed during StarDist 2D setup.");
         }
       };
-      if (part === "download") {
-        const pending = this.stardist2dDownloads.install();
-        this.stardist2dInstall = pending;
-        try {
-          const result = await pending;
-          current();
-          return checkedStarDist2DStatus(result);
-        } finally {
-          if (this.stardist2dInstall === pending) this.stardist2dInstall = null;
-        }
-      }
       this.switching = true;
       try {
         const picked = await dialog.showOpenDialog(
@@ -4002,11 +4105,17 @@ export class ResearchBridge {
         current();
         const result = await this.control.request(
           part === "runtime" ? "research_stardist2d_register" : "research_stardist2d_install",
-          { path: picked.filePaths[0] },
+          { path: picked.filePaths[0], ...(part === "runtime" ? {} : checkpointParams(modelId)) },
           0,
         );
         current();
-        return checkedStarDist2DStatus(result);
+        if (part === "weights") return checkedStarDist2DWorkerStatus(result, modelId);
+        // Shared runtime registration always replies with the original model's status.
+        const runtime = checkedStarDist2DWorkerStatus(result);
+        if (modelId === undefined) return runtime;
+        const selected = await this.starDist2DStatus(modelId);
+        current();
+        return selected;
       } finally {
         this.switching = false;
       }
@@ -4025,8 +4134,7 @@ export class ResearchBridge {
     ] as const) {
       const rpcId = id.replaceAll("-", "_");
       handle(`${id}-status`, async (...args) => {
-        if (args.length) throw new Error("Invalid model setup query.");
-        this.requireProject();
+        if (args.length || this.closing) throw new Error("Invalid model setup query.");
         return checkStatus(await this.control.request(`research_${rpcId}_status`, {}, 0));
       });
       handle(cancelChannel, async (...args) => {
@@ -4035,22 +4143,14 @@ export class ResearchBridge {
       });
       handle(`${id}-setup`, async (mode, ...extra) => {
         if (extra.length || (mode !== "download" && mode !== "weights")) throw new Error("Choose a model setup method.");
-        const project = this.requireProject(), epoch = this.viewDocumentEpoch;
         if (this.closing || this.switching || this.running || this.checkpointSetup) throw new Error("Finish the active study operation first.");
+        if (mode === "download") return this.installProfileCheckpoint(downloads.install(), () => downloads.cancel());
+        const project = this.requireProject(), epoch = this.viewDocumentEpoch;
         const checkStudy = () => {
           if (this.closing || this.project !== project || this.viewDocumentEpoch !== epoch) {
             throw new Error(`The active study changed during ${name} setup.`);
           }
         };
-        if (mode === "download") {
-          const finished = downloads.install();
-          this.checkpointSetup = { finished, cancel: () => downloads.cancel() };
-          try {
-            const status = await finished;
-            checkStudy();
-            return status;
-          } finally { this.checkpointSetup = null; }
-        }
         this.switching = true;
         try {
           const choice = await dialog.showOpenDialog({
@@ -4072,7 +4172,7 @@ export class ResearchBridge {
     };
     handle("microsam-status", async (...args) => {
       const modelId = microsamModelArg(args, "Invalid µSAM setup query.");
-      this.requireProject();
+      if (this.closing) throw new Error("Loci is closing.");
       const params = modelId === MICROSAM_ID ? {} : { model_id: modelId };
       return checkedMicrosamStatus(await this.control.request("research_microsam_status", params, 0), modelId);
     });
@@ -4085,25 +4185,19 @@ export class ResearchBridge {
         throw new Error("Choose a supported µSAM setup method and model.");
       }
       const modelId: MicrosamId = rest.length === 1 ? (rest[0] as MicrosamId) : MICROSAM_ID;
-      const project = this.requireProject(), epoch = this.viewDocumentEpoch;
       if (this.closing || this.switching || this.running || this.checkpointSetup) {
         throw new Error("Finish the active study operation first.");
       }
+      if (mode === "download") {
+        const downloads = this.microsamDownload(modelId);
+        return this.installProfileCheckpoint(downloads.install(), () => downloads.cancel(), modelId);
+      }
+      const project = this.requireProject(), epoch = this.viewDocumentEpoch;
       const checkStudy = () => {
         if (this.closing || this.project !== project || this.viewDocumentEpoch !== epoch) {
           throw new Error("The active study changed during µSAM setup.");
         }
       };
-      if (mode === "download") {
-        const downloads = this.microsamDownload(modelId);
-        const finished = downloads.install();
-        this.checkpointSetup = { finished, cancel: () => downloads.cancel(), microsamId: modelId };
-        try {
-          const status = await finished;
-          checkStudy();
-          return status;
-        } finally { this.checkpointSetup = null; }
-      }
       this.switching = true;
       try {
         const choice = await dialog.showOpenDialog({

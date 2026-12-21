@@ -106,8 +106,8 @@ try{
   observations.group_union=await oracle("A-groupunion",await exported("group-union"));
   assertions.reviewed_csv_and_complete_overlap=true;
   await selectResult("B");await panel().getByRole("button",{name:"Preview data",exact:true}).click();
-  await panel().getByRole("alert").filter({hasText:"Reviewed data requires"}).waitFor();await shot("03-pending-review-blocked");
-  await panel().getByRole("button",{name:"Use Provisional data for review",exact:true}).click();
+  await panel().getByRole("alert").filter({hasText:"Review all selected revisions or choose provisional data."}).waitFor();await shot("03-pending-review-blocked");
+  await panel().getByRole("button",{name:"Use provisional data",exact:true}).click();
   assert.equal(await panel().getByLabel("Data export purpose",{exact:true}).inputValue(),"provisional");
   assert.deepEqual((await snapshot()).results.find(row=>row.id===fixture.results.B.result_id).review??null,observations.initial_review[fixture.results.B.result_id]);
   assertions.explicit_provisional_recovery_preserves_pending_review=true;

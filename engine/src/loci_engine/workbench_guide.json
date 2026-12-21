@@ -179,8 +179,8 @@
     "2D nuclei": {
       "label": "2D nuclei",
       "group": "Analyze",
-      "description": "Run the StarDist 2D versatile model on a native nuclear fluorescence plane.",
-      "keywords": "StarDist 2D nuclear segmentation fluorescence nuclei versatile count nuclei segment nuclei 2D",
+      "description": "Preview and measure nuclei with StarDist 2D Versatile fluorescence or DSB 2018 on one native plane.",
+      "keywords": "StarDist 2D nuclear segmentation fluorescence nuclei versatile DSB 2018 paper dsb2018 count nuclei segment nuclei 2D",
       "requires": "image",
       "operations": [
         "stardist2d_preview",
@@ -292,7 +292,7 @@
       "label": "Detected points",
       "group": "Analyze",
       "description": "Inspect subpixel spot detections on their registered image plane and count them inside reviewed objects.",
-      "keywords": "Spotiflow detections subpixel puncta spots CSV count spots detect foci localize",
+      "keywords": "Spotiflow live cells fluo_live General HybISS synthetic synth_complex detections subpixel puncta spots CSV count spots detect foci localize",
       "requires": "image",
       "operations": [
         "spotiflow_preview",

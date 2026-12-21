@@ -907,7 +907,7 @@ describe("detachable Display in the loaded workbench", () => {
     const onBack = vi.fn();
     const view = await act(async () => render(<ResearchWorkbench api={api} onBack={onBack} />));
     const tools = () => view.container.querySelector<HTMLElement>("#research-tools-pane")!;
-    const detachButton = () => within(tools().querySelector<HTMLElement>(".display-inspector-actions")!)
+    const detachButton = () => within(tools().querySelector<HTMLElement>(".task-tool-row")!)
       .getByRole("button", { name: "Detach Display" });
     const stage = () => view.container.querySelector<HTMLElement>("#research-image-stage");
     expect(api.execute).toHaveBeenCalledWith("viewer_defaults", expect.objectContaining({ source_id: source.id }));

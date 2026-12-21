@@ -107,7 +107,7 @@ export function SampleSheetPanel({ api, snapshot, busy = false, onSnapshot, onIn
   if (!snapshot.sources.length) return <section className="research-panel research-prerequisite"><h2>Sample sheet</h2><p>Add images before preparing a sample sheet.</p>{onAddImages && <button onClick={onAddImages} disabled={blocked}>Add images…</button>}</section>;
   return <section className="research-panel sample-sheet" aria-label="Sample sheet" aria-busy={Boolean(pending)}>
     <h2>Sample sheet</h2>
-    <p>Match rows to images using the source IDs in the template. Manual editing remains in Review &amp; export.</p>
+    <p>Match images by template source ID. Edit metadata for one image in Review &amp; export.</p>
     <label>Template columns <select value={extended ? "design" : "sample"} disabled={blocked}
       onChange={event => setExtended(event.target.value === "design")}>
       <option value="sample">Standard sample sheet</option><option value="design">Extended study design</option>
@@ -115,7 +115,6 @@ export function SampleSheetPanel({ api, snapshot, busy = false, onSnapshot, onIn
     <div className="research-actions"><button type="button" disabled={blocked} onClick={() => fileInput.current?.click()}>{importedName ? "Replace file…" : "Import sample sheet…"}</button>
       <button type="button" disabled={blocked || !snapshot.sources.length} onClick={() => void downloadTemplate()}>Download template</button></div>
     {importedName && <p className="intensity-hint">Imported {importedName}</p>}
-    {!snapshot.sources.length && <p>Add images to the study before preparing a sample sheet.</p>}
     <input ref={fileInput} hidden type="file" accept=".csv,text/csv" aria-label="Sample sheet file" disabled={blocked} onChange={(event) => {
       const file = event.target.files?.[0]; event.target.value = "";
       if (!file) return;
@@ -136,19 +135,19 @@ export function SampleSheetPanel({ api, snapshot, busy = false, onSnapshot, onIn
     </details>
     <p className="intensity-hint">UTF-8 CSV, up to 1,000 rows, 1 MiB</p>
     {reason && <p className="intensity-hint">{reason}</p>}
-    {stale && <p className="intensity-caution">CSV or study metadata changed. Preview the sample sheet again before applying.</p>}
+    {stale && <p className="intensity-caution">CSV or study metadata changed. Preview again before applying.</p>}
     <div className="research-actions"><button type="button" disabled={blocked || Boolean(reason)} onClick={() => void prepare()}>Preview sample sheet</button>
       <button type="button" disabled={blocked || !currentPreview?.can_apply} onClick={() => void apply()}>{currentPreview?.can_apply ? `Apply to ${new Set(currentPreview.rows.filter((row) => row.match === "matched").map((row) => row.source_id)).size} images` : "Apply sample sheet"}</button></div>
-    {!currentPreview && !reason && <p className="intensity-hint">Preview the exact changes before applying.</p>}
+    {!currentPreview && !reason && !stale && <p className="intensity-hint">Preview changes before applying.</p>}
     {pending && <p role="status">{pending}…</p>}
     {error && <p role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     {currentPreview && <>
-      <p>{currentPreview.rows.filter((row) => row.match === "matched").length} matched rows, {currentPreview.rows.filter((row) => row.match !== "matched").length} unmatched rows</p>
+      <p>{currentPreview.rows.filter((row) => row.match === "matched").length} matched, {currentPreview.rows.filter((row) => row.match !== "matched").length} unmatched</p>
       {currentPreview.errors.length > 0 && <ul role="alert">{currentPreview.errors.map((issue, index) => <li key={index}>{issue}</li>)}</ul>}
-      {!currentPreview.can_apply && <p className="intensity-caution">Resolve every issue and preview again. No metadata has been applied.</p>}
+      {!currentPreview.can_apply && <p className="intensity-caution">Fix issues and preview again. No changes applied.</p>}
       <div className="intensity-table" role="region" aria-label="Sample sheet before and after" tabIndex={0}><table>
-        <caption>Every CSV row, exact source matches and proposed metadata</caption>
+        <caption>Proposed metadata changes</caption>
         <thead><tr><th scope="col">CSV row / source</th><th scope="col">Match</th><th scope="col">Before</th><th scope="col">After</th><th scope="col">Issues</th></tr></thead>
         <tbody>{currentPreview.rows.map((row) => <tr key={row.row_number}><th scope="row">{row.row_number}, {snapshot.sources.find((source) => source.id === row.source_id)?.name ?? "Unknown source"}<code>{row.source_id}</code></th>
           <td>{row.match}</td><td><SampleValues value={row.before} /><StudyDesignValues value={row.design_before} /></td><td><SampleValues value={row.after} /><StudyDesignValues value={row.design_after} /></td>

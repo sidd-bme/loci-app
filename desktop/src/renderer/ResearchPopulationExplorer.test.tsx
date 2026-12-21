@@ -496,7 +496,7 @@ describe("Statistics workspace interactions", () => {
     desktopApi.exportStatisticsFigure = vi.fn(async () => null);
     mount(desktopApi); await ready();
     fireEvent.click(within(screen.getByRole("group", { name: "Relationship view controls" })).getByRole("button", { name: "Zoom in relationship" }));
-    fireEvent.click(screen.getByText("Export a publication figure"));
+    fireEvent.click(screen.getByText("Export figure"));
     fireEvent.change(screen.getByLabelText("Figure chart"), { target: { value: "scatter" } });
     fireEvent.change(screen.getByLabelText("Figure display domain"), { target: { value: "current" } });
     fireEvent.click(within(screen.getByRole("form", { name: "Statistics figure export" })).getByRole("button", { name: "Export SVG + PNG…" }));

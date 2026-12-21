@@ -10,6 +10,8 @@ import path from "node:path";
 import { crc32, deflateSync } from "node:zlib";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { STARDIST2D_DEFAULT_ID, starDist2DIdentity } from "../shared/stardist2d";
+import { SPOTIFLOW_DEFAULT_ID, SPOTIFLOW_MODELS, spotiflowArchive, spotiflowIdentity } from "../shared/spotiflow";
 
 const mocks = vi.hoisted(() => ({
   handlers: new Map<string, (...args: unknown[]) => Promise<unknown>>(),
@@ -67,6 +69,7 @@ vi.mock("./agent-host-handoff", () => ({
 import type { StatisticsFigureExportRequest } from "../shared/statistics-figure-contracts";
 import { DEFAULT_ANNOTATION_DRAFT_FIELDS, type AnnotationDraftList } from "../shared/annotation-drafts";
 import { computeSetupCommand, ResearchBridge } from "./research-bridge";
+import { expectPrivatePath, linkTestFile } from "./filesystem.test-utils";
 import { EngineWorkerInterruptedError } from "./worker-client";
 import { ManagedResearchSessionStore } from "./managed-research-session";
 import { NUCLEI_MODEL_INSTALL } from "../shared/nuclei-model-install";
@@ -87,8 +90,29 @@ import {
 const call = (name: string, ...args: unknown[]) =>
   mocks.handlers.get(`loci-research:${name}`)!({}, ...args);
 const sha = "a".repeat(64);
+const spotiflowIds = [SPOTIFLOW_DEFAULT_ID, "spotiflow-general", "spotiflow-hybiss", "spotiflow-synth-complex"] as const;
 let root: string;
 let bridge: ResearchBridge;
+
+async function pendingDownloadPath(filename: string) {
+  const directory = await fs.realpath(root);
+  const stages = (await fs.readdir(directory)).filter(name => name.startsWith(".model-download-"));
+  expect(stages).toHaveLength(1);
+  return path.join(directory, stages[0], filename);
+}
+
+function pausedPublisherTransfer() {
+  let resume!: () => void, started!: (target: string) => void;
+  const released = new Promise<void>(resolve => { resume = resolve; });
+  const target = new Promise<string>(resolve => { started = resolve; });
+  const transfer = vi.spyOn(modelDownloads, "downloadModelArtifact").mockImplementation(async (id, registry, file) => {
+    await fs.writeFile(file, "transport fixture", { mode: 0o600 });
+    started(file);
+    await released;
+    return { artifactId: id, path: file, sha256: registry[0].sha256, sizeBytes: registry[0].sizeBytes };
+  });
+  return { target, resume, restore: () => transfer.mockRestore() };
+}
 
 function figurePngChunk(kind: string, data = Buffer.alloc(0)): Buffer {
   const output = Buffer.alloc(12 + data.byteLength);
@@ -398,6 +422,149 @@ describe("native research bridge", () => {
     await fs.rm(root, { recursive: true, force: true });
   });
 
+  it("keeps local file picks, generic execution, model grants and result adoption study-bound at home", async () => {
+    const invocations: [string, ...unknown[]][] = [
+      ["dynacell-install", "local"], ["import-original-tissue-model", "puma-tissue-cpu"],
+      ["import-tissue-model", "puma-tissue-cpu"], ["install-nuclei-model", NUCLEI_MODEL_INSTALL.workingBytes],
+      ["execute", "tissue_model_profiles", {}], ["execute", "tissue_model_import", {}],
+      ["execute", "stardist2d_segment", {}], ["method-import"],
+      ["spotiflow-adopt", { source_id: "b".repeat(32), source_sha256: sha, series: 0,
+        t: 0, c: 0, z: 0, width: 32, height: 32 }, "e".repeat(32), sha],
+    ];
+    for (const model of ["stardist2d", "tapenade", "plantseg", "spotiflow", "microsam", "instanseg",
+      "livecell", "embryo", "care-planaria", "organoid-positions"]) {
+      invocations.push([model + "-setup", "weights"]);
+    }
+    for (const [channel, ...args] of invocations) {
+      await expect(call(channel, ...args), channel).rejects.toThrow(/open a study/i);
+    }
+    await expect(call("tissue-model-profiles", { path: "/injected" })).rejects.toThrow(/invalid/i);
+    await expect(call("dynacell-install", "publisher", "/injected")).rejects.toThrow(/source/i);
+    await expect(call("microsam-setup", "download", "unknown")).rejects.toThrow(/supported/i);
+    expect(mocks.request).not.toHaveBeenCalled();
+    expect(mocks.open).not.toHaveBeenCalled();
+    expect(mocks.save).not.toHaveBeenCalled();
+  });
+
+  it("plans and runs managed Zoo runtime setup from home without creating a study", async () => {
+    for (const [family, model, model_id] of [
+      ["plantseg", "plantseg", "plantseg-ovules-ds1x"],
+      ["spotiflow", "spotiflow", "spotiflow-fluo-live"],
+      ["stardist", "tapenade", "stardist-tapenade-3d"],
+    ]) {
+      const plan = { platform_supported: true, download_bytes: 25, available_bytes: 200, required_free_bytes: 100 };
+      const status = { ...(family === "spotiflow" ? spotiflowIdentity() : { model_id }),
+        platform_supported: true, runtime_ready: true, model_ready: false, ready: false };
+      mocks.request.mockResolvedValueOnce(status).mockResolvedValueOnce({ ...plan, model_id }).mockResolvedValueOnce(status);
+      await expect(call(model + "-status")).resolves.toMatchObject({ runtime_ready: true, model_ready: false });
+      expect(mocks.request).toHaveBeenLastCalledWith(`research_${model}_status`, {}, 0);
+      await expect(call(family + "-install-plan")).resolves.toEqual(plan);
+      expect(mocks.request).toHaveBeenLastCalledWith(`research_${family}_provision_plan`, {});
+      await expect(call(family + "-install-runtime")).resolves.toMatchObject({ runtime_ready: true });
+      expect(mocks.request).toHaveBeenLastCalledWith(`research_${family}_provision`, {
+        install_id: expect.stringMatching(/^[a-f0-9]{32}$/),
+      }, 0);
+      await expect(call(family + "-install-progress")).resolves.toBeNull();
+      await expect(call(family + "-install-cancel")).resolves.toBe(false);
+    }
+    expect(mocks.request).toHaveBeenCalledTimes(9);
+    expect(mocks.open).not.toHaveBeenCalled();
+  });
+
+  it("checks and downloads registered Zoo checkpoints from home through only the selected publisher route", async () => {
+    const ready = { runtime_ready: true, model_ready: true, ready: true };
+    const supported = { ...ready, platform_supported: true };
+    const checkpoints: [string, object, string?, string?][] = [
+      ["livecell", { ...supported, model_id: "livecell-phase-contrast" }],
+      ["embryo", { ...supported, model_id: "mouse-embryo-live-3d" }],
+      ["care-planaria", { ...supported, model_id: "care-planaria-3d" }],
+      ["organoid-positions", { code: "ready", ready: true,
+        model: { artifact_id: ORGANOID_POSITIONS_MODEL_ID, expected_sha256: ORGANOID_POSITIONS_CHECKPOINT_SHA256,
+          expected_size_bytes: 96_113_303, present: true, verified: true },
+        runtime: { ready: true, required_version: "2.13.0", installed_version: "2.13.0" } }],
+      ["instanseg", { ...ready, model_present: true, model_id: INSTANSEG_MODEL_ID, artifact_id: INSTANSEG_ARTIFACT_ID,
+        model_version: INSTANSEG_MODEL_VERSION, archive_name: INSTANSEG_ARCHIVE, archive_bytes: INSTANSEG_ARCHIVE_BYTES,
+        archive_sha256: INSTANSEG_ARCHIVE_SHA256, weights_sha256: INSTANSEG_WEIGHTS_SHA256 }],
+      ["plantseg", { ...supported, model_id: "plantseg-ovules-ds1x" }, "plantseg-install-weights"],
+      ["spotiflow", { ...supported, ...spotiflowIdentity() }, "spotiflow-install-weights"],
+      ["tapenade", { ...supported, model_id: "stardist-tapenade-3d" }, "stardist-install-tapenade-weights"],
+    ];
+    for (const id of Object.keys(MICROSAM_VARIANTS)) checkpoints.push(["microsam", { ...ready, model_id: id }, undefined, id]);
+    for (const id of spotiflowIds) {
+      checkpoints.push(["spotiflow", { ...supported, ...spotiflowIdentity(id) }, "spotiflow-install-weights", id]);
+    }
+    for (const id of [STARDIST2D_DEFAULT_ID, "stardist-2d-paper-dsb2018"] as const) {
+      checkpoints.push(["stardist2d", { ...supported, ...starDist2DIdentity(id) }, "stardist-install-stardist2d-weights", id]);
+    }
+    const transfer = vi.spyOn(modelDownloads, "downloadModelArtifact").mockImplementation(async (id, registry, target) => {
+      expect(registry).toEqual([expect.objectContaining({ id, url: expect.stringMatching(/^https:\/\//) })]);
+      await fs.writeFile(target, "transport fixture", { mode: 0o600 });
+      return { artifactId: id, path: target, sha256: registry[0].sha256, sizeBytes: registry[0].sizeBytes };
+    });
+    try {
+      // Installers capture their transport at construction.
+      bridge = new ResearchBridge();
+      bridge.register(() => {});
+      for (const [key, status, managed, id] of checkpoints) {
+        const args = id ? [id] : [];
+        const rpc = "research_" + key.replaceAll("-", "_");
+        const selector = id && id !== MICROSAM_ID ? { model_id: id } : {};
+        mocks.request.mockResolvedValueOnce(status).mockResolvedValueOnce(status);
+        await expect(call(key + "-status", ...args)).resolves.toMatchObject({ model_ready: true });
+        expect(mocks.request).toHaveBeenLastCalledWith(rpc + "_status", selector, 0);
+        const installed = managed ? call(managed, ...args) : call(key + "-setup", "download", ...args);
+        await expect(installed, key).resolves.toMatchObject({ model_ready: true });
+        expect(mocks.request).toHaveBeenLastCalledWith(rpc + "_install", expect.objectContaining(selector), 0);
+        if (key === "spotiflow") {
+          const detector = spotiflowIds.find(value => value === id) ?? SPOTIFLOW_DEFAULT_ID;
+          const target = transfer.mock.calls.at(-1)![2];
+          expect(path.basename(target)).toEqual(SPOTIFLOW_MODELS[detector].filename);
+          expect(transfer).toHaveBeenLastCalledWith(detector, [spotiflowArchive(detector)], target, {
+            signal: expect.any(AbortSignal), onProgress: expect.any(Function),
+          });
+          expect(mocks.request).toHaveBeenLastCalledWith(rpc + "_install", { ...selector, path: target }, 0);
+        }
+      }
+      expect(transfer).toHaveBeenCalledTimes(checkpoints.length);
+      if (await call("dynacell-status") !== "unsupported") {
+        await expect(call("dynacell-install", "publisher")).resolves.toBe(true);
+        expect(transfer).toHaveBeenLastCalledWith(DYNACELL_NUCLEUS.id, [DYNACELL_NUCLEUS], expect.any(String),
+          expect.objectContaining({ transport: undefined }));
+      }
+      if ((process.platform === "darwin" && process.arch === "arm64") || (process.platform === "win32" && process.arch === "x64")) {
+        await expect(call("mindgrab-runtime-status")).resolves.toBe("missing");
+        await expect(call("mindgrab-install-runtime")).resolves.toBeUndefined();
+      }
+      expect(mocks.request).toHaveBeenCalledTimes(checkpoints.length * 2);
+      expect(mocks.open).not.toHaveBeenCalled();
+      expect(mocks.save).not.toHaveBeenCalled();
+    } finally { transfer.mockRestore(); }
+  });
+
+  it.each([
+    { model: "livecell", selector: [], identity: { model_id: "livecell-phase-contrast" }, field: "path" },
+    { model: "microsam", selector: ["micro-sam-vit-t-lm"], identity: { model_id: "micro-sam-vit-t-lm" }, field: "checkpoint_path" },
+    { model: "stardist2d", selector: ["stardist-2d-paper-dsb2018"], identity: starDist2DIdentity("stardist-2d-paper-dsb2018"), field: "path" },
+  ])("keeps the profile-wide $model checkpoint when a study opens during transfer", async ({ model, selector, identity, field }) => {
+    const transfer = pausedPublisherTransfer();
+    try {
+      bridge = new ResearchBridge();
+      bridge.register(() => {});
+      const installing = call(model + "-setup", "download", ...selector);
+      const file = await transfer.target;
+      mocks.save.mockResolvedValueOnce({ canceled: false, filePath: path.join(root, "New.loci-study") });
+      await call("create");
+      mocks.request.mockClear().mockResolvedValueOnce({
+        ...identity, ...(model === "microsam" ? {} : { platform_supported: true }),
+        model_ready: true, runtime_ready: true, ready: true,
+      });
+      transfer.resume();
+      await expect(installing).resolves.toMatchObject({ ...identity, model_ready: true });
+      expect(mocks.request.mock.calls).toEqual([["research_" + model + "_install",
+        { [field]: file, ...(selector.length ? { model_id: selector[0] } : {}) }, 0]]);
+    } finally { transfer.restore(); }
+  });
+
   it("binds annotation draft IPC to the active study and rejects a previous document owner", async () => {
     const projectId = "1".repeat(32);
     const sourceId = "2".repeat(32), sourceSha256 = "3".repeat(64);
@@ -644,7 +811,7 @@ describe("native research bridge", () => {
         1,
         "micro-sam-vit-l-lm",
         [MICROSAM_VARIANTS["micro-sam-vit-l-lm"]],
-        expect.stringMatching(/\.model-download-[^/]+\/micro-sam-vit-l-lm$/u),
+        await pendingDownloadPath("micro-sam-vit-l-lm"),
         { signal: expect.any(AbortSignal) },
       );
       await expect(call("microsam-setup", "download", "micro-sam-vit-t-lm")).rejects.toThrow(/Finish the active/);
@@ -666,7 +833,7 @@ describe("native research bridge", () => {
       const downloadingT = call("microsam-setup", "download", "micro-sam-vit-t-lm");
       await vi.waitFor(() => expect(finishImportT).toBeDefined());
       expect(mocks.request).toHaveBeenLastCalledWith("research_microsam_install", {
-        checkpoint_path: expect.stringMatching(/\.model-download-[^/]+\/micro-sam-vit-t-lm$/u),
+        checkpoint_path: await pendingDownloadPath("micro-sam-vit-t-lm"),
         model_id: "micro-sam-vit-t-lm",
       }, 0);
       await expect(call("microsam-cancel-download", "micro-sam-vit-t-lm")).resolves.toBe(false);
@@ -828,35 +995,105 @@ describe("native research bridge", () => {
     expect(mocks.request).toHaveBeenLastCalledWith("research_run", { project, job_id:"c".repeat(32) }, 0);
   });
 
-  it("binds Spotiflow preview and adoption to the submitted plane and exact stored preview", async () => {
+  it.each([undefined, ...spotiflowIds] as const)("binds Spotiflow preview and adoption to the submitted plane and model %s", async modelId => {
     const project = path.join(root, "Detector.loci-study");
     mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
     await call("create");
-    const binding = { source_id: "a".repeat(32), source_sha256: sha, series: 0, t: 0, c: 0, z: 1, width: 64, height: 64 };
+    const binding = { source_id: "a".repeat(32), source_sha256: sha, series: 0, t: 0, c: 0, z: 1, width: 128, height: 64 };
     const id = "c".repeat(32), content = "d".repeat(64);
+    const selector = modelId === undefined ? {} : { model_id: modelId };
+    const args = modelId === undefined ? [] : [modelId];
+    const request = { ...binding, ...selector };
+    const selected = modelId ?? SPOTIFLOW_DEFAULT_ID;
+    const model = SPOTIFLOW_MODELS[selected];
+    const native_receipt = {
+      schema: "loci.spotiflow-native/v1", model_id: selected, model_version: model.version, archive_sha256: model.sha256,
+      model_files_sha256: { "best.pt": model.weightsSha256 }, parameters: { prob_thresh: model.prob_thresh },
+      shape_yx: [64, 128], output_sha256: sha, point_count: 1,
+    };
     const preview = { adopted: false, job: { id, state: "succeeded" }, preview_id: id, preview_sha256: content,
-      binding, point_count: 1, rows: [{ point_id: 1, y: 12.5, x: 7.25, intensity: 0, probability: 0.68 }] };
-    const table = { ...binding, id: sha.slice(0, 32), document_sha256: sha, file_sha256: sha, model: "fluo_live",
-      software_version: "0.6.5", point_count: 1, preview_id: id, preview_sha256: content,
-      native_receipt: { model_id: "spotiflow-fluo-live", output_sha256: sha, point_count: 1 } };
+      binding, native_receipt, point_count: 1, rows: [{ point_id: 1, y: 12.5, x: 7.25, intensity: 0, probability: 0.68 }] };
+    const table = { ...binding, id: sha.slice(0, 32), document_sha256: sha, file_sha256: sha, model: model.version,
+      software_version: "0.6.5", point_count: 1, preview_id: id, preview_sha256: content, native_receipt };
     mocks.request.mockImplementation(async (op: string) => op === "research_submit" ? { id } : op === "research_run" ? preview : table);
-    await expect(call("execute", "spotiflow_preview", { ...binding, csv: "y,x" })).rejects.toThrow(/source plane/);
-    await expect(call("execute", "spotiflow_preview", binding)).resolves.toMatchObject({ preview_id: id, preview_sha256: content, rows: preview.rows });
-    expect(mocks.request).toHaveBeenCalledWith("research_submit", { project, operation: "spotiflow_preview", request: binding, request_key: expect.any(String) });
+    await expect(call("execute", "spotiflow_preview", { ...request, csv: "y,x" })).rejects.toThrow(/source plane/);
+    await expect(call("execute", "spotiflow_preview", request)).resolves.toEqual({
+      preview_id: id, preview_sha256: content, rows: preview.rows, binding, point_count: 1,
+      ...(modelId === undefined ? {} : { native_receipt: { model_id: modelId } }),
+    });
+    expect(mocks.request).toHaveBeenCalledWith("research_submit", { project, operation: "spotiflow_preview", request, request_key: expect.any(String) });
     await expect(call("spotiflow-adopt", binding, id, content, { model: "other" })).rejects.toThrow(/preview/i);
-    await expect(call("spotiflow-adopt", binding, id, content)).resolves.toEqual(table);
-    expect(mocks.request).toHaveBeenLastCalledWith("research_spotiflow_adopt", { project, binding, preview_id: id, preview_sha256: content }, 0);
-    await expect(call("spotiflow-adopt", { ...binding, z: 0 }, id, content)).rejects.toThrow(/reviewed preview/);
+    await expect(call("spotiflow-adopt", binding, id, content, ...args)).resolves.toEqual(table);
+    expect(mocks.request).toHaveBeenLastCalledWith("research_spotiflow_adopt",
+      { project, binding, preview_id: id, preview_sha256: content, ...selector }, 0);
+    await expect(call("spotiflow-adopt", { ...binding, z: 0 }, id, content, ...args)).rejects.toThrow(/reviewed preview/);
+    const otherId = selected === SPOTIFLOW_DEFAULT_ID ? "spotiflow-general" : SPOTIFLOW_DEFAULT_ID;
+    for (const change of [
+      { model_id: otherId }, { model_version: "wrong" }, { archive_sha256: sha }, { shape_yx: [128, 64] },
+      { model_files_sha256: { "best.pt": sha } }, { parameters: { prob_thresh: SPOTIFLOW_MODELS[otherId].prob_thresh } },
+      { point_count: 2 }, { output_sha256: "invalid" },
+    ]) {
+      const receipt = { ...native_receipt, ...change };
+      mocks.request.mockResolvedValueOnce({ id }).mockResolvedValueOnce({ ...preview, native_receipt: receipt })
+        .mockResolvedValueOnce({ ...table, native_receipt: receipt });
+      await expect(call("execute", "spotiflow_preview", request)).rejects.toThrow(/preview/);
+      await expect(call("spotiflow-adopt", binding, id, content, ...args)).rejects.toThrow(/reviewed preview/);
+    }
     mocks.request.mockResolvedValueOnce({ id }).mockResolvedValueOnce({ ...preview, job: { id, state: "cancelled" } });
-    await expect(call("execute", "spotiflow_preview", binding)).rejects.toThrow(/cancelled/);
+    await expect(call("execute", "spotiflow_preview", request)).rejects.toThrow(/cancelled/);
     mocks.request.mockResolvedValueOnce({ id: "b".repeat(32) }).mockResolvedValueOnce(preview);
-    await expect(call("execute", "spotiflow_preview", binding)).rejects.toThrow(/preview/);
+    await expect(call("execute", "spotiflow_preview", request)).rejects.toThrow(/preview/);
+  });
+
+  it("rejects unknown Spotiflow selectors and keeps the native runtime picker shared", async () => {
+    const modelId = "spotiflow-hybiss";
+    const project = path.join(root, "Detector.loci-study");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+    await call("create");
+    mocks.request.mockClear();
+    const binding = { source_id: "a".repeat(32), source_sha256: sha, series: 0, t: 0, c: 0, z: 1, width: 64, height: 64 };
+    for (const bad of [null, undefined, "__proto__", "constructor", ["spotiflow-general"], { model_id: modelId }, "https://example.org"]) {
+      await expect(call("spotiflow-status", bad)).rejects.toThrow(/invalid/i);
+      await expect(call("spotiflow-install-weights", bad)).rejects.toThrow(/invalid/i);
+      await expect(call("spotiflow-setup", "runtime", bad)).rejects.toThrow(/invalid/i);
+      await expect(call("execute", "spotiflow_preview", { ...binding, model_id: bad })).rejects.toThrow(/invalid/i);
+      await expect(call("spotiflow-adopt", binding, "a".repeat(32), sha, bad)).rejects.toThrow(/invalid/i);
+    }
+    for (const step of ["plan", "runtime", "progress", "cancel"]) {
+      await expect(call("spotiflow-install-" + step, modelId)).rejects.toThrow(/invalid/i);
+    }
+    await expect(call("spotiflow-setup", "weights", modelId, "/injected")).rejects.toThrow(/invalid/i);
+    await expect(call("spotiflow-install-weights", modelId, "/injected")).rejects.toThrow(/invalid/i);
+    await expect(call("plantseg-status", modelId)).rejects.toThrow(/invalid/i);
+    await expect(call("tapenade-setup", "weights", modelId)).rejects.toThrow(/setup component/i);
+    expect(mocks.open).not.toHaveBeenCalled();
+    expect(mocks.request).not.toHaveBeenCalled();
+
+    const flags = { platform_supported: true, runtime_ready: true, model_ready: true, ready: true };
+    const shared = { ...flags, ...spotiflowIdentity(), model_ready: false, ready: false };
+    const status = { ...flags, ...spotiflowIdentity(modelId) };
+    for (const mismatch of [shared, { ...status, archive_sha256: sha }, { ...status, archive_bytes: 0 }, { ...status, model_version: "" }]) {
+      mocks.request.mockResolvedValueOnce(mismatch);
+      await expect(call("spotiflow-status", modelId)).rejects.toThrow(/setup status/);
+    }
+    mocks.open.mockResolvedValueOnce({ canceled: false, filePaths: ["/picked/cpu"] })
+      .mockResolvedValueOnce({ canceled: false, filePaths: ["/picked/model.zip"] });
+    mocks.request.mockResolvedValueOnce(shared).mockResolvedValue({ ...status, path: "/hidden" });
+    expect(await call("spotiflow-setup", "runtime", modelId)).toEqual(status);
+    expect(mocks.request.mock.calls.slice(-2)).toEqual([
+      ["research_spotiflow_register", { path: "/picked/cpu" }, 0],
+      ["research_spotiflow_status", { model_id: modelId }, 0],
+    ]);
+    expect(await call("spotiflow-setup", "weights", modelId)).toEqual(status);
+    expect(mocks.request).toHaveBeenLastCalledWith("research_spotiflow_install", {
+      path: "/picked/model.zip", model_id: modelId,
+    }, 0);
   });
 
   it("estimates Spotiflow setup without downloading and keeps installation paths and IDs in main", async () => {
     mocks.save.mockResolvedValueOnce({ canceled: false, filePath: path.join(root, "Setup.loci-study") }); await call("create");
     const plan = { model_id: "spotiflow-fluo-live", platform_supported: true, download_bytes: 27, required_free_bytes: 95, available_bytes: 104 };
-    const status = { model_id: "spotiflow-fluo-live", platform_supported: true, runtime_ready: true, model_ready: false, ready: false };
+    const status = { ...spotiflowIdentity(), platform_supported: true, runtime_ready: true, model_ready: false, ready: false };
     let finish!: (value: unknown) => void;
     mocks.request.mockImplementation(async (method: string) => {
       if (method === "research_spotiflow_provision_plan") return plan;
@@ -995,7 +1232,7 @@ describe("native research bridge", () => {
       runtime_shared: true,
     };
     mocks.request.mockImplementation(async (op: string) =>
-      op === "research_submit" ? { id: "e".repeat(32) } : ready,
+      op === "research_submit" ? { id: "e".repeat(32) } : { ...ready, ...starDist2DIdentity(STARDIST2D_DEFAULT_ID) },
     );
     await expect(call("stardist2d-setup", "runtime", "/external/bin")).rejects.toThrow(
       /setup component/,
@@ -1017,6 +1254,7 @@ describe("native research bridge", () => {
       0,
     );
     expect(await call("stardist2d-status")).toEqual(ready);
+    expect(mocks.request).toHaveBeenLastCalledWith("research_stardist2d_status", {}, 0);
     const request = {
       source_id: "a".repeat(32),
       source_sha256: sha,
@@ -1035,12 +1273,57 @@ describe("native research bridge", () => {
     for (const [operation, key] of [["stardist2d_preview", previewKey], ["stardist2d_segment", runKey]]) {
       await call("execute", operation, request, { request_key: key });
       expect(mocks.request).toHaveBeenCalledWith("research_submit", { project, request, operation, request_key: key });
+      const dsb = { ...request, model_id: "stardist-2d-paper-dsb2018" };
+      await call("execute", operation, dsb, { request_key: key });
+      expect(mocks.request).toHaveBeenCalledWith("research_submit", { project, request: dsb, operation, request_key: key });
+      await expect(call("execute", operation, { ...request, model_id: "constructor" }, { request_key: key }))
+        .rejects.toThrow(/exact native 2D plane/);
     }
     expect(mocks.request).toHaveBeenLastCalledWith(
       "research_run",
       { project, job_id: "e".repeat(32) },
       0,
     );
+  });
+
+  it("routes the DSB checkpoint independently and refreshes its status after shared runtime registration", async () => {
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: path.join(root, "DSB.loci-study") });
+    await call("create");
+    const dsb = "stardist-2d-paper-dsb2018";
+    const ready = {
+      platform_supported: true, runtime_ready: true, runtime_shared: false, model_ready: true, ready: true,
+    };
+    const status = { ...ready, ...starDist2DIdentity(dsb) };
+    const legacy = { ...ready, ...starDist2DIdentity(STARDIST2D_DEFAULT_ID), model_ready: false, ready: false };
+    mocks.request.mockClear();
+    for (const args of [[null], ["__proto__"], ["https://example.org/model.zip"], [dsb, "extra"]]) {
+      await expect(call("stardist2d-status", ...args)).rejects.toThrow(/invalid/i);
+      await expect(call("stardist2d-setup", "download", ...args)).rejects.toThrow(/invalid/i);
+      await expect(call("stardist2d-setup", "weights", ...args)).rejects.toThrow(/invalid/i);
+      await expect(call("stardist-install-stardist2d-weights", ...args)).rejects.toThrow(/invalid/i);
+    }
+    await expect(call("stardist-install-runtime", dsb)).rejects.toThrow(/invalid/i);
+    await expect(call("stardist-install-tapenade-weights", dsb)).rejects.toThrow(/invalid/i);
+    expect(mocks.open).not.toHaveBeenCalled();
+    expect(mocks.request).not.toHaveBeenCalled();
+    mocks.request.mockResolvedValueOnce(legacy).mockResolvedValueOnce(ready);
+    await expect(call("stardist2d-status", dsb)).rejects.toThrow(/setup status/);
+    await expect(call("stardist2d-status")).rejects.toThrow(/setup identity/);
+    mocks.request.mockResolvedValue({ ...status, private_path: "/hidden" });
+    expect(await call("stardist2d-status", dsb)).toEqual(status);
+    expect(mocks.request).toHaveBeenLastCalledWith("research_stardist2d_status", { model_id: dsb }, 0);
+    mocks.open.mockResolvedValueOnce({ canceled: false, filePaths: ["/picked/venv"] });
+    mocks.request.mockResolvedValueOnce(legacy);
+    expect(await call("stardist2d-setup", "runtime", dsb)).toEqual(status);
+    expect(mocks.request.mock.calls.slice(-2)).toEqual([
+      ["research_stardist2d_register", { path: "/picked/venv" }, 0],
+      ["research_stardist2d_status", { model_id: dsb }, 0],
+    ]);
+    mocks.open.mockResolvedValueOnce({ canceled: false, filePaths: ["/picked/dsb.zip"] });
+    expect(await call("stardist2d-setup", "weights", dsb)).toEqual(status);
+    expect(mocks.request).toHaveBeenLastCalledWith("research_stardist2d_install", {
+      path: "/picked/dsb.zip", model_id: dsb,
+    }, 0);
   });
 
   it("reserves the active study and passes only the native picker's path for Spotiflow points", async () => {
@@ -1794,17 +2077,26 @@ describe("native research bridge", () => {
       request: { profile_id: "puma-tissue-cpu", archive_path: archive } }, 0);
   });
 
-  it("downloads the pinned PUMA archive from the publisher or cancels before extraction", async () => {
+  it.each(["home", "study"])("downloads the pinned PUMA archive from %s or cancels before extraction", async (context) => {
     const project = path.join(root, "Tissue.loci-study");
-    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
-    await call("create");
+    if (context === "study") {
+      mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+      await call("create");
+    }
     const catalogue = { profiles: [{ profile: { id: "puma-tissue-cpu" },
       store: { profile_id: "puma-tissue-cpu", provisioned: true } }] };
     let finishImport!: () => void;
-    mocks.request.mockImplementation(async (_method, params) => {
-      if (params.operation === "tissue_model_import") await new Promise<void>(resolve => { finishImport = resolve; });
-      return params.operation === "tissue_model_profiles" ? catalogue : {};
+    mocks.request.mockImplementation(async (method, params) => {
+      const operation = context === "study" ? params.operation : method;
+      if (operation === "tissue_model_import") await new Promise<void>(resolve => { finishImport = resolve; });
+      return operation === "tissue_model_profiles" ? catalogue : {};
     });
+    if (context === "home") {
+      mocks.request.mockResolvedValueOnce({ profiles: [] });
+      await expect(call("tissue-model-profiles")).rejects.toThrow(/managed tissue-model profile/);
+      await expect(call("tissue-model-profiles")).resolves.toEqual(catalogue);
+      expect(mocks.request).toHaveBeenLastCalledWith("tissue_model_profiles", {});
+    }
     let cancelSignal: AbortSignal | undefined;
     let file: string | undefined;
     const transfer = vi.spyOn(modelDownloads, "downloadModelArtifact")
@@ -1828,23 +2120,106 @@ describe("native research bridge", () => {
       expect(await call("cancel-tissue-model-import", "puma-tissue-cpu")).toEqual({ cancelled: true, phase: "downloading" });
       expect(cancelSignal?.aborted).toBe(true);
       expect(await cancelled).toBeNull();
-      expect(mocks.request.mock.calls.some(([, params]) => params.operation === "tissue_model_import")).toBe(false);
+      expect(mocks.request.mock.calls.some(([method, params]) =>
+        method === "tissue_model_import" || params.operation === "tissue_model_import")).toBe(false);
 
       const pending = call("download-original-tissue-model", "puma-tissue-cpu");
       await vi.waitFor(() => expect(finishImport).toBeDefined());
       expect(transfer).toHaveBeenLastCalledWith("checkpoints.zip", [PUMA_PUBLISHER_ARCHIVE],
-        expect.stringMatching(/\.model-download-[^/]+\/checkpoints\.zip$/u), { signal: expect.any(AbortSignal) });
+        await pendingDownloadPath("checkpoints.zip"), { signal: expect.any(AbortSignal) });
       expect(mocks.open).not.toHaveBeenCalled();
-      expect(mocks.clients[0].request).toHaveBeenCalledWith("research_execute", { project, operation: "tissue_model_import",
-        request: { profile_id: "puma-tissue-cpu", archive_path: file } }, 0);
+      const request = { profile_id: "puma-tissue-cpu", archive_path: file };
+      if (context === "home") {
+        expect(mocks.clients[0].request).toHaveBeenCalledWith("tissue_model_import", request, 0);
+        expect(mocks.request.mock.calls.some(([method]) => method.startsWith("research_"))).toBe(false);
+      } else {
+        expect(mocks.clients[0].request).toHaveBeenCalledWith("research_execute", { project, operation: "tissue_model_import", request }, 0);
+      }
       expect(await call("cancel-tissue-model-import", "puma-tissue-cpu")).toEqual({ cancelled: false, phase: "importing" });
-      expect((await fs.lstat(path.dirname(file!))).mode & 0o777).toBe(0o700);
+      await expectPrivatePath(path.dirname(file!), "directory");
       finishImport();
       expect(await pending).toEqual(catalogue);
       expect((await fs.readdir(root)).filter(name => name.startsWith(".model-download-"))).toEqual([]);
     } finally {
       transfer.mockRestore();
     }
+  });
+
+  it.each(["home", "study", "reopened", "unverified"])("checks the profile-wide PUMA import across a study transition · %s", async context => {
+    const first = path.join(root, "First.loci-study");
+    if (context === "study" || context === "reopened") {
+      mocks.save.mockResolvedValueOnce({ canceled: false, filePath: first });
+      await call("create");
+    }
+    const transfer = pausedPublisherTransfer();
+    try {
+      const pending = call("download-original-tissue-model", "puma-tissue-cpu");
+      const file = await transfer.target;
+      if (context === "reopened") {
+        mocks.open.mockResolvedValueOnce({ canceled: false, filePaths: [first] });
+        await call("open");
+      } else {
+        mocks.save.mockResolvedValueOnce({ canceled: false, filePath: path.join(root, "Other.loci-study") });
+        await call("create");
+      }
+      const catalogue = { profiles: [{ profile: { id: "puma-tissue-cpu" },
+        store: { profile_id: "puma-tissue-cpu", provisioned: context !== "unverified" } }] };
+      mocks.request.mockClear().mockResolvedValueOnce({ provisioned: true }).mockResolvedValueOnce(catalogue);
+      transfer.resume();
+      if (context === "unverified") await expect(pending).rejects.toThrow(/could not be downloaded and verified/);
+      else await expect(pending).resolves.toEqual(catalogue);
+      expect(mocks.request.mock.calls).toEqual([
+        ["tissue_model_import", { profile_id: "puma-tissue-cpu", archive_path: file }, 0],
+        ["tissue_model_profiles", {}],
+      ]);
+      expect(await call("tissue-model-import-status", "puma-tissue-cpu")).toMatchObject({ phase: "idle" });
+    } finally { transfer.restore(); }
+  });
+
+  it.each(["finish", "cancel"])("keeps a staged PUMA transfer serialized during study opening · %s", async action => {
+    const transfer = pausedPublisherTransfer();
+    try {
+      const pending = call("download-original-tissue-model", "puma-tissue-cpu");
+      const file = await transfer.target;
+      let choose!: (selection: unknown) => void;
+      mocks.save.mockImplementationOnce(() => new Promise(resolve => { choose = resolve; }));
+      const opening = call("create");
+      transfer.resume();
+      await vi.waitFor(() => expect(bridge["tissueSetup"]?.resumeAfterSwitch).toBeTypeOf("function"));
+      expect(mocks.request).not.toHaveBeenCalled();
+      if (action === "cancel") {
+        await expect(call("cancel-tissue-model-import", "puma-tissue-cpu")).resolves.toEqual({ cancelled: true, phase: "downloading" });
+        await expect(pending).resolves.toBeNull();
+      }
+      const catalogue = { profiles: [{ profile: { id: "puma-tissue-cpu" }, store: { profile_id: "puma-tissue-cpu", provisioned: true } }] };
+      mocks.request.mockImplementation(async (method, params) => {
+        if (method === "research_create") await createEngineStudy(params.path);
+        return method === "tissue_model_profiles" ? catalogue : {};
+      });
+      choose({ canceled: false, filePath: path.join(root, "Opening.loci-study") });
+      await opening;
+      if (action === "finish") await expect(pending).resolves.toEqual(catalogue);
+      expect(mocks.request.mock.calls.slice(1)).toEqual(action === "cancel" ? [] : [
+        ["tissue_model_import", { profile_id: "puma-tissue-cpu", archive_path: file }, 0],
+        ["tissue_model_profiles", {}],
+      ]);
+      await expect(fs.lstat(file)).rejects.toMatchObject({ code: "ENOENT" });
+    } finally { transfer.restore(); }
+  });
+
+  it.each(["archive", "receipt"])("rejects a stale local PUMA %s picker after leaving the study", async stage => {
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: path.join(root, "Tissue.loci-study") });
+    await call("create");
+    if (stage === "receipt") mocks.open.mockResolvedValueOnce({ canceled: false, filePaths: [path.join(root, "weights.pth")] });
+    let choose!: (selection: unknown) => void;
+    mocks.open.mockImplementationOnce(() => new Promise(resolve => { choose = resolve; }));
+    const pending = call(stage === "archive" ? "import-original-tissue-model" : "import-tissue-model", "puma-tissue-cpu");
+    await vi.waitFor(() => expect(choose).toBeDefined());
+    await call("new-session");
+    mocks.request.mockClear();
+    choose({ canceled: false, filePaths: [path.join(root, stage === "archive" ? "weights.zip" : "receipt.json")] });
+    await expect(pending).rejects.toThrow(/study changed while choosing/);
+    expect(mocks.request).not.toHaveBeenCalled();
   });
 
   it.each(["weights", "receipt"])("cancels tissue selection at the %s picker without importing", async (stage) => {
@@ -2812,7 +3187,9 @@ describe("native research bridge", () => {
     const sourceId = "b".repeat(32);
     const resultId = "c".repeat(32);
     const revision = "d".repeat(64);
-    mocks.request.mockImplementation(async (method: string) => method === "research_batch_export_plan"
+    mocks.request.mockImplementation(async (method: string, params) =>
+      method === "windows_export_directory_identity" ? { device: params.device, inode: params.inode } :
+      method === "research_batch_export_plan"
       ? { items: [{
           source_id: sourceId, result_id: resultId, revision_hash: revision,
           source_relative_path: "safe/input.png", export_basename: "../escaped_loci", object_count: 1,
@@ -4982,7 +5359,7 @@ describe("native research bridge", () => {
     const outside = path.join(root, "outside.tif");
     const linked = path.join(root, "linked.tif");
     await fs.writeFile(outside, "outside");
-    await fs.symlink(outside, linked);
+    await linkTestFile(outside, linked);
     await expect(call("open-dropped", [linked], "files")).rejects.toThrow("plain local files");
     await expect(call("open-dropped", ["relative.tif"], "files")).rejects.toThrow("invalid");
   });

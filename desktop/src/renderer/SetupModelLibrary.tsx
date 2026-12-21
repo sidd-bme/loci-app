@@ -9,6 +9,7 @@ type Props = {
   inStudy: boolean;
   disabled: boolean;
   onBusyChange: (busy: boolean) => void;
+  onOpenInStudy?: (model: LocalModel) => Promise<void>;
 };
 type Action = { kind: "import"; notes: ModelNotes } | { kind: "check" | "use"; model: LocalModel };
 const emptyNotes: ModelNotes = { description: "", creator: "", rights: "", chooseThumbnail: false };
@@ -61,7 +62,7 @@ function ModelIdentity({ model }: { model: LocalModel }) {
   </div>;
 }
 
-export default function SetupModelLibrary({ api, inStudy, disabled, onBusyChange }: Props) {
+export default function SetupModelLibrary({ api, inStudy, disabled, onBusyChange, onOpenInStudy }: Props) {
   const heading = useId(), fields = useId();
   const toggle = useRef<HTMLButtonElement>(null);
   const restoreToggle = useRef(false);
@@ -106,6 +107,10 @@ export default function SetupModelLibrary({ api, inStudy, disabled, onBusyChange
     onBusyChange(true);
     try {
       if (action.kind === "use") {
+        if (onOpenInStudy) {
+          await onOpenInStudy(action.model);
+          return;
+        }
         await api.useModel(action.model.package_sha256);
         if (current === generation.current) setMessage("Added the model to this study.");
         return;
@@ -136,7 +141,9 @@ export default function SetupModelLibrary({ api, inStudy, disabled, onBusyChange
           ? { ...model, status: "needs-attention" } : model));
       }
       setMessage("");
-      setFailure(failures[action.kind]);
+      setFailure(action.kind === "use" && onOpenInStudy
+        ? "Couldn’t open this exact model in the current study. Check the source, then recheck the package."
+        : failures[action.kind]);
     } finally {
       operation.current = false;
       setBusy(false);
@@ -197,7 +204,7 @@ export default function SetupModelLibrary({ api, inStudy, disabled, onBusyChange
           <button type="button" className="button button-quiet" disabled={blocked}
             onClick={() => void run({ kind: "check", model })}>Recheck</button>
           {inStudy && canUse(model) && <button type="button" className="button" disabled={blocked}
-            onClick={() => void run({ kind: "use", model })}>Add to study</button>}
+            onClick={() => void run({ kind: "use", model })}>{onOpenInStudy ? "Use in study" : "Add to study"}</button>}
         </div>
       </li>)}</ul>
     </>}

@@ -52,7 +52,7 @@ export const taskIndex: { schema: "loci.user-guide-tasks/v1"; chapters: TaskChap
           start: "Choose **Open images** for files or **Open folder** for a collection. For a local OME-Zarr directory, choose **More sources → OME-Zarr store** on the opening screen.",
           result: "Select the source in **Images**. Check its series, channels, Z planes and time points in **View → Image & channels**.",
           problem: "If a file will not open",
-          recovery: "Check the reported format or size limit. For a supported standalone CZI, ND2 or LIF file, use **Convert vendor image format** on the opening screen. This route needs Java and Bio-Formats.",
+          recovery: "Check the reported format or size limit. For a supported standalone CZI, ND2 or LIF file, use **Convert vendor images** on the opening screen. This route needs Java and Bio-Formats.",
           details: ["open-images-folders-and-stores", "convert-vendor-files-bio-formats", "choose-an-input-route"],
         },
         {
@@ -60,7 +60,7 @@ export const taskIndex: { schema: "loci.user-guide-tasks/v1"; chapters: TaskChap
           title: "Save & relink a study",
           keywords: "move recover reopen missing files reconnect recent work autosave",
           start: "Choose **Save study…** and select a location for the `.loci-study` folder. Keep the original image files accessible when moving the folder.",
-          result: "The header reads **Study records saved locally**. Reopen the study from **Recent work** to find its annotations, results and reviews.",
+          result: "The header reads **Records saved locally**. Reopen the study from **Recent work** to find its annotations, results and reviews.",
           problem: "If an image is unavailable",
           recovery: "Choose **Relink exact source** and select the original acquisition. A different file with the same name will fail the identity check. Restore the original before continuing.",
           details: ["save-studies-and-recover-sessions", "inspect-study-storage"],

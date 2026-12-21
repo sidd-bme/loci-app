@@ -424,7 +424,7 @@ describe("Info Review & export rendered summary component", () => {
     render(<Info source={mockSource} snapshot={mockSnapshot} api={createMockApi()} result={result}
       rows={[]} onSave={vi.fn()} report={async work => work()} busy={false} onSnapshot={vi.fn()} onOpenPopulation={vi.fn()} />);
     expect(screen.getByText(/0 objects/)).toBeVisible();
-    expect(screen.getByText("No preview measurements are available for this revision.")).toBeVisible();
+    expect(screen.getByText("No preview measurements for this revision.")).toBeVisible();
     expect(screen.getByRole("button", { name: "Explore in Statistics & objects" })).toBeEnabled();
   });
 
@@ -451,7 +451,7 @@ describe("Info Review & export rendered summary component", () => {
     const summary = screen.getByRole("region", { name: "Perinuclear enrichment summary" });
     expect(summary).toHaveTextContent("2 of 3 nuclei");
     expect(within(summary).getAllByText("2.5")).toHaveLength(2);
-    expect(screen.getByText("No preview measurements are available for this revision.")).toBeVisible();
+    expect(screen.getByText("No preview measurements for this revision.")).toBeVisible();
     expect(await screen.findByRole("img", { name: "Nuclei (all) over the saved raw signal channel" })).toBeVisible();
     expect(execute).not.toHaveBeenCalledWith("perinuclear_run", expect.anything());
   });
@@ -465,11 +465,11 @@ describe("Info Review & export rendered summary component", () => {
     expect(screen.getByRole("button", { name: "Review" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("region", { name: "Review result" })).toBeVisible();
     expect(screen.getByText("Quantitative summary")).toBeVisible();
-    expect(screen.getByText(/first 1 of 201 objects/)).toBeVisible();
+    expect(screen.getByText(/First 1 of 201 objects/)).toBeVisible();
     expect(screen.getAllByText("µm²").some((item) => item.closest(".research-stat-value"))).toBe(true);
     expect(screen.getByRole("button", { name: "Explore in Statistics & objects" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Export result" })).not.toBeInTheDocument();
-    expect(screen.getByText(/^Inspect preview rows/).closest("details")).not.toHaveAttribute("open");
+    expect(screen.getByText(/^Preview rows/).closest("details")).not.toHaveAttribute("open");
     const identity = screen.getByText("Technical identity").closest("details")!;
     expect(identity).not.toHaveAttribute("open");
     expect(within(identity).getByText(result.revision_hash)).toBeInTheDocument();
@@ -480,7 +480,7 @@ describe("Info Review & export rendered summary component", () => {
     expect(screen.getByRole("button", { name: "Export result" })).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Mark reviewed" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Review" }));
-    expect(screen.getByText(/first 1 of 201 objects/)).toBeVisible();
+    expect(screen.getByText(/First 1 of 201 objects/)).toBeVisible();
   });
 
   it.each([
@@ -493,7 +493,7 @@ describe("Info Review & export rendered summary component", () => {
       rows={rows} onSave={vi.fn()} report={async (work) => work()} busy={false} onSnapshot={vi.fn()} />);
     const displayedUnits = screen.getAllByText(display);
     expect(displayedUnits.filter((element) => element.closest(".research-stat-value"))).toHaveLength(2);
-    fireEvent.click(screen.getByText(/^Inspect preview rows/));
+    fireEvent.click(screen.getByText(/^Preview rows/));
     const table = screen.getByRole("grid", { name: "Measurements and object table" });
     expect(within(table).getByText(display)).toHaveAttribute("title", unit);
     expect(within(table).getByRole("columnheader", { name: "Measure" })).toHaveAttribute("data-align", "numeric");
@@ -609,7 +609,7 @@ describe("Info Review & export rendered summary component", () => {
     ).toBeInTheDocument();
 
     // ResultTable is rendered and interactive
-    fireEvent.click(screen.getByText(/^Inspect preview rows/));
+    fireEvent.click(screen.getByText(/^Preview rows/));
     const tableRegion = screen.getByRole("region", { name: "Result measurements" });
     expect(tableRegion).toBeInTheDocument();
     const tableRows = screen.getAllByRole("row");
@@ -735,7 +735,7 @@ describe("Info Review & export rendered summary component", () => {
       rows={[{ label: 1, area: 100 }, { label: 2, volume: 200 }]}
       selectedRow={null} onSelectRow={vi.fn()} onSave={vi.fn()}
       report={async (work) => await work()} busy={false} onSnapshot={vi.fn()} />);
-    fireEvent.click(screen.getByText(/^Inspect preview rows/));
+    fireEvent.click(screen.getByText(/^Preview rows/));
     const table = screen.getByRole("region", { name: "Result measurements" });
     expect(within(table).getByRole("columnheader", { name: "Area" })).toBeVisible();
     expect(within(table).getByRole("columnheader", { name: "Volume" })).toBeVisible();
@@ -749,7 +749,7 @@ describe("Info Review & export rendered summary component", () => {
       rows={[{ measure: 0.00001, centroid_index: [0.001, -0.001] }, { measure: -0.00001 }, { measure: Infinity }]}
       selectedRow={null} onSelectRow={vi.fn()} onSave={vi.fn()}
       report={async (work) => await work()} busy={false} onSnapshot={vi.fn()} />);
-    fireEvent.click(screen.getByText(/^Inspect preview rows/));
+    fireEvent.click(screen.getByText(/^Preview rows/));
     const table = screen.getByRole("region", { name: "Result measurements" });
     expect(within(table).getByRole("gridcell", { name: "1.00e-5" })).toBeVisible();
     expect(within(table).getByRole("gridcell", { name: "-1.00e-5" })).toBeVisible();
@@ -768,7 +768,7 @@ describe("Info Review & export rendered summary component", () => {
       api={createMockApi()} result={mockResult as any} rows={rows}
       selectedRow={null} onSelectRow={onSelect} onSave={vi.fn()}
       report={async (work) => await work()} busy={false} onSnapshot={vi.fn()} />);
-    fireEvent.click(screen.getByText(/^Inspect preview rows/));
+    fireEvent.click(screen.getByText(/^Preview rows/));
     const table = screen.getByRole("region", { name: "Result measurements" });
     expect(within(table).getByRole("columnheader", { name: "Channel intensity" })).toBeVisible();
     const channels = within(table).getByText("2 channels");

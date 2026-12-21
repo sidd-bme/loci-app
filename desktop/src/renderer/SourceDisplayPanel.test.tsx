@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
@@ -25,6 +26,27 @@ function mount(overrides: Partial<Parameters<typeof SourceDisplayPanel>[0]> = {}
   return { ...render(<SourceDisplayPanel {...props} />), onRgbMapping, onInterpretation, props };
 }
 describe("image information disclosure", () => {
+  it("keeps time and depth separate and respects a chosen presentation", () => {
+    const onTask = vi.fn();
+    const view = mount({ source: { ...source, metadata: { ...source.metadata,
+      dimensions: { ...source.metadata.dimensions!, z: 5, t: 8 } } },
+      onTask, suggestedTask: { tab: "Temporal", label: "Track over time" } });
+    const time = screen.getByRole("slider", { name: "Time frame" });
+    const depth = screen.getByRole("slider", { name: "Z plane" });
+    expect(time).toHaveAttribute("aria-valuetext", "1 of 8");
+    expect(depth).toHaveAttribute("aria-valuetext", "1 of 5");
+    fireEvent.change(time, { target: { value: "3" } });
+    expect(view.props.onSelection).toHaveBeenLastCalledWith({ ...view.props.selection, t: 3 });
+    fireEvent.change(depth, { target: { value: "4" } });
+    expect(view.props.onSelection).toHaveBeenLastCalledWith({ ...view.props.selection, z: 4 });
+    expect(onTask).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Track over time" }));
+    expect(onTask).toHaveBeenCalledExactlyOnceWith("Temporal");
+    view.rerender(<SourceDisplayPanel {...view.props} interpretation="fluorescence" />);
+    expect(screen.queryByRole("button", { name: "Track over time" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Quantify channels" })).toBeVisible();
+  });
+
   it("keeps channel visibility separate from the display settings disclosure", () => {
     const { props } = mount();
     const channelVisibility = screen.getByRole("checkbox", { name: "Channel 1 visible" });

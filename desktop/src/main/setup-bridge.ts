@@ -1,3 +1,5 @@
+import { auditModelStorage } from "./model-storage";
+import { modelDownloadProgress } from "./model-download";
 import { execFile } from "node:child_process";
 import { existsSync, promises as fs } from "node:fs";
 import os from "node:os";
@@ -107,12 +109,13 @@ export async function registerSetupBridge(getWindow: () => BrowserWindow | null,
   app.once("before-quit", () => { store?.cancel(); for (const client of clients) void client.dispose(); });
   let inventory: Promise<ActiveInventory | null> | undefined;
   let writing = false;
+  const noInput = new Set(["read", "models", "cancel", "storage", "downloads"]);
   function handle(name: string, handler: (event: IpcMainInvokeEvent, input: unknown) => Promise<unknown>) {
     ipcMain.handle("loci:setup:" + name, async (event, ...args: unknown[]) => {
       assertSender(event);
-      if (args.length !== (["read", "models", "cancel"].includes(name) ? 0 : 1)) throw invalid();
+      if (args.length !== (noInput.has(name) ? 0 : 1)) throw invalid();
       const [input] = args;
-      const exclusive = name !== "read" && name !== "cancel" && name !== "models";
+      const exclusive = !noInput.has(name);
       if (exclusive && writing) throw new Error("Finish the active setup task first.");
       if (exclusive) writing = true;
       try { return await handler(event, input); }
@@ -125,6 +128,9 @@ export async function registerSetupBridge(getWindow: () => BrowserWindow | null,
       } finally { if (exclusive) writing = false; }
     });
   }
+  let audit: ReturnType<typeof auditModelStorage> | undefined;
+  handle("storage", () => audit ??= auditModelStorage(data).finally(() => { audit = undefined; }));
+  handle("downloads", async () => modelDownloadProgress());
   handle("read", async (): Promise<SetupSnapshot> => {
     let saved: SetupChoice | null = null;
     try {

@@ -75,9 +75,9 @@ export function OrganoidTrackerPanel({ api, source, busy, canNavigate, onPlane, 
     </section>;
   }
   return <section className="research-panel" aria-label="OrganoidTracker lineage">
-    <h3>OrganoidTracker lineage</h3>
-    <p>Inspect an external v1 .aut graph against {source.name}.</p>
     {eligible ? <>
+      <h3>OrganoidTracker lineage</h3>
+      <p>Inspect an external v1 .aut graph against {source.name}.</p>
       <label>Upstream time point at the first image frame
         <input type="number" step="1" value={first} onChange={e => setFirst(e.target.value)} />
       </label>
@@ -88,7 +88,10 @@ export function OrganoidTrackerPanel({ api, source, busy, canNavigate, onPlane, 
       <p id={graphDescriptionId}>Choose a graph for this image series, frame numbering and native pixel grid.</p>
       <button className="research-primary" aria-describedby={graphDescriptionId} disabled={unavailable || !canImport}
         onClick={() => void inspect(false)}>Choose .aut graph…</button>
-    </> : <p>Select a 3D OME-TIFF time series with physical spacing and an OME time interval or measured frame times.</p>}
+    </> : <details className="tracking-requirements">
+      <summary>OrganoidTracker lineage</summary>
+      <p>To inspect a v1 .aut graph, select a 3D OME-TIFF time series with physical spacing and an OME time interval or measured frame times.</p>
+    </details>}
     {ids.length > 0 && <><label>Saved graph <select value={saved || ids[0]} onChange={e => setSaved(e.target.value)}>
       {ids.map(id => <option key={id} value={id}>{id.slice(0, 12)}</option>)}</select></label>
       <button disabled={unavailable} onClick={() => void inspect(true)}>Inspect saved graph</button></>}

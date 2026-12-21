@@ -24,6 +24,7 @@ export interface ManagedWeightSpec<TStatus extends { model_ready: boolean }> {
   fileName: string;
   artifact: PinnedModelArtifact;
   installRpc: string;
+  modelId?: string;
   checkStatus: (value: unknown) => TStatus;
 }
 
@@ -217,7 +218,8 @@ export class ManagedRuntimeInstaller<TRuntimeStatus extends { runtime_ready: boo
       }
       active.abort.signal.throwIfAborted();
       active.progress.phase = "verify";
-      return await worker.request(spec.installRpc, { path: file }, 0);
+      const params = spec.modelId === undefined ? { path: file } : { path: file, model_id: spec.modelId };
+      return await worker.request(spec.installRpc, params, 0);
     } finally {
       try {
         if (directory && initial) {
