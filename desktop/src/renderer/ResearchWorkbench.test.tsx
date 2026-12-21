@@ -11,6 +11,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { ViewerRequestQueue } from "../main/viewer-request-queue";
+import { spotiflowIdentity } from "../shared/spotiflow";
 import { RECIPE_BUDGETS } from "../shared/recipe-resources";
 import ResearchWorkbench from "./ResearchWorkbench";
 import { dispatchWorkbenchCommand } from "./workbench-commands";
@@ -503,6 +504,56 @@ describe("ResearchWorkbench", () => {
     expect(choose).toBeDisabled();
     await act(async () => { release(); });
     await waitFor(() => expect(choose).toBeEnabled());
+  });
+
+  it("opens the gallery's Spotiflow checkpoint, binds the native preview and clears it on switch", async () => {
+    const study = structuredClone(snapshot), source = study.sources[0];
+    source.source_kind = "native";
+    source.metadata.dimensions!.y = 64;
+    source.metadata.levels![0].dimensions.y = 64;
+    Object.assign(source.metadata, { selected_series: 0, sample_semantics: "none", channel_dtypes: ["uint16", "uint16"] });
+    const modelId = "spotiflow-hybiss";
+    const missing = { platform_supported: true, runtime_ready: true, model_ready: false, ready: false };
+    const spotiflowStatus = vi.fn<NonNullable<ResearchDesktopApi["spotiflowStatus"]>>(async id =>
+      id ? { ...missing, ...spotiflowIdentity(id) } : missing);
+    const setupSpotiflow = vi.fn<NonNullable<ResearchDesktopApi["setupSpotiflow"]>>(async () =>
+      ({ ...missing, ...spotiflowIdentity(modelId), model_ready: true, ready: true }));
+    const previewSpotiflow = vi.fn<NonNullable<ResearchDesktopApi["previewSpotiflow"]>>(async binding => ({
+      preview_id: "a".repeat(32), preview_sha256: "b".repeat(64), binding, point_count: 1,
+      rows: [{ point_id: 1, y: 11.75, x: 8.25, intensity: 0, probability: 0.91 }], native_receipt: { model_id: modelId },
+    }));
+    const bridge = api({ getSnapshot: async () => study, listSpotiflow: async () => ({ tables: [] }),
+      spotiflowStatus, setupSpotiflow, previewSpotiflow, saveSpotiflow: vi.fn() });
+    const { container } = render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />);
+    await screen.findByLabelText("Channel 1 visible");
+    await openAtlasProfile(container, "spotiflow-fluo-live", "Detect spots");
+    const zoo = within(screen.getByRole("dialog", { name: "Model Zoo" }));
+    fireEvent.change(zoo.getByLabelText("Spotiflow checkpoint"), { target: { value: modelId } });
+    const open = zoo.getByRole("button", { name: "Detect spots" });
+    await waitFor(() => expect(open).toBeEnabled());
+    fireEvent.click(open);
+    const panel = within(await screen.findByRole("region", { name: "Spotiflow detection" }));
+    expect(panel.getByLabelText("Spotiflow checkpoint")).toHaveValue(modelId);
+    const choose = await panel.findByRole("button", { name: "Choose model archive…" });
+    await waitFor(() => expect(choose).toBeEnabled());
+    expect(spotiflowStatus).toHaveBeenLastCalledWith(modelId);
+    expect(setupSpotiflow).not.toHaveBeenCalled();
+    fireEvent.click(choose);
+    await waitFor(() => expect(setupSpotiflow).toHaveBeenCalledExactlyOnceWith("weights", modelId));
+    const detect = await panel.findByRole("button", { name: "Preview detections" });
+    expect(previewSpotiflow).not.toHaveBeenCalled();
+    await waitFor(() => expect(detect).toBeEnabled());
+    fireEvent.click(detect);
+    await panel.findByRole("button", { name: "Save detections to study" });
+    expect(previewSpotiflow).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      source_id: source.id, source_sha256: source.sha256, width: 64, height: 64,
+    }), modelId);
+    const viewer = screen.getByLabelText("Image viewer: Specimen");
+    await waitFor(() => expect(viewer.querySelector("canvas")).toHaveAttribute("data-detected-preview", "b".repeat(64)));
+    fireEvent.change(panel.getByLabelText("Spotiflow checkpoint"), { target: { value: "spotiflow-fluo-live" } });
+    await waitFor(() => expect(viewer.querySelector("canvas")).not.toHaveAttribute("data-detected-preview"));
+    expect(spotiflowStatus).toHaveBeenLastCalledWith();
+    expect(bridge.saveSpotiflow).not.toHaveBeenCalled();
   });
 
   it("opens StarDist on the source plane and waits for the selected nuclear channel to paint", async () => {
@@ -1272,7 +1323,7 @@ describe("ResearchWorkbench", () => {
     expect(within(review.getByText("Technical identity").closest("details")!).getByText(second.revision_hash)).toBeInTheDocument();
     await act(async () => releaseRows());
     expect(await screen.findByText("Quantitative summary")).toBeVisible();
-    expect(screen.getByText(/first 1 of 9 objects/)).toBeVisible();
+    expect(screen.getByText(/First 1 of 9 objects/)).toBeVisible();
     expect(screen.getByText("Mean Area")).toBeVisible();
     expect(screen.getByText("99", { selector: ".research-stat-value" })).toBeVisible();
   });
@@ -1323,7 +1374,7 @@ describe("ResearchWorkbench", () => {
     await preview.findByRole("alert");
     expect(preview.getByRole("button", { name: /^Inspect unreviewed result: Second specimen/ })).toBeEnabled();
     expect(screen.queryByRole("button", { name: /Inspect pending/ })).not.toBeInTheDocument();
-    fireEvent.click(preview.getByRole("button", { name: "Use Provisional data for review" }));
+    fireEvent.click(preview.getByRole("button", { name: "Use provisional data" }));
     fireEvent.click(preview.getByRole("button", { name: "Preview data" }));
     await waitFor(() => expect(preview.getByRole("button", { name: "Export data package…" })).toBeEnabled());
     expect(preview.getByRole("heading", { name: "Result B, excluded" })).toBeVisible();
@@ -1400,7 +1451,7 @@ describe("ResearchWorkbench", () => {
     expect(screen.getByRole("textbox", { name: "Sample sheet CSV" })).toBe(editor); expect(editor).toHaveValue(csv);
     expect(sheet.getByRole("button", { name: /^Apply (?:sample sheet|to \d+ images)$/ })).toBeEnabled();
     fireEvent.click(within(sourceRow).getByRole("button", { name: "Edit metadata" }));
-    expect(await screen.findByText("Select a result to review and export its measurements.")).toBeVisible();
+    expect(await screen.findByText("Choose a result to review or export.")).toBeVisible();
     const metadata = screen.getByText("Study metadata", { exact: true }).closest("details")!;
     metadata.open = true;
     fireEvent.change(within(metadata).getByRole("textbox", { name: "condition" }), { target: { value: "Updated condition" } });
@@ -1546,7 +1597,7 @@ describe("ResearchWorkbench", () => {
     await selectHistoryResult();
     await openTool("Results", "Info");
     expect(execute).not.toHaveBeenCalledWith("intensity_catalog", expect.anything());
-    fireEvent.click(screen.getByRole("button", { name: "Compare intensity in Study & batch" }));
+    fireEvent.click(screen.getByRole("button", { name: "Compare intensity" }));
     expect(screen.getByRole("tab", { name: "Intensity" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("checkbox", { name: /^Intensity result: Specimen/ })).toBeChecked();
     await waitFor(() => expect(execute).toHaveBeenCalledWith("intensity_catalog", { result_ids: [result.id] }));
@@ -2825,7 +2876,7 @@ describe("ResearchWorkbench", () => {
     await Promise.resolve();
     finishClear();
 
-    expect(await screen.findByText("Results cleared from the working list.")).toBeVisible();
+    expect(await screen.findByText("Results cleared from list.")).toBeVisible();
     await waitFor(() => expect(main).not.toHaveAttribute("inert"));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.getByLabelText("Image viewer: Specimen")).toBe(viewer);
@@ -2902,7 +2953,7 @@ describe("ResearchWorkbench", () => {
     await Promise.resolve();
     finishClear();
 
-    expect(await screen.findByText("Results cleared from the working list.")).toBeVisible();
+    expect(await screen.findByText("Results cleared from list.")).toBeVisible();
     await waitFor(() => expect(main).not.toHaveAttribute("inert"));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     await screen.findByLabelText("Image viewer: Specimen");
@@ -3436,7 +3487,7 @@ describe("ResearchWorkbench", () => {
     const bridge = api({ getSnapshot: vi.fn().mockResolvedValue(null), createStudy,
       inspectVendor: vi.fn(), convertVendor: vi.fn() });
     render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />);
-    const action = await screen.findByRole("button", { name: "Convert vendor image format" });
+    const action = await screen.findByRole("button", { name: "Convert vendor images" });
     fireEvent.click(action);
     await waitFor(() => expect(createStudy).toHaveBeenCalledOnce());
     await waitFor(() => expect(action).toBeEnabled());
@@ -4278,7 +4329,7 @@ describe("ResearchWorkbench", () => {
     const { source, bridge, viewport, canvas, send, read, dock, finish } = await detachedPreprocessWorkbench();
     const beforeDraw = read();
     send({ kind: "draw", revision: beforeDraw.revision });
-    expect(screen.getByText("Draw a rectangle on the image. Press Esc to cancel")).toBeVisible();
+    expect(screen.getByText("Draw a rectangle. Esc cancels.")).toBeVisible();
     fireEvent.pointerDown(canvas, { button: 0, clientX: 130, clientY: 140 });
     fireEvent.pointerMove(canvas, { button: 0, clientX: 310, clientY: 290 });
     fireEvent.pointerUp(canvas, { button: 0, clientX: 310, clientY: 290 });
@@ -4932,6 +4983,12 @@ describe("ResearchWorkbench", () => {
         }),
       ),
     );
+    await screen.findByText("Preview ready to save as a result.");
+    fireEvent.click(screen.getByRole("button", { name: "Original image" }));
+    fireEvent.click(screen.getByRole("button", { name: "View" }));
+    expect(screen.getByText("Image info")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Draw & measure" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Analyze" }));
     fireEvent.click(await screen.findByText("Save preview as result"));
     await waitFor(() =>
       expect(bridge.execute).toHaveBeenCalledWith("model_run", {
@@ -6065,10 +6122,25 @@ describe("ResearchWorkbench", () => {
     render(<ResearchWorkbench api={bridge} onBack={vi.fn()} />);
     const viewer = await screen.findByLabelText("Image viewer: Specimen");
     await waitFor(() => expect(canvasContext.drawImage).toHaveBeenCalled());
+    expect(await screen.findByRole("button", { name: "Draw & measure" })).toBeEnabled();
+    fireEvent.click(screen.getByText("Analysis region", { selector: "summary" }));
+    const depth = screen.getByLabelText("Analysis depth");
+    fireEvent.change(depth, { target: { value: "volume" } });
+    expect(screen.getByLabelText("Z stop")).toHaveValue("3");
+    expect(screen.queryByRole("button", { name: "Draw & measure" })).toBeNull();
+    fireEvent.change(depth, { target: { value: "plane" } });
+    expect(screen.getByRole("button", { name: "Draw & measure" })).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
     const camera = viewer.getAttribute("data-camera");
     await selectHistoryResult();
     await waitFor(() => expect(viewer).toHaveAttribute("data-result-overlay", `${result.id}:${result.revision_hash}`));
+    fireEvent.click(screen.getByRole("button", { name: "View" }));
+    fireEvent.click(screen.getByRole("button", { name: "Search all tools" }));
+    fireEvent.change(screen.getByRole("combobox", { name: "Search all tools" }), { target: { value: "Settings" } });
+    fireEvent.click(screen.getByRole("button", { name: "Review & export" }));
+    expect(screen.queryByRole("combobox", { name: "Search all tools" })).toBeNull();
+    expect(screen.getByRole("combobox", { name: "Results tool" })).toHaveFocus();
+    expect(viewer).toHaveAttribute("data-result-overlay", `${result.id}:${result.revision_hash}`);
     expect(viewer).toHaveAttribute("data-camera", camera);
     expect(screen.queryByAltText("Exact selected result revision")).toBeNull();
     expect(screen.getByText("Result on source, Z 1, T 1")).toBeVisible();

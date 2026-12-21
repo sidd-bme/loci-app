@@ -1,3 +1,4 @@
+import { useZooSetupChange } from "./model-zoo/setup-change";
 import { SegmentationPreview, type SegmentationPreviewJobs } from "./SegmentationPreview";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
@@ -24,6 +25,7 @@ export function PlantSegPanel({ previewJobs, api, source, selection, selected, b
   const [attempt, setAttempt] = useState(0);
   const [pending, setPending] = useState<"" | "runtime" | "weights" | "run" | "open">("");
   const [setupBusy, setSetupBusy] = useState(false);
+  useZooSetupChange("plantseg-ovules-ds1x", setupBusy || Boolean(pending), () => setAttempt(n => n + 1));
   const inputDescriptionId = useId();
   const [error, setError] = useState("");
   const [cancelPending, setCancelPending] = useState(false);

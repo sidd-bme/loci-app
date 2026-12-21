@@ -1,3 +1,4 @@
+import { useZooSetupChange } from "./model-zoo/setup-change";
 import { LARGE_REPLAY_NOTE } from "../shared/microsam-zoo-family";
 import "./MicrosamPanel.css";
 import { SegmentationPreview, type SegmentationPreviewJobs } from "./SegmentationPreview";
@@ -75,6 +76,7 @@ export function MicrosamPanel({
   const [pending, setPending] = useState<"download" | "weights" | "run" | "open" | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const [previewing, setPreviewing] = useState(false);
+  useZooSetupChange(activeModelId, pending !== null || previewing, () => setStatusAttempt(n => n + 1));
   const [saved, setSaved] = useState<{ modelId: MicrosamId; result: ResearchResult; request: MicrosamRequest } | null>(null);
   const active = useRef<{ key: string | null; modelId: MicrosamId; cancelled: boolean } | null>(null);
   const mountedRef = useRef(true);

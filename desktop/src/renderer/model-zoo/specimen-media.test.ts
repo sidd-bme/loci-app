@@ -1,3 +1,5 @@
+import { SPOTIFLOW_MODELS, type SpotiflowId } from "../../shared/spotiflow";
+import { STARDIST2D_MODELS, type StarDist2DId } from "../../shared/stardist2d";
 import { MICROSAM_OPTIONS } from "../../shared/microsam-zoo-family";
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
@@ -15,6 +17,9 @@ const specimens = [
   ["organoidtracker-2", "prediction"],
   ["plantseg-ovules-ds1x", "input-only"],
   ["spotiflow-fluo-live", "prediction"],
+  ["spotiflow-synth-complex", "prediction"],
+  ["spotiflow-general", "prediction"],
+  ["spotiflow-hybiss", "prediction"],
 ] as const;
 
 function dimensions(bytes: Buffer): readonly [number, number] {
@@ -26,6 +31,41 @@ function dimensions(bytes: Buffer): readonly [number, number] {
 }
 
 describe("source-bound Model Zoo specimen media", () => {
+  it("shows the same source crop and a distinct verified detection overlay per Spotiflow model", () => {
+    const originals = new Set<string>(), overlays = new Set<string>(), rows = new Set<string>();
+    for (const id of Object.keys(SPOTIFLOW_MODELS) as SpotiflowId[]) {
+      const model = SPOTIFLOW_MODELS[id];
+      const root = resolve("src/renderer/model-zoo/examples", id);
+      const credit = JSON.parse(readFileSync(resolve(root, "credit.json"), "utf8"));
+      expect(credit).toMatchObject({
+        modelId: id, modelArchiveSha256: model.sha256, weightsSha256: model.weightsSha256,
+        cropYXHW: [736, 72, 224, 224],
+      });
+      originals.add(credit.files["original.webp"].sha256);
+      overlays.add(credit.files["overlay.webp"].sha256);
+      rows.add(credit.sourceFiles["detections.csv"]);
+    }
+    expect([originals.size, overlays.size, rows.size]).toEqual([1, 4, 4]);
+  });
+  it("binds each StarDist 2D overlay to its own weights, thresholds and decoded label map", () => {
+    const predictions = new Set<string>();
+    for (const id of Object.keys(STARDIST2D_MODELS) as StarDist2DId[]) {
+      const model = STARDIST2D_MODELS[id];
+      expect(BUNDLED_MODEL_ZOO_EXAMPLES[id]?.kind).toBe("prediction");
+      const root = resolve("src/renderer/model-zoo/examples", id);
+      const c = JSON.parse(readFileSync(resolve(root, "credit.json"), "utf8"));
+      expect(c).toMatchObject({
+        modelId: id, modelVersion: model.version, modelArchiveSha256: model.sha256,
+        modelWeightsSha256: model.weightsSha256,
+        predictionSettings: { probThreshold: model.prob_thresh, nmsThreshold: model.nms_thresh },
+      });
+      for (const name of ["prediction.png", "overlay.webp", "original.webp", "thumbnail.webp", "source.png"]) {
+        expect(createHash("sha256").update(readFileSync(resolve(root, name))).digest("hex")).toBe(c.files[name].sha256);
+      }
+      predictions.add(c.predictedLabelArraySha256);
+    }
+    expect(predictions.size).toBe(2);
+  });
   it.each(specimens)("%s resolves its credited images and exact geometry", (id, kind) => {
     expect(BUNDLED_MODEL_ZOO_EXAMPLES[id]?.kind).toBe(kind);
     const root = resolve("src/renderer/model-zoo/examples", id);

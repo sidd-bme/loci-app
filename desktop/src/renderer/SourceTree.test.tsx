@@ -42,11 +42,24 @@ it("retains the full accessible filename when the flat list abbreviates it visua
   setup([{ ...image("first"), name, metadata: { dimensions: { t: 1, c: 1, z: 1, y: 32, x: 32 } } }]);
   const row = screen.getByRole("button", { name });
   expect(row).toHaveAccessibleDescription("Channels 1, Z planes 1");
-  expect(row).toHaveTextContent("1C, 1Z");
+  expect(row.querySelector(".source-browser__dimensions")?.textContent).toBe("1C");
   expect(row).toHaveAttribute("title", name);
   expect(row).toHaveAttribute("data-help-caption", "32 × 32 px, 1 C");
   expect(row.querySelector("[title]")).toBeNull();
   expect(row).toHaveAttribute("data-source-id", "first");
+});
+
+it("distinguishes stacks from series in the working list without treating RGB samples as channels", () => {
+  setup([
+    { ...image("stack"), metadata: { axes: "TCZYX", shape: [6, 2, 3, 35, 30] } },
+    { ...image("movie"), metadata: { axes: "TYXS", shape: [45, 35, 30, 3], sample_semantics: "RGB" } },
+  ]);
+  const stack = screen.getByRole("button", { name: "stack.tif" });
+  expect(stack).toHaveTextContent("2C · 3Z · 6T");
+  expect(stack).toHaveAccessibleDescription("Channels 2, Z planes 3, Time frames 6");
+  const movie = screen.getByRole("button", { name: "movie.tif" });
+  expect(movie).toHaveTextContent("RGB · 45T");
+  expect(movie).toHaveAccessibleDescription("3 RGB components, Time frames 45");
 });
 
 it("shows verified scalar channels and interleaved components without guessing missing Z planes", () => {

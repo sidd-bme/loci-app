@@ -4,6 +4,9 @@ import { sameDisplayTarget, type DisplayInspectorAction, type DisplayInspectorAp
 import { DetachedPreprocessInspector } from "./DetachedPreprocessInspector";
 import { SourceDisplayPanel } from "./SourceDisplayPanel";
 import { useUserPreferences } from "./use-user-preferences";
+// This renderer never mounts ResearchWorkbench, but shares its panel controls.
+import "./ResearchWorkbench.css";
+import "./ResearchPropertyGrid.css";
 import "./DetachedDisplayInspector.css";
 
 export function DetachedDisplayInspector({ api }: { api: DisplayInspectorApi }) {
@@ -67,7 +70,9 @@ export function DetachedDisplayInspector({ api }: { api: DisplayInspectorApi }) 
         <h1>{snapshot ? "Display" : "Image inspector"}</h1>
         {snapshot && <p title={snapshot.source.name}>{snapshot.source.name}</p>}
       </div>
-      {binding && <button ref={dockButton} type="button" onClick={dock}><PanelRight aria-hidden="true" />Dock Display</button>}
+      {binding && <button ref={dockButton} type="button" aria-label="Dock Display" onClick={dock}>
+        <PanelRight aria-hidden="true" />Dock
+      </button>}
     </header>
     <div className="display-inspector-body" aria-busy={!snapshot && !error}>
       {(error || rejected) && <p role="alert" className="display-inspector-message">

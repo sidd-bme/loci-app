@@ -56,7 +56,16 @@ export type SetupSnapshot = {
 };
 export type SetupProgress = { phase: "reading" | "downloading" | "installing" | "checking"; received: number; total: number };
 export type RuntimeAction = "download" | "offline" | "repair" | "enable" | "disable" | "pin" | "unpin" | "remove" | "clear-cache";
+export type StorageKey = import("./model-library").ModelLibrarySelectionId |
+  "compute" | "library" | "stardist" | "plantseg" | "spotiflow" | "cuda";
+export type ModelStorage = {
+  freeBytes: number;
+  items: { id: StorageKey; bytes: number }[];
+  incomplete: boolean;
+};
 export interface SetupApi {
+  storage?(): Promise<ModelStorage>;
+  downloads?(): Promise<{ sha256: string; received: number; total: number }[]>;
   read(): Promise<SetupSnapshot>;
   save(choice: SetupChoice): Promise<SetupChoice>;
   runtime(action: RuntimeAction): Promise<RuntimeInfo | null>;

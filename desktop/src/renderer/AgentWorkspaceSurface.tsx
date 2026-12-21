@@ -374,7 +374,7 @@ export function AgentWorkspaceSurface({ snapshot, followAgent, onFollowAgentChan
               </section>
             )}
 
-            {pendingApprovals.length === 0 && currentPresentation.section === "approvals" && <p className="agent-workspace-empty">No requests are awaiting approval.</p>}
+            {pendingApprovals.length === 0 && currentPresentation.section === "approvals" && <p className="agent-workspace-empty">No pending approvals.</p>}
             <div className="agent-workspace-columns">
               <div className="agent-workspace-plan" hidden={!["overview", "plan"].includes(currentPresentation.section)}>
                 {(agentSessions.tasks?.length ?? 0) === 0 && <section className="agent-workspace-empty" aria-label="No agent plan">
@@ -398,7 +398,7 @@ export function AgentWorkspaceSurface({ snapshot, followAgent, onFollowAgentChan
 
             <details className="agent-session-disclosure" ref={permissions} id={permissionsId}>
               <summary>Connection and permissions</summary>
-              {onConfigureAccess && <button type="button" disabled={locked} onClick={onConfigureAccess}>Configure access in workspace</button>}
+              {onConfigureAccess && <button type="button" disabled={locked} onClick={onConfigureAccess}>Configure access</button>}
             <section
               className="agent-session-section"
               aria-label="Active agent sessions and policies"

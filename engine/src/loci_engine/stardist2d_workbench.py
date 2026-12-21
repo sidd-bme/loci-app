@@ -64,7 +64,9 @@ def _grid(source, request):
 
 
 def resolve(w, request):
-    _exact(request, REQUEST_KEYS, "source request")
+    if not isinstance(request, dict) or set(request) - {"model_id"} != REQUEST_KEYS:
+        raise ValueError("Incomplete or unsupported StarDist 2D source request")
+    model = backend.checkpoint(request.get("model_id", backend.MODEL_ID))
     prob, nms = backend.validate_stardist2d_thresholds(
         request["prob_thresh"], request["nms_thresh"]
     )
@@ -72,7 +74,7 @@ def resolve(w, request):
     if source["sha256"] != request["source_sha256"]:
         raise ValueError("StarDist 2D source fingerprint changed")
     geometry = _grid(source, request)
-    return geometry, w.channel_metadata(source["id"]), (prob, nms)
+    return geometry, w.channel_metadata(source["id"]), (model.model_id, prob, nms)
 
 
 def _name(provenance):
@@ -106,11 +108,32 @@ def _preview_overlay_data_url(image: np.ndarray, labels: np.ndarray, window: lis
     return png_data_url(overlay)
 
 
+def _infer(image, settings, cancelled, geometry):
+    model_id, prob, nms = settings
+    labels, receipt = backend.run_stardist2d(
+        image, model_id=model_id, prob_thresh=prob, nms_thresh=nms, cancel_check=cancelled
+    )
+    cancelled(force=True)
+    _check_receipt(receipt, image.dtype, image.shape, geometry)
+    params = receipt["parameters"]
+    if (receipt["model_id"], params["prob_thresh"], params["nms_thresh"]) != settings:
+        raise ValueError("StarDist 2D receipt differs from the requested model or thresholds")
+    if (
+        labels.dtype != np.uint32
+        or labels.shape != image.shape
+        or _digest(labels) != receipt["output_sha256"]
+    ):
+        raise ValueError("StarDist 2D label bytes differ from the executed model receipt")
+    if _digest(image) != receipt["input_pixel_sha256"]:
+        raise ValueError("StarDist 2D model input differs from the raw measurement plane")
+    return labels, receipt
+
+
 def preview(w, request, job_id, publication_guard=None):
     """Run non-adopted StarDist 2D preview/pilot on an exact native 2D region."""
     if not job_id:
         raise ValueError("Start a cancellable native StarDist 2D preview job")
-    geometry, _channels, (prob, nms) = resolve(w, request)
+    geometry, _channels, settings = resolve(w, request)
     source_id = request["source_id"]
     cancelled = _cancellation_poller(w, job_id, publication_guard)
     cancelled(force=True)
@@ -120,18 +143,7 @@ def preview(w, request, job_id, publication_guard=None):
     if geometry != loaded_geometry or selection != request["selection"]:
         raise ValueError("Native selection or geometry changed before StarDist 2D preview")
     image.setflags(write=False)
-    labels, receipt = backend.run_stardist2d(
-        image, prob_thresh=prob, nms_thresh=nms, cancel_check=cancelled
-    )
-    cancelled(force=True)
-    if (
-        labels.dtype != np.uint32
-        or labels.shape != image.shape
-        or _digest(labels) != receipt["output_sha256"]
-    ):
-        raise ValueError("StarDist 2D preview label bytes differ from the executed model receipt")
-    if _digest(image) != receipt["input_pixel_sha256"]:
-        raise ValueError("StarDist 2D preview input differs from the raw fluorescence plane")
+    labels, receipt = _infer(image, settings, cancelled, geometry)
     object_count = int(len(np.unique(labels)) - (1 if np.any(labels == 0) else 0))
     foreground_pixels = int(np.count_nonzero(labels))
     return {
@@ -154,7 +166,7 @@ def run(w, request, job_id, publication_guard=None):
 
     if not job_id:
         raise ValueError("Start a durable native StarDist 2D job")
-    geometry, channels, (prob, nms) = resolve(w, request)
+    geometry, channels, settings = resolve(w, request)
     source_id = request["source_id"]
     cancelled = _cancellation_poller(w, job_id, publication_guard)
     cancelled(force=True)
@@ -164,17 +176,15 @@ def run(w, request, job_id, publication_guard=None):
     if geometry != loaded_geometry or selection != request["selection"]:
         raise ValueError("Native selection or geometry changed before StarDist 2D inference")
     image.setflags(write=False)
-    labels, receipt = backend.run_stardist2d(
-        image, prob_thresh=prob, nms_thresh=nms, cancel_check=cancelled
-    )
+    labels, receipt = _infer(image, settings, cancelled, geometry)
 
     def guard():
         cancelled(force=True)
-        current_geometry, current_channels, current_thresholds = resolve(w, request)
+        current_geometry, current_channels, current_settings = resolve(w, request)
         if (
             current_geometry != geometry
             or current_channels != channels
-            or current_thresholds != (prob, nms)
+            or current_settings != settings
         ):
             raise ValueError(
                 "Native geometry, settings or channels changed during StarDist 2D inference"
@@ -194,15 +204,6 @@ def run(w, request, job_id, publication_guard=None):
         "runtime": runtime_record(),
         "job_id": job_id,
     }
-    _check_receipt(p, image.dtype)
-    if (
-        labels.dtype != np.uint32
-        or labels.shape != image.shape
-        or _digest(labels) != receipt["output_sha256"]
-    ):
-        raise ValueError("StarDist 2D label bytes differ from the executed model receipt")
-    if _digest(image) != receipt["input_pixel_sha256"]:
-        raise ValueError("StarDist 2D model input differs from the raw measurement plane")
     rows = measure_objects(labels, geometry, {_name(p): image}, working_bytes=BUDGET)
     p["measurements"] = rows
     guard()
@@ -217,23 +218,20 @@ def run(w, request, job_id, publication_guard=None):
     return {"result": result_summary(record), "measurements": rows[:1000]}
 
 
-def _check_receipt(p, dtype):
-    r = p["stardist2d"]
+def _check_receipt(r, dtype, shape, geometry):
+    if not isinstance(r, dict):
+        raise ValueError("Invalid StarDist 2D model receipt")
+    model = backend.checkpoint(r.get("model_id"))
     identity = {
-        "model_id": backend.MODEL_ID,
-        "model_version": backend.MODEL_VERSION,
-        "model_source": backend.MODEL_SOURCE,
-        "model_license": backend.MODEL_LICENSE,
-        "weights_sha256": backend.MODEL_FILES["weights_best.h5"][1],
-        "archive_sha256": backend.ARCHIVE_SHA256,
+        **model.identity(),
         "runtime": backend.RUNTIME_VERSIONS,
         **runtime_windows.identity(
             "stardist",
-            r.get("base_libraries_sha256") if isinstance(r, dict) else None,
+            r.get("base_libraries_sha256"),
             backend.SITE_SHA256,
             backend.PYTHON_SHA256,
         ),
-        "shape_yx": list(_shape(p["selection"])),
+        "shape_yx": list(shape),
         "input_dtype": np.dtype(dtype).str,
         "output_dtype": "uint32",
     }
@@ -250,11 +248,9 @@ def _check_receipt(p, dtype):
     for key in ("input_pixel_sha256", "output_sha256"):
         if not isinstance(r[key], str) or not SHA_PATTERN.fullmatch(r[key]):
             raise ValueError("Invalid StarDist 2D pixel fingerprint")
-    geometry = Geometry(**p["geometry"])
     if geometry.axes != "YX":
         raise ValueError("StarDist 2D requires a native YX geometry")
-    shape = r["shape_yx"]
-    backend.validate_stardist2d_grid(shape, dtype)
+    backend.validate_stardist2d_grid(r["shape_yx"], dtype)
     params = r["parameters"]
     expected_param_keys = {
         "axes",
@@ -331,7 +327,7 @@ def validate_record(record):
     ):
         raise ValueError("Invalid StarDist 2D raw measurement grid")
     checked_id(p["job_id"])
-    _check_receipt(p, arrays["image"]["dtype"])
+    _check_receipt(p["stardist2d"], arrays["image"]["dtype"], shape, Geometry(**p["geometry"]))
 
 
 def validate_parents(record, results):

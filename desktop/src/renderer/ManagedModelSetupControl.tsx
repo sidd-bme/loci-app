@@ -494,7 +494,7 @@ export function ManagedModelSetupControl<TStatus extends ManagedModelSetupStatus
                   >
                     {offlinePending === "download"
                       ? "Downloading checkpoint…"
-                      : "Download checkpoint (5.1 MiB)"}
+                      : `Download checkpoint (${(archiveBytes / 1_048_576).toFixed(1)} MiB)`}
                   </button>
                 )}
                 <button

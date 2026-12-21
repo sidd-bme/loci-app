@@ -8,6 +8,7 @@ import { Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   downloadModelArtifact,
+  modelDownloadProgress,
   type ModelDownloadResponse,
   type ModelDownloadTransport,
   type PinnedModelArtifact,
@@ -328,4 +329,32 @@ describe("explicit pinned model download", () => {
     expect(transport).not.toHaveBeenCalled();
     await noArtifacts();
   });
+});
+
+it("exposes byte snapshots only during the owning transfer", async () => {
+  const seen: number[] = [];
+  await downloadModelArtifact(artifact.id, [artifact], target, {
+    transport: transportFor(response(Readable.from([bytes.subarray(0, 3), bytes.subarray(3)]))),
+    onProgress: n => {
+      const snapshot = modelDownloadProgress();
+      expect(snapshot).toEqual([{ sha256: artifact.sha256, total: bytes.length, received: n }]);
+      snapshot[0].received = -1;
+      seen.push(modelDownloadProgress()[0].received);
+    },
+  });
+  expect(seen).toEqual([3, bytes.length]);
+  expect(modelDownloadProgress()).toEqual([]);
+});
+
+it("refuses a missing space budget before staging or contacting the publisher", async () => {
+  const transport = transportFor();
+  const statfs = vi.spyOn(fs, "statfs").mockResolvedValueOnce({ bavail: 0, bsize: 4096 } as Awaited<ReturnType<typeof fs.statfs>>);
+  try {
+    await expect(downloadModelArtifact(artifact.id, [artifact], target, { transport })).rejects.toThrow(/free space/);
+    expect(transport).not.toHaveBeenCalled();
+    expect(modelDownloadProgress()).toEqual([]);
+    await noArtifacts();
+  } finally {
+    statfs.mockRestore();
+  }
 });

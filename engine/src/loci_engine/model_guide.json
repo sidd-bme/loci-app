@@ -159,7 +159,36 @@
       "working_memory": null,
       "evidence": "unvalidated-checkpoint-hash-verified",
       "evidence_label": "Checkpoint verified",
-      "variants": []
+      "variants": [
+        {
+          "id": "stardist-2d-versatile-fluo",
+          "name": "Versatile fluorescence",
+          "checkpoint": "python_2D_versatile_fluo.zip",
+          "architecture": "StarDist 2D",
+          "intended_use": "Separate and measure crowded 2D fluorescence nuclei with star-convex polygons.",
+          "artifact_bytes": 5320433,
+          "sha256": "4ad678d0758eed6e55625f1b5ae30771e59adb79f1239e09b9772eac8846c3dd",
+          "weights_sha256": "42202bd269c8106782316f1a2c75afb3f5ffa65e525c2e155ee0ced3a95da349",
+          "defaults": {
+            "prob_thresh": 0.479071463157368,
+            "nms_thresh": 0.3
+          }
+        },
+        {
+          "id": "stardist-2d-paper-dsb2018",
+          "name": "DSB 2018 · paper",
+          "checkpoint": "python_2D_paper_dsb2018.zip",
+          "architecture": "StarDist 2D",
+          "intended_use": "Compare the original StarDist paper model on a nuclear fluorescence plane.",
+          "artifact_bytes": 5231396,
+          "sha256": "4c11cf68512341d9e8ce3d1278c64ceb8ac400582739f85fcab079a2e82840d2",
+          "weights_sha256": "784816ab04540be9d5069bea3de1183e1843c1a4a91abbec0b373e31f037fd39",
+          "defaults": {
+            "prob_thresh": 0.4178193636640508,
+            "nms_thresh": 0.5
+          }
+        }
+      ]
     },
     "target": "Crowded fluorescence nuclei (2D)",
     "input": "One native scalar 2D fluorescence plane (uint8, uint16 or float32), 32–4,096 pixels per axis, up to 4,194,304 pixels per run.",
@@ -839,7 +868,64 @@
       "working_memory": null,
       "evidence": "native-point-reference-checked",
       "evidence_label": "Reference field checked",
-      "variants": []
+      "variants": [
+        {
+          "id": "spotiflow-fluo-live",
+          "name": "Live cells",
+          "checkpoint": "fluo_live.zip",
+          "architecture": "Spotiflow 2D",
+          "intended_use": "Locate fluorescent puncta and inspect each detection on the acquired image.",
+          "training_data": "The authors identify Telomeres and Terra as the two live-cell training datasets. The manuscript data record declares BSD-3-Clause.",
+          "artifact_bytes": 87866897,
+          "sha256": "4d29f6874bc6ecbcacf760e2fb34d3547c0ec899ad449415fcbfd8637f32e729",
+          "weights_sha256": "9ffe622630950c888514a173990cb76dad8a578946481b112d7a701ce5d16278",
+          "defaults": {
+            "prob_thresh": 0.5
+          }
+        },
+        {
+          "id": "spotiflow-general",
+          "name": "General",
+          "checkpoint": "general.zip",
+          "architecture": "Spotiflow 2D",
+          "intended_use": "Find fluorescent spots with a detector trained across imaging techniques and microscopes.",
+          "training_data": "Multiple modalities and microscopes, with training pixel sizes from 0.04 to 0.34 µm.",
+          "artifact_bytes": 87885382,
+          "sha256": "1da93a8282fedab697dbb9f5c24f623e452063b296ffaad9becd0afdc7bd2797",
+          "weights_sha256": "1c3575464d621924b27f4deb66495b807f175a0ccd995d3533403f00daf806f2",
+          "defaults": {
+            "prob_thresh": 0.49999999999999994
+          }
+        },
+        {
+          "id": "spotiflow-hybiss",
+          "name": "HybISS",
+          "checkpoint": "hybiss.zip",
+          "architecture": "Spotiflow 2D",
+          "intended_use": "Inspect candidate spots in a single plane of a hybridization-based in situ sequencing image.",
+          "training_data": "HybISS images from three microscopes at 0.15, 0.32 and 0.34 µm per pixel.",
+          "artifact_bytes": 87945684,
+          "sha256": "d6221339a104cddfac77b3b8a1014bd316a7060934d69bc078f5a653cb72658b",
+          "weights_sha256": "fa5d5cb313bcfd75527f3d0962ccc3654bc7aa33359097d16f3b0835b0103bd1",
+          "defaults": {
+            "prob_thresh": 0.5319999999999999
+          }
+        },
+        {
+          "id": "spotiflow-synth-complex",
+          "name": "Synthetic",
+          "checkpoint": "synth_complex.zip",
+          "architecture": "Spotiflow 2D",
+          "intended_use": "Explore how a detector trained on simulated spots handles fluorescence background and optical aberrations.",
+          "training_data": "Synthetic spots with simulated aberrations and fluorescence backgrounds at 0.1 µm per pixel.",
+          "artifact_bytes": 87896954,
+          "sha256": "e47cf86a4d0ec5defa7712d8ac33b988a843c66428e9e2a4333a5697d52c1c97",
+          "weights_sha256": "bdac7d769d8c4b3450e4782ed5a2f6a575892058ee36ad19ef656a610efeb3be",
+          "defaults": {
+            "prob_thresh": 0.5239999999999999
+          }
+        }
+      ]
     },
     "target": "Fluorescent puncta in live-cell microscopy",
     "input": "Choose a full native fluorescence plane with 64 to 1,024 pixels along each axis and a uint8, uint16 or float32 channel. Coordinates are zero-based Y and X in source pixels.",

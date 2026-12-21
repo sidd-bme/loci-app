@@ -8,6 +8,7 @@ import type {
   ResearchSource,
 } from "../shared/research-contracts";
 import {
+  STARDIST2D_DEFAULT_ID, STARDIST2D_MODELS, starDist2DIdentity,
   STARDIST2D_DEFAULT_NMS_THRESH,
   STARDIST2D_DEFAULT_PROB_THRESH,
   assertStarDist2DRequest,
@@ -59,6 +60,8 @@ const previewOutput: StarDist2DPreviewResult = {
   selection: pilotTarget.selection,
   stardist2d: {
     model_id: "stardist-2d-versatile-fluo",
+    archive_sha256: STARDIST2D_MODELS[STARDIST2D_DEFAULT_ID].sha256,
+    weights_sha256: STARDIST2D_MODELS[STARDIST2D_DEFAULT_ID].weightsSha256,
     model_version: "2D_versatile_fluo · stardist-models v0.1",
     output_sha256: "e".repeat(64),
     parameters: {
@@ -75,6 +78,7 @@ const savedResult: ResearchResult = {
   source_id: source.id,
   source_sha256: source.sha256,
   kind: "stardist-nuclei-2d",
+  stardist2d: previewOutput.stardist2d,
   created_at: "now",
   revision_hash: "d".repeat(64),
   object_count: 48,
@@ -382,4 +386,27 @@ it("recovers from cancellation and handles unmount and reattachment from 3D in S
   expect(await screen.findByText("200 MB of 432.2 MB")).toBeVisible();
   activeProgress = null;
   expect(await screen.findByText("Shared StarDist CPU environment registered", {}, { timeout: 2000 })).toBeVisible();
+});
+
+it("uses the DSB 2018 publisher thresholds for both pilot and full plane", async () => {
+  const model_id = "stardist-2d-paper-dsb2018";
+  const spec = STARDIST2D_MODELS[model_id];
+  const status = { ...starDist2DIdentity(model_id), platform_supported: true,
+    ready: true, runtime_ready: true, model_ready: true, runtime_shared: true };
+  const api = { stardist2dStatus: vi.fn(async () => status) } as unknown as ResearchDesktopApi;
+  const onRun = vi.fn().mockResolvedValue(null);
+  const onPreview = vi.fn().mockResolvedValue(null);
+  render(<StarDist2DPanel modelId={model_id} onModelChange={vi.fn()} api={api}
+    source={source} selection={selection} busy={false} selected={null}
+    onChannel={vi.fn()} onPlane={vi.fn()} onPreview={onPreview} onRun={onRun}
+    onInspect={vi.fn()} onEdit={vi.fn()} />);
+  const run = screen.getByRole("button", { name: "Run and save nuclear labels" });
+  await waitFor(() => expect(run).toBeEnabled());
+  expect(api.stardist2dStatus).toHaveBeenCalledExactlyOnceWith(model_id);
+  const expected = { model_id, prob_thresh: spec.prob_thresh, nms_thresh: spec.nms_thresh };
+  fireEvent.click(screen.getByRole("button", { name: "Preview pilot crop" }));
+  await waitFor(() => expect(run).toBeEnabled());
+  expect(onPreview).toHaveBeenCalledWith({ ...pilotTarget, ...expected }, expect.any(String));
+  await act(async () => fireEvent.click(run));
+  expect(onRun).toHaveBeenCalledWith({ ...fullTarget, ...expected }, expect.any(String));
 });

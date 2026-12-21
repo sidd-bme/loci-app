@@ -173,6 +173,46 @@ cd desktop
 npm run package:mac:local
 ```
 
+### Local macOS free-space preflight
+
+Before heavy writes, `./scripts/build-engine.sh`, `npm run package:mac:local`
+(`desktop/scripts/package-local.mjs`), `node scripts/run-core-regressions.mjs --mode=packaged`
+and the standalone Model Zoo QA download helper run the shared
+[mac-storage-preflight.mjs](../scripts/mac-storage-preflight.mjs) check.
+It inspects immediately available space via `statfs` (without relying on
+speculative purgeable reclamation), resolves symlinks and missing directories
+to the nearest existing ancestor, and groups paths sharing a filesystem device
+so target and temporary peak demand are summed on the same volume rather than
+double-counted. It never deletes files, changes retention, or uses the network.
+
+Default expected additional peak budgets:
+
+- `build-engine`: `full` 12 GiB target / 2 GiB temp; `core` 4 GiB target / 4 GiB temp
+- `package-local`: 6 GiB target / 3 GiB temp
+- `core-regressions-packaged`: 4 GiB target / 2 GiB temp
+- `model-zoo-qa` checks the test profile’s drive before each download. A fresh runtime budgets 5 GiB there and 2 GiB for temporary files. A checkpoint alone budgets 2 GiB and 1 GiB respectively. The app also checks model-specific requirements during setup.
+
+Default capacity-aware thresholds on projected free space (`available - expectedPeak`):
+
+- Large volumes (`>= 500 GiB`): 50 GiB reserve floor, warn below 100 GiB
+- Medium volumes (`100–500 GiB`): 20 GiB reserve / 40 GiB warn for target (15 GiB / 30 GiB for separate temp)
+- Smaller volumes (`< 100 GiB`): 15% reserve capped at 10 GiB / 30% warn capped at 20 GiB for target (10% capped at 8 GiB / 25% capped at 16 GiB for separate temp)
+
+Controls:
+
+- `LOCI_DISK_PREFLIGHT`: `warn` (default on local non-CI macOS — reports shortfalls without blocking), `enforce` / `1` / `true` (opt-in hard stop before writes, also fails closed when free space cannot be verified), or `off` / `0` / `false` (skip). Skipped automatically on non-macOS and when `CI` or `GITHUB_ACTIONS` is set, unless explicitly opted in.
+- `LOCI_DISK_RESERVE_GIB` / `LOCI_DISK_WARN_GIB`: optional non-negative GiB overrides for target volume thresholds (`warn` must be `>= reserve` when both are set).
+
+If a run is blocked or warns, free space manually (for example old build outputs,
+caches, or unused worktrees) or redirect `TMPDIR` / `--output-root` to a volume
+with more headroom.
+
+If `node` is not installed when running `./scripts/build-engine.sh`, the
+preflight warns and continues unless `LOCI_DISK_PREFLIGHT=enforce` is set, in
+which case it fails closed.
+
+### Frozen worker checks
+
 `build-engine.sh` resolves the checked-in lock with Python 3.12, verifies the
 required imports, and creates a temporary synthetic modern-IMS fixture. The
 frozen checks cover the real `--cli discover` path, health, LZW TIFF, modern IMS
@@ -322,7 +362,7 @@ warn or block installation. A checksum verifies the file against the published
 digest and cannot establish publisher trust. Keep Windows protections enabled.
 Include the matching OpenSlide source archive described below.
 
-A future [certified Microsoft Store MSIX](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/code-signing-options)
+A [certified Microsoft Store MSIX](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/code-signing-options)
 can receive Microsoft's signature after publisher registration and certification.
 That signature does not cover a separate GitHub Setup EXE. A qualifying open
 source project can also apply to the [SignPath Foundation](https://signpath.org/terms)
@@ -522,6 +562,20 @@ the generated Codex MCP stdio grant checks after cold reopen. Set
 the reference interpreter lacks it. Use the same packaged app, source commit
 and output environment variables.
 
+## Check the Mac Model Zoo
+
+Use a clean Apple silicon app. Set absolute paths for `LOCI_PACKAGED_APP` and `LOCI_QA_PYTHON` (the engine interpreter) and set `LOCI_QA_SOURCE_COMMIT` to the expected desktop revision. Unset `ELECTRON_RUN_AS_NODE`. Use a new absolute `LOCI_QA_OUTPUT_ROOT` under `.loci/evidence/` **for each command**. Each harness starts Loci with its own profile.
+
+- `node desktop/tests/model-zoo-welcome.qa.mjs` checks setup actions, every same-field checkpoint comparison, layout and empty storage without opening a study or pressing a download button.
+- `node desktop/tests/model-zoo-private.qa.mjs` imports a synthetic ONNX directory, reuses its study copy and checks the saved object areas and raw sums against an independent calculation. Add `--direct` for the workbench import route.
+
+The following commands require explicit consent to download the publisher files and CPU runtimes. Run them separately from other intensive checks.
+
+- Set `LOCI_QA_STARDIST2D_SOURCE` to the absolute path of `desktop/src/renderer/model-zoo/examples/stardist-2d-paper-dsb2018/source.png`. Run `node desktop/tests/stardist2d-native-run.qa.mjs --managed-install --paper` to check background setup, storage, pilot, plane, review and cold reopen.
+- Set `LOCI_QA_SPOTIFLOW_SOURCE` to the published [Spotiflow](https://doi.org/10.5281/zenodo.14914082) `datasets/telomeres/test/img_001.tif`. Run `node desktop/tests/spotiflow-zoo.qa.mjs --download` to check three checkpoints that share a runtime. The harness compares each point table to independent CPU reference hashes and checks all three again after reopening with an empty profile.
+
+To exercise a download across a study change, run `LOCI_QA_ZOO_DOWNLOAD=1 LOCI_QA_ZOO_BACKGROUND_OPEN=1 node desktop/tests/microsam-native-run.qa.mjs --model base --download`. On the welcome screen this starts the 375 MB Base download. The test then opens the bundled DAPI section, returns to the same checkpoint through the header, checks storage, runs a box prompt, saves the mask and reopens it in an empty profile.
+
 ## Verify a Model Zoo installation on fluorescence microscopy
 
 Run `node desktop/tests/bioimageio-nuclei-install.qa.mjs` against the packaged app.
@@ -663,7 +717,8 @@ provenance is explicit; this is not learned-model saved-workflow support.
 
 The Store can [sign a certified MSIX](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/code-signing-options)
 and [deliver updates](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/choose-distribution-path).
-Loci has no Store listing in this release. The test package uses
+The [Loci Imaging Store listing](https://apps.microsoft.com/detail/9N9HLLK187WN)
+uses the publisher’s production identity. The test package uses
 `Loci.Workbench.Qualification` and `CN=Loci Test Only`. These values do
 not identify a verified publisher. The Windows beta uses a
 separate Squirrel installation.

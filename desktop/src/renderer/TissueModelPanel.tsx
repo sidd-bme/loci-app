@@ -1,3 +1,4 @@
+import { useZooSetupChange } from "./model-zoo/setup-change";
 import { useEffect, useRef, useState } from "react";
 import type { ResearchDesktopApi, ResearchJob, ResearchResult, ResearchSelection, ResearchSnapshot, ResearchSource,
   ResearchTissueImportPhase, ResearchTissueProfiles } from "../shared/research-contracts";
@@ -44,7 +45,7 @@ const integer = (value: unknown, minimum: number, maximum: number): value is num
 const png = (value: unknown): value is string => typeof value === "string" && value.startsWith("data:image/png;base64,") && value.length <= MAX_IMAGE_BYTES;
 const errorText = (error: unknown, fallback: string) => sanitizeRendererError(error instanceof Error ? error.message : fallback);
 
-async function checkedProfile(value: unknown, profileId: typeof PROFILE_ID): Promise<LoadedProfile> {
+export async function checkedProfile(value: unknown, profileId: typeof PROFILE_ID): Promise<LoadedProfile> {
   const response = value as ResearchTissueProfiles | null;
   const entries = response?.profiles;
   if (!Array.isArray(entries) || entries.length !== 1) throw new Error("The tissue-model catalogue is unavailable. Refresh model status.");
@@ -147,6 +148,7 @@ export function TissueModelPanel({ api, snapshot, source, selection, selectedRes
   const currentPreview = retained?.identity === identity && active ? retained.preview : null;
   const canExecute = Boolean(profile?.store.provisioned && profile.runtime.status === "metadata-matches-unverified");
   const setupActive = setupPhase !== "idle";
+  useZooSetupChange(profileId, setupActive || pending !== null, () => { if (active) void refresh(); });
   const disabled = busy || pending !== null || setupActive || !active;
   const saved = tissueResult(selectedResult, source) ? selectedResult : null;
   const [inspectionMode, setInspectionMode] = useState<InspectionMode>("compartments");

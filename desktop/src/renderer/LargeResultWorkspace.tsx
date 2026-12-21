@@ -290,7 +290,7 @@ export function LargeResultInspector({ api, result, selected, onSelect, onLocate
       }); }}>Remove object in new revision</button>
     </section>}
     <div className="large-object-page"><button disabled={busy || !result.parent_id} onClick={onUndo}>Undo removal</button><button disabled={busy || !canRedo} onClick={onRedo}>Redo removal</button></div>
-    <hr /><p>{result.review ? reviewLabel(result.review) : "Mark this result reviewed before export."}</p>
+    <hr /><p>{result.review ? reviewLabel(result.review) : "Review required before export"}</p>
     <ResearchReviewHistory api={api} result={result} />
     <button disabled={busy || researcherReviewed(result)} onClick={() => void action("Review", async () => { await api.reviewResult(result.id, result.revision_hash, "reviewed"); await onRefresh(); })}>Mark reviewed</button>
     <button disabled={busy || result.review?.disposition !== "reviewed"} onClick={() => void action("Export", async () => { await api.exportResult(result.id, result.revision_hash); })}>Export result</button>

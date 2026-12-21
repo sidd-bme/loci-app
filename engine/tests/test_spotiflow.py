@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 import tifffile
+from local_links import directory_link
 
 from loci_engine import spotiflow
 from loci_engine.research_interchange import export_project, import_project
@@ -267,10 +268,21 @@ def test_empty_wrong_plane_link_and_damaged_document(scene, tmp_path):
     ):
         with pytest.raises(ValueError):
             spotiflow.import_points(w, b | override, file, "model")
-    symlink = tmp_path / "linked.csv"
-    symlink.symlink_to(file)
-    with pytest.raises((OSError, ValueError)):
-        spotiflow.import_points(w, b, symlink, "model")
+    linked = tmp_path / "linked.csv"
+    try:
+        linked.symlink_to(file)
+    except OSError as exc:
+        if os.name != "nt" or exc.winerror != 1314:
+            raise
+        # Exercise the same canonical-path check through an NTFS junction.
+        target = tmp_path / "points"
+        target.mkdir()
+        file = file.rename(target / file.name)
+        directory_link(tmp_path / "redirect", target)
+        linked = tmp_path / "redirect" / file.name
+    assert linked.samefile(file)
+    with pytest.raises(ValueError, match="Select a local Spotiflow CSV file"):
+        spotiflow.import_points(w, b, linked, "model")
     file.write_text("y,x\n")
     table = spotiflow.import_points(w, b, file, "unspecified")
     assert table["point_count"] == 0 and spotiflow.points(w, b, table["id"], 0, 1)["rows"] == []

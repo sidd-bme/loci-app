@@ -52,7 +52,8 @@ def test_registration_rejects_unverified_interpreter_without_executing_it(tmp_pa
     assert not (tmp_path / "models").exists()
 
 
-def test_reuses_shared_tapenade_runtime_registration_read_only(tmp_path, monkeypatch):
+@pytest.mark.parametrize("model", [backend.VERSATILE, backend.DSB2018])
+def test_reuses_shared_tapenade_runtime_registration_read_only(tmp_path, monkeypatch, model):
     home = tmp_path / "models"
     monkeypatch.setenv("LOCI_MODEL_HOME", str(home))
     env = tmp_path / "shared-venv"
@@ -69,12 +70,12 @@ def test_reuses_shared_tapenade_runtime_registration_read_only(tmp_path, monkeyp
             }
         )
     )
-    status = backend.stardist2d_status()
+    status = backend.stardist2d_status(model.model_id)
     assert status["runtime_ready"] is True
     assert status["runtime_shared"] is True
     assert status["model_ready"] is False
     assert status["ready"] is False
-    assert not (home / backend.MODEL_ID).exists()
+    assert not (home / model.model_id).exists()
 
 
 def test_verify_archive_members_rejects_unexpected_files():
@@ -214,3 +215,98 @@ def test_published_example_with_registered_cpu_runtime(tmp_path, monkeypatch):
     assert receipt["model_id"] == backend.MODEL_ID
     assert receipt["parameters"]["n_tiles"] == [1, 1]
     assert receipt["parameters"]["percentile_window"] == [3.0, 57.0]
+
+
+def test_model_specific_status_and_shared_registration(tmp_path, monkeypatch):
+    from loci_engine.research_rpc import dispatch_research
+
+    monkeypatch.setenv("LOCI_MODEL_HOME", str(tmp_path / "models"))
+    legacy = dispatch_research("research_stardist2d_status", {})
+    assert legacy == dispatch_research(
+        "research_stardist2d_status", {"model_id": "stardist-2d-versatile-fluo"}
+    )
+    assert legacy["archive_sha256"] == backend.ARCHIVE_SHA256
+    selected = {"model_id": "stardist-2d-paper-dsb2018"}
+    status = dispatch_research("research_stardist2d_status", selected)
+    assert status == {
+        **legacy,
+        **selected,
+        "model_version": "2D_paper_dsb2018 · stardist-models v0.1",
+        "archive_name": "python_2D_paper_dsb2018.zip",
+        "archive_size_bytes": 5_231_396,
+        "archive_sha256": "4c11cf68512341d9e8ce3d1278c64ceb8ac400582739f85fcab079a2e82840d2",
+        "default_prob_thresh": 0.4178193636640508,
+        "default_nms_thresh": 0.5,
+    }
+    with pytest.raises(ValueError, match="unknown"):
+        dispatch_research("research_stardist2d_register", {**selected, "path": str(tmp_path)})
+    for method in ("status", "install"):
+        with pytest.raises(ValueError, match="unknown"):
+            dispatch_research(
+                "research_stardist2d_" + method,
+                {
+                    **selected,
+                    "path": "example.zip",
+                    "archive_sha256": "b" * 64,
+                },
+            )
+
+
+def test_dsb_publisher_zip_install_and_worker_input(tmp_path, monkeypatch):
+    """Exercise verified ZIP and CPU worker handoff without executing a model."""
+    from loci_engine.research_rpc import dispatch_research
+
+    archive = os.environ.get("LOCI_STARDIST2D_DSB2018_ARCHIVE")
+    if not archive:
+        pytest.skip("Set the opt-in StarDist 2D DSB2018 publisher ZIP path.")
+    home = tmp_path / "models"
+    monkeypatch.setenv("LOCI_MODEL_HOME", str(home))
+    with pytest.raises(ValueError, match="size"):
+        backend.install_stardist2d_model(archive)
+    selected = {"model_id": "stardist-2d-paper-dsb2018"}
+    status = dispatch_research("research_stardist2d_install", {**selected, "path": archive})
+    assert status["model_ready"] and not backend.stardist2d_status()["model_ready"]
+    assert not (home / backend.MODEL_ID).exists()
+    installed = home / selected["model_id"] / "python_2D_paper_dsb2018.zip"
+    assert installed.read_bytes() == Path(archive).read_bytes()
+    with pytest.raises(ValueError, match="archive contents"):
+        backend._verify_archive_members(installed.read_bytes(), backend.VERSATILE)
+
+    plane = np.arange(32 * 48, dtype=np.uint16).reshape(32, 48)
+
+    def inspect_worker(python, site, work, check):
+        check()
+        folder = work / "stardist_2d"
+        assert sorted(p.name for p in folder.iterdir()) == [
+            "config.json",
+            "thresholds.json",
+            "weights_last.h5",
+        ]
+        thresholds = json.loads((folder / "thresholds.json").read_text())
+        params = json.loads((work / "input.json").read_text())
+        assert params["prob_thresh"] == thresholds["prob"]
+        assert params["nms_thresh"] == thresholds["nms"]
+        assert (work / "plane.raw").read_bytes() == plane.tobytes()
+        np.zeros_like(plane, dtype="<u4").tofile(work / "labels.raw")
+        (work / "normalization.json").write_text(
+            json.dumps(np.percentile(plane, [1, 99.8]).tolist())
+        )
+
+    monkeypatch.setattr(backend, "_registered", lambda: (tmp_path, "stardist2d"))
+    monkeypatch.setattr(
+        backend,
+        "validate_runtime_with_identity",
+        lambda *_: (tmp_path, tmp_path, runtime.BASE_SHA256),
+    )
+    monkeypatch.setattr(backend, "_execute", inspect_worker)
+    _, receipt = backend.run_stardist2d(plane, **selected)
+    assert receipt["model_id"] == selected["model_id"]
+    assert receipt["archive_sha256"] == status["archive_sha256"]
+    assert (
+        receipt["weights_sha256"]
+        == "784816ab04540be9d5069bea3de1183e1843c1a4a91abbec0b373e31f037fd39"
+    )
+    installed.write_bytes(bytes(status["archive_size_bytes"]))
+    assert not backend.stardist2d_status(**selected)["model_ready"]
+    with pytest.raises(ValueError, match="exact StarDist"):
+        backend.run_stardist2d(plane, **selected)

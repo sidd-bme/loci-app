@@ -238,7 +238,7 @@ describe("ScientificDataExportPanel", () => {
     }) });
     render(<ScientificDataExportPanel api={bridge} snapshot={{ ...snapshot, results: [unreviewed] }} result={unreviewed} />);
     fireEvent.click(screen.getByRole("button", { name: "Preview data" }));
-    expect(screen.getByRole("alert")).toHaveTextContent("Reviewed data requires every selected revision to be reviewed");
+    expect(screen.getByRole("alert")).toHaveTextContent("Review all selected revisions or choose provisional data.");
     expect(bridge.planDataExport).not.toHaveBeenCalled();
     choose("Data export purpose", "provisional"); await prepare();
     expect(vi.mocked(bridge.planDataExport!).mock.calls[0][0].purpose).toBe("provisional");
@@ -257,7 +257,7 @@ describe("ScientificDataExportPanel", () => {
     if (change === "source") view.rerender(<ScientificDataExportPanel api={bridge} snapshot={{ ...snapshot, sources: [{ ...source, sha256: "6".repeat(64) }] }} result={result} />);
     if (change === "revision") view.rerender(<ScientificDataExportPanel api={bridge} snapshot={{ ...snapshot, results: [{ ...result, revision_hash: "6".repeat(64) }] }} result={result} />);
     if (["purpose", "review", "sample"].includes(change)) {
-      expect(screen.getByText("Export settings or review state changed since the last preview. Preview data again before exporting.")).toBeVisible();
+      expect(screen.getByText("Export settings or review status changed. Preview again.")).toBeVisible();
     }
     expect(screen.getByRole("button", { name: "Export data package…" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Export data package…" })); expect(bridge.exportDataPackage).not.toHaveBeenCalled();
@@ -288,11 +288,11 @@ describe("ScientificDataExportPanel", () => {
 
     fireEvent.click(within(choices).getAllByRole("checkbox")[1]);
     fireEvent.click(screen.getByRole("button", { name: "Preview data" }));
-    expect(screen.getByRole("alert")).toHaveTextContent("Reviewed data requires every selected revision to be reviewed");
+    expect(screen.getByRole("alert")).toHaveTextContent("Review all selected revisions or choose provisional data.");
     fireEvent.click(screen.getByRole("button", { name: "Inspect unreviewed result: Sample image, Watershed" }));
     expect(onSelectResult).toHaveBeenLastCalledWith(pendingOther);
 
-    fireEvent.click(screen.getByRole("button", { name: "Use Provisional data for review" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use provisional data" }));
     expect(screen.getByRole("combobox", { name: "Data export purpose" })).toHaveValue("provisional");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
@@ -309,7 +309,7 @@ describe("ScientificDataExportPanel", () => {
     const bridge = api({ planDataExport: vi.fn().mockImplementationOnce(() => old.promise).mockImplementation(async (request) => preview(request)) });
     render(<ScientificDataExportPanel api={bridge} snapshot={snapshot} result={result} />);
     fireEvent.click(screen.getByRole("button", { name: "Preview data" }));
-    expect(screen.getByRole("status")).toHaveTextContent("Preparing preview");
+    expect(screen.getByRole("status")).toHaveTextContent("Checking revisions, objects, metrics and groups…");
     const [oldPayload, oldKey] = vi.mocked(bridge.planDataExport!).mock.calls[0];
     choose("Data export purpose", "provisional");
     await waitFor(() => expect(bridge.cancelDataExport).toHaveBeenCalledWith(oldKey));

@@ -34,6 +34,13 @@ const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 
 class DownloadError extends Error {}
 
+// Demand-driven snapshots avoid sending IPC for every network chunk. Only the
+// identity of a pinned public artifact and its byte counts are exposed.
+const transfers = new Set<{ sha256: string; received: number; total: number }>();
+export function modelDownloadProgress() {
+  return Array.from(transfers, value => ({ ...value }));
+}
+
 function cancelled(signal: AbortSignal): void {
   if (signal.aborted) throw new DownloadError("Model download cancelled.");
 }
@@ -157,9 +164,15 @@ export async function downloadModelArtifact(
   let published = false;
   let response: ModelDownloadResponse | undefined;
   let completed = false;
+  const transfer = { sha256: artifact.sha256, received: 0, total: artifact.sizeBytes };
   try {
     const parentStat = await privateDirectory(parent);
     await absent(targetFile);
+    const space = await fs.statfs(parent);
+    if (space.bavail * space.bsize < artifact.sizeBytes) {
+      throw new DownloadError("There isn’t enough free space for this download.");
+    }
+    transfers.add(transfer);
     stage = await fs.mkdtemp(path.join(parent, ".loci-model-download-"));
     stageStat = await privateDirectory(stage);
     await privateDirectory(parent, parentStat);
@@ -216,6 +229,7 @@ export async function downloadModelArtifact(
         }
         digest.update(chunk);
         sizeBytes += chunk.byteLength;
+        transfer.received = sizeBytes;
         onProgress?.(sizeBytes);
       }
     } finally { signal.removeEventListener("abort", abort); }
@@ -244,6 +258,7 @@ export async function downloadModelArtifact(
     if ((error as NodeJS.ErrnoException).code === "EEXIST") throw new DownloadError("The model download target already exists.");
     throw new DownloadError("The model download failed; no model was imported.");
   } finally {
+    transfers.delete(transfer);
     response?.body.destroy();
     let cleanupFailed = false;
     try { await file?.close(); } catch { cleanupFailed = true; }

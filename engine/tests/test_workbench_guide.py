@@ -40,12 +40,46 @@ def test_workbench_catalog_is_bound_to_real_routes():
         ("μsam", "µSAM box prompt"),
         ("µSAM", "µSAM box prompt"),
         ("nuclei count", "2D nuclei"),
+        ("StarDist DSB 2018", "2D nuclei"),
+        ("HybISS", "Detected points"),
+        ("synth_complex", "Detected points"),
         ("cellpose_preview", "Analyze"),
     ],
 )
 def test_find_task(query, tab):
     assert tab in [t["tab"] for t in workbench_guide(query)["tools"]]
     assert not workbench_guide("no-such-tool")["tools"]
+
+
+def test_model_guide_variant_downloads_match_the_native_worker():
+    from loci_engine import spotiflow_inference as spots
+    from loci_engine import stardist2d_backend as stars
+    from loci_engine.model_guide import model_setup_offer
+
+    families = {
+        stars.MODEL_ID: (stars.VERSATILE, stars.DSB2018),
+        spots.FLUO_LIVE.model_id: tuple(spots.CHECKPOINTS.values()),
+    }
+    for parent, checkpoints in families.items():
+        details = model_guide(parent)["model"]
+        assert not model_setup_offer(parent, can_request=True)["request_available"]
+        variants = details["selection"]["variants"]
+        assert [v["id"] for v in variants] == [c.model_id for c in checkpoints]
+        for variant, checkpoint in zip(variants, checkpoints, strict=True):
+            if isinstance(checkpoint, stars.Checkpoint):
+                filename = checkpoint.archive_name
+                weights = checkpoint.members[checkpoint.weights][1]
+                defaults = {"prob_thresh": checkpoint.prob, "nms_thresh": checkpoint.nms}
+            else:
+                filename = checkpoint.archive
+                weights = checkpoint.members["best.pt"][1]
+                defaults = {"prob_thresh": checkpoint.probability}
+            assert variant["intended_use"]
+            assert variant["checkpoint"] == filename
+            assert variant["sha256"] == checkpoint.sha256
+            assert variant["weights_sha256"] == weights
+            assert variant["artifact_bytes"] == checkpoint.size
+            assert variant["defaults"] == defaults
 
 
 def test_guidance_matches_actual_schema():

@@ -5,6 +5,8 @@
   min-width: 0;
   background: var(--surface-1);
   color: var(--ink);
+  font-size: var(--type-md);
+  line-height: var(--leading-md);
 }
 
 .display-inspector-heading {
@@ -61,20 +63,27 @@
   padding: var(--space-1) var(--space-2) var(--space-3);
 }
 
-.display-inspector-body .source-display { padding-inline: var(--space-2); }
-.display-inspector-body .source-channel-settings { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.display-inspector-body .source-display { padding: var(--space-2) var(--space-2) 0; }
+.display-inspector-body .source-presentation { margin-bottom: var(--space-2); }
+.display-inspector-body .source-channel { margin: 0; }
+/* Even at the minimum window width there is room for an inline value. */
+.display-inspector-body .source-channel-settings,
+.display-inspector-body .research-property-grid > label:not(.research-check) {
+  grid-template-columns: minmax(5em, 1fr) minmax(0, 2fr);
+}
+.display-inspector-body .research-property-grid label > small { grid-column: 2; }
 .display-inspector-body .source-information-content { max-height: none; overflow: visible; }
 .display-inspector-body .source-information-heading { position: static; }
 .display-inspector-body .research-property-grid input[aria-invalid="true"] { border-color: var(--state-error); }
 .display-inspector-message { margin: var(--space-3) var(--space-2); font-size: var(--type-sm); }
 .display-inspector-message[role="alert"] { color: var(--warning); }
 
-
 /* Keep the transfer controls beside their numeric range when a larger window has room. */
 @container detached-display (min-width: 34rem) {
   .display-inspector-body .source-channel-settings {
     grid-template-columns: minmax(0, 1fr) minmax(0, .8fr);
     column-gap: var(--space-4);
+    row-gap: calc(var(--density-gap) - 2px);
     align-items: center;
   }
   .display-inspector-body .source-channel-settings > .research-property-grid {
@@ -83,13 +92,17 @@
     align-self: start;
   }
   .display-inspector-body .source-channel-settings > :is(label, button) { grid-column: 2; }
-  .display-inspector-body .source-channel-settings > label:has(input[type="color"]) {
+  .display-inspector-body .source-channel-settings > label {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: var(--space-2);
+    min-height: var(--control-height);
   }
   .display-inspector-body .source-channel-settings input[type="color"] { width: 3rem; }
+  .display-inspector-body .source-opacity input { flex: 1; order: 1; }
+  .display-inspector-body .source-opacity output { order: 2; min-width: 4ch; text-align: end; }
+  .display-inspector-body .source-channel-settings > button { min-height: var(--control-height); }
 }
 
 .detached-preprocess-controls {

@@ -59,7 +59,7 @@ async function appearance(theme, large = false) {
   await dialog.getByRole('tab', { name: 'Appearance', exact: true }).click();
   await dialog.getByLabel('Application theme', { exact: true }).selectOption(theme);
   await dialog.getByRole('radiogroup', { name: 'Interface text size', exact: true }).getByRole('radio', { name: large ? 'Large' : 'Standard', exact: true }).click();
-  await dialog.getByRole('radiogroup', { name: 'Interface motion', exact: true }).getByRole('radio', { name: /Reduce motion/u }).click();
+  await dialog.getByRole('radiogroup', { name: 'Motion', exact: true }).getByRole('radio', { name: 'Reduce motion', exact: true }).click();
   await closeSettings(settings, 'Close settings');
   await page.waitForFunction(expected => document.documentElement.dataset.theme === expected.theme && JSON.parse(localStorage.getItem('loci.preferences.v1')).textSize === expected.size, { theme, size: large ? 'large' : 'standard' });
   await frame();

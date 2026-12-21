@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import type { ResearchDesktopApi, ResearchResult, ResearchReview } from "../shared/research-contracts";
 
-export function reviewLabel(review?: ResearchReview | null): string {
+export function reviewLabel(review?: ResearchReview | null, context: "status" | "history" = "status"): string {
   const status = review?.disposition === "reviewed" ? "Reviewed" : review?.disposition === "excluded" ? "Excluded" : "To review";
   if (!review || review.disposition === "pending") return status;
   if (review.actor === "agent") return `${status} by agent`;
-  if (review.schema === "loci.result-review/v2" && review.actor === "human") return `${status} by researcher`;
+  if (context === "history" && review.schema === "loci.result-review/v2" && review.actor === "human")
+    return `${status} by researcher`;
   return status;
 }
 
@@ -54,7 +55,7 @@ export function ResearchReviewHistory({ api, result }: { api: ResearchDesktopApi
     {error && <p role="alert">{error}</p>}
     {page && !page.events.length && <p>No review decisions recorded.</p>}
     {page && <ol>{page.events.map((event, index) => <li key={event.event_id ?? `legacy-${index}`}>
-      <strong>{reviewLabel(event)}</strong>
+      <strong>{reviewLabel(event, "history")}</strong>
       <p>{event.reviewed_at ? new Date(event.reviewed_at).toLocaleString() : "Time unavailable"}
         {event.actor_id ? `, ${event.actor_id} (declared)` : ", Legacy actor declaration"}</p>
       {event.reason && <p>{event.reason}</p>}

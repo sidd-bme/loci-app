@@ -456,7 +456,9 @@ try {
   assert.ok(labelGeometry.scroll_width <= labelGeometry.client_width + 1,
     "The active image filename is clipped or ellipsized.");
 
-  await selectTool("Annotate", "Annotate");
+  const shortcut = name => page.locator(".source-presentation").getByRole("button", { name, exact: true });
+  await shortcut("Draw & measure").click();
+  assert.equal(await page.getByRole("combobox", { name: "Annotate tool" }).textContent(), "Draw & measure");
   await page.getByRole("button", { name: "Rectangle", exact: true }).click();
   await page.getByLabel("Annotation label").fill("QA rectangle");
   const canvas = pyramidViewer.getByLabel("Source image and bound annotations");
@@ -499,6 +501,21 @@ try {
   await scalarButton.click();
   const scalarViewer = await waitForViewer(scalarName);
   await selectTool("View", "Display");
+  await shortcut("Track over time").waitFor();
+  assert.equal(await page.getByRole("slider", { name: "Time frame", exact: true }).getAttribute("aria-valuetext"), "1 of 2");
+  await capture("series-controls");
+  await shortcut("Track over time").press("Enter");
+  const analyze = page.getByRole("combobox", { name: "Analyze tool" });
+  assert.equal(await analyze.textContent(), "Track over time");
+  const start = page.locator(".research-temporal").getByRole("button", { name: "Segment & measure" });
+  await start.waitFor();
+  await capture("series-first-step");
+  await start.press("Enter");
+  assert.equal(await analyze.textContent(), "Segment & measure");
+  assert.ok(await analyze.evaluate(el => el === document.activeElement));
+  assert.equal((await page.evaluate(() => window.lociResearch.getSnapshot())).results.length, 0);
+  await selectTool("View", "Display");
+  assert.equal(await page.getByRole("slider", { name: "Time frame", exact: true }).getAttribute("aria-valuetext"), "1 of 2");
   await page.getByText(/Channel 1|synthetic-intensity/).first().click();
   const channelLow = page.getByLabel("Channel 1 low");
   await channelLow.fill("7");
@@ -918,6 +935,15 @@ assert report["maximum_absolute_delta"] == 0
     overlayKey: resultOverlayKey,
   }, { timeout: 120_000 });
   captures.reopened = await capture("05-reopened");
+  await selectTool("View", "Display");
+  const reopenedViewer = page.locator(`[data-viewer-source="${reopenedResultSource.id}"]`);
+  const reopenedCamera = await reopenedViewer.getAttribute("data-camera");
+  await shortcut("Review & export").press("Enter");
+  const review = page.getByRole("combobox", { name: "Results tool" });
+  assert.equal(await review.textContent(), "Review & export");
+  assert.ok(await review.evaluate(el => el === document.activeElement));
+  assert.equal(await reopenedViewer.getAttribute("data-result-overlay"), resultOverlayKey);
+  assert.equal(await reopenedViewer.getAttribute("data-camera"), reopenedCamera);
   await stopRssSampling();
   assert.equal(processTreeRss.length, 2,
     "Process-tree RSS evidence does not cover both application launches.");

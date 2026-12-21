@@ -54,6 +54,20 @@ function harness() {
 describe("OrganoidTracker positions", () => {
   afterEach(cleanup);
 
+  it("keeps setup accessible behind requirements for an incompatible source", async () => {
+    const props = harness();
+    props.api.organoidPositionsStatus.mockResolvedValue({ ...ready, model_ready: false, ready: false });
+    const untimed = { ...source, metadata: { ...source.metadata, timing: undefined } };
+    render(<OrganoidPositionsPanel {...props} source={untimed} />);
+    const setup = await screen.findByText("Download checkpoint");
+    expect(setup).not.toBeVisible();
+    fireEvent.click(screen.getByText("OrganoidTracker positions", { selector: "summary" }));
+    expect(screen.getByText(/uniform timing/)).toBeVisible();
+    expect(setup).toBeVisible();
+    expect(screen.getByRole("button", { name: "Preview positions" })).toBeDisabled();
+    expect(props.api.setupOrganoidPositions).not.toHaveBeenCalled();
+  });
+
   it("offers explicit setup and time selection with no automatic download", async () => {
     const props = harness();
     props.api.organoidPositionsStatus.mockResolvedValue({ ...ready, model_ready: false, ready: false });

@@ -25,8 +25,9 @@ PREFIX = "task-preview:"
 _PREFIX_BOUNDS = metadata_prefix_bounds(PREFIX)
 
 
-def _verified_spotiflow_csv(data, public):
+def _verified_spotiflow_csv(data, public, job):
     from .spotiflow import MAX_CSV_BYTES
+    from .spotiflow_inference_workbench import validate_cached_preview
 
     receipt = public.get("native_receipt")
     if (
@@ -37,6 +38,7 @@ def _verified_spotiflow_csv(data, public):
         or hashlib.sha256(data.encode()).hexdigest() != receipt.get("output_sha256")
     ):
         raise ValueError("Native Spotiflow preview content changed")
+    validate_cached_preview(job, public, data)
     return data
 
 
@@ -51,7 +53,7 @@ def complete_preview(project, job_id: str, output: dict[str, Any], *, check=None
     native_csv = None
     if job["operation"] == "spotiflow_preview":
         output = dict(output)
-        native_csv = _verified_spotiflow_csv(output.pop("_native_csv", None), output)
+        native_csv = _verified_spotiflow_csv(output.pop("_native_csv", None), output, job)
     payload = canonical_json(output)
     if len(payload.encode()) > MAX_PREVIEW_BYTES:
         raise ValueError("Preview exceeds the shared display cache limit")
@@ -130,7 +132,7 @@ def get_preview(project, job_id: str, *, check=None, include_spotiflow_csv=False
         check()
     native_csv = record.pop("native_csv", None)
     if job["operation"] == "spotiflow_preview":
-        _verified_spotiflow_csv(native_csv, record["output"])
+        _verified_spotiflow_csv(native_csv, record["output"], job)
         if include_spotiflow_csv:
             return {"preview": record, "native_csv": native_csv}
     return {"preview": record}

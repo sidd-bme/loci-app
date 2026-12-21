@@ -860,7 +860,7 @@ print(json.dumps({"version":sys.version.split()[0], "bits":64 if sys.maxsize > 2
   }
 
   if (conversionReview) {
-    await button("Convert vendor image format").waitFor();
+    await button("Convert vendor images").waitFor();
     await page.emulateMedia({ reducedMotion: "no-preference" });
     const gear = page.locator('button[aria-label="Open settings"] svg.settings-gear');
     await gear.waitFor();

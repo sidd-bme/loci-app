@@ -6,6 +6,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { ResearchDesktopApi, ResearchResult, ResearchSelection, ResearchSource } from "../shared/research-contracts";
 import { checkedSpotPlane, compatibleSpotMask, spotPlane, type SpotiflowPreview, type SpotiflowStatus, type SpotPage, type SpotTable } from "../shared/spotiflow";
 import { SpotiflowPanel } from "./SpotiflowPanel";
+import { spotiflowIdentity, SPOTIFLOW_MODELS } from "../shared/spotiflow";
+import { notifyZooSetupChanged } from "./model-zoo/setup-change";
 
 afterEach(cleanup);
 const binding = { source_id: "a".repeat(32), source_sha256: "b".repeat(64), series: 1, t: 0, c: 1, z: 2, width: 40, height: 30 };
@@ -113,6 +115,126 @@ function managedApi() {
   };
 }
 
+it("keeps producer text and saved tables separate from the selected native checkpoint", async () => {
+  const native = nativeApi();
+  const { props } = setup({}, native);
+  const select = screen.getByRole("combobox", { name: "Spotiflow checkpoint" });
+  expect(within(select).getAllByRole("option").map(option => option.textContent)).toEqual(["Live cells", "General", "HybISS", "Synthetic"]);
+  await screen.findByRole("button", { name: "Select point 1" });
+  fireEvent.change(screen.getByLabelText("Spotiflow model"), { target: { value: "producer-model" } });
+  fireEvent.click(screen.getByRole("button", { name: "Preview detections" }));
+  await screen.findByRole("button", { name: "Discard preview" });
+  const model = "spotiflow-hybiss";
+  const identity = spotiflowIdentity(model);
+  native.status.mockResolvedValue({ ...needsSetup, ...identity });
+  fireEvent.change(select, { target: { value: model } });
+  await screen.findByText("hybiss.zip");
+  expect(native.status.mock.calls).toEqual([[], [model]]);
+  expect(props.onPreviewOverlay).toHaveBeenLastCalledWith(null);
+  expect(props.onOverlay).toHaveBeenLastCalledWith(null);
+  expect(screen.queryByRole("button", { name: "Save detections to study" })).toBeNull();
+  expect(screen.getByLabelText("Spotiflow model")).toHaveValue("producer-model");
+  expect(props.api.listSpotiflow).toHaveBeenCalledOnce();
+  fireEvent.change(screen.getByLabelText("Point table"), { target: { value: table.id } });
+  await screen.findByRole("button", { name: "Select point 1" });
+  native.setup.mockResolvedValueOnce({ ...needsSetup, runtime_ready: true, ...identity })
+    .mockResolvedValueOnce({ ...ready, ...identity });
+  fireEvent.click(screen.getByRole("button", { name: "Choose CPU runtime…" }));
+  await screen.findByText("CPU runtime registered");
+  fireEvent.click(screen.getByRole("button", { name: "Choose model archive…" }));
+  await screen.findByRole("button", { name: "Preview detections" });
+  expect(native.setup.mock.calls).toEqual([["runtime", model], ["weights", model]]);
+  expect(native.preview).toHaveBeenCalledOnce();
+  expect(native.save).not.toHaveBeenCalled();
+});
+
+it("rechecks the alternate archive after the shared runtime installs and binds preview and save to it", async () => {
+  const native = managedApi();
+  const model = "spotiflow-general";
+  const identity = spotiflowIdentity(model);
+  const receipt = { model_id: model };
+  native.status.mockResolvedValueOnce(ready).mockResolvedValueOnce({ ...needsSetup, ...identity })
+    .mockResolvedValue({ ...needsSetup, runtime_ready: true, ...identity });
+  native.installRuntime.mockResolvedValue(ready); // The original detector's archive already exists.
+  native.installModel.mockResolvedValue({ ...ready, ...identity });
+  native.preview.mockResolvedValue({ ...preview, native_receipt: receipt });
+  native.save.mockResolvedValue({ ...table, model: identity.model_version, native_receipt: receipt,
+    preview_id: preview.preview_id, preview_sha256: preview.preview_sha256 });
+  setup({ listSpotiflow: async () => ({ tables: [] }) }, native);
+  await screen.findByRole("button", { name: "Preview detections" });
+  fireEvent.change(screen.getByLabelText("Spotiflow checkpoint"), { target: { value: model } });
+  const install = await screen.findByRole("button", { name: "Download and install" });
+  expect(native.installModel).not.toHaveBeenCalled();
+  expect(native.installRuntime).not.toHaveBeenCalled();
+  fireEvent.click(install);
+  const detect = await screen.findByRole("button", { name: "Preview detections" });
+  expect(native.status.mock.calls).toEqual([[], [model], [model]]);
+  expect(native.installRuntime).toHaveBeenCalledExactlyOnceWith();
+  expect(native.installModel).toHaveBeenCalledExactlyOnceWith(model);
+  expect(native.preview).not.toHaveBeenCalled();
+  fireEvent.click(detect);
+  fireEvent.click(await screen.findByRole("button", { name: "Save detections to study" }));
+  await screen.findByText(/general 0.6.0 best, CSV/);
+  expect(native.preview).toHaveBeenCalledExactlyOnceWith(binding, model);
+  expect(native.save).toHaveBeenCalledExactlyOnceWith(binding, preview.preview_id, preview.preview_sha256, model);
+});
+
+it("refreshes a shared Spotiflow setup and refuses a mismatched archive or preview receipt", async () => {
+  const native = nativeApi();
+  const model = "spotiflow-synth-complex";
+  const identity = spotiflowIdentity(model);
+  native.status.mockResolvedValueOnce(ready).mockResolvedValueOnce({
+    ...ready, ...identity, archive_sha256: SPOTIFLOW_MODELS["spotiflow-general"].sha256,
+  }).mockResolvedValue({ ...ready, ...identity });
+  const { props } = setup({}, native);
+  await screen.findByRole("button", { name: "Preview detections" });
+  fireEvent.change(screen.getByLabelText("Spotiflow checkpoint"), { target: { value: model } });
+  expect(await screen.findByRole("alert")).toHaveTextContent("Invalid Spotiflow setup status");
+  expect(screen.queryByRole("button", { name: "Preview detections" })).toBeNull();
+  act(() => notifyZooSetupChanged("spotiflow-general"));
+  native.preview.mockResolvedValue({ ...preview, native_receipt: { model_id: "spotiflow-general" } });
+  const detect = await screen.findByRole("button", { name: "Preview detections" });
+  expect(screen.queryByRole("alert")).toBeNull();
+  fireEvent.click(detect);
+  await screen.findByText("The preview does not match the selected checkpoint.");
+  expect(native.status).toHaveBeenLastCalledWith(model);
+  expect(screen.queryByRole("button", { name: "Save detections to study" })).toBeNull();
+  expect(props.onPreviewOverlay).toHaveBeenLastCalledWith(null);
+});
+
+it("keeps the reviewed draft if the save reply describes a different detector", async () => {
+  const native = nativeApi();
+  const model = "spotiflow-general";
+  const draft = { ...preview, native_receipt: { model_id: model } };
+  native.status.mockResolvedValueOnce(ready).mockResolvedValue({ ...ready, ...spotiflowIdentity(model) });
+  native.preview.mockResolvedValue(draft);
+  native.save.mockResolvedValue({ ...table, preview_id: draft.preview_id, preview_sha256: draft.preview_sha256,
+    native_receipt: { model_id: "spotiflow-hybiss" } });
+  const { props } = setup({ listSpotiflow: async () => ({ tables: [] }) }, native);
+  await screen.findByRole("button", { name: "Preview detections" });
+  fireEvent.change(screen.getByLabelText("Spotiflow checkpoint"), { target: { value: model } });
+  fireEvent.click(await screen.findByRole("button", { name: "Preview detections" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Save detections to study" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("does not match the detection preview");
+  expect(props.onPreviewOverlay).toHaveBeenLastCalledWith(draft);
+  expect(props.api.spotiflowPoints).not.toHaveBeenCalled();
+});
+
+it("discards a delayed preview even if the gallery returns to the original checkpoint", async () => {
+  const native = nativeApi();
+  let finish!: (value: SpotiflowPreview) => void;
+  native.preview.mockReturnValueOnce(new Promise<SpotiflowPreview>(resolve => { finish = resolve; }));
+  const { props, rerender } = setup({}, native);
+  fireEvent.click(await screen.findByRole("button", { name: "Preview detections" }));
+  native.status.mockResolvedValueOnce({ ...ready, ...spotiflowIdentity("spotiflow-general") });
+  rerender(<SpotiflowPanel {...props} modelId="spotiflow-general" />);
+  rerender(<SpotiflowPanel {...props} modelId="spotiflow-fluo-live" />);
+  await act(async () => finish(preview));
+  expect(props.onPreviewOverlay).not.toHaveBeenCalledWith(preview);
+  expect(screen.queryByRole("button", { name: "Save detections to study" })).toBeNull();
+  expect(native.save).not.toHaveBeenCalled();
+});
+
 it("reviews the managed download before installing the runtime and released model", async () => {
   const native = managedApi();
   setup({}, native);
@@ -218,8 +340,10 @@ it("inspects the preview numerically and saves only the preview the user selecte
   const native = nativeApi();
   const { props } = setup({ listSpotiflow: async () => ({ tables: [] }) }, native);
   fireEvent.click(await screen.findByRole("button", { name: "Preview detections" }));
-  expect(screen.getByText(/Track or cancel it in Job Center/)).toBeVisible();
+  expect(screen.getByText(/Track or cancel this run in Job Center/)).toBeVisible();
   const coordinates = await screen.findByRole("table", { name: "Spotiflow preview coordinates" });
+  expect(within(coordinates).getByRole("columnheader", { name: "Interpolated intensity" })).toBeVisible();
+  expect(within(coordinates).getByRole("columnheader", { name: "Detector probability" })).toBeVisible();
   const first = within(coordinates).getAllByRole("row")[1];
   expect(within(first).getAllByRole("cell").map(cell => cell.textContent)).toEqual(["1", "0.5", "0.25", "0", "0.75"]);
   // The preview table can mount before the passive overlay callbacks run.
@@ -229,7 +353,10 @@ it("inspects the preview numerically and saves only the preview the user selecte
   });
   expect(native.preview).toHaveBeenCalledExactlyOnceWith(binding);
   expect(native.save).not.toHaveBeenCalled();
+  const scroller = coordinates.parentElement!;
+  scroller.scrollTop = 180;
   fireEvent.click(within(screen.getByRole("navigation", { name: "Spotiflow preview" })).getByRole("button", { name: "Next" }));
+  expect(scroller.scrollTop).toBe(0);
   expect(within(coordinates).getByRole("cell", { name: "26" })).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Save detections to study" }));
   await screen.findByRole("button", { name: "Select point 1" });

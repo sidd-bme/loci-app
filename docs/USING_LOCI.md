@@ -104,7 +104,7 @@ decode, a smaller region does not lower that initial requirement.
    - **OME-Zarr store** (**File → Open OME-Zarr store**): open a local OME-NGFF 0.4 Zarr v2 directory store.
    - **Loci project** (**File → Open .loci-project**): import a legacy `.loci-project` file.
 
-Use **Convert vendor image format** on the opening screen to choose a new study for a vendor file. Cancelling the study picker returns you to the opening screen. With more than five recent studies, search by any words in the title. Press Escape in the search field to clear the filter.
+Use **Convert vendor images** on the opening screen to choose a new study for a vendor file. Cancelling the study picker returns you to the opening screen. With more than five recent studies, search by any words in the title. Press Escape in the search field to clear the filter.
 
 Choose **New empty study** beside **Open study** to start with a blank workspace.
 Select a new location in the save dialog. Cancelling returns to the opening screen.
@@ -113,7 +113,7 @@ After a successful image import, the next image picker opens in the same directo
 
 ### Save studies and recover sessions
 
-Opening a valid source creates a managed local session that autosaves derived work as you go. The header reads **Study records autosaved** in a managed session and **Study records saved locally** in a named study. To recover an unfinished annotation after closing Loci, choose **Keep draft locally**.
+Opening a valid source creates a managed local session that autosaves derived work as you go. The header reads **Records autosaved** in a managed session and **Records saved locally** in a named study. To recover an unfinished annotation after closing Loci, choose **Keep draft locally**.
 
 - **Save a named study:** Choose **Save study…** in the header, **File → Save as study…** in the header menu, or native **File → Save study…** (`⌘S` / `Ctrl+S`). Loci writes a `.loci-study` snapshot without copying or altering original source files.
 - **Keep originals accessible:** Reopening a study can require the original source files to remain reachable.
@@ -145,7 +145,7 @@ RGB and indexed-colour images, whole slides, and medical series have separate ex
 
 For standalone proprietary vendor microscopy files (`.czi`, `.lif`, or `.nd2`), Loci provides an optional local conversion boundary backed by an explicitly supplied Bio-Formats runtime.
 
-1. Open **View → Import & conversion → Convert image format → Vendor file**. From the opening screen, choose **Convert vendor image format** and create a destination study.
+1. Open **View → Import & conversion → Convert image format → Vendor file**. From the opening screen, choose **Convert vendor images** and create a destination study.
 2. Select the source file, the official Bio-Formats `8.5.0` `bioformats_package.jar`, and your local Java executable. For whole series or C/Z/T ranges, choose the `java` executable from a **JDK 11 or later**. Loci checks the supplied JAR and executable before running the reader.
 3. Inspect the series dimensions, channels, and spacing, then choose **Whole series**, **Selected C/Z/T range**, or **Single plane**. C/Z/T ranges in the UI are zero-based and **inclusive** on both endpoints. Optional **Crop XY** applies one source-pixel rectangle across all selected planes.
 4. Review the output preview and **Resource limits** (Java heap, timeout, and output cap up to **1 GiB**; stacks are capped at **4,096 planes**, and each plane is capped at 512 MiB).
@@ -192,6 +192,8 @@ For independent fixture geometry, coordinate conventions, and provenance, see th
 
 ### Workspace tools at a glance
 
+In **View → Image & channels**, the shortcut beside **Image info** follows what you have open. Use **Draw & measure** on a single plane, **Track over time** on a time series, or **Review & export** on a selected result. Each opens the tool and leaves the next step to you. Choosing **Open as** gives you the actions for that presentation instead. All four tool groups stay available.
+
 | Group | Primary tools | Additional & advanced routes |
 | --- | --- | --- |
 | **View** (`⌘1`) | **Image & channels** | *Import & conversion:* **Convert image format** |
@@ -201,7 +203,7 @@ For independent fixture geometry, coordinate conventions, and provenance, see th
 
 ### Find a method or return to a result
 
-Press `⌘K` on Mac or `Ctrl+K` on Windows. Recent tools appear first. Try `count nuclei`, `CZI`, `MCP`, `theme` or `Cellpose`. The arrow keys move through matches. `Enter` opens a panel, model profile, guide or result from the active image. `Escape` returns to the image controls. Opening a model profile lets you inspect its requirements even if the current image is unsuitable. Installing weights and running a method require separate actions.
+Press `⌘K` on Mac or `Ctrl+K` on Windows. Recent tools and workspace choices come first, followed by the shortcut for the current image or result. Type to search all tools. Try `count nuclei`, `CZI`, `MCP`, `theme` or `Cellpose`. The arrow keys move through matches. `Enter` opens a panel, model profile, guide or result from the active image. `Escape` returns to the image controls. Opening a model profile lets you inspect its requirements even if the current image is unsuitable. Installing weights and running a method require separate actions.
 
 **Keep unfinished annotations.** For exact placement, open **Annotate → Draw & measure → Enter exact coordinates**. Enter level-zero pixel-edge X (column) and Y (row), then choose **Add point**. Select **Keep draft locally** before closing if you want to resume later. A kept copy stays in this app profile for up to 30 days, with a limit of 128 drafts. It is separate from a saved annotation and does not travel with the study. Restore requires matching study, image fingerprint, tool, plane and annotation revision. Saving the annotation removes the retained copy.
 
@@ -289,11 +291,11 @@ With Loci in a window, grab the dotted handle beside **Detach** or the empty par
 
 ### Detach the Display inspector
 
-Select an image in **Images**, choose **Layers & results → Original image**, then open **View → Image & channels → Detach Display**. The image stays in the main workspace. To move the image itself, see [Independent image windows](#independent-image-windows). Move the **Loci — Display** window by its title bar, or click **Focus Display** above the canvas to bring it forward. The name under **Display** identifies the one image it controls.
+Select an image in **Images**, choose **Layers & results → Original image**, then open **View → Image & channels**. Click the six-dot **Detach Display** handle next to tool search or drag it outside the window. The image stays in the main workspace. To move the image itself, see [Independent image windows](#independent-image-windows). Move the **Loci — Display** window by its title bar, or click **Focus Display** above the canvas to bring it forward. The name under **Display** identifies the one image it controls.
 
-Use the detached inspector for scalar channel visibility, colour, display range, gamma and opacity, or for RGB tone. Z, time and scalar projections appear when the source supports them. Applied edits update the image immediately and save with its usual display settings. Press `Enter` or leave a numeric field to apply a valid edit. Use **Dock Display** or the window’s native close button to return the controls to the workspace. Dock Display to use histograms, copy colours across images or set the analysis region.
+Use the detached inspector for scalar channel visibility, colour, display range, gamma and opacity, or for RGB tone. Z, time and scalar projections appear when the source supports them. Applied edits update the image immediately and save with its usual display settings. Press `Enter` or leave a numeric field to apply a valid edit. Widen the window to place colour and opacity beside the range fields. Select **Dock** or close the window to return to the workspace, where you can use histograms, copy colours across images or set the analysis region.
 
-Selecting a different image or entering **Compare A/B** closes the Display window. In comparison, choose **Return to single image** in the inspector or toggle **Compare A/B** above the canvas. Then select the original image you want to adjust and choose **Detach Display** again.
+Selecting a different image or entering **Compare A/B** closes the Display window. In comparison, choose **Single image** in the inspector or toggle **Compare A/B** above the canvas. Then select the original image you want to adjust and choose **Detach Display** again.
 
 ### Batch channel colours and A/B comparison
 
@@ -555,23 +557,24 @@ Open **Analyze → Preprocess** to assemble and preview an ordered scalar prepro
 2. **Processing pipeline:** Choose **Add processing step** to pick from **Smoothing** (**Gaussian blur**, **Median filter**), **Background & intensity** (**Background subtraction**, **Subtract constant**), or **Morphology** (**Morphological opening**, **Morphological closing**). Steps run in their numbered order (`01`, `02`, …). Select a step to edit its parameter inline in verified units (`µm` only when calibrated, `px` for uncalibrated native levels, `unit unverified` when calibration is incomplete, or `source intensity` / `step N intensity` for constant subtraction), optionally toggle **Clip negative values to zero** on supported subtraction or flat-field steps, reorder steps with **Up** / **Down**, or remove individual steps. Unfinished or invalid numeric drafts remain visible and block preview/execution across collapse or reordering until corrected, reverted with `Escape`, removed, or restored.
 3. **Preview and memory:** Choose **Preview selected crop** below the pipeline to inspect the ordered recipe on the declared scope, and expand **Memory** below it when you need to inspect the working-memory estimate or adjust the allowance.
 
-To work beside the image or on a second monitor, choose **Detach Preprocess** in the 2D workbench. Select **Region** in the floating panel and draw the rectangle on the main image. **Preview selected crop** displays the result on that canvas. Changing the recipe or crop clears its preview. Choose **Show source** to inspect the original view. **Dock Preprocess** returns the same pipeline and unfinished parameter edits to the sidebar.
+To work beside the image or on a second monitor, choose **Detach Preprocess** in the 2D workbench. Select **Region** in the floating panel and draw the rectangle on the main image. **Preview selected crop** displays the result on that canvas. Changing the recipe or crop clears its preview. Choose **Show source** to inspect the original view. Select **Dock** to return the pipeline and any unfinished edits to the sidebar.
 
 ### Model Zoo
 
-Open **File → Model Zoo…** or **Analyze → Segment & measure → Browse Model Zoo…**. In the current source, 15 of the **17 profiles** run in Loci after setup on a supported system. **Import results** opens existing Mesmer tissue labels or an N2V2 restoration.
+Choose **Model Zoo** on the welcome screen or **File → Model Zoo…** in a study. **Runs in Loci** lists 15 model families. **Import results** opens existing Mesmer tissue labels or an N2V2 restoration.
 
 The [beta 3 Mac download](RELEASE_STATUS.md) has 11 in-app profiles and four external workflows. The [Windows x64 beta](INSTALLATION.md#windows-x64-beta-5-unsigned) has 15 in-app profiles and two import workflows.
 
-Browse examples in **Tile view**. In **List view**, select **File size** to sort smallest first, largest first, then return to catalog order. Open a paired example and drag the divider between **Original** and the prediction. The image credit identifies the source, licence and processing.
+Open an example and drag the divider to inspect the prediction. **Compare with** shows a second checkpoint on the same image and keeps your selected model on the right. Browsing and comparing work offline. Use **List view → File size** to sort by model file size. The image credit identifies the source, licence and processing.
 
-Under **Runs in Loci**, select a model and check **Platform support and tested use**. Expand **Memory & storage** for the file size and a current RAM reading. Choose the workflow action to work on your own image.
+Check the input, terms and **Memory & storage**. Choose **Download model** or **Set up model and runtime**. You can close the gallery and keep working. The progress button at the top returns you to the download. Open **On this computer** to check storage or [import your own model](MODEL_LIBRARY.md#bring-your-own-model).
 
 | Profile | What you can use in Loci |
 | --- | --- |
 | **Cellpose-SAM** | Choose **Original (April 2025)** (`cpsam`) or **v2 (June 2026)** (`cpsam_v2`) under **Checkpoint**. Each needs its own verified file. In **Segment & measure**, check [Estimated workspace](MODEL_LIBRARY.md#cellpose-memory-preflight) and choose a **Memory allowance** for the selected region. [Cellpose compatibility](CELLPOSE_COMPATIBILITY.md) |
 | **μSAM Light Microscopy Generalist** | Draw a box to preview and save a 2D mask, or export native pixels and return labels from standalone μSAM. Choose Tiny, Base or Large for the same box. The generalist defaults to `vit_b_lm` from the SAM1 registry in `micro-sam v2.0.1`. [Standalone handoff](EXTERNAL_LABELS.md) |
-| **StarDist Versatile Fluorescence Nuclei** | Preview and save nuclear labels in **Analyze → 2D nuclei**, or [import integer labels](EXTERNAL_LABELS.md) from `2D_versatile_fluo` on the same native plane. |
+| **StarDist 2D** | Choose Versatile fluorescence or DSB 2018. Preview a crop in **Analyze → 2D nuclei**, then review labels on the full plane. You can also [import external labels](EXTERNAL_LABELS.md) from `2D_versatile_fluo`. |
+| **Spotiflow** | Compare Live cells, General, HybISS and Synthetic on the bundled field. Choose **Detect spots** to inspect coordinates on your image. [Example and limits](MODEL_LIBRARY.md#spotiflow-checkpoints) |
 | **BioImage.IO 2D Nuclei Boundary ONNX** | Choose **Install for this study** to download the weights and reference tensors (111.2 MiB). Loci checks the files and reproduces the reference output on your CPU. Open **Use a model** to preview a fluorescence image and inspect the nuclei before running. The installed package works offline. You can also import a compatible local package. [Model package format](MODEL_PACKAGE_FORMAT.md) |
 | **PUMA tissue nnU-Net (fold 4)** | Download or import the publisher’s `checkpoints.zip`, or supply the verified fold-4 weights and conversion receipt. Confirm the H&E preparation and compare the predicted epidermis with the original tissue. [Tissue model](TISSUE_MODELS.md) |
 
@@ -651,6 +654,8 @@ The profile supports up to 32,768 features, 6,000 capture positions and 32 milli
 Loci imports documented scalar subsets of NIfTI, NRRD, and explicitly selected conventional CT/MR DICOM series with declared geometry. Choose **Open as → Medical research**, inspect **Image info** (orientation/frame, units, and calibration), and use **Window** and **Level** for viewing. Confirm displayed geometry before opening **Explore in 3D** or MPR. Loci makes no de-identification, diagnostic, clinical-preset, or clinical-performance claim.
 
 ### Track over time
+
+If there are no labeled results yet, **Segment & measure** opens the analysis tools for the current frame. Save results at two or more time points, then return here. If a movie does not meet an OrganoidTracker input requirement, expand **OrganoidTracker positions** or **OrganoidTracker lineage** for details. Saved positions and graphs stay visible.
 
 To inspect a published or locally generated OrganoidTracker v1 graph, choose **Analyze → Track over time → OrganoidTracker lineage** with its calibrated 3D OME-TIFF movie. Select the matching `.aut` file, then choose **Review lineage tree**. Follow a family on its actual time axis, visit both ends of a link on the image, correct a division and export the full history. The [lineage guide](ORGANOIDTRACKER.md) explains supported clocks, gap handling and revision-bound assistant access.
 

@@ -1,3 +1,4 @@
+import { useZooSetupChange } from "./model-zoo/setup-change";
 import {VolumeModelPreview, type VolumePreviewJobs} from "./VolumeModelPreview";
 import { useEffect, useId, useRef, useState } from "react";
 import type { ResearchDesktopApi, ResearchSource } from "../shared/research-contracts";
@@ -42,6 +43,7 @@ export function VirtualStainPanel({ previewJobs, api, source, timepoint, busy, o
   const installOwner = useRef(false);
   const [check, setCheck] = useState(0);
   const [running, setRunning] = useState(false);
+  useZooSetupChange("dynacell-ipsc-nucleus", running || state === "installing", () => setCheck(n => n + 1));
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };

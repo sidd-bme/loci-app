@@ -2,6 +2,8 @@ import ast
 import copy
 import hashlib
 import json
+import os
+import subprocess
 import sys
 import threading
 import time
@@ -55,7 +57,7 @@ def worker(monkeypatch, tmp_path):
         "validate_runtime",
         lambda *_: (Path(sys.executable), tmp_path, backend.BASE_SHA256),
     )
-    monkeypatch.setattr(backend, "_archive", lambda _: b"")
+    monkeypatch.setattr(backend, "_archive", lambda *_: b"")
     monkeypatch.setattr(backend, "_materialize", lambda *_: None)
     return tmp_path
 
@@ -64,8 +66,9 @@ def install_fixture_prediction(monkeypatch, pixels, *, count=1):
     raw_point = np.array([[3.25, 7.625, 267.625, 0.7132]], dtype="<f8")
     official = backend.CSV_HEADER + b"3.25,7.625,267.62,0.713\n" * count
 
-    def predict(_, __, work, check):
+    def predict(_, __, work, check, model):
         spec = json.loads((work / "input.json").read_text())
+        assert spec["model"] == model.identity() | {"prob_thresh": model.probability}
         assert tuple(spec["shape"]) == pixels.shape
         assert np.array_equal(np.fromfile(work / "plane.raw", dtype=spec["dtype"]), pixels.ravel())
         check()
@@ -76,8 +79,21 @@ def install_fixture_prediction(monkeypatch, pixels, *, count=1):
     return official
 
 
-def test_preview_adopt_point_page_portable_and_source_drift(scene, worker, monkeypatch, tmp_path):
+@pytest.mark.parametrize(
+    "model_id,name,threshold",
+    [
+        (None, "fluo_live", 0.5),
+        ("spotiflow-fluo-live", "fluo_live", 0.5),
+        ("spotiflow-general", "general", 0.49999999999999994),
+        ("spotiflow-hybiss", "hybiss", 0.5319999999999999),
+        ("spotiflow-synth-complex", "synth_complex", 0.5239999999999999),
+    ],
+)
+def test_preview_adopt_point_page_portable_and_source_drift(
+    scene, worker, monkeypatch, tmp_path, model_id, name, threshold
+):
     w, b, path, pixels = scene
+    selected = {"model_id": model_id} if model_id else {}
     csv = install_fixture_prediction(monkeypatch, pixels, count=1002)
     project = str(w.project.root)
     submit = dispatch_research(
@@ -86,11 +102,21 @@ def test_preview_adopt_point_page_portable_and_source_drift(scene, worker, monke
             project=project,
             operation="spotiflow_preview",
             request_key="exact-native-spotiflow",
-            request=b,
+            request=b | selected,
         ),
     )
     out = dispatch_research("research_run", {"project": project, "job_id": submit["id"]})
     assert out["job"]["state"] == "succeeded" and out["adopted"] is False
+    receipt = out["native_receipt"]
+    assert receipt["model_id"] == (model_id or "spotiflow-fluo-live")
+    assert receipt["model_version"] == f"{name} 0.6.0 best"
+    assert receipt["parameters"]["prob_thresh"] == threshold
+    if model_id is None:
+        assert receipt["archive_sha256"] == backend.ARCHIVE_SHA256
+        assert receipt["model_version"] == backend.MODEL_VERSION
+        assert receipt["model_files_sha256"] == {
+            key: digest for key, (_, digest) in backend.MODEL_FILES.items()
+        }
     assert out["binding"] == b and out["point_count"] == 1002 and len(out["rows"]) == 1000
     assert out["rows"][0] == {
         "y": 3.25,
@@ -110,12 +136,25 @@ def test_preview_adopt_point_page_portable_and_source_drift(scene, worker, monke
         binding=b,
         preview_id=out["preview_id"],
         preview_sha256=out["preview_sha256"],
+        **selected,
     )
+    wrong = "spotiflow-general" if name == "fluo_live" else "spotiflow-fluo-live"
+    with pytest.raises(ValueError, match="exact Spotiflow preview"):
+        dispatch_research("research_spotiflow_adopt", req | {"model_id": wrong})
+    if name != "fluo_live":
+        with pytest.raises(ValueError, match="exact Spotiflow preview"):
+            dispatch_research(
+                "research_spotiflow_adopt", {k: v for k, v in req.items() if k != "model_id"}
+            )
+    with pytest.raises(ValueError):
+        dispatch_research("research_spotiflow_adopt", req | {"binding": b | {"model_id": wrong}})
+    assert spotiflow.list_tables(w, b) == {"tables": []}
     with pytest.raises(ValueError, match="exact Spotiflow preview"):
         dispatch_research("research_spotiflow_adopt", req | {"preview_sha256": "a" * 64})
     table = dispatch_research("research_spotiflow_adopt", req)
     assert dispatch_research("research_spotiflow_adopt", req) == table
     assert table["native_receipt"] == out["native_receipt"]
+    assert table["model"] == receipt["model_version"]
     assert table["file_sha256"] == hashlib.sha256(csv).hexdigest()
     assert (
         table["native_receipt"]["input_plane_sha256"]
@@ -217,6 +256,11 @@ def test_cache_tampering_and_study_receipt_rejected(scene, worker, monkeypatch):
     data = w.project.documents(spotiflow.KIND, document_id=summary["id"])[0]["data"]
     for path, bad in [
         (("model_license",), "unknown"),
+        (("model_id",), "spotiflow-hybiss"),
+        (("model_version",), "general 0.6.0 best"),
+        (("model_files_sha256", "best.pt"), backend.GENERAL.members["best.pt"][1]),
+        (("archive_sha256",), backend.GENERAL.sha256),
+        (("parameters", "prob_thresh"), backend.GENERAL.probability),
         (("parameters", "device"), "mps"),
         (("parameters", "exclude_border"), 0),
         (("parameters", "n_tiles"), [2, 2]),
@@ -228,6 +272,9 @@ def test_cache_tampering_and_study_receipt_rejected(scene, worker, monkeypatch):
         for part in path[:-1]:
             cursor = cursor[part]
         cursor[path[-1]] = bad
+        modified["preview_sha256"] = spotiflow.native_preview_sha(
+            b, modified["native_receipt"], modified["preview_id"]
+        )
         with pytest.raises(ValueError):
             spotiflow.validate(
                 modified, w.project.source(b["source_id"]), spotiflow._digest(modified)[:32]
@@ -302,3 +349,123 @@ def test_setup_rejects_unpinned_files_without_execution(tmp_path, monkeypatch):
         backend.register_spotiflow_runtime(tmp_path)
     assert not (tmp_path / "models").exists()
     assert str(tmp_path) not in json.dumps(backend.spotiflow_status())
+
+
+@pytest.mark.parametrize("bad", [None, [], 0, "", "spotiflow-unknown", "../general"])
+def test_unrecognized_detector_rejected_before_setup_or_execution(
+    scene, bad, monkeypatch, tmp_path
+):
+    w, binding, _, _ = scene
+    home = tmp_path / "models"
+    monkeypatch.setenv("LOCI_MODEL_HOME", str(home))
+    for method, params in [("status", {}), ("install", {"path": str(tmp_path)})]:
+        with pytest.raises(ValueError, match="model identity"):
+            dispatch_research("research_spotiflow_" + method, params | {"model_id": bad})
+    with pytest.raises(ValueError, match="model identity"):
+        submit_job(w, binding | {"model_id": bad}, "invalid-model", "spotiflow_preview")
+    assert not home.exists()
+
+
+def test_setup_selects_separate_archives_in_shared_store(scene, monkeypatch, tmp_path):
+    w, binding, _, _ = scene
+    monkeypatch.setenv("LOCI_MODEL_HOME", str(tmp_path / "models"))
+    monkeypatch.setattr(backend, "supported", lambda: True)
+    path = str(tmp_path / "selected.zip")
+    for method, params in [
+        ("status", {"path": path}),
+        ("install", {"path": path, "threshold": 0.3}),
+        ("register", {"path": path, "model_id": backend.MODEL_ID}),
+    ]:
+        with pytest.raises(ValueError):
+            dispatch_research("research_spotiflow_" + method, params)
+    with pytest.raises(ValueError):
+        submit_job(w, binding | {"threshold": 0.3}, "invalid-field", "spotiflow_preview")
+
+    def read(file, limit, *, exact):
+        assert exact
+        model = next(m for m in backend.CHECKPOINTS.values() if m.size == limit)
+        return model.archive.encode() if str(file) == path else file.read_bytes()
+
+    monkeypatch.setattr(backend, "_read", read)
+    digests = {m.archive.encode(): m.sha256 for m in backend.CHECKPOINTS.values()}
+    monkeypatch.setattr(backend, "_sha", digests.__getitem__)
+    monkeypatch.setattr(backend, "_registered", lambda: tmp_path)
+    for model in backend.CHECKPOINTS.values():
+        params = {"model_id": model.model_id}
+        assert not dispatch_research("research_spotiflow_status", params)["model_ready"]
+        status = dispatch_research("research_spotiflow_install", params | {"path": path})
+        assert status["model_ready"] and status["model_id"] == model.model_id
+        assert status["archive_sha256"] == model.sha256 and status["archive_bytes"] == model.size
+        assert status["model_version"] == model.version
+        assert str(tmp_path) not in canonical_json(status)
+    assert {p.name for p in backend._store().iterdir()} == {
+        "general.zip",
+        "hybiss.zip",
+        "synth_complex.zip",
+        "fluo_live.zip",
+    }
+    (backend._store() / "general.zip").write_bytes(b"hybiss.zip")
+    assert not backend.spotiflow_status("spotiflow-general")["model_ready"]
+    assert backend.spotiflow_status()["model_ready"]
+
+
+def test_rehashed_cache_cannot_switch_checkpoint(scene, worker, monkeypatch):
+    w, binding, _, pixels = scene
+    install_fixture_prediction(monkeypatch, pixels)
+    job = submit_job(w, binding, "substitution", "spotiflow_preview")
+    run_job(w, job["id"])
+    key = PREFIX + job["id"]
+    with w.project.connection() as db:
+        cached = parse_json(
+            db.execute("SELECT value FROM metadata WHERE key=?", (key,)).fetchone()[0]
+        )
+        output = cached["output"]
+        receipt = output["native_receipt"]
+        receipt.update(backend.GENERAL.identity())
+        receipt["parameters"]["prob_thresh"] = backend.GENERAL.probability
+        output["preview_sha256"] = spotiflow.native_preview_sha(binding, receipt, job["id"])
+        cached["output_sha256"] = spotiflow._digest(output)
+        db.execute("UPDATE metadata SET value=? WHERE key=?", (canonical_json(cached), key))
+    with pytest.raises(ValueError, match="identity changed"):
+        get_preview(w.project, job["id"])
+
+
+@pytest.mark.parametrize("field", ["model_version", "archive_sha256", "prob_thresh", "file"])
+def test_isolated_worker_rejects_drift_before_runtime_import(tmp_path, field):
+    spec = backend.HYBISS.worker_spec()
+    altered = copy.deepcopy(spec)
+    if field != "file":
+        altered[field] = backend.GENERAL.worker_spec()[field]
+    folder = tmp_path / "model"
+    folder.mkdir()
+    for member in backend.HYBISS.members:
+        (folder / member).write_bytes(b"unverified")
+    (tmp_path / "input.json").write_text(canonical_json({"model": altered}))
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            "-B",
+            "-S",
+            "-c",
+            backend.CPU_PROGRAM,
+            str(tmp_path),
+            str(tmp_path),
+            str(os.getpid()),
+            canonical_json(spec),
+        ],
+        env={**os.environ, "TORCH_FORCE_WEIGHTS_ONLY_LOAD": "1"},
+        capture_output=True,
+        timeout=10,
+    )
+    assert result.returncode != 0
+    message = b"file digest" if field == "file" else b"identity or load policy"
+    assert message in result.stderr
+
+
+def test_detector_threshold_applies_before_csv_rounding(tmp_path):
+    np.array([[3, 5, 10, 0.53199]], dtype="<f8").tofile(tmp_path / "points.raw")
+    (tmp_path / "points.csv").write_bytes(backend.CSV_HEADER + b"3,5,10,0.532\n")
+    with pytest.raises(ValueError, match="invalid native point"):
+        backend._outputs(tmp_path, (64, 80), lambda: None, backend.HYBISS)
+    assert backend._outputs(tmp_path, (64, 80), lambda: None, backend.GENERAL)[1] == 1

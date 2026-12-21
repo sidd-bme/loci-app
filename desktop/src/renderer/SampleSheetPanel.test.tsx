@@ -79,8 +79,8 @@ describe("SampleSheetPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Download template" }));
     await waitFor(() => expect(createObjectURL).toHaveBeenCalledWith(expect.any(Blob))); expect(click).toHaveBeenCalledOnce(); click.mockRestore();
     await prepare();
-    expect(screen.getByRole("table", { name: /Every CSV row/ })).toHaveTextContent("Control");
-    expect(screen.getByRole("table", { name: /Every CSV row/ })).toHaveTextContent("Treatment");
+    expect(screen.getByRole("table", { name: "Proposed metadata changes" })).toHaveTextContent("Control");
+    expect(screen.getByRole("table", { name: "Proposed metadata changes" })).toHaveTextContent("Treatment");
     fireEvent.click(screen.getByRole("button", { name: /^Apply (sample sheet|to 1 images)$/ }));
     await waitFor(() => expect(view.execute).toHaveBeenCalledWith("sample_sheet_apply", { preview: sheetPreview() }));
     await screen.findByText("Applied sample metadata for 1 images.");
@@ -111,7 +111,7 @@ describe("SampleSheetPanel", () => {
     ];
     const view = mount({ execute: async (operation) => operation === "sample_sheet_preview" ? invalid : undefined });
     setCsv(csv); await prepare();
-    expect(screen.getByText("2 matched rows, 1 unmatched rows")).toBeVisible();
+    expect(screen.getByText("2 matched, 1 unmatched")).toBeVisible();
     expect(screen.getAllByText("Conflicting duplicate source_id")).toHaveLength(2);
     expect(screen.getByText("Unknown source_id")).toBeVisible(); expect(screen.getByText("Sample is required")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: /^Apply (sample sheet|to 1 images)$/ }));

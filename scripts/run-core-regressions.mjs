@@ -26,6 +26,7 @@ import { createReadStream, promises as fs } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { checkMacStoragePreflight } from "./mac-storage-preflight.mjs";
 import {
   computeReceiptSha256,
   isDirectExecution,
@@ -92,11 +93,11 @@ function selectedSourceChecks(options) {
   return options.checks;
 }
 
-export function parseArgs(args) {
+export function parseArgs(args, env = process.env) {
   const options = {
     mode: null,
-    app: process.env.LOCI_PACKAGED_APP || null,
-    outputRoot: process.env.LOCI_QA_OUTPUT_ROOT || null,
+    app: env.LOCI_PACKAGED_APP || null,
+    outputRoot: env.LOCI_QA_OUTPUT_ROOT || null,
     continueOnError: false,
     help: false,
   };
@@ -406,6 +407,59 @@ export async function runCoreRegressions(options, dependencies = {}) {
         `Output root must be outside the repository or under .loci: ${outputRoot}`,
         "output_root",
       );
+    }
+    if (options.app) {
+      const storagePreflight = dependencies.storagePreflight ?? checkMacStoragePreflight;
+      let storageResult;
+      try {
+        storageResult = await storagePreflight({
+          workflow: "core-regressions-packaged",
+          targetPath: outputRoot,
+          tempPath: baseEnv.TMPDIR && String(baseEnv.TMPDIR).trim() !== "" ? baseEnv.TMPDIR : undefined,
+          env: baseEnv,
+          platform,
+          throwOnBlock: false,
+        });
+      } catch (err) {
+        return failRunner(err instanceof Error ? err.message : String(err), "storage");
+      }
+      if (storageResult && storageResult.status !== "skipped") {
+        report.prerequisites.storage = {
+          status: storageResult.ok ? storageResult.status : "missing",
+          mode: storageResult.mode,
+          volumes: storageResult.volumes.map((volume) => ({
+            roles: volume.roles,
+            device_id: volume.deviceId,
+            resolved_paths: volume.entries.map((entry) => entry.resolvedPath),
+            total_bytes: volume.totalBytes,
+            available_bytes: volume.availableBytes,
+            expected_peak_bytes: volume.expectedPeakBytes,
+            projected_free_bytes: volume.projectedFreeBytes,
+            reserve_bytes: volume.reserveBytes,
+            warn_bytes: volume.warnBytes,
+            status: volume.status,
+          })),
+          unavailable: storageResult.unavailable,
+        };
+        if (storageResult.messages?.length > 0) {
+          const warn = logger.warn ?? logger.error;
+          if (typeof warn === "function") {
+            for (const line of storageResult.messages) warn.call(logger, line);
+          }
+        }
+        if (!storageResult.ok) {
+          const detail = report.prerequisites.storage;
+          const failedReport = failRunner(storageResult.messages.join("\n"), "storage");
+          if (detail) {
+            failedReport.prerequisites.storage = {
+              ...detail,
+              status: "missing",
+              error: failedReport.error,
+            };
+          }
+          return failedReport;
+        }
+      }
     }
   }
 
@@ -815,6 +869,9 @@ Options:
   --output-root=DIR    Directory to store test receipts and logs
   --continue-on-error  Continue remaining checks if a check fails (overall status still fails)
   --help, -h           Show this help message
+
+Environment:
+  LOCI_DISK_PREFLIGHT  macOS packaged mode: off|0|false, warn (default locally), or enforce|1|true
 `);
       process.exit(0);
     }

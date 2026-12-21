@@ -8,17 +8,42 @@ import numpy as np
 
 from . import spotiflow as tables
 from . import spotiflow_inference as backend
-from .research_project import checked_id
+from .research_project import canonical_json, checked_id
 
 MAX_PREVIEW_ROWS = 1000
 
 
-def preflight(w, binding, check=None):
+def _selection(request):
+    if not isinstance(request, dict) or set(request) - {"model_id"} != tables.BINDING_KEYS:
+        raise ValueError("Choose an exact Spotiflow plane and model")
+    binding = dict(request)
+    model = backend.checkpoint(binding.pop("model_id", backend.MODEL_ID))
+    return binding, model.model_id
+
+
+def _job_selection(job):
+    expected = tables._digest({"operation": "spotiflow_preview", "request": job["request"]})
+    if (
+        job["operation"] != "spotiflow_preview"
+        or job.get("owner") is not None
+        or job["request_hash"] != expected
+    ):
+        raise ValueError("Spotiflow preview requires an unchanged manual job")
+    return _selection(job["request"].get("task_request"))
+
+
+def _source(w, binding, check=None):
     source = tables._source(w, binding, check=check)
     backend.validate_spotiflow_grid(
         (binding["height"], binding["width"]), source["metadata"]["channel_dtypes"][binding["c"]]
     )
     return source
+
+
+def preflight(w, request, check=None):
+    binding, model_id = _selection(request)
+    _source(w, binding, check)
+    return binding, model_id
 
 
 def _plane(w, binding):
@@ -64,16 +89,26 @@ def _public(binding, csv, receipt, job_id):
     }
 
 
-def preview(w, binding, job_id, publication_guard=None):
+def validate_cached_preview(job, public, csv):
+    binding, model_id = _job_selection(job)
+    receipt = public["native_receipt"]
+    backend.validate_receipt(
+        receipt,
+        shape_yx=[binding["height"], binding["width"]],
+        point_count=public.get("point_count"),
+        output_sha256=tables._sha(csv.encode()),
+    )
+    if receipt["model_id"] != model_id or canonical_json(public) != canonical_json(
+        _public(binding, csv, receipt, job["id"])
+    ):
+        raise ValueError("Stored Spotiflow preview rows or identity changed")
+
+
+def preview(w, request, job_id, publication_guard=None):
     if not job_id:
         raise ValueError("Submit a Spotiflow preview job before inference")
     job = w.project.job(job_id)
-    if (
-        job["operation"] != "spotiflow_preview"
-        or job.get("owner") is not None
-        or job["request"].get("task_request") != binding
-        or job["state"] != "running"
-    ):
+    if job["state"] != "running" or _job_selection(job) != _selection(request):
         raise ValueError("Spotiflow inference requires its exact running manual preview")
     last_poll = 0.0
 
@@ -89,35 +124,34 @@ def preview(w, binding, job_id, publication_guard=None):
                 raise InterruptedError("Spotiflow preview was cancelled")
 
     check(force=True)
-    preflight(w, binding, check)
+    binding, model_id = preflight(w, request, check)
     image = _plane(w, binding)
-    raw, receipt = backend.run_spotiflow(image, cancel_check=check)
+    raw, receipt = backend.run_spotiflow(image, model_id=model_id, cancel_check=check)
     check(force=True)
-    verify_pixels(image, receipt)
     backend.validate_receipt(
         receipt,
         shape_yx=image.shape,
         point_count=receipt["point_count"],
         output_sha256=tables._sha(raw),
     )
+    if receipt["model_id"] != model_id:
+        raise ValueError("Spotiflow detector differs from the requested model")
+    verify_pixels(image, receipt)
     tables._source(w, binding, check=check)
     csv = raw.decode("ascii")
     return _public(binding, csv, receipt, job_id) | {"_native_csv": csv}
 
 
-def adopt(w, binding, preview_id, preview_sha256):
+def adopt(w, binding, preview_id, preview_sha256, *, model_id=backend.MODEL_ID):
     from .research_task_preview import get_preview
 
     checked_id(preview_id)
-    source = preflight(w, binding)
+    backend.checkpoint(model_id)
+    source = _source(w, binding)
 
     def retained():
         job = w.project.job(preview_id)
-        if (
-            job["operation"] != "spotiflow_preview"
-            or job.get("owner") is not None
-            or job["request"].get("task_request") != binding
-        ):
+        if _job_selection(job) != (binding, model_id):
             raise ValueError("Choose the exact Spotiflow preview for this native plane")
         cached = get_preview(w.project, preview_id, include_spotiflow_csv=True)
         record = cached["preview"]
@@ -126,6 +160,7 @@ def adopt(w, binding, preview_id, preview_sha256):
             or record["source_id"] != binding["source_id"]
             or record["source_sha256"] != binding["source_sha256"]
             or record["output"].get("binding") != binding
+            or record["output"]["native_receipt"]["model_id"] != model_id
             or record["output"].get("preview_id") != preview_id
             or record["output"].get("preview_sha256") != preview_sha256
             or "native_csv" not in cached
@@ -135,19 +170,11 @@ def adopt(w, binding, preview_id, preview_sha256):
 
     public, csv = retained()
     receipt = public["native_receipt"]
-    backend.validate_receipt(
-        receipt,
-        shape_yx=[binding["height"], binding["width"]],
-        point_count=public["point_count"],
-        output_sha256=tables._sha(csv.encode()),
-    )
-    if public != _public(binding, csv, receipt, preview_id):
-        raise ValueError("Stored Spotiflow preview rows or identity changed")
     verify_pixels(_plane(w, binding), receipt)
     data = dict(
         **binding,
         schema=tables.NATIVE_SCHEMA,
-        model=backend.MODEL_VERSION,
+        model=receipt["model_version"],
         software_version=tables.VERSION,
         registration=tables.REGISTRATION,
         file_sha256=receipt["output_sha256"],

@@ -605,9 +605,36 @@ describe("preload research batch bridge", () => {
     expect(electronMocks.invoke).toHaveBeenLastCalledWith("loci-research:stardist-install-tapenade-weights");
     await researchApi.installStarDist2DModel!();
     expect(electronMocks.invoke).toHaveBeenLastCalledWith("loci-research:stardist-install-stardist2d-weights");
+    await researchApi.stardist2dStatus!(undefined);
+    expect(electronMocks.invoke).toHaveBeenLastCalledWith("loci-research:stardist2d-status");
+    await researchApi.setupStarDist2D!("weights", undefined);
+    expect(electronMocks.invoke).toHaveBeenLastCalledWith("loci-research:stardist2d-setup", "weights");
+    const dsb = "stardist-2d-paper-dsb2018";
+    await researchApi.stardist2dStatus!(dsb);
+    expect(electronMocks.invoke).toHaveBeenLastCalledWith("loci-research:stardist2d-status", dsb);
+    await researchApi.setupStarDist2D!("weights", dsb);
+    expect(electronMocks.invoke).toHaveBeenLastCalledWith("loci-research:stardist2d-setup", "weights", dsb);
+    await researchApi.installStarDist2DModel!(dsb);
+    expect(electronMocks.invoke).toHaveBeenLastCalledWith("loci-research:stardist-install-stardist2d-weights", dsb);
     await researchApi.stardistInstallProgress!();
     expect(electronMocks.invoke).toHaveBeenLastCalledWith("loci-research:stardist-install-progress");
     await researchApi.cancelStarDistInstall!();
     expect(electronMocks.invoke).toHaveBeenLastCalledWith("loci-research:stardist-install-cancel");
+    const plane = { source_id: "a".repeat(32), source_sha256: "b".repeat(64), series: 0, t: 0, c: 1, z: 0, width: 64, height: 128 };
+    const previewId = "c".repeat(32), previewSha = "d".repeat(64);
+    for (const modelId of [undefined, "spotiflow-general", "spotiflow-synth-complex", "spotiflow-hybiss"] as const) {
+      const selector = modelId === undefined ? [] : [modelId];
+      await researchApi.spotiflowStatus!(modelId);
+      expect(electronMocks.invoke).toHaveBeenLastCalledWith("loci-research:spotiflow-status", ...selector);
+      await researchApi.setupSpotiflow!("weights", modelId);
+      expect(electronMocks.invoke).toHaveBeenLastCalledWith("loci-research:spotiflow-setup", "weights", ...selector);
+      await researchApi.installSpotiflowModel!(modelId);
+      expect(electronMocks.invoke).toHaveBeenLastCalledWith("loci-research:spotiflow-install-weights", ...selector);
+      await researchApi.previewSpotiflow!(plane, modelId);
+      expect(electronMocks.invoke).toHaveBeenLastCalledWith("loci-research:execute", "spotiflow_preview",
+        modelId === undefined ? plane : { ...plane, model_id: modelId });
+      await researchApi.saveSpotiflow!(plane, previewId, previewSha, modelId);
+      expect(electronMocks.invoke).toHaveBeenLastCalledWith("loci-research:spotiflow-adopt", plane, previewId, previewSha, ...selector);
+    }
   });
 });

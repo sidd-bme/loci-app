@@ -1,3 +1,4 @@
+import { useZooSetupChange } from "./model-zoo/setup-change";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ResearchSelection, ResearchSource } from "../shared/research-contracts";
 import {
@@ -77,6 +78,8 @@ export function OrganoidPositionsPanel({
   const [preview, setPreview] = useState<ReviewedPreview | null>(null);
   const [settings, setSettings] = useState<{ scope: string; fields: RegionFields } | null>(null);
   const [activity, setActivity] = useState<Activity | null>(null);
+  const [statusCheck, setStatusCheck] = useState(0);
+  useZooSetupChange("organoidtracker-2", activity !== null, () => setStatusCheck(n => n + 1));
   const [cancelling, setCancelling] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -116,6 +119,10 @@ export function OrganoidPositionsPanel({
     api.organoidPositionsStatus?.().then(value => {
       if (current) setStatus(value);
     }).catch(() => { if (current) setError("OrganoidTracker setup status could not be read."); });
+    return () => { current = false; };
+  }, [api, binding, statusCheck]);
+  useEffect(() => {
+    let current = true;
     api.listOrganoidPositions?.(binding).then(value => {
       if (current) setSets(previous => [...previous, ...value.filter(v => !previous.some(item => item.id === v.id))]);
     }).catch(() => { if (current) setError("Saved nuclear positions could not be listed."); });
@@ -264,8 +271,7 @@ export function OrganoidPositionsPanel({
   const regionLabels: Record<RegionField, string> = {
     x: "X start (px)", y: "Y start (px)", width: "Width (px)", height: "Height (px)", z: "First Z section", z_stop: "Last Z section",
   };
-  return <section className="research-panel organoid-positions-panel" aria-label="OrganoidTracker positions">
-    <h3>OrganoidTracker positions</h3>
+  const detector = <>
     <p>Detect nuclear centers in one time point using the selected channel and the following frame.</p>
     {dimensions && fields && <>
       <div className="organoid-position-fields">
@@ -322,9 +328,14 @@ export function OrganoidPositionsPanel({
         onClick={() => void runPreview()}>Preview positions</button>
       {activePreview && <button type="button" disabled={unavailable || !canNavigate || drawing || !api.saveOrganoidPositions}
         onClick={() => void save()}>Save positions</button>}
-      {(activity === "preview" || activity === "download") &&
-        <button type="button" disabled={cancelling} onClick={() => void cancel()}>{activity === "preview" ? "Cancel preview" : "Cancel download"}</button>}
     </div>
+  </>;
+  return <section className="research-panel organoid-positions-panel" aria-label="OrganoidTracker positions">
+    {typeof defaultTarget === "string"
+      ? <details className="tracking-requirements"><summary>OrganoidTracker positions</summary>{detector}</details>
+      : <><h3>OrganoidTracker positions</h3>{detector}</>}
+    {(activity === "preview" || activity === "download") &&
+      <button type="button" disabled={cancelling} onClick={() => void cancel()}>{activity === "preview" ? "Cancel preview" : "Cancel download"}</button>}
     {activity && <p role="status">{{
       download: "Downloading and verifying checkpoint…", weights: "Verifying selected checkpoint…",
       preview: "Detecting nuclear centers…", save: "Saving nuclear positions…", open: "Opening saved positions…",

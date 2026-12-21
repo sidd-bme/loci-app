@@ -21,7 +21,7 @@ import {
   requiredPath,
   sha256,
 } from "./research-model-workbench.qa.mjs";
-import { installAtlasPickers, openAtlasAction } from "./model-atlas-qa-helpers.mjs";
+import { downloadFromZoo, installAtlasPickers, openAtlasAction } from "./model-atlas-qa-helpers.mjs";
 import { fileMenuAction, waitForSnapshot } from "./workbench-qa-helpers.mjs";
 
 const source = requiredPath("LOCI_QA_STARDIST2D_SOURCE");
@@ -29,7 +29,11 @@ const managedInstall = process.argv.includes("--managed-install");
 const archive = managedInstall ? null : requiredPath("LOCI_QA_STARDIST2D_ARCHIVE");
 const runtime = managedInstall ? null : requiredPath("LOCI_QA_STARDIST2D_RUNTIME");
 const sourceHash = "d9f5b2b19eeb6648374eafbbb686289bb05c70110d311765ecdabb859463b194";
-const archiveHash = "4ad678d0758eed6e55625f1b5ae30771e59adb79f1239e09b9772eac8846c3dd";
+const paper = process.argv.includes("--paper");
+const fromZoo = managedInstall && (paper || process.env.LOCI_QA_ZOO_DOWNLOAD === "1");
+if (paper && !managedInstall && !process.argv.includes("--fixture-preflight")) throw Error("Use --paper with --managed-install.");
+const modelId = paper ? "stardist-2d-paper-dsb2018" : "stardist-2d-versatile-fluo";
+const archiveHash = paper ? "4c11cf68512341d9e8ce3d1278c64ceb8ac400582739f85fcab079a2e82840d2" : "4ad678d0758eed6e55625f1b5ae30771e59adb79f1239e09b9772eac8846c3dd";
 const cancelFirst = process.argv.includes("--cancel-first");
 
 await plainFile(source, "StarDist 2D fluorescence source plane");
@@ -74,17 +78,19 @@ async function verifyResult(page, result, sourceId, expectedDisposition) {
     level: 0,
   });
   assert.deepEqual(record.provenance.measurement_channels, [0]);
-  assert.equal(model.model_id, "stardist-2d-versatile-fluo");
+  assert.equal(model.model_id, modelId);
+  assert.equal(model.parameters.prob_thresh, paper ? 0.4178193636640508 : 0.479071463157368);
+  assert.equal(model.parameters.nms_thresh, paper ? 0.5 : 0.3);
   assert.equal(model.archive_sha256, archiveHash);
   assert.equal(
     model.weights_sha256,
-    "42202bd269c8106782316f1a2c75afb3f5ffa65e525c2e155ee0ced3a95da349",
+    paper ? "784816ab04540be9d5069bea3de1183e1843c1a4a91abbec0b373e31f037fd39" : "42202bd269c8106782316f1a2c75afb3f5ffa65e525c2e155ee0ced3a95da349",
   );
   assert.equal(model.parameters.device, "CPU");
   assert.deepEqual(model.parameters.percentile_window, [3, 57]);
   assert.deepEqual(model.parameters.n_tiles, [1, 1]);
-  // UINT32 little-endian IDs from the publisher's decoded prediction.png.
-  assert.equal(model.output_sha256, "467c0cad2cc9988c1f090fa181edd9c6daea96c0be5380eebdf85ce6f198376e");
+  // UINT32 little-endian labels from the two independent StarDist reference runs.
+  assert.equal(model.output_sha256, paper ? "bc94f87fe49adb2ff85b316f456f2b8740d4b08ccad1e23dadc72c3db70c5b0a" : "467c0cad2cc9988c1f090fa181edd9c6daea96c0be5380eebdf85ce6f198376e");
   assert.equal(
     model.input_pixel_sha256,
     "f94d0d602cba1abf3625be847ccd667b4df9ec8d3800438a5845c457cfb19c68",
@@ -106,12 +112,12 @@ async function verifyResult(page, result, sourceId, expectedDisposition) {
   );
   assert.equal(
     rows.reduce((sum, r) => sum + r[1], 0),
-    46_727,
+    paper ? 48_518 : 46_727,
   );
-  assert.equal(rows.reduce((sum, r) => sum + r[2], 0), 1_288_383);
+  assert.equal(rows.reduce((sum, r) => sum + r[2], 0), paper ? 1_310_816 : 1_288_383);
   const rowsSha256 = createHash("sha256").update(JSON.stringify(rows)).digest("hex");
   // Computed independently from source.png and prediction.png in numeric label order.
-  assert.equal(rowsSha256, "00be271b0a3dd2b97dad5707c59ab4d692ad1818fb0087b9a284a9236a2355ae");
+  assert.equal(rowsSha256, paper ? "35951913535ee45137c16e44d443ca53638c53df55f0e584c262e98e5de75c2d" : "00be271b0a3dd2b97dad5707c59ab4d692ad1818fb0087b9a284a9236a2355ae");
   return {
     id: result.id,
     revision_hash: result.revision_hash,
@@ -182,21 +188,47 @@ async function journey() {
     await page.locator(`[data-viewer-source="${sourceId}"][data-prepared="true"]`).waitFor();
 
     report.stage = "Verify missing setup";
-    await openAtlasAction(page, "stardist-2d-versatile-fluo", "Run on this plane");
     const panel = page.getByRole("region", { name: "StarDist 2D nuclei", exact: true });
     const predict = panel.getByRole("button", { name: "Run and save nuclear labels", exact: true });
-    const status = () => page.evaluate(() => window.lociResearch.stardist2dStatus());
-    assert.deepEqual(await status(), {
+    const status = () => page.evaluate(id => window.lociResearch.stardist2dStatus(id), modelId);
+    const initial = await status();
+    if (paper) {
+      assert.equal(initial.model_id, modelId);
+      assert.equal(initial.archive_sha256, archiveHash);
+      assert.equal(initial.model_ready, false);
+      assert.equal(initial.runtime_ready, false);
+      assert.equal(initial.ready, false);
+      assert.equal(initial.platform_supported, true);
+    } else assert.deepEqual(initial, {
       platform_supported: true,
       ready: false,
       model_ready: false,
       runtime_ready: false,
       runtime_shared: false,
     });
-    assert.equal(await predict.isEnabled(), false);
-    await page.screenshot({ path: path.join(output, "01-missing-setup.png") });
+    await openAtlasAction(page, "stardist-2d-versatile-fluo", "Run on this plane", fromZoo ? async zoo => {
+      report.stage = "Set up runtime and selected checkpoint from Model Zoo";
+      report.catalog = await downloadFromZoo(page, zoo, output, {
+        variant: { label: "StarDist checkpoint", id: modelId }, storage: /StarDist 2D/, runtime: true, checkBackground: paper,
+      });
+    } : undefined);
+    if (!fromZoo) {
+      assert.equal(await predict.isEnabled(), false);
+      await page.screenshot({ path: path.join(output, "01-missing-setup.png") });
+    }
 
-    if (managedInstall) {
+    if (fromZoo) {
+      const installed = await status();
+      const peer = await page.evaluate(() => window.lociResearch.tapenadeStatus());
+      assert.ok(installed.ready && installed.runtime_shared);
+      assert.ok(peer.runtime_ready && !peer.model_ready && !peer.ready);
+      if (paper) {
+        const other = await page.evaluate(() => window.lociResearch.stardist2dStatus());
+        assert.ok(other.runtime_ready && !other.model_ready && !other.ready);
+        assert.equal(installed.archive_sha256, archiveHash);
+      }
+      report.installation = { mode: "zoo", installed, peer };
+    } else if (managedInstall) {
       report.stage = "Review and install shared StarDist CPU environment and 2D checkpoint";
       const approve = panel.getByRole("button", { name: "Download and install", exact: true });
       const failure = panel.getByRole("alert");

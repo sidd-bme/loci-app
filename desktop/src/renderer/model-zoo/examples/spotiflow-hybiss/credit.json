@@ -1,0 +1,66 @@
+{
+  "modelId": "spotiflow-hybiss",
+  "modelVersion": "hybiss 0.6.0 · Spotiflow 0.6.5",
+  "kind": "prediction",
+  "subject": "Telomeres in a live HeLa fluorescence field. The displayed crop contains 75 predicted centers.",
+  "attribution": "Albert Dominguez Mantes and coauthors, Spotiflow manuscript dataset. Loci rendered one crop and overlaid the centers returned by the released detector.",
+  "imageLicense": "BSD-3-Clause (Spotiflow manuscript dataset)",
+  "licenseUrl": "https://opensource.org/license/bsd-3-clause",
+  "sourceUrl": "https://doi.org/10.5281/zenodo.14914082",
+  "sourceAssetUrl": "https://zenodo.org/records/14914082/files/spotiflow_datasets.zip",
+  "publicationUrl": "https://doi.org/10.1038/s41592-025-02662-x",
+  "displayTransform": "Both panels show Y 736–959 and X 72–295 of the same YX image at a shared linear display window of 100–140 recorded intensity units. Each ring is centered on a returned CSV position; its radius of 2.9 pixels is a display choice.",
+  "predictionOrigin": "External CPU inference with the released hybiss best checkpoint on the entire test image. Of 742 predictions, 732 matched one of 914 manual annotations within 3 native pixels; the matched median distance was 0.204 px.",
+  "imageLabel": "Telomere fluorescence",
+  "comparisonLabel": "Predicted spot centers",
+  "sourceMember": "datasets/telomeres/test/img_001.tif",
+  "annotationMember": "datasets/telomeres/test/img_001.csv",
+  "sourceShapeYX": [
+    1024,
+    1024
+  ],
+  "cropYXHW": [
+    736,
+    72,
+    224,
+    224
+  ],
+  "nativePixelSizeMicrometersFromSupplement": 0.11,
+  "modelArchiveSha256": "d6221339a104cddfac77b3b8a1014bd316a7060934d69bc078f5a653cb72658b",
+  "weightsSha256": "fa5d5cb313bcfd75527f3d0962ccc3654bc7aa33359097d16f3b0835b0103bd1",
+  "csvColumns": [
+    "y",
+    "x",
+    "intensity",
+    "probability"
+  ],
+  "sourceFiles": {
+    "img_001.tif": "ade8454962a1c4ea6cb4a34447434d66378ecf2b292fcf7e04432305dec45cef",
+    "img_001.csv": "da98ed987db5f8effd6b31dae6264843be9b3dd7a418e8874646816bea86cea0",
+    "detections.csv": "7101d0d5b99577bdb6369242dd675663338cb246ad4bc9a59c6594a628117a99"
+  },
+  "files": {
+    "original.webp": {
+      "sha256": "ec04d8efce3a7ed1156a5dc3c659c78f94cb19555cd1dd4dc7a462da041b66a4",
+      "dimensionsXY": [
+        448,
+        448
+      ]
+    },
+    "overlay.webp": {
+      "sha256": "dbdd06e3ab9f6ed9543cd17beb02b13ec6e0acc8dbda44ee8adda3862f4f8e4b",
+      "dimensionsXY": [
+        448,
+        448
+      ]
+    },
+    "thumbnail.webp": {
+      "sha256": "80e6b29714aa92bbc7a30e5f557874e1b97ad84d49b75046d5387f8b50c50df7",
+      "dimensionsXY": [
+        224,
+        224
+      ]
+    }
+  },
+  "reproduction": "Run scripts/fixtures/spotiflow_telomeres.py --model hybiss with the source TIFF, original annotations and external CSV. See docs/MODEL_LIBRARY.md."
+}

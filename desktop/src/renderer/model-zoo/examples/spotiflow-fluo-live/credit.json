@@ -62,5 +62,5 @@
       ]
     }
   },
-  "reproduction": "Run scripts/fixtures/spotiflow_telomeres.py with the source TIFF, original annotations and the external CLI CSV. See docs/MODEL_LIBRARY.md for the exact invocation."
+  "reproduction": "Run scripts/fixtures/spotiflow_telomeres.py --model fluo_live with the source TIFF, original annotations and external CSV. See docs/MODEL_LIBRARY.md."
 }

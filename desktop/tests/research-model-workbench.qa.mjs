@@ -319,7 +319,7 @@ export function exactNumerics(record) {
   };
 }
 
-const syntheticBuilder = String.raw`
+export const syntheticBuilder = String.raw`
 import hashlib
 import json
 import math

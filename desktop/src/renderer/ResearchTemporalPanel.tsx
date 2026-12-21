@@ -186,6 +186,7 @@ export function ResearchTemporalPanel({
   report,
   busy,
   onBusyChange,
+  onSegment,
   onOpenResult,
   onPublished,
 }: {
@@ -194,6 +195,7 @@ export function ResearchTemporalPanel({
   report: Report;
   busy: boolean;
   onBusyChange: (busy: boolean) => void;
+  onSegment?: () => void;
   onOpenResult: (result: ResearchResult) => Promise<void>;
   onPublished: (result: ResearchResult) => Promise<void>;
 }): React.JSX.Element {
@@ -437,6 +439,17 @@ export function ResearchTemporalPanel({
     }
   };
 
+  const method = <details><summary>Tracking method</summary>
+    <p>Associations describe observations, not biological lineage or identity. Times use verified metadata or your explicit entries. Missing observations retain their reason.</p>
+  </details>;
+  if (!candidates.length && !trackingResults.length && !frames.length && !record) {
+    return <div className="research-panel research-temporal">
+      <h2>Track over time</h2>
+      <p>Start with labeled objects from at least two time points. Save each frame as a result, then return here to link them.</p>
+      {onSegment && <button type="button" disabled={busy} onClick={onSegment}>Segment &amp; measure</button>}
+      {method}
+    </div>;
+  }
   return (
     <div className="research-panel research-temporal">
       <h2>Track over time</h2>
@@ -641,7 +654,7 @@ export function ResearchTemporalPanel({
         Track using elapsed seconds
       </button>
 
-      <details><summary>Tracking method</summary><p>Associations describe observations, not biological lineage or identity. Times use verified metadata or your explicit entries; missing observations retain their reason.</p></details>
+      {method}
       <h3>Inspect tracking result</h3>
       <div className="research-actions">
         <select

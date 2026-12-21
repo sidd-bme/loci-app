@@ -439,7 +439,7 @@ try {
   const summary=review.locator(".research-result-summary-card");
   await summary.waitFor({state:"visible"});
   assert.equal(child.object_count,255,"The synthetic correction preserves 255 original object identities");
-  await summary.getByText("Summary of the first 200 of 255 objects. Use Statistics & objects for the full population.",{exact:true}).waitFor();
+  await summary.getByText("First 200 of 255 objects. Open Statistics & objects for all.",{exact:true}).waitFor();
   assert.match(await summary.innerText(),/µm²/,"Review summary displays the calibrated area unit");
   assert.deepEqual(await summary.locator(".research-stat-value small").evaluateAll(units => units.map(unit => unit.dataset.lociHelp ?? unit.title)),
     ["um^2", "um^2"], "Review summary retains the exact recorded area unit");

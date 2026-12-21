@@ -133,7 +133,8 @@ function sdkClient(policy) {
     receipt.calls.push({ name, expected_error: expectedError, ...result });
     assert.equal(result.is_error, expectedError, `${name}: ${JSON.stringify(result)}`);
     return result;
-  }, tools: async () => { const pending = receive(); child.stdin.write('{"action":"tools"}\n'); return pending; },
+  }, modelGuides: async () => { const pending = receive(); child.stdin.write('{"action":"model_guides"}\n'); return pending; },
+  tools: async () => { const pending = receive(); child.stdin.write('{"action":"tools"}\n'); return pending; },
   close: async () => {
     child.stdin.end(); let timer;
     try {
@@ -296,6 +297,17 @@ try {
   const tools = (await client.tools()).tools;
   for (const name of ['source_image', 'source_display', 'set_source_display', 'preview_recipe', 'submit_recipe', 'export_vision_handoff', 'export_result']) assert.ok(tools.includes(name));
   assert.equal(tools.includes('review'), false);
+  // The real SDK must see the desktop's exact file choices without changing its grant.
+  const guides = await client.modelGuides();
+  const registry = await json(path.join(projectRoot, 'engine/src/loci_engine/model_guide.json'));
+  const index = guides[''].models;
+  assert.deepEqual(index.map(m => m.id), registry.map(m => m.id));
+  for (const [i, row] of index.entries()) assert.deepEqual(row.selection, registry[i].selection);
+  for (const id of ['stardist-2d-versatile-fluo', 'spotiflow-fluo-live'])
+    assert.deepEqual(guides['/' + id].model, registry.find(m => m.id === id));
+  assert.deepEqual((await client.tools()).tools, tools);
+  assert.equal(await hash(policyPath), receipt.policy_sha256);
+  receipt.checks.push('model-guide-checkpoints-and-unchanged-grant');
   const display = (await client.call('source_display', { source_id: source.id })).structured_content;
   const imageRequest = { source_id: source.id, selection: { ...fixture.selection }, channels: [{ ...display.channels[0], low: 0, high: 200, visible: true }], projection: 'plane', max_size: 64 };
   nativeImage(await client.call('source_image', { request: imageRequest }));
@@ -491,7 +503,7 @@ try {
   const reopened = await openStudy(reopenProfile, cold.env);
   await reopened.locator(`.research-sources [data-result-id="${child.result.id}"]`).click();
   await selectWorkbenchTool(reopened, 'Info');
-  await reopened.getByRole('status').filter({ hasText: 'Reviewed by agent' }).waitFor();
+  await reopened.getByRole('status').filter({ hasText: /^Reviewed by agent$/u }).waitFor();
   await selectResultSection(reopened, "Review");
   const humanReview = reopened.getByRole('button', { name: 'Mark reviewed', exact: true });
   await reopened.waitForFunction(() => [...document.querySelectorAll('button')].some(button => button.textContent.trim() === 'Mark reviewed' && !button.disabled));
@@ -500,7 +512,13 @@ try {
   await reopened.getByText(decision.reason, { exact: true }).waitFor();
   await reopened.screenshot({ path: path.join(output, '03-agent-reviewed-correction.png') }); receipt.screenshots.push('03-agent-reviewed-correction.png');
   await humanReview.click();
-  await reopened.getByRole('status').filter({ hasText: 'Reviewed by researcher' }).waitFor();
+  await reopened.getByRole('status').filter({ hasText: /^Reviewed$/u }).waitFor();
+  const historySummary = reopened.getByText('Review history', { exact: true });
+  const historyPanel = historySummary.locator('..');
+  if (!(await historyPanel.evaluate(element => element.open))) await historySummary.click();
+  await historyPanel.getByText('Reviewed by researcher', { exact: true }).waitFor();
+  assert.deepEqual(await historyPanel.locator('ol > li > strong').allTextContents(), ['Reviewed by agent', 'Reviewed by researcher']);
+  receipt.checks.push('compact-status-and-explicit-review-history');
   const superseded = (await client.call('review_history', { result_id: child.result.id })).structured_content;
   assert.equal(superseded.total_events, 2); assert.deepEqual(superseded.events[0], reviewed); assert.equal(superseded.events[1].actor, 'human');
   await client.call('review_result', { request: decision }, true);

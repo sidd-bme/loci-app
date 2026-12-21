@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 
 // Keep the named-study assertion distinct from managed session autosave and draft recovery.
-export const savedStudyLabel = "Study records saved locally";
+export const savedStudyLabel = "Records saved locally";
 
 /** Poll awaited IPC snapshots; waitForFunction treats an async predicate as truthy. */
 export async function waitForSnapshot(page, predicate, label, timeout = 30_000) {

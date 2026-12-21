@@ -5,6 +5,8 @@ import process from "node:process";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { checkMacStoragePreflight } from "../../scripts/mac-storage-preflight.mjs";
+
 const scriptDirectory = path.dirname(fileURLToPath(import.meta.url));
 export const canonicalRepositoryRoot = path.resolve(scriptDirectory, "..", "..");
 
@@ -125,6 +127,8 @@ export async function packageLocalMac({
   env = process.env,
   owner,
   platform = process.platform,
+  storagePreflight = checkMacStoragePreflight,
+  logger = console,
 } = {}) {
   const paths = packagingPaths(repositoryRoot);
   assertSafePaths(paths);
@@ -133,6 +137,21 @@ export async function packageLocalMac({
   }
   if (env.LOCI_MAC_SIGN_MODE && env.LOCI_MAC_SIGN_MODE !== "adhoc-local") {
     throw new Error(`Unsupported LOCI_MAC_SIGN_MODE: ${env.LOCI_MAC_SIGN_MODE}`);
+  }
+
+  const preflight = await storagePreflight({
+    workflow: "package-local",
+    targetPath: paths.staging,
+    tempPath: env.TMPDIR && String(env.TMPDIR).trim() !== "" ? env.TMPDIR : os.tmpdir(),
+    env,
+    platform,
+    throwOnBlock: true,
+  });
+  if (preflight?.messages?.length > 0) {
+    const warn = logger?.warn ?? logger?.error;
+    if (typeof warn === "function") {
+      for (const line of preflight.messages) warn.call(logger, line);
+    }
   }
 
   const identity = await acquirePackageLock(paths, owner);

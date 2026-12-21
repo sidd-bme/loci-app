@@ -20,6 +20,7 @@ PROFILE_IDS = {
     "cellpose-sam-v2",
     *MICROSAM_IDS,
     "stardist-2d-versatile-fluo",
+    "stardist-2d-paper-dsb2018",
     "bioimageio-nuclei-boundary-onnx",
     "puma-tissue-cpu",
 }
@@ -28,6 +29,7 @@ RENDERED_PROFILE_IDS = {
     *MICROSAM_IDS,
     "puma-tissue-cpu",
     "stardist-2d-versatile-fluo",
+    "stardist-2d-paper-dsb2018",
 }
 
 

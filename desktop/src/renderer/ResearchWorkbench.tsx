@@ -16,12 +16,13 @@ import { TapenadePanel } from "./TapenadePanel";
 import { checkedTapenadeResult, tapenadeTarget } from "../shared/tapenade";
 import { StarDist2DPanel } from "./StarDist2DPanel";
 import {
+  isStarDist2DId, STARDIST2D_DEFAULT_ID, type StarDist2DId,
   checkedStarDist2DPreview,
   checkedStarDist2DResult,
   stardist2DTarget,
 } from "../shared/stardist2d";
 import { SpotiflowPanel } from "./SpotiflowPanel";
-import { sameSpotPlane, spotPlane, spotiflowInputIssue, type SpotiflowPreview, type SpotPlane, type SpotPointOverlay } from "../shared/spotiflow";
+import { isSpotiflowId, SPOTIFLOW_DEFAULT_ID, sameSpotPlane, spotPlane, spotiflowInputIssue, type SpotiflowId, type SpotiflowPreview, type SpotPlane, type SpotPointOverlay } from "../shared/spotiflow";
 import { ResearchControlledMethodsPanel, ControlledMethodSummary } from "./ResearchControlledMethodsPanel";
 import {
   ResearchAnnotationEvaluationPanel,
@@ -39,6 +40,7 @@ import { SpatialDensityPanel } from "./SpatialDensityPanel";
 import { WoundClosureTool } from "./WoundClosureTool";
 import { ResearchMorphometricsPanel } from "./ResearchMorphometricsPanel";
 import { TissueModelPanel } from "./TissueModelPanel";
+import { modelBindings, modelOverrideUnits, modelScaleIssue, scaleText, sourceModelScale } from "./model-package-bindings";
 import { ResearchCytAssistPanel, type CytAssistCanvasClickEvent } from "./ResearchCytAssistPanel";
 import type { ViewportSpotItem, ViewportSpotOverlay } from "./cytassist-overlay";
 import { ExperimentIntensityPanel } from "./ExperimentIntensityPanel";
@@ -194,6 +196,7 @@ import { subscribeWorkbenchCommands, type WorkbenchCommand } from "./workbench-c
 import { ValidatedNumberInput, useNumericValidity } from "./ValidatedNumberInput";
 import { WorkbenchFilename } from "./WorkbenchFilename";
 import { ImageWelcome, WorkbenchTools, workbenchModifier, workbenchShortcutAvailable, recentRegistryError, type WorkbenchTab } from "./WorkbenchChrome";
+import { imageTask } from "./workbench-discovery";
 import { FirstStudyGuide } from "./FirstStudyGuide";
 import { sourceRelinkKind } from "../shared/source-relink";
 import { RawVolumeViewport, type RawVolumeResponse, type RawVolumeRefinementRequest, type RawVolumeOpeningRenderStatus } from "./RawVolumeViewport";
@@ -222,6 +225,9 @@ import {
   type ResearchCellposeBatchConfiguration,
 } from "./ResearchCellposePanel";
 import ModelLibraryDialog from "./ModelLibraryDialog";
+import { useZooTransfer, ZooActivity } from "./model-zoo/ZooSetup";
+import { findReadyPackage, importedPackageId } from "./model-zoo/study-package";
+import type { LocalModel } from "../shared/setup";
 import { MindGrabPanel } from "./MindGrabPanel";
 import { isAtlasLabelRoute, modelDestinations } from "./model-destinations";
 import { VirtualStainPanel } from "./VirtualStainPanel";
@@ -1014,6 +1020,7 @@ export default function ResearchWorkbench({
   const [statisticsFocused, setStatisticsFocused] = useState(false);
   const [focusedPanel, setFocusedPanel] = useState<Tab | null>(null);
   const toolHeaderRef = useRef<HTMLDivElement>(null);
+  const dismissToolSearch = useRef<() => void>(null);
   useEffect(() => { setFocusedPanel(null); }, [tab]);
   const [resultSection, setResultSection] = useState<"review" | "export">("review");
   const [studySection, setStudySection] = useState<StudySection>("samples");
@@ -1021,7 +1028,7 @@ export default function ResearchWorkbench({
   const [studyOpened, setStudyOpened] = useState(false);
   const [selection, setSelection] = useState(DEFAULT_SELECTION);
   const [channelSettings, setChannelSettings] = useState<Channel[]>([]);
-  const [imageOverride, setImageOverride] = useState<{ image: string; preprocessRevision?: number } | null>(null);
+  const [imageOverride, setImageOverride] = useState<{ image: string; preprocessRevision?: number; modelPreview?: boolean } | null>(null);
   const setImage = useCallback((image: string | null) => setImageOverride(image ? { image } : null), []);
   const [orthogonalCrop, setOrthogonalCrop] = useState<{ scope: string; value: Volume } | null>(null);
   const orthogonalRequest = useRef(0);
@@ -1264,6 +1271,7 @@ export default function ResearchWorkbench({
   const [abCompareMode, setAbCompareMode] = useState(false);
   const [training, setTraining] = useState<{ scope: string; entry: TrainingEntry | null }>();
   const [trainingActivity, setTrainingActivity] = useState<string | null>(null);
+  const zooTransfer = useZooTransfer();
   const [modelLibraryState, setModelLibraryState] = useState<{
     sourceScope: string;
     initialModelId?: ModelLibrarySelectionId;
@@ -1454,15 +1462,15 @@ export default function ResearchWorkbench({
       switchDocument(() => desktopApi.setupPlantSeg!(part), false, { preserveNavigationIntent: true }) } : {}),
     ...(desktopApi.setupTapenade ? { setupTapenade: part =>
       switchDocument(() => desktopApi.setupTapenade!(part), false, { preserveNavigationIntent: true }) } : {}),
-    ...(desktopApi.setupSpotiflow ? { setupSpotiflow: part =>
-      switchDocument(() => desktopApi.setupSpotiflow!(part), false, { preserveNavigationIntent: true }) } : {}),
+    ...(desktopApi.setupSpotiflow ? { setupSpotiflow: (...args) =>
+      switchDocument(() => desktopApi.setupSpotiflow!(...args), false, { preserveNavigationIntent: true }) } : {}),
     ...(desktopApi.setupInstanSeg ? { setupInstanSeg: mode =>
       mode === "download" ? desktopApi.setupInstanSeg!(mode)
         : switchDocument(() => desktopApi.setupInstanSeg!(mode), false, { preserveNavigationIntent: true }) } : {}),
-    ...(desktopApi.setupStarDist2D ? { setupStarDist2D: part =>
-      part === "download"
-        ? desktopApi.setupStarDist2D!(part)
-        : switchDocument(() => desktopApi.setupStarDist2D!(part), false, { preserveNavigationIntent: true }) } : {}),
+    ...(desktopApi.setupStarDist2D ? { setupStarDist2D: (part, modelId) => {
+      const setup = () => modelId ? desktopApi.setupStarDist2D!(part, modelId) : desktopApi.setupStarDist2D!(part);
+      return part === "download" ? setup() : switchDocument(setup, false, { preserveNavigationIntent: true });
+    } } : {}),
     ...(desktopApi.importSpotiflow ? { importSpotiflow: (binding, model) =>
       switchDocument(() => desktopApi.importSpotiflow!(binding, model), false, { preserveNavigationIntent: true }) } : {}),
     ...(desktopApi.importOrganoidGraph ? { importOrganoidGraph: (binding, first, origin) =>
@@ -1513,6 +1521,10 @@ export default function ResearchWorkbench({
   const source =
     snapshot?.sources.find((entry) => entry.id === sourceId) ?? null;
   const sourcePreparationKey = JSON.stringify([documentEpoch, source?.id, source?.sha256, source?.locator_state]);
+  useEffect(() => {
+    setModelScale("source");
+    setModelDeclaration("");
+  }, [source?.id, source?.sha256, documentEpoch]);
   const currentSourcePreparation = sourcePreparation?.key === sourcePreparationKey ? sourcePreparation : null;
   const welcomeReadError = (value: string | null) =>
     recentReadError && value === recentReadError ? null : value;
@@ -2019,6 +2031,7 @@ export default function ResearchWorkbench({
   const spotBinding = source ? spotPlane(source, shownSelection, resolvedProjection) : "Open a native scalar image.";
   const detectedPlane = useMemo(() => spotBinding, [JSON.stringify(spotBinding)]);
   const zooModel = tab === "Phase-contrast cells" ? "livecell" : tab === "Embryo boundaries" ? "embryo" : null;
+  const [starModelId, setStarModelId] = useState<StarDist2DId>(STARDIST2D_DEFAULT_ID);
   const [microsamModelId, setMicrosamModelId] = useState<MicrosamId>(MICROSAM_ID);
   const microsamTab = tab === "µSAM box prompt";
   const showingDetectorPlane = tab === "Detected points" || tab === "2D nuclei" || tab === "3D plant cells" || tab === "3D restoration" || Boolean(zooModel) || microsamTab;
@@ -2031,12 +2044,16 @@ export default function ResearchWorkbench({
   const microsamRegion = useMemo(() => microsamBox ? microsamRegionFromBox(microsamBox) : null, [microsamBox]);
   const detectorChannels = useMemo(() => channels.map(channel => ({ ...channel, visible: channel.channel === shownSelection.c })), [channels, shownSelection.c]);
   const detectedScope = exportDraftStudy + selectionScope;
+  const [spotModelId, setSpotModelId] = useState<SpotiflowId>(SPOTIFLOW_DEFAULT_ID);
+  const spotScope = JSON.stringify([detectedScope, spotModelId]);
+  const liveSpotModel = useRef(spotModelId);
+  liveSpotModel.current = spotModelId;
   const [detectedLayer, setDetectedLayer] = useState<{ scope: string; overlay: SpotPointOverlay | null } | null>(null);
-  const showDetectedLayer = useCallback((overlay: SpotPointOverlay | null) => setDetectedLayer({ scope: detectedScope, overlay }), [detectedScope]);
+  const showDetectedLayer = useCallback((overlay: SpotPointOverlay | null) => setDetectedLayer({ scope: spotScope, overlay }), [spotScope]);
   const [spotPreview, setSpotPreview] = useState<{ scope: string; data: SpotiflowPreview } | null>(null);
   const showSpotPreview = useCallback((data: SpotiflowPreview | null) => {
-    setSpotPreview(prev => data ? { scope: detectedScope, data } : prev?.scope === detectedScope ? null : prev);
-  }, [detectedScope]);
+    setSpotPreview(prev => data ? { scope: spotScope, data } : prev?.scope === spotScope ? null : prev);
+  }, [spotScope]);
   const sourcePlaneReady = Boolean(presenting && source && viewSettingsReady && !sourceIsChanging &&
     !documentSwitching && source.locator_state !== "relink-required" && !assistantFollowing && !assistantFollowBusy &&
     !rawVolumeOpen && !abCompareMode && !surfaceOpen);
@@ -2562,9 +2579,16 @@ export default function ResearchWorkbench({
       setImage(null);
     previewScope.current = key;
   }, [channels, resolvedProjection, shownSelection, source?.id]);
-  useEffect(() => {
+  const modelPreviewToken = useRef(0);
+  useLayoutEffect(() => {
+    // A worker reply can arrive after a different output, mapping or plane was chosen.
+    modelPreviewToken.current++;
     setPendingModel(null);
+    setImageOverride(current => current?.modelPreview ? null : current);
   }, [
+    api,
+    exportDraftStudy,
+    sourcePreparationKey,
     selection,
     modelId,
     modelMapping,
@@ -2662,43 +2686,27 @@ export default function ResearchWorkbench({
       if (item && findInstalledNucleiModel([item])?.state === "ready") {
         setModelWorkingBytes((budget) => Math.max(budget, NUCLEI_MODEL_INSTALL.workingBytes));
       }
-      const channels = (
-        (item?.package as Record<string, unknown> | undefined)?.input as
-          Record<string, unknown> | undefined
-      )?.channels;
-      const declaredChannels = Array.isArray(channels)
-        ? channels.map((entry) => {
-            if (!entry || typeof entry !== "object" || Array.isArray(entry))
-              return null;
-            const record = entry as Record<string, unknown>;
-            return typeof record.name === "string" &&
-              record.name.length > 0 &&
-              Number.isInteger(record.source_index) &&
-              Number(record.source_index) >= 0
-              ? record.name
-              : null;
-          })
-        : [];
-      setModelMapping(
-        declaredChannels.length > 0 &&
-          declaredChannels.every((name) => name !== null)
-          ? declaredChannels.map((name, index) => ({
-              model_input_index: index,
-              model_channel: name!,
-              source_channel: 0,
-            }))
-          : [],
-      );
+      const bindings = modelBindings(item);
+      setModelMapping(bindings.mapping);
+      setModelProbabilityChannel(bindings.outputs[0]?.source_index ?? 0);
+      setModelScale("source");
+      setModelDeclaration("");
     },
     [],
   );
   const openModelLibrary = (initialModelId?: ModelLibrarySelectionId, initialView: "catalog" | "details" = "catalog") =>
     setModelLibraryState({ initialModelId, initialView, sourceScope: sourcePreparationKey });
+  const closeModelLibrary = () => {
+    zooTransfer.dismiss();
+    setModelLibraryState(null);
+  };
+  const setupActivity = !modelLibraryState && zooTransfer.transfer
+    ? <ZooActivity control={zooTransfer} onOpen={id => openModelLibrary(id, "details")} /> : null;
   const trainingLocked = documentSwitching || assistantFollowing || assistantFollowBusy ||
     (busy !== null && busy !== trainingActivity);
   const openTraining = (page: TrainingEntry["page"]) => {
     if (!presenting || !snapshot || trainingLocked) return;
-    setModelLibraryState(null);
+    closeModelLibrary();
     setTraining({ scope: exportDraftStudy, entry: { page, initialResult: selectedResult?.id } });
   };
   const labelSelectionLocked = !presenting || !viewSettingsReady || sourceIsChanging || documentSwitching ||
@@ -2770,9 +2778,9 @@ export default function ResearchWorkbench({
   const detectorDtype = source?.metadata.channel_dtypes?.[shownSelection.c];
   const nativeSpotDetector = useMemo(() => {
     if (typeof detectedPlane === "string" || !api.spotiflowStatus || !api.setupSpotiflow || !api.previewSpotiflow || !api.saveSpotiflow) return undefined;
-    const checkPlane = (b: SpotPlane) => {
+    const checkPlane = (b: SpotPlane, modelId: SpotiflowId = SPOTIFLOW_DEFAULT_ID) => {
       if (documentSwitch.current || currentStudyScope.current !== exportDraftStudy || selectionScope !== liveSelectionScope.current ||
-          liveModelUi.current.tab !== "Detected points" || !sameSpotPlane(b, detectedPlane))
+          liveModelUi.current.tab !== "Detected points" || liveSpotModel.current !== modelId || !sameSpotPlane(b, detectedPlane))
         throw new Error("Reopen the detector on the selected source plane.");
     };
     return {
@@ -2784,19 +2792,19 @@ export default function ResearchWorkbench({
       installProgress: api.spotiflowInstallProgress,
       cancelInstall: api.cancelSpotiflowInstall,
       unavailable: spotiflowInputIssue(detectedPlane, detectorDtype),
-      preview: async (b: SpotPlane) => {
-        checkPlane(b);
+      preview: async (b: SpotPlane, modelId?: SpotiflowId) => {
+        checkPlane(b, modelId);
         setBusy(SPOTIFLOW_RUN_BUSY);
         try {
-          const preview = await api.previewSpotiflow!(b);
-          checkPlane(b);
+          const preview = await (modelId ? api.previewSpotiflow!(b, modelId) : api.previewSpotiflow!(b));
+          checkPlane(b, modelId);
           return preview;
         } finally { setBusy(value => value === SPOTIFLOW_RUN_BUSY ? null : value); }
       },
-      save: async (b: SpotPlane, id: string, sha256: string) => {
-        checkPlane(b);
-        const table = await api.saveSpotiflow!(b, id, sha256);
-        checkPlane(b);
+      save: async (b: SpotPlane, id: string, sha256: string, modelId?: SpotiflowId) => {
+        checkPlane(b, modelId);
+        const table = await (modelId ? api.saveSpotiflow!(b, id, sha256, modelId) : api.saveSpotiflow!(b, id, sha256));
+        checkPlane(b, modelId);
         return table;
       },
     };
@@ -2815,34 +2823,36 @@ export default function ResearchWorkbench({
   ) => {
     if (route === "livecell-segment" || route === "embryo-boundary") {
       if (zooRouteUnavailable(route)) return;
-      setModelLibraryState(null);
+      closeModelLibrary();
       void openWorkbenchTab(route === "livecell-segment" ? "Phase-contrast cells" : "Embryo boundaries");
       return;
     }
     if (route === "care-planaria-restore") {
       if (zooRouteUnavailable(route)) return;
-      setModelLibraryState(null); void openWorkbenchTab("3D restoration"); return;
+      closeModelLibrary(); void openWorkbenchTab("3D restoration"); return;
     }
     if (route === "microsam-segment") {
       if (zooRouteUnavailable(route) || !isMicrosamId(modelId)) return;
       setMicrosamModelId(modelId);
-      setModelLibraryState(null); void openWorkbenchTab("µSAM box prompt"); return;
+      closeModelLibrary(); void openWorkbenchTab("µSAM box prompt"); return;
     }
     if (route === "instanseg-segment") {
       if (zooRouteUnavailable(route)) return;
-      setModelLibraryState(null); void openWorkbenchTab("Nuclei and cells"); return;
+      closeModelLibrary(); void openWorkbenchTab("Nuclei and cells"); return;
     }
     if (route === "plantseg-segment" || route === "tapenade-segment") {
       if (zooRouteUnavailable(route)) return;
-      setModelLibraryState(null); void openWorkbenchTab(route === "plantseg-segment" ? "3D plant cells" : "3D nuclei"); return;
+      closeModelLibrary(); void openWorkbenchTab(route === "plantseg-segment" ? "3D plant cells" : "3D nuclei"); return;
     }
     if (route === "stardist2d-segment") {
-      if (zooRouteUnavailable(route)) return;
-      setModelLibraryState(null); void openWorkbenchTab("2D nuclei"); return;
+      if (zooRouteUnavailable(route) || !isStarDist2DId(modelId)) return;
+      setStarModelId(modelId);
+      closeModelLibrary(); void openWorkbenchTab("2D nuclei"); return;
     }
     if (route === "spotiflow-points") {
-      if (zooRouteUnavailable(route)) return;
-      setModelLibraryState(null);
+      if (zooRouteUnavailable(route) || !isSpotiflowId(modelId)) return;
+      setSpotModelId(modelId);
+      closeModelLibrary();
       void openWorkbenchTab("Detected points");
       return;
     }
@@ -2850,13 +2860,13 @@ export default function ResearchWorkbench({
       const target = resolveAtlasLabelTarget(route);
       if (typeof target === "string") return;
       selectSourcePlane(target);
-      setModelLibraryState(null);
+      closeModelLibrary();
       setToolsHidden(false);
       openWorkbenchTab("Analyze");
       setLabelDestination(route === "labels-usam-handoff" ? route : "labels-import");
       return;
     }
-    setModelLibraryState(null);
+    closeModelLibrary();
     if (route === "open-restored-volume") {
       void openImages("files");
       return;
@@ -2913,6 +2923,33 @@ export default function ResearchWorkbench({
   );
   const hasLoadedStudy = Boolean(snapshot);
   const modelLibraryOpen = modelLibraryState !== null;
+  const openLibraryPackage = async (model: LocalModel) => {
+    const setup = window.lociSetup;
+    const sourceKey = liveModelUi.current.sourceKey;
+    const current = () => workbenchMountedRef.current && currentStudyScope.current === exportDraftStudy &&
+      liveModelUi.current.api === api && liveModelUi.current.sourceKey === sourceKey && !documentSwitch.current;
+    if (!setup || !source || !snapshot || labelSelectionLocked || localModelImporting ||
+        modelLibraryState?.sourceScope !== sourcePreparationKey || !current()) throw Error();
+    setLocalModelImporting(true);
+    try {
+      let list = await refreshModels(exportDraftStudy);
+      if (!list || !current()) throw Error();
+      let id = findReadyPackage(list, model.package_sha256);
+      if (!id) {
+        await setup.useModel(model.package_sha256);
+        if (!current()) throw Error();
+        list = await refreshModels(exportDraftStudy);
+        id = list && findReadyPackage(list, model.package_sha256);
+      }
+      if (!list || !id || !current()) throw Error();
+      selectModelPackage(id, list);
+      closeModelLibrary();
+      setToolsHidden(false);
+      void openWorkbenchTab("Model");
+    } finally {
+      if (workbenchMountedRef.current) setLocalModelImporting(false);
+    }
+  };
   useEffect(() => {
     if (presenting && hasLoadedStudy && (tab === "Model" || tab === "Agent" || modelLibraryOpen)) {
       void refreshModels(exportDraftStudy);
@@ -3058,7 +3095,7 @@ export default function ResearchWorkbench({
     availability: hasLoadedStudy ? nucleiAvailability : "not-installed",
     installedModelId: installedNucleiMatch?.modelId ?? null,
     state: nucleiInstall,
-    busyBlocked: busy !== null || documentSwitching || localModelImporting,
+    busyBlocked: busy !== null || documentSwitching || localModelImporting || zooTransfer.busy,
     unavailableReason: hasLoadedStudy
       ? null
       : "Open or create a study first to install this model into a study.",
@@ -3122,6 +3159,8 @@ export default function ResearchWorkbench({
     if (!configurationValid) return;
     const request = modelRequest();
     if (!request) return;
+    const token = ++modelPreviewToken.current;
+    const current = () => token === modelPreviewToken.current && workbenchMountedRef.current;
     setBusy("model preview");
     const output = await report(
       () =>
@@ -3130,9 +3169,11 @@ export default function ResearchWorkbench({
           overlay_png?: string;
         }>,
       "Could not create an exact model preview.",
+      current,
     );
-    setBusy(null);
+    setBusy(value => value === "model preview" ? null : value);
     if (
+      !current() ||
       !output?.preview?.id ||
       !output.preview.preview_sha256 ||
       !output.overlay_png
@@ -3145,7 +3186,7 @@ export default function ResearchWorkbench({
     });
     setResultId(null);
     setResultView(null);
-    setImage(output.overlay_png);
+    setImageOverride({ image: output.overlay_png, modelPreview: true });
   };
   const adoptModel = async () => {
     if (!pendingModel || !configurationValid) return;
@@ -5006,6 +5047,11 @@ export default function ResearchWorkbench({
       }
     }
   };
+  const openFromPanel = (task: WorkbenchTab) => {
+    dismissToolSearch.current?.();
+    toolHeaderRef.current?.querySelector<HTMLElement>('button[role="combobox"]')?.focus();
+    void openWorkbenchTab(task);
+  };
   const studyNavigation = useRef({ snapshot, busy: busy !== null || documentSwitching, scope: exportDraftStudy, navigateExactResult, openWorkbenchTab });
   studyNavigation.current = { snapshot, busy: busy !== null || documentSwitching, scope: exportDraftStudy, navigateExactResult, openWorkbenchTab };
   // Publish only the current study summary and usable destinations. The image
@@ -5603,6 +5649,7 @@ export default function ResearchWorkbench({
         }}>
         <header className="image-first-header"><div className="brand-lockup"><BrandMark /><span className="brand-name">Loci</span></div>
           <span />
+          {setupActivity}
           <button type="button" className="model-library-header-btn" onClick={() => openModelLibrary()}>Model Zoo</button>
           <UpdateAvailable onOpen={onOpenUpdates} />
           {onOpenSettings && <button type="button" title="Appearance and preferences" aria-label="Open settings" onClick={onOpenSettings}>
@@ -5634,7 +5681,8 @@ export default function ResearchWorkbench({
         <ContextHelp enabled={preferences.viewer.contextualHelp && !welcomeError} />
         {modelLibraryState !== null && (
           <ModelLibraryDialog
-            onClose={() => setModelLibraryState(null)}
+            api={api} transfer={zooTransfer}
+            onClose={closeModelLibrary}
             initialModelId={modelLibraryState.initialModelId}
             initialView={modelLibraryState.initialView}
             reducedMotion={preferences.motion === "reduced"}
@@ -5662,6 +5710,13 @@ export default function ResearchWorkbench({
   const segmentationChannelNames = Array.from({ length: dimensions?.c ?? 0 }, (_, index) =>
     declaredChannels?.find((channel) => channel.index === index)?.name.trim() || source?.metadata.channel_names?.[index]?.trim() || `Channel ${index + 1}`);
   const is3D = Boolean(rawVolumeOpen || (dimensions && dimensions.z > 1));
+  // A shortcut must never discard a range to enter single-plane annotation.
+  const suggestedTask = source && dimensions && sourcePlaneReady && interpretation === "auto" &&
+    !pendingResultNavigation && !pendingModel && currentSourcePreparation?.phase === "ready" &&
+    (selectedResult ? selectedResult.source_id === source.id && selectedResult.source_sha256 === source.sha256
+      : annotationCoordinatesAvailable && shownSelection.z_stop === undefined)
+    ? imageTask(dimensions.t, Boolean(selectedResult)) : undefined;
+  const showDisplayPanel = source && dimensions && tab === "Display" && !rawVolumeOpen && !abCompareMode && !displayDetached;
   const canFocusPanel = Boolean(source && (["Analyze", "Workflow", "Model", "Agent", "Density", "Wound", "Morphology"].includes(tab) || (tab === "Info" && !isLargeResult(selectedResult))));
   const panelFocused = !toolsPanelHidden && canFocusPanel && focusedPanel === tab;
   const imageStageHidden = !toolsPanelHidden &&
@@ -5727,7 +5782,8 @@ export default function ResearchWorkbench({
           {showStudyTitle && <><span className="workbench-study-title" title={snapshot.project.title}>{snapshot.project.title}</span><ChevronRight aria-hidden="true" /></>}
           <strong className="active-image-name" aria-label="Active image"><span aria-label={pathLabel ? "Current image path" : undefined}><WorkbenchFilename name={imageTitle} /></span></strong>
         </div>
-        <span className="session-save-state" title="Saved annotations, results and study records are stored locally. Use Keep draft locally to recover an unfinished annotation in a later session."><CheckCircle2 aria-hidden="true" /><span className="session-save-state__label">{session.status === "ready" && session.storage === "managed" ? "Study records autosaved" : "Study records saved locally"}</span></span>
+        {setupActivity}
+        <span className="session-save-state" title="Saved annotations, results and study records are stored locally. Use Keep draft locally to recover an unfinished annotation in a later session."><CheckCircle2 aria-hidden="true" /><span className="session-save-state__label">{session.status === "ready" && session.storage === "managed" ? "Records autosaved" : "Records saved locally"}</span></span>
         <span className="workbench-header-divider workbench-header-divider--optional" aria-hidden="true" />
         <button className="shell-file-action" aria-label="Add images…" title="Add images to this study" onClick={() => void openImages()}><ImagePlus /><span>Add images…</span></button>
         <button className="shell-file-action" aria-label="Save study" title="Choose a name and location for this study" disabled={!api.saveAs}
@@ -5953,7 +6009,7 @@ export default function ResearchWorkbench({
               )}
             </div>}
             {preprocessDetached && drawingPreprocessRegion && <span className="result-source-link" role="status">
-              Draw a rectangle on the image. Press Esc to cancel
+              Draw a rectangle. Esc cancels.
             </span>}
             {pendingSourceResultCanvas && <span className="result-source-link" role="status">Loading result…</span>}
             {displayedResultView && !sourceResultOverlay && !pendingSourceResultCanvas && !rawVolumeOpen && !surfaceOpen &&
@@ -6379,9 +6435,9 @@ export default function ResearchWorkbench({
             overrideImage={showingDetectorPlane || organoidOnPlane || sourceResultOverlay || pendingSourceResultCanvas ? null : image}
             resultOverlay={sourceResultOverlay}
             detectedPoints={tab === "Detected points" && !detectedActionsLocked && !sourceResultOverlay && typeof detectedPlane !== "string"
-              ? spotPreview?.scope === detectedScope && sameSpotPlane(detectedPlane, spotPreview.data.binding)
+              ? spotPreview?.scope === spotScope && sameSpotPlane(detectedPlane, spotPreview.data.binding)
                 ? { preview: spotPreview.data, rows: spotPreview.data.rows, selected: null }
-                : detectedLayer?.scope === detectedScope ? detectedLayer.overlay : null
+                : detectedLayer?.scope === spotScope ? detectedLayer.overlay : null
               : null}
             spotOverlay={
               tab === "Spatial expression" &&
@@ -6473,6 +6529,7 @@ export default function ResearchWorkbench({
       <aside className="research-inspector">
         <div ref={toolHeaderRef} className={`research-tool-header${canFocusPanel ? " has-layout-tools" : ""}`}>
           <WorkbenchTools tab={tab} onTab={openWorkbenchTab} onReveal={() => { setToolsHidden(false); if (inspector.detached) setShowToolsAlongsideInspector(true); }} source={source} hasResult={Boolean(selectedResult)} hasStudyResults={snapshot.results.length > 0}
+            suggested={suggestedTask?.tab} dismissSearchRef={dismissToolSearch}
             onModel={id => openModelLibrary(id, id ? "details" : "catalog")}
             modelIssue={searchDestinations.zooRouteUnavailable} onSettings={onOpenSettings} onGuide={onOpenGuide}
             results={() => sourceResults.map(item => ({
@@ -6482,7 +6539,12 @@ export default function ResearchWorkbench({
                 ? "Finish the current edit or take control of the display first." : null,
               open: () => { void report(() => inspectStudyResult(item), "Could not open this result revision."); },
             }))}
-            layoutControl={canFocusPanel && <div className="research-panel-layout-tools" role="group" aria-label="Panel layout">
+            layoutControl={showDisplayPanel && inspector.available ? <div ref={displayGrabArea} className="research-panel-layout-tools">
+              <DetachablePanelHandle key={imageDetachKey} ref={detachDisplayButton} iconOnly
+                label="Detach Display" grabArea={displayGrabArea} disabled={!displayTarget || Boolean(inspector.binding)}
+                title={preprocessDetached ? "Dock Preprocess to detach Display" : "Detach Display · Click or drag outside the window"}
+                onDetach={() => inspector.open(undefined)} onDropOutside={dropPoint => inspector.open(undefined, { atPointer: true, dropPoint })} />
+            </div> : canFocusPanel && <div className="research-panel-layout-tools" role="group" aria-label="Panel layout">
               <button type="button" aria-label={focusLabel} title={focusLabel} aria-pressed={panelFocused} aria-controls="research-image-stage"
                 onClick={() => setFocusedPanel((current) => current === tab ? null : tab)}>{panelFocused ? <Minimize2 /> : <Maximize2 />}</button>
             </div>} />
@@ -6629,23 +6691,18 @@ export default function ResearchWorkbench({
             <button onClick={() => setTab("Info")}>Image details</button></div>
         </section>}
         {source && tab === "Display" && !rawVolumeOpen && abCompareMode && <section className="volume-inspector" aria-label="Comparison information">
-          <h2>Compare images</h2><p>Choose each source above the panes. Time, depth and visible channels are controlled within each pane.</p>
-          <p>Match display copies compatible channel settings from A to B for this comparison. Shared display limits do not establish equivalent biological signal.</p>
-          <p>Linked navigation requires the same source coordinate grid. Different images can be compared independently.</p>
-          <button onClick={() => setAbCompareMode(false)}>Return to single image</button>
+          <h2>Compare images</h2><p>Choose an image above each pane. Adjust time, depth and channels independently.</p>
+          <p>Match display copies compatible channel settings from A to B. Matching limits do not establish equivalent biological signal.</p>
+          <p>Link navigation only on the same source grid.</p>
+          <button onClick={() => setAbCompareMode(false)}>Single image</button>
         </section>}
         {source && dimensions && tab === "Display" && !rawVolumeOpen && !abCompareMode && displayDetached &&
           <div className="research-panel display-inspector-actions">
             <button type="button" onClick={inspector.dock}><PanelRight aria-hidden="true" />Dock Display</button>
             <p>Dock Display to access image tools.</p>
           </div>}
-        {source && dimensions && tab === "Display" && !rawVolumeOpen && !abCompareMode && !displayDetached && (
-          <>{inspector.available && <div ref={displayGrabArea} className="research-panel display-inspector-actions">
-            <DetachablePanelHandle key={imageDetachKey} ref={detachDisplayButton}
-              label="Detach Display" grabArea={displayGrabArea} disabled={!displayTarget || Boolean(inspector.binding)}
-              title={preprocessDetached ? "Dock Preprocess to detach Display" : undefined}
-              onDetach={() => inspector.open(undefined)} onDropOutside={dropPoint => inspector.open(undefined, { atPointer: true, dropPoint })} />
-          </div>}{assistantFollowing && <div className="assistant-display-status" role="status"><span>Assistant display is active</span>
+        {showDisplayPanel && (
+          <>{assistantFollowing && <div className="assistant-display-status" role="status"><span>Assistant display is active</span>
             <button disabled={assistantFollowBusy} onClick={() => void followAssistantDisplay(false)}>Take control</button></div>}
           <fieldset className="source-display-local" disabled={assistantFollowing || assistantFollowBusy || !viewSettingsReady || sourceIsChanging || documentSwitching}
             aria-busy={!viewSettingsReady || sourceIsChanging}><SourceDisplayPanel
@@ -6706,7 +6763,11 @@ export default function ResearchWorkbench({
               if (value === "histology" && isRgb) setSegmentationFamily("stain");
               else setSegmentationFamily("classical");
             }}
-            onTask={(task) => { if (task === "volume") setRawVolumeOpen(canOpenRawVolume); else openWorkbenchTab(task); }}
+            suggestedTask={suggestedTask}
+            onTask={(task) => {
+              if (task === "volume") setRawVolumeOpen(canOpenRawVolume);
+              else openFromPanel(task);
+            }}
             onReset={resetSourceDisplay}
             onCompare={setCompareDefault}
             onAuto={autoSourceDisplay}
@@ -7012,9 +7073,9 @@ export default function ResearchWorkbench({
                 setProjection("plane"); selectSourcePlane({ ...plane, level: 0, x: 0, y: 0, width: dimensions.x, height: dimensions.y });
               }}>Use full current XY plane</button>}</section> :
             <SpotiflowPanel key={detectedScope} api={api} binding={detectedPlane} name={source.name} results={snapshot.results} busy={detectedActionsLocked}
-              native={nativeSpotDetector} onPreviewOverlay={showSpotPreview}
+              native={nativeSpotDetector} modelId={spotModelId} onModelChange={setSpotModelId} onPreviewOverlay={showSpotPreview}
               onOverlay={showDetectedLayer} onLocate={row => {
-                if (detectedActionsLocked || !detectedLayer?.overlay || detectedLayer.scope !== detectedScope ||
+                if (detectedActionsLocked || !detectedLayer?.overlay || detectedLayer.scope !== spotScope ||
                     !sameSpotPlane(detectedLayer.overlay.table, detectedPlane) || !detectedLayer.overlay.rows.includes(row)) return;
                 setControlledViewCamera({ x: row.x + .5, y: row.y + .5, scale: Math.max(viewCameraRef.current?.scale ?? 1, 3) });
               }} />}
@@ -7076,6 +7137,7 @@ export default function ResearchWorkbench({
             snapshot={snapshot}
             report={report}
             busy={busy !== null}
+            onSegment={sourcePlaneReady && !pendingModel && !pendingResultNavigation ? () => openFromPanel("Analyze") : undefined}
             onBusyChange={(value) =>
               setBusy((current) =>
                 value ? (current ?? "temporal") : current === "temporal" ? null : current,
@@ -7274,7 +7336,7 @@ export default function ResearchWorkbench({
         )}
         {source && tab === "Nuclei and cells" && (!api.instansegStatus || !api.setupInstanSeg || !api.cancelInstanSegDownload) &&
           <p role="status">InstanSeg is unavailable in this runtime.</p>}
-        {source && tab === "2D nuclei" && <StarDist2DPanel key={detectedScope} api={api} source={source} selection={shownSelection}
+        {source && tab === "2D nuclei" && <StarDist2DPanel key={JSON.stringify([detectedScope, starModelId])} modelId={starModelId} onModelChange={setStarModelId} api={api} source={source} selection={shownSelection}
           selected={selectedResult} busy={detectedActionsLocked}
           onChannel={c => { if (!labelSelectionLocked) changeSegmentationChannel(c); }}
           onPlane={patch => { if (!labelSelectionLocked) selectSourcePlane({ ...shownSelection, ...patch }); }}
@@ -7308,7 +7370,11 @@ export default function ResearchWorkbench({
           }}
           onInspect={async result => {
             if (labelSelectionLocked || documentSwitch.current) return;
-            const target = stardist2DTarget(source, shownSelection);
+            if (result.stardist2d?.model_id !== starModelId) return;
+            const target = stardist2DTarget(source, shownSelection, {
+              model_id: starModelId, prob_thresh: result.stardist2d.parameters.prob_thresh,
+              nms_thresh: result.stardist2d.parameters.nms_thresh,
+            });
             if (typeof target === "string") return;
             checkedStarDist2DResult(result, target);
             const intent = largeNavigationIntent.current, scope = currentStudyScope.current;
@@ -7320,7 +7386,11 @@ export default function ResearchWorkbench({
           }}
           onEdit={async result => {
             if (labelSelectionLocked || documentSwitch.current) return;
-            const target = stardist2DTarget(source, shownSelection);
+            if (result.stardist2d?.model_id !== starModelId) return;
+            const target = stardist2DTarget(source, shownSelection, {
+              model_id: starModelId, prob_thresh: result.stardist2d.parameters.prob_thresh,
+              nms_thresh: result.stardist2d.parameters.nms_thresh,
+            });
             if (typeof target === "string") return;
             checkedStarDist2DResult(result, target);
             const intent = largeNavigationIntent.current, scope = currentStudyScope.current;
@@ -7427,8 +7497,16 @@ export default function ResearchWorkbench({
             onOpenModelLibrary={() =>
               openModelLibrary("bioimageio-nuclei-boundary-onnx")
             }
-            refreshModels={async () => {
-              await refreshModels(exportDraftStudy);
+            afterImport={async outcome => {
+              const next = await refreshModels(exportDraftStudy);
+              if (!next) return;
+              const ui = liveModelUi.current;
+              if (!modelId && !pendingModel && !ui.modelId && !ui.pendingModel &&
+                  ui.tab === "Model" && !documentSwitch.current &&
+                  ui.sourceKey === JSON.stringify([source.id, source.sha256])) {
+                const imported = importedPackageId(outcome, next);
+                if (imported) selectModelPackage(imported, next);
+              }
               setNucleiInstall((current) =>
                 current.phase === "failed" || current.phase === "cancelled"
                   ? { phase: "idle" }
@@ -7442,6 +7520,7 @@ export default function ResearchWorkbench({
             setMapping={setModelMapping}
             channelCount={dimensions.c}
             source={source}
+            level={shownSelection.level ?? 0}
             scale={modelScale}
             setScale={setModelScale}
             scaleY={modelScaleY}
@@ -7885,8 +7964,11 @@ export default function ResearchWorkbench({
       )}
       {modelLibraryState !== null && (
         <ModelLibraryDialog
+          api={api} transfer={zooTransfer}
+          onOpenInStudy={source && snapshot ? openLibraryPackage : undefined}
+          studyBlocked={localModelImporting || (!!source && labelSelectionLocked) || !!nucleiInstallOp.current}
           onTrain={trainingLocked ? undefined : () => openTraining("My models")}
-          onClose={() => setModelLibraryState(null)}
+          onClose={closeModelLibrary}
           initialModelId={modelLibraryState.initialModelId}
           initialView={modelLibraryState.initialView}
           reducedMotion={preferences.motion === "reduced"}
@@ -8303,12 +8385,13 @@ function Analyze({
 function ModelPanel({
   api,
   source,
+  level,
   onOpenMethods,
   models,
   nucleiInstall,
   importing,
   setImporting,
-  refreshModels,
+  afterImport,
   report,
   modelId,
   onSelectModel,
@@ -8353,7 +8436,7 @@ function ModelPanel({
   nucleiInstall: NucleiModelInstallController;
   importing: boolean;
   setImporting: (value: boolean) => void;
-  refreshModels: () => Promise<void>;
+  afterImport: (outcome: unknown) => Promise<void>;
   report: <T>(work: () => Promise<T>, fallback: string) => Promise<T | undefined>;
   modelId: string;
   onSelectModel: (v: string) => void;
@@ -8373,6 +8456,7 @@ function ModelPanel({
   >;
   channelCount: number;
   source: ResearchSource;
+  level: number;
   scale: "source" | "override";
   setScale: (v: "source" | "override") => void;
   scaleY: number;
@@ -8408,13 +8492,42 @@ function ModelPanel({
     nucleiInstall.state.phase === "cancelling";
   const selected = models.find((item) => item.model_id === modelId);
   const recoverable = (selected?.availability as Record<string, unknown> | undefined)?.state === "reimport-required";
+  const bindings = modelBindings(selected);
+  const allowOverride = !bindings.scale || modelOverrideUnits.some(unit => unit === bindings.scale?.unit);
+  const sourceScale = sourceModelScale(source, level);
+  const scaleIssue = scale === "source"
+    ? modelScaleIssue(bindings.scale, sourceScale)
+    : modelScaleIssue(bindings.scale, { y: scaleY, x: scaleX, unit: scaleUnit }, declaration);
+  const sourceChannels = Math.min(channelCount, 256);
+  const available = (c: number) => Number.isInteger(c) && c >= 0 && c < sourceChannels;
+  const channelName = (c: number) => {
+    const name = source.metadata.channel_names?.[c];
+    return name ? `${c + 1} · ${name}` : `Channel ${c + 1}`;
+  };
+  const rgb = (source.metadata.dimensions?.s ?? 1) > 1 ||
+    ["RGB", "RGBA"].includes(source.metadata.sample_semantics ?? "");
+  const mapped = mapping.length === bindings.mapping.length && mapping.every((item, i) =>
+    item.model_input_index === i && item.model_channel === bindings.mapping[i].model_channel &&
+    available(item.source_channel));
+  const inputIssue = rgb ? "Choose a scalar image. RGB components cannot serve as model channels."
+    : !mapped ? "Choose an available source channel for each input." : null;
+  const outputIssue = bindings.outputs.length && !bindings.outputs.some(c => c.source_index === probabilityChannel)
+    ? "Choose a probability channel from this model." : null;
+  const measurementIssue = measurementChannels.length < 1 || measurementChannels.length > 32 ||
+    !measurementChannels.every(available) ? "Select 1–32 measurement channels available in this image." : null;
+  const blocked = busy || !numbers.valid || !configurationValid ||
+    Boolean(bindings.issue || inputIssue || scaleIssue || outputIssue || measurementIssue);
+  const nucleiControl = <NucleiModelInstallControl
+    surface="model-panel" install={nucleiInstall} selectedModelId={modelId} onSelectInstalled={onSelectModel}
+  />;
+  const configuringOtherPackage = selected && modelId !== nucleiInstall.installedModelId && !nucleiInstallActive;
   const importPackage = async (recover = false) => {
     if (!api.importModel || importing || nucleiInstallActive) return;
     setImporting(true);
     try {
       await report(async () => {
-        await api.importModel!(workingBytes, recover ? modelId : undefined);
-        await refreshModels();
+        const outcome = await api.importModel!(workingBytes, recover ? modelId : undefined);
+        if (outcome != null) await afterImport(outcome);
       }, "Could not import the selected model package.");
     } finally { setImporting(false); }
   };
@@ -8449,7 +8562,7 @@ function ModelPanel({
       <button onClick={onOpenMethods}>Open Segment &amp; measure</button>
       {onOpenModelLibrary && <button type="button" onClick={onOpenModelLibrary}>Browse Model Zoo…</button>}
     </div>
-    <NucleiModelInstallControl surface="model-panel" install={nucleiInstall} />
+    {nucleiControl}
     {resources}{requirements}
   </section>;
   return (
@@ -8470,12 +8583,7 @@ function ModelPanel({
           </button>
         )}
       </div>
-      <NucleiModelInstallControl
-        surface="model-panel"
-        install={nucleiInstall}
-        selectedModelId={modelId}
-        onSelectInstalled={onSelectModel}
-      />
+      {!configuringOtherPackage && nucleiControl}
       {recoverable && <section className="research-prerequisite"><p>This model’s files are unavailable. Re-import the same package to restore it.</p>
         {api.importModel && <button disabled={busy || importing || nucleiInstallActive} onClick={() => void importPackage(true)}>Re-import model package…</button>}</section>}
       <label>
@@ -8501,27 +8609,32 @@ function ModelPanel({
         </select>
       </label>
       {!selected && <p>Choose a model package to configure its channels and scale.</p>}
-      {requirements}
-      {resources}
       {selected && (
         <div className="research-model-records">
-          <p>{recoverable ? "Re-import this package to run it." : "Reference check passed."}</p>
+          <p>{recoverable ? "Re-import this package to run it." : bindings.qualified === true
+            ? "Reference check passed." : "Reference check unavailable."}</p>
           <dl className="research-kv">
-            <div><dt>Scientific validation</dt><dd>{JSON.stringify(selected.scientific_validation)}</dd></div>
-            <div><dt>Usage rights</dt><dd>{JSON.stringify(selected.usage_rights)}</dd></div>
+            {bindings.input.description && <div><dt>Input tile</dt><dd>{bindings.input.description}</dd></div>}
+            {bindings.output.description && <div><dt>Output tile</dt><dd>{bindings.output.description}</dd></div>}
+            <div><dt>Scientific validation</dt><dd>{String((selected.scientific_validation as Record<string, unknown> | undefined)?.status ?? "Unspecified")}</dd></div>
+            <div><dt>Usage rights</dt><dd>Review required</dd></div>
           </dl>
           <details className="research-technical-record">
             <summary>Technical record</summary>
             <dl className="research-kv">
               <div><dt>Compatibility</dt><dd>{String(selected.technical_compatibility)}</dd></div>
               <div><dt>Reference check</dt><dd>{JSON.stringify(selected.reference_qualification)}</dd></div>
+              <div><dt>Scientific validation</dt><dd>{JSON.stringify(selected.scientific_validation)}</dd></div>
+              <div><dt>Usage rights</dt><dd>{JSON.stringify(selected.usage_rights)}</dd></div>
             </dl>
           </details>
         </div>
       )}
-      {selected && !recoverable && (
+      {selected && !recoverable && bindings.issue && <p role="alert">{bindings.issue}</p>}
+      {selected && !recoverable && !bindings.issue && (
         <>
           <h3>Source channels &amp; scale</h3>
+          {inputIssue && <p role="status">{inputIssue}</p>}
           {mapping.map((item, index) => (
             <label key={item.model_input_index}>
               Model input {item.model_input_index + 1}: {item.model_channel}
@@ -8529,7 +8642,9 @@ function ModelPanel({
                 aria-label={
                   "Model input " + (item.model_input_index + 1) + " source channel"
                 }
-                value={item.source_channel}
+                value={available(item.source_channel) ? item.source_channel : ""}
+                disabled={rgb}
+                aria-invalid={!available(item.source_channel)}
                 onChange={(event) =>
                   setMapping((old) =>
                     old.map((value, i) =>
@@ -8543,29 +8658,40 @@ function ModelPanel({
                   )
                 }
               >
-                {Array.from({ length: channelCount }, (_, c) => (
-                  <option key={c} value={c}>
-                    {source.metadata.channel_names?.[c] || `Channel ${c + 1}`}
-                  </option>
+                {!available(item.source_channel) && <option disabled value="">Channel {item.source_channel + 1} unavailable</option>}
+                {Array.from({ length: sourceChannels }, (_, c) => (
+                  <option key={c} value={c}>{channelName(c)}</option>
                 ))}
               </select>
             </label>
           ))}
+          {bindings.scale && <dl className="research-kv">
+            <div><dt>Model (Y × X)</dt><dd>{scaleText(bindings.scale)}</dd></div>
+            <div><dt>Source (Y × X)</dt><dd>{sourceScale ? scaleText(sourceScale) : "Checked at preview"}</dd></div>
+          </dl>}
           <label>
             Scale{" "}
             <select
               aria-label="Model scale mode"
               value={scale}
-              onChange={(event) =>
-                setScale(event.target.value as "source" | "override")
-              }
+              onChange={(event) => {
+                const mode = event.target.value as "source" | "override";
+                if (mode === "override" && bindings.scale) {
+                  setScaleY(bindings.scale.y);
+                  setScaleX(bindings.scale.x);
+                  setScaleUnit(bindings.scale.unit);
+                }
+                setDeclaration("");
+                setScale(mode);
+              }}
             >
               <option value="source">Use declared source calibration</option>
-              <option value="override">Explicit compatibility override</option>
+              <option value="override" disabled={!allowOverride}>Explicit compatibility override</option>
             </select>
           </label>
           {scale === "override" && (
             <>
+              <p>This declaration applies only to model input. Pixels and measurement calibration stay unchanged.</p>
               <label>
                 Override Y{" "}
                 <ValidatedNumberInput key={`${numberKey}:Override Y scale`} label="Override Y scale" value={scaleY} minimum={Number.MIN_VALUE}
@@ -8585,7 +8711,7 @@ function ModelPanel({
                   value={scaleUnit}
                   onChange={(e) => setScaleUnit(e.target.value)}
                 >
-                  {["pixel", "nm", "um", "mm", "m"].map((unit) => (
+                  {modelOverrideUnits.map((unit) => (
                     <option key={unit}>{unit}</option>
                   ))}
                 </select>
@@ -8595,18 +8721,30 @@ function ModelPanel({
                 <input
                   aria-label="Override declaration"
                   value={declaration}
+                  maxLength={2048}
                   onChange={(e) => setDeclaration(e.target.value)}
                 />
               </label>
             </>
           )}
+          {scaleIssue && <p role="status">{scaleIssue}</p>}
           <h3>Create objects</h3>
-          <label>
+          {bindings.outputs.length > 0 ? <label>
+            Probability output
+            <select aria-label="Probability channel" value={outputIssue ? "" : probabilityChannel}
+              onChange={(event) => setProbabilityChannel(Number(event.target.value))}>
+              {outputIssue && <option disabled value="">Choose an output…</option>}
+              {bindings.outputs.map(({ source_index, name }) => (
+                <option key={source_index} value={source_index}>{name} (index {source_index})</option>
+              ))}
+            </select>
+          </label> : <label>
             Probability output channel (zero-based){" "}
             <ValidatedNumberInput key={`${numberKey}:Probability channel`} label="Probability channel" value={probabilityChannel} integer minimum={0}
                   commitOnChange onValidity={(valid) => numbers.setValidity("Probability channel", valid)}
                   onValue={(value) => { setProbabilityChannel(value); return true; }} />
-          </label>
+          </label>}
+          {outputIssue && <p role="status">{outputIssue}</p>}
           <label>
             Threshold{" "}
             <ValidatedNumberInput key={`${numberKey}:Model threshold`} label="Model threshold" value={threshold} minimum={0} maximum={1}
@@ -8646,6 +8784,8 @@ function ModelPanel({
             <select
               multiple
               aria-label="Model measurement channels"
+              disabled={rgb}
+              aria-invalid={Boolean(measurementIssue)}
               value={measurementChannels.map(String)}
               onChange={(event) =>
                 setMeasurementChannels(
@@ -8655,20 +8795,20 @@ function ModelPanel({
                 )
               }
             >
-              {Array.from({ length: channelCount }, (_, c) => (
-                <option key={c} value={c}>
-                  {source.metadata.channel_names?.[c] || `Channel ${c + 1}`}
-                </option>
+              {Array.from({ length: sourceChannels }, (_, c) => (
+                <option key={c} value={c}>{channelName(c)}</option>
               ))}
             </select>
           </label>
+          {!rgb && (measurementIssue ? <p role="status">{measurementIssue}</p>
+            : <p>Preview overlay on {channelName(measurementChannels[0])}, the first measurement channel.</p>)}
           <div className="research-actions">
-            <button disabled={busy || !numbers.valid || !configurationValid || !mapping.length} onClick={onPreview}>
+            <button disabled={blocked} onClick={onPreview}>
               Preview model overlay
             </button>
             <button
               className="research-primary"
-              disabled={busy || !numbers.valid || !configurationValid || !pending}
+              disabled={blocked || !pending}
               onClick={onAdopt}
             >
               Save preview as result
@@ -8681,6 +8821,9 @@ function ModelPanel({
           )}
         </>
       )}
+      {resources}
+      {requirements}
+      {configuringOtherPackage && nucleiControl}
     </div>
   );
 }
@@ -9998,7 +10141,7 @@ export function Info({
       {!result && onSelectResult && sourceResults.length > 0 && (
         <div className="research-result-recovery-card" role="group" aria-label="Results on this image">
           <h3>Results on this image ({sourceResults.length})</h3>
-          <p>Select a saved revision on {source.name} to inspect its measurements, review status, or export:</p>
+          <p>Choose a saved revision of {source.name}.</p>
           <div className="research-result-recovery-list">
             <ResultHistoryPage key={JSON.stringify([snapshot.project.project_id, source.id])} results={sourceResults} renderResult={(item) => {
               const isSavedSelection = snapshot.selections.some(
@@ -10067,7 +10210,7 @@ export function Info({
                     </button>
                   )}
                 </div>
-                {result && result.object_count > rows.length && <p>Summary of the first {rows.length} of {result.object_count} objects. Use Statistics & objects for the full population.</p>}
+                {result && result.object_count > rows.length && <p>First {rows.length} of {result.object_count} objects. Open Statistics &amp; objects for all.</p>}
                 <dl className="research-stat-grid">
                   <div className="research-stat-item">
                     <dt className="research-stat-label">Rows</dt>
@@ -10100,12 +10243,12 @@ export function Info({
                     {stats.validCount} of {stats.totalCount} rows have finite numeric values; {stats.excludedCount} excluded from statistics ({stats.exclusionReason || "non-finite or missing values"}).
                   </p>
                 )}
-                <details className="research-preview-rows"><summary>Inspect preview rows ({rows.length})</summary>
+                <details className="research-preview-rows"><summary>Preview rows ({rows.length})</summary>
                   <ResultTable rows={rows} selected={selectedRow} onSelect={onSelectRow ?? (() => {})} />
                 </details>
               </div>
             )}
-            {!volume && rows.length === 0 && <p>No preview measurements are available for this revision.</p>}
+            {!volume && rows.length === 0 && <p>No preview measurements for this revision.</p>}
             {!volume && rows.length === 0 && onOpenPopulation && <button type="button" disabled={busy || reviewPending} onClick={onOpenPopulation}>Explore in Statistics &amp; objects</button>}
 
             <div className="research-actions">
@@ -10115,8 +10258,8 @@ export function Info({
             >
               Mark reviewed
             </button>
-            {!volume && onCompareIntensity && <button type="button" disabled={busy || reviewPending} onClick={onCompareIntensity}>Compare intensity in Study &amp; batch</button>}
-            {!volume && onCompareCells && <button type="button" disabled={busy || reviewPending} onClick={onCompareCells}>Inspect cells in Study &amp; batch</button>}
+            {!volume && onCompareIntensity && <button type="button" disabled={busy || reviewPending} onClick={onCompareIntensity}>Compare intensity</button>}
+            {!volume && onCompareCells && <button type="button" disabled={busy || reviewPending} onClick={onCompareCells}>Inspect cells</button>}
             </div>
             <details className="research-result-details"><summary>Technical identity</summary>
               <dl className="research-label-import-metadata">
@@ -10147,8 +10290,7 @@ export function Info({
             <ResearchReviewHistory api={api} result={result} />
           </section>}
           {section === "export" && <section aria-label="Export result data">
-            <h3>Export</h3>
-            {volume && <p>Export the saved volume layers and the source and model provenance for this revision.</p>}
+            {volume && <p>Includes saved layers and source and model provenance.</p>}
           <button
             disabled={busy || reviewPending || disposition !== "reviewed"}
             onClick={() =>
@@ -10163,7 +10305,7 @@ export function Info({
             {!volume && api.planDataExport && <ScientificDataExportPanel draftControl={exportDraftControl} api={api} snapshot={snapshot} result={result} busy={busy || reviewPending} onSnapshot={onSnapshot} onSelectResult={onSelectResult} onOpenPopulation={onOpenPopulation} />}
           </section>}
         </>
-      ) : <p>Select a result to review and export its measurements.</p>}
+      ) : <p>Choose a result to review or export.</p>}
       <details open={!result || undefined}>
         <summary>Study metadata</summary>
       {(
