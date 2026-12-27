@@ -3099,23 +3099,14 @@ h3 {
       animation-range: entry 0% entry 50%;
     }
   }
-  @supports selector(details::details-content) and (interpolate-size: allow-keywords) and (transition-behavior: allow-discrete) {
-    details[data-smooth] {
-      interpolate-size: allow-keywords;
-    }
-    details[data-smooth]::details-content {
-      block-size: 0;
-      overflow: clip;
-      opacity: 0;
-      transition: block-size var(--motion-disclosure) var(--ease-editorial),
-                  opacity var(--motion-panel) var(--ease-out),
-                  content-visibility var(--motion-disclosure) allow-discrete;
-    }
-    details[data-smooth][open]::details-content {
-      block-size: auto;
-      opacity: 1;
-    }
+  details[data-smooth][open] > :not(summary) {
+    animation: loci-details-reveal var(--motion-disclosure) var(--ease-editorial) both;
   }
+}
+
+@keyframes loci-details-reveal {
+  from { opacity: 0; transform: translateY(-4px); }
+  to   { opacity: 1; transform: none; }
 }
 
 @keyframes loci-rise {
