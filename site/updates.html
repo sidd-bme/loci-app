@@ -207,6 +207,56 @@
         </div>
       </article>
     </div>
+
+    <section class="wb-section" id="verification" aria-labelledby="verification-heading">
+      <div class="section-head">
+        <h2 id="verification-heading">Performance and verification tests</h2>
+        <p>Representative engineering checks recorded against specific builds and fixtures. These tests measure software behavior and numerical readback, not biological or clinical accuracy.</p>
+      </div>
+      <div class="ledger-table-wrap" role="region" aria-labelledby="verification-heading" tabindex="0">
+        <table class="ledger-table tabular">
+          <thead>
+            <tr>
+              <th scope="col">Task</th>
+              <th scope="col">Result</th>
+              <th scope="col">Test conditions</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">Viewing a large volume</th>
+              <td>A full-resolution plane from the mouse embryo stack took 3.01 s to display, down from 22.57 s. Peak memory use was 708 MiB. All 5,431,998 raw values matched.</td>
+              <td>8 GB Apple M1, macOS dev build 114<span class="ledger-scope">Two alternating runs. <a href="https://github.com/sidd-bme/loci-app/blob/main/docs/PERFORMANCE.md">Benchmark notes</a></span></td>
+            </tr>
+            <tr>
+              <th scope="row">Reopening a study</th>
+              <td>Saved masks, areas and intensity sums matched the reference data after reopening the study offline without model weights. Changes to scale or source files were detected.</td>
+              <td>Windows standalone beta 5 (build 116) and Microsoft Store 1.0.124.0 (build 124)<span class="ledger-scope">Save and reopen tests with synthetic images</span></td>
+            </tr>
+            <tr>
+              <th scope="row">Finding earlier results</th>
+              <td>The study index returned results in pages when tested with 10,000 revisions. Moved image folders can be reconnected without repeating the analysis.</td>
+              <td>Automated study index tests</td>
+            </tr>
+            <tr>
+              <th scope="row">Reviewing cell divisions</th>
+              <td>The test study contained 6,802 nuclei and 6,665 links. Corrections were saved separately from the original frames.</td>
+              <td>OrganoidTracker data<span class="ledger-scope">Timing tests on Mac development builds 112 and 113</span></td>
+            </tr>
+            <tr>
+              <th scope="row">Analyzing exported tables</th>
+              <td>Cell tables include Python and R scripts for reading the exported measurements outside Loci.</td>
+              <td>Desktop and analysis engine tests</td>
+            </tr>
+            <tr>
+              <th scope="row">Assistant permissions</th>
+              <td>Loci checks access to the selected region and channels separately. Saving a proposed mask requires approval.</td>
+              <td>Desktop assistant tests</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
   </main>
 
   <footer class="site-footer">
