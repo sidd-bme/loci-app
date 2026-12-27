@@ -1,4 +1,4 @@
-/* Enhance reader pages: release-aware 17-profile Model Zoo, searchable User Guide,
+/* Enhance reader pages: release-aware Model Zoo, searchable User Guide,
  * workbench volume capture switcher, and interoperability tool filter.
  */
 (() => {
@@ -15,7 +15,7 @@
       .trim();
   }
 
-  /* 1. Release-Aware 17-Profile Model Zoo (models.html) */
+  /* 1. Release-Aware Model Zoo (models.html) */
   function initDirectory() {
     const controls = document.querySelector('[data-catalog-tools]');
     if (!controls) return;
@@ -34,7 +34,7 @@
           element.querySelector('h2')?.textContent || '',
           element.querySelector('.model-summary')?.textContent || '',
           element.querySelector('img')?.alt || '',
-          element.querySelector('dl')?.textContent || '',
+          element.dataset.search,
           element.id,
         ].join(' ')
       ),
@@ -48,105 +48,136 @@
     window.lociEnhanceSelect?.(task, { block: true });
     window.lociEnhanceSelect?.(route, { block: true });
 
-    const taskPillsBar = document.querySelector('[data-task-pills]');
-    const taskPills = taskPillsBar ? [...taskPillsBar.querySelectorAll('[data-task-value]')] : [];
-    const taskGlider = taskPillsBar
-      ? window.lociMotion?.attachGlider(taskPillsBar, '[data-task-value]', el => el.getAttribute('aria-pressed') === 'true')
-      : null;
-
-    taskPills.forEach(btn => {
-      btn.addEventListener('click', () => {
-        const val = btn.dataset.taskValue || '';
-        task.value = val;
-        task._lociSyncDropdown?.();
-        filter(false);
+    // On hover, sweep across a registered input/result pair once. The
+    // explicit switch also works with touch, the keyboard and reduced motion.
+    for (const {element} of entries) {
+      const link = element.querySelector('[data-input]');
+      if (!link) continue;
+      const button = element.querySelector('.reveal-source');
+      const label = element.querySelector('h2').textContent;
+      const img = link.querySelector('img');
+      const resultTitle = link.dataset.title;
+      const resultAlt = img.alt;
+      let layer, result, timer, preview, serial = 0;
+      let selected = false;
+      // Thumbnails may have an editorial crop. Load both full-size images
+      // before revealing either side so the specimen stays registered.
+      async function pair() {
+        if (!layer) {
+          layer = new Image();
+          layer.className = 'raw-image';
+          layer.alt = '';
+          layer.src = link.dataset.input;
+          result = new Image();
+          result.src = link.dataset.result;
+          link.append(layer);
+        }
+        await Promise.all([layer.decode(), result.decode()]);
+        if (result.naturalWidth !== layer.naturalWidth || result.naturalHeight !== layer.naturalHeight) {
+          throw new Error('Preview dimensions differ');
+        }
+        if (img.src !== result.src) img.src = result.src;
+        return layer;
+      }
+      function end() {
+        serial++;
+        clearTimeout(timer);
+        preview?.cancel();
+        preview = null;
+      }
+      link.addEventListener('pointerenter', event => {
+        if (selected || event.pointerType !== 'mouse' || !window.lociMotion.previews.motionAllowed()) return;
+        const ticket = ++serial;
+        timer = setTimeout(async () => {
+          let raw;
+          try { raw = await pair(); } catch { return; }
+          if (ticket !== serial || selected || !link.matches(':hover') || !window.lociMotion.previews.motionAllowed()) return;
+          preview = raw.animate([
+            {clipPath: 'inset(0 100% 0 0)'},
+            {clipPath: 'inset(0 0 0 0)', offset: 0.42},
+            {clipPath: 'inset(0 0 0 0)', offset: 0.58},
+            {clipPath: 'inset(0 0 0 100%)'},
+          ], {duration: 1950, easing: 'ease-in-out'});
+        }, 170);
       });
-    });
-
-    // Original / Prediction manual switch on paired model entries.
-    document.querySelectorAll('[data-pair-toggle]').forEach(group => {
-      const card = group.closest('.model-entry');
-      const img = card?.querySelector('.model-summary img');
-      const link = card?.querySelector('.model-summary a.open-image');
-      if (!img) return;
-      const buttons = [...group.querySelectorAll('button[data-pair-src]')];
-      let pairToken = 0;
-      buttons.forEach(btn => {
-        btn.addEventListener('click', () => {
-          const src = btn.dataset.pairSrc;
-          const alt = btn.dataset.pairAlt || img.alt;
-          if (!src) return;
-          const token = ++pairToken;
-          buttons.forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
-          const probe = new Image();
-          probe.src = src;
-          const commit = () => {
-            if (token !== pairToken) return;
-            img.src = src;
-            img.alt = alt;
-            if (link) link.href = src;
-          };
-          if (typeof probe.decode === 'function') probe.decode().then(commit, commit);
-          else commit();
-        });
+      link.addEventListener('pointerleave', end);
+      link.addEventListener('pointerdown', end);
+      button.addEventListener('click', async () => {
+        end();
+        if (!selected) {
+          button.setAttribute('aria-busy', 'true');
+          try { await pair(); } catch {
+            button.textContent = 'Retry input';
+            return;
+          } finally {
+            button.removeAttribute('aria-busy');
+          }
+        }
+        selected = !selected;
+        link.classList.toggle('show-input', selected);
+        button.setAttribute('aria-pressed', String(selected));
+        button.textContent = selected ? 'Show result' : 'Show input';
+        button.setAttribute('aria-label', button.textContent + ' for ' + label);
+        img.alt = selected ? 'Original image. ' + resultAlt.slice(resultAlt.indexOf('. ') + 2) : resultAlt;
+        link.dataset.title = selected ? label + ' — Input' : resultTitle;
+        link.href = selected ? link.dataset.input : link.dataset.result;
       });
-    });
-
-    function routeForRelease(element, rel) {
-      if (rel === 'beta3') return element.dataset.routeBeta3 || 'absent';
-      return element.dataset.route || 'local';
     }
 
-    function filter(instantGlider = true) {
-      const rel = release ? release.value : 'current';
+    function routeForRelease(element, rel) {
+      if (rel === 'development') return element.dataset.setup;
+      if (rel === 'beta3') return element.dataset.routeBeta3;
+      return element.dataset.route;
+    }
+
+    function filter() {
+      const rel = release.value;
       const terms = normalize(search.value).split(' ').filter(Boolean);
       let visible = 0;
-      let totalInRelease = 0;
-      let localInRelease = 0;
-
-      for (const { element, badge, text } of entries) {
-        const effRoute = routeForRelease(element, rel);
-        const available = effRoute !== 'absent';
-        if (available) {
-          totalInRelease++;
-          if (effRoute === 'local') localInRelease++;
+      let total = 0;
+      for (const {element, badge, text} of entries) {
+        const setup = routeForRelease(element, rel);
+        if (setup !== 'absent') {
+          total++;
+          badge.textContent = {local: 'Runs locally', study: 'Study only', external: 'Import results'}[setup];
         }
-        if (badge && available) {
-          badge.textContent = effRoute === 'local' ? 'Run in Loci' : 'Import results';
-          badge.classList.toggle('is-external', effRoute === 'external');
-        }
-        const matches =
-          available &&
-          (!task.value || element.dataset.task === task.value) &&
-          (!route.value || effRoute === route.value) &&
-          terms.every(term => text.includes(term));
+        const matches = setup !== 'absent'
+          && (!task.value || element.dataset.task === task.value)
+          && (!route.value || setup === route.value)
+          && terms.every(term => text.includes(term));
         element.hidden = !matches;
         if (matches) visible++;
       }
-
-      taskPills.forEach(btn => {
-        btn.setAttribute('aria-pressed', String((btn.dataset.taskValue || '') === task.value));
-      });
-      taskGlider?.update(instantGlider);
-
-      const versions = rel === 'beta3' ? 'Mac beta 3 (build 96)' : 'Mac Preview, Windows beta 5 and Store 1.0.124.0';
-      count.textContent = visible === totalInRelease
-        ? `${totalInRelease} models for ${versions}. ${localInRelease} run locally after setup.`
-        : `Showing ${visible} of ${totalInRelease} models for ${versions}.`;
+      const noun = rel === 'development' ? 'model choices' : 'profiles';
+      count.textContent = (visible === total ? total : visible + ' of ' + total) + ' ' + noun;
       empty.hidden = visible > 0;
     }
 
-    controls.addEventListener('input', () => filter(true));
-    controls.addEventListener('change', () => filter(false));
+    controls.addEventListener('input', filter);
+    controls.addEventListener('change', filter);
     empty.querySelector('button')?.addEventListener('click', () => {
       search.value = task.value = route.value = '';
       task._lociSyncDropdown?.();
       route._lociSyncDropdown?.();
-      filter(false);
+      filter();
       search.focus();
     });
     controls.hidden = false;
-    filter(true);
+    filter();
+
+    // Keep a path back to the filters on a long list, including deep links.
+    const back = document.querySelector('.return-to-filters');
+    if (back && 'IntersectionObserver' in window) {
+      const start = document.querySelector('.catalog-status');
+      new IntersectionObserver(([entry]) => {
+        back.hidden = entry.boundingClientRect.bottom >= 0;
+      }).observe(start);
+      back.addEventListener('click', event => {
+        event.preventDefault();
+        controls.scrollIntoView({block: 'start', behavior: 'instant'});
+        search.focus({preventScroll: true});
+      });
+    }
   }
 
   /* 2. Workbench Volume Capture Switcher (workbench.html) */
@@ -203,8 +234,6 @@
     if (!shell) return;
     const modeBar = shell.querySelector('.wb-mode-toggle');
     const modeBtns = [...shell.querySelectorAll('[data-wb-mode]')];
-    const pauseBtn = document.getElementById('wb-stage-pause');
-    const expandBtn = document.getElementById('wb-stage-expand');
     const stageLink = document.getElementById('wb-stage-link');
     const stageImg = document.getElementById('wb-stage-img');
     const stageVideo = document.getElementById('wb-stage-video');
@@ -223,22 +252,12 @@
     );
 
     const EXPLORE_SRC = 'media/gallery/enteric.png';
-    const EXPLORE_TITLE = 'Enteric neurons in Loci (development build 149)';
+    const EXPLORE_TITLE = 'Enteric neurons in Loci';
     const EXPLORE_ALT = 'Fluorescent enteric neurons in the Black Loci workspace showing images rail, layers, zoom bar and channel controls.';
 
     let mode = 'watch';
     let activeChapter = chapterBtns[0];
     let pinnedZone = 'images';
-
-    function syncPauseLabel() {
-      if (!pauseBtn) return;
-      const show = mode === 'watch' && Boolean(stageVideo.dataset.src) && !window.lociMotion?.prefersReducedMotion();
-      pauseBtn.hidden = !show;
-      if (!show) return;
-      const paused = stageLink.hasAttribute('data-user-paused');
-      pauseBtn.setAttribute('aria-pressed', String(paused));
-      pauseBtn.textContent = paused ? 'Play' : 'Pause';
-    }
 
     function applyChapter(btn, animate = true) {
       if (!btn) return;
@@ -265,7 +284,6 @@
       if (mode === 'watch') {
         window.lociMotion?.previews?.sync();
       }
-      syncPauseLabel();
     }
 
     function setZone(zoneId) {
@@ -297,10 +315,10 @@
         stageLink.href = EXPLORE_SRC;
         stageLink.dataset.title = EXPLORE_TITLE;
         setZone(pinnedZone || 'images');
+        window.lociMotion?.previews?.sync();
       } else {
         applyChapter(activeChapter, false);
       }
-      syncPauseLabel();
     }
 
     modeBtns.forEach(btn => {
@@ -332,29 +350,28 @@
       }
     });
 
-    pauseBtn?.addEventListener('click', () => {
-      window.lociMotion?.previews?.toggleUserPause(stageLink);
-      syncPauseLabel();
-    });
-
-    expandBtn?.addEventListener('click', () => {
-      window.lociMotion?.previews?.pauseAll();
-      stageLink.click();
-    });
-
-    window.lociMotion?.reduced?.addEventListener('change', syncPauseLabel);
     setMode('watch', true);
   }
 
   function initThemePreview() {
     const studio = document.getElementById('wb-theme-studio');
-    const preview = document.getElementById('wb-mini-preview');
-    const nameLabel = document.getElementById('wb-mini-theme-name');
+    const preview = document.getElementById('theme-capture');
     if (!studio || !preview) return;
-    studio.addEventListener('change', event => {
-      if (!event.target.matches('input[name="preview-theme"]')) return;
-      preview.dataset.previewTheme = event.target.value;
-      if (nameLabel) nameLabel.textContent = event.target.dataset.themeLabel || event.target.value;
+    const img = preview.querySelector('img');
+    let ticket = 0;
+    studio.addEventListener('change', async event => {
+      const radio = event.target;
+      if (!radio.matches('input[name="preview-theme"]')) return;
+      const current = ++ticket;
+      const next = new Image();
+      next.src = 'media/themes/' + radio.value + '.png';
+      try { await next.decode(); } catch { return; }
+      if (ticket !== current) return;
+      const prior = img.currentSrc;
+      img.src = preview.href = next.src;
+      img.alt = 'Mouse kidney section in the ' + radio.dataset.themeLabel + ' theme.';
+      preview.dataset.title = 'Loci in ' + radio.dataset.themeLabel;
+      window.lociMotion?.crossfadeFrame(preview, prior);
     });
   }
 

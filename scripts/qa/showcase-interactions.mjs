@@ -130,15 +130,14 @@ async function exerciseLayoutAndPlates(page, evidence) {
     row.tracks.forEach((top, i) => near(top, first.tracks[i], 'aligned image, heading, description and divider'));
   }
 
-  // Build 124 Model Zoo plates load crisply
-  for (const img of await page.locator('#models-overview .zoo-plate img').all()) {
-    await img.scrollIntoViewIfNeeded();
-    const dims = await img.evaluate(async el => {
-      await el.decode();
-      return [el.naturalWidth, el.naturalHeight];
-    });
-    assert.deepEqual(dims, [1366, 962], 'build 124 Model Zoo plate at exact native resolution');
-  }
+  // The Model Zoo is now a desktop recording in the opening index.
+  await page.locator('#choose-analysis').click();
+  const modelPreview = page.locator('#analysis img');
+  await modelPreview.waitFor({ state: 'visible' });
+  assert.deepEqual(await modelPreview.evaluate(async el => {
+    await el.decode();
+    return [el.naturalWidth, el.naturalHeight];
+  }), [1366, 900], 'Model Zoo capture at native resolution');
   evidence.push({ overflow, heroDims, plates: srcs.size });
 }
 
@@ -210,6 +209,10 @@ async function exerciseMobileMenu(page) {
   await summary.press('Enter');
   assert.equal(await nav.count(), 1);
   await page.keyboard.press('Tab');
+  assert.ok(await links.first().evaluate(node => node === document.activeElement));
+  await page.keyboard.press('Tab');
+  assert.ok(await links.nth(1).evaluate(node => node === document.activeElement));
+  await page.keyboard.press('Shift+Tab');
   assert.ok(await links.first().evaluate(node => node === document.activeElement));
   await page.keyboard.press('Escape');
   assert.equal(await menu.evaluate(node => node.open), false);
@@ -516,6 +519,9 @@ async function exerciseDownloadsAndCitation(page) {
 
   const citeSelect = page.locator('#cite-version');
   const citeCode = page.locator('#cite-bibtex');
+  assert.ok(await citeCode.isHidden(), 'the citation is quiet until requested');
+  await page.locator('.citation-text summary').click();
+  assert.ok(await citeCode.isVisible());
   assert.equal(await citeSelect.inputValue(), 'mac-96');
   assert.match(await citeCode.innerText(), /0\.2\.0-beta\.3/);
   await citeSelect.selectOption('store-124');
@@ -533,18 +539,26 @@ async function exerciseFilms(page, urlPath, evidence) {
   for (let index = 0; index < 2; index++) {
     const video = videos.nth(index);
     await video.scrollIntoViewIfNeeded();
-    const initial = await video.evaluate(node => ({
-      controls: node.controls, autoplay: node.autoplay, paused: node.paused, time: node.currentTime, poster: node.poster,
-    }));
-    assert.ok(initial.controls && !initial.autoplay && initial.paused && initial.time === 0 && initial.poster);
     const clip = page.locator('.clip').nth(index);
-    await clip.getByRole('button', { name: /^Play film/ }).press('Space');
+    assert.equal(await clip.getByRole('button').count(), 0);
+    assert.ok(await video.evaluate(v => !v.controls && v.loop && v.playsInline && v.muted && v.preload === 'none'));
     await page.waitForFunction(i => {
       const node = document.querySelectorAll('video[data-tour-film]')[i];
       return !node.paused && node.currentTime > 0 && node.videoWidth > 0;
     }, index);
-    await clip.getByRole('button', { name: /^Pause film/ }).press('Enter');
-    await page.waitForFunction(i => document.querySelectorAll('video[data-tour-film]')[i].paused, index);
+    const opener = clip.locator('a.open-image');
+    assert.ok(await opener.locator('img').evaluate(img => img.naturalWidth > 1200));
+    await opener.press('Enter');
+    await page.waitForFunction(() => {
+      const player = document.querySelector('#image-dialog[open] video');
+      return player?.loop && player.muted && !player.controls && !player.paused && player.currentTime > 0;
+    });
+    assert.ok(await video.evaluate(v => v.paused), 'only the full-window player runs');
+    assert.ok(await page.locator('#image-dialog').evaluate(d => d.clientWidth === innerWidth && d.clientHeight === innerHeight));
+    await page.keyboard.press('Escape');
+    await page.locator('#image-dialog').waitFor({state: 'hidden'});
+    assert.equal(await page.locator('#image-dialog video').count(), 0);
+    assert.ok(await opener.evaluate(a => a === document.activeElement));
     evidence.push({ urlPath, index });
   }
 }
@@ -710,6 +724,31 @@ try {
     await exerciseTheme(page);
   });
 
+  await check('task index, Cell Painting and reduced motion', { viewport: PHONE, reducedMotion: 'reduce' }, async page => {
+    await visit(page);
+    const list = page.locator('.tour-choices');
+    const tabs = list.getByRole('tab');
+    assert.equal(await tabs.count(), 7);
+    assert.equal(await page.locator('.tour-screen video[src]').count(), 0);
+    await tabs.first().press('ArrowDown');
+    await page.locator('#measurements:visible').waitFor();
+    await tabs.nth(1).press('End');
+    await page.locator('#automate:visible').waitFor();
+    assert.equal(await list.locator('[aria-selected="true"]').getAttribute('aria-controls'), 'automate');
+    assert.equal(await page.locator('.tour-screen video[src]').count(), 0);
+    await page.locator('#automate .tour-caption a').click();
+    assert.equal(new URL(page.url()).hash, '#automation');
+    const frame = page.locator('.agent-frame');
+    for (const id of [31, 34, 30, 25]) {
+      const match = page.locator('.agent-example [data-cell="' + id + '"]');
+      await match.click();
+      await page.locator('.agent-example [data-cell="' + id + '"][aria-pressed="true"]').waitFor();
+      assert.equal(await frame.getAttribute('href'), 'media/agent/cell-' + id + '.png');
+      assert.equal(await frame.locator('img').getAttribute('src'), await frame.getAttribute('href'));
+    }
+    assert.match(await page.locator('.cell-note').innerText(), /overlap/);
+  });
+
   await check('mobile menu', { viewport: PHONE, reducedMotion: 'reduce' }, async page => {
     await visit(page);
     await exerciseMobileMenu(page);
@@ -766,7 +805,7 @@ try {
     assert.equal(await page.locator('#trace-workbench [data-cell-id]').count(), 0);
   });
 
-  await check('native microfilms on examples and workbench', { viewport: DESKTOP }, async (page, evidence) => {
+  await check('looping video and full-window inspection on examples and workbench', { viewport: DESKTOP }, async (page, evidence) => {
     await exerciseFilms(page, 'examples.html#film', evidence);
     await exerciseFilms(page, 'workbench.html#films', evidence);
   });
@@ -805,16 +844,46 @@ try {
     assert.equal(await pixels(page), original);
   }, { expectedResourceFailures: true });
 
-  await check('subpages 17-profile Model Zoo, Workbench, Guide, Compare, Releases', { viewport: NARROW }, async page => {
+  await check('subpages release-aware Model Zoo, Workbench, Guide, Compare, Releases', { viewport: NARROW }, async page => {
     for (const slug of ['workbench', 'models', 'guide', 'compare', 'updates', 'privacy']) {
       await visit(page, `${slug}.html`);
       assert.equal(await page.locator('main h1').count(), 1, `${slug} h1`);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${slug} 320px overflow`);
     }
 
-    // Release-aware 17-profile Model Zoo
+    // Current development collection and both public catalogs
     await visit(page, 'models.html');
-    assert.equal(await page.locator('.model-entry details dt').filter({ hasText: 'Model weights license' }).count(), 17);
+    const licenses = page.locator('.model-entry:visible details dt').filter({ hasText: 'Model weights license' });
+    assert.equal(await licenses.count(), 91);
+    assert.equal(await page.locator('.model-entry:visible').count(), 91);
+    assert.equal(await page.locator('[data-setup="local"]').count(), 88);
+    assert.equal(await page.locator('[data-setup="study"]').count(), 1);
+    assert.equal(await page.locator('[data-setup="external"]').count(), 2);
+    assert.equal(await page.locator('.model-entry [data-input]').count(), 88);
+    assert.equal(await page.locator('.model-entry:has(.unpaired) .reveal-source').count(), 0);
+    const pair = page.locator('#cellpose-sam-v2');
+    const reveal = pair.locator('.reveal-source');
+    await reveal.click();
+    await pair.locator('.open-image.show-input').waitFor();
+    assert.match(await pair.locator('.open-image').getAttribute('href'), /original\.webp$/);
+    await pair.locator('a.open-image').click();
+    const viewer = page.locator('#image-dialog[open]');
+    await viewer.locator('button.switch-pair').click();
+    await viewer.locator('img[src$="/overlay.webp"]').waitFor();
+    await viewer.locator('button.switch-pair').click();
+    await viewer.locator('img[src$="/original.webp"]').waitFor();
+    await page.keyboard.press('Escape');
+    await viewer.waitFor({ state: 'hidden' });
+    await reveal.click();
+    assert.match(await pair.locator('.open-image').getAttribute('href'), /overlay\.webp$/);
+    await page.getByLabel('Find a model').fill('spotiflow smfish');
+    // Both checkpoints have a real yeast smFISH image.
+    assert.deepEqual(await page.locator('.model-entry:visible').evaluateAll(nodes => nodes.map(el => el.id).sort()),
+      ['spotiflow-smfish-3d', 'spotiflow-synth-3d']);
+    await page.getByLabel('Find a model').fill('');
+    await page.getByRole('combobox', { name: 'Release' }).click();
+    await page.locator('#model-release-menu [role="option"][data-value="current"]').click();
+    assert.equal(await licenses.count(), 17);
     assert.equal(await page.locator('.reader-head img').count(), 0, 'catalog images appear only in their entries');
     assert.equal(await page.locator('.model-entry:visible').count(), 17, 'Store/Win116/Mac99 shows all 17 profiles');
     await page.getByRole('combobox', { name: 'Workflow' }).click();
@@ -835,8 +904,15 @@ try {
     await visit(page, 'workbench.html');
     assert.equal(await page.locator('#modular-studio').count(), 0, 'fake layout simulator removed');
     assert.equal(await page.locator('.wb-theme-item').count(), 8, '8 desktop themes listed');
-    await page.locator('[data-wb-vol-src="media/linked-mri.webp"]').click();
-    assert.match(await page.locator('#wb-vol-img').getAttribute('src'), /linked-mri\.webp/);
+    await page.locator('[data-wb-vol-src="media/workbench/mri.png"]').click();
+    assert.match(await page.locator('#wb-vol-img').getAttribute('src'), /workbench\/mri\.png/);
+
+    await page.locator('.wb-theme-item:has([value="paper"])').click();
+    await page.locator('#theme-capture[href$="paper.png"]').waitFor();
+    assert.ok(await page.locator('#theme-capture img').evaluate(async img => {
+      await img.decode();
+      return img.naturalWidth === 1366 && img.naturalHeight === 900;
+    }));
 
     // Guide page: Store install + Windows notes + Open in Chat + search
     await visit(page, 'guide.html');

@@ -85,154 +85,110 @@
     };
   }
 
-  // Single-active ambient product recording coordinator shared across Homepage and Workbench.
+  // Keep the poster until the first decoded frame. Lazy video sources are
+  // attached only in view, and a full-window view owns playback while open.
   const previewManager = (() => {
-    const ratios = new Map();
-    let observer = null;
-    let activeFrame = null;
+    const frames = new Set();
+    const running = new Map();
+    const data = navigator.connection;
+    const motionAllowed = () => !prefersReducedMotion() && !data?.saveData;
+    let expanded = null;
 
-    function isEligible(frame) {
-      const video = frame?.querySelector('[data-preview-video]');
-      const src = video?.dataset.src;
-      const tourFilmPlaying = [...document.querySelectorAll('video[data-tour-film]')].some(v => !v.paused && !v.ended);
-      return Boolean(
-        frame &&
-        video &&
-        src &&
-        !document.hidden &&
-        !prefersReducedMotion() &&
-        !navigator.connection?.saveData &&
-        !frame.closest('[hidden], .magnifying') &&
-        !document.querySelector('#image-dialog[open]') &&
-        !tourFilmPlaying &&
-        !frame.hasAttribute('data-user-paused')
-      );
-    }
-
-    function visibleRatio(frame) {
+    function visible(frame) {
+      if (frame.closest('[hidden]')) return false;
       const rect = frame.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return 0;
-      const top = Math.max(0, rect.top);
-      const bottom = Math.min(window.innerHeight, rect.bottom);
-      const left = Math.max(0, rect.left);
-      const right = Math.min(window.innerWidth, rect.right);
-      const visibleH = Math.max(0, bottom - top);
-      const visibleW = Math.max(0, right - left);
-      if (!visibleH || !visibleW) return 0;
-      return (visibleH * visibleW) / (rect.width * rect.height);
+      const height = Math.min(rect.bottom, innerHeight) - Math.max(rect.top, 0);
+      return rect.width > 0 && height > 0 && rect.left < innerWidth && rect.right > 0;
     }
 
-    function stopFrame(frame, clearPlaying = true) {
-      if (!frame) return;
-      frame._previewRev = (frame._previewRev || 0) + 1;
-      const video = frame.querySelector('[data-preview-video]');
-      if (video && !video.paused) video.pause();
-      if (clearPlaying) frame.removeAttribute('data-playing');
-      if (activeFrame === frame) activeFrame = null;
-    }
-
-    async function startFrame(frame) {
-      const video = frame.querySelector('[data-preview-video]');
-      if (!video || !video.dataset.src) return;
-      const ticket = (frame._previewRev = (frame._previewRev || 0) + 1);
-      video.muted = true;
-      if (video.getAttribute('src') !== video.dataset.src) {
-        video.setAttribute('src', video.dataset.src);
-      }
-      try {
-        await video.play();
-        if (ticket !== frame._previewRev || !isEligible(frame)) {
-          video.pause();
-          return;
-        }
-        const reveal = () => {
-          if (ticket === frame._previewRev && isEligible(frame) && !video.paused) {
-            frame.setAttribute('data-playing', '');
-            frame.dispatchEvent(new CustomEvent('previewstate', { bubbles: true, detail: { playing: true } }));
-          }
-        };
-        if (typeof video.requestVideoFrameCallback === 'function') {
-          video.requestVideoFrameCallback(reveal);
-        } else {
-          requestAnimationFrame(reveal);
-        }
-      } catch {
-        if (ticket === frame._previewRev) frame.removeAttribute('data-playing');
-      }
+    function stop(frame) {
+      const job = running.get(frame);
+      if (!job) return;
+      running.delete(frame);
+      job.video.pause();
+      frame.removeAttribute('data-playing');
     }
 
     function sync() {
-      const frames = [...document.querySelectorAll('[data-preview]')];
-      let best = null;
-      let bestRatio = 0;
-
+      const allowed = motionAllowed() && !document.hidden;
+      const modal = document.querySelector('#image-dialog[open]');
       for (const frame of frames) {
-        if (!isEligible(frame)) {
-          stopFrame(frame, true);
+        const video = frame.querySelector('[data-preview-video]');
+        const src = video?.dataset.src;
+        if (!allowed || modal || !src || !visible(frame)) {
+          stop(frame);
           continue;
         }
-        const ratio = visibleRatio(frame);
-        ratios.set(frame, ratio);
-        const threshold = frame === activeFrame ? 0.06 : 0.16;
-        if (ratio >= threshold && ratio > bestRatio) {
-          best = frame;
-          bestRatio = ratio;
+        if (running.get(frame)?.src === src) continue;
+        stop(frame);
+        const job = { video, src };
+        running.set(frame, job);
+        if (video.getAttribute('src') !== src) video.src = src;
+        video.muted = true;
+        video.play().then(() => {
+          if (running.get(frame) === job && !video.paused) frame.setAttribute('data-playing', '');
+        }).catch(() => {
+          if (running.get(frame) === job) stop(frame);
+        });
+      }
+      if (expanded) {
+        if (!allowed || !modal) expanded.pause();
+        else if (expanded.paused) {
+          const player = expanded;
+          player.play().catch(() => {
+            if (player === expanded && !document.hidden && motionAllowed()) collapse();
+          });
         }
-      }
-
-      if (activeFrame && activeFrame !== best) {
-        stopFrame(activeFrame, true);
-      }
-      if (best && best !== activeFrame) {
-        activeFrame = best;
-        startFrame(best);
+        expanded.hidden = !motionAllowed();
       }
     }
 
-    function pauseAll() {
-      for (const frame of document.querySelectorAll('[data-preview]')) {
-        stopFrame(frame, true);
-      }
+    function expand(anchor, stage) {
+      const inline = anchor.querySelector('video');
+      const src = anchor.dataset.recording || inline?.dataset.src || inline?.getAttribute('src');
+      if (!src || !motionAllowed()) return;
+      const player = document.createElement('video');
+      player.muted = player.loop = player.playsInline = true;
+      player.setAttribute('aria-label', anchor.dataset.title || 'Loci recording');
+      player.poster = anchor.href;
+      player.src = src;
+      player.currentTime = inline?.currentTime || 0;
+      player.addEventListener('error', () => {
+        if (expanded === player) collapse();
+      }, { once: true });
+      stage.append(player);
+      expanded = player;
     }
 
-    function toggleUserPause(frame) {
-      if (!frame) return false;
-      const paused = frame.hasAttribute('data-user-paused');
-      if (paused) {
-        frame.removeAttribute('data-user-paused');
-        sync();
-        return false;
-      }
-      frame.setAttribute('data-user-paused', '');
-      stopFrame(frame, true);
-      frame.dispatchEvent(new CustomEvent('previewstate', { bubbles: true, detail: { playing: false } }));
-      return true;
+    function collapse() {
+      if (!expanded) return;
+      expanded.pause();
+      expanded.remove();
+      expanded = null;
     }
 
     function observe() {
-      const frames = [...document.querySelectorAll('[data-preview]')];
-      if (!frames.length || typeof IntersectionObserver !== 'function') return;
-      observer?.disconnect();
-      observer = new IntersectionObserver(
-        entries => {
-          for (const entry of entries) {
-            ratios.set(entry.target, entry.isIntersecting ? entry.intersectionRatio : 0);
-          }
-          sync();
-        },
-        { threshold: [0, 0.06, 0.16, 0.35, 0.6, 1] }
-      );
-      for (const frame of frames) observer.observe(frame);
+      const observer = typeof IntersectionObserver === 'function'
+        ? new IntersectionObserver(sync, { threshold: [0, 0.01, 0.25, 0.65] })
+        : null;
+      for (const frame of document.querySelectorAll('[data-preview]')) {
+        frames.add(frame);
+        observer?.observe(frame);
+        const video = frame.querySelector('video');
+        video?.addEventListener('error', () => stop(frame));
+      }
+      if (!observer) window.addEventListener('scroll', sync, { passive: true });
       document.addEventListener('visibilitychange', sync);
-      reducedMotionQuery.addEventListener('change', () => {
-        if (prefersReducedMotion()) pauseAll();
-        else sync();
-      });
+      window.addEventListener('pageshow', sync);
+      reducedMotionQuery.addEventListener('change', sync);
+      forcedColorsQuery.addEventListener('change', sync);
+      data?.addEventListener('change', sync);
       sync();
     }
-
-    return { observe, sync, pauseAll, toggleUserPause };
+    function pauseAll() { for (const frame of frames) stop(frame); }
+    return { observe, sync, pauseAll, expand, collapse, motionAllowed };
   })();
+
 
   window.lociMotion = {
     reduced: reducedMotionQuery,
@@ -242,41 +198,9 @@
     previews: previewManager,
   };
 
-  function initCardLight() {
-    const finePointer = matchMedia('(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) and (forced-colors: none)');
-    let raf = 0;
-    let activeCard = null;
-    let px = 0;
-    let py = 0;
-
-    function paint() {
-      raf = 0;
-      if (!activeCard) return;
-      const rect = activeCard.getBoundingClientRect();
-      activeCard.style.setProperty('--mx', `${(px - rect.left).toFixed(1)}px`);
-      activeCard.style.setProperty('--my', `${(py - rect.top).toFixed(1)}px`);
-    }
-
-    document.addEventListener('pointermove', event => {
-      if (!finePointer.matches || event.pointerType !== 'mouse') return;
-      const card = event.target?.closest?.('[data-light]');
-      if (!card) {
-        activeCard = null;
-        return;
-      }
-      activeCard = card;
-      px = event.clientX;
-      py = event.clientY;
-      if (!raf) raf = requestAnimationFrame(paint);
-    }, { passive: true });
-  }
-
   function initHeaderScroll() {
     const header = document.getElementById('site-header');
-    const root = document.documentElement;
-    const nativeScrollTimeline = CSS?.supports?.('animation-timeline', 'scroll(root block)');
-    const heroBacking = document.querySelector('[data-hero-backing]');
-    if (!header && !heroBacking) return;
+    if (!header) return;
     let frame = 0;
     let scrolled = false;
 
@@ -291,14 +215,6 @@
           scrolled = false;
           header.classList.remove('is-scrolled');
         }
-      }
-      if (!nativeScrollTimeline && !prefersReducedMotion()) {
-        const max = Math.max(1, root.scrollHeight - window.innerHeight);
-        root.style.setProperty('--page-progress', String(Math.max(0, Math.min(1, y / max))));
-      }
-      if (heroBacking && !prefersReducedMotion()) {
-        const d = Math.max(0, Math.min(1, y / 280));
-        heroBacking.style.setProperty('--hero-depth', d.toFixed(3));
       }
     }
     function schedule() {
@@ -386,14 +302,14 @@
     let revision = 0;
 
     function allowed() {
-      return visible && !document.hidden && !reducedMotionQuery.matches && !video.error;
+      return visible && !document.hidden && previewManager.motionAllowed() && !document.querySelector('dialog[open]') && !video.error;
     }
 
     function syncPlayback() {
       const ticket = ++revision;
       if (!allowed()) {
         video.pause();
-        if (reducedMotionQuery.matches || video.error) {
+        if (!previewManager.motionAllowed() || video.error) {
           video.hidden = true;
         }
         return;
@@ -411,7 +327,13 @@
       }
     });
     video.addEventListener('error', syncPlayback);
+    document.getElementById('image-dialog')?.addEventListener('close', syncPlayback);
+    document.addEventListener('click', event => {
+      if (event.target.closest('.open-image')) syncPlayback();
+    });
     reducedMotionQuery.addEventListener('change', syncPlayback);
+    forcedColorsQuery.addEventListener('change', syncPlayback);
+    navigator.connection?.addEventListener('change', syncPlayback);
     document.addEventListener('visibilitychange', syncPlayback);
     new IntersectionObserver(([entry]) => {
       visible = entry.isIntersecting;
@@ -457,17 +379,32 @@
     const menu = document.querySelector('.mobile-menu');
     if (!menu) return;
     const summary = menu.querySelector('summary');
+    const links = [...menu.querySelectorAll('nav a')];
+    // WebKit can skip ordinary links on Tab, depending on OS preferences.
+    // Let focus leave the menu at either boundary.
+    const order = [summary, ...links];
     menu.addEventListener('keydown', event => {
-      if (event.key === 'Escape' && menu.open) {
+      if (!menu.open) return;
+      if (event.key === 'Tab' && !event.altKey && !event.ctrlKey && !event.metaKey) {
+        const adjacent = order[order.indexOf(event.target) + (event.shiftKey ? -1 : 1)];
+        if (adjacent) {
+          event.preventDefault();
+          adjacent.focus();
+        }
+      }
+      if (event.key === 'Escape') {
         event.preventDefault();
         menu.open = false;
         summary?.focus();
       }
     });
-    menu.querySelectorAll('nav a').forEach(link => {
+    links.forEach(link => {
       link.addEventListener('click', () => {
         menu.open = false;
       });
+    });
+    document.addEventListener('focusin', event => {
+      if (menu.open && !menu.contains(event.target)) menu.open = false;
     });
     document.addEventListener('click', event => {
       if (menu.open && !menu.contains(event.target)) menu.open = false;
@@ -482,6 +419,7 @@
     const stage = document.getElementById('dialog-stage');
     const img = stage?.querySelector('img');
     const zoomBtn = dialog.querySelector('button.zoom-image');
+    const pairBtn = dialog.querySelector('button.switch-pair');
     const originalLink = dialog.querySelector('a.original-image');
     const closeBtn = dialog.querySelector('button.close-image');
     if (!stage || !img || !zoomBtn || !closeBtn) return;
@@ -508,7 +446,12 @@
       closeTimer = 0;
       closing = false;
       dialog.classList.remove('is-closing');
+      // Detach the player in the same task as close. Native close events may
+      // arrive a frame later, after another image has already opened.
+      previewManager.collapse();
       if (dialog.open) dialog.close();
+      previewManager.sync();
+      triggerEl?.focus?.({preventScroll: true});
     }
 
     function requestClose() {
@@ -519,11 +462,11 @@
       }
       closing = true;
       dialog.classList.add('is-closing');
-      dialog.addEventListener('transitionend', event => {
-        if (event.target === dialog) finishClose();
-      }, { once: true });
-      closeTimer = window.setTimeout(finishClose, 160);
+      closeTimer = window.setTimeout(finishClose, 250);
     }
+    dialog.addEventListener('transitionend', event => {
+      if (closing && event.target === dialog && event.propertyName === 'opacity') finishClose();
+    });
 
     function openImage(anchor) {
       clearTimeout(closeTimer);
@@ -533,13 +476,20 @@
       const ticket = ++loadTicket;
       const thumbImg = anchor.querySelector('img');
       const href = anchor.getAttribute('href') || thumbImg?.src || '';
-      const thumbSrc = thumbImg?.currentSrc || thumbImg?.src || '';
+      const thumbSrc = anchor.classList.contains('show-input') ? href : thumbImg?.currentSrc || thumbImg?.src || '';
+      if (pairBtn) {
+        pairBtn.hidden = !anchor.dataset.input;
+        pairBtn.disabled = false;
+        pairBtn.textContent = href === anchor.dataset.input ? 'Show result' : 'Show input';
+      }
       const title = anchor.dataset.title || thumbImg?.alt || 'Workbench view';
       const alt = thumbImg?.alt || title;
       if (titleEl) titleEl.textContent = title;
       img.alt = alt;
       if (originalLink) {
-        originalLink.href = href;
+        const movie = anchor.dataset.recording || anchor.querySelector('video')?.dataset.src || anchor.querySelector('video')?.getAttribute('src');
+        originalLink.href = movie || href;
+        originalLink.textContent = movie ? 'Video file' : 'Image file';
         originalLink.target = '_blank';
         originalLink.rel = 'noreferrer';
       }
@@ -559,6 +509,8 @@
       setActual(false);
       if (typeof dialog.showModal === 'function') dialog.showModal();
       else dialog.setAttribute('open', '');
+      previewManager.expand(anchor, stage);
+      previewManager.sync();
       closeBtn.focus();
     }
 
@@ -569,6 +521,29 @@
       openImage(opener);
     });
 
+    pairBtn?.addEventListener('click', async () => {
+      const pair = triggerEl.dataset;
+      const useInput = img.src !== new URL(pair.input, document.baseURI).href;
+      const ticket = ++loadTicket;
+      const other = new Image();
+      other.src = useInput ? pair.input : pair.result;
+      pairBtn.disabled = true;
+      try {
+        await other.decode();
+        if (ticket !== loadTicket || !dialog.open) return;
+        const name = triggerEl.closest('.model-entry').querySelector('h2').textContent;
+        const view = useInput ? 'Input' : 'Result';
+        titleEl.textContent = name + ' — ' + view;
+        img.alt = titleEl.textContent;
+        img.src = originalLink.href = other.src;
+        pairBtn.textContent = useInput ? 'Show result' : 'Show input';
+      } catch {
+        if (ticket === loadTicket) pairBtn.textContent = 'Retry comparison';
+      } finally {
+        if (ticket === loadTicket) pairBtn.disabled = false;
+      }
+    });
+
     zoomBtn.addEventListener('click', () => {
       const next = zoomBtn.getAttribute('aria-pressed') !== 'true';
       setActual(next);
@@ -576,20 +551,19 @@
 
     closeBtn.addEventListener('click', requestClose);
     dialog.addEventListener('cancel', event => {
-      if (!prefersReducedMotion()) {
-        event.preventDefault();
-        requestClose();
-      }
+      event.preventDefault();
+      requestClose();
     });
     dialog.addEventListener('click', event => {
       if (event.target === dialog) requestClose();
     });
     dialog.addEventListener('close', () => {
+      if (dialog.open) return;
       clearTimeout(closeTimer);
       closing = false;
       dialog.classList.remove('is-closing');
       setActual(false);
-      triggerEl?.focus?.();
+      triggerEl = null;
     });
     stage.addEventListener('keydown', event => {
       if (!stage.classList.contains('is-actual')) return;
@@ -624,7 +598,7 @@
       const point = document.createElementNS(SVG_NS, 'circle');
       point.setAttribute('class', 'trace-centroid');
       point.setAttribute('aria-hidden', 'true');
-      point.setAttribute('r', '5');
+      point.setAttribute('r', '6');
       return point;
     });
     let selectedId = 18;
@@ -1240,7 +1214,7 @@
           sweepTimer = 0;
           if (sweepBtn) {
             sweepBtn.setAttribute('aria-pressed', 'false');
-            sweepBtn.textContent = displayedSectionIndex === data.sections.length - 1 ? 'Replay Z-sweep' : 'Play Z-sweep';
+            sweepBtn.textContent = displayedSectionIndex === data.sections.length - 1 ? 'Scan again' : 'Scan through Z';
           }
           if (announce && pendingEl && displayedSectionIndex >= 0) {
             pendingEl.textContent = `Paused at Z${data.sections[displayedSectionIndex].zIndex}.`;
@@ -1281,7 +1255,7 @@
           }
           sweeping = true;
           sweepBtn.setAttribute('aria-pressed', 'true');
-          sweepBtn.textContent = 'Pause Z-sweep';
+          sweepBtn.textContent = 'Stop scan';
           const startAt = displayedSectionIndex === data.sections.length - 1 || displayedSectionIndex === data.initialSectionIndex
             ? 0
             : displayedSectionIndex + 1;
@@ -1389,33 +1363,6 @@
     } else {
       boot();
     }
-  }
-
-  /* 7. Click-to-Play Tour Films */
-  function initFilms() {
-    const films = Array.from(document.querySelectorAll('video[data-tour-film]'));
-    for (const film of films) {
-      const toggle = film.closest('.clip')?.querySelector('.film-toggle');
-      if (!toggle) continue;
-      const title = film.getAttribute('aria-label') || 'film';
-      function syncToggle() {
-        const label = film.ended ? 'Replay' : film.paused ? 'Play' : 'Pause';
-        toggle.textContent = label;
-        toggle.setAttribute('aria-label', `${label} film: ${title}`);
-      }
-      toggle.hidden = false;
-      toggle.addEventListener('click', () => {
-        if (film.paused || film.ended) film.play().catch(syncToggle);
-        else film.pause();
-      });
-      for (const evt of ['play', 'pause', 'ended', 'error']) film.addEventListener(evt, syncToggle);
-      film.addEventListener('play', () => {
-        for (const other of films) if (film !== other && !other.paused) other.pause();
-      });
-    }
-    document.addEventListener('visibilitychange', () => {
-      if (document.hidden) films.forEach(film => film.pause());
-    });
   }
 
   /* 8. Version-Aware BibTeX Citation + Copy Buttons */
@@ -1641,7 +1588,6 @@
   document.addEventListener('DOMContentLoaded', () => {
     initHeaderScroll();
     initPageMotion();
-    initCardLight();
     initThemeToggle();
     initMarginGrid();
     initMobileMenu();
@@ -1649,7 +1595,6 @@
     initTraceWorkbench();
     initModelWipe();
     initSpecimenExplorer();
-    initFilms();
     initVolumeOrbit();
     initCitation();
     initCopyButtons();

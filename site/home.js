@@ -22,137 +22,65 @@
     window.setTimeout(settle, 580);
   }
 
-  // Links and sections work without JS. Upgrade each group into tabs with shared gliding selection & video sync.
+  // Static links work without scripts. Only explicit choices change the URL.
   function views(group) {
     const list = group.querySelector('[data-choices]');
-    if (!list) return;
     const tabs = [...list.querySelectorAll('a')];
     const panels = tabs.map(tab => document.getElementById(tab.hash.slice(1)));
-    const picker = group.querySelector('.tour-picker');
-    const select = picker?.querySelector('select');
-    const isTour = group.classList.contains('workbench-tour');
-    let current = -1;
-    let switchToken = 0;
-
-    const glider = window.lociMotion?.attachGlider(
-      list,
-      'a',
-      el => el.getAttribute('aria-selected') === 'true'
-    );
-
-    function syncOrientation() {
-      if (tabs.length >= 2) {
-        const vertical = tabs[1].offsetTop !== tabs[0].offsetTop && tabs[1].offsetLeft === tabs[0].offsetLeft;
-        list.setAttribute('aria-orientation', vertical ? 'vertical' : 'horizontal');
-      }
-    }
+    const tour = group.classList.contains('workbench-tour');
+    const glider = !tour && window.lociMotion.attachGlider(list, 'a',
+      el => el.getAttribute('aria-selected') === 'true');
+    let active = -1;
+    let request = 0;
+    let hover;
 
     list.setAttribute('role', 'tablist');
-    window.addEventListener('resize', syncOrientation);
-    document.fonts?.ready.then(syncOrientation);
+    list.setAttribute('aria-orientation', tour ? 'vertical' : 'horizontal');
 
-    if (picker) {
-      picker.hidden = false;
-      for (const tab of tabs) {
-        const label = tab.querySelector('.tab-label')?.textContent.trim() || tab.textContent.trim();
-        const isDev = Boolean(tab.querySelector('.tab-status.is-dev'));
-        select.add(new Option(isDev ? `${label} (preview)` : label));
-      }
-      select.addEventListener('change', () => show(select.selectedIndex));
-      for (const arrow of picker.querySelectorAll('button')) {
-        arrow.addEventListener('click', () => show(current + Number(arrow.dataset.viewStep)));
-      }
-
-      // Horizontal touch swipe changes views while leaving vertical scroll and pinch zoom native.
-      let touch, swiped = false;
-      group.addEventListener('pointerdown', event => {
-        swiped = false;
-        touch = event.isPrimary && event.pointerType === 'touch' && event.target.closest('.tour-screen')
-          && !group.classList.contains('magnifying') ? event : null;
-      });
-      group.addEventListener('pointercancel', () => { touch = null; });
-      group.addEventListener('pointerup', event => {
-        if (!touch || touch.pointerId !== event.pointerId) return;
-        const dx = event.clientX - touch.clientX, dy = event.clientY - touch.clientY;
-        touch = null;
-        if (Math.abs(dx) < Math.max(44, 1.5 * Math.abs(dy))) return;
-        swiped = true;
-        show(current - Math.sign(dx));
-      });
-      group.addEventListener('click', event => {
-        if (!swiped || !event.detail) return;
-        swiped = false;
-        event.preventDefault();
-        event.stopPropagation();
-      }, true);
-    }
-
-    function commitPanel(target, previous, outgoingSrc, fromLink) {
-      panels.forEach((panel, i) => {
-        panel.hidden = i !== target;
-      });
-      if (previous >= 0) {
-        if (picker) {
-          const name = panels[target].querySelector('h2')?.textContent || '';
-          picker.querySelector('[role="status"]').textContent = `${name}, ${target + 1} of ${tabs.length}`;
+    function select(index, cause = 'manual') {
+      clearTimeout(hover);
+      const ticket = ++request;
+      index = (index + tabs.length) % tabs.length;
+      const next = panels[index];
+      if (cause === 'manual') {
+        if (tour && innerWidth < 752 && group.getBoundingClientRect().top < 58) {
+          group.scrollIntoView({block: 'start', behavior: motionOff() ? 'instant' : 'smooth'});
         }
-        group.dispatchEvent(new Event('viewchange'));
-        window.lociMotion?.previews?.sync();
-        if (isTour && outgoingSrc && !fromLink && !motionOff() && !group.classList.contains('magnifying')) {
-          const screen = panels[target].querySelector('.tour-screen');
-          window.lociMotion?.crossfadeFrame(screen, outgoingSrc);
-        }
-        if (!fromLink && !motionOff()) {
-          const caption = panels[target].querySelector('.tour-caption');
-          caption?.animate?.(
-            [{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }],
-            { duration: 180, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
-          );
-        }
-        if (!fromLink && location.protocol !== 'about:') {
-          try { history.replaceState(history.state, '', tabs[target].hash); } catch { /* Local file preview. */ }
-        }
-      } else {
-        window.lociMotion?.previews?.sync();
+        try { history.replaceState(history.state, '', tabs[index].hash); } catch { /* file URL */ }
       }
-    }
-
-    function show(index, fromLink = false) {
-      const target = (index + tabs.length) % tabs.length;
-      if (target === current) return;
-      const previous = current;
-      const token = ++switchToken;
-      const prevImg = previous >= 0 ? panels[previous]?.querySelector('.tour-screen img') : null;
-      const outgoingSrc = prevImg ? (prevImg.currentSrc || prevImg.getAttribute('src')) : '';
-      current = target;
-
-      tabs.forEach((tab, i) => {
-        const active = i === current;
-        tab.tabIndex = active ? 0 : -1;
-        tab.setAttribute('aria-selected', String(active));
-      });
-      if (select) select.selectedIndex = target;
-      syncOrientation();
-      // Only snap instantly on initial load or deep-link; animate smoothly on clicks and keyboard navigation.
-      glider?.update(previous < 0 || fromLink);
-
-      if (!isTour || previous < 0 || fromLink || motionOff()) {
-        commitPanel(target, previous, outgoingSrc, fromLink);
-        return;
+      if (tour && cause === 'manual' && group.parentElement.hasAttribute('data-follow')) {
+        // End scroll-driven selection without moving the view under the pointer.
+        const top = group.getBoundingClientRect().top;
+        group.parentElement.removeAttribute('data-follow');
+        const dy = group.getBoundingClientRect().top - top;
+        if (dy) window.scrollBy({top: dy, behavior: 'instant'});
       }
-
-      const nextImg = panels[target]?.querySelector('.tour-screen img');
-      if (!nextImg || (nextImg.complete && nextImg.naturalWidth > 0)) {
-        commitPanel(target, previous, outgoingSrc, fromLink);
-        return;
+      if (active === index) return;
+      const image = next.querySelector('.tour-screen img');
+      function swap() {
+        if (ticket !== request || (tour && document.querySelector('dialog[open]'))) return;
+        const last = panels[active];
+        const previous = last?.querySelector('.tour-screen img')?.currentSrc;
+        active = index;
+        tabs.forEach((tab, i) => {
+          tab.tabIndex = i === index ? 0 : -1;
+          tab.setAttribute('aria-selected', String(i === index));
+          panels[i].hidden = i !== index;
+        });
+        if (glider) glider.update(!last || cause === 'link');
+        if (last) group.dispatchEvent(new Event('viewchange'));
+        if (!motionOff() && cause !== 'link' && previous) {
+          window.lociMotion.crossfadeFrame(image.parentElement, previous);
+          next.querySelector('.tour-caption').animate(
+            [{ opacity: 0, transform: 'translateY(5px)' }, { opacity: 1, transform: 'none' }],
+            { duration: 250, easing: 'cubic-bezier(.2,.7,.25,1)' });
+        }
+        if (tour) window.lociMotion.previews.sync();
       }
-
-      nextImg.loading = 'eager';
-      const decodePromise = typeof nextImg.decode === 'function' ? nextImg.decode().catch(() => {}) : Promise.resolve();
-      const timeout = new Promise(resolve => window.setTimeout(resolve, 260));
-      Promise.race([decodePromise, timeout]).then(() => {
-        if (token !== switchToken) return;
-        commitPanel(target, previous, outgoingSrc, fromLink);
+      if (!image || cause === 'link' || (image.complete && image.naturalWidth)) return swap();
+      image.loading = 'eager';
+      image.decode().then(swap, () => {
+        if (ticket === request && cause === 'manual') swap();
       });
     }
 
@@ -164,173 +92,145 @@
       tab.addEventListener('click', event => {
         if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
         event.preventDefault();
-        show(i);
+        select(i);
       });
       tab.addEventListener('keydown', event => {
-        const actions = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1, ' ': i };
-        if (list.getAttribute('aria-orientation') === 'vertical') {
-          Object.assign(actions, { ArrowDown: i + 1, ArrowUp: i - 1 });
-        }
-        if (!Object.hasOwn(actions, event.key)) return;
+        const keys = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1, ' ': i };
+        if (tour) Object.assign(keys, { ArrowDown: i + 1, ArrowUp: i - 1 });
+        if (!Object.hasOwn(keys, event.key)) return;
         event.preventDefault();
-        show(actions[event.key]);
-        tabs[current].focus({ preventScroll: true });
+        const index = (keys[event.key] + tabs.length) % tabs.length;
+        select(index);
+        tabs[index].focus({ preventScroll: true });
+        tabs[index].scrollIntoView({block: 'nearest', behavior: 'instant'});
       });
+      if (!tour) return;
+      const img = panels[i].querySelector('.tour-screen img');
+      tab.style.setProperty('--row', i);
+      tab.addEventListener('pointermove', event => {
+        if (event.pointerType !== 'mouse' || motionOff() || navigator.connection?.saveData ||
+            group.matches(':focus-within') || hover) return;
+        hover = setTimeout(() => select(i, 'hover'), 95);
+      });
+      tab.addEventListener('pointerleave', () => {
+        clearTimeout(hover);
+        hover = 0;
+      });
+      // Decode only the chosen photograph. One file supplies both the chip and the screen.
+      const updateThumb = () => tab.style.setProperty('--thumb', 'url("' + img.currentSrc + '")');
+      if (img.complete && img.naturalWidth) updateThumb();
+      img.addEventListener('load', updateThumb);
     });
 
     function followLocation() {
       const target = document.getElementById(location.hash.slice(1));
-      const index = panels.findIndex(panel => panel.contains(target));
-      if (target?.id === group.dataset.tabs || current < 0) {
-        show(Math.max(0, index), true);
-      } else if (index >= 0 && index !== current) {
-        show(index, true);
-        target.scrollIntoView({ block: 'start' });
+      const index = panels.findIndex(p => p.contains(target));
+      if (index >= 0 || target?.id === group.dataset.tabs || active < 0) {
+        select(Math.max(0, index), 'link');
+        if (index >= 0 && target) (tour ? group.parentElement : target).scrollIntoView({block: 'start', behavior: 'instant'});
       }
     }
     group.classList.add('is-ready');
     followLocation();
     window.addEventListener('hashchange', followLocation);
-  }
-
-  // Enlarge the displayed poster cleanly, pausing any live recording while magnifying or opening the modal.
-  function inspect(tour) {
     if (!tour) return;
-    const toggle = tour.querySelector('.loupe-toggle');
-    const expand = tour.querySelector('.tour-expand');
-    const pauseBtn = tour.querySelector('.preview-toggle');
-    const screen = () => tour.querySelector('.tour-view:not([hidden]) .tour-screen');
-    const lens = document.createElement('span');
-    lens.className = 'image-loupe';
-    lens.setAttribute('aria-hidden', 'true');
-    let x = 0.5, y = 0.5;
 
-    function clearGhosts() {
-      tour.querySelectorAll('.tour-screen > .crossfade-out').forEach(el => el.remove());
+    // A short stretch of natural scroll plays the index on a full-height screen.
+    // Keep native scrolling, focus and link navigation in charge at all times.
+    const track = group.parentElement;
+    let distance = 0, pin = 0, lastStep = 0, frame = 0;
+    function measure() {
+      const available = innerHeight - group.offsetHeight;
+      const enabled = !location.hash && !motionOff() && !navigator.connection?.saveData && innerWidth >= 960 && available >= 112 && available < innerHeight * 0.5;
+      track.toggleAttribute('data-follow', enabled);
+      distance = enabled ? Math.round(Math.min(innerHeight * 0.56, 520)) : 0;
+      pin = Math.min(180, Math.max(88, available / 2 + 22));
+      track.style.setProperty('--travel', distance + 'px');
+      track.style.setProperty('--pin', pin + 'px');
     }
-
-    function syncPauseButton() {
-      if (!pauseBtn) return;
-      const frame = screen();
-      const hasVideo = Boolean(frame?.querySelector('[data-preview-video][data-src]'));
-      pauseBtn.hidden = !hasVideo || motionOff();
-      if (!hasVideo) return;
-      const isPaused = frame.hasAttribute('data-user-paused');
-      pauseBtn.setAttribute('aria-pressed', String(isPaused));
-      pauseBtn.textContent = isPaused ? 'Play preview' : 'Pause preview';
+    function scrub() {
+      frame = 0;
+      if (!distance || !track.hasAttribute('data-follow')) return;
+      const y = pin - track.getBoundingClientRect().top;
+      const step = Math.round(Math.min(1, Math.max(0, y / distance)) * (tabs.length - 1));
+      if (step === lastStep) return;
+      lastStep = step;
+      if (y < -40 || y > distance + 40 || group.matches(':focus-within') ||
+          document.querySelector('dialog[open]') || location.hash) return;
+      select(step, 'scroll');
     }
+    measure();
+    new ResizeObserver(measure).observe(group);
+    window.addEventListener('resize', measure);
+    reduced.addEventListener('change', measure);
+    forcedColors.addEventListener('change', measure);
+    window.addEventListener('scroll', () => {
+      if (distance && !frame) frame = requestAnimationFrame(scrub);
+    }, { passive: true });
 
-    pauseBtn?.addEventListener('click', () => {
-      const frame = screen();
-      if (!frame) return;
-      window.lociMotion?.previews?.toggleUserPause(frame);
-      syncPauseButton();
+    let start, swiped = false;
+    group.addEventListener('pointerdown', event => {
+      swiped = false;
+      start = event.pointerType === 'touch' && event.isPrimary &&
+        event.target.closest('.tour-screen') ? event : null;
     });
-
-    function position() {
-      if (!lens.isConnected) return;
-      const frame = lens.parentElement;
-      const image = frame.querySelector('img');
-      if (!image.naturalWidth || !frame.clientWidth) return;
-      const width = frame.clientWidth, height = frame.clientHeight;
-      const scale = Math.min(width / image.naturalWidth, height / image.naturalHeight);
-      const zoom = width < 550 ? 3 : 2;
-      const size = lens.offsetWidth;
-      const w = image.naturalWidth * scale, h = image.naturalHeight * scale;
-      const px = x * width, py = y * height;
-      lens.style.backgroundSize = `${w * zoom}px ${h * zoom}px`;
-      lens.style.backgroundPosition =
-        `${size / 2 - (px - (width - w) / 2) * zoom}px ${size / 2 - (py - (height - h) / 2) * zoom}px`;
-      lens.style.transform = `translate3d(${px - size / 2}px, ${py - size / 2}px, 0)`;
-    }
-
-    function stop() {
-      lens.remove();
-      toggle.setAttribute('aria-pressed', 'false');
-      tour.classList.remove('magnifying');
-      window.lociMotion?.previews?.sync();
-    }
-
-    function atPointer(event) {
-      const box = lens.parentElement.getBoundingClientRect();
-      x = Math.min(1, Math.max(0, (event.clientX - box.left) / box.width));
-      y = Math.min(1, Math.max(0, (event.clientY - box.top) / box.height));
-      position();
-    }
-
-    toggle.addEventListener('click', () => {
-      if (lens.isConnected) return stop();
-      clearGhosts();
-      window.lociMotion?.previews?.pauseAll();
-      const frame = screen();
-      x = y = 0.5;
-      lens.style.backgroundImage = `url("${frame.querySelector('img').currentSrc || frame.querySelector('img').src}")`;
-      frame.append(lens);
-      toggle.setAttribute('aria-pressed', 'true');
-      tour.classList.add('magnifying');
-      position();
+    group.addEventListener('pointercancel', () => { start = null; });
+    group.addEventListener('pointerup', event => {
+      if (!start || event.pointerId !== start.pointerId) return;
+      const dx = event.clientX - start.clientX;
+      const dy = event.clientY - start.clientY;
+      start = null;
+      if (Math.abs(dx) < Math.max(44, Math.abs(dy) * 1.5)) return;
+      swiped = true;
+      select(active - Math.sign(dx));
     });
-    expand.addEventListener('click', () => {
-      stop();
-      clearGhosts();
-      window.lociMotion?.previews?.pauseAll();
-      screen().click();
-      const dialog = document.getElementById('image-dialog');
-      if (dialog?.open) {
-        dialog.addEventListener('close', () => {
-          expand.focus({ preventScroll: true });
-          window.lociMotion?.previews?.sync();
-        }, { once: true });
-      }
-    });
-    for (const frame of tour.querySelectorAll('.tour-screen')) {
-      frame.querySelector('img').addEventListener('load', position);
-      frame.addEventListener('pointerdown', event => {
-        if (!lens.isConnected || !event.isPrimary) return;
-        frame.setPointerCapture(event.pointerId);
-        atPointer(event);
-      });
-      frame.addEventListener('pointermove', event => {
-        if (lens.isConnected && event.isPrimary) atPointer(event);
-      });
-      frame.addEventListener('dragstart', event => { if (lens.isConnected) event.preventDefault(); });
-      frame.addEventListener('click', event => {
-        if (!lens.isConnected) return;
-        event.preventDefault();
-        event.stopPropagation();
-        if (event.detail === 0) expand.click();
-      });
-    }
-    tour.addEventListener('keydown', event => {
-      if (!lens.isConnected) return;
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        stop();
-        toggle.focus({ preventScroll: true });
-        return;
-      }
-      if (event.target !== toggle && !event.target.closest('.tour-screen')) return;
-      const step = event.shiftKey ? 0.1 : 0.035;
-      switch (event.key) {
-        case 'ArrowRight': x = Math.min(1, x + step); break;
-        case 'ArrowLeft': x = Math.max(0, x - step); break;
-        case 'ArrowUp': y = Math.max(0, y - step); break;
-        case 'ArrowDown': y = Math.min(1, y + step); break;
-        case 'Home': x = y = 0.5; break;
-        default: return;
-      }
+    group.addEventListener('click', event => {
+      if (!swiped || !event.detail) return;
+      swiped = false;
       event.preventDefault();
-      position();
-    });
-    tour.addEventListener('viewchange', () => {
-      stop();
-      syncPauseButton();
-    });
-    reduced.addEventListener('change', syncPauseButton);
-    window.addEventListener('resize', position);
-    tour.querySelector('.inspect-tools').hidden = false;
-    syncPauseButton();
+      event.stopPropagation();
+    }, true);
   }
+
+
+  // Show the whole window first. On phones, bring the control and its effect
+  // into the same crop, then pull back. The full-window player stays uncropped.
+  function frameDetails() {
+    const phone = matchMedia('(max-width: 47rem)');
+    const shots = {
+      imaging: [0.96, 0.31, 1.98],
+      measurements: [0.43, 0.61, 1.72],
+      volumes: [0.72, 0.79, 2.05],
+      analysis: [0.82, 0.68, 1.58],
+    };
+    for (const [id, [x, y, scale]] of Object.entries(shots)) {
+      const video = document.getElementById(id)?.querySelector('video');
+      if (!video) continue;
+      video.style.transformOrigin = (100 * x) + '% ' + (100 * y) + '%';
+      let frame = 0;
+      const ease = t => t < 0 ? 0 : t > 1 ? 1 : t * t * (3 - 2 * t);
+      function update() {
+        frame = 0;
+        if (!phone.matches || motionOff() || video.paused) {
+          video.style.removeProperty('transform');
+          return;
+        }
+        const t = video.currentTime;
+        const amount = ease((t - 0.75) / 1.05) * ease((video.duration - t - 0.35) / 0.95);
+        video.style.transform = 'scale(' + (1 + amount * (scale - 1)).toFixed(4) + ')';
+        frame = requestAnimationFrame(update);
+      }
+      function reset() {
+        cancelAnimationFrame(frame);
+        update();
+      }
+      video.addEventListener('playing', reset);
+      video.addEventListener('pause', reset);
+      phone.addEventListener('change', reset);
+    }
+  }
+  frameDetails();
+
 
   // Step through validated cell outlines produced by showcase.js.
   function stepCells(root) {
@@ -558,44 +458,69 @@
     sync();
   }
 
-  // CLI animated GIF preview: respect reduced motion live and allow explicit Replay.
-  function initCliPreview() {
-    const img = document.getElementById('cli-preview-img');
-    const replayBtn = document.getElementById('cli-replay-btn');
-    if (!img) return;
-    let replayCount = 0;
+  // Cell Painting is a replay of saved views. A row selects a real desktop
+  // capture; only replace the image, score and description as a unit.
+  function cellPainting(study) {
+    const entries = [...study.querySelectorAll('[data-cell]')];
+    const frame = study.querySelector('.agent-frame');
+    const img = frame.querySelector('img');
+    const note = study.querySelector('.cell-note');
+    const descriptions = {
+      31: 'Cell 31 is the reference. Loci compared the image around its nucleus with the other 43 regions.',
+      25: note.textContent,
+      34: 'Cell 34 is the closest match with a crop that shares no pixels with the reference.',
+      30: 'Cell 30 ranks third. Its crop also has no overlap with the reference.',
+    };
+    let ticket = 0;
 
-    function sync() {
-      const stillMode = reduced.matches;
-      if (replayBtn) replayBtn.hidden = stillMode;
-      const nextSrc = stillMode ? img.dataset.still : img.dataset.gif;
-      if (nextSrc && img.getAttribute('src') !== nextSrc) {
-        img.setAttribute('src', nextSrc);
+    async function choose(entry) {
+      const key = entry.dataset.cell;
+      const current = ++ticket;
+      const source = entry.querySelector('img');
+      source.loading = 'eager';
+      try { await source.decode(); } catch {
+        if (ticket === current) note.textContent = 'Could not load this view. Select the cell to try again.';
+        return;
       }
+      if (ticket !== current) return;
+      const old = img.currentSrc;
+      img.src = frame.href = entry.getAttribute('href');
+      frame.dataset.title = 'Cell ' + key + ' in Loci';
+      img.alt = 'Cell ' + key + ' centred in the Cell Painting field beside the list of matches.';
+      note.textContent = descriptions[key];
+      for (const link of entries) link.setAttribute('aria-pressed', String(entry === link));
+      if (old && old !== img.src) window.lociMotion.crossfadeFrame(frame, old);
     }
-
-    replayBtn?.addEventListener('click', () => {
-      if (reduced.matches || !img.dataset.gif) return;
-      replayCount += 1;
-      img.setAttribute('src', `${img.dataset.gif}?r=${replayCount}`);
+    entries.forEach((entry, index) => {
+      entry.setAttribute('role', 'button');
+      entry.setAttribute('aria-pressed', String(entry.href === frame.href));
+      entry.addEventListener('click', event => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        choose(entry);
+      });
+      entry.addEventListener('keydown', event => {
+        const keys = { ArrowDown: index + 1, ArrowUp: index - 1, ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: entries.length - 1, ' ': index };
+        if (!Object.hasOwn(keys, event.key)) return;
+        event.preventDefault();
+        const next = entries[(keys[event.key] + entries.length) % entries.length];
+        next.focus();
+        choose(next);
+      });
     });
-
-    reduced.addEventListener('change', sync);
-    sync();
   }
 
+  const access = document.getElementById('assistant');
+  access.open = location.hash === '#assistant';
+  function openNotes() {
+    const node = document.getElementById(location.hash.slice(1));
+    const disclosure = node?.closest('details');
+    if (disclosure) disclosure.open = true;
+  }
+  openNotes();
+  window.addEventListener('hashchange', openNotes);
   for (const group of document.querySelectorAll('[data-tabs]')) views(group);
-  inspect(document.querySelector('.workbench-tour'));
+  cellPainting(document.querySelector('.agent-example'));
   stepCells(document.getElementById('trace-workbench'));
   sampleRail(document.getElementById('sample-rail'));
-  initCliPreview();
-
-  function openCredit() {
-    if (location.hash === '#capture-credits') {
-      const details = document.getElementById('capture-credits');
-      if (details) details.open = true;
-    }
-  }
-  openCredit();
-  window.addEventListener('hashchange', openCredit);
 })();

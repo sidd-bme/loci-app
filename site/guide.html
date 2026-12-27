@@ -6,22 +6,21 @@
   <title>User guide | Loci</title>
   <meta name="description" content="Step-by-step instructions for installing Loci on macOS and Windows, opening biomedical images, measuring cells, reviewing revisions, and exporting reproducible studies.">
   <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="#f6f5f0">
+  <meta name="theme-color" content="#fafaf8">
   <link rel="alternate" type="text/plain" href="llms.txt" title="Loci interfaces and permissions">
   <link rel="canonical" href="https://sidd-bme.github.io/loci-app/guide.html">
   <meta property="og:type" content="website">
   <meta property="og:title" content="User guide | Loci">
   <meta property="og:description" content="Install Loci, open a study, measure on raw channels, review revisions, and export reproducible results.">
   <meta property="og:url" content="https://sidd-bme.github.io/loci-app/guide.html">
-  <meta property="og:image" content="https://sidd-bme.github.io/loci-app/media/loci-workbench-share.jpg?v=2">
-  <meta property="og:image:width" content="1200">
-  <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Loci scientific imaging workbench displaying a fluorescent human stem-cell colony.">
+  <meta property="og:image" content="https://sidd-bme.github.io/loci-app/media/motion/stack.webp">
+  <meta property="og:image:width" content="1366">
+  <meta property="og:image:height" content="900">
+  <meta property="og:image:alt" content="A fluorescence image of a mouse kidney section and the channel controls in Loci.">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="media/loci-mark.png" type="image/png">
   <link rel="preload" href="fonts/ibm-plex-sans-latin-400.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/ibm-plex-sans-latin-500.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="fonts/ibm-plex-mono-latin-400.woff2" as="font" type="font/woff2" crossorigin>
   <script>
     (function () {
       document.documentElement.classList.add('js');
@@ -52,7 +51,7 @@
       <nav class="site-nav" aria-label="Primary">
         <a href="workbench.html">Workbench</a>
         <a href="models.html">Model Zoo</a>
-        <a href="compare.html">Why Loci</a>
+        <a href="./#automation">Agents</a>
         <a href="examples.html#specimen">Examples</a>
         <a href="guide.html" aria-current="page">User guide</a>
         <a href="updates.html">Releases</a>
@@ -77,7 +76,7 @@
           <nav aria-label="Site pages">
             <a href="workbench.html">Workbench</a>
             <a href="models.html">Model Zoo</a>
-            <a href="compare.html">Why Loci</a>
+            <a href="./#automation">Agents</a>
             <a href="examples.html#specimen">Examples</a>
             <a href="guide.html" aria-current="page">User guide</a>
             <a href="updates.html">Releases</a>
@@ -91,8 +90,8 @@
   <main id="main" class="reader docs-page container">
     <span id="docs-copy-status" class="visually-hidden" role="status" aria-live="polite"></span>
     <header class="reader-head">
-      <h1 data-rise style="--delay: 0ms"><span class="k-mask"><span class="k-line">Make your first measurement.</span></span></h1>
-      <p data-rise style="--delay: 60ms">Start with the built-in practice image, open your own files, or search for a task such as measuring cells, adding a scale bar or exporting a study.</p>
+      <h1 data-rise style="--delay: 0ms"><span class="k-mask"><span class="k-line">Make your first measurement</span></span></h1>
+      <p data-rise style="--delay: 60ms">Use the practice image or open your own. Search for a task to follow the steps in Loci.</p>
     </header>
 
     <div class="docs-toolbar">
@@ -142,15 +141,15 @@
     </div>
 
     <div class="guide-pathways" aria-label="Quick start pathways">
-      <a class="guide-pathway-card" data-light href="#first-study">
+      <a class="guide-pathway-card" href="#first-study">
         <strong>Try the practice image</strong>
         <span>Verify your first measurement using the built-in three-object example.</span>
       </a>
-      <a class="guide-pathway-card" data-light href="#open-images">
+      <a class="guide-pathway-card" href="#open-images">
         <strong>Open your own images</strong>
         <span>Start with a single file, a folder, a whole-slide image or a multidimensional store.</span>
       </a>
-      <a class="guide-pathway-card" data-light href="#segmentation">
+      <a class="guide-pathway-card" href="#segmentation">
         <strong>Measure cells</strong>
         <span>Choose a classical or Model Zoo outline method and inspect the original signal.</span>
       </a>

@@ -6,22 +6,21 @@
   <title>Why Loci &amp; tool comparison | Loci</title>
   <meta name="description" content="See why researchers keep images, outlines and measurements together in Loci, and how Loci works alongside Fiji/ImageJ, QuPath, napari, CellProfiler, and Imaris.">
   <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="#f6f5f0">
+  <meta name="theme-color" content="#fafaf8">
   <link rel="alternate" type="text/plain" href="llms.txt" title="Loci interfaces and permissions">
   <link rel="canonical" href="https://sidd-bme.github.io/loci-app/compare.html">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Using Loci alongside other imaging tools | Loci">
   <meta property="og:description" content="Workflow guide and verification checklist for using Loci alongside Fiji, QuPath, napari, CellProfiler, and Imaris.">
   <meta property="og:url" content="https://sidd-bme.github.io/loci-app/compare.html">
-  <meta property="og:image" content="https://sidd-bme.github.io/loci-app/media/loci-workbench-share.jpg?v=2">
-  <meta property="og:image:width" content="1200">
-  <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Loci scientific imaging workbench displaying a fluorescent human stem-cell colony.">
+  <meta property="og:image" content="https://sidd-bme.github.io/loci-app/media/motion/stack.webp">
+  <meta property="og:image:width" content="1366">
+  <meta property="og:image:height" content="900">
+  <meta property="og:image:alt" content="A fluorescence image of a mouse kidney section and the channel controls in Loci.">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="media/loci-mark.png" type="image/png">
   <link rel="preload" href="fonts/ibm-plex-sans-latin-400.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/ibm-plex-sans-latin-500.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="fonts/ibm-plex-mono-latin-400.woff2" as="font" type="font/woff2" crossorigin>
   <script>
     (function () {
       document.documentElement.classList.add('js');
@@ -52,7 +51,7 @@
       <nav class="site-nav" aria-label="Primary">
         <a href="workbench.html">Workbench</a>
         <a href="models.html">Model Zoo</a>
-        <a href="compare.html" aria-current="page">Why Loci</a>
+        <a href="./#automation">Agents</a>
         <a href="examples.html#specimen">Examples</a>
         <a href="guide.html">User guide</a>
         <a href="updates.html">Releases</a>
@@ -77,7 +76,7 @@
           <nav aria-label="Site pages">
             <a href="workbench.html">Workbench</a>
             <a href="models.html">Model Zoo</a>
-            <a href="compare.html" aria-current="page">Why Loci</a>
+            <a href="./#automation">Agents</a>
             <a href="examples.html#specimen">Examples</a>
             <a href="guide.html">User guide</a>
             <a href="updates.html">Releases</a>
@@ -89,33 +88,32 @@
   </header>
 
   <main id="main" class="reader container">
-    <header class="reader-head">
-      <h1 data-rise style="--delay: 0ms"><span class="k-mask"><span class="k-line">Keep the whole study together.</span></span></h1>
-      <p data-rise style="--delay: 60ms">A surprising number in your results should take you straight back to the image that produced it. See how Loci links images, outlines and numbers in one workspace — and how it fits alongside Fiji, QuPath, napari, CellProfiler and Imaris.</p>
+    <header class="reader-head library-title">
+      <h1>From a number to an image</h1>
+      <p>When a value stands out, look at the region it came from. Loci keeps the image, outlines and results together in one study.</p>
     </header>
 
     <section class="cmp-hero-stage" aria-labelledby="cmp-stage-heading">
       <div class="cmp-stage-frame">
-        <a id="cmp-stage-link" class="open-image" href="media/motion/measurements.webp" data-preview data-title="Linked measurements table in Loci (development build 151)">
+        <a id="cmp-stage-link" class="open-image" href="media/motion/measurements.webp" data-preview data-title="Linked measurements table in Loci">
           <img id="cmp-stage-img" src="media/motion/measurements.webp" width="1366" height="900" alt="Mouse kidney plane 9 in Loci locating thresholded regions 191, 203 and 59 from the measurements table directly onto the image." decoding="async">
           <video id="cmp-stage-video" data-preview-video data-src="media/motion/measurements.mp4" muted loop playsinline preload="none" width="1366" height="900" aria-hidden="true"></video>
         </a>
       </div>
       <div class="cmp-stage-rail">
         <h2 id="cmp-stage-heading" class="visually-hidden">Connected study actions</h2>
-        <button type="button" class="cmp-action-btn" data-cmp-action="trace" aria-pressed="true" data-video="media/motion/measurements.mp4" data-poster="media/motion/measurements.webp" data-title="Linked measurements table in Loci (development build 151)" data-alt="Mouse kidney plane 9 in Loci locating thresholded regions 191, 203 and 59 from the measurements table directly onto the image." data-cta-href="./#workflows" data-cta-label="Try the linked scatter plot">
+        <button type="button" class="cmp-action-btn" data-cmp-action="trace" aria-pressed="true" data-video="media/motion/measurements.mp4" data-poster="media/motion/measurements.webp" data-title="Linked measurements table in Loci" data-alt="Mouse kidney plane 9 in Loci locating thresholded regions 191, 203 and 59 from the measurements table directly onto the image." data-cta-href="./#workflows" data-cta-label="Try the linked scatter plot">
           <strong>Find the object behind a number</strong>
-          <span>Select a row in the table and jump straight to the matching region on the source slice. No hunting through IDs across separate apps.</span>
+          <span>Select a row to see the region it measures on the original slice.</span>
         </button>
-        <button type="button" class="cmp-action-btn" data-cmp-action="edit" aria-pressed="false" data-video="" data-poster="media/gallery/xenium.png" data-title="Boundary revision on Xenium tissue in Loci (development build 149)" data-alt="Real Xenium mouse brain fluorescence with original and simulated boundary adjustment showing updated assignment counts." data-cta-href="./#review" data-cta-label="Inspect a parent and child revision">
+        <button type="button" class="cmp-action-btn" data-cmp-action="edit" aria-pressed="false" data-video="" data-poster="media/gallery/xenium.png" data-title="Boundary revision on Xenium tissue in Loci" data-alt="Real Xenium mouse brain fluorescence with original and simulated boundary adjustment showing updated assignment counts." data-cta-href="./#review" data-cta-label="Inspect a parent and child revision">
           <strong>Check what changed after an edit</strong>
-          <span>Corrections write a linked revision instead of overwriting the original outlines, so you can compare counts before and after.</span>
+          <span>Compare counts before and after moving a cell boundary.</span>
         </button>
-        <button type="button" class="cmp-action-btn" data-cmp-action="raw" aria-pressed="false" data-video="media/motion/stack.mp4" data-poster="media/motion/stack.webp" data-title="Optical stack and channel display in Loci (development build 151)" data-alt="Mouse kidney fluorescence stack stepping through planes and hiding one channel while keeping acquired values intact." data-cta-href="./#cross-channel" data-cta-label="Try the 16-bit contrast proof">
+        <button type="button" class="cmp-action-btn" data-cmp-action="raw" aria-pressed="false" data-video="media/motion/stack.mp4" data-poster="media/motion/stack.webp" data-title="Optical stack and channel display in Loci" data-alt="Mouse kidney fluorescence stack stepping through planes and hiding one channel while keeping acquired values intact." data-cta-href="./#cross-channel" data-cta-label="Try the 16-bit contrast proof">
           <strong>Measure the original signal</strong>
-          <span>Toggle channels or brighten faint fluorescence for your eyes while every measurement stays tied to the acquired channel values.</span>
+          <span>Change the display contrast without changing the measured values.</span>
         </button>
-        <p style="font-size:0.78rem; color:var(--ink-muted); margin-top:0.2rem;">Development preview (build 149–151) · timed illustration. Kidney demo locates thresholded regions 191, 203 and 59 (not validated cell identities). Public installers can differ.</p>
         <div><a id="cmp-stage-cta" href="./#workflows" style="font-weight:500;">Try the linked scatter plot <span aria-hidden="true">→</span></a></div>
       </div>
     </section>
@@ -155,42 +153,42 @@
     </section>
 
     <section class="cmp-benefits-grid" aria-label="Six practical differences in Loci">
-      <article class="cmp-benefit-card" data-light>
+      <article class="cmp-benefit-card">
         <div>
           <h3>Slice, projection and 3D in one view</h3>
           <p>Open a stack and switch between a single plane, a projection and a 3D view without converting into separate files.</p>
         </div>
         <a href="workbench.html#volumes">See volume views →</a>
       </article>
-      <article class="cmp-benefit-card" data-light>
+      <article class="cmp-benefit-card">
         <div>
           <h3>Click a number to inspect its object</h3>
           <p>When a point stands out in a table or plot, select its row to centre the matching region on the original image.</p>
         </div>
         <a href="./#workflows">Try the scatter plot →</a>
       </article>
-      <article class="cmp-benefit-card" data-light>
+      <article class="cmp-benefit-card">
         <div>
           <h3>Inspect a model before downloading</h3>
           <p>Check expected channels, size and licence in the Model Zoo, download on demand and run supported models locally.</p>
         </div>
         <a href="models.html">Browse the Model Zoo →</a>
       </article>
-      <article class="cmp-benefit-card" data-light>
+      <article class="cmp-benefit-card">
         <div>
           <h3>Display changes stay display-only</h3>
           <p>Adjust brightness, gamma and display colours to inspect faint detail without changing the measured raw intensities.</p>
         </div>
         <a href="./#cross-channel">Test 16-bit invariance →</a>
       </article>
-      <article class="cmp-benefit-card" data-light>
+      <article class="cmp-benefit-card">
         <div>
           <h3>Move cleanly into spreadsheets or OME-TIFF</h3>
           <p>Export tables with Python and R readers, publication figures or OME-TIFF conversions without leaving your study.</p>
         </div>
         <a href="guide.html#exports">See export options →</a>
       </article>
-      <article class="cmp-benefit-card" data-light>
+      <article class="cmp-benefit-card">
         <div>
           <h3>Scoped assistant access you control</h3>
           <p>Grant an assistant access to one study or model, review proposed work on pixels and revoke access in Loci. Connected hosts may send permitted outputs to their provider.</p>
@@ -216,7 +214,7 @@
       </div>
 
       <div class="cmp-versus-list">
-        <article class="cmp-versus" data-light data-cmp-tool="fiji" id="vs-fiji">
+        <article class="cmp-versus" data-cmp-tool="fiji" id="vs-fiji">
           <div>
             <h3>Fiji / ImageJ</h3>
             <p class="cmp-versus-lead">Tracking spots and custom macros</p>
@@ -227,7 +225,7 @@
           </div>
         </article>
 
-        <article class="cmp-versus" data-light data-cmp-tool="qupath" id="vs-qupath">
+        <article class="cmp-versus" data-cmp-tool="qupath" id="vs-qupath">
           <div>
             <h3>QuPath</h3>
             <p class="cmp-versus-lead">Whole-slide pathology projects</p>
@@ -238,7 +236,7 @@
           </div>
         </article>
 
-        <article class="cmp-versus" data-light data-cmp-tool="napari" id="vs-napari">
+        <article class="cmp-versus" data-cmp-tool="napari" id="vs-napari">
           <div>
             <h3>napari</h3>
             <p class="cmp-versus-lead">Developing new Python methods</p>
@@ -249,7 +247,7 @@
           </div>
         </article>
 
-        <article class="cmp-versus" data-light data-cmp-tool="cellprofiler" id="vs-cellprofiler">
+        <article class="cmp-versus" data-cmp-tool="cellprofiler" id="vs-cellprofiler">
           <div>
             <h3>CellProfiler</h3>
             <p class="cmp-versus-lead">High-content plate pipelines</p>
@@ -260,7 +258,7 @@
           </div>
         </article>
 
-        <article class="cmp-versus" data-light data-cmp-tool="imaris" id="vs-imaris">
+        <article class="cmp-versus" data-cmp-tool="imaris" id="vs-imaris">
           <div>
             <h3>Imaris</h3>
             <p class="cmp-versus-lead">3D visualization and cell divisions</p>
