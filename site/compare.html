@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Using Loci alongside other imaging tools | Loci</title>
-  <meta name="description" content="How Loci works alongside Fiji/ImageJ, QuPath, napari, CellProfiler, and Imaris, and what to verify before moving results between tools.">
+  <title>Why Loci &amp; tool comparison | Loci</title>
+  <meta name="description" content="See why researchers keep images, outlines and measurements together in Loci, and how Loci works alongside Fiji/ImageJ, QuPath, napari, CellProfiler, and Imaris.">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#f6f5f0">
   <link rel="alternate" type="text/plain" href="llms.txt" title="Loci interfaces and permissions">
@@ -52,6 +52,8 @@
       <nav class="site-nav" aria-label="Primary">
         <a href="workbench.html">Workbench</a>
         <a href="models.html">Model Zoo</a>
+        <a href="compare.html" aria-current="page">Why Loci</a>
+        <a href="examples.html#specimen">Examples</a>
         <a href="guide.html">User guide</a>
         <a href="updates.html">Releases</a>
       </nav>
@@ -75,9 +77,10 @@
           <nav aria-label="Site pages">
             <a href="workbench.html">Workbench</a>
             <a href="models.html">Model Zoo</a>
+            <a href="compare.html" aria-current="page">Why Loci</a>
+            <a href="examples.html#specimen">Examples</a>
             <a href="guide.html">User guide</a>
             <a href="updates.html">Releases</a>
-            <a href="compare.html" aria-current="page">Compare tools</a>
             <a href="./#download">Download</a>
           </nav>
         </details>
@@ -87,11 +90,190 @@
 
   <main id="main" class="reader container">
     <header class="reader-head">
-      <h1 data-rise style="--delay: 0ms">Loci and other imaging tools</h1>
-      <p data-rise style="--delay: 60ms">See how Loci fits into a workflow with Fiji, QuPath, napari, CellProfiler or Imaris. When you move measurements between programs, check that they still refer to the same part of the image.</p>
+      <h1 data-rise style="--delay: 0ms"><span class="k-mask"><span class="k-line">Keep the whole study together.</span></span></h1>
+      <p data-rise style="--delay: 60ms">A surprising number in your results should take you straight back to the image that produced it. See how Loci links images, outlines and numbers in one workspace — and how it fits alongside Fiji, QuPath, napari, CellProfiler and Imaris.</p>
     </header>
 
-    <section id="matrix" aria-labelledby="cmp-matrix-heading">
+    <section class="cmp-hero-stage" aria-labelledby="cmp-stage-heading">
+      <div class="cmp-stage-frame">
+        <a id="cmp-stage-link" class="open-image" href="media/motion/measurements.webp" data-preview data-title="Linked measurements table in Loci (development build 151)">
+          <img id="cmp-stage-img" src="media/motion/measurements.webp" width="1366" height="900" alt="Mouse kidney plane 9 in Loci locating thresholded regions 191, 203 and 59 from the measurements table directly onto the image." decoding="async">
+          <video id="cmp-stage-video" data-preview-video data-src="media/motion/measurements.mp4" muted loop playsinline preload="none" width="1366" height="900" aria-hidden="true"></video>
+        </a>
+      </div>
+      <div class="cmp-stage-rail">
+        <h2 id="cmp-stage-heading" class="visually-hidden">Connected study actions</h2>
+        <button type="button" class="cmp-action-btn" data-cmp-action="trace" aria-pressed="true" data-video="media/motion/measurements.mp4" data-poster="media/motion/measurements.webp" data-title="Linked measurements table in Loci (development build 151)" data-alt="Mouse kidney plane 9 in Loci locating thresholded regions 191, 203 and 59 from the measurements table directly onto the image." data-cta-href="./#workflows" data-cta-label="Try the linked scatter plot">
+          <strong>Find the object behind a number</strong>
+          <span>Select a row in the table and jump straight to the matching region on the source slice. No hunting through IDs across separate apps.</span>
+        </button>
+        <button type="button" class="cmp-action-btn" data-cmp-action="edit" aria-pressed="false" data-video="" data-poster="media/gallery/xenium.png" data-title="Boundary revision on Xenium tissue in Loci (development build 149)" data-alt="Real Xenium mouse brain fluorescence with original and simulated boundary adjustment showing updated assignment counts." data-cta-href="./#review" data-cta-label="Inspect a parent and child revision">
+          <strong>Check what changed after an edit</strong>
+          <span>Corrections write a linked revision instead of overwriting the original outlines, so you can compare counts before and after.</span>
+        </button>
+        <button type="button" class="cmp-action-btn" data-cmp-action="raw" aria-pressed="false" data-video="media/motion/stack.mp4" data-poster="media/motion/stack.webp" data-title="Optical stack and channel display in Loci (development build 151)" data-alt="Mouse kidney fluorescence stack stepping through planes and hiding one channel while keeping acquired values intact." data-cta-href="./#cross-channel" data-cta-label="Try the 16-bit contrast proof">
+          <strong>Measure the original signal</strong>
+          <span>Toggle channels or brighten faint fluorescence for your eyes while every measurement stays tied to the acquired channel values.</span>
+        </button>
+        <p style="font-size:0.78rem; color:var(--ink-muted); margin-top:0.2rem;">Development preview (build 149–151) · timed illustration. Kidney demo locates thresholded regions 191, 203 and 59 (not validated cell identities). Public installers can differ.</p>
+        <div><a id="cmp-stage-cta" href="./#workflows" style="font-weight:500;">Try the linked scatter plot <span aria-hidden="true">→</span></a></div>
+      </div>
+    </section>
+
+    <section class="cmp-flow-section" aria-labelledby="cmp-flow-heading">
+      <div class="cmp-flow-head">
+        <div>
+          <h2 id="cmp-flow-heading">Follow an outlier back to its pixels</h2>
+          <p style="color:var(--ink-secondary); font-size:0.94rem; margin-top:0.3rem;">Compare how an unusual data point travels through separate handoffs versus one connected study.</p>
+        </div>
+        <button type="button" id="cmp-trace-toggle" class="cmp-flow-btn js-only" aria-pressed="false">Investigate an outlier</button>
+      </div>
+      <div class="cmp-flow-grid" id="cmp-flow-grid">
+        <div class="cmp-flow-card">
+          <h3>An example multi-tool workflow</h3>
+          <ol class="cmp-flow-steps">
+            <li>Open image</li>
+            <li class="is-handoff">Generate outlines</li>
+            <li class="is-handoff">Export table</li>
+            <li class="is-handoff">Plot results</li>
+            <li class="is-handoff">Look up ID back in image</li>
+          </ol>
+          <p style="font-size:0.86rem; color:var(--ink-secondary);">Each file handoff separates the table from the mask and slice that produced it, making outliers slow to double-check.</p>
+        </div>
+        <div class="cmp-flow-card is-loci">
+          <h3>One connected Loci study</h3>
+          <ol class="cmp-flow-steps">
+            <li class="is-linked">Image</li>
+            <li class="is-linked">Outlines</li>
+            <li class="is-linked">Measurements</li>
+            <li class="is-linked">Plot</li>
+          </ol>
+          <p style="font-size:0.86rem; color:var(--ink-secondary);">Click the point in the plot or row in the table and Loci centres the exact object on its original frame and revision.</p>
+        </div>
+      </div>
+      <p style="font-size:0.8rem; color:var(--ink-muted);">An example workflow. Your existing tools and plugins may combine several of these steps.</p>
+    </section>
+
+    <section class="cmp-benefits-grid" aria-label="Six practical differences in Loci">
+      <article class="cmp-benefit-card" data-light>
+        <div>
+          <h3>Slice, projection and 3D in one view</h3>
+          <p>Open a stack and switch between a single plane, a projection and a 3D view without converting into separate files.</p>
+        </div>
+        <a href="workbench.html#volumes">See volume views →</a>
+      </article>
+      <article class="cmp-benefit-card" data-light>
+        <div>
+          <h3>Click a number to inspect its object</h3>
+          <p>When a point stands out in a table or plot, select its row to centre the matching region on the original image.</p>
+        </div>
+        <a href="./#workflows">Try the scatter plot →</a>
+      </article>
+      <article class="cmp-benefit-card" data-light>
+        <div>
+          <h3>Inspect a model before downloading</h3>
+          <p>Check expected channels, size and licence in the Model Zoo, download on demand and run supported models locally.</p>
+        </div>
+        <a href="models.html">Browse the Model Zoo →</a>
+      </article>
+      <article class="cmp-benefit-card" data-light>
+        <div>
+          <h3>Display changes stay display-only</h3>
+          <p>Adjust brightness, gamma and display colours to inspect faint detail without changing the measured raw intensities.</p>
+        </div>
+        <a href="./#cross-channel">Test 16-bit invariance →</a>
+      </article>
+      <article class="cmp-benefit-card" data-light>
+        <div>
+          <h3>Move cleanly into spreadsheets or OME-TIFF</h3>
+          <p>Export tables with Python and R readers, publication figures or OME-TIFF conversions without leaving your study.</p>
+        </div>
+        <a href="guide.html#exports">See export options →</a>
+      </article>
+      <article class="cmp-benefit-card" data-light>
+        <div>
+          <h3>Scoped assistant access you control</h3>
+          <p>Grant an assistant access to one study or model, review proposed work on pixels and revoke access in Loci. Connected hosts may send permitted outputs to their provider.</p>
+        </div>
+        <a href="./#assistant">See how assistant access works →</a>
+      </article>
+    </section>
+
+    <section class="cmp-h2h" id="head-to-head" aria-labelledby="cmp-h2h-heading">
+      <div class="cmp-h2h-head">
+        <div>
+          <h2 id="cmp-h2h-heading">Working alongside other tools</h2>
+          <p>Choose a tool to see where it excels and where Loci complements it.</p>
+        </div>
+        <div class="cmp-filter-bar js-only" role="group" aria-label="Show comparisons by tool">
+          <button type="button" class="cmp-filter-btn" aria-pressed="true" data-cmp-filter="all">All tools</button>
+          <button type="button" class="cmp-filter-btn" aria-pressed="false" data-cmp-filter="fiji">Fiji / ImageJ</button>
+          <button type="button" class="cmp-filter-btn" aria-pressed="false" data-cmp-filter="qupath">QuPath</button>
+          <button type="button" class="cmp-filter-btn" aria-pressed="false" data-cmp-filter="napari">napari</button>
+          <button type="button" class="cmp-filter-btn" aria-pressed="false" data-cmp-filter="cellprofiler">CellProfiler</button>
+          <button type="button" class="cmp-filter-btn" aria-pressed="false" data-cmp-filter="imaris">Imaris</button>
+        </div>
+      </div>
+
+      <div class="cmp-versus-list">
+        <article class="cmp-versus" data-light data-cmp-tool="fiji" id="vs-fiji">
+          <div>
+            <h3>Fiji / ImageJ</h3>
+            <p class="cmp-versus-lead">Tracking spots and custom macros</p>
+          </div>
+          <div class="cmp-versus-body">
+            <p><strong>Where it excels:</strong> Use <a href="https://imagej.net/plugins/trackmate/">TrackMate in Fiji</a> and its deep plugin ecosystem to tune spot detectors and macro pipelines.</p>
+            <p><strong>Where Loci helps:</strong> <a href="guide.html#time-registration">Inspect trajectories</a> on the source slices and confirm time intervals and coordinate origins before interpreting displacement.</p>
+          </div>
+        </article>
+
+        <article class="cmp-versus" data-light data-cmp-tool="qupath" id="vs-qupath">
+          <div>
+            <h3>QuPath</h3>
+            <p class="cmp-versus-lead">Whole-slide pathology projects</p>
+          </div>
+          <div class="cmp-versus-body">
+            <p><strong>Where it excels:</strong> Tune a whole-slide pathology project and <a href="https://qupath.readthedocs.io/en/stable/docs/scripting/workflows_to_scripts.html">convert command history into a Groovy script</a> for batching across slides.</p>
+            <p><strong>Where Loci helps:</strong> For supported Visium CytAssist sections, <a href="examples.html#spatial">inspect gene counts directly on each registered H&amp;E section</a> while preserving per-section coordinates.</p>
+          </div>
+        </article>
+
+        <article class="cmp-versus" data-light data-cmp-tool="napari" id="vs-napari">
+          <div>
+            <h3>napari</h3>
+            <p class="cmp-versus-lead">Developing new Python methods</p>
+          </div>
+          <div class="cmp-versus-body">
+            <p><strong>Where it excels:</strong> Prototype custom Python algorithms interactively and <a href="https://napari.org/dev/plugins/building_a_plugin/guides.html">expose controls in a napari widget</a> directly over NumPy or Dask arrays.</p>
+            <p><strong>Where Loci helps:</strong> <a href="guide.html#segmentation">Import compatible integer label TIFFs against the original crop and grid</a>, review edits as linked revisions and export structured study tables.</p>
+          </div>
+        </article>
+
+        <article class="cmp-versus" data-light data-cmp-tool="cellprofiler" id="vs-cellprofiler">
+          <div>
+            <h3>CellProfiler</h3>
+            <p class="cmp-versus-lead">High-content plate pipelines</p>
+          </div>
+          <div class="cmp-versus-body">
+            <p><strong>Where it excels:</strong> Build a <a href="https://cellprofiler.org/">CellProfiler pipeline</a> to execute fixed processing and feature extraction modules over large multi-well plates.</p>
+            <p><strong>Where Loci helps:</strong> When investigating an outlier in a Cells table, <a href="./#workflows">trace the plotted point directly back to its mask</a>, check crop edges and verify which raw channel supplied the intensity.</p>
+          </div>
+        </article>
+
+        <article class="cmp-versus" data-light data-cmp-tool="imaris" id="vs-imaris">
+          <div>
+            <h3>Imaris</h3>
+            <p class="cmp-versus-lead">3D visualization and cell divisions</p>
+          </div>
+          <div class="cmp-versus-body">
+            <p><strong>Where it excels:</strong> <a href="https://imaris.oxinst.com/products/imaris-for-tracking">Imaris for Tracking</a> pairs rich 3D rendering with automated tracking and lineage trees for dividing cells.</p>
+            <p><strong>Where Loci helps:</strong> Open native Imaris <span class="mono">.ims</span> volumes directly, and for supported OrganoidTracker graphs <a href="models.html#organoidtracker-2">review divisions across adjacent frames on the original slices</a>.</p>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section id="matrix" style="margin-top:2.5rem; padding-top:2rem; border-top:1px solid var(--line-strong);" aria-labelledby="cmp-matrix-heading">
       <div class="cmp-section-head">
         <h2 id="cmp-matrix-heading">Choosing a tool for each step</h2>
         <p>Select a tool name for its documentation. Features vary by version and plugin. Last reviewed in December 2026.</p>
@@ -139,80 +321,6 @@
             </tr>
           </tbody>
         </table>
-      </div>
-    </section>
-
-    <section class="cmp-h2h" id="head-to-head" aria-labelledby="cmp-h2h-heading">
-      <div class="cmp-h2h-head">
-        <div>
-          <h2 id="cmp-h2h-heading">Working across applications</h2>
-          <p>Choose a tool to see an example workflow.</p>
-        </div>
-        <div class="cmp-filter-bar js-only" role="group" aria-label="Show comparisons by tool">
-          <button type="button" class="cmp-filter-btn" aria-pressed="true" data-cmp-filter="all">All tools</button>
-          <button type="button" class="cmp-filter-btn" aria-pressed="false" data-cmp-filter="fiji">Fiji / ImageJ</button>
-          <button type="button" class="cmp-filter-btn" aria-pressed="false" data-cmp-filter="qupath">QuPath</button>
-          <button type="button" class="cmp-filter-btn" aria-pressed="false" data-cmp-filter="napari">napari</button>
-          <button type="button" class="cmp-filter-btn" aria-pressed="false" data-cmp-filter="cellprofiler">CellProfiler</button>
-          <button type="button" class="cmp-filter-btn" aria-pressed="false" data-cmp-filter="imaris">Imaris</button>
-        </div>
-      </div>
-
-      <div class="cmp-versus-list">
-        <article class="cmp-versus" data-cmp-tool="fiji" id="vs-fiji">
-          <div>
-            <h3>Fiji / ImageJ</h3>
-            <p class="cmp-versus-lead">Tracking spots and custom macros</p>
-          </div>
-          <div class="cmp-versus-body">
-            <p>Use <a href="https://imagej.net/plugins/trackmate/">TrackMate in Fiji</a> to tune a spot detector and tracker, then edit missing or incorrect links between frames.</p>
-            <p>In Loci, <a href="guide.html#time-registration">inspect trajectories</a> on the source slices and confirm the time interval and coordinate origin before interpreting displacement.</p>
-          </div>
-        </article>
-
-        <article class="cmp-versus" data-cmp-tool="qupath" id="vs-qupath">
-          <div>
-            <h3>QuPath</h3>
-            <p class="cmp-versus-lead">Whole-slide pathology projects</p>
-          </div>
-          <div class="cmp-versus-body">
-            <p>Once a slide workflow is tuned in QuPath, <a href="https://qupath.readthedocs.io/en/stable/docs/scripting/workflows_to_scripts.html">convert its command history into a Groovy script</a> to batch across slides.</p>
-            <p>For supported Visium CytAssist sections, use Loci to <a href="examples.html#spatial">inspect gene counts directly on each registered H&amp;E section</a> while preserving per-section coordinates.</p>
-          </div>
-        </article>
-
-        <article class="cmp-versus" data-cmp-tool="napari" id="vs-napari">
-          <div>
-            <h3>napari</h3>
-            <p class="cmp-versus-lead">Developing new Python methods</p>
-          </div>
-          <div class="cmp-versus-body">
-            <p>When building a new algorithm in Python, <a href="https://napari.org/dev/plugins/building_a_plugin/guides.html">expose controls in a napari widget</a> to iterate interactively on arrays.</p>
-            <p>To audit and archive outputs in Loci, <a href="guide.html#segmentation">import compatible integer label TIFFs against the original crop and grid</a>. Manual edits write linked child revisions so the original model prediction remains intact.</p>
-          </div>
-        </article>
-
-        <article class="cmp-versus" data-cmp-tool="cellprofiler" id="vs-cellprofiler">
-          <div>
-            <h3>CellProfiler</h3>
-            <p class="cmp-versus-lead">High-content plate pipelines</p>
-          </div>
-          <div class="cmp-versus-body">
-            <p>Use a <a href="https://cellprofiler.org/">CellProfiler pipeline</a> to execute fixed processing and feature extraction modules over large image sets.</p>
-            <p>When investigating an outlier in a Loci Cells table, <a href="./#workflows">trace the plotted point directly back to its mask</a>, inspect whether it touches the crop edge, and verify which raw channel supplied the intensity.</p>
-          </div>
-        </article>
-
-        <article class="cmp-versus" data-cmp-tool="imaris" id="vs-imaris">
-          <div>
-            <h3>Imaris</h3>
-            <p class="cmp-versus-lead">3D visualization and cell divisions</p>
-          </div>
-          <div class="cmp-versus-body">
-            <p><a href="https://imaris.oxinst.com/products/imaris-for-tracking">Imaris for Tracking</a> pairs 3D rendering with automated tracking and lineage trees for dividing cells.</p>
-            <p>Loci reads native Imaris <span class="mono">.ims</span> volumes directly, and for supported OrganoidTracker graphs lets you <a href="models.html#organoidtracker-2">audit divisions across adjacent frames on the original slices</a>.</p>
-          </div>
-        </article>
       </div>
     </section>
 
@@ -278,5 +386,15 @@
       </div>
     </div>
   </footer>
+
+  <dialog id="image-dialog" aria-labelledby="dialog-title">
+    <div class="dialog-bar">
+      <p id="dialog-title">Workbench view</p>
+      <button type="button" class="zoom-image" aria-pressed="false" aria-controls="dialog-stage">Actual pixels</button>
+      <a class="original-image">Original image</a>
+      <button type="button" class="close-image" autofocus>Close</button>
+    </div>
+    <div id="dialog-stage" class="dialog-stage" role="region" aria-label="Enlarged image"><img alt=""></div>
+  </dialog>
 </body>
 </html>

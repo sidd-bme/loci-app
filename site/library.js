@@ -48,12 +48,56 @@
     window.lociEnhanceSelect?.(task, { block: true });
     window.lociEnhanceSelect?.(route, { block: true });
 
+    const taskPillsBar = document.querySelector('[data-task-pills]');
+    const taskPills = taskPillsBar ? [...taskPillsBar.querySelectorAll('[data-task-value]')] : [];
+    const taskGlider = taskPillsBar
+      ? window.lociMotion?.attachGlider(taskPillsBar, '[data-task-value]', el => el.getAttribute('aria-pressed') === 'true')
+      : null;
+
+    taskPills.forEach(btn => {
+      btn.addEventListener('click', () => {
+        const val = btn.dataset.taskValue || '';
+        task.value = val;
+        task._lociSyncDropdown?.();
+        filter(false);
+      });
+    });
+
+    // Original / Prediction manual switch on paired model entries.
+    document.querySelectorAll('[data-pair-toggle]').forEach(group => {
+      const card = group.closest('.model-entry');
+      const img = card?.querySelector('.model-summary img');
+      const link = card?.querySelector('.model-summary a.open-image');
+      if (!img) return;
+      const buttons = [...group.querySelectorAll('button[data-pair-src]')];
+      let pairToken = 0;
+      buttons.forEach(btn => {
+        btn.addEventListener('click', () => {
+          const src = btn.dataset.pairSrc;
+          const alt = btn.dataset.pairAlt || img.alt;
+          if (!src) return;
+          const token = ++pairToken;
+          buttons.forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
+          const probe = new Image();
+          probe.src = src;
+          const commit = () => {
+            if (token !== pairToken) return;
+            img.src = src;
+            img.alt = alt;
+            if (link) link.href = src;
+          };
+          if (typeof probe.decode === 'function') probe.decode().then(commit, commit);
+          else commit();
+        });
+      });
+    });
+
     function routeForRelease(element, rel) {
       if (rel === 'beta3') return element.dataset.routeBeta3 || 'absent';
       return element.dataset.route || 'local';
     }
 
-    function filter() {
+    function filter(instantGlider = true) {
       const rel = release ? release.value : 'current';
       const terms = normalize(search.value).split(' ').filter(Boolean);
       let visible = 0;
@@ -80,6 +124,11 @@
         if (matches) visible++;
       }
 
+      taskPills.forEach(btn => {
+        btn.setAttribute('aria-pressed', String((btn.dataset.taskValue || '') === task.value));
+      });
+      taskGlider?.update(instantGlider);
+
       const versions = rel === 'beta3' ? 'Mac beta 3 (build 96)' : 'Mac Preview, Windows beta 5 and Store 1.0.124.0';
       count.textContent = visible === totalInRelease
         ? `${totalInRelease} models for ${versions}. ${localInRelease} run locally after setup.`
@@ -87,17 +136,17 @@
       empty.hidden = visible > 0;
     }
 
-    controls.addEventListener('input', filter);
-    controls.addEventListener('change', filter);
+    controls.addEventListener('input', () => filter(true));
+    controls.addEventListener('change', () => filter(false));
     empty.querySelector('button')?.addEventListener('click', () => {
       search.value = task.value = route.value = '';
       task._lociSyncDropdown?.();
       route._lociSyncDropdown?.();
-      filter();
+      filter(false);
       search.focus();
     });
     controls.hidden = false;
-    filter();
+    filter(true);
   }
 
   /* 2. Workbench Volume Capture Switcher (workbench.html) */
@@ -148,19 +197,262 @@
     });
   }
 
-  /* 3. Compare / Interoperability Tool Filter (compare.html) */
+  /* 2b. Dynamic Workbench Stage (Watch Loci + Explore the workspace) & Live 8-Theme Preview */
+  function initWorkbenchHero() {
+    const shell = document.getElementById('wb-stage-shell');
+    if (!shell) return;
+    const modeBar = shell.querySelector('.wb-mode-toggle');
+    const modeBtns = [...shell.querySelectorAll('[data-wb-mode]')];
+    const pauseBtn = document.getElementById('wb-stage-pause');
+    const expandBtn = document.getElementById('wb-stage-expand');
+    const stageLink = document.getElementById('wb-stage-link');
+    const stageImg = document.getElementById('wb-stage-img');
+    const stageVideo = document.getElementById('wb-stage-video');
+    const pinsLayer = document.getElementById('wb-pins');
+    const chaptersWrap = document.getElementById('wb-chapters');
+    const zonesWrap = document.getElementById('wb-zones');
+    const chapterBtns = [...shell.querySelectorAll('[data-wb-chapter]')];
+    const pinBtns = [...shell.querySelectorAll('.wb-pin')];
+    const zoneCards = [...shell.querySelectorAll('.wb-zone-card')];
+    if (!stageLink || !stageImg || !stageVideo) return;
+
+    const modeGlider = window.lociMotion?.attachGlider(
+      modeBar,
+      '[data-wb-mode]',
+      el => el.getAttribute('aria-pressed') === 'true'
+    );
+
+    const EXPLORE_SRC = 'media/gallery/enteric.png';
+    const EXPLORE_TITLE = 'Enteric neurons in Loci (development build 149)';
+    const EXPLORE_ALT = 'Fluorescent enteric neurons in the Black Loci workspace showing images rail, layers, zoom bar and channel controls.';
+
+    let mode = 'watch';
+    let activeChapter = chapterBtns[0];
+    let pinnedZone = 'images';
+
+    function syncPauseLabel() {
+      if (!pauseBtn) return;
+      const show = mode === 'watch' && Boolean(stageVideo.dataset.src) && !window.lociMotion?.prefersReducedMotion();
+      pauseBtn.hidden = !show;
+      if (!show) return;
+      const paused = stageLink.hasAttribute('data-user-paused');
+      pauseBtn.setAttribute('aria-pressed', String(paused));
+      pauseBtn.textContent = paused ? 'Play' : 'Pause';
+    }
+
+    function applyChapter(btn, animate = true) {
+      if (!btn) return;
+      activeChapter = btn;
+      chapterBtns.forEach(other => other.setAttribute('aria-pressed', String(other === btn)));
+      const poster = btn.dataset.poster;
+      const videoSrc = btn.dataset.video || '';
+      const title = btn.dataset.title || '';
+      const alt = btn.dataset.alt || '';
+      const outgoing = stageImg.currentSrc || stageImg.getAttribute('src');
+
+      window.lociMotion?.previews?.pauseAll();
+      stageLink.removeAttribute('data-playing');
+      stageVideo.removeAttribute('src');
+      stageVideo.dataset.src = videoSrc;
+      stageImg.src = poster;
+      stageImg.alt = alt;
+      stageLink.href = poster;
+      stageLink.dataset.title = title;
+
+      if (animate && outgoing && outgoing !== poster) {
+        window.lociMotion?.crossfadeFrame(stageLink, outgoing);
+      }
+      if (mode === 'watch') {
+        window.lociMotion?.previews?.sync();
+      }
+      syncPauseLabel();
+    }
+
+    function setZone(zoneId) {
+      pinnedZone = zoneId;
+      pinBtns.forEach(btn => btn.setAttribute('aria-pressed', String(btn.dataset.zone === zoneId)));
+      zoneCards.forEach(card => {
+        const active = card.dataset.zone === zoneId;
+        card.setAttribute('aria-pressed', String(active));
+        card.classList.toggle('is-active', active);
+      });
+    }
+
+    function setMode(nextMode, instant = false) {
+      mode = nextMode;
+      modeBtns.forEach(btn => btn.setAttribute('aria-pressed', String(btn.dataset.wbMode === mode)));
+      modeGlider?.update(instant);
+      const isExplore = mode === 'explore';
+      if (pinsLayer) pinsLayer.hidden = !isExplore;
+      if (chaptersWrap) chaptersWrap.hidden = isExplore;
+      if (zonesWrap) zonesWrap.hidden = !isExplore;
+
+      if (isExplore) {
+        window.lociMotion?.previews?.pauseAll();
+        stageLink.removeAttribute('data-playing');
+        stageVideo.removeAttribute('src');
+        stageVideo.dataset.src = '';
+        stageImg.src = EXPLORE_SRC;
+        stageImg.alt = EXPLORE_ALT;
+        stageLink.href = EXPLORE_SRC;
+        stageLink.dataset.title = EXPLORE_TITLE;
+        setZone(pinnedZone || 'images');
+      } else {
+        applyChapter(activeChapter, false);
+      }
+      syncPauseLabel();
+    }
+
+    modeBtns.forEach(btn => {
+      btn.addEventListener('click', () => setMode(btn.dataset.wbMode || 'watch', false));
+    });
+
+    chapterBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (mode !== 'watch') setMode('watch', false);
+        applyChapter(btn, true);
+      });
+    });
+
+    pinBtns.forEach(btn => {
+      btn.addEventListener('mouseenter', () => setZone(btn.dataset.zone));
+      btn.addEventListener('focus', () => setZone(btn.dataset.zone));
+      btn.addEventListener('click', () => setZone(btn.dataset.zone));
+    });
+
+    zoneCards.forEach(card => {
+      card.addEventListener('mouseenter', () => setZone(card.dataset.zone));
+      card.addEventListener('click', () => setZone(card.dataset.zone));
+    });
+
+    shell.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && mode === 'explore') {
+        pinBtns.forEach(btn => btn.setAttribute('aria-pressed', 'false'));
+        zoneCards.forEach(card => { card.setAttribute('aria-pressed', 'false'); card.classList.remove('is-active'); });
+      }
+    });
+
+    pauseBtn?.addEventListener('click', () => {
+      window.lociMotion?.previews?.toggleUserPause(stageLink);
+      syncPauseLabel();
+    });
+
+    expandBtn?.addEventListener('click', () => {
+      window.lociMotion?.previews?.pauseAll();
+      stageLink.click();
+    });
+
+    window.lociMotion?.reduced?.addEventListener('change', syncPauseLabel);
+    setMode('watch', true);
+  }
+
+  function initThemePreview() {
+    const studio = document.getElementById('wb-theme-studio');
+    const preview = document.getElementById('wb-mini-preview');
+    const nameLabel = document.getElementById('wb-mini-theme-name');
+    if (!studio || !preview) return;
+    studio.addEventListener('change', event => {
+      if (!event.target.matches('input[name="preview-theme"]')) return;
+      preview.dataset.previewTheme = event.target.value;
+      if (nameLabel) nameLabel.textContent = event.target.dataset.themeLabel || event.target.value;
+    });
+  }
+
+  /* 3. Compare / Why Loci Interactions (compare.html) */
   function initCompareFilter() {
+    const filterBar = document.querySelector('.cmp-filter-bar');
     const buttons = Array.from(document.querySelectorAll('[data-cmp-filter]'));
     const cards = Array.from(document.querySelectorAll('[data-cmp-tool]'));
-    if (!buttons.length || !cards.length) return;
 
-    buttons.forEach(btn => {
-      btn.addEventListener('click', () => {
-        const target = btn.dataset.cmpFilter || 'all';
-        buttons.forEach(other => other.setAttribute('aria-pressed', String(other === btn)));
+    if (buttons.length && cards.length) {
+      const glider = window.lociMotion?.attachGlider(
+        filterBar,
+        '[data-cmp-filter]',
+        el => el.getAttribute('aria-pressed') === 'true'
+      );
+
+      function applyFilter(target, instant = false) {
+        buttons.forEach(other => other.setAttribute('aria-pressed', String((other.dataset.cmpFilter || 'all') === target)));
         cards.forEach(card => {
           card.hidden = target !== 'all' && card.dataset.cmpTool !== target;
         });
+        glider?.update(instant);
+      }
+
+      buttons.forEach(btn => {
+        btn.addEventListener('click', () => applyFilter(btn.dataset.cmpFilter || 'all', false));
+      });
+
+      const revealHash = () => {
+        const id = location.hash.slice(1);
+        const match = cards.find(c => c.id === id);
+        if (match && match.hidden) applyFilter('all', true);
+      };
+      revealHash();
+      window.addEventListener('hashchange', revealHash);
+    }
+
+    // Opening 3-action researcher stage on compare.html
+    const stageActions = [...document.querySelectorAll('[data-cmp-action]')];
+    const stageCta = document.getElementById('cmp-stage-cta');
+    const stageImg = document.getElementById('cmp-stage-img');
+    const stageVideo = document.getElementById('cmp-stage-video');
+    const stageLink = document.getElementById('cmp-stage-link');
+    if (stageActions.length && stageImg && stageLink) {
+      stageActions.forEach(btn => {
+        btn.addEventListener('click', () => {
+          stageActions.forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
+          const poster = btn.dataset.poster;
+          const videoSrc = btn.dataset.video || '';
+          const title = btn.dataset.title || '';
+          const alt = btn.dataset.alt || '';
+          const href = btn.dataset.ctaHref;
+          const label = btn.dataset.ctaLabel;
+          window.lociMotion?.previews?.pauseAll();
+          stageLink.removeAttribute('data-playing');
+          if (stageVideo) {
+            stageVideo.removeAttribute('src');
+            stageVideo.dataset.src = videoSrc;
+          }
+          if (poster) {
+            stageImg.src = poster;
+            stageLink.href = poster;
+          }
+          if (alt) stageImg.alt = alt;
+          if (title) stageLink.dataset.title = title;
+          if (stageCta && href && label) {
+            stageCta.href = href;
+            stageCta.innerHTML = `${label} <span aria-hidden="true">→</span>`;
+          }
+          window.lociMotion?.previews?.sync();
+        });
+      });
+    }
+
+    // Interactive "Investigate an outlier" workflow comparison toggle
+    const flowBtn = document.getElementById('cmp-trace-toggle');
+    const flowGrid = document.getElementById('cmp-flow-grid');
+    if (flowBtn && flowGrid) {
+      flowBtn.addEventListener('click', () => {
+        const active = flowBtn.getAttribute('aria-pressed') === 'true';
+        const next = !active;
+        flowBtn.setAttribute('aria-pressed', String(next));
+        flowGrid.classList.toggle('is-tracing', next);
+        flowBtn.textContent = next ? 'Reset comparison' : 'Investigate an outlier';
+      });
+    }
+  }
+
+  /* 3b. Narrow-screen spatial section switcher (examples.html) */
+  function initSpatialMobileTabs() {
+    const pair = document.querySelector('.section-pair[data-spatial-view]');
+    const btns = [...document.querySelectorAll('[data-spatial-tab]')];
+    if (!pair || !btns.length) return;
+    btns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        const view = btn.dataset.spatialTab || 'both';
+        pair.dataset.spatialView = view;
+        btns.forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
       });
     });
   }
@@ -506,13 +798,26 @@
         search();
       }
     });
+    // Clear active search cleanly when clicking quick-start pathway cards or task chips.
+    document.querySelectorAll('.guide-pathway-card, .guide-quick-jump').forEach(link => {
+      link.addEventListener('click', () => {
+        if (field.value) {
+          field.value = '';
+          search();
+        }
+      });
+    });
+
     search();
   }
 
   document.addEventListener('DOMContentLoaded', () => {
     initDirectory();
+    initWorkbenchHero();
+    initThemePreview();
     initWorkbenchSwitcher();
     initCompareFilter();
+    initSpatialMobileTabs();
     initGuide();
   });
 })();

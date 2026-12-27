@@ -1,4 +1,4 @@
-/* Homepage enhancements. The shared showcase owns measurements, lightbox, theme and motion helpers. */
+/* Homepage enhancements. Shared showcase owns measurements, lightbox, theme, gliders and ambient video playback. */
 (() => {
   'use strict';
 
@@ -19,10 +19,10 @@
       window.addEventListener(type, settle, { signal: life.signal, passive: true });
     }
     reduced.addEventListener('change', settle, { signal: life.signal });
-    window.setTimeout(settle, 560);
+    window.setTimeout(settle, 580);
   }
 
-  // Links and whole sections work without JS. Only then turn each group into tabs with gliding selection.
+  // Links and sections work without JS. Upgrade each group into tabs with shared gliding selection & video sync.
   function views(group) {
     const list = group.querySelector('[data-choices]');
     if (!list) return;
@@ -34,64 +34,36 @@
     let current = -1;
     let switchToken = 0;
 
-    // Single gliding selection surface shared by the workbench tour rail and measurement tab bar.
-    const glider = document.createElement('span');
-    glider.className = 'tour-selection is-instant';
-    glider.setAttribute('aria-hidden', 'true');
-    list.prepend(glider);
-
-    function positionGlider(index, instant = false) {
-      const tab = tabs[index];
-      if (!tab || !tab.offsetWidth || !tab.offsetHeight || forcedColors.matches) {
-        list.classList.remove('has-glider');
-        glider.classList.remove('is-positioned');
-        return;
-      }
-      list.classList.add('has-glider');
-      const snap = instant || motionOff() || !glider.classList.contains('is-positioned');
-      glider.classList.toggle('is-instant', snap);
-      glider.style.width = `${tab.offsetWidth}px`;
-      glider.style.height = `${tab.offsetHeight}px`;
-      glider.style.transform = `translate3d(${tab.offsetLeft}px, ${tab.offsetTop}px, 0)`;
-      if (snap) {
-        void glider.offsetWidth;
-        glider.classList.add('is-positioned');
-        glider.classList.remove('is-instant');
-      } else {
-        glider.classList.add('is-positioned');
-      }
-    }
+    const glider = window.lociMotion?.attachGlider(
+      list,
+      'a',
+      el => el.getAttribute('aria-selected') === 'true'
+    );
 
     function syncOrientation() {
       if (tabs.length >= 2) {
         const vertical = tabs[1].offsetTop !== tabs[0].offsetTop && tabs[1].offsetLeft === tabs[0].offsetLeft;
         list.setAttribute('aria-orientation', vertical ? 'vertical' : 'horizontal');
       }
-      if (current >= 0) positionGlider(current, true);
     }
 
     list.setAttribute('role', 'tablist');
-    if (typeof ResizeObserver === 'function') {
-      new ResizeObserver(syncOrientation).observe(list);
-    } else {
-      window.addEventListener('resize', syncOrientation);
-    }
+    window.addEventListener('resize', syncOrientation);
     document.fonts?.ready.then(syncOrientation);
-    forcedColors.addEventListener('change', syncOrientation);
 
     if (picker) {
       picker.hidden = false;
       for (const tab of tabs) {
         const label = tab.querySelector('.tab-label')?.textContent.trim() || tab.textContent.trim();
         const isDev = Boolean(tab.querySelector('.tab-status.is-dev'));
-        select.add(new Option(isDev ? `${label} (in dev)` : label));
+        select.add(new Option(isDev ? `${label} (preview)` : label));
       }
       select.addEventListener('change', () => show(select.selectedIndex));
       for (const arrow of picker.querySelectorAll('button')) {
         arrow.addEventListener('click', () => show(current + Number(arrow.dataset.viewStep)));
       }
 
-      // A horizontal touch gesture changes views. Leave vertical scroll and pinch zoom to the browser.
+      // Horizontal touch swipe changes views while leaving vertical scroll and pinch zoom native.
       let touch, swiped = false;
       group.addEventListener('pointerdown', event => {
         swiped = false;
@@ -115,21 +87,6 @@
       }, true);
     }
 
-    // Warm sibling hero captures on idle so first tab switches never flash an undecoded frame.
-    if (isTour) {
-      const warm = () => {
-        for (let i = 1; i < panels.length; i++) {
-          const img = panels[i]?.querySelector('.tour-screen img');
-          if (img && img.loading === 'lazy') img.loading = 'eager';
-        }
-      };
-      if (typeof window.requestIdleCallback === 'function') {
-        window.requestIdleCallback(warm, { timeout: 1400 });
-      } else {
-        window.setTimeout(warm, 900);
-      }
-    }
-
     function commitPanel(target, previous, outgoingSrc, fromLink) {
       panels.forEach((panel, i) => {
         panel.hidden = i !== target;
@@ -140,6 +97,7 @@
           picker.querySelector('[role="status"]').textContent = `${name}, ${target + 1} of ${tabs.length}`;
         }
         group.dispatchEvent(new Event('viewchange'));
+        window.lociMotion?.previews?.sync();
         if (isTour && outgoingSrc && !fromLink && !motionOff() && !group.classList.contains('magnifying')) {
           const screen = panels[target].querySelector('.tour-screen');
           window.lociMotion?.crossfadeFrame(screen, outgoingSrc);
@@ -148,13 +106,14 @@
           const caption = panels[target].querySelector('.tour-caption');
           caption?.animate?.(
             [{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }],
-            { duration: 160, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+            { duration: 180, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
           );
         }
-        // Keep a copied address useful without adding a history entry per arrow press.
         if (!fromLink && location.protocol !== 'about:') {
           try { history.replaceState(history.state, '', tabs[target].hash); } catch { /* Local file preview. */ }
         }
+      } else {
+        window.lociMotion?.previews?.sync();
       }
     }
 
@@ -167,15 +126,15 @@
       const outgoingSrc = prevImg ? (prevImg.currentSrc || prevImg.getAttribute('src')) : '';
       current = target;
 
-      // Update selection state and glider immediately for responsive feedback.
       tabs.forEach((tab, i) => {
         const active = i === current;
         tab.tabIndex = active ? 0 : -1;
         tab.setAttribute('aria-selected', String(active));
       });
       if (select) select.selectedIndex = target;
-      positionGlider(current, previous < 0 || fromLink);
       syncOrientation();
+      // Only snap instantly on initial load or deep-link; animate smoothly on clicks and keyboard navigation.
+      glider?.update(previous < 0 || fromLink);
 
       if (!isTour || previous < 0 || fromLink || motionOff()) {
         commitPanel(target, previous, outgoingSrc, fromLink);
@@ -234,11 +193,12 @@
     window.addEventListener('hashchange', followLocation);
   }
 
-  // Enlarge exactly the displayed sample, including the aspect-fit margins around narrower windows.
+  // Enlarge the displayed poster cleanly, pausing any live recording while magnifying or opening the modal.
   function inspect(tour) {
     if (!tour) return;
     const toggle = tour.querySelector('.loupe-toggle');
     const expand = tour.querySelector('.tour-expand');
+    const pauseBtn = tour.querySelector('.preview-toggle');
     const screen = () => tour.querySelector('.tour-view:not([hidden]) .tour-screen');
     const lens = document.createElement('span');
     lens.className = 'image-loupe';
@@ -248,6 +208,24 @@
     function clearGhosts() {
       tour.querySelectorAll('.tour-screen > .crossfade-out').forEach(el => el.remove());
     }
+
+    function syncPauseButton() {
+      if (!pauseBtn) return;
+      const frame = screen();
+      const hasVideo = Boolean(frame?.querySelector('[data-preview-video][data-src]'));
+      pauseBtn.hidden = !hasVideo || motionOff();
+      if (!hasVideo) return;
+      const isPaused = frame.hasAttribute('data-user-paused');
+      pauseBtn.setAttribute('aria-pressed', String(isPaused));
+      pauseBtn.textContent = isPaused ? 'Play preview' : 'Pause preview';
+    }
+
+    pauseBtn?.addEventListener('click', () => {
+      const frame = screen();
+      if (!frame) return;
+      window.lociMotion?.previews?.toggleUserPause(frame);
+      syncPauseButton();
+    });
 
     function position() {
       if (!lens.isConnected) return;
@@ -270,6 +248,7 @@
       lens.remove();
       toggle.setAttribute('aria-pressed', 'false');
       tour.classList.remove('magnifying');
+      window.lociMotion?.previews?.sync();
     }
 
     function atPointer(event) {
@@ -282,6 +261,7 @@
     toggle.addEventListener('click', () => {
       if (lens.isConnected) return stop();
       clearGhosts();
+      window.lociMotion?.previews?.pauseAll();
       const frame = screen();
       x = y = 0.5;
       lens.style.backgroundImage = `url("${frame.querySelector('img').currentSrc || frame.querySelector('img').src}")`;
@@ -293,10 +273,14 @@
     expand.addEventListener('click', () => {
       stop();
       clearGhosts();
+      window.lociMotion?.previews?.pauseAll();
       screen().click();
       const dialog = document.getElementById('image-dialog');
       if (dialog?.open) {
-        dialog.addEventListener('close', () => expand.focus({ preventScroll: true }), { once: true });
+        dialog.addEventListener('close', () => {
+          expand.focus({ preventScroll: true });
+          window.lociMotion?.previews?.sync();
+        }, { once: true });
       }
     });
     for (const frame of tour.querySelectorAll('.tour-screen')) {
@@ -338,12 +322,17 @@
       event.preventDefault();
       position();
     });
-    tour.addEventListener('viewchange', stop);
+    tour.addEventListener('viewchange', () => {
+      stop();
+      syncPauseButton();
+    });
+    reduced.addEventListener('change', syncPauseButton);
     window.addEventListener('resize', position);
     tour.querySelector('.inspect-tools').hidden = false;
+    syncPauseButton();
   }
 
-  // Use only validated, enabled marks produced by showcase.js. Never recompute or duplicate the measurements.
+  // Step through validated cell outlines produced by showcase.js.
   function stepCells(root) {
     if (!root) return;
     for (const button of root.querySelectorAll('[data-cell-step]')) {
@@ -550,7 +539,6 @@
       if (event.key === 'Escape' && drag?.active) finishDrag(false);
     });
 
-    // Suppress only clicks caused by a completed mouse drag; ordinary clicks enlarge the capture.
     rail.addEventListener('click', event => {
       if (!suppressClick) return;
       suppressClick = false;

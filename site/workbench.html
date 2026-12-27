@@ -4,14 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Inside the workbench | Loci</title>
-  <meta name="description" content="Explore annotated full-resolution captures of the Loci desktop workbench, walkthrough recordings, eight desktop themes, and workspace controls.">
+  <meta name="description" content="Watch Loci explore fluorescence stacks, jump from measurements to objects, rotate 3D volumes, browse models and switch across eight desktop themes.">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#f6f5f0">
   <link rel="alternate" type="text/plain" href="llms.txt" title="Loci interfaces and permissions">
   <link rel="canonical" href="https://sidd-bme.github.io/loci-app/workbench.html">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Inside the workbench | Loci">
-  <meta property="og:description" content="Full-resolution captures, tour films, and workspace details from the Loci biomedical imaging workbench.">
+  <meta property="og:description" content="Watch Loci in motion across stacks, linked measurements, 3D volumes, models and eight desktop themes.">
   <meta property="og:url" content="https://sidd-bme.github.io/loci-app/workbench.html">
   <meta property="og:image" content="https://sidd-bme.github.io/loci-app/media/loci-workbench-share.jpg?v=2">
   <meta property="og:image:width" content="1200">
@@ -21,6 +21,7 @@
   <link rel="icon" href="media/loci-mark.png" type="image/png">
   <link rel="preload" href="fonts/ibm-plex-sans-latin-400.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/ibm-plex-sans-latin-500.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/ibm-plex-sans-latin-600.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/ibm-plex-mono-latin-400.woff2" as="font" type="font/woff2" crossorigin>
   <script>
     (function () {
@@ -52,6 +53,8 @@
       <nav class="site-nav" aria-label="Primary">
         <a href="workbench.html" aria-current="page">Workbench</a>
         <a href="models.html">Model Zoo</a>
+        <a href="compare.html">Why Loci</a>
+        <a href="examples.html">Examples</a>
         <a href="guide.html">User guide</a>
         <a href="updates.html">Releases</a>
       </nav>
@@ -75,9 +78,10 @@
           <nav aria-label="Site pages">
             <a href="workbench.html" aria-current="page">Workbench</a>
             <a href="models.html">Model Zoo</a>
+            <a href="compare.html">Why Loci</a>
+            <a href="examples.html">Examples</a>
             <a href="guide.html">User guide</a>
             <a href="updates.html">Releases</a>
-            <a href="compare.html">Compare tools</a>
             <a href="./#download">Download</a>
           </nav>
         </details>
@@ -87,58 +91,121 @@
 
   <main id="main" class="reader container">
     <header class="reader-head">
-      <h1 data-rise style="--delay: 0ms">Inside the workbench</h1>
-      <p data-rise style="--delay: 60ms">See how to inspect a slide, measure cells and prepare a figure. Select a screenshot for a closer look.</p>
+      <h1 data-rise style="--delay: 0ms"><span class="k-mask"><span class="k-line">Inside the workbench.</span></span></h1>
+      <p data-rise style="--delay: 60ms">Explore a stack, follow a measurement straight back to its object and turn a volume in three dimensions — all in one desktop workspace.</p>
     </header>
 
-    <!-- 1. Annotated Architecture Overview -->
+    <!-- 1. Living Interactive Workbench Stage -->
     <section class="wb-section" id="captures" aria-labelledby="wb-overview-heading">
-      <div class="section-head">
-        <h2 id="wb-overview-heading">Finding your way around</h2>
-        <p>Zoom into the tissue to inspect a detail. The navigator shows where you are on the slide, and your analysis region stays fixed as you move.</p>
-      </div>
-
-      <figure class="wb-hero-figure">
-        <a class="optical-frame open-image" href="media/whole-slide.webp" data-title="Three-pane whole-slide workspace (Aperio CMU-1)" aria-label="Enlarge the three-pane whole-slide workspace">
-          <img src="media/whole-slide.webp" width="2048" height="1442" fetchpriority="high" decoding="async" alt="Loci three-pane desktop workspace showing the Images and Layers rail on the left, a 46,000 by 32,914 pixel whole-slide tissue region with a resizable Navigator inset in the center, and Image and channels tone controls on the right">
-        </a>
-        <div class="wb-callouts">
-          <div class="wb-callout" data-rise style="--delay: 0ms">
-            <strong>Images and layers</strong>
-            <p>The left panel lists the images in your study and the results saved with each one.</p>
+      <div class="wb-stage-shell" id="wb-stage-shell">
+        <div class="wb-stage-bar">
+          <div class="wb-mode-toggle js-only" role="group" aria-label="Workbench view mode">
+            <button type="button" class="wb-mode-btn" data-wb-mode="watch" aria-pressed="true">Watch Loci</button>
+            <button type="button" class="wb-mode-btn" data-wb-mode="explore" aria-pressed="false">Explore the workspace</button>
           </div>
-          <div class="wb-callout" data-rise style="--delay: 60ms">
-            <strong>Slide navigator</strong>
-            <p>The small overview tracks the area you are viewing on the full slide.</p>
-          </div>
-          <div class="wb-callout" data-rise style="--delay: 120ms">
-            <strong>Tools and results</strong>
-            <p>Use the right panel to adjust the view, draw a region, run an analysis or inspect measurements.</p>
-          </div>
-          <div class="wb-callout" data-rise style="--delay: 180ms">
-            <strong>Activity</strong>
-            <p>Check the status bar for running jobs and active assistant permissions.</p>
+          <div class="wb-stage-actions js-only">
+            <button type="button" class="wb-stage-btn" id="wb-stage-pause" aria-pressed="false">Pause</button>
+            <button type="button" class="wb-stage-btn" id="wb-stage-expand">Full image</button>
           </div>
         </div>
-      </figure>
 
-      <!-- 2. Real Desktop Capture Stories -->
+        <h2 id="wb-overview-heading" class="visually-hidden">Interactive workbench preview</h2>
+
+        <div class="wb-stage">
+          <a class="open-image" id="wb-stage-link" data-preview href="media/motion/stack.webp" data-title="Exploring a mouse kidney stack in Loci (development build 151)" aria-label="Enlarge the workbench stage">
+            <img id="wb-stage-img" src="media/motion/stack.webp" width="1366" height="900" fetchpriority="high" alt="Mouse kidney fluorescence stack in Loci development build 151 in Black, showing cyan, pink and gold channels with Z-plane and channel controls.">
+            <video id="wb-stage-video" data-preview-video data-src="media/motion/stack.mp4" width="1366" height="900" muted loop playsinline preload="none" aria-hidden="true"></video>
+          </a>
+
+          <div class="wb-pins" id="wb-pins" hidden>
+            <button type="button" class="wb-pin" style="--x: 13.0%; --y: 11.9%" data-zone="images" aria-pressed="true" aria-label="1. Your images"><span class="wb-pin-dot">1</span></button>
+            <button type="button" class="wb-pin" style="--x: 12.8%; --y: 27.6%" data-zone="layers" aria-pressed="false" aria-label="2. Layers and results"><span class="wb-pin-dot">2</span></button>
+            <button type="button" class="wb-pin" style="--x: 49.9%; --y: 94.4%" data-zone="zoom" aria-pressed="false" aria-label="3. Zoom and scale"><span class="wb-pin-dot">3</span></button>
+            <button type="button" class="wb-pin" style="--x: 92.5%; --y: 31.9%" data-zone="channels" aria-pressed="false" aria-label="4. Channels"><span class="wb-pin-dot">4</span></button>
+          </div>
+        </div>
+
+        <div class="wb-chapters" id="wb-chapters" role="group" aria-label="Choose a live workbench recording">
+          <button type="button" class="wb-chapter-btn" data-wb-chapter="stack" aria-pressed="true"
+            data-poster="media/motion/stack.webp" data-video="media/motion/stack.mp4"
+            data-title="Exploring a mouse kidney stack in Loci (development build 151)"
+            data-alt="Mouse kidney fluorescence stack in Loci development build 151 showing Z-plane stepping and channel toggles.">
+            <span class="wb-chapter-thumb"><img src="media/motion/stack.webp" width="1366" height="900" alt=""></span>
+            <strong>Explore a stack</strong>
+            <span>Move through optical planes and hide one channel to see what the others show.</span>
+          </button>
+
+          <button type="button" class="wb-chapter-btn" data-wb-chapter="measurements" aria-pressed="false"
+            data-poster="media/motion/measurements.webp" data-video="media/motion/measurements.mp4"
+            data-title="Locating measured objects from a table in Loci (development build 151)"
+            data-alt="Mouse kidney plane 9 beside a scatter plot and object table locating thresholded regions 191, 203 and 59.">
+            <span class="wb-chapter-thumb"><img src="media/motion/measurements.webp" width="1366" height="900" loading="lazy" decoding="async" alt=""></span>
+            <strong>Find an object</strong>
+            <span>Select a row in the table and jump directly to that region on the image.</span>
+          </button>
+
+          <button type="button" class="wb-chapter-btn" data-wb-chapter="mip" aria-pressed="false"
+            data-poster="media/motion/mip.webp" data-video="media/motion/mip.mp4"
+            data-title="Linked 3D orthogonal slices and rotated MIP in Loci (development build 151)"
+            data-alt="Zebrafish eGFP-Jam3b 3D block showing linked XY, XZ and YZ orthogonal slices alongside a rotating maximum intensity projection.">
+            <span class="wb-chapter-thumb"><img src="media/motion/mip.webp" width="1366" height="900" loading="lazy" decoding="async" alt=""></span>
+            <strong>Look around in 3D</strong>
+            <span>Move the crosshair through three linked slices, then rotate the volume.</span>
+          </button>
+
+          <button type="button" class="wb-chapter-btn" data-wb-chapter="models" aria-pressed="false"
+            data-poster="media/motion/models.webp" data-video="media/motion/models.mp4"
+            data-title="Comparing raw inputs and predictions in the Model Zoo (development build 151)"
+            data-alt="Model Zoo in Loci development build 151 comparing paired raw inputs and predicted outlines on PUMA tissue and LIVECell phase contrast.">
+            <span class="wb-chapter-thumb"><img src="media/motion/models.webp" width="1366" height="900" loading="lazy" decoding="async" alt=""></span>
+            <strong>Browse the Model Zoo</strong>
+            <span>Compare raw inputs with predicted outlines before choosing a model.</span>
+          </button>
+        </div>
+
+        <div class="wb-zone-grid" id="wb-zones" hidden>
+          <button type="button" class="wb-zone-card is-active" data-zone="images" aria-pressed="true">
+            <span class="wb-zone-num mono">01</span>
+            <strong>Your images</strong>
+            <p>Keep all the images in your study together and switch between them without losing your place.</p>
+          </button>
+          <button type="button" class="wb-zone-card" data-zone="layers" aria-pressed="false">
+            <span class="wb-zone-num mono">02</span>
+            <strong>Layers and results</strong>
+            <p>Toggle between the untouched original image and the masks or measurements you saved.</p>
+          </button>
+          <button type="button" class="wb-zone-card" data-zone="zoom" aria-pressed="false">
+            <span class="wb-zone-num mono">03</span>
+            <strong>Zoom and scale</strong>
+            <p>Move smoothly from the full field down to native pixels with a live calibrated scale bar.</p>
+          </button>
+          <button type="button" class="wb-zone-card" data-zone="channels" aria-pressed="false">
+            <span class="wb-zone-num mono">04</span>
+            <strong>Channels</strong>
+            <p>Show one signal at a time or blend them together while measurements stay tied to raw intensities.</p>
+          </button>
+        </div>
+
+        <p class="wb-stage-note">Recorded in private development build&nbsp;151 (timed illustrations of real interactions, not speed benchmarks). Public downloads differ — <a href="./#download">compare versions</a> and <a href="media/credits.html#motion-151">credits</a>.</p>
+      </div>
+
+      <!-- 2. Complementary Workflow Stories -->
       <div class="workbench-stories">
         <section class="screen-story">
           <div data-rise>
-            <h3>Adjust each channel independently</h3>
-            <p>Change the color, contrast or opacity of one channel to see how structures overlap. Loci uses the original intensity values for measurements.</p>
+            <h3>See the signals together</h3>
+            <p>Adjust the colour, contrast or opacity of each channel separately to see where structures overlap. Loci always measures the untouched original intensities.</p>
             <a href="guide.html#channels">Adjust channels and histograms</a>
           </div>
-          <a class="optical-frame open-image detail-view" href="media/fluorescence.webp" data-title="Fluorescence display and channel controls" aria-label="Open the full fluorescence workspace">
-            <img src="media/workbench/display.webp" width="1024" height="928" loading="lazy" decoding="async" alt="Human stem-cell fluorescence colony beside independent channel colour, Low/High level, and opacity controls">
+          <a class="optical-frame open-image detail-view" href="media/gallery/enteric.png" data-title="Enteric neurons fluorescence channels (development build 149)" aria-label="Open the full enteric neurons workspace">
+            <img src="media/gallery/enteric.png" width="1366" height="900" loading="lazy" decoding="async" alt="Mouse gut enteric neurons in Loci Black theme comparing blue DAPI, orange nNOS and mint Hu fluorescence channels">
           </a>
         </section>
 
-        <section class="screen-story">
+        <section class="screen-story" id="volumes">
           <div data-rise>
-            <h3>Explore a volume in three planes</h3>
-            <p>In Loci, moving the crosshair marks the same location in each slice. Compare the layout for a plant ovule and a brain scan below.</p>
+            <h3>One sample, several views</h3>
+            <p>Move the crosshair once to locate the same point across every slice. Switch between a confocal plant ovule and an anatomical brain atlas below.</p>
             <div class="wb-capture-switch js-only" role="group" aria-label="Choose volume capture">
               <button type="button" class="wb-switch-pill" aria-pressed="true" data-wb-vol-src="media/volume-3d.webp" data-wb-vol-title="Linked confocal ovule volume (.ims)" data-wb-vol-alt="XY, XZ and YZ slices of a confocal Arabidopsis ovule with crosshairs and its normal-shaded 3D volume">Confocal ovule (.ims)</button>
               <button type="button" class="wb-switch-pill" aria-pressed="false" data-wb-vol-src="media/linked-mri.webp" data-wb-vol-title="Linked anatomical MRI volume (.nii)" data-wb-vol-alt="Axial, coronal, and sagittal slices of the MNI ICBM152 T1 MRI template linked to its 3D view in LPS orientation">Anatomical MRI (.nii)</button>
@@ -152,19 +219,8 @@
 
         <section class="screen-story">
           <div data-rise>
-            <h3>Which cell produced that measurement?</h3>
-            <p>Select a point on the scatter plot to highlight the cell in the image. Check its shape and intensity, or see whether it touches the edge of the field.</p>
-            <a href="./#workflows">Explore 38 cells on a scatter plot</a>
-          </div>
-          <a class="optical-frame open-image" href="media/cell-measurements.webp" data-title="Cell labels and linked statistics" aria-label="Open the full cell measurement workspace">
-            <img src="media/cell-measurements.webp" width="2048" height="1442" loading="lazy" decoding="async" alt="A segmented stem-cell colony on the left and its area histogram and nearest-centroid scatter plot on the right">
-          </a>
-        </section>
-
-        <section class="screen-story">
-          <div data-rise>
-            <h3>Compare two segmentations</h3>
-            <p>Step through nuclei that only one method found. Inspect each outline on the original image before you accept or correct it.</p>
+            <h3>Check the outlines</h3>
+            <p>Step straight to nuclei where two methods disagree. Inspect every boundary directly on the original fluorescence image before you accept or adjust it.</p>
             <a href="guide.html#correct-labels">Correct and review masks</a>
           </div>
           <a class="optical-frame open-image" href="media/compare-nuclei.webp" data-title="Reviewing two nuclear segmentations (U2OS Hoechst)" aria-label="Open the full comparison workspace">
@@ -174,8 +230,8 @@
 
         <section class="screen-story">
           <div data-rise>
-            <h3>Review an assistant’s work</h3>
-            <p>Follow the proposed steps, inspect the masks on your image and decide what to save. You can pause or revoke access at any time.</p>
+            <h3>Stay in control of your assistant</h3>
+            <p>Follow the steps an assistant proposes, inspect the masks on your image and decide what to save. You can pause or revoke access at any time.</p>
             <a href="guide.html#assistant">Configure an assistant</a>
           </div>
           <a class="optical-frame open-image detail-view" href="media/agent-plan.webp" data-title="Agent plan and recorded evidence" aria-label="Open the full agent workspace">
@@ -185,8 +241,8 @@
 
         <section class="screen-story">
           <div data-rise>
-            <h3>Prepare a figure</h3>
-            <p>Show individual fluorescence channels beside the merged image. All panels use the same field of view, with a scale bar and legend outside the image.</p>
+            <h3>Bring it into a figure</h3>
+            <p>Place individual fluorescence channels beside the merged view. Every panel shares the same field, with a calibrated scale bar and legend kept outside the image.</p>
             <a href="guide.html#exports">Export figures and numerical tables</a>
           </div>
           <a class="optical-frame open-image" href="media/channel-figure.webp" data-title="Exported calibrated fluorescence figure (20 µm scale bar)" aria-label="Open the exported multi-panel fluorescence figure">
@@ -196,31 +252,31 @@
       </div>
     </section>
 
-    <!-- 3. Real Desktop Recordings (#films) -->
+    <!-- 3. Manual Playback Recordings (#films) — upgraded to fresh build-151 Black captures -->
     <section class="wb-section" id="films" aria-labelledby="wb-films-heading">
       <div class="section-head">
-        <h2 id="wb-films-heading">Watch Loci in use</h2>
-        <p>Two short recordings show how to navigate a volume and inspect a measurement.</p>
+        <h2 id="wb-films-heading">Watch at your own pace</h2>
+        <p>Pause, replay or scrub through these build&nbsp;151 recordings to inspect each step closely.</p>
       </div>
 
       <div class="films">
         <section class="clip" aria-labelledby="wb-vol-film-title">
           <figure>
             <div class="film-well">
-              <video id="wb-volume-film" data-tour-film controls playsinline preload="none" width="1366" height="962" aria-label="Orbit a confocal volume" poster="media/tour-films/volume-poster.webp">
-                <source src="media/tour-films/volume-tour.mp4" type="video/mp4">
-                <a href="media/tour-films/volume-tour.mp4">Open this recording</a>
+              <video id="wb-volume-film" data-tour-film controls playsinline preload="none" width="1366" height="900" aria-label="Orbit a 3D zebrafish volume" poster="media/motion/mip.webp">
+                <source src="media/motion/mip.mp4" type="video/mp4">
+                <a href="media/motion/mip.mp4">Open this recording</a>
               </video>
             </div>
             <figcaption>
               <div class="film-title">
-                <h3 id="wb-vol-film-title">Orbit a confocal volume</h3>
+                <h3 id="wb-vol-film-title">Move crosshairs and rotate in 3D</h3>
                 <div class="film-transport">
-                  <span class="mono tabular">0:10</span>
-                  <button class="film-toggle" type="button" aria-controls="wb-volume-film" aria-label="Play film: Orbit a confocal volume" hidden>Play</button>
+                  <span class="mono tabular">0:08</span>
+                  <button class="film-toggle" type="button" aria-controls="wb-volume-film" aria-label="Play film: Move crosshairs and rotate in 3D" hidden>Play</button>
                 </div>
               </div>
-              <p>The 3D view of an <em>Arabidopsis</em> ovule rotates alongside three perpendicular slices.</p>
+              <p>A zebrafish eGFP-Jam3b volume turns smoothly beside its linked XY, XZ and YZ planes.</p>
             </figcaption>
           </figure>
         </section>
@@ -228,66 +284,109 @@
         <section class="clip" aria-labelledby="wb-meas-film-title">
           <figure>
             <div class="film-well">
-              <video id="wb-measurements-film" data-tour-film controls playsinline preload="none" width="1366" height="962" aria-label="Find a measured cell" poster="media/tour-films/measurements-poster.webp">
-                <source src="media/tour-films/measurements-tour.mp4" type="video/mp4">
-                <a href="media/tour-films/measurements-tour.mp4">Open this recording</a>
+              <video id="wb-measurements-film" data-tour-film controls playsinline preload="none" width="1366" height="900" aria-label="Jump from table rows to objects" poster="media/motion/measurements.webp">
+                <source src="media/motion/measurements.mp4" type="video/mp4">
+                <a href="media/motion/measurements.mp4">Open this recording</a>
               </video>
             </div>
             <figcaption>
               <div class="film-title">
-                <h3 id="wb-meas-film-title">Find a measured cell</h3>
+                <h3 id="wb-meas-film-title">Jump from a row to the image</h3>
                 <div class="film-transport">
-                  <span class="mono tabular">0:11</span>
-                  <button class="film-toggle" type="button" aria-controls="wb-measurements-film" aria-label="Play film: Find a measured cell" hidden>Play</button>
+                  <span class="mono tabular">0:07</span>
+                  <button class="film-toggle" type="button" aria-controls="wb-measurements-film" aria-label="Play film: Jump from a row to the image" hidden>Play</button>
                 </div>
               </div>
-              <p>Selecting a point highlights cell 18 and shows its area of <span class="mono tabular">309.32 µm²</span>.</p>
+              <p>Selecting thresholded regions 191, 203 and 59 in the table focuses each object directly on plane 9.</p>
             </figcaption>
           </figure>
         </section>
       </div>
     </section>
 
-    <!-- 4. Eight Desktop Themes Reference (#themes) -->
+    <!-- 4. Interactive Live 8-Theme Preview (#themes) -->
     <section class="wb-section" id="themes" aria-labelledby="wb-themes-heading">
       <div class="section-head">
-        <h2 id="wb-themes-heading">Display themes</h2>
-        <p>Choose one of eight themes in Settings. The area around the image stays black in every theme.</p>
+        <h2 id="wb-themes-heading">Make it yours</h2>
+        <p>Choose a darker or brighter workspace in Settings. Your specimen keeps its colours in every theme.</p>
       </div>
 
-      <div class="wb-theme-grid">
-        <div class="wb-theme-item" data-rise style="--delay: 0ms"><span class="wb-swatch-chip" style="--s-bg:#121411;--s-chrome:#20231f;--s-accent:#72aea4" aria-hidden="true"></span><div><strong>Graphite</strong><span>Dark grey, teal accent</span></div></div>
-        <div class="wb-theme-item" data-rise style="--delay: 40ms"><span class="wb-swatch-chip" style="--s-bg:#000000;--s-chrome:#141414;--s-accent:#b7c8c5" aria-hidden="true"></span><div><strong>Black</strong><span>Black background</span></div></div>
-        <div class="wb-theme-item" data-rise style="--delay: 80ms"><span class="wb-swatch-chip" style="--s-bg:#0b1018;--s-chrome:#1b2635;--s-accent:#6da9d7" aria-hidden="true"></span><div><strong>Midnight</strong><span>Deep navy, cool blue</span></div></div>
-        <div class="wb-theme-item" data-rise style="--delay: 120ms"><span class="wb-swatch-chip" style="--s-bg:#10101b;--s-chrome:#201e31;--s-accent:#b1a0e8" aria-hidden="true"></span><div><strong>Aurora</strong><span>Indigo, soft violet</span></div></div>
-        <div class="wb-theme-item" data-rise style="--delay: 0ms"><span class="wb-swatch-chip" style="--s-bg:#17110f;--s-chrome:#2b211d;--s-accent:#e8ad7c" aria-hidden="true"></span><div><strong>Ember</strong><span>Warm charcoal, amber</span></div></div>
-        <div class="wb-theme-item" data-rise style="--delay: 40ms"><span class="wb-swatch-chip" style="--s-bg:#f8f6ef;--s-chrome:#e7e4dc;--s-accent:#236f67" aria-hidden="true"></span><div><strong>Paper</strong><span>Warm daylight, teal</span></div></div>
-        <div class="wb-theme-item" data-rise style="--delay: 80ms"><span class="wb-swatch-chip" style="--s-bg:#f2f8f8;--s-chrome:#dce9eb;--s-accent:#1c6177" aria-hidden="true"></span><div><strong>Lagoon</strong><span>Cool white, slate blue</span></div></div>
-        <div class="wb-theme-item" data-rise style="--delay: 120ms"><span class="wb-swatch-chip" style="--s-bg:#e8e6e0;--s-chrome:#dedbd3;--s-accent:#2d6b98" aria-hidden="true"></span><div><strong>FIJI</strong><span>Classic neutral grey</span></div></div>
+      <div class="wb-theme-studio" id="wb-theme-studio">
+        <div class="wb-theme-radios" role="radiogroup" aria-label="Preview a desktop theme">
+          <label class="wb-theme-item" data-rise style="--delay: 0ms"><input type="radio" name="preview-theme" value="black" data-theme-label="Black" checked><span class="wb-swatch-chip" style="--s-bg:#000000;--s-chrome:#141414;--s-accent:#b7c8c5" aria-hidden="true"></span><div><strong>Black</strong><span>Pure black chrome</span></div></label>
+          <label class="wb-theme-item" data-rise style="--delay: 35ms"><input type="radio" name="preview-theme" value="graphite" data-theme-label="Graphite"><span class="wb-swatch-chip" style="--s-bg:#171916;--s-chrome:#262a25;--s-accent:#68b9ab" aria-hidden="true"></span><div><strong>Graphite</strong><span>Dark grey, teal accent</span></div></label>
+          <label class="wb-theme-item" data-rise style="--delay: 70ms"><input type="radio" name="preview-theme" value="midnight" data-theme-label="Midnight"><span class="wb-swatch-chip" style="--s-bg:#101722;--s-chrome:#222f40;--s-accent:#6da9d7" aria-hidden="true"></span><div><strong>Midnight</strong><span>Deep navy, cool blue</span></div></label>
+          <label class="wb-theme-item" data-rise style="--delay: 105ms"><input type="radio" name="preview-theme" value="aurora" data-theme-label="Aurora"><span class="wb-swatch-chip" style="--s-bg:#141321;--s-chrome:#29263d;--s-accent:#b1a0e8" aria-hidden="true"></span><div><strong>Aurora</strong><span>Indigo, soft violet</span></div></label>
+          <label class="wb-theme-item" data-rise style="--delay: 0ms"><input type="radio" name="preview-theme" value="ember" data-theme-label="Ember"><span class="wb-swatch-chip" style="--s-bg:#1d1613;--s-chrome:#342824;--s-accent:#e8ad7c" aria-hidden="true"></span><div><strong>Ember</strong><span>Warm charcoal, amber</span></div></label>
+          <label class="wb-theme-item" data-rise style="--delay: 35ms"><input type="radio" name="preview-theme" value="paper" data-theme-label="Paper"><span class="wb-swatch-chip" style="--s-bg:#f8f6ef;--s-chrome:#e7e4dc;--s-accent:#236f67" aria-hidden="true"></span><div><strong>Paper</strong><span>Warm daylight, teal</span></div></label>
+          <label class="wb-theme-item" data-rise style="--delay: 70ms"><input type="radio" name="preview-theme" value="lagoon" data-theme-label="Lagoon"><span class="wb-swatch-chip" style="--s-bg:#f2f8f8;--s-chrome:#dce9eb;--s-accent:#1c6177" aria-hidden="true"></span><div><strong>Lagoon</strong><span>Cool white, slate blue</span></div></label>
+          <label class="wb-theme-item" data-rise style="--delay: 105ms"><input type="radio" name="preview-theme" value="fiji" data-theme-label="FIJI"><span class="wb-swatch-chip" style="--s-bg:#e8e6e0;--s-chrome:#f5f3ee;--s-accent:#2d6b98" aria-hidden="true"></span><div><strong>FIJI</strong><span>Classic neutral grey</span></div></label>
+        </div>
+
+        <div class="wb-mini-shell">
+          <div class="wb-mini" id="wb-mini-preview" data-preview-theme="black" aria-label="Simplified theme preview of the Loci desktop chrome">
+            <div class="mini-toolbar">
+              <span>Loci — iPSC colony</span>
+              <span class="mini-tabs">
+                <span class="mini-pill is-on">View</span>
+                <span class="mini-pill">Analyze</span>
+                <span class="mini-pill">Results</span>
+              </span>
+            </div>
+            <div class="mini-rail">
+              <span class="mini-label mono">Study</span>
+              <span class="mini-chip">colony.ome.tif</span>
+              <span class="mini-chip is-sub">Original image</span>
+              <span class="mini-chip is-sub">3 channels</span>
+            </div>
+            <div class="mini-image">
+              <img src="media/hero.webp" width="1024" height="1024" loading="lazy" decoding="async" alt="Fluorescent human stem-cell colony shown unchanged inside the theme preview">
+            </div>
+            <div class="mini-inspector">
+              <span class="mini-label mono">Channels</span>
+              <div class="mini-bar"><span></span></div>
+              <div class="mini-bar"><span style="width: 52%"></span></div>
+              <div class="mini-bar"><span style="width: 82%"></span></div>
+              <span class="mini-label mono" style="margin-top: 0.4rem;">Theme</span>
+              <span id="wb-mini-theme-name">Black</span>
+            </div>
+            <div class="mini-status mono">
+              <span>Theme preview</span>
+              <span>Original pixels unchanged</span>
+            </div>
+          </div>
+          <p class="wb-stage-note">Simplified workspace theme preview showing Loci’s eight desktop palettes while keeping specimen colours unaltered.</p>
+        </div>
       </div>
     </section>
 
     <!-- 5. Keyboard & Workspace Ergonomics -->
     <section class="wb-section" aria-labelledby="wb-ergonomics-heading">
-      <h2 id="wb-ergonomics-heading">Shortcuts and workspace settings</h2>
+      <h2 id="wb-ergonomics-heading">Work the way you like</h2>
       <dl class="wb-spec-list">
         <div>
           <dt>Command palette (<kbd>⌘</kbd>+<kbd>K</kbd> / <kbd>Ctrl</kbd>+<kbd>K</kbd>)</dt>
-          <dd>Find a tool by name or look up shortcuts for the current view.</dd>
+          <dd>Find any tool by name or check shortcuts for the view you are in.</dd>
         </div>
         <div>
-          <dt>Settings (<kbd>⌘</kbd>+<kbd>,</kbd> / <kbd>Ctrl</kbd>+<kbd>,</kbd>)</dt>
-          <dd>Adjust the text size, spacing and motion in the workbench.</dd>
+          <dt>Second display</dt>
+          <dd>Move an image or the Display controls into their own window so your specimen fills a dedicated monitor.</dd>
         </div>
         <div>
-          <dt>Using a second display</dt>
-          <dd>Move an image or the Display panel to another window. Pin the controls to one image or let them follow the active view.</dd>
+          <dt>Display comfort (<kbd>⌘</kbd>+<kbd>,</kbd> / <kbd>Ctrl</kbd>+<kbd>,</kbd>)</dt>
+          <dd>Adjust text size, spacing and motion settings across the workspace.</dd>
         </div>
         <div>
-          <dt>Offline manual (<kbd>F1</kbd>)</dt>
-          <dd>Open the guide for your installed version, even when you are offline.</dd>
+          <dt>Offline guide (<kbd>F1</kbd>)</dt>
+          <dd>Open the matching manual for your installed build even without internet access.</dd>
         </div>
       </dl>
+
+      <div class="wb-closing">
+        <a class="btn-primary" href="./#download">Download Loci</a>
+        <a class="flow-link" href="examples.html#specimen">Explore a real sample <span aria-hidden="true">→</span></a>
+        <a class="flow-link" href="models.html">Browse the Model Zoo <span aria-hidden="true">→</span></a>
+      </div>
     </section>
   </main>
 
@@ -312,7 +411,7 @@
             <li><a href="workbench.html" aria-current="page">Inside the workbench</a></li>
             <li><a href="models.html">Model Zoo</a></li>
             <li><a href="examples.html#specimen">Sample explorer</a></li>
-            <li><a href="compare.html">Compare tools</a></li>
+            <li><a href="compare.html">Why Loci</a></li>
           </ul>
         </nav>
         <nav class="footer-col" aria-label="Documentation">

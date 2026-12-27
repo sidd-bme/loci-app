@@ -52,6 +52,8 @@
       <nav class="site-nav" aria-label="Primary">
         <a href="workbench.html">Workbench</a>
         <a href="models.html">Model Zoo</a>
+        <a href="compare.html">Why Loci</a>
+        <a href="examples.html#specimen">Examples</a>
         <a href="guide.html" aria-current="page">User guide</a>
         <a href="updates.html">Releases</a>
       </nav>
@@ -75,9 +77,10 @@
           <nav aria-label="Site pages">
             <a href="workbench.html">Workbench</a>
             <a href="models.html">Model Zoo</a>
+            <a href="compare.html">Why Loci</a>
+            <a href="examples.html#specimen">Examples</a>
             <a href="guide.html" aria-current="page">User guide</a>
             <a href="updates.html">Releases</a>
-            <a href="compare.html">Compare tools</a>
             <a href="./#download">Download</a>
           </nav>
         </details>
@@ -88,8 +91,8 @@
   <main id="main" class="reader docs-page container">
     <span id="docs-copy-status" class="visually-hidden" role="status" aria-live="polite"></span>
     <header class="reader-head">
-      <h1 data-rise style="--delay: 0ms">User guide</h1>
-      <p data-rise style="--delay: 60ms">Start with the practice image included in Loci, or search for a task such as measuring cells, adding a scale bar or exporting a study.</p>
+      <h1 data-rise style="--delay: 0ms"><span class="k-mask"><span class="k-line">Make your first measurement.</span></span></h1>
+      <p data-rise style="--delay: 60ms">Start with the built-in practice image, open your own files, or search for a task such as measuring cells, adding a scale bar or exporting a study.</p>
     </header>
 
     <div class="docs-toolbar">
@@ -136,6 +139,29 @@
           </div>
         </div>
       </div>
+    </div>
+
+    <div class="guide-pathways" aria-label="Quick start pathways">
+      <a class="guide-pathway-card" data-light href="#first-study">
+        <strong>Try the practice image</strong>
+        <span>Verify your first measurement using the built-in three-object example.</span>
+      </a>
+      <a class="guide-pathway-card" data-light href="#open-images">
+        <strong>Open your own images</strong>
+        <span>Start with a single file, a folder, a whole-slide image or a multidimensional store.</span>
+      </a>
+      <a class="guide-pathway-card" data-light href="#segmentation">
+        <strong>Measure cells</strong>
+        <span>Choose a classical or Model Zoo outline method and inspect the original signal.</span>
+      </a>
+    </div>
+
+    <div class="guide-quick-chips" aria-label="Common tasks">
+      <span>Common tasks:</span>
+      <a class="guide-quick-jump" href="#calibration">Add a scale bar</a>
+      <a class="guide-quick-jump" href="#measure-channels">Measure another channel</a>
+      <a class="guide-quick-jump" href="#volumes">View a stack in 3D</a>
+      <a class="guide-quick-jump" href="#exports">Export a figure</a>
     </div>
 
     <div id="guide-results" hidden><p role="status" aria-live="polite"></p><ol class="search-hits"></ol></div>
@@ -281,7 +307,7 @@
           <article class="guide-topic" id="volumes" data-terms="MRI confocal Z stack MPR orthogonal coronal sagittal projection MIP skull volume crosshair">
             <h3>Navigate optical sections and linked 3D views</h3>
             <p>Step through Z planes or project a chosen Z range. For scalar 3D volumes, open <strong>3D volume</strong> and move the crosshair in any orthogonal plane to track the same physical coordinate across XY, XZ, YZ, and the 3D view.</p>
-            <p>Always verify plane placement on slices rather than relying solely on a maximum-intensity projection. Use <strong>Detail at crosshair</strong> to inspect a bounded native-resolution region on multi-scale sources.</p>
+            <p>Always verify plane placement on slices rather than relying solely on a maximum-intensity projection. Use <strong>Detail at crosshair</strong> to inspect a bounded native-resolution region on multi-scale sources. <a href="examples.html#specimen">Try stepping through a real stack in the Sample explorer</a>.</p>
           </article>
 
           <article class="guide-topic" id="regions" data-terms="region of interest polygon coordinates crop zoom ROI rectangle native resolution whole-slide">

@@ -51,6 +51,8 @@
       <nav class="site-nav" aria-label="Primary">
         <a href="workbench.html">Workbench</a>
         <a href="models.html">Model Zoo</a>
+        <a href="compare.html">Why Loci</a>
+        <a href="examples.html#specimen">Examples</a>
         <a href="guide.html">User guide</a>
         <a href="updates.html" aria-current="page">Releases</a>
       </nav>
@@ -74,9 +76,10 @@
           <nav aria-label="Site pages">
             <a href="workbench.html">Workbench</a>
             <a href="models.html">Model Zoo</a>
+            <a href="compare.html">Why Loci</a>
+            <a href="examples.html#specimen">Examples</a>
             <a href="guide.html">User guide</a>
             <a href="updates.html" aria-current="page">Releases</a>
-            <a href="compare.html">Compare tools</a>
             <a href="./#download">Download</a>
           </nav>
         </details>
@@ -86,9 +89,26 @@
 
   <main id="main" class="reader container">
     <header class="reader-head">
-      <h1 data-rise style="--delay: 0ms">Releases</h1>
+      <h1 data-rise style="--delay: 0ms"><span class="k-mask"><span class="k-line">See what’s new in Loci.</span></span></h1>
       <p data-rise style="--delay: 60ms">Choose a download for your computer or check what changed between versions. Keep the version number with your study so you can repeat the analysis later.</p>
     </header>
+
+    <div class="release-spotlights" aria-label="Recommended downloads">
+      <article class="release-spotlight-card" data-light>
+        <div>
+          <h2>Mac (Apple silicon) <span class="release-tag">Recommended</span></h2>
+          <p>Version <span class="mono">0.2.0-beta.3 (96)</span> for macOS 14 or later. Ad-hoc signed ZIP (462 MB) with 15 Model Zoo profiles (11 local after setup).</p>
+        </div>
+        <a class="btn-primary" href="https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/Loci-0.2.0-beta.3-darwin-arm64.zip">Download for Mac</a>
+      </article>
+      <article class="release-spotlight-card" data-light>
+        <div>
+          <h2>Windows x64 <span class="release-tag">Microsoft Store</span></h2>
+          <p>Version <span class="mono">1.0.124.0</span>. Store-signed app with automatic updates, side-by-side model comparison and 17 Model Zoo profiles (15 local after setup).</p>
+        </div>
+        <a class="btn-secondary" href="https://apps.microsoft.com/detail/9N9HLLK187WN">Get on Microsoft Store</a>
+      </article>
+    </div>
 
     <div class="release-map-wrap" role="region" aria-label="Current Loci distributions" tabindex="0">
       <table class="release-map tabular">

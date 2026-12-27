@@ -37,6 +37,7 @@
   <link rel="stylesheet" href="reader.css">
   <noscript><style>.theme-toggle, .js-only { display: none !important; }</style></noscript>
   <script src="showcase.js" defer></script>
+  <script src="library.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to main content</a>
@@ -51,6 +52,8 @@
       <nav class="site-nav" aria-label="Primary">
         <a href="workbench.html">Workbench</a>
         <a href="models.html">Model Zoo</a>
+        <a href="compare.html">Why Loci</a>
+        <a href="examples.html#specimen" aria-current="page">Examples</a>
         <a href="guide.html">User guide</a>
         <a href="updates.html">Releases</a>
       </nav>
@@ -74,9 +77,10 @@
           <nav aria-label="Site pages">
             <a href="workbench.html">Workbench</a>
             <a href="models.html">Model Zoo</a>
+            <a href="compare.html">Why Loci</a>
+            <a href="examples.html#specimen" aria-current="page">Examples</a>
             <a href="guide.html">User guide</a>
             <a href="updates.html">Releases</a>
-            <a href="compare.html">Compare tools</a>
             <a href="./#download">Download</a>
           </nav>
         </details>
@@ -86,11 +90,11 @@
 
   <main id="main">
     <!-- 1. Optical Stack Explorer (#specimen) -->
-    <section class="section" id="specimen" data-specimen-state="idle" aria-labelledby="specimen-heading">
+    <section class="section specimen-stage-band" id="specimen" data-specimen-state="idle" aria-labelledby="specimen-heading">
       <div class="container">
         <div class="section-head">
-          <h1 id="specimen-heading" data-rise style="--delay: 0ms">Explore a confocal stack</h1>
-          <p data-rise style="--delay: 60ms">Step through nine of the 52 sections in a human stem-cell colony. Switch channels to see how the structures overlap. The probe shows 8-bit display values. To work with <a href="./#cross-channel">raw 16-bit intensities</a>, try the measurement example.</p>
+          <h1 id="specimen-heading" data-rise style="--delay: 0ms"><span class="k-mask"><span class="k-line">Explore a real sample.</span></span></h1>
+          <p data-rise style="--delay: 60ms">Travel through a human stem-cell colony, isolate each fluorescence channel and play through nine optical sections. The probe shows 8-bit display values; to test <a href="./#cross-channel">raw 16-bit intensities</a>, try the measurement example.</p>
         </div>
 
         <div class="specimen-layout">
@@ -145,8 +149,11 @@
             </div>
 
             <div class="slider-group">
-              <div class="slider-header">
+              <div class="z-sweep-bar">
                 <label class="control-label" for="specimen-z">Optical section (Z)</label>
+                <button type="button" id="specimen-sweep-btn" class="z-sweep-btn js-only" aria-pressed="false" disabled>Play Z-sweep</button>
+              </div>
+              <div class="slider-header">
                 <span class="mono tabular" id="specimen-pending" aria-live="polite">
                   <noscript>Interactive controls require JavaScript. Showing native Z16.</noscript>
                 </span>
@@ -162,6 +169,7 @@
                 disabled
                 aria-valuetext="Native Z16, +4.64 micrometres"
               >
+              <div class="z-ticks" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
               <div class="slider-bounds mono tabular" aria-hidden="true">
                 <span id="specimen-z-min">Z8</span>
                 <span id="specimen-z-mid">9 of 52 native sections</span>
@@ -232,11 +240,17 @@
     <section id="spatial" class="section section-subtle" aria-labelledby="spatial-heading">
       <div class="container">
         <div class="section-head">
-          <h2 id="spatial-heading">Gene expression in tissue</h2>
+          <h2 id="spatial-heading">Same barcode. Different tissue sections.</h2>
           <p>These mouse brain sections show <em>Slc17a7</em> counts from a 10x Visium CytAssist experiment. The two marked spots share a barcode but belong to different sections. Loci keeps their locations and counts separate.</p>
         </div>
 
-        <div class="section-pair">
+        <div class="spatial-mobile-tabs js-only" role="group" aria-label="Choose tissue sections to display">
+          <button type="button" class="wb-switch-pill" data-spatial-tab="both" aria-pressed="true">Compare both</button>
+          <button type="button" class="wb-switch-pill" data-spatial-tab="1" aria-pressed="false">Section 1</button>
+          <button type="button" class="wb-switch-pill" data-spatial-tab="2" aria-pressed="false">Section 2</button>
+        </div>
+
+        <div class="section-pair" data-spatial-view="both">
           <figure class="spatial-card">
             <a class="open-image spatial-well" href="media/section-1.webp" data-title="Slc17a7 expression — Mouse brain coronal section 1" aria-label="Enlarge the section 1 expression map">
               <img loading="lazy" decoding="async" src="media/section-1.webp" width="1872" height="2000" alt="Slc17a7 counts over mouse brain coronal section 1 H&amp;E image">
