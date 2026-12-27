@@ -24,6 +24,7 @@
   <link rel="preload" href="fonts/ibm-plex-mono-latin-400.woff2" as="font" type="font/woff2" crossorigin>
   <script>
     (function () {
+      document.documentElement.classList.add('js');
       try {
         var saved = localStorage.getItem('loci-theme');
         document.documentElement.dataset.theme = saved === 'dark' ? 'dark' : 'light';
@@ -86,8 +87,8 @@
 
   <main id="main" class="reader container">
     <header class="reader-head">
-      <h1>Model Zoo</h1>
-      <p>Find a model for your images and see an example of its results. Choose your release to check which models run in Loci and which require another tool.</p>
+      <h1 data-rise style="--delay: 0ms">Model Zoo</h1>
+      <p data-rise style="--delay: 60ms">Find a model for your images and see an example of its results. Choose your release to check which models run in Loci and which require another tool.</p>
     </header>
 
     <div class="catalog-tools" data-catalog-tools hidden>
@@ -176,7 +177,7 @@
       </article>
       <article class="model-entry" id="puma-tissue-cpu" data-task="Segmentation" data-route="local" data-route-beta3="local">
         <div class="model-summary">
-          <figure><img src="media/models/puma-tissue-cpu/overlay.webp" alt="H&amp;E-stained primary melanoma, training region 004. The overlay highlights predicted epidermis." loading="lazy" decoding="async"><figcaption>Example output</figcaption></figure>
+          <figure><img src="media/models/puma-tissue-cpu/overlay.webp" alt="H&amp;E-stained primary melanoma, training region 042. Mint outlines highlight predicted epidermis." loading="lazy" decoding="async"><figcaption>Example output</figcaption></figure>
           <div>
             <div class="model-meta-row"><span class="model-task">Segmentation</span><span class="execution">Run in Loci</span></div>
             <h2>PUMA tissue nnU-Net (fold 4)</h2>

@@ -84,8 +84,22 @@
   --img-outline: oklch(0 0 0 / 0.1);
   --radius-sm: 4px;
   --radius-md: 6px;
+  --frame-radius: 8px;
+  --frame-shadow: 0 18px 44px -24px rgb(12 25 23 / 24%), 0 2px 8px rgb(12 25 23 / 8%);
+  --header-height: 68px;
+
   --ease-snap: cubic-bezier(0.2, 0, 0, 1);
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-rise: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+
+  --motion-press: 100ms;
+  --motion-hover: 130ms;
+  --motion-panel: 160ms;
+  --motion-selection: 180ms;
+  --motion-dialog: 220ms;
+  --motion-rise: 480ms;
+  --motion-stagger: 60ms;
 
   --container: 1200px;
   --gutter: clamp(1.15rem, 3.2vw, 2.5rem);
@@ -127,6 +141,7 @@
   --code-line: rgba(237, 240, 238, 0.11);
 
   --img-outline: oklch(1 0 0 / 0.1);
+  --frame-shadow: 0 20px 50px -24px rgb(0 0 0 / 70%);
 }
 
 /* Base Reset & Browser Surfaces */
@@ -250,15 +265,20 @@ p {
   color: var(--bg);
 }
 
-/* Header */
+/* Header — unified height across pages, scroll-aware border & opaque scrolled surface */
 .site-header {
   position: sticky;
   top: 0;
   z-index: 60;
-  background: var(--header-bg);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+  border-bottom: 1px solid transparent;
+  transition: background-color var(--motion-panel) var(--ease-snap),
+              border-color var(--motion-panel) var(--ease-snap);
+}
+
+.site-header.is-scrolled {
+  background: var(--bg);
+  border-bottom-color: var(--line);
 }
 
 .header-inner {
@@ -268,19 +288,24 @@ p {
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
-  min-height: 60px;
+  min-height: var(--header-height);
 }
 
 .brand {
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
-  font-size: 1.15rem;
+  font-size: 1.25rem;
   font-weight: 600;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.03em;
   color: var(--ink);
   text-decoration: none;
   flex-shrink: 0;
+}
+
+.brand img {
+  width: 1.7rem;
+  height: 1.7rem;
 }
 
 .brand:hover {
@@ -290,7 +315,7 @@ p {
 .site-nav {
   display: flex;
   align-items: center;
-  gap: clamp(1rem, 2.2vw, 1.85rem);
+  gap: clamp(0.45rem, 1.4vw, 1.1rem);
 }
 
 .site-nav a {
@@ -298,18 +323,20 @@ p {
   color: var(--ink-secondary);
   font-size: 0.9rem;
   font-weight: 500;
-  padding: 0.4rem 0;
-  border-bottom: 2px solid transparent;
-  transition: color 130ms var(--ease-snap), border-color 130ms var(--ease-snap);
+  padding: 0.44rem 0.72rem;
+  border-radius: var(--radius-md);
+  transition: color var(--motion-hover) var(--ease-snap),
+              background-color var(--motion-hover) var(--ease-snap);
 }
 
 .site-nav a:hover {
   color: var(--ink);
+  background: var(--surface-hover);
 }
 
 .site-nav a[aria-current="page"] {
   color: var(--ink);
-  border-bottom-color: var(--accent);
+  background: var(--accent-soft);
 }
 
 .header-actions {
@@ -503,7 +530,7 @@ p {
 .btn-secondary:active,
 .copy-btn:active,
 .seg-btn:active {
-  transform: scale(0.96);
+  transform: scale(0.985);
 }
 
 .copy-btn {
@@ -771,17 +798,35 @@ h1 {
 }
 
 .hero-plate .optical-frame {
-  box-shadow: 0 9px 26px rgb(12 25 23 / 10%);
+  box-shadow: var(--frame-shadow);
 }
 
 .optical-frame {
   display: block;
+  position: relative;
   background: var(--well);
-  border-radius: var(--radius-sm);
+  border-radius: var(--frame-radius);
   outline: 1px solid var(--img-outline);
   outline-offset: -1px;
   overflow: hidden;
   text-decoration: none;
+}
+
+.crossfade-out {
+  position: absolute;
+  inset: 0;
+  background-color: #000;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: contain;
+  pointer-events: none;
+  z-index: 2;
+  opacity: 1;
+  transition: opacity var(--motion-panel) var(--ease-out);
+}
+
+.crossfade-out.is-fading {
+  opacity: 0;
 }
 
 .optical-frame img {
@@ -1723,43 +1768,9 @@ h3 {
   inset: 0;
   width: 100%;
   height: 100%;
-  background: black;
-}
-
-.orbit-toggle {
-  position: absolute;
-  right: 0.625rem;
-  bottom: 0.625rem;
-  min-width: 44px;
-  min-height: 44px;
-  border: 1px solid var(--well-line);
-  border-radius: 50%;
-  background: var(--well);
-  color: var(--well-ink);
-  cursor: pointer;
-}
-
-.orbit-toggle:hover,
-.orbit-toggle:focus-visible {
-  color: var(--accent-on-well);
-  border-color: currentColor;
-}
-
-.orbit-toggle::before {
-  content: "";
-  display: block;
-  margin: auto;
-  width: 12px;
-  height: 14px;
-  border-block: 7px solid transparent;
-  border-left: 12px solid currentColor;
-  translate: 1px;
-}
-
-.orbit-toggle.playing::before {
-  border: 0;
-  border-inline: 4px solid currentColor;
-  translate: none;
+  object-fit: contain;
+  background: #000;
+  pointer-events: none;
 }
 
 .eng-plate figcaption {
@@ -1856,14 +1867,11 @@ h3 {
 }
 
 .agent-quote {
-  padding: 0.8rem 1rem;
+  padding: 0.85rem 1.05rem;
   background: var(--surface);
-  border-left: 2px solid var(--accent);
-  border-top: 1px solid var(--line);
-  border-right: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
-  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
-  font-size: 0.92rem;
+  border: 1px solid var(--line);
+  border-radius: var(--frame-radius);
+  font-size: 0.96rem;
   color: var(--ink);
 }
 
@@ -1933,7 +1941,12 @@ h3 {
 }
 
 .tool-plates img {
-  border-radius: var(--radius-sm);
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1366 / 962;
+  object-fit: contain;
+  background: var(--well);
+  border-radius: var(--frame-radius);
   outline: 1px solid var(--img-outline);
   outline-offset: -1px;
 }
@@ -2252,13 +2265,59 @@ h3 {
   max-height: none;
   padding: 0;
   border: 1px solid var(--well-line);
-  border-radius: var(--radius-md);
+  border-radius: var(--frame-radius);
   background: var(--well);
   color: var(--well-ink);
+  opacity: 1;
+  transition: opacity var(--motion-dialog) var(--ease-out);
+}
+
+#image-dialog :focus-visible,
+.code-window :focus-visible {
+  outline: 2px solid var(--accent-on-well);
+  outline-offset: 2px;
 }
 
 #image-dialog::backdrop {
-  background: rgba(5, 7, 9, 0.82);
+  background: rgba(5, 7, 9, 0.84);
+  transition: background-color 180ms var(--ease-out);
+}
+
+#image-dialog.is-closing {
+  opacity: 0;
+  transition: opacity 140ms var(--ease-exit);
+}
+
+#image-dialog.is-closing::backdrop {
+  background: rgba(5, 7, 9, 0);
+  transition: background-color 140ms var(--ease-exit);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #image-dialog[open] {
+    animation: dialog-fade-in var(--motion-dialog) var(--ease-out);
+  }
+  #image-dialog[open] .dialog-bar {
+    animation: dialog-bar-rise var(--motion-dialog) var(--ease-rise);
+  }
+  #image-dialog[open]::backdrop {
+    animation: backdrop-fade-in 180ms var(--ease-out);
+  }
+}
+
+@keyframes dialog-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes dialog-bar-rise {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes backdrop-fade-in {
+  from { background: rgba(5, 7, 9, 0); }
+  to { background: rgba(5, 7, 9, 0.84); }
 }
 
 #image-dialog[open] {
@@ -2749,13 +2808,19 @@ h3 {
   }
 }
 
-@media (max-width: 780px) {
+@media (max-width: 55rem) {
+  :root {
+    --header-height: 60px;
+  }
   .site-nav {
     display: none;
   }
   .mobile-menu {
     display: block;
   }
+}
+
+@media (max-width: 780px) {
   .nav-download {
     display: none;
   }
@@ -2788,10 +2853,24 @@ h3 {
   }
 }
 
+/* Coordinated one-shot editorial entrances. Default CSS stays visible without JS or under reduced motion. */
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .js [data-rise].is-in {
+    animation: loci-rise var(--motion-rise) var(--ease-rise) var(--delay, 0ms) backwards;
+  }
+}
+
+@keyframes loci-rise {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  html { scroll-behavior: auto; }
+  html { scroll-behavior: auto !important; }
   *, *::before, *::after {
     transition-duration: 0s !important;
+    transition-delay: 0s !important;
     animation-duration: 0s !important;
+    animation-delay: 0s !important;
   }
 }

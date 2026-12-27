@@ -12,7 +12,7 @@
       field: 'Transport',
       value: 'Local stdio (no cloud relay from Loci)',
       box: { x: 26, y: 112, w: 162, h: 100 },
-      wireIn: 'w-return-gate',
+      wireIn: 'w-host-gate',
       icon: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M7 9l3 3-3 3m5 0h5"/>',
     },
     {
@@ -94,6 +94,7 @@
             .map(
               w => `
             <path data-wire="${w.id}" d="${w.d}" class="lc-wire-base${w.isReturn ? ' lc-wire-return' : ''}"/>
+            <path data-signal="${w.id}" d="${w.d}" pathLength="1" class="lc-wire-signal"/>
             <polygon data-arrow="${w.id}" points="${w.arrow}" class="lc-arrow"/>
           `
             )
@@ -130,7 +131,9 @@
       this.buttons = [...this.querySelectorAll('.lc-node')];
       this.caption = this.querySelector('figcaption');
       this.wireBases = new Map([...this.querySelectorAll('[data-wire]')].map(el => [el.dataset.wire, el]));
+      this.wireSignals = new Map([...this.querySelectorAll('[data-signal]')].map(el => [el.dataset.signal, el]));
       this.wireArrows = new Map([...this.querySelectorAll('[data-arrow]')].map(el => [el.dataset.arrow, el]));
+      this.index = -1;
 
       this.buttons.forEach((button, i) => {
         button.addEventListener('click', () => this.select(i, true), { signal });
@@ -158,6 +161,7 @@
     }
 
     select(index, userInitiated = false) {
+      const changed = this.index !== index;
       this.index = index;
       this.buttons.forEach((button, i) => {
         if (i === index) button.setAttribute('aria-current', 'step');
@@ -166,8 +170,20 @@
       });
 
       const stage = stages[index];
+      const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
       for (const [id, el] of this.wireBases) {
         el.classList.toggle('is-lit', id === stage.wireIn);
+      }
+      for (const [id, el] of this.wireSignals) {
+        const isCurrent = id === stage.wireIn;
+        el.classList.toggle('is-current', isCurrent);
+        if (isCurrent && changed && userInitiated && !reduced) {
+          el.classList.remove('is-entering');
+          void el.getBoundingClientRect();
+          el.classList.add('is-entering');
+        } else if (!isCurrent) {
+          el.classList.remove('is-entering');
+        }
       }
       for (const [id, el] of this.wireArrows) {
         el.classList.toggle('is-lit', id === stage.wireIn);

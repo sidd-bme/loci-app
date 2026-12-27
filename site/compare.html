@@ -24,6 +24,7 @@
   <link rel="preload" href="fonts/ibm-plex-mono-latin-400.woff2" as="font" type="font/woff2" crossorigin>
   <script>
     (function () {
+      document.documentElement.classList.add('js');
       try {
         var saved = localStorage.getItem('loci-theme');
         document.documentElement.dataset.theme = saved === 'dark' ? 'dark' : 'light';
@@ -86,8 +87,8 @@
 
   <main id="main" class="reader container">
     <header class="reader-head">
-      <h1>Loci and other imaging tools</h1>
-      <p>See how Loci fits into a workflow with Fiji, QuPath, napari, CellProfiler or Imaris. When you move measurements between programs, check that they still refer to the same part of the image.</p>
+      <h1 data-rise style="--delay: 0ms">Loci and other imaging tools</h1>
+      <p data-rise style="--delay: 60ms">See how Loci fits into a workflow with Fiji, QuPath, napari, CellProfiler or Imaris. When you move measurements between programs, check that they still refer to the same part of the image.</p>
     </header>
 
     <section id="matrix" aria-labelledby="cmp-matrix-heading">
@@ -209,7 +210,7 @@
           </div>
           <div class="cmp-versus-body">
             <p><a href="https://imaris.oxinst.com/products/imaris-for-tracking">Imaris for Tracking</a> pairs 3D rendering with automated tracking and lineage trees for dividing cells.</p>
-            <p>Loci reads native Imaris <span class="mono">.ims</span> volumes directly, and for supported OrganoidTracker graphs lets you <a href="./#mode-organoid-lineage">audit divisions across adjacent frames on the original slices</a>.</p>
+            <p>Loci reads native Imaris <span class="mono">.ims</span> volumes directly, and for supported OrganoidTracker graphs lets you <a href="models.html#organoidtracker-2">audit divisions across adjacent frames on the original slices</a>.</p>
           </div>
         </article>
       </div>

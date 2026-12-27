@@ -651,7 +651,7 @@ try {
     assert.equal(await grid.evaluate(el => el.style.transform), '');
   });
 
-  await check('embryo orbit follows visibility and manual pause', { viewport: DESKTOP }, async page => {
+  await check('embryo orbit follows visibility and resumes automatically', { viewport: DESKTOP }, async page => {
     await visit(page);
     const video = page.locator('.volume-orbit video');
     const jumpTo = selector => page.locator(selector).evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
@@ -663,27 +663,32 @@ try {
     });
     await jumpTo('#modes');
     await page.waitForFunction(() => document.querySelector('.volume-orbit video').paused);
+    const stoppedAt = await video.evaluate(v => v.currentTime);
+    assert.equal(await page.locator('.volume-orbit button').count(), 0);
+    assert.ok(await video.evaluate(v => !v.controls));
     await jumpTo('.volume-orbit');
-    await page.getByRole('button', { name: 'Pause 3D rotation' }).press('Space');
-    await page.getByRole('button', { name: 'Play 3D rotation' }).waitFor();
-    await jumpTo('#modes');
-    await twoFrames(page);
-    await jumpTo('.volume-orbit');
-    await twoFrames(page);
-    assert.ok(await video.evaluate(v => v.paused));
+    await page.waitForFunction(time => {
+      const v = document.querySelector('.volume-orbit video');
+      return !v.paused && !v.hidden && v.currentTime !== time;
+    }, stoppedAt);
   });
 
-  await check('reduced motion keeps embryo still until requested', { viewport: PHONE, reducedMotion: 'reduce' }, async page => {
+  await check('reduced motion keeps the static embryo poster', { viewport: PHONE, reducedMotion: 'reduce' }, async page => {
     await visit(page, '#engineering');
     const video = page.locator('.volume-orbit video');
     await page.locator('.volume-orbit').scrollIntoViewIfNeeded();
-    assert.ok(await video.evaluate(v => v.paused && v.currentTime === 0));
-    await page.getByRole('button', { name: 'Play 3D rotation' }).click();
-    await page.getByRole('button', { name: 'Pause 3D rotation' }).waitFor();
+    assert.ok(await video.evaluate(v => v.paused && v.currentTime === 0 && v.hidden));
+    assert.ok(await page.locator('.volume-orbit img').isVisible());
     await page.emulateMedia({ reducedMotion: 'no-preference' });
-    await twoFrames(page);
+    await page.waitForFunction(() => {
+      const v = document.querySelector('.volume-orbit video');
+      return !v.paused && !v.hidden && v.currentTime > 0;
+    });
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await page.waitForFunction(() => document.querySelector('.volume-orbit video').paused);
+    await page.waitForFunction(() => {
+      const v = document.querySelector('.volume-orbit video');
+      return v.paused && v.hidden;
+    });
   });
 
   await check('touch browsing keeps the background still', { viewport: PHONE, hasTouch: true }, async page => {

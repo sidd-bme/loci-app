@@ -24,6 +24,7 @@
   <link rel="preload" href="fonts/ibm-plex-mono-latin-400.woff2" as="font" type="font/woff2" crossorigin>
   <script>
     (function () {
+      document.documentElement.classList.add('js');
       // Run before first paint. No loader, no scroll lock and no replay on history navigation.
       if (!location.hash && !document.hidden &&
           matchMedia('(prefers-reduced-motion: no-preference) and (forced-colors: none)').matches &&
@@ -103,10 +104,10 @@
     <section class="hero" id="top" aria-labelledby="hero-heading">
       <div class="container">
         <div class="home-intro">
-          <h1 id="hero-heading">One workbench for <span>life science imaging.</span></h1>
+          <h1 id="hero-heading" data-rise style="--delay: 0ms">One workbench for <span>life science imaging.</span></h1>
           <div>
-            <p class="hero-lead">Explore tissue in 3D, measure cells and map gene expression across scales. Loci is a free, open-source desktop app for Mac and Windows.</p>
-            <div class="hero-downloads">
+            <p class="hero-lead" data-rise style="--delay: 60ms">Explore tissue in 3D, measure cells and map gene expression across scales. Loci is a free, open-source desktop app for Mac and Windows.</p>
+            <div class="hero-downloads" data-rise style="--delay: 120ms">
               <div class="hero-dl-group">
                 <a class="btn-primary" href="https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/Loci-0.2.0-beta.3-darwin-arm64.zip">
                   <span>Download for Mac</span>
@@ -261,8 +262,8 @@
     <section class="section sample-lab" id="workflows" aria-labelledby="workflows-heading">
       <div class="container" data-tabs="workflows">
         <div class="section-intro">
-          <h2 id="workflows-heading">Measure a cell.</h2>
-          <p>Explore a fluorescence image with measurements exported from Loci. Outlines are Cellpose-SAM (cpsam_v2) predictions, shown as the model made them.</p>
+          <h2 id="workflows-heading" data-rise style="--delay: 0ms">Measure a cell.</h2>
+          <p data-rise style="--delay: 60ms">Explore a fluorescence image with measurements exported from Loci. Outlines are Cellpose-SAM (cpsam_v2) predictions, shown as the model made them.</p>
         </div>
         <nav class="chapter-choices" data-choices aria-label="Measurement examples">
           <a id="choose-spacing" href="#spacing">Cell spacing</a>
@@ -465,23 +466,20 @@
       <div class="container">
         <div class="atlas">
           <div class="atlas-intro">
-            <h2 id="engineering-heading">Look inside a volume.</h2>
-            <p>Click any point in Loci to locate it in the axial, coronal and sagittal slices. The fourth pane projects the whole volume at the chosen angle.</p>
+            <h2 id="engineering-heading" data-rise style="--delay: 0ms">Look inside a volume.</h2>
+            <p data-rise style="--delay: 60ms">Click any point in Loci to locate it in the axial, coronal and sagittal slices. The fourth pane projects the whole volume at the chosen angle.</p>
           </div>
           <figure class="atlas-figure">
             <div class="atlas-stage">
               <a class="open-image atlas-view" href="media/workbench/mri.png" data-title="MNI ICBM152 T1 atlas in Loci (development build 148)">
                 <img src="media/workbench/mri.png" alt="The MNI ICBM152 T1 atlas in Loci development build 148 with linked axial, coronal and sagittal slices at LPS 2.5, 1.5, 23.0 mm and an anterior three-quarter maximum intensity projection." width="1366" height="867" loading="lazy" decoding="async">
               </a>
-              <a class="open-image atlas-art" data-illustration="media/loci-depth.webp" data-title="Depth illustration of the MNI ICBM152 T1 atlas (rendered in Blender)" data-alt="An artistic depth illustration of smoothed intensity surfaces from the MNI ICBM152 2009b T1 group atlas, rendered separately in Blender without tissue labels." hidden></a>
             </div>
             <figcaption>
-              <div class="atlas-meta" aria-live="polite">
+              <div class="atlas-meta">
                 <span class="atlas-caption">MNI ICBM152 2009b T1 group atlas in Loci development build&nbsp;148 (crosshair LPS 2.5, 1.5, 23.0 mm).</span>
-                <span class="art-caption" hidden>Artistic depth illustration of the same MNI ICBM152 2009b T1 group atlas, rendered separately in Blender (smoothed surfaces, no tissue labels).</span>
                 <a href="media/credits.html#mri">Atlas credit and MNI notice</a>
               </div>
-              <button type="button" class="depth-toggle" aria-pressed="false" hidden>Reveal depth illustration</button>
             </figcaption>
           </figure>
           <figure class="orbit-study">
@@ -490,9 +488,8 @@
                 <img src="media/embryo-volume.webp" width="1520" height="872" loading="lazy" decoding="async" alt="3D light-sheet fluorescence volume of a post-implantation mouse embryo rendered in Loci, showing cyan H2B-eGFP nuclei and coral myr-tdTomato cell membranes">
                 <video src="media/embryo-orbit.mp4" muted playsinline loop preload="none" aria-hidden="true" hidden></video>
               </a>
-              <button type="button" class="orbit-toggle" aria-label="Play 3D rotation" hidden></button>
             </div>
-            <figcaption>One time point from a light-sheet recording of a mouse embryo, rendered in Loci (play or pause the 3D rotation above). <a href="media/credits.html#volume">McDole et al.</a></figcaption>
+            <figcaption>One time point from a light-sheet recording of a mouse embryo. The camera rotates around the volume rendered in Loci. <a href="media/credits.html#volume">McDole et al.</a></figcaption>
           </figure>
         </div>
         <div class="volume-links">
@@ -505,8 +502,8 @@
     <section class="section model-study" id="models-overview" aria-labelledby="zoo-heading">
       <div class="container">
         <div class="model-intro">
-          <h2 id="zoo-heading">Which model fits your images?</h2>
-          <p>Choose a sample and move the divider to compare the prediction with the original. Look for missed cells, merged outlines or boundaries that cut through tissue.</p>
+          <h2 id="zoo-heading" data-rise style="--delay: 0ms">Which model fits your images?</h2>
+          <p data-rise style="--delay: 60ms">Choose a sample and move the divider to compare the prediction with the original. Look for missed cells, merged outlines or boundaries that cut through tissue.</p>
           <a class="flow-link" href="models.html">Browse the Model Zoo <span aria-hidden="true">→</span></a>
         </div>
         <div class="wipe-module">
@@ -554,69 +551,79 @@
     <section class="section sample-strip" id="modes" aria-labelledby="modes-heading">
       <div class="container">
         <div class="strip-head">
-          <h2 id="modes-heading">More sample types.</h2>
+          <div class="strip-title-group">
+            <h2 id="modes-heading" data-rise style="--delay: 0ms">More sample types.</h2>
+            <p class="strip-hint" data-rise style="--delay: 60ms">Scroll, drag or use the arrows to browse six private development build&nbsp;149 captures.</p>
+          </div>
           <div class="strip-controls" hidden>
+            <span class="strip-range mono tabular" id="sample-range">1–2 of 6</span>
             <button type="button" class="step-arrow" data-scroll="-1" aria-controls="sample-rail" aria-label="Previous samples">←</button>
             <button type="button" class="step-arrow" data-scroll="1" aria-controls="sample-rail" aria-label="Next samples">→</button>
           </div>
         </div>
-        <div class="sample-rail" id="sample-rail" tabindex="0" role="region" aria-label="Six sample types">
-          <article class="modality-plate" id="mode-whole-slide">
-            <a class="optical-frame open-image" href="media/whole-slide.webp" data-title="Whole-slide histology with Navigator (Aperio CMU-1)" aria-label="Enlarge the Whole-slide histology workbench">
-              <img src="media/whole-slide.webp" width="2048" height="1442" loading="lazy" decoding="async" alt="Loci displaying a brightfield H&amp;E whole-slide tissue region with its slide Navigator and full-resolution tile coordinates">
-            </a>
-            <h3>Whole-slide histology</h3>
-            <p>Zoom in on individual cells while the slide overview keeps your place in the tissue.</p>
-            <p class="plate-spec mono">Aperio SVS, 46,000 × 32,914 px (1.51 GP)</p>
-          </article>
+        <div class="sample-viewport" data-can-prev="false" data-can-next="true">
+          <div class="sample-rail" id="sample-rail" tabindex="0" role="region" aria-label="Six sample types">
+            <article class="modality-plate" id="mode-liver-histology">
+              <a class="optical-frame open-image" href="media/gallery/liver.png" data-title="Liver histology in Loci (development build 149)" aria-label="Enlarge the Liver histology workbench">
+                <img src="media/gallery/liver.png" width="1366" height="900" loading="lazy" decoding="async" alt="Loci development build 149 in Black showing a 512 by 512 Picrosirius red liver histology crop at native resolution">
+              </a>
+              <h3>Liver histology</h3>
+              <p>Inspect a Picrosirius red section at native resolution with calibrated pixel scale.</p>
+              <p class="plate-spec mono">Picrosirius red, 512 × 512 RGB, 0.221 µm/px</p>
+            </article>
 
-          <article class="modality-plate" id="mode-volume-3d">
-            <a class="optical-frame open-image" href="media/volume-3d.webp" data-title="3D confocal volume with linked XY, XZ, and YZ slices" aria-label="Enlarge the 3D confocal volume workbench">
-              <img src="media/volume-3d.webp" width="2048" height="1442" loading="lazy" decoding="async" alt="Loci four-pane workspace showing linked XY, XZ, and YZ slices with a shaded 3D view of a confocal Arabidopsis ovule">
-            </a>
-            <h3>Confocal plant volumes</h3>
-            <p>Inspect a structure across XY, XZ and YZ slices alongside a shaded 3D view.</p>
-            <p class="plate-spec mono">Imaris IMS, Arabidopsis ovule, 256 × 256 × 243</p>
-          </article>
+            <article class="modality-plate" id="mode-enteric-neurons">
+              <a class="optical-frame open-image" href="media/gallery/enteric.png" data-title="Enteric neurons in Loci (development build 149)" aria-label="Enlarge the Enteric neurons workbench">
+                <img src="media/gallery/enteric.png" width="1366" height="900" loading="lazy" decoding="async" alt="Loci development build 149 in Black comparing three fluorescence channels in mouse gut with blue DAPI, orange nNOS and mint Hu display colours">
+              </a>
+              <h3>Enteric neurons</h3>
+              <p>Compare signals across three fluorescence channels in mouse gut tissue.</p>
+              <p class="plate-spec mono">Mouse gut, DAPI / nNOS / Hu (3 channels)</p>
+            </article>
 
-          <article class="modality-plate" id="mode-organoid-lineage">
-            <a class="optical-frame open-image" href="media/organoid-lineage.webp" data-title="Time-lapse organoid tracking and lineage review" aria-label="Enlarge the Organoid lineage workbench">
-              <img src="media/organoid-lineage.webp" width="1856" height="1307" loading="lazy" decoding="async" alt="Loci time-series view showing a 3D intestinal organoid movie alongside imported OrganoidTracker positions and division links">
-            </a>
-            <h3>Cell tracking</h3>
-            <p>Follow cells over time and check each proposed division against the original frames.</p>
-            <p class="plate-spec mono">OrganoidTracker 2.0, 51 frames, 6,802 nuclei</p>
-          </article>
+            <article class="modality-plate" id="mode-yeast-tracking">
+              <a class="optical-frame open-image" href="media/gallery/yeast.png" data-title="Live-cell yeast tracking in Loci (development build 149)" aria-label="Enlarge the Live-cell tracking workbench">
+                <img src="media/gallery/yeast.png" width="1366" height="900" loading="lazy" decoding="async" alt="Loci development build 149 in Black tracking budding yeast masks across 16 frames (T225 to T240) with 58 generated tracks and summary charts">
+              </a>
+              <h3>Live-cell tracking</h3>
+              <p>Follow budding yeast across 16 frames and compare generated track summaries.</p>
+              <p class="plate-spec mono">Cell-ACDC Position 1, T225–240, 58 tracks</p>
+            </article>
 
-          <article class="modality-plate" id="mode-phase-microscopy">
-            <a class="optical-frame open-image" href="media/phase-microscopy.webp" data-title="Quantitative phase microscopy with calibrated measurements" aria-label="Enlarge the Quantitative phase microscopy workbench">
-              <img src="media/phase-microscopy.webp" width="1856" height="1307" loading="lazy" decoding="async" alt="Loci displaying a label-free digital holographic microscopy cell field with a saved 13.589 micrometre line measurement">
-            </a>
-            <h3>Phase imaging</h3>
-            <p>Measure distances and outline regions in unstained samples using the image calibration.</p>
-            <p class="plate-spec mono">Holographic phase, 0.107 µm/px, 13.589 µm line</p>
-          </article>
+            <article class="modality-plate" id="mode-zebrafish-volume">
+              <a class="optical-frame open-image" href="media/gallery/zebrafish.png" data-title="Aortic junctions 3D volume in Loci (development build 149)" aria-label="Enlarge the Aortic junctions workbench">
+                <img src="media/gallery/zebrafish.png" width="1366" height="900" loading="lazy" decoding="async" alt="Loci development build 149 in Black displaying a zebrafish eGFP-Jam3b 3D block across orthogonal planes and a rotated maximum intensity projection">
+              </a>
+              <h3>Aortic junctions</h3>
+              <p>Inspect a zebrafish eGFP-Jam3b block across orthogonal planes and a rotated maximum intensity projection.</p>
+              <p class="plate-spec mono">Zebrafish 3D, 128 × 128 × 32, display 136–388</p>
+            </article>
 
-          <article class="modality-plate" id="mode-compare-nuclei">
-            <a class="optical-frame open-image" href="media/compare-nuclei.webp" data-title="Comparing two nuclear segmentations on U2OS Hoechst" aria-label="Enlarge the Nuclear segmentation comparison workbench">
-              <img src="media/compare-nuclei.webp" width="2048" height="1442" loading="lazy" decoding="async" alt="Loci comparing two nuclear segmentations on a U2OS Hoechst field with instance differences and overlap metrics">
-            </a>
-            <h3>Comparing masks</h3>
-            <p>Step directly to nuclei where two methods disagree and inspect them on the source plane.</p>
-            <p class="plate-spec mono">BBBC039v1 U2OS Hoechst, 66 objects, IoU 0.76</p>
-          </article>
+            <article class="modality-plate" id="mode-xenium-spatial">
+              <a class="optical-frame open-image" href="media/gallery/xenium.png" data-title="Spatial transcripts boundary review in Loci (development build 149)" aria-label="Enlarge the Spatial transcripts workbench">
+                <img src="media/gallery/xenium.png" width="1366" height="900" loading="lazy" decoding="async" alt="Loci development build 149 in Black displaying a 208 by 208 Xenium mouse brain crop with ATP1A1/CD45/E-Cadherin fluorescence and a simulated cell boundary adjustment">
+              </a>
+              <h3>Spatial transcripts</h3>
+              <p>Simulated boundary adjustment on a real Xenium image, not biological ground truth: see which detections move (37 moved, 29 at Q ≥ 20).</p>
+              <p class="plate-spec mono">Xenium Prime mouse brain, 208 × 208 crop</p>
+            </article>
 
-          <article class="modality-plate" id="mode-fluorescence">
-            <a class="optical-frame open-image" href="media/fluorescence.webp" data-title="Multi-channel confocal projection of a human stem-cell colony" aria-label="Enlarge the Multi-channel confocal workbench">
-              <img src="media/fluorescence.webp" width="2048" height="1442" loading="lazy" decoding="async" alt="Loci displaying a 3-channel confocal projection of an AICS_12_134 human stem-cell colony with amber membrane, aqua alpha-tubulin and violet DNA">
-            </a>
-            <h3>Multi-channel projections</h3>
-            <p>Balance independent fluorescence display ranges across optical sections and projections.</p>
-            <p class="plate-spec mono">AICS_12_134, 3 channels, Z15–20 projection</p>
-          </article>
+            <article class="modality-plate" id="mode-plate-kinetics">
+              <a class="optical-frame open-image" href="media/gallery/kinetics.png" data-title="Plate kinetics in Loci (development build 149)" aria-label="Enlarge the Plate kinetics workbench">
+                <img src="media/gallery/kinetics.png" width="1366" height="900" loading="lazy" decoding="async" alt="Loci development build 149 in Black rendering a 96-well Gen5 absorbance plate beside kinetic time-series curves for wells B3 and A8">
+              </a>
+              <h3>Plate kinetics</h3>
+              <p>Compare recorded time points across wells on a 96-well instrument plate alongside source readings.</p>
+              <p class="plate-spec mono">Gen5 96-well absorbance, wells B3 &amp; A8</p>
+            </article>
+          </div>
+        </div>
+        <div class="sample-progress" id="sample-progress" aria-hidden="true" hidden>
+          <span class="sample-progress-thumb"></span>
         </div>
 
         <div class="sample-links">
+          <span id="mode-organoid-lineage" class="visually-hidden"></span>
           <a class="flow-link" href="examples.html#specimen">Open the sample explorer <span aria-hidden="true">→</span></a>
           <a class="flow-link" href="examples.html#spatial">Compare gene expression in tissue <span aria-hidden="true">→</span></a>
           <a class="flow-link" href="compare.html">Compare imaging tools <span aria-hidden="true">→</span></a>
@@ -625,64 +632,32 @@
     </section>
 
     <section class="section automation" id="automation" aria-labelledby="automation-heading">
-      <div class="container" data-tabs="automation">
+      <div class="container">
         <div class="section-intro">
-          <h2 id="automation-heading">Repeat an analysis.</h2>
-          <p>Apply the same settings across a study. Run a batch in Loci, script it from the terminal or connect a local assistant.</p>
-        </div>
-        <nav class="chapter-choices" data-choices aria-label="Automation examples">
-          <a href="#repeat" id="choose-cli">Command line</a>
-          <a href="#assistant" id="choose-assistant">Assistant</a>
-        </nav>
-
-        <div class="eng-subblock" id="repeat">
-          <h3>Run a saved study from the terminal</h3>
-          <p>Apply the same size and spacing filter as in the cell example, locate an object on the image grid and export a table with standalone Python and R readers.</p>
-
-          <div class="code-window">
-            <div class="code-bar mono">
-              <span>loci-cli (colony.loci-study)</span>
-              <button type="button" class="copy-btn copy-btn-on-dark" data-copy="loci objects --project colony.loci-study --area 120:350 --spacing 10:40 --limit 3&#10;loci locate 4 --project colony.loci-study&#10;loci export-cell-table --project colony.loci-study --table-id &quot;$TABLE_ID&quot; --destination &quot;$OUT&quot; --json&#10;python3 &quot;$OUT/read_report.py&quot; &quot;$OUT&quot;">Copy commands</button>
-            </div>
-            <pre class="code-body mono"><code><span class="tok-prompt">$</span> loci objects --project colony.loci-study --area 120:350 --spacing 10:40 --limit 3
-<span class="tok-dim">Study: BBBC034, colony center  |  Objects: 19 of 38 after filters</span>
-
-Label   Area (um^2)   Nearest centroid distance (um)
-<span class="tok-dim">-----   -----------   ------------------------------</span>
-1       137.453       11.0888
-3       122.455       11.4567
-4       198.598       11.4567
-
-<span class="tok-prompt">$</span> loci locate 4 --project colony.loci-study
-<span class="tok-accent">Result-grid index (zero-based): Y=91, X=346</span>  <span class="tok-dim"># pixel row 91, column 346 (924 × 624 field)</span>
-
-<span class="tok-dim"># Export a Cells table with standalone Python and R readers</span>
-<span class="tok-prompt">$</span> loci export-cell-table --project colony.loci-study --table-id &quot;$TABLE_ID&quot; --destination &quot;$OUT&quot; --json
-<span class="tok-prompt">$</span> python3 &quot;$OUT/read_report.py&quot; &quot;$OUT&quot;  <span class="tok-dim"># or Rscript &quot;$OUT/read_report.R&quot; &quot;$OUT&quot;</span></code></pre>
-          </div>
+          <h2 id="automation-heading" data-rise style="--delay: 0ms">Repeat an analysis.</h2>
+          <p data-rise style="--delay: 60ms">Connect a local assistant to selected images and tools, or query the same study from the terminal.</p>
         </div>
 
-        <div class="eng-subblock" id="assistant">
-          <h3>Connect a local assistant</h3>
-          <p>Use the Model Context Protocol (MCP) to let a desktop assistant query a study, run an installed model on chosen channels and propose outlines for you to inspect before saving.</p>
+        <div class="automation-layout">
+          <div class="eng-subblock" id="assistant">
+            <h3>Connect a local assistant</h3>
+            <p>Use the Model Context Protocol (MCP) to let a desktop assistant query a study, run an installed model on chosen channels and propose outlines for you to inspect before saving.</p>
 
-          <blockquote class="agent-quote">“Use the membrane channel to find cells in this region, then show me the masks and measure the average β-actin intensity in each one.”</blockquote>
+            <blockquote class="agent-quote">“Use the membrane channel to find cells in this region, then show me the masks and measure the average β-actin intensity in each one.”</blockquote>
 
-          <loci-connection>
-            <ol class="connection-fallback">
-              <li>Your assistant asks Loci to run a tool through a local MCP connection.</li>
-              <li>Loci checks that the assistant has permission to use this tool in the selected study.</li>
-              <li>You control which region the assistant can use and which channels it can segment or measure.</li>
-              <li>Loci runs the installed model on your computer and leaves the original image unchanged.</li>
-              <li>Check the outlines on your image. Choose Approve once to save the result or deny the request.</li>
-              <li>Loci saves the result with a record of the source image, model, settings and who made the change.</li>
-            </ol>
-          </loci-connection>
+            <loci-connection>
+              <ol class="connection-fallback">
+                <li>Your assistant asks Loci to run a tool through a local MCP connection.</li>
+                <li>Loci checks that the assistant has permission to use this tool in the selected study.</li>
+                <li>You control which region the assistant can use and which channels it can segment or measure.</li>
+                <li>Loci runs the installed model on your computer and leaves the original image unchanged.</li>
+                <li>Check the outlines on your image. Choose Approve once to save the result or deny the request.</li>
+                <li>Loci saves the result with a record of the source image, model, settings and who made the change.</li>
+              </ol>
+            </loci-connection>
 
-          <p class="agent-host-note">Loci runs the model locally; your assistant client may send permitted results to its provider. <a href="guide.html#assistant">Assistant setup guide</a>.</p>
+            <p class="agent-host-note">Loci runs the model locally; your assistant client may send permitted results to its provider. <a href="guide.html#assistant">Assistant setup guide</a>.</p>
 
-          <details class="reveal-details">
-            <summary>Desktop setup and preview screens</summary>
             <div class="tool-plates">
               <a class="open-image" href="media/assistant-connect.webp" data-title="Connect a study with channel and region permissions">
                 <img src="media/assistant-connect.webp" width="1366" height="962" loading="lazy" decoding="async" alt="Loci assistant setup showing explicit study access grants">
@@ -693,7 +668,52 @@ Label   Area (um^2)   Nearest centroid distance (um)
                 <span>Inspect preview before save ↗</span>
               </a>
             </div>
-          </details>
+          </div>
+
+          <aside class="eng-subblock cli-card" id="repeat" aria-labelledby="repeat-heading">
+            <span class="cli-eyebrow mono">loci-cli (build 149 excerpt)</span>
+            <h3 id="repeat-heading">From the terminal</h3>
+            <p>Query the same mouse kidney study from the shell: filter 33 of 434 bright connected regions by area (50–100 µm²) and inspect native 450 nm and 605 nm means.</p>
+
+            <div class="cli-media">
+              <a class="open-image cli-frame" href="media/cli-kidney-still.png" data-title="loci-cli excerpt on mouse kidney (development build 149)" aria-label="Enlarge the build 149 CLI transcript">
+                <picture>
+                  <source srcset="media/cli-kidney-still.png" media="(prefers-reduced-motion: reduce)">
+                  <img id="cli-preview-img" src="media/cli-kidney.gif" data-gif="media/cli-kidney.gif" data-still="media/cli-kidney-still.png" width="960" height="628" loading="lazy" decoding="async" alt="Terminal excerpt from Loci development build 149 filtering 33 of 434 bright connected regions between 50 and 100 square micrometres in kidney.loci-study and printing the first three matches with 450 nm and 605 nm mean intensities">
+                </picture>
+              </a>
+            </div>
+
+            <div class="cli-actions">
+              <button type="button" class="cli-replay-btn" id="cli-replay-btn">Replay</button>
+              <button type="button" class="copy-btn" data-copy="loci objects --project kidney.loci-study --area 50:100 --limit 3 --plain&#10;loci objects --project kidney.loci-study --area 50:100 --limit 3 --json | jq -r '[.metrics[] | select(.statistic==&quot;mean&quot;).id] as $means | [&quot;Label&quot;,&quot;Area_um2&quot;,&quot;Mean_450nm&quot;,&quot;Mean_605nm&quot;], (.rows[] | [.label, .values.measure, .values[$means[]]] | map(. * 10000 | round / 10000)) | @tsv' | column -t">Copy commands</button>
+            </div>
+
+            <p class="cli-note">Verbatim excerpt (first three matches in label order) from private build&nbsp;149 on CC0 mouse kidney slice&nbsp;9 (z=8). Unreviewed bright connected regions do not establish cell identity; public release compatibility is unverified.</p>
+
+            <details class="cli-transcript">
+              <summary>View verbatim text excerpt</summary>
+              <pre class="code-body mono"><code><span class="tok-prompt">$</span> loci objects --project kidney.loci-study --area 50:100 --limit 3 --plain
+<span class="tok-dim">Objects: 33 of 434 after filters</span>
+Label  Area (um^2)  Nearest centroid distance (um)
+<span class="tok-dim">-----  -----------  ------------------------------</span>
+41     99.944       17.1678
+50     56.8912      9.50443
+51     52.2784      13.4199
+
+<span class="tok-prompt">$</span> loci objects --project kidney.loci-study --area 50:100 --limit 3 --json |
+  jq -r '[.metrics[] | select(.statistic=="mean").id] as $means |
+    ["Label","Area_um2","Mean_450nm","Mean_605nm"],
+    (.rows[] | [.label, .values.measure, .values[$means[]]]
+     | map(. * 10000 | round / 10000)) | @tsv' | column -t
+Label  Area_um2  Mean_450nm  Mean_605nm
+41     99.944    2833.0769   1039.0923
+50     56.8912   2835.9459   1055.0541
+51     52.2784   3188.4118   692.3235</code></pre>
+            </details>
+
+            <a class="flow-link cli-guide-link" href="guide.html#exports">Export tables and study records <span aria-hidden="true">→</span></a>
+          </aside>
         </div>
       </div>
     </section>
@@ -701,8 +721,8 @@ Label   Area (um^2)   Nearest centroid distance (um)
     <section id="download" class="section section-subtle" aria-labelledby="download-heading">
       <div class="container">
         <div class="section-head">
-          <h2 id="download-heading">Download Loci</h2>
-          <p>Free and open source under Apache 2.0. Preview screenshots above come from private development build&nbsp;148; the table below lists current public installers and <a href="updates.html">what changed in each release</a>.</p>
+          <h2 id="download-heading" data-rise style="--delay: 0ms">Download Loci</h2>
+          <p data-rise style="--delay: 60ms">Free and open source under Apache 2.0. Preview screenshots above come from private development builds&nbsp;148 and&nbsp;149; the table below lists current public installers and <a href="updates.html">what changed in each release</a>.</p>
         </div>
 
         <div class="download-table-wrap" role="region" aria-labelledby="download-heading" tabindex="0">
@@ -839,11 +859,12 @@ Label   Area (um^2)   Nearest centroid distance (um)
 
         <details class="capture-credits" id="capture-credits">
           <summary>Workbench images and credits</summary>
-          <p>The Black-theme screenshots show private macOS development build&nbsp;148. The assistant workspace and earlier examples show previous builds. <a href="media/credits.html">All image credits and software notices</a></p>
-          <p><strong>Kidney fluorescence and measurements.</strong> Mouse kidney, Genevieve Buckley, Monash Micro Imaging (2018), <a href="https://scikit-image.org/docs/stable/api/skimage.data.html#skimage.data.kidney">scikit-image, CC0</a>. Loci displays plane 9 of 16 in cyan, pink and gold. Threshold segmentation on channel 1 gives 434 objects; the table reports mean signal on channel 3.</p>
+          <p>The Black-theme hero screenshots show private macOS development build&nbsp;148, and the six gallery captures plus CLI excerpt show private development build&nbsp;149. Some views are not yet in public installers. <a href="media/credits.html">All image credits and software notices</a></p>
+          <p><strong>Kidney fluorescence, measurements and CLI excerpt.</strong> Mouse kidney, Genevieve Buckley, Monash Micro Imaging (2018), <a href="https://scikit-image.org/docs/stable/api/skimage.data.html#skimage.data.kidney">scikit-image, CC0</a>. Loci displays plane 9 of 16 (z=8) in cyan, pink and gold. Threshold segmentation on channel 1 gives 434 bright connected regions; the table reports mean signal on channel 3. The build&nbsp;149 CLI excerpt filters 33 of 434 regions between 50 and 100 µm² and shows the first three matches with 450 nm and 605 nm raw channel means (unreviewed regions, no cell identity claim).</p>
           <p><strong>Molecular data.</strong> Mouse Brain Coronal <a href="https://www.10xgenomics.com/datasets/mouse-brain-coronal-section-1-ffpe-2-standard">Section 1</a> and <a href="https://www.10xgenomics.com/datasets/mouse-brain-coronal-section-2-ffpe-2-standard">Section 2</a>, 10x Genomics, Visium CytAssist FFPE, Space Ranger 2.0.0, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. The derived AnnData file holds a subset of features and a PCA embedding. X holds the log-normalized matrix value (3.07 for the selected spot); the tissue overlay shows raw <i>Slc17a7</i> counts (101 UMIs).</p>
+          <p><strong>Sample gallery (build 149).</strong> Five CC BY 4.0 datasets (Marta Wojciechowska <a href="https://doi.org/10.5281/zenodo.20929332">Decoding Fibrosis v3</a>; McQuade Lab / Pradeep Rajasekhar <a href="https://doi.org/10.5281/zenodo.10989097">Gut Analysis Toolbox v5</a>; Francesco Padovani, Benedikt Mairhörmann, Jette Lengefeld, Pascal Falter-Braun &amp; Kurt Schmoller <a href="https://doi.org/10.5281/zenodo.6795124">Cell-ACDC</a>; Léa Torcq, Sara Majello, Catherine Vivier &amp; Anne Schmidt <a href="https://doi.org/10.5281/zenodo.10937434">zebrafish eGFP-Jam3b</a>; 10x Genomics <a href="https://www.10xgenomics.com/datasets/xenium-prime-fresh-frozen-mouse-brain">Xenium Prime Mouse Brain</a>) and one MIT-licensed Gen5 absorbance file from Allotropy, Benchling, Inc. (<a href="media/notices/Allotropy-MIT.txt">MIT licence</a>). Full display changes and licences are listed in <a href="media/credits.html#gallery-149">image credits</a>.</p>
           <p><strong>Model Zoo.</strong> These six examples show model predictions. The <a href="media/credits.html#model-cellpose-sam-v2">source, transformations and licence for each example</a> accompany the directory. The µSAM example includes a box prompt. The LIVECell-trained model splits some cells into too many objects in this field.</p>
-          <p><strong>MRI and depth illustration.</strong> The <a href="https://www.mcgill.ca/bic/icbm152-152-nonlinear-atlases-version-2009">MNI ICBM152 nonlinear asymmetric T1 template, 2009b</a> is a group atlas. The workbench view shows three linked slices (LPS 2.5, 1.5, 23.0 mm) beside an anterior three-quarter maximum intensity projection in development build 148. The optional depth view is an artistic illustration of the same atlas rendered separately in Blender (four smoothed intensity surfaces, no tissue labels).</p>
+          <p><strong>Anatomical MRI.</strong> The <a href="https://www.mcgill.ca/bic/icbm152-152-nonlinear-atlases-version-2009">MNI ICBM152 nonlinear asymmetric T1 template, 2009b</a> is a group atlas. The workbench view shows three linked slices (LPS 2.5, 1.5, 23.0 mm) beside an anterior three-quarter maximum intensity projection in development build 148.</p>
           <pre>Copyright (C) 1993-2004 Louis Collins, McConnell Brain
 Imaging Centre, Montreal Neurological Institute, McGill University.
 Permission to use, copy, modify, and distribute this software and

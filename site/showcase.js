@@ -8,6 +8,83 @@
   const COMPONENT_OFFSET = { r: 0, g: 1, b: 2 };
   const MAX_DECODED_CACHE = 4;
   const THEME_STORAGE_KEY = 'loci-theme';
+  const reducedMotionQuery = matchMedia('(prefers-reduced-motion: reduce)');
+  const forcedColorsQuery = matchMedia('(forced-colors: active)');
+
+  function prefersReducedMotion() {
+    return reducedMotionQuery.matches || forcedColorsQuery.matches;
+  }
+
+  // Reusable inert background crossfade over an optical frame (zero extra <img> nodes).
+  function crossfadeFrame(container, outgoingSrc) {
+    if (!container || !outgoingSrc || prefersReducedMotion()) return;
+    container.querySelectorAll(':scope > .crossfade-out').forEach(el => el.remove());
+    const ghost = document.createElement('span');
+    ghost.className = 'crossfade-out';
+    ghost.setAttribute('aria-hidden', 'true');
+    ghost.style.backgroundImage = `url("${outgoingSrc.replace(/"/g, '\\"')}")`;
+    container.append(ghost);
+    void ghost.offsetWidth;
+    ghost.classList.add('is-fading');
+    const cleanup = () => ghost.remove();
+    ghost.addEventListener('transitionend', cleanup, { once: true });
+    window.setTimeout(cleanup, 240);
+  }
+
+  window.lociMotion = {
+    reduced: reducedMotionQuery,
+    prefersReducedMotion,
+    crossfadeFrame,
+  };
+
+  function initHeaderScroll() {
+    const header = document.getElementById('site-header');
+    if (!header) return;
+    let frame = 0;
+    let scrolled = false;
+    function sync() {
+      frame = 0;
+      const y = window.scrollY;
+      if (!scrolled && y > 12) {
+        scrolled = true;
+        header.classList.add('is-scrolled');
+      } else if (scrolled && y < 6) {
+        scrolled = false;
+        header.classList.remove('is-scrolled');
+      }
+    }
+    function schedule() {
+      if (!frame) frame = requestAnimationFrame(sync);
+    }
+    window.addEventListener('scroll', schedule, { passive: true });
+    sync();
+  }
+
+  function initPageMotion() {
+    document.documentElement.classList.add('js');
+    const items = Array.from(document.querySelectorAll('[data-rise]'));
+    if (!items.length) return;
+    const navType = performance.getEntriesByType?.('navigation')?.[0]?.type;
+    if (prefersReducedMotion() || location.hash || document.hidden || navType === 'back_forward') {
+      return;
+    }
+    if (typeof IntersectionObserver !== 'function') return;
+
+    const observer = new IntersectionObserver(
+      entries => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          entry.target.classList.add('is-in');
+          observer.unobserve(entry.target);
+        }
+      },
+      { threshold: 0.08, rootMargin: '0px 0px -5% 0px' }
+    );
+    for (const el of items) observer.observe(el);
+    reducedMotionQuery.addEventListener('change', () => {
+      if (prefersReducedMotion()) observer.disconnect();
+    });
+  }
 
   function initMarginGrid() {
     const enabled = matchMedia('(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) and (forced-colors: none)');
@@ -53,44 +130,39 @@
 
   function initVolumeOrbit() {
     const orbit = document.querySelector('.volume-orbit');
-    if (!orbit) return;
-    const video = orbit.querySelector('video');
-    const button = orbit.querySelector('button');
-    const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-    let visible = false;
-    let requested = !reduced.matches;
+    const video = orbit?.querySelector('video');
+    if (!video || typeof IntersectionObserver !== 'function') return;
 
-    function syncButton() {
-      button.classList.toggle('playing', !video.paused);
-      button.setAttribute('aria-label', video.paused ? 'Play 3D rotation' : 'Pause 3D rotation');
+    let visible = false;
+    let revision = 0;
+
+    function allowed() {
+      return visible && !document.hidden && !reducedMotionQuery.matches && !video.error;
     }
 
     function syncPlayback() {
-      if (video.error) return;
-      if (requested && visible && !document.hidden) video.play().catch(syncButton);
-      else video.pause();
+      const ticket = ++revision;
+      if (!allowed()) {
+        video.pause();
+        if (reducedMotionQuery.matches || video.error) {
+          video.hidden = true;
+        }
+        return;
+      }
+      video.play().catch(() => {
+        if (ticket === revision) video.hidden = true;
+      });
     }
 
     video.addEventListener('playing', () => {
-      video.hidden = false;
-      syncButton();
-    });
-    video.addEventListener('pause', syncButton);
-    video.addEventListener('error', () => {
-      video.hidden = true;
-      button.hidden = true;
-    });
-    button.hidden = false;
-    button.addEventListener('click', () => {
-      requested = video.paused;
-      syncPlayback();
-    });
-    reduced.addEventListener('change', () => {
-      if (reduced.matches) {
-        requested = false;
-        syncPlayback();
+      if (allowed()) video.hidden = false;
+      else {
+        video.pause();
+        video.hidden = true;
       }
     });
+    video.addEventListener('error', syncPlayback);
+    reducedMotionQuery.addEventListener('change', syncPlayback);
     document.addEventListener('visibilitychange', syncPlayback);
     new IntersectionObserver(([entry]) => {
       visible = entry.isIntersecting;
@@ -166,6 +238,9 @@
     if (!stage || !img || !zoomBtn || !closeBtn) return;
 
     let triggerEl = null;
+    let loadTicket = 0;
+    let closing = false;
+    let closeTimer = 0;
 
     function setActual(actual) {
       zoomBtn.setAttribute('aria-pressed', String(actual));
@@ -179,18 +254,58 @@
       }
     }
 
+    function finishClose() {
+      clearTimeout(closeTimer);
+      closeTimer = 0;
+      closing = false;
+      dialog.classList.remove('is-closing');
+      if (dialog.open) dialog.close();
+    }
+
+    function requestClose() {
+      if (!dialog.open || closing) return;
+      if (prefersReducedMotion()) {
+        finishClose();
+        return;
+      }
+      closing = true;
+      dialog.classList.add('is-closing');
+      dialog.addEventListener('transitionend', event => {
+        if (event.target === dialog) finishClose();
+      }, { once: true });
+      closeTimer = window.setTimeout(finishClose, 160);
+    }
+
     function openImage(anchor) {
+      clearTimeout(closeTimer);
+      closing = false;
+      dialog.classList.remove('is-closing');
       triggerEl = anchor;
-      const href = anchor.getAttribute('href') || anchor.querySelector('img')?.src || '';
-      const title = anchor.dataset.title || anchor.querySelector('img')?.alt || 'Workbench view';
-      const alt = anchor.querySelector('img')?.alt || title;
+      const ticket = ++loadTicket;
+      const thumbImg = anchor.querySelector('img');
+      const href = anchor.getAttribute('href') || thumbImg?.src || '';
+      const thumbSrc = thumbImg?.currentSrc || thumbImg?.src || '';
+      const title = anchor.dataset.title || thumbImg?.alt || 'Workbench view';
+      const alt = thumbImg?.alt || title;
       if (titleEl) titleEl.textContent = title;
-      img.src = href;
       img.alt = alt;
       if (originalLink) {
         originalLink.href = href;
         originalLink.target = '_blank';
         originalLink.rel = 'noreferrer';
+      }
+      const targetUrl = new URL(href, document.baseURI).href;
+      if (thumbSrc && thumbSrc !== targetUrl) {
+        img.src = thumbSrc;
+        const pre = new Image();
+        pre.src = targetUrl;
+        pre.decode().then(() => {
+          if (ticket === loadTicket && dialog.open) img.src = href;
+        }).catch(() => {
+          if (ticket === loadTicket && dialog.open) img.src = href;
+        });
+      } else {
+        img.src = href;
       }
       setActual(false);
       if (typeof dialog.showModal === 'function') dialog.showModal();
@@ -210,11 +325,20 @@
       setActual(next);
     });
 
-    closeBtn.addEventListener('click', () => dialog.close());
+    closeBtn.addEventListener('click', requestClose);
+    dialog.addEventListener('cancel', event => {
+      if (!prefersReducedMotion()) {
+        event.preventDefault();
+        requestClose();
+      }
+    });
     dialog.addEventListener('click', event => {
-      if (event.target === dialog) dialog.close();
+      if (event.target === dialog) requestClose();
     });
     dialog.addEventListener('close', () => {
+      clearTimeout(closeTimer);
+      closing = false;
+      dialog.classList.remove('is-closing');
       setActual(false);
       triggerEl?.focus?.();
     });
@@ -542,9 +666,9 @@
         before: 'media/models/puma-tissue-cpu/original.webp',
         after: 'media/models/puma-tissue-cpu/overlay.webp',
         label: 'PUMA nnU-Net',
-        caption: 'PUMA nnU-Net fold 4 outlines predicted epidermis on this melanoma H&E region.',
-        altBefore: 'Original H&E primary melanoma histopathology tile before tissue segmentation',
-        altAfter: 'H&E primary melanoma histopathology tile with PUMA nnU-Net predicted epidermis overlay',
+        caption: 'PUMA nnU-Net fold 4 predicts epidermis in this primary melanoma H&E region (042). Mint outlines mark the predicted boundary.',
+        altBefore: 'Original H&E primary melanoma histopathology tile (PUMA training region 042) before tissue segmentation',
+        altAfter: 'Primary melanoma H&E histopathology tile (region 042) with PUMA nnU-Net mint epidermis outline and teal fill',
       },
       stardist: {
         before: 'media/models/stardist-2d-versatile-fluo/original.webp',
@@ -1193,6 +1317,8 @@
   window.lociEnhanceSelect = enhanceSelect;
 
   document.addEventListener('DOMContentLoaded', () => {
+    initHeaderScroll();
+    initPageMotion();
     initThemeToggle();
     initMarginGrid();
     initMobileMenu();

@@ -89,7 +89,32 @@ loci-connection {
 }
 
 .lc-wire-base.is-lit {
+  stroke: var(--accent-border);
+}
+
+.lc-wire-signal {
+  fill: none;
   stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-dasharray: 1 1;
+  stroke-dashoffset: 1;
+  pointer-events: none;
+}
+
+.lc-wire-signal.is-current {
+  stroke-dashoffset: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .lc-wire-signal.is-entering {
+    animation: lc-wire-in 240ms var(--ease-out);
+  }
+}
+
+@keyframes lc-wire-in {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
 }
 
 .lc-arrow {
@@ -179,13 +204,14 @@ loci-connection {
 
 .lc-detail {
   padding: 0.85rem 1rem;
+  min-height: 4.9rem;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+  border-radius: var(--frame-radius);
   display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
   gap: 0.6rem 1.25rem;
-  align-items: baseline;
+  align-items: center;
 }
 
 .lc-detail p {
@@ -209,9 +235,10 @@ loci-connection {
   color: var(--accent);
 }
 
-@media (max-width: 680px) {
+@container (max-width: 34rem) {
   .lc-detail {
     grid-template-columns: minmax(0, 1fr);
+    min-height: 7.25rem;
   }
 }
 

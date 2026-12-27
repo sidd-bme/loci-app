@@ -24,6 +24,7 @@
   <link rel="preload" href="fonts/ibm-plex-mono-latin-400.woff2" as="font" type="font/woff2" crossorigin>
   <script>
     (function () {
+      document.documentElement.classList.add('js');
       try {
         var saved = localStorage.getItem('loci-theme');
         document.documentElement.dataset.theme = saved === 'dark' ? 'dark' : 'light';
@@ -88,8 +89,8 @@
     <section class="section" id="specimen" data-specimen-state="idle" aria-labelledby="specimen-heading">
       <div class="container">
         <div class="section-head">
-          <h1 id="specimen-heading">Explore a confocal stack</h1>
-          <p>Step through nine of the 52 sections in a human stem-cell colony. Switch channels to see how the structures overlap. The probe shows 8-bit display values. To work with <a href="./#cross-channel">raw 16-bit intensities</a>, try the measurement example.</p>
+          <h1 id="specimen-heading" data-rise style="--delay: 0ms">Explore a confocal stack</h1>
+          <p data-rise style="--delay: 60ms">Step through nine of the 52 sections in a human stem-cell colony. Switch channels to see how the structures overlap. The probe shows 8-bit display values. To work with <a href="./#cross-channel">raw 16-bit intensities</a>, try the measurement example.</p>
         </div>
 
         <div class="specimen-layout">

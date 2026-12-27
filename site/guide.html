@@ -24,6 +24,7 @@
   <link rel="preload" href="fonts/ibm-plex-mono-latin-400.woff2" as="font" type="font/woff2" crossorigin>
   <script>
     (function () {
+      document.documentElement.classList.add('js');
       try {
         var saved = localStorage.getItem('loci-theme');
         document.documentElement.dataset.theme = saved === 'dark' ? 'dark' : 'light';
@@ -87,8 +88,8 @@
   <main id="main" class="reader docs-page container">
     <span id="docs-copy-status" class="visually-hidden" role="status" aria-live="polite"></span>
     <header class="reader-head">
-      <h1>User guide</h1>
-      <p>Start with the practice image included in Loci, or search for a task such as measuring cells, adding a scale bar or exporting a study.</p>
+      <h1 data-rise style="--delay: 0ms">User guide</h1>
+      <p data-rise style="--delay: 60ms">Start with the practice image included in Loci, or search for a task such as measuring cells, adding a scale bar or exporting a study.</p>
     </header>
 
     <div class="docs-toolbar">

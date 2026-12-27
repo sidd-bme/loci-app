@@ -24,6 +24,7 @@
   <link rel="preload" href="fonts/ibm-plex-mono-latin-400.woff2" as="font" type="font/woff2" crossorigin>
   <script>
     (function () {
+      document.documentElement.classList.add('js');
       try {
         var saved = localStorage.getItem('loci-theme');
         document.documentElement.dataset.theme = saved === 'dark' ? 'dark' : 'light';
@@ -85,8 +86,8 @@
 
   <main id="main" class="reader container">
     <header class="reader-head">
-      <h1>Releases</h1>
-      <p>Choose a download for your computer or check what changed between versions. Keep the version number with your study so you can repeat the analysis later.</p>
+      <h1 data-rise style="--delay: 0ms">Releases</h1>
+      <p data-rise style="--delay: 60ms">Choose a download for your computer or check what changed between versions. Keep the version number with your study so you can repeat the analysis later.</p>
     </header>
 
     <div class="release-map-wrap" role="region" aria-label="Current Loci distributions" tabindex="0">

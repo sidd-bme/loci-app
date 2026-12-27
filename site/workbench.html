@@ -24,6 +24,7 @@
   <link rel="preload" href="fonts/ibm-plex-mono-latin-400.woff2" as="font" type="font/woff2" crossorigin>
   <script>
     (function () {
+      document.documentElement.classList.add('js');
       try {
         var saved = localStorage.getItem('loci-theme');
         document.documentElement.dataset.theme = saved === 'dark' ? 'dark' : 'light';
@@ -86,8 +87,8 @@
 
   <main id="main" class="reader container">
     <header class="reader-head">
-      <h1>Inside the workbench</h1>
-      <p>See how to inspect a slide, measure cells and prepare a figure. Select a screenshot for a closer look.</p>
+      <h1 data-rise style="--delay: 0ms">Inside the workbench</h1>
+      <p data-rise style="--delay: 60ms">See how to inspect a slide, measure cells and prepare a figure. Select a screenshot for a closer look.</p>
     </header>
 
     <!-- 1. Annotated Architecture Overview -->
@@ -102,19 +103,19 @@
           <img src="media/whole-slide.webp" width="2048" height="1442" fetchpriority="high" decoding="async" alt="Loci three-pane desktop workspace showing the Images and Layers rail on the left, a 46,000 by 32,914 pixel whole-slide tissue region with a resizable Navigator inset in the center, and Image and channels tone controls on the right">
         </a>
         <div class="wb-callouts">
-          <div class="wb-callout">
+          <div class="wb-callout" data-rise style="--delay: 0ms">
             <strong>Images and layers</strong>
             <p>The left panel lists the images in your study and the results saved with each one.</p>
           </div>
-          <div class="wb-callout">
+          <div class="wb-callout" data-rise style="--delay: 60ms">
             <strong>Slide navigator</strong>
             <p>The small overview tracks the area you are viewing on the full slide.</p>
           </div>
-          <div class="wb-callout">
+          <div class="wb-callout" data-rise style="--delay: 120ms">
             <strong>Tools and results</strong>
             <p>Use the right panel to adjust the view, draw a region, run an analysis or inspect measurements.</p>
           </div>
-          <div class="wb-callout">
+          <div class="wb-callout" data-rise style="--delay: 180ms">
             <strong>Activity</strong>
             <p>Check the status bar for running jobs and active assistant permissions.</p>
           </div>
@@ -124,7 +125,7 @@
       <!-- 2. Real Desktop Capture Stories -->
       <div class="workbench-stories">
         <section class="screen-story">
-          <div>
+          <div data-rise>
             <h3>Adjust each channel independently</h3>
             <p>Change the color, contrast or opacity of one channel to see how structures overlap. Loci uses the original intensity values for measurements.</p>
             <a href="guide.html#channels">Adjust channels and histograms</a>
@@ -135,7 +136,7 @@
         </section>
 
         <section class="screen-story">
-          <div>
+          <div data-rise>
             <h3>Explore a volume in three planes</h3>
             <p>In Loci, moving the crosshair marks the same location in each slice. Compare the layout for a plant ovule and a brain scan below.</p>
             <div class="wb-capture-switch js-only" role="group" aria-label="Choose volume capture">
@@ -150,7 +151,7 @@
         </section>
 
         <section class="screen-story">
-          <div>
+          <div data-rise>
             <h3>Which cell produced that measurement?</h3>
             <p>Select a point on the scatter plot to highlight the cell in the image. Check its shape and intensity, or see whether it touches the edge of the field.</p>
             <a href="./#workflows">Explore 38 cells on a scatter plot</a>
@@ -161,7 +162,7 @@
         </section>
 
         <section class="screen-story">
-          <div>
+          <div data-rise>
             <h3>Compare two segmentations</h3>
             <p>Step through nuclei that only one method found. Inspect each outline on the original image before you accept or correct it.</p>
             <a href="guide.html#correct-labels">Correct and review masks</a>
@@ -172,7 +173,7 @@
         </section>
 
         <section class="screen-story">
-          <div>
+          <div data-rise>
             <h3>Review an assistant’s work</h3>
             <p>Follow the proposed steps, inspect the masks on your image and decide what to save. You can pause or revoke access at any time.</p>
             <a href="guide.html#assistant">Configure an assistant</a>
@@ -183,7 +184,7 @@
         </section>
 
         <section class="screen-story">
-          <div>
+          <div data-rise>
             <h3>Prepare a figure</h3>
             <p>Show individual fluorescence channels beside the merged image. All panels use the same field of view, with a scale bar and legend outside the image.</p>
             <a href="guide.html#exports">Export figures and numerical tables</a>
@@ -255,14 +256,14 @@
       </div>
 
       <div class="wb-theme-grid">
-        <div class="wb-theme-item"><span class="wb-swatch-chip" style="--s-bg:#121411;--s-chrome:#20231f;--s-accent:#72aea4" aria-hidden="true"></span><div><strong>Graphite</strong><span>Dark grey, teal accent</span></div></div>
-        <div class="wb-theme-item"><span class="wb-swatch-chip" style="--s-bg:#000000;--s-chrome:#141414;--s-accent:#b7c8c5" aria-hidden="true"></span><div><strong>Black</strong><span>Black background</span></div></div>
-        <div class="wb-theme-item"><span class="wb-swatch-chip" style="--s-bg:#0b1018;--s-chrome:#1b2635;--s-accent:#6da9d7" aria-hidden="true"></span><div><strong>Midnight</strong><span>Deep navy, cool blue</span></div></div>
-        <div class="wb-theme-item"><span class="wb-swatch-chip" style="--s-bg:#10101b;--s-chrome:#201e31;--s-accent:#b1a0e8" aria-hidden="true"></span><div><strong>Aurora</strong><span>Indigo, soft violet</span></div></div>
-        <div class="wb-theme-item"><span class="wb-swatch-chip" style="--s-bg:#17110f;--s-chrome:#2b211d;--s-accent:#e8ad7c" aria-hidden="true"></span><div><strong>Ember</strong><span>Warm charcoal, amber</span></div></div>
-        <div class="wb-theme-item"><span class="wb-swatch-chip" style="--s-bg:#f8f6ef;--s-chrome:#e7e4dc;--s-accent:#236f67" aria-hidden="true"></span><div><strong>Paper</strong><span>Warm daylight, teal</span></div></div>
-        <div class="wb-theme-item"><span class="wb-swatch-chip" style="--s-bg:#f2f8f8;--s-chrome:#dce9eb;--s-accent:#1c6177" aria-hidden="true"></span><div><strong>Lagoon</strong><span>Cool white, slate blue</span></div></div>
-        <div class="wb-theme-item"><span class="wb-swatch-chip" style="--s-bg:#e8e6e0;--s-chrome:#dedbd3;--s-accent:#2d6b98" aria-hidden="true"></span><div><strong>FIJI</strong><span>Classic neutral grey</span></div></div>
+        <div class="wb-theme-item" data-rise style="--delay: 0ms"><span class="wb-swatch-chip" style="--s-bg:#121411;--s-chrome:#20231f;--s-accent:#72aea4" aria-hidden="true"></span><div><strong>Graphite</strong><span>Dark grey, teal accent</span></div></div>
+        <div class="wb-theme-item" data-rise style="--delay: 40ms"><span class="wb-swatch-chip" style="--s-bg:#000000;--s-chrome:#141414;--s-accent:#b7c8c5" aria-hidden="true"></span><div><strong>Black</strong><span>Black background</span></div></div>
+        <div class="wb-theme-item" data-rise style="--delay: 80ms"><span class="wb-swatch-chip" style="--s-bg:#0b1018;--s-chrome:#1b2635;--s-accent:#6da9d7" aria-hidden="true"></span><div><strong>Midnight</strong><span>Deep navy, cool blue</span></div></div>
+        <div class="wb-theme-item" data-rise style="--delay: 120ms"><span class="wb-swatch-chip" style="--s-bg:#10101b;--s-chrome:#201e31;--s-accent:#b1a0e8" aria-hidden="true"></span><div><strong>Aurora</strong><span>Indigo, soft violet</span></div></div>
+        <div class="wb-theme-item" data-rise style="--delay: 0ms"><span class="wb-swatch-chip" style="--s-bg:#17110f;--s-chrome:#2b211d;--s-accent:#e8ad7c" aria-hidden="true"></span><div><strong>Ember</strong><span>Warm charcoal, amber</span></div></div>
+        <div class="wb-theme-item" data-rise style="--delay: 40ms"><span class="wb-swatch-chip" style="--s-bg:#f8f6ef;--s-chrome:#e7e4dc;--s-accent:#236f67" aria-hidden="true"></span><div><strong>Paper</strong><span>Warm daylight, teal</span></div></div>
+        <div class="wb-theme-item" data-rise style="--delay: 80ms"><span class="wb-swatch-chip" style="--s-bg:#f2f8f8;--s-chrome:#dce9eb;--s-accent:#1c6177" aria-hidden="true"></span><div><strong>Lagoon</strong><span>Cool white, slate blue</span></div></div>
+        <div class="wb-theme-item" data-rise style="--delay: 120ms"><span class="wb-swatch-chip" style="--s-bg:#e8e6e0;--s-chrome:#dedbd3;--s-accent:#2d6b98" aria-hidden="true"></span><div><strong>FIJI</strong><span>Classic neutral grey</span></div></div>
       </div>
     </section>
 

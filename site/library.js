@@ -107,17 +107,43 @@
     const img = document.getElementById('wb-vol-img');
     if (!buttons.length || !link || !img) return;
 
+    let switchToken = 0;
+
     buttons.forEach(btn => {
       btn.addEventListener('click', () => {
         const src = btn.dataset.wbVolSrc;
         const title = btn.dataset.wbVolTitle || '';
         const alt = btn.dataset.wbVolAlt || '';
         if (!src) return;
+        const outgoing = img.currentSrc || img.src;
+        const targetUrl = new URL(src, document.baseURI).href;
+        const changed = outgoing && outgoing !== targetUrl;
+        const token = ++switchToken;
+
+        // Assign attributes synchronously so immediate readers & tests see updated src/pressed state.
         img.src = src;
         img.alt = alt;
         link.href = src;
         link.dataset.title = title;
         buttons.forEach(other => other.setAttribute('aria-pressed', String(other === btn)));
+
+        if (changed && window.lociMotion && !window.lociMotion.prefersReducedMotion()) {
+          link.querySelectorAll(':scope > .crossfade-out').forEach(el => el.remove());
+          const ghost = document.createElement('span');
+          ghost.className = 'crossfade-out';
+          ghost.setAttribute('aria-hidden', 'true');
+          ghost.style.backgroundImage = `url("${outgoing.replace(/"/g, '\\"')}")`;
+          link.append(ghost);
+          const fadeOut = () => {
+            if (token !== switchToken) { ghost.remove(); return; }
+            void ghost.offsetWidth;
+            ghost.classList.add('is-fading');
+            const cleanup = () => ghost.remove();
+            ghost.addEventListener('transitionend', cleanup, { once: true });
+            window.setTimeout(cleanup, 240);
+          };
+          img.decode().then(fadeOut, fadeOut);
+        }
       });
     });
   }

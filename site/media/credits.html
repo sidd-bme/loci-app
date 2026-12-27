@@ -62,9 +62,8 @@
 <section id="slide"><h2>Whole-slide histology</h2>
 <p>CMU-1 is an Aperio SVS whole-slide image distributed by the OpenSlide project. Loci rendered the selected level-0 tissue region from the 46,000 × 32,914 px slide. <a href="https://openslide.cs.cmu.edu/download/openslide-testdata/Aperio/">OpenSlide data and CC0 terms</a>.</p></section>
 
-<section id="mri"><h2>Linked anatomical MRI and depth illustration</h2>
-<p>The ICBM152 2009b nonlinear asymmetric T1 template is a population average with 0.5 mm isotropic spacing (394 × 466 × 378 voxels). The Black-theme homepage workbench capture (<a href="workbench/mri.png"><code>workbench/mri.png</code></a>) was captured in Loci macOS development build 148 with linked axial, coronal and sagittal slices at LPS (2.5, 1.5, 23.0 mm) beside an anterior three-quarter maximum intensity projection. The earlier four-pane screenshot (<code>linked-mri.webp</code>) was captured in Loci development build 124.</p>
-<p>The optional depth illustration (<a href="loci-depth.webp"><code>loci-depth.webp</code></a>) is an artistic rendering of the same MNI ICBM152 2009b T1 group template produced separately in Blender (four smoothed intensity surfaces on a 1 mm grid in RAS coordinates, carrying no tissue labels). Credit to Louis Collins, McConnell Brain Imaging Centre, Montreal Neurological Institute, McGill University. <a href="https://www.mcgill.ca/bic/icbm152-152-nonlinear-atlases-version-2009">Dataset</a>, <a href="https://www.sciencedirect.com/science/article/pii/S1053811910010062">Fonov et al., 2011</a>, <a href="https://www.sciencedirect.com/science/article/pii/S1053811909708845">Fonov et al., 2009</a>.</p>
+<section id="mri"><h2>Linked anatomical MRI</h2>
+<p>The ICBM152 2009b nonlinear asymmetric T1 template is a population average with 0.5 mm isotropic spacing (394 × 466 × 378 voxels). The Black-theme homepage workbench capture (<a href="workbench/mri.png"><code>workbench/mri.png</code></a>) was captured in Loci macOS development build 148 with linked axial, coronal and sagittal slices at LPS (2.5, 1.5, 23.0 mm) beside an anterior three-quarter maximum intensity projection. The earlier four-pane screenshot (<code>linked-mri.webp</code>) was captured in Loci development build 124. Credit to Louis Collins, McConnell Brain Imaging Centre, Montreal Neurological Institute, McGill University. <a href="https://www.mcgill.ca/bic/icbm152-152-nonlinear-atlases-version-2009">Dataset</a>, <a href="https://www.sciencedirect.com/science/article/pii/S1053811910010062">Fonov et al., 2011</a>, <a href="https://www.sciencedirect.com/science/article/pii/S1053811909708845">Fonov et al., 2009</a>.</p>
 <details><summary>Read the MNI permission notice</summary><pre>Copyright (C) 1993-2004 Louis Collins, McConnell Brain
 Imaging Centre, Montreal Neurological Institute, McGill University.
 Permission to use, copy, modify, and distribute this software and
@@ -93,12 +92,45 @@ this software package.</pre></details></section>
 <p>Loci’s workbench screenshots and terminal renderings are part of its Apache-2.0 open-source software. The homepage Black-theme previews (<a href="workbench/kidney-stack.png"><code>workbench/kidney-stack.png</code></a>, <a href="workbench/measurements.png"><code>workbench/measurements.png</code></a>, <a href="workbench/expression.png"><code>workbench/expression.png</code></a>, <a href="workbench/mri.png"><code>workbench/mri.png</code></a> and <a href="workbench/models.png"><code>workbench/models.png</code></a>) were captured in private macOS development build 148; some features shown, including the AnnData expression view, are not yet in public installers. The mouse kidney views use Genevieve Buckley’s scikit-image dataset (Monash Micro Imaging, 2018, <a href="https://scikit-image.org/docs/stable/api/skimage.data.html#skimage.data.kidney">CC0</a>). In the molecular data preview, the <code>X</code> column displays log-normalized expression while the tissue overlay shows raw <em>Slc17a7</em> UMI counts (101 UMIs for the selected spot). In the Model Zoo grid, the sixth panel shows an EVICAN crop (<a href="https://doi.org/10.17617/3.AJBV1S">CC BY 4.0</a>) with contours from the LIVECell-trained model.</p>
 <p>The 17-profile Model Zoo grid (<code>model-zoo.webp</code>), Spotiflow split comparison (<code>model-compare.webp</code>), and settled four-pane MRI view (<code>linked-mri.webp</code>) were captured in Loci macOS development build 124 (matching the Microsoft Store 1.0.124.0 catalog and interface). Model weights and example images remain subject to their publishers’ terms. See the <a href="notices/LICENSE.txt">Apache 2.0 licence</a>, <a href="notices/NOTICE.txt">Loci distribution notice</a>, and <a href="notices/third-party-notices.txt">third-party notices</a>.</p></section>
 
+<section id="gallery-149"><h2>Sample gallery and CLI excerpt (development build 149)</h2>
+<p>The six homepage gallery captures (<code>gallery/*.png</code>, 1366 × 900 lossless PNGs in the Black theme) and the mouse kidney CLI transcript (<a href="cli-kidney-still.png"><code>cli-kidney-still.png</code></a>, <a href="cli-kidney.gif"><code>cli-kidney.gif</code></a>) were captured in private macOS development build 149. Some views shown are not yet in public installers.</p>
+<ul>
+<li><strong>Liver histology (<a href="gallery/liver.png"><code>gallery/liver.png</code></a>).</strong> Marta Wojciechowska, Decoding Fibrosis v3 (2026). Loci displays a 512 × 512 RGB Picrosirius red crop at 0.220931 µm/px in the original view with no score overlay. <a href="https://doi.org/10.5281/zenodo.20929332">Source</a>, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</li>
+<li><strong>Enteric neurons (<a href="gallery/enteric.png"><code>gallery/enteric.png</code></a>).</strong> McQuade Lab, University of Melbourne, curated by Pradeep Rajasekhar, Gut Analysis Toolbox v5 (2024). Loci zoomed the field and assigned blue, orange and mint display colours to DAPI, nNOS and Hu. <a href="https://doi.org/10.5281/zenodo.10989097">Source</a>, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</li>
+<li><strong>Live-cell tracking (<a href="gallery/yeast.png"><code>gallery/yeast.png</code></a>).</strong> Francesco Padovani, Benedikt Mairhörmann, Jette Lengefeld, Pascal Falter-Braun and Kurt Schmoller (2022), Cell-ACDC aligned Position 1. Loci rendered supplied budding yeast masks with renumbered labels and generated links over frames T225–240 (zero-based); the 58 tracks are an analysis result. <a href="https://doi.org/10.5281/zenodo.6795124">Source</a>, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</li>
+<li><strong>Aortic junctions (<a href="gallery/zebrafish.png"><code>gallery/zebrafish.png</code></a>).</strong> Léa Torcq, Sara Majello, Catherine Vivier and Anne Schmidt (2024), Figure 7 source data 4. Loci cropped a zebrafish eGFP-Jam3b 3D block (128 × 128 × 32), applied a green display colour with limits 136–388 and displayed orthogonal planes and a rotated maximum intensity projection. <a href="https://doi.org/10.5281/zenodo.10937434">Source</a>, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</li>
+<li><strong>Spatial transcripts (<a href="gallery/xenium.png"><code>gallery/xenium.png</code></a>).</strong> 10x Genomics (2024), Xenium Prime Fresh Frozen Mouse Brain. Loci shows a 208 × 208 crop with the ATP1A1/CD45/E-Cadherin fluorescence image plus an original and simulated boundary adjustment on a real Xenium image (not biological ground truth; illustrates a calculation moving 37 assignments, 29 at Q ≥ 20). <a href="https://www.10xgenomics.com/datasets/xenium-prime-fresh-frozen-mouse-brain">Source</a>, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</li>
+<li><strong>Plate kinetics (<a href="gallery/kinetics.png"><code>gallery/kinetics.png</code></a>).</strong> Allotropy, Benchling, Inc. (2023), public Agilent Gen5 absorbance instrument example. Loci rendered the 96-well plate, kinetic time series for wells B3 and A8 and source readings (no assay claim). <a href="https://github.com/Benchling-Open-Source/allotropy/blob/c33d5d0fb92c5198e80baa14877bb47245a7b679/tests/parsers/agilent_gen5/testdata/absorbance/Kinetic_Analysis_Mean_Slope_and_Standard_Curve_tab.txt">Source</a>, <a href="notices/Allotropy-MIT.txt">MIT licence</a>.</li>
+<li><strong>CLI excerpt (<a href="cli-kidney-still.png"><code>cli-kidney-still.png</code></a>, <a href="cli-kidney.gif"><code>cli-kidney.gif</code></a>).</strong> Mouse kidney confocal stack, Genevieve Buckley, Monash Micro Imaging (2018), <a href="https://scikit-image.org/docs/stable/api/skimage.data.html#skimage.data.kidney">scikit-image</a>, <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0 1.0</a>. Verbatim build 149 CLI excerpt on slice 9 of 16 (z=8, 512 × 512, 1.24 µm XY): 33 of 434 bright 4-connected regions above 2200 (450 nm channel, area ≥ 12 µm²) match the 50–100 µm² filter, displaying the first three matches in label order alongside native 450 nm and 605 nm channel means. These unreviewed regions do not establish cell identity or count.</li>
+</ul>
+<details><summary>Read the Allotropy MIT licence notice</summary><pre>MIT License
+
+Copyright (c) 2023 Benchling, Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.</pre></details></section>
+
 <section id="model-predictions"><h2>Model Zoo wipe examples</h2>
 <p>The comparison slider on the homepage shows four public examples:</p>
 <ul>
 <li>Cultured mammalian cell field shared with permission (710 Cellpose-SAM predictions).</li>
 <li>Cellpose-SAM v2 outlines on BBBC034v1 human iPSC colony-center fluorescence (<a href="https://bbbc.broadinstitute.org/BBBC034">Source</a>, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>).</li>
-<li>PUMA nnU-Net fold 4 predicted epidermis on primary melanoma H&amp;E region 004 (<a href="https://doi.org/10.5281/zenodo.15050523">Dataset CC0</a>, <a href="https://doi.org/10.5281/zenodo.14651631">model MIT</a>).</li>
+<li>PUMA nnU-Net fold 4 predicted epidermis on primary melanoma H&amp;E training region 042 (30% teal tint and 7-pixel inner mint contour; updated website example replacing earlier region 004; <a href="https://doi.org/10.5281/zenodo.15050523">Dataset CC0</a>, <a href="https://doi.org/10.5281/zenodo.14651631">model MIT</a>).</li>
 <li>StarDist 2D versatile fluorescence nuclear outlines on BBBC038v1 (<a href="https://bbbc.broadinstitute.org/BBBC038">Image CC0</a>, <a href="https://doi.org/10.1007/978-3-030-00934-2_30">StarDist method</a>).</li>
 </ul></section>
 
