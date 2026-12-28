@@ -825,16 +825,19 @@
   }
   document.querySelectorAll('.download-row').forEach(fold);
 
-  // Reserve smooth scrolling for explicit in-page navigation. Initial
-  // links and focus changes should land directly on the requested item.
+  // A long smooth scroll through the pinned tour can be interrupted by
+  // a resize as media loads. Use native jumps across sections and animate
+  // the destination in place. Keep short, local moves smooth.
   document.addEventListener('click', event => {
     const link = event.target.closest('a[href^="#"]');
     if (!link || event.defaultPrevented || motionOff()) return;
+    const target = document.getElementById(link.hash.slice(1));
+    if (!target || target.closest('.hero, #download') || link.closest('.hero, #site-header') ||
+        Math.abs(target.getBoundingClientRect().top) > innerHeight) return;
     const root = document.documentElement;
     root.style.scrollBehavior = 'smooth';
     requestAnimationFrame(() => root.style.removeProperty('scroll-behavior'));
   });
-
 
   const access = document.getElementById('assistant');
   access.open = location.hash === '#assistant';

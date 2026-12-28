@@ -301,6 +301,13 @@ async function exerciseNoScript(page) {
   assert.ok(await page.locator('#rev-fallback-img').isVisible(), 'static revision fallback visible without JS');
   await page.locator('footer a[href="examples.html#specimen"]').click();
   assert.equal(page.url(), new URL('examples.html#specimen', base).href);
+  // The URL can change before the examples document and image arrive.
+  const fallback = page.locator('#specimen-fallback');
+  await fallback.waitFor({ state: 'visible' });
+  assert.deepEqual(await fallback.evaluate(async img => {
+    await img.decode();
+    return [img.naturalWidth, img.naturalHeight];
+  }), [1024, 1024]);
   assert.ok(await page.locator('#specimen-fallback').isVisible());
   assert.equal(await page.locator('#specimen-z').isDisabled(), true);
 }
@@ -881,6 +888,26 @@ try {
     assert.equal(await page.locator('.tour-view:visible').getAttribute('id'), 'imaging');
     assert.ok(await page.locator('[data-stop="-1"]').isDisabled());
     await page.getByRole('button', {name: 'Next feature'}).click();
+    assert.equal(await page.locator('.tour-view:visible').getAttribute('id'), 'measurements');
+  });
+
+  await check('header download jumps past the tour and returns to the cover', { viewport: PHONE, hasTouch: true }, async page => {
+    await visit(page);
+    await page.locator('.nav-download').tap();
+    const back = page.locator('.over-download .to-cover');
+    await back.waitFor();
+    await twoFrames(page);
+    const bar = await page.locator('.site-header').boundingBox();
+    const section = await page.locator('#download').boundingBox();
+    const title = await page.locator('#download-heading').boundingBox();
+    assert.ok(section.y <= bar.height + PIXEL && title.y >= bar.height && title.y < PHONE.height / 2);
+    await page.locator('#builds > summary').tap();
+    await page.locator('#builds[open]').waitFor();
+    await back.tap();
+    await page.waitForFunction(() => scrollY < 1 && document.querySelector('.hero[data-cropped]'));
+    await page.locator('.start-tour').tap();
+    await page.locator('.hero[data-inside]:not([data-cropped])').waitFor();
+    await page.locator('[data-stop="1"]').tap();
     assert.equal(await page.locator('.tour-view:visible').getAttribute('id'), 'measurements');
   });
 

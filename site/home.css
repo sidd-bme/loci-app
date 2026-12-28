@@ -587,7 +587,13 @@ html:not(.js) .tour-caption { padding-right: 0; }
   }
 }
 .home .hero { overflow-anchor: none; }
-.home .site-header { transition: border-color var(--motion-panel) var(--ease-snap); }
+/* Focusing a header action must not scroll the article underneath it. */
+.home .site-header {
+  position: fixed;
+  inset-inline: 0;
+  transition: border-color var(--motion-panel) var(--ease-snap);
+}
+.home main { padding-top: calc(var(--header-height) + 1px); }
 .home .site-header.over-download { --bg: #090c0c; }
 .home .to-cover, .home .over-download .nav-download { display: none; }
 .home .over-download .to-cover {
@@ -1330,8 +1336,12 @@ html:not(.js) .tour-caption { padding-right: 0; }
   transition: color 200ms, background-color 220ms, transform 300ms var(--ease-editorial);
 }
 .home :is(.agent-detail, .measurement-notes, .download-row, .citation-text) > summary::before {
+  /* Only the stroke rotates. Its bounds stay inside the 32px disc. */
   position: absolute;
-  right: 0;
+  width: 16px;
+  height: 2px;
+  right: 8px;
+  border-radius: 1px;
   transform: rotate(90deg);
 }
 .home :is(.agent-detail, .measurement-notes, .download-row, .citation-text)[open]:not([data-folding]) > summary::before {
